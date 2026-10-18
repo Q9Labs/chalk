@@ -16,6 +16,9 @@ import { parseSpaceLink, type SpaceRoute } from "./src/lib/spaces";
 import { useCallPreferences, type StoredCallPreferences } from "./src/preferences/call-preferences";
 import { loadOnboardingState, saveOnboardingState } from "./src/screens/onboarding-store";
 
+// Metro removes this branch before collecting release dependencies.
+const DevStates: typeof import("./src/dev-states").DevStates | null = __DEV__ ? require("./src/dev-states").DevStates : null;
+
 void SplashScreen.preventAutoHideAsync();
 
 /** What the app shows: Home, then the name step when there's no name, joining, and the call. */
@@ -35,6 +38,18 @@ export default function App(): React.JSX.Element {
   const recentCalls = useRecentCalls(useMemo(() => reportError("recent-calls"), [reportError]));
   const [name, setName] = useState<string | null | undefined>(undefined);
   const [openedLink, setOpenedLink] = useState<SpaceRoute | null | undefined>(undefined);
+  const [devStateURL, setDevStateURL] = useState<string | null>(null);
+
+  // Dev states: chalk://dev/states links mount the harness instead of the app.
+  useEffect(() => {
+    if (!__DEV__) return;
+    const openDevState = (url: string | null) => {
+      if (url?.startsWith("chalk://dev/states")) setDevStateURL(url);
+    };
+    void Linking.getInitialURL().then(openDevState);
+    const subscription = Linking.addEventListener("url", ({ url }) => openDevState(url));
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -70,6 +85,7 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(reportError("hide-splash"));
   }, [ready, reportError]);
+  if (__DEV__ && DevStates && devStateURL) return <DevStates key={devStateURL} url={devStateURL} />;
   return (
     <ChalkUI colorScheme={preferences?.colorScheme ?? "dark"}>
       {ready ? <Shell apiBaseURL={apiBaseURL} diagnosticsEnabled={diagnosticsEnabled} name={name} onNameChange={setName} openedLink={openedLink} preferences={preferences} recentCalls={recentCalls} reportError={reportError} buildProfile={diagnosticsMode.buildProfile} /> : <Splash />}
