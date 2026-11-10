@@ -93,7 +93,7 @@ export async function launchGuests(run, space, episode, speech, origin, tones = 
         const operation = signalingOperation(request.url());
         if (!operation) return;
         requests.set(request, performance.now());
-        record({ type: "signaling-request", operation, method: request.method() });
+        record({ type: "signaling-request", operation, method: request.method(), ...sdpOf(request) });
       });
       page.on("response", (response) => {
         const operation = signalingOperation(response.url());
@@ -169,6 +169,7 @@ export async function launchGuests(run, space, episode, speech, origin, tones = 
     admissions,
     tones, // True when each guest publishes its own tone (audio-decode.mjs), false when all play speech.
     refreshes,
+    networks, // Each guest's signalling records, in order; toggle-offers.mjs reads the sizes of the offers they sent.
     waitForRefresh: async () => {
       try {
         await waitForCredentialRefresh(run, refreshes, ready);
@@ -203,6 +204,16 @@ export async function launchGuests(run, space, episode, speech, origin, tones = 
 function signalingFailure(request) {
   const error = request.failure()?.errorText;
   return /^net::ERR_[A-Z_]+$/.test(error) ? error : "request_failed";
+}
+
+/** The kind and size of the SDP a signalling request carries; a request without one adds nothing. The body is the guest's own, so the SDP itself stays out of the record. */
+export function sdpOf(request) {
+  try {
+    const description = JSON.parse(request.postData() ?? "{}").session_description;
+    return description?.sdp ? { sdpType: description.type, sdpBytes: description.sdp.length } : {};
+  } catch {
+    return {};
+  }
 }
 
 export function signalingOperation(url) {
