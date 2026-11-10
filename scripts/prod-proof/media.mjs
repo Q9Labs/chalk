@@ -207,7 +207,7 @@ function signalingFailure(request) {
 }
 
 /** The kind and size of the SDP a signalling request carries; a request without one adds nothing. The body is the guest's own, so the SDP itself stays out of the record. */
-export function sdpOf(request) {
+function sdpOf(request) {
   try {
     const description = JSON.parse(request.postData() ?? "{}").session_description;
     return description?.sdp ? { sdpType: description.type, sdpBytes: description.sdp.length } : {};
@@ -216,13 +216,13 @@ export function sdpOf(request) {
   }
 }
 
-export function signalingOperation(url) {
+function signalingOperation(url) {
   const path = new URL(url).pathname;
   const operation = /\/media\/sfu\/(signal|tracks\/close|tracks|renegotiate|publications)$/.exec(path)?.[1];
   return operation ?? (path.endsWith("/access-grant") ? "access-grant" : null);
 }
 
-export function installTransportDiagnostics() {
+function installTransportDiagnostics() {
   const NativePC = window.RTCPeerConnection;
   const events = (window.proofTransportDiagnostics = []);
   window.RTCPeerConnection = class extends NativePC {
@@ -247,7 +247,7 @@ export function installTransportDiagnostics() {
   };
 }
 
-export function browserStats() {
+function browserStats() {
   function sourceFor(row, cameraMids, screenMids, remote) {
     if (row.type === "inbound-rtp") return remote.find((entry) => entry.track.id === row.trackIdentifier)?.source;
     const sources = new Map([...cameraMids.map((mid) => [mid, "camera"]), ...screenMids.map((mid) => [mid, "screen"])]);
@@ -308,7 +308,7 @@ export function browserStats() {
 export async function stats(pages) {
   return Promise.all(pages.map((page) => page.evaluate(browserStats)));
 }
-export function movingLayers(before, after) {
+function movingLayers(before, after) {
   const outbound = after.filter((row) => row.type === "outbound-rtp" && row.camera && row.rid);
   return outbound.filter((row) => before.some((previous) => previous.id === row.id && previous.connection === row.connection && row.framesEncoded > previous.framesEncoded));
 }
