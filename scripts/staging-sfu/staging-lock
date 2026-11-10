@@ -36,12 +36,16 @@ class Store:
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         if token and os.environ.get("GITHUB_ACTIONS") == "true":
             auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-            self.env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.https://github.com/.extraheader", GIT_CONFIG_VALUE_0=f"AUTHORIZATION: basic {auth}")
+            # actions/checkout keeps its own header unless persist-credentials is false, and GitHub answers two Authorization headers with HTTP 400.
+            # An empty value first resets the list, so this header is the only one sent whatever the checkout left behind.
+            header = "http.https://github.com/.extraheader"
+            self.env.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0=header, GIT_CONFIG_VALUE_0="", GIT_CONFIG_KEY_1=header, GIT_CONFIG_VALUE_1=f"AUTHORIZATION: basic {auth}")
 
     def git(self, *args, data=None, check=True):
         result = subprocess.run(["git", *args], input=data, text=True, capture_output=True, env=self.env, timeout=30)
         if check and result.returncode:
-            raise RuntimeError("staging lease Git operation failed")
+            lines = [line for line in result.stderr.splitlines() if line.strip()]
+            raise RuntimeError(f"git {args[0]} failed with exit {result.returncode}: {lines[-1][:200] if lines else 'no output'}")
         return result
 
     def read(self):
@@ -196,6 +200,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (RuntimeError, OSError, subprocess.SubprocessError):
-        print("Staging SFU lease operation failed; workload not authorized to continue.", file=sys.stderr)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        print(f"Staging SFU lease operation failed ({error}); workload not authorized to continue.", file=sys.stderr)
         sys.exit(75)

@@ -30,6 +30,24 @@ class LeaseTests(unittest.TestCase):
         subprocess.run(["git", "init", "--quiet", "--bare", self.remote], check=True)
         self.store = lock.Store(self.remote)
 
+    def test_a_checkout_header_cannot_double_the_lease_header(self):
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "GH_TOKEN": "synthetic-token"}):
+            env = lock.Store(self.remote).env
+        header = "http.https://github.com/.extraheader"
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "2")
+        self.assertEqual((env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]), (header, ""))
+        self.assertEqual(env["GIT_CONFIG_KEY_1"], header)
+        self.assertTrue(env["GIT_CONFIG_VALUE_1"].startswith("AUTHORIZATION: basic "))
+
+    def test_a_failed_git_call_says_which_call_and_why(self):
+        missing = str(Path(self.directory.name) / "missing.git")
+        with self.assertRaisesRegex(RuntimeError, r"git ls-remote failed with exit \d+: .*missing\.git"):
+            lock.Store(missing).read()
+        result = subprocess.run([sys.executable, str(Path(__file__).with_name("staging-lock")), "--remote", missing, "--holder", "lane", "--purpose", "retest", "--run-id", "r1", "--", "true"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 75)
+        self.assertRegex(result.stderr, r"operation failed \(git ls-remote failed with exit \d+: .*\); workload not authorized")
+
     def test_take_held_release_and_retake(self):
         sha, lease, previous = self.store.acquire("lane-a", "retest", "run-1", 180)
         self.assertIsNone(previous)
