@@ -125,26 +125,26 @@ export function McpClients({ mcpUrl, registeredNames }: { readonly mcpUrl: strin
           </h2>
           <ul className="cgrid">
             {CLIENTS.filter((client) => client.category === category).map((client) => {
-            const connected = registeredNames.some((name) => client.registered.test(name));
-            return (
-              <li key={client.name}>
-                <button type="button" className="ctile" onClick={() => setOpen(client)}>
-                  <AppLogo name={client.name} size="md" />
-                  <span className="ctext">
-                    <span className="nm">{client.name}</span>
-                    <span className="ln">{client.line}</span>
-                  </span>
-                  {connected ? (
-                    <span className="cbadge ok">
-                      <Icon name="check" size={12} />
-                      Connected
+              const connected = registeredNames.some((name) => client.registered.test(name));
+              return (
+                <li key={client.name}>
+                  <button type="button" className="ctile" onClick={() => setOpen(client)}>
+                    <AppLogo name={client.name} size="md" />
+                    <span className="ctext">
+                      <span className="nm">{client.name}</span>
+                      <span className="ln">{client.line}</span>
                     </span>
-                  ) : client.way.kind === "soon" ? (
-                    <span className="cbadge">Soon</span>
-                  ) : null}
-                </button>
-              </li>
-            );
+                    {connected ? (
+                      <span className="cbadge ok">
+                        <Icon name="check" size={12} />
+                        Connected
+                      </span>
+                    ) : client.way.kind === "soon" ? (
+                      <span className="cbadge">Soon</span>
+                    ) : null}
+                  </button>
+                </li>
+              );
             })}
           </ul>
         </section>

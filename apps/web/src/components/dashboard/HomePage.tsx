@@ -35,10 +35,7 @@ const usedAt = (row: Row): string => row.lastActiveAt ?? row.createdAt;
  * What Home lists: unarchived calls, the one in use now first, then by last use, newest first. Home holds and pages its
  * rows by creation time, so a call made long ago and used today shows at the top once its page is held.
  */
-const shown = (home: Home): Row[] =>
-  home.rows
-    .filter((row) => !row.archived)
-    .sort((a, b) => Number(Boolean(b.live)) - Number(Boolean(a.live)) || Date.parse(usedAt(b)) - Date.parse(usedAt(a)));
+const shown = (home: Home): Row[] => home.rows.filter((row) => !row.archived).sort((a, b) => Number(Boolean(b.live)) - Number(Boolean(a.live)) || Date.parse(usedAt(b)) - Date.parse(usedAt(a)));
 const rowsOf = (page: HomeDTO): Row[] => page.calls.map((call) => ({ ...call, live: page.live.find((item) => item.spaceId === call.id)?.episode ?? null }));
 
 /** One status answer applied by Space ID: whether each call is archived, its activity, and its live Episode. */
@@ -148,15 +145,15 @@ export function HomePage() {
         action: {
           label: "Undo",
           onClick: () => {
-          act("home", { action: "restore-call", spaceId: call.id }).then(
-            ({ call: restored }) =>
-              update((home) => {
-                // New calls may have pushed the archived row out of the 300, so put it back in its place.
-                const row = home.rows.find((item) => item.id === call.id) ?? call;
-                return { ...home, rows: capped([...home.rows.filter((item) => item.id !== call.id), merge(row, restored)].sort(newestFirst)) };
-              }),
-            (error: unknown) => toast(errorMessage(error), { icon: "alert" }),
-          );
+            act("home", { action: "restore-call", spaceId: call.id }).then(
+              ({ call: restored }) =>
+                update((home) => {
+                  // New calls may have pushed the archived row out of the 300, so put it back in its place.
+                  const row = home.rows.find((item) => item.id === call.id) ?? call;
+                  return { ...home, rows: capped([...home.rows.filter((item) => item.id !== call.id), merge(row, restored)].sort(newestFirst)) };
+                }),
+              (error: unknown) => toast(errorMessage(error), { icon: "alert" }),
+            );
           },
         },
       });
