@@ -42,7 +42,7 @@ export function KeysPanel({ keys, nextCursor, fresh, onCreate, onRotate, onRevok
           <div className="t">
             <b>{freshKey.name} is ready</b>
             <p>Copy the secret now. Chalk shows the full key once, and never again.</p>
-            <SecretField key={fresh.secret} secret={fresh.secret} prefixLength={KEY_PREFIX_LENGTH} copyLabel="Copy key" copiedMessage="Secret copied" />
+            <SecretField key={fresh.secret} secret={fresh.secret} prefixLength={KEY_PREFIX_LENGTH} copyLabel="Copy key" />
           </div>
         </div>
       ) : null}
