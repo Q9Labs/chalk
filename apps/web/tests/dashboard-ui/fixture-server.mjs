@@ -231,6 +231,8 @@ const inviteCode = (call) => {
 };
 const inviteURL = (call) => `https://chalkmeet.com/${inviteCode(call)}`;
 const transcriptsFor = (createdAt) => (state.transcript === "none" ? [] : [{ id: uuid(0x900), status: state.transcript, languages: ["en"], createdAt }]);
+// A deleted transcript stays listed with its status, as the API keeps the row.
+const sessionTranscripts = (data, episodeId, createdAt) => transcriptsFor(createdAt).map((transcript) => (data.deleted?.has(episodeId) ? { ...transcript, status: "deleted" } : transcript));
 function recordingScenario() {
   if (!state.recordingScenario) return {};
   // A deadline set with expireIn closes the source window by this server's clock, as the API does.
@@ -434,7 +436,7 @@ async function dashboard(request, response, page, url, entry) {
         lastLeftAt: i === 3 ? plus(episode.startedAt, length - 7) : null,
       }));
       // Like the server, a past session lists each recording's transcripts.
-      const recordings = recordingsFor(episode, false).map((recording) => ({ ...recording, transcripts: transcriptsFor(episode.endedAt) }));
+      const recordings = recordingsFor(episode, false).map((recording) => ({ ...recording, transcripts: sessionTranscripts(data, episode.id, episode.endedAt) }));
       return send(response, 200, { callName: data.calls[0].name, episode: episodeDTO(episode), attendance: { kind: "available", participants }, recordings, nextCursor: null });
     }
     if (page === "connect") {
@@ -523,7 +525,7 @@ async function dashboard(request, response, page, url, entry) {
     }
     case "transcripts":
       if (state.recordingScenario === "missing") return fail(response, 404, "recording_not_found");
-      return send(response, 200, { transcripts: transcriptsFor(new Date().toISOString()) });
+      return send(response, 200, { transcripts: sessionTranscripts(data, action.episodeId, new Date().toISOString()) });
     case "create-transcript":
       if (state.transcript !== "none") return fail(response, 409, "transcript_already_exists");
       state.transcript = "processing";
