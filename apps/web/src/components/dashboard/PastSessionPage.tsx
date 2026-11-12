@@ -1,16 +1,16 @@
 import { Link } from "@tanstack/react-router";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import type { AttendanceDTO } from "../../lib/dashboard/contracts";
-import { errorMessage } from "../../lib/dashboard/client";
+import { act, errorMessage } from "../../lib/dashboard/client";
 import { clock, duration, longDay } from "../../lib/dashboard/format";
-import { videoGroup, videoState, type VideoState } from "../../lib/dashboard/recording";
+import { completedTranscript, videoGroup, videoState, type VideoState } from "../../lib/dashboard/recording";
 import { Avatar } from "../site/Avatar";
 import { Icon } from "../site/Icon";
 import { BadgeView } from "./ListParts";
 import { Page, Stat } from "./Page";
 import { DownloadMenu, SessionViewer, usePastSession, type Ids, type Page as Loaded, type Parts } from "./SessionViewer";
-import { CopyAction, ErrorPanel, Sk } from "./kit";
+import { CopyAction, Dialog, ErrorPanel, Sk, useToast } from "./kit";
 import { VIDEO_BADGE } from "../../lib/dashboard/lists";
 
 const sessionLink = (ids: Ids) => `${window.location.origin}/dashboard/call/${ids.spaceId}/session/${ids.episodeId}`;
@@ -36,7 +36,7 @@ export function PastSessionPage({ spaceId, episodeId }: Ids) {
     );
   return (
     <SessionViewer ids={ids} page={state.data} actions={actions}>
-      {(parts) => <Detail ids={ids} page={state.data} parts={parts} crumb={crumb} />}
+      {(parts) => <Detail ids={ids} page={state.data} parts={parts} crumb={crumb} onDeleted={reload} />}
     </SessionViewer>
   );
 }
@@ -126,6 +126,9 @@ const TRANSCRIPT_STAT: Record<Parts["transcript"], { readonly value: string; rea
   none: { value: "None", sub: "Transcription was off" },
 };
 
+/** A ready transcript whose lines can't play the video, because the video isn't ready or the transcript is from another recording. */
+const READ_ONLY_STAT = { value: "Ready", sub: "Ready to read" };
+
 const VIDEO_STAT: Record<"off" | VideoState, { readonly value: string; readonly sub: string }> = {
   off: { value: "Off", sub: "Recording was off" },
   play: { value: "Ready", sub: "Ready to watch" },
@@ -138,14 +141,15 @@ const VIDEO_STAT: Record<"off" | VideoState, { readonly value: string; readonly 
   expired: { value: "Expired", sub: "No longer available" },
 };
 
-function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page: Loaded; readonly parts: Parts; readonly crumb: ReactNode }) {
+function Detail({ ids, page, parts, crumb, onDeleted }: { readonly ids: Ids; readonly page: Loaded; readonly parts: Parts; readonly crumb: ReactNode; readonly onDeleted: () => void }) {
+  const [deleting, setDeleting] = useState(false);
   const { episode, attendance } = page.session;
   const { recording, playable, downloadableTranscript, media, panel } = parts;
   const end = episode.endedAt ?? episode.startedAt;
   const count = attendance.participants.length;
   const video = recording ? videoState(recording) : null;
   const stat = VIDEO_STAT[video ?? "off"];
-  const words = recording ? TRANSCRIPT_STAT[parts.transcript] : { value: "None", sub: "Needs a recording" };
+  const words = !recording ? { value: "None", sub: "Needs a recording" } : parts.transcript === "ready" && !parts.seekable ? READ_ONLY_STAT : TRANSCRIPT_STAT[parts.transcript];
   return (
     <Page
       icon="calendar"
@@ -195,6 +199,13 @@ function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page:
             <div className="ph">
               <Icon name="file" size={18} />
               <h2 id="transcript-title">Transcript</h2>
+              {downloadableTranscript ? (
+                <span className="end">
+                  <button type="button" className="ib dg" aria-label="Delete transcript" data-tip onClick={() => setDeleting(true)}>
+                    <Icon name="trash" />
+                  </button>
+                </span>
+              ) : null}
             </div>
             <div className="fill">{panel}</div>
           </section>
@@ -211,7 +222,61 @@ function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page:
         </section>
       )}
       <WhoJoined attendance={attendance} startedAt={episode.startedAt} endedAt={end} />
+      {deleting ? (
+        <DeleteTranscript
+          ids={ids}
+          transcriptIds={page.attempts.flatMap((item) => (item.recording.transcripts ?? []).filter(completedTranscript).map((transcript) => transcript.id))}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            setDeleting(false);
+            onDeleted();
+          }}
+        />
+      ) : null}
     </Page>
+  );
+}
+
+/** Deletes every finished transcript of the session, so no older one takes the deleted one's place. */
+function DeleteTranscript({ ids, transcriptIds, onClose, onDeleted }: { readonly ids: Ids; readonly transcriptIds: readonly string[]; readonly onClose: () => void; readonly onDeleted: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function remove() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      for (const transcriptId of transcriptIds) await act("past-session", { action: "delete-transcript", ...ids, transcriptId });
+      toast("Transcript deleted.", { icon: "check" });
+      onDeleted();
+    } catch (error) {
+      toast(errorMessage(error), { icon: "alert" });
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      alert
+      icon="trash"
+      title="Delete this transcript?"
+      description="The transcript is deleted for good. The recording and the session stay."
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" className="btn out lg" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn dz lg" aria-busy={busy || undefined} disabled={busy} onClick={() => void remove()}>
+            {busy ? <span className="spin" aria-hidden="true" /> : <Icon name="trash" size={16} />}
+            Delete transcript
+          </button>
+        </>
+      }
+    >
+      <div className="warnbox">
+        <Icon name="alert" size={16} />
+        <span>You can’t undo this.</span>
+      </div>
+    </Dialog>
   );
 }
 
