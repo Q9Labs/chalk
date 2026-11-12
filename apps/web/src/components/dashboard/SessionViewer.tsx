@@ -108,8 +108,6 @@ export type Parts = {
   /** The finished transcript the panel stands for, even when its lines can't be read, so it can still be deleted. */
   readonly shownTranscript: TranscriptDTO | null;
   readonly transcript: TranscriptView["kind"];
-  /** The transcript follows the video on screen, so a click on a line plays from it. */
-  readonly seekable: boolean;
   readonly media: ReactNode;
   readonly panel: ReactNode;
 };
@@ -134,7 +132,7 @@ function Viewer({ ids, item, transcribed, newer, actions, render }: { readonly i
   const playable = recording !== undefined && !unreadable && videoState(recording) === "play";
   const downloadableTranscript = transcript.kind === "ready" ? transcript.transcript : null;
   const shownTranscript = transcribed?.recording.transcripts?.find(completedTranscript) ?? null;
-  if (!recording) return render({ recording, playable, downloadableTranscript, shownTranscript, transcript: transcript.kind, seekable: false, media: null, panel: null });
+  if (!recording) return render({ recording, playable, downloadableTranscript, shownTranscript, transcript: transcript.kind, media: null, panel: null });
 
   async function prepareRecording(target: RecordingDTO) {
     if (exporting) return;
@@ -230,7 +228,7 @@ function Viewer({ ids, item, transcribed, newer, actions, render }: { readonly i
     ) : (
       <TranscriptPanel key={target.id} transcript={transcript} time={-1} from={clock(target.createdAt)} onCreate={() => createTranscript(target)} />
     );
-  return render({ recording, playable, downloadableTranscript, shownTranscript, transcript: transcript.kind, seekable: playable && target.id === recording.id, media, panel });
+  return render({ recording, playable, downloadableTranscript, shownTranscript, transcript: transcript.kind, media, panel });
 }
 
 export function DownloadMenu({ ids, recording, video, transcript }: { readonly ids: Ids; readonly recording: RecordingDTO; readonly video: boolean; readonly transcript: TranscriptDTO | null }) {

@@ -52,8 +52,10 @@ export async function listChecks({ open, check }) {
   }
   {
     const { tab, context } = await open(`/dashboard/call/${CALL}/session/${uuid(0x202)}`);
-    await tab.getByText("No recording", { exact: true }).waitFor();
+    await tab.getByText("Recording was off for this session", { exact: true }).waitFor();
     check("a session without a recording says so and still shows who came", (await tab.getByRole("heading", { name: "Who joined" }).count()) === 1);
+    const settings = tab.getByRole("link", { name: "Recording settings" });
+    check("a session without a recording links to the recording setting", (await settings.getAttribute("href"))?.endsWith("/dashboard/developer#recording-videos") === true, await settings.getAttribute("href"));
     await context.close();
   }
 
