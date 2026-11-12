@@ -241,11 +241,14 @@ function CallRow({ call, live, onRename, onArchive }: { readonly call: HomeCallD
   );
   const label = live ? `${call.name}, live now with ${live.count} people` : `${call.name}, last active ${lastActive(call.lastActiveAt ?? call.createdAt)}`;
   const faces = live ? live.participants.map((person) => person.name) : call.recentPeople.map((person) => person.name);
+  // The faces column holds three circles (two on a phone); when people overflow it, the count takes the last circle.
+  const slots = phone ? 2 : 3;
+  const shown = faces.length > slots ? slots - 1 : slots;
   return (
     <div className="row">
       <Link className="ra" to="/dashboard/call/$spaceId" params={{ spaceId: call.id }} aria-label={label} />
       {/* The people come first and sit right against the name, so a row reads as who and what together. */}
-      <span className="fcol np">{faces.length ? <Faces names={faces} size={28} max={phone ? 2 : 3} /> : null}</span>
+      <span className="fcol np">{faces.length ? <Faces names={faces} size={28} max={shown} /> : null}</span>
       <span className="rt np">
         <b>{call.name}</b>
         {phone ? <span>{status}</span> : call.inviteUrl ? <span className="mono">{displayLink(shareableLink(call.inviteUrl))}</span> : null}

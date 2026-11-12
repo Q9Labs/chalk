@@ -1371,6 +1371,8 @@
 
 /* The overflow count is one more face: the same size and ring, a visible fill, and the same figures. */
 .site .dash .fcol .faces .more {
+  /* The face before it overlaps the chip by 8px, so the count centres in what stays visible. */
+  padding-left: var(--space-2);
   display: grid;
   place-items: center;
   width: 28px;
