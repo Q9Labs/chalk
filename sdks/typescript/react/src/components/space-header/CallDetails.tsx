@@ -114,7 +114,7 @@ export function CallDetails({
               </dl>
             ) : null}
             <div className="chalk-shell-diagnostics-copy">
-              <ChalkCopyButton text={diagnostics.map(({ label, value }) => `${label}: ${value}`).join("\n")} label="Copy diagnostics" announcement="Diagnostics copied" showLabel />
+              <ChalkCopyButton text={diagnostics.map(({ label, value }) => `${label}: ${value}`).join("\n")} label="Copy diagnostics" announcement="Diagnostics copied" />
             </div>
           </div>
         </>
