@@ -7,7 +7,7 @@ if [[ -n "${CHALK_REMOTE_SLOT:-}" ]]; then
   export CHALK_DEV_WEB_PORT=$((slot_base + 3)) CHALK_DEV_POSTGRES_PORT=$((slot_base + 4))
   export CHALK_DEV_REDIS_PORT=$((slot_base + 5)) CHALK_DEV_PROVIDER_BRIDGE_PORT=$((slot_base + 6))
   export CHALK_API_SMOKE_ADDR="127.0.0.1:$((slot_base + 7))"
-  export CHALK_CALL_STATES_PORT=$((slot_base + 8)) CHALK_CALL_LAYOUT_PORT=$((slot_base + 9))
+  export CHALK_CALL_STATES_PORT=$((slot_base + 8))
   export CHALK_CALL_INTEGRATION_PORT=$((slot_base + 10)) FIXTURE_PORT=$((slot_base + 11))
   export CHALK_SMOKE_PORT=$((slot_base + 12)) CHALK_DASHBOARD_API_PORT=$((slot_base + 13))
   export CHALK_DASHBOARD_VENDOR_PORT=$((slot_base + 14)) CHALK_DASHBOARD_BRIDGE_PORT=$((slot_base + 15))
