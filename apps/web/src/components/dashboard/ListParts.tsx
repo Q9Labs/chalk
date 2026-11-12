@@ -8,7 +8,7 @@ import { Icon } from "../site/Icon";
 
 /* ---------- rows ---------- */
 
-export function BadgeView({ badge }: { readonly badge: Badge }) {
+function BadgeView({ badge }: { readonly badge: Badge }) {
   return (
     <span className={`bdg ${badge.tone === "plain" ? "" : badge.tone}`.trim()}>
       {badge.icon === "check" ? <Icon name="check" size={12} /> : badge.icon === "spin" ? <span className="spin" aria-hidden="true" /> : badge.icon === "dot" ? <span className="d" /> : null}

@@ -1380,7 +1380,7 @@
   background: var(--chalk-hover);
   box-shadow: var(--elevation-halo-canvas);
   color: var(--chalk-soft-text);
-  font: 600 12px/1 var(--chalk-font-family);
+  font: 600 var(--type-caption)/1 var(--chalk-font-family);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2423,7 +2423,6 @@
     border-width: 1px 0 0;
     padding: var(--space-10) var(--space-5) var(--space-8);
   }
-
 
   .site .dash .brk .aconn {
     width: 72px;
