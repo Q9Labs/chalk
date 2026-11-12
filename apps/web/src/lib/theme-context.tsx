@@ -2,7 +2,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from "react";
 import type React from "react";
 
-import { applyThemeMode, persistThemePreference, readThemePreference, resolveThemeMode, type ThemeMode, type ThemePreference } from "./theme";
+import { applyThemeMode, DASHBOARD_CANVAS_STYLE_ID, isDashboardPath, persistThemePreference, readThemePreference, resolveThemeMode, type ThemeMode, type ThemePreference } from "./theme";
 
 type ThemeContextValue = {
   readonly preference: ThemePreference;
@@ -19,6 +19,10 @@ export function ThemeProvider({ children }: PropsWithChildren): React.JSX.Elemen
   const mode = resolveThemeMode({ preference, pathname });
 
   useEffect(() => applyThemeMode(document.documentElement, mode), [mode]);
+  // The first-paint dashboard canvas only bridges the wait for the dashboard to mount; other pages keep their own.
+  useEffect(() => {
+    if (!isDashboardPath(pathname)) document.getElementById(DASHBOARD_CANVAS_STYLE_ID)?.remove();
+  }, [pathname]);
 
   const setPreference = useCallback((next: ThemePreference) => {
     storePreference(next);
