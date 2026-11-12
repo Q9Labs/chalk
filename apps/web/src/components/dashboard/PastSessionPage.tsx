@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import type { AttendanceDTO } from "../../lib/dashboard/contracts";
-import { errorMessage } from "../../lib/dashboard/client";
+import { act, errorMessage } from "../../lib/dashboard/client";
 import { clock, duration, longDay } from "../../lib/dashboard/format";
 import { videoState } from "../../lib/dashboard/recording";
 import { Avatar } from "../site/Avatar";
@@ -10,7 +10,7 @@ import { Icon } from "../site/Icon";
 import { RecordingSettingsLink } from "./ListParts";
 import { Page } from "./Page";
 import { DownloadMenu, SessionViewer, usePastSession, type Ids, type Page as Loaded, type Parts } from "./SessionViewer";
-import { CopyAction, ErrorPanel, Sk } from "./kit";
+import { CopyAction, Dialog, ErrorPanel, Sk, useToast } from "./kit";
 
 const sessionLink = (ids: Ids) => `${window.location.origin}/dashboard/call/${ids.spaceId}/session/${ids.episodeId}`;
 
@@ -35,7 +35,7 @@ export function PastSessionPage({ spaceId, episodeId }: Ids) {
     );
   return (
     <SessionViewer ids={ids} page={state.data} actions={actions}>
-      {(parts) => <Detail ids={ids} page={state.data} parts={parts} crumb={crumb} />}
+      {(parts) => <Detail ids={ids} page={state.data} parts={parts} crumb={crumb} onDeleted={reload} />}
     </SessionViewer>
   );
 }
@@ -76,9 +76,10 @@ function SessionSkeleton({ crumb }: { readonly crumb: ReactNode }) {
 /** Transcript states worth a card of their own when there is no video beside them. */
 const SOLO_TRANSCRIPT = new Set<Parts["transcript"]>(["ready", "loading", "unreadable", "preparing", "creatable", "failed"]);
 
-function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page: Loaded; readonly parts: Parts; readonly crumb: ReactNode }) {
+function Detail({ ids, page, parts, crumb, onDeleted }: { readonly ids: Ids; readonly page: Loaded; readonly parts: Parts; readonly crumb: ReactNode; readonly onDeleted: () => void }) {
+  const [deleting, setDeleting] = useState(false);
   const { episode, attendance } = page.session;
-  const { recording, playable, downloadableTranscript, media, panel } = parts;
+  const { recording, playable, downloadableTranscript, shownTranscript, media, panel } = parts;
   const end = episode.endedAt ?? episode.startedAt;
   // A capture that failed leaves nothing to transcribe, so its failed transcript would only repeat the note above it.
   const soloTranscript = SOLO_TRANSCRIPT.has(parts.transcript) && !(recording && parts.transcript === "failed" && videoState(recording) === "capture_failed");
@@ -86,6 +87,13 @@ function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page:
     <section className={playable ? "card trcard" : "card trcard solo"} aria-labelledby="transcript-title">
       <div className="ph">
         <h2 id="transcript-title">Transcript</h2>
+        {shownTranscript ? (
+          <span className="end">
+            <button type="button" className="ib dg" aria-label="Delete transcript" data-tip onClick={() => setDeleting(true)}>
+              <Icon name="trash" />
+            </button>
+          </span>
+        ) : null}
       </div>
       <div className="fill">{panel}</div>
     </section>
@@ -133,7 +141,61 @@ function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page:
         </section>
       )}
       <WhoJoined attendance={attendance} startedAt={episode.startedAt} endedAt={end} />
+      {deleting && shownTranscript ? (
+        <DeleteTranscript
+          ids={ids}
+          transcriptId={shownTranscript.id}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            setDeleting(false);
+            onDeleted();
+          }}
+        />
+      ) : null}
     </Page>
+  );
+}
+
+/** Deletes only the transcript on screen. An older attempt's transcript then takes its place, so nothing goes unseen. */
+function DeleteTranscript({ ids, transcriptId, onClose, onDeleted }: { readonly ids: Ids; readonly transcriptId: string; readonly onClose: () => void; readonly onDeleted: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function remove() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await act("past-session", { action: "delete-transcript", ...ids, transcriptId });
+      toast("Transcript deleted.", { icon: "check" });
+      onDeleted();
+    } catch (error) {
+      toast(errorMessage(error), { icon: "alert" });
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      alert
+      icon="trash"
+      title="Delete this transcript?"
+      description="The transcript is deleted for good. The recording and the session stay."
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" className="btn out lg" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn dz lg" aria-busy={busy || undefined} disabled={busy} onClick={() => void remove()}>
+            {busy ? <span className="spin" aria-hidden="true" /> : <Icon name="trash" size={16} />}
+            Delete transcript
+          </button>
+        </>
+      }
+    >
+      <div className="warnbox">
+        <Icon name="alert" size={16} />
+        <span>You can’t undo this.</span>
+      </div>
+    </Dialog>
   );
 }
 
