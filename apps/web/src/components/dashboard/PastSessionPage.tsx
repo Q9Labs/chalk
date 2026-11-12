@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { AttendanceDTO } from "../../lib/dashboard/contracts";
 import { act, errorMessage } from "../../lib/dashboard/client";
 import { clock, duration, longDay } from "../../lib/dashboard/format";
-import { completedTranscript, videoGroup, videoState, type VideoState } from "../../lib/dashboard/recording";
+import { videoGroup, videoState, type VideoState } from "../../lib/dashboard/recording";
 import { Avatar } from "../site/Avatar";
 import { Icon } from "../site/Icon";
 import { BadgeView } from "./ListParts";
@@ -144,7 +144,7 @@ const VIDEO_STAT: Record<"off" | VideoState, { readonly value: string; readonly 
 function Detail({ ids, page, parts, crumb, onDeleted }: { readonly ids: Ids; readonly page: Loaded; readonly parts: Parts; readonly crumb: ReactNode; readonly onDeleted: () => void }) {
   const [deleting, setDeleting] = useState(false);
   const { episode, attendance } = page.session;
-  const { recording, playable, downloadableTranscript, media, panel } = parts;
+  const { recording, playable, downloadableTranscript, shownTranscript, media, panel } = parts;
   const end = episode.endedAt ?? episode.startedAt;
   const count = attendance.participants.length;
   const video = recording ? videoState(recording) : null;
@@ -199,7 +199,7 @@ function Detail({ ids, page, parts, crumb, onDeleted }: { readonly ids: Ids; rea
             <div className="ph">
               <Icon name="file" size={18} />
               <h2 id="transcript-title">Transcript</h2>
-              {downloadableTranscript ? (
+              {shownTranscript ? (
                 <span className="end">
                   <button type="button" className="ib dg" aria-label="Delete transcript" data-tip onClick={() => setDeleting(true)}>
                     <Icon name="trash" />
@@ -222,10 +222,10 @@ function Detail({ ids, page, parts, crumb, onDeleted }: { readonly ids: Ids; rea
         </section>
       )}
       <WhoJoined attendance={attendance} startedAt={episode.startedAt} endedAt={end} />
-      {deleting ? (
+      {deleting && shownTranscript ? (
         <DeleteTranscript
           ids={ids}
-          transcriptIds={page.attempts.flatMap((item) => (item.recording.transcripts ?? []).filter(completedTranscript).map((transcript) => transcript.id))}
+          transcriptId={shownTranscript.id}
           onClose={() => setDeleting(false)}
           onDeleted={() => {
             setDeleting(false);
@@ -237,15 +237,15 @@ function Detail({ ids, page, parts, crumb, onDeleted }: { readonly ids: Ids; rea
   );
 }
 
-/** Deletes every finished transcript of the session, so no older one takes the deleted one's place. */
-function DeleteTranscript({ ids, transcriptIds, onClose, onDeleted }: { readonly ids: Ids; readonly transcriptIds: readonly string[]; readonly onClose: () => void; readonly onDeleted: () => void }) {
+/** Deletes only the transcript on screen. An older attempt's transcript then takes its place, so nothing goes unseen. */
+function DeleteTranscript({ ids, transcriptId, onClose, onDeleted }: { readonly ids: Ids; readonly transcriptId: string; readonly onClose: () => void; readonly onDeleted: () => void }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   async function remove() {
     if (busy) return;
     setBusy(true);
     try {
-      for (const transcriptId of transcriptIds) await act("past-session", { action: "delete-transcript", ...ids, transcriptId });
+      await act("past-session", { action: "delete-transcript", ...ids, transcriptId });
       toast("Transcript deleted.", { icon: "check" });
       onDeleted();
     } catch (error) {
