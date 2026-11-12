@@ -4,6 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import type { AttendanceDTO } from "../../lib/dashboard/contracts";
 import { errorMessage } from "../../lib/dashboard/client";
 import { clock, duration, longDay } from "../../lib/dashboard/format";
+import { videoState } from "../../lib/dashboard/recording";
 import { Avatar } from "../site/Avatar";
 import { Icon } from "../site/Icon";
 import { RecordingSettingsLink } from "./ListParts";
@@ -79,6 +80,8 @@ function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page:
   const { episode, attendance } = page.session;
   const { recording, playable, downloadableTranscript, media, panel } = parts;
   const end = episode.endedAt ?? episode.startedAt;
+  // A capture that failed leaves nothing to transcribe, so its failed transcript would only repeat the note above it.
+  const soloTranscript = SOLO_TRANSCRIPT.has(parts.transcript) && !(recording && parts.transcript === "failed" && videoState(recording) === "capture_failed");
   const transcriptCard = (
     <section className={playable ? "card trcard" : "card trcard solo"} aria-labelledby="transcript-title">
       <div className="ph">
@@ -115,7 +118,7 @@ function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page:
           <section className="card snote" aria-label="Recording">
             {media}
           </section>
-          {SOLO_TRANSCRIPT.has(parts.transcript) ? transcriptCard : null}
+          {soloTranscript ? transcriptCard : null}
         </>
       ) : (
         <section className="card snote" aria-label="Recording">
