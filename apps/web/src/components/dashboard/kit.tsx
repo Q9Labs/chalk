@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { errorMessage } from "../../lib/dashboard/client";
 import { displayLink } from "../../lib/dashboard/format";
@@ -31,6 +31,18 @@ type MenuProps = {
   readonly children: (close: () => void) => ReactNode;
 };
 
+/** Closes an open popover when a press lands outside its wrapper. */
+export function useCloseOnOutsidePress(open: boolean, wrap: RefObject<HTMLElement | null>, setOpen: (open: boolean) => void) {
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !wrap.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open, wrap, setOpen]);
+}
+
 export function Menu({ label, trigger, icon = "more", align, children }: MenuProps) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
@@ -41,14 +53,9 @@ export function Menu({ label, trigger, icon = "more", align, children }: MenuPro
     wrap.current?.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus();
     setOpen(false);
   }, []);
+  useCloseOnOutsidePress(open, wrap, setOpen);
   useEffect(() => {
-    if (!open) return;
-    wrap.current?.querySelector<HTMLElement>("[role=menu] [role^=menuitem]")?.focus();
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !wrap.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    if (open) wrap.current?.querySelector<HTMLElement>("[role=menu] [role^=menuitem]")?.focus();
   }, [open]);
 
   function onKeyDown(event: KeyboardEvent<HTMLSpanElement>) {
@@ -256,7 +263,7 @@ export function MoreButton<T>({ label, cursor, load, onLoaded }: { readonly labe
 /* ---------- toasts ---------- */
 
 /** A toast's one button: Undo after a change that can be put back, Try again after a failed action. */
-export type ToastAction = { readonly label: string; readonly onClick: () => void };
+type ToastAction = { readonly label: string; readonly onClick: () => void };
 type ToastOptions = { readonly icon?: IconName; readonly action?: ToastAction };
 type Toast = { readonly id: number; readonly message: string; readonly icon: IconName; readonly action?: ToastAction };
 const ToastContext = createContext<(message: string, options?: ToastOptions) => void>(() => {});

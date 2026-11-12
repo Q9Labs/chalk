@@ -4,7 +4,7 @@ import type { KeyDTO } from "../../lib/dashboard/contracts";
 import { publicAPIBaseURL } from "../../lib/chalk-access";
 import { Icon, type IconName } from "../site/Icon";
 import { publicPrefix, REDACTED_TAIL, SNIPPET_TABS, snippetLines, snippetNote, snippetText, type SnippetLine, type SnippetTab, type Token } from "./developer-snippets";
-import { CopyAction } from "./kit";
+import { CopyAction, useCloseOnOutsidePress } from "./kit";
 
 export type FreshSecret = { readonly secret: string; readonly keyId: string | null };
 
@@ -66,14 +66,9 @@ function KeyPicker({ keys, selected, onPick, onCreateKey }: { readonly keys: rea
   const labelId = `${id}-label`;
   const count = keys.length + 1;
 
+  useCloseOnOutsidePress(open, wrap, setOpen);
   useEffect(() => {
-    if (!open) return;
-    list.current?.focus();
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !wrap.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    if (open) list.current?.focus();
   }, [open]);
 
   function close() {
