@@ -6,6 +6,7 @@ import { errorMessage } from "../../lib/dashboard/client";
 import { clock, duration, longDay } from "../../lib/dashboard/format";
 import { Avatar } from "../site/Avatar";
 import { Icon } from "../site/Icon";
+import { RecordingSettingsLink } from "./ListParts";
 import { Page } from "./Page";
 import { DownloadMenu, SessionViewer, usePastSession, type Ids, type Page as Loaded, type Parts } from "./SessionViewer";
 import { CopyAction, ErrorPanel, Sk } from "./kit";
@@ -103,6 +104,7 @@ function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page:
           <section className="card rc" aria-labelledby="recording-title">
             <div className="ph">
               <h2 id="recording-title">Recording</h2>
+              <RecordingSettingsLink />
             </div>
             <div className="body">{media}</div>
           </section>
@@ -122,6 +124,7 @@ function Detail({ ids, page, parts, crumb }: { readonly ids: Ids; readonly page:
               <Icon name="recOff" />
               <b>Recording was off for this session</b>
               <p>Press Record in the call to keep a video and transcript next time.</p>
+              <RecordingSettingsLink />
             </div>
           </div>
         </section>

@@ -11,7 +11,7 @@ import { Icon } from "../site/Icon";
 import { useLoad } from "./AppShell";
 import { RenameDialog } from "./HomePage";
 import { AdmissionKnocks } from "./AdmissionKnocks";
-import { SessionRow, SessionsHead } from "./ListParts";
+import { RecordingSettingsLink, SessionRow, SessionsHead } from "./ListParts";
 import { useJumpTarget } from "./jump";
 import { LanguagePicker } from "./LanguagePicker";
 import { rememberLanguage, type NewCallLanguage } from "./transcript-languages";
@@ -316,6 +316,7 @@ export function CallPage({ spaceId }: { readonly spaceId: string }) {
       </div>
       <div className="secth">
         <h2>Past sessions</h2>
+        <RecordingSettingsLink />
       </div>
       {past.length === 0 ? (
         <div className="list">

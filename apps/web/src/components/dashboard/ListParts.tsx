@@ -17,6 +17,16 @@ export function BadgeView({ badge }: { readonly badge: Badge }) {
   );
 }
 
+/** The way to the account's recording setting, which marks itself when the Developer page opens on it. */
+export function RecordingSettingsLink() {
+  return (
+    <Link className="btn gh sm" to="/dashboard/developer" hash="recording-videos">
+      <Icon name="sliders" size={14} />
+      Recording settings
+    </Link>
+  );
+}
+
 const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}`;
 
 export function SessionsHead() {
