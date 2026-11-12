@@ -561,6 +561,14 @@ func publicInviteRefreshErrors() []APIError {
 	return append(publicInvitePublicErrors(), apiErrorMediaProofExpired, apiErrorMediaProofRejected)
 }
 
+// apiErrorServiceUnavailableRetry tells a caller to retry a moment later, as a
+// lock timeout on leave needs.
+var apiErrorServiceUnavailableRetry = func() APIError {
+	err := apiErrorServiceUnavailable
+	err.RetryAfter = 1
+	return err
+}()
+
 var publicInviteRules = errorRules{
 	ruleFor(apiErrorTenantLiveEpisodeLimit, tenantlimits.ErrLiveEpisodeLimitReached),
 	ruleFor(apiErrorInvalidRequest, spaces.ErrInvalidSpaceName),
@@ -577,6 +585,7 @@ var publicInviteRules = errorRules{
 	ruleFor(apiErrorIdempotencyConflict, publicinvites.ErrIdempotencyConflict),
 	ruleFor(apiErrorInvalidTenantID, publicinvites.ErrInvalidTenantID),
 	ruleFor(apiErrorInvalidSpaceID, publicinvites.ErrInvalidSpaceID),
+	ruleFor(apiErrorServiceUnavailableRetry, publicinvites.ErrAccessUnavailable),
 	ruleFor(apiErrorServiceUnavailable, publicinvites.ErrSpaceUnavailable, publicinvites.ErrLifecycleUnavailable, publicinvites.ErrAccountsUnavailable, publicinvites.ErrInvalidKeyring),
 	ruleFor(apiErrorInvalidRequest, publicinvites.ErrInvalidAccountID, publicinvites.ErrInvalidInvite, publicinvites.ErrInvalidPublicRole, publicinvites.ErrInvalidAdmissionMode, publicinvites.ErrInvalidArrival, publicinvites.ErrInvalidIdentityMode, publicinvites.ErrInvalidAdmissionRequest, publicinvites.ErrInvalidAdmissionDecision, publicinvites.ErrAdmissionRequestTerminal, publicinvites.ErrInvalidLifecycleState),
 }
