@@ -30,6 +30,7 @@ export function SignInPage({ returnTo, failed }: { readonly returnTo?: string; r
         <div className="sibox">
           <h1>Sign in to Chalk</h1>
           <p>New here? Signing in creates your account.</p>
+          <p className="sihint">To join a call, open its link. You don’t need an account.</p>
           {failedName && !busy ? (
             <div className="alert" role="alert">
               <Icon name="alert" />
@@ -58,10 +59,6 @@ export function SignInPage({ returnTo, failed }: { readonly returnTo?: string; r
             By continuing, you agree to the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.
           </p>
         </div>
-        <p className="sinote">
-          <Icon name="link" />
-          <span>To join a call, open its link. You don’t need an account.</span>
-        </p>
       </main>
     </>
   );

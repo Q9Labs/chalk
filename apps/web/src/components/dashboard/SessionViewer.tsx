@@ -183,15 +183,15 @@ function Viewer({ ids, item, transcribed, newer, actions, render }: { readonly i
       <div>
         {video === "capturing" || video === "preparing" ? <span className="spin" aria-hidden="true" /> : <Icon name={note.action === "prepare" ? "film" : "recOff"} />}
         <b>{note.title}</b>
-        <p>{recording.failureMessage || note.detail}</p>
+        <p>{note.detail}</p>
         {note.action === "prepare" || note.action === "retry" ? (
           <button type="button" className="btn pri lg" aria-busy={exporting || undefined} disabled={exporting} onClick={() => void prepareRecording(recording)}>
             {actionIcon(note.action)}
             {actionLabel(note.action)}
           </button>
         ) : video === "capture_failed" || video === "export_failed" ? (
-          <a className="btn sec lg" href={supportHref(note.title)}>
-            <Icon name="send" />
+          <a className="btn sec" href={supportHref(note.title)}>
+            <Icon name="chat" />
             Contact support
           </a>
         ) : null}
@@ -438,7 +438,7 @@ function TranscriptPanel({ transcript, time, from, onSeek, onCreate }: { readonl
           </button>
         ) : transcript.kind === "failed" ? (
           <a className="btn sec sm" href={supportHref(state.title)}>
-            <Icon name="send" />
+            <Icon name="chat" />
             Contact support
           </a>
         ) : null}
@@ -476,6 +476,8 @@ function TranscriptPanel({ transcript, time, from, onSeek, onCreate }: { readonl
       );
     });
 
+  // With no lines to read there is nothing to search, so the state shows on its own, in the card around it.
+  if (transcript.kind !== "ready") return <div className="tbody">{body}</div>;
   return (
     <section className="tpanel" aria-labelledby="transcript-heading">
       <div className="thead">

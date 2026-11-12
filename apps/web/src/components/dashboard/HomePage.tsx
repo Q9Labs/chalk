@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { HOME_STATUS_ROWS, spaceNameMaxCodePoints, type CallDTO, type HomeCallDTO, type HomeDTO, type HomeStatusDTO, type LiveDTO } from "../../lib/dashboard/contracts";
 import { act, errorMessage, intentKey, readPage } from "../../lib/dashboard/client";
-import { displayLink, lastActive } from "../../lib/dashboard/format";
+import { displayLink, lastActive, shareableLink } from "../../lib/dashboard/format";
 import { Faces } from "../site/Avatar";
 import { Icon } from "../site/Icon";
 import { useLoad } from "./AppShell";
-import { CopyAction, Dialog, Menu, MenuItem, MoreButton, SkeletonRows, usePhone, useToast } from "./kit";
+import { CopyAction, Dialog, LinkField, Menu, MenuItem, MoreButton, SkeletonRows, usePhone, useToast } from "./kit";
 import { LanguagePicker } from "./LanguagePicker";
 import { createCallAction, readNewCallLanguage, rememberLanguage, saveNewCallLanguage, type NewCallLanguage } from "./transcript-languages";
 
@@ -15,7 +15,7 @@ import { createCallAction, readNewCallLanguage, rememberLanguage, saveNewCallLan
 async function inviteLink(call: HomeCallDTO): Promise<string> {
   const link = call.inviteUrl ?? (await readPage("call-invite", { spaceId: call.id })).inviteUrl;
   if (!link) throw new Error("This call has no link yet");
-  return link;
+  return shareableLink(link);
 }
 
 /** A Home row: the call with its live Episode, which every status check answers along with whether it is archived. */
@@ -29,7 +29,16 @@ const merge = (row: Row, call: CallDTO): Row => ({ ...row, ...call });
  */
 type Home = { rows: Row[]; nextCursor: string | null };
 const capped = (rows: Row[]): Row[] => rows.slice(0, HOME_STATUS_ROWS);
-const shown = (home: Home): Row[] => home.rows.filter((row) => !row.archived);
+/** When a call was last used: its last session, else when it was made. */
+const usedAt = (row: Row): string => row.lastActiveAt ?? row.createdAt;
+/**
+ * What Home lists: unarchived calls, the one in use now first, then by last use, newest first. Home holds and pages its
+ * rows by creation time, so a call made long ago and used today shows at the top once its page is held.
+ */
+const shown = (home: Home): Row[] =>
+  home.rows
+    .filter((row) => !row.archived)
+    .sort((a, b) => Number(Boolean(b.live)) - Number(Boolean(a.live)) || Date.parse(usedAt(b)) - Date.parse(usedAt(a)));
 const rowsOf = (page: HomeDTO): Row[] => page.calls.map((call) => ({ ...call, live: page.live.find((item) => item.spaceId === call.id)?.episode ?? null }));
 
 /** One status answer applied by Space ID: whether each call is archived, its activity, and its live Episode. */
@@ -122,8 +131,9 @@ export function HomePage() {
       const link = await inviteLink(row);
       update((home) => ({ ...home, rows: home.rows.map((item) => (item.id === call.id ? { ...item, inviteUrl: link } : item)) }));
       setDialog({ kind: "ready", call, link });
-    } catch (error) {
-      toast(errorMessage(error), { icon: "alert" });
+    } catch {
+      // The reason belongs to the engine; the person needs the outcome and a way to retry.
+      toast("Couldn’t start a call", { icon: "alert", action: { label: "Try again", onClick: () => void startCall() } });
     } finally {
       setStarting(false);
     }
@@ -135,7 +145,9 @@ export function HomePage() {
       update((home) => ({ ...home, rows: home.rows.map((item) => (item.id === call.id ? { ...item, archived: true } : item)) }));
       toast(`Archived ${call.name}`, {
         icon: "trash",
-        undo: () => {
+        action: {
+          label: "Undo",
+          onClick: () => {
           act("home", { action: "restore-call", spaceId: call.id }).then(
             ({ call: restored }) =>
               update((home) => {
@@ -145,6 +157,7 @@ export function HomePage() {
               }),
             (error: unknown) => toast(errorMessage(error), { icon: "alert" }),
           );
+          },
         },
       });
     } catch (error) {
@@ -171,16 +184,13 @@ export function HomePage() {
       ) : shown(state.data).length === 0 ? (
         <div className="list">
           <div className="empty">
-            <span className="empty-icon" aria-hidden="true">
-              <Icon name="cam" />
-            </span>
             <b>No calls yet</b>
             <p>Start a call to get a link you can share and use again. Your calls show here.</p>
           </div>
         </div>
       ) : (
         <>
-          <div className="list">
+          <div className="list calls">
             {shown(state.data).map((call) => (
               <CallRow key={call.id} call={call} live={call.live} onRename={() => setDialog({ kind: "rename", call })} onArchive={() => void archive(call)} />
             ))}
@@ -237,15 +247,12 @@ function CallRow({ call, live, onRename, onArchive }: { readonly call: HomeCallD
   return (
     <div className="row">
       <Link className="ra" to="/dashboard/call/$spaceId" params={{ spaceId: call.id }} aria-label={label} />
+      {/* The people come first and sit right against the name, so a row reads as who and what together. */}
+      <span className="fcol np">{faces.length ? <Faces names={faces} size={28} max={phone ? 2 : 3} /> : null}</span>
       <span className="rt np">
         <b>{call.name}</b>
-        {phone ? <span>{status}</span> : call.inviteUrl ? <span className="mono">{displayLink(call.inviteUrl)}</span> : null}
+        {phone ? <span>{status}</span> : call.inviteUrl ? <span className="mono">{displayLink(shareableLink(call.inviteUrl))}</span> : null}
       </span>
-      {faces.length ? (
-        <span className="fcol np">
-          <Faces names={faces} size={28} max={phone ? 2 : 3} />
-        </span>
-      ) : null}
       {phone ? null : <span className="rm np">{status}</span>}
       <span className="ract">
         {live ? (
@@ -266,7 +273,7 @@ function CallRow({ call, live, onRename, onArchive }: { readonly call: HomeCallD
               >
                 Join call
               </MenuItem>
-              <CopyMenuItem call={call} onDone={close} />
+              {phone ? <CopyMenuItem call={call} onDone={close} /> : null}
               <MenuItem
                 icon="edit"
                 onSelect={() => {
@@ -348,11 +355,8 @@ function CallReadyDialog({ call, link, onLanguage, onJoin, onClose }: { readonly
         </button>
       }
     >
-      <div className="linkrow" style={{ marginTop: "var(--space-4)" }}>
-        <div className="linkbox">
-          <span>{displayLink(link)}</span>
-        </div>
-        <CopyAction text={link} pill />
+      <div style={{ marginTop: "var(--space-4)" }}>
+        <LinkField link={link} />
       </div>
       <p className="help" style={{ marginTop: "var(--space-3)" }}>
         People ask to join, and you let them in.{" "}
@@ -504,23 +508,10 @@ export function RenameDialog({ call, page, link, onClose, onRenamed }: { readonl
   );
 }
 
-/** The Home list could not load: a card that shows a call tile cut off from the network, with one way to retry. */
+/** The Home list could not load: what failed, what to check, and one way to retry. */
 function HomeLoadFailed({ detail, onRetry }: { readonly detail: string; readonly onRetry: () => void }) {
   return (
     <div className="hfail" role="alert">
-      <svg className="hfail-art" viewBox="0 0 160 96" fill="none" aria-hidden="true">
-        <rect x="14" y="10" width="132" height="24" rx="8" className="hfail-tile" />
-        <circle cx="30" cy="22" r="6" className="hfail-dot" />
-        <rect x="44" y="17" width="46" height="4" rx="2" className="hfail-bar" />
-        <rect x="44" y="24" width="28" height="3" rx="1.5" className="hfail-bar" />
-        <rect x="14" y="40" width="132" height="24" rx="8" className="hfail-tile" />
-        <circle cx="30" cy="52" r="6" className="hfail-dot" />
-        <rect x="44" y="47" width="38" height="4" rx="2" className="hfail-bar" />
-        <rect x="44" y="54" width="22" height="3" rx="1.5" className="hfail-bar" />
-        <path d="M14 82h50M96 82h50" className="hfail-line" />
-        <circle cx="80" cy="82" r="7" className="hfail-badge" />
-        <path d="M80 78.5v4M80 85.5v.01" className="hfail-mark" />
-      </svg>
       <b>Couldn’t load your calls</b>
       <p>{detail}</p>
       <button type="button" className="btn sec" onClick={onRetry}>

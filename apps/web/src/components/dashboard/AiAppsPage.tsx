@@ -2,12 +2,12 @@ import { useState } from "react";
 
 import type { ConnectionDTO } from "../../lib/dashboard/contracts";
 import { act, errorMessage, readPage } from "../../lib/dashboard/client";
-import { ago, fullDate } from "../../lib/dashboard/format";
+import { ago, fullDate, isInternalLink } from "../../lib/dashboard/format";
 import { Icon } from "../site/Icon";
 import { AppLogo } from "./AppLogo";
 import { useLoad } from "./AppShell";
 import { DisconnectPrompt } from "./DisconnectPrompt";
-import { CopyAction, ErrorPanel, MoreButton, Sk, SkeletonRows, useToast } from "./kit";
+import { ErrorPanel, LinkField, MoreButton, Sk, SkeletonRows, useToast } from "./kit";
 import { McpClients } from "./McpClients";
 
 const ACCESS_LABEL = { "chalk:read": "Read only", "chalk:manage": "Read and change" } as const;
@@ -19,18 +19,14 @@ export function AiAppsPage() {
   const toast = useToast();
 
   return (
-    <div className="wrap wide">
+    <div className="wrap">
       <div className="pgh">
         <h1>AI apps</h1>
       </div>
       <p className="intro">Connect Claude, ChatGPT and other AI apps to Chalk, and they can work with your Spaces for you. You choose what each app is allowed to do.</p>
       {state.kind === "ready" ? (
         <>
-          <div className="murl">
-            <span className="lbl">Chalk URL</span>
-            <code>{state.data.mcpUrl}</code>
-            <CopyAction pill small text={state.data.mcpUrl} label="Copy URL" toastMessage="URL copied" />
-          </div>
+          <McpAddress url={state.data.mcpUrl} />
           <McpClients mcpUrl={state.data.mcpUrl} registeredNames={[...(state.data.nextCursor ? state.data.connectedNames : []), ...state.data.connections.map((connection) => connection.clientName)]} />
         </>
       ) : null}
@@ -130,18 +126,37 @@ export function AiAppsPage() {
   );
 }
 
+/**
+ * The address AI apps add. A test server that only knows its loopback address can't be reached by an AI app, so the
+ * page says so instead of showing an address that would not work.
+ */
+function McpAddress({ url }: { readonly url: string }) {
+  if (isInternalLink(url))
+    return (
+      <div className="murl">
+        <span className="lbl">Chalk URL</span>
+        <p className="help">This preview runs on a private address, so AI apps can’t reach it. Connect them from your live Chalk account.</p>
+      </div>
+    );
+  return (
+    <div className="murl">
+      <span className="lbl">Chalk URL</span>
+      <LinkField link={url} shown={url} label="Copy URL" />
+    </div>
+  );
+}
+
 /** The loaded page's parts in place: the URL row, the search, app tiles and the connected list's heading. */
 function AiAppsSkeleton() {
   return (
     <div aria-busy="true">
       <div className="murl">
         <span className="lbl">Chalk URL</span>
-        <Sk width="min(320px, 50%)" height={14} />
-        <Sk width="96px" height={32} radius="999px" />
+        <div className="linkfield">
+          <Sk width="min(320px, 60%)" height={14} />
+        </div>
       </div>
-      <div className="cfind">
-        <Sk width="100%" height={44} radius="999px" />
-      </div>
+      <h2 className="cgroup">Chat apps</h2>
       <ul className="cgrid" aria-hidden="true">
         {[0, 1, 2, 3, 4, 5].map((index) => (
           <li key={index}>
