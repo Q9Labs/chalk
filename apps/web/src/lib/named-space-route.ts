@@ -7,13 +7,9 @@ export function canonicalSpaceInviteLink(slug: string, credential: string): stri
   const origin = globalThis.location?.origin ?? "https://chalkmeet.com";
   const code = parseInviteCode(value);
   if (code) return new URL(`/${code}`, origin).toString();
-  try {
-    const url = new URL(value, origin);
-    if (url.origin !== origin) throw new Error("The Space invite link used an unexpected origin.");
-    if (url.hash.includes("spaceInviteToken=")) return url.toString();
-  } catch (cause) {
-    if (cause instanceof Error && cause.message.includes("unexpected origin")) throw cause;
-  }
+  const given = URL.canParse(value, origin) ? new URL(value, origin) : null;
+  if (given && given.origin !== origin) throw new Error("The Space invite link used an unexpected origin.");
+  if (given?.hash.includes("spaceInviteToken=")) return given.toString();
 
   const url = new URL(`/space/${encodeURIComponent(slug)}`, origin);
   url.hash = new URLSearchParams({ spaceInviteToken: value }).toString();
