@@ -409,6 +409,8 @@
         ".github/workflows/cache-warm.yml",
         ".github/workflows/ci.yml",
         ".github/workflows/codeql.yml",
+        ".github/workflows/formal-public-invite-access.yml",
+        ".github/workflows/formal-recording-pipeline.yml",
         ".github/workflows/formal-sync-entry-leave.yml",
         ".github/workflows/gate.yml",
         ".github/workflows/hotfix.yml",
