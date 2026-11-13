@@ -41,6 +41,15 @@ export function lastActive(iso: string, now = Date.now()): string {
   return format.format(date).replace(",", "").replace("Sept", "Sep");
 }
 
+/**
+ * A new call's name until someone renames it, "Call on Fri 13 Nov, 2:05 PM", so calls started the same day still read
+ * apart on Home.
+ */
+export function newCallName(now = Date.now()): string {
+  const iso = new Date(now).toISOString();
+  return `Call on ${weekdayShort.format(new Date(now)).replace(",", "").replace("Sept", "Sep")}, ${clock(iso)}`;
+}
+
 /** How long ago, roughly: "Just now", "2 minutes ago", "Yesterday", "3 weeks ago", then the date. */
 export function ago(iso: string, now = Date.now()): string {
   const minutes = Math.floor((now - Date.parse(iso)) / 60000);
@@ -127,10 +136,16 @@ export function shareableLink(url: string, page: string = window.location.href):
 
 /** The link as people read it: no scheme, no invite secret. */
 export function displayLink(url: string): string {
+  const { host, path } = linkParts(url);
+  return host + path;
+}
+
+/** The link's host and the path that names what it opens, as people read them. */
+export function linkParts(url: string): { readonly host: string; readonly path: string } {
   try {
     const parsed = new URL(url);
-    return `${parsed.host}${parsed.pathname}`.replace(/\/$/, "");
+    return { host: parsed.host, path: parsed.pathname.replace(/\/$/, "") };
   } catch {
-    return url;
+    return { host: url, path: "" };
   }
 }

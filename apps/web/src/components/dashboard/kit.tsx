@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { errorMessage } from "../../lib/dashboard/client";
-import { displayLink } from "../../lib/dashboard/format";
+import { linkParts } from "../../lib/dashboard/format";
 import { trapDialogFocus } from "../docs/dialog-focus";
 import { ChalkToast } from "@q9labsai/chalk-react/toast";
 import { Icon, type IconName } from "../site/Icon";
@@ -394,12 +394,27 @@ export function CopyAction({ text, label = "Copy link" }: { readonly text: strin
 }
 
 /** A link as people read it, in a field with its copy control at the end. */
+/**
+ * A call link as people read it. When space runs out the host gives way first, so the part that names the call stays.
+ */
+export function LinkText({ link, className = "lf-text" }: { readonly link: string; readonly className?: string }) {
+  const { host, path } = linkParts(link);
+  return (
+    <span className={`${className} ltext`} title={link}>
+      <span className="lt-host">{host}</span>
+      {path ? <span className="lt-path">{path}</span> : null}
+    </span>
+  );
+}
+
 export function LinkField({ link, label = "Copy link", shown }: { readonly link: string; readonly label?: string; readonly shown?: string }) {
   return (
     <div className="linkfield">
-      <span className="lf-text" title={link}>
-        {shown ?? displayLink(link)}
-      </span>
+      {shown === undefined ? <LinkText link={link} /> : (
+        <span className="lf-text" title={link}>
+          {shown}
+        </span>
+      )}
       <CopyAction text={link} label={label} />
     </div>
   );
