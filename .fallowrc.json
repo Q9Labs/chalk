@@ -2,7 +2,6 @@
   "entry": [
     "gate.config.ts",
     "features/scorecard/scorecard.mjs",
-    "tools/formal/media-control/trace-diff.mjs",
     "tools/formal/sync-entry-leave/EntryLeave.view.mjs",
     "apps/web/tests/camera-backgrounds-mobile.mjs",
     "apps/web/tests/camera-backgrounds-bundle.mjs",
