@@ -6,7 +6,7 @@
  * loaded, the frame fades out over the app's own placeholders and is removed.
  *
  * The head theme script marks a dashboard path with `data-chalk-dashboard` set to the theme, so this script only reads
- * that. Sign-in and Connect stand alone without the dashboard's top bar, so they keep the plain canvas.
+ * that. Sign-in, Connect and joining a call stand alone without the dashboard's top bar, so they keep the plain canvas.
  */
 export const DASHBOARD_BOOT_ID = "chalk-dashboard-boot";
 

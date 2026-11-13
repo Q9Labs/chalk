@@ -1,7 +1,6 @@
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { dismissDashboardBoot } from "../../lib/dashboard-boot";
 import type { ProfileDTO } from "../../lib/dashboard/contracts";
 import { DashboardRequestError, errorMessage, failureKind, loadSession, needsSignIn, signOut } from "../../lib/dashboard/client";
 import { PrivacyNotice } from "../privacy/PrivacyNotice";
@@ -183,8 +182,6 @@ export function useSession() {
 /** The signed-in dashboard: checks the session, then draws the top bar around the page. */
 export function AppShell({ children }: { readonly children: ReactNode }) {
   const { profile, failure, retry } = useSession();
-  // The top bar and the page's placeholders are drawn now, so the opening frame can fade over them.
-  useEffect(() => dismissDashboardBoot(), []);
   // The page draws its header and placeholders while the session check runs, so the first frame is never blank. Its
   // own reads wait on the same cookie, and a signed-out answer to either goes to sign-in.
   return (
