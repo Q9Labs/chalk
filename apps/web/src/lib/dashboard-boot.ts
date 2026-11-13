@@ -22,30 +22,44 @@ export const DASHBOARD_BOOT_SCRIPT = `(function(){var t=document.documentElement
 
 /**
  * Fades the opening frame out once every stylesheet the app added has loaded, so the app is never seen unstyled, then
- * removes it. Returns a cleanup for the effect that calls it.
+ * removes it. It waits on the stylesheets' own load events, not on animation frames or timers alone, so a page whose
+ * timers are held (a background tab, a test clock) still lets the frame go. Returns a cleanup for the effect that calls it.
  */
 export function dismissDashboardBoot(): () => void {
   const boot = document.getElementById(DASHBOARD_BOOT_ID);
   if (!boot) return () => {};
-  const started = performance.now();
-  let frameId = 0;
+  const pending = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).filter((link) => link.sheet === null);
+  let left = pending.length;
   let timer = 0;
-  const check = () => {
-    const pending = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')).some((link) => link.sheet === null);
-    // A stylesheet that never loads can't keep the frame up for good.
-    if (pending && performance.now() - started < 4000) {
-      frameId = requestAnimationFrame(check);
-      return;
+  const stopWaiting = () => {
+    window.clearTimeout(timer);
+    for (const link of pending) {
+      link.removeEventListener("load", settle);
+      link.removeEventListener("error", settle);
     }
+  };
+  const leave = () => {
+    stopWaiting();
+    if (boot.hasAttribute("data-leaving")) return;
     boot.setAttribute("data-leaving", "");
     boot.addEventListener("transitionend", () => boot.remove(), { once: true });
-    timer = window.setTimeout(() => boot.remove(), 400);
+    window.setTimeout(() => boot.remove(), 400);
   };
-  frameId = requestAnimationFrame(check);
-  return () => {
-    cancelAnimationFrame(frameId);
-    window.clearTimeout(timer);
-  };
+  function settle() {
+    left -= 1;
+    if (left <= 0) leave();
+  }
+  if (left === 0) {
+    leave();
+    return () => {};
+  }
+  for (const link of pending) {
+    link.addEventListener("load", settle);
+    link.addEventListener("error", settle);
+  }
+  // A stylesheet that never answers can't keep the frame up for good.
+  timer = window.setTimeout(leave, 4000);
+  return stopWaiting;
 }
 
 /** Leaving the dashboard before the frame faded takes it away at once. */
