@@ -53,6 +53,7 @@ export class LoadMachine<T> {
   }
 
   /** The page wrote new data: older answers must not replace it. */
+  // fallow-ignore-next-line unused-class-member
   invalidate(): void {
     if (!this.active) return;
     this.writes++;

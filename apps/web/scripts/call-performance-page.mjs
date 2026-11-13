@@ -3,7 +3,7 @@ import { percentile } from "./call-performance-metrics.mjs";
 
 /** The browser side of a performance sample: the observers a page runs, a throttled page to drive, and a check that the frame clock is usable. */
 
-export function installObservers() {
+function installObservers() {
   const data = { frames: [], tasks: [], events: [], start: performance.now(), last: null, clicks: 0, trustedInputs: [], layoutShift: 0, layoutShifts: [], navigationWindows: [], navigationVideoQuality: { frames: 0, dropped: 0, resets: 0, samples: 0 } };
   const measured = (at) => at >= data.start && !data.navigationWindows.some(({ start, end }) => at >= start && at < end);
   window.__callPerf = data;

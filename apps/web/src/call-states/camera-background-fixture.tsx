@@ -55,7 +55,8 @@ function titledView(label: string, video: HTMLVideoElement): HTMLElement {
   title.textContent = label;
   title.style.cssText = "font-size:14px;margin:0 0 8px";
   video.style.cssText = "width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:12px;background:#111";
-  view.append(title, video);
+  view.appendChild(title);
+  view.appendChild(video);
   return view;
 }
 
@@ -73,10 +74,10 @@ function layOut(host: HTMLElement, views: readonly HTMLElement[], track: MediaSt
   heading.style.cssText = "font-size:20px;margin:0 0 20px";
   const grid = document.createElement("div");
   grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px";
-  grid.append(...views);
+  for (const view of views) grid.appendChild(view);
   const controls = document.createElement("div");
   controls.style.cssText = "padding-top:24px;text-align:center";
-  host.append(heading, grid, controls);
+  for (const child of [heading, grid, controls]) host.appendChild(child);
   const react = createRoot(controls);
   react.render(<PreviewDevicePopover type="video" isActive onToggle={() => {}} devices={[{ deviceId: "proof-camera", label: "Camera", kind: "videoinput" }]} selectedDeviceId="proof-camera" onDeviceChange={() => {}} track={track} orientation="down" />);
   return react;
