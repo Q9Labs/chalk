@@ -142,11 +142,15 @@ func (a accessPort) GrantPublicAccess(ctx context.Context, input publicinvites.P
 		if input.RequireKnock {
 			knockArrivalID = arrival.ArrivalHandle
 		}
+		role := input.Role
+		if role == "" {
+			role = publicinvites.PublicRoleCollaborator
+		}
 		result, err = a.episodes.JoinPublic(ctx, episodes.PublicJoinInput{
 			KnockArrivalID: knockArrivalID,
 			TenantID:       arrival.TenantID, SpaceID: arrival.SpaceID, AccountID: arrival.AccountID,
 			IdentityMode: string(arrival.IdentityMode), DisplayName: arrival.DisplayName,
-			Role:    publicinvites.PublicRoleCollaborator,
+			Role:    role,
 			Request: episodes.Request{Key: arrival.IdempotencyKey, Fingerprint: arrival.IdempotencyFingerprint},
 
 			MediaClients: input.MediaClients,
