@@ -273,7 +273,8 @@
   gap: var(--space-1-5);
   color: var(--chalk-muted-text);
   font-weight: 500;
-  margin-bottom: calc(var(--space-2) * -1);
+  /* The back link sits 8px over the title, as on the call page, so going from a call to its session holds the head. */
+  margin-bottom: calc((var(--space-5) - var(--space-2)) * -1);
 }
 
 .site .dash .dev .crumb a {
@@ -307,6 +308,20 @@
   gap: var(--space-1);
 }
 
+/* On a phone Download is one icon beside Copy, so the date keeps its one line. */
+@media (max-width: 640px) {
+  .site .dash .dev .pagehead .dlb {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .site .dash .dev .pagehead .dlb .dlb-label,
+  .site .dash .dev .pagehead .dlb .site-icon:last-child {
+    display: none;
+  }
+}
+
 .site .dash .dev .dsplit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 380px;
@@ -321,6 +336,9 @@
 .site .dash .dev .snote .pnote {
   aspect-ratio: auto;
   display: block;
+  /* The note runs the card's width and starts at the page's left edge, never centred in a wide empty box. */
+  justify-self: stretch;
+  width: 100%;
   padding: var(--space-5);
   text-align: left;
   background: none;
@@ -330,7 +348,7 @@
 .site .dash .dev .snote .pnote > div {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: start;
   column-gap: var(--space-3);
   max-width: none;
 }
@@ -348,14 +366,20 @@
 
 .site .dash .dev .snote .pnote p {
   grid-column: 2;
-  margin-top: var(--space-0-5);
+  margin-top: var(--space-1);
   font-size: var(--type-body-sm);
 }
 
 .site .dash .dev .snote .pnote :is(.btn, .pnote-more) {
   grid-column: 3;
   grid-row: 1 / span 2;
+  align-self: center;
   margin: 0;
+}
+
+/* A recording that failed is a fault, not a setting, so its icon is the alert in danger, not the struck camera. */
+.site .dash .dev .snote .pnote svg.site-icon.bad {
+  color: var(--chalk-danger-text);
 }
 
 /* A note with an action and a link keeps the action at the end and puts the link under the words. */
@@ -531,7 +555,7 @@
   }
 
   .site .dash .dev .crumb {
-    margin-bottom: 0;
+    margin-bottom: calc((var(--space-4) - var(--space-2)) * -1);
   }
 
   .site .dash .dev .wjr {

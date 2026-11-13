@@ -24,7 +24,6 @@ export function ConnectPanel({ tenantId, keys, fresh, onCreateKey }: { readonly 
   return (
     <section className="panel card" id="connect" aria-labelledby="connect-title">
       <div className="ph">
-        <Icon name="link" size={18} />
         <div>
           <h2 id="connect-title">Connect your app</h2>
           <div className="sub">Two values and a server. Browsers never get a key; they get an AccessGrant.</div>

@@ -184,7 +184,7 @@ function Viewer({ ids, item, transcribed, newer, actions, render }: { readonly i
   ) : (
     <div className="pnote" role={video === "capture_failed" || video === "retryable" || video === "export_failed" ? "alert" : "status"}>
       <div>
-        {video === "capturing" || video === "preparing" ? <span className="spin" aria-hidden="true" /> : <Icon name={note.action === "prepare" ? "film" : "recOff"} />}
+        {video === "capturing" || video === "preparing" ? <span className="spin" aria-hidden="true" /> : video === "capture_failed" || video === "export_failed" ? <Icon name="alert" className="bad" /> : <Icon name={note.action === "prepare" ? "film" : "recOff"} />}
         <b>{note.title}</b>
         <p>{note.detail}</p>
         {note.action === "prepare" || note.action === "retry" ? (
@@ -249,9 +249,9 @@ export function DownloadMenu({ ids, recording, video, transcript }: { readonly i
     <Menu
       label="Download"
       trigger={({ open, toggle }) => (
-        <button type="button" className="btn sec" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+        <button type="button" className="btn sec dlb" aria-label="Download" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
           <Icon name="dl" />
-          Download
+          <span className="dlb-label">Download</span>
           <Icon name="down" />
         </button>
       )}

@@ -117,16 +117,18 @@
   padding-bottom: var(--space-1);
 }
 
+/* Every dashboard page opens with the same head: a 28px title and one muted line 4px under it (dashboard.css .pgh). */
 .site .dash .dev .pagehead h1 {
-  font-size: var(--type-title-sm);
+  font-size: var(--type-headline);
   line-height: 1.2;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .site .dash .dev .pagehead p {
+  font-size: var(--type-body);
   color: var(--chalk-muted-text);
-  margin-top: var(--space-0-5);
+  margin-top: var(--space-1);
 }
 
 .site .dash .dev .pagehead .end {
@@ -155,10 +157,6 @@
   gap: var(--space-2-5);
   min-height: 52px;
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
-}
-
-.site .dash .dev .ph > svg.site-icon {
-  color: var(--chalk-muted-text);
 }
 
 .site .dash .dev .ph h2 {
@@ -360,21 +358,6 @@
   gap: var(--space-2-5);
   min-width: 0;
   font-weight: 600;
-}
-
-.site .dash .dev .keys .nm .kt {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--corner-lg);
-  display: grid;
-  place-items: center;
-  background: var(--chalk-raised);
-  color: var(--chalk-muted-text);
-  flex: none;
-}
-
-.site[data-chalk-theme="dark"] .dash .dev .keys .nm .kt {
-  background: var(--chalk-hover);
 }
 
 .site .dash .dev .keys .row.new,
@@ -963,7 +946,7 @@
 
 .site .dash .dev .set {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-3);
   align-items: center;
   padding: var(--space-3) var(--space-4);
@@ -972,20 +955,6 @@
 
 .site .dash .dev .set + .set {
   border-top: 1px solid var(--chalk-line);
-}
-
-.site .dash .dev .set .tile {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--corner-lg);
-  display: grid;
-  place-items: center;
-  background: var(--chalk-raised);
-  color: var(--chalk-muted-text);
-}
-
-.site[data-chalk-theme="dark"] .dash .dev .set .tile {
-  background: var(--chalk-hover);
 }
 
 .site .dash .dev .set b {
@@ -1233,6 +1202,10 @@
     display: none;
   }
 
+  .site .dash .dev .pagehead h1 {
+    font-size: var(--type-title);
+  }
+
   .site .dash .dev .pagehead p {
     max-width: 36ch;
   }
@@ -1405,7 +1378,7 @@
   }
 
   .site .dash .dev .set {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
   }
 

@@ -192,12 +192,6 @@ function Shell({ nav, children }: { readonly nav?: ReactNode; readonly children:
       title="Developer"
       intro="API keys, allowed websites, webhooks and call settings for your app."
       nav={nav}
-      end={
-        <a className="btn out end" href="/docs">
-          <Icon name="book" size={16} />
-          Read the docs
-        </a>
-      }
     >
       {children}
     </Page>

@@ -23,7 +23,7 @@ export function AiAppsPage() {
       <div className="pgh">
         <h1>AI apps</h1>
       </div>
-      <p className="intro">Connect Claude, ChatGPT and other AI apps to Chalk, and they can work with your Spaces for you. You choose what each app is allowed to do.</p>
+      <p className="intro">Let Claude, ChatGPT and other AI apps work with your Spaces. You choose what each one can do.</p>
       {state.kind === "ready" ? (
         <>
           <McpAddress url={state.data.mcpUrl} />
@@ -36,12 +36,12 @@ export function AiAppsPage() {
           <ErrorPanel title="Couldn’t load your AI apps" detail={errorMessage(state.error)} onRetry={reload} />
         </div>
       ) : null}
-      {state.kind === "ready" ? (
+      {state.kind === "ready" && !previewOnly(state.data) ? (
         <div className="secth" style={{ marginTop: "var(--space-12)" }}>
           <h2>Connected apps</h2>
         </div>
       ) : null}
-      {state.kind === "ready" && state.data.listError ? <ErrorPanel title="Couldn’t load your connected apps" detail="Adding an app above still works." onRetry={reload} /> : null}
+      {state.kind === "ready" && state.data.listError && !previewOnly(state.data) ? <ErrorPanel title="Couldn’t load your connected apps" detail="Your connections are still in place. Try again in a moment." onRetry={reload} /> : null}
       {state.kind === "ready" && !state.data.listError && state.data.connections.length === 0 ? (
         <div className="list">
           <div className="empty">
@@ -127,6 +127,12 @@ export function AiAppsPage() {
 }
 
 /**
+ * A preview on a private address can't hold connections, and its address notice already says so, so the page doesn't
+ * add a list error under it.
+ */
+const previewOnly = (data: { readonly mcpUrl: string; readonly listError: boolean }) => data.listError && isInternalLink(data.mcpUrl);
+
+/**
  * The address AI apps add. A test server that only knows its loopback address can't be reached by an AI app, so the
  * page says so instead of showing an address that would not work.
  */
@@ -135,7 +141,7 @@ function McpAddress({ url }: { readonly url: string }) {
     return (
       <div className="murl">
         <span className="lbl">Chalk URL</span>
-        <p className="help">This preview runs on a private address, so AI apps can’t reach it. Connect them from your live Chalk account.</p>
+        <p className="help">AI apps can’t connect to this preview, because it runs on a private address. Connect them from your live Chalk account.</p>
       </div>
     );
   return (

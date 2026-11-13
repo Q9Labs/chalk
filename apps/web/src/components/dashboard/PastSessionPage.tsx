@@ -20,8 +20,8 @@ export function PastSessionPage({ spaceId, episodeId }: Ids) {
   // A session belongs to its call, so the way back is the call, by name once it is known.
   const crumb = (
     <div className="crumb">
-      <Link to="/dashboard/call/$spaceId" params={{ spaceId }}>
-        <Icon name="left" size={14} />
+      <Link className="back" to="/dashboard/call/$spaceId" params={{ spaceId }}>
+        <Icon name="left" />
         {state.kind === "ready" ? state.data.callName : state.kind === "loading" ? <Sk width="72px" height={12} /> : "Call"}
       </Link>
     </div>
@@ -115,7 +115,6 @@ function Detail({ ids, page, parts, crumb, onDeleted }: { readonly ids: Ids; rea
           <section className="card rc" aria-labelledby="recording-title">
             <div className="ph">
               <h2 id="recording-title">Recording</h2>
-              <RecordingSettingsLink />
             </div>
             <div className="body">{media}</div>
           </section>

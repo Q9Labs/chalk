@@ -66,6 +66,7 @@
   color: var(--chalk-muted-text);
   margin: var(--space-1-5) var(--space-1) 0;
   line-height: 1.4;
+  text-wrap: pretty;
 }
 
 .site .dash .field + .field {
@@ -406,7 +407,8 @@
 
 .site .dash .sk {
   display: block;
-  background: var(--chalk-raised);
+  /* The same fill as the opening frame's blocks, so the hand-over between them can't be seen. */
+  background: var(--chalk-hover);
   border-radius: var(--corner-lg);
   animation: dash-shim 1.2s ease-in-out infinite alternate;
 }
@@ -809,17 +811,18 @@
   max-width: 560px;
 }
 
+/* AI apps' section labels start on the column edge, under the page title and in line with the cards. */
 .site .dash .murl .lbl {
-  margin: 0 0 0 var(--space-1);
+  margin: 0;
 }
 
 .site .dash .murl .help {
-  margin: 0 0 0 var(--space-1);
+  margin: 0;
 }
 
 /* The catalogue's two kinds, each a small heading over its tiles. */
 .site .dash .cgroup {
-  margin: var(--space-10) 0 var(--space-3) var(--space-1);
+  margin: var(--space-10) 0 var(--space-3);
   font-size: var(--type-body-sm);
   font-weight: 600;
   color: var(--chalk-soft-text);
@@ -1115,10 +1118,9 @@
   border-bottom: 1px solid var(--chalk-line);
 }
 
-/* When the session check fails, the tabs dim: they lead nowhere until it succeeds. */
+/* When the session check fails, the tabs step out: they lead nowhere until it succeeds. */
 .site .dash .topb.dim .ttabs {
-  opacity: 0.5;
-  pointer-events: none;
+  visibility: hidden;
 }
 
 .site .dash .ttabs {
@@ -1225,7 +1227,8 @@
   width: 100%;
   font-size: var(--type-body);
   color: var(--chalk-muted-text);
-  margin-top: calc(var(--space-1-5) * -1);
+  /* 4px under the title, past the head's 12px row gap. */
+  margin-top: calc((var(--space-3) - var(--space-1)) * -1);
 }
 
 .site .dash .back {
@@ -1352,6 +1355,10 @@
   font-size: var(--type-caption);
 }
 
+.site .dash .rt > span.ltext {
+  display: flex;
+}
+
 .site .dash .rm {
   font-size: var(--type-body-sm);
   color: var(--chalk-muted-text);
@@ -1379,9 +1386,10 @@
   height: 28px;
   margin-left: calc(var(--space-2) * -1);
   border-radius: 50%;
-  background: var(--chalk-hover);
+  /* A fill that reads as a face on the black canvas as well as on light. */
+  background: color-mix(in srgb, var(--chalk-text) 20%, var(--chalk-canvas));
   box-shadow: var(--elevation-halo-canvas);
-  color: var(--chalk-soft-text);
+  color: var(--chalk-text);
   font: 600 var(--type-caption)/1 var(--chalk-font-family);
   font-variant-numeric: tabular-nums;
 }
@@ -1401,6 +1409,14 @@
 .site .dash .calls .row:hover::before,
 .site .dash .calls .row:hover + .row::before {
   opacity: 0;
+}
+
+/* A call nobody has joined yet keeps one quiet outlined face, so its name starts where every other name does. */
+.site .dash .fcol .noface {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--chalk-line-strong);
 }
 
 .site .dash .row:hover .fcol .faces .more {
@@ -1486,10 +1502,15 @@
   align-items: flex-start;
 }
 
+/* "Recent calls" is Home's page title, at the one page-head scale. */
 .site .dash .secth.hhead h1 {
   display: flex;
   align-items: center;
   min-height: 36px;
+  font-size: var(--type-headline);
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .site .dash .hfail {
@@ -1571,6 +1592,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 500 var(--type-body-sm) var(--chalk-font-mono);
+}
+
+/* A link reads host then path. Out of room, the host gives way to a few characters first, and the path that names the
+   call keeps what is left. */
+.site .dash .ltext {
+  display: flex;
+  min-width: 0;
+}
+
+.site .dash .ltext > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site .dash .ltext .lt-host {
+  flex: 0 1000 auto;
+  min-width: 4ch;
+}
+
+.site .dash .ltext .lt-path {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .site .dash .linkfield .ib {
@@ -2162,11 +2206,12 @@
   padding: 0 var(--space-1-5);
 }
 
+/* The page head's one muted line, 4px under the title. */
 .site .dash .intro {
-  color: var(--chalk-soft-text);
-  margin-top: var(--space-2);
-  max-width: 640px;
-  font-size: var(--type-body-lg);
+  color: var(--chalk-muted-text);
+  margin-top: var(--space-1);
+  max-width: 720px;
+  font-size: var(--type-body);
 }
 
 .site .dash .intro a {
@@ -2515,7 +2560,8 @@
     padding: var(--space-4) var(--space-4) var(--space-14);
   }
 
-  .site .dash .pgh h1 {
+  .site .dash .pgh h1,
+  .site .dash .secth.hhead h1 {
     font-size: var(--type-title);
   }
 
@@ -2528,13 +2574,15 @@
     display: none;
   }
 
-  .site .dash .fcol {
-    width: 48px;
-  }
-
   .site .dash .secth.hhead {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  /* Home's two actions share one 44px height on a phone, so their tops and bottoms line up. */
+  .site .dash .hhead .hact .btn,
+  .site .dash .hhead .hjoin-box {
+    height: 44px;
   }
 
   .site .dash .hact {
@@ -3028,5 +3076,72 @@
   }
   to {
     opacity: 0;
+  }
+}
+
+/* "Your call is ready": the link, who can join and the language, one under the other at the dialog's full width. */
+.site .dash .cready {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-4);
+}
+
+.site .dash .cready .field + .field {
+  margin-top: 0;
+}
+
+.site .dash .cready .lp,
+.site .dash .cready .lp-field {
+  display: flex;
+  max-width: none;
+}
+
+.site .dash .cready .lp-trigger {
+  height: 44px;
+  padding: 0 var(--space-4);
+}
+
+/* A setting shown as its current value that opens where it changes. */
+.site .dash .setrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  height: 44px;
+  padding: 0 var(--space-3) 0 var(--space-4);
+  border: 1px solid var(--chalk-line-strong);
+  border-radius: var(--corner-pill);
+  background: var(--chalk-canvas);
+  color: var(--chalk-text);
+  font-size: var(--type-body-sm);
+  font-weight: 500;
+}
+
+.site .dash .setrow:hover {
+  border-color: var(--edge);
+}
+
+.site .dash .setrow:focus-visible {
+  outline: 2px solid var(--chalk-accent);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.site .dash .setrow .site-icon {
+  color: var(--chalk-muted-text);
+}
+
+/* Home's loaded list, its empty state and its failure fade in where the placeholders were, instead of cutting in. */
+.site .dash .list.calls,
+.site .dash .list > .empty,
+.site .dash .hfail {
+  animation: dash-fade 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site .dash .list.calls,
+  .site .dash .list > .empty,
+  .site .dash .hfail {
+    animation: none;
   }
 }
