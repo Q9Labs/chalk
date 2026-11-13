@@ -15,8 +15,7 @@ const ROWS = [38, 28, 44, 32].map(row).join("");
 const TOP = `<div class="bo-top"><i class="bo-lk"></i><span class="bo-tabs"><i class="on"></i><i></i><i></i></span><i class="bo-docs"></i><i class="bo-av"></i></div>`;
 const HOME = `<div class="bo-head"><i class="bo-h1"></i><span class="bo-acts"><i class="bo-btn"></i><i class="bo-field"></i></span></div><div class="bo-list">${ROWS}</div>`;
 const PAGE = `<i class="bo-back"></i><div class="bo-head bo-page"><i class="bo-h1"></i><i class="bo-intro"></i></div><div class="bo-list">${ROWS}</div>`;
-const frame = (theme: string, body: string) =>
-  `<div id="${DASHBOARD_BOOT_ID}" data-chalk="" data-chalk-theme="${theme}" aria-hidden="true">${TOP}<div class="bo-main"><div class="bo-wrap">${body}</div></div></div>`;
+const frame = (theme: string, body: string) => `<div id="${DASHBOARD_BOOT_ID}" data-chalk="" data-chalk-theme="${theme}" aria-hidden="true">${TOP}<div class="bo-main"><div class="bo-wrap">${body}</div></div></div>`;
 
 /** Runs first in the body. Kept as a string so it needs nothing from the app bundle. */
 export const DASHBOARD_BOOT_SCRIPT = `(function(){var t=document.documentElement.getAttribute("data-chalk-dashboard");if(!t)return;var p=location.pathname.replace(/\\/$/,"");var s=document.currentScript;if(!s)return;s.insertAdjacentHTML("beforebegin",p==="/dashboard"?${JSON.stringify(frame("@", HOME))}.replace("@",t):${JSON.stringify(frame("@", PAGE))}.replace("@",t));})();`;

@@ -188,11 +188,7 @@ export function DeveloperPage() {
 /** The page frame: the section nav beside the heading and the panels. */
 function Shell({ nav, children }: { readonly nav?: ReactNode; readonly children: ReactNode }) {
   return (
-    <Page
-      title="Developer"
-      intro="API keys, allowed websites, webhooks and call settings for your app."
-      nav={nav}
-    >
+    <Page title="Developer" intro="API keys, allowed websites, webhooks and call settings for your app." nav={nav}>
       {children}
     </Page>
   );

@@ -410,7 +410,9 @@ export function LinkText({ link, className = "lf-text" }: { readonly link: strin
 export function LinkField({ link, label = "Copy link", shown }: { readonly link: string; readonly label?: string; readonly shown?: string }) {
   return (
     <div className="linkfield">
-      {shown === undefined ? <LinkText link={link} /> : (
+      {shown === undefined ? (
+        <LinkText link={link} />
+      ) : (
         <span className="lf-text" title={link}>
           {shown}
         </span>

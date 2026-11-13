@@ -381,10 +381,10 @@ function CallReadyDialog({ call, link, onLanguage, onJoin, onClose }: { readonly
           </p>
         </div>
         <div className="field">
-        <span className="lbl" id="ready-language-label">
-          Transcript language
-        </span>
-        <LanguagePicker id="ready-language" labelledBy="ready-language-label" describedBy="ready-language-help" allowDefault value={language} loading={saving} loadingLabel="Saving…" onChange={(next) => void chooseLanguage(next)} />
+          <span className="lbl" id="ready-language-label">
+            Transcript language
+          </span>
+          <LanguagePicker id="ready-language" labelledBy="ready-language-label" describedBy="ready-language-help" allowDefault value={language} loading={saving} loadingLabel="Saving…" onChange={(next) => void chooseLanguage(next)} />
           <p className="help" id="ready-language-help">
             Your next calls start with this choice too.
           </p>
