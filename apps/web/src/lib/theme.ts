@@ -26,5 +26,8 @@ export function applyThemeMode(root: HTMLElement, mode: ThemeMode): void {
 const DASHBOARD_CANVAS = { dark: "#000000", light: "#f3f3f5" } as const;
 export const DASHBOARD_CANVAS_STYLE_ID = "chalk-dashboard-canvas";
 export const isDashboardPath = (pathname: string) => pathname === "/dashboard" || pathname.startsWith("/dashboard/");
-/** Runs in head before first paint; keep aligned with resolveThemeMode. */
-export const THEME_BOOTSTRAP_SCRIPT = `(function(){var m=document.cookie.match(${THEME_COOKIE_PATTERN});var p=m&&m[1]==="light"?"light":"dark";var path=location.pathname;var mode=path==="/space"||path.indexOf("/space/")===0||${INVITE_CODE_PATH_PATTERN}.test(path)?p:"light";var root=document.documentElement;root.classList.toggle("dark",mode==="dark");root.setAttribute("data-chalk-theme",mode);root.style.colorScheme=mode;if(path==="/dashboard"||path.indexOf("/dashboard/")===0){var c=p==="light"?"${DASHBOARD_CANVAS.light}":"${DASHBOARD_CANVAS.dark}";var s=document.createElement("style");s.id="${DASHBOARD_CANVAS_STYLE_ID}";s.textContent="html,body{background:"+c+"}";document.head.appendChild(s);}})();`;
+/**
+ * Runs in head before first paint; keep aligned with resolveThemeMode. On a dashboard page inside the top bar it also
+ * marks the root with the dashboard's theme, which the opening frame (lib/dashboard-boot.ts) reads.
+ */
+export const THEME_BOOTSTRAP_SCRIPT = `(function(){var m=document.cookie.match(${THEME_COOKIE_PATTERN});var p=m&&m[1]==="light"?"light":"dark";var path=location.pathname;var mode=path==="/space"||path.indexOf("/space/")===0||${INVITE_CODE_PATH_PATTERN}.test(path)?p:"light";var root=document.documentElement;root.classList.toggle("dark",mode==="dark");root.setAttribute("data-chalk-theme",mode);root.style.colorScheme=mode;if(path==="/dashboard"||path.indexOf("/dashboard/")===0){var c=p==="light"?"${DASHBOARD_CANVAS.light}":"${DASHBOARD_CANVAS.dark}";var s=document.createElement("style");s.id="${DASHBOARD_CANVAS_STYLE_ID}";s.textContent="html,body{background:"+c+"}";document.head.appendChild(s);if(!/^\\/dashboard\\/(sign-in|connect)(\\/|$)/.test(path))root.setAttribute("data-chalk-dashboard",p);}})();`;

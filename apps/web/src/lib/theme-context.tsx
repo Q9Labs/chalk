@@ -2,6 +2,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from "react";
 import type React from "react";
 
+import { removeDashboardBoot } from "./dashboard-boot";
 import { applyThemeMode, DASHBOARD_CANVAS_STYLE_ID, isDashboardPath, persistThemePreference, readThemePreference, resolveThemeMode, type ThemeMode, type ThemePreference } from "./theme";
 
 type ThemeContextValue = {
@@ -19,9 +20,11 @@ export function ThemeProvider({ children }: PropsWithChildren): React.JSX.Elemen
   const mode = resolveThemeMode({ preference, pathname });
 
   useEffect(() => applyThemeMode(document.documentElement, mode), [mode]);
-  // The first-paint dashboard canvas only bridges the wait for the dashboard to mount; other pages keep their own.
+  // The first-paint dashboard canvas and opening frame only bridge the wait for the dashboard to mount; other pages keep their own.
   useEffect(() => {
-    if (!isDashboardPath(pathname)) document.getElementById(DASHBOARD_CANVAS_STYLE_ID)?.remove();
+    if (isDashboardPath(pathname)) return;
+    document.getElementById(DASHBOARD_CANVAS_STYLE_ID)?.remove();
+    removeDashboardBoot();
   }, [pathname]);
 
   const setPreference = useCallback((next: ThemePreference) => {
