@@ -455,6 +455,7 @@
         "apps/web/src/routes/dashboard._app.call.$spaceId.session.$episodeId.tsx",
         "apps/web/src/routes/dashboard._app.sessions.tsx",
         "sdks/typescript/client/src/space-client/participants-controller.ts",
+        "sdks/typescript/client/src/space-client/participants-controller.test.ts",
         "sdks/typescript/react/src/components/admission-panel"
       ]
     },
@@ -668,6 +669,7 @@
         "apps/web/src/lib/site-head.ts",
         "apps/web/src/lib/theme-context.tsx",
         "apps/web/src/lib/theme.ts",
+        "apps/web/src/lib/theme.test.ts",
         "apps/web/src/routeTree.gen.ts",
         "apps/web/src/router.tsx",
         "apps/web/src/routes/__root.tsx",
