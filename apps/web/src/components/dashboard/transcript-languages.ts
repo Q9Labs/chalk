@@ -143,10 +143,6 @@ export function languageByCode(code: WhisperLanguage): LanguageOption {
   return found;
 }
 
-export function languageName(value: TranscriptLanguage): string {
-  return value === "auto" ? "Auto-detect" : languageByCode(value).name;
-}
-
 export type SearchHit = { readonly option: LanguageOption; readonly rank: "best" | "contains" };
 
 /** Names, native names and codes (from two letters) that start with the text come first; those that only contain it follow. */
