@@ -1,6 +1,7 @@
 import { AssignmentError, ProviderError, isLateCompletion, isTerminalFailure, providerFailureKind, providerSchemaFields, safeErrorCode } from "./errors.js";
 import type { TranscriptionAssignment } from "./assignment-types.js";
 import { normalizeTranscriptChunk, serializeTranscript } from "./normalize.js";
+import { errorReason } from "./obs/kernel.js";
 import { isReasonWord } from "./provider-failure.js";
 import { loggerOf, reportRetry } from "./queue.js";
 import { relayEvent, relayFields } from "./relay.js";
@@ -29,7 +30,7 @@ export function transcriptionQueue(context: DispatcherContext, dependencies: Dis
 async function processAssignment(assignment: TranscriptionAssignment, journey: JourneyContext, context: DispatcherContext, dependencies: DispatcherDependencies, circuit: InvocationCircuit, now: () => number): Promise<"completed" | "failed"> {
   const logger = loggerOf(dependencies);
   const unconverted: ProviderScriptUnconverted[] = [];
-  try {
+  const work = async () => {
     await dependencies.control.heartbeat({ assignment, context: journey });
     const { audio, manifest } = await fetchInputs(assignment, dependencies);
     const transcription = await transcribeWithRetry({
@@ -73,15 +74,27 @@ async function processAssignment(assignment: TranscriptionAssignment, journey: J
     await dependencies.control.complete({ ...completionInput(assignment, stored, transcription.result), context: journey });
     logger.info("dispatcher_completed", { provider: transcription.result.provider, attempts: transcription.providerAttempts });
     for (const report of unconverted) await relayEvent(dependencies.control, logger, assignment.jobId, "provider_script_unconverted", { ...report }, journey);
-    return "completed";
-  } catch (error) {
+    return "completed" as const;
+  };
+  const observed =
+    dependencies.obs === undefined
+      ? work()
+      : dependencies.obs.op("transcript.chunk", trailFields(assignment, journey), work, {
+          classify: (error) => (isLateCompletion(error) ? { outcome: "expected", code: "transcript.late_completion" } : { outcome: "error", code: errorReason(safeErrorCode(error)) }),
+        });
+  return observed.catch(async (error) => {
     if (isLateCompletion(error)) {
       logger.warn("dispatcher_late_or_duplicate_completion_rejected");
-      return "failed";
+      return "failed" as const;
     }
     await reportAssignmentFailure(error, assignment, journey, dependencies.control, logger);
-    return "failed";
-  }
+    return "failed" as const;
+  });
+}
+
+/** The trail the kernel stamps on a chunk op: the ids the assignment already knows. */
+function trailFields(assignment: TranscriptionAssignment, journey: JourneyContext): Record<string, string | number> {
+  return { job_id: assignment.jobId, tenant_id: assignment.tenantId, episode_id: assignment.episodeId, attempt: assignment.attempt, journey_id: journey.journeyId };
 }
 
 function measuredAudioMs(assignment: TranscriptionAssignment): number {
