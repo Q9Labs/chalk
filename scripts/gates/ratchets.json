@@ -124,7 +124,7 @@
     "apps/api/internal/recordingdecode/writer.go": 713,
     "apps/api/internal/recordingobjects/service.go": 379,
     "apps/api/internal/recordingpipeline/service.go": 311,
-    "apps/api/internal/recordingpipeline/types.go": 452,
+    "apps/api/internal/recordingpipeline/types.go": 451,
     "apps/api/internal/recordingpresentation/builder.go": 1334,
     "apps/api/internal/recordingpresentation/types.go": 301,
     "apps/api/internal/recordingpresentation/validation.go": 514,
