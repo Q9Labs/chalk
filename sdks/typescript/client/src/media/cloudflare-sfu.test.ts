@@ -1537,8 +1537,8 @@ it.each([503, 500])("retries a 5xx local microphone publish until the microphone
   let coordinator: V1LiveTargetCoordinator | null = null;
   let localPublishPosts = 0;
   const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input, init) => {
-    if (String(input).endsWith("/tracks") && init?.method === "POST") {
-      const body = JSON.parse(String(init.body)) as { tracks?: readonly CloudflareSFUTrackRequest[] };
+    const body = JSON.parse(String(init?.body ?? "{}")) as { op?: string; tracks?: readonly CloudflareSFUTrackRequest[] };
+    if (String(input).endsWith("/signal") && body.op === "tracks") {
       const localTracks = (body.tracks ?? []).filter((track) => track.location === "local" && track.source === "microphone");
       if (localTracks.length > 0 && ++localPublishPosts === 1) {
         return new Response(JSON.stringify({ error: { code: "media.unavailable", message: "Media plane is unavailable" } }), {
@@ -1557,7 +1557,7 @@ it.each([503, 500])("retries a 5xx local microphone publish until the microphone
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }
-    if (String(input).endsWith("/publications")) {
+    if (String(input).endsWith("/signal") && body.op === "publications") {
       return new Response(JSON.stringify({ incarnation: 1, sequence: 1, publications: [] }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -3111,13 +3111,14 @@ describe("Cloudflare SFU HTTP signaling", () => {
     const authoritativePublicationId = versionedPublicationID("connection-1", "0", "camera-track");
     const credentials = ["token-1", "token-2", "token-3", "token-4"];
     const credential = vi.fn(async () => credentials.shift() ?? "unexpected");
-    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
-      const path = String(input);
-      const body = path.endsWith("/publications")
-        ? { incarnation: 1, sequence: 2, publications: [{ participant_session_id: "participant-2", source: "camera", publication_id: "provider-connection|camera-track" }] }
-        : path.endsWith("/tracks")
-          ? { sessionDescription: { type: "answer", sdp: "provider-answer" }, tracks: [{ location: "local", mid: "0", trackName: "camera-track", source: "camera", publication_id: authoritativePublicationId }] }
-          : {};
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_input, init) => {
+      const { op } = JSON.parse(String(init?.body));
+      const body =
+        op === "publications"
+          ? { incarnation: 1, sequence: 2, publications: [{ participant_session_id: "participant-2", source: "camera", publication_id: "provider-connection|camera-track" }] }
+          : op === "tracks"
+            ? { sessionDescription: { type: "answer", sdp: "provider-answer" }, tracks: [{ location: "local", mid: "0", trackName: "camera-track", source: "camera", publication_id: authoritativePublicationId }] }
+            : {};
       return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     });
     const transport = createCloudflareSFUHTTPTransport({
@@ -3144,12 +3145,8 @@ describe("Cloudflare SFU HTTP signaling", () => {
     });
     expect(credential).toHaveBeenCalledTimes(4);
     expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("Authorization"))).toEqual(["Bearer token-1", "Bearer token-2", "Bearer token-3", "Bearer token-4"]);
-    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
-      "http://localhost:8080/v1/tenants/tenant-1/spaces/space-1/episodes/episode-1/participants/participant-1/media/sfu/tracks",
-      "http://localhost:8080/v1/tenants/tenant-1/spaces/space-1/episodes/episode-1/participants/participant-1/media/sfu/tracks/close",
-      "http://localhost:8080/v1/tenants/tenant-1/spaces/space-1/episodes/episode-1/participants/participant-1/media/sfu/renegotiate",
-      "http://localhost:8080/v1/tenants/tenant-1/spaces/space-1/episodes/episode-1/participants/participant-1/media/sfu/publications",
-    ]);
+    expect(new Set(fetch.mock.calls.map(([url]) => String(url)))).toEqual(new Set(["http://localhost:8080/v1/tenants/tenant-1/spaces/space-1/episodes/episode-1/participants/participant-1/media/sfu/signal"]));
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).op)).toEqual(["tracks", "tracks_close", "renegotiate", "publications"]);
     expect(String(fetch.mock.calls[1]?.[1]?.body)).toContain(`"publication_id":"${authoritativePublicationId}"`);
     expect(String(fetch.mock.calls[1]?.[1]?.body)).toContain(`"force":true`);
     expect(String(fetch.mock.calls[0]?.[1]?.body)).not.toContain("app_secret");
@@ -3163,26 +3160,25 @@ describe("Cloudflare SFU HTTP signaling", () => {
     await transport.listPublications();
     expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe("Bearer legacy-token");
   });
-  it("opts into partial replies without changing the strict legacy request body", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(JSON.stringify({ tracks: [] }), { status: 200 }));
+  it("adds optional track fields without changing the signaling URL or headers", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({ tracks: [] }));
     const transport = createCloudflareSFUHTTPTransport({ apiBaseURL: "http://localhost", bearerToken: "media-token", tenantId: "t", spaceId: "r", episodeId: "s", participantId: "p", fetch });
     const input = { connectionId: "connection-1", tracks: [] };
     await transport.addTracks(input);
-    await transport.addTracks({ ...input, allowPartialRemoteTracks: true });
-    expect(String(fetch.mock.calls[0]?.[0])).toMatch(/\/tracks$/);
-    expect(String(fetch.mock.calls[1]?.[0])).toMatch(/\/tracks\?allow_partial_remote_tracks=true$/);
-    expect(fetch.mock.calls[1]?.[1]?.body).toBe(fetch.mock.calls[0]?.[1]?.body);
-  });
-  it("sends replacement diagnostics in an optional query without changing legacy bodies or CORS headers", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => new Response(JSON.stringify({ tracks: [] }), { status: 200 }));
-    const transport = createCloudflareSFUHTTPTransport({ apiBaseURL: "http://localhost", bearerToken: "media-token", tenantId: "t", spaceId: "r", episodeId: "s", participantId: "p", fetch });
-    const input = { connectionId: "connection-2", tracks: [] };
-    await transport.addTracks(input);
     await transport.addTracks({ ...input, replacementCause: "discovery_absent", allowPartialRemoteTracks: true });
-    expect(new URL(String(fetch.mock.calls[1]?.[0])).searchParams.get("replacement_cause")).toBe("discovery_absent");
-    expect(new URL(String(fetch.mock.calls[1]?.[0])).searchParams.get("allow_partial_remote_tracks")).toBe("true");
-    expect(fetch.mock.calls[1]?.[1]?.body).toBe(fetch.mock.calls[0]?.[1]?.body);
-    expect(fetch.mock.calls[1]?.[1]?.headers).toEqual(fetch.mock.calls[0]?.[1]?.headers);
+
+    const [ordinary, partial] = fetch.mock.calls;
+    expect(String(ordinary?.[0])).toMatch(/\/media\/sfu\/signal$/);
+    expect(partial?.[0]).toBe(ordinary?.[0]);
+    expect(partial?.[1]?.headers).toEqual(ordinary?.[1]?.headers);
+    expect(JSON.parse(String(ordinary?.[1]?.body))).toEqual({ op: "tracks", connection_id: "connection-1", tracks: [] });
+    expect(JSON.parse(String(partial?.[1]?.body))).toEqual({
+      op: "tracks",
+      connection_id: "connection-1",
+      tracks: [],
+      replacement_cause: "discovery_absent",
+      allow_partial_remote_tracks: true,
+    });
   });
   it("marks expired provider connections as retryable connection failures", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response("connection expired", { status: 410 }));

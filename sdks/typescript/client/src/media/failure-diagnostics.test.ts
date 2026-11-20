@@ -72,7 +72,7 @@ describe("media failure diagnostics", () => {
       },
     });
     await expect(listSubscriptions(transport)).resolves.toEqual([{ mid: "2", sessionId: "publisher", trackName: "camera", state: "paused", reason: "congestion", revision: 4, requestedRid: "h" }]);
-    expect(requests).toEqual(["https://api.test/v1/tenants/t/spaces/s/episodes/e/participants/p/media/sfu/subscriptions"]);
+    expect(requests).toEqual(["https://api.test/v1/tenants/t/spaces/s/episodes/e/participants/p/media/sfu/signal"]);
   });
   it.each(["NotAllowedError", "NotReadableError", "NotFoundError", "OverconstrainedError", "AbortError", "SecurityError", "InvalidStateError", "OperationError", "NotSupportedError"])("allowlists %s without its private message", (name) => {
     expect(classifyMediaFailure(new DOMException("private device label", name), "local_capture")).toEqual({ media_error_kind: name, media_error_step: "local_capture" });

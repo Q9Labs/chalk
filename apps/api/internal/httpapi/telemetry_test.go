@@ -15,7 +15,6 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/accessgrants"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/ratelimit"
-	"go.opentelemetry.io/otel/baggage"
 )
 
 type subjectVerifier struct{ subject accessgrants.Subject }
@@ -41,8 +40,6 @@ func newTelemetryFixture(t *testing.T) telemetryFixture {
 	verifier := subjectVerifier{subject: subject}
 	limits := RateLimitOptions{Limiter: ratelimit.NewLocalLimiter()}
 	telemetryEndpoint(verifier).Mount(router, limits)
-	connectionReportEndpoint(verifier).Mount(router, limits)
-	callStatsEndpoint(verifier).Mount(router, limits)
 	return telemetryFixture{router: router, logs: logs, path: "/tenants/" + subject.TenantID.String()}
 }
 
@@ -155,59 +152,5 @@ func TestTelemetryBudgetIsInBytesAndRefusalIsLogged(t *testing.T) {
 	rows := f.rows(t, "rate_limit.exhausted")
 	if len(rows) != 1 || rows[0]["policy"] != telemetryBudget.Name {
 		t.Fatalf("rate-limit rows = %v, want one for %s", rows, telemetryBudget.Name)
-	}
-}
-
-// Reports from SDKs that predate telemetry end up as the same rows.
-func TestOldRoutesWriteTelemetryRows(t *testing.T) {
-	f := newTelemetryFixture(t)
-	report := `{"version":1,"trigger":"join_failed","events":[{"event":"space_join_span","elapsed_ms":5,"step":"start_media","outcome":"failed","media_error_kind":"CloudflareSFUError"}]}`
-	if code := f.post("/connection-reports", report).Code; code != http.StatusNoContent {
-		t.Fatalf("connection report status = %d, want 204", code)
-	}
-	stats := `{"version":1,"samples":[{"elapsed_ms":30000,"window_ms":30000,"connection_type":"turn","rtt_ms":80}]}`
-	if code := f.post("/call-stats", stats).Code; code != http.StatusNoContent {
-		t.Fatalf("call stats status = %d, want 204", code)
-	}
-	rows := f.rows(t, "sdk.telemetry")
-	if len(rows) != 2 {
-		t.Fatalf("got %d rows, want 2\n%s", len(rows), f.logs.String())
-	}
-	join, call := rows[0], rows[1]
-	if join["type"] != "space_join_span" || join["outcome"] != "failed" || join["legacy_route"] != "connection-reports" || join["trigger"] != "join_failed" ||
-		join["provider"] != accessgrants.ProviderCloudflareSFU {
-		t.Errorf("join row = %v", join)
-	}
-	if call["type"] != "call_stats" || call["connection_type"] != "turn" || call["window_ms"] != float64(30000) || call["legacy_route"] != "call-stats" {
-		t.Errorf("call stats row = %v", call)
-	}
-	// The session comes from the request's baggage; a value that is not an id must not reach a log row.
-	withSession := func(value string) {
-		member, err := baggage.NewMemberRaw(observability.SessionIDKey, value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		bag, err := baggage.New(member)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request := httptest.NewRequest(http.MethodPost, f.path+"/connection-reports", strings.NewReader(report)).WithContext(baggage.ContextWithBaggage(context.Background(), bag))
-		request.Header.Set("Authorization", "Bearer credential")
-		request.Header.Set("Content-Type", "application/json")
-		f.router.ServeHTTP(httptest.NewRecorder(), request)
-	}
-	withSession(telemetrySession)
-	if !strings.Contains(f.logs.String(), `"client_session_id":"`+telemetrySession+`"`) {
-		t.Fatalf("a valid session id from the baggage is not in the log, so this test proves nothing:\n%s", f.logs.String())
-	}
-	withSession("private@example.test")
-	if strings.Contains(f.logs.String(), "private@example.test") {
-		t.Errorf("a session id that is not an id reached a log row:\n%s", f.logs.String())
-	}
-	if code := f.post("/connection-reports", `{"version":1,"trigger":"private@example.test","events":[]}`).Code; code != http.StatusBadRequest || strings.Contains(f.logs.String(), "private@example.test") {
-		t.Errorf("report with a free-text trigger: status = %d, want 400 and nothing of it in the log", code)
-	}
-	if code := f.post("/connection-reports", `{"version":1,"trigger":"join_failed","events":[{"event":"access_retry","elapsed_ms":5,"receivers_stopped":1}]}`).Code; code != http.StatusBadRequest {
-		t.Errorf("event with a field of another type: status = %d, want 400", code)
 	}
 }
