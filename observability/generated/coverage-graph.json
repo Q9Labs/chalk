@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "7234fba484a8",
+  "schema_ver": "45389e204510",
   "symptoms": [
     {
       "code": "access.connection_lost",
@@ -1817,7 +1817,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_worker_claim.go",
-              "literal": "\"transcript.claim\""
+              "literal": "obs.EventTranscriptClaim"
             }
           ]
         },
@@ -1827,7 +1827,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_worker.go",
-              "literal": "\"transcript.job_complete\""
+              "literal": "obs.EventTranscriptJobComplete"
             }
           ]
         },
@@ -1837,7 +1837,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_worker.go",
-              "literal": "\"transcript.job_retry\""
+              "literal": "obs.EventTranscriptJobRetry"
             }
           ]
         },
@@ -2031,7 +2031,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_worker.go",
-              "literal": "\"transcript.job_retry\""
+              "literal": "obs.EventTranscriptJobRetry"
             }
           ]
         },
@@ -2041,7 +2041,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_finalize.go",
-              "literal": "\"transcript.finalize_retry\""
+              "literal": "obs.EventTranscriptFinalizeRetry"
             }
           ]
         },
@@ -2526,7 +2526,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_worker_claim.go",
-              "literal": "\"transcript.claim\""
+              "literal": "obs.EventTranscriptClaim"
             }
           ]
         },
@@ -2536,7 +2536,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_finalize.go",
-              "literal": "\"transcript.finalize_claim\""
+              "literal": "obs.EventTranscriptFinalizeClaim"
             }
           ]
         }
@@ -2698,7 +2698,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/episode_talk_time.go",
-              "literal": "\"transcript.talk_time_served\""
+              "literal": "obs.EventTranscriptTalkTimeServed"
             }
           ]
         },
@@ -2821,11 +2821,11 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_document.go",
-              "literal": "\"transcript.document_read\""
+              "literal": "obs.EventTranscriptDocumentRead"
             },
             {
               "path": "apps/api/internal/talktime/service.go",
-              "literal": "\"transcript.document_read\""
+              "literal": "obs.EventTranscriptDocumentRead"
             }
           ]
         }
@@ -2919,7 +2919,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/adapters/aws/lambdawaker/waker.go",
-              "literal": "\"transcript.wake\""
+              "literal": "obs.EventTranscriptWake"
             }
           ]
         },
@@ -2929,7 +2929,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_worker_claim.go",
-              "literal": "\"transcript.claim\""
+              "literal": "obs.EventTranscriptClaim"
             }
           ]
         },
@@ -2939,7 +2939,7 @@
           "emit_sites": [
             {
               "path": "apps/api/internal/httpapi/transcription_finalize.go",
-              "literal": "\"transcript.finalize_claim\""
+              "literal": "obs.EventTranscriptFinalizeClaim"
             }
           ]
         },
