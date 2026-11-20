@@ -387,8 +387,7 @@
     "packages/whiteboard/src/react/board/Board.tsx": [49, 28, 21],
     "packages/whiteboard/src/embedded/controller.ts": [44, 38],
     "scripts/recorder/analyze-media.mjs": [54],
-    "packages/whiteboard/src/react/board/BoardCursors.tsx": [28],
-    "sdks/typescript/client/src/media/cloudflare-sfu.test.ts": [22]
+    "packages/whiteboard/src/react/board/BoardCursors.tsx": [28]
   },
   "dead-code": {
     "apps/api/internal/adapters/pion/peer.go NewPeerConnection": true,
