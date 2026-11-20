@@ -545,6 +545,14 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           }
           span.end({ state: model.state, epoch: model.epoch, outcome: "failed", code: failure.code });
           const retry = !retried && failure.code === "invalid_access" && !sfuAccessRejected(failure.cause);
+          if (retry || failure.code === "episode_ended" || failure.code === "invalid_access") initialJoin?.close();
+          else if (failure.code === "sync_hello_timeout") initialJoin?.fail("sync_timeout");
+          else if (failure.code === "sync_start_failed") initialJoin?.fail("sync_failed");
+          else if (failure.code === "media_start_failed") {
+            const reason = initialJoin?.publishFailure();
+            if (reason) initialJoin?.fail(reason);
+            else initialJoin?.close();
+          } else initialJoin?.close();
           if (!retry) yield* recordFailure(failure);
           model.admissionCleanupConfirmed = yield* cancelPendingAdmission();
           yield* stopPorts();
