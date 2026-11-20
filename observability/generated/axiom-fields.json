@@ -1,11 +1,11 @@
 {
   "doc": "Generated: the Axiom field schema per dataset and its budget. Envelope fields are in every dataset.",
-  "schema_ver": "5cad4b67ffe6",
+  "schema_ver": "ad3e473a72a4",
   "datasets": [
     {
       "dataset": "lifecycle",
       "budget": 256,
-      "used": 63,
+      "used": 64,
       "fields": [
         {
           "name": "admission_request_id",
@@ -121,6 +121,10 @@
         },
         {
           "name": "job_id",
+          "type": "string"
+        },
+        {
+          "name": "join_attempt_id",
           "type": "string"
         },
         {

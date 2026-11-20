@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "5cad4b67ffe6",
+  "schema_ver": "ad3e473a72a4",
   "symptoms": [
     {
       "code": "access.connection_lost",
@@ -233,7 +233,7 @@
             {
               "event": "join.initial_signal",
               "source": "client",
-              "fields": ["join_signal", "op_id"]
+              "fields": ["join_signal", "join_attempt_id"]
             }
           ]
         }
@@ -241,7 +241,7 @@
       "events": [
         {
           "name": "join.initial_signal",
-          "fields": ["join_signal"],
+          "fields": ["join_signal", "join_attempt_id"],
           "emit_sites": [
             {
               "path": "sdks/typescript/client/src/media/initial-join.ts",
