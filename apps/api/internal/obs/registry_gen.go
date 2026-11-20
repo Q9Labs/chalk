@@ -3,7 +3,7 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "0d707d23a935"
+const SchemaVer = "7234fba484a8"
 
 // Event names.
 const (
