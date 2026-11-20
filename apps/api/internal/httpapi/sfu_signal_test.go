@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -160,16 +161,14 @@ func signalRouter(t *testing.T, plane signalPlane, registry signalRegistry, limi
 		})
 	})
 	router.Route("/v1", func(v1 chi.Router) {
-		for _, endpoint := range sfuSignalingEndpoints(signalSpaces{}, signalEpisodes{}, signalTenants{}, signalResolver{service: &service}, registry) {
-			endpoint.Mount(v1, RateLimitOptions{Limiter: limiter, Now: time.Now})
-		}
+		sfuSignalEndpoint(signalSpaces{}, signalEpisodes{}, signalTenants{}, signalResolver{service: &service}, registry).Mount(v1, RateLimitOptions{Limiter: limiter, Now: time.Now})
 	})
 	return router
 }
 
-func signalPath(suffix string) string {
+func signalPath() string {
 	subject := signalSubject(nil)
-	return fmt.Sprintf("/v1/tenants/%s/spaces/%s/episodes/%s/participants/%s/media/sfu/%s", subject.TenantID, subject.SpaceID, subject.EpisodeID, subject.ParticipantID, suffix)
+	return fmt.Sprintf("/v1/tenants/%s/spaces/%s/episodes/%s/participants/%s/media/sfu/signal", subject.TenantID, subject.SpaceID, subject.EpisodeID, subject.ParticipantID)
 }
 
 type signalOutcome struct {
@@ -178,102 +177,89 @@ type signalOutcome struct {
 	policies []string
 }
 
-func callSignal(t *testing.T, plane signalPlane, registry signalRegistry, exhaustAfter int, method, path, body string) signalOutcome {
+func callSignal(t *testing.T, plane signalPlane, registry signalRegistry, exhaustAfter int, body string) signalOutcome {
 	t.Helper()
 	limiter := &signalLimiter{exhaustAfter: exhaustAfter}
-	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request := httptest.NewRequest(http.MethodPost, signalPath(), strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
 	signalRouter(t, plane, registry, limiter).ServeHTTP(recorder, request)
 	return signalOutcome{status: recorder.Code, body: strings.TrimSpace(recorder.Body.String()), policies: limiter.policies}
 }
 
-// signalCase is one operation seen through its per-operation route and through the unified route.
 type signalCase struct {
 	name    string
-	method  string
-	suffix  string
-	legacy  string
 	unified string
 }
 
+const renegotiateSignal = `{"op":"renegotiate","connection_id":"connection-123","session_description":{"sdp":"answer-sdp","type":"answer"}}`
+
 var signalCases = []signalCase{
-	{"publications", http.MethodGet, "publications", ``, `{"op":"publications"}`},
-	{"subscriptions", http.MethodGet, "subscriptions", ``, `{"op":"subscriptions"}`},
+	{"publications", `{"op":"publications"}`},
+	{"subscriptions", `{"op":"subscriptions"}`},
 	{
-		"tracks", http.MethodPost, "tracks?allow_partial_remote_tracks=true&replacement_cause=ice_failed",
-		`{"connection_id":"connection-123","session_description":{"sdp":"offer-sdp","type":"offer"},"tracks":[{"location":"local","mid":"0","trackName":"camera","source":"camera"}]}`,
+		"tracks",
 		`{"op":"tracks","allow_partial_remote_tracks":true,"replacement_cause":"ice_failed","connection_id":"connection-123","session_description":{"sdp":"offer-sdp","type":"offer"},"tracks":[{"location":"local","mid":"0","trackName":"camera","source":"camera"}]}`,
 	},
 	{
-		"tracks_pull_published", http.MethodPost, "tracks?allow_partial_remote_tracks=true",
-		`{"connection_id":"connection-123","tracks":[],"pull_published_audio":true}`,
+		"tracks_pull_published",
 		`{"op":"tracks","allow_partial_remote_tracks":true,"connection_id":"connection-123","tracks":[],"pull_published_audio":true}`,
 	},
 	{
-		"tracks_close", http.MethodPut, "tracks/close",
-		`{"connection_id":"connection-123","session_description":{"sdp":"offer-sdp","type":"offer"},"tracks":[{"mid":"0","source":"camera","publication_id":"publication-1"}],"force":true}`,
+		"tracks_close",
 		`{"op":"tracks_close","connection_id":"connection-123","session_description":{"sdp":"offer-sdp","type":"offer"},"close_tracks":[{"mid":"0","source":"camera","publication_id":"publication-1"}],"force":true}`,
 	},
 	{
-		"tracks_update", http.MethodPut, "tracks/update",
-		`{"connection_id":"connection-123","tracks":[{"location":"remote","mid":"3","trackName":"video","sessionId":"session-2","paused":true}]}`,
+		"tracks_update",
 		`{"op":"tracks_update","connection_id":"connection-123","tracks":[{"location":"remote","mid":"3","trackName":"video","sessionId":"session-2","paused":true}]}`,
 	},
 	{
-		"renegotiate", http.MethodPost, "renegotiate",
-		`{"connection_id":"connection-123","session_description":{"sdp":"answer-sdp","type":"answer"}}`,
-		`{"op":"renegotiate","connection_id":"connection-123","session_description":{"sdp":"answer-sdp","type":"answer"}}`,
+		"renegotiate",
+		renegotiateSignal,
 	},
-}
-
-// Every operation answers through the unified route exactly as through its own
-// route: the same status, body and quota, whether it succeeds, fails in the
-// media plane or the publication registry, or finds its quota spent.
-func TestSFUSignalMatchesPerOperationRoutes(t *testing.T) {
-	scenarios := []struct {
-		name         string
-		plane        signalPlane
-		registry     signalRegistry
-		exhaustAfter int
-	}{
-		{"success", signalPlane{}, signalRegistry{}, 1000},
-		{"media plane unavailable", signalPlane{err: mediaplane.ErrPlaneUnavailable}, signalRegistry{}, 1000},
-		{"connection not found", signalPlane{err: mediaplane.ErrConnectionNotFound}, signalRegistry{}, 1000},
-		{"invalid signal request", signalPlane{err: mediaplane.ErrInvalidSignalRequest}, signalRegistry{}, 1000},
-		{"registry unavailable", signalPlane{}, signalRegistry{err: mediapublications.ErrUnavailable}, 1000},
-		{"quota spent", signalPlane{}, signalRegistry{}, 0},
-	}
-	for _, scenario := range scenarios {
-		for _, operation := range signalCases {
-			t.Run(scenario.name+"/"+operation.name, func(t *testing.T) {
-				legacy := callSignal(t, scenario.plane, scenario.registry, scenario.exhaustAfter, operation.method, signalPath(operation.suffix), operation.legacy)
-				unified := callSignal(t, scenario.plane, scenario.registry, scenario.exhaustAfter, http.MethodPost, signalPath("signal"), operation.unified)
-				if scenario.name == "success" && legacy.status != http.StatusOK {
-					t.Fatalf("per-operation route answered %d %s, want a success to compare against", legacy.status, legacy.body)
-				}
-				if legacy.status != unified.status || legacy.body != unified.body {
-					t.Errorf("unified route answered %d %s, per-operation route %d %s", unified.status, unified.body, legacy.status, legacy.body)
-				}
-				if strings.Join(legacy.policies, ",") != strings.Join(unified.policies, ",") {
-					t.Errorf("unified route charged %v, per-operation route %v", unified.policies, legacy.policies)
-				}
-			})
-		}
-	}
 }
 
 // The writes charge the authenticated write quota and the two reads charge none.
 func TestSFUSignalChargesEachOperationItsOwnQuota(t *testing.T) {
 	for _, operation := range signalCases {
-		outcome := callSignal(t, signalPlane{}, signalRegistry{}, 1000, http.MethodPost, signalPath("signal"), operation.unified)
+		outcome := callSignal(t, signalPlane{}, signalRegistry{}, 1000, operation.unified)
 		var want []string
 		if operation.name != "publications" && operation.name != "subscriptions" {
 			want = []string{ratelimit.PolicyNameAuthenticatedWrite}
 		}
-		if strings.Join(outcome.policies, ",") != strings.Join(want, ",") {
+		if !slices.Equal(outcome.policies, want) {
 			t.Errorf("%s charged %v, want %v", operation.name, outcome.policies, want)
 		}
+		exhausted := callSignal(t, signalPlane{}, signalRegistry{}, 0, operation.unified)
+		wantStatus := http.StatusOK
+		if len(want) != 0 {
+			wantStatus = http.StatusTooManyRequests
+		}
+		if exhausted.status != wantStatus {
+			t.Errorf("%s with no quota answered %d %s, want %d", operation.name, exhausted.status, exhausted.body, wantStatus)
+		}
+	}
+}
+
+func TestSFUSignalReportsBackendErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		plane    signalPlane
+		registry signalRegistry
+		body     string
+		want     int
+	}{
+		{"media plane unavailable", signalPlane{err: mediaplane.ErrPlaneUnavailable}, signalRegistry{}, renegotiateSignal, http.StatusServiceUnavailable},
+		{"connection not found", signalPlane{err: mediaplane.ErrConnectionNotFound}, signalRegistry{}, renegotiateSignal, http.StatusNotFound},
+		{"invalid signal request", signalPlane{err: mediaplane.ErrInvalidSignalRequest}, signalRegistry{}, renegotiateSignal, http.StatusBadRequest},
+		{"registry unavailable", signalPlane{}, signalRegistry{err: mediapublications.ErrUnavailable}, `{"op":"publications"}`, http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outcome := callSignal(t, tc.plane, tc.registry, 1000, tc.body)
+			if outcome.status != tc.want {
+				t.Errorf("signal route answered %d %s, want %d", outcome.status, outcome.body, tc.want)
+			}
+		})
 	}
 }
 
@@ -283,7 +269,7 @@ func TestSFUSignalRefusesAnUnknownOperationOrField(t *testing.T) {
 		"unknown op":    `{"op":"teleport"}`,
 		"unknown field": `{"op":"publications","extra":true}`,
 	} {
-		outcome := callSignal(t, signalPlane{}, signalRegistry{}, 1000, http.MethodPost, signalPath("signal"), body)
+		outcome := callSignal(t, signalPlane{}, signalRegistry{}, 1000, body)
 		if outcome.status != http.StatusBadRequest {
 			t.Errorf("%s answered %d %s, want 400", name, outcome.status, outcome.body)
 		}
@@ -301,9 +287,12 @@ func TestSFUSignalContractAdmitsEveryOperationBody(t *testing.T) {
 		if err := strict(operation.unified, &sfuSignalRequest{}); err != nil {
 			t.Errorf("%s request: %v", operation.name, err)
 		}
-		legacy := callSignal(t, signalPlane{}, signalRegistry{}, 1000, operation.method, signalPath(operation.suffix), operation.legacy)
-		if err := strict(legacy.body, &sfuSignalResponse{}); err != nil {
-			t.Errorf("%s response %s: %v", operation.name, legacy.body, err)
+		response := callSignal(t, signalPlane{}, signalRegistry{}, 1000, operation.unified)
+		if response.status != http.StatusOK {
+			t.Fatalf("%s answered %d %s, want 200", operation.name, response.status, response.body)
+		}
+		if err := strict(response.body, &sfuSignalResponse{}); err != nil {
+			t.Errorf("%s response %s: %v", operation.name, response.body, err)
 		}
 	}
 }
@@ -322,7 +311,7 @@ func TestTenantOriginPreflightCachesForTenMinutesAndStillRefusesOtherOrigins(t *
 		w.WriteHeader(http.StatusOK)
 	}))
 	preflight := func(origin string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodOptions, signalPath("signal"), nil)
+		request := httptest.NewRequest(http.MethodOptions, signalPath(), nil)
 		request.Header.Set("Origin", origin)
 		request.Header.Set("Access-Control-Request-Method", http.MethodPost)
 		recorder := httptest.NewRecorder()
@@ -349,7 +338,7 @@ func TestSignalPostFromOriginRemovedAfterPreflightGetsNoAllowHeaders(t *testing.
 		w.WriteHeader(http.StatusOK)
 	}))
 	post := func() *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPost, signalPath("signal"), strings.NewReader(`{"op":"publications"}`))
+		request := httptest.NewRequest(http.MethodPost, signalPath(), strings.NewReader(`{"op":"publications"}`))
 		request.Header.Set("Origin", "https://customer.example")
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
@@ -384,12 +373,7 @@ func (a signalAuthorizer) AuthorizeActiveParticipant(context.Context, accessgran
 	return a.active, a.err
 }
 
-// The unified route sits behind the same participant credential and active
-// participant checks as the per-operation routes, so every refusal is the same
-// on both: no credential, a rejected one, a subject for another participant,
-// Episode or connection, a stale generation, an inactive participant, and a
-// verifier or authorizer that fails.
-func TestSFUSignalRefusesTheSameCredentialsAsPerOperationRoutes(t *testing.T) {
+func TestSFUSignalChecksParticipantCredentials(t *testing.T) {
 	foreign := func(change func(*accessgrants.Subject)) accessgrants.Subject {
 		subject := signalSubject(t)
 		change(&subject)
@@ -419,38 +403,28 @@ func TestSFUSignalRefusesTheSameCredentialsAsPerOperationRoutes(t *testing.T) {
 	for _, c := range cases {
 		for _, operation := range signalCases {
 			t.Run(c.name+"/"+operation.name, func(t *testing.T) {
-				call := func(method, path, body string) (int, string) {
-					service := mediaplane.NewServiceForProvider(mediaplane.ProviderChalkSFU, signalPlane{})
-					router := chi.NewRouter()
-					router.Route("/v1", func(v1 chi.Router) {
-						v1.Group(func(r chi.Router) {
-							r.Use(requireParticipantMedia(c.verifier, c.authorizer))
-							for _, endpoint := range sfuSignalingEndpoints(signalSpaces{}, signalEpisodes{}, signalTenants{}, signalResolver{service: &service}, signalRegistry{}) {
-								endpoint.Mount(r, RateLimitOptions{Limiter: &signalLimiter{exhaustAfter: 1000}, Now: time.Now})
-							}
-						})
+				service := mediaplane.NewServiceForProvider(mediaplane.ProviderChalkSFU, signalPlane{})
+				router := chi.NewRouter()
+				router.Route("/v1", func(v1 chi.Router) {
+					v1.Group(func(r chi.Router) {
+						r.Use(requireParticipantMedia(c.verifier, c.authorizer))
+						sfuSignalEndpoint(signalSpaces{}, signalEpisodes{}, signalTenants{}, signalResolver{service: &service}, signalRegistry{}).Mount(r, RateLimitOptions{Limiter: &signalLimiter{exhaustAfter: 1000}, Now: time.Now})
 					})
-					request := httptest.NewRequest(method, path, strings.NewReader(body))
-					request.Header.Set("Content-Type", "application/json")
-					if c.header != "" {
-						request.Header.Set("Authorization", c.header)
-					}
-					recorder := httptest.NewRecorder()
-					router.ServeHTTP(recorder, request)
-					return recorder.Code, strings.TrimSpace(recorder.Body.String())
+				})
+				request := httptest.NewRequest(http.MethodPost, signalPath(), strings.NewReader(operation.unified))
+				request.Header.Set("Content-Type", "application/json")
+				if c.header != "" {
+					request.Header.Set("Authorization", c.header)
 				}
-				legacyStatus, legacyBody := call(operation.method, signalPath(operation.suffix), operation.legacy)
-				unifiedStatus, unifiedBody := call(http.MethodPost, signalPath("signal"), operation.unified)
+				recorder := httptest.NewRecorder()
+				router.ServeHTTP(recorder, request)
 				want := c.want
 				// The two reads name no connection in their request, so a credential for another connection still reads.
 				if c.name == "another connection" && (operation.name == "publications" || operation.name == "subscriptions") {
 					want = http.StatusOK
 				}
-				if legacyStatus != want {
-					t.Fatalf("per-operation route answered %d %s, want %d", legacyStatus, legacyBody, want)
-				}
-				if unifiedStatus != legacyStatus || unifiedBody != legacyBody {
-					t.Errorf("unified route answered %d %s, per-operation route %d %s", unifiedStatus, unifiedBody, legacyStatus, legacyBody)
+				if recorder.Code != want {
+					t.Errorf("signal route answered %d %s, want %d", recorder.Code, recorder.Body, want)
 				}
 			})
 		}

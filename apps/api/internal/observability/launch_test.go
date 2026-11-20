@@ -46,13 +46,13 @@ func TestParticipantMediaRejectionNamesItsRoute(t *testing.T) {
 	instrumented := InstrumentParticipantMediaVerifier(verifier, NewLaunchTelemetry(slog.New(slog.NewTextHandler(io.Discard, nil))))
 
 	router := chi.NewRouter()
-	router.Post("/v1/tenants/{tenant_id}/connection-reports", func(w http.ResponseWriter, r *http.Request) {
+	router.Post("/v1/tenants/{tenant_id}/telemetry", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := instrumented.Verify(r.Context(), fixtureCredential()); err == nil {
 			t.Error("fixture credential was accepted")
 		}
 		w.WriteHeader(http.StatusUnauthorized)
 	})
-	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/tenants/tenant-1/connection-reports", nil))
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/tenants/tenant-1/telemetry", nil))
 	if _, err := instrumented.Verify(ctx, fixtureCredential()); err == nil {
 		t.Fatal("fixture credential was accepted outside a route")
 	}
@@ -79,8 +79,8 @@ func TestParticipantMediaRejectionNamesItsRoute(t *testing.T) {
 		}
 	}
 	want := map[string]int64{
-		"rejected invalid_header /v1/tenants/{tenant_id}/connection-reports": 1,
-		"rejected invalid_header unmatched":                                  1,
+		"rejected invalid_header /v1/tenants/{tenant_id}/telemetry": 1,
+		"rejected invalid_header unmatched":                         1,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("points = %v, want %v", got, want)
