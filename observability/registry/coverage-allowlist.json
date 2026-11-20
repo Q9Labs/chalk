@@ -44,38 +44,6 @@
     {
       "code": "page.crashed",
       "slice": 9
-    },
-    {
-      "code": "transcript.failed",
-      "slice": 11
-    },
-    {
-      "code": "transcript.unreadable",
-      "slice": 11
-    },
-    {
-      "code": "transcript.attempt_lost",
-      "slice": 11
-    },
-    {
-      "code": "transcript.stuck",
-      "slice": 11
-    },
-    {
-      "code": "transcript.late",
-      "slice": 11
-    },
-    {
-      "code": "transcript.speech_dropped",
-      "slice": 11
-    },
-    {
-      "code": "transcript.talk_time_stuck",
-      "slice": 11
-    },
-    {
-      "code": "transcript.wake_lost",
-      "slice": 11
     }
   ]
 }
