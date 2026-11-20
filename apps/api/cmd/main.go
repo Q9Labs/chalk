@@ -10,7 +10,9 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	postgressqlc "github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/config"
+	"github.com/q9labs/chalk/apps/api/internal/obs"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func main() {
@@ -38,6 +40,30 @@ func run() error {
 	diagnostics := newDiagnostics(cfg)
 	logger := diagnostics.Logger()
 	slog.SetDefault(logger)
+	obsEnv := cfg.Observability.Environment
+	switch obsEnv {
+	case "local", "test", "nightly", "staging", "production":
+	default:
+		obsEnv = "local"
+	}
+	obs.Configure(obs.Config{
+		Mode:       obs.ModeAuto,
+		Module:     "api",
+		Env:        obsEnv,
+		Platform:   "server",
+		ReleaseSHA: cfg.Observability.Version,
+		Logger:     logger,
+		Trail: func(ctx context.Context) []slog.Attr {
+			var attrs []slog.Attr
+			if journeyID, ok := observability.JourneyIDFromContext(ctx); ok {
+				attrs = append(attrs, slog.String(obs.FieldJourneyID, journeyID.String()))
+			}
+			if spanContext := trace.SpanContextFromContext(ctx); spanContext.IsValid() {
+				attrs = append(attrs, slog.String(obs.FieldTraceID, spanContext.TraceID().String()), slog.String(obs.FieldSpanID, spanContext.SpanID().String()))
+			}
+			return attrs
+		},
+	})
 	launchTelemetry := observability.NewLaunchTelemetry(logger)
 	logStartup(logger, cfg)
 

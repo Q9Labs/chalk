@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/q9labs/chalk/apps/api/internal/obs"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
@@ -109,6 +111,11 @@ func workerClaimHandler(service TranscriptWorkerService, auth WorkloadAuthorizer
 				return
 			}
 			assignments = append(assignments, assignment)
+			obs.Decision(r.Context(), obs.EventTranscriptClaim, "leased", "",
+				obs.F(obs.FieldJobID, assignment.JobID), obs.F(obs.FieldAttempt, assignment.Attempt))
+		}
+		if len(assignments) == 0 {
+			obs.Decision(r.Context(), obs.EventTranscriptClaim, "none", obs.ReasonTranscriptNoClaimableJob)
 		}
 		writeJSON(w, http.StatusOK, workerClaimResponse{Assignments: assignments})
 	}
@@ -132,7 +139,9 @@ func releaseUnassigned(r *http.Request, service TranscriptWorkerService, claimed
 }
 
 func workerAssignmentFor(ctx context.Context, now time.Time, assignment transcripts.Assignment, chunks ChunkAuthority, manifests ManifestAuthority, results ResultAuthority) (workerAssignment, *claimRefusal) {
+	claimTrail := []slog.Attr{obs.F(obs.FieldJobID, assignment.Job.ID.String()), obs.F(obs.FieldAttempt, assignment.Job.Attempt)}
 	if assignment.Chunk == nil || assignment.Source == nil || assignment.Job.LeaseExpiresAt == nil || assignment.Transcript.SourceManifestKey == nil {
+		obs.Decision(ctx, obs.EventTranscriptClaim, "invalid_assignment", obs.ReasonTranscriptInvalidAssignment, claimTrail...)
 		return workerAssignment{}, &claimRefusal{http.StatusInternalServerError, "internal.error", "Invalid worker assignment"}
 	}
 	unavailable := &claimRefusal{http.StatusServiceUnavailable, "workload.unavailable", "Workload authority unavailable"}
@@ -141,18 +150,22 @@ func workerAssignmentFor(ctx context.Context, now time.Time, assignment transcri
 		urlTTL = transcriptionWorkLeaseDuration
 	}
 	if urlTTL <= 0 {
+		obs.Decision(ctx, obs.EventTranscriptClaim, "lease_stale", obs.ReasonTranscriptLeaseStale, claimTrail...)
 		return workerAssignment{}, &claimRefusal{http.StatusConflict, "lease.stale", "Transcription source authority expired"}
 	}
 	inputURL, err := chunks.CreateChunkGETURL(ctx, ChunkURLInput{JobID: assignment.Job.ID, Attempt: assignment.Job.Attempt, Key: assignment.Chunk.StorageKey, ExpiresIn: urlTTL})
 	if err != nil {
+		obs.Decision(ctx, obs.EventTranscriptClaim, "url_failed", obs.ReasonTranscriptURLFailed, claimTrail...)
 		return workerAssignment{}, unavailable
 	}
 	manifestURL, err := manifests.CreateManifestGETURL(ctx, ManifestURLInput{JobID: assignment.Job.ID, Attempt: assignment.Job.Attempt, Key: *assignment.Transcript.SourceManifestKey, ExpiresIn: urlTTL})
 	if err != nil {
+		obs.Decision(ctx, obs.EventTranscriptClaim, "url_failed", obs.ReasonTranscriptURLFailed, claimTrail...)
 		return workerAssignment{}, unavailable
 	}
 	outputURL, err := results.CreateResultPUTURL(ctx, ResultURLInput{JobID: assignment.Job.ID, Attempt: assignment.Job.Attempt, Key: assignment.Chunk.ResultKey, ContentType: "application/json", MaxBytes: 524288000, ExpiresIn: urlTTL})
 	if err != nil {
+		obs.Decision(ctx, obs.EventTranscriptClaim, "url_failed", obs.ReasonTranscriptURLFailed, claimTrail...)
 		return workerAssignment{}, unavailable
 	}
 	return workerAssignment{
