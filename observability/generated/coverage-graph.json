@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "6aa557f7da96",
+  "schema_ver": "34834834f0ba",
   "symptoms": [
     {
       "code": "access.connection_lost",
@@ -885,7 +885,7 @@
           "fields": ["recording_media_action", "recording_media_outcome"],
           "emit_sites": [
             {
-              "path": "docs/observability.md",
+              "path": "sdks/typescript/client/src/telemetry/operation.ts",
               "literal": "media_result"
             }
           ]

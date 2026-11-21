@@ -32,4 +32,23 @@ describe("the row adapter", () => {
     assert.equal(eventOf({ event: "sdk.telemetry", type: "call_ended", end_reason: "left" }), "client.call_ended");
     assert.equal(eventOf({ event: "sdk.telemetry", type: "call_stats" }), undefined);
   });
+
+  it("reads a legacy emitter's fields through their registry legacy names", () => {
+    const row = {
+      event: "recording.capture_finished",
+      event_id: "0f8fad5b-d9cb-469f-a165-70867728950e",
+      est_server_ms: 1795600000000,
+      job_id: "a1000000-0000-4000-8000-000000000001",
+      outcome: "stopped_without_media",
+      packet_count: 0,
+      track_count: 0,
+    };
+    const { observations, dropped } = observationsFromRows([row]);
+    assert.deepEqual(dropped, []);
+    assert.equal(observations.length, 1);
+    assert.equal(observations[0].fact, "recording.capture_result");
+    assert.equal(observations[0].claim, "stopped_without_media");
+    assert.equal(observations[0].value.capture_packet_count, 0);
+    assert.equal(observations[0].value.capture_track_count, 0);
+  });
 });

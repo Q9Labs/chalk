@@ -16,62 +16,72 @@
       "type": "enum",
       "values": ["connected", "completed", "dropped", "failed", "never_connected", "closed"],
       "sensitivity": null,
-      "doc": "The SFU session's closing outcome, as the node journaled it."
+      "doc": "The SFU session's closing outcome, as the node journaled it.",
+      "legacy_names": ["outcome"]
     },
     {
       "name": "recording_session_cause",
       "type": "string",
       "sensitivity": null,
-      "doc": "The SFU node's own word for why a session closed, such as closed or connection_failed."
+      "doc": "The SFU node's own word for why a session closed, such as closed or connection_failed.",
+      "legacy_names": ["cause"]
     },
     {
       "name": "recording_media_kind",
       "type": "enum",
       "values": ["audio", "video"],
       "sensitivity": null,
-      "doc": "Which medium a publication, ingress or egress row counts."
+      "doc": "Which medium a publication, ingress or egress row counts.",
+      "legacy_names": ["media_kind"]
     },
     {
       "name": "recording_media_source",
       "type": "string",
       "sensitivity": null,
-      "doc": "The published track's source name as the SFU journaled it, such as microphone or screen."
+      "doc": "The published track's source name as the SFU journaled it, such as microphone or screen.",
+      "legacy_names": ["source"]
     },
     {
       "name": "recording_packets",
       "type": "int",
       "sensitivity": null,
-      "doc": "Packets the SFU counted on a session's ingress since it connected."
+      "doc": "Packets the SFU counted on a session's ingress since it connected.",
+      "legacy_names": ["packets"]
     },
     {
       "name": "recording_sent_audio",
       "type": "int",
       "sensitivity": null,
-      "doc": "Audio packets the SFU sent on a session's downlink since it connected."
+      "doc": "Audio packets the SFU sent on a session's downlink since it connected.",
+      "legacy_names": ["sent_audio"]
     },
     {
       "name": "recording_sent_video",
       "type": "int",
       "sensitivity": null,
-      "doc": "Video packets the SFU sent on a session's downlink since it connected."
+      "doc": "Video packets the SFU sent on a session's downlink since it connected.",
+      "legacy_names": ["sent_video"]
     },
     {
       "name": "recording_final",
       "type": "bool",
       "sensitivity": null,
-      "doc": "Whether a journaled SFU or recorder row is the terminal one for its session or attempt."
+      "doc": "Whether a journaled SFU or recorder row is the terminal one for its session or attempt.",
+      "legacy_names": ["final"]
     },
     {
       "name": "capture_packet_count",
       "type": "int",
       "sensitivity": null,
-      "doc": "Media packets a capture attempt counted itself: the recorder's own number, not the SFU's."
+      "doc": "Media packets a capture attempt counted itself: the recorder's own number, not the SFU's.",
+      "legacy_names": ["packet_count"]
     },
     {
       "name": "capture_track_count",
       "type": "int",
       "sensitivity": null,
-      "doc": "Tracks a capture attempt held when it finished."
+      "doc": "Tracks a capture attempt held when it finished.",
+      "legacy_names": ["track_count"]
     },
     {
       "name": "stop_cause",
@@ -85,45 +95,52 @@
       "type": "enum",
       "values": ["stopped", "stopped_without_media", "failed", "stopped_before_claim", "canceled"],
       "sensitivity": null,
-      "doc": "How a capture attempt or its recovered lease ended, from the recorder's summary or the API's recovery line."
+      "doc": "How a capture attempt or its recovered lease ended, from the recorder's summary or the API's recovery line.",
+      "legacy_names": ["outcome", "capture_outcome"]
     },
     {
       "name": "recording_job_state",
       "type": "enum",
       "values": ["pending", "leased", "succeeded", "retryable_failure", "terminal_failure", "cancelled"],
       "sensitivity": null,
-      "doc": "A recording_jobs row's state."
+      "doc": "A recording_jobs row's state.",
+      "legacy_names": ["state"]
     },
     {
       "name": "recording_job_kind",
       "type": "enum",
       "values": ["capture", "render", "transcription"],
       "sensitivity": null,
-      "doc": "Which kind of recording job the row is."
+      "doc": "Which kind of recording job the row is.",
+      "legacy_names": ["kind"]
     },
     {
       "name": "recording_error_code",
       "type": "string",
       "sensitivity": null,
-      "doc": "The bounded error code a job, Recording or Sync recording failure carries, sanitized upstream."
+      "doc": "The bounded error code a job, Recording or Sync recording failure carries, sanitized upstream.",
+      "legacy_names": ["error_code", "reason"]
     },
     {
       "name": "recording_error_detail",
       "type": "string",
       "sensitivity": null,
-      "doc": "The bounded diagnostic detail a failed attempt logged, already sanitized upstream."
+      "doc": "The bounded diagnostic detail a failed attempt logged, already sanitized upstream.",
+      "legacy_names": ["error_detail"]
     },
     {
       "name": "recording_attempt_count",
       "type": "int",
       "sensitivity": null,
-      "doc": "Attempts a recording job has spent."
+      "doc": "Attempts a recording job has spent.",
+      "legacy_names": ["attempt_count"]
     },
     {
       "name": "recording_attempt_limit",
       "type": "int",
       "sensitivity": null,
-      "doc": "The most attempts a recording job may spend."
+      "doc": "The most attempts a recording job may spend.",
+      "legacy_names": ["attempt_limit"]
     },
     {
       "name": "recording_attempt",
@@ -420,7 +437,8 @@
       "name": "recording_stage",
       "type": "string",
       "sensitivity": null,
-      "doc": "The render stage a stage op measured, such as download_capture or upload."
+      "doc": "The render stage a stage op measured, such as download_capture or upload.",
+      "legacy_names": ["stage"]
     },
     {
       "name": "recording_media_action",
@@ -835,7 +853,7 @@
       },
       "emit_sites": [
         {
-          "path": "docs/observability.md",
+          "path": "sdks/typescript/client/src/telemetry/operation.ts",
           "literal": "media_result"
         }
       ]
