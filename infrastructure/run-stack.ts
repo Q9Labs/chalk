@@ -31,16 +31,16 @@ else if (operation === "table") {
         : operation === "bootstrap"
           ? ["tsx", "releases/bootstrap-renderer.ts", target.stackName, stage.name]
           : operation === "destroy"
-          ? ["tsx", "releases/destroy-stage.ts", target.stackName, stage.name]
-          : operation === "prove"
-            ? ["tsx", "releases/prove-dispatcher.ts", stage.name]
-            : operation === "plan" && target.stackName === "transcription-dispatcher"
-              ? ["tsx", "releases/driver.ts", "plan", stage.name]
-              : operation === "plan" && target.stackName === "document-renderer"
-                ? ["tsx", "releases/renderer-driver.ts", "plan", stage.name]
-                : operation === "drift"
-                ? ["tsx", "platform/drift.ts", entryFile(target), stage.name]
-                : ["alchemy", operation ?? "", "--config", entryFile(target), "--stage", stage.name, "--no-input"];
+            ? ["tsx", "releases/destroy-stage.ts", target.stackName, stage.name]
+            : operation === "prove"
+              ? ["tsx", "releases/prove-dispatcher.ts", stage.name]
+              : operation === "plan" && target.stackName === "transcription-dispatcher"
+                ? ["tsx", "releases/driver.ts", "plan", stage.name]
+                : operation === "plan" && target.stackName === "document-renderer"
+                  ? ["tsx", "releases/renderer-driver.ts", "plan", stage.name]
+                  : operation === "drift"
+                    ? ["tsx", "platform/drift.ts", entryFile(target), stage.name]
+                    : ["alchemy", operation ?? "", "--config", entryFile(target), "--stage", stage.name, "--no-input"];
 }
 if (command) {
   const result = spawnSync("pnpm", ["exec", ...command], { cwd, stdio: "inherit", env: { ...process.env, ...(name === "sfu" || name === "sfu-standby" ? { CHALK_SFU_STACK: name } : {}) } });

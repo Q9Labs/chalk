@@ -474,12 +474,7 @@
     {
       "name": "scorecard",
       "summary": "Measures performance budgets and release evidence.",
-      "paths": [
-        "docs/performance-budget.md",
-        "features/scorecard",
-        "perf",
-        "scripts/prod-proof"
-      ]
+      "paths": ["docs/performance-budget.md", "features/scorecard", "perf", "scripts/prod-proof"]
     },
     {
       "name": "release-and-deploy",
@@ -653,21 +648,12 @@
     {
       "name": "notifications",
       "summary": "Relays PostgreSQL notification signals to Sync subscribers for cross-node fanout.",
-      "paths": [
-        "apps/sync/lib/chalk_sync/fanout",
-        "apps/sync/test/chalk_sync/fanout"
-      ]
+      "paths": ["apps/sync/lib/chalk_sync/fanout", "apps/sync/test/chalk_sync/fanout"]
     },
     {
       "name": "embedding",
       "summary": "Embeds a Space and connects host applications to the Dashboard.",
-      "paths": [
-        "apps/web/src/components/landing/EmbedSection.tsx",
-        "apps/web/src/routes/dashboard.connect.tsx",
-        "sdks/typescript/react-native/src/frame",
-        "sdks/typescript/react/src/components/chalk",
-        "sdks/typescript/react/src/components/chalk-ui"
-      ]
+      "paths": ["apps/web/src/components/landing/EmbedSection.tsx", "apps/web/src/routes/dashboard.connect.tsx", "sdks/typescript/react-native/src/frame", "sdks/typescript/react/src/components/chalk", "sdks/typescript/react/src/components/chalk-ui"]
     },
     {
       "name": "shared",

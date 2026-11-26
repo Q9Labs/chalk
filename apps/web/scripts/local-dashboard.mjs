@@ -89,7 +89,6 @@ export function artifactObjectHeaders(path, file, stored) {
   return headers;
 }
 
-
 const ARTIFACT_ACCESS_KEY = "local-dashboard";
 const ARTIFACT_SECRET = "local-dashboard-storage-not-a-production-secret";
 
@@ -136,7 +135,7 @@ export function artifactSignatureValid(method, url, incoming, now = new Date()) 
   const canonicalHeaders = `${headerNames.map((name) => `${name}:${artifactCanonicalHeader(incoming, name)}\n`).join("")}`;
   const query = [...url.searchParams.entries()]
     .filter(([name]) => name !== "X-Amz-Signature")
-    .sort(([leftName, leftValue], [rightName, rightValue]) => leftName === rightName ? (leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0) : (leftName < rightName ? -1 : 1))
+    .sort(([leftName, leftValue], [rightName, rightValue]) => (leftName === rightName ? (leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0) : leftName < rightName ? -1 : 1))
     .map(([name, value]) => `${awsEncode(name)}=${awsEncode(value)}`)
     .join("&");
   const canonicalRequest = [method, url.pathname, query, canonicalHeaders, headerNames.join(";"), "UNSIGNED-PAYLOAD"].join("\n");
