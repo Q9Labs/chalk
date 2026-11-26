@@ -1,0 +1,1 @@
+test/chalk_sync/presenting/repository_test.exs: one PostgreSQL case file whose tests share a single fixture and helper set; splitting it would copy the fixture into each file, so it stays whole until the presenting test split follow-up lands
