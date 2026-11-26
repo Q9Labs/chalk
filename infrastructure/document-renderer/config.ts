@@ -32,7 +32,7 @@ export const requireInput = (condition: boolean, message: string): void => {
   if (!condition) throw new Error(`document-renderer inputs: ${message}`);
 };
 export const parseInputs = (value: unknown): DocumentRendererInputs => {
-  const decoded = Schema.decodeUnknownSync(inputSchema)(value);
+  const decoded = Schema.decodeUnknownSync(inputSchema)(value, { onExcessProperty: "error" });
   const input = decoded;
   requireInput(/^[a-z0-9-]{8,64}$/.test(input.function_name), "function_name failed validation");
   requireInput(/^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$/.test(input.release_id) && !input.release_id.toLowerCase().includes("latest"), "release_id failed validation");

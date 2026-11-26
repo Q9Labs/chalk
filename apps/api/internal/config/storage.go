@@ -96,7 +96,7 @@ func (cfg *Config) loadStorage() error {
 	if cfg.Capabilities.Presenting {
 		if problems := presentingConfigProblems(cfg.Presenting, cfg.SyncToken, cfg.R2, cfg.RecordingKMS); len(problems) != 0 {
 			message := fmt.Sprintf("presenting is enabled but its configuration is incomplete; missing or invalid: %s", strings.Join(problems, ", "))
-			if cfg.Observability.Environment == "production" || strings.EqualFold(os.Getenv(PresentingEnabled), "true") {
+			if cfg.Observability.Environment == "production" || strings.EqualFold(strings.TrimSpace(os.Getenv(PresentingEnabled)), "true") {
 				return fmt.Errorf("%s", message)
 			}
 			cfg.PresentingConfigError = message
