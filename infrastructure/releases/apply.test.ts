@@ -50,7 +50,7 @@ test("tagged partial Lambda release drift does not block retry or rollback, manu
   assert.equal(blockingDrift("Function", { action: "drifted", resourceType: "Chalk.Lambda.VersionedFunction", attr: partial }, node, true), false);
   const manual = structuredClone(partial);
   manual.configuration.timeout = 31;
-  assert.equal(blockingDrift("Function", { action: "drifted", resourceType: "Chalk.Lambda.VersionedFunction", attr: manual }, node), true);
+  assert.equal(blockingDrift("Function", { action: "drifted", resourceType: "Chalk.Lambda.VersionedFunction", attr: manual }, node, true), true);
   assert.equal(blockingDrift("Function", { action: "missing", resourceType: "Chalk.Lambda.VersionedFunction", attr: partial }, node), true);
   assert.equal(blockingDrift("Function", { action: "skipped", resourceType: "Chalk.Lambda.VersionedFunction" }, { state: { status: "updating", attr: persisted } }), true);
   assert.equal(blockingDrift("Function", { action: "skipped", resourceType: "Chalk.Lambda.VersionedFunction" }, { state: { status: "updating", attr: persisted } }, true), false);
