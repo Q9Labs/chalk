@@ -1,5 +1,6 @@
 -- +goose Up
-SET LOCAL lock_timeout = '5s';
+SET LOCAL lock_timeout = '1s';
+LOCK TABLE episodes, participants IN SHARE ROW EXCLUSIVE MODE;
 
 create table sync_presenting_states (
     tenant_id uuid not null,
@@ -101,7 +102,8 @@ create trigger sync_presenting_participant_left
     for each row execute function sync_presenting_participant_left();
 
 -- +goose Down
-SET LOCAL lock_timeout = '5s';
+SET LOCAL lock_timeout = '1s';
+LOCK TABLE episodes, participants IN ACCESS EXCLUSIVE MODE;
 
 drop trigger sync_presenting_episode_ended on episodes;
 drop trigger sync_presenting_participant_left on participants;
