@@ -197,7 +197,13 @@
       "sdks/typescript/client/src/sync/browser.ts",
       "sdks/typescript/client/src/sync/react-native.ts",
       "sdks/typescript/client/src/sync/v1-client.ts",
-      "apps/transcription-dispatcher/**"
+      "apps/transcription-dispatcher/**",
+      "infrastructure/document-renderer/policy.ts",
+      "infrastructure/transcription-dispatcher/policy.ts",
+      "infrastructure/document-renderer/resources.ts",
+      "infrastructure/transcription-dispatcher/resources.ts",
+      "infrastructure/document-renderer/alchemy.run.ts",
+      "infrastructure/transcription-dispatcher/alchemy.run.ts"
     ]
   },
   "health": {
