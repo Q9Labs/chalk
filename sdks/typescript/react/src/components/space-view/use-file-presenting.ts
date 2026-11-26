@@ -119,9 +119,12 @@ export function useFilePresenting({ client, notify, live, chatOpen, chatEnabled,
   }, [chatOpen, chatEnabled, live, notify, openChat, presentingAvailable, presentChosenFiles]);
 
   const dropTarget = chatOpen && chatEnabled ? "chat" : presentingAvailable ? "present" : chatEnabled ? "chat" : null;
-  const consumeChatDrop = useCallback((key: number) => {
-    setChatDrop((current) => (current?.key === key ? undefined : current));
+  const updateChatDrop = useCallback((key: number, files: readonly ChatUploadFile[]) => {
+    setChatDrop((current) => {
+      if (current?.key !== key) return current;
+      return files.length ? { ...current, files } : undefined;
+    });
   }, []);
 
-  return { presentOpen, setPresentOpen, presentBusy, dropActive, dropTarget, chatDrop, consumeChatDrop, presentInputRef, choosePresentFiles, presentChosenFiles };
+  return { presentOpen, setPresentOpen, presentBusy, dropActive, dropTarget, chatDrop, updateChatDrop, presentInputRef, choosePresentFiles, presentChosenFiles };
 }

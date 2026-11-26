@@ -52,8 +52,8 @@ func TestPresentingStageMigrationLockWaitIsBounded(t *testing.T) {
 	if !strings.Contains(migrateErr.Error(), "lock timeout") {
 		t.Fatalf("the Stage migration failed for a reason other than its lock timeout after %s: %v", elapsed, migrateErr)
 	}
-	if elapsed > 3*time.Second {
-		t.Fatalf("the Stage migration waited %s, beyond its one-second lock timeout plus scheduling slack", elapsed)
+	if elapsed > 1500*time.Millisecond {
+		t.Fatalf("the Stage migration waited %s, beyond its 500-millisecond lock timeout plus scheduling slack", elapsed)
 	}
 
 	var stageTableExists bool
@@ -135,10 +135,10 @@ func TestPresentingStageMigrationReleasesQueuedWritersWithinTimeout(t *testing.T
 		if err != nil {
 			t.Fatalf("the queued Episode writer failed after the migration timeout: %v", err)
 		}
-		if elapsed := time.Since(writerStarted); elapsed > 3*time.Second {
-			t.Fatalf("the queued Episode writer waited %s, beyond the one-second migration timeout plus scheduling slack", elapsed)
+		if elapsed := time.Since(writerStarted); elapsed > 1500*time.Millisecond {
+			t.Fatalf("the queued Episode writer waited %s, beyond the 500-millisecond migration timeout plus scheduling slack", elapsed)
 		}
-	case <-time.After(4 * time.Second):
+	case <-time.After(2 * time.Second):
 		t.Fatal("the queued Episode writer stayed blocked after the migration lock timeout")
 	}
 	if err := blocker.Rollback(); err != nil {

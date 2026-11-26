@@ -90,7 +90,7 @@ it("stages the dropped PDF in the composer when presenting it fails", async () =
   expect(hook()?.chatDrop?.files).toEqual([pdf]);
 });
 
-it("clears a consumed composer drop without clearing a newer one", async () => {
+it("updates a staged composer drop without clearing a newer one", async () => {
   const { hook } = mount(true);
   const pdf = new File([new Uint8Array(8)], "deck.pdf", { type: "application/pdf" });
   const event = new Event("drop", { bubbles: true, cancelable: true });
@@ -104,9 +104,11 @@ it("clears a consumed composer drop without clearing a newer one", async () => {
   const key = hook()?.chatDrop?.key;
   expect(key).toBeDefined();
 
-  act(() => hook()?.consumeChatDrop((key ?? 0) + 1));
+  act(() => hook()?.updateChatDrop((key ?? 0) + 1, []));
   expect(hook()?.chatDrop?.key).toBe(key);
-  act(() => hook()?.consumeChatDrop(key ?? 0));
+  act(() => hook()?.updateChatDrop(key ?? 0, [pdf]));
+  expect(hook()?.chatDrop?.files).toEqual([pdf]);
+  act(() => hook()?.updateChatDrop(key ?? 0, []));
   expect(hook()?.chatDrop).toBeUndefined();
 });
 
@@ -135,17 +137,63 @@ it("stages five files and notices the overflow and an empty file", async () => {
   expect(notices).toContain("Only the first 5 files were staged; 1 file could not be added.");
 });
 
-it("consumes a dropped batch after staging it in the composer", () => {
+it("keeps a staged drop when chat unmounts and remounts until the user removes it", () => {
   const file = new File([new Uint8Array(8)], "notes.txt", { type: "text/plain" }) as ChatUploadFile;
-  let consumedKey = 0;
+  let batch: { readonly key: number; readonly files: readonly ChatUploadFile[] } | undefined = { key: 7, files: [file] };
   const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const render = (open: boolean) =>
+    root.render(
+      open ? (
+        <ChatPanelSurface
+          messages={[]}
+          droppedFiles={batch}
+          onDroppedFilesChange={(key, files) => {
+            batch = files.length ? { key, files } : undefined;
+          }}
+        />
+      ) : null,
+    );
 
-  act(() => {
-    root.render(<ChatPanelSurface messages={[]} droppedFiles={{ key: 7, files: [file] }} onDroppedFilesConsumed={(key) => (consumedKey = key)} />);
-  });
-
-  expect(consumedKey).toBe(7);
+  act(() => render(true));
   expect(document.body.textContent).toContain("notes.txt");
+  act(() => render(false));
+  expect(document.body.textContent).not.toContain("notes.txt");
+  act(() => render(true));
+  expect(document.body.textContent).toContain("notes.txt");
+
+  const remove = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.getAttribute("aria-label") === "Remove notes.txt");
+  expect(remove).toBeDefined();
+  act(() => remove?.click());
+  expect(batch).toBeUndefined();
+  act(() => root.unmount());
+});
+
+it("clears a staged drop when its message is sent", async () => {
+  const file = new File([new Uint8Array(8)], "notes.txt", { type: "text/plain" }) as ChatUploadFile;
+  let batch: { readonly key: number; readonly files: readonly ChatUploadFile[] } | undefined = { key: 8, files: [file] };
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() =>
+    root.render(
+      <ChatPanelSurface
+        messages={[]}
+        droppedFiles={batch}
+        onDroppedFilesChange={(key, files) => {
+          batch = files.length ? { key, files } : undefined;
+        }}
+        onUploadAttachment={async (file) => ({ attachmentId: "attachment-1", byteLength: file.size, fileName: file.name, mimeType: file.type })}
+        onSendMessage={async () => {}}
+      />,
+    ),
+  );
+  const send = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.getAttribute("aria-label") === "Send message");
+  expect(send).toBeDefined();
+  await act(async () => {
+    send?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(batch).toBeUndefined();
+  act(() => root.unmount());
 });
 
 it("opens chat and stages five PDFs when Presenting is unavailable", async () => {

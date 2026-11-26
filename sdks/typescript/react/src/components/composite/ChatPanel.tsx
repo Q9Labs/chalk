@@ -17,9 +17,9 @@ export type { ChatMessage } from "./chat-types";
 
 export interface ChatPanelProps {
   readonly pickChatFiles?: () => Promise<readonly ChatUploadFile[]>;
-  /** Files dropped on the call while chat is open. The key changes for each drop. */
+  /** Files dropped on the call and retained by the parent until they are sent or removed. The key changes for each drop. */
   readonly droppedFiles?: { readonly key: number; readonly files: readonly ChatUploadFile[] };
-  readonly onDroppedFilesConsumed?: (key: number) => void;
+  readonly onDroppedFilesChange?: (key: number, files: readonly ChatUploadFile[]) => void;
   readonly onRetryMessage?: (id: string) => Promise<void>;
   readonly onClose?: () => void;
   readonly disabled?: boolean;
@@ -67,7 +67,7 @@ export const ChatPanelSurface = React.memo(
     onUploadAttachment,
     pickChatFiles,
     droppedFiles,
-    onDroppedFilesConsumed,
+    onDroppedFilesChange,
     onResolveAttachmentUrl,
     onOpenAttachmentOnStage,
     onMarkRead,
@@ -165,6 +165,12 @@ export const ChatPanelSurface = React.memo(
       return task;
     };
     const removeFile = (file: ChatUploadFile) => {
+      if (droppedFiles?.files.includes(file)) {
+        onDroppedFilesChange?.(
+          droppedFiles.key,
+          droppedFiles.files.filter((candidate) => candidate !== file),
+        );
+      }
       uploads.current.delete(file);
       setUploading((current) => {
         const next = new Set(current);
@@ -192,6 +198,7 @@ export const ChatPanelSurface = React.memo(
           attachments.push(result.attachment);
         }
         await onSendMessage({ text, attachments });
+        if (droppedFiles) onDroppedFilesChange?.(droppedFiles.key, []);
         setDraft("");
         setStagedFiles([]);
         uploads.current.clear();
@@ -202,24 +209,24 @@ export const ChatPanelSurface = React.memo(
         setSending(false);
       }
     };
-    const selectFiles = (files: FileList | readonly ChatUploadFile[] | null) => {
-      if (!files) return;
+    const selectFiles = (files: FileList | readonly ChatUploadFile[] | null): readonly ChatUploadFile[] => {
+      if (!files) return [];
       const batch = prepareChatAttachmentBatch(files, stagedFiles.length);
       if (batch.invalid) {
         setComposerError(`${batch.invalid.fileName} is not a supported chat attachment.`);
         if (fileInputRef.current) fileInputRef.current.value = "";
-        return;
+        return [];
       }
       for (const file of batch.accepted) startUpload(file);
       if (batch.accepted.length) setStagedFiles((current) => [...current, ...batch.accepted]);
       setComposerError(chatSelectionNotice(batch));
       if (fileInputRef.current) fileInputRef.current.value = "";
+      return batch.accepted;
     };
-    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Route a committed window drop into the composer once; the changing key is the drop identity.
+    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Route a committed window drop into the composer once; the key is the drop identity, so parent updates to its remaining files do not stage it again.
     useEffect(() => {
       if (droppedFiles) {
-        selectFiles(droppedFiles.files);
-        onDroppedFilesConsumed?.(droppedFiles.key);
+        onDroppedFilesChange?.(droppedFiles.key, selectFiles(droppedFiles.files));
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- [subscription] The composer only re-stages uploads when the staged-file identity list changes, not on every render.
     }, [droppedFiles?.key]);
