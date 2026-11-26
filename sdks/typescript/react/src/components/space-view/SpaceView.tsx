@@ -40,6 +40,7 @@ import { mediaFailureToast } from "../toast-stack/call-events";
 import { ToastStack, type Toast } from "../toast-stack/ToastStack";
 import { useFilePresenting } from "./use-file-presenting";
 import { spaceViewControlBarButtons } from "./control-bar-buttons";
+import { spaceViewControlBarActions } from "./control-bar-actions";
 import { renderSpaceViewStageOverlay } from "./space-view-stage-overlay";
 import { MediaRequestDialog } from "../media-request-dialog/MediaRequestDialog";
 import { NoticeButton } from "../toast-stack/NoticeButton";
@@ -401,15 +402,7 @@ export function SpaceView({
                     onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
                     onToggleWhiteboard={onToggleWhiteboard}
                     isWhiteboardOpen={whiteboard?.isOpen}
-                    onPresent={() => {
-                      setReactionPickerOpen(false);
-                      setPresentOpen((open) => !open);
-                    }}
-                    isPresenting={presenting.documents.some((document) => document.presenterId === self.participantId)}
-                    onOpenReactions={() => {
-                      setPresentOpen(false);
-                      setReactionPickerOpen((current) => !current);
-                    }}
+                    {...spaceViewControlBarActions({ setPresentOpen, setReactionPickerOpen, documents: presenting.documents, selfId: self.participantId })}
                     reactionsOpen={isReactionPickerOpen}
                     onCommandError={onCommandError}
                     onLeaveRequest={leaveCall}
