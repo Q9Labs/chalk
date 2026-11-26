@@ -11,7 +11,7 @@ import { compareChatSequence, createChatScrollWork, groupChatMessages, isChatScr
 import { uploadChatAttachment } from "./chat-file-upload";
 import { describeChatUploadFile, prepareChatAttachmentBatch } from "./chat-upload-file";
 import type { ChatMessage } from "./chat-types";
-import { chatSelectionNotice, useAutoGrowTextarea, useStagedFilePreviews } from "./chat-composer-effects";
+import { chatSelectionNotice, useAutoGrowTextarea, useChatDropRouting, useStagedFilePreviews } from "./chat-composer-effects";
 
 export type { ChatMessage } from "./chat-types";
 
@@ -165,12 +165,7 @@ export const ChatPanelSurface = React.memo(
       return task;
     };
     const removeFile = (file: ChatUploadFile) => {
-      if (droppedFiles?.files.includes(file)) {
-        onDroppedFilesChange?.(
-          droppedFiles.key,
-          droppedFiles.files.filter((candidate) => candidate !== file),
-        );
-      }
+      if (droppedFiles?.files.includes(file)) retainDrop(droppedFiles.files.filter((candidate) => candidate !== file));
       uploads.current.delete(file);
       setUploading((current) => {
         const next = new Set(current);
@@ -198,7 +193,7 @@ export const ChatPanelSurface = React.memo(
           attachments.push(result.attachment);
         }
         await onSendMessage({ text, attachments });
-        if (droppedFiles) onDroppedFilesChange?.(droppedFiles.key, []);
+        retainDrop([]);
         setDraft("");
         setStagedFiles([]);
         uploads.current.clear();
@@ -223,13 +218,7 @@ export const ChatPanelSurface = React.memo(
       if (fileInputRef.current) fileInputRef.current.value = "";
       return batch.accepted;
     };
-    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Route a committed window drop into the composer once; the key is the drop identity, so parent updates to its remaining files do not stage it again.
-    useEffect(() => {
-      if (droppedFiles) {
-        onDroppedFilesChange?.(droppedFiles.key, selectFiles(droppedFiles.files));
-      }
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- [subscription] The composer only re-stages uploads when the staged-file identity list changes, not on every render.
-    }, [droppedFiles?.key]);
+    const retainDrop = useChatDropRouting({ droppedFiles, onDroppedFilesChange, stageFiles: selectFiles });
     const chooseFiles = async () => {
       if (disabled || sending || pickingFiles) return;
       if (!pickChatFiles) {

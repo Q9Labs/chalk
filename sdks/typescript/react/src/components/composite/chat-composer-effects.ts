@@ -34,3 +34,24 @@ export function chatSelectionNotice(batch: ReturnType<typeof prepareChatAttachme
   if (batch.overflowCount) notices.push(`Only the first ${CHALK_CHAT_ATTACHMENT_LIMITS.maximumPerMessage} files can be attached to one message.`);
   return notices.length ? notices.join(" ") : null;
 }
+
+/** Stages a committed call drop once, then keeps the files still unsent with the parent until they are sent or removed. */
+export function useChatDropRouting({
+  droppedFiles,
+  onDroppedFilesChange,
+  stageFiles,
+}: {
+  readonly droppedFiles: { readonly key: number; readonly files: readonly ChatUploadFile[] } | undefined;
+  readonly onDroppedFilesChange: ((key: number, files: readonly ChatUploadFile[]) => void) | undefined;
+  readonly stageFiles: (files: readonly ChatUploadFile[]) => readonly ChatUploadFile[];
+}): (files: readonly ChatUploadFile[]) => void {
+  const retainDrop = (files: readonly ChatUploadFile[]) => {
+    if (droppedFiles) onDroppedFilesChange?.(droppedFiles.key, files);
+  };
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Route a committed window drop into the composer once; the key is the drop identity, so parent updates to its remaining files do not stage it again.
+  useEffect(() => {
+    if (droppedFiles) retainDrop(stageFiles(droppedFiles.files));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- [subscription] The composer only re-stages uploads when the staged-file identity list changes, not on every render.
+  }, [droppedFiles?.key]);
+  return retainDrop;
+}
