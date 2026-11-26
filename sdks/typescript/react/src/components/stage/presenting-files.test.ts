@@ -86,7 +86,7 @@ it("puts every sendable file in the chat split when Presenting is unavailable", 
 });
 
 it("stages only five chat files and counts the rest", () => {
-  const files = Array.from({ length: 6 }, (_, index) => file(`notes-${index}.txt`, "text/plain"));
+  const files = Array.from({ length: 6 }, (_, index) => file(`deck-${index}.pdf`));
   const split = splitPresentingFiles(files, { presentingAvailable: false, chatEnabled: true });
   expect(split.chatFiles).toEqual(files.slice(0, 5));
   expect(split.chatOverflow).toBe(1);
