@@ -4,7 +4,8 @@ import { parseInputs, type DispatcherInputs } from "../transcription-dispatcher/
 import { resourceProps } from "../transcription-dispatcher/resources.ts";
 import { dispatcherPolicy, resourceTypes, type Operation } from "../transcription-dispatcher/policy.ts";
 import { checkPlan, object, type Plan } from "./policy.ts";
-import { jsonValue } from "./plan-view.ts";
+import { blockingDrift, jsonValue } from "./plan-view.ts";
+import { isRecoverableReleaseDrift } from "../providers/aws-versioned-function.ts";
 
 const original = parseInputs({
   function_name: "chalk-nightly-test-transcription-dispatcher",
@@ -84,4 +85,17 @@ test("dispatcher policy still rejects noop-plan updates, including a no-delta La
   fn.action = "update";
   assert.equal(JSON.stringify(fn.before), JSON.stringify(fn.after));
   assert.throws(() => verify(identical), /exceeds resource allowlist/);
+});
+
+test("dispatcher drift stays blocking without the opt-in, even for tagged partial Lambda drift", () => {
+  const configuration = (release: string) => ({
+    description: `proof (${release})`,
+    environment: { CHALK_RELEASE_ID: release, STATIC: "same" },
+    tags: { chalk_release_id: release, chalk_config_digest: `config-${release}`, chalk_release_manifest_digest: `manifest-${release}`, static: "same" },
+    timeout: 30,
+  });
+  const persisted = { functionName: "fn", functionArn: "arn", version: "$LATEST", codeSha256: "old", configuration: configuration("release-old") };
+  const partial = { ...persisted, codeSha256: "new", configuration: configuration("release-new") };
+  assert.equal(isRecoverableReleaseDrift(persisted, partial), true);
+  assert.equal(blockingDrift("Function", { action: "drifted", resourceType: "Chalk.Lambda.VersionedFunction", attr: partial }, { state: { attr: persisted } }), true);
 });

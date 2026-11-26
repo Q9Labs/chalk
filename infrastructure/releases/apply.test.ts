@@ -47,7 +47,7 @@ test("tagged partial Lambda release drift does not block retry or rollback, manu
   const persisted = { functionName: "fn", functionArn: "arn", version: "$LATEST", codeSha256: "old", configuration: configuration("release-old") };
   const partial = { ...persisted, codeSha256: "new", configuration: configuration("release-new") };
   const node = { state: { attr: persisted } };
-  assert.equal(blockingDrift("Function", { action: "drifted", resourceType: "Chalk.Lambda.VersionedFunction", attr: partial }, node), false);
+  assert.equal(blockingDrift("Function", { action: "drifted", resourceType: "Chalk.Lambda.VersionedFunction", attr: partial }, node, true), false);
   const manual = structuredClone(partial);
   manual.configuration.timeout = 31;
   assert.equal(blockingDrift("Function", { action: "drifted", resourceType: "Chalk.Lambda.VersionedFunction", attr: manual }, node), true);

@@ -96,6 +96,7 @@ One-time bootstrap:
    ```
 
    Verify the copied object's SHA-256 is the media member digest before continuing.
+
 3. Resolve the production API host's IAM role name without printing secrets:
 
    ```sh
@@ -165,14 +166,22 @@ One-time bootstrap:
    pnpm infra bootstrap document-renderer production
    ```
 
-   If an interrupted retry cannot read the half-created function's async invoke configuration, that is [issue #1706](https://github.com/Q9Labs/chalk/issues/1706). Recover manually rather than adopting anything: read the ownership tag with
+   If an interrupted retry cannot read the half-created function's async invoke configuration, that is [issue #1706](https://github.com/Q9Labs/chalk/issues/1706). Recover manually rather than adopting anything. Before deleting, confirm all three of these, and stop if any one is not exactly as stated:
+   1. The bootstrap checkpoint for the `Function` resource in the document-renderer production state (the Alchemy AWS state backend in `infrastructure/platform/config.ts`) still has status `creating`.
+   2. This command returns `ResourceNotFoundException`. AccessDenied or any other error means stop:
 
-   ```sh
-   aws lambda get-function --function-name chalk-production-document-renderer \
-     --query 'Tags."alchemy:instance"' --output text
-   ```
+      ```sh
+      aws lambda get-function-event-invoke-config --function-name chalk-production-document-renderer
+      ```
 
-   The value must be the instance ID recorded for the interrupted bootstrap's `Function` checkpoint in the document-renderer production state (the Alchemy AWS state backend in `infrastructure/platform/config.ts`). Read both values before anything else. If the checkpoint cannot be read, the tag is absent, or either value is different or uncertain, stop and escalate; never delete an untagged or foreign function. Only when it matches, delete that half-created function by name and rerun the same bootstrap command:
+   3. The ownership tag equals the instance ID recorded in that checkpoint:
+
+      ```sh
+      aws lambda get-function --function-name chalk-production-document-renderer \
+        --query 'Tags."alchemy:instance"' --output text
+      ```
+
+   If the checkpoint cannot be read, anything differs, or anything is uncertain, stop and escalate; never delete an untagged or foreign function. Only when all three hold, delete that half-created function by name and rerun the same bootstrap command:
 
    ```sh
    aws lambda delete-function --function-name chalk-production-document-renderer
@@ -212,6 +221,7 @@ Runtime input rollout:
    ```
 
    Ensure `CHALK_RECORDING_KMS_REGION` and the existing R2 keys are present; the preflight requires them when presenting is on. Add `CHALK_PRESENTING_ENABLED=true` to `<prefix>/sync.env` when that same Promote ships the Sync presenting code. For an API-only intermediate rollout leave the Sync value `false`; Sync `true` with API `false` is invalid and is rejected. Preserve each parameter as a SecureString and preserve its KMS key when overwriting; fetch the current `KeyId` with `aws ssm describe-parameters` and pass it as `--key-id`.
+
 3. Run the normal `Promote newest held nightly` workflow for the exact held release that ships the presenting code. The deployment controller fetches these SecureStrings as part of that new release's deploy, so the first boot of the release already has the intended API and Sync values. Never use a same-release deploy as a flag reload: an already-active release reports success before fetching changed SecureStrings, so a later flag change takes effect only with the next managed release.
 4. Verify `/readyz` reports `capabilities.presenting: "enabled"` after that Promote, then present one real small PDF in a production Space and confirm pages render and follower page state survives a reload. Check the renderer log group for invocation errors and the API log for `presenting.config_incomplete` (there must be none). Do not treat `deploy-managed-release.mjs --dry-run` as evidence for this step: it exits before the host SSM input step, so it can check local preflight inputs but does not prove the changed SecureStrings reached or were applied on the host.
 
@@ -219,7 +229,7 @@ Undo:
 
 1. Use the database kill switch in [Turn off presenting](#turn-off-presenting) first; it takes effect without a restart or input reload and leaves the renderer idle.
 2. A later SSM flag change, including setting `CHALK_PRESENTING_ENABLED=false` or removing the presenting keys, takes effect only with the next managed release. Write the desired values before that release; do not expect the current active release to reload them in place.
-3. Roll renderer code back only through the managed release rollback. A rollback to a media baseline written before renderer support has no renderer member, so the managed release explicitly leaves the already-deployed renderer idle instead of inventing a prior version; the rolled-back pre-presenting API does not invoke it. Do not edit Lambda code, IAM or Alchemy state by hand.
+3. Renderer code has no rollback while `CHALK_RENDERER_RELEASE_ENABLED` is unset. Managed rollback leaves the renderer untouched, so the renderer keeps its bootstrap version. Step 1 is the undo for presenting, and rolling renderer code back needs the follow-up in [issue #1705](https://github.com/Q9Labs/chalk/issues/1705). Do not edit Lambda code, IAM or Alchemy state by hand.
 
 ### Turn off presenting
 

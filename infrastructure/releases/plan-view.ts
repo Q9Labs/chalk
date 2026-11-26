@@ -16,8 +16,10 @@ export const blockingDrift = (_id: string, row: { readonly action: string; reado
   const state = node?.state;
   const persisted = state !== null && typeof state === "object" && "attr" in state ? state.attr : undefined;
   const status = state !== null && typeof state === "object" && "status" in state ? state.status : undefined;
-  const interruptedUpdate = allowRecoverableInterruptedUpdate && row.resourceType === "Chalk.Lambda.VersionedFunction" && row.action === "skipped" && status === "updating";
-  const recoverable = interruptedUpdate || (row.resourceType === "Chalk.Lambda.VersionedFunction" && row.action === "drifted" && isRecoverableReleaseDrift(persisted, row.attr));
+  const isLambda = row.resourceType === "Chalk.Lambda.VersionedFunction";
+  const interruptedUpdateCase = isLambda && row.action === "skipped" && status === "updating";
+  const driftCase = isLambda && row.action === "drifted" && isRecoverableReleaseDrift(persisted, row.attr);
+  const recoverable = allowRecoverableInterruptedUpdate && (interruptedUpdateCase || driftCase);
   return !recoverable;
 };
 
