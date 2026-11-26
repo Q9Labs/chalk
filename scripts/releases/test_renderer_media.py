@@ -31,7 +31,7 @@ def args_for(directory, media):
     root = Path(directory)
     (root / 'release.media.json').write_text(json.dumps(media))
     (root / 'release.json').write_text(json.dumps({'component_releases': {'api': {'release_id': 'release-old'}}}))
-    return SimpleNamespace(manifest=root / 'release.json', output=root / 'release.media.json', dry_run=True)
+    return SimpleNamespace(manifest=root / 'release.json', output=root / 'release.media.json', environment='production', dry_run=True)
 
 
 class RendererMediaTest(unittest.TestCase):
@@ -56,6 +56,37 @@ class RendererMediaTest(unittest.TestCase):
         self.assertEqual(result['action'], 'renderer-not-bootstrapped')
         self.assertIs(result['verified'], False)
         self.assertIn('state does not exist', result['skipped'])
+
+
+    def test_nightly_renderer_member_is_not_a_production_binding_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = args_for(directory, member_files())
+            args.environment = 'nightly'
+            result = self.run_deploy(args)
+        self.assertEqual(result['action'], 'renderer-not-production-target')
+        self.assertEqual(result['environment'], 'nightly')
+
+    def test_successful_rollout_stdout_never_contains_artifact_coordinates(self):
+        class FakeProvider:
+            def aws(self, *args):
+                if args[:2] == ('s3api', 'get-object'):
+                    Path(args[-1]).write_bytes(bytes.fromhex('e' * 64))
+                    return {}
+                return {'VersionId': 'destination-version'}
+
+        digest_patch = mock.patch.object(renderer_media, 'digest', return_value='e' * 64)
+        digest_patch.start()
+        self.addCleanup(digest_patch.stop)
+        with tempfile.TemporaryDirectory() as directory:
+            current = {'artifact_s3_bucket': 'module-bucket', 'artifact_s3_key': 'old-key', 'artifact_s3_object_version': 'old-version', 'artifact_sha256': '0' * 64, 'release_id': 'release-old', 'release_manifest_digest': 'sha256:old'}
+            with mock.patch.object(renderer_media, 'renderer_inputs', return_value=current),                  mock.patch.object(renderer_media, 'renderer_release_environment', return_value={}),                  mock.patch.object(renderer_media, 'renderer_config_digest', return_value='sha256:config'),                  mock.patch.object(renderer_media, 'run_renderer_plan'),                  mock.patch.object(renderer_media, 'verify_renderer', return_value={'action': 'verified', 'verified': True}):
+                args = args_for(directory, member_files())
+                args.dry_run = False
+                result = self.run_deploy(args, FakeProvider())
+        encoded = json.dumps(result)
+        self.assertTrue(result['verified'])
+        for forbidden in ('media-artifacts', 'module-bucket', 'renderer-version', 'destination-version', 'document-renderer/release-old'):
+            self.assertNotIn(forbidden, encoded)
 
     def test_public_proof_never_prints_artifact_coordinates(self):
         with tempfile.TemporaryDirectory() as directory:

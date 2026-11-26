@@ -76,6 +76,9 @@ def deploy_renderer(args, provider):
     if not archive:
         print(json.dumps({'action': 'renderer-not-recorded', 'verified': False, 'skipped': 'media members predate renderer release support', 'left_live': True}))
         return
+    if getattr(args, 'environment', None) != 'production':
+        print(json.dumps({'action': 'renderer-not-production-target', 'verified': False, 'skipped': 'document renderer production state is not a target of this environment', 'environment': getattr(args, 'environment', None), 'left_live': True}))
+        return
     try:
         current_inputs = renderer_inputs(provider)
     except ValueError as error:

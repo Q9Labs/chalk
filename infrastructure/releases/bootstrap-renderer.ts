@@ -3,6 +3,7 @@ import * as NativePlan from "alchemy/Plan";
 import { Stack } from "alchemy/Stack";
 import { State } from "alchemy/State";
 import * as Effect from "effect/Effect";
+import { readFileSync } from "node:fs";
 import { entryFile, selectStack } from "../registry.ts";
 import { reportFailure } from "./failure.ts";
 
@@ -31,6 +32,16 @@ export function validateBootstrapResources(resources: readonly BootstrapResource
   }
 }
 
+
+export function bootstrapInputsMatchCheckpoint(resources: readonly unknown[], input: { readonly release_id?: unknown; readonly artifact_sha256_base64?: unknown }): boolean {
+  const fn = resources.find((row) => {
+    const resource = row as { resource?: { FQN?: string }; state?: { status?: string; props?: { tags?: Record<string, unknown>; code?: { sha256?: unknown } } } };
+    return resource.resource?.FQN === "Function" && (resource.state?.status === "creating" || resource.state?.status === "updating");
+  }) as { state?: { props?: { tags?: Record<string, unknown>; code?: { sha256?: unknown } } } } | undefined;
+  if (!fn?.state?.props) return true;
+  return fn.state.props.tags?.chalk_release_id === input.release_id && fn.state.props.code?.sha256 === input.artifact_sha256_base64;
+}
+
 const main = Effect.gen(function* () {
   const { target, stage } = selectStack(process.argv[2], process.argv[3]);
   if (target.stackName !== "document-renderer" || stage.kind !== "production") return yield* Effect.die("Only document-renderer production has a bootstrap command");
@@ -39,9 +50,12 @@ const main = Effect.gen(function* () {
   const plan = yield* Alchemist.plan({ stack, stage: stage.name, operation: "deploy" });
   const store = yield* Effect.flatten(State).pipe(Effect.provide(plan.context));
   const identity = { stack: plan.stack.name, stage: plan.stack.stage };
-  const resumed = (yield* store.list(identity)).length > 0 || (yield* store.getOutput(identity)) !== undefined;
+  if ((yield* store.getOutput(identity)) !== undefined) return yield* Effect.die("Production renderer bootstrap is complete; use releases/renderer-driver.ts for renderer changes");
+  const resumed = (yield* store.list(identity)).length > 0;
   if (plan.actions.length || Object.keys(plan.native.deletions).length) return yield* Effect.die("Production renderer bootstrap cannot contain actions or deletions");
   const resources = Object.values(plan.native.resources);
+  const inputFile = process.env.CHALK_INFRA_INPUTS;
+  if (resumed && inputFile && !bootstrapInputsMatchCheckpoint(resources, JSON.parse(readFileSync(inputFile, "utf8")))) return yield* Effect.die("Production renderer bootstrap inputs do not match the interrupted checkpoint; restore the original inputs or resolve state explicitly");
   const validation = Effect.try(() => validateBootstrapResources(resources, resumed));
   yield* validation;
   yield* Alchemist.apply(plan);

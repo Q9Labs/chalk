@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { validateBootstrapResources, type BootstrapResourceRow } from "./bootstrap-renderer.ts";
+import { bootstrapInputsMatchCheckpoint, validateBootstrapResources, type BootstrapResourceRow } from "./bootstrap-renderer.ts";
 
 const types: Record<string, string> = {
   ExecutionRole: "AWS.IAM.Role",
@@ -32,4 +32,11 @@ test("bootstrap still requires the full renderer resource set", () => {
   assert.throws(() => validateBootstrapResources(rows({}).slice(1), true), /resource set/);
   const extra = [...rows({}), { action: "create", resource: { FQN: "Unexpected", Type: "AWS.IAM.Role" } }];
   assert.throws(() => validateBootstrapResources(extra, true), /resource set/);
+});
+
+test("interrupted bootstrap inputs must match the saved function checkpoint", () => {
+  const checkpoint = [{ resource: { FQN: "Function", Type: "Chalk.Lambda.VersionedFunction" }, state: { status: "creating", props: { tags: { chalk_release_id: "release-a" }, code: { sha256: "sha-a" } } } }];
+  assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, { release_id: "release-a", artifact_sha256_base64: "sha-a" }), true);
+  assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, { release_id: "release-b", artifact_sha256_base64: "sha-a" }), false);
+  assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, { release_id: "release-a", artifact_sha256_base64: "sha-b" }), false);
 });
