@@ -8,4 +8,3 @@ lib/chalk_sync/retention/sql.ex: flat list of retention statements; each is inde
 lib/chalk_sync/chat/sql.ex: flat list of chat statements; each is independent text with no logic
 lib/chalk_sync/stateholder/postgres/sql/external_operation_finalizer.ex: flat list of finalizer statements; each is independent text with no logic
 lib/chalk_sync/stateholder/postgres/sql/lifecycle.ex: flat list of lifecycle statements; each is independent text with no logic
-test/chalk_sync/presenting/repository_test.exs: one PostgreSQL case file whose tests share a single fixture and helper set; splitting it would copy the fixture into each file, so it stays whole until the presenting test split follow-up lands
