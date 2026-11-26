@@ -37,7 +37,6 @@ const lifecycleStates: ResourceState[] = [
   { ...completed, status: "replaced", old: completed, deleteFirst: false },
 ];
 
-
 test("tagged partial Lambda release drift does not block retry or rollback, manual drift still does", () => {
   const configuration = (release: string) => ({
     description: `proof (${release})`,

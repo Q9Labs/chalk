@@ -64,8 +64,7 @@ export function checkPlan(plan: Plan, policy: Policy): void {
     const expected = structuredClone(row.before);
     if (row.action === "update") {
       if (!rule.patches.length) {
-        const recoverableInterruptedUpdate =
-          policy.allowRecoverableInterruptedUpdate === true && row.type === "Chalk.Lambda.VersionedFunction" && isDeepStrictEqual(row.before, row.after);
+        const recoverableInterruptedUpdate = policy.allowRecoverableInterruptedUpdate === true && row.type === "Chalk.Lambda.VersionedFunction" && isDeepStrictEqual(row.before, row.after);
         if (!recoverableInterruptedUpdate) throw new Error("Plan exceeds resource allowlist");
       } else {
         for (const edit of rule.patches) patch(expected, edit);

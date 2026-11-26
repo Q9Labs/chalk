@@ -73,11 +73,19 @@ async function fileExists(path) {
   }
 }
 
+const rendererSkip = (environment, action) => ({ action, environment, verified: false, left_live: true });
+
+function rendererGate(options) {
+  if (options.environment !== "production") return rendererSkip(options.environment, "renderer-not-production-target");
+  if (process.env.CHALK_RENDERER_RELEASE_ENABLED !== "true") return rendererSkip(options.environment, "renderer-not-declared");
+  return undefined;
+}
+
 export async function rendererBinding({ commandRunner, options, dryRun }) {
   const members = resolve(options.manifestPath).replace(/\.json$/, ".media.json");
   if (!(await fileExists(members))) return { action: "not-recorded", environment: options.environment };
-  if (options.environment !== "production") return { action: "renderer-not-production-target", environment: options.environment, verified: false, left_live: true };
-  if (process.env.CHALK_RENDERER_RELEASE_ENABLED !== "true") return { action: "renderer-not-declared", environment: options.environment, verified: false, left_live: true };
+  const skipped = rendererGate(options);
+  if (skipped) return skipped;
   const args = [fileURLToPath(new URL("../releases/media.py", import.meta.url)), "deploy_renderer", "--manifest", resolve(options.manifestPath), "--output", members, "--region", options.region, "--environment", options.environment];
   if (dryRun) args.push("--dry-run");
   const result = await commandRunner({ command: "python3", args });

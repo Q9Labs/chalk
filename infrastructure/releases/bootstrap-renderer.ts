@@ -18,12 +18,13 @@ const expectedTypes: Record<string, string> = {
   AsyncEventsDropped: "AWS.CloudWatch.Alarm",
 };
 
-
 export type BootstrapResourceRow = { readonly action: string; readonly resource: { readonly FQN: string; readonly Type: string } };
 
 export function validateBootstrapResources(resources: readonly BootstrapResourceRow[], resumed: boolean): void {
   const names = resources.map((row) => row.resource.FQN).sort();
-  const required = Object.keys(expectedTypes).filter((name) => name !== "ControlApiPermission" && name !== "ControlApiInvokePolicy").sort();
+  const required = Object.keys(expectedTypes)
+    .filter((name) => name !== "ControlApiPermission" && name !== "ControlApiInvokePolicy")
+    .sort();
   const allowed = Object.keys(expectedTypes).sort();
   if (names.some((name) => !allowed.includes(name)) || required.some((name) => !names.includes(name))) throw new Error(`Production renderer bootstrap resource set must be ${required.join(",")} plus the optional invoke permission/policy`);
   const actions = resumed ? ["create", "noop", "update"] : ["create"];
@@ -32,16 +33,18 @@ export function validateBootstrapResources(resources: readonly BootstrapResource
   }
 }
 
-
-export function bootstrapInputsMatchCheckpoint(resources: readonly unknown[], input: {
-  readonly release_id?: unknown;
-  readonly release_manifest_digest?: unknown;
-  readonly config_digest?: unknown;
-  readonly artifact_s3_bucket?: unknown;
-  readonly artifact_s3_key?: unknown;
-  readonly artifact_s3_object_version?: unknown;
-  readonly artifact_sha256_base64?: unknown;
-}): boolean {
+export function bootstrapInputsMatchCheckpoint(
+  resources: readonly unknown[],
+  input: {
+    readonly release_id?: unknown;
+    readonly release_manifest_digest?: unknown;
+    readonly config_digest?: unknown;
+    readonly artifact_s3_bucket?: unknown;
+    readonly artifact_s3_key?: unknown;
+    readonly artifact_s3_object_version?: unknown;
+    readonly artifact_sha256_base64?: unknown;
+  },
+): boolean {
   const fn = resources.find((row) => {
     const resource = row as { resource?: { FQN?: string }; state?: { status?: string } };
     return resource.resource?.FQN === "Function" && ["creating", "created", "updating", "updated"].includes(resource.state?.status ?? "");

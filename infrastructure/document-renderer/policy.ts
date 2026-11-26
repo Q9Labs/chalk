@@ -50,4 +50,3 @@ export function rendererPolicy(raw: Plan, input: DocumentRendererInputs, operati
     },
   };
 }
-

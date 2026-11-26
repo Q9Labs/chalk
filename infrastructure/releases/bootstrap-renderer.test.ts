@@ -10,8 +10,7 @@ const types: Record<string, string> = {
   Throttles: "AWS.CloudWatch.Alarm",
   AsyncEventsDropped: "AWS.CloudWatch.Alarm",
 };
-const rows = (actions: Record<string, string>): BootstrapResourceRow[] =>
-  Object.entries(types).map(([resource, type]) => ({ action: actions[resource] ?? "create", resource: { FQN: resource, Type: type } }));
+const rows = (actions: Record<string, string>): BootstrapResourceRow[] => Object.entries(types).map(([resource, type]) => ({ action: actions[resource] ?? "create", resource: { FQN: resource, Type: type } }));
 
 test("fresh production bootstrap is complete and create-only", () => {
   assert.doesNotThrow(() => validateBootstrapResources(rows({}), false));
@@ -58,23 +57,28 @@ test("interrupted bootstrap inputs must match the saved function checkpoint", ()
 });
 
 test("a created function checkpoint without stack output still pins the bootstrap release", () => {
-  const checkpoint = [{
-    resource: { FQN: "Function", Type: "Chalk.Lambda.VersionedFunction" },
-    state: {
-      status: "created",
-      props: {
-        tags: { chalk_release_id: "release-a", chalk_release_manifest_digest: "sha256:manifest-a", chalk_config_digest: "sha256:config-a" },
-        code: { bucket: "bucket-a", key: "key-a", version: "version-a", sha256: "sha-a" },
+  const checkpoint = [
+    {
+      resource: { FQN: "Function", Type: "Chalk.Lambda.VersionedFunction" },
+      state: {
+        status: "created",
+        props: {
+          tags: { chalk_release_id: "release-a", chalk_release_manifest_digest: "sha256:manifest-a", chalk_config_digest: "sha256:config-a" },
+          code: { bucket: "bucket-a", key: "key-a", version: "version-a", sha256: "sha-a" },
+        },
       },
     },
-  }];
-  assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, {
-    release_id: "release-b",
-    release_manifest_digest: "sha256:manifest-b",
-    config_digest: "sha256:config-b",
-    artifact_s3_bucket: "bucket-a",
-    artifact_s3_key: "document-renderer/release-b/sha-b.zip",
-    artifact_s3_object_version: "version-b",
-    artifact_sha256_base64: "sha-b",
-  }), false);
+  ];
+  assert.equal(
+    bootstrapInputsMatchCheckpoint(checkpoint, {
+      release_id: "release-b",
+      release_manifest_digest: "sha256:manifest-b",
+      config_digest: "sha256:config-b",
+      artifact_s3_bucket: "bucket-a",
+      artifact_s3_key: "document-renderer/release-b/sha-b.zip",
+      artifact_s3_object_version: "version-b",
+      artifact_sha256_base64: "sha-b",
+    }),
+    false,
+  );
 });
