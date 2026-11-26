@@ -11,6 +11,7 @@ import { compareChatSequence, createChatScrollWork, groupChatMessages, isChatScr
 import { uploadChatAttachment } from "./chat-file-upload";
 import { describeChatUploadFile, prepareChatAttachmentBatch } from "./chat-upload-file";
 import type { ChatMessage } from "./chat-types";
+import { chatSelectionNotice, useAutoGrowTextarea, useStagedFilePreviews } from "./chat-composer-effects";
 
 export type { ChatMessage } from "./chat-types";
 
@@ -91,15 +92,7 @@ export const ChatPanelSurface = React.memo(
     const uploads = useRef(new Map<ChatUploadFile, Promise<{ readonly attachment: ChatAttachment } | { readonly error: string }>>());
     const [failedUploads, setFailedUploads] = useState<ReadonlySet<ChatUploadFile>>(new Set());
     const [uploading, setUploading] = useState<ReadonlySet<ChatUploadFile>>(new Set());
-    const [previews, setPreviews] = useState<ReadonlyMap<ChatUploadFile, string>>(new Map());
-    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Create object URLs for staged image files; revoke exactly those URLs when files change or the composer unmounts.
-    useEffect(() => {
-      const urls = new Map(stagedFiles.flatMap((file) => (file instanceof File && file.type.startsWith("image/") ? [[file, URL.createObjectURL(file)] as const] : [])));
-      setPreviews(urls);
-      return () => {
-        for (const url of urls.values()) URL.revokeObjectURL(url);
-      };
-    }, [stagedFiles]);
+    const previews = useStagedFilePreviews(stagedFiles);
     const [sending, setSending] = useState(false);
     const [pickingFiles, setPickingFiles] = useState(false);
     const [composerError, setComposerError] = useState<string | null>(null);
@@ -139,13 +132,7 @@ export const ChatPanelSurface = React.memo(
         lastMarkedSequenceRef.current = localReadThroughSequence;
       }
     }, [localReadThroughSequence]);
-    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Resize the mounted textarea to its measured scrollHeight when the draft changes.
-    useEffect(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      textarea.style.height = "auto";
-      textarea.style.height = `${Math.min(textarea.scrollHeight, 120)}px`;
-    }, [draft]);
+    useAutoGrowTextarea(textareaRef, draft);
     const startUpload = (file: ChatUploadFile) => {
       if (!onUploadAttachment) return undefined;
       setFailedUploads((current) => {
@@ -225,10 +212,7 @@ export const ChatPanelSurface = React.memo(
       }
       for (const file of batch.accepted) startUpload(file);
       if (batch.accepted.length) setStagedFiles((current) => [...current, ...batch.accepted]);
-      const notices = [];
-      if (batch.emptyCount) notices.push(batch.emptyCount === 1 ? "One empty file was skipped." : `${batch.emptyCount} empty files were skipped.`);
-      if (batch.overflowCount) notices.push(`Only the first ${CHALK_CHAT_ATTACHMENT_LIMITS.maximumPerMessage} files can be attached to one message.`);
-      setComposerError(notices.length ? notices.join(" ") : null);
+      setComposerError(chatSelectionNotice(batch));
       if (fileInputRef.current) fileInputRef.current.value = "";
     };
     // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Route a committed window drop into the composer once; the changing key is the drop identity.
@@ -280,7 +264,7 @@ export const ChatPanelSurface = React.memo(
     );
     // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Dispose queued scroll work when this composer unmounts.
     useEffect(() => () => scrollWork.dispose(), [scrollWork]);
-    const handleScroll = scrollWork.onScroll;
+    const notice = composerError || error;
     return (
       <div className={cn("relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent text-[var(--chalk-app-text)]", className)} role="complementary" aria-label="Chat panel">
         <CallCardStyles />
@@ -300,7 +284,7 @@ export const ChatPanelSurface = React.memo(
           </header>
         ) : null}
 
-        <div ref={scrollRef} className="call-chat-messages" aria-label="Chat messages" aria-live="polite" onScroll={handleScroll}>
+        <div ref={scrollRef} className="call-chat-messages" aria-label="Chat messages" aria-live="polite" onScroll={scrollWork.onScroll}>
           {hasOlder && onLoadOlder ? (
             <Button variant="ghost" size="sm" className="mx-auto mb-3 flex" disabled={loadingOlder} onClick={() => void loadOlder()}>
               {loadingOlder ? "Loading…" : "Load earlier messages"}
@@ -378,11 +362,11 @@ export const ChatPanelSurface = React.memo(
           ))}
         </div>
 
-        {(error || composerError) && (
+        {notice ? (
           <p role="alert" className="mx-4 mb-2 rounded-lg bg-[var(--chalk-app-danger)]/10 px-3 py-2 text-sm text-[var(--chalk-app-danger)]">
-            {composerError || error}
+            {notice}
           </p>
-        )}
+        ) : null}
         {stagedFiles.length > 0 ? (
           <div className="flex flex-wrap gap-2 border-t border-[var(--chalk-app-line)] px-4 pt-3" aria-label="Attachments">
             {stagedFiles.map((file, index) => (

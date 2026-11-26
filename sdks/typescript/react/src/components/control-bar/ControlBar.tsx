@@ -153,22 +153,16 @@ export const ControlBarSurface = React.memo((props: ControlBarSurfaceProps) => {
           onLayoutChange={props.onLayoutChange ?? (() => {})}
           onOpen={preloadDeviceSheet}
           devices={
-            <>
-              {has("mic") ? (
-                <button type="button" className="chalk-sheet-row" aria-haspopup="dialog" onClick={() => setMicrophoneOpen(true)}>
-                  <VolumeHighIcon />
-                  <span className="chalk-sheet-label-text">Microphone and speaker</span>
-                  <DeviceValue devices={effectiveAudioInputDevices} selectedDeviceId={props.selectedAudioInput} />
-                </button>
-              ) : null}
-              {has("video") ? (
-                <button type="button" className="chalk-sheet-row" aria-haspopup="dialog" onClick={() => setCameraOpen(true)}>
-                  <MediaGlyph kind="cam" slashed={false} busy={false} />
-                  <span className="chalk-sheet-label-text">Camera</span>
-                  <DeviceValue devices={effectiveVideoInputDevices} selectedDeviceId={props.selectedVideoInput} />
-                </button>
-              ) : null}
-            </>
+            <DockDeviceRows
+              showMicrophone={has("mic")}
+              showCamera={has("video")}
+              onOpenMicrophone={() => setMicrophoneOpen(true)}
+              onOpenCamera={() => setCameraOpen(true)}
+              audioInputDevices={effectiveAudioInputDevices}
+              selectedAudioInput={props.selectedAudioInput}
+              videoInputDevices={effectiveVideoInputDevices}
+              selectedVideoInput={props.selectedVideoInput}
+            />
           }
         >
           {has("video") && effectiveVideoInputDevices.length >= 2 ? (
@@ -224,22 +218,67 @@ export const ControlBarSurface = React.memo((props: ControlBarSurfaceProps) => {
           ) : null}
         </DockLayout>
       </span>
-      {showLeave ? (
-        <LeaveMenu
-          onLeave={props.onLeft}
-          onEndForEveryone={props.onEndForEveryone}
-          renderButton={(buttonProps) => (
-            <ChalkIconButton {...buttonProps} size="lg" tone="danger" className="chalk-shell-leave" aria-label="Leave call">
-              <ShellIcon name="hang" />
-            </ChalkIconButton>
-          )}
-        />
-      ) : null}
+      <DockLeave show={showLeave} onLeft={props.onLeft} onEndForEveryone={props.onEndForEveryone} />
       <span className="chalk-shell-corner chalk-shell-chat">{chat}</span>
     </div>
   );
 });
 ControlBarSurface.displayName = "ControlBarSurface";
+/** The device rows of the phone dock's sheet; each opens its device sheet. */
+function DockDeviceRows({
+  showMicrophone,
+  showCamera,
+  onOpenMicrophone,
+  onOpenCamera,
+  audioInputDevices,
+  selectedAudioInput,
+  videoInputDevices,
+  selectedVideoInput,
+}: {
+  readonly showMicrophone: boolean;
+  readonly showCamera: boolean;
+  readonly onOpenMicrophone: () => void;
+  readonly onOpenCamera: () => void;
+  readonly audioInputDevices: readonly MediaDevice[];
+  readonly selectedAudioInput?: string;
+  readonly videoInputDevices: readonly MediaDevice[];
+  readonly selectedVideoInput?: string;
+}): React.JSX.Element {
+  return (
+    <>
+      {showMicrophone ? (
+        <button type="button" className="chalk-sheet-row" aria-haspopup="dialog" onClick={onOpenMicrophone}>
+          <VolumeHighIcon />
+          <span className="chalk-sheet-label-text">Microphone and speaker</span>
+          <DeviceValue devices={audioInputDevices} selectedDeviceId={selectedAudioInput} />
+        </button>
+      ) : null}
+      {showCamera ? (
+        <button type="button" className="chalk-sheet-row" aria-haspopup="dialog" onClick={onOpenCamera}>
+          <MediaGlyph kind="cam" slashed={false} busy={false} />
+          <span className="chalk-sheet-label-text">Camera</span>
+          <DeviceValue devices={videoInputDevices} selectedDeviceId={selectedVideoInput} />
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/** The Leave control, shown only when the call can be left from the dock. */
+function DockLeave({ show, onLeft, onEndForEveryone }: { readonly show: boolean; readonly onLeft: ControlBarSurfaceProps["onLeft"]; readonly onEndForEveryone: ControlBarSurfaceProps["onEndForEveryone"] }): React.JSX.Element | null {
+  if (!show) return null;
+  return (
+    <LeaveMenu
+      onLeave={onLeft}
+      onEndForEveryone={onEndForEveryone}
+      renderButton={(buttonProps) => (
+        <ChalkIconButton {...buttonProps} size="lg" tone="danger" className="chalk-shell-leave" aria-label="Leave call">
+          <ShellIcon name="hang" />
+        </ChalkIconButton>
+      )}
+    />
+  );
+}
 /** A standalone dock has no call toast stack, so its media notice or command failure gets one of its own, dismissible until the message changes. Inside a call (`onCommandError` set) the call's own stack shows both, above the dock. */
 function ControlBarNotice({ message }: { readonly message: string | undefined }): React.JSX.Element | null {
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
