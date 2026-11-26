@@ -132,7 +132,7 @@ it("stages five files and notices the overflow and an empty file", async () => {
 
   expect(hook()?.chatDrop?.files).toHaveLength(5);
   expect(notices).toContain("empty.txt is empty and was skipped.");
-  expect(notices).toContain("Only the first 5 files were staged in chat.");
+  expect(notices).toContain("Only the first 5 files were staged; 1 file could not be added.");
 });
 
 it("consumes a dropped batch after staging it in the composer", () => {
@@ -173,5 +173,5 @@ it("opens chat and stages five PDFs when Presenting is unavailable", async () =>
 
   expect(chatOpens).toBe(1);
   expect(hook()?.chatDrop?.files).toEqual(files.slice(0, 5));
-  expect(notices).toContain("Only the first 5 files were staged in chat.");
+  expect(notices).toContain("Only the first 5 files were staged; 1 file could not be added.");
 });
