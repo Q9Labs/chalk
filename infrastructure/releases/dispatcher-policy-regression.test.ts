@@ -5,7 +5,7 @@ import { resourceProps } from "../transcription-dispatcher/resources.ts";
 import { dispatcherPolicy, resourceTypes, type Operation } from "../transcription-dispatcher/policy.ts";
 import { checkPlan, object, type Plan } from "./policy.ts";
 import { blockingDrift, jsonValue } from "./plan-view.ts";
-import { isRecoverableReleaseDrift } from "../providers/aws-versioned-function.ts";
+import { isRecoverableReleaseDrift } from "../providers/aws-release-drift.ts";
 
 const original = parseInputs({
   function_name: "chalk-nightly-test-transcription-dispatcher",

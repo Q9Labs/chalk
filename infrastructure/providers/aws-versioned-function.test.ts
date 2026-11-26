@@ -7,7 +7,8 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
-import { VersionedFunction, isRecoverableReleaseDrift, requireRunOwnedFunction } from "./aws-versioned-function.ts";
+import { isRecoverableReleaseDrift } from "./aws-release-drift.ts";
+import { VersionedFunction, requireRunOwnedFunction } from "./aws-versioned-function.ts";
 import { clearStage } from "../releases/cleanup.ts";
 import { name, props, ownerTag, functionConfig, fakeLambda, stackFor, destroyTwice, releaseProps, functionAttr } from "./aws-versioned-function.harness.ts";
 

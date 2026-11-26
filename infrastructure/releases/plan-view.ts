@@ -5,7 +5,7 @@ import * as Output from "alchemy/Output";
 import { isResolved } from "alchemy/Diff";
 import { encodeState } from "alchemy/State/StateEncoding";
 import * as Schema from "effect/Schema";
-import { isRecoverableReleaseDrift } from "../providers/aws-versioned-function.ts";
+import { isRecoverableReleaseDrift } from "../providers/aws-release-drift.ts";
 
 // Detailed projections stay in-process or in an explicitly requested private
 // review file. Public summaries contain only logical IDs and actions.

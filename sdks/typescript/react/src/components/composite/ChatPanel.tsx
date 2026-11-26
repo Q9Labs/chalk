@@ -8,6 +8,7 @@ import { Button } from "@q9labsai/chalk-ui";
 import { CallCardStyles } from "../call-card/CallCardStyles";
 import { MessageBubble } from "./MessageBubble";
 import { compareChatSequence, createChatScrollWork, groupChatMessages, isChatScrollAtBottom, markChatSequenceRead, receiptsForChatMessage } from "./chat-panel-model";
+import { useAutoGrowTextarea, useDroppedFilesRouting, useStagedImagePreviews } from "./chat-composer-effects";
 import { uploadChatAttachment } from "./chat-file-upload";
 import { describeChatUploadFile, prepareChatAttachmentBatch } from "./chat-upload-file";
 import type { ChatMessage } from "./chat-types";
@@ -91,15 +92,7 @@ export const ChatPanelSurface = React.memo(
     const uploads = useRef(new Map<ChatUploadFile, Promise<{ readonly attachment: ChatAttachment } | { readonly error: string }>>());
     const [failedUploads, setFailedUploads] = useState<ReadonlySet<ChatUploadFile>>(new Set());
     const [uploading, setUploading] = useState<ReadonlySet<ChatUploadFile>>(new Set());
-    const [previews, setPreviews] = useState<ReadonlyMap<ChatUploadFile, string>>(new Map());
-    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Create object URLs for staged image files; revoke exactly those URLs when files change or the composer unmounts.
-    useEffect(() => {
-      const urls = new Map(stagedFiles.flatMap((file) => (file instanceof File && file.type.startsWith("image/") ? [[file, URL.createObjectURL(file)] as const] : [])));
-      setPreviews(urls);
-      return () => {
-        for (const url of urls.values()) URL.revokeObjectURL(url);
-      };
-    }, [stagedFiles]);
+    const previews = useStagedImagePreviews(stagedFiles);
     const [sending, setSending] = useState(false);
     const [pickingFiles, setPickingFiles] = useState(false);
     const [composerError, setComposerError] = useState<string | null>(null);
@@ -139,13 +132,7 @@ export const ChatPanelSurface = React.memo(
         lastMarkedSequenceRef.current = localReadThroughSequence;
       }
     }, [localReadThroughSequence]);
-    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Resize the mounted textarea to its measured scrollHeight when the draft changes.
-    useEffect(() => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-      textarea.style.height = "auto";
-      textarea.style.height = `${Math.min(textarea.scrollHeight, 120)}px`;
-    }, [draft]);
+    useAutoGrowTextarea(textareaRef, draft);
     const startUpload = (file: ChatUploadFile) => {
       if (!onUploadAttachment) return undefined;
       setFailedUploads((current) => {
@@ -231,14 +218,7 @@ export const ChatPanelSurface = React.memo(
       setComposerError(notices.length ? notices.join(" ") : null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     };
-    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Route a committed window drop into the composer once; the changing key is the drop identity.
-    useEffect(() => {
-      if (droppedFiles) {
-        selectFiles(droppedFiles.files);
-        onDroppedFilesConsumed?.(droppedFiles.key);
-      }
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- [subscription] The composer only re-stages uploads when the staged-file identity list changes, not on every render.
-    }, [droppedFiles?.key]);
+    useDroppedFilesRouting({ droppedFiles, onDroppedFilesConsumed, stageFiles: selectFiles });
     const chooseFiles = async () => {
       if (disabled || sending || pickingFiles) return;
       if (!pickChatFiles) {
