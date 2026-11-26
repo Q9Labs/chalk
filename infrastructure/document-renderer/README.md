@@ -46,7 +46,8 @@ The stack exports the function ARN, the execution role ARN, the log group name,
 the artifact and release identities, and `control_api_invoke_policy_json`. That
 last output is the policy the control API's role needs to invoke this function.
 The stack always emits it. When `control_api_invoker_role_name` is set, the stack
-also attaches it to that existing role as the `ControlApiInvokePolicy` inline policy;
+also attaches it to that existing role as the inline policy named
+`<function_name>-control-api-invoke` (the Alchemy resource is `ControlApiInvokePolicy`);
 otherwise the role owner must attach it.
 `required_egress_destinations` lists the control API and job-scoped pre-signed
 object storage. It is an inventory, not a network-enforced allowlist.
