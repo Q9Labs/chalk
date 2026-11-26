@@ -77,7 +77,7 @@ defmodule ChalkSync.Transport.Socket.Presenting do
   # One event per rejection, tagged with its reason. The reasons are fixed code literals, so the event carries no file names, document IDs or user data.
   @doc false
   def observe_receipt(%{"kind" => "rejected", "reason" => reason}) do
-    :telemetry.execute([:chalk, :sync, :presenting, :rejection], %{count: 1}, %{reason: reason})
+    :telemetry.execute([:chalk, :sync, :presenting, :rejection], %{count: 1}, %{outcome: :rejected, reason: reason})
   end
 
   def observe_receipt(_receipt), do: :ok
