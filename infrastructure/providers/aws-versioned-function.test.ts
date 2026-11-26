@@ -17,7 +17,7 @@ import * as Redacted from "effect/Redacted";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
-import { VersionedFunction, functionProvider, requireRunOwnedFunction, type FunctionProps } from "./aws-versioned-function.ts";
+import { VersionedFunction, functionProvider, isRecoverableReleaseDrift, requireRunOwnedFunction, type FunctionProps } from "./aws-versioned-function.ts";
 import { clearStage } from "../releases/cleanup.ts";
 import { refusalMessages } from "../releases/failure.ts";
 
@@ -141,6 +141,49 @@ const destroyTwice = (stack: ReturnType<typeof stackFor>) =>
   Effect.gen(function* () {
     for (let attempt = 0; attempt < 2; attempt++) yield* clearStage(yield* Alchemist.plan({ stack, stage: "nightly-test", operation: "destroy" }));
   });
+
+
+const releaseProps = (release: string, sha: string): FunctionProps => ({
+  ...props,
+  description: `proof (${release})`,
+  code: { ...props.code, key: `proof-${release}.zip`, version: `${release}-version`, sha256: sha },
+  environment: Redacted.make({ ...Redacted.value(props.environment), CHALK_RELEASE_ID: release, CHALK_CONFIG_DIGEST: `config-${release}`, CHALK_RELEASE_MANIFEST_DIGEST: `manifest-${release}` }),
+  tags: { ...props.tags, chalk_release_id: release, chalk_config_digest: `config-${release}`, chalk_release_manifest_digest: `manifest-${release}` },
+});
+const functionAttr = (live: FunctionProps) => ({
+  functionName: live.functionName,
+  functionArn: functionConfig.FunctionArn,
+  codeSha256: live.code.sha256,
+  version: "$LATEST",
+  configuration: { ...live, code: undefined },
+});
+
+test("tagged partial release drift is recoverable, unrelated live drift is not", () => {
+  const oldRelease = releaseProps("release-old", "old-sha");
+  const newRelease = releaseProps("release-new", "new-sha");
+  const persisted = functionAttr(oldRelease);
+  const partial = functionAttr(newRelease);
+  assert.equal(isRecoverableReleaseDrift(persisted, partial), true);
+  assert.equal(isRecoverableReleaseDrift(persisted, functionAttr(oldRelease)), false);
+  for (const mutate of [
+    (live: ReturnType<typeof functionAttr>) => {
+      live.configuration.memorySize = 1024;
+    },
+    (live: ReturnType<typeof functionAttr>) => {
+      live.configuration.timeout = 31;
+    },
+    (live: ReturnType<typeof functionAttr>) => {
+      live.configuration.tags = { ...live.configuration.tags, chalk_environment: "manual" };
+    },
+    (live: ReturnType<typeof functionAttr>) => {
+      live.configuration.environment = Redacted.make({ ...Redacted.value(live.configuration.environment), CONTROL_API_BASE_URL: "https://manual.example" });
+    },
+  ]) {
+    const live = functionAttr(newRelease);
+    mutate(live);
+    assert.equal(isRecoverableReleaseDrift(persisted, live), false);
+  }
+});
 
 test("only run-scoped ephemeral function names can be created or deleted", () => {
   assert.doesNotThrow(() => requireRunOwnedFunction("nightly-test", name));
@@ -276,4 +319,106 @@ test("an interrupted create whose tags cannot be read at all fails with a typed 
   await Effect.runPromise(destroyTwice(stack).pipe(Effect.provide(Alchemist.layer()), Effect.scoped));
   assert.equal(aws.deletes(), 1);
   assert.equal(aws.isLive(), false);
+});
+
+test("a release update writes identity tags before configuration and code", async () => {
+  const oldRelease = releaseProps("release-old", "b2b2");
+  const newRelease = releaseProps("release-new", "c3c3");
+  const calls: string[] = [];
+  let revision = 1;
+  let configuration: Record<string, unknown> = {
+    ...functionConfig,
+    Description: oldRelease.description,
+    Timeout: oldRelease.timeout,
+    MemorySize: oldRelease.memorySize,
+    Environment: { Variables: Redacted.value(oldRelease.environment) },
+    CodeSha256: oldRelease.code.sha256,
+    RevisionId: String(revision),
+  };
+  let tags: Record<string, string> = { ...oldRelease.tags };
+  const respond = (request: Parameters<typeof HttpClientResponse.fromWeb>[0], body: Schema.MutableJson, status = 200, errorType?: string) =>
+    HttpClientResponse.fromWeb(request, new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...(errorType ? { "x-amzn-errortype": errorType } : {}) } }));
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      const sent = request.body._tag === "Uint8Array" ? Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(new TextDecoder().decode(request.body.body)) : {};
+      if (url.pathname.startsWith("/2017-03-31/tags/")) {
+        if (request.method === "POST") {
+          calls.push("tag");
+          tags = { ...tags, ...Schema.decodeUnknownSync(Schema.Struct({ Tags: Schema.Record(Schema.String, Schema.String) }))(sent).Tags };
+        } else if (request.method === "DELETE") calls.push("untag");
+        return respond(request, {});
+      }
+      if (url.pathname.endsWith("/event-invoke-config")) {
+        if (request.method === "PUT") calls.push("event-invoke-config");
+        return respond(request, invokeConfig);
+      }
+      if (url.pathname.endsWith("/concurrency")) {
+        if (request.method === "PUT") calls.push("concurrency");
+        return respond(request, { ReservedConcurrentExecutions: oldRelease.reservedConcurrency });
+      }
+      if (url.pathname.endsWith("/code") && request.method === "PUT") {
+        calls.push("code");
+        revision++;
+        configuration = { ...configuration, CodeSha256: newRelease.code.sha256, RevisionId: String(revision) };
+        return respond(request, configuration as Schema.MutableJson);
+      }
+      if (url.pathname.endsWith("/configuration")) {
+        if (request.method === "PUT") {
+          calls.push("configuration");
+          revision++;
+          configuration = {
+            ...configuration,
+            Description: newRelease.description,
+            Timeout: newRelease.timeout,
+            MemorySize: newRelease.memorySize,
+            Environment: { Variables: Redacted.value(newRelease.environment) },
+            RevisionId: String(revision),
+          };
+        }
+        return respond(request, configuration as Schema.MutableJson);
+      }
+      if (url.pathname.endsWith(`/functions/${name}`) && request.method === "GET") {
+        return respond(request, { Configuration: configuration, Concurrency: { ReservedConcurrentExecutions: oldRelease.reservedConcurrency }, Tags: tags } as Schema.MutableJson);
+      }
+      return respond(request, { message: `unexpected ${request.method} ${url.pathname}` }, 500);
+    }),
+  );
+  const clients = Layer.mergeAll(
+    Layer.succeed(HttpClient.HttpClient, client),
+    Layer.succeed(Region, Effect.succeed("ap-southeast-1")),
+    Layer.succeed(Endpoint, Effect.undefined),
+    Credentials.fromCredentials({ accessKeyId: Redacted.make("test"), secretAccessKey: Redacted.make("test") }, "ap-southeast-1"),
+  );
+  const row: CreatedResourceState = {
+    status: "created",
+    resourceType: VersionedFunction.Type,
+    logicalId: "Function",
+    fqn: "Function",
+    instanceId: "production-function",
+    namespace: undefined,
+    providerVersion: 0,
+    props: oldRelease,
+    attr: { functionName: name, functionArn: functionConfig.FunctionArn, codeSha256: oldRelease.code.sha256, version: "$LATEST", configuration: { ...oldRelease, code: undefined } },
+    bindings: [],
+    downstream: [],
+  };
+  const state = inMemoryState({ "test-function": { production: { Function: row } } });
+  const providers = Layer.mergeAll(functionProvider.pipe(Layer.provideMerge(clients)), roleProvider);
+  const stack = Alchemy.Stack(
+    "test-function",
+    { providers, state },
+    Effect.gen(function* () {
+      const role = yield* TestRole("Role", { name: "test" });
+      yield* VersionedFunction("Function", { ...newRelease, role: role.arn });
+      return { ready: true };
+    }),
+  );
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* Alchemist.apply(yield* Alchemist.plan({ stack, stage: "production", operation: "deploy" }));
+    }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped),
+  );
+  assert.deepEqual(calls.slice(0, 3), ["tag", "configuration", "code"]);
+  assert.equal((configuration.Environment as { Variables: Record<string, string> }).Variables.CHALK_RELEASE_ID, "release-new");
+  assert.equal(configuration.CodeSha256, newRelease.code.sha256);
 });

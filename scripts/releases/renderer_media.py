@@ -74,9 +74,15 @@ def deploy_renderer(args, provider):
     manifest = json.loads(args.manifest.read_text())
     archive = validate_members(json.loads(args.output.read_text())).get('renderer')
     if not archive:
-        print(json.dumps({'action': 'renderer-not-recorded', 'verified': False, 'skipped': 'media members predate renderer release support'}))
+        print(json.dumps({'action': 'renderer-not-recorded', 'verified': False, 'skipped': 'media members predate renderer release support', 'left_live': True}))
         return
-    current_inputs = renderer_inputs(provider)
+    try:
+        current_inputs = renderer_inputs(provider)
+    except ValueError as error:
+        if 'no Alchemy state' not in str(error):
+            raise
+        print(json.dumps({'action': 'renderer-not-bootstrapped', 'verified': False, 'skipped': 'document renderer production state does not exist', 'left_live': False}))
+        return
     matches = renderer_matches(provider, archive)
     with tempfile.TemporaryDirectory(prefix='chalk-renderer-release-') as temp:
         directory = Path(temp)
@@ -100,7 +106,7 @@ def deploy_renderer(args, provider):
         require(version and version != 'null', 'renderer destination bucket is not versioned')
         if args.dry_run:
             run_renderer_plan(provider, current_inputs)
-            print(json.dumps({'action': 'deploy-exact-renderer-zip', 'sha256': archive['sha256'], 'version_id': archive['version_id'],
+            print(json.dumps({'action': 'deploy-exact-renderer-zip', 'sha256': archive['sha256'],
                               'artifact_verified': True, 'state_plan_verified': True, 'preflight_only': True, 'verified': False}))
             return
         inputs = {**current_inputs, **dict(release_id=release, release_manifest_digest='sha256:' + digest(args.manifest.read_bytes()),
@@ -109,6 +115,6 @@ def deploy_renderer(args, provider):
         inputs['config_digest'] = renderer_config_digest(environment, inputs)
         run_renderer_plan(provider, inputs, 'release', apply=True)
         proof = verify_renderer(provider, inputs, release)
-        proof.update(artifact_sha256=archive['sha256'], artifact_bucket=bucket, artifact_key=key, artifact_version_id=version)
+        proof.update(artifact_sha256=archive['sha256'])
         print(json.dumps(proof))
 

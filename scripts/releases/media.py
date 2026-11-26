@@ -172,9 +172,7 @@ def publish_renderer(args):
 
 
 def deploy_renderer(args):
-    provider, config = settings(args)
-    del config
-    renderer_media.deploy_renderer(args, provider)
+    renderer_media.deploy_renderer(args, Provider(args.region, os.environ.get('AWS_PROFILE')))
 
 
 def write_parameter(provider, parameter, value):

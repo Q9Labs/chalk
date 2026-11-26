@@ -84,14 +84,15 @@ One-time bootstrap:
    ```sh
    SRC_BUCKET=<nightly artifact bucket>
    PROD_BUCKET=chalk-production-releases-<account-id>-ap-southeast-1
-   KEY=document-renderer/<api-release-id>/<zip-sha256>.zip
+   SRC_KEY=<exact key from the media member; it may name an older carried-forward release>
+   DEST_KEY=document-renderer/<api-release-id>/<zip-sha256>.zip
    SRC_VERSION=<version id from the media member>
 
-   aws s3api copy-object \
-     --bucket "$PROD_BUCKET" --key "$KEY" \
-     --copy-source "$SRC_BUCKET/$KEY?versionId=$SRC_VERSION"
-   DEST_VERSION=$(aws s3api list-object-versions --bucket "$PROD_BUCKET" --prefix "$KEY" \
-     --query 'Versions[?IsLatest].VersionId' --output text)
+   COPY_RESULT=$(aws s3api copy-object \
+     --bucket "$PROD_BUCKET" --key "$DEST_KEY" \
+     --copy-source "$SRC_BUCKET/$SRC_KEY?versionId=$SRC_VERSION")
+   DEST_VERSION=$(jq -r '.VersionId' <<<"$COPY_RESULT")
+   [[ "$DEST_VERSION" != null && -n "$DEST_VERSION" ]]
    ```
 
    Verify the copied object's SHA-256 is the media member digest before continuing.
@@ -115,7 +116,7 @@ One-time bootstrap:
      "release_manifest_digest": "sha256:<sha256 of that release manifest file>",
      "config_digest": "<computed below>",
      "artifact_s3_bucket": "chalk-production-releases-<account-id>-ap-southeast-1",
-     "artifact_s3_key": "document-renderer/<api-release-id>/<zip-sha256>.zip",
+     "artifact_s3_key": "<DEST_KEY>",
      "artifact_s3_object_version": "<DEST_VERSION>",
      "artifact_sha256": "<zip-sha256>",
      "artifact_sha256_base64": "<base64 of the hex digest>",
@@ -204,7 +205,7 @@ Undo:
 
 1. Use the database kill switch in [Turn off presenting](#turn-off-presenting) first; it takes effect without a restart and leaves the renderer idle.
 2. If the rollback must survive restarts, set `CHALK_PRESENTING_ENABLED=false` in both SSM environment payloads and run the normal runtime-input reload.
-3. Roll renderer code back only through the managed release rollback. Do not edit Lambda code, IAM or Alchemy state by hand.
+3. Roll renderer code back only through the managed release rollback. A rollback to a media baseline written before renderer support has no renderer member, so the managed release explicitly leaves the already-deployed renderer idle instead of inventing a prior version; the rolled-back pre-presenting API does not invoke it. Do not edit Lambda code, IAM or Alchemy state by hand.
 
 ### Turn off presenting
 

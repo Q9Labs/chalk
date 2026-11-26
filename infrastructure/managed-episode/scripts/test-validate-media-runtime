@@ -75,6 +75,17 @@ done
 # Presenting validation runs through validate-runtime once both API and Sync inputs exist.
 sed -E 's/__[A-Z0-9_]+__/fixture/g' "$managed_root/env/sync.env.example" > "$fixture/sync.env"
 chmod 600 "$fixture/sync.env"
+# Existing production SecureStrings predate the flag: absent means off, not a preflight failure.
+grep -v '^CHALK_PRESENTING_ENABLED=' "$fixture/full.env" > "$fixture_api"
+grep -v '^CHALK_PRESENTING_ENABLED=' "$fixture/sync.env" > "$fixture/sync-absent.env"
+cp "$fixture/sync-absent.env" "$fixture/sync.env"
+check_refusal 'API traces, logs, and metrics must use distinct'
+sed 's/^CHALK_API_ENV=production$/CHALK_PRESENTING_ENABLED=maybe\nCHALK_API_ENV=production/' "$fixture_api" > "$fixture/presenting-invalid.env"
+cp "$fixture/presenting-invalid.env" "$fixture_api"
+check_refusal 'CHALK_PRESENTING_ENABLED must be true or false'
+cp "$fixture/full.env" "$fixture_api"
+sed -E 's/__[A-Z0-9_]+__/fixture/g' "$managed_root/env/sync.env.example" > "$fixture/sync.env"
+chmod 600 "$fixture/sync.env"
 sed 's/^CHALK_PRESENTING_ENABLED=false$/CHALK_PRESENTING_ENABLED=true/' "$fixture/full.env" > "$fixture_api"
 check_refusal 'CHALK_PRESENTING_CAPABILITY_SECRET must occur'
 printf 'CHALK_PRESENTING_CAPABILITY_SECRET=01234567890123456789012345678901\n' >> "$fixture_api"

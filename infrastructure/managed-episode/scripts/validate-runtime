@@ -104,6 +104,22 @@ require_env() {
   env_value "${file}" "${name}" >/dev/null || fail "${name} must occur exactly once with a non-empty value in ${file}"
 }
 
+optional_boolean_or_false() {
+  local file="$1"
+  local name="$2"
+  local count value
+  count="$(awk -v name="${name}" 'index($0, name "=") == 1 { count++ } END { print count + 0 }' "${file}")"
+  if [[ "$count" == 0 ]]; then
+    printf 'false\n'
+    return
+  fi
+  if [[ "$count" == 1 ]] && value="$(env_value "${file}" "${name}")"; then
+    printf '%s\n' "$value"
+  else
+    printf '__invalid__\n'
+  fi
+}
+
 api_env="${env_root}/api.env"
 sync_env="${env_root}/sync.env"
 
@@ -120,7 +136,7 @@ api_required=(
   CHALK_PROVIDER_BRIDGE_SPIFFE_TRUST_DOMAIN CHALK_R2_ACCOUNT_ID
   CHALK_R2_ACCESS_KEY_ID CHALK_R2_SECRET_ACCESS_KEY CHALK_R2_BUCKET
   CHALK_RECORDING_ENABLED
-  CHALK_TRANSCRIPTION_ENABLED CHALK_WHITEBOARD_FILES_ENABLED CHALK_PRESENTING_ENABLED
+  CHALK_TRANSCRIPTION_ENABLED CHALK_WHITEBOARD_FILES_ENABLED
   CHALK_WEBHOOK_ENCRYPTION_KEY
 )
 sync_required=(
@@ -131,7 +147,7 @@ sync_required=(
   CHALK_SYNC_TOKEN_ISSUER CHALK_SYNC_TOKEN_AUDIENCE CHALK_SYNC_TOKEN_PUBLIC_KEYS
   CHALK_SYNC_MAX_WAL_LAG_BYTES CHALK_SYNC_PROVIDER_BRIDGE_URL
   CHALK_SYNC_PROVIDER_BRIDGE_CERTFILE CHALK_SYNC_PROVIDER_BRIDGE_KEYFILE
-  CHALK_SYNC_PROVIDER_BRIDGE_CAFILE CHALK_PRESENTING_ENABLED
+  CHALK_SYNC_PROVIDER_BRIDGE_CAFILE
 )
 
 api_available=true
@@ -194,7 +210,7 @@ case "$(env_value "${api_env}" CHALK_TRANSCRIPTION_ENABLED)" in
     ;;
   *) fail "CHALK_TRANSCRIPTION_ENABLED must be true or false" ;;
 esac
-case "$(env_value "${api_env}" CHALK_PRESENTING_ENABLED)" in
+case "$(optional_boolean_or_false "${api_env}" CHALK_PRESENTING_ENABLED)" in
   false) ;;
   true)
     for name in CHALK_PRESENTING_CAPABILITY_SECRET CHALK_PRESENTING_RENDERER_FUNCTION_NAME CHALK_RECORDING_KMS_REGION CHALK_R2_ACCOUNT_ID CHALK_R2_ACCESS_KEY_ID CHALK_R2_SECRET_ACCESS_KEY CHALK_R2_BUCKET; do
@@ -208,7 +224,7 @@ case "$(env_value "${api_env}" CHALK_PRESENTING_ENABLED)" in
     ;;
   *) fail "CHALK_PRESENTING_ENABLED must be true or false" ;;
 esac
-case "$(env_value "${sync_env}" CHALK_PRESENTING_ENABLED)" in
+case "$(optional_boolean_or_false "${sync_env}" CHALK_PRESENTING_ENABLED)" in
   true|false) ;;
   *) fail "Sync CHALK_PRESENTING_ENABLED must be true or false" ;;
 esac

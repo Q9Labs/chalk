@@ -148,6 +148,56 @@ const environmentByKey = <T extends Configuration>(configuration: T) => ({
 });
 const sameConfiguration = (live: Configuration, desired: Configuration) => deepEqual(environmentByKey(live), environmentByKey(desired));
 
+
+const releaseEnvironmentKeys = new Set(["CHALK_RELEASE_ID", "CHALK_CONFIG_DIGEST", "CHALK_RELEASE_MANIFEST_DIGEST"]);
+const releaseTagKeys = new Set(["chalk_release_id", "chalk_config_digest", "chalk_release_manifest_digest"]);
+const plainValue = (value: unknown): unknown => {
+  if (Redacted.isRedacted(value)) return plainValue(Redacted.value(value));
+  if (Array.isArray(value)) return value.map(plainValue);
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, plainValue(child)]));
+  return value;
+};
+const recordValue = (value: unknown): Record<string, unknown> => {
+  const plain = plainValue(value);
+  return plain !== null && typeof plain === "object" && !Array.isArray(plain) ? (plain as Record<string, unknown>) : {};
+};
+const sameExcept = (before: Record<string, unknown>, after: Record<string, unknown>, controlled: ReadonlySet<string>) => {
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (!controlled.has(key) && !deepEqual(before[key], after[key])) return false;
+  }
+  return true;
+};
+
+/**
+ * A release can interrupt between Lambda's separate configuration and code APIs.
+ * The provider writes release identity tags first, so this shape is known: every
+ * differing value is release metadata or the code digest, and the live tags name
+ * a release target different from the persisted one. Retry either way reconciles
+ * it; memory, role, networking and other manual drift remain release blockers.
+ */
+export function isRecoverableReleaseDrift(persisted: unknown, live: unknown): boolean {
+  const before = recordValue(persisted);
+  const current = recordValue(live);
+  const beforeConfiguration = recordValue(before.configuration);
+  const currentConfiguration = recordValue(current.configuration);
+  if (!Object.keys(beforeConfiguration).length || !Object.keys(currentConfiguration).length) return false;
+  const beforeTags = recordValue(beforeConfiguration.tags);
+  const currentTags = recordValue(currentConfiguration.tags);
+  if (!beforeTags.chalk_release_id || !currentTags.chalk_release_id || deepEqual(beforeTags.chalk_release_id, currentTags.chalk_release_id)) return false;
+  for (const key of new Set([...Object.keys(before), ...Object.keys(current)])) {
+    if (key !== "codeSha256" && key !== "configuration" && !deepEqual(before[key], current[key])) return false;
+  }
+  for (const key of new Set([...Object.keys(beforeConfiguration), ...Object.keys(currentConfiguration)])) {
+    if (key === "description") continue;
+    if (key === "environment") {
+      if (!sameExcept(recordValue(beforeConfiguration.environment), recordValue(currentConfiguration.environment), releaseEnvironmentKeys)) return false;
+    } else if (key === "tags") {
+      if (!sameExcept(beforeTags, currentTags, releaseTagKeys)) return false;
+    } else if (!deepEqual(beforeConfiguration[key], currentConfiguration[key])) return false;
+  }
+  return true;
+}
+
 const createRunFunction = Effect.fn(function* (news: FunctionProps, instanceId: string) {
   requireRunOwnedFunction(yield* Stage, news.functionName);
   yield* lambda
@@ -203,11 +253,17 @@ export const functionProvider = Provider.succeed(VersionedFunction, {
     // Select the immutable object even when it contains identical bytes under a
     // new release key. Never rebuild, publish a version, or change architecture.
     const codeChanged = () => !deepEqual(olds?.code, code) || before.CodeSha256 !== code.sha256;
-    if (codeChanged()) {
-      yield* lambda.updateFunctionCode({ FunctionName: news.functionName, S3Bucket: code.bucket, S3Key: code.key, S3ObjectVersion: code.version, RevisionId: before.RevisionId, Publish: false });
-      yield* settled(news.functionName);
+    const configurationChanged = !sameConfiguration(live.configuration, configuration);
+    if (codeChanged() || configurationChanged) {
+      // Lambda has no atomic code+configuration update. Write the desired release
+      // identity tags first and the code last: any interruption leaves a tagged,
+      // recoverable partial release instead of anonymous drift, and a retry in
+      // either direction can reconcile the same function.
+      const removed = Object.keys(live.configuration.tags).filter((key) => !(key in news.tags));
+      if (removed.length) yield* lambda.untagResource({ Resource: live.functionArn, TagKeys: removed });
+      if (!deepEqual(live.configuration.tags, news.tags)) yield* lambda.tagResource({ Resource: live.functionArn, Tags: news.tags });
     }
-    if (!sameConfiguration(live.configuration, configuration)) {
+    if (configurationChanged) {
       const current = yield* settled(news.functionName);
       yield* lambda.updateFunctionConfiguration({
         FunctionName: news.functionName,
@@ -231,9 +287,11 @@ export const functionProvider = Provider.succeed(VersionedFunction, {
           MaximumRetryAttempts: news.eventInvokeConfig.maximumRetryAttempts,
           ...(news.eventInvokeConfig.onFailure ? { DestinationConfig: { OnFailure: { Destination: news.eventInvokeConfig.onFailure } } } : {}),
         });
-      const removed = Object.keys(live.configuration.tags).filter((key) => !(key in news.tags));
-      if (removed.length) yield* lambda.untagResource({ Resource: live.functionArn, TagKeys: removed });
-      yield* lambda.tagResource({ Resource: live.functionArn, Tags: news.tags });
+    }
+    if (codeChanged()) {
+      const current = yield* settled(news.functionName);
+      yield* lambda.updateFunctionCode({ FunctionName: news.functionName, S3Bucket: code.bucket, S3Key: code.key, S3ObjectVersion: code.version, RevisionId: current.RevisionId, Publish: false });
+      yield* settled(news.functionName);
     }
     const result = yield* readFunction(news.functionName);
     if (!result || result.codeSha256 !== code.sha256 || !sameConfiguration(result.configuration, configuration)) return yield* refuse("Dispatcher exact ZIP/configuration readback failed; no values logged.");

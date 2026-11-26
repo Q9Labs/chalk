@@ -73,11 +73,10 @@ async function fileExists(path) {
   }
 }
 
-async function rendererBinding({ commandRunner, options, dryRun }) {
-  if (!options.dispatcherConfigParameter) return { action: "not-configured", environment: options.environment };
+export async function rendererBinding({ commandRunner, options, dryRun }) {
   const members = resolve(options.manifestPath).replace(/\.json$/, ".media.json");
   if (!(await fileExists(members))) return { action: "not-recorded", environment: options.environment };
-  const args = [fileURLToPath(new URL("../releases/media.py", import.meta.url)), "deploy_renderer", "--manifest", resolve(options.manifestPath), "--output", members, "--region", options.region, "--environment", options.environment, "--config-parameter", options.dispatcherConfigParameter];
+  const args = [fileURLToPath(new URL("../releases/media.py", import.meta.url)), "deploy_renderer", "--manifest", resolve(options.manifestPath), "--output", members, "--region", options.region, "--environment", options.environment];
   if (dryRun) args.push("--dry-run");
   const result = await commandRunner({ command: "python3", args });
   return JSON.parse(result.stdout);
