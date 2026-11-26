@@ -83,7 +83,7 @@ test("normal dispatcher preflight still rejects a real update outside noop", () 
   if (!fn) throw new Error("Fixture missing Function");
   fn.action = "update";
   assert.equal(JSON.stringify(fn.before), JSON.stringify(fn.after));
-  verify(identical);
+  assert.throws(() => verify(identical), /exceeds resource allowlist/);
 });
 
 test("rejects_dangerous_actions_even_for_allowlisted_resources", () => {

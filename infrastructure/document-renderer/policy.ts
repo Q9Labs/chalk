@@ -46,6 +46,7 @@ export function rendererPolicy(raw: Plan, input: DocumentRendererInputs, operati
       inputs,
       inputsOutputName: "renderer_inputs",
       requestedInputs: input,
+      allowRecoverableInterruptedUpdate: true,
     },
   };
 }
