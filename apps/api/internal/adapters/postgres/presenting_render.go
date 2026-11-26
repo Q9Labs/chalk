@@ -13,43 +13,6 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-func (r PresentingRepository) CreateRenderJob(ctx context.Context, job presenting.RenderJob) error {
-	id, err := utilities.NewID()
-	if err != nil {
-		return fmt.Errorf("generate presenting render job id: %w", err)
-	}
-	if job.JobID.IsZero() {
-		job.JobID = id
-	}
-	row, err := r.queries.CreatePresentingRenderJob(ctx, sqlc.CreatePresentingRenderJobParams{
-		TenantID: uuid(job.TenantID), SpaceID: uuid(job.SpaceID), DocumentID: uuid(job.DocumentID), JobID: uuid(job.JobID),
-		Kind: job.Kind, PageStart: int32(job.PageStart), PageEnd: int32(job.PageEnd), AttemptLimit: presenting.RenderAttemptLimit,
-		AvailableAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
-	})
-	if err != nil || row.JobID.Valid {
-		return err
-	}
-	return nil
-}
-
-func (r PresentingRepository) TrackRenderUploads(ctx context.Context, uploads []presenting.RenderUpload) error {
-	for _, upload := range uploads {
-		if upload.Page < 1 || upload.Page > presenting.MaxPages || upload.Attempt < 1 || upload.Attempt > presenting.RenderAttemptLimit || len(upload.ObjectKey) == 0 || len(upload.ObjectKey) > 1024 {
-			return presenting.ErrInvalidInput
-		}
-		if upload.Rendition != "image" && upload.Rendition != "thumbnail" && upload.Rendition != "zoom" {
-			return presenting.ErrInvalidInput
-		}
-		if _, err := r.queries.InsertPresentingRenderUpload(ctx, sqlc.InsertPresentingRenderUploadParams{
-			TenantID: uuid(upload.TenantID), SpaceID: uuid(upload.SpaceID), DocumentID: uuid(upload.DocumentID), JobID: uuid(upload.JobID),
-			Page: int32(upload.Page), Rendition: upload.Rendition, Attempt: int32(upload.Attempt), ObjectKey: upload.ObjectKey,
-		}); err != nil {
-			return fmt.Errorf("track presenting render upload: %w", err)
-		}
-	}
-	return nil
-}
-
 func (r PresentingRepository) ClaimRenderJob(ctx context.Context, jobID utilities.ID, expectedAttempt int, now, leaseUntil time.Time, token utilities.ID, owner string) (presenting.RenderAssignment, error) {
 	optionalJob := pgtype.UUID{Valid: !jobID.IsZero()}
 	if optionalJob.Valid {
@@ -79,7 +42,7 @@ func (r PresentingRepository) ClaimRenderJob(ctx context.Context, jobID utilitie
 func (r PresentingRepository) HeartbeatRenderJob(ctx context.Context, lease presenting.RenderLease, leaseUntil time.Time) error {
 	rows, err := r.queries.HeartbeatPresentingRenderJob(ctx, sqlc.HeartbeatPresentingRenderJobParams{
 		LeaseExpiresAt: pgtype.Timestamptz{Time: leaseUntil, Valid: true}, TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID),
-		AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken), NowAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+		AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
 	})
 	if err != nil {
 		return fmt.Errorf("heartbeat presenting render job: %w", err)
@@ -90,76 +53,192 @@ func (r PresentingRepository) HeartbeatRenderJob(ctx context.Context, lease pres
 	return nil
 }
 
-func (r PresentingRepository) CompleteRenderJob(ctx context.Context, lease presenting.RenderLease) error {
-	if err := completePresentingJob(ctx, r.queries, lease); err != nil {
+func (r PresentingRepository) CompleteInventory(ctx context.Context, report presenting.InventoryReport, rangeSize int) ([]presenting.RenderJob, error) {
+	if report.PageCount < 1 || report.PageCount > presenting.MaxPages || len(report.Pages) != report.PageCount || rangeSize < 1 {
+		return nil, presenting.ErrInvalidInput
+	}
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin presenting inventory completion: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := sqlc.New(tx)
+	lease := report.Lease
+	if err := storeInventory(ctx, q, report); err != nil {
+		return nil, err
+	}
+	if err := publishPresentingPage(ctx, q, lease, 1); err != nil {
+		return nil, err
+	}
+	if report.PageCount == 1 {
+		if _, err := q.CompletePresentingDocumentIfReady(ctx, sqlc.CompletePresentingDocumentIfReadyParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), ReadyPages: pgtype.Int4{Int32: 1, Valid: true}}); err != nil {
+			return nil, fmt.Errorf("complete one-page presenting document: %w", err)
+		}
+	}
+	jobs, err := createPageJobs(ctx, q, lease, report.PageCount, rangeSize)
+	if err != nil {
+		return nil, err
+	}
+	if err := completePresentingJob(ctx, q, lease); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit presenting inventory completion: %w", err)
+	}
+	return jobs, nil
+}
+
+// storeInventory records the document's page count and each page's size. The lease must still own the document.
+func storeInventory(ctx context.Context, q *sqlc.Queries, report presenting.InventoryReport) error {
+	lease := report.Lease
+	if rows, err := q.SetPresentingDocumentInventory(ctx, sqlc.SetPresentingDocumentInventoryParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), PageCount: pgtype.Int4{Int32: int32(report.PageCount), Valid: true}}); err != nil || rows != 1 {
+		if err == nil {
+			err = presenting.ErrLeaseLost
+		}
+		return fmt.Errorf("store presenting inventory: %w", err)
+	}
+	for _, page := range report.Pages {
+		if page.Page < 1 || page.Page > report.PageCount || page.Width < 1 || page.Height < 1 {
+			return presenting.ErrInvalidInput
+		}
+		if err := q.InsertPresentingDocumentPage(ctx, sqlc.InsertPresentingDocumentPageParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), Page: int32(page.Page), Width: int32(page.Width), Height: int32(page.Height)}); err != nil {
+			return fmt.Errorf("store presenting page inventory: %w", err)
+		}
+	}
+	return nil
+}
+
+// createPageJobs queues one page-range job for every range after page one, which the completion publishes itself.
+func createPageJobs(ctx context.Context, q *sqlc.Queries, lease presenting.RenderLease, pageCount, rangeSize int) ([]presenting.RenderJob, error) {
+	jobs := []presenting.RenderJob{}
+	for start := 2; start <= pageCount; start += rangeSize {
+		end := min(start+rangeSize-1, pageCount)
+		jobID, err := utilities.NewID()
+		if err != nil {
+			return nil, fmt.Errorf("generate presenting page job id: %w", err)
+		}
+		job := presenting.RenderJob{Kind: "pages", PageStart: start, PageEnd: end, RenderLease: presenting.RenderLease{TenantID: lease.TenantID, SpaceID: lease.SpaceID, DocumentID: lease.DocumentID, JobID: jobID}}
+		if _, err := q.CreatePresentingRenderJob(ctx, sqlc.CreatePresentingRenderJobParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(jobID), Kind: "pages", PageStart: int32(start), PageEnd: int32(end), AttemptLimit: presenting.RenderAttemptLimit, AvailableAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}}); err != nil {
+			return nil, fmt.Errorf("create presenting page job: %w", err)
+		}
+		jobs = append(jobs, job)
+	}
+	return jobs, nil
+}
+
+func (r PresentingRepository) MarkPageReady(ctx context.Context, lease presenting.RenderLease, page int) error {
+	if page < 1 || page > presenting.MaxPages {
+		return presenting.ErrInvalidInput
+	}
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin presenting page publication: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := sqlc.New(tx)
+	if err := publishPresentingPage(ctx, q, lease, page); err != nil {
 		return err
 	}
-	ready, err := r.queries.CountPresentingReadyPages(ctx, sqlc.CountPresentingReadyPagesParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID)})
+	return tx.Commit(ctx)
+}
+
+func (r PresentingRepository) CompleteRenderJob(ctx context.Context, lease presenting.RenderLease) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin presenting render completion: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := sqlc.New(tx)
+	if err := completePresentingJob(ctx, q, lease); err != nil {
+		return err
+	}
+	ready, err := q.CountPresentingReadyPages(ctx, sqlc.CountPresentingReadyPagesParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID)})
 	if err != nil {
 		return fmt.Errorf("count presenting ready pages: %w", err)
 	}
-	_, err = r.queries.CompletePresentingDocumentIfReady(ctx, sqlc.CompletePresentingDocumentIfReadyParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), ReadyPages: pgtype.Int4{Int32: ready, Valid: true}})
+	_, err = q.CompletePresentingDocumentIfReady(ctx, sqlc.CompletePresentingDocumentIfReadyParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), ReadyPages: pgtype.Int4{Int32: ready, Valid: true}})
 	if err != nil {
 		return fmt.Errorf("complete presenting document: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit presenting render completion: %w", err)
 	}
 	return nil
 }
 
 func (r PresentingRepository) FailRenderJob(ctx context.Context, lease presenting.RenderLease, failure presenting.RenderFailure) error {
-	rows, err := r.queries.FailPresentingRenderJob(ctx, sqlc.FailPresentingRenderJobParams{
-		ErrorCode: pgtype.Text{String: failure.Code, Valid: true}, ErrorMessage: pgtype.Text{String: failure.Message, Valid: true},
-		TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
-	})
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin presenting render failure: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	q := sqlc.New(tx)
+	var rows int64
+	if failure.Code == "infrastructure" {
+		rows, err = q.RequeuePresentingRenderJob(ctx, sqlc.RequeuePresentingRenderJobParams{
+			ErrorCode: pgtype.Text{String: failure.Code, Valid: true}, ErrorMessage: pgtype.Text{String: failure.Message, Valid: true},
+			TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
+		})
+		if err == nil && rows == 1 {
+			return tx.Commit(ctx)
+		}
+	} else {
+		rows, err = q.FailPresentingRenderJob(ctx, sqlc.FailPresentingRenderJobParams{
+			ErrorCode: pgtype.Text{String: failure.Code, Valid: true}, ErrorMessage: pgtype.Text{String: failure.Message, Valid: true},
+			TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
+		})
+	}
 	if err != nil {
 		return fmt.Errorf("fail presenting render job: %w", err)
 	}
 	if rows != 1 {
 		return presenting.ErrLeaseLost
 	}
-	_, err = r.queries.FailPresentingDocument(ctx, sqlc.FailPresentingDocumentParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), FailureCode: pgtype.Text{String: failure.Code, Valid: true}, FailureMessage: pgtype.Text{String: failure.Message, Valid: true}})
+	_, err = q.FailPresentingDocument(ctx, sqlc.FailPresentingDocumentParams{TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID), FailureCode: pgtype.Text{String: failure.Code, Valid: true}, FailureMessage: pgtype.Text{String: failure.Message, Valid: true}})
 	if err != nil {
 		return fmt.Errorf("fail presenting document: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit presenting render failure: %w", err)
 	}
 	return nil
 }
 
-func (r PresentingRepository) EnsureZoomJob(ctx context.Context, document presenting.Document, page int, now time.Time) (presenting.RenderJob, bool, error) {
-	jobID, err := utilities.NewID()
+func publishPresentingPage(ctx context.Context, q *sqlc.Queries, lease presenting.RenderLease, page int) error {
+	imageKey, err := presentingRenderUploadKey(ctx, q, lease, page, "image")
 	if err != nil {
-		return presenting.RenderJob{}, false, fmt.Errorf("generate presenting zoom job id: %w", err)
+		return err
 	}
-	job := presenting.RenderJob{Kind: "zoom", PageStart: page, PageEnd: page, RenderLease: presenting.RenderLease{TenantID: document.TenantID, SpaceID: document.SpaceID, DocumentID: document.DocumentID, JobID: jobID}}
-	row, err := r.queries.CreatePresentingRenderJob(ctx, sqlc.CreatePresentingRenderJobParams{TenantID: uuid(document.TenantID), SpaceID: uuid(document.SpaceID), DocumentID: uuid(document.DocumentID), JobID: uuid(jobID), Kind: "zoom", PageStart: int32(page), PageEnd: int32(page), AttemptLimit: presenting.RenderAttemptLimit, AvailableAt: pgtype.Timestamptz{Time: now, Valid: true}})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return presenting.RenderJob{}, false, nil
-	}
+	thumbnailKey, err := presentingRenderUploadKey(ctx, q, lease, page, "thumbnail")
 	if err != nil {
-		return presenting.RenderJob{}, false, fmt.Errorf("create presenting zoom job: %w", err)
+		return err
 	}
-	job.JobID = utilities.IDFromBytes(row.JobID.Bytes)
-	return job, true, nil
+	rows, err := q.MarkPresentingPageReady(ctx, sqlc.MarkPresentingPageReadyParams{
+		TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), Page: int32(page),
+		ImageKey: pgtype.Text{String: imageKey, Valid: true}, ThumbnailKey: pgtype.Text{String: thumbnailKey, Valid: true},
+		JobID: uuid(lease.JobID), AttemptCount: int32(lease.Attempt), LeaseOwner: pgtype.Text{String: lease.LeaseOwner, Valid: true}, LeaseToken: uuid(lease.LeaseToken),
+	})
+	if err != nil {
+		return fmt.Errorf("mark presenting page ready: %w", err)
+	}
+	if rows != 1 {
+		return presenting.ErrLeaseLost
+	}
+	return nil
 }
 
-func (r PresentingRepository) ListStaleRenderJobs(ctx context.Context, now time.Time, limit int) ([]presenting.RenderJob, error) {
-	rows, err := r.queries.ListStalePresentingRenderJobs(ctx, sqlc.ListStalePresentingRenderJobsParams{NowAt: pgtype.Timestamptz{Time: now.UTC(), Valid: true}, BatchLimit: int32(limit)})
+func presentingRenderUploadKey(ctx context.Context, q *sqlc.Queries, lease presenting.RenderLease, page int, rendition string) (string, error) {
+	key, err := q.GetPresentingRenderUpload(ctx, sqlc.GetPresentingRenderUploadParams{
+		TenantID: uuid(lease.TenantID), SpaceID: uuid(lease.SpaceID), DocumentID: uuid(lease.DocumentID), JobID: uuid(lease.JobID),
+		Page: int32(page), Rendition: rendition, Attempt: int32(lease.Attempt),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", presenting.ErrLeaseLost
+	}
 	if err != nil {
-		return nil, fmt.Errorf("list stale presenting render jobs: %w", err)
+		return "", fmt.Errorf("read tracked presenting upload: %w", err)
 	}
-	jobs := make([]presenting.RenderJob, 0, len(rows))
-	for _, row := range rows {
-		lease := presenting.RenderLease{TenantID: utilities.IDFromBytes(row.TenantID.Bytes), SpaceID: utilities.IDFromBytes(row.SpaceID.Bytes), DocumentID: utilities.IDFromBytes(row.DocumentID.Bytes), JobID: utilities.IDFromBytes(row.JobID.Bytes), Attempt: int(row.AttemptCount)}
-		if row.LeaseToken.Valid {
-			lease.LeaseToken = utilities.IDFromBytes(row.LeaseToken.Bytes)
-		}
-		if row.LeaseOwner.Valid {
-			lease.LeaseOwner = row.LeaseOwner.String
-		}
-		if row.LeaseExpiresAt.Valid {
-			lease.LeaseExpiry = row.LeaseExpiresAt.Time
-		}
-		jobs = append(jobs, presenting.RenderJob{RenderLease: lease, Kind: row.Kind, PageStart: int(row.PageStart), PageEnd: int(row.PageEnd)})
-	}
-	return jobs, nil
+	return key, nil
 }
 
 func completePresentingJob(ctx context.Context, q *sqlc.Queries, lease presenting.RenderLease) error {
@@ -171,21 +250,4 @@ func completePresentingJob(ctx context.Context, q *sqlc.Queries, lease presentin
 		return presenting.ErrLeaseLost
 	}
 	return nil
-}
-
-func presentingJob(row sqlc.PresentingRenderJob) presenting.RenderJob {
-	lease := presenting.RenderLease{
-		TenantID: utilities.IDFromBytes(row.TenantID.Bytes), SpaceID: utilities.IDFromBytes(row.SpaceID.Bytes), DocumentID: utilities.IDFromBytes(row.DocumentID.Bytes), JobID: utilities.IDFromBytes(row.JobID.Bytes),
-		Attempt: int(row.AttemptCount),
-	}
-	if row.LeaseToken.Valid {
-		lease.LeaseToken = utilities.IDFromBytes(row.LeaseToken.Bytes)
-	}
-	if row.LeaseOwner.Valid {
-		lease.LeaseOwner = row.LeaseOwner.String
-	}
-	if row.LeaseExpiresAt.Valid {
-		lease.LeaseExpiry = row.LeaseExpiresAt.Time
-	}
-	return presenting.RenderJob{RenderLease: lease, Kind: row.Kind, PageStart: int(row.PageStart), PageEnd: int(row.PageEnd)}
 }

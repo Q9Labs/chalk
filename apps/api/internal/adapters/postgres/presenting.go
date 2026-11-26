@@ -69,6 +69,43 @@ func (r PresentingRepository) CreateDocument(ctx context.Context, subject presen
 	return document, nil
 }
 
+func (r PresentingRepository) CreateRenderJob(ctx context.Context, job presenting.RenderJob) error {
+	id, err := utilities.NewID()
+	if err != nil {
+		return fmt.Errorf("generate presenting render job id: %w", err)
+	}
+	if job.JobID.IsZero() {
+		job.JobID = id
+	}
+	row, err := r.queries.CreatePresentingRenderJob(ctx, sqlc.CreatePresentingRenderJobParams{
+		TenantID: uuid(job.TenantID), SpaceID: uuid(job.SpaceID), DocumentID: uuid(job.DocumentID), JobID: uuid(job.JobID),
+		Kind: job.Kind, PageStart: int32(job.PageStart), PageEnd: int32(job.PageEnd), AttemptLimit: presenting.RenderAttemptLimit,
+		AvailableAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+	})
+	if err != nil || row.JobID.Valid {
+		return err
+	}
+	return nil
+}
+
+func (r PresentingRepository) TrackRenderUploads(ctx context.Context, uploads []presenting.RenderUpload) error {
+	for _, upload := range uploads {
+		if upload.Page < 1 || upload.Page > presenting.MaxPages || upload.Attempt < 1 || upload.Attempt > presenting.RenderAttemptLimit || len(upload.ObjectKey) == 0 || len(upload.ObjectKey) > 1024 {
+			return presenting.ErrInvalidInput
+		}
+		if upload.Rendition != "image" && upload.Rendition != "thumbnail" && upload.Rendition != "zoom" {
+			return presenting.ErrInvalidInput
+		}
+		if _, err := r.queries.InsertPresentingRenderUpload(ctx, sqlc.InsertPresentingRenderUploadParams{
+			TenantID: uuid(upload.TenantID), SpaceID: uuid(upload.SpaceID), DocumentID: uuid(upload.DocumentID), JobID: uuid(upload.JobID),
+			Page: int32(upload.Page), Rendition: upload.Rendition, Attempt: int32(upload.Attempt), ObjectKey: upload.ObjectKey,
+		}); err != nil {
+			return fmt.Errorf("track presenting render upload: %w", err)
+		}
+	}
+	return nil
+}
+
 func (r PresentingRepository) AuthorizedDocument(ctx context.Context, subject presenting.Subject, documentID utilities.ID) (presenting.Document, error) {
 	row, err := r.queries.GetAuthorizedPresentingDocument(ctx, sqlc.GetAuthorizedPresentingDocumentParams{
 		TenantID: uuid(subject.TenantID), SpaceID: uuid(subject.SpaceID), EpisodeID: uuid(subject.EpisodeID), DocumentID: uuid(documentID),
@@ -172,6 +209,45 @@ func presentingPage(documentID pgtype.UUID, page, width, height int32, status st
 		DocumentID: utilities.IDFromBytes(documentID.Bytes), Page: int(page), Width: int(width), Height: int(height), Status: status, ZoomReady: zoomReady.Valid,
 		ImageKey: imageKey.String, ThumbnailKey: thumbnailKey.String, ZoomKey: zoomKey.String,
 	}
+}
+
+func (r PresentingRepository) ListStaleRenderJobs(ctx context.Context, now time.Time, limit int) ([]presenting.RenderJob, error) {
+	rows, err := r.queries.ListStalePresentingRenderJobs(ctx, sqlc.ListStalePresentingRenderJobsParams{NowAt: pgtype.Timestamptz{Time: now.UTC(), Valid: true}, BatchLimit: int32(limit)})
+	if err != nil {
+		return nil, fmt.Errorf("list stale presenting render jobs: %w", err)
+	}
+	jobs := make([]presenting.RenderJob, 0, len(rows))
+	for _, row := range rows {
+		lease := presenting.RenderLease{TenantID: utilities.IDFromBytes(row.TenantID.Bytes), SpaceID: utilities.IDFromBytes(row.SpaceID.Bytes), DocumentID: utilities.IDFromBytes(row.DocumentID.Bytes), JobID: utilities.IDFromBytes(row.JobID.Bytes), Attempt: int(row.AttemptCount)}
+		if row.LeaseToken.Valid {
+			lease.LeaseToken = utilities.IDFromBytes(row.LeaseToken.Bytes)
+		}
+		if row.LeaseOwner.Valid {
+			lease.LeaseOwner = row.LeaseOwner.String
+		}
+		if row.LeaseExpiresAt.Valid {
+			lease.LeaseExpiry = row.LeaseExpiresAt.Time
+		}
+		jobs = append(jobs, presenting.RenderJob{RenderLease: lease, Kind: row.Kind, PageStart: int(row.PageStart), PageEnd: int(row.PageEnd)})
+	}
+	return jobs, nil
+}
+
+func presentingJob(row sqlc.PresentingRenderJob) presenting.RenderJob {
+	lease := presenting.RenderLease{
+		TenantID: utilities.IDFromBytes(row.TenantID.Bytes), SpaceID: utilities.IDFromBytes(row.SpaceID.Bytes), DocumentID: utilities.IDFromBytes(row.DocumentID.Bytes), JobID: utilities.IDFromBytes(row.JobID.Bytes),
+		Attempt: int(row.AttemptCount),
+	}
+	if row.LeaseToken.Valid {
+		lease.LeaseToken = utilities.IDFromBytes(row.LeaseToken.Bytes)
+	}
+	if row.LeaseOwner.Valid {
+		lease.LeaseOwner = row.LeaseOwner.String
+	}
+	if row.LeaseExpiresAt.Valid {
+		lease.LeaseExpiry = row.LeaseExpiresAt.Time
+	}
+	return presenting.RenderJob{RenderLease: lease, Kind: row.Kind, PageStart: int(row.PageStart), PageEnd: int(row.PageEnd)}
 }
 
 var _ presenting.Repository = PresentingRepository{}
