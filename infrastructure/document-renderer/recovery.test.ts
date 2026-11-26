@@ -141,7 +141,7 @@ async function checkedInterruptedPlan(desired: DocumentRendererInputs, operation
   return Effect.runPromise(
     Effect.gen(function* () {
       const plan = yield* Alchemist.plan({ stack, stage: "nightly-test", operation: "deploy" });
-      const view = yield* planView(plan, beforeDeclaration.outputs).pipe(Effect.provide(plan.context));
+      const view = yield* planView(plan, beforeDeclaration.outputs, { allowRecoverableInterruptedUpdate: true }).pipe(Effect.provide(plan.context));
       const fn = view.resources.find((row) => row.id === "Function");
       assert.ok(fn);
       const checked = rendererPolicy(view, desired, operation);
@@ -150,6 +150,21 @@ async function checkedInterruptedPlan(desired: DocumentRendererInputs, operation
     }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped),
   );
 }
+
+
+test("default shared plan view rejects an interrupted Lambda update checkpoint", async () => {
+  const state = makeState();
+  const stack = makeStack(releaseA, state);
+  await assert.rejects(
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const plan = yield* Alchemist.plan({ stack, stage: "nightly-test", operation: "deploy" });
+        return yield* planView(plan, beforeDeclaration.outputs).pipe(Effect.provide(plan.context));
+      }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped),
+    ),
+    /Dispatcher live drift must be resolved before release planning/,
+  );
+});
 
 test("real planner and renderer policy can retry an interrupted release update", async () => {
   const fn = await checkedInterruptedPlan(releaseB, "release");

@@ -165,6 +165,19 @@ One-time bootstrap:
    pnpm infra bootstrap document-renderer production
    ```
 
+   If an interrupted retry cannot read the half-created function's async invoke configuration, that is [issue #1706](https://github.com/Q9Labs/chalk/issues/1706). Recover manually rather than adopting anything: read the ownership tag with
+
+   ```sh
+   aws lambda get-function --function-name chalk-production-document-renderer \
+     --query 'Tags."alchemy:instance"' --output text
+   ```
+
+   The value must be the instance ID recorded for the interrupted bootstrap's `Function` state. If it is absent, different or uncertain, stop and escalate; never delete an untagged or foreign function. Only when it matches, delete that half-created function by name and rerun the same bootstrap command:
+
+   ```sh
+   aws lambda delete-function --function-name chalk-production-document-renderer
+   ```
+
 6. Verify before touching runtime inputs:
 
    ```sh
@@ -179,7 +192,7 @@ One-time bootstrap:
 
    The plan must be no-op, drift clean, the function Active/Successful, and the role policy Sid `InvokeDocumentRendererOnly`.
 
-7. Declare renderer release binding only now, after bootstrap exists: set GitHub environment variable `CHALK_RENDERER_RELEASE_ENABLED=true` on the `production` environment. Until this variable is true, managed release preflight, Promote rollback retention and hotfix retention do not read renderer Alchemy state and need no renderer DynamoDB permission. Once it is true, the production deploy role must have the document-renderer state read/write, `.tflock`, versioned-ZIP copy/read and Lambda binding permissions described in `docs/managed-release.md`.
+7. For today's production rollout, leave the GitHub environment variable `CHALK_RENDERER_RELEASE_ENABLED` unset; delete it if it was already created, and do not define a repository-wide fallback. The bootstrap above is enough: the API invokes the renderer by function name, and the renderer stays on its bootstrap version. While the variable is unset, managed release preflight, Promote rollback retention and hotfix retention skip renderer state entirely and explicitly leave the already-bootstrapped renderer live; no renderer DynamoDB permission or renderer release binding is needed for it to keep serving. Do not set the variable to `true` until [issue #1705](https://github.com/Q9Labs/chalk/issues/1705) fixes interrupted managed renderer release recovery. After that follow-up, setting it declares renderer release binding and the production deploy role must have the document-renderer state read/write, `.tflock`, versioned-ZIP copy/read and Lambda binding permissions described in `docs/managed-release.md`.
 
 Runtime input rollout:
 
