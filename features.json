@@ -629,7 +629,9 @@
         "tools/contract-fixture-proof/src/emitters/presenting.mjs",
         "apps/api/internal/httpapi/presenting_worker_request.go",
         "apps/api/internal/adapters/postgres/presenting_render.go",
-        "apps/api/internal/adapters/postgres/presenting_zoom.go"
+        "apps/api/internal/adapters/postgres/presenting_zoom.go",
+        "sdks/typescript/react/src/components/composite/chat-composer-effects.ts",
+        "sdks/typescript/react/src/components/composite/ReactionSheet.test.tsx"
       ]
     },
     {

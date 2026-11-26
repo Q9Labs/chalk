@@ -94,34 +94,83 @@ export function DocumentView({ document, people, primary, interactive }: Documen
     return <DocumentThumbnail documentId={document.documentId} fileName={fileName} page={page} ready={ready} imageUrl={pageInfo?.imageUrl} />;
   }
 
-  const pages = manifest?.pages ?? [];
   return (
-    <div className="relative flex h-full w-full overflow-hidden bg-[var(--chalk-app-tile-base)] text-[var(--chalk-on-overlay)]" data-document-viewer data-document-id={document.documentId}>
-      {thumbnails && ready ? <DocumentPageStrip pages={pages} page={page} onSelect={turn} /> : null}
+    <PrimaryDocument
+      documentId={document.documentId}
+      manifest={manifest}
+      fileName={fileName}
+      page={page}
+      pageCount={pageCount}
+      pageImageUrl={pageInfo?.imageUrl}
+      zoom={zoom}
+      mine={mine}
+      ready={ready}
+      interactive={interactive}
+      thumbnails={thumbnails}
+      following={ownPage === null || ownPage === document.page}
+      presenterName={presenterName}
+      presenterPage={document.page}
+      toolbarRef={toolbarRef}
+      onThumbnails={() => setThumbnails((open) => !open)}
+      onReturn={() => setOwnPage(null)}
+      onTurn={turn}
+      onZoom={zoomTo}
+    />
+  );
+}
+
+interface PrimaryDocumentProps {
+  readonly documentId: string;
+  readonly manifest: PresentingDocumentManifest | undefined;
+  readonly fileName: string;
+  readonly page: number;
+  readonly pageCount: number;
+  readonly pageImageUrl: string | undefined;
+  readonly zoom: number;
+  readonly mine: boolean;
+  readonly ready: boolean;
+  readonly interactive: boolean;
+  readonly thumbnails: boolean;
+  readonly following: boolean;
+  readonly presenterName: string;
+  readonly presenterPage: number;
+  readonly toolbarRef: React.RefObject<HTMLDivElement | null>;
+  readonly onThumbnails: () => void;
+  readonly onReturn: () => void;
+  readonly onTurn: (page: number) => void;
+  readonly onZoom: (zoom: number) => void;
+}
+
+/** The Document as the Stage's primary tile: page area, page strip, following notice and toolbar. */
+function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
+  const pages = props.manifest?.pages ?? [];
+  return (
+    <div className="relative flex h-full w-full overflow-hidden bg-[var(--chalk-app-tile-base)] text-[var(--chalk-on-overlay)]" data-document-viewer data-document-id={props.documentId}>
+      {props.thumbnails && props.ready ? <DocumentPageStrip pages={pages} page={props.page} onSelect={props.onTurn} /> : null}
       <div className="relative flex min-w-0 flex-1 flex-col">
-        {!mine ? <FollowingNotice following={ownPage === null || ownPage === document.page} presenterName={presenterName} presenterPage={document.page} page={page} onReturn={() => setOwnPage(null)} /> : null}
-        <DocumentPageArea manifest={manifest} fileName={fileName} page={page} imageUrl={pageInfo?.imageUrl} zoom={zoom} />
+        {!props.mine ? <FollowingNotice following={props.following} presenterName={props.presenterName} presenterPage={props.presenterPage} page={props.page} onReturn={props.onReturn} /> : null}
+        <DocumentPageArea manifest={props.manifest} fileName={props.fileName} page={props.page} imageUrl={props.pageImageUrl} zoom={props.zoom} />
         <div className="absolute bottom-3 left-3 z-20 flex max-w-[45%] items-center gap-1.5 truncate rounded-full bg-[var(--chalk-overlay-strong)] px-3 py-1.5 text-(length:--type-caption) text-[var(--chalk-on-overlay)] shadow-lg">
           <StageIcon name="file" size={13} />
           <span className="truncate">
-            {mine ? "Your PDF" : `${presenterName}'s PDF`} · {fileName}
+            {props.mine ? "Your PDF" : `${props.presenterName}'s PDF`} · {props.fileName}
           </span>
         </div>
-        {interactive ? (
-          <div className="pointer-events-none z-10 flex justify-center pb-3" ref={toolbarRef}>
+        {props.interactive ? (
+          <div className="pointer-events-none z-10 flex justify-center pb-3" ref={props.toolbarRef}>
             <DocumentToolbar
-              documentId={document.documentId}
-              mine={mine}
-              ready={ready}
-              page={page}
-              pageCount={pageCount}
-              zoom={zoom}
-              thumbnails={thumbnails}
-              fileName={fileName}
-              downloadUrl={pageInfo?.imageUrl ?? pages.find((candidate) => candidate.imageUrl)?.imageUrl}
-              onThumbnails={() => setThumbnails((open) => !open)}
-              onTurn={turn}
-              onZoom={zoomTo}
+              documentId={props.documentId}
+              mine={props.mine}
+              ready={props.ready}
+              page={props.page}
+              pageCount={props.pageCount}
+              zoom={props.zoom}
+              thumbnails={props.thumbnails}
+              fileName={props.fileName}
+              downloadUrl={props.pageImageUrl ?? pages.find((candidate) => candidate.imageUrl)?.imageUrl}
+              onThumbnails={props.onThumbnails}
+              onTurn={props.onTurn}
+              onZoom={props.onZoom}
             />
           </div>
         ) : null}

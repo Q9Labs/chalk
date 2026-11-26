@@ -25,8 +25,8 @@ defmodule ChalkSync.Transport.PresentingRejectionTelemetryTest do
     for reason <- @reasons do
       Presenting.observe_receipt(%{"kind" => "rejected", "reason" => reason})
 
-      assert_received {:rejection, %{count: 1}, %{reason: ^reason} = metadata}
-      assert Map.keys(metadata) == [:reason]
+      assert_received {:rejection, %{count: 1}, metadata}
+      assert metadata == %{outcome: :rejected, reason: reason}
       refute_received {:rejection, _measurements, _metadata}
     end
   end

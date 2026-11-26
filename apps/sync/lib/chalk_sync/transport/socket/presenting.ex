@@ -74,10 +74,14 @@ defmodule ChalkSync.Transport.Socket.Presenting do
     ])
   end
 
-  # One event per rejection, tagged with its reason. The reasons are fixed code literals, so the event carries no file names, document IDs or user data.
+  # One event per rejection, tagged with its reason. The reasons are fixed code literals,
+  # so the event carries no file names, document IDs or user data.
   @doc false
   def observe_receipt(%{"kind" => "rejected", "reason" => reason}) do
-    :telemetry.execute([:chalk, :sync, :presenting, :rejection], %{count: 1}, %{reason: reason})
+    :telemetry.execute([:chalk, :sync, :presenting, :rejection], %{count: 1}, %{
+      outcome: :rejected,
+      reason: reason
+    })
   end
 
   def observe_receipt(_receipt), do: :ok
@@ -91,12 +95,16 @@ defmodule ChalkSync.Transport.Socket.Presenting do
 
   defp refresh(state, forced?) do
     if Availability.enabled?() do
-      case Repository.read(state.identity) do
-        {:ok, current} -> push_refresh(state, wire_state(current), forced?)
-        _failure -> {:ok, state}
-      end
+      refresh_enabled(state, forced?)
     else
       disabled(state)
+    end
+  end
+
+  defp refresh_enabled(state, forced?) do
+    case Repository.read(state.identity) do
+      {:ok, current} -> push_refresh(state, wire_state(current), forced?)
+      _failure -> {:ok, state}
     end
   end
 

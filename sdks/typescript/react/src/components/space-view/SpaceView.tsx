@@ -209,7 +209,7 @@ export function SpaceView({
   const layout = onLayoutChange ? (controlledLayout ?? uncontrolledLayout) : uncontrolledLayout;
   const feature = (name: keyof SpaceViewFeatures) => features?.[name] !== false;
   const localId = self.participantId ?? "local";
-  const { presentOpen, setPresentOpen, presentBusy, dropActive, dropTarget, chatDrop, consumeChatDrop, presentInputRef, choosePresentFiles, presentChosenFiles } = useFilePresenting({
+  const { presentOpen, setPresentOpen, presentBusy, dropActive, dropTarget, chatDrop, updateChatDrop, presentInputRef, choosePresentFiles, presentChosenFiles } = useFilePresenting({
     client,
     notify: callToasts.notify,
     live: connection.status === "live",
@@ -401,9 +401,15 @@ export function SpaceView({
                     onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
                     onToggleWhiteboard={onToggleWhiteboard}
                     isWhiteboardOpen={whiteboard?.isOpen}
-                    onPresent={() => setPresentOpen((open) => !open)}
+                    onPresent={() => {
+                      setReactionPickerOpen(false);
+                      setPresentOpen((open) => !open);
+                    }}
                     isPresenting={presenting.documents.some((document) => document.presenterId === self.participantId)}
-                    onOpenReactions={() => setReactionPickerOpen((current) => !current)}
+                    onOpenReactions={() => {
+                      setPresentOpen(false);
+                      setReactionPickerOpen((current) => !current);
+                    }}
                     reactionsOpen={isReactionPickerOpen}
                     onCommandError={onCommandError}
                     onLeaveRequest={leaveCall}
@@ -433,7 +439,7 @@ export function SpaceView({
               })}
               sidebar={
                 <CallCard state={drawer.state} panel={drawer.panel} onPanelChange={setActivePanel} peopleCount={participantsSlice.roster.length} participantsEnabled={feature("participants")} chatEnabled={feature("chat")} onClose={() => setActivePanel(null)}>
-                  {drawer.panel === "chat" && feature("chat") ? <ChatPanel variant="mobile" generatedAvatars={generatedAvatars} onClose={() => setActivePanel(null)} pickChatFiles={pickChatFiles} droppedFiles={chatDrop} onDroppedFilesConsumed={consumeChatDrop} /> : null}
+                  {drawer.panel === "chat" && feature("chat") ? <ChatPanel variant="mobile" generatedAvatars={generatedAvatars} onClose={() => setActivePanel(null)} pickChatFiles={pickChatFiles} droppedFiles={chatDrop} onDroppedFilesChange={updateChatDrop} /> : null}
                   {drawer.panel === "participants" && feature("participants") ? (
                     <ParticipantsPanel
                       onParticipantClick={(id) => {
