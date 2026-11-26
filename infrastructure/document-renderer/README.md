@@ -1,8 +1,8 @@
 # Document renderer
 
 This stack deploys the presenting document renderer, a Lambda that turns a
-presented document into page images. It is run-owned: the registry marks it `ephemeral`, so
-only ephemeral stages may create it. No seeded or always-on environment exists yet.
+presented document into page images. Ephemeral `nightly-<run-id>` stages are run-owned. Production is
+Alchemy-owned after a one-time bootstrap; see Release safety below.
 The entrypoint is `infrastructure/document-renderer/alchemy.run.ts`; the stage
 selects the environment, and the implementation is the same for every stage.
 The renderer code itself lives in [`apps/document-renderer`](../../apps/document-renderer/README.md),
@@ -63,3 +63,38 @@ Only ephemeral stages may create or delete this stack. Its function and other
 owned resource names derive from the stage name. The release driver checks that
 the stage is empty before it applies anything, so a stage-name collision cannot
 trigger cleanup of another run.
+
+## Release safety
+
+Production is Alchemy-owned after a one-time explicit bootstrap. Its records and
+redacted inputs live under `document-renderer/production`; afterwards every
+release goes through `releases/renderer-driver.ts`. The driver keeps the stage
+lease, projects the complete plan, checks the closed release policy, applies the
+same in-memory plan, verifies the exact ZIP hash and requires a no-op second
+plan. It refuses creates, replacements, deletes, unrelated inputs or outputs and
+unseeded production state.
+
+Only ephemeral `nightly-<run-id>` stages may create or delete the Lambda and its
+owned resources. Their function name is `chalk-<stage>-document-renderer`. The
+run-owned provider stamps and checks ownership before cleanup. Never run a
+destroy or nuke command against production.
+
+## Bootstrap and rollback
+
+A brand-new production capability has no former OpenTofu state to import. The
+one-time bootstrap command is deliberately separate from normal releases:
+
+```sh
+AWS_PROFILE=q9labs CHALK_INFRA_INPUTS=/private/document-renderer-production.json \
+  CHALK_DOCUMENT_RENDERER_PRODUCTION_BOOTSTRAP=approved \
+  pnpm infra bootstrap document-renderer production
+```
+
+The bootstrap refuses an existing stage, validates the complete create-only
+renderer graph, writes the state/output a first deploy writes, then converges.
+After it succeeds, use only the managed release path. Ownership rollback is an
+operator incident: save state privately, delete the AWS resources explicitly,
+then delete the Alchemy stage state. Never run both infrastructure owners.
+
+Rolling back renderer code uses the prior managed release manifest and media
+members. Promote copies exact versioned ZIP bytes; it never rebuilds them.
