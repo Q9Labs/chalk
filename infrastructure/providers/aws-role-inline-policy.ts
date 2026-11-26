@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import { canonicalPolicy } from "./aws-bucket-policy.ts";
 import { parseStage } from "../platform/stages.ts";
 
-export interface RoleInlinePolicy extends Resource<"Chalk.IAM.RoleInlinePolicy", { roleName: string; policyName: string; policy: string }, { roleName: string; policyName: string; policy: string }> {}
+interface RoleInlinePolicy extends Resource<"Chalk.IAM.RoleInlinePolicy", { roleName: string; policyName: string; policy: string }, { roleName: string; policyName: string; policy: string }> {}
 export const RoleInlinePolicy = Resource<RoleInlinePolicy>("Chalk.IAM.RoleInlinePolicy");
 
 const readPolicy = Effect.fn(function* (roleName: string, policyName: string) {

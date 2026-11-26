@@ -88,18 +88,13 @@ const updatingRow = (id: string, type: string, oldProps: Props, newProps: Props,
   removalPolicy: "retain",
 });
 
-const providerFor = (resource: any) =>
+const providerFor = (resource: Parameters<typeof Provider.succeed>[0]) =>
   Provider.succeed(resource, {
     read: (({ output }: { output?: Attr }) => Effect.succeed(output)) as never,
     reconcile: (() => Effect.die("recovery policy proof must not apply in this test")) as never,
     delete: (() => Effect.die("recovery policy proof must not delete")) as never,
   });
-const providers = Layer.mergeAll(
-  providerFor(FunctionResource as never),
-  providerFor(RoleResource as never),
-  providerFor(LogResource as never),
-  providerFor(AlarmResource as never),
-);
+const providers = Layer.mergeAll(providerFor(FunctionResource as never), providerFor(RoleResource as never), providerFor(LogResource as never), providerFor(AlarmResource as never));
 
 const makeState = () => {
   const rows: Record<string, ResourceState> = {
@@ -150,7 +145,6 @@ async function checkedInterruptedPlan(desired: DocumentRendererInputs, operation
     }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped),
   );
 }
-
 
 test("default shared plan view rejects an interrupted Lambda update checkpoint", async () => {
   const state = makeState();

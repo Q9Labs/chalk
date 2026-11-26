@@ -154,7 +154,6 @@ const environmentByKey = <T extends Configuration>(configuration: T) => ({
 });
 const sameConfiguration = (live: Configuration, desired: Configuration) => deepEqual(environmentByKey(live), environmentByKey(desired));
 
-
 const releaseEnvironmentKeys = new Set(["CHALK_RELEASE_ID", "CHALK_CONFIG_DIGEST", "CHALK_RELEASE_MANIFEST_DIGEST"]);
 const releaseTagKeys = new Set(["chalk_release_id", "chalk_config_digest", "chalk_release_manifest_digest"]);
 const plainValue = (value: unknown): unknown => {
@@ -204,40 +203,42 @@ export function isRecoverableReleaseDrift(persisted: unknown, live: unknown): bo
   return true;
 }
 
+const eventInvokeRequest = (news: FunctionProps) => ({
+  FunctionName: news.functionName,
+  MaximumEventAgeInSeconds: news.eventInvokeConfig.maximumEventAge,
+  MaximumRetryAttempts: news.eventInvokeConfig.maximumRetryAttempts,
+  ...(news.eventInvokeConfig.onFailure ? { DestinationConfig: { OnFailure: { Destination: news.eventInvokeConfig.onFailure } } } : {}),
+});
+
 const createRunFunction = Effect.fn(function* (news: FunctionProps, instanceId: string) {
   requireRunOwnedFunction(yield* Stage, news.functionName);
   const owned = yield* isOwnedBy(news.functionName, instanceId);
   if (owned === false) return yield* refuse("Dispatcher function already exists without this run's ownership tag; refusing to adopt or replace it");
   if (owned !== true)
     yield* lambda
-    .createFunction({
-      FunctionName: news.functionName,
-      Description: news.description,
-      Role: news.role,
-      Runtime: news.runtime,
-      Handler: news.handler,
-      Architectures: [...news.architectures],
-      Code: { S3Bucket: news.code.bucket, S3Key: news.code.key, S3ObjectVersion: news.code.version },
-      Publish: false,
-      Timeout: news.timeout,
-      MemorySize: news.memorySize,
-      EphemeralStorage: { Size: news.ephemeralStorageSize },
-      Environment: { Variables: Redacted.value(news.environment) },
-      TracingConfig: { Mode: news.tracingMode },
-      Tags: { ...news.tags, [ownerTagKey]: instanceId },
-    })
-    .pipe(Effect.retry({ while: (error) => error._tag === "ExecutionRoleNotAssumable" || (error._tag === "InvalidParameterValueException" && /role.*assum/i.test(error.message)), schedule: Schedule.spaced("2 seconds"), times: 30 }));
+      .createFunction({
+        FunctionName: news.functionName,
+        Description: news.description,
+        Role: news.role,
+        Runtime: news.runtime,
+        Handler: news.handler,
+        Architectures: [...news.architectures],
+        Code: { S3Bucket: news.code.bucket, S3Key: news.code.key, S3ObjectVersion: news.code.version },
+        Publish: false,
+        Timeout: news.timeout,
+        MemorySize: news.memorySize,
+        EphemeralStorage: { Size: news.ephemeralStorageSize },
+        Environment: { Variables: Redacted.value(news.environment) },
+        TracingConfig: { Mode: news.tracingMode },
+        Tags: { ...news.tags, [ownerTagKey]: instanceId },
+      })
+      .pipe(Effect.retry({ while: (error) => error._tag === "ExecutionRoleNotAssumable" || (error._tag === "InvalidParameterValueException" && /role.*assum/i.test(error.message)), schedule: Schedule.spaced("2 seconds"), times: 30 }));
   yield* lambda.getFunctionConfiguration({ FunctionName: news.functionName }).pipe(
     Effect.flatMap((config) => (config.State === "Active" ? Effect.succeed(config) : Effect.fail(new NotSettled()))),
     Effect.retry({ while: (error) => error._tag === "NotSettled", schedule: Schedule.spaced("2 seconds"), times: 90 }),
   );
   yield* lambda.putFunctionConcurrency({ FunctionName: news.functionName, ReservedConcurrentExecutions: news.reservedConcurrency });
-  yield* lambda.putFunctionEventInvokeConfig({
-    FunctionName: news.functionName,
-    MaximumEventAgeInSeconds: news.eventInvokeConfig.maximumEventAge,
-    MaximumRetryAttempts: news.eventInvokeConfig.maximumRetryAttempts,
-    ...(news.eventInvokeConfig.onFailure ? { DestinationConfig: { OnFailure: { Destination: news.eventInvokeConfig.onFailure } } } : {}),
-  });
+  yield* lambda.putFunctionEventInvokeConfig(eventInvokeRequest(news));
   const result = yield* readFunction(news.functionName);
   const { code, ...configuration } = news;
   if (!result || result.codeSha256 !== code.sha256 || !sameConfiguration(result.configuration, configuration)) return yield* refuse("Ephemeral dispatcher exact ZIP/configuration readback failed; no values logged");
@@ -289,13 +290,7 @@ export const functionProvider = Provider.succeed(VersionedFunction, {
       });
       yield* settled(news.functionName);
       if (live.configuration.reservedConcurrency !== news.reservedConcurrency) yield* lambda.putFunctionConcurrency({ FunctionName: news.functionName, ReservedConcurrentExecutions: news.reservedConcurrency });
-      if (!deepEqual(live.configuration.eventInvokeConfig, news.eventInvokeConfig))
-        yield* lambda.putFunctionEventInvokeConfig({
-          FunctionName: news.functionName,
-          MaximumEventAgeInSeconds: news.eventInvokeConfig.maximumEventAge,
-          MaximumRetryAttempts: news.eventInvokeConfig.maximumRetryAttempts,
-          ...(news.eventInvokeConfig.onFailure ? { DestinationConfig: { OnFailure: { Destination: news.eventInvokeConfig.onFailure } } } : {}),
-        });
+      if (!deepEqual(live.configuration.eventInvokeConfig, news.eventInvokeConfig)) yield* lambda.putFunctionEventInvokeConfig(eventInvokeRequest(news));
     }
     if (codeChanged()) {
       const current = yield* settled(news.functionName);

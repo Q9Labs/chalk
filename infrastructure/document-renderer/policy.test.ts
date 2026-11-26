@@ -35,12 +35,7 @@ const original = parseInputs({
 function declaration(input: DocumentRendererInputs) {
   const props = resourceProps(input, "0".repeat(12), "ap-southeast-1");
   return {
-    resources: [
-      ["Function", props.fn],
-      ["Logs", props.log],
-      ["ExecutionRole", props.executionRole],
-      ...Object.entries(props.alarms),
-    ].map(([id, value]) => {
+    resources: [["Function", props.fn], ["Logs", props.log], ["ExecutionRole", props.executionRole], ...Object.entries(props.alarms)].map(([id, value]) => {
       if (typeof id !== "string") throw new Error("Fixture ID missing");
       const type = Object.entries(resourceTypes).find(([name]) => name === id)?.[1];
       if (!type) throw new Error("Fixture resource type missing");
@@ -50,7 +45,8 @@ function declaration(input: DocumentRendererInputs) {
   };
 }
 function fixture(input = original, previous = original) {
-  const before = declaration(previous), after = declaration(input);
+  const before = declaration(previous),
+    after = declaration(input);
   return {
     resources: before.resources.map((row) => {
       const desired = after.resources.find((item) => item.id === row.id);
@@ -84,10 +80,22 @@ test("renderer rejects dangerous actions and partial plans", () => {
   partial.resources.pop();
   assert.throws(() => verify(partial), /partial/);
 });
-const release = parseInputs({ ...original, release_id: "release-new", artifact_s3_key: "document-renderer/release-new/renderer.zip", artifact_s3_object_version: "new-version", artifact_sha256: "34".repeat(32), artifact_sha256_base64: Buffer.from("34".repeat(32), "hex").toString("base64"), release_manifest_digest: `sha256:${"56".repeat(32)}`, config_digest: `sha256:${"12".repeat(32)}` });
+const release = parseInputs({
+  ...original,
+  release_id: "release-new",
+  artifact_s3_key: "document-renderer/release-new/renderer.zip",
+  artifact_s3_object_version: "new-version",
+  artifact_sha256: "34".repeat(32),
+  artifact_sha256_base64: Buffer.from("34".repeat(32), "hex").toString("base64"),
+  release_manifest_digest: `sha256:${"56".repeat(32)}`,
+  config_digest: `sha256:${"12".repeat(32)}`,
+});
 test("renderer release changes only exact artifact and release metadata", () => {
   verify(fixture(release), release, "release");
-  for (const [field, value] of [["timeout", 301], ["memorySize", 4096]] as const) {
+  for (const [field, value] of [
+    ["timeout", 301],
+    ["memorySize", 4096],
+  ] as const) {
     const plan = fixture(release);
     change(plan, "Function")[field] = value;
     assert.throws(() => verify(plan, release, "release"), /outside the allowlist/);
