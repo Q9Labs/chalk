@@ -13,12 +13,12 @@ HTMLElement.prototype.scrollTo = () => {};
 
 type Notify = Parameters<typeof useFilePresenting>[0]["notify"];
 
-function mount(live: boolean, openChat: () => void = () => {}, notify: Notify = () => {}) {
+function mount(live: boolean, openChat: () => void = () => {}, notify: Notify = () => {}, presentingAvailable = true) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const client = createPreviewClient();
   let api: ReturnType<typeof useFilePresenting> | undefined;
   function Probe() {
-    api = useFilePresenting({ client, notify, live, chatOpen: false, chatEnabled: true, presentingAvailable: true, openChat });
+    api = useFilePresenting({ client, notify, live, chatOpen: false, chatEnabled: true, presentingAvailable, openChat });
     return <input ref={api.presentInputRef} type="file" aria-hidden="true" />;
   }
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -146,4 +146,32 @@ it("consumes a dropped batch after staging it in the composer", () => {
 
   expect(consumedKey).toBe(7);
   expect(document.body.textContent).toContain("notes.txt");
+});
+
+it("opens chat and stages five PDFs when Presenting is unavailable", async () => {
+  const notices: string[] = [];
+  let chatOpens = 0;
+  const { hook } = mount(
+    true,
+    () => {
+      chatOpens += 1;
+    },
+    (toast) => {
+      notices.push(toast.message);
+    },
+    false,
+  );
+  const files = Array.from({ length: 6 }, (_, index) => new File([new Uint8Array(8)], `deck-${index}.pdf`, { type: "application/pdf" }));
+  const event = new Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], files } });
+
+  await act(async () => {
+    window.dispatchEvent(event);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(chatOpens).toBe(1);
+  expect(hook()?.chatDrop?.files).toEqual(files.slice(0, 5));
+  expect(notices).toContain("Only the first 5 files were staged in chat.");
 });
