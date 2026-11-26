@@ -857,7 +857,7 @@
       "id": "workflow:ci.yml#build-renderer",
       "owner": "Release chain",
       "catches": "Document-renderer ZIP that does not build or does not match its manifest.",
-      "runs": ["cut", "promote"],
+      "runs": ["cut"],
       "blocks": "release",
       "minutes": 0,
       "record": "unmeasured",
