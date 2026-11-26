@@ -1,4 +1,6 @@
 import * as Alchemist from "alchemy/Alchemist";
+import * as NativePlan from "alchemy/Plan";
+import { Stack } from "alchemy/Stack";
 import { State } from "alchemy/State";
 import * as Effect from "effect/Effect";
 import { entryFile, selectStack } from "../registry.ts";
@@ -43,8 +45,9 @@ const main = Effect.gen(function* () {
   const validation = Effect.try(() => validateBootstrapResources(resources, resumed));
   yield* validation;
   yield* Alchemist.apply(plan);
-  const second = yield* Alchemist.plan({ stack, stage: stage.name, operation: "deploy" });
-  if (Object.keys(second.native.deletions).length || Object.values(second.native.resources).some((row) => row.action !== "noop")) return yield* Effect.die("Production renderer bootstrap did not converge; state saved, no retry without review");
+  const declared = yield* Stack.pipe(Effect.provide(plan.context));
+  const second = yield* NativePlan.make({ ...declared, output: plan.native.output }).pipe(Effect.provide(plan.context));
+  if (Object.keys(second.deletions).length || Object.values(second.resources).some((row) => row.action !== "noop")) return yield* Effect.die("Production renderer bootstrap did not converge; state saved, no retry without review");
   process.stdout.write(`${JSON.stringify({ bootstrapped: true, resumed, stack: target.stackName, stage: stage.name })}\n`);
 });
 

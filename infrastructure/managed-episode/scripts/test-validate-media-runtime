@@ -99,6 +99,17 @@ cp "$fixture/presenting.env" "$fixture_api"
 check_refusal 'CHALK_PRESENTING_CAPABILITY_SECRET must contain at least 32 bytes'
 sed 's/^CHALK_PRESENTING_CAPABILITY_SECRET=short$/CHALK_PRESENTING_CAPABILITY_SECRET=01234567890123456789012345678901/' "$fixture_api" > "$fixture/presenting.env"
 cp "$fixture/presenting.env" "$fixture_api"
+sed -E 's/__[A-Z0-9_]+__/fixture/g' "$managed_root/env/sync.env.example" > "$fixture/sync.env"
+sed 's/^CHALK_PRESENTING_ENABLED=false$/CHALK_PRESENTING_ENABLED=true/' "$fixture/sync.env" > "$fixture/sync-true.env"
+cp "$fixture/sync-true.env" "$fixture/sync.env"
+check_refusal 'API traces, logs, and metrics must use distinct'
+sed 's/^CHALK_PRESENTING_ENABLED=true$/CHALK_PRESENTING_ENABLED=false/' "$fixture_api" > "$fixture/api-presenting-off.env"
+cp "$fixture/api-presenting-off.env" "$fixture_api"
+check_refusal 'Sync CHALK_PRESENTING_ENABLED=true requires API CHALK_PRESENTING_ENABLED=true'
+sed 's/^CHALK_PRESENTING_ENABLED=false$/CHALK_PRESENTING_ENABLED=true/' "$fixture_api" > "$fixture/api-presenting-on.env"
+cp "$fixture/api-presenting-on.env" "$fixture_api"
+sed -E 's/__[A-Z0-9_]+__/fixture/g' "$managed_root/env/sync.env.example" > "$fixture/sync.env"
+chmod 600 "$fixture/sync.env"
 sed 's/^CHALK_PRESENTING_ENABLED=false$/CHALK_PRESENTING_ENABLED=maybe/' "$fixture/sync.env" > "$fixture/sync-invalid.env"
 cp "$fixture/sync-invalid.env" "$fixture/sync.env"
 check_refusal 'Sync CHALK_PRESENTING_ENABLED must be true or false'
