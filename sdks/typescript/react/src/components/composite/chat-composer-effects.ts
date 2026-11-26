@@ -5,7 +5,7 @@ import type { prepareChatAttachmentBatch } from "./chat-upload-file";
 /** Object URLs for the staged image files, revoked when the files change or the composer unmounts. */
 export function useStagedFilePreviews(stagedFiles: readonly ChatUploadFile[]): ReadonlyMap<ChatUploadFile, string> {
   const [previews, setPreviews] = useState<ReadonlyMap<ChatUploadFile, string>>(new Map());
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Create object URLs for staged image files; revoke exactly those URLs when files change or the composer unmounts.
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Create object URLs for staged image files; revoke exactly those URLs when files change or the composer unmounts.
   useEffect(() => {
     const urls = new Map(stagedFiles.flatMap((file) => (file instanceof File && file.type.startsWith("image/") ? [[file, URL.createObjectURL(file)] as const] : [])));
     setPreviews(urls);
@@ -18,7 +18,7 @@ export function useStagedFilePreviews(stagedFiles: readonly ChatUploadFile[]): R
 
 /** Resizes the mounted textarea to its measured scrollHeight whenever the draft changes. */
 export function useAutoGrowTextarea(textareaRef: RefObject<HTMLTextAreaElement | null>, draft: string): void {
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Resize the mounted textarea to its measured scrollHeight when the draft changes.
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [dom] Resize the mounted textarea to its measured scrollHeight when the draft changes.
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -48,7 +48,7 @@ export function useChatDropRouting({
   const retainDrop = (files: readonly ChatUploadFile[]) => {
     if (droppedFiles) onDroppedFilesChange?.(droppedFiles.key, files);
   };
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Route a committed window drop into the composer once; the key is the drop identity, so parent updates to its remaining files do not stage it again.
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [transition] Route a committed window drop into the composer once; the key is the drop identity, so parent updates to its remaining files do not stage it again.
   useEffect(() => {
     if (droppedFiles) retainDrop(stageFiles(droppedFiles.files));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- [subscription] The composer only re-stages uploads when the staged-file identity list changes, not on every render.
