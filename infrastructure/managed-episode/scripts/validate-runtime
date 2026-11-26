@@ -120,7 +120,7 @@ api_required=(
   CHALK_PROVIDER_BRIDGE_SPIFFE_TRUST_DOMAIN CHALK_R2_ACCOUNT_ID
   CHALK_R2_ACCESS_KEY_ID CHALK_R2_SECRET_ACCESS_KEY CHALK_R2_BUCKET
   CHALK_RECORDING_ENABLED
-  CHALK_TRANSCRIPTION_ENABLED CHALK_WHITEBOARD_FILES_ENABLED
+  CHALK_TRANSCRIPTION_ENABLED CHALK_WHITEBOARD_FILES_ENABLED CHALK_PRESENTING_ENABLED
   CHALK_WEBHOOK_ENCRYPTION_KEY
 )
 sync_required=(
@@ -131,7 +131,7 @@ sync_required=(
   CHALK_SYNC_TOKEN_ISSUER CHALK_SYNC_TOKEN_AUDIENCE CHALK_SYNC_TOKEN_PUBLIC_KEYS
   CHALK_SYNC_MAX_WAL_LAG_BYTES CHALK_SYNC_PROVIDER_BRIDGE_URL
   CHALK_SYNC_PROVIDER_BRIDGE_CERTFILE CHALK_SYNC_PROVIDER_BRIDGE_KEYFILE
-  CHALK_SYNC_PROVIDER_BRIDGE_CAFILE
+  CHALK_SYNC_PROVIDER_BRIDGE_CAFILE CHALK_PRESENTING_ENABLED
 )
 
 api_available=true
@@ -194,6 +194,25 @@ case "$(env_value "${api_env}" CHALK_TRANSCRIPTION_ENABLED)" in
     ;;
   *) fail "CHALK_TRANSCRIPTION_ENABLED must be true or false" ;;
 esac
+case "$(env_value "${api_env}" CHALK_PRESENTING_ENABLED)" in
+  false) ;;
+  true)
+    for name in CHALK_PRESENTING_CAPABILITY_SECRET CHALK_PRESENTING_RENDERER_FUNCTION_NAME CHALK_RECORDING_KMS_REGION CHALK_R2_ACCOUNT_ID CHALK_R2_ACCESS_KEY_ID CHALK_R2_SECRET_ACCESS_KEY CHALK_R2_BUCKET; do
+      require_env "${api_env}" "${name}"
+    done
+    presenting_capability_secret="$(env_value "${api_env}" CHALK_PRESENTING_CAPABILITY_SECRET)"
+    presenting_capability_secret_bytes="$(LC_ALL=C printf '%s' "${presenting_capability_secret}" | LC_ALL=C wc -c | tr -d '[:space:]')"
+    (( presenting_capability_secret_bytes >= 32 )) || fail "CHALK_PRESENTING_CAPABILITY_SECRET must contain at least 32 bytes"
+    presenting_renderer_function_name="$(env_value "${api_env}" CHALK_PRESENTING_RENDERER_FUNCTION_NAME)"
+    [[ "${presenting_renderer_function_name}" =~ ^[a-zA-Z0-9_-]{1,64}$ ]] || fail "CHALK_PRESENTING_RENDERER_FUNCTION_NAME must be a valid Lambda function name"
+    ;;
+  *) fail "CHALK_PRESENTING_ENABLED must be true or false" ;;
+esac
+case "$(env_value "${sync_env}" CHALK_PRESENTING_ENABLED)" in
+  true|false) ;;
+  *) fail "Sync CHALK_PRESENTING_ENABLED must be true or false" ;;
+esac
+
 case "$(env_value "${api_env}" CHALK_WHITEBOARD_FILES_ENABLED)" in
   true)
     for name in CHALK_R2_ACCOUNT_ID CHALK_R2_ACCESS_KEY_ID CHALK_R2_SECRET_ACCESS_KEY CHALK_R2_BUCKET; do

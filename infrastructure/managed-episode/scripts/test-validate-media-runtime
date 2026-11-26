@@ -72,4 +72,23 @@ for flag in CHALK_SFU_COLOCATED_CAPTURE CHALK_SFU_CAPTURE_ENABLED CHALK_SFU_ENAB
   printf '%s=true\n%s=true\n' "$flag" "$flag" >> "$fixture_api"
   check_refusal "$flag must occur at most once"
 done
+# Presenting validation runs through validate-runtime once both API and Sync inputs exist.
+sed -E 's/__[A-Z0-9_]+__/fixture/g' "$managed_root/env/sync.env.example" > "$fixture/sync.env"
+chmod 600 "$fixture/sync.env"
+sed 's/^CHALK_PRESENTING_ENABLED=false$/CHALK_PRESENTING_ENABLED=true/' "$fixture/full.env" > "$fixture_api"
+check_refusal 'CHALK_PRESENTING_CAPABILITY_SECRET must occur'
+printf 'CHALK_PRESENTING_CAPABILITY_SECRET=01234567890123456789012345678901\n' >> "$fixture_api"
+check_refusal 'CHALK_PRESENTING_RENDERER_FUNCTION_NAME must occur'
+printf 'CHALK_PRESENTING_RENDERER_FUNCTION_NAME=chalk-production-document-renderer\n' >> "$fixture_api"
+check_refusal 'CHALK_RECORDING_KMS_REGION must occur'
+printf 'CHALK_RECORDING_KMS_REGION=ap-southeast-1\n' >> "$fixture_api"
+check_refusal 'API traces, logs, and metrics must use distinct'
+sed 's/^CHALK_PRESENTING_CAPABILITY_SECRET=01234567890123456789012345678901$/CHALK_PRESENTING_CAPABILITY_SECRET=short/' "$fixture_api" > "$fixture/presenting.env"
+cp "$fixture/presenting.env" "$fixture_api"
+check_refusal 'CHALK_PRESENTING_CAPABILITY_SECRET must contain at least 32 bytes'
+sed 's/^CHALK_PRESENTING_CAPABILITY_SECRET=short$/CHALK_PRESENTING_CAPABILITY_SECRET=01234567890123456789012345678901/' "$fixture_api" > "$fixture/presenting.env"
+cp "$fixture/presenting.env" "$fixture_api"
+sed 's/^CHALK_PRESENTING_ENABLED=false$/CHALK_PRESENTING_ENABLED=maybe/' "$fixture/sync.env" > "$fixture/sync-invalid.env"
+cp "$fixture/sync-invalid.env" "$fixture/sync.env"
+check_refusal 'Sync CHALK_PRESENTING_ENABLED must be true or false'
 echo 'PASS managed Chalk SFU runtime input contract'

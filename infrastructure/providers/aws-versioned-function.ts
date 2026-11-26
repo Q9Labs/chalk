@@ -133,10 +133,11 @@ const settled = Effect.fn(function* (functionName: string) {
   );
 });
 
-export function requireRunOwnedFunction(stageName: string, functionName: string) {
+export function requireRunOwnedFunction(stageName: string, functionName: string, operation: "create" | "delete" = "create") {
   const stage = parseStage(stageName);
+  const productionRendererBootstrap = operation === "create" && stage.kind === "production" && functionName === "chalk-production-document-renderer" && process.env.CHALK_DOCUMENT_RENDERER_PRODUCTION_BOOTSTRAP === "approved";
   const allowed = [`chalk-${stage.name}-transcription-dispatcher`, `chalk-${stage.name}-document-renderer`];
-  if (stage.kind !== "ephemeral" || !allowed.includes(functionName)) throw new Error("Only a stage-scoped ephemeral dispatcher function may be created or deleted");
+  if (!productionRendererBootstrap && (stage.kind !== "ephemeral" || !allowed.includes(functionName))) throw new Error("Only a stage-scoped ephemeral workload function may be created or deleted");
 }
 type Configuration = Pick<FunctionProps, "environment">;
 // Lambda returns environment variables in its own order, and deepEqual compares a redacted record in
@@ -239,7 +240,7 @@ export const functionProvider = Provider.succeed(VersionedFunction, {
     return result;
   }),
   delete: Effect.fn(function* ({ output, instanceId }) {
-    requireRunOwnedFunction(yield* Stage, output.functionName);
+    requireRunOwnedFunction(yield* Stage, output.functionName, "delete");
     const owned = yield* isOwnedBy(output.functionName, instanceId);
     if (owned === undefined) return;
     if (!owned) return yield* refuse("Refusing to delete a Lambda function that this run did not create; its ownership tag is missing or belongs to another run");

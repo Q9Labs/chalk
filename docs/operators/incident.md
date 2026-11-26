@@ -72,6 +72,140 @@ API `/readyz` shows `capabilities.screen_annotation: disabled` on the next reque
 
 Use the same statement with `true` to turn annotation back on, or `delete from screen_annotation_settings where singleton;` to use the startup default again. A client that connected while annotation was off must reconnect to negotiate it. Clients already using annotation before the flip get the current layer back without reconnecting.
 
+### Turn on presenting in production
+
+Presenting is off in production by default. Turn it on only after the renderer is deployed, the production API role can invoke it, and one managed release has carried matching API and renderer code. Keep account identifiers, the production instance ID, parameter prefix, role names and concrete S3 version IDs in the private operator notes; do not paste them into Git.
+
+One-time bootstrap:
+
+1. Let a Nightly managed-release build publish the `renderer` member of `<release>.media.json`. Promote copies exact bytes later; never rebuild a renderer ZIP by hand.
+2. Copy that exact versioned ZIP into the production releases bucket under the same key. In a private operator workspace:
+
+   ```sh
+   SRC_BUCKET=<nightly artifact bucket>
+   PROD_BUCKET=chalk-production-releases-<account-id>-ap-southeast-1
+   KEY=document-renderer/<api-release-id>/<zip-sha256>.zip
+   SRC_VERSION=<version id from the media member>
+
+   aws s3api copy-object \
+     --bucket "$PROD_BUCKET" --key "$KEY" \
+     --copy-source "$SRC_BUCKET/$KEY?versionId=$SRC_VERSION"
+   DEST_VERSION=$(aws s3api list-object-versions --bucket "$PROD_BUCKET" --prefix "$KEY" \
+     --query 'Versions[?IsLatest].VersionId' --output text)
+   ```
+
+   Verify the copied object's SHA-256 is the media member digest before continuing.
+3. Resolve the production API host's IAM role name without printing secrets:
+
+   ```sh
+   PROFILE_ARN=$(aws ec2 describe-instances --instance-ids <production instance id> \
+     --query 'Reservations[0].Instances[0].IamInstanceProfile.Arn' --output text)
+   PROFILE_NAME=${PROFILE_ARN##*/}
+   API_ROLE_NAME=$(aws iam get-instance-profile --instance-profile-name "$PROFILE_NAME" \
+     --query 'InstanceProfile.Roles[0].RoleName' --output text)
+   ```
+
+4. Write a mode-0600 private inputs file. Values not marked private are deterministic. Copy `alarm_actions` from the existing production dispatcher inputs or operator notes. `config_digest` is the SHA-256 of the exact environment JSON with `CHALK_CONFIG_DIGEST` omitted; the helper below computes it.
+
+   ```json
+   {
+     "function_name": "chalk-production-document-renderer",
+     "environment_name": "production",
+     "release_id": "<api release id from the selected manifest>",
+     "release_manifest_digest": "sha256:<sha256 of that release manifest file>",
+     "config_digest": "<computed below>",
+     "artifact_s3_bucket": "chalk-production-releases-<account-id>-ap-southeast-1",
+     "artifact_s3_key": "document-renderer/<api-release-id>/<zip-sha256>.zip",
+     "artifact_s3_object_version": "<DEST_VERSION>",
+     "artifact_sha256": "<zip-sha256>",
+     "artifact_sha256_base64": "<base64 of the hex digest>",
+     "timeout_seconds": 300,
+     "reserved_concurrency": 4,
+     "memory_size": 2048,
+     "ephemeral_storage_size": 1024,
+     "control_api_url": "https://api.chalkmeet.com",
+     "log_retention_days": 30,
+     "log_kms_key_arn": null,
+     "failure_queue_kms_key_arn": null,
+     "async_max_event_age_seconds": 3600,
+     "async_maximum_retry_attempts": 1,
+     "alarm_actions": ["<production alarm action ARN, or keep the array empty only while alerting is absent>"],
+     "control_api_invoker_principal": null,
+     "control_api_invoke_source_arn": null,
+     "control_api_invoker_role_name": "<API_ROLE_NAME>"
+   }
+   ```
+
+   ```sh
+   python3 - <<'PY'
+   import base64, hashlib, json
+   inputs_path = 'document-renderer-production.json'
+   data = json.load(open(inputs_path))
+   data['artifact_sha256_base64'] = base64.b64encode(bytes.fromhex(data['artifact_sha256'])).decode()
+   env = {
+     'CHALK_ENVIRONMENT': 'production',
+     'CHALK_RELEASE_ID': data['release_id'],
+     'CHALK_RELEASE_MANIFEST_DIGEST': data['release_manifest_digest'],
+     'CONTROL_API_BASE_URL': data['control_api_url'],
+     'LD_LIBRARY_PATH': '/var/task/lib',
+   }
+   data['config_digest'] = 'sha256:' + hashlib.sha256(json.dumps(env, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+   open(inputs_path, 'w').write(json.dumps(data, indent=2) + '\n')
+   PY
+   chmod 600 document-renderer-production.json
+   ```
+
+5. Bootstrap once. The command refuses existing state, requires a complete create-only plan and converges it. It is not the release path.
+
+   ```sh
+   AWS_PROFILE=q9labs \
+   CHALK_INFRA_INPUTS=$PWD/document-renderer-production.json \
+   CHALK_DOCUMENT_RENDERER_PRODUCTION_BOOTSTRAP=approved \
+   pnpm infra bootstrap document-renderer production
+   ```
+
+6. Verify before touching runtime inputs:
+
+   ```sh
+   AWS_PROFILE=q9labs pnpm infra plan document-renderer production
+   AWS_PROFILE=q9labs pnpm infra drift document-renderer production
+   aws lambda get-function-configuration --function-name chalk-production-document-renderer \
+     --query '{State:State,Update:LastUpdateStatus,CodeSha256:CodeSha256,Release:Environment.Variables.CHALK_RELEASE_ID}'
+   aws iam get-role-policy --role-name "$API_ROLE_NAME" \
+     --policy-name chalk-production-document-renderer-control-api-invoke \
+     --query 'PolicyDocument.Statement[0].Sid' --output text
+   ```
+
+   The plan must be no-op, drift clean, the function Active/Successful, and the role policy Sid `InvokeDocumentRendererOnly`.
+
+Runtime input rollout:
+
+1. Generate the capability secret locally; do not print it in chat or CI logs. It is stored inside the existing `api.env` SecureString, not as a separate plaintext parameter:
+
+   ```sh
+   openssl rand -base64 48 > capability-secret.txt
+   chmod 600 capability-secret.txt
+   ```
+
+2. In the environment-scoped SSM prefix used by the deployment controller (the private `CHALK_MANAGED_PARAMETER_PREFIX`, scoped `/chalk/production/...`), update the two existing SecureStrings. Add these keys to `<prefix>/api.env` while leaving the flag false for the first deploy:
+
+   ```ini
+   CHALK_PRESENTING_ENABLED=false
+   CHALK_PRESENTING_CAPABILITY_SECRET=<48 random bytes, base64 encoded>
+   CHALK_PRESENTING_RENDERER_FUNCTION_NAME=chalk-production-document-renderer
+   ```
+
+   Ensure `CHALK_RECORDING_KMS_REGION` and the existing R2 keys are present; the preflight requires them when presenting is on. Add `CHALK_PRESENTING_ENABLED=false` to `<prefix>/sync.env`. Preserve each parameter as a SecureString and preserve its KMS key when overwriting; fetch the current `KeyId` with `aws ssm describe-parameters` and pass it as `--key-id`.
+3. Run the normal managed production deploy or runtime-input reload. The deploy preflight now rejects incomplete presenting inputs before stopping the stable runtime.
+4. Only after that deploy is healthy, change both flags to `true` in the same two SecureStrings and run the runtime-input reload again. The API must be able to invoke the renderer before this step; the IAM check above is the evidence.
+5. Verify `/readyz` reports `capabilities.presenting: "enabled"`, then present one real small PDF in a production Space and confirm pages render and follower page state survives a reload. Check the renderer log group for invocation errors and the API log for `presenting.config_incomplete` (there must be none).
+
+Undo:
+
+1. Use the database kill switch in [Turn off presenting](#turn-off-presenting) first; it takes effect without a restart and leaves the renderer idle.
+2. If the rollback must survive restarts, set `CHALK_PRESENTING_ENABLED=false` in both SSM environment payloads and run the normal runtime-input reload.
+3. Roll renderer code back only through the managed release rollback. Do not edit Lambda code, IAM or Alchemy state by hand.
+
 ### Turn off presenting
 
 `CHALK_PRESENTING_ENABLED` is the startup default: off in production, on in local development, staging, nightly and Orbs. For a rollback without a restart, use the application's direct database connection with the operator role:
