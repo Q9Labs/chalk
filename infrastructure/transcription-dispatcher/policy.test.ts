@@ -73,6 +73,19 @@ function change(plan: ReturnType<typeof fixture>, name: string) {
   return object(row.after);
 }
 test("complete_noop_is_safe", () => verify(fixture()));
+test("normal dispatcher preflight still rejects a real update outside noop", () => {
+  const plan = fixture();
+  const row = change(plan, "Function");
+  row.timeout = 900;
+  assert.throws(() => verify(plan), /exceeds resource allowlist|outside the allowlist/);
+  const identical = fixture();
+  const fn = identical.resources.find((row) => row.id === "Function");
+  if (!fn) throw new Error("Fixture missing Function");
+  fn.action = "update";
+  assert.equal(JSON.stringify(fn.before), JSON.stringify(fn.after));
+  verify(identical);
+});
+
 test("rejects_dangerous_actions_even_for_allowlisted_resources", () => {
   for (const action of ["delete", "orphaned", "replace", "create", "adopted"]) {
     const plan = fixture();

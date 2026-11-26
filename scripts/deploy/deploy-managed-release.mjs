@@ -76,6 +76,8 @@ async function fileExists(path) {
 export async function rendererBinding({ commandRunner, options, dryRun }) {
   const members = resolve(options.manifestPath).replace(/\.json$/, ".media.json");
   if (!(await fileExists(members))) return { action: "not-recorded", environment: options.environment };
+  if (options.environment !== "production") return { action: "renderer-not-production-target", environment: options.environment, verified: false, left_live: true };
+  if (process.env.CHALK_RENDERER_RELEASE_ENABLED !== "true") return { action: "renderer-not-declared", environment: options.environment, verified: false, left_live: true };
   const args = [fileURLToPath(new URL("../releases/media.py", import.meta.url)), "deploy_renderer", "--manifest", resolve(options.manifestPath), "--output", members, "--region", options.region, "--environment", options.environment];
   if (dryRun) args.push("--dry-run");
   const result = await commandRunner({ command: "python3", args });

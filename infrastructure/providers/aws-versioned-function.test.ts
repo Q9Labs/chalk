@@ -72,12 +72,16 @@ function fakeLambda(options: { readonly existing?: Record<string, string>; reado
   let invokeConfigured = live;
   let concurrencyConfigured = live;
   let deletes = 0;
+  let crashed = false;
   const creates: Schema.MutableJson[] = [];
   const json = (request: Parameters<typeof HttpClientResponse.fromWeb>[0], body: Schema.MutableJson, status = 200, errorType?: string) =>
     HttpClientResponse.fromWeb(request, new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...(errorType ? { "x-amzn-errortype": errorType } : {}) } }));
   const client = HttpClient.make((request, url) =>
     Effect.sync(() => {
-      if (options.crashAt !== undefined && request.method === "PUT" && url.pathname.endsWith(`/${options.crashAt}`)) throw new Error("simulated interruption after allocation");
+      if (!crashed && options.crashAt !== undefined && request.method === "PUT" && url.pathname.endsWith(`/${options.crashAt}`)) {
+        crashed = true;
+        throw new Error("simulated interruption after allocation");
+      }
       if (request.method === "POST" && url.pathname === "/2015-03-31/functions") {
         if (live) return json(request, { __type: "ResourceConflictException", message: "Function already exist" }, 409, "ResourceConflictException");
         assert.equal(request.body._tag, "Uint8Array");
@@ -227,6 +231,26 @@ for (const crash of ["none", "concurrency", "event-invoke-config"])
     });
   });
 
+test("an interrupted create retries an owned existing Lambda without creating a duplicate", async () => {
+  const aws = fakeLambda({ crashAt: "concurrency" });
+  const state: Parameters<typeof inMemoryState>[0] = {};
+  const stack = stackFor(aws.layer, inMemoryState(state));
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const first = yield* Alchemist.plan({ stack, stage: "nightly-test", operation: "deploy" });
+      const interrupted = yield* Effect.exit(Alchemist.apply(first));
+      assert.equal(interrupted._tag, "Failure");
+      assert.equal(aws.isLive(), true);
+      const row = state["test-function"]?.["nightly-test"]?.Function;
+      assert.equal(row?.status, "creating");
+      const retry = yield* Alchemist.plan({ stack, stage: "nightly-test", operation: "deploy" });
+      yield* Alchemist.apply(retry);
+    }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped),
+  );
+  assert.equal(aws.creates.length, 1);
+  assert.equal(aws.isLive(), true);
+});
+
 // A complete, compatible function with this name already exists and is empty in state: another
 // run, a crashed run, anything. The first run on this stage must neither claim nor delete it.
 for (const [label, existing] of [
@@ -328,6 +352,7 @@ test("a release update writes identity tags before configuration and code", asyn
   let revision = 1;
   let configuration: Record<string, unknown> = {
     ...functionConfig,
+    LastUpdateStatus: "Failed",
     Description: oldRelease.description,
     Timeout: oldRelease.timeout,
     MemorySize: oldRelease.memorySize,
@@ -359,7 +384,7 @@ test("a release update writes identity tags before configuration and code", asyn
       if (url.pathname.endsWith("/code") && request.method === "PUT") {
         calls.push("code");
         revision++;
-        configuration = { ...configuration, CodeSha256: newRelease.code.sha256, RevisionId: String(revision) };
+        configuration = { ...configuration, CodeSha256: newRelease.code.sha256, RevisionId: String(revision), LastUpdateStatus: "Successful" };
         return respond(request, configuration as Schema.MutableJson);
       }
       if (url.pathname.endsWith("/configuration")) {
@@ -373,6 +398,7 @@ test("a release update writes identity tags before configuration and code", asyn
             MemorySize: newRelease.memorySize,
             Environment: { Variables: Redacted.value(newRelease.environment) },
             RevisionId: String(revision),
+            LastUpdateStatus: "Successful",
           };
         }
         return respond(request, configuration as Schema.MutableJson);

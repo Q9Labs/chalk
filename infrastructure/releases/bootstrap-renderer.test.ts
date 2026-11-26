@@ -35,8 +35,46 @@ test("bootstrap still requires the full renderer resource set", () => {
 });
 
 test("interrupted bootstrap inputs must match the saved function checkpoint", () => {
-  const checkpoint = [{ resource: { FQN: "Function", Type: "Chalk.Lambda.VersionedFunction" }, state: { status: "creating", props: { tags: { chalk_release_id: "release-a" }, code: { sha256: "sha-a" } } } }];
-  assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, { release_id: "release-a", artifact_sha256_base64: "sha-a" }), true);
-  assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, { release_id: "release-b", artifact_sha256_base64: "sha-a" }), false);
-  assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, { release_id: "release-a", artifact_sha256_base64: "sha-b" }), false);
+  const input = {
+    release_id: "release-a",
+    release_manifest_digest: "sha256:manifest-a",
+    config_digest: "sha256:config-a",
+    artifact_s3_bucket: "bucket-a",
+    artifact_s3_key: "key-a",
+    artifact_s3_object_version: "version-a",
+    artifact_sha256_base64: "sha-a",
+  };
+  const props = {
+    tags: { chalk_release_id: "release-a", chalk_release_manifest_digest: "sha256:manifest-a", chalk_config_digest: "sha256:config-a" },
+    code: { bucket: "bucket-a", key: "key-a", version: "version-a", sha256: "sha-a" },
+  };
+  for (const status of ["creating", "created", "updating", "updated"]) {
+    const checkpoint = [{ resource: { FQN: "Function", Type: "Chalk.Lambda.VersionedFunction" }, state: { status, props } }];
+    assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, input), true, status);
+    assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, { ...input, release_id: "release-b" }), false, `${status} release`);
+    assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, { ...input, artifact_s3_key: "key-b" }), false, `${status} key`);
+    assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, { ...input, artifact_s3_object_version: "version-b" }), false, `${status} version`);
+  }
+});
+
+test("a created function checkpoint without stack output still pins the bootstrap release", () => {
+  const checkpoint = [{
+    resource: { FQN: "Function", Type: "Chalk.Lambda.VersionedFunction" },
+    state: {
+      status: "created",
+      props: {
+        tags: { chalk_release_id: "release-a", chalk_release_manifest_digest: "sha256:manifest-a", chalk_config_digest: "sha256:config-a" },
+        code: { bucket: "bucket-a", key: "key-a", version: "version-a", sha256: "sha-a" },
+      },
+    },
+  }];
+  assert.equal(bootstrapInputsMatchCheckpoint(checkpoint, {
+    release_id: "release-b",
+    release_manifest_digest: "sha256:manifest-b",
+    config_digest: "sha256:config-b",
+    artifact_s3_bucket: "bucket-a",
+    artifact_s3_key: "document-renderer/release-b/sha-b.zip",
+    artifact_s3_object_version: "version-b",
+    artifact_sha256_base64: "sha-b",
+  }), false);
 });

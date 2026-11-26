@@ -19,11 +19,17 @@ from media_members import validate_members
 RENDERER_INPUTS = ('infrastructure/document-renderer/', 'infrastructure/platform/', 'infrastructure/providers/', 'infrastructure/releases/', 'apps/document-renderer/', 'scripts/build-document-renderer.sh', '.npmrc', '.pnpmfile.cjs', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json')
 
 
+
+def renderer_release_declared():
+    return os.environ.get('CHALK_RENDERER_RELEASE_ENABLED') == 'true'
+
 def renderer_fingerprint():
     return digest(subprocess.check_output(['git', 'ls-tree', '-r', 'HEAD', '--', *RENDERER_INPUTS], cwd=ROOT))
 
 
 def add_current_renderer_member(provider, result):
+    if not renderer_release_declared():
+        return
     try:
         renderer = renderer_inputs(provider)
     except ValueError as error:
@@ -75,6 +81,9 @@ def deploy_renderer(args, provider):
     archive = validate_members(json.loads(args.output.read_text())).get('renderer')
     if not archive:
         print(json.dumps({'action': 'renderer-not-recorded', 'verified': False, 'skipped': 'media members predate renderer release support', 'left_live': True}))
+        return
+    if not renderer_release_declared():
+        print(json.dumps({'action': 'renderer-not-declared', 'verified': False, 'skipped': 'renderer release is not explicitly enabled for this environment', 'environment': getattr(args, 'environment', None), 'left_live': True}))
         return
     if getattr(args, 'environment', None) != 'production':
         print(json.dumps({'action': 'renderer-not-production-target', 'verified': False, 'skipped': 'document renderer production state is not a target of this environment', 'environment': getattr(args, 'environment', None), 'left_live': True}))

@@ -42,7 +42,7 @@ export const planView = Effect.fn(function* (plan: StackPlan, beforeOutput: unkn
   const resources = yield* Effect.forEach(nodes, (node) =>
     Effect.gen(function* () {
       if (node.bindings.some((binding) => binding.action !== "noop")) throw new Error("Dispatcher plan contains binding mutations");
-      const before = node.state && "props" in node.state ? node.state.props : null;
+      const before = node.state && "props" in node.state ? (node.state.status === "updating" && "old" in node.state && node.state.old && typeof node.state.old === "object" && "props" in node.state.old ? node.state.old.props : node.state.props) : null;
       const proposed = "props" in node ? node.props : node.action === "noop" ? before : null;
       // Only stable upstream identities may be resolved for approval. A mutable
       // value that could change during apply cannot enter the checked projection.

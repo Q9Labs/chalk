@@ -61,8 +61,11 @@ export function checkPlan(plan: Plan, policy: Policy): void {
     object(row.after);
     const expected = structuredClone(row.before);
     if (row.action === "update") {
-      if (!rule.patches.length) throw new Error("Plan exceeds resource allowlist");
-      for (const edit of rule.patches) patch(expected, edit);
+      if (!rule.patches.length) {
+        if (!isDeepStrictEqual(row.before, row.after)) throw new Error("Plan exceeds resource allowlist");
+      } else {
+        for (const edit of rule.patches) patch(expected, edit);
+      }
     }
     if (!isDeepStrictEqual(expected, row.after)) throw new Error("Plan changes a property outside the allowlist");
   }

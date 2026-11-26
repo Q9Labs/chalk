@@ -179,6 +179,8 @@ One-time bootstrap:
 
    The plan must be no-op, drift clean, the function Active/Successful, and the role policy Sid `InvokeDocumentRendererOnly`.
 
+7. Declare renderer release binding only now, after bootstrap exists: set GitHub environment variable `CHALK_RENDERER_RELEASE_ENABLED=true` on the `production` environment. Until this variable is true, managed release preflight, Promote rollback retention and hotfix retention do not read renderer Alchemy state and need no renderer DynamoDB permission. Once it is true, the production deploy role must have the document-renderer state read/write, `.tflock`, versioned-ZIP copy/read and Lambda binding permissions described in `docs/managed-release.md`.
+
 Runtime input rollout:
 
 1. Generate the capability secret locally; do not print it in chat or CI logs. It is stored inside the existing `api.env` SecureString, not as a separate plaintext parameter:

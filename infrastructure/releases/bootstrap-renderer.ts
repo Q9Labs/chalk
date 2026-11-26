@@ -33,13 +33,30 @@ export function validateBootstrapResources(resources: readonly BootstrapResource
 }
 
 
-export function bootstrapInputsMatchCheckpoint(resources: readonly unknown[], input: { readonly release_id?: unknown; readonly artifact_sha256_base64?: unknown }): boolean {
+export function bootstrapInputsMatchCheckpoint(resources: readonly unknown[], input: {
+  readonly release_id?: unknown;
+  readonly release_manifest_digest?: unknown;
+  readonly config_digest?: unknown;
+  readonly artifact_s3_bucket?: unknown;
+  readonly artifact_s3_key?: unknown;
+  readonly artifact_s3_object_version?: unknown;
+  readonly artifact_sha256_base64?: unknown;
+}): boolean {
   const fn = resources.find((row) => {
-    const resource = row as { resource?: { FQN?: string }; state?: { status?: string; props?: { tags?: Record<string, unknown>; code?: { sha256?: unknown } } } };
-    return resource.resource?.FQN === "Function" && (resource.state?.status === "creating" || resource.state?.status === "updating");
-  }) as { state?: { props?: { tags?: Record<string, unknown>; code?: { sha256?: unknown } } } } | undefined;
+    const resource = row as { resource?: { FQN?: string }; state?: { status?: string } };
+    return resource.resource?.FQN === "Function" && ["creating", "created", "updating", "updated"].includes(resource.state?.status ?? "");
+  }) as { state?: { props?: { tags?: Record<string, unknown>; code?: { bucket?: unknown; key?: unknown; version?: unknown; sha256?: unknown } } } } | undefined;
   if (!fn?.state?.props) return true;
-  return fn.state.props.tags?.chalk_release_id === input.release_id && fn.state.props.code?.sha256 === input.artifact_sha256_base64;
+  const props = fn.state.props;
+  return (
+    props.tags?.chalk_release_id === input.release_id &&
+    props.tags?.chalk_release_manifest_digest === input.release_manifest_digest &&
+    props.tags?.chalk_config_digest === input.config_digest &&
+    props.code?.bucket === input.artifact_s3_bucket &&
+    props.code?.key === input.artifact_s3_key &&
+    props.code?.version === input.artifact_s3_object_version &&
+    props.code?.sha256 === input.artifact_sha256_base64
+  );
 }
 
 const main = Effect.gen(function* () {

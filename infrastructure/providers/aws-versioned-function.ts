@@ -125,10 +125,16 @@ const readOwned = Effect.fn(function* (functionName: string, instanceId: string)
 });
 
 class NotSettled extends Data.TaggedError("NotSettled") {}
-
-const settled = Effect.fn(function* (functionName: string) {
+const settled = Effect.fn(function* (functionName: string, allowPreviousFailure = false) {
   return yield* lambda.getFunctionConfiguration({ FunctionName: functionName }).pipe(
-    Effect.flatMap((config) => (config.State === "Active" && config.LastUpdateStatus === "Successful" ? Effect.succeed(config) : Effect.fail(new NotSettled()))),
+    Effect.flatMap((config) => {
+      if (config.State === "Active" && config.LastUpdateStatus === "Successful") return Effect.succeed(config);
+      if (config.State === "Active" && config.LastUpdateStatus === "Failed") {
+        if (allowPreviousFailure) return Effect.succeed(config);
+        throw new Error("Lambda update failed; retry the checked release to repair it");
+      }
+      return Effect.fail(new NotSettled());
+    }),
     Effect.retry({ while: (error) => error._tag === "NotSettled", schedule: Schedule.spaced("2 seconds"), times: 90 }),
   );
 });
@@ -200,7 +206,10 @@ export function isRecoverableReleaseDrift(persisted: unknown, live: unknown): bo
 
 const createRunFunction = Effect.fn(function* (news: FunctionProps, instanceId: string) {
   requireRunOwnedFunction(yield* Stage, news.functionName);
-  yield* lambda
+  const owned = yield* isOwnedBy(news.functionName, instanceId);
+  if (owned === false) return yield* refuse("Dispatcher function already exists without this run's ownership tag; refusing to adopt or replace it");
+  if (owned !== true)
+    yield* lambda
     .createFunction({
       FunctionName: news.functionName,
       Description: news.description,
@@ -246,7 +255,7 @@ export const functionProvider = Provider.succeed(VersionedFunction, {
   }),
   reconcile: Effect.fn(function* ({ news, olds, instanceId }) {
     if (!olds) return yield* createRunFunction(news, instanceId);
-    const before = yield* settled(news.functionName);
+    const before = yield* settled(news.functionName, true);
     const live = yield* readFunction(news.functionName);
     if (!live) return yield* refuse("Dispatcher function is missing; this migration never creates it.");
     const { code, ...configuration } = news;
@@ -264,7 +273,7 @@ export const functionProvider = Provider.succeed(VersionedFunction, {
       if (!deepEqual(live.configuration.tags, news.tags)) yield* lambda.tagResource({ Resource: live.functionArn, Tags: news.tags });
     }
     if (configurationChanged) {
-      const current = yield* settled(news.functionName);
+      const current = yield* settled(news.functionName, true);
       yield* lambda.updateFunctionConfiguration({
         FunctionName: news.functionName,
         RevisionId: current.RevisionId,
