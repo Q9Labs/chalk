@@ -12,7 +12,9 @@ defmodule ChalkSync.Transport.PresentingRejectionTelemetryTest do
     :telemetry.attach(
       handler,
       [:chalk, :sync, :presenting, :rejection],
-      fn _event, measurements, metadata, _config -> send(test_pid, {:rejection, measurements, metadata}) end,
+      fn _event, measurements, metadata, _config ->
+        send(test_pid, {:rejection, measurements, metadata})
+      end,
       nil
     )
 
