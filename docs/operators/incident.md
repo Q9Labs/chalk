@@ -172,7 +172,7 @@ One-time bootstrap:
      --query 'Tags."alchemy:instance"' --output text
    ```
 
-   The value must be the instance ID recorded for the interrupted bootstrap's `Function` state. If it is absent, different or uncertain, stop and escalate; never delete an untagged or foreign function. Only when it matches, delete that half-created function by name and rerun the same bootstrap command:
+   The value must be the instance ID recorded for the interrupted bootstrap's `Function` checkpoint in the document-renderer production state (the Alchemy AWS state backend in `infrastructure/platform/config.ts`). Read both values before anything else. If the checkpoint cannot be read, the tag is absent, or either value is different or uncertain, stop and escalate; never delete an untagged or foreign function. Only when it matches, delete that half-created function by name and rerun the same bootstrap command:
 
    ```sh
    aws lambda delete-function --function-name chalk-production-document-renderer
