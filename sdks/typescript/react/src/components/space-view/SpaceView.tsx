@@ -401,9 +401,15 @@ export function SpaceView({
                     onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
                     onToggleWhiteboard={onToggleWhiteboard}
                     isWhiteboardOpen={whiteboard?.isOpen}
-                    onPresent={() => setPresentOpen((open) => !open)}
+                    onPresent={() => {
+                      setReactionPickerOpen(false);
+                      setPresentOpen((open) => !open);
+                    }}
                     isPresenting={presenting.documents.some((document) => document.presenterId === self.participantId)}
-                    onOpenReactions={() => setReactionPickerOpen((current) => !current)}
+                    onOpenReactions={() => {
+                      setPresentOpen(false);
+                      setReactionPickerOpen((current) => !current);
+                    }}
                     reactionsOpen={isReactionPickerOpen}
                     onCommandError={onCommandError}
                     onLeaveRequest={leaveCall}
