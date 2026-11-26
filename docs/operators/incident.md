@@ -74,7 +74,7 @@ Use the same statement with `true` to turn annotation back on, or `delete from s
 
 ### Turn on presenting in production
 
-Presenting is off in production by default. Turn it on only after the renderer is deployed, the production API role can invoke it, and one managed release has carried matching API and renderer code. Keep account identifiers, the production instance ID, parameter prefix, role names and concrete S3 version IDs in the private operator notes; do not paste them into Git.
+Presenting is off in production by default. Turn it on only after the renderer is deployed and the production API role can invoke it. Write its runtime inputs before the Promote that ships matching API, Sync and renderer code; that deploy is the first time the host reads them. Keep account identifiers, the production instance ID, parameter prefix, role names and concrete S3 version IDs in the private operator notes; do not paste them into Git.
 
 One-time bootstrap:
 
@@ -190,42 +190,22 @@ Runtime input rollout:
    chmod 600 capability-secret.txt
    ```
 
-2. In the environment-scoped SSM prefix used by the deployment controller (the private `CHALK_MANAGED_PARAMETER_PREFIX`, scoped `/chalk/production/...`), update the two existing SecureStrings. Add these keys to `<prefix>/api.env` while leaving the flag false for the first deploy:
+2. Before dispatching the Promote that ships the presenting code, update the two existing SecureStrings in the environment-scoped SSM prefix used by the deployment controller (the private `CHALK_MANAGED_PARAMETER_PREFIX`, scoped `/chalk/production/...`). Add these keys to `<prefix>/api.env`:
 
    ```ini
-   CHALK_PRESENTING_ENABLED=false
+   CHALK_PRESENTING_ENABLED=true
    CHALK_PRESENTING_CAPABILITY_SECRET=<48 random bytes, base64 encoded>
    CHALK_PRESENTING_RENDERER_FUNCTION_NAME=chalk-production-document-renderer
    ```
 
-   Ensure `CHALK_RECORDING_KMS_REGION` and the existing R2 keys are present; the preflight requires them when presenting is on. Add `CHALK_PRESENTING_ENABLED=false` to `<prefix>/sync.env`. Preserve each parameter as a SecureString and preserve its KMS key when overwriting; fetch the current `KeyId` with `aws ssm describe-parameters` and pass it as `--key-id`.
-3. Reload the runtime inputs through the managed release path. Use the manifest for the release currently live in production (the exact `release_id` already running; do not build a new release), and keep the production environment's usual secret exclusions if it has any:
-
-   ```sh
-   AWS_PROFILE=q9labs node scripts/deploy/deploy-managed-release.mjs \
-     --manifest "$PRODUCTION_RELEASE_MANIFEST" \
-     --proof-file /tmp/chalk-presenting-input-reload.json \
-     --environment production \
-     --region "$CHALK_MANAGED_AWS_REGION" \
-     --instance-id "$CHALK_MANAGED_INSTANCE_ID" \
-     --document-name "$CHALK_MANAGED_SSM_DOCUMENT_NAME" \
-     --document infrastructure/managed-episode/ssm/chalk-managed-episode-deploy.json \
-     --parameter-prefix "$CHALK_MANAGED_PARAMETER_PREFIX" \
-     --request-id "presenting-input-reload-$(date -u +%Y%m%dT%H%M%SZ)" \
-     --log-group-name "$CHALK_MANAGED_LOG_GROUP_NAME" \
-     --timeout-seconds 1800 \
-     --adopt-existing-release \
-     --dispatcher-config-parameter "$CHALK_MANAGED_RECORDER_CONFIG_PARAMETER"
-   ```
-
-   `--adopt-existing-release` reloads the changed SecureStrings for the same release; it is not a code rollback. First run the same command with `--dry-run` and confirm preflight passes. The deploy preflight rejects incomplete presenting inputs before stopping the stable runtime.
-4. Only after that reload is healthy, change both flags to `true` in the same two SecureStrings and run exactly this reload command again. The API must be able to invoke the renderer before this step; the IAM check above is the evidence.
-5. Verify `/readyz` reports `capabilities.presenting: "enabled"`, then present one real small PDF in a production Space and confirm pages render and follower page state survives a reload. Check the renderer log group for invocation errors and the API log for `presenting.config_incomplete` (there must be none).
+   Ensure `CHALK_RECORDING_KMS_REGION` and the existing R2 keys are present; the preflight requires them when presenting is on. Add `CHALK_PRESENTING_ENABLED=true` to `<prefix>/sync.env` when that same Promote ships the Sync presenting code. For an API-only intermediate rollout leave the Sync value `false`; Sync `true` with API `false` is invalid and is rejected. Preserve each parameter as a SecureString and preserve its KMS key when overwriting; fetch the current `KeyId` with `aws ssm describe-parameters` and pass it as `--key-id`.
+3. Run the normal `Promote newest held nightly` workflow for the exact held release that ships the presenting code. The deployment controller fetches these SecureStrings as part of that new release's deploy, so the first boot of the release already has the intended API and Sync values. Never use a same-release deploy as a flag reload: an already-active release reports success before fetching changed SecureStrings, so a later flag change takes effect only with the next managed release.
+4. Verify `/readyz` reports `capabilities.presenting: "enabled"` after that Promote, then present one real small PDF in a production Space and confirm pages render and follower page state survives a reload. Check the renderer log group for invocation errors and the API log for `presenting.config_incomplete` (there must be none). Do not treat `deploy-managed-release.mjs --dry-run` as evidence for this step: it exits before the host SSM input step, so it can check local preflight inputs but does not prove the changed SecureStrings reached or were applied on the host.
 
 Undo:
 
-1. Use the database kill switch in [Turn off presenting](#turn-off-presenting) first; it takes effect without a restart and leaves the renderer idle.
-2. If the rollback must survive restarts, set `CHALK_PRESENTING_ENABLED=false` in both SSM environment payloads and run exactly the managed input-reload command in step 3 above.
+1. Use the database kill switch in [Turn off presenting](#turn-off-presenting) first; it takes effect without a restart or input reload and leaves the renderer idle.
+2. A later SSM flag change, including setting `CHALK_PRESENTING_ENABLED=false` or removing the presenting keys, takes effect only with the next managed release. Write the desired values before that release; do not expect the current active release to reload them in place.
 3. Roll renderer code back only through the managed release rollback. A rollback to a media baseline written before renderer support has no renderer member, so the managed release explicitly leaves the already-deployed renderer idle instead of inventing a prior version; the rolled-back pre-presenting API does not invoke it. Do not edit Lambda code, IAM or Alchemy state by hand.
 
 ### Turn off presenting
