@@ -8,7 +8,7 @@ type DocumentPage = PresentingDocumentManifest["pages"][number];
 export function DocumentThumbnail({ documentId, fileName, page, ready, imageUrl }: { readonly documentId: string; readonly fileName: string; readonly page: number; readonly ready: boolean; readonly imageUrl?: string }): React.JSX.Element {
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[var(--chalk-app-tile-base)] p-1.5 text-[var(--chalk-on-overlay)]" data-document-viewer data-document-id={documentId}>
-      {ready && imageUrl ? <img src={imageUrl} alt={`${fileName}, page ${page}`} draggable={false} className="max-h-full max-w-full object-contain" /> : <span className="grid h-9 w-8 place-items-center rounded-md bg-[var(--chalk-file-pdf)] text-[10px] font-bold">PDF</span>}
+      {ready && imageUrl ? <img src={imageUrl} alt={`${fileName}, page ${page}`} draggable={false} className="max-h-full max-w-full object-contain" /> : <span className="grid h-9 w-8 place-items-center rounded-md bg-[var(--chalk-file-pdf)] text-(length:--type-micro) font-bold">PDF</span>}
     </div>
   );
 }
@@ -57,7 +57,7 @@ function DocumentPreparing({ manifest, fileName }: { readonly manifest?: Present
   return (
     <div className="grid h-full place-items-center p-4">
       <div role="status" className="flex w-80 items-center gap-3 rounded-2xl bg-[var(--chalk-overlay-scrim-soft)] p-4 shadow-lg">
-        <span className="grid h-9 w-8 shrink-0 place-items-center rounded-md bg-[var(--chalk-file-pdf)] text-[10px] font-bold text-[var(--chalk-on-overlay)]">PDF</span>
+        <span className="grid h-9 w-8 shrink-0 place-items-center rounded-md bg-[var(--chalk-file-pdf)] text-(length:--type-micro) font-bold text-[var(--chalk-on-overlay)]">PDF</span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">
             Preparing {fileName}

@@ -74,8 +74,8 @@ it("stages every remaining dropped file in the chat composer instead of sending 
 });
 
 it("stages the dropped PDF in the composer when presenting it fails", async () => {
-  const openChat = vi.fn();
-  const { hook } = mount(true, openChat);
+  const opened: string[] = [];
+  const { hook } = mount(true, () => opened.push("chat"));
   const pdf = new File([new Uint8Array(8)], "deck.pdf", { type: "application/pdf" });
   const event = new Event("drop", { bubbles: true, cancelable: true });
   Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], files: [pdf] } });
@@ -86,7 +86,7 @@ it("stages the dropped PDF in the composer when presenting it fails", async () =
     await Promise.resolve();
   });
 
-  expect(openChat).toHaveBeenCalled();
+  expect(opened).toEqual(["chat"]);
   expect(hook()?.chatDrop?.files).toEqual([pdf]);
 });
 
