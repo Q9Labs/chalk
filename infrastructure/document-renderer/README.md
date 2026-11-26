@@ -45,7 +45,9 @@ than ambient credentials.
 The stack exports the function ARN, the execution role ARN, the log group name,
 the artifact and release identities, and `control_api_invoke_policy_json`. That
 last output is the policy the control API's role needs to invoke this function.
-The stack emits it but does not attach it to any role.
+The stack always emits it. When `control_api_invoker_role_name` is set, the stack
+also attaches it to that existing role as the `ControlApiInvokePolicy` inline policy;
+otherwise the role owner must attach it.
 `required_egress_destinations` lists the control API and job-scoped pre-signed
 object storage. It is an inventory, not a network-enforced allowlist.
 
@@ -59,8 +61,9 @@ pre-existing state refuses the run. The driver never claims a stage that already
 
 ## Ownership and cleanup
 
-Only ephemeral stages may create or delete this stack. Its function and other
-owned resource names derive from the stage name. The release driver checks that
+Only ephemeral stages may create or delete run-owned resources. Production is
+created once by the bootstrap command and changed afterwards only by the release
+driver. Function and other owned resource names derive from the stage name. The release driver checks that
 the stage is empty before it applies anything, so a stage-name collision cannot
 trigger cleanup of another run.
 
