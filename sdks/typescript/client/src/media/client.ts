@@ -78,6 +78,7 @@ export class SFUClient implements ClientMediaPlane {
   readonly #participantId: string;
   readonly #peerConnectionFactory: ((configuration: RTCConfiguration) => RTCPeerConnection) | undefined;
   readonly #supportsCandidatePool: boolean;
+  readonly #preserveLocalTracks: boolean;
   readonly #pollIntervalMs: number;
   readonly #cameraSimulcast: boolean;
   readonly #replaceMediaConnection: ((observedConnectionId: string) => Promise<SFUBootstrap>) | undefined;
@@ -202,6 +203,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#onScreenEnded = options.onScreenEnded;
     this.#peerConnectionFactory = options.peerConnectionFactory;
     this.#supportsCandidatePool = options.supportsCandidatePool ?? true;
+    this.#preserveLocalTracks = options.preserveLocalTracks === true;
     this.#connection = this.#createPeerConnection(options.bootstrap);
     this.#receiveHealth = new AudioReceiveHealth({
       now: () => Date.now(),
@@ -301,7 +303,7 @@ export class SFUClient implements ClientMediaPlane {
         this.#pauseLocalSource(source, "capture_cleanup");
         await this.#retireOwnedPublications();
       } finally {
-        this.#locals.removeTrack(state, this.#reportError.bind(this), stopTrack);
+        this.#locals.removeTrack(state, this.#reportError.bind(this), stopTrack && !this.#preserveLocalTracks);
         if (this.#locals.tracks.get(source) === state) this.#locals.tracks.delete(source);
         this.#publishSnapshot();
         this.#emitLocal();
@@ -310,7 +312,7 @@ export class SFUClient implements ClientMediaPlane {
     }
     if (state.enabled) await this.#disablePreparedTrack(state);
     if (this.#locals.tracks.get(source) !== state) return;
-    this.#locals.removeTrack(state, this.#reportError.bind(this), stopTrack);
+    this.#locals.removeTrack(state, this.#reportError.bind(this), stopTrack && !this.#preserveLocalTracks);
     this.#locals.tracks.delete(source);
     this.#publishSnapshot();
     this.#emitLocal();
@@ -889,7 +891,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#clearRemoteTracks();
     for (const state of this.#locals.tracks.values()) {
       state.track.enabled = false;
-      this.#locals.removeTrack(state, this.#reportError.bind(this));
+      this.#locals.removeTrack(state, this.#reportError.bind(this), !this.#preserveLocalTracks);
     }
     this.#locals.tracks.clear();
     void this.#retireOwnedPublications();
@@ -2093,7 +2095,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#receiveProgress.replaced();
     this.#disposeConnectionObservation?.();
     this.#disposeConnectionObservation = undefined;
-    if (stopSenders) {
+    if (stopSenders && !this.#preserveLocalTracks) {
       for (const sender of this.#connection.getSenders()) {
         if (sender.track) safeStopTrack(sender.track, this.#reportError.bind(this));
       }

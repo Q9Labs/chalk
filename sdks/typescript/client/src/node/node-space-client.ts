@@ -7,7 +7,7 @@ import { createSpaceClientForPlatform } from "../space-client/space-client";
 import type { OfflineActionsStorage } from "../space-client/offline-actions-storage";
 import type { SpaceClient, SpaceClientOptions } from "../space-client/types";
 import { defaultClock } from "../sync/direct-first";
-import { createReactNativeWebSocketFactory } from "../sync/react-native";
+import { createBrowserWebSocketFactory } from "../sync/browser";
 import type { SyncLifecycle } from "../sync/types";
 import { postTelemetry } from "../telemetry/send";
 import { TelemetryOutbox } from "../telemetry/outbox";
@@ -108,10 +108,11 @@ export function nodeSpaceClientComposition(options: SpaceClientOptions, platform
         supportsCandidatePool: platform.webrtc.supportsCandidatePool,
         onRemoteTrack: platform.onRemoteTrack,
         videoTilesHiddenByDefault: true,
+        preserveLocalTracks: true,
       },
       sync: {
         lifecycle,
-        webSocket: createReactNativeWebSocketFactory(),
+        webSocket: createBrowserWebSocketFactory(),
         persistence: "memory",
       },
       dependencies,

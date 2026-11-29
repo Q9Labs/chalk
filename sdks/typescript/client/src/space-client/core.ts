@@ -5,7 +5,7 @@ import { requireParsedAccessGrant, type AccessGrant } from "../access/grant";
 import { ConnectionLifecycleService, makeConnectionLifecycleLayer, type ConnectionLifecycleCapability } from "../connection";
 import { ConnectionPlatformService, makeConnectionPlatformLayer, type ConnectionAccessReason, type ConnectionAccessRequest, type ConnectionDependencies } from "../connection/dependencies";
 import type { ConnectionDiagnostic } from "../connection/diagnostics";
-import { createDefaultConnectionDependencies } from "../connection/production";
+import { createDefaultConnectionDependencies, type ProductionMediaPlatform, type ProductionSyncPlatform } from "../connection/production";
 import * as apiUrls from "../api-urls";
 import { appTelemetry, type AppTelemetry } from "../telemetry/app";
 import { TelemetryOutbox } from "../telemetry/outbox";
@@ -17,8 +17,6 @@ import { MediaDeviceSelection } from "./media-device-selection";
 import { SpaceStore, SpaceStoreService, makeSpaceStoreLayer } from "./store";
 import type { Participant } from "./participant-types";
 import type { ClientEventHandler, ClientEventMap, ClientEventName, JoinOptions, SpaceClientOptions, SpaceSnapshot } from "./types";
-import type { SFURemoteTrack } from "../media/types";
-import type { SyncLifecycle, SyncWebSocketFactory } from "../sync/types";
 import { DEFAULT_API_BASE_URL, defaultSyncUrl, normalizeBaseUrl } from "../urls";
 export type PlatformConnectionAccess = (request?: ConnectionAccessRequest) => AccessGrant | Promise<AccessGrant>;
 export type SpaceClientPlatform = {
@@ -30,18 +28,9 @@ export type SpaceClientPlatform = {
   readonly directPath?: DirectPathMode;
   readonly whiteboardUrl?: string | null;
   /** Runtime WebRTC and media-subscription behavior for the production media factory. */
-  readonly media?: {
-    readonly peerConnectionFactory?: (configuration: RTCConfiguration) => RTCPeerConnection;
-    readonly supportsCandidatePool?: boolean;
-    readonly onRemoteTrack?: (publication: SFURemoteTrack) => void;
-    readonly videoTilesHiddenByDefault?: boolean;
-  };
+  readonly media?: ProductionMediaPlatform;
   /** Runtime Sync lifecycle and socket behavior for the production Sync factory. */
-  readonly sync?: {
-    readonly lifecycle?: SyncLifecycle;
-    readonly webSocket?: SyncWebSocketFactory;
-    readonly persistence?: "browser" | "memory";
-  };
+  readonly sync?: ProductionSyncPlatform;
   readonly dependencies?: Partial<ConnectionDependencies>;
   /** Private adapter seam for runtimes that need the full refresh request. */
   readonly connectionAccess?: PlatformConnectionAccess;

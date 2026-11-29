@@ -169,6 +169,8 @@ export type SFUClientOptions = {
   readonly supportsCandidatePool?: boolean;
   /** True when a runtime has no video tiles: unreported remote video stays hidden until the application reports it visible. */
   readonly videoTilesHiddenByDefault?: boolean;
+  /** True when local tracks belong to a reusable runtime source rather than a capture the media client may end. */
+  readonly preserveLocalTracks?: boolean;
   readonly onError?: (error: unknown, mediaConnectionId: string) => void;
   readonly onDiagnostic?: (event: SFULocalOfferDiagnostic) => void;
   readonly onRemoteTrack?: (publication: SFURemoteTrack) => void;
