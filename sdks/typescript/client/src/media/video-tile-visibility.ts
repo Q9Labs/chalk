@@ -42,12 +42,14 @@ export class VideoTileSubscriptions {
   readonly #firstListed = new Map<string, number>();
   readonly #unreportedWaitMs: number;
   readonly #unreportedHidden: boolean;
+  readonly #joinUnreportedLimit: number;
   #pageHiddenSince: number | undefined;
 
   constructor(pageHidden: boolean, now: number, unreportedWaitMs: number, unreportedHidden = false) {
     this.#pageHiddenSince = pageHidden ? now : undefined;
     this.#unreportedWaitMs = unreportedWaitMs;
     this.#unreportedHidden = unreportedHidden;
+    this.#joinUnreportedLimit = unreportedHidden ? 0 : JOIN_UNREPORTED_VIDEO_LIMIT;
   }
 
   /** Calls the listener when a tile appears, leaves the screen, or is first reported. */
@@ -69,9 +71,9 @@ export class VideoTileSubscriptions {
     this.#list(now, publicationIds);
     const wanted = new Set<string>();
     let wakeAt: number | undefined;
-    let immediate = joining ? JOIN_UNREPORTED_VIDEO_LIMIT : 0;
+    let immediate = joining ? this.#joinUnreportedLimit : 0;
     for (const id of publicationIds) {
-      const skipsWait = !this.#unreportedHidden && !reports.has(id) && immediate > 0;
+      const skipsWait = !reports.has(id) && immediate > 0;
       if (skipsWait) immediate--;
       const choice = skipsWait ? { wanted: true } : this.#choose(id, now, pulled.has(id));
       if (choice.wanted) wanted.add(id);

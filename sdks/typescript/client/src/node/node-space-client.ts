@@ -42,7 +42,8 @@ export interface NodeWebRTC {
 }
 
 export interface NodeAudioSource {
-  readonly track: MediaStreamTrack;
+  /** A new track on this source for each capture, so muting can end a track the way a browser ends a capture. */
+  createTrack(): MediaStreamTrack;
   write(frame: PcmFrame): void;
   close(): void;
 }
@@ -83,14 +84,13 @@ export function nodeSpaceClientComposition(options: SpaceClientOptions, platform
     mediaDevices: {
       getUserMedia: async (constraints) => {
         if (constraints.video) throw unsupportedNodeCapture("Node camera capture is not available in this release");
-        return streamFromTracks(constraints.audio ? [microphone.track] : []);
+        return streamFromTracks(constraints.audio ? [microphone.createTrack()] : []);
       },
       getDisplayMedia: async () => {
         throw unsupportedNodeCapture("Node screen capture is not available in this release");
       },
       enumerateDevices: async () => [],
-      // Muting releases browser capture. This one synthetic track must stay reusable for the next unmute; close() owns it.
-      releaseTrack: () => undefined,
+      releaseTrack: (track) => track.stop(),
     },
     subscribeForeground: () => () => undefined,
     createId: () => crypto.randomUUID(),
@@ -104,11 +104,9 @@ export function nodeSpaceClientComposition(options: SpaceClientOptions, platform
       initialCameraEnabled: false,
       onConnectionDiagnostic: platform.onConnectionDiagnostic,
       media: {
-        peerConnectionFactory: (configuration) => platform.webrtc.createPeerConnection(configuration),
-        supportsCandidatePool: platform.webrtc.supportsCandidatePool,
+        peerConnectionFactory: (configuration) => platform.webrtc.createPeerConnection(nodePeerConfiguration(configuration, platform.webrtc.supportsCandidatePool)),
         onRemoteTrack: platform.onRemoteTrack,
         videoTilesHiddenByDefault: true,
-        preserveLocalTracks: true,
       },
       sync: {
         lifecycle,
@@ -119,6 +117,12 @@ export function nodeSpaceClientComposition(options: SpaceClientOptions, platform
     },
     microphone,
   };
+}
+
+function nodePeerConfiguration(configuration: RTCConfiguration, supportsCandidatePool: boolean): RTCConfiguration {
+  if (supportsCandidatePool) return configuration;
+  const { iceCandidatePoolSize: _omitted, ...rest } = configuration;
+  return rest;
 }
 
 function alwaysActiveLifecycle(): SyncLifecycle {

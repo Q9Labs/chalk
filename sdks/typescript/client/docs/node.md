@@ -24,12 +24,12 @@ microphone.write({
 await client.close();
 ```
 
-`createNodeSpaceClient` returns the normal `SpaceClient` as `client` and the precreated audio source as `microphone`. `microphone.track` is the only local capture device. It is published only while the microphone is enabled; joining with `microphone: false` creates no microphone publication. `close()` and `dispose()` close the audio source after the client releases the call.
+`createNodeSpaceClient` returns the normal `SpaceClient` as `client` and the precreated audio source as `microphone`. The microphone is the only local capture device: each capture takes a new track from the source with `createTrack()`, and turning the microphone off ends that track the way a browser ends a capture, while the source keeps accepting PCM. A track is published only while the microphone is enabled; joining with `microphone: false` creates no microphone publication. `close()` and `dispose()` close the audio source after the client releases the call.
 
 `NodePlatform.webrtc` supplies four pieces:
 
 - `createPeerConnection(configuration)` creates the peer connection. Set `supportsCandidatePool` false when the implementation rejects `iceCandidatePoolSize`; Chalk then omits that browser hint.
-- `createAudioSource()` returns one reusable source. `write(frame)` accepts mono PCM as signed 16-bit samples with a millisecond timestamp.
+- `createAudioSource()` returns one source for the whole call. `createTrack()` makes a new track on it, and `write(frame)` accepts mono PCM as signed 16-bit samples with a millisecond timestamp.
 - `createAudioSink(track)` decodes a remote audio track into PCM frames for speech recognition or recording.
 - `onRemoteTrack` receives each remote track with its participant ID, publication ID and media source. The track can be microphone, camera, screen or screen-audio media.
 
