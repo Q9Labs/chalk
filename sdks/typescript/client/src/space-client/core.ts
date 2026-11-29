@@ -5,7 +5,7 @@ import { requireParsedAccessGrant, type AccessGrant } from "../access/grant";
 import { ConnectionLifecycleService, makeConnectionLifecycleLayer, type ConnectionLifecycleCapability } from "../connection";
 import { ConnectionPlatformService, makeConnectionPlatformLayer, type ConnectionAccessReason, type ConnectionAccessRequest, type ConnectionDependencies } from "../connection/dependencies";
 import type { ConnectionDiagnostic } from "../connection/diagnostics";
-import { createDefaultConnectionDependencies } from "../connection/production";
+import { createDefaultConnectionDependencies, type ProductionMediaPlatform, type ProductionSyncPlatform } from "../connection/production";
 import * as apiUrls from "../api-urls";
 import { appTelemetry, type AppTelemetry } from "../telemetry/app";
 import { TelemetryOutbox } from "../telemetry/outbox";
@@ -27,6 +27,10 @@ export type SpaceClientPlatform = {
   /** `off` keeps Sync and SFU signalling on the Tunnel even when the grant advertises a direct door; for a control run. Default `auto`. */
   readonly directPath?: DirectPathMode;
   readonly whiteboardUrl?: string | null;
+  /** Runtime WebRTC and media-subscription behavior for the production media factory. */
+  readonly media?: ProductionMediaPlatform;
+  /** Runtime Sync lifecycle and socket behavior for the production Sync factory. */
+  readonly sync?: ProductionSyncPlatform;
   readonly dependencies?: Partial<ConnectionDependencies>;
   /** Private adapter seam for runtimes that need the full refresh request. */
   readonly connectionAccess?: PlatformConnectionAccess;
@@ -43,7 +47,11 @@ export const makeSpaceClientCoreLayer = (options: SpaceClientOptions, platform: 
   const apiBaseUrl = normalizeBaseUrl(platform.apiBaseUrl ?? options.baseUrl ?? DEFAULT_API_BASE_URL);
   const syncUrl = platform.syncUrl ?? defaultSyncUrl(apiBaseUrl);
   const telemetry = platform.dependencies?.telemetry ?? new TelemetryOutbox({ platform: createWebTelemetryPlatform(platform.fetch), endpoint: (tenantId) => apiUrls.telemetry(apiBaseUrl, tenantId) });
-  const baseDependencies = { ...createDefaultConnectionDependencies({ apiBaseURL: apiBaseUrl, syncURL: syncUrl, syncDirectURL: platform.syncDirectUrl, directPath: platform.directPath, whiteboardURL: platform.whiteboardUrl }), telemetry, ...platform.dependencies } satisfies ConnectionDependencies;
+  const baseDependencies = {
+    ...createDefaultConnectionDependencies({ apiBaseURL: apiBaseUrl, syncURL: syncUrl, syncDirectURL: platform.syncDirectUrl, directPath: platform.directPath, whiteboardURL: platform.whiteboardUrl, media: platform.media, sync: platform.sync }),
+    telemetry,
+    ...platform.dependencies,
+  } satisfies ConnectionDependencies;
   const dependencies = baseDependencies;
   const lifecycle = makeConnectionLifecycleLayer({
     access: async (request) => requireParsedAccessGrant(await fetchAccessGrant({ request, options, platform })),
