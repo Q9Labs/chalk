@@ -304,10 +304,13 @@ function validateSyncContractDocument(value) {
     "endEpisode",
     "manageMembers",
     "clearSpaceContent",
+    "focus.view",
+    "focus.manage",
+    "focus.exempt",
   ];
   const capabilities = requireArrayProperty(value, "capabilities", "capabilities are required");
   if (JSON.stringify(capabilities) !== JSON.stringify(expectedCapabilities)) {
-    throw new Error("Invalid sync v1 contract: capability namespace must be the closed Wave 1 set");
+    throw new Error("Invalid sync v1 contract: capability namespace must be the closed contract set");
   }
   const policy = requireObjectProperty(value, "policy", "policy is required");
   if (JSON.stringify(policy.defaultRoles) !== JSON.stringify(["owner", "collaborator", "observer"])) {
@@ -352,7 +355,7 @@ function validateSyncContractDocument(value) {
     validateFieldMap(command.payload, `command ${name} payload is required`);
     return name;
   });
-  if (JSON.stringify(commandNames) !== JSON.stringify(["set_hand_raised", "set_display_name", "set_admission_policy", "assign_roles"])) {
+  if (JSON.stringify(commandNames) !== JSON.stringify(["set_hand_raised", "set_display_name", "set_admission_policy", "assign_roles", "set_focus_step_away", "clear_focus_step_away", "open_focus_allowance", "close_focus_allowance"])) {
     throw new Error("Invalid sync v1 contract: durable target command set must be exhaustive");
   }
 
@@ -389,6 +392,10 @@ function validateSyncContractDocument(value) {
     ["participant_camera_stopped", "external"],
     ["participant_screen_share_stopped", "external"],
     ["recording_status_changed", "external"],
+    ["focus_step_away_set", "command"],
+    ["focus_step_away_cleared", "command"],
+    ["focus_allowance_opened", "command"],
+    ["focus_allowance_closed", "command"],
   ];
   const events = requireArrayProperty(value, "events", "events are required");
   const eventDefinitions = events.map((event) => {
@@ -519,10 +526,9 @@ function validateSyncContractDocument(value) {
   }
   requireArrayProperty(collaboration, "errorCodes", "collaboration.errorCodes are required");
   const projectionFrames = /** @type {JsonObject} */ (value.projectionFrames);
-  for (const property of ["mediaSnapshot", "mediaEvent", "presenceSnapshot", "presenceEvent"]) {
-    const frame = requireObjectProperty(projectionFrames, property, `projectionFrames.${property} is required`);
-    requireArrayProperty(frame, "exactFields", `projectionFrames.${property}.exactFields are required`);
-  }
+  for (const property of ["mediaSnapshot", "mediaEvent", "presenceSnapshot", "presenceEvent"]) requireArrayProperty(requireObjectProperty(projectionFrames, property, `projectionFrames.${property} is required`), "exactFields", `projectionFrames.${property}.exactFields are required`);
+  const presenceItems = requireObjectProperty(/** @type {JsonObject} */ (projectionFrames.presenceSnapshot), "items", "projectionFrames.presenceSnapshot.items is required");
+  requireArrayProperty(presenceItems, "deviceKind", "projectionFrames.presenceSnapshot.items.deviceKind is required");
 
   const acknowledgements = /** @type {JsonObject} */ (value.acks);
   if (JSON.stringify(acknowledgements.delivery) !== JSON.stringify(["original", "duplicate"]) || JSON.stringify(acknowledgements.outcomes) !== JSON.stringify(["committed", "satisfied", "rejected", "command_id_conflict"])) {

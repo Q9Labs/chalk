@@ -5,6 +5,8 @@ import { SITE_ORIGIN } from "../site-origin";
 import { ChalkCodePointLimits } from "@q9labsai/chalk-client/effect";
 import { CONSENT_HANDLE_PATTERN } from "./return-path";
 import type { VideoGroup, VideoState } from "./recording";
+import type { FocusDTO } from "./focus-contracts";
+export type { FocusDTO };
 import type { TalkTimeDTO } from "./talk-time";
 
 const id = z.uuid();
@@ -35,6 +37,7 @@ const spaceIds = (most: number) =>
     .pipe(z.array(id).min(1).max(most));
 /** Home's check reads activity for up to 300 calls; the call page's roster check uses the engine's 30-Space live read. */
 export const homeStatusQuery = z.union([z.strictObject({ home: z.literal("1"), spaceIds: spaceIds(HOME_STATUS_ROWS).default([]) }), z.strictObject({ home: z.undefined().optional(), spaceIds: spaceIds(30) })]);
+export type HandoverAction = z.infer<typeof handoverAction>;
 export type HomeStatusQuery = z.infer<typeof homeStatusQuery>;
 export const pastQuery = z.strictObject({ spaceId: id, episodeId: id, cursor: z.string().max(1024).optional() });
 const instant = z.iso.datetime({ offset: true });
@@ -49,6 +52,9 @@ export type SessionsQuery = z.infer<typeof sessionsQuery>;
 export type RecordingsQuery = z.infer<typeof recordingsQuery>;
 export const developerQuery = z.strictObject({ keyCursor: z.string().max(1024).optional(), webhookCursor: z.string().max(1024).optional() });
 const consentHandle = z.string().regex(new RegExp(`^${CONSENT_HANDLE_PATTERN}$`));
+export const handoverQuery = z.strictObject({ handoverId: id });
+export const handoverAction = z.strictObject({ action: z.literal("accept-handover"), handoverId: id });
+export type HandoverDTO = { id: string; tenantId: string; status: "pending" | "accepted" | "canceled" | "expired"; expiresAt: string; acceptedAt: string | null; recipientMatches: boolean };
 export const connectQuery = z.strictObject({ request: consentHandle });
 export const connectAction = z.discriminatedUnion("action", [z.strictObject({ action: z.literal("approve-connection"), request: consentHandle, scope: z.enum(["chalk:read", "chalk:manage"]) }), z.strictObject({ action: z.literal("deny-connection"), request: consentHandle })]);
 export const connectionsAction = z.strictObject({ action: z.literal("revoke-connection"), connectionId: id });
@@ -84,12 +90,14 @@ export const pastAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("transcript-document"), spaceId: id, episodeId: id, transcriptId: id }),
   z.strictObject({ action: z.literal("delete-transcript"), spaceId: id, episodeId: id, transcriptId: id }),
 ]);
-const scope = z.enum(["spaces:read", "spaces:write", "episodes:read", "episodes:write", "recordings:read", "recordings:write", "transcriptions:read", "transcriptions:write", "webhooks:read", "webhooks:write"]);
+const scope = z.enum(["spaces:read", "spaces:write", "episodes:read", "episodes:write", "focus:read", "recordings:read", "recordings:write", "transcriptions:read", "transcriptions:write", "webhooks:read", "webhooks:write"]);
 const eventType = z.enum([
   "episode.ended",
   "episode.started",
   "participant.joined",
   "participant.left",
+  "participant.focus_changed",
+  "focus.completed",
   "recording.started",
   "recording.completed",
   "recording.failed",
@@ -101,7 +109,7 @@ const eventType = z.enum([
   "space.restored",
   "space.updated",
 ]);
-const webhookFields = { name, url: z.url().refine((value) => new URL(value).protocol === "https:", "HTTPS required"), enabled: z.boolean(), eventTypes: z.array(eventType).min(1).max(14) };
+const webhookFields = { name, url: z.url().refine((value) => new URL(value).protocol === "https:", "HTTPS required"), enabled: z.boolean(), eventTypes: z.array(eventType).min(1).max(16) };
 const websiteOrigin = z
   .string()
   .max(2048)
@@ -188,7 +196,7 @@ export type CallPageDTO = {
   nextCursor: string | null;
   knocks: { handle: string; name: string; requestedAt: string; expiresAt: string; state: string; decisionState: z.infer<typeof knockDecisionState>; decisionAction: z.infer<typeof knockDecisionAction> }[];
 };
-export type PastSessionDTO = { callName: string; episode: EpisodeDTO; attendance: AttendanceDTO; talkTime: TalkTimeDTO; recordings: RecordingDTO[]; nextCursor: string | null };
+export type PastSessionDTO = { callName: string; episode: EpisodeDTO; attendance: AttendanceDTO; focus: FocusDTO | null; talkTime: TalkTimeDTO; recordings: RecordingDTO[]; nextCursor: string | null };
 /** One past session of one call, with what it kept. `recording` is the session's newest completed recording, else its newest. */
 export type SessionRowDTO = {
   spaceId: string;
@@ -241,6 +249,7 @@ export type DashboardPages = {
   sessions: { query: SessionsQuery; data: SessionListDTO; action: never };
   recordings: { query: RecordingsQuery; data: SessionListDTO; action: never };
   developer: { query: { keyCursor?: string; webhookCursor?: string }; data: DeveloperDTO; action: DeveloperAction };
+  handover: { query: { handoverId: string }; data: HandoverDTO; action: HandoverAction };
   connect: { query: { request: string }; data: ConnectDTO; action: ConnectAction };
   connections: { query: { cursor?: string }; data: ConnectionsDTO; action: ConnectionsAction };
 };
@@ -284,6 +293,7 @@ export type ActionResults = {
   "webhook-deliveries": { deliveries: DeliveryDTO[]; nextCursor: string | null };
   "webhook-delivery": DeliveryDetailDTO;
   "redeliver-webhook": { deliveryId: string };
+  "accept-handover": { handover: HandoverDTO };
   "approve-connection": { redirectUrl: string };
   "deny-connection": { redirectUrl: string };
   "revoke-connection": Ok;

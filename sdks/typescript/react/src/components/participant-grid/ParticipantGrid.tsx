@@ -1,16 +1,23 @@
 import React, { useMemo } from "react";
+import type { TileAction } from "../participant-tile/TileOptions";
 import { useMedia, useParticipants, useSelf } from "../../bindings/hooks";
 import { UserGroupIcon } from "../../utils/icons";
 import { ChalkBadge, ChalkEmptyState } from "../chalk-ui";
 import { useIsMobile } from "../../internal/useMediaQuery";
+import type { ParticipantDevice } from "@q9labsai/chalk-client";
 import { toVideoParticipants } from "../../selectors/space-selectors";
 import { Stage } from "../stage/Stage";
 import { buildStageItems, type StageItem } from "../stage/stage-items";
 
+export type TileFocus = { readonly appState?: "active" | "inactive" | "background"; readonly windowed?: boolean; readonly steppedAway?: "reading" | "notes" | "break"; readonly allowed?: boolean };
 export interface Participant {
   id: string;
   displayName: string;
+  identityKind?: "user" | "agent" | "guest";
+  /** The device's name, with "· 2 devices" when the same person is connected twice. */
   deviceHint?: string;
+  /** The device behind the tile badge shown for a phone, tablet or foldable. */
+  device?: ParticipantDevice;
   isLocal?: boolean;
   /** A different seat belonging to the local person. */
   isOwnDevice?: boolean;
@@ -27,6 +34,9 @@ export interface Participant {
   isVideoPausedForNetwork?: boolean;
   isScreenSharing?: boolean;
   isHandRaised?: boolean;
+  focus?: TileFocus;
+  /** Extra actions in this tile's own menu, such as Focus step-away controls. */
+  focusActions?: readonly TileAction[];
   handRaiseOrder?: number;
   screenShareHasAudio?: boolean;
   screenShareAspect?: number;
@@ -105,7 +115,7 @@ export const ParticipantGridSurface = React.memo(function ParticipantGridSurface
 });
 
 function forwardParticipant(item: StageItem, handler: (participantId: string) => void): void {
-  if (item.kind === "whiteboard") return;
+  if (item.kind === "whiteboard" || item.kind === "document") return;
   handler(item.participant.id);
 }
 

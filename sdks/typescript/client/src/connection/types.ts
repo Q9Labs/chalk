@@ -71,6 +71,12 @@ export type ConnectionFailure = {
   readonly sync?: import("../sync/connect-diagnostics").SyncConnectDiagnostic;
   /** The HTTP status when Chalk's own media signalling refused the request. */
   readonly mediaHttpStatus?: number;
+  /** Media startup timed out or failed while ICE was connecting. */
+  readonly mediaIceFailure?: true;
+  /** The devices a join could not open, when the join went ahead without them. */
+  readonly devices?: readonly ("microphone" | "camera")[];
+  /** The browser says the operating system refused capture. */
+  readonly permissionBlock?: "system";
 };
 
 export class ConnectionError extends Error {

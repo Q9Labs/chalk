@@ -8,10 +8,12 @@ class PromiseSpaceClient implements SpaceClient {
   readonly media;
   readonly chat;
   readonly participants;
+  readonly focus;
   readonly offline;
   readonly reactions;
   readonly recording;
   readonly whiteboard;
+  readonly presenting;
   readonly telemetry;
   readonly #core: SpaceClientCore;
   readonly #runtime: ManagedRuntime.ManagedRuntime<SpaceClientCoreService, never>;
@@ -32,9 +34,11 @@ class PromiseSpaceClient implements SpaceClient {
     this.chat = { ...chatCommands, files: { upload, url, resolveUrl } };
     this.offline = toPromiseController(this.#runtime, controllers.offline);
     this.participants = toPromiseController(this.#runtime, controllers.participants);
+    this.focus = toPromiseController(this.#runtime, controllers.focus);
     this.reactions = toPromiseController(this.#runtime, controllers.reactions);
     this.recording = toPromiseController(this.#runtime, controllers.recording);
     this.whiteboard = toPromiseController(this.#runtime, controllers.whiteboard);
+    this.presenting = toPromiseController(this.#runtime, controllers.presenting);
   }
 
   join = (options?: Parameters<SpaceClient["join"]>[0]): Promise<void> => this.#runtime.runPromise(this.#core.join(options));

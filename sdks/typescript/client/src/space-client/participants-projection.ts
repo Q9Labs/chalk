@@ -5,7 +5,7 @@ import type { Capability, Participant, ParticipantPresence, ParticipantsSlice, S
 
 const CAPABILITIES = new Set<Capability>(V1_CAPABILITIES);
 const EMPTY_PARTICIPANTS: ParticipantsSlice = Object.freeze({ roster: Object.freeze([]), admissionQueue: Object.freeze([]), admissionPolicy: null });
-export type SeatDevice = Pick<Participant, "identityId" | "deviceType"> & { readonly admissionRevision: number };
+export type SeatDevice = Pick<Participant, "identityId" | "deviceType" | "deviceKind"> & { readonly admissionRevision: number };
 
 export function participantsFor(snapshot: ReturnType<ConnectionPorts["sync"]["getSnapshot"]> | null, collaborationCapabilities: Readonly<Record<string, readonly string[]>>, devices: ReadonlyMap<string, SeatDevice>): ParticipantsSlice {
   const control = controlFor(snapshot);
@@ -35,8 +35,11 @@ function rosterFor(
     participants.map((participant) =>
       Object.freeze({
         participantId: participant.participantId,
+        ...(participant.identityKind === undefined ? {} : { identityKind: participant.identityKind }),
+        ...(participant.description === undefined ? {} : { description: participant.description }),
         identityId: devices.get(participant.participantId)?.identityId,
         deviceType: devices.get(participant.participantId)?.deviceType,
+        deviceKind: devices.get(participant.participantId)?.deviceKind,
         displayName: participant.displayName,
         role: participant.role,
         eligibleRoles: Object.freeze([...participant.eligibleRoles]),
@@ -44,6 +47,7 @@ function rosterFor(
         handRaised: participant.handRaised,
         media: participantMedia(participant.participantId, media),
         presence: participantPresence(participant.participantId, presence),
+        ...focusFor(participant.participantId, presence),
       }),
     ),
   );
@@ -78,6 +82,19 @@ function capabilitiesFor(control: readonly string[], collaboration: readonly str
   for (const capability of [...control, ...(collaboration ?? [])]) if (CAPABILITIES.has(capability as Capability)) capabilities.add(capability as Capability);
   return Object.freeze([...capabilities]);
 }
+function focusFor(participantId: string, presence: ReturnType<ConnectionPorts["sync"]["getSnapshot"]>["presence"]): Pick<Participant, "focus"> {
+  const item = presence?.items.find((candidate) => candidate.participantId === participantId);
+  if (!item || (item.appState === undefined && item.stepAwayReason === undefined && item.allowed === undefined)) return {};
+  return {
+    focus: Object.freeze({
+      ...(item.appState === undefined ? {} : { appState: item.appState }),
+      ...(item.windowed === undefined ? {} : { windowed: item.windowed }),
+      ...(item.stepAwayReason === undefined ? {} : { steppedAway: item.stepAwayReason }),
+      ...(item.allowed === undefined ? {} : { allowed: item.allowed }),
+    }),
+  };
+}
+
 function participantMedia(participantId: string, media: ReturnType<ConnectionPorts["sync"]["getSnapshot"]>["media"]): ChalkParticipantMediaState {
   if (!media) return Object.freeze({ microphone: "unknown", camera: "unknown", screenShare: "unknown" });
   const enabled = media.items.filter((publication) => publication.participantId === participantId && publication.enabled);

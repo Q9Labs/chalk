@@ -6,6 +6,7 @@ import { useMirrorSetting } from "../../internal/useMirrorSetting";
 import { cn } from "../../utils/cn";
 import { getParticipantColor, getParticipantAvatarRecipe, type ParticipantGradientPreference } from "../../utils/colorGenerator";
 import { StageIcon } from "../stage/StageIcon";
+import { AIBadge } from "../atomic/AIBadge";
 import { Avatar } from "../atomic/Avatar";
 import { TileOptionsSlot, tileActions } from "./TileOptions";
 import { TileShell } from "./TileShell";
@@ -13,6 +14,9 @@ import { useVideoTileVisibility } from "./useVideoTileVisibility";
 import { useVideoTrack } from "./useVideoTrack";
 import { useFramesFrozen, useFrozenFrame } from "./useFrozenFrame";
 import { TileReconnecting, TileSignal } from "./TileConnection";
+import { TileDevice, badgeDevice } from "./TileDevice";
+import { FocusChip } from "../focus/FocusChip";
+import type { ParticipantDevice } from "@q9labsai/chalk-client";
 import { RECONNECT_NOTICE_MS } from "../connection-status/use-connection-phase";
 import { useTrueFor } from "../../internal/useTrueFor";
 
@@ -20,7 +24,11 @@ export interface ParticipantTileProps {
   participant: {
     id: string;
     displayName: string;
+    identityKind?: "user" | "agent" | "guest";
+    /** The device's name, with "· 2 devices" when the same person is connected twice. */
     deviceHint?: string;
+    /** Shows a badge in the bottom-right corner for a phone, tablet or foldable. */
+    device?: ParticipantDevice;
     isLocal?: boolean;
     isSpeaking?: boolean;
     /** Normalized voice level (0–1). Activity-only integrations use a neutral speaking level. */
@@ -33,6 +41,8 @@ export interface ParticipantTileProps {
     isReconnecting?: boolean;
     isScreenSharing?: boolean;
     isHandRaised?: boolean;
+    focus?: import("../participant-grid/ParticipantGrid").TileFocus;
+    focusActions?: readonly import("./TileOptions").TileAction[];
     handRaiseOrder?: number;
     /** 0 means unknown; 1–2 show a poor-connection badge. */
     connectionQuality?: 0 | 1 | 2 | 3 | 4;
@@ -116,6 +126,9 @@ export const ParticipantTileSurface = React.memo(function ParticipantTileSurface
   const phone = useMediaQuery("(max-width:640px)");
   const [localMirrored] = useMirrorSetting();
   const [deviceLabel, ...deviceDetails] = participant.deviceHint?.split(" · ") ?? [];
+  // The badge already names a phone, tablet or foldable, so the name tag then keeps only the device count.
+  const deviceBadge = badgeDevice(participant, showStatus);
+  const badged = deviceBadge !== undefined;
   const mirrored = mirror ?? (participant.isLocal === true && localMirrored);
   const colors = useMemo(() => getParticipantColor(participant.displayName || participant.id, gradientPreference), [gradientPreference, participant.displayName, participant.id]);
   const recipe = useMemo(() => getParticipantAvatarRecipe(participant.displayName || participant.id, gradientPreference), [participant.displayName, participant.id, gradientPreference]);
@@ -123,7 +136,7 @@ export const ParticipantTileSurface = React.memo(function ParticipantTileSurface
   const followLabel = following ? "Stop following" : "Follow";
   const signalLevel = participant.connectionQuality === 1 || participant.connectionQuality === 2 ? participant.connectionQuality : null;
   const reconnecting = useTrueFor(participant.isReconnecting === true, RECONNECT_NOTICE_MS);
-  const actions = tileActions({ label: actionLabel, run: onClick }, { label: followLabel, run: onFollow });
+  const actions = tileActions({ label: actionLabel, run: onClick }, { label: followLabel, run: onFollow }, participant.focusActions);
   // On a phone a tap on the tile opens its options, so no tile carries its own "..." button.
   const tapForOptions = phone && actions.length > 0;
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -146,6 +159,8 @@ export const ParticipantTileSurface = React.memo(function ParticipantTileSurface
       hidden={hidden}
       corner={
         <>
+          {deviceBadge ? <TileDevice device={deviceBadge} /> : null}
+          <FocusChip focus={participant.focus} visible={showStatus} />
           {showStatus && signalLevel ? <TileSignal name={participant.displayName} level={signalLevel} /> : null}
           {showStatus && participant.isVideoEnabled && participant.isVideoPausedForNetwork ? (
             <span role="status" data-part="tile-video-paused" className="pointer-events-none absolute bottom-10 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-(--corner-md) bg-[var(--chalk-overlay)] px-2 py-1 text-xs text-[var(--chalk-on-overlay)]">
@@ -161,7 +176,7 @@ export const ParticipantTileSurface = React.memo(function ParticipantTileSurface
             {pinned && <StageIcon name="pin" size={14} aria-label="Pinned" />}
             <span data-part="tile-label" className="inline-flex h-[1lh] min-w-0 max-w-full flex-wrap content-start items-center gap-x-(--space-1-5) overflow-hidden">
               {showName && (
-                <>
+                <span className="inline-flex h-full min-w-0 max-w-full items-center gap-x-(--space-1-5)">
                   <span dir="auto" data-part="tile-full-name" className="inline-flex h-full min-w-0 max-w-full items-center [unicode-bidi:plaintext]" title={participant.displayName}>
                     <span className="min-w-0 truncate">{participant.displayName}</span>
                     {participant.isLocal && participant.displayName !== "You" && (
@@ -174,14 +189,17 @@ export const ParticipantTileSurface = React.memo(function ParticipantTileSurface
                   <span dir="auto" data-part="tile-short-name" className="hidden h-full min-w-0 max-w-full shrink-0 truncate [unicode-bidi:plaintext]">
                     {participant.isLocal ? "You" : participant.displayName.split(" ")[0]}
                   </span>
-                </>
+                  {participant.identityKind === "agent" ? <AIBadge /> : null}
+                </span>
               )}
-              {participant.deviceHint ? (
+              {deviceDetails.length > 0 ? (
                 <span data-part="tile-device" className="contents text-(length:--type-caption)">
-                  <span data-part="tile-device-type" className="flex h-full shrink-0 items-center whitespace-nowrap opacity-80">
-                    {deviceLabel}
-                  </span>
-                  {deviceDetails.length > 0 && <span data-part="tile-device-count" className="flex h-full shrink-0 items-center whitespace-nowrap opacity-80">{`· ${deviceDetails.join(" · ")}`}</span>}
+                  {badged ? null : (
+                    <span data-part="tile-device-type" className="flex h-full shrink-0 items-center whitespace-nowrap opacity-80">
+                      {deviceLabel}
+                    </span>
+                  )}
+                  <span data-part="tile-device-count" className="flex h-full shrink-0 items-center whitespace-nowrap opacity-80">{`· ${deviceDetails.join(" · ")}`}</span>
                 </span>
               ) : null}
             </span>
