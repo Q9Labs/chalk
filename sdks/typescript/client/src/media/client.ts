@@ -77,6 +77,7 @@ export class SFUClient implements ClientMediaPlane {
   readonly #onScreenEnded: (() => void) | undefined;
   readonly #participantId: string;
   readonly #peerConnectionFactory: ((configuration: RTCConfiguration) => RTCPeerConnection) | undefined;
+  readonly #supportsCandidatePool: boolean;
   readonly #pollIntervalMs: number;
   readonly #cameraSimulcast: boolean;
   readonly #replaceMediaConnection: ((observedConnectionId: string) => Promise<SFUBootstrap>) | undefined;
@@ -190,7 +191,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#transport = options.transport;
     this.#pollIntervalMs = options.pollIntervalMs ?? 15000;
     this.#cameraSimulcast = options.cameraSimulcast ?? true;
-    this.#videoTiles = new VideoTileSubscriptions(pageIsHidden(), Date.now(), options.unreportedVideoTileWaitMs ?? UNREPORTED_TILE_WAIT_MS);
+    this.#videoTiles = new VideoTileSubscriptions(pageIsHidden(), Date.now(), options.unreportedVideoTileWaitMs ?? UNREPORTED_TILE_WAIT_MS, options.videoTilesHiddenByDefault === true);
     this.#replaceMediaConnection = options.replaceMediaConnection;
     this.#onError = options.onError;
     this.#telemetry = options.telemetry;
@@ -200,6 +201,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#onRemoteTrack = options.onRemoteTrack;
     this.#onScreenEnded = options.onScreenEnded;
     this.#peerConnectionFactory = options.peerConnectionFactory;
+    this.#supportsCandidatePool = options.supportsCandidatePool ?? true;
     this.#connection = this.#createPeerConnection(options.bootstrap);
     this.#receiveHealth = new AudioReceiveHealth({
       now: () => Date.now(),
@@ -2074,7 +2076,7 @@ export class SFUClient implements ClientMediaPlane {
   }
   #createPeerConnection(bootstrap: SFUBootstrap): RTCPeerConnection {
     const create = this.#peerConnectionFactory ?? ((configuration: RTCConfiguration) => new RTCPeerConnection(configuration));
-    return create({ iceServers: iceServersFor(bootstrap), bundlePolicy: "max-bundle", iceCandidatePoolSize: 1 });
+    return create({ iceServers: iceServersFor(bootstrap), bundlePolicy: "max-bundle", ...(this.#supportsCandidatePool ? { iceCandidatePoolSize: 1 } : {}) });
   }
   #rebuildPeerConnection(bootstrap: SFUBootstrap, generation: number, connectionEpoch: number): void {
     try {

@@ -41,11 +41,13 @@ export type VideoTileSelection = {
 export class VideoTileSubscriptions {
   readonly #firstListed = new Map<string, number>();
   readonly #unreportedWaitMs: number;
+  readonly #unreportedHidden: boolean;
   #pageHiddenSince: number | undefined;
 
-  constructor(pageHidden: boolean, now: number, unreportedWaitMs: number) {
+  constructor(pageHidden: boolean, now: number, unreportedWaitMs: number, unreportedHidden = false) {
     this.#pageHiddenSince = pageHidden ? now : undefined;
     this.#unreportedWaitMs = unreportedWaitMs;
+    this.#unreportedHidden = unreportedHidden;
   }
 
   /** Calls the listener when a tile appears, leaves the screen, or is first reported. */
@@ -69,7 +71,7 @@ export class VideoTileSubscriptions {
     let wakeAt: number | undefined;
     let immediate = joining ? JOIN_UNREPORTED_VIDEO_LIMIT : 0;
     for (const id of publicationIds) {
-      const skipsWait = !reports.has(id) && immediate > 0;
+      const skipsWait = !this.#unreportedHidden && !reports.has(id) && immediate > 0;
       if (skipsWait) immediate--;
       const choice = skipsWait ? { wanted: true } : this.#choose(id, now, pulled.has(id));
       if (choice.wanted) wanted.add(id);
@@ -88,6 +90,7 @@ export class VideoTileSubscriptions {
   #choose(id: string, now: number, pulled: boolean): { readonly wanted: boolean; readonly until?: number } {
     const report = reports.get(id);
     if (!report) {
+      if (this.#unreportedHidden) return { wanted: false };
       if (pulled) return { wanted: true };
       const due = this.#firstListed.get(id)! + this.#unreportedWaitMs;
       return now >= due ? { wanted: true } : { wanted: false, until: due };

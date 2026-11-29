@@ -12,7 +12,24 @@ import { directOrigin, type DirectPathMode } from "../direct-path";
 import * as apiUrls from "../api-urls";
 import { directSyncUrl, whiteboardUrl } from "../urls";
 const apiFetch = withRequestContext();
-export function createDefaultConnectionDependencies(options: { readonly apiBaseURL: string; readonly syncURL: string; readonly syncDirectURL?: string | null; readonly directPath?: DirectPathMode; readonly whiteboardURL?: string | null }): ConnectionDependencies {
+export function createDefaultConnectionDependencies(options: {
+  readonly apiBaseURL: string;
+  readonly syncURL: string;
+  readonly syncDirectURL?: string | null;
+  readonly directPath?: DirectPathMode;
+  readonly whiteboardURL?: string | null;
+  readonly media?: {
+    readonly peerConnectionFactory?: (configuration: RTCConfiguration) => RTCPeerConnection;
+    readonly supportsCandidatePool?: boolean;
+    readonly onRemoteTrack?: (publication: import("../media/types").SFURemoteTrack) => void;
+    readonly videoTilesHiddenByDefault?: boolean;
+  };
+  readonly sync?: {
+    readonly lifecycle?: import("../sync/types").SyncLifecycle;
+    readonly webSocket?: import("../sync/types").SyncWebSocketFactory;
+    readonly persistence?: "browser" | "memory";
+  };
+}): ConnectionDependencies {
   return {
     clock: defaultClock,
     mediaDevices: createBrowserMediaDevices(),
@@ -38,8 +55,8 @@ export function createDefaultConnectionDependencies(options: { readonly apiBaseU
       const body: unknown = await response.json();
       return typeof body === "object" && body !== null && "cancelled" in body && body.cancelled === true;
     },
-    createMediaClient: (input) => createMediaClient(options.apiBaseURL, options.directPath ?? "auto", input),
-    createSyncClient: (input) => createSyncClient(options.syncURL, options.syncDirectURL, options.directPath ?? "auto", input),
+    createMediaClient: (input) => createMediaClient(options.apiBaseURL, options.directPath ?? "auto", input, options.media),
+    createSyncClient: (input) => createSyncClient(options.syncURL, options.syncDirectURL, options.directPath ?? "auto", input, options.sync),
     createChatFileTransport: (input) => createChalkChatFileHttpTransport({ baseUrl: options.apiBaseURL, token: input.token }),
     createWhiteboardClient: options.whiteboardURL === null ? undefined : (input) => createWhiteboardClient(options.apiBaseURL, options.whiteboardURL ?? whiteboardUrl(options.syncURL), input),
     subscribeForeground: subscribeBrowserForeground,
@@ -66,7 +83,17 @@ function subscribeBrowserForeground(listener: () => void): () => void {
     windowTarget.removeEventListener("pageshow", listener);
   };
 }
-function createMediaClient(apiBaseURL: string, directPath: DirectPathMode, input: ConnectionMediaFactoryInput): ConnectionMediaClient {
+function createMediaClient(
+  apiBaseURL: string,
+  directPath: DirectPathMode,
+  input: ConnectionMediaFactoryInput,
+  mediaPlatform?: {
+    readonly peerConnectionFactory?: (configuration: RTCConfiguration) => RTCPeerConnection;
+    readonly supportsCandidatePool?: boolean;
+    readonly onRemoteTrack?: (publication: import("../media/types").SFURemoteTrack) => void;
+    readonly videoTilesHiddenByDefault?: boolean;
+  },
+): ConnectionMediaClient {
   const { subject } = input.access;
   const replaceMediaConnection = input.replaceMediaConnection;
   const bootstrap = mediaBootstrap(input.access.media);
@@ -95,6 +122,10 @@ function createMediaClient(apiBaseURL: string, directPath: DirectPathMode, input
     onReceiveHealth: input.onTransportDiagnostic,
     telemetry: input.telemetry,
     onScreenEnded: input.onScreenEnded,
+    ...(mediaPlatform?.peerConnectionFactory ? { peerConnectionFactory: mediaPlatform.peerConnectionFactory } : {}),
+    ...(mediaPlatform?.supportsCandidatePool === undefined ? {} : { supportsCandidatePool: mediaPlatform.supportsCandidatePool }),
+    ...(mediaPlatform?.onRemoteTrack ? { onRemoteTrack: mediaPlatform.onRemoteTrack } : {}),
+    ...(mediaPlatform?.videoTilesHiddenByDefault === undefined ? {} : { videoTilesHiddenByDefault: mediaPlatform.videoTilesHiddenByDefault }),
   });
   return bindConnectionMediaClient(client, (input) => client.restart("provider" in input ? mediaBootstrap(input) : input));
 }
@@ -145,11 +176,22 @@ export function bindConnectionMediaClient(client: BoundMediaClient, restart: Con
     subscribe: client.subscribe.bind(client),
   };
 }
-function createSyncClient(syncURL: string, syncDirectURL: string | null | undefined, directPath: DirectPathMode, input: ConnectionSyncFactoryInput) {
+function createSyncClient(
+  syncURL: string,
+  syncDirectURL: string | null | undefined,
+  directPath: DirectPathMode,
+  input: ConnectionSyncFactoryInput,
+  syncPlatform?: {
+    readonly lifecycle?: import("../sync/types").SyncLifecycle;
+    readonly webSocket?: import("../sync/types").SyncWebSocketFactory;
+    readonly persistence?: "browser" | "memory";
+  },
+) {
   // A configured direct Sync URL wins, because the lobby warm socket was opened for it; otherwise the grant's door serves Sync too.
   const advertised = directOrigin(mediaBootstrap(input.access.media).capabilities?.directSignalingUrl);
   const directURL = directPath === "off" ? null : syncDirectURL || (advertised ? directSyncUrl(advertised) : null);
   if (!directURL) input.onTransportPath?.({ plane: "sync", path: "tunnel", fellBack: false });
+  const webSocket = syncPlatform?.webSocket ?? createBrowserWebSocketFactory();
   return createV1SyncClient({
     url: syncURL,
     onDiagnostic: input.onTransportDiagnostic,
@@ -158,10 +200,12 @@ function createSyncClient(syncURL: string, syncDirectURL: string | null | undefi
     token: input.token,
     mediaPlane: input.media,
     collaboration: { name: "collaboration_v2", chatCursor: { afterSequence: null, retainedFloorSequence: null } },
-    persistenceScope: `${input.access.subject.tenantId}:${input.access.subject.episodeId}:${input.access.subject.participantId}`,
+    ...(syncPlatform?.persistence === "memory" ? {} : { persistenceScope: `${input.access.subject.tenantId}:${input.access.subject.episodeId}:${input.access.subject.participantId}` }),
     entryConfirmation: true,
     deviceKind: browserDeviceKind(),
-    ...directFirstSyncOptions(directURL, createBrowserWebSocketFactory(), input.onTransportPath),
+    ...(syncPlatform?.lifecycle ? { lifecycle: syncPlatform.lifecycle } : {}),
+    webSocket,
+    ...directFirstSyncOptions(directURL, webSocket, input.onTransportPath),
   });
 }
 function createWhiteboardClient(apiBaseURL: string, url: string, input: ConnectionWhiteboardFactoryInput) {
