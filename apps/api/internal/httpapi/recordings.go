@@ -24,11 +24,6 @@ var (
 		Scope:       authentication.ScopeRecordingsRead,
 		MinimumRole: memberships.RoleObserver,
 	}
-	deleteRecordingsPermission = authorization.TenantPermission{
-		Scope:            authentication.ScopeRecordingsDelete,
-		AdditionalScopes: []authentication.Scope{authentication.ScopeTranscriptionsDelete},
-		MinimumRole:      memberships.RoleCollaborator,
-	}
 )
 
 type RecordingService interface {
@@ -224,36 +219,6 @@ func getRecordingEndpoint(service RecordingService, artifacts RecordingExportSer
 		ErrorRules(recordingRules)
 }
 
-func deleteRecordingEndpoint(service RecordingService, authorizer TenantAuthorizer) Endpoint[getRecordingRequest, struct{}] {
-	return Delete("/v1/tenants/{tenant_id}/recordings/{recording_id}", "deleteRecording", decodeGetRecordingRequest, func(ctx context.Context, request getRecordingRequest) (struct{}, error) {
-		if err := service.Delete(ctx, request.TenantID, request.RecordingID, recordingDeleteActor(ctx)); err != nil {
-			return struct{}{}, err
-		}
-		return struct{}{}, nil
-	}).Description("Permanently deletes one recording and every transcript derived from it. Credentials need both recordings:delete and transcriptions:delete. The operation is idempotent. It deletes recording-owned exports, renditions and transcript objects; outstanding signed download URLs stop resolving when their object is deleted because object storage cannot revoke a signed URL before expiry. A recording with active capture, export or transcription work is rejected with recording.delete_conflict instead of being cancelled. Only a tombstone with the deleting credential and deletion time remains.").Needs(service).Permission(authorizer, deleteRecordingsPermission).Auth(APIAuthSessionOrBearer).RateLimit(authenticatedWriteRateLimit).Parameters(tenantIDParameter(), recordingIDParameter()).RespondsNoBody(http.StatusNoContent).Errors(recordingReadErrors(apiErrorInvalidRecordingID, apiErrorRecordingNotFound, apiErrorRecordingDeleteConflict, apiErrorRateLimited)...).ErrorRules(recordingRules, objectStorageRules)
-}
-
-func recordingDeleteActor(ctx context.Context) string {
-	principal, ok := authentication.PrincipalFromContext(ctx)
-	if !ok {
-		return "unknown"
-	}
-	switch principal.Kind {
-	case authentication.PrincipalUser:
-		return "user:" + principal.UserID.String()
-	case authentication.PrincipalAPIKey:
-		return "api_key:" + principal.APIKeyID.String()
-	case authentication.PrincipalOAuth:
-		return "oauth:" + principal.GrantID.String()
-	case authentication.PrincipalService:
-		return "service:" + principal.ServiceID
-	case authentication.PrincipalSystem:
-		return "system"
-	default:
-		return "unknown"
-	}
-}
-
 func createRecordingDownloadURLEndpoint(service RecordingService, exports RecordingExportService, downloads RecordingDownloadService, authorizer TenantAuthorizer) Endpoint[createRecordingDownloadURLEndpointRequest, recordingDownloadURLResponse] {
 	return Post("/v1/tenants/{tenant_id}/recordings/{recording_id}/download-url", "createRecordingDownloadURL", decodeCreateRecordingDownloadURLRequest, func(ctx context.Context, request createRecordingDownloadURLEndpointRequest) (recordingDownloadURLResponse, error) {
 		if request.Body.ExpiresInSeconds <= 0 || request.Body.ExpiresInSeconds > int(maximumArtifactDownloadURLLifetime/time.Second) {
@@ -368,26 +333,6 @@ func recordingReadErrors(extra ...APIError) []APIError {
 		apiErrorInvalidTenantID,
 		apiErrorInternal,
 	}, extra...)
-}
-
-var recordingRules = errorRules{
-	ruleFor(apiErrorInvalidTenantID, recordings.ErrInvalidTenantID),
-	ruleFor(apiErrorInvalidRecordingID, recordings.ErrInvalidRecordingID),
-	ruleFor(apiErrorRecordingNotFound, recordings.ErrRecordingNotFound),
-	ruleFor(apiErrorRecordingDeleteConflict, recordings.ErrRecordingDeleteConflict),
-	ruleFor(apiErrorServiceUnavailable, recordings.ErrRecordingDeleteStorage),
-	ruleFor(apiErrorInvalidTenantID, recordingpipeline.ErrInvalidTenantID),
-	ruleFor(apiErrorInvalidRecordingID, recordingpipeline.ErrInvalidRecordingID),
-	ruleFor(apiErrorRecordingNotFound, recordingpipeline.ErrPipelineNotFound),
-	ruleFor(apiErrorRecordingNotReady, recordingpipeline.ErrExportUnavailable),
-	ruleFor(apiErrorRecordingExportRetryLimit, recordingpipeline.ErrExportRetryLimit),
-}
-
-var objectStorageRules = errorRules{
-	ruleFor(apiErrorInvalidStorageKey, objectstorage.ErrInvalidObjectKey),
-	ruleFor(apiErrorInvalidURLExpiration, objectstorage.ErrInvalidURLExpiration),
-	ruleFor(apiErrorServiceUnavailable, objectstorage.ErrStoreUnavailable),
-	ruleFor(apiErrorRecordingArtifactNotFound, objectstorage.ErrObjectNotFound),
 }
 
 func newRecordingListResponse(ctx context.Context, list recordings.RecordingList, artifacts RecordingExportService) (recordingListResponse, error) {

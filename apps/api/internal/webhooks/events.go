@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
@@ -252,33 +251,6 @@ func encodeEvent[T any](metadata EventMetadata, data T) ([]byte, [32]byte, error
 	return body, sha256.Sum256(body), nil
 }
 
-func validateArtifactTransition(eventName EventName, status string, startedAt, completedAt, failedAt, deletedAt *time.Time, failure *ArtifactFailure) error {
-	if !strings.HasSuffix(string(eventName), "."+status) || zeroTime(startedAt) || nonNilZeroTime(completedAt) || nonNilZeroTime(failedAt) || nonNilZeroTime(deletedAt) {
-		return errors.New("artifact event status does not match transition")
-	}
-	switch status {
-	case "started":
-		if completedAt != nil || failedAt != nil || failure != nil {
-			return errors.New("invalid started artifact snapshot")
-		}
-	case "completed":
-		if zeroTime(completedAt) || failedAt != nil || failure != nil {
-			return errors.New("invalid completed artifact snapshot")
-		}
-	case "failed":
-		if zeroTime(failedAt) || completedAt != nil || failure == nil || len(failure.Code) < 1 || len(failure.Code) > 96 {
-			return errors.New("invalid failed artifact snapshot")
-		}
-	case "deleted":
-		if zeroTime(deletedAt) || failure != nil {
-			return errors.New("invalid deleted artifact snapshot")
-		}
-	default:
-		return errors.New("invalid artifact status")
-	}
-	return nil
-}
-
 func validUUIDv4(value string) bool {
 	return validUUIDVersion(value, 4)
 }
@@ -298,8 +270,6 @@ func validUUIDVersion(value string, version byte) bool {
 }
 
 func zeroTime(value *time.Time) bool { return value == nil || value.IsZero() }
-
-func nonNilZeroTime(value *time.Time) bool { return value != nil && value.IsZero() }
 
 func timestamp(value time.Time) string {
 	return value.UTC().Truncate(time.Millisecond).Format("2006-01-02T15:04:05.000Z")

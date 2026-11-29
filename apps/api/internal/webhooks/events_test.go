@@ -51,7 +51,7 @@ func TestDeletedArtifactEventsMatchTheContractFixtures(t *testing.T) {
 	startedRecordingAt := mustWebhookTime(t, "2026-07-12T18:06:00.000Z")
 	startedTranscriptAt := mustWebhookTime(t, "2026-07-12T19:07:00.000Z")
 
-	recordingBody, _, err := EncodeRecordingEvent(EventMetadata{ID: mustWebhookID(t, "00000000-0000-4000-8000-000000000016"), TenantID: tenantID, Name: EventRecordingDeleted, OccurredAt: occurredAt}, RecordingSnapshot{
+	recordingBody, _, err := EncodeRecordingEvent(EventMetadata{ID: mustWebhookID(t, "00000000-0000-4000-8000-000000000018"), TenantID: tenantID, Name: EventRecordingDeleted, OccurredAt: occurredAt}, RecordingSnapshot{
 		ID: "60000000-0000-4000-8000-000000000001", SpaceID: "20000000-0000-4000-8000-000000000001", EpisodeID: "30000000-0000-4000-8000-000000000001",
 		Status: "deleted", StartedAt: &startedRecordingAt, DeletedAt: &occurredAt, CreatedAt: startedRecordingAt, UpdatedAt: occurredAt,
 	})
@@ -62,7 +62,7 @@ func TestDeletedArtifactEventsMatchTheContractFixtures(t *testing.T) {
 		t.Fatalf("recording.deleted body = %s, want fixture %s", recordingBody, fixtures["recording.deleted"])
 	}
 
-	transcriptBody, _, err := EncodeTranscriptEvent(EventMetadata{ID: mustWebhookID(t, "00000000-0000-4000-8000-000000000017"), TenantID: tenantID, Name: EventTranscriptDeleted, OccurredAt: occurredAt}, TranscriptSnapshot{
+	transcriptBody, _, err := EncodeTranscriptEvent(EventMetadata{ID: mustWebhookID(t, "00000000-0000-4000-8000-000000000019"), TenantID: tenantID, Name: EventTranscriptDeleted, OccurredAt: occurredAt}, TranscriptSnapshot{
 		ID: "70000000-0000-4000-8000-000000000001", RecordingID: "60000000-0000-4000-8000-000000000001", SpaceID: "20000000-0000-4000-8000-000000000001", EpisodeID: "30000000-0000-4000-8000-000000000001",
 		Status: "deleted", Languages: []string{"en"}, StartedAt: &startedTranscriptAt, DeletedAt: &occurredAt, CreatedAt: startedTranscriptAt, UpdatedAt: occurredAt,
 	})

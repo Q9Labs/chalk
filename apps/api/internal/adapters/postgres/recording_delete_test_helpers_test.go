@@ -1,0 +1,52 @@
+package postgres_test
+
+import (
+	"context"
+
+	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
+)
+
+type recordingDeleteObjectFake struct {
+	objects  map[string][]byte
+	deleted  []string
+	failures map[string]error
+}
+
+func newRecordingDeleteObjectFake(keys ...string) *recordingDeleteObjectFake {
+	fake := &recordingDeleteObjectFake{objects: map[string][]byte{}}
+	for _, key := range keys {
+		fake.objects[key] = []byte("object")
+	}
+	return fake
+}
+
+func (f *recordingDeleteObjectFake) DeleteObject(_ context.Context, key string) error {
+	if err, fail := f.failures[key]; fail {
+		return err
+	}
+	f.deleted = append(f.deleted, key)
+	if _, ok := f.objects[key]; !ok {
+		return objectstorage.ErrObjectNotFound
+	}
+	delete(f.objects, key)
+	return nil
+}
+
+func (f *recordingDeleteObjectFake) PutObject(context.Context, objectstorage.PutObjectInput) (objectstorage.Object, error) {
+	return objectstorage.Object{}, objectstorage.ErrStoreUnavailable
+}
+func (f *recordingDeleteObjectFake) GetObject(context.Context, string) (objectstorage.ObjectReader, error) {
+	return objectstorage.ObjectReader{}, objectstorage.ErrStoreUnavailable
+}
+func (f *recordingDeleteObjectFake) InspectObject(context.Context, string) (objectstorage.ObjectFacts, error) {
+	return objectstorage.ObjectFacts{}, objectstorage.ErrStoreUnavailable
+}
+func (f *recordingDeleteObjectFake) CreateUploadURL(context.Context, objectstorage.CreateUploadURLInput) (objectstorage.SignedURL, error) {
+	return objectstorage.SignedURL{}, objectstorage.ErrStoreUnavailable
+}
+func (f *recordingDeleteObjectFake) CreateDownloadURL(context.Context, objectstorage.CreateDownloadURLInput) (objectstorage.SignedURL, error) {
+	return objectstorage.SignedURL{}, objectstorage.ErrStoreUnavailable
+}
+func (f *recordingDeleteObjectFake) CreateDeleteURL(context.Context, objectstorage.CreateDeleteURLInput) (objectstorage.SignedURL, error) {
+	return objectstorage.SignedURL{}, objectstorage.ErrStoreUnavailable
+}
