@@ -96,6 +96,7 @@ type Querier interface {
 	CountPresentingReadyPages(ctx context.Context, arg CountPresentingReadyPagesParams) (int32, error)
 	CountTelemetryParticipantSources(ctx context.Context, arg CountTelemetryParticipantSourcesParams) (int64, error)
 	CountTenantLiveEpisodes(ctx context.Context, tenantID pgtype.UUID) (int64, error)
+	CountUnfinishedRecordingDeleteCleanupJobs(ctx context.Context, arg CountUnfinishedRecordingDeleteCleanupJobsParams) (int32, error)
 	CountWebhookEndpoints(ctx context.Context, tenantID pgtype.UUID) (int32, error)
 	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (CreateAPIKeyRow, error)
 	CreateAdmissionRequest(ctx context.Context, arg CreateAdmissionRequestParams) (SyncAdmissionRequest, error)
@@ -280,6 +281,7 @@ type Querier interface {
 	GetTenantIdentityByExternalID(ctx context.Context, arg GetTenantIdentityByExternalIDParams) (Identity, error)
 	GetTenantMembershipForUser(ctx context.Context, arg GetTenantMembershipForUserParams) (Membership, error)
 	GetTenantRecording(ctx context.Context, arg GetTenantRecordingParams) (Recording, error)
+	GetTenantRecordingTombstone(ctx context.Context, arg GetTenantRecordingTombstoneParams) (Recording, error)
 	GetTenantRecordingUsage(ctx context.Context, arg GetTenantRecordingUsageParams) (GetTenantRecordingUsageRow, error)
 	GetTenantSpace(ctx context.Context, arg GetTenantSpaceParams) (Space, error)
 	GetTenantTranscription(ctx context.Context, arg GetTenantTranscriptionParams) (Transcription, error)
@@ -326,6 +328,7 @@ type Querier interface {
 	IsSFUWindowNodeGone(ctx context.Context, arg IsSFUWindowNodeGoneParams) (bool, error)
 	IsSFUWindowNodeUnbound(ctx context.Context, arg IsSFUWindowNodeUnboundParams) (bool, error)
 	LinkAPIKeyMutation(ctx context.Context, arg LinkAPIKeyMutationParams) error
+	ListDeletedRecordingTranscriptions(ctx context.Context, arg ListDeletedRecordingTranscriptionsParams) ([]Transcription, error)
 	// Separate pending expiry from admitted cleanup. The lateral lookup starts
 	// cleanup at current active seats, never at retained admitted-request history.
 	ListDueAdmissionRequests(ctx context.Context, pageSize int32) ([]ListDueAdmissionRequestsRow, error)
@@ -501,6 +504,7 @@ type Querier interface {
 	ReadHelperDevices(ctx context.Context, tenantID pgtype.UUID) ([]ReadHelperDevicesRow, error)
 	ReadMediaPlaneKillSwitch(ctx context.Context) (bool, error)
 	ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindowNodeSecondsParams) (int64, error)
+	RearmDeadRecordingDeleteCleanupJobs(ctx context.Context, arg RearmDeadRecordingDeleteCleanupJobsParams) error
 	RearmRecordingTranscriptionJob(ctx context.Context, arg RearmRecordingTranscriptionJobParams) (RecordingJob, error)
 	RecordPublicAdmissionCancellation(ctx context.Context, arg RecordPublicAdmissionCancellationParams) error
 	RecordPublicAdmissionDecision(ctx context.Context, arg RecordPublicAdmissionDecisionParams) error

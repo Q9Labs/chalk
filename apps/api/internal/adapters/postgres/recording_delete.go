@@ -32,7 +32,7 @@ func (r RecordingRepository) Delete(ctx context.Context, input recordings.Delete
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	metrics, replay, err := prepareRecordingDelete(ctx, tx, input)
+	replay, err := prepareRecordingDelete(ctx, tx, input)
 	if err != nil {
 		return err
 	}
@@ -43,33 +43,35 @@ func (r RecordingRepository) Delete(ctx context.Context, input recordings.Delete
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("%s: %w", commitMessage, err)
 	}
-	for _, metric := range metrics {
-		metric.Record(ctx)
+	if err := r.deleteQueuedObjects(ctx, input, deleteObject); err != nil {
+		return err
 	}
-	return r.deleteQueuedObjects(ctx, input, deleteObject)
+	return r.publishRecordingDeleteWebhooks(ctx, input)
 }
 
-func prepareRecordingDelete(ctx context.Context, tx pgx.Tx, input recordings.DeleteInput) ([]webhookCommitMetric, bool, error) {
+func prepareRecordingDelete(ctx context.Context, tx pgx.Tx, input recordings.DeleteInput) (bool, error) {
 	q := sqlc.New(tx)
 	jobParams := sqlc.CountActiveRecordingJobsForDeleteParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)}
 	lock, err := lockRecordingForDelete(ctx, q, input, jobParams)
 	if err != nil {
-		return nil, false, err
+		return false, err
 	}
 	if lock.recording.Status == recordings.StatusDeleted {
-		return nil, true, nil
+		if err := q.RearmDeadRecordingDeleteCleanupJobs(ctx, sqlc.RearmDeadRecordingDeleteCleanupJobsParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), Now: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}}); err != nil {
+			return false, fmt.Errorf("rearm dead recording delete cleanup: %w", err)
+		}
+		return true, nil
 	}
 	if err := validateRecordingDelete(lock); err != nil {
-		return nil, false, err
+		return false, err
 	}
 	if err := queueRecordingDeleteObjects(ctx, q, input, jobParams); err != nil {
-		return nil, false, err
+		return false, err
 	}
-	metrics, err := tombstoneRecordingDeleteRows(ctx, tx, q, input, jobParams)
-	if err != nil {
-		return nil, false, err
+	if err := tombstoneRecordingDeleteRows(ctx, q, input, jobParams); err != nil {
+		return false, err
 	}
-	return metrics, false, nil
+	return false, nil
 }
 
 func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordings.DeleteInput, jobParams sqlc.CountActiveRecordingJobsForDeleteParams) (recordingDeleteLock, error) {
@@ -87,16 +89,16 @@ func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordin
 	if err != nil {
 		return recordingDeleteLock{}, fmt.Errorf("count active transcript jobs: %w", err)
 	}
-	pipeline, pipelineErr := q.LockRecordingPipelineForDelete(ctx, sqlc.LockRecordingPipelineForDeleteParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
-	if pipelineErr != nil && !errors.Is(pipelineErr, pgx.ErrNoRows) {
-		return recordingDeleteLock{}, fmt.Errorf("lock recording pipeline for delete: %w", pipelineErr)
-	}
 	row, err := q.LockTenantRecordingForLifecycle(ctx, sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return recordingDeleteLock{}, recordings.ErrRecordingNotFound
 	}
 	if err != nil {
 		return recordingDeleteLock{}, fmt.Errorf("lock recording for delete: %w", err)
+	}
+	pipeline, pipelineErr := q.LockRecordingPipelineForDelete(ctx, sqlc.LockRecordingPipelineForDeleteParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
+	if pipelineErr != nil && !errors.Is(pipelineErr, pgx.ErrNoRows) {
+		return recordingDeleteLock{}, fmt.Errorf("lock recording pipeline for delete: %w", pipelineErr)
 	}
 	return recordingDeleteLock{
 		recording:           row,
@@ -114,7 +116,13 @@ func validateRecordingDelete(lock recordingDeleteLock) error {
 	if lock.activeRecordingJobs > 0 || lock.activeArtifactJobs > 0 {
 		return recordings.ErrRecordingDeleteConflict
 	}
-	if !lock.pipelineFound || !recordingDeletePipelineIdle(lock.pipelineState) {
+	if !lock.pipelineFound {
+		if lock.recording.Status == recordings.StatusCompleted || lock.recording.Status == recordings.StatusFailed {
+			return nil
+		}
+		return recordings.ErrRecordingDeleteConflict
+	}
+	if !recordingDeletePipelineIdle(lock.pipelineState) {
 		return recordings.ErrRecordingDeleteConflict
 	}
 	return nil
@@ -180,35 +188,20 @@ func queueRecordingDeleteObject(ctx context.Context, q *sqlc.Queries, input reco
 	return nil
 }
 
-func tombstoneRecordingDeleteRows(ctx context.Context, tx pgx.Tx, q *sqlc.Queries, input recordings.DeleteInput, jobParams sqlc.CountActiveRecordingJobsForDeleteParams) ([]webhookCommitMetric, error) {
-	metrics := make([]webhookCommitMetric, 0, 2)
-	transcriptRows, err := q.TombstoneRecordingTranscripts(ctx, sqlc.TombstoneRecordingTranscriptsParams(jobParams))
-	if err != nil {
-		return nil, fmt.Errorf("tombstone recording transcripts: %w", err)
-	}
-	occurredAt := time.Now().UTC()
-	for _, transcriptRow := range transcriptRows {
-		metric, err := produceTranscriptWebhook(ctx, tx, transcriptRow, "deleted", occurredAt, "")
-		if err != nil {
-			return nil, fmt.Errorf("produce transcript deleted webhook: %w", err)
-		}
-		metrics = append(metrics, metric)
+func tombstoneRecordingDeleteRows(ctx context.Context, q *sqlc.Queries, input recordings.DeleteInput, jobParams sqlc.CountActiveRecordingJobsForDeleteParams) error {
+	if _, err := q.TombstoneRecordingTranscripts(ctx, sqlc.TombstoneRecordingTranscriptsParams(jobParams)); err != nil {
+		return fmt.Errorf("tombstone recording transcripts: %w", err)
 	}
 	if err := q.MarkRecordingTranscriptionSourceDeleted(ctx, sqlc.MarkRecordingTranscriptionSourceDeletedParams(jobParams)); err != nil {
-		return nil, fmt.Errorf("delete recording transcription source: %w", err)
+		return fmt.Errorf("delete recording transcription source: %w", err)
 	}
-	metric, err := produceRecordingWebhook(ctx, tx, input.TenantID, input.RecordingID, "deleted", occurredAt, "")
-	if err != nil {
-		return nil, fmt.Errorf("produce recording deleted webhook: %w", err)
-	}
-	metrics = append(metrics, metric)
 	if err := q.MarkRecordingPipelineDeleted(ctx, sqlc.MarkRecordingPipelineDeletedParams(jobParams)); err != nil {
-		return nil, fmt.Errorf("delete recording pipeline: %w", err)
+		return fmt.Errorf("delete recording pipeline: %w", err)
 	}
 	if _, err := q.TombstoneTenantRecording(ctx, sqlc.TombstoneTenantRecordingParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID), DeletedBy: pgtype.Text{String: input.DeletedBy, Valid: true}}); err != nil {
-		return nil, fmt.Errorf("tombstone recording: %w", err)
+		return fmt.Errorf("tombstone recording: %w", err)
 	}
-	return metrics, nil
+	return nil
 }
 
 func (r RecordingRepository) deleteQueuedObjects(ctx context.Context, input recordings.DeleteInput, deleteObject recordings.DeleteObject) error {
@@ -229,27 +222,104 @@ func (r RecordingRepository) deleteQueuedObjects(ctx context.Context, input reco
 		if err != nil {
 			return fmt.Errorf("claim recording delete object: %w", err)
 		}
-		if err := r.finishQueuedObject(ctx, job, token, owner, now, deleteObject); err != nil {
+		metrics, err := r.finishQueuedObject(ctx, job, token, owner, now, deleteObject)
+		if err != nil {
 			return err
+		}
+		for _, metric := range metrics {
+			metric.Record(ctx)
 		}
 	}
 }
 
-func (r RecordingRepository) finishQueuedObject(ctx context.Context, job sqlc.TranscriptionCleanupJob, token, owner string, now time.Time, deleteObject recordings.DeleteObject) error {
+func (r RecordingRepository) finishQueuedObject(ctx context.Context, job sqlc.TranscriptionCleanupJob, token, owner string, now time.Time, deleteObject recordings.DeleteObject) ([]webhookCommitMetric, error) {
 	lease := sqlc.CompleteTranscriptionCleanupJobParams{ID: job.ID, Attempt: job.AttemptCount, LeaseOwner: pgtype.Text{String: owner, Valid: true}, LeaseTokenHash: leaseHash(token), Now: pgtype.Timestamptz{Time: now, Valid: true}}
 	deleteErr := deleteObject(ctx, job.ObjectKey)
 	if deleteErr == nil {
-		if _, err := r.queries.CompleteTranscriptionCleanupJob(ctx, lease); err != nil {
-			return fmt.Errorf("complete recording delete object cleanup: %w", err)
+		metrics, err := r.completeQueuedObject(ctx, lease)
+		if err != nil {
+			return nil, fmt.Errorf("complete recording delete object cleanup: %w", err)
 		}
-		return nil
+		return metrics, nil
 	}
 	_, retryErr := r.queries.RetryTranscriptionCleanupJob(ctx, sqlc.RetryTranscriptionCleanupJobParams{
 		ID: job.ID, Attempt: job.AttemptCount, LeaseOwner: lease.LeaseOwner, LeaseTokenHash: lease.LeaseTokenHash,
 		Now: lease.Now, DueAt: pgtype.Timestamptz{Time: now, Valid: true}, ErrorCode: pgtype.Text{String: "recording_delete_object_failed", Valid: true},
 	})
 	if retryErr != nil {
-		return fmt.Errorf("retry recording delete object cleanup after %w: %v", deleteErr, retryErr)
+		return nil, fmt.Errorf("retry recording delete object cleanup after %w: %v", deleteErr, retryErr)
 	}
-	return fmt.Errorf("delete queued recording object %s: %w", job.ObjectKey, deleteErr)
+	return nil, fmt.Errorf("delete queued recording object %s: %w", job.ObjectKey, deleteErr)
+}
+
+func (r RecordingRepository) completeQueuedObject(ctx context.Context, lease sqlc.CompleteTranscriptionCleanupJobParams) ([]webhookCommitMetric, error) {
+	tx, err := r.transactor.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin recording delete cleanup completion: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	row, err := sqlc.New(tx).CompleteTranscriptionCleanupJob(ctx, lease)
+	if err != nil {
+		return nil, err
+	}
+	metrics, err := publishRecordingDeleteWebhooksIfClean(ctx, tx, utilities.IDFromBytes(row.TenantID.Bytes), utilities.IDFromBytes(row.RecordingID.Bytes))
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit recording delete cleanup completion: %w", err)
+	}
+	return metrics, nil
+}
+
+func (r RecordingRepository) publishRecordingDeleteWebhooks(ctx context.Context, input recordings.DeleteInput) error {
+	tx, err := r.transactor.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin recording delete webhook publication: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	metrics, err := publishRecordingDeleteWebhooksIfClean(ctx, tx, input.TenantID, input.RecordingID)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit recording delete webhook publication: %w", err)
+	}
+	for _, metric := range metrics {
+		metric.Record(ctx)
+	}
+	return nil
+}
+
+func publishRecordingDeleteWebhooksIfClean(ctx context.Context, tx pgx.Tx, tenantID, recordingID utilities.ID) ([]webhookCommitMetric, error) {
+	q := sqlc.New(tx)
+	if err := q.LockRecordingLifecycleAdmission(ctx, recordingID.String()); err != nil {
+		return nil, fmt.Errorf("lock recording delete webhook publication: %w", err)
+	}
+	unfinished, err := q.CountUnfinishedRecordingDeleteCleanupJobs(ctx, sqlc.CountUnfinishedRecordingDeleteCleanupJobsParams{TenantID: uuid(tenantID), RecordingID: uuid(recordingID)})
+	if err != nil {
+		return nil, fmt.Errorf("count unfinished recording delete cleanup: %w", err)
+	}
+	if unfinished > 0 {
+		return nil, nil
+	}
+	occurredAt := time.Now().UTC()
+	transcriptRows, err := q.ListDeletedRecordingTranscriptions(ctx, sqlc.ListDeletedRecordingTranscriptionsParams{TenantID: uuid(tenantID), RecordingID: uuid(recordingID)})
+	if err != nil {
+		return nil, fmt.Errorf("list deleted recording transcripts: %w", err)
+	}
+	metrics := make([]webhookCommitMetric, 0, len(transcriptRows)+1)
+	for _, transcriptRow := range transcriptRows {
+		metric, err := produceTranscriptDeletedWebhook(ctx, tx, transcriptRow, occurredAt)
+		if err != nil {
+			return nil, fmt.Errorf("produce transcript deleted webhook: %w", err)
+		}
+		metrics = append(metrics, metric)
+	}
+	metric, err := produceRecordingDeletedWebhook(ctx, tx, tenantID, recordingID, occurredAt)
+	if err != nil {
+		return nil, fmt.Errorf("produce recording deleted webhook: %w", err)
+	}
+	metrics = append(metrics, metric)
+	return metrics, nil
 }

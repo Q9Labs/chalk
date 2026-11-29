@@ -115,6 +115,13 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 	if err := service.Delete(ctx, input.tenant, input.recording, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("delete recording: %v", err)
 	}
+	var prematureEvents int
+	if err := tx.QueryRow(ctx, `select count(*) from webhook_events where tenant_id = $1 and event_name in ('recording.deleted', 'transcript.deleted')`, tenant.Bytes).Scan(&prematureEvents); err != nil {
+		t.Fatal(err)
+	}
+	if prematureEvents != 0 {
+		t.Fatalf("deletion webhooks before object cleanup = %d, want none", prematureEvents)
+	}
 	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set due_at = now() - interval '1 minute' where recording_id = $1 and object_kind = 'recording_delete'`, fixture.recordingID.Bytes())
 	if err := service.Delete(ctx, input.tenant, input.recording, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("repeat delete recording: %v", err)

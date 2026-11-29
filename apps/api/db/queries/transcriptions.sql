@@ -71,6 +71,13 @@ join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.status <> 'deleted'
 where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.recording_id = sqlc.arg(recording_id) and transcriptions.status <> 'deleted';
 
+-- name: ListDeletedRecordingTranscriptions :many
+select * from transcriptions
+where tenant_id = sqlc.arg(tenant_id)
+  and recording_id = sqlc.arg(recording_id)
+  and status = 'deleted'
+order by created_at asc, id asc;
+
 -- name: GetRecordingTranscriptionMode :one
 select case
     when episodes.config_snapshot #>> '{artifact_policy,transcription,mode}' in ('on_demand', 'automatic')

@@ -1,8 +1,10 @@
 package postgres_test
 
 import (
+	"crypto/sha256"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
@@ -83,6 +85,17 @@ func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 		t.Fatal("failed object cleanup left no durable cleanup jobs")
 	}
 
+	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set state = 'dead_letter', attempt_count = attempt_limit, lease_token_hash = null, lease_owner = null, lease_expires_at = null, updated_at = now() - interval '2 hours' where recording_id = $1 and object_kind = 'recording_delete' and state <> 'completed'`, fixture.recordingID.Bytes())
+	now := time.Now().UTC()
+	tokenHash := sha256.Sum256([]byte("sweeper-lease"))
+	claimed, err := sqlc.New(tx).ClaimTranscriptionCleanupJob(ctx, sqlc.ClaimTranscriptionCleanupJobParams{LeaseTokenHash: tokenHash[:], LeaseOwner: pgtype.Text{String: "sweeper", Valid: true}, LeaseExpiresAt: pgtype.Timestamptz{Time: now.Add(time.Minute), Valid: true}, Now: pgtype.Timestamptz{Time: now, Valid: true}})
+	if err != nil {
+		t.Fatalf("sweeper claim dead-lettered recording cleanup after rearm delay: %v", err)
+	}
+	if claimed.ObjectKind != "recording_delete" || claimed.State != "leased" {
+		t.Fatalf("claimed cleanup = %s/%s, want leased recording_delete", claimed.ObjectKind, claimed.State)
+	}
+	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set lease_expires_at = now() - interval '1 minute' where id = $1`, claimed.ID.Bytes)
 	store.failures = nil
 	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("retry delete after partial object deletion: %v", err)

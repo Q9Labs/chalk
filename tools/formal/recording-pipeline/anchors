@@ -24,4 +24,4 @@ DeleteGuard	apps/api/db/queries/recordings.sql	and state in ('pending', 'leased'
 DeleteGuard	apps/api/db/queries/recordings.sql	and state in ('pending', 'leased', 'retryable')
 DeleteTombstone	apps/api/db/queries/recordings.sql	set status = 'deleted', deleted_at = coalesce(deleted_at, now()), metadata = null
 DeleteCleanup	apps/api/internal/adapters/postgres/recording_delete.go	q.QueueRecordingDeleteCleanupJob(ctx, sqlc.QueueRecordingDeleteCleanupJobParams
-DeleteCleanup	apps/api/internal/adapters/postgres/recording_delete.go	return r.deleteQueuedObjects(ctx, input, deleteObject)
+DeleteCleanup	apps/api/internal/adapters/postgres/recording_delete.go	job, err := r.queries.ClaimRecordingTranscriptionCleanupJob(ctx, sqlc.ClaimRecordingTranscriptionCleanupJobParams{

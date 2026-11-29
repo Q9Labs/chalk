@@ -422,6 +422,14 @@ RenderFails ==
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
                    closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
 
+\* RequestDeferredRecordingRender can manually retry a render that failed after capture
+\* completed. Capture terminal failure has job = terminal and is not retryable here.
+RenderRetry ==
+    /\ pipe = "terminal" /\ job = "succeeded" /\ pipe' = "rendering"
+    /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, job, pipeStop,
+                   ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+
 
 \* Request transcription admission. The real request also checks the public recording row;
 \* in this model that row is collapsed into the pipeline states it reaches: capture_complete,
@@ -447,10 +455,11 @@ TranscriptionFinish ==
                    nodeGen, cleanupRun, bad>>
 
 \* DeleteTenantRecording, phase one: one transaction checks the guards, tombstones the recording
-\* and transcripts, publishes the delete event once, and queues the object keys durably. Capture
-\* lease and completion work is recording_jobs in this model; export work is the render pipeline;
-\* transcription work is the transcription variable. The write drain only delays cleanup, so it
-\* does not change the state machine here.
+\* and transcripts, and queues the object keys durably. Capture lease and completion work is
+\* recording_jobs in this model; export work is the render pipeline; transcription work is the
+\* transcription variable. The write drain only delays cleanup, so it does not change the state
+\* machine here. The deletion webhook is committed with final cleanup completion, but delivery
+\* fanout is outside this ordering model.
 Delete ==
     /\ pipe \in {"complete", "committed", "terminal"}
     /\ job \in {"succeeded", "terminal"}
@@ -520,7 +529,7 @@ Next ==
          \/ Claim(n) \/ NodeReady(n) \/ NodeAllocate(n) \/ NodeCommit(n)
          \/ NodeComplete(n) \/ NodeFail(n, FALSE) \/ NodeFail(n, TRUE) \/ NodeRelinquish(n)
     \/ LeaseExpires \/ Recover \/ ExpireReservation
-    \/ RenderStart \/ RenderCommit \/ RenderFails
+    \/ RenderStart \/ RenderCommit \/ RenderFails \/ RenderRetry
     \/ TranscriptionAdmit \/ TranscriptionFinish
     \/ Delete \/ DeleteCleanupStart \/ DeleteObjectSucceeds \/ DeleteObjectFailsOrCrashes
     \/ ReservationEnds \/ SalvageDeadlinePasses
@@ -553,10 +562,13 @@ EndedEpisodeHasNoUnstoppedCapture ==
 \* Sync shows a recording as recording or stopping only while the API has its pipeline.
 SyncRecordingHasPipeline == (rec \in {"recording", "stopping"}) => pipe # "none"
 
-\* A committed or terminal pipeline changes only to deleted; deleted never changes.
+\* A committed pipeline changes only to deleted, a capture-terminal pipeline changes only
+\* to deleted, and deleted never changes. A render-terminal pipeline can be manually retried
+\* while its capture source is retained; job = succeeded distinguishes that terminal state.
 FinalStatesStay ==
     [][ /\ pipe = "committed" => pipe' \in {"committed", "deleted"}
-        /\ pipe = "terminal" => pipe' \in {"terminal", "deleted"}
+        /\ pipe = "terminal" /\ job = "terminal" => pipe' \in {"terminal", "deleted"}
+        /\ pipe = "terminal" /\ job = "succeeded" => pipe' \in {"terminal", "rendering", "deleted"}
         /\ pipe = "deleted" => pipe' = "deleted" ]_vars
 
 \* After a delete there is no live capture lease, and no segment writer still owns the capture.

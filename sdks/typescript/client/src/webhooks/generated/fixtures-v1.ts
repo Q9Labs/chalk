@@ -58,7 +58,7 @@ export const webhookFixturesV1 = [
   {
     event: "recording.deleted",
     body_utf8:
-      '{"id":"00000000-0000-4000-8000-000000000016","event":"recording.deleted","api_version":1,"occurred_at":"2026-07-12T19:20:00.000Z","tenant_id":"10000000-0000-4000-8000-000000000001","data":{"object":{"id":"60000000-0000-4000-8000-000000000001","space_id":"20000000-0000-4000-8000-000000000001","episode_id":"30000000-0000-4000-8000-000000000001","status":"deleted","started_at":"2026-07-12T18:06:00.000Z","completed_at":null,"failed_at":null,"deleted_at":"2026-07-12T19:20:00.000Z","failure":null,"created_at":"2026-07-12T18:06:00.000Z","updated_at":"2026-07-12T19:20:00.000Z"}}}',
+      '{"id":"00000000-0000-4000-8000-000000000018","event":"recording.deleted","api_version":1,"occurred_at":"2026-07-12T19:20:00.000Z","tenant_id":"10000000-0000-4000-8000-000000000001","data":{"object":{"id":"60000000-0000-4000-8000-000000000001","space_id":"20000000-0000-4000-8000-000000000001","episode_id":"30000000-0000-4000-8000-000000000001","status":"deleted","started_at":"2026-07-12T18:06:00.000Z","completed_at":null,"failed_at":null,"deleted_at":"2026-07-12T19:20:00.000Z","failure":null,"created_at":"2026-07-12T18:06:00.000Z","updated_at":"2026-07-12T19:20:00.000Z"}}}',
   },
   {
     event: "transcript.started",
@@ -78,7 +78,7 @@ export const webhookFixturesV1 = [
   {
     event: "transcript.deleted",
     body_utf8:
-      '{"id":"00000000-0000-4000-8000-000000000017","event":"transcript.deleted","api_version":1,"occurred_at":"2026-07-12T19:20:00.000Z","tenant_id":"10000000-0000-4000-8000-000000000001","data":{"object":{"id":"70000000-0000-4000-8000-000000000001","recording_id":"60000000-0000-4000-8000-000000000001","space_id":"20000000-0000-4000-8000-000000000001","episode_id":"30000000-0000-4000-8000-000000000001","status":"deleted","languages":["en"],"started_at":"2026-07-12T19:07:00.000Z","completed_at":null,"failed_at":null,"deleted_at":"2026-07-12T19:20:00.000Z","failure":null,"created_at":"2026-07-12T19:07:00.000Z","updated_at":"2026-07-12T19:20:00.000Z"}}}',
+      '{"id":"00000000-0000-4000-8000-000000000019","event":"transcript.deleted","api_version":1,"occurred_at":"2026-07-12T19:20:00.000Z","tenant_id":"10000000-0000-4000-8000-000000000001","data":{"object":{"id":"70000000-0000-4000-8000-000000000001","recording_id":"60000000-0000-4000-8000-000000000001","space_id":"20000000-0000-4000-8000-000000000001","episode_id":"30000000-0000-4000-8000-000000000001","status":"deleted","languages":["en"],"started_at":"2026-07-12T19:07:00.000Z","completed_at":null,"failed_at":null,"deleted_at":"2026-07-12T19:20:00.000Z","failure":null,"created_at":"2026-07-12T19:07:00.000Z","updated_at":"2026-07-12T19:20:00.000Z"}}}',
   },
   {
     event: "endpoint.test",

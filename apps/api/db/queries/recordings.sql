@@ -25,6 +25,32 @@ where
     and id = sqlc.arg(id)
     and status <> 'deleted';
 
+-- name: GetTenantRecordingTombstone :one
+select
+    id,
+    tenant_id,
+    space_id,
+    episode_id,
+    status,
+    storage_provider,
+    storage_key,
+    storage_content_type,
+    storage_size,
+    storage_checksum,
+    duration_millis,
+    completed_at,
+    metadata,
+    failure_code,
+    failed_at,
+    deleted_at,
+    deleted_by,
+    updated_at,
+    created_at
+from recordings
+where
+    tenant_id = sqlc.arg(tenant_id)
+    and id = sqlc.arg(id);
+
 -- name: ListTenantRecordings :many
 select
     id,
@@ -337,6 +363,30 @@ on conflict (recording_id, object_key) do update set
     updated_at = now()
 returning *;
 
+-- name: RearmDeadRecordingDeleteCleanupJobs :exec
+update transcription_cleanup_jobs
+set state = 'pending',
+    attempt_count = 0,
+    due_at = sqlc.arg(now)::timestamptz,
+    lease_token_hash = null,
+    lease_owner = null,
+    lease_expires_at = null,
+    error_code = null,
+    error_detail = null,
+    updated_at = now()
+where tenant_id = sqlc.arg(tenant_id)
+  and recording_id = sqlc.arg(recording_id)
+  and object_kind = 'recording_delete'
+  and state = 'dead_letter';
+
+-- name: CountUnfinishedRecordingDeleteCleanupJobs :one
+select count(*)::integer
+from transcription_cleanup_jobs
+where tenant_id = sqlc.arg(tenant_id)
+  and recording_id = sqlc.arg(recording_id)
+  and object_kind = 'recording_delete'
+  and state <> 'completed';
+
 -- name: ClaimRecordingTranscriptionCleanupJob :one
 with expired_terminal as (
     update transcription_cleanup_jobs
@@ -354,6 +404,7 @@ with expired_terminal as (
       and (
         (transcription_cleanup_jobs.state in ('pending', 'retryable') and due_at <= sqlc.arg(now)::timestamptz)
         or (transcription_cleanup_jobs.state = 'leased' and transcription_cleanup_jobs.lease_expires_at <= sqlc.arg(now)::timestamptz and transcription_cleanup_jobs.attempt_count < transcription_cleanup_jobs.attempt_limit)
+        or (transcription_cleanup_jobs.object_kind = 'recording_delete' and transcription_cleanup_jobs.state = 'dead_letter' and transcription_cleanup_jobs.updated_at <= sqlc.arg(now)::timestamptz - interval '1 hour')
       )
       and not exists (select 1 from expired_terminal e where e.id = transcription_cleanup_jobs.id)
     order by transcription_cleanup_jobs.due_at asc, transcription_cleanup_jobs.created_at asc, transcription_cleanup_jobs.id asc
@@ -361,11 +412,12 @@ with expired_terminal as (
     limit 1
 )
 update transcription_cleanup_jobs jobs
-set state = 'leased', attempt_count = jobs.attempt_count + 1,
+set state = 'leased',
+    attempt_count = case when jobs.state = 'dead_letter' then 1 else jobs.attempt_count + 1 end,
     lease_token_hash = sqlc.arg(lease_token_hash), lease_owner = sqlc.arg(lease_owner),
-    lease_expires_at = sqlc.arg(lease_expires_at), updated_at = now()
+    lease_expires_at = sqlc.arg(lease_expires_at), error_code = null, error_detail = null, updated_at = now()
 from candidate
-where jobs.id = candidate.id and jobs.attempt_count < jobs.attempt_limit
+where jobs.id = candidate.id and (jobs.attempt_count < jobs.attempt_limit or jobs.state = 'dead_letter')
 returning jobs.*;
 
 -- name: LockRecordingTranscriptionSourceForDelete :one

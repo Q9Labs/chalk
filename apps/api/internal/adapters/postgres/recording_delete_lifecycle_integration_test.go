@@ -136,6 +136,30 @@ func TestRecordingDeleteAllowsPendingCaptureComplete(t *testing.T) {
 	}
 }
 
+func TestRecordingDeleteAllowsCompletedLegacyRecordingWithoutPipeline(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	defer tx.Rollback(ctx)
+	execCleanupFixture(t, tx, `update recording_jobs set state = 'succeeded', terminal_at = now(), lease_token = null, lease_owner = null, lease_expires_at = null where id = $1`, fixture.jobID.Bytes())
+	execCleanupFixture(t, tx, `delete from recording_pipelines where recording_id = $1`, fixture.recordingID.Bytes())
+	var tenant pgtype.UUID
+	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+	if err := service.Delete(ctx, utilities.IDFromBytes(tenant.Bytes), fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
+		t.Fatalf("delete completed legacy recording without pipeline: %v", err)
+	}
+	var status string
+	if err := tx.QueryRow(ctx, `select status from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "deleted" {
+		t.Fatalf("legacy recording status after delete = %q, want deleted", status)
+	}
+}
+
 func TestRecordingDeleteWaitsForWriteDrainBeforeDeletingRecreatedObjects(t *testing.T) {
 	ctx := t.Context()
 	tx, fixture := newAllocationCleanupFixture(t, false, "render")

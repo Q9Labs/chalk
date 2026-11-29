@@ -232,7 +232,7 @@ export const webhookEventSchemaV1 = {
     },
     recordingObject: {
       type: "object",
-      required: ["id", "space_id", "episode_id", "status", "started_at", "completed_at", "failed_at", "deleted_at", "failure", "created_at", "updated_at"],
+      required: ["id", "space_id", "episode_id", "status", "started_at", "completed_at", "failed_at", "failure", "created_at", "updated_at"],
       properties: {
         id: {
           $ref: "#/$defs/recordingID",
@@ -272,7 +272,7 @@ export const webhookEventSchemaV1 = {
     },
     transcriptObject: {
       type: "object",
-      required: ["id", "recording_id", "space_id", "episode_id", "status", "languages", "started_at", "completed_at", "failed_at", "deleted_at", "failure", "created_at", "updated_at"],
+      required: ["id", "recording_id", "space_id", "episode_id", "status", "languages", "started_at", "completed_at", "failed_at", "failure", "created_at", "updated_at"],
       properties: {
         id: {
           $ref: "#/$defs/uuid",
@@ -741,6 +741,7 @@ export const webhookEventSchemaV1 = {
             {
               properties: {
                 object: {
+                  required: ["deleted_at"],
                   properties: {
                     status: {
                       const: "deleted",
@@ -889,6 +890,7 @@ export const webhookEventSchemaV1 = {
             {
               properties: {
                 object: {
+                  required: ["deleted_at"],
                   properties: {
                     status: {
                       const: "deleted",

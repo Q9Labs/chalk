@@ -69,6 +69,16 @@ alter table transcription_cleanup_jobs add constraint transcription_cleanup_jobs
 );
 
 -- +goose Down
+do $$
+begin
+    if exists (select 1 from recordings where status = 'deleted' or deleted_at is not null or deleted_by is not null)
+        or exists (select 1 from transcription_cleanup_jobs where object_kind = 'recording_delete')
+        or exists (select 1 from webhook_events where event_name in ('recording.deleted', 'transcript.deleted'))
+        or exists (select 1 from webhook_endpoint_revisions where event_types && array['recording.deleted', 'transcript.deleted']::text[]) then
+        raise exception 'recording deletion is irreversible after deletion rows, events, subscriptions, or cleanup work exist';
+    end if;
+end $$;
+
 alter table webhook_endpoint_revisions drop constraint webhook_endpoint_revisions_event_types_check;
 alter table webhook_endpoint_revisions add constraint webhook_endpoint_revisions_event_types_check check (
     cardinality(event_types) between 1 and 16
