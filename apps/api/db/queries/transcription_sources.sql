@@ -17,7 +17,8 @@ join episodes on episodes.tenant_id = recordings.tenant_id
 where recordings.tenant_id = sqlc.arg(tenant_id)
   and recordings.space_id = sqlc.arg(space_id)
   and recordings.episode_id = sqlc.arg(episode_id)
-  and recordings.id = sqlc.arg(recording_id);
+  and recordings.id = sqlc.arg(recording_id)
+  and recordings.status <> 'deleted';
 
 -- name: CreateRecordingTranscriptionSource :one
 insert into recording_transcription_sources (

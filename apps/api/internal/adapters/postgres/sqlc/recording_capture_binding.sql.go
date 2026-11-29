@@ -22,6 +22,7 @@ where recordings.id = $1
   and recordings.tenant_id = $2
   and recordings.space_id = $3
   and recordings.episode_id = $4
+  and recordings.status <> 'deleted'
 `
 
 type GetRecordingCaptureBindingParams struct {

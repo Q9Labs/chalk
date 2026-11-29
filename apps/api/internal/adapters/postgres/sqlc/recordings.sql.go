@@ -177,7 +177,7 @@ with keys as (
     from recording_presentation_assets objects
     where objects.tenant_id = $1 and objects.recording_id = $2
     union all
-    select object_key, true
+    select object_key, false
     from transcription_cleanup_jobs objects
     where objects.tenant_id = $1 and objects.recording_id = $2
 )

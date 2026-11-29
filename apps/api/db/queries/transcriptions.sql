@@ -54,12 +54,18 @@ on conflict (recording_id) do nothing
 returning *;
 
 -- name: GetTenantTranscription :one
-select * from transcriptions
-where tenant_id = sqlc.arg(tenant_id) and id = sqlc.arg(id) and status <> 'deleted';
+select transcriptions.* from transcriptions
+join recordings on recordings.tenant_id = transcriptions.tenant_id
+    and recordings.id = transcriptions.recording_id
+    and recordings.status <> 'deleted'
+where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.id = sqlc.arg(id) and transcriptions.status <> 'deleted';
 
 -- name: GetTenantTranscriptionByRecording :one
-select * from transcriptions
-where tenant_id = sqlc.arg(tenant_id) and recording_id = sqlc.arg(recording_id) and status <> 'deleted';
+select transcriptions.* from transcriptions
+join recordings on recordings.tenant_id = transcriptions.tenant_id
+    and recordings.id = transcriptions.recording_id
+    and recordings.status <> 'deleted'
+where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.recording_id = sqlc.arg(recording_id) and transcriptions.status <> 'deleted';
 
 -- name: GetRecordingTranscriptionMode :one
 select case
@@ -94,12 +100,15 @@ where tenant_id = sqlc.arg(tenant_id) and id = sqlc.arg(id)
 returning *;
 
 -- name: ListTenantTranscriptions :many
-select * from transcriptions
-where tenant_id = sqlc.arg(tenant_id)
-  and status <> 'deleted'
-  and (sqlc.narg(recording_id)::uuid is null or recording_id = sqlc.narg(recording_id)::uuid)
-  and (not sqlc.arg(cursor_set)::boolean or (created_at, id) < (sqlc.arg(cursor_created_at)::timestamptz, sqlc.arg(cursor_id)::uuid))
-order by created_at desc, id desc
+select transcriptions.* from transcriptions
+join recordings on recordings.tenant_id = transcriptions.tenant_id
+    and recordings.id = transcriptions.recording_id
+    and recordings.status <> 'deleted'
+where transcriptions.tenant_id = sqlc.arg(tenant_id)
+  and transcriptions.status <> 'deleted'
+  and (sqlc.narg(recording_id)::uuid is null or transcriptions.recording_id = sqlc.narg(recording_id)::uuid)
+  and (not sqlc.arg(cursor_set)::boolean or (transcriptions.created_at, transcriptions.id) < (sqlc.arg(cursor_created_at)::timestamptz, sqlc.arg(cursor_id)::uuid))
+order by transcriptions.created_at desc, transcriptions.id desc
 limit sqlc.arg(page_size)::integer;
 
 -- name: UpdateTenantTranscription :one
@@ -211,4 +220,5 @@ select spaces.transcript_language as space_transcript_language, tenant_artifact_
 from recordings
 join spaces on spaces.id = recordings.space_id and spaces.tenant_id = recordings.tenant_id
 join tenant_artifact_policies on tenant_artifact_policies.tenant_id = recordings.tenant_id
-where recordings.id = sqlc.arg(recording_id) and recordings.tenant_id = sqlc.arg(tenant_id);
+where recordings.id = sqlc.arg(recording_id) and recordings.tenant_id = sqlc.arg(tenant_id)
+  and recordings.status <> 'deleted';

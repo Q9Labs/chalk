@@ -138,7 +138,7 @@ func (r RecordingRepository) Delete(ctx context.Context, input recordings.Delete
 	if err != nil {
 		return fmt.Errorf("list recording delete object keys: %w", err)
 	}
-	prefix := recordings.TenantStorageKeyPrefix(input.TenantID)
+	prefix := recordings.TenantStorageKeyPrefix(input.TenantID) + input.RecordingID.String() + "/"
 	keys := make([]string, 0, len(objectRows))
 	for _, object := range objectRows {
 		if !object.ObjectKey.Valid || object.ObjectKey.String == "" {

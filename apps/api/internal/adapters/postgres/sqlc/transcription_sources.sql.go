@@ -276,6 +276,7 @@ where recordings.tenant_id = $1
   and recordings.space_id = $2
   and recordings.episode_id = $3
   and recordings.id = $4
+  and recordings.status <> 'deleted'
 `
 
 type GetRecordingTranscriptionPolicyForCommitParams struct {

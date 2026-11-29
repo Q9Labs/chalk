@@ -211,7 +211,7 @@ with keys as (
     from recording_presentation_assets objects
     where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
     union all
-    select object_key, true
+    select object_key, false
     from transcription_cleanup_jobs objects
     where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
 )

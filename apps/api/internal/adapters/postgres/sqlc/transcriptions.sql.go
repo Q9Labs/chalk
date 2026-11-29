@@ -687,6 +687,7 @@ from recordings
 join spaces on spaces.id = recordings.space_id and spaces.tenant_id = recordings.tenant_id
 join tenant_artifact_policies on tenant_artifact_policies.tenant_id = recordings.tenant_id
 where recordings.id = $1 and recordings.tenant_id = $2
+  and recordings.status <> 'deleted'
 `
 
 type GetRecordingTranscriptLanguageParams struct {
@@ -733,8 +734,11 @@ func (q *Queries) GetRecordingTranscriptionMode(ctx context.Context, arg GetReco
 }
 
 const getTenantTranscription = `-- name: GetTenantTranscription :one
-select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
-where tenant_id = $1 and id = $2 and status <> 'deleted'
+select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.source_expires_at from transcriptions
+join recordings on recordings.tenant_id = transcriptions.tenant_id
+    and recordings.id = transcriptions.recording_id
+    and recordings.status <> 'deleted'
+where transcriptions.tenant_id = $1 and transcriptions.id = $2 and transcriptions.status <> 'deleted'
 `
 
 type GetTenantTranscriptionParams struct {
@@ -776,8 +780,11 @@ func (q *Queries) GetTenantTranscription(ctx context.Context, arg GetTenantTrans
 }
 
 const getTenantTranscriptionByRecording = `-- name: GetTenantTranscriptionByRecording :one
-select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
-where tenant_id = $1 and recording_id = $2 and status <> 'deleted'
+select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.source_expires_at from transcriptions
+join recordings on recordings.tenant_id = transcriptions.tenant_id
+    and recordings.id = transcriptions.recording_id
+    and recordings.status <> 'deleted'
+where transcriptions.tenant_id = $1 and transcriptions.recording_id = $2 and transcriptions.status <> 'deleted'
 `
 
 type GetTenantTranscriptionByRecordingParams struct {
@@ -881,12 +888,15 @@ func (q *Queries) GetTranscriptChunkResult(ctx context.Context, arg GetTranscrip
 }
 
 const listTenantTranscriptions = `-- name: ListTenantTranscriptions :many
-select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
-where tenant_id = $1
-  and status <> 'deleted'
-  and ($2::uuid is null or recording_id = $2::uuid)
-  and (not $3::boolean or (created_at, id) < ($4::timestamptz, $5::uuid))
-order by created_at desc, id desc
+select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.source_expires_at from transcriptions
+join recordings on recordings.tenant_id = transcriptions.tenant_id
+    and recordings.id = transcriptions.recording_id
+    and recordings.status <> 'deleted'
+where transcriptions.tenant_id = $1
+  and transcriptions.status <> 'deleted'
+  and ($2::uuid is null or transcriptions.recording_id = $2::uuid)
+  and (not $3::boolean or (transcriptions.created_at, transcriptions.id) < ($4::timestamptz, $5::uuid))
+order by transcriptions.created_at desc, transcriptions.id desc
 limit $6::integer
 `
 

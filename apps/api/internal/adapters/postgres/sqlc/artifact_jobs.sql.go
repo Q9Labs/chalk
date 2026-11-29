@@ -112,6 +112,8 @@ with expired_terminal as (
 ), candidate as (
     select artifact_jobs.id, source.lease_expires_at as source_deadline
     from artifact_jobs
+    join transcriptions owner on owner.id = artifact_jobs.transcript_id
+      and owner.status <> 'deleted'
     join recording_transcription_sources source
       on source.recording_id = artifact_jobs.recording_id
      and source.status = 'leased'
@@ -217,15 +219,17 @@ with expired_terminal as (
       and j.state in ('pending', 'retryable', 'leased')
       and exists (select 1 from projected p where p.id = j.transcript_id)
 ), candidate as (
-    select id from artifact_jobs
+    select artifact_jobs.id from artifact_jobs
+    join transcriptions owner on owner.id = artifact_jobs.transcript_id
+      and owner.status <> 'deleted'
     where artifact_kind = 'transcription_finalize'
       and (
-        (state in ('pending', 'retryable') and available_at <= $4::timestamptz)
-        or (state = 'leased' and lease_expires_at <= $4::timestamptz and attempt_count < attempt_limit)
+        (artifact_jobs.state in ('pending', 'retryable') and artifact_jobs.available_at <= $4::timestamptz)
+        or (artifact_jobs.state = 'leased' and artifact_jobs.lease_expires_at <= $4::timestamptz and artifact_jobs.attempt_count < artifact_jobs.attempt_limit)
       )
       and not exists (select 1 from expired_terminal e where e.id = artifact_jobs.id)
-    order by priority desc, available_at asc, created_at asc, id asc
-    for update skip locked
+    order by artifact_jobs.priority desc, artifact_jobs.available_at asc, artifact_jobs.created_at asc, artifact_jobs.id asc
+    for update of artifact_jobs skip locked
     limit 1
 )
 update artifact_jobs jobs
