@@ -1,7 +1,14 @@
 {
   "version": 1,
   "comment": "Canonical registry of Chalk's TLA+ models. `paths` lists the covered code each model is checked against (a trailing /** means a directory prefix). `shared` lists inputs that select every matrix model. tools/formal/check-manifest.mjs keeps .github/workflows/formal-models.yml, scripts/gates/chalk-gate-plan.mjs, the *-formal skills and each model's anchors in step with this file.",
-  "shared": [".github/workflows/formal-models.yml", "tools/formal/check-manifest.mjs", "tools/formal/manifest.json", "tools/formal/manifest.mjs", "tools/formal/select-models.mjs", "tools/formal/tla2tools.sh"],
+  "shared": [
+    ".github/workflows/formal-models.yml",
+    "tools/formal/check-manifest.mjs",
+    "tools/formal/manifest.json",
+    "tools/formal/manifest.mjs",
+    "tools/formal/select-models.mjs",
+    "tools/formal/tla2tools.sh"
+  ],
   "models": [
     {
       "id": "client-recovery",
@@ -10,7 +17,12 @@
       "timeoutMinutes": 15,
       "ci": "matrix",
       "skill": ".agents/skills/client-recovery-formal/SKILL.md",
-      "paths": ["sdks/typescript/client/src/access/manager.ts", "sdks/typescript/client/src/connection/lifecycle.ts", "sdks/typescript/client/src/media/client.ts", "sdks/typescript/client/src/sync/v1-client.ts"]
+      "paths": [
+        "sdks/typescript/client/src/access/manager.ts",
+        "sdks/typescript/client/src/connection/lifecycle.ts",
+        "sdks/typescript/client/src/media/client.ts",
+        "sdks/typescript/client/src/sync/v1-client.ts"
+      ]
     },
     {
       "id": "episode-lifecycle",
@@ -67,7 +79,9 @@
       "timeoutMinutes": 20,
       "ci": "matrix",
       "skill": ".agents/skills/media-control-formal/SKILL.md",
-      "paths": ["sdks/typescript/client/src/space-client/media-controller.ts"]
+      "paths": [
+        "sdks/typescript/client/src/space-client/media-controller.ts"
+      ]
     },
     {
       "id": "public-invite-access",
@@ -97,6 +111,10 @@
         "apps/api/db/queries/recording_capture_lifecycle.sql",
         "apps/api/db/queries/recording_key_object_authority.sql",
         "apps/api/db/queries/recording_pipeline.sql",
+        "apps/api/db/queries/recordings.sql",
+        "apps/api/internal/adapters/postgres/recordings.go",
+        "apps/api/internal/adapters/postgres/transcription_request_tx.go",
+        "apps/api/internal/adapters/postgres/transcription_finalizer.go",
         "apps/api/internal/capturesignaling/**",
         "apps/api/internal/providerbridge/sfu_executor.go",
         "apps/api/internal/recorderfleet/**",
@@ -139,7 +157,12 @@
       "run": "tools/formal/sfu-publication-lifecycle/run.sh",
       "timeoutMinutes": 5,
       "ci": "matrix",
-      "paths": ["sdks/typescript/client/src/media/client.ts", "sdks/typescript/client/src/media/local-publications.ts", "sdks/typescript/client/src/media/plane.ts", "sdks/typescript/client/src/media/types.ts"],
+      "paths": [
+        "sdks/typescript/client/src/media/client.ts",
+        "sdks/typescript/client/src/media/local-publications.ts",
+        "sdks/typescript/client/src/media/plane.ts",
+        "sdks/typescript/client/src/media/types.ts"
+      ],
       "skill": ".agents/skills/sfu-publication-lifecycle-formal/SKILL.md"
     },
     {

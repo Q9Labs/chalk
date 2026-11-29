@@ -60,6 +60,10 @@ join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.status <> 'deleted'
 where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.id = sqlc.arg(id) and transcriptions.status <> 'deleted';
 
+-- name: GetTenantTranscriptionForReplay :one
+select * from transcriptions
+where tenant_id = sqlc.arg(tenant_id) and id = sqlc.arg(id);
+
 -- name: GetTenantTranscriptionByRecording :one
 select transcriptions.* from transcriptions
 join recordings on recordings.tenant_id = transcriptions.tenant_id

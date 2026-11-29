@@ -4499,11 +4499,11 @@ alter table transcription_cleanup_jobs
     drop constraint transcription_cleanup_jobs_transcript_id_object_key_key,
     drop constraint transcription_cleanup_jobs_kind_check,
     add constraint transcription_cleanup_jobs_kind_check check (
-        object_kind in ('final_artifact', 'temp_result', 'source_manifest', 'source_chunk', 'recording_source')
+        object_kind in ('final_artifact', 'temp_result', 'source_manifest', 'source_chunk', 'recording_source', 'recording_delete')
     ),
     add constraint transcription_cleanup_jobs_owner_check check (
         (object_kind in ('final_artifact', 'temp_result') and transcript_id is not null)
-        or (object_kind in ('source_manifest', 'source_chunk', 'recording_source'))
+        or (object_kind in ('source_manifest', 'source_chunk', 'recording_source', 'recording_delete'))
     );
 
 create unique index transcription_cleanup_jobs_recording_object_uidx

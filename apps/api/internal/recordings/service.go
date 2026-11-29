@@ -59,7 +59,7 @@ type DeleteInput struct {
 	DeletedBy   string
 }
 
-type DeleteObjectKeys func(ctx context.Context, keys []string) error
+type DeleteObject func(ctx context.Context, key string) error
 
 type ObjectDeleter interface {
 	DeleteObject(context.Context, string) error
@@ -68,7 +68,7 @@ type ObjectDeleter interface {
 type Repository interface {
 	Get(ctx context.Context, tenantID utilities.ID, recordingID utilities.ID) (Recording, error)
 	List(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID, episodeID utilities.ID, page pagination.PageRequest) (RecordingList, error)
-	Delete(ctx context.Context, input DeleteInput, deleteObjects DeleteObjectKeys) error
+	Delete(ctx context.Context, input DeleteInput, deleteObject DeleteObject) error
 }
 
 type Service struct {
@@ -122,11 +122,9 @@ func (s Service) Delete(ctx context.Context, tenantID utilities.ID, recordingID 
 	if s.objects == nil {
 		return ErrRecordingDeleteStorage
 	}
-	return s.repository.Delete(ctx, DeleteInput{TenantID: tenantID, RecordingID: recordingID, DeletedBy: deletedBy}, func(ctx context.Context, keys []string) error {
-		for _, key := range keys {
-			if err := s.objects.DeleteObject(ctx, key); err != nil && !errors.Is(err, objectstorage.ErrObjectNotFound) {
-				return err
-			}
+	return s.repository.Delete(ctx, DeleteInput{TenantID: tenantID, RecordingID: recordingID, DeletedBy: deletedBy}, func(ctx context.Context, key string) error {
+		if err := s.objects.DeleteObject(ctx, key); err != nil && !errors.Is(err, objectstorage.ErrObjectNotFound) {
+			return err
 		}
 		return nil
 	})

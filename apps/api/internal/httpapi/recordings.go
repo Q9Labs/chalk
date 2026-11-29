@@ -25,8 +25,9 @@ var (
 		MinimumRole: memberships.RoleObserver,
 	}
 	deleteRecordingsPermission = authorization.TenantPermission{
-		Scope:       authentication.ScopeRecordingsDelete,
-		MinimumRole: memberships.RoleCollaborator,
+		Scope:            authentication.ScopeRecordingsDelete,
+		AdditionalScopes: []authentication.Scope{authentication.ScopeTranscriptionsDelete},
+		MinimumRole:      memberships.RoleCollaborator,
 	}
 )
 
@@ -229,7 +230,7 @@ func deleteRecordingEndpoint(service RecordingService, authorizer TenantAuthoriz
 			return struct{}{}, err
 		}
 		return struct{}{}, nil
-	}).Description("Permanently deletes one recording and every transcript derived from it. The operation is idempotent. It deletes recording-owned exports, renditions and transcript objects; outstanding signed download URLs stop resolving when their object is deleted because object storage cannot revoke a signed URL before expiry. A recording with active capture, export or transcription work is rejected with recording.delete_conflict instead of being cancelled. Only a tombstone with the deleting credential and deletion time remains.").Needs(service).Permission(authorizer, deleteRecordingsPermission).Auth(APIAuthSessionOrBearer).RateLimit(authenticatedWriteRateLimit).Parameters(tenantIDParameter(), recordingIDParameter()).RespondsNoBody(http.StatusNoContent).Errors(recordingReadErrors(apiErrorInvalidRecordingID, apiErrorRecordingNotFound, apiErrorRecordingDeleteConflict, apiErrorRateLimited)...).ErrorRules(recordingRules, objectStorageRules)
+	}).Description("Permanently deletes one recording and every transcript derived from it. Credentials need both recordings:delete and transcriptions:delete. The operation is idempotent. It deletes recording-owned exports, renditions and transcript objects; outstanding signed download URLs stop resolving when their object is deleted because object storage cannot revoke a signed URL before expiry. A recording with active capture, export or transcription work is rejected with recording.delete_conflict instead of being cancelled. Only a tombstone with the deleting credential and deletion time remains.").Needs(service).Permission(authorizer, deleteRecordingsPermission).Auth(APIAuthSessionOrBearer).RateLimit(authenticatedWriteRateLimit).Parameters(tenantIDParameter(), recordingIDParameter()).RespondsNoBody(http.StatusNoContent).Errors(recordingReadErrors(apiErrorInvalidRecordingID, apiErrorRecordingNotFound, apiErrorRecordingDeleteConflict, apiErrorRateLimited)...).ErrorRules(recordingRules, objectStorageRules)
 }
 
 func recordingDeleteActor(ctx context.Context) string {

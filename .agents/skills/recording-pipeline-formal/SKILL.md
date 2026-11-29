@@ -18,18 +18,21 @@ A Chalk recording lives in two services that share one Postgres. Sync owns the `
 | `LostTailIsSalvaged`                   | A recording that lost its final segment is always marked salvaged.                                                                     | A recording with a missing end looks complete, and nobody knows to tell the host.                                                                    |
 | `EndedEpisodeHasNoUnstoppedCapture`    | After Sync ended the Episode, no capture runs without a stop request.                                                                  | A capture node keeps recording and keeps its slot after the call is over.                                                                            |
 | `SyncRecordingHasPipeline`             | Sync shows a recording as recording or stopping only while the API has its pipeline.                                                   | The host sees a recording that nothing can stop or finish.                                                                                           |
-| `FinalStatesStay`                      | A committed or terminal pipeline never changes.                                                                                        | A finished recording is reopened, or a failed one comes back to life.                                                                                |
+| `FinalStatesStay`                      | A committed or terminal pipeline changes only to `deleted`, and `deleted` never changes.                                                 | A finished recording is reopened, a failed one comes back to life, or a deleted one becomes readable or writable again.                              |
+| `DeleteOnlyWhenIdle`                   | A delete never leaves a live capture lease or segment writer behind.                                                                     | A recorder writes after the delete answer and recreates bytes the delete already reported gone.                                                       |
+| `NoWorkAfterDelete`                    | No capture, render/export or transcription work starts after a delete.                                                                   | Work admitted after the tombstone writes new objects or resurrects the recording.                                                                     |
+| `TombstoneBeforeBytes`                 | Object bytes are never deleted before the recording row is tombstoned.                                                                    | A rollback leaves a ready recording whose bytes are already missing.                                                                                  |
+| `DeleteEventuallyClean`                | Once tombstoned, the queued objects are eventually all gone while retries and the sweeper run.                                            | A crash or storage failure strands plaintext bytes forever after the caller received a delete.                                                       |
 | `EndedEpisodeResolves`                 | Once Sync ended the Episode, the API recording always reaches capture complete or a terminal state, while time passes and nodes retry. | A recording of an ended call stays in the pipeline forever and keeps a capture slot.                                                                 |
 | `EndedEpisodeLeavesNoRunningRecording` | Once Sync ended the Episode, its recording row is no longer starting, recording or stopping.                                           | The roster of an ended call still shows a recording.                                                                                                 |
 
-All ten rules hold on the real code at the bounds below. The model found no recording bug.
+All fourteen rules hold on the real code at the bounds below. The model found no recording bug.
 
 ## What the code does not promise
 
 Read this before you "fix" a rule. These behaviors are real, and the model records them as they are.
 
 - Before the Episode ends, nothing guarantees that a started recording leaves "starting" or "recording". A capture job that failed after its reservation ended is never claimed again (the claim needs a live reservation, or a completion-only attempt that only a stop opens) and is never expired (`ExpireRecordingReservations` needs attempt count 0 and a `reserved` pipeline). The pipeline stays `retryable_failure` and Sync's row stays "recording" until the Episode ends, which is why `EndedEpisodeLeavesNoRunningRecording` starts at the Episode end and not before. The Episode deadline bounds it.
-- `deleted` is unreachable in production: no caller of `Service.ReleaseReservation` exists, so the model has no `deleted` state.
 
 ## Does my change touch the model?
 
@@ -55,6 +58,8 @@ Commit: `941d5710deeddb444ef904519bf2a792f608fd36`. At this commit the model was
 - `NodeComplete`, `NodeFail`, `NodeRelinquish`: `CompleteCaptureRecordingJob`, `FailRecordingJob`, `RelinquishCaptureRecordingJob`.
 - `LeaseExpires`, `Recover`, `ExpireReservation`: the clock, `RecoverExpiredRecordingJobs` (both clauses) and `ExpireRecordingReservations`.
 - `RenderStart`, `RenderCommit`, `RenderFails`: `RequestDeferredRecordingRender`, the render claim and `CommitRecordingArtifact`.
+- `TranscriptionAdmit`, `TranscriptionFinish`: transcription request admission and artifact-job completion in `apps/api/internal/adapters/postgres/transcription_request_tx.go` and `transcription_finalizer.go`, collapsed to none/active/finished.
+- `Delete`, `DeleteCleanupStart`, `DeleteObjectSucceeds`, `DeleteObjectFailsOrCrashes`: `DeleteTenantRecording` in `apps/api/internal/adapters/postgres/recordings.go`, the tombstone queries in `apps/api/db/queries/recordings.sql`, and the post-commit scoped `transcription_cleanup_jobs` drain. Phase one is atomic; phase two is resumable.
 - `ReservationEnds`, `SalvageDeadlinePasses`: time.
 
 Each action is one Postgres transaction that reads and writes both services' rows, because Sync and the API share one database and the API's SQL reads `sync_recordings` and `sync_external_operations`. If a change splits one of these transactions, or lets a service decide from a stale read across two transactions, the model's atomic step is wrong and must be split too.
@@ -70,7 +75,7 @@ tools/formal/recording-pipeline/run.sh
 It needs Java 11 or later and curl, and it downloads the pinned TLA+ tools (v1.7.4, pinned by checksum in `tools/formal/tla2tools.sh` for every model) once into `~/.cache/chalk-tla`. It takes a few minutes. It does three things, and fails if any one fails:
 
 1. It checks that every fragment in `anchors` is still in its file. `run.sh --anchors` runs only this, in a second.
-2. It runs TLC on `RecordingPipeline.cfg` (2 capture nodes, an attempt limit of 2, 2 segments, `Break = "none"`), which is the real code, and needs every rule to hold. That is about 1.35 million states generated and 340 thousand distinct states.
+2. It runs TLC on `RecordingPipeline.cfg` (2 capture nodes, an attempt limit of 2, 2 segments, `Break = "none"`), which is the real code, and needs every rule to hold. That is about 5.53 million states generated and 1.35 million distinct states.
 3. It runs each broken variant in `breaks` on one worker, checking only the rule that variant is listed for, and needs TLC to report that rule as broken. This proves the check can still fail.
 
 `run.sh --tlc` skips the anchors. Set `FORMAL_OUT` to keep the TLC logs in a folder you choose; the last line prints the folder.
@@ -87,7 +92,7 @@ Real code breaks, shown once: each variant in `breaks` mirrors an edit of the SQ
 
 ## Read a failure
 
-Read every TLC result with the `/statechart` skill, and give it `tools/formal/recording-pipeline/RecordingPipeline.view.mjs` as the view so that states and steps use the words of a host who records a call. The real model has about 340 thousand states, which is over the chart budget, so `/statechart` draws a chart only for a rule that breaks. To see one, set `Break` in a copy of the cfg to a variant from `breaks` and use a small bound (`Nodes = {n1}`, `TryLimit = 1`, `MaxSegments = 1`).
+Read every TLC result with the `/statechart` skill, and give it `tools/formal/recording-pipeline/RecordingPipeline.view.mjs` as the view so that states and steps use the words of a host who records a call. The real model has about 1.35 million distinct states, which is over the chart budget, so `/statechart` draws a chart only for a rule that breaks. To see one, set `Break` in a copy of the cfg to a variant from `breaks` and use a small bound (`Nodes = {n1}`, `TryLimit = 1`, `MaxSegments = 1`).
 
 **An anchor fails.** Someone changed code that a model action mirrors. Read the diff against that action. If the guard only moved or was reformatted with the same meaning, update the fragment in `anchors`. If the meaning changed, change the action in `RecordingPipeline.tla` to match the new code, then run again. Never edit a fragment just to make it match without reading the code.
 
@@ -114,5 +119,5 @@ Never weaken a rule or drop a variant to make the check pass. A rule that fails 
 - Segments are a count up to `MaxSegments`. Their contents, bundle tokens and the allocation hash fences are not modeled.
 - Time is a few events: a lease expires, the reservation ends, the salvage deadline passes. There are no durations, no heartbeats (a heartbeat only extends a live lease, so it changes nothing here) and no clock skew between the nodes and the database.
 - The Sync side is the recording row and the start, stop and end operations. The Episode reducer's other states, the live-roster fanout and the webhook are left out.
-- `deleted` and `cancelled` pipeline states are not modeled, because no production path reaches them.
+- `cancelled` pipeline state is not modeled, because no production path reaches it. The delete model collapses the public recording status into the pipeline states that imply it, and represents the whole object set with one boolean; write-drain timing is a delay, not a state-machine ordering.
 - Bounds: 2 capture nodes, an attempt limit of 2 and at most 2 segments on every run. A third node and a larger attempt limit are not checked.

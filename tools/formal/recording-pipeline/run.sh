@@ -33,7 +33,7 @@ if [[ "$mode" == all || "$mode" == --tlc ]]; then
   # shellcheck source=../tla2tools.sh
   source "$here/../tla2tools.sh"
   jar="$(tla2tools_jar)"
-  temporal=" EndedEpisodeResolves EndedEpisodeLeavesNoRunningRecording "
+  temporal=" EndedEpisodeResolves EndedEpisodeLeavesNoRunningRecording DeleteEventuallyClean "
 
   # tlc NAME BREAK [RULE] prints TLC's verdict line and keeps the full log.
   # With RULE, TLC checks only that rule on one worker, so a variant that breaks

@@ -86,9 +86,11 @@ func TestDeleteRecordingAuthorization(t *testing.T) {
 		key  *authentication.Principal
 		want int
 	}{
-		{"wrong tenant", principal(otherTeam, authentication.ScopeRecordingsDelete), http.StatusForbidden},
+		{"wrong tenant", principal(otherTeam, authentication.ScopeRecordingsDelete, authentication.ScopeTranscriptionsDelete), http.StatusForbidden},
 		{"missing scope", principal(tenant, authentication.ScopeRecordingsRead), http.StatusForbidden},
-		{"delete scope", principal(tenant, authentication.ScopeRecordingsDelete), http.StatusNoContent},
+		{"recordings delete only", principal(tenant, authentication.ScopeRecordingsDelete), http.StatusForbidden},
+		{"transcriptions delete only", principal(tenant, authentication.ScopeTranscriptionsDelete), http.StatusForbidden},
+		{"delete scopes", principal(tenant, authentication.ScopeRecordingsDelete, authentication.ScopeTranscriptionsDelete), http.StatusNoContent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			probe := &recordingRouteProbe{}
@@ -115,7 +117,7 @@ func TestDeleteRecordingRouteIsIdempotentAndAuditsTheCredential(t *testing.T) {
 		keyID     = "55555555-5555-4555-8555-555555555555"
 	)
 	probe := &recordingRouteProbe{}
-	key := &authentication.Principal{Kind: authentication.PrincipalAPIKey, APIKeyID: mustID(t, keyID), TenantID: mustID(t, tenant), Scopes: []authentication.Scope{authentication.ScopeRecordingsDelete}}
+	key := &authentication.Principal{Kind: authentication.PrincipalAPIKey, APIKeyID: mustID(t, keyID), TenantID: mustID(t, tenant), Scopes: []authentication.Scope{authentication.ScopeRecordingsDelete, authentication.ScopeTranscriptionsDelete}}
 	router := recordingDeleteRouter(probe, key)
 	path := "/tenants/" + tenant + "/recordings/" + recording
 
@@ -144,7 +146,7 @@ func TestDeleteRecordingRouteMapsActiveWorkToConflict(t *testing.T) {
 		keyID     = "55555555-5555-4555-8555-555555555555"
 	)
 	probe := &recordingRouteProbe{deleteErr: recordings.ErrRecordingDeleteConflict}
-	key := &authentication.Principal{Kind: authentication.PrincipalAPIKey, APIKeyID: mustID(t, keyID), TenantID: mustID(t, tenant), Scopes: []authentication.Scope{authentication.ScopeRecordingsDelete}}
+	key := &authentication.Principal{Kind: authentication.PrincipalAPIKey, APIKeyID: mustID(t, keyID), TenantID: mustID(t, tenant), Scopes: []authentication.Scope{authentication.ScopeRecordingsDelete, authentication.ScopeTranscriptionsDelete}}
 	response := httptest.NewRecorder()
 	recordingDeleteRouter(probe, key).ServeHTTP(response, httptest.NewRequest(http.MethodDelete, "/tenants/"+tenant+"/recordings/"+recording, nil))
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"recording.delete_conflict"`) {

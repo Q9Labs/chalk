@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"os"
-	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -108,12 +107,13 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 	transcriptChunkSourceKey := transcriptPrefix + "/chunks/1/0/source.flac"
 	transcriptChunkResultKey := transcriptPrefix + "/chunks/1/0/attempt-1.json"
 	transcriptFinalResultKey := transcriptPrefix + "/attempts/1/document.json"
+	transcriptChunkDeadLetterKey := transcriptPrefix + "/chunks/1/0/attempt-2.json"
 	cleanupOnlyKey := transcriptPrefix + "/chunks/1/0/attempt-0-cleanup.json"
 
 	execCleanupFixture(t, tx, `insert into recording_bundles (id, tenant_id, recording_id, capture_job_id, sequence_number, fencing_generation, object_key, content_type, codec, byte_size, checksum, monotonic_start_millis, monotonic_end_millis, media_start_millis, media_end_millis)
 		values (gen_random_uuid(), $1, $2, $3, 90, 1, $4, 'application/vnd.chalk.recording-bundle+json', 'opus', 1, $5, 0, 1, 0, 1)`, tenant.Bytes, fixture.recordingID.Bytes(), fixture.jobID.Bytes(), bundleKey, digest[:])
 	execCleanupFixture(t, tx, `insert into recording_bundle_allocations (id, tenant_id, episode_id, recording_id, job_id, object_handle, reservation_request_id, allocation_version, attempt_count, fencing_generation, capture_epoch, envelope_digest, sequence_number, codec, monotonic_start_millis, monotonic_end_millis, media_start_millis, media_end_millis, object_key, upload_token_hash, expected_byte_size, expected_checksum, content_type, expires_at, encryption_context_digest, state)
-		select gen_random_uuid(), jobs.tenant_id, jobs.episode_id, jobs.recording_id, jobs.id, gen_random_uuid(), gen_random_uuid(), 10, 1, 1, 1, $1, 91, 'opus', 0, 1, 0, 1, $2, $1, 1, $1, 'application/vnd.chalk.recording-bundle+json', now() + interval '1 hour', $1, 'reserved' from recording_jobs jobs where jobs.id = $3`, digest[:], bundleAllocationKey, fixture.jobID.Bytes())
+		select gen_random_uuid(), jobs.tenant_id, jobs.episode_id, jobs.recording_id, jobs.id, gen_random_uuid(), gen_random_uuid(), 10, 1, 1, 1, $1, 91, 'opus', 0, 1, 0, 1, $2, $1, 1, $1, 'application/vnd.chalk.recording-bundle+json', now() - interval '1 minute', $1, 'reserved' from recording_jobs jobs where jobs.id = $3`, digest[:], bundleAllocationKey, fixture.jobID.Bytes())
 	var presentationHandle pgtype.UUID
 	if err := tx.QueryRow(ctx, `select presentation_handle from recording_presentations where recording_id = $1`, fixture.recordingID.Bytes()).Scan(&presentationHandle); err != nil {
 		t.Fatal(err)
@@ -137,9 +137,13 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 	execCleanupFixture(t, tx, `insert into transcription_attempts (id, transcript_id, chunk_id, generation, attempt, provider, model, provider_version, state)
 		values ($1, $2, $3, 1, 1, 'fixture', 'fixture', 'fixture', 'accepted')`, attemptID.Bytes(), transcriptID.Bytes(), chunkID.Bytes())
 	execCleanupFixture(t, tx, `insert into transcription_chunk_results (id, chunk_id, generation, attempt_id, provider, model, provider_version, result_key, result_sha256, result_size, result_content_type)
-		values (gen_random_uuid(), $1, 1, $2, 'fixture', 'fixture', 'fixture', $3, $4, 1, 'application/json')`, chunkID.Bytes(), attemptID.Bytes(), transcriptFinalResultKey, digest[:])
+		values (gen_random_uuid(), $1, 1, $2, 'fixture', 'fixture', 'fixture', $3, $4, 1, 'application/json')`, chunkID.Bytes(), attemptID.Bytes(), transcriptChunkResultKey, digest[:])
 	execCleanupFixture(t, tx, `insert into transcription_cleanup_jobs (id, tenant_id, transcript_id, recording_id, object_key, object_kind, due_at)
 		values (gen_random_uuid(), $1, $2, $3, $4, 'temp_result', now())`, tenant.Bytes, transcriptID.Bytes(), fixture.recordingID.Bytes(), cleanupOnlyKey)
+	execCleanupFixture(t, tx, `insert into artifact_jobs (id, idempotency_key, tenant_id, episode_id, recording_id, transcript_id, artifact_kind, payload_schema_version, state, attempt_count, attempt_limit, terminal_at, updated_at)
+		select gen_random_uuid(), 'dead-finalizer-' || $1::text, tenant_id, episode_id, recording_id, $1::uuid, 'transcription_finalize', 1, 'dead_letter', 1, 4, now() - interval '30 minutes', now() - interval '30 minutes' from transcriptions where id = $1::uuid`, transcriptID.String())
+	execCleanupFixture(t, tx, `insert into artifact_jobs (id, idempotency_key, tenant_id, episode_id, recording_id, transcript_id, chunk_id, artifact_kind, payload_schema_version, state, attempt_count, attempt_limit, terminal_at, updated_at)
+		select gen_random_uuid(), 'dead-chunk-' || $1::text, tenant_id, episode_id, recording_id, $1::uuid, $2::uuid, 'transcription_chunk', 1, 'dead_letter', 2, 4, now() - interval '30 minutes', now() - interval '30 minutes' from transcriptions where id = $1::uuid`, transcriptID.String(), chunkID.String())
 	execCleanupFixture(t, tx, `insert into recordings (id, tenant_id, space_id, episode_id, status, storage_provider, storage_key)
 		select $1, tenant_id, space_id, episode_id, 'completed', 'r2', $2 from recordings where id = $3`, otherRecordingID.Bytes(), otherRecordingKey, fixture.recordingID.Bytes())
 	execCleanupFixture(t, tx, `insert into webhook_endpoints (id, tenant_id, name, enabled, revision, current_target_revision, current_secret_ciphertext) values (gen_random_uuid(), $1, 'delete subscriber', true, 1, 1, '\x01')`, tenant.Bytes)
@@ -147,7 +151,7 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 		select gen_random_uuid(), tenant_id, id, 1, '\x01', 'https://subscriber.invalid', 1, array['recording.deleted', 'transcript.deleted'] from webhook_endpoints where tenant_id = $1`, tenant.Bytes)
 
 	ownedKeys := []string{exportKey, transcriptKey, "fixtures/presentation.json", "fixtures/assets.json", fixture.sourceKey,
-		bundleKey, bundleAllocationKey, ownedAssetKey, sourceChunkKey, transcriptChunkSourceKey, transcriptChunkResultKey, transcriptFinalResultKey, cleanupOnlyKey}
+		bundleKey, bundleAllocationKey, ownedAssetKey, sourceChunkKey, transcriptChunkSourceKey, transcriptChunkResultKey, transcriptFinalResultKey, transcriptChunkDeadLetterKey, cleanupOnlyKey}
 	keys := append(append(append([]string{}, ownedKeys...), spaceAssetKey, otherRecordingKey), fixture.orphanKeys...)
 	store := newRecordingDeleteObjectFake(keys...)
 	objects := objectstorage.NewService(store)
@@ -160,6 +164,7 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 	if err := service.Delete(ctx, input.tenant, input.recording, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("delete recording: %v", err)
 	}
+	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set due_at = now() - interval '1 minute' where recording_id = $1 and object_kind = 'recording_delete'`, fixture.recordingID.Bytes())
 	if err := service.Delete(ctx, input.tenant, input.recording, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("repeat delete recording: %v", err)
 	}
@@ -187,8 +192,15 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 		t.Fatalf("tombstone = status:%q actor:%q deleted_at:%v storage_key:%v metadata:%v", status, actor, deletedAt, storageKey, metadata)
 	}
 	var transcriptArtifact *string
+	var pipelineState string
+	if err := tx.QueryRow(ctx, `select state from recording_pipelines where recording_id = $1`, fixture.recordingID.Bytes()).Scan(&pipelineState); err != nil {
+		t.Fatal(err)
+	}
+	if pipelineState != "deleted" {
+		t.Fatalf("pipeline state after delete = %q, want deleted", pipelineState)
+	}
 	var transcriptStatus string
-	if err := tx.QueryRow(ctx, `select status, artifact_key from transcriptions where id = $1`, transcriptID.Bytes()).Scan(&transcriptStatus, &transcriptArtifact); err != nil {
+	if err := tx.QueryRow(ctx, `select status, artifact_key from transcriptions where id = $1::uuid`, transcriptID.String()).Scan(&transcriptStatus, &transcriptArtifact); err != nil {
 		t.Fatal(err)
 	}
 	if transcriptStatus != "deleted" || transcriptArtifact != nil {
@@ -280,19 +292,30 @@ func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 	repository := postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})
 	service := recordings.NewService(repository).WithObjectDeleter(objects)
 
+	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
+		t.Fatalf("tombstone delete: %v", err)
+	}
+	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set due_at = now() - interval '1 minute' where recording_id = $1 and object_kind = 'recording_delete'`, fixture.recordingID.Bytes())
 	err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555")
 	if err == nil || errors.Is(err, objectstorage.ErrObjectNotFound) {
-		t.Fatalf("first delete err = %v, want injected storage failure", err)
-	}
-	if len(store.deleted) == 0 || !slices.Contains(store.deleted, fixture.orphanKeys[0]) || slices.Contains(store.deleted, fixture.orphanKeys[1]) {
-		t.Fatalf("first delete object calls = %v, want objects deleted before the injected failure but not the failing key", store.deleted)
+		t.Fatalf("first cleanup err = %v, want injected storage failure", err)
 	}
 	var status string
 	if err := tx.QueryRow(ctx, `select status from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&status); err != nil {
 		t.Fatal(err)
 	}
-	if status != "completed" {
-		t.Fatalf("status after rolled-back delete = %q, want completed", status)
+	if status != "deleted" {
+		t.Fatalf("status after failed post-commit object cleanup = %q, want deleted tombstone", status)
+	}
+	if _, present := store.objects[fixture.orphanKeys[1]]; !present {
+		t.Fatalf("injected failure key was deleted anyway: deleted=%v", store.deleted)
+	}
+	var unfinished int
+	if err := tx.QueryRow(ctx, `select count(*) from transcription_cleanup_jobs where recording_id = $1 and object_kind = 'recording_delete' and state <> 'completed'`, fixture.recordingID.Bytes()).Scan(&unfinished); err != nil {
+		t.Fatal(err)
+	}
+	if unfinished == 0 {
+		t.Fatal("failed object cleanup left no durable cleanup jobs")
 	}
 
 	store.failures = nil
@@ -302,11 +325,11 @@ func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 	if len(store.objects) != 0 {
 		t.Fatalf("objects remain after retry: %v", store.objects)
 	}
-	if err := tx.QueryRow(ctx, `select status from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&status); err != nil {
+	if err := tx.QueryRow(ctx, `select count(*) from transcription_cleanup_jobs where recording_id = $1 and object_kind = 'recording_delete' and state <> 'completed'`, fixture.recordingID.Bytes()).Scan(&unfinished); err != nil {
 		t.Fatal(err)
 	}
-	if status != "deleted" {
-		t.Fatalf("status after retry = %q, want deleted", status)
+	if unfinished != 0 {
+		t.Fatalf("unfinished cleanup jobs after retry = %d, want none", unfinished)
 	}
 }
 
@@ -399,5 +422,166 @@ func testRecordingDeleteAdmissionRace(t *testing.T, admit func(context.Context, 
 	}
 	if err := <-admissionResult; !errors.Is(err, want) {
 		t.Fatalf("admission after delete err = %v, want %v", err, want)
+	}
+}
+
+func TestRecordingDeleteAllowsPendingCaptureComplete(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	defer tx.Rollback(ctx)
+	execCleanupFixture(t, tx, `update recording_jobs set state = 'succeeded', terminal_at = now(), lease_token = null, lease_owner = null, lease_expires_at = null where id = $1`, fixture.jobID.Bytes())
+	execCleanupFixture(t, tx, `update recordings set status = 'pending' where id = $1`, fixture.recordingID.Bytes())
+	var tenant pgtype.UUID
+	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+	if err := service.Delete(ctx, utilities.IDFromBytes(tenant.Bytes), fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
+		t.Fatalf("delete pending capture_complete recording: %v", err)
+	}
+	var status, pipeline string
+	if err := tx.QueryRow(ctx, `select recordings.status, recording_pipelines.state from recordings join recording_pipelines on recording_pipelines.recording_id = recordings.id where recordings.id = $1`, fixture.recordingID.Bytes()).Scan(&status, &pipeline); err != nil {
+		t.Fatal(err)
+	}
+	if status != "deleted" || pipeline != "deleted" {
+		t.Fatalf("recording/pipeline after delete = %q/%q, want deleted/deleted", status, pipeline)
+	}
+}
+
+func TestRecordingDeleteWaitsForWriteDrainBeforeDeletingRecreatedObjects(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	defer tx.Rollback(ctx)
+	execCleanupFixture(t, tx, `update recording_jobs set state = 'succeeded', terminal_at = now(), lease_token = null, lease_owner = null, lease_expires_at = null where id = $1`, fixture.jobID.Bytes())
+	execCleanupFixture(t, tx, `update recording_pipelines set state = 'committed' where recording_id = $1`, fixture.recordingID.Bytes())
+	var tenant pgtype.UUID
+	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	tenantID := utilities.IDFromBytes(tenant.Bytes)
+	recreatedKey := fixture.orphanKeys[0]
+	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
+	delete(store.objects, recreatedKey)
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+
+	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
+		t.Fatalf("delete with outstanding write grants: %v", err)
+	}
+	if len(store.deleted) != 0 {
+		t.Fatalf("objects deleted before write grants drained: %v", store.deleted)
+	}
+	var status string
+	var queued int
+	if err := tx.QueryRow(ctx, `select (select status from recordings where id = $1), (select count(*) from transcription_cleanup_jobs where recording_id = $1 and object_kind = 'recording_delete' and state <> 'completed')`, fixture.recordingID.Bytes()).Scan(&status, &queued); err != nil {
+		t.Fatal(err)
+	}
+	if status != "deleted" || queued == 0 {
+		t.Fatalf("after first delete status/queued = %q/%d, want deleted with queued objects", status, queued)
+	}
+
+	// A worker whose PUT grant was issued before the tombstone can still recreate the
+	// object until that grant expires. The queued cleanup must remove the recreated bytes.
+	store.objects[recreatedKey] = []byte("recreated after delete")
+	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set due_at = now() - interval '1 minute', state = 'pending', lease_token_hash = null, lease_owner = null, lease_expires_at = null where recording_id = $1 and object_kind = 'recording_delete'`, fixture.recordingID.Bytes())
+	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
+		t.Fatalf("retry delete after write drain: %v", err)
+	}
+	if len(store.objects) != 0 {
+		t.Fatalf("objects remain after drained cleanup: %v", store.objects)
+	}
+}
+
+func TestTranscriptRequestReplayAfterRecordingDeleteReturnsTombstone(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	defer tx.Rollback(ctx)
+	execCleanupFixture(t, tx, `update recording_jobs set state = 'succeeded', terminal_at = now(), lease_token = null, lease_owner = null, lease_expires_at = null where id = $1`, fixture.jobID.Bytes())
+	execCleanupFixture(t, tx, `update recording_pipelines set state = 'committed' where recording_id = $1`, fixture.recordingID.Bytes())
+	var tenant pgtype.UUID
+	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	tenantID := utilities.IDFromBytes(tenant.Bytes)
+	digest := sha256.Sum256([]byte("replay source chunk"))
+	execCleanupFixture(t, tx, `insert into tenant_artifact_policies (tenant_id) values ($1)`, tenant.Bytes)
+	execCleanupFixture(t, tx, `insert into recording_transcription_source_chunks (id, recording_id, tenant_id, chunk_index, generation, start_ms, end_ms, identity_kind, track_class, storage_key, checksum, size, content_type, source_start_ms, source_end_ms)
+		values (gen_random_uuid(), $1, $2, 0, 1, 0, 1000, 'shared', 'system-audio', $3, $4, 1, 'audio/flac', 0, 1000)`, fixture.recordingID.Bytes(), tenant.Bytes, "fixtures/replay-source.flac", digest[:])
+	transcriptRepository := postgres.NewTranscriptRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})
+	input := transcripts.RequestInput{TenantID: tenantID, RecordingID: fixture.recordingID, IdempotencyKey: "replay-after-delete", AttemptLimit: 1, Now: time.Now().UTC()}
+	initialTranscript, initialJob, err := transcriptRepository.Request(ctx, input)
+	if err != nil {
+		t.Fatalf("initial transcript request: %v", err)
+	}
+	execCleanupFixture(t, tx, `update artifact_jobs set state = 'completed', terminal_at = now(), updated_at = now() - interval '30 minutes', lease_token_hash = null, lease_owner = null, lease_expires_at = null where recording_id = $1`, fixture.recordingID.Bytes())
+
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(newRecordingDeleteObjectFake()))
+	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
+		t.Fatalf("delete recording: %v", err)
+	}
+	replayedTranscript, replayedJob, err := transcriptRepository.Request(ctx, input)
+	if err != nil {
+		t.Fatalf("replayed transcript request after delete: %v", err)
+	}
+	if replayedTranscript.ID != initialTranscript.ID || replayedJob.ID != initialJob.ID || replayedTranscript.Status != "deleted" {
+		t.Fatalf("replay = transcript %s status %q job %s, want tombstone %s job %s", replayedTranscript.ID, replayedTranscript.Status, replayedJob.ID, initialTranscript.ID, initialJob.ID)
+	}
+}
+
+func TestRecordingDeleteAndTranscriptionRetentionConcurrent(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	execCleanupFixture(t, tx, `update recording_jobs set state = 'succeeded', terminal_at = now(), lease_token = null, lease_owner = null, lease_expires_at = null where id = $1`, fixture.jobID.Bytes())
+	execCleanupFixture(t, tx, `update recording_pipelines set state = 'committed' where recording_id = $1`, fixture.recordingID.Bytes())
+	execCleanupFixture(t, tx, `update recording_transcription_sources set status = 'cleanup_pending', cleanup_due_at = now() - interval '1 minute' where recording_id = $1`, fixture.recordingID.Bytes())
+	var tenant pgtype.UUID
+	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	tenantID := utilities.IDFromBytes(tenant.Bytes)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit retention race fixture: %v", err)
+	}
+
+	databaseURL := os.Getenv(config.DatabaseURL)
+	if databaseURL == "" {
+		databaseURL = config.DefaultDatabaseURL
+	}
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("open retention race database: %v", err)
+	}
+	defer pool.Close()
+
+	deleteResult := make(chan error, 1)
+	retentionResult := make(chan error, 1)
+	go func() {
+		store := newRecordingDeleteObjectFake()
+		service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(pool), pool)).WithObjectDeleter(objectstorage.NewService(store))
+		deleteResult <- service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555")
+	}()
+	go func() {
+		repository := postgres.NewTranscriptRepositoryWithPool(sqlc.New(pool), pool)
+		_, _, err := repository.ClaimCleanup(ctx, transcripts.CleanupClaimInput{Owner: "retention-race", LeaseDuration: time.Minute, Now: time.Now().UTC()})
+		if errors.Is(err, transcripts.ErrNoClaimableJob) {
+			err = nil
+		}
+		retentionResult <- err
+	}()
+
+	deadline := time.After(5 * time.Second)
+	for pending := 2; pending > 0; pending-- {
+		select {
+		case err := <-deleteResult:
+			if err != nil {
+				t.Fatalf("delete concurrent with retention: %v", err)
+			}
+		case err := <-retentionResult:
+			if err != nil {
+				t.Fatalf("retention concurrent with delete: %v", err)
+			}
+		case <-deadline:
+			t.Fatal("delete and retention did not finish together; possible lock-order deadlock")
+		}
 	}
 }

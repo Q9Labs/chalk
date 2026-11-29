@@ -825,6 +825,49 @@ func (q *Queries) GetTenantTranscriptionByRecording(ctx context.Context, arg Get
 	return i, err
 }
 
+const getTenantTranscriptionForReplay = `-- name: GetTenantTranscriptionForReplay :one
+select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
+where tenant_id = $1 and id = $2
+`
+
+type GetTenantTranscriptionForReplayParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	ID       pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetTenantTranscriptionForReplay(ctx context.Context, arg GetTenantTranscriptionForReplayParams) (Transcription, error) {
+	row := q.db.QueryRow(ctx, getTenantTranscriptionForReplay, arg.TenantID, arg.ID)
+	var i Transcription
+	err := row.Scan(
+		&i.TranscriptLanguage,
+		&i.ID,
+		&i.TenantID,
+		&i.RecordingID,
+		&i.SpaceID,
+		&i.EpisodeID,
+		&i.Status,
+		&i.Provider,
+		&i.Model,
+		&i.Languages,
+		&i.Metadata,
+		&i.ArtifactKey,
+		&i.ArtifactSha256,
+		&i.ArtifactSize,
+		&i.ArtifactContentType,
+		&i.SourceManifestKey,
+		&i.SourceManifestSha256,
+		&i.SourceManifestSize,
+		&i.SourceManifestContentType,
+		&i.Generation,
+		&i.CompletedAt,
+		&i.DeletedAt,
+		&i.UpdatedAt,
+		&i.CreatedAt,
+		&i.SourceExpiresAt,
+	)
+	return i, err
+}
+
 const getTranscriptChunk = `-- name: GetTranscriptChunk :one
 select id, transcript_id, tenant_id, chunk_index, generation, start_ms, end_ms, participant_ref, track_epoch, identity_kind, track_class, storage_key, result_key, checksum, size, content_type, created_at from transcript_chunks where id = $1
 `

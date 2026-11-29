@@ -17,7 +17,7 @@ import (
 func admitTranscriptionTx(ctx context.Context, queries sqlc.Querier, input transcripts.RequestInput, source transcripts.SourceInput, chunks []transcripts.ChunkInput, allowAutomaticReplay bool) (transcripts.Transcript, []transcripts.Job, error) {
 	firstKey := chunkJobKey(input.IdempotencyKey, 0)
 	if existingJob, err := queries.GetArtifactJobByIdempotency(ctx, sqlc.GetArtifactJobByIdempotencyParams{TenantID: uuid(input.TenantID), IdempotencyKey: firstKey}); err == nil {
-		transcript, getErr := queries.GetTenantTranscription(ctx, sqlc.GetTenantTranscriptionParams{TenantID: uuid(input.TenantID), ID: existingJob.TranscriptID})
+		transcript, getErr := queries.GetTenantTranscriptionForReplay(ctx, sqlc.GetTenantTranscriptionForReplayParams{TenantID: uuid(input.TenantID), ID: existingJob.TranscriptID})
 		if getErr != nil {
 			return transcripts.Transcript{}, nil, getErr
 		}

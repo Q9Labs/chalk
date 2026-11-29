@@ -16,6 +16,7 @@ import (
 type transcriptQuerier interface {
 	CreateTranscription(context.Context, sqlc.CreateTranscriptionParams) (sqlc.Transcription, error)
 	GetTenantTranscription(context.Context, sqlc.GetTenantTranscriptionParams) (sqlc.Transcription, error)
+	GetTenantTranscriptionForReplay(context.Context, sqlc.GetTenantTranscriptionForReplayParams) (sqlc.Transcription, error)
 	GetTenantTranscriptionByRecording(context.Context, sqlc.GetTenantTranscriptionByRecordingParams) (sqlc.Transcription, error)
 	GetRecordingTranscriptionMode(context.Context, sqlc.GetRecordingTranscriptionModeParams) (string, error)
 	GetTranscriptionChunkJob(context.Context, pgtype.UUID) (sqlc.ArtifactJob, error)
@@ -162,7 +163,7 @@ func (r TranscriptRepository) Request(ctx context.Context, input transcripts.Req
 	}
 	firstKey := chunkJobKey(input.IdempotencyKey, 0)
 	if existing, getErr := idempotencyQueries.GetArtifactJobByIdempotency(ctx, sqlc.GetArtifactJobByIdempotencyParams{TenantID: uuid(input.TenantID), IdempotencyKey: firstKey}); getErr == nil {
-		transcript, transcriptErr := r.queries.GetTenantTranscription(ctx, sqlc.GetTenantTranscriptionParams{TenantID: uuid(input.TenantID), ID: existing.TranscriptID})
+		transcript, transcriptErr := r.queries.GetTenantTranscriptionForReplay(ctx, sqlc.GetTenantTranscriptionForReplayParams{TenantID: uuid(input.TenantID), ID: existing.TranscriptID})
 		if transcriptErr != nil {
 			return transcripts.Transcript{}, transcripts.Job{}, transcriptErr
 		}
@@ -203,7 +204,7 @@ func (r TranscriptRepository) Request(ctx context.Context, input transcripts.Req
 		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrRecordingNotFound
 	}
 	if existing, getErr := q.GetArtifactJobByIdempotency(ctx, sqlc.GetArtifactJobByIdempotencyParams{TenantID: uuid(input.TenantID), IdempotencyKey: firstKey}); getErr == nil {
-		transcript, transcriptErr := q.GetTenantTranscription(ctx, sqlc.GetTenantTranscriptionParams{TenantID: uuid(input.TenantID), ID: existing.TranscriptID})
+		transcript, transcriptErr := q.GetTenantTranscriptionForReplay(ctx, sqlc.GetTenantTranscriptionForReplayParams{TenantID: uuid(input.TenantID), ID: existing.TranscriptID})
 		if transcriptErr != nil {
 			return transcripts.Transcript{}, transcripts.Job{}, transcriptErr
 		}

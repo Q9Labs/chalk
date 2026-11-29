@@ -11,6 +11,81 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimRecordingTranscriptionCleanupJob = `-- name: ClaimRecordingTranscriptionCleanupJob :one
+with expired_terminal as (
+    update transcription_cleanup_jobs
+    set state = 'dead_letter', error_code = 'lease_expired',
+        error_detail = 'cleanup lease expired at attempt limit',
+        lease_token_hash = null, lease_owner = null, lease_expires_at = null,
+        updated_at = now()
+    where transcription_cleanup_jobs.tenant_id = $4 and transcription_cleanup_jobs.recording_id = $5
+      and transcription_cleanup_jobs.state = 'leased' and lease_expires_at <= $6::timestamptz
+      and attempt_count >= attempt_limit
+    returning id
+), candidate as (
+    select id from transcription_cleanup_jobs
+    where transcription_cleanup_jobs.tenant_id = $4 and transcription_cleanup_jobs.recording_id = $5
+      and (
+        (transcription_cleanup_jobs.state in ('pending', 'retryable') and due_at <= $6::timestamptz)
+        or (transcription_cleanup_jobs.state = 'leased' and transcription_cleanup_jobs.lease_expires_at <= $6::timestamptz and transcription_cleanup_jobs.attempt_count < transcription_cleanup_jobs.attempt_limit)
+      )
+      and not exists (select 1 from expired_terminal e where e.id = transcription_cleanup_jobs.id)
+    order by transcription_cleanup_jobs.due_at asc, transcription_cleanup_jobs.created_at asc, transcription_cleanup_jobs.id asc
+    for update of transcription_cleanup_jobs skip locked
+    limit 1
+)
+update transcription_cleanup_jobs jobs
+set state = 'leased', attempt_count = jobs.attempt_count + 1,
+    lease_token_hash = $1, lease_owner = $2,
+    lease_expires_at = $3, updated_at = now()
+from candidate
+where jobs.id = candidate.id and jobs.attempt_count < jobs.attempt_limit
+returning jobs.id, jobs.tenant_id, jobs.transcript_id, jobs.object_key, jobs.object_kind, jobs.due_at, jobs.state, jobs.attempt_count, jobs.attempt_limit, jobs.lease_token_hash, jobs.lease_owner, jobs.lease_expires_at, jobs.error_code, jobs.error_detail, jobs.verified_at, jobs.provider_copy_status, jobs.updated_at, jobs.created_at, jobs.recording_id
+`
+
+type ClaimRecordingTranscriptionCleanupJobParams struct {
+	LeaseTokenHash []byte             `json:"lease_token_hash"`
+	LeaseOwner     pgtype.Text        `json:"lease_owner"`
+	LeaseExpiresAt pgtype.Timestamptz `json:"lease_expires_at"`
+	TenantID       pgtype.UUID        `json:"tenant_id"`
+	RecordingID    pgtype.UUID        `json:"recording_id"`
+	Now            pgtype.Timestamptz `json:"now"`
+}
+
+func (q *Queries) ClaimRecordingTranscriptionCleanupJob(ctx context.Context, arg ClaimRecordingTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error) {
+	row := q.db.QueryRow(ctx, claimRecordingTranscriptionCleanupJob,
+		arg.LeaseTokenHash,
+		arg.LeaseOwner,
+		arg.LeaseExpiresAt,
+		arg.TenantID,
+		arg.RecordingID,
+		arg.Now,
+	)
+	var i TranscriptionCleanupJob
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.TranscriptID,
+		&i.ObjectKey,
+		&i.ObjectKind,
+		&i.DueAt,
+		&i.State,
+		&i.AttemptCount,
+		&i.AttemptLimit,
+		&i.LeaseTokenHash,
+		&i.LeaseOwner,
+		&i.LeaseExpiresAt,
+		&i.ErrorCode,
+		&i.ErrorDetail,
+		&i.VerifiedAt,
+		&i.ProviderCopyStatus,
+		&i.UpdatedAt,
+		&i.CreatedAt,
+		&i.RecordingID,
+	)
+	return i, err
+}
+
 const countActiveArtifactJobsForDelete = `-- name: CountActiveArtifactJobsForDelete :one
 select count(*)::integer
 from artifact_jobs jobs
@@ -49,6 +124,40 @@ func (q *Queries) CountActiveRecordingJobsForDelete(ctx context.Context, arg Cou
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const getRecordingDeleteWriteDrain = `-- name: GetRecordingDeleteWriteDrain :one
+select max(deadline)::timestamptz as deadline
+from (
+    select max(expires_at) as deadline from recording_bundle_allocations objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+    union all
+    select max(upload_expires_at) from recording_render_object_allocations objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+    union all
+    select max(lease_expires_at) from recording_transcription_sources objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+    union all
+    select max(lease_expires_at) from artifact_jobs objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+      and objects.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+    union all
+    select max(updated_at) + make_interval(secs => 900) from artifact_jobs objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+      and objects.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+) deadlines
+`
+
+type GetRecordingDeleteWriteDrainParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) GetRecordingDeleteWriteDrain(ctx context.Context, arg GetRecordingDeleteWriteDrainParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getRecordingDeleteWriteDrain, arg.TenantID, arg.RecordingID)
+	var deadline pgtype.Timestamptz
+	err := row.Scan(&deadline)
+	return deadline, err
 }
 
 const getTenantRecording = `-- name: GetTenantRecording :one
@@ -180,6 +289,19 @@ with keys as (
     select object_key, false
     from transcription_cleanup_jobs objects
     where objects.tenant_id = $1 and objects.recording_id = $2
+    union all
+    select 'tenants/' || jobs.tenant_id::text || '/transcripts/' || jobs.transcript_id::text || '/attempts/' || attempts.attempt::text || '/document.json', false
+    from artifact_jobs jobs
+    join lateral generate_series(1, jobs.attempt_count) as attempts(attempt) on true
+    where jobs.tenant_id = $1 and jobs.recording_id = $2
+      and jobs.artifact_kind = 'transcription_finalize' and jobs.transcript_id is not null
+    union all
+    select 'tenants/' || jobs.tenant_id::text || '/transcripts/' || jobs.transcript_id::text || '/chunks/' || chunks.generation::text || '/' || chunks.chunk_index::text || '/attempt-' || attempts.attempt::text || '.json', false
+    from artifact_jobs jobs
+    join transcript_chunks chunks on chunks.id = jobs.chunk_id
+    join lateral generate_series(1, jobs.attempt_count) as attempts(attempt) on true
+    where jobs.tenant_id = $1 and jobs.recording_id = $2
+      and jobs.artifact_kind = 'transcription_chunk' and jobs.transcript_id is not null
 )
 select object_key, bool_and(shared) as shared
 from keys
@@ -486,6 +608,26 @@ func (q *Queries) LockRecordingPipelineForDelete(ctx context.Context, arg LockRe
 	return i, err
 }
 
+const lockRecordingTranscriptionSourceForDelete = `-- name: LockRecordingTranscriptionSourceForDelete :one
+select recording_id
+from recording_transcription_sources
+where tenant_id = $1
+  and recording_id = $2
+for update
+`
+
+type LockRecordingTranscriptionSourceForDeleteParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) LockRecordingTranscriptionSourceForDelete(ctx context.Context, arg LockRecordingTranscriptionSourceForDeleteParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockRecordingTranscriptionSourceForDelete, arg.TenantID, arg.RecordingID)
+	var recording_id pgtype.UUID
+	err := row.Scan(&recording_id)
+	return recording_id, err
+}
+
 const lockTenantRecordingForLifecycle = `-- name: LockTenantRecordingForLifecycle :one
 select id, status
 from recordings
@@ -509,6 +651,24 @@ func (q *Queries) LockTenantRecordingForLifecycle(ctx context.Context, arg LockT
 	var i LockTenantRecordingForLifecycleRow
 	err := row.Scan(&i.ID, &i.Status)
 	return i, err
+}
+
+const markRecordingPipelineDeleted = `-- name: MarkRecordingPipelineDeleted :exec
+update recording_pipelines
+set state = 'deleted', updated_at = now()
+where tenant_id = $1
+  and recording_id = $2
+  and state <> 'deleted'
+`
+
+type MarkRecordingPipelineDeletedParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) MarkRecordingPipelineDeleted(ctx context.Context, arg MarkRecordingPipelineDeletedParams) error {
+	_, err := q.db.Exec(ctx, markRecordingPipelineDeleted, arg.TenantID, arg.RecordingID)
+	return err
 }
 
 const markRecordingTranscriptionSourceDeleted = `-- name: MarkRecordingTranscriptionSourceDeleted :exec

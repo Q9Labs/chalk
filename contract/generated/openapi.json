@@ -6803,7 +6803,7 @@
     },
     "/v1/tenants/{tenant_id}/recordings/{recording_id}": {
       "delete": {
-        "description": "Permanently deletes one recording and every transcript derived from it. The operation is idempotent. It deletes recording-owned exports, renditions and transcript objects; outstanding signed download URLs stop resolving when their object is deleted because object storage cannot revoke a signed URL before expiry. A recording with active capture, export or transcription work is rejected with recording.delete_conflict instead of being cancelled. Only a tombstone with the deleting credential and deletion time remains.",
+        "description": "Permanently deletes one recording and every transcript derived from it. Credentials need both recordings:delete and transcriptions:delete. The operation is idempotent. It deletes recording-owned exports, renditions and transcript objects; outstanding signed download URLs stop resolving when their object is deleted because object storage cannot revoke a signed URL before expiry. A recording with active capture, export or transcription work is rejected with recording.delete_conflict instead of being cancelled. Only a tombstone with the deleting credential and deletion time remains.",
         "operationId": "deleteRecording",
         "parameters": [
           {

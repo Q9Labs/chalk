@@ -214,6 +214,19 @@ with keys as (
     select object_key, false
     from transcription_cleanup_jobs objects
     where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
+    union all
+    select 'tenants/' || jobs.tenant_id::text || '/transcripts/' || jobs.transcript_id::text || '/attempts/' || attempts.attempt::text || '/document.json', false
+    from artifact_jobs jobs
+    join lateral generate_series(1, jobs.attempt_count) as attempts(attempt) on true
+    where jobs.tenant_id = sqlc.arg(tenant_id) and jobs.recording_id = sqlc.arg(recording_id)
+      and jobs.artifact_kind = 'transcription_finalize' and jobs.transcript_id is not null
+    union all
+    select 'tenants/' || jobs.tenant_id::text || '/transcripts/' || jobs.transcript_id::text || '/chunks/' || chunks.generation::text || '/' || chunks.chunk_index::text || '/attempt-' || attempts.attempt::text || '.json', false
+    from artifact_jobs jobs
+    join transcript_chunks chunks on chunks.id = jobs.chunk_id
+    join lateral generate_series(1, jobs.attempt_count) as attempts(attempt) on true
+    where jobs.tenant_id = sqlc.arg(tenant_id) and jobs.recording_id = sqlc.arg(recording_id)
+      and jobs.artifact_kind = 'transcription_chunk' and jobs.transcript_id is not null
 )
 select object_key, bool_and(shared) as shared
 from keys
@@ -252,6 +265,13 @@ where tenant_id = sqlc.arg(tenant_id)
   and recording_id = sqlc.arg(recording_id)
   and status <> 'deleted';
 
+-- name: MarkRecordingPipelineDeleted :exec
+update recording_pipelines
+set state = 'deleted', updated_at = now()
+where tenant_id = sqlc.arg(tenant_id)
+  and recording_id = sqlc.arg(recording_id)
+  and state <> 'deleted';
+
 -- name: TombstoneTenantRecording :one
 update recordings
 set status = 'deleted',
@@ -271,3 +291,62 @@ where tenant_id = sqlc.arg(tenant_id)
   and id = sqlc.arg(id)
   and status <> 'deleted'
 returning *;
+
+-- name: GetRecordingDeleteWriteDrain :one
+select max(deadline)::timestamptz as deadline
+from (
+    select max(expires_at) as deadline from recording_bundle_allocations objects
+    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
+    union all
+    select max(upload_expires_at) from recording_render_object_allocations objects
+    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
+    union all
+    select max(lease_expires_at) from recording_transcription_sources objects
+    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
+    union all
+    select max(lease_expires_at) from artifact_jobs objects
+    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
+      and objects.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+    union all
+    select max(updated_at) + make_interval(secs => 900) from artifact_jobs objects
+    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
+      and objects.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+) deadlines;
+
+-- name: ClaimRecordingTranscriptionCleanupJob :one
+with expired_terminal as (
+    update transcription_cleanup_jobs
+    set state = 'dead_letter', error_code = 'lease_expired',
+        error_detail = 'cleanup lease expired at attempt limit',
+        lease_token_hash = null, lease_owner = null, lease_expires_at = null,
+        updated_at = now()
+    where transcription_cleanup_jobs.tenant_id = sqlc.arg(tenant_id) and transcription_cleanup_jobs.recording_id = sqlc.arg(recording_id)
+      and transcription_cleanup_jobs.state = 'leased' and lease_expires_at <= sqlc.arg(now)::timestamptz
+      and attempt_count >= attempt_limit
+    returning id
+), candidate as (
+    select id from transcription_cleanup_jobs
+    where transcription_cleanup_jobs.tenant_id = sqlc.arg(tenant_id) and transcription_cleanup_jobs.recording_id = sqlc.arg(recording_id)
+      and (
+        (transcription_cleanup_jobs.state in ('pending', 'retryable') and due_at <= sqlc.arg(now)::timestamptz)
+        or (transcription_cleanup_jobs.state = 'leased' and transcription_cleanup_jobs.lease_expires_at <= sqlc.arg(now)::timestamptz and transcription_cleanup_jobs.attempt_count < transcription_cleanup_jobs.attempt_limit)
+      )
+      and not exists (select 1 from expired_terminal e where e.id = transcription_cleanup_jobs.id)
+    order by transcription_cleanup_jobs.due_at asc, transcription_cleanup_jobs.created_at asc, transcription_cleanup_jobs.id asc
+    for update of transcription_cleanup_jobs skip locked
+    limit 1
+)
+update transcription_cleanup_jobs jobs
+set state = 'leased', attempt_count = jobs.attempt_count + 1,
+    lease_token_hash = sqlc.arg(lease_token_hash), lease_owner = sqlc.arg(lease_owner),
+    lease_expires_at = sqlc.arg(lease_expires_at), updated_at = now()
+from candidate
+where jobs.id = candidate.id and jobs.attempt_count < jobs.attempt_limit
+returning jobs.*;
+
+-- name: LockRecordingTranscriptionSourceForDelete :one
+select recording_id
+from recording_transcription_sources
+where tenant_id = sqlc.arg(tenant_id)
+  and recording_id = sqlc.arg(recording_id)
+for update;

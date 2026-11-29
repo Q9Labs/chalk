@@ -9,3 +9,4 @@ segment_after_complete	SegmentsFrozenAtCompletion	InsertRecordingBundle drops st
 salvage_not_flagged	LostTailIsSalvaged	CompleteCaptureRecordingJob drops the recording.capture.salvaged event
 recover_skips_stopped	EndedEpisodeResolves	RecoverExpiredRecordingJobs drops the pending-job-after-stop clause
 end_skips_recording_stop	EndedEpisodeHasNoUnstoppedCapture	invoke_end_cleanup ends the Episode without calling the API stop_recording
+delete_ignores_active_transcription	DeleteOnlyWhenIdle	recordings.go DeleteTenantRecording drops the active artifact-job count guard

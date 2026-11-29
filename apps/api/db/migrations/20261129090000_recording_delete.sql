@@ -57,6 +57,17 @@ alter table webhook_events add constraint webhook_events_name_check check (event
     'endpoint.test'
 ));
 
+
+alter table transcription_cleanup_jobs drop constraint transcription_cleanup_jobs_kind_check;
+alter table transcription_cleanup_jobs add constraint transcription_cleanup_jobs_kind_check check (
+    object_kind in ('final_artifact', 'temp_result', 'source_manifest', 'source_chunk', 'recording_source', 'recording_delete')
+);
+alter table transcription_cleanup_jobs drop constraint transcription_cleanup_jobs_owner_check;
+alter table transcription_cleanup_jobs add constraint transcription_cleanup_jobs_owner_check check (
+    (object_kind in ('final_artifact', 'temp_result') and transcript_id is not null)
+    or (object_kind in ('source_manifest', 'source_chunk', 'recording_source', 'recording_delete'))
+);
+
 -- +goose Down
 alter table webhook_endpoint_revisions drop constraint webhook_endpoint_revisions_event_types_check;
 alter table webhook_endpoint_revisions add constraint webhook_endpoint_revisions_event_types_check check (
@@ -101,6 +112,16 @@ alter table webhook_events add constraint webhook_events_name_check check (event
     'transcript.failed',
     'endpoint.test'
 ));
+
+alter table transcription_cleanup_jobs drop constraint transcription_cleanup_jobs_kind_check;
+alter table transcription_cleanup_jobs add constraint transcription_cleanup_jobs_kind_check check (
+    object_kind in ('final_artifact', 'temp_result', 'source_manifest', 'source_chunk', 'recording_source')
+);
+alter table transcription_cleanup_jobs drop constraint transcription_cleanup_jobs_owner_check;
+alter table transcription_cleanup_jobs add constraint transcription_cleanup_jobs_owner_check check (
+    (object_kind in ('final_artifact', 'temp_result') and transcript_id is not null)
+    or (object_kind in ('source_manifest', 'source_chunk', 'recording_source'))
+);
 
 alter table recordings drop constraint recordings_deleted_state_check;
 alter table recordings drop column deleted_at, drop column deleted_by;
