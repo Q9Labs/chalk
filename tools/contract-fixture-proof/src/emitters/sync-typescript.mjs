@@ -33,7 +33,7 @@ function renderTypeScript(contract) {
     externalIntents: contract.externalIntents,
     limits,
     collaboration: contract.collaboration,
-    agentCards: contract.agentCards,
+    agents: contract.agents,
     continuity: contract.continuity,
     idempotency: contract.idempotency,
     closeCodes: contract.closeCodes,
@@ -144,6 +144,7 @@ function renderTypeScript(contract) {
     "    case 'app_state_set': return exactObject(value, " + JSON.stringify(contract.appStateSet.exactFields) + ");",
     "    case 'agent_card_send': return exactObject(value, ['type', 'request_id', 'card']);",
     "    case 'agent_card_respond': return exactObject(value, ['type', 'request_id', 'card_id', 'revision', 'action_id', 'values']);",
+    "    case 'agent_private_send': return exactObject(value, ['type', 'request_id', 'client_message_id', 'to_participant_id', 'text']);",
     "    case 'entered': return exactObject(value, ['type']);",
     "    case 'ping': return exactObject(value, ['type']);",
     "    default: return false;",
@@ -279,7 +280,9 @@ function renderTypeScript(contract) {
       ") : value.outcome === 'rejected' && exactObjectWithCorrelation(value, " +
       JSON.stringify(contract.collaboration.serverFrames.chatReadResult.rejectedFields) +
       ");",
-    "    case 'agent_cards_snapshot': return exactObjectWithCorrelation(value, ['type', 'cards', 'responses']);",
+    "    case 'agents_snapshot': return exactObjectWithCorrelation(value, ['type', 'cards', 'responses', 'private_messages']);",
+    "    case 'agent_private_message': return exactObjectWithCorrelation(value, ['type', 'message']);",
+    "    case 'agent_private_send_result': return value.outcome === 'accepted' ? exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'message', 'recipient_unsupported']) : value.outcome === 'rejected' && exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'error_code']);",
     "    case 'agent_card': return exactObjectWithCorrelation(value, ['type', 'card']);",
     "    case 'agent_card_response': return exactObjectWithCorrelation(value, ['type', 'response']);",
     "    case 'agent_card_send_result': return value.outcome === 'accepted' ? exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'card_id', 'revision', 'unsupported_participant_ids']) : value.outcome === 'rejected' && exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'card_id', 'revision', 'error_code']);",
@@ -519,7 +522,11 @@ function renderTypeScript(contract) {
   lines.push("export const AgentCardResponseSchema = Schema.Unknown;");
   lines.push("export const AgentCardSendFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card_send'), request_id: RequestIdSchema, card: AgentCardSchema });");
   lines.push("export const AgentCardRespondFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card_respond'), request_id: RequestIdSchema, card_id: Schema.String, revision: PositiveIntegerSchema, action_id: Schema.String, values: Schema.Record(Schema.String, Schema.Unknown) });");
-  lines.push("export const AgentCardsSnapshotFrameSchema = Schema.Struct({ type: Schema.Literal('agent_cards_snapshot'), cards: Schema.Array(AgentCardSchema), responses: Schema.Array(AgentCardResponseSchema), ...ServerCorrelationFields });");
+  lines.push("export const AgentPrivateMessageSchema = Schema.Struct({ message_id: UuidSchema, client_message_id: UuidSchema, from_participant_id: UuidSchema, to_participant_id: UuidSchema, display_name: Schema.String, text: Schema.String, created_at: Schema.String });");
+  lines.push("export const AgentPrivateSendFrameSchema = Schema.Struct({ type: Schema.Literal('agent_private_send'), request_id: RequestIdSchema, client_message_id: UuidSchema, to_participant_id: UuidSchema, text: Schema.String });");
+  lines.push("export const AgentPrivateMessageFrameSchema = Schema.Struct({ type: Schema.Literal('agent_private_message'), message: AgentPrivateMessageSchema, ...ServerCorrelationFields });");
+  lines.push("export const AgentPrivateSendResultFrameSchema = Schema.Struct({ type: Schema.Literal('agent_private_send_result'), request_id: RequestIdSchema, outcome: Schema.Union([Schema.Literal('accepted'), Schema.Literal('rejected')]), message: Schema.optional(AgentPrivateMessageSchema), recipient_unsupported: Schema.optional(Schema.Boolean), error_code: Schema.optional(Schema.String), ...ServerCorrelationFields });");
+  lines.push("export const AgentCardsSnapshotFrameSchema = Schema.Struct({ type: Schema.Literal('agents_snapshot'), cards: Schema.Array(AgentCardSchema), responses: Schema.Array(AgentCardResponseSchema), private_messages: Schema.Array(AgentPrivateMessageSchema), ...ServerCorrelationFields });");
   lines.push("export const AgentCardFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card'), card: AgentCardSchema, ...ServerCorrelationFields });");
   lines.push("export const AgentCardResponseFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card_response'), response: AgentCardResponseSchema, ...ServerCorrelationFields });");
   lines.push("export const AgentCardSendResultFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card_send_result'), request_id: RequestIdSchema, outcome: Schema.Union([Schema.Literal('accepted'), Schema.Literal('rejected')]), card_id: Schema.optional(Schema.String), revision: Schema.optional(PositiveIntegerSchema), unsupported_participant_ids: Schema.optional(Schema.Array(UuidSchema)), error_code: Schema.optional(Schema.String), ...ServerCorrelationFields });");

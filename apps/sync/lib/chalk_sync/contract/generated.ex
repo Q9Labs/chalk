@@ -159,6 +159,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
           "app_state_set",
           "agent_card_send",
           "agent_card_respond",
+          "agent_private_send",
           "ping"
         ],
         "heartbeat" => %{"intervalMs" => 20_000, "missedDeadlinesBeforeClose" => 5}
@@ -484,11 +485,11 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         "dependency_unavailable"
       ]
     },
-    "agentCards" => %{
-      "extension" => "agent_cards",
-      "query" => "agent_cards=1",
-      "welcomeFlag" => "agent_cards",
-      "snapshotAfterWelcome" => "agent_cards_snapshot",
+    "agents" => %{
+      "extension" => "agents",
+      "query" => "agents=1",
+      "welcomeFlag" => "agents",
+      "snapshotAfterWelcome" => "agents_snapshot",
       "wireCase" => "snake_case",
       "sdkCase" => "camelCase",
       "id" => %{"pattern" => "^[A-Za-z0-9_-]{1,64}$", "minScalars" => 1, "maxScalars" => 64},
@@ -502,7 +503,9 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         "rateWindowMs" => 10_000,
         "audienceMaxParticipants" => 50,
         "blocksPerCard" => %{"min" => 1, "max" => 24},
-        "actionsPerCard" => %{"min" => 0, "max" => 3}
+        "actionsPerCard" => %{"min" => 0, "max" => 3},
+        "privateMessagesPerSnapshot" => 200,
+        "privateSendsPerParticipantPerWindow" => 20
       },
       "card" => %{
         "exactFields" => [
@@ -751,12 +754,22 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         "respondCard" => %{
           "type" => "agent_card_respond",
           "exactFields" => ["type", "request_id", "card_id", "revision", "action_id", "values"]
+        },
+        "privateSend" => %{
+          "type" => "agent_private_send",
+          "exactFields" => [
+            "type",
+            "request_id",
+            "client_message_id",
+            "to_participant_id",
+            "text"
+          ]
         }
       },
       "serverFrames" => %{
         "snapshot" => %{
-          "type" => "agent_cards_snapshot",
-          "exactFields" => ["type", "cards", "responses"]
+          "type" => "agents_snapshot",
+          "exactFields" => ["type", "cards", "responses", "private_messages"]
         },
         "card" => %{"type" => "agent_card", "exactFields" => ["type", "card"]},
         "response" => %{"type" => "agent_card_response", "exactFields" => ["type", "response"]},
@@ -785,6 +798,22 @@ defmodule ChalkSync.Contract.GeneratedV1 do
           "acceptedFields" => ["type", "request_id", "outcome"],
           "rejectedFields" => ["type", "request_id", "outcome", "error_code"],
           "outcomes" => ["accepted", "rejected"]
+        },
+        "privateMessage" => %{
+          "type" => "agent_private_message",
+          "exactFields" => ["type", "message"]
+        },
+        "privateSendResult" => %{
+          "type" => "agent_private_send_result",
+          "acceptedFields" => [
+            "type",
+            "request_id",
+            "outcome",
+            "message",
+            "recipient_unsupported"
+          ],
+          "rejectedFields" => ["type", "request_id", "outcome", "error_code"],
+          "outcomes" => ["accepted", "rejected"]
         }
       },
       "errorCodes" => [
@@ -799,12 +828,35 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         "card_limit_exceeded",
         "rate_limited",
         "episode_ended",
-        "dependency_unavailable"
+        "dependency_unavailable",
+        "recipient_not_found"
       ],
       "authorization" => %{
         "send" => "participant identity_kind agent with sendChat",
         "visibility" => "sender plus audience; null audience means everyone in the Episode",
-        "respond" => "responders, or the whole audience when responders is null"
+        "respond" => "responders, or the whole audience when responders is null",
+        "privateSend" =>
+          "sender has sendChat; exactly one party has identity_kind agent; both parties are distinct participants of the same Episode"
+      },
+      "privateMessage" => %{
+        "exactFields" => [
+          "message_id",
+          "client_message_id",
+          "from_participant_id",
+          "to_participant_id",
+          "display_name",
+          "text",
+          "created_at"
+        ],
+        "fields" => %{
+          "message_id" => "uuid",
+          "client_message_id" => "uuid",
+          "from_participant_id" => "participant_id",
+          "to_participant_id" => "participant_id",
+          "display_name" => %{"kind" => "string", "minScalars" => 1},
+          "text" => "chat_text",
+          "created_at" => "iso8601Utc"
+        }
       },
       "retention" => "deleted with the Episode history seven days after the end",
       "folding" => %{
@@ -1408,7 +1460,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         frame["entry_generation"] <= 9_007_199_254_740_991)
     valid_extensions = not Map.has_key?(frame, "extensions") or
         valid_collaborations_welcome_extensions?(frame["extensions"])
-    flags = Enum.filter(["entry_confirmation","agent_cards","participant_details","media_off_reason","connection_quality","app_state","screen_annotation","screen_annotation_burn_in","presenting"],
+    flags = Enum.filter(["entry_confirmation","agents","participant_details","media_off_reason","connection_quality","app_state","screen_annotation","screen_annotation_burn_in","presenting"],
         &Map.has_key?(frame, &1))
     base = base ++ flags
     valid_flags = Enum.all?(flags, &(frame[&1] == true))

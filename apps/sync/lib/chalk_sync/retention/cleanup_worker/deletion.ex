@@ -122,6 +122,7 @@ defmodule ChalkSync.Retention.CleanupWorker.Deletion do
     _measurement =
       delete_measurement(transaction, SQL.delete_chat_read_receipts(), candidate)
 
+    _measurement = delete_measurement(transaction, SQL.delete_agent_private_messages(), candidate)
     _measurement = delete_measurement(transaction, SQL.delete_agent_card_responses(), candidate)
     _measurement = delete_measurement(transaction, SQL.delete_agent_cards(), candidate)
     _measurement = delete_measurement(transaction, SQL.delete_chat_messages(), candidate)

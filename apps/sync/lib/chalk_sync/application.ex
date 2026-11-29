@@ -27,7 +27,7 @@ defmodule ChalkSync.Application do
         collaboration_fanout_child(),
         {ChalkSync.AgentCards.RateLimit, []},
         {ChalkSync.AgentCards.Fanout, []},
-        agent_cards_notifications_child(),
+        agents_notifications_child(),
         {ChalkSync.Operations, []},
         fanout_child(),
         whiteboard_fanout_child(),
@@ -142,7 +142,7 @@ defmodule ChalkSync.Application do
     {ChalkSync.Fanout.Collaboration, transport: transport}
   end
 
-  defp agent_cards_notifications_child do
+  defp agents_notifications_child do
     if database_workers?() do
       {ChalkSync.AgentCards.Fanout.PostgresNotifications,
        url: Application.fetch_env!(:chalk_sync, :database_url)}

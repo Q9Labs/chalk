@@ -148,7 +148,7 @@
     },
     {
       "id": "live",
-      "accepts": ["entered", "command", "live_target", "directed_request", "delivery_ack", "request_ack", "reaction_send", "chat_send", "chat_page_request", "chat_read_set", "chat_reaction_set", "connection_quality_set", "app_state_set", "agent_card_send", "agent_card_respond", "ping"],
+      "accepts": ["entered", "command", "live_target", "directed_request", "delivery_ack", "request_ack", "reaction_send", "chat_send", "chat_page_request", "chat_read_set", "chat_reaction_set", "connection_quality_set", "app_state_set", "agent_card_send", "agent_card_respond", "agent_private_send", "ping"],
       "heartbeat": {
         "intervalMs": 20000,
         "missedDeadlinesBeforeClose": 5
@@ -442,12 +442,12 @@
       "optional": true,
       "value": true
     },
-    "agentCards": {
-    "wireName": "agent_cards",
-    "optional": true,
-    "value": true,
-    "description": "Present on a connection that negotiated agent_cards=1: Sync accepts agent card frames and sends one replacing agent_cards_snapshot after every such welcome."
-  },
+    "agents": {
+      "wireName": "agents",
+      "optional": true,
+      "value": true,
+      "description": "Present on a connection that negotiated agents=1: Sync accepts agent card and private-message frames and sends one replacing agents_snapshot after every such welcome."
+    },
   "participantDetails": {
       "wireName": "participant_details",
       "optional": true,
@@ -1001,11 +1001,11 @@
     },
     "errorCodes": ["capability_denied", "invalid_payload", "rate_limited", "overloaded", "episode_ended", "participant_stale", "client_message_id_conflict", "attachment_not_found", "attachment_not_ready", "attachment_already_claimed", "attachment_quota_exceeded", "dependency_unavailable"]
   },
-  "agentCards": {
-    "extension": "agent_cards",
-    "query": "agent_cards=1",
-    "welcomeFlag": "agent_cards",
-    "snapshotAfterWelcome": "agent_cards_snapshot",
+  "agents": {
+    "extension": "agents",
+    "query": "agents=1",
+    "welcomeFlag": "agents",
+    "snapshotAfterWelcome": "agents_snapshot",
     "wireCase": "snake_case",
     "sdkCase": "camelCase",
     "id": { "pattern": "^[A-Za-z0-9_-]{1,64}$", "minScalars": 1, "maxScalars": 64 },
@@ -1019,7 +1019,9 @@
       "rateWindowMs": 10000,
       "audienceMaxParticipants": 50,
       "blocksPerCard": { "min": 1, "max": 24 },
-      "actionsPerCard": { "min": 0, "max": 3 }
+      "actionsPerCard": { "min": 0, "max": 3 },
+      "privateMessagesPerSnapshot": 200,
+      "privateSendsPerParticipantPerWindow": 20
     },
     "card": {
       "exactFields": ["card_id", "revision", "state", "audience", "responders", "blocks", "actions", "sender_participant_id", "created_at", "updated_at"],
@@ -1146,10 +1148,11 @@
     },
     "clientFrames": {
       "sendCard": { "type": "agent_card_send", "exactFields": ["type", "request_id", "card"] },
-      "respondCard": { "type": "agent_card_respond", "exactFields": ["type", "request_id", "card_id", "revision", "action_id", "values"] }
+      "respondCard": { "type": "agent_card_respond", "exactFields": ["type", "request_id", "card_id", "revision", "action_id", "values"] },
+      "privateSend": { "type": "agent_private_send", "exactFields": ["type", "request_id", "client_message_id", "to_participant_id", "text"] }
     },
     "serverFrames": {
-      "snapshot": { "type": "agent_cards_snapshot", "exactFields": ["type", "cards", "responses"] },
+      "snapshot": { "type": "agents_snapshot", "exactFields": ["type", "cards", "responses", "private_messages"] },
       "card": { "type": "agent_card", "exactFields": ["type", "card"] },
       "response": { "type": "agent_card_response", "exactFields": ["type", "response"] },
       "sendResult": {
@@ -1163,13 +1166,33 @@
         "acceptedFields": ["type", "request_id", "outcome"],
         "rejectedFields": ["type", "request_id", "outcome", "error_code"],
         "outcomes": ["accepted", "rejected"]
+      },
+      "privateMessage": { "type": "agent_private_message", "exactFields": ["type", "message"] },
+      "privateSendResult": {
+        "type": "agent_private_send_result",
+        "acceptedFields": ["type", "request_id", "outcome", "message", "recipient_unsupported"],
+        "rejectedFields": ["type", "request_id", "outcome", "error_code"],
+        "outcomes": ["accepted", "rejected"]
       }
     },
-    "errorCodes": ["capability_denied", "invalid_payload", "card_revision_conflict", "card_not_found", "card_closed", "card_stale", "already_responded", "audience_unknown_participant", "card_limit_exceeded", "rate_limited", "episode_ended", "dependency_unavailable"],
+    "errorCodes": ["capability_denied", "invalid_payload", "card_revision_conflict", "card_not_found", "card_closed", "card_stale", "already_responded", "audience_unknown_participant", "card_limit_exceeded", "rate_limited", "episode_ended", "dependency_unavailable", "recipient_not_found"],
     "authorization": {
       "send": "participant identity_kind agent with sendChat",
       "visibility": "sender plus audience; null audience means everyone in the Episode",
-      "respond": "responders, or the whole audience when responders is null"
+      "respond": "responders, or the whole audience when responders is null",
+      "privateSend": "sender has sendChat; exactly one party has identity_kind agent; both parties are distinct participants of the same Episode"
+    },
+    "privateMessage": {
+      "exactFields": ["message_id", "client_message_id", "from_participant_id", "to_participant_id", "display_name", "text", "created_at"],
+      "fields": {
+        "message_id": "uuid",
+        "client_message_id": "uuid",
+        "from_participant_id": "participant_id",
+        "to_participant_id": "participant_id",
+        "display_name": { "kind": "string", "minScalars": 1 },
+        "text": "chat_text",
+        "created_at": "iso8601Utc"
+      }
     },
     "retention": "deleted with the Episode history seven days after the end",
     "folding": {

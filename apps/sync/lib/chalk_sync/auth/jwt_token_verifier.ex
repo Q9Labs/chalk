@@ -68,7 +68,7 @@ defmodule ChalkSync.Auth.JWTTokenVerifier do
 
   defp public_key(_header), do: {:error, :invalid_header}
 
-  defp verified_claims(claims) when is_map(claims) do
+  defp verified_claims(claims) do
     now = Application.get_env(:chalk_sync, :token_clock, fn -> System.system_time(:second) end).()
     issuer = Application.fetch_env!(:chalk_sync, :token_issuer)
     audience = Application.fetch_env!(:chalk_sync, :token_audience)
@@ -124,8 +124,6 @@ defmodule ChalkSync.Auth.JWTTokenVerifier do
       _ -> {:error, :invalid_claims}
     end
   end
-
-  defp verified_claims(_claims), do: {:error, :invalid_claims}
 
   defp valid_strings?(values), do: Enum.all?(values, &(is_binary(&1) and byte_size(&1) > 0))
 

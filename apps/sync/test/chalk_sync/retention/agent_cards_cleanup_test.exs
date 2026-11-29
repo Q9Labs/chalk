@@ -74,6 +74,15 @@ defmodule ChalkSync.Retention.AgentCardsCleanupTest do
     assert count(connection, fixture.episode, "sync_agent_cards") == 1
     assert count(connection, fixture.episode, "sync_agent_card_responses") == 1
 
+    assert {:ok, %{"outcome" => "accepted"}} =
+             AgentCards.send_private(first, %{
+               "client_message_id" => UUID.generate(),
+               "to_participant_id" => agent.participant_id,
+               "text" => "private"
+             })
+
+    assert count(connection, fixture.episode, "sync_agent_private_messages") == 1
+
     end_episode(fixture.episode)
     reconcile_fixture_counters(connection, fixture.episode)
 
@@ -88,6 +97,7 @@ defmodule ChalkSync.Retention.AgentCardsCleanupTest do
 
     assert count(connection, fixture.episode, "sync_agent_cards") == 0
     assert count(connection, fixture.episode, "sync_agent_card_responses") == 0
+    assert count(connection, fixture.episode, "sync_agent_private_messages") == 0
   end
 
   defp end_episode(episode) do

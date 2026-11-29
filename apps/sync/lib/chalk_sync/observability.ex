@@ -9,8 +9,6 @@ defmodule ChalkSync.Observability do
 
   use GenServer
 
-  require Logger
-
   alias ChalkSync.Observability.Correlation
   alias ChalkSync.Observability.Journey
   alias ChalkSync.Observability.Sink

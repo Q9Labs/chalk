@@ -12,6 +12,9 @@ defmodule ChalkSync.AgentCards.RateLimit do
   def admit_response(server \\ __MODULE__, %Identity{} = identity),
     do: admit(server, {:response, key(identity)})
 
+  def admit_private(server \\ __MODULE__, %Identity{} = identity),
+    do: admit(server, {:private, key(identity)})
+
   defp admit(server, actor) do
     GenServer.call(server, {:admit, actor, System.monotonic_time(:millisecond)}, 1_000)
   catch
@@ -32,7 +35,7 @@ defmodule ChalkSync.AgentCards.RateLimit do
     times = Map.get(actors, actor, [])
 
     cond do
-      length(times) >= 10 ->
+      length(times) >= limit(actor) ->
         {:reply, {:error, :rate_limited}, %{state | actors: Map.put(actors, actor, times)}}
 
       times == [] and map_size(actors) >= 4_096 ->
@@ -42,6 +45,9 @@ defmodule ChalkSync.AgentCards.RateLimit do
         {:reply, :ok, %{state | actors: Map.put(actors, actor, times ++ [now])}}
     end
   end
+
+  defp limit({:private, _key}), do: 20
+  defp limit(_actor), do: 10
 
   defp key(identity),
     do:

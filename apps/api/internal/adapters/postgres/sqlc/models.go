@@ -1424,6 +1424,19 @@ type SyncAgentCardResponse struct {
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 }
 
+type SyncAgentPrivateMessage struct {
+	TenantID          pgtype.UUID        `json:"tenant_id"`
+	SpaceID           pgtype.UUID        `json:"space_id"`
+	EpisodeID         pgtype.UUID        `json:"episode_id"`
+	MessageID         pgtype.UUID        `json:"message_id"`
+	ClientMessageID   pgtype.UUID        `json:"client_message_id"`
+	FromParticipantID pgtype.UUID        `json:"from_participant_id"`
+	ToParticipantID   pgtype.UUID        `json:"to_participant_id"`
+	DisplayName       string             `json:"display_name"`
+	Text              string             `json:"text"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
 type SyncChatAttachment struct {
 	TenantID                pgtype.UUID        `json:"tenant_id"`
 	SpaceID                 pgtype.UUID        `json:"space_id"`

@@ -56,6 +56,38 @@ create table sync_agent_card_responses (
 create index sync_agent_card_responses_card_idx
     on sync_agent_card_responses(tenant_id, episode_id, card_id, revision, created_at);
 
+
+create table sync_agent_private_messages (
+    tenant_id uuid not null,
+    space_id uuid not null,
+    episode_id uuid not null,
+    message_id uuid not null,
+    client_message_id uuid not null,
+    from_participant_id uuid not null,
+    to_participant_id uuid not null,
+    display_name text not null,
+    text text not null,
+    created_at timestamptz not null,
+    primary key (tenant_id, episode_id, message_id),
+    unique (tenant_id, episode_id, from_participant_id, client_message_id),
+    foreign key (tenant_id, space_id, episode_id)
+        references episodes(tenant_id, space_id, id)
+        on delete cascade,
+    foreign key (tenant_id, space_id, episode_id, from_participant_id)
+        references participants(tenant_id, space_id, episode_id, id)
+        on delete cascade,
+    foreign key (tenant_id, space_id, episode_id, to_participant_id)
+        references participants(tenant_id, space_id, episode_id, id)
+        on delete cascade,
+    check (length(text) between 1 and 4000),
+    check (octet_length(text) <= 16384)
+);
+create index sync_agent_private_messages_from_idx
+    on sync_agent_private_messages(tenant_id, episode_id, from_participant_id, created_at, message_id);
+create index sync_agent_private_messages_to_idx
+    on sync_agent_private_messages(tenant_id, episode_id, to_participant_id, created_at, message_id);
+
 -- +goose Down
+drop table sync_agent_private_messages;
 drop table sync_agent_card_responses;
 drop table sync_agent_cards;

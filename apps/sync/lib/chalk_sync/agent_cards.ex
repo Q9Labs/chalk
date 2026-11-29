@@ -2,7 +2,9 @@ defmodule ChalkSync.AgentCards do
   @moduledoc "Agent card boundary: validation, durable writes and committed-notification fan-out."
 
   alias ChalkSync.AgentCards.{Fanout, RateLimit, Repository, Validation}
+  alias ChalkSync.Chat.Postgres.Input, as: ChatInput
   alias ChalkSync.Stateholder.Identity
+  alias ChalkSync.UUID
 
   def send_card(%Identity{} = identity, input) do
     with {:ok, card} <- Validation.validate_card(input),
@@ -36,6 +38,45 @@ defmodule ChalkSync.AgentCards do
       {:error, reason} -> rejected(:respond, "agent_card_respond_result", input, reason)
     end
   end
+
+  def send_private(%Identity{} = identity, input) do
+    with :ok <- validate_private_input(input),
+         :ok <- RateLimit.admit_private(identity),
+         {:ok, result} <- Repository.send_private(identity, input) do
+      if result.outcome == :committed,
+        do: Fanout.publish_private(identity.episode, result.message)
+
+      {:ok,
+       %{
+         "type" => "agent_private_send_result",
+         "outcome" => "accepted",
+         "message" => result.message,
+         "recipient_unsupported" =>
+           input["to_participant_id"] not in Fanout.connected_participants(identity.episode)
+       }}
+    else
+      {:error, reason} ->
+        {:ok,
+         %{
+           "type" => "agent_private_send_result",
+           "outcome" => "rejected",
+           "error_code" => Atom.to_string(reason)
+         }}
+    end
+  end
+
+  defp validate_private_input(input) when is_map(input) do
+    valid =
+      is_binary(input["to_participant_id"]) and is_binary(input["client_message_id"]) and
+        is_binary(input["text"]) and input["text"] != "" and
+        match?({:ok, _}, UUID.dump(input["client_message_id"])) and
+        match?({:ok, _}, UUID.dump(input["to_participant_id"])) and
+        ChatInput.validate_text(input["text"]) == :ok
+
+    if valid, do: :ok, else: {:error, :invalid_payload}
+  end
+
+  defp validate_private_input(_input), do: {:error, :invalid_payload}
 
   defp rejected(kind, type, input, reason) do
     frame = %{"type" => type, "outcome" => "rejected", "error_code" => Atom.to_string(reason)}

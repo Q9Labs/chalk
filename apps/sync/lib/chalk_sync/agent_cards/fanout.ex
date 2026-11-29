@@ -5,7 +5,7 @@ defmodule ChalkSync.AgentCards.Fanout do
   alias ChalkSync.AgentCards.Validation
   alias ChalkSync.Stateholder.EpisodeKey
 
-  @channel "chalk_agent_cards"
+  @channel "chalk_agents"
   def channel, do: @channel
 
   def start_link(options \\ []),
@@ -31,6 +31,9 @@ defmodule ChalkSync.AgentCards.Fanout do
         "revision" => card["revision"]
       })
 
+  def publish_private(%EpisodeKey{} = episode, message),
+    do: notify(episode, %{"kind" => "private", "message_id" => message["message_id"]})
+
   def publish_response(%EpisodeKey{} = episode, response, _sender_participant_id) do
     notify(episode, %{
       "kind" => "response",
@@ -42,6 +45,9 @@ defmodule ChalkSync.AgentCards.Fanout do
 
   def deliver_card(server \\ __MODULE__, %EpisodeKey{} = episode, card),
     do: GenServer.cast(server, {:deliver_card, key(episode), card})
+
+  def deliver_private(server \\ __MODULE__, %EpisodeKey{} = episode, message),
+    do: GenServer.cast(server, {:deliver_private, key(episode), message})
 
   def deliver_response(server \\ __MODULE__, %EpisodeKey{} = episode, response, sender),
     do: GenServer.cast(server, {:deliver_response, key(episode), response, sender})
@@ -118,6 +124,20 @@ defmodule ChalkSync.AgentCards.Fanout do
     {:noreply, state}
   end
 
+  def handle_cast({:deliver_private, episode, message}, state) do
+    parties = [message["from_participant_id"], message["to_participant_id"]]
+
+    state =
+      update_subscribers(state, episode, fn pid, subscriber ->
+        if subscriber.participant_id in parties,
+          do:
+            deliver(pid, subscriber, %{"type" => "agent_private_message", "message" => message}),
+          else: subscriber
+      end)
+
+    {:noreply, state}
+  end
+
   def handle_cast({:deliver_response, episode, response, sender}, state) do
     responder = response["responder_participant_id"]
 
@@ -150,7 +170,7 @@ defmodule ChalkSync.AgentCards.Fanout do
 
   defp finish_resync(pid, subscriber, _generation) do
     generation = subscriber.overflow_generation
-    send(pid, {:agent_cards_resync, generation})
+    send(pid, {:agents_resync, generation})
     {:rescheduled, %{subscriber | resync_generation: generation}}
   end
 
@@ -173,7 +193,7 @@ defmodule ChalkSync.AgentCards.Fanout do
   defp deliver(pid, subscriber, frame) do
     case Process.info(pid, :message_queue_len) do
       {:message_queue_len, length} when length < 128 ->
-        send(pid, {:agent_cards_frame, frame})
+        send(pid, {:agents_frame, frame})
         subscriber
 
       _ ->
@@ -186,7 +206,7 @@ defmodule ChalkSync.AgentCards.Fanout do
     subscriber = %{subscriber | overflow_generation: generation}
 
     if is_nil(subscriber.resync_generation) do
-      send(pid, {:agent_cards_resync, generation})
+      send(pid, {:agents_resync, generation})
       %{subscriber | resync_generation: generation}
     else
       subscriber

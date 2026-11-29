@@ -49,7 +49,7 @@ defmodule ChalkSync.AgentCards.Fanout.PostgresNotifications do
       {:ok,
        %{"tenant_id" => tenant, "space_id" => space, "episode_id" => episode, "kind" => kind} =
            decoded}
-      when kind in ["card", "response"] ->
+      when kind in ["card", "response", "private"] ->
         {%EpisodeKey{tenant_id: tenant, space_id: space, episode_id: episode}, decoded}
 
       _ ->
@@ -63,6 +63,15 @@ defmodule ChalkSync.AgentCards.Fanout.PostgresNotifications do
     with {:ok, card} <- Repository.read_card(episode, decoded["card_id"]),
          true <- card["revision"] == decoded["revision"] do
       Fanout.deliver_card(episode, card)
+    end
+
+    :ok
+  end
+
+  defp deliver({episode, %{"kind" => "private"} = decoded}) do
+    case Repository.read_private_message(episode, decoded["message_id"]) do
+      {:ok, message} -> Fanout.deliver_private(episode, message)
+      _ -> :ok
     end
 
     :ok

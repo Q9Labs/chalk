@@ -21,7 +21,7 @@ defmodule ChalkSync.Chat.Postgres.Input do
     if byte_size(client_message_id) in 16..64, do: :ok, else: {:error, :invalid_payload}
   end
 
-  defp validate_text(text) do
+  def validate_text(text) do
     cond do
       byte_size(text) > 16_384 -> {:error, :invalid_payload}
       String.length(text) > 4_000 -> {:error, :invalid_payload}

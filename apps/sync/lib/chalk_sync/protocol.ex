@@ -45,7 +45,7 @@ defmodule ChalkSync.ProtocolV1 do
   defp drop_invalid_baggage(frame), do: frame
 
   # Each negotiated extension shows up in the welcome as `<name>: true`.
-  @welcome_flags ~w(entry_confirmation media_off_reason participant_details connection_quality app_state screen_annotation screen_annotation_burn_in presenting agent_cards)a
+  @welcome_flags ~w(entry_confirmation media_off_reason participant_details connection_quality app_state screen_annotation screen_annotation_burn_in presenting agents)a
 
   def recovery_id, do: UUID.generate()
 

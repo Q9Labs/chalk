@@ -34,8 +34,8 @@ defmodule ChalkSync.AgentCards.FanoutTest do
     _connected = Fanout.connected_participants(episode)
 
     {:messages, messages} = Process.info(blocked, :messages)
-    resyncs = Enum.filter(messages, &match?({:agent_cards_resync, _generation}, &1))
-    frames = Enum.filter(messages, &match?({:agent_cards_frame, _frame}, &1))
+    resyncs = Enum.filter(messages, &match?({:agents_resync, _generation}, &1))
+    frames = Enum.filter(messages, &match?({:agents_frame, _frame}, &1))
     assert length(resyncs) == 1
     assert frames == []
 

@@ -40,7 +40,25 @@ export const SyncProtocolMetadata = {
     },
     {
       id: "live",
-      accepts: ["entered", "command", "live_target", "directed_request", "delivery_ack", "request_ack", "reaction_send", "chat_send", "chat_page_request", "chat_read_set", "chat_reaction_set", "connection_quality_set", "app_state_set", "agent_card_send", "agent_card_respond", "ping"],
+      accepts: [
+        "entered",
+        "command",
+        "live_target",
+        "directed_request",
+        "delivery_ack",
+        "request_ack",
+        "reaction_send",
+        "chat_send",
+        "chat_page_request",
+        "chat_read_set",
+        "chat_reaction_set",
+        "connection_quality_set",
+        "app_state_set",
+        "agent_card_send",
+        "agent_card_respond",
+        "agent_private_send",
+        "ping",
+      ],
       heartbeat: {
         intervalMs: 20000,
         missedDeadlinesBeforeClose: 5,
@@ -291,11 +309,11 @@ export const SyncProtocolMetadata = {
     },
     errorCodes: ["capability_denied", "invalid_payload", "rate_limited", "overloaded", "episode_ended", "participant_stale", "client_message_id_conflict", "attachment_not_found", "attachment_not_ready", "attachment_already_claimed", "attachment_quota_exceeded", "dependency_unavailable"],
   },
-  agentCards: {
-    extension: "agent_cards",
-    query: "agent_cards=1",
-    welcomeFlag: "agent_cards",
-    snapshotAfterWelcome: "agent_cards_snapshot",
+  agents: {
+    extension: "agents",
+    query: "agents=1",
+    welcomeFlag: "agents",
+    snapshotAfterWelcome: "agents_snapshot",
     wireCase: "snake_case",
     sdkCase: "camelCase",
     id: {
@@ -320,6 +338,8 @@ export const SyncProtocolMetadata = {
         min: 0,
         max: 3,
       },
+      privateMessagesPerSnapshot: 200,
+      privateSendsPerParticipantPerWindow: 20,
     },
     card: {
       exactFields: ["card_id", "revision", "state", "audience", "responders", "blocks", "actions", "sender_participant_id", "created_at", "updated_at"],
@@ -591,11 +611,15 @@ export const SyncProtocolMetadata = {
         type: "agent_card_respond",
         exactFields: ["type", "request_id", "card_id", "revision", "action_id", "values"],
       },
+      privateSend: {
+        type: "agent_private_send",
+        exactFields: ["type", "request_id", "client_message_id", "to_participant_id", "text"],
+      },
     },
     serverFrames: {
       snapshot: {
-        type: "agent_cards_snapshot",
-        exactFields: ["type", "cards", "responses"],
+        type: "agents_snapshot",
+        exactFields: ["type", "cards", "responses", "private_messages"],
       },
       card: {
         type: "agent_card",
@@ -617,12 +641,38 @@ export const SyncProtocolMetadata = {
         rejectedFields: ["type", "request_id", "outcome", "error_code"],
         outcomes: ["accepted", "rejected"],
       },
+      privateMessage: {
+        type: "agent_private_message",
+        exactFields: ["type", "message"],
+      },
+      privateSendResult: {
+        type: "agent_private_send_result",
+        acceptedFields: ["type", "request_id", "outcome", "message", "recipient_unsupported"],
+        rejectedFields: ["type", "request_id", "outcome", "error_code"],
+        outcomes: ["accepted", "rejected"],
+      },
     },
-    errorCodes: ["capability_denied", "invalid_payload", "card_revision_conflict", "card_not_found", "card_closed", "card_stale", "already_responded", "audience_unknown_participant", "card_limit_exceeded", "rate_limited", "episode_ended", "dependency_unavailable"],
+    errorCodes: ["capability_denied", "invalid_payload", "card_revision_conflict", "card_not_found", "card_closed", "card_stale", "already_responded", "audience_unknown_participant", "card_limit_exceeded", "rate_limited", "episode_ended", "dependency_unavailable", "recipient_not_found"],
     authorization: {
       send: "participant identity_kind agent with sendChat",
       visibility: "sender plus audience; null audience means everyone in the Episode",
       respond: "responders, or the whole audience when responders is null",
+      privateSend: "sender has sendChat; exactly one party has identity_kind agent; both parties are distinct participants of the same Episode",
+    },
+    privateMessage: {
+      exactFields: ["message_id", "client_message_id", "from_participant_id", "to_participant_id", "display_name", "text", "created_at"],
+      fields: {
+        message_id: "uuid",
+        client_message_id: "uuid",
+        from_participant_id: "participant_id",
+        to_participant_id: "participant_id",
+        display_name: {
+          kind: "string",
+          minScalars: 1,
+        },
+        text: "chat_text",
+        created_at: "iso8601Utc",
+      },
     },
     retention: "deleted with the Episode history seven days after the end",
     folding: {
@@ -894,6 +944,8 @@ function strictClientFrame(value: unknown): boolean {
       return exactObject(value, ["type", "request_id", "card"]);
     case "agent_card_respond":
       return exactObject(value, ["type", "request_id", "card_id", "revision", "action_id", "values"]);
+    case "agent_private_send":
+      return exactObject(value, ["type", "request_id", "client_message_id", "to_participant_id", "text"]);
     case "entered":
       return exactObject(value, ["type"]);
     case "ping":
@@ -1015,7 +1067,7 @@ function strictWelcome(value: Record<string, unknown>): boolean {
   const extension = Array.isArray(value.extensions) && value.extensions.length === 1 ? value.extensions[0] : undefined;
   const extensionValid =
     isObject(extension) && ["collaboration_v1", "collaboration_v2"].includes(String(extension.name)) && exactObject(extension, ["name", "capabilities", "participant_capabilities", "chat_head_sequence", "retained_floor_sequence", "read_receipts"]) && Array.isArray(extension.read_receipts);
-  const flags = ["entry_confirmation", "agent_cards", "participant_details", "media_off_reason", "connection_quality", "app_state", "screen_annotation", "screen_annotation_burn_in", "presenting"].filter((key) => Object.hasOwn(value, key));
+  const flags = ["entry_confirmation", "agents", "participant_details", "media_off_reason", "connection_quality", "app_state", "screen_annotation", "screen_annotation_burn_in", "presenting"].filter((key) => Object.hasOwn(value, key));
   if (flags.some((key) => value[key] !== true)) return false;
   if (value.screen_annotation_burn_in === true && value.screen_annotation !== true) return false;
   const fields = [...base, ...flags, ...(extensionValid ? ["extensions"] : []), ...["entry_generation", "participant_identity_id"].filter((key) => Object.hasOwn(value, key))];
@@ -1098,8 +1150,12 @@ function strictServerFrame(value: unknown): boolean {
       return exactObjectWithCorrelation(value, ["type", "participant_id", "participant_generation", "sequence", "read_at"]);
     case "chat_read_result":
       return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "participant_id", "participant_generation", "sequence", "read_at"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
-    case "agent_cards_snapshot":
-      return exactObjectWithCorrelation(value, ["type", "cards", "responses"]);
+    case "agents_snapshot":
+      return exactObjectWithCorrelation(value, ["type", "cards", "responses", "private_messages"]);
+    case "agent_private_message":
+      return exactObjectWithCorrelation(value, ["type", "message"]);
+    case "agent_private_send_result":
+      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "message", "recipient_unsupported"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
     case "agent_card":
       return exactObjectWithCorrelation(value, ["type", "card"]);
     case "agent_card_response":
@@ -1786,7 +1842,7 @@ const WelcomeBase = {
   recovery_id: UuidSchema,
   head: ControlCursorSchema,
   entry_confirmation: Schema.optionalKey(Schema.Literal(true)),
-  agent_cards: Schema.optionalKey(Schema.Literal(true)),
+  agents: Schema.optionalKey(Schema.Literal(true)),
   participant_details: Schema.optionalKey(Schema.Literal(true)),
   media_off_reason: Schema.optionalKey(Schema.Literal(true)),
   connection_quality: Schema.optionalKey(Schema.Literal(true)),
@@ -2006,7 +2062,19 @@ export const AgentCardSchema = Schema.Unknown;
 export const AgentCardResponseSchema = Schema.Unknown;
 export const AgentCardSendFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_send"), request_id: RequestIdSchema, card: AgentCardSchema });
 export const AgentCardRespondFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_respond"), request_id: RequestIdSchema, card_id: Schema.String, revision: PositiveIntegerSchema, action_id: Schema.String, values: Schema.Record(Schema.String, Schema.Unknown) });
-export const AgentCardsSnapshotFrameSchema = Schema.Struct({ type: Schema.Literal("agent_cards_snapshot"), cards: Schema.Array(AgentCardSchema), responses: Schema.Array(AgentCardResponseSchema), ...ServerCorrelationFields });
+export const AgentPrivateMessageSchema = Schema.Struct({ message_id: UuidSchema, client_message_id: UuidSchema, from_participant_id: UuidSchema, to_participant_id: UuidSchema, display_name: Schema.String, text: Schema.String, created_at: Schema.String });
+export const AgentPrivateSendFrameSchema = Schema.Struct({ type: Schema.Literal("agent_private_send"), request_id: RequestIdSchema, client_message_id: UuidSchema, to_participant_id: UuidSchema, text: Schema.String });
+export const AgentPrivateMessageFrameSchema = Schema.Struct({ type: Schema.Literal("agent_private_message"), message: AgentPrivateMessageSchema, ...ServerCorrelationFields });
+export const AgentPrivateSendResultFrameSchema = Schema.Struct({
+  type: Schema.Literal("agent_private_send_result"),
+  request_id: RequestIdSchema,
+  outcome: Schema.Union([Schema.Literal("accepted"), Schema.Literal("rejected")]),
+  message: Schema.optional(AgentPrivateMessageSchema),
+  recipient_unsupported: Schema.optional(Schema.Boolean),
+  error_code: Schema.optional(Schema.String),
+  ...ServerCorrelationFields,
+});
+export const AgentCardsSnapshotFrameSchema = Schema.Struct({ type: Schema.Literal("agents_snapshot"), cards: Schema.Array(AgentCardSchema), responses: Schema.Array(AgentCardResponseSchema), private_messages: Schema.Array(AgentPrivateMessageSchema), ...ServerCorrelationFields });
 export const AgentCardFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card"), card: AgentCardSchema, ...ServerCorrelationFields });
 export const AgentCardResponseFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_response"), response: AgentCardResponseSchema, ...ServerCorrelationFields });
 export const AgentCardSendResultFrameSchema = Schema.Struct({
