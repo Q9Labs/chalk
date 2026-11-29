@@ -18,7 +18,7 @@ A Chalk recording lives in two services that share one Postgres. Sync owns the `
 | `LostTailIsSalvaged`                   | A recording that lost its final segment is always marked salvaged.                                                                     | A recording with a missing end looks complete, and nobody knows to tell the host.                                                                    |
 | `EndedEpisodeHasNoUnstoppedCapture`    | After Sync ended the Episode, no capture runs without a stop request.                                                                  | A capture node keeps recording and keeps its slot after the call is over.                                                                            |
 | `SyncRecordingHasPipeline`             | Sync shows a recording as recording or stopping only while the API has its pipeline.                                                   | The host sees a recording that nothing can stop or finish.                                                                                           |
-| `FinalStatesStay`                      | A committed or terminal pipeline changes only to `deleted`, and `deleted` never changes.                                               | A finished recording is reopened, a failed one comes back to life, or a deleted one becomes readable or writable again.                              |
+| `FinalStatesStay`                      | A committed or capture-terminal pipeline changes only to `deleted`, and `deleted` never changes; only render-terminal failure can retry. | A finished recording is reopened, a capture failure comes back to life, or a deleted one becomes readable or writable again.                         |
 | `DeleteOnlyWhenIdle`                   | A delete never leaves a live capture lease or segment writer behind.                                                                   | A recorder writes after the delete answer and recreates bytes the delete already reported gone.                                                      |
 | `NoWorkAfterDelete`                    | No capture, render/export or transcription work starts after a delete.                                                                 | Work admitted after the tombstone writes new objects or resurrects the recording.                                                                    |
 | `TombstoneBeforeBytes`                 | Object bytes are never deleted before the recording row is tombstoned.                                                                 | A rollback leaves a ready recording whose bytes are already missing.                                                                                 |
@@ -39,14 +39,14 @@ Read this before you "fix" a rule. These behaviors are real, and the model recor
 Run this, with the commit from the coverage record below:
 
 ```sh
-git diff --stat 365fe064b9e8a72a95fe32a84e4fece3a4cf36b3 -- $(node tools/formal/select-models.mjs --paths recording-pipeline)
+git diff --stat 7c7012af91091e54f41cab84ea899069e5caeef3 -- $(node tools/formal/select-models.mjs --paths recording-pipeline)
 ```
 
 If the diff touches a function in the coverage record, read it against the model action that names that function. A change outside those functions, such as render or artifact code in the same file, needs no model work. Run the check anyway, because it is cheap.
 
 ## Coverage record
 
-Commit: `365fe064b9e8a72a95fe32a84e4fece3a4cf36b3`. At this commit the model was confirmed to describe the functions below. Move it forward only after you have read the covered functions at the new commit and confirmed that every model action still matches them.
+Commit: `7c7012af91091e54f41cab84ea899069e5caeef3`. At this commit the model was confirmed to describe the functions below. Move it forward only after you have read the covered functions at the new commit and confirmed that every model action still matches them.
 
 - `AcceptStart`, `DispatchStart`: `prepare_recording` for `:start_recording` in `apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_planner.ex`, then `dispatch` in `apps/sync/lib/chalk_sync/external_operation_consumer.ex`, which calls `recordingorchestrator` `Controller.Start` and the `CreateRecordingReservation` query.
 - `CaptureReadyFact`, `CaptureFailedFact`: `recording_capture_ready` and `recording_capture_failed` in `apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex`, and `capture_source_pending?` in `apps/sync/lib/chalk_sync/stateholder/postgres/recording.ex`.
@@ -57,9 +57,9 @@ Commit: `365fe064b9e8a72a95fe32a84e4fece3a4cf36b3`. At this commit the model was
 - `NodeReady`, `NodeAllocate`, `NodeCommit`: `SetRecordingCaptureReadyAt`, `ReserveRecordingBundleAllocation`, `InsertRecordingBundleAllocation`, `CommitRecordingBundleAllocation` and `InsertRecordingBundle` (`apps/api/db/queries/recording_key_object_authority.sql` and `apps/api/db/queries/recording_pipeline.sql`).
 - `NodeComplete`, `NodeFail`, `NodeRelinquish`: `CompleteCaptureRecordingJob`, `FailRecordingJob`, `RelinquishCaptureRecordingJob`.
 - `LeaseExpires`, `Recover`, `ExpireReservation`: the clock, `RecoverExpiredRecordingJobs` (both clauses) and `ExpireRecordingReservations`.
-- `RenderStart`, `RenderCommit`, `RenderFails`: `RequestDeferredRecordingRender`, the render claim and `CommitRecordingArtifact`.
+- `RenderStart`, `RenderCommit`, `RenderFails`, `RenderRetry`: `RequestDeferredRecordingRender`, the render claim and `CommitRecordingArtifact`; retry is only render-terminal failure after capture completion, while capture-terminal failure remains final except deletion.
 - `TranscriptionAdmit`, `TranscriptionFinish`: transcription request admission in `apps/api/internal/adapters/postgres/transcription_request_tx.go` and `apps/api/internal/adapters/postgres/transcription_request_steps.go`, and artifact-job completion in `apps/api/internal/adapters/postgres/transcription_finalizer.go`, collapsed to none/active/finished.
-- `Delete`, `DeleteCleanupStart`, `DeleteObjectSucceeds`, `DeleteObjectFailsOrCrashes`: `RecordingRepository.Delete` in `apps/api/internal/adapters/postgres/recording_delete.go`, the tombstone queries in `apps/api/db/queries/recordings.sql`, and the post-commit scoped `transcription_cleanup_jobs` drain. Phase one is atomic; phase two is resumable.
+- `Delete`, `DeleteCleanupStart`, `DeleteObjectSucceeds`, `DeleteObjectFailsOrCrashes`: `RecordingRepository.Delete` in `apps/api/internal/adapters/postgres/recording_delete.go`, the tombstone queries in `apps/api/db/queries/recordings.sql`, and the post-commit scoped `transcription_cleanup_jobs` drain. Phase one is atomic; phase two is resumable. Deletion webhook publication is committed with final cleanup completion, but delivery fanout is outside this ordering model.
 - `ReservationEnds`, `SalvageDeadlinePasses`: time.
 
 Each action is one Postgres transaction that reads and writes both services' rows, because Sync and the API share one database and the API's SQL reads `sync_recordings` and `sync_external_operations`. If a change splits one of these transactions, or lets a service decide from a stale read across two transactions, the model's atomic step is wrong and must be split too.
