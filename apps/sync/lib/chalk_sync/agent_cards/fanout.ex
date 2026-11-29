@@ -1,6 +1,7 @@
 defmodule ChalkSync.AgentCards.Fanout do
   @moduledoc "Bounded node-local targeted agent-card fan-out."
   use GenServer
+
   alias ChalkSync.AgentCards.Validation
   alias ChalkSync.Stateholder.EpisodeKey
 
@@ -19,24 +20,18 @@ defmodule ChalkSync.AgentCards.Fanout do
   def connected_participants(server \\ __MODULE__, %EpisodeKey{} = episode),
     do: GenServer.call(server, {:connected, key(episode)}, 1_000)
 
-  def publish_card(server \\ __MODULE__, %EpisodeKey{} = episode, card) do
-    deliver_card(server, episode, card)
+  def resync_done(server \\ __MODULE__, %EpisodeKey{} = episode, pid, generation),
+    do: GenServer.call(server, {:resync_done, key(episode), pid, generation}, 1_000)
 
-    notify(episode, %{
-      "kind" => "card",
-      "card_id" => card["card_id"],
-      "revision" => card["revision"]
-    })
-  end
+  def publish_card(%EpisodeKey{} = episode, card),
+    do:
+      notify(episode, %{
+        "kind" => "card",
+        "card_id" => card["card_id"],
+        "revision" => card["revision"]
+      })
 
-  def publish_response(
-        server \\ __MODULE__,
-        %EpisodeKey{} = episode,
-        response,
-        sender_participant_id
-      ) do
-    deliver_response(server, episode, response, sender_participant_id)
-
+  def publish_response(%EpisodeKey{} = episode, response, _sender_participant_id) do
     notify(episode, %{
       "kind" => "response",
       "card_id" => response["card_id"],
@@ -71,11 +66,16 @@ defmodule ChalkSync.AgentCards.Fanout do
       true ->
         monitor = Process.monitor(pid)
 
+        subscriber = %{
+          participant_id: participant_id,
+          resync_generation: nil,
+          overflow_generation: 0
+        }
+
         {:reply, :ok,
          %{
            state
-           | episodes:
-               Map.put(state.episodes, episode, Map.put(subscribers, pid, participant_id)),
+           | episodes: Map.put(state.episodes, episode, Map.put(subscribers, pid, subscriber)),
              monitors: Map.put(state.monitors, monitor, {episode, pid})
          }}
     end
@@ -85,18 +85,35 @@ defmodule ChalkSync.AgentCards.Fanout do
     do: {:reply, :ok, remove(state, episode, pid)}
 
   def handle_call({:connected, episode}, _from, state) do
-    ids = state.episodes |> Map.get(episode, %{}) |> Map.values() |> Enum.uniq()
+    ids =
+      state.episodes
+      |> Map.get(episode, %{})
+      |> Map.values()
+      |> Enum.map(& &1.participant_id)
+      |> Enum.uniq()
+
     {:reply, ids, state}
+  end
+
+  def handle_call({:resync_done, episode, pid, generation}, _from, state) do
+    subscriber = state.episodes |> Map.get(episode, %{}) |> Map.get(pid)
+
+    if subscriber do
+      {reply, subscriber} = finish_resync(pid, subscriber, generation)
+      {:reply, reply, put_subscriber(state, episode, pid, subscriber)}
+    else
+      {:reply, :ok, state}
+    end
   end
 
   @impl true
   def handle_cast({:deliver_card, episode, card}, state) do
-    episode
-    |> subscribers(state)
-    |> Enum.each(fn {pid, participant_id} ->
-      if Validation.visible_to?(card, participant_id),
-        do: send_if_bounded(pid, %{"type" => "agent_card", "card" => card})
-    end)
+    state =
+      update_subscribers(state, episode, fn pid, subscriber ->
+        if Validation.visible_to?(card, subscriber.participant_id),
+          do: deliver(pid, subscriber, %{"type" => "agent_card", "card" => card}),
+          else: subscriber
+      end)
 
     {:noreply, state}
   end
@@ -104,12 +121,13 @@ defmodule ChalkSync.AgentCards.Fanout do
   def handle_cast({:deliver_response, episode, response, sender}, state) do
     responder = response["responder_participant_id"]
 
-    episode
-    |> subscribers(state)
-    |> Enum.each(fn {pid, participant_id} ->
-      if participant_id in [sender, responder],
-        do: send_if_bounded(pid, %{"type" => "agent_card_response", "response" => response})
-    end)
+    state =
+      update_subscribers(state, episode, fn pid, subscriber ->
+        if subscriber.participant_id in [sender, responder],
+          do:
+            deliver(pid, subscriber, %{"type" => "agent_card_response", "response" => response}),
+          else: subscriber
+      end)
 
     {:noreply, state}
   end
@@ -125,12 +143,53 @@ defmodule ChalkSync.AgentCards.Fanout do
     end
   end
 
-  defp subscribers(episode, state), do: Map.get(state.episodes, episode, %{})
+  defp finish_resync(_pid, subscriber, generation)
+       when subscriber.overflow_generation == generation do
+    {:ok, %{subscriber | resync_generation: nil}}
+  end
 
-  defp send_if_bounded(pid, frame) do
+  defp finish_resync(pid, subscriber, _generation) do
+    generation = subscriber.overflow_generation
+    send(pid, {:agent_cards_resync, generation})
+    {:rescheduled, %{subscriber | resync_generation: generation}}
+  end
+
+  defp update_subscribers(state, episode, fun) do
+    subscribers =
+      state.episodes
+      |> Map.get(episode, %{})
+      |> Map.new(fn {pid, subscriber} -> {pid, fun.(pid, subscriber)} end)
+
+    if map_size(subscribers) == 0,
+      do: state,
+      else: %{state | episodes: Map.put(state.episodes, episode, subscribers)}
+  end
+
+  defp put_subscriber(state, episode, pid, subscriber) do
+    subscribers = state.episodes |> Map.get(episode, %{}) |> Map.put(pid, subscriber)
+    %{state | episodes: Map.put(state.episodes, episode, subscribers)}
+  end
+
+  defp deliver(pid, subscriber, frame) do
     case Process.info(pid, :message_queue_len) do
-      {:message_queue_len, length} when length < 128 -> send(pid, {:agent_cards_frame, frame})
-      _ -> :ok
+      {:message_queue_len, length} when length < 128 ->
+        send(pid, {:agent_cards_frame, frame})
+        subscriber
+
+      _ ->
+        overflow(pid, subscriber)
+    end
+  end
+
+  defp overflow(pid, subscriber) do
+    generation = subscriber.overflow_generation + 1
+    subscriber = %{subscriber | overflow_generation: generation}
+
+    if is_nil(subscriber.resync_generation) do
+      send(pid, {:agent_cards_resync, generation})
+      %{subscriber | resync_generation: generation}
+    else
+      subscriber
     end
   end
 
@@ -155,7 +214,11 @@ defmodule ChalkSync.AgentCards.Fanout do
   defp notify(episode, value) do
     payload =
       JSON.encode!(
-        Map.merge(value, %{"tenant_id" => episode.tenant_id, "episode_id" => episode.episode_id})
+        Map.merge(value, %{
+          "tenant_id" => episode.tenant_id,
+          "space_id" => episode.space_id,
+          "episode_id" => episode.episode_id
+        })
       )
 
     case Postgrex.query(

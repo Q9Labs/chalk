@@ -1398,6 +1398,7 @@ type SyncAdmissionRequest struct {
 
 type SyncAgentCard struct {
 	TenantID            pgtype.UUID        `json:"tenant_id"`
+	SpaceID             pgtype.UUID        `json:"space_id"`
 	EpisodeID           pgtype.UUID        `json:"episode_id"`
 	CardID              string             `json:"card_id"`
 	Revision            int64              `json:"revision"`
@@ -1413,6 +1414,7 @@ type SyncAgentCard struct {
 
 type SyncAgentCardResponse struct {
 	TenantID               pgtype.UUID        `json:"tenant_id"`
+	SpaceID                pgtype.UUID        `json:"space_id"`
 	EpisodeID              pgtype.UUID        `json:"episode_id"`
 	CardID                 string             `json:"card_id"`
 	Revision               int64              `json:"revision"`

@@ -27,10 +27,15 @@ defmodule ChalkSync.Transport.Socket.Outbound do
           |> Lifecycle.start_entry_deadline()
           |> Annotation.enter()
           |> Presenting.enter()
-          |> AgentCards.enter()
 
-        send(self(), :collaboration_drain)
-        {:push, {:text, Frames.encode_with_context(next, encoded)}, next}
+        case AgentCards.enter(next) do
+          {:ok, next, extension_frames} ->
+            send(self(), :collaboration_drain)
+            {:push, [{:text, Frames.encode_with_context(next, encoded)} | extension_frames], next}
+
+          {:error, next} ->
+            Lifecycle.stop(next, 1012, "agent cards recovery required", :delivery_failure)
+        end
 
       {:ok, encoded, false} ->
         {:push, {:text, Frames.encode_with_context(state, encoded)},

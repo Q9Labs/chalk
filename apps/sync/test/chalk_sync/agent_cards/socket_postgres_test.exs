@@ -1,11 +1,15 @@
 defmodule ChalkSync.AgentCards.SocketPostgresTest do
   use ChalkSync.ServerCase, async: false
 
+  alias ChalkSync.AgentCards
+  alias ChalkSync.AgentCards.Fanout
+  alias ChalkSync.AgentCards.Fanout.PostgresNotifications
   alias ChalkSync.Auth.DevTokenVerifier
   alias ChalkSync.Stateholder.Postgres
   alias ChalkSync.SyncPostgres
   alias ChalkSync.TestProcess
   alias ChalkSync.TestWSClient, as: Client
+  alias ChalkSync.Transport.Socket.AgentCards, as: SocketAgentCards
 
   @database_url System.get_env("CHALK_SYNC_TEST_DATABASE_URL") ||
                   System.get_env("CHALK_DATABASE_URL")
@@ -21,8 +25,12 @@ defmodule ChalkSync.AgentCards.SocketPostgresTest do
     Application.put_env(:chalk_sync, :stateholder, Postgres)
     Application.put_env(:chalk_sync, :database_connections, SyncPostgres.selector(connections))
 
+    {:ok, notifications} =
+      PostgresNotifications.start_link(url: @database_url, sync_connect: true)
+
     on_exit(fn ->
       for {key, value} <- previous, do: ChalkSync.SyncPostgres.restore_env(key, value)
+      TestProcess.stop(notifications)
       for pid <- connections, do: TestProcess.stop(pid)
     end)
 
@@ -81,7 +89,7 @@ defmodule ChalkSync.AgentCards.SocketPostgresTest do
 
     assert stored["sender_participant_id"] == agent.participant_id
     assert stored["revision"] == 1
-    assert {:error, :timeout} = Client.recv(second_client, 150)
+    assert_no_agent_frame(second_client)
 
     # A person with sendChat is still not an agent.
     first_client =
@@ -151,7 +159,7 @@ defmodule ChalkSync.AgentCards.SocketPostgresTest do
     assert {:json, %{"type" => "agent_card_response"}, first_client} =
              recv_agent_frame(first_client)
 
-    assert {:error, :timeout} = Client.recv(second_client, 150)
+    assert_no_agent_frame(second_client)
 
     first_client = send_frame(first_client, response)
 
@@ -294,6 +302,123 @@ defmodule ChalkSync.AgentCards.SocketPostgresTest do
     assert {:json, %{"type" => "error", "code" => "protocol_error"}, legacy} = Client.recv(legacy)
     Client.close_tcp(legacy)
     Client.close_tcp(agent_client)
+  end
+
+  test "unsupported participants and responders outside the responder list", %{
+    port: port,
+    agent: agent,
+    first: first,
+    second: second
+  } do
+    {agent_client, _snapshot} = session(port, "/v1/sync?agent_cards=1", agent)
+    {first_client, _snapshot} = session(port, "/v1/sync?agent_cards=1", first)
+
+    {:ok, legacy} = Client.connect(port, "/v1/sync")
+    legacy = hello(legacy, second)
+    assert {:json, %{"type" => "welcome"} = welcome, legacy} = Client.recv(legacy)
+    legacy = Client.acknowledge_recovery(legacy, welcome)
+    legacy = recover(legacy)
+    {:ok, _drained, legacy} = Client.drain(legacy)
+
+    input = %{
+      "type" => "rating",
+      "id" => "score",
+      "label" => "Score",
+      "scale" => 5,
+      "required" => true
+    }
+
+    action = %{"id" => "submit", "label" => "Submit", "style" => "primary"}
+
+    addressed = %{
+      card(1, nil, [input], [action])
+      | "responders" => [second.participant_id]
+    }
+
+    agent_client =
+      send_frame(agent_client, %{
+        "type" => "agent_card_send",
+        "request_id" => "send-targeted",
+        "card" => addressed
+      })
+
+    assert {:json,
+            %{
+              "type" => "agent_card_send_result",
+              "outcome" => "accepted",
+              "unsupported_participant_ids" => unsupported
+            }, agent_client} = recv_agent_frame(agent_client)
+
+    assert unsupported == [second.participant_id]
+
+    first_client =
+      send_frame(first_client, %{
+        "type" => "agent_card_respond",
+        "request_id" => "answer-outside",
+        "card_id" => "card-1",
+        "revision" => 1,
+        "action_id" => "submit",
+        "values" => %{"score" => 4}
+      })
+
+    assert {:json,
+            %{
+              "type" => "agent_card_respond_result",
+              "outcome" => "rejected",
+              "error_code" => "capability_denied"
+            }, first_client} = recv_agent_frame(first_client)
+
+    Client.close_tcp(agent_client)
+    Client.close_tcp(first_client)
+    Client.close_tcp(legacy)
+  end
+
+  test "the entry snapshot is pushed before a live frame already queued in the socket mailbox", %{
+    first: first,
+    fixture: fixture
+  } do
+    assert :ok = Fanout.subscribe(fixture.episode, first.participant_id)
+
+    queued = %{
+      "type" => "agent_card",
+      "card" => %{"card_id" => "queued", "revision" => 99}
+    }
+
+    send(self(), {:agent_cards_frame, queued})
+
+    state = %{agent_cards: true, identity: first, observability: nil}
+    assert {:ok, ^state, [{:text, encoded}]} = SocketAgentCards.enter(state)
+    assert %{"type" => "agent_cards_snapshot", "cards" => []} = JSON.decode!(encoded)
+    assert_received {:agent_cards_frame, ^queued}
+    assert :ok = Fanout.unsubscribe(fixture.episode)
+  end
+
+  test "a resync re-reads and pushes a fresh snapshot in the socket process", %{
+    agent: agent,
+    first: first,
+    fixture: fixture
+  } do
+    input = %{
+      "type" => "rating",
+      "id" => "score",
+      "label" => "Score",
+      "scale" => 5,
+      "required" => true
+    }
+
+    action = %{"id" => "submit", "label" => "Submit", "style" => "primary"}
+
+    assert {:ok, %{"outcome" => "accepted"}} =
+             AgentCards.send_card(agent, card(1, [first.participant_id], [input], [action]))
+
+    assert :ok = Fanout.subscribe(fixture.episode, first.participant_id)
+    state = %{agent_cards: true, identity: first, observability: nil}
+
+    assert {:push, {:text, encoded}, ^state} = SocketAgentCards.resync(state, 0)
+    snapshot = JSON.decode!(encoded)
+    assert %{"type" => "agent_cards_snapshot", "cards" => [%{"card_id" => "card-1"}]} = snapshot
+    refute_received {:agent_cards_resync, _generation}
+    assert :ok = Fanout.unsubscribe(fixture.episode)
   end
 
   defp text_blocks, do: [%{"type" => "text", "text" => "hello"}]

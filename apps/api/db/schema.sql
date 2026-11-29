@@ -5838,6 +5838,7 @@ create table presenting_api_capability (
 
 create table sync_agent_cards (
     tenant_id uuid not null,
+    space_id uuid not null,
     episode_id uuid not null,
     card_id text not null,
     revision bigint not null,
@@ -5850,12 +5851,12 @@ create table sync_agent_cards (
     created_at timestamptz not null,
     updated_at timestamptz not null,
     primary key (tenant_id, episode_id, card_id),
-    foreign key (episode_id)
-        references episodes(id)
-        on delete restrict,
-    foreign key (sender_participant_id)
-        references participants(id)
-        on delete restrict,
+    foreign key (tenant_id, space_id, episode_id)
+        references episodes(tenant_id, space_id, id)
+        on delete cascade,
+    foreign key (tenant_id, space_id, episode_id, sender_participant_id)
+        references participants(tenant_id, space_id, episode_id, id)
+        on delete cascade,
     check (card_id ~ '^[A-Za-z0-9_-]{1,64}$'),
     check (revision > 0),
     check (revision_count > 0),
@@ -5869,6 +5870,7 @@ create index sync_agent_cards_episode_idx
 
 create table sync_agent_card_responses (
     tenant_id uuid not null,
+    space_id uuid not null,
     episode_id uuid not null,
     card_id text not null,
     revision bigint not null,
@@ -5880,9 +5882,9 @@ create table sync_agent_card_responses (
     foreign key (tenant_id, episode_id, card_id)
         references sync_agent_cards(tenant_id, episode_id, card_id)
         on delete cascade,
-    foreign key (responder_participant_id)
-        references participants(id)
-        on delete restrict,
+    foreign key (tenant_id, space_id, episode_id, responder_participant_id)
+        references participants(tenant_id, space_id, episode_id, id)
+        on delete cascade,
     check (card_id ~ '^[A-Za-z0-9_-]{1,64}$'),
     check (revision > 0),
     check (action_id ~ '^[A-Za-z0-9_-]{1,64}$'),

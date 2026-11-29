@@ -166,6 +166,9 @@ defmodule ChalkSync.Transport.SocketV1 do
   def handle_info(:annotation_presence_ready, state), do: Annotation.drain_presence(state)
   def handle_info({:agent_cards_frame, frame}, state), do: AgentCards.frame(state, frame)
 
+  def handle_info({:agent_cards_resync, generation}, state),
+    do: AgentCards.resync(state, generation)
+
   def handle_info(:presenting_tick, state), do: Presenting.tick(state)
 
   def handle_info(:presenting_changed, state),

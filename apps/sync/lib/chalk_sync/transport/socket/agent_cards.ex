@@ -1,36 +1,35 @@
 defmodule ChalkSync.Transport.Socket.AgentCards do
-  @moduledoc "Per-socket agent_cards negotiation, commands and targeted delivery."
+  @moduledoc "Per-socket agent_cards negotiation, commands, resync and targeted delivery."
 
   alias ChalkSync.AgentCards
   alias ChalkSync.AgentCards.{Fanout, Protocol, Repository}
   alias ChalkSync.Observability
   alias ChalkSync.Transport.Socket.Frames
+  alias ChalkSync.Transport.Socket.Lifecycle
 
   def enter(%{agent_cards: true, identity: identity} = state) do
-    case Fanout.subscribe(identity.episode, identity.participant_id) do
-      :ok ->
-        case Repository.snapshot(identity) do
-          {:ok, snapshot} -> send(self(), {:agent_cards_frame, snapshot})
-          _ -> :ok
-        end
-
-      _ ->
-        :ok
+    with :ok <- Fanout.subscribe(identity.episode, identity.participant_id),
+         {:ok, snapshot} <- Repository.snapshot(identity) do
+      {:ok, state, [encode(state, snapshot)]}
+    else
+      _ -> {:error, state}
     end
-
-    state
   end
 
-  def enter(state), do: state
+  def enter(state), do: {:ok, state, []}
 
   def handle({:agent_card_send, request_id, card}, %{phase: :live, agent_cards: true} = state) do
     {:ok, result} = AgentCards.send_card(state.identity, card)
-    push(state, Map.put(result, "request_id", request_id))
+    result = Map.put(result, "request_id", request_id)
+    state = observe_result(state, "send", result)
+    push(state, result)
   end
 
   def handle({:agent_card_respond, request_id, input}, %{phase: :live, agent_cards: true} = state) do
     {:ok, result} = AgentCards.respond(state.identity, input)
-    push(state, Map.put(result, "request_id", request_id))
+    result = Map.put(result, "request_id", request_id)
+    state = observe_result(state, "respond", result)
+    push(state, result)
   end
 
   def handle(_frame, state), do: Frames.protocol_error(:agent_cards_not_negotiated, state)
@@ -38,14 +37,40 @@ defmodule ChalkSync.Transport.Socket.AgentCards do
   def frame(%{agent_cards: true} = state, frame), do: push(state, frame)
   def frame(state, _frame), do: {:ok, state}
 
+  def resync(%{agent_cards: true, identity: identity} = state, generation) do
+    case Repository.snapshot(identity) do
+      {:ok, snapshot} ->
+        _reply = Fanout.resync_done(identity.episode, self(), generation)
+        push(state, snapshot)
+
+      _ ->
+        Lifecycle.stop(state, 1012, "agent cards recovery required", :delivery_failure)
+    end
+  end
+
+  def resync(state, _generation), do: {:ok, state}
+
   def leave(%{identity: identity}) when is_map(identity), do: Fanout.unsubscribe(identity.episode)
   def leave(_state), do: :ok
 
-  defp push(state, frame) do
+  defp observe_result(state, operation, result) do
+    attributes = %{operation: operation, outcome: result["outcome"]}
+
+    attributes =
+      if result["outcome"] == "rejected",
+        do: Map.put(attributes, :error_code, result["error_code"]),
+        else: attributes
+
+    observability = Observability.phase(state.observability, "sync.agent_cards", attributes)
+    %{state | observability: observability}
+  end
+
+  defp encode(state, frame) do
     unless Protocol.valid_server_frame?(frame),
       do: raise(ArgumentError, "invalid agent cards server frame")
 
-    context = Observability.frame_fields(state.observability)
-    {:push, {:text, JSON.encode!(Map.merge(frame, context))}, state}
+    {:text, JSON.encode!(Map.merge(frame, Observability.frame_fields(state.observability)))}
   end
+
+  defp push(state, frame), do: {:push, encode(state, frame), state}
 end
