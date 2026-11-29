@@ -69,6 +69,7 @@ alter table transcription_cleanup_jobs add constraint transcription_cleanup_jobs
 );
 
 -- +goose Down
+-- +goose StatementBegin
 do $$
 begin
     if exists (select 1 from recordings where status = 'deleted' or deleted_at is not null or deleted_by is not null)
@@ -78,6 +79,7 @@ begin
         raise exception 'recording deletion is irreversible after deletion rows, events, subscriptions, or cleanup work exist';
     end if;
 end $$;
+-- +goose StatementEnd
 
 alter table webhook_endpoint_revisions drop constraint webhook_endpoint_revisions_event_types_check;
 alter table webhook_endpoint_revisions add constraint webhook_endpoint_revisions_event_types_check check (
