@@ -204,3 +204,37 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 		t.Fatalf("export request after delete err = %v, want export unavailable", err)
 	}
 }
+
+func TestRecordingDeleteWithoutObjectsPublishesInTombstoneTransaction(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixtureWithMode(t, false, "render", "on_demand", false)
+	defer tx.Rollback(ctx)
+	execCleanupFixture(t, tx, `update recording_jobs set state = 'succeeded', terminal_at = now(), lease_token = null, lease_owner = null, lease_expires_at = null where id = $1`, fixture.jobID.Bytes())
+	var tenant pgtype.UUID
+	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	tenantID := utilities.IDFromBytes(tenant.Bytes)
+	execCleanupFixture(t, tx, `insert into webhook_endpoints (id, tenant_id, name, enabled, revision, current_target_revision, current_secret_ciphertext) values (gen_random_uuid(), $1, 'delete subscriber', true, 1, 1, '\x01')`, tenant.Bytes)
+	execCleanupFixture(t, tx, `insert into webhook_endpoint_revisions (id, tenant_id, endpoint_id, revision, url_ciphertext, url_redacted, api_version, event_types)
+		select gen_random_uuid(), tenant_id, id, 1, '\x01', 'https://subscriber.invalid', 1, array['recording.deleted', 'transcript.deleted'] from webhook_endpoints where tenant_id = $1`, tenant.Bytes)
+
+	store := newRecordingDeleteObjectFake()
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
+		t.Fatalf("delete recording without objects: %v", err)
+	}
+	var events, deliveries, cleanupJobs int
+	if err := tx.QueryRow(ctx, `select count(distinct event.id), count(delivery.id) from webhook_events event left join webhook_deliveries delivery on delivery.event_id = event.id where event.tenant_id = $1 and event.event_name = 'recording.deleted'`, tenant.Bytes).Scan(&events, &deliveries); err != nil {
+		t.Fatal(err)
+	}
+	if events != 1 || deliveries != 1 {
+		t.Fatalf("recording.deleted events/deliveries after first delete = %d/%d, want exactly one", events, deliveries)
+	}
+	if err := tx.QueryRow(ctx, `select count(*) from transcription_cleanup_jobs where recording_id = $1 and object_kind = 'recording_delete'`, fixture.recordingID.Bytes()).Scan(&cleanupJobs); err != nil {
+		t.Fatal(err)
+	}
+	if cleanupJobs != 0 {
+		t.Fatalf("recording delete cleanup rows without objects = %d, want none", cleanupJobs)
+	}
+}

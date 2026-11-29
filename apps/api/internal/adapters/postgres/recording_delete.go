@@ -32,7 +32,7 @@ func (r RecordingRepository) Delete(ctx context.Context, input recordings.Delete
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	replay, err := prepareRecordingDelete(ctx, tx, input)
+	replay, metrics, err := prepareRecordingDelete(ctx, tx, input)
 	if err != nil {
 		return err
 	}
@@ -43,35 +43,42 @@ func (r RecordingRepository) Delete(ctx context.Context, input recordings.Delete
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("%s: %w", commitMessage, err)
 	}
+	for _, metric := range metrics {
+		metric.Record(ctx)
+	}
 	if err := r.deleteQueuedObjects(ctx, input, deleteObject); err != nil {
 		return err
 	}
 	return r.publishRecordingDeleteWebhooks(ctx, input)
 }
 
-func prepareRecordingDelete(ctx context.Context, tx pgx.Tx, input recordings.DeleteInput) (bool, error) {
+func prepareRecordingDelete(ctx context.Context, tx pgx.Tx, input recordings.DeleteInput) (bool, []webhookCommitMetric, error) {
 	q := sqlc.New(tx)
 	jobParams := sqlc.CountActiveRecordingJobsForDeleteParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)}
 	lock, err := lockRecordingForDelete(ctx, q, input, jobParams)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if lock.recording.Status == recordings.StatusDeleted {
 		if err := q.RearmDeadRecordingDeleteCleanupJobs(ctx, sqlc.RearmDeadRecordingDeleteCleanupJobsParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), Now: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}}); err != nil {
-			return false, fmt.Errorf("rearm dead recording delete cleanup: %w", err)
+			return false, nil, fmt.Errorf("rearm dead recording delete cleanup: %w", err)
 		}
-		return true, nil
+		return true, nil, nil
 	}
 	if err := validateRecordingDelete(lock); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := queueRecordingDeleteObjects(ctx, q, input, jobParams); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := tombstoneRecordingDeleteRows(ctx, q, input, jobParams); err != nil {
-		return false, err
+		return false, nil, err
 	}
-	return false, nil
+	metrics, err := publishRecordingDeleteWebhooksIfClean(ctx, tx, input.TenantID, input.RecordingID)
+	if err != nil {
+		return false, nil, err
+	}
+	return false, metrics, nil
 }
 
 func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordings.DeleteInput, jobParams sqlc.CountActiveRecordingJobsForDeleteParams) (recordingDeleteLock, error) {
