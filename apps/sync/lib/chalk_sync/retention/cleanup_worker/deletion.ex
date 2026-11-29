@@ -110,6 +110,44 @@ defmodule ChalkSync.Retention.CleanupWorker.Deletion do
     end
   end
 
+  def delete_agents(transaction, candidate) do
+    for query <- [
+          AgentRetentionSQL.delete_private_messages(),
+          AgentRetentionSQL.delete_card_responses(),
+          AgentRetentionSQL.delete_cards()
+        ] do
+      delete_measurement_batches(transaction, query, candidate)
+    end
+
+    :ok
+  end
+
+  def sweep_cleaned_agents(transaction, cutoff, batch_size) do
+    rows =
+      Postgrex.query!(transaction, AgentRetentionSQL.cleaned_episodes(), [cutoff, batch_size]).rows
+
+    Enum.each(rows, fn [tenant_id, space_id, episode_id] ->
+      delete_agents(transaction, %{
+        tenant_id: tenant_id,
+        space_id: space_id,
+        episode_id: episode_id
+      })
+    end)
+
+    length(rows)
+  end
+
+  defp delete_measurement_batches(transaction, query, candidate) do
+    case measurement(transaction, query, candidate) do
+      {0, bytes} ->
+        {0, bytes}
+
+      {rows, bytes} ->
+        {more_rows, more_bytes} = delete_measurement_batches(transaction, query, candidate)
+        {rows + more_rows, bytes + more_bytes}
+    end
+  end
+
   def clear_terminal_operation_event_links(transaction, candidate) do
     Postgrex.query!(transaction, SQL.clear_terminal_operation_event_links(), [
       candidate.tenant_id,
@@ -123,13 +161,7 @@ defmodule ChalkSync.Retention.CleanupWorker.Deletion do
     _measurement =
       delete_measurement(transaction, SQL.delete_chat_read_receipts(), candidate)
 
-    _measurement =
-      delete_measurement(transaction, AgentRetentionSQL.delete_private_messages(), candidate)
-
-    _measurement =
-      delete_measurement(transaction, AgentRetentionSQL.delete_card_responses(), candidate)
-
-    _measurement = delete_measurement(transaction, AgentRetentionSQL.delete_cards(), candidate)
+    delete_agents(transaction, candidate)
     _measurement = delete_measurement(transaction, SQL.delete_chat_messages(), candidate)
 
     Postgrex.query!(transaction, SQL.reconcile_chat_stream(), space_scope(candidate))

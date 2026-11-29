@@ -239,4 +239,50 @@ defmodule ChalkSync.AgentCards.PrivateMessagesPostgresTest do
     Client.close_tcp(agent_again)
     Client.close_tcp(owner_client)
   end
+
+  test "the episode private-message cap rejects the next send", %{
+    port: port,
+    connection: connection,
+    fixture: fixture,
+    agent: agent,
+    first: first
+  } do
+    Postgrex.query!(
+      connection,
+      """
+      insert into sync_agent_private_messages (
+        tenant_id,space_id,episode_id,message_id,client_message_id,
+        from_participant_id,to_participant_id,display_name,text,created_at
+      )
+      select $1,$2,$3,gen_random_uuid(),gen_random_uuid(),$4,$5,'Participant','x',now()
+      from generate_series(1,5000)
+      """,
+      [
+        UUID.dump!(fixture.episode.tenant_id),
+        UUID.dump!(fixture.episode.space_id),
+        UUID.dump!(fixture.episode.episode_id),
+        UUID.dump!(first.participant_id),
+        UUID.dump!(agent.participant_id)
+      ]
+    )
+
+    {_agent_client, _} = session(port, "/v1/sync?agents=1", agent)
+    {first_client, _} = session(port, "/v1/sync?agents=1", first)
+
+    first_client =
+      send_frame(first_client, %{
+        "type" => "agent_private_send",
+        "request_id" => "over-private-limit",
+        "client_message_id" => UUID.generate(),
+        "to_participant_id" => agent.participant_id,
+        "text" => "one too many"
+      })
+
+    assert {:json,
+            %{
+              "type" => "agent_private_send_result",
+              "outcome" => "rejected",
+              "error_code" => "limit_exceeded"
+            }, first_client} = recv_agent_frame(first_client)
+  end
 end

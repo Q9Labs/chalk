@@ -100,6 +100,68 @@ defmodule ChalkSync.Retention.AgentCardsCleanupTest do
     assert count(connection, fixture.episode, "sync_agent_private_messages") == 0
   end
 
+  test "the rollback sweep deletes agents rows already marked cleaned in bounded batches", %{
+    connection: connection
+  } do
+    fixture =
+      SyncPostgres.seed_episode(connection, 2, %{}, %{
+        participants: [
+          %{role: "owner", identity_kind: "agent"},
+          %{role: "collaborator"}
+        ]
+      })
+
+    on_exit(fn -> SyncPostgres.cleanup(connection, fixture.episode) end)
+    [agent, first] = fixture.identities
+
+    Postgrex.query!(
+      connection,
+      """
+      insert into sync_agent_private_messages (
+        tenant_id,space_id,episode_id,message_id,client_message_id,
+        from_participant_id,to_participant_id,display_name,text,created_at
+      )
+      select $1,$2,$3,gen_random_uuid(),gen_random_uuid(),$4,$5,'Participant','x',now()
+      from generate_series(1,501)
+      """,
+      [
+        UUID.dump!(fixture.episode.tenant_id),
+        UUID.dump!(fixture.episode.space_id),
+        UUID.dump!(fixture.episode.episode_id),
+        UUID.dump!(first.participant_id),
+        UUID.dump!(agent.participant_id)
+      ]
+    )
+
+    end_episode(fixture.episode)
+    reconcile_fixture_counters(connection, fixture.episode)
+
+    params = [UUID.dump!(fixture.episode.tenant_id), UUID.dump!(fixture.episode.episode_id)]
+
+    Postgrex.query!(
+      connection,
+      "update episodes set ended_at = now() - interval '8 days' where tenant_id=$1 and id=$2",
+      params
+    )
+
+    Postgrex.query!(
+      connection,
+      "update sync_episode_control
+      set retention_checkpoint_revision=control_revision,
+          retention_checkpoint_state_digest=state_digest,
+          retention_checkpoint_event_count=control_revision,
+          retention_deleted_event_rows=control_revision,
+          retention_cleaned_at=now()
+      where tenant_id=$1 and episode_id=$2",
+      params
+    )
+
+    assert {:ok, %CleanupWorker.Result{held: []}} =
+             CleanupWorker.run_once(connection, batch_size: 4)
+
+    assert count(connection, fixture.episode, "sync_agent_private_messages") == 0
+  end
+
   defp end_episode(episode) do
     {:ok, operation} = Operation.new("agent_card_retention_end", :tenant_end_episode, %{})
     {:ok, %{external_operation_id: id}} = Postgres.begin_internal_operation(episode, operation)

@@ -326,6 +326,7 @@ export const SyncProtocolMetadata = {
       cardsPerEpisode: 64,
       revisionsPerCard: 50,
       responsesPerCard: 500,
+      responsesPerCardSnapshot: 200,
       sendsPerAgentPerWindow: 10,
       responsesPerParticipantPerWindow: 10,
       rateWindowMs: 10000,
@@ -339,6 +340,7 @@ export const SyncProtocolMetadata = {
         max: 3,
       },
       privateMessagesPerSnapshot: 200,
+      privateMessagesPerEpisode: 5000,
       privateSendsPerParticipantPerWindow: 20,
     },
     card: {
@@ -625,6 +627,10 @@ export const SyncProtocolMetadata = {
         type: "agent_card",
         exactFields: ["type", "card"],
       },
+      revoked: {
+        type: "agent_card_revoked",
+        exactFields: ["type", "card_id"],
+      },
       response: {
         type: "agent_card_response",
         exactFields: ["type", "response"],
@@ -652,7 +658,22 @@ export const SyncProtocolMetadata = {
         outcomes: ["accepted", "rejected"],
       },
     },
-    errorCodes: ["capability_denied", "invalid_payload", "card_revision_conflict", "card_not_found", "card_closed", "card_stale", "already_responded", "audience_unknown_participant", "card_limit_exceeded", "rate_limited", "episode_ended", "dependency_unavailable", "recipient_not_found"],
+    errorCodes: [
+      "capability_denied",
+      "invalid_payload",
+      "card_revision_conflict",
+      "card_not_found",
+      "card_closed",
+      "card_stale",
+      "already_responded",
+      "audience_unknown_participant",
+      "card_limit_exceeded",
+      "limit_exceeded",
+      "rate_limited",
+      "episode_ended",
+      "dependency_unavailable",
+      "recipient_not_found",
+    ],
     authorization: {
       send: "participant identity_kind agent with sendChat",
       visibility: "sender plus audience; null audience means everyone in the Episode",
@@ -1100,7 +1121,7 @@ function serverFrameWithinLimit(value: unknown): boolean {
   const budget = completeSyncCorrelation(value) ? limit : limit - SyncProtocolLimits.correlationReservedBytes;
   return encodedSyncFrameBytes(value) <= budget;
 }
-const agentsServerFrameTypes = new Set(["agents_snapshot", "agent_private_message", "agent_private_send_result", "agent_card", "agent_card_response", "agent_card_send_result", "agent_card_respond_result"]);
+const agentsServerFrameTypes = new Set(["agents_snapshot", "agent_private_message", "agent_private_send_result", "agent_card", "agent_card_response", "agent_card_revoked", "agent_card_send_result", "agent_card_respond_result"]);
 function strictAgentsServerFrame(value: Record<string, unknown>): boolean {
   switch (value.type) {
     case "agents_snapshot":
@@ -1113,6 +1134,8 @@ function strictAgentsServerFrame(value: Record<string, unknown>): boolean {
       return exactObjectWithCorrelation(value, ["type", "card"]);
     case "agent_card_response":
       return exactObjectWithCorrelation(value, ["type", "response"]);
+    case "agent_card_revoked":
+      return exactObjectWithCorrelation(value, ["type", "card_id"]);
     case "agent_card_send_result":
       return value.outcome === "accepted"
         ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision", "unsupported_participant_ids"])
@@ -2088,6 +2111,7 @@ export const AgentPrivateSendResultFrameSchema = Schema.Struct({
 export const AgentCardsSnapshotFrameSchema = Schema.Struct({ type: Schema.Literal("agents_snapshot"), cards: Schema.Array(AgentCardSchema), responses: Schema.Array(AgentCardResponseSchema), private_messages: Schema.Array(AgentPrivateMessageSchema), ...ServerCorrelationFields });
 export const AgentCardFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card"), card: AgentCardSchema, ...ServerCorrelationFields });
 export const AgentCardResponseFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_response"), response: AgentCardResponseSchema, ...ServerCorrelationFields });
+export const AgentCardRevokedFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_revoked"), card_id: boundedUtf8String(64, 1), ...ServerCorrelationFields });
 export const AgentCardSendResultFrameSchema = Schema.Struct({
   type: Schema.Literal("agent_card_send_result"),
   request_id: RequestIdSchema,
@@ -2178,6 +2202,7 @@ export const SyncV1ServerFrameSchema = Schema.Unknown.check(Schema.makeFilter((f
         AgentCardsSnapshotFrameSchema,
         AgentCardFrameSchema,
         AgentCardResponseFrameSchema,
+        AgentCardRevokedFrameSchema,
         AgentCardSendResultFrameSchema,
         AgentCardRespondResultFrameSchema,
         RetryableErrorFrameSchema,

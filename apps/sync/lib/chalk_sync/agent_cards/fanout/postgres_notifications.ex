@@ -28,7 +28,11 @@ defmodule ChalkSync.AgentCards.Fanout.PostgresNotifications do
   @impl true
   def handle_connect(opts), do: {:query, "LISTEN #{Fanout.channel()}", opts}
   @impl true
-  def handle_result([%{command: :listen}], opts), do: {:noreply, opts}
+  def handle_result([%{command: :listen}], opts) do
+    Fanout.resync_all()
+    {:noreply, opts}
+  end
+
   def handle_result(%Postgrex.Error{} = error, _opts), do: raise(error)
   @impl true
   def handle_disconnect(opts), do: {:noreply, opts}
@@ -62,7 +66,7 @@ defmodule ChalkSync.AgentCards.Fanout.PostgresNotifications do
   defp deliver({episode, %{"kind" => "card"} = decoded}) do
     with {:ok, card} <- Repository.read_card(episode, decoded["card_id"]),
          true <- card["revision"] == decoded["revision"] do
-      Fanout.deliver_card(episode, card)
+      Fanout.deliver_card(Fanout, episode, card, decoded)
     end
 
     :ok

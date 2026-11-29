@@ -1,6 +1,7 @@
 defmodule ChalkSync.AgentCards.Repository.Send do
   @moduledoc false
 
+  alias ChalkSync.AgentCards.Fanout
   alias ChalkSync.AgentCards.Repository.Shared
   alias ChalkSync.AgentCards.Validation
   alias ChalkSync.Stateholder.Identity
@@ -11,7 +12,10 @@ defmodule ChalkSync.AgentCards.Repository.Send do
          :ok <- authorize_agent(connection, identity),
          :ok <- known_participants(connection, identity, input),
          {:ok, addressed} <- addressed_participants(connection, identity, input["audience"]),
-         {:ok, outcome, card} <- write_card(connection, identity, input) do
+         {:ok, outcome, card, previous} <- write_card(connection, identity, input) do
+      if outcome == :committed,
+        do: Fanout.notify_card(connection, identity.episode, card, previous)
+
       %{outcome: outcome, card: card, addressed_participant_ids: addressed}
     else
       {:error, reason} -> Shared.rollback_error(connection, reason)
@@ -38,7 +42,7 @@ defmodule ChalkSync.AgentCards.Repository.Send do
     rows =
       Postgrex.query!(
         connection,
-        "select revision, revision_count, payload, created_at from sync_agent_cards where tenant_id=$1 and episode_id=$2 and card_id=$3 for update",
+        "select revision, revision_count, payload, created_at, sender_participant_id from sync_agent_cards where tenant_id=$1 and episode_id=$2 and card_id=$3 for update",
         Shared.episode_params(identity) ++ [input["card_id"]]
       ).rows
 
@@ -46,8 +50,17 @@ defmodule ChalkSync.AgentCards.Repository.Send do
       [] ->
         insert_card(connection, identity, input)
 
-      [[revision, count, payload, created_at]] ->
-        revise_card(connection, identity, input, revision, count, payload, created_at)
+      [[revision, count, payload, created_at, sender]] ->
+        revise_card(
+          connection,
+          identity,
+          input,
+          revision,
+          count,
+          payload,
+          created_at,
+          UUID.load!(sender)
+        )
     end
   end
 
@@ -88,17 +101,29 @@ defmodule ChalkSync.AgentCards.Repository.Send do
             ]
         )
 
-        {:ok, :committed, card}
+        {:ok, :committed, card, nil}
 
       {:error, :invalid_payload} ->
         Shared.rollback_error(connection, :invalid_payload)
     end
   end
 
-  defp revise_card(connection, identity, input, stored_revision, count, payload, created_at) do
+  defp revise_card(
+         connection,
+         identity,
+         input,
+         stored_revision,
+         count,
+         payload,
+         created_at,
+         sender
+       ) do
     cond do
+      sender != identity.participant_id ->
+        Shared.rollback_error(connection, :capability_denied)
+
       input["revision"] == stored_revision and Validation.identical_agent_fields?(payload, input) ->
-        {:ok, :duplicate, payload}
+        {:ok, :duplicate, payload, nil}
 
       input["revision"] <= stored_revision ->
         Shared.rollback_error(connection, :card_revision_conflict)
@@ -107,13 +132,16 @@ defmodule ChalkSync.AgentCards.Repository.Send do
         Shared.rollback_error(connection, :card_limit_exceeded)
 
       true ->
-        update_valid_card(connection, identity, input, created_at)
+        with {:ok, outcome, card} <-
+               update_valid_card(connection, identity, input, created_at, sender) do
+          {:ok, outcome, card, {:audience, payload["audience"]}}
+        end
     end
   end
 
-  defp update_valid_card(connection, identity, input, created_at) do
+  defp update_valid_card(connection, identity, input, created_at, sender) do
     now = Shared.database_now(connection)
-    card = stamp_card(input, identity.participant_id, created_at, now)
+    card = stamp_card(input, sender, created_at, now)
 
     case Validation.encoded_size(card) do
       :ok ->

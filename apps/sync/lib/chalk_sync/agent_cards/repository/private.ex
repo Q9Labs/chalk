@@ -1,6 +1,7 @@
 defmodule ChalkSync.AgentCards.Repository.Private do
   @moduledoc false
 
+  alias ChalkSync.AgentCards.Fanout
   alias ChalkSync.AgentCards.Repository.Shared
   alias ChalkSync.Stateholder.Identity
   alias ChalkSync.UUID
@@ -12,6 +13,9 @@ defmodule ChalkSync.AgentCards.Repository.Private do
          :ok <- distinct_parties(identity, input),
          :ok <- authorize(sender, recipient),
          {:ok, message, outcome} <- write_message(connection, identity, input, sender) do
+      if outcome == :committed,
+        do: Fanout.notify_private(connection, identity.episode, message)
+
       %{message: message, outcome: outcome}
     else
       {:error, reason} -> Shared.rollback_error(connection, reason)
@@ -105,6 +109,19 @@ defmodule ChalkSync.AgentCards.Repository.Private do
   end
 
   defp insert(connection, identity, input, sender) do
+    [[count]] =
+      Postgrex.query!(
+        connection,
+        "select count(*) from sync_agent_private_messages where tenant_id=$1 and episode_id=$2",
+        Shared.episode_params(identity)
+      ).rows
+
+    if count >= 5_000,
+      do: Shared.rollback_error(connection, :limit_exceeded),
+      else: insert_within_limit(connection, identity, input, sender)
+  end
+
+  defp insert_within_limit(connection, identity, input, sender) do
     now = Shared.database_now(connection)
     id = UUID.generate()
 

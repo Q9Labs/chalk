@@ -498,6 +498,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         "cardsPerEpisode" => 64,
         "revisionsPerCard" => 50,
         "responsesPerCard" => 500,
+        "responsesPerCardSnapshot" => 200,
         "sendsPerAgentPerWindow" => 10,
         "responsesPerParticipantPerWindow" => 10,
         "rateWindowMs" => 10_000,
@@ -505,6 +506,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         "blocksPerCard" => %{"min" => 1, "max" => 24},
         "actionsPerCard" => %{"min" => 0, "max" => 3},
         "privateMessagesPerSnapshot" => 200,
+        "privateMessagesPerEpisode" => 5000,
         "privateSendsPerParticipantPerWindow" => 20
       },
       "card" => %{
@@ -772,6 +774,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
           "exactFields" => ["type", "cards", "responses", "private_messages"]
         },
         "card" => %{"type" => "agent_card", "exactFields" => ["type", "card"]},
+        "revoked" => %{"type" => "agent_card_revoked", "exactFields" => ["type", "card_id"]},
         "response" => %{"type" => "agent_card_response", "exactFields" => ["type", "response"]},
         "sendResult" => %{
           "type" => "agent_card_send_result",
@@ -826,6 +829,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         "already_responded",
         "audience_unknown_participant",
         "card_limit_exceeded",
+        "limit_exceeded",
         "rate_limited",
         "episode_ended",
         "dependency_unavailable",

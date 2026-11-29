@@ -1032,6 +1032,7 @@
       "cardsPerEpisode": 64,
       "revisionsPerCard": 50,
       "responsesPerCard": 500,
+      "responsesPerCardSnapshot": 200,
       "sendsPerAgentPerWindow": 10,
       "responsesPerParticipantPerWindow": 10,
       "rateWindowMs": 10000,
@@ -1039,6 +1040,7 @@
       "blocksPerCard": { "min": 1, "max": 24 },
       "actionsPerCard": { "min": 0, "max": 3 },
       "privateMessagesPerSnapshot": 200,
+      "privateMessagesPerEpisode": 5000,
       "privateSendsPerParticipantPerWindow": 20
     },
     "card": {
@@ -1172,6 +1174,7 @@
     "serverFrames": {
       "snapshot": { "type": "agents_snapshot", "exactFields": ["type", "cards", "responses", "private_messages"] },
       "card": { "type": "agent_card", "exactFields": ["type", "card"] },
+      "revoked": { "type": "agent_card_revoked", "exactFields": ["type", "card_id"] },
       "response": { "type": "agent_card_response", "exactFields": ["type", "response"] },
       "sendResult": {
         "type": "agent_card_send_result",
@@ -1193,7 +1196,22 @@
         "outcomes": ["accepted", "rejected"]
       }
     },
-    "errorCodes": ["capability_denied", "invalid_payload", "card_revision_conflict", "card_not_found", "card_closed", "card_stale", "already_responded", "audience_unknown_participant", "card_limit_exceeded", "rate_limited", "episode_ended", "dependency_unavailable", "recipient_not_found"],
+    "errorCodes": [
+      "capability_denied",
+      "invalid_payload",
+      "card_revision_conflict",
+      "card_not_found",
+      "card_closed",
+      "card_stale",
+      "already_responded",
+      "audience_unknown_participant",
+      "card_limit_exceeded",
+      "limit_exceeded",
+      "rate_limited",
+      "episode_ended",
+      "dependency_unavailable",
+      "recipient_not_found"
+    ],
     "authorization": {
       "send": "participant identity_kind agent with sendChat",
       "visibility": "sender plus audience; null audience means everyone in the Episode",

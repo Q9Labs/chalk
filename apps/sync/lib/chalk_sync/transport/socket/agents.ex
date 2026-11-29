@@ -10,7 +10,8 @@ defmodule ChalkSync.Transport.Socket.Agents do
   def enter(%{agents: true, identity: identity} = state) do
     with :ok <- Fanout.subscribe(identity.episode, identity.participant_id),
          {:ok, snapshot} <- Repository.snapshot(identity) do
-      {:ok, state, [encode(state, snapshot)]}
+      {snapshot, revisions} = split_snapshot(snapshot)
+      {:ok, Map.put(state, :agents_card_revisions, revisions), [encode(state, snapshot)]}
     else
       _ -> {:error, state}
     end
@@ -44,6 +45,20 @@ defmodule ChalkSync.Transport.Socket.Agents do
   def info(:agents_frame, frame, state), do: frame(state, frame)
   def info(:agents_resync, generation, state), do: resync(state, generation)
 
+  def frame(%{agents: true} = state, %{"type" => "agent_card", "card" => card} = frame) do
+    revisions = Map.get(state, :agents_card_revisions, %{})
+    revision = card["revision"] || 0
+
+    if revision <= Map.get(revisions, card["card_id"], 0) do
+      {:ok, state}
+    else
+      push(
+        Map.put(state, :agents_card_revisions, Map.put(revisions, card["card_id"], revision)),
+        frame
+      )
+    end
+  end
+
   def frame(%{agents: true} = state, frame), do: push(state, frame)
   def frame(state, _frame), do: {:ok, state}
 
@@ -51,7 +66,8 @@ defmodule ChalkSync.Transport.Socket.Agents do
     case Repository.snapshot(identity) do
       {:ok, snapshot} ->
         _reply = Fanout.resync_done(identity.episode, self(), generation)
-        push(state, snapshot)
+        {snapshot, revisions} = split_snapshot(snapshot)
+        push(Map.put(state, :agents_card_revisions, revisions), snapshot)
 
       _ ->
         Lifecycle.stop(state, 1012, "agent cards recovery required", :delivery_failure)
@@ -62,6 +78,11 @@ defmodule ChalkSync.Transport.Socket.Agents do
 
   def leave(%{identity: identity}) when is_map(identity), do: Fanout.unsubscribe(identity.episode)
   def leave(_state), do: :ok
+
+  defp split_snapshot(snapshot) do
+    {revisions, frame} = Map.pop(snapshot, "_card_revisions", %{})
+    {frame, revisions}
+  end
 
   defp observe_result(state, operation, result) do
     attributes = %{operation: operation, outcome: result["outcome"]}

@@ -2,11 +2,11 @@ defmodule ChalkSync.AgentCards.Fanout do
   @moduledoc "Bounded node-local targeted agent-card fan-out."
   use GenServer
 
+  alias ChalkSync.AgentCards.Fanout.{Membership, Notification, Revocation}
   alias ChalkSync.AgentCards.Validation
   alias ChalkSync.Stateholder.EpisodeKey
 
-  @channel "chalk_agents"
-  def channel, do: @channel
+  def channel, do: Notification.channel()
 
   def start_link(options \\ []),
     do: GenServer.start_link(__MODULE__, options, name: Keyword.get(options, :name, __MODULE__))
@@ -23,34 +23,54 @@ defmodule ChalkSync.AgentCards.Fanout do
   def resync_done(server \\ __MODULE__, %EpisodeKey{} = episode, pid, generation),
     do: GenServer.call(server, {:resync_done, key(episode), pid, generation}, 1_000)
 
-  def publish_card(%EpisodeKey{} = episode, card),
-    do:
-      notify(episode, %{
-        "kind" => "card",
-        "card_id" => card["card_id"],
-        "revision" => card["revision"]
-      })
+  def notify_card(connection, %EpisodeKey{} = episode, card, previous) do
+    value = %{
+      "kind" => "card",
+      "card_id" => card["card_id"],
+      "revision" => card["revision"],
+      "had_previous" => is_tuple(previous),
+      "previous_audience" => if(is_tuple(previous), do: elem(previous, 1), else: nil)
+    }
 
-  def publish_private(%EpisodeKey{} = episode, message),
-    do: notify(episode, %{"kind" => "private", "message_id" => message["message_id"]})
-
-  def publish_response(%EpisodeKey{} = episode, response, _sender_participant_id) do
-    notify(episode, %{
-      "kind" => "response",
-      "card_id" => response["card_id"],
-      "revision" => response["revision"],
-      "responder_participant_id" => response["responder_participant_id"]
-    })
+    Notification.send(connection, episode, value)
   end
 
-  def deliver_card(server \\ __MODULE__, %EpisodeKey{} = episode, card),
-    do: GenServer.cast(server, {:deliver_card, key(episode), card})
+  def notify_private(connection, %EpisodeKey{} = episode, message),
+    do:
+      Notification.send(connection, episode, %{
+        "kind" => "private",
+        "message_id" => message["message_id"]
+      })
+
+  def notify_response(connection, %EpisodeKey{} = episode, response),
+    do:
+      Notification.send(connection, episode, %{
+        "kind" => "response",
+        "card_id" => response["card_id"],
+        "revision" => response["revision"],
+        "responder_participant_id" => response["responder_participant_id"]
+      })
+
+  def resync_all(server \\ __MODULE__), do: GenServer.cast(server, :resync_all)
+
+  def deliver_card(
+        server \\ __MODULE__,
+        %EpisodeKey{} = episode,
+        card,
+        previous_audience \\ nil,
+        active \\ :database
+      ),
+      do:
+        GenServer.cast(
+          server,
+          {:deliver_card, key(episode), episode, card, previous_audience, active}
+        )
 
   def deliver_private(server \\ __MODULE__, %EpisodeKey{} = episode, message),
-    do: GenServer.cast(server, {:deliver_private, key(episode), message})
+    do: GenServer.cast(server, {:deliver_private, key(episode), episode, message})
 
   def deliver_response(server \\ __MODULE__, %EpisodeKey{} = episode, response, sender),
-    do: GenServer.cast(server, {:deliver_response, key(episode), response, sender})
+    do: GenServer.cast(server, {:deliver_response, key(episode), episode, response, sender})
 
   @impl true
   def init(_options), do: {:ok, %{episodes: %{}, monitors: %{}}}
@@ -113,40 +133,82 @@ defmodule ChalkSync.AgentCards.Fanout do
   end
 
   @impl true
-  def handle_cast({:deliver_card, episode, card}, state) do
+  def handle_cast({:deliver_card, episode_key, episode, card, notification, active}, state) do
+    active =
+      if active == :unknown,
+        do: :unknown,
+        else:
+          Membership.active(
+            episode,
+            state.episodes |> Map.get(episode_key, %{}) |> Map.values()
+          )
+
     state =
-      update_subscribers(state, episode, fn pid, subscriber ->
-        if Validation.visible_to?(card, subscriber.participant_id),
-          do: deliver(pid, subscriber, %{"type" => "agent_card", "card" => card}),
-          else: subscriber
+      update_subscribers(state, episode_key, fn pid, subscriber ->
+        participant = subscriber.participant_id
+
+        cond do
+          active != :unknown and participant not in active ->
+            subscriber
+
+          Validation.visible_to?(card, participant) ->
+            deliver(pid, subscriber, %{"type" => "agent_card", "card" => card})
+
+          Revocation.previously_visible?(notification, card, participant) ->
+            deliver(pid, subscriber, %{
+              "type" => "agent_card_revoked",
+              "card_id" => card["card_id"]
+            })
+
+          true ->
+            subscriber
+        end
       end)
 
     {:noreply, state}
   end
 
-  def handle_cast({:deliver_private, episode, message}, state) do
+  def handle_cast(:resync_all, state) do
+    episodes =
+      Map.new(state.episodes, fn {episode, subscribers} ->
+        {episode,
+         Map.new(subscribers, fn {pid, subscriber} -> {pid, overflow(pid, subscriber)} end)}
+      end)
+
+    {:noreply, %{state | episodes: episodes}}
+  end
+
+  def handle_cast({:deliver_private, episode_key, episode, message}, state) do
     parties = [message["from_participant_id"], message["to_participant_id"]]
 
+    active =
+      Membership.active(episode, state.episodes |> Map.get(episode_key, %{}) |> Map.values())
+
     state =
-      update_subscribers(state, episode, fn pid, subscriber ->
-        if subscriber.participant_id in parties,
-          do:
-            deliver(pid, subscriber, %{"type" => "agent_private_message", "message" => message}),
-          else: subscriber
+      update_subscribers(state, episode_key, fn pid, subscriber ->
+        if subscriber.participant_id in parties and
+             (active == :unknown or subscriber.participant_id in active),
+           do:
+             deliver(pid, subscriber, %{"type" => "agent_private_message", "message" => message}),
+           else: subscriber
       end)
 
     {:noreply, state}
   end
 
-  def handle_cast({:deliver_response, episode, response, sender}, state) do
+  def handle_cast({:deliver_response, episode_key, episode, response, sender}, state) do
     responder = response["responder_participant_id"]
 
+    active =
+      Membership.active(episode, state.episodes |> Map.get(episode_key, %{}) |> Map.values())
+
     state =
-      update_subscribers(state, episode, fn pid, subscriber ->
-        if subscriber.participant_id in [sender, responder],
-          do:
-            deliver(pid, subscriber, %{"type" => "agent_card_response", "response" => response}),
-          else: subscriber
+      update_subscribers(state, episode_key, fn pid, subscriber ->
+        if subscriber.participant_id in [sender, responder] and
+             (active == :unknown or subscriber.participant_id in active),
+           do:
+             deliver(pid, subscriber, %{"type" => "agent_card_response", "response" => response}),
+           else: subscriber
       end)
 
     {:noreply, state}
@@ -229,31 +291,6 @@ defmodule ChalkSync.AgentCards.Fanout do
 
     if demonitor? and monitor, do: Process.demonitor(monitor, [:flush])
     %{state | episodes: episodes, monitors: monitors}
-  end
-
-  defp notify(episode, value) do
-    payload =
-      JSON.encode!(
-        Map.merge(value, %{
-          "tenant_id" => episode.tenant_id,
-          "space_id" => episode.space_id,
-          "episode_id" => episode.episode_id
-        })
-      )
-
-    case Postgrex.query(
-           ChalkSync.Database.connection(episode),
-           "select pg_notify($1,$2)",
-           [@channel, payload],
-           timeout: 1_000
-         ) do
-      {:ok, _} -> :ok
-      _ -> {:error, :dependency_unavailable}
-    end
-  rescue
-    _ -> {:error, :dependency_unavailable}
-  catch
-    :exit, _ -> {:error, :dependency_unavailable}
   end
 
   defp key(episode), do: {String.downcase(episode.tenant_id), String.downcase(episode.episode_id)}

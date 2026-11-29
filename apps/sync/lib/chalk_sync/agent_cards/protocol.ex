@@ -63,6 +63,9 @@ defmodule ChalkSync.AgentCards.Protocol do
   def valid_server_frame?(%{"type" => "agent_card", "card" => card} = frame),
     do: map_size(frame) in 2..5 and is_map(card)
 
+  def valid_server_frame?(%{"type" => "agent_card_revoked", "card_id" => card_id} = frame),
+    do: map_size(frame) in 2..5 and is_binary(card_id)
+
   def valid_server_frame?(%{"type" => "agent_card_response", "response" => response} = frame),
     do: map_size(frame) in 2..5 and is_map(response)
 

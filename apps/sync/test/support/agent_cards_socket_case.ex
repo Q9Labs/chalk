@@ -144,6 +144,13 @@ defmodule ChalkSync.AgentCards.SocketCase do
     end
   end
 
+  def recv_agent_type(client, type) do
+    case recv_agent_frame(client) do
+      {:json, %{"type" => ^type} = frame, client} -> {:json, frame, client}
+      {:json, _frame, client} -> recv_agent_type(client, type)
+    end
+  end
+
   def agent_snapshot(client) do
     case Client.recv(client) do
       {:json, %{"type" => "agents_snapshot"} = snapshot, client} -> {snapshot, client}

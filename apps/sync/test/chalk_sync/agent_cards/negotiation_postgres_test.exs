@@ -79,7 +79,9 @@ defmodule ChalkSync.AgentCards.NegotiationPostgresTest do
     send(self(), {:agents_frame, queued})
 
     state = %{agents: true, identity: first, observability: nil}
-    assert {:ok, ^state, [{:text, encoded}]} = SocketAgents.enter(state)
+    assert {:ok, entered, [{:text, encoded}]} = SocketAgents.enter(state)
+    assert Map.delete(entered, :agents_card_revisions) == state
+    assert entered.agents_card_revisions == %{}
     assert %{"type" => "agents_snapshot", "cards" => []} = JSON.decode!(encoded)
     assert_received {:agents_frame, ^queued}
     assert :ok = Fanout.unsubscribe(fixture.episode)
@@ -106,7 +108,9 @@ defmodule ChalkSync.AgentCards.NegotiationPostgresTest do
     assert :ok = Fanout.subscribe(fixture.episode, first.participant_id)
     state = %{agents: true, identity: first, observability: nil}
 
-    assert {:push, {:text, encoded}, ^state} = SocketAgents.resync(state, 0)
+    assert {:push, {:text, encoded}, resynced} = SocketAgents.resync(state, 0)
+    assert Map.delete(resynced, :agents_card_revisions) == state
+    assert resynced.agents_card_revisions == %{"card-1" => 1}
     snapshot = JSON.decode!(encoded)
     assert %{"type" => "agents_snapshot", "cards" => [%{"card_id" => "card-1"}]} = snapshot
     refute_received {:agents_resync, _generation}

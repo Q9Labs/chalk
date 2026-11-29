@@ -29,8 +29,8 @@ defmodule ChalkSync.AgentCards.FanoutTest do
       "audience" => nil
     }
 
-    Fanout.deliver_card(episode, card)
-    Fanout.deliver_card(episode, %{card | "revision" => 2})
+    Fanout.deliver_card(Fanout, episode, card, %{}, :unknown)
+    Fanout.deliver_card(Fanout, episode, %{card | "revision" => 2}, %{}, :unknown)
     _connected = Fanout.connected_participants(episode)
 
     {:messages, messages} = Process.info(blocked, :messages)

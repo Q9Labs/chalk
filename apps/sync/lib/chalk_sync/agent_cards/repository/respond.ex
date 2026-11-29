@@ -1,6 +1,7 @@
 defmodule ChalkSync.AgentCards.Repository.Respond do
   @moduledoc false
 
+  alias ChalkSync.AgentCards.Fanout
   alias ChalkSync.AgentCards.Repository.Shared
   alias ChalkSync.AgentCards.Validation
   alias ChalkSync.Stateholder.Identity
@@ -12,6 +13,7 @@ defmodule ChalkSync.AgentCards.Repository.Respond do
          {:ok, card, response_count} <- lock_card(connection, identity, input["card_id"]),
          :ok <- response_rules(card, identity, input),
          {:ok, response} <- insert_response(connection, identity, input, response_count) do
+      Fanout.notify_response(connection, identity.episode, response)
       %{response: response, sender_participant_id: card["sender_participant_id"]}
     else
       {:error, reason} -> Shared.rollback_error(connection, reason)
@@ -22,18 +24,27 @@ defmodule ChalkSync.AgentCards.Repository.Respond do
     rows =
       Postgrex.query!(
         connection,
-        "select payload, (select count(*) from sync_agent_card_responses r where r.tenant_id=c.tenant_id and r.episode_id=c.episode_id and r.card_id=c.card_id) from sync_agent_cards c where tenant_id=$1 and episode_id=$2 and card_id=$3 for update of c",
+        "select payload,c.sender_participant_id,(select count(*) from sync_agent_card_responses r where r.tenant_id=c.tenant_id and r.episode_id=c.episode_id and r.card_id=c.card_id) from sync_agent_cards c where tenant_id=$1 and episode_id=$2 and card_id=$3 for update of c",
         Shared.episode_params(identity) ++ [card_id]
       ).rows
 
     case rows do
-      [[payload, response_count]] -> {:ok, payload, response_count}
-      [] -> {:error, :card_not_found}
+      [[payload, sender, response_count]] ->
+        {:ok, Map.put(payload, "sender_participant_id", UUID.load!(sender)), response_count}
+
+      [] ->
+        {:error, :card_not_found}
     end
   end
 
   defp response_rules(card, identity, input) do
     cond do
+      not Validation.visible_to?(card, identity.participant_id) ->
+        {:error, :card_not_found}
+
+      not Validation.responder?(card, identity.participant_id) ->
+        {:error, :capability_denied}
+
       card["state"] != "open" ->
         {:error, :card_closed}
 
@@ -42,9 +53,6 @@ defmodule ChalkSync.AgentCards.Repository.Respond do
 
       input["revision"] > card["revision"] ->
         {:error, :invalid_payload}
-
-      not Validation.responder?(card, identity.participant_id) ->
-        {:error, :capability_denied}
 
       Validation.validate_response_values(card, input["action_id"], input["values"]) != :ok ->
         {:error, :invalid_payload}

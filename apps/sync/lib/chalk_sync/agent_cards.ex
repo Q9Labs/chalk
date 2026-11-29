@@ -13,8 +13,6 @@ defmodule ChalkSync.AgentCards do
       unsupported =
         result.addressed_participant_ids -- Fanout.connected_participants(identity.episode)
 
-      if result.outcome == :committed, do: Fanout.publish_card(identity.episode, result.card)
-
       {:ok,
        %{
          "type" => "agent_card_send_result",
@@ -31,8 +29,7 @@ defmodule ChalkSync.AgentCards do
   def respond(%Identity{} = identity, input) do
     with {:ok, response_input} <- Validation.validate_response_input(input),
          :ok <- RateLimit.admit_response(identity),
-         {:ok, result} <- Repository.respond(identity, response_input) do
-      Fanout.publish_response(identity.episode, result.response, result.sender_participant_id)
+         {:ok, _result} <- Repository.respond(identity, response_input) do
       {:ok, %{"type" => "agent_card_respond_result", "outcome" => "accepted"}}
     else
       {:error, reason} -> rejected(:respond, "agent_card_respond_result", input, reason)
@@ -43,9 +40,6 @@ defmodule ChalkSync.AgentCards do
     with :ok <- validate_private_input(input),
          :ok <- RateLimit.admit_private(identity),
          {:ok, result} <- Repository.send_private(identity, input) do
-      if result.outcome == :committed,
-        do: Fanout.publish_private(identity.episode, result.message)
-
       {:ok,
        %{
          "type" => "agent_private_send_result",

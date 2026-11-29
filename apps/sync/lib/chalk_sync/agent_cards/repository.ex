@@ -17,7 +17,9 @@ defmodule ChalkSync.AgentCards.Repository do
         params = episode_params(identity) ++ [UUID.dump!(identity.participant_id)]
 
         with {:ok, %{rows: cards}} <-
-               Postgrex.query(connection, snapshot_cards_sql(), params, timeout: 1_000),
+               Postgrex.query(connection, snapshot_cards_sql(), Enum.take(params, 2),
+                 timeout: 1_000
+               ),
              {:ok, %{rows: responses}} <-
                Postgrex.query(connection, snapshot_responses_sql(), params, timeout: 1_000),
              {:ok, %{rows: private_messages}} <-
@@ -25,7 +27,16 @@ defmodule ChalkSync.AgentCards.Repository do
           {:ok,
            %{
              "type" => "agents_snapshot",
-             "cards" => Enum.map(cards, fn [payload] -> payload end),
+             "cards" =>
+               Enum.flat_map(cards, fn [payload, _card_id, _revision, sender] ->
+                 if visible_card?(payload, UUID.load!(sender), identity.participant_id) do
+                   [Map.put(payload, "sender_participant_id", UUID.load!(sender))]
+                 else
+                   []
+                 end
+               end),
+             "_card_revisions" =>
+               Map.new(cards, fn [_payload, card_id, revision, _sender] -> {card_id, revision} end),
              "responses" => Enum.map(responses, fn [payload] -> payload end),
              "private_messages" => Enum.map(private_messages, &private_message_row/1)
            }}
@@ -45,9 +56,14 @@ defmodule ChalkSync.AgentCards.Repository do
         params = [UUID.dump!(episode.tenant_id), UUID.dump!(episode.episode_id), card_id]
 
         case Postgrex.query(Database.connection(episode), card_sql(), params, timeout: 1_000) do
-          {:ok, %{rows: [[payload]]}} -> {:ok, payload}
-          {:ok, %{rows: []}} -> {:error, :card_not_found}
-          _ -> {:retryable, :dependency_unavailable}
+          {:ok, %{rows: [[payload, sender]]}} ->
+            {:ok, Map.put(payload, "sender_participant_id", UUID.load!(sender))}
+
+          {:ok, %{rows: []}} ->
+            {:error, :card_not_found}
+
+          _ ->
+            {:retryable, :dependency_unavailable}
         end
       end,
       {:retryable, :dependency_unavailable}
@@ -140,11 +156,16 @@ defmodule ChalkSync.AgentCards.Repository do
   defp transaction_result({:error, _reason}), do: {:error, :dependency_unavailable}
 
   defp snapshot_cards_sql do
-    "select payload from sync_agent_cards where tenant_id=$1 and episode_id=$2 and (sender_participant_id=$3 or audience is null or $3 = any(audience)) order by updated_at, card_id"
+    "select payload,card_id,revision,sender_participant_id from sync_agent_cards where tenant_id=$1 and episode_id=$2 order by updated_at, card_id"
+  end
+
+  defp visible_card?(payload, sender, participant_id) do
+    sender == participant_id or is_nil(payload["audience"]) or
+      participant_id in (payload["audience"] || [])
   end
 
   defp snapshot_responses_sql do
-    "select jsonb_build_object('card_id',r.card_id,'revision',r.revision,'responder_participant_id',r.responder_participant_id,'action_id',r.action_id,'values',r.values,'created_at',to_char(r.created_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) from sync_agent_card_responses r join sync_agent_cards c on c.tenant_id=r.tenant_id and c.episode_id=r.episode_id and c.card_id=r.card_id where r.tenant_id=$1 and r.episode_id=$2 and r.revision=c.revision and (c.sender_participant_id=$3 or r.responder_participant_id=$3) and (c.sender_participant_id=$3 or c.audience is null or $3 = any(c.audience)) order by r.created_at, r.card_id"
+    "select jsonb_build_object('card_id',r.card_id,'revision',r.revision,'responder_participant_id',r.responder_participant_id,'action_id',r.action_id,'values',r.values,'created_at',to_char(r.created_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) from sync_agent_cards c cross join lateral (select * from sync_agent_card_responses recent where recent.tenant_id=c.tenant_id and recent.episode_id=c.episode_id and recent.card_id=c.card_id and recent.revision=c.revision order by recent.created_at desc, recent.responder_participant_id desc limit 200) r where c.tenant_id=$1 and c.episode_id=$2 and (c.sender_participant_id=$3 or r.responder_participant_id=$3) and (c.sender_participant_id=$3 or c.audience is null or $3 = any(c.audience)) order by r.created_at desc, r.card_id, r.responder_participant_id"
   end
 
   defp snapshot_private_sql do
@@ -168,7 +189,8 @@ defmodule ChalkSync.AgentCards.Repository do
   end
 
   defp card_sql,
-    do: "select payload from sync_agent_cards where tenant_id=$1 and episode_id=$2 and card_id=$3"
+    do:
+      "select payload,sender_participant_id from sync_agent_cards where tenant_id=$1 and episode_id=$2 and card_id=$3"
 
   defp response_sql do
     "select jsonb_build_object('card_id',r.card_id,'revision',r.revision,'responder_participant_id',r.responder_participant_id,'action_id',r.action_id,'values',r.values,'created_at',to_char(r.created_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')), c.sender_participant_id from sync_agent_card_responses r join sync_agent_cards c on c.tenant_id=r.tenant_id and c.episode_id=r.episode_id and c.card_id=r.card_id where r.tenant_id=$1 and r.episode_id=$2 and r.card_id=$3 and r.revision=$4 and r.responder_participant_id=$5"
