@@ -102,6 +102,7 @@
         "apps/api/internal/adapters/postgres/transcription_request_steps.go",
         "apps/api/internal/adapters/postgres/recording_lifecycle_delete_guard.go",
         "apps/api/internal/adapters/postgres/recording_delete.go",
+        "apps/api/internal/adapters/postgres/recording_delete_webhooks.go",
         "apps/api/internal/adapters/postgres/transcription_request_tx.go",
         "apps/api/internal/adapters/postgres/transcription_finalizer.go",
         "apps/api/internal/capturesignaling/**",
