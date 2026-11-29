@@ -694,6 +694,71 @@ func (q *Queries) MarkRecordingTranscriptionSourceDeleted(ctx context.Context, a
 	return err
 }
 
+const queueRecordingDeleteCleanupJob = `-- name: QueueRecordingDeleteCleanupJob :one
+insert into transcription_cleanup_jobs (
+    id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
+) values (
+    $1, $2, $3,
+    null, $4, 'recording_delete', $5
+)
+on conflict (recording_id, object_key) do update set
+    transcript_id = null,
+    object_kind = 'recording_delete',
+    due_at = excluded.due_at,
+    state = 'pending',
+    attempt_count = 0,
+    lease_token_hash = null,
+    lease_owner = null,
+    lease_expires_at = null,
+    error_code = null,
+    error_detail = null,
+    verified_at = null,
+    provider_copy_status = 'not_applicable',
+    updated_at = now()
+returning id, tenant_id, transcript_id, object_key, object_kind, due_at, state, attempt_count, attempt_limit, lease_token_hash, lease_owner, lease_expires_at, error_code, error_detail, verified_at, provider_copy_status, updated_at, created_at, recording_id
+`
+
+type QueueRecordingDeleteCleanupJobParams struct {
+	ID          pgtype.UUID        `json:"id"`
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	RecordingID pgtype.UUID        `json:"recording_id"`
+	ObjectKey   string             `json:"object_key"`
+	DueAt       pgtype.Timestamptz `json:"due_at"`
+}
+
+func (q *Queries) QueueRecordingDeleteCleanupJob(ctx context.Context, arg QueueRecordingDeleteCleanupJobParams) (TranscriptionCleanupJob, error) {
+	row := q.db.QueryRow(ctx, queueRecordingDeleteCleanupJob,
+		arg.ID,
+		arg.TenantID,
+		arg.RecordingID,
+		arg.ObjectKey,
+		arg.DueAt,
+	)
+	var i TranscriptionCleanupJob
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.TranscriptID,
+		&i.ObjectKey,
+		&i.ObjectKind,
+		&i.DueAt,
+		&i.State,
+		&i.AttemptCount,
+		&i.AttemptLimit,
+		&i.LeaseTokenHash,
+		&i.LeaseOwner,
+		&i.LeaseExpiresAt,
+		&i.ErrorCode,
+		&i.ErrorDetail,
+		&i.VerifiedAt,
+		&i.ProviderCopyStatus,
+		&i.UpdatedAt,
+		&i.CreatedAt,
+		&i.RecordingID,
+	)
+	return i, err
+}
+
 const tombstoneRecordingTranscripts = `-- name: TombstoneRecordingTranscripts :many
 update transcriptions
 set status = 'deleted',

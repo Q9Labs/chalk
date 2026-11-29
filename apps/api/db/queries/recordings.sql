@@ -313,6 +313,30 @@ from (
       and objects.artifact_kind in ('transcription_chunk', 'transcription_finalize')
 ) deadlines;
 
+
+-- name: QueueRecordingDeleteCleanupJob :one
+insert into transcription_cleanup_jobs (
+    id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
+) values (
+    sqlc.arg(id), sqlc.arg(tenant_id), sqlc.arg(recording_id),
+    null, sqlc.arg(object_key), 'recording_delete', sqlc.arg(due_at)
+)
+on conflict (recording_id, object_key) do update set
+    transcript_id = null,
+    object_kind = 'recording_delete',
+    due_at = excluded.due_at,
+    state = 'pending',
+    attempt_count = 0,
+    lease_token_hash = null,
+    lease_owner = null,
+    lease_expires_at = null,
+    error_code = null,
+    error_detail = null,
+    verified_at = null,
+    provider_copy_status = 'not_applicable',
+    updated_at = now()
+returning *;
+
 -- name: ClaimRecordingTranscriptionCleanupJob :one
 with expired_terminal as (
     update transcription_cleanup_jobs

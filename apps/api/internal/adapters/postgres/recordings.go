@@ -166,7 +166,7 @@ func (r RecordingRepository) Delete(ctx context.Context, input recordings.Delete
 			if err != nil {
 				return err
 			}
-			if _, err := q.CreateTranscriptionCleanupJob(ctx, sqlc.CreateTranscriptionCleanupJobParams{ID: uuid(id), TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), ObjectKey: key, ObjectKind: "recording_delete", DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true}}); err != nil {
+			if _, err := q.QueueRecordingDeleteCleanupJob(ctx, sqlc.QueueRecordingDeleteCleanupJobParams{ID: uuid(id), TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), ObjectKey: key, DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true}}); err != nil {
 				return fmt.Errorf("queue recording delete object: %w", err)
 			}
 		}
