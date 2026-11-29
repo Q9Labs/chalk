@@ -79,8 +79,7 @@ it("omits the ICE candidate pool when the Node WebRTC implementation does not su
 
 it("keeps the default browser candidate pool unless support is declared false", () => {
   const webrtc = new FakeNodeWebRTC();
-  webrtc.supportsCandidatePool = true;
-  createNodeMedia(webrtc);
+  createNodeMedia(webrtc, { supportsCandidatePool: undefined });
   expect(webrtc.configurations[0]).toMatchObject({ iceCandidatePoolSize: 1 });
 });
 
