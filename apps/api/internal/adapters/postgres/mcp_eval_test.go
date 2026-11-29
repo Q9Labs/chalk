@@ -110,7 +110,7 @@ func TestMCPEvalHost(t *testing.T) {
 		Tenants:     tenantService, Memberships: memberships.NewService(NewMembershipRepository(q, pool)),
 		Spaces: spaceService, Episodes: episodes.NewService(episodeRepo), PublicInvites: inviteRuntime,
 		RecordingPreparations: recordingpreparation.NewService(NewRecordingPreparationRepository(pool), spaceService),
-		Recordings:            recordings.NewService(NewRecordingRepository(q)),
+		Recordings:            recordings.NewService(NewRecordingRepositoryWithPool(q, pool)),
 		RecordingExports:      recordingpipeline.NewService(NewRecordingPipelineRepositoryWithPool(pool)),
 		TranscriptArtifacts:   transcripts.NewService(transcriptRepo),
 		RecordingObjects:      evalObjects{pool: pool}, TranscriptTextMetadata: NewTranscriptTextRepository(q),
