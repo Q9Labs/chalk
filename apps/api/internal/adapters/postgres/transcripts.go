@@ -189,6 +189,19 @@ func (r TranscriptRepository) Request(ctx context.Context, input transcripts.Req
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := sqlc.New(tx)
+	if err := q.LockRecordingLifecycleAdmission(ctx, input.RecordingID.String()); err != nil {
+		return transcripts.Transcript{}, transcripts.Job{}, fmt.Errorf("lock recording transcription lifecycle: %w", err)
+	}
+	recording, err := q.LockTenantRecordingForLifecycle(ctx, sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrRecordingNotFound
+	}
+	if err != nil {
+		return transcripts.Transcript{}, transcripts.Job{}, fmt.Errorf("lock recording for transcription request: %w", err)
+	}
+	if recording.Status == "deleted" {
+		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrRecordingNotFound
+	}
 	if existing, getErr := q.GetArtifactJobByIdempotency(ctx, sqlc.GetArtifactJobByIdempotencyParams{TenantID: uuid(input.TenantID), IdempotencyKey: firstKey}); getErr == nil {
 		transcript, transcriptErr := q.GetTenantTranscription(ctx, sqlc.GetTenantTranscriptionParams{TenantID: uuid(input.TenantID), ID: existing.TranscriptID})
 		if transcriptErr != nil {

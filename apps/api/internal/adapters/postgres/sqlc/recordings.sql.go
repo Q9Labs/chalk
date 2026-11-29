@@ -176,6 +176,10 @@ with keys as (
     select object_key, true
     from recording_presentation_assets objects
     where objects.tenant_id = $1 and objects.recording_id = $2
+    union all
+    select object_key, true
+    from transcription_cleanup_jobs objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
 )
 select object_key, bool_and(shared) as shared
 from keys
@@ -415,6 +419,34 @@ func (q *Queries) ListTenantSpaceRecordings(ctx context.Context, arg ListTenantS
 	return items, nil
 }
 
+const lockRecordingForLifecycle = `-- name: LockRecordingForLifecycle :one
+select id, status
+from recordings
+where id = $1
+for update
+`
+
+type LockRecordingForLifecycleRow struct {
+	ID     pgtype.UUID `json:"id"`
+	Status string      `json:"status"`
+}
+
+func (q *Queries) LockRecordingForLifecycle(ctx context.Context, id pgtype.UUID) (LockRecordingForLifecycleRow, error) {
+	row := q.db.QueryRow(ctx, lockRecordingForLifecycle, id)
+	var i LockRecordingForLifecycleRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
+const lockRecordingLifecycleAdmission = `-- name: LockRecordingLifecycleAdmission :exec
+select pg_advisory_xact_lock(hashtextextended('recording-lifecycle:' || $1::text, 0))
+`
+
+func (q *Queries) LockRecordingLifecycleAdmission(ctx context.Context, recordingID string) error {
+	_, err := q.db.Exec(ctx, lockRecordingLifecycleAdmission, recordingID)
+	return err
+}
+
 const lockRecordingPipelineForDelete = `-- name: LockRecordingPipelineForDelete :one
 select recording_id, tenant_id, reservation_id, capture_epoch, state, stop_operation_id, stop_requested_at, capture_completed_at, committed_at, capture_media_bundle_count, capture_gap_bundle_count, capture_track_count, capture_packet_count, capture_completeness, failure_webhook_enqueued, updated_at, created_at, capture_ready_at
 from recording_pipelines
@@ -454,43 +486,28 @@ func (q *Queries) LockRecordingPipelineForDelete(ctx context.Context, arg LockRe
 	return i, err
 }
 
-const lockTenantRecordingForDelete = `-- name: LockTenantRecordingForDelete :one
-select id, tenant_id, space_id, episode_id, status, storage_provider, storage_key, storage_content_type, storage_size, storage_checksum, duration_millis, completed_at, metadata, failure_code, failed_at, deleted_at, deleted_by, updated_at, created_at
+const lockTenantRecordingForLifecycle = `-- name: LockTenantRecordingForLifecycle :one
+select id, status
 from recordings
 where tenant_id = $1
   and id = $2
 for update
 `
 
-type LockTenantRecordingForDeleteParams struct {
+type LockTenantRecordingForLifecycleParams struct {
 	TenantID pgtype.UUID `json:"tenant_id"`
 	ID       pgtype.UUID `json:"id"`
 }
 
-func (q *Queries) LockTenantRecordingForDelete(ctx context.Context, arg LockTenantRecordingForDeleteParams) (Recording, error) {
-	row := q.db.QueryRow(ctx, lockTenantRecordingForDelete, arg.TenantID, arg.ID)
-	var i Recording
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.SpaceID,
-		&i.EpisodeID,
-		&i.Status,
-		&i.StorageProvider,
-		&i.StorageKey,
-		&i.StorageContentType,
-		&i.StorageSize,
-		&i.StorageChecksum,
-		&i.DurationMillis,
-		&i.CompletedAt,
-		&i.Metadata,
-		&i.FailureCode,
-		&i.FailedAt,
-		&i.DeletedAt,
-		&i.DeletedBy,
-		&i.UpdatedAt,
-		&i.CreatedAt,
-	)
+type LockTenantRecordingForLifecycleRow struct {
+	ID     pgtype.UUID `json:"id"`
+	Status string      `json:"status"`
+}
+
+func (q *Queries) LockTenantRecordingForLifecycle(ctx context.Context, arg LockTenantRecordingForLifecycleParams) (LockTenantRecordingForLifecycleRow, error) {
+	row := q.db.QueryRow(ctx, lockTenantRecordingForLifecycle, arg.TenantID, arg.ID)
+	var i LockTenantRecordingForLifecycleRow
+	err := row.Scan(&i.ID, &i.Status)
 	return i, err
 }
 

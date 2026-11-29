@@ -424,7 +424,9 @@ type Querier interface {
 	// while the switch is on. Each registration is locked in its own CTE, since FOR SHARE cannot
 	// apply to a UNION.
 	LockRecordingFleetWorkerClaim(ctx context.Context, arg LockRecordingFleetWorkerClaimParams) (bool, error)
+	LockRecordingForLifecycle(ctx context.Context, id pgtype.UUID) (LockRecordingForLifecycleRow, error)
 	LockRecordingJobClaimRequest(ctx context.Context, claimRequestID string) error
+	LockRecordingLifecycleAdmission(ctx context.Context, recordingID string) error
 	LockRecordingPipelineForDelete(ctx context.Context, arg LockRecordingPipelineForDeleteParams) (RecordingPipeline, error)
 	LockRecordingRenderCommitAuthority(ctx context.Context, arg LockRecordingRenderCommitAuthorityParams) (LockRecordingRenderCommitAuthorityRow, error)
 	LockRecordingTranscriptionPreparationAuthority(ctx context.Context, arg LockRecordingTranscriptionPreparationAuthorityParams) (LockRecordingTranscriptionPreparationAuthorityRow, error)
@@ -455,7 +457,7 @@ type Querier interface {
 	LockTenantHandoverUserEmail(ctx context.Context, email string) error
 	LockTenantMediaLimits(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
 	LockTenantMediaPolicyForEpisode(ctx context.Context, id pgtype.UUID) (LockTenantMediaPolicyForEpisodeRow, error)
-	LockTenantRecordingForDelete(ctx context.Context, arg LockTenantRecordingForDeleteParams) (Recording, error)
+	LockTenantRecordingForLifecycle(ctx context.Context, arg LockTenantRecordingForLifecycleParams) (LockTenantRecordingForLifecycleRow, error)
 	// Serialize admission and policy changes without blocking the previous API's
 	// arrival-first INSERT, which needs a foreign-key KEY SHARE lock on this Space.
 	LockTenantSpaceForAdmission(ctx context.Context, arg LockTenantSpaceForAdmissionParams) (Space, error)
@@ -566,9 +568,9 @@ type Querier interface {
 	// The participant row implies a live tenant (participants.tenant_id references tenants). The key
 	// share lock keeps the row from being deleted until the admission commits.
 	TelemetryParticipantLive(ctx context.Context, arg TelemetryParticipantLiveParams) ([]pgtype.UUID, error)
+	TerminalizePresentingRenderJobs(ctx context.Context) error
 	TombstoneRecordingTranscripts(ctx context.Context, arg TombstoneRecordingTranscriptsParams) ([]Transcription, error)
 	TombstoneTenantRecording(ctx context.Context, arg TombstoneTenantRecordingParams) (Recording, error)
-	TerminalizePresentingRenderJobs(ctx context.Context) error
 	TouchActiveAPIKeyLastUsed(ctx context.Context, arg TouchActiveAPIKeyLastUsedParams) error
 	TouchMCPOAuthGrant(ctx context.Context, arg TouchMCPOAuthGrantParams) error
 	TransferTenantHandoverOwnership(ctx context.Context, arg TransferTenantHandoverOwnershipParams) (pgtype.UUID, error)

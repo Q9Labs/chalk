@@ -31,6 +31,7 @@ insert into transcriptions (
 from recordings
 where recordings.tenant_id = sqlc.arg(tenant_id)
   and recordings.id = sqlc.arg(recording_id)
+  and recordings.status <> 'deleted'
 on conflict (recording_id) do nothing
 returning *;
 
@@ -48,16 +49,17 @@ insert into transcriptions (
 from recordings
 where recordings.tenant_id = sqlc.arg(tenant_id)
   and recordings.id = sqlc.arg(recording_id)
+  and recordings.status <> 'deleted'
 on conflict (recording_id) do nothing
 returning *;
 
 -- name: GetTenantTranscription :one
 select * from transcriptions
-where tenant_id = sqlc.arg(tenant_id) and id = sqlc.arg(id);
+where tenant_id = sqlc.arg(tenant_id) and id = sqlc.arg(id) and status <> 'deleted';
 
 -- name: GetTenantTranscriptionByRecording :one
 select * from transcriptions
-where tenant_id = sqlc.arg(tenant_id) and recording_id = sqlc.arg(recording_id);
+where tenant_id = sqlc.arg(tenant_id) and recording_id = sqlc.arg(recording_id) and status <> 'deleted';
 
 -- name: GetRecordingTranscriptionMode :one
 select case
@@ -69,7 +71,8 @@ from recordings
 join episodes on episodes.tenant_id = recordings.tenant_id
     and episodes.id = recordings.episode_id
 where recordings.tenant_id = sqlc.arg(tenant_id)
-  and recordings.id = sqlc.arg(recording_id);
+  and recordings.id = sqlc.arg(recording_id)
+  and recordings.status <> 'deleted';
 
 -- name: LockTenantTranscriptionForUpdate :one
 select * from transcriptions
@@ -93,6 +96,7 @@ returning *;
 -- name: ListTenantTranscriptions :many
 select * from transcriptions
 where tenant_id = sqlc.arg(tenant_id)
+  and status <> 'deleted'
   and (sqlc.narg(recording_id)::uuid is null or recording_id = sqlc.narg(recording_id)::uuid)
   and (not sqlc.arg(cursor_set)::boolean or (created_at, id) < (sqlc.arg(cursor_created_at)::timestamptz, sqlc.arg(cursor_id)::uuid))
 order by created_at desc, id desc

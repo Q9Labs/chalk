@@ -96,8 +96,11 @@ func (r RecordingRepository) Delete(ctx context.Context, input recordings.Delete
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := sqlc.New(tx)
-	params := sqlc.LockTenantRecordingForDeleteParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID)}
-	row, err := q.LockTenantRecordingForDelete(ctx, params)
+	if err := q.LockRecordingLifecycleAdmission(ctx, input.RecordingID.String()); err != nil {
+		return fmt.Errorf("lock recording lifecycle for delete: %w", err)
+	}
+	params := sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID)}
+	row, err := q.LockTenantRecordingForLifecycle(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return recordings.ErrRecordingNotFound
 	}

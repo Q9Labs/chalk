@@ -283,6 +283,9 @@ with claimant as (
     from recording_jobs
     join recording_pipelines on recording_pipelines.recording_id = recording_jobs.recording_id
     join recording_reservations on recording_reservations.id = recording_pipelines.reservation_id
+    join recordings on recordings.id = recording_jobs.recording_id
+        and recordings.tenant_id = recording_jobs.tenant_id
+        and recordings.status <> 'deleted'
     join episodes on episodes.id = recording_jobs.episode_id
     left join recording_completion_recoveries recovery
       on recovery.job_id = recording_jobs.id
@@ -654,6 +657,7 @@ with selected as (
     left join recording_jobs capture on capture.recording_id = recordings.id and capture.kind = 'capture'
     where recordings.id = any(sqlc.arg(recording_ids)::uuid[])
       and recordings.tenant_id = sqlc.arg(tenant_id)
+      and recordings.status <> 'deleted'
 ), export_job as (
     select jobs.recording_id, jobs.id, jobs.state, jobs.error_code
     from recording_jobs jobs

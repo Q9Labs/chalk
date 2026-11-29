@@ -108,11 +108,20 @@ where
 order by created_at desc, id desc
 limit sqlc.arg(page_size)::integer;
 
--- name: LockTenantRecordingForDelete :one
-select *
+-- name: LockRecordingLifecycleAdmission :exec
+select pg_advisory_xact_lock(hashtextextended('recording-lifecycle:' || sqlc.arg(recording_id)::text, 0));
+
+-- name: LockTenantRecordingForLifecycle :one
+select id, status
 from recordings
 where tenant_id = sqlc.arg(tenant_id)
   and id = sqlc.arg(id)
+for update;
+
+-- name: LockRecordingForLifecycle :one
+select id, status
+from recordings
+where id = sqlc.arg(id)
 for update;
 
 -- name: LockRecordingPipelineForDelete :one
@@ -200,6 +209,10 @@ with keys as (
     union all
     select object_key, true
     from recording_presentation_assets objects
+    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
+    union all
+    select object_key, true
+    from transcription_cleanup_jobs objects
     where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
 )
 select object_key, bool_and(shared) as shared

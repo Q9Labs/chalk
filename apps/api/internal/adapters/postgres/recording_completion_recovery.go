@@ -33,6 +33,16 @@ func (r RecordingPipelineRepository) RequestCompletionRecovery(ctx context.Conte
 	}
 	err := r.transaction(ctx, func(tx pgx.Tx, _ recordingPipelineQuerier) error {
 		queries := sqlc.New(tx)
+		if err := queries.LockRecordingLifecycleAdmission(ctx, input.RecordingID.String()); err != nil {
+			return err
+		}
+		recording, err := queries.LockTenantRecordingForLifecycle(ctx, sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID)})
+		if err != nil {
+			return err
+		}
+		if recording.Status == "deleted" {
+			return recordingpipeline.ErrCompletionRecoveryUnavailable
+		}
 		// A separate locking statement ensures duplicate requests see the committed
 		// grant, including requests that were blocked on the first transaction.
 		if _, err := queries.LockRecordingCompletionRecovery(ctx, sqlc.LockRecordingCompletionRecoveryParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)}); err != nil {

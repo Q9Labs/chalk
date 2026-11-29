@@ -35,7 +35,8 @@ join tenants on tenants.id = recordings.tenant_id and tenants.recording_render_m
 join episodes on episodes.id = recordings.episode_id
 join recording_pipelines pipelines on pipelines.recording_id = recordings.id
 join recording_jobs capture on capture.recording_id = recordings.id and capture.kind = 'capture' and capture.state = 'succeeded'
-where pipelines.capture_completed_at is not null and pipelines.state <> 'deleted'
+where recordings.status <> 'deleted'
+  and pipelines.capture_completed_at is not null and pipelines.state <> 'deleted'
     and ($1::uuid is null or recordings.id > $1)
 order by recordings.id
 limit $2

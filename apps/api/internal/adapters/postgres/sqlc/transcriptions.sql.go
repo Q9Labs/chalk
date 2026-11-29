@@ -95,6 +95,7 @@ insert into transcriptions (
 from recordings
 where recordings.tenant_id = $12
   and recordings.id = $13
+  and recordings.status <> 'deleted'
 on conflict (recording_id) do nothing
 returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
 `
@@ -176,6 +177,7 @@ insert into transcriptions (
 from recordings
 where recordings.tenant_id = $12
   and recordings.id = $13
+  and recordings.status <> 'deleted'
 on conflict (recording_id) do nothing
 returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
 `
@@ -715,6 +717,7 @@ join episodes on episodes.tenant_id = recordings.tenant_id
     and episodes.id = recordings.episode_id
 where recordings.tenant_id = $1
   and recordings.id = $2
+  and recordings.status <> 'deleted'
 `
 
 type GetRecordingTranscriptionModeParams struct {
@@ -731,7 +734,7 @@ func (q *Queries) GetRecordingTranscriptionMode(ctx context.Context, arg GetReco
 
 const getTenantTranscription = `-- name: GetTenantTranscription :one
 select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
-where tenant_id = $1 and id = $2
+where tenant_id = $1 and id = $2 and status <> 'deleted'
 `
 
 type GetTenantTranscriptionParams struct {
@@ -774,7 +777,7 @@ func (q *Queries) GetTenantTranscription(ctx context.Context, arg GetTenantTrans
 
 const getTenantTranscriptionByRecording = `-- name: GetTenantTranscriptionByRecording :one
 select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
-where tenant_id = $1 and recording_id = $2
+where tenant_id = $1 and recording_id = $2 and status <> 'deleted'
 `
 
 type GetTenantTranscriptionByRecordingParams struct {
@@ -880,6 +883,7 @@ func (q *Queries) GetTranscriptChunkResult(ctx context.Context, arg GetTranscrip
 const listTenantTranscriptions = `-- name: ListTenantTranscriptions :many
 select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
 where tenant_id = $1
+  and status <> 'deleted'
   and ($2::uuid is null or recording_id = $2::uuid)
   and (not $3::boolean or (created_at, id) < ($4::timestamptz, $5::uuid))
 order by created_at desc, id desc
