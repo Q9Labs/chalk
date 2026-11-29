@@ -41,13 +41,15 @@ defmodule ChalkSync.SyncPostgres.Rows do
     )
 
     Enum.each(participants, fn participant ->
+      identity_id = participant_identity(connection, episode, participant)
+
       Postgrex.query!(
         connection,
         """
         insert into participants (
           id, name, description, capabilities, tenant_id, space_id, episode_id,
-          generation, status, joined_at, role
-        ) values ($1, $2, $3, $4, $5, $6, $7, $8, 'active', now(), $9)
+          generation, status, joined_at, role, identity_id
+        ) values ($1, $2, $3, $4, $5, $6, $7, $8, 'active', now(), $9, $10)
         """,
         [
           uuid(participant.id),
@@ -58,10 +60,35 @@ defmodule ChalkSync.SyncPostgres.Rows do
           uuid(episode.space_id),
           uuid(episode.episode_id),
           participant.generation,
-          participant.role
+          participant.role,
+          identity_id
         ]
       )
     end)
+  end
+
+  defp participant_identity(connection, episode, participant) do
+    case Map.get(participant, :identity_kind) do
+      nil ->
+        nil
+
+      kind ->
+        identity_id = UUID.generate()
+
+        Postgrex.query!(
+          connection,
+          "insert into identities (id, tenant_id, kind, external_id, display_name) values ($1,$2,$3,$4,$5)",
+          [
+            uuid(identity_id),
+            uuid(episode.tenant_id),
+            kind,
+            "sync-test-#{identity_id}",
+            participant.display_name
+          ]
+        )
+
+        uuid(identity_id)
+    end
   end
 
   def insert_control(connection, episode, policy) do

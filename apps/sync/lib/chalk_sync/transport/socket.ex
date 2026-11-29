@@ -13,17 +13,18 @@ defmodule ChalkSync.Transport.SocketV1 do
   alias ChalkSync.Stateholder
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
   alias ChalkSync.Transport.DirectLimits
-  alias ChalkSync.Transport.Socket.Acknowledgements
-  alias ChalkSync.Transport.Socket.Annotation
-  alias ChalkSync.Transport.Socket.Collaboration
-  alias ChalkSync.Transport.Socket.Commands
-  alias ChalkSync.Transport.Socket.Frames
-  alias ChalkSync.Transport.Socket.Hello
-  alias ChalkSync.Transport.Socket.Lifecycle
-  alias ChalkSync.Transport.Socket.LiveRequests
-  alias ChalkSync.Transport.Socket.Outbound
-  alias ChalkSync.Transport.Socket.Presenting
-  alias ChalkSync.Transport.Socket.State
+  alias ChalkSync.Transport.Socket.{Acknowledgements, Agents, Annotation, Collaboration, Commands}
+
+  alias ChalkSync.Transport.Socket.{
+    Frames,
+    Hello,
+    Lifecycle,
+    LiveRequests,
+    Outbound,
+    Presenting,
+    State
+  }
+
   alias ChalkSync.Transport.SocketClose
   alias ChalkSync.Transport.SocketContext
 
@@ -163,6 +164,10 @@ defmodule ChalkSync.Transport.SocketV1 do
   def handle_info(:annotation_tick, state), do: Annotation.tick(state)
   def handle_info(:annotation_changed, state), do: Annotation.changed(state)
   def handle_info(:annotation_presence_ready, state), do: Annotation.drain_presence(state)
+
+  def handle_info({tag, payload}, state) when tag in [:agents_frame, :agents_resync],
+    do: Agents.info(tag, payload, state)
+
   def handle_info(:presenting_tick, state), do: Presenting.tick(state)
 
   def handle_info(:presenting_changed, state),
@@ -211,6 +216,7 @@ defmodule ChalkSync.Transport.SocketV1 do
     Lifecycle.cancel_timer(state.terminal_ack_timer)
     if state.screen_annotation, do: AnnotationPresence.leave()
     Presenting.leave(state)
+    Agents.leave(state)
     Collaboration.unsubscribe_collaboration(state)
     CollaborationQueue.close(state.collaboration_queue)
     if is_pid(state.coordinator), do: Coordinator.unsubscribe(state.coordinator, self())
@@ -287,15 +293,9 @@ defmodule ChalkSync.Transport.SocketV1 do
   defp handle_frame({:presenting, frame}, state),
     do: Presenting.handle(frame, state)
 
-  defp handle_frame(:ping, %{phase: :live} = state) do
-    state = %{state | last_heartbeat_at_ms: System.monotonic_time(:millisecond)}
+  defp handle_frame({kind, request_id, input}, state)
+       when kind in [:agent_card_send, :agent_card_respond, :agent_private_send],
+       do: Agents.handle({kind, request_id, input}, state)
 
-    # The pong leaves before the Postgres renewal so the client-measured ping is not
-    # inflated by a database round trip. The renewal runs from the mailbox next.
-    send(self(), :renew_presence)
-    {:push, {:text, Frames.encode_with_context(state, ProtocolV1.pong())}, state}
-  end
-
-  defp handle_frame(:ping, state),
-    do: {:push, {:text, Frames.encode_with_context(state, ProtocolV1.pong())}, state}
+  defp handle_frame(:ping, state), do: Lifecycle.ping(state, ProtocolV1.pong())
 end

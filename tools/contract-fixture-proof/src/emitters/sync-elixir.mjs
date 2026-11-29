@@ -37,6 +37,7 @@ function renderElixir(contract) {
     externalIntents: contract.externalIntents,
     limits,
     collaboration: contract.collaboration,
+    agents: contract.agents,
     continuity: contract.continuity,
     idempotency: contract.idempotency,
     closeCodes: contract.closeCodes,

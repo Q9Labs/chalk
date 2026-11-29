@@ -1078,6 +1078,21 @@
       ]
     },
     {
+      "name": "agents",
+      "summary": "Lets an Agent participant show versioned declarative cards in an Episode, receive targeted responses, and exchange private messages with a person through Sync.",
+      "paths": [
+        "apps/api/db/migrations/20261129100000_sync_agent_cards.sql",
+        "apps/sync/lib/chalk_sync/agent_cards",
+        "apps/sync/lib/chalk_sync/agent_cards.ex",
+        "apps/sync/lib/chalk_sync/transport/socket/agents.ex",
+        "apps/sync/test/support/agent_cards_socket_case.ex",
+        "apps/sync/test/chalk_sync/agent_cards",
+        "apps/sync/test/chalk_sync/retention",
+        "contract/schema/sync-v1.json",
+        "sdks/typescript/client/src/generated/sync.ts"
+      ]
+    },
+    {
       "name": "agent-participant",
       "summary": "Lets an AI agent join an Episode as an ordinary participant from a Node process.",
       "paths": ["sdks/typescript/client/docs/node.md", "sdks/typescript/client/src/node", "sdks/typescript/client/src/node.ts", "sdks/typescript/client/src/space-client/agent-activity.ts"]

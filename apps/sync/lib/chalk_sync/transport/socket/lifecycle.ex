@@ -5,6 +5,7 @@ defmodule ChalkSync.Transport.Socket.Lifecycle do
 
   alias ChalkSync.Observability
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
+  alias ChalkSync.Transport.Socket.Frames
 
   @entry_timeout_ms 120_000
   @heartbeat_interval_ms 20_000
@@ -17,6 +18,17 @@ defmodule ChalkSync.Transport.Socket.Lifecycle do
       heartbeat_gap_ms: if(state.last_heartbeat_at_ms, do: now - state.last_heartbeat_at_ms)
     }
   end
+
+  def ping(%{phase: :live} = state, pong) do
+    state = %{state | last_heartbeat_at_ms: System.monotonic_time(:millisecond)}
+
+    # The pong leaves before the Postgres renewal so the client-measured ping is not
+    # inflated by a database round trip. The renewal runs from the mailbox next.
+    send(self(), :renew_presence)
+    {:push, {:text, Frames.encode_with_context(state, pong)}, state}
+  end
+
+  def ping(state, pong), do: {:push, {:text, Frames.encode_with_context(state, pong)}, state}
 
   def stop(state, close_code, message, reason) do
     {:stop, :normal, {close_code, message},
