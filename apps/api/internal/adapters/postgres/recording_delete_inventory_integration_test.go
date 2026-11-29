@@ -231,6 +231,13 @@ func TestRecordingDeleteWithoutObjectsPublishesInTombstoneTransaction(t *testing
 	if events != 1 || deliveries != 1 {
 		t.Fatalf("recording.deleted events/deliveries after first delete = %d/%d, want exactly one", events, deliveries)
 	}
+	var sameCommit bool
+	if err := tx.QueryRow(ctx, `select event.xmin = recording.xmin from webhook_events event, recordings recording where event.tenant_id = $1 and event.event_name = 'recording.deleted' and recording.id = $2`, tenant.Bytes, fixture.recordingID.Bytes()).Scan(&sameCommit); err != nil {
+		t.Fatal(err)
+	}
+	if !sameCommit {
+		t.Fatal("recording.deleted was not written by the tombstone transaction")
+	}
 	if err := tx.QueryRow(ctx, `select count(*) from transcription_cleanup_jobs where recording_id = $1 and object_kind = 'recording_delete'`, fixture.recordingID.Bytes()).Scan(&cleanupJobs); err != nil {
 		t.Fatal(err)
 	}
