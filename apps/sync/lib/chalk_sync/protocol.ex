@@ -2,10 +2,7 @@ defmodule ChalkSync.ProtocolV1 do
   @moduledoc "Strict protocol-v1 framing at the WebSocket boundary."
 
   alias ChalkSync.Contract.GeneratedV1
-  alias ChalkSync.Stateholder.Decision
-  alias ChalkSync.Stateholder.Identity
-  alias ChalkSync.Stateholder.OperationDecision
-  alias ChalkSync.Stateholder.Recovery
+  alias ChalkSync.Stateholder.{Decision, Identity, OperationDecision, Recovery}
   alias ChalkSync.UUID
 
   @limits GeneratedV1.limits()

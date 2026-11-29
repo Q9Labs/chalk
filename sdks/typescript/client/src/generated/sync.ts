@@ -1100,8 +1100,41 @@ function serverFrameWithinLimit(value: unknown): boolean {
   const budget = completeSyncCorrelation(value) ? limit : limit - SyncProtocolLimits.correlationReservedBytes;
   return encodedSyncFrameBytes(value) <= budget;
 }
+const agentsServerFrameTypes = new Set(["agents_snapshot", "agent_private_message", "agent_private_send_result", "agent_card", "agent_card_response", "agent_card_send_result", "agent_card_respond_result"]);
+function strictAgentsServerFrame(value: Record<string, unknown>): boolean {
+  switch (value.type) {
+    case "agents_snapshot":
+      return exactObjectWithCorrelation(value, ["type", "cards", "responses", "private_messages"]);
+    case "agent_private_message":
+      return exactObjectWithCorrelation(value, ["type", "message"]);
+    case "agent_private_send_result":
+      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "message", "recipient_unsupported"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
+    case "agent_card":
+      return exactObjectWithCorrelation(value, ["type", "card"]);
+    case "agent_card_response":
+      return exactObjectWithCorrelation(value, ["type", "response"]);
+    case "agent_card_send_result":
+      return value.outcome === "accepted"
+        ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision", "unsupported_participant_ids"])
+        : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision", "error_code"]);
+    case "agent_card_respond_result":
+      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
+    default:
+      return false;
+  }
+}
+function strictAckFrame(value: Record<string, unknown>): boolean {
+  return value.outcome === "committed"
+    ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "event_id", "revision", "state_digest"])
+    : value.outcome === "satisfied"
+      ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "revision", "state_digest"])
+      : value.outcome === "rejected"
+        ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "reason"])
+        : value.outcome === "command_id_conflict" && exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "reason"]);
+}
 function strictServerFrame(value: unknown): boolean {
   if (!isObject(value) || !validSyncCorrelation(value)) return false;
+  if (agentsServerFrameTypes.has(value.type)) return strictAgentsServerFrame(value);
   switch (value.type) {
     case "welcome":
       return strictWelcome(value);
@@ -1112,13 +1145,7 @@ function strictServerFrame(value: unknown): boolean {
     case "event":
       return strictEvent(value);
     case "ack":
-      return value.outcome === "committed"
-        ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "event_id", "revision", "state_digest"])
-        : value.outcome === "satisfied"
-          ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "revision", "state_digest"])
-          : value.outcome === "rejected"
-            ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "reason"])
-            : value.outcome === "command_id_conflict" && exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "reason"]);
+      return strictAckFrame(value);
     case "projection_snapshot":
     case "projection_event":
       return strictProjection(value);
@@ -1150,22 +1177,6 @@ function strictServerFrame(value: unknown): boolean {
       return exactObjectWithCorrelation(value, ["type", "participant_id", "participant_generation", "sequence", "read_at"]);
     case "chat_read_result":
       return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "participant_id", "participant_generation", "sequence", "read_at"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
-    case "agents_snapshot":
-      return exactObjectWithCorrelation(value, ["type", "cards", "responses", "private_messages"]);
-    case "agent_private_message":
-      return exactObjectWithCorrelation(value, ["type", "message"]);
-    case "agent_private_send_result":
-      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "message", "recipient_unsupported"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
-    case "agent_card":
-      return exactObjectWithCorrelation(value, ["type", "card"]);
-    case "agent_card_response":
-      return exactObjectWithCorrelation(value, ["type", "response"]);
-    case "agent_card_send_result":
-      return value.outcome === "accepted"
-        ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision", "unsupported_participant_ids"])
-        : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision", "error_code"]);
-    case "agent_card_respond_result":
-      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
     case "retryable_error":
       return exactObjectWithCorrelation(value, ["type", "command_id", "code"]);
     case "error":

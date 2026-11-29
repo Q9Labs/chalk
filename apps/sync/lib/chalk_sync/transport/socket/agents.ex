@@ -41,6 +41,9 @@ defmodule ChalkSync.Transport.Socket.Agents do
 
   def handle(_frame, state), do: Frames.protocol_error(:agents_not_negotiated, state)
 
+  def info(:agents_frame, frame, state), do: frame(state, frame)
+  def info(:agents_resync, generation, state), do: resync(state, generation)
+
   def frame(%{agents: true} = state, frame), do: push(state, frame)
   def frame(state, _frame), do: {:ok, state}
 

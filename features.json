@@ -437,7 +437,7 @@
     },
     {
       "name": "dashboard",
-      "summary": "Provides Chalk\u2019s first-party control plane for managing Spaces, Episodes, and Tenant access.",
+      "summary": "Provides Chalk’s first-party control plane for managing Spaces, Episodes, and Tenant access.",
       "paths": [
         "apps/web/artifacts/dashboard-followups",
         "apps/web/functions/dashboard-api",
@@ -511,12 +511,7 @@
     {
       "name": "scorecard",
       "summary": "Measures performance budgets and release evidence.",
-      "paths": [
-        "docs/performance-budget.md",
-        "features/scorecard",
-        "perf",
-        "scripts/prod-proof"
-      ]
+      "paths": ["docs/performance-budget.md", "features/scorecard", "perf", "scripts/prod-proof"]
     },
     {
       "name": "release-and-deploy",
@@ -698,21 +693,12 @@
     {
       "name": "notifications",
       "summary": "Relays PostgreSQL notification signals to Sync subscribers for cross-node fanout.",
-      "paths": [
-        "apps/sync/lib/chalk_sync/fanout",
-        "apps/sync/test/chalk_sync/fanout"
-      ]
+      "paths": ["apps/sync/lib/chalk_sync/fanout", "apps/sync/test/chalk_sync/fanout"]
     },
     {
       "name": "embedding",
       "summary": "Embeds a Space and connects host applications to the Dashboard.",
-      "paths": [
-        "apps/web/src/components/landing/EmbedSection.tsx",
-        "apps/web/src/routes/dashboard.connect.tsx",
-        "sdks/typescript/react-native/src/frame",
-        "sdks/typescript/react/src/components/chalk",
-        "sdks/typescript/react/src/components/chalk-ui"
-      ]
+      "paths": ["apps/web/src/components/landing/EmbedSection.tsx", "apps/web/src/routes/dashboard.connect.tsx", "sdks/typescript/react-native/src/frame", "sdks/typescript/react/src/components/chalk", "sdks/typescript/react/src/components/chalk-ui"]
     },
     {
       "name": "shared",
@@ -1092,14 +1078,16 @@
       ]
     },
     {
-      "name": "agent-cards",
+      "name": "agents",
       "summary": "Lets an Agent participant show versioned declarative cards in an Episode, receive targeted responses, and exchange private messages with a person through Sync.",
       "paths": [
         "apps/api/db/migrations/20261129100000_sync_agent_cards.sql",
         "apps/sync/lib/chalk_sync/agent_cards",
         "apps/sync/lib/chalk_sync/agent_cards.ex",
         "apps/sync/lib/chalk_sync/transport/socket/agents.ex",
+        "apps/sync/test/support/agent_cards_socket_case.ex",
         "apps/sync/test/chalk_sync/agent_cards",
+        "apps/sync/test/chalk_sync/retention",
         "contract/schema/sync-v1.json",
         "sdks/typescript/client/src/generated/sync.ts"
       ]

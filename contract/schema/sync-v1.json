@@ -148,7 +148,25 @@
     },
     {
       "id": "live",
-      "accepts": ["entered", "command", "live_target", "directed_request", "delivery_ack", "request_ack", "reaction_send", "chat_send", "chat_page_request", "chat_read_set", "chat_reaction_set", "connection_quality_set", "app_state_set", "agent_card_send", "agent_card_respond", "agent_private_send", "ping"],
+      "accepts": [
+        "entered",
+        "command",
+        "live_target",
+        "directed_request",
+        "delivery_ack",
+        "request_ack",
+        "reaction_send",
+        "chat_send",
+        "chat_page_request",
+        "chat_read_set",
+        "chat_reaction_set",
+        "connection_quality_set",
+        "app_state_set",
+        "agent_card_send",
+        "agent_card_respond",
+        "agent_private_send",
+        "ping"
+      ],
       "heartbeat": {
         "intervalMs": 20000,
         "missedDeadlinesBeforeClose": 5
@@ -448,7 +466,7 @@
       "value": true,
       "description": "Present on a connection that negotiated agents=1: Sync accepts agent card and private-message frames and sends one replacing agents_snapshot after every such welcome."
     },
-  "participantDetails": {
+    "participantDetails": {
       "wireName": "participant_details",
       "optional": true,
       "value": true,

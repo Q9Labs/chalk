@@ -3,6 +3,7 @@ defmodule ChalkSync.Retention.CleanupWorker.Deletion do
   Deletes an Episode's collaboration data and writes its retention checkpoint.
   """
 
+  alias ChalkSync.AgentCards.RetentionSQL, as: AgentRetentionSQL
   alias ChalkSync.Retention.SQL
 
   def delete_episode(transaction, candidate, event_count) do
@@ -122,9 +123,13 @@ defmodule ChalkSync.Retention.CleanupWorker.Deletion do
     _measurement =
       delete_measurement(transaction, SQL.delete_chat_read_receipts(), candidate)
 
-    _measurement = delete_measurement(transaction, SQL.delete_agent_private_messages(), candidate)
-    _measurement = delete_measurement(transaction, SQL.delete_agent_card_responses(), candidate)
-    _measurement = delete_measurement(transaction, SQL.delete_agent_cards(), candidate)
+    _measurement =
+      delete_measurement(transaction, AgentRetentionSQL.delete_private_messages(), candidate)
+
+    _measurement =
+      delete_measurement(transaction, AgentRetentionSQL.delete_card_responses(), candidate)
+
+    _measurement = delete_measurement(transaction, AgentRetentionSQL.delete_cards(), candidate)
     _measurement = delete_measurement(transaction, SQL.delete_chat_messages(), candidate)
 
     Postgrex.query!(transaction, SQL.reconcile_chat_stream(), space_scope(candidate))
