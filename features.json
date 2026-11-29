@@ -1076,6 +1076,11 @@
         "tools",
         "apps/api/internal/httpapi/cors_test.go"
       ]
+    },
+    {
+      "name": "agent-participant",
+      "summary": "Lets an AI agent join an Episode as an ordinary participant from a Node process.",
+      "paths": ["sdks/typescript/client/docs/node.md", "sdks/typescript/client/src/node", "sdks/typescript/client/src/node.ts", "sdks/typescript/client/src/space-client/agent-activity.ts"]
     }
   ]
 }
