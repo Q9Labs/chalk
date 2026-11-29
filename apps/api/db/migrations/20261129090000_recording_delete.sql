@@ -113,6 +113,8 @@ alter table webhook_events add constraint webhook_events_name_check check (event
     'endpoint.test'
 ));
 
+delete from transcription_cleanup_jobs where object_kind = 'recording_delete';
+
 alter table transcription_cleanup_jobs drop constraint transcription_cleanup_jobs_kind_check;
 alter table transcription_cleanup_jobs add constraint transcription_cleanup_jobs_kind_check check (
     object_kind in ('final_artifact', 'temp_result', 'source_manifest', 'source_chunk', 'recording_source')
