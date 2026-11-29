@@ -215,6 +215,8 @@ defmodule ChalkSync.Retention.SQL do
   def delete_media_pauses, do: delete_rows("sync_media_pauses")
   def delete_media_stops, do: delete_rows("sync_media_stops")
 
+  def delete_agent_card_responses, do: delete_rows("sync_agent_card_responses")
+  def delete_agent_cards, do: delete_rows("sync_agent_cards")
   def delete_chat_messages, do: delete_rows("sync_chat_messages")
   def delete_chat_read_receipts, do: delete_rows("sync_chat_read_receipts")
 

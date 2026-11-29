@@ -14,6 +14,7 @@ defmodule ChalkSync.Transport.SocketV1 do
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
   alias ChalkSync.Transport.DirectLimits
   alias ChalkSync.Transport.Socket.Acknowledgements
+  alias ChalkSync.Transport.Socket.AgentCards
   alias ChalkSync.Transport.Socket.Annotation
   alias ChalkSync.Transport.Socket.Collaboration
   alias ChalkSync.Transport.Socket.Commands
@@ -163,6 +164,8 @@ defmodule ChalkSync.Transport.SocketV1 do
   def handle_info(:annotation_tick, state), do: Annotation.tick(state)
   def handle_info(:annotation_changed, state), do: Annotation.changed(state)
   def handle_info(:annotation_presence_ready, state), do: Annotation.drain_presence(state)
+  def handle_info({:agent_cards_frame, frame}, state), do: AgentCards.frame(state, frame)
+
   def handle_info(:presenting_tick, state), do: Presenting.tick(state)
 
   def handle_info(:presenting_changed, state),
@@ -211,6 +214,7 @@ defmodule ChalkSync.Transport.SocketV1 do
     Lifecycle.cancel_timer(state.terminal_ack_timer)
     if state.screen_annotation, do: AnnotationPresence.leave()
     Presenting.leave(state)
+    AgentCards.leave(state)
     Collaboration.unsubscribe_collaboration(state)
     CollaborationQueue.close(state.collaboration_queue)
     if is_pid(state.coordinator), do: Coordinator.unsubscribe(state.coordinator, self())
@@ -286,6 +290,10 @@ defmodule ChalkSync.Transport.SocketV1 do
 
   defp handle_frame({:presenting, frame}, state),
     do: Presenting.handle(frame, state)
+
+  defp handle_frame({kind, request_id, input}, state)
+       when kind in [:agent_card_send, :agent_card_respond],
+       do: AgentCards.handle({kind, request_id, input}, state)
 
   defp handle_frame(:ping, %{phase: :live} = state) do
     state = %{state | last_heartbeat_at_ms: System.monotonic_time(:millisecond)}

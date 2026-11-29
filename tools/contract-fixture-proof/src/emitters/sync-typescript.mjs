@@ -33,6 +33,7 @@ function renderTypeScript(contract) {
     externalIntents: contract.externalIntents,
     limits,
     collaboration: contract.collaboration,
+    agentCards: contract.agentCards,
     continuity: contract.continuity,
     idempotency: contract.idempotency,
     closeCodes: contract.closeCodes,
@@ -141,6 +142,8 @@ function renderTypeScript(contract) {
     "    case 'recovery_ack': return exactObject(value, ['type', 'recovery_id', 'revision', 'state_digest']);",
     "    case 'connection_quality_set': return exactObject(value, " + JSON.stringify(contract.connectionQualitySet.exactFields) + ");",
     "    case 'app_state_set': return exactObject(value, " + JSON.stringify(contract.appStateSet.exactFields) + ");",
+    "    case 'agent_card_send': return exactObject(value, ['type', 'request_id', 'card']);",
+    "    case 'agent_card_respond': return exactObject(value, ['type', 'request_id', 'card_id', 'revision', 'action_id', 'values']);",
     "    case 'entered': return exactObject(value, ['type']);",
     "    case 'ping': return exactObject(value, ['type']);",
     "    default: return false;",
@@ -276,6 +279,11 @@ function renderTypeScript(contract) {
       ") : value.outcome === 'rejected' && exactObjectWithCorrelation(value, " +
       JSON.stringify(contract.collaboration.serverFrames.chatReadResult.rejectedFields) +
       ");",
+    "    case 'agent_cards_snapshot': return exactObjectWithCorrelation(value, ['type', 'cards', 'responses']);",
+    "    case 'agent_card': return exactObjectWithCorrelation(value, ['type', 'card']);",
+    "    case 'agent_card_response': return exactObjectWithCorrelation(value, ['type', 'response']);",
+    "    case 'agent_card_send_result': return value.outcome === 'accepted' ? exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'card_id', 'revision', 'unsupported_participant_ids']) : value.outcome === 'rejected' && exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'card_id', 'revision', 'error_code']);",
+    "    case 'agent_card_respond_result': return value.outcome === 'accepted' ? exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome']) : value.outcome === 'rejected' && exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'error_code']);",
     "    case 'retryable_error': return exactObjectWithCorrelation(value, ['type', 'command_id', 'code']);",
     "    case 'error': return exactObjectWithCorrelation(value, ['type', 'code', 'detail']);",
     "    case 'entered_ack': return exactObjectWithCorrelation(value, ['type']);",
@@ -507,15 +515,24 @@ function renderTypeScript(contract) {
   lines.push("export const EnteredAckFrameSchema = Schema.Struct({ type: Schema.Literal('entered_ack'), ...ServerCorrelationFields });");
   lines.push("export const ConnectionQualitySetFrameSchema = Schema.Struct({ type: Schema.Literal('connection_quality_set'), quality: " + renderLiteralUnion(contract.connectionQualitySet.quality) + " });");
   lines.push("export const AppStateSetFrameSchema = Schema.Struct({ type: Schema.Literal('app_state_set'), state: " + renderLiteralUnion(contract.appStateSet.state) + ", windowed: Schema.Boolean });");
+  lines.push("export const AgentCardSchema = Schema.Unknown;");
+  lines.push("export const AgentCardResponseSchema = Schema.Unknown;");
+  lines.push("export const AgentCardSendFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card_send'), request_id: RequestIdSchema, card: AgentCardSchema });");
+  lines.push("export const AgentCardRespondFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card_respond'), request_id: RequestIdSchema, card_id: Schema.String, revision: PositiveIntegerSchema, action_id: Schema.String, values: Schema.Record(Schema.String, Schema.Unknown) });");
+  lines.push("export const AgentCardsSnapshotFrameSchema = Schema.Struct({ type: Schema.Literal('agent_cards_snapshot'), cards: Schema.Array(AgentCardSchema), responses: Schema.Array(AgentCardResponseSchema), ...ServerCorrelationFields });");
+  lines.push("export const AgentCardFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card'), card: AgentCardSchema, ...ServerCorrelationFields });");
+  lines.push("export const AgentCardResponseFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card_response'), response: AgentCardResponseSchema, ...ServerCorrelationFields });");
+  lines.push("export const AgentCardSendResultFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card_send_result'), request_id: RequestIdSchema, outcome: Schema.Union([Schema.Literal('accepted'), Schema.Literal('rejected')]), card_id: Schema.optional(Schema.String), revision: Schema.optional(PositiveIntegerSchema), unsupported_participant_ids: Schema.optional(Schema.Array(UuidSchema)), error_code: Schema.optional(Schema.String), ...ServerCorrelationFields });");
+  lines.push("export const AgentCardRespondResultFrameSchema = Schema.Struct({ type: Schema.Literal('agent_card_respond_result'), request_id: RequestIdSchema, outcome: Schema.Union([Schema.Literal('accepted'), Schema.Literal('rejected')]), error_code: Schema.optional(Schema.String), ...ServerCorrelationFields });");
   lines.push("export const PingFrameSchema = Schema.Struct({ type: Schema.Literal('ping') });");
   lines.push("export const PongFrameSchema = Schema.Struct({ type: Schema.Literal('pong'), ...ServerCorrelationFields });");
   lines.push("");
   lines.push(
-    `export const SyncV1ClientFrameSchema = Schema.Unknown.check(Schema.makeFilter((frame) => strictClientFrame(frame) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' })).pipe(Schema.decodeTo(Schema.Union([ExtendedHelloFrameSchema, HelloFrameSchema, ${commandSchemaNames.join(", ")}, ${operationSchemaNames.join(", ")}, LiveTargetFrameSchema, DirectedRequestSendFrameSchema, RequestAckFrameSchema, ReactionSendFrameSchema, ChatSendFrameSchema, ChatPageRequestFrameSchema, ChatReadSetFrameSchema, ChatReactionSetFrameSchema, DeliveryAckFrameSchema, RecoveryAckFrameSchema, EnteredFrameSchema, ConnectionQualitySetFrameSchema, AppStateSetFrameSchema, PingFrameSchema]))).check(boundedFrame(SyncProtocolLimits.decodedInboundFrameBytes));`,
+    `export const SyncV1ClientFrameSchema = Schema.Unknown.check(Schema.makeFilter((frame) => strictClientFrame(frame) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' })).pipe(Schema.decodeTo(Schema.Union([ExtendedHelloFrameSchema, HelloFrameSchema, ${commandSchemaNames.join(", ")}, ${operationSchemaNames.join(", ")}, LiveTargetFrameSchema, DirectedRequestSendFrameSchema, RequestAckFrameSchema, ReactionSendFrameSchema, ChatSendFrameSchema, ChatPageRequestFrameSchema, ChatReadSetFrameSchema, ChatReactionSetFrameSchema, DeliveryAckFrameSchema, RecoveryAckFrameSchema, EnteredFrameSchema, ConnectionQualitySetFrameSchema, AppStateSetFrameSchema, AgentCardSendFrameSchema, AgentCardRespondFrameSchema, PingFrameSchema]))).check(boundedFrame(SyncProtocolLimits.decodedInboundFrameBytes));`,
   );
   lines.push("export type SyncV1ClientFrame = typeof SyncV1ClientFrameSchema.Type;");
   lines.push(
-    `export const SyncV1ServerFrameSchema = Schema.Unknown.check(Schema.makeFilter((frame) => strictServerFrame(frame) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' })).pipe(Schema.decodeTo(Schema.Union([WelcomeFrameSchema, ReplayPageFrameSchema, RecoveryCompleteFrameSchema, EventFrameSchema, CommittedAckFrameSchema, SatisfiedAckFrameSchema, RejectedAckFrameSchema, CommandIdConflictAckFrameSchema, ProjectionFrameSchema, LiveTargetResultFrameSchema, DirectedRequestDeliverFrameSchema, DirectedRequestResultFrameSchema, ReactionEventFrameSchema, ReactionResultFrameSchema, ChatMessageFrameSchema, ChatSendResultFrameSchema, ChatPageFrameSchema, ChatHeadFrameSchema, ChatReadReceiptFrameSchema, ChatReadResultFrameSchema, ChatReactionsFrameSchema, ChatReactionResultFrameSchema, RetryableErrorFrameSchema, ErrorFrameSchema, EnteredAckFrameSchema, PongFrameSchema]))).check(Schema.makeFilter((frame) => serverFrameWithinLimit(frame) ? undefined : { path: [], issue: 'must fit the encoded byte limit including correlation reserve' }));`,
+    `export const SyncV1ServerFrameSchema = Schema.Unknown.check(Schema.makeFilter((frame) => strictServerFrame(frame) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' })).pipe(Schema.decodeTo(Schema.Union([WelcomeFrameSchema, ReplayPageFrameSchema, RecoveryCompleteFrameSchema, EventFrameSchema, CommittedAckFrameSchema, SatisfiedAckFrameSchema, RejectedAckFrameSchema, CommandIdConflictAckFrameSchema, ProjectionFrameSchema, LiveTargetResultFrameSchema, DirectedRequestDeliverFrameSchema, DirectedRequestResultFrameSchema, ReactionEventFrameSchema, ReactionResultFrameSchema, ChatMessageFrameSchema, ChatSendResultFrameSchema, ChatPageFrameSchema, ChatHeadFrameSchema, ChatReadReceiptFrameSchema, ChatReadResultFrameSchema, ChatReactionsFrameSchema, ChatReactionResultFrameSchema, AgentCardsSnapshotFrameSchema, AgentCardFrameSchema, AgentCardResponseFrameSchema, AgentCardSendResultFrameSchema, AgentCardRespondResultFrameSchema, RetryableErrorFrameSchema, ErrorFrameSchema, EnteredAckFrameSchema, PongFrameSchema]))).check(Schema.makeFilter((frame) => serverFrameWithinLimit(frame) ? undefined : { path: [], issue: 'must fit the encoded byte limit including correlation reserve' }));`,
   );
   lines.push("export type SyncV1ServerFrame = typeof SyncV1ServerFrameSchema.Type;");
   lines.push("export function encodeSyncFrame(frame: SyncV1ClientFrame | SyncV1ServerFrame): string { return JSON.stringify(frame); }");

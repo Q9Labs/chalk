@@ -159,6 +159,7 @@ defmodule ChalkSync.Transport.Socket.Hello do
       |> Map.put(:participant_details, state.participant_details)
       |> Map.put(:screen_annotation, state.screen_annotation)
       |> Map.put(:presenting, state.presenting)
+      |> Map.put(:agent_cards, state.agent_cards)
       |> Map.put(
         :screen_annotation_burn_in,
         state.screen_annotation && state.screen_annotation_burn_in

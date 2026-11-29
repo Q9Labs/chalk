@@ -4,6 +4,7 @@ defmodule ChalkSync.Transport.Socket.Outbound do
   """
 
   alias ChalkSync.Episodes.Coordinator
+  alias ChalkSync.Transport.Socket.AgentCards
   alias ChalkSync.Transport.Socket.Annotation
   alias ChalkSync.Transport.Socket.Frames
   alias ChalkSync.Transport.Socket.Lifecycle
@@ -26,6 +27,7 @@ defmodule ChalkSync.Transport.Socket.Outbound do
           |> Lifecycle.start_entry_deadline()
           |> Annotation.enter()
           |> Presenting.enter()
+          |> AgentCards.enter()
 
         send(self(), :collaboration_drain)
         {:push, {:text, Frames.encode_with_context(next, encoded)}, next}

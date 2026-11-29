@@ -21,6 +21,7 @@ defmodule ChalkSync.ProtocolV1 do
     with {:ok, %{} = frame} <- JSON.decode(text),
          :base <- ChalkSync.ScreenAnnotation.Protocol.decode(frame, byte_size(text)),
          :base <- ChalkSync.Presenting.Protocol.decode(frame, byte_size(text)),
+         :base <- ChalkSync.AgentCards.Protocol.decode(frame),
          {:ok, decoded} <- GeneratedV1.decode_client_frame(drop_invalid_baggage(frame)),
          {:ok, normalized} <- normalize(decoded) do
       {:ok, normalized}
@@ -44,7 +45,7 @@ defmodule ChalkSync.ProtocolV1 do
   defp drop_invalid_baggage(frame), do: frame
 
   # Each negotiated extension shows up in the welcome as `<name>: true`.
-  @welcome_flags ~w(entry_confirmation media_off_reason participant_details connection_quality app_state screen_annotation screen_annotation_burn_in presenting)a
+  @welcome_flags ~w(entry_confirmation media_off_reason participant_details connection_quality app_state screen_annotation screen_annotation_burn_in presenting agent_cards)a
 
   def recovery_id, do: UUID.generate()
 
