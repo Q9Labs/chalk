@@ -13,7 +13,8 @@ defmodule ChalkSync.Retention.AgentCardsCleanupTest do
                   System.get_env("CHALK_DATABASE_URL")
 
   setup_all do
-    connections = SyncPostgres.start_connections(@database_url, 2)
+    connections = SyncPostgres.start_connections(@database_url, 4)
+    [control] = SyncPostgres.start_connections(@database_url, 1)
 
     previous =
       for key <- [:stateholder, :database_connections],
@@ -25,10 +26,10 @@ defmodule ChalkSync.Retention.AgentCardsCleanupTest do
 
     on_exit(fn ->
       for {key, value} <- previous, do: ChalkSync.SyncPostgres.restore_env(key, value)
-      for pid <- connections, do: TestProcess.stop(pid)
+      for pid <- [control | connections], do: TestProcess.stop(pid)
     end)
 
-    {:ok, connection: hd(connections)}
+    {:ok, connection: control}
   end
 
   test "retention deletes agent cards and responses with the episode", %{connection: connection} do

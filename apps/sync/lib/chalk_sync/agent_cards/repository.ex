@@ -13,7 +13,7 @@ defmodule ChalkSync.AgentCards.Repository do
   def snapshot(identity) do
     Database.guard(
       fn ->
-        connection = Database.connection(identity.episode)
+        connection = Database.connection(identity.episode, 1)
         params = episode_params(identity) ++ [UUID.dump!(identity.participant_id)]
 
         with {:ok, %{rows: cards}} <-
@@ -55,7 +55,7 @@ defmodule ChalkSync.AgentCards.Repository do
       fn ->
         params = [UUID.dump!(episode.tenant_id), UUID.dump!(episode.episode_id), card_id]
 
-        case Postgrex.query(Database.connection(episode), card_sql(), params, timeout: 1_000) do
+        case Postgrex.query(Database.connection(episode, 1), card_sql(), params, timeout: 1_000) do
           {:ok, %{rows: [[payload, sender]]}} ->
             {:ok, Map.put(payload, "sender_participant_id", UUID.load!(sender))}
 
@@ -81,7 +81,9 @@ defmodule ChalkSync.AgentCards.Repository do
           UUID.dump!(responder_id)
         ]
 
-        case Postgrex.query(Database.connection(episode), response_sql(), params, timeout: 1_000) do
+        case Postgrex.query(Database.connection(episode, 1), response_sql(), params,
+               timeout: 1_000
+             ) do
           {:ok, %{rows: [[payload, sender]]}} ->
             {:ok, %{response: payload, sender_participant_id: UUID.load!(sender)}}
 
@@ -117,7 +119,7 @@ defmodule ChalkSync.AgentCards.Repository do
           UUID.dump!(message_id)
         ]
 
-        case Postgrex.query(Database.connection(episode), private_message_sql(), params,
+        case Postgrex.query(Database.connection(episode, 1), private_message_sql(), params,
                timeout: 1_000
              ) do
           {:ok, %{rows: [row]}} -> {:ok, private_message_row(row)}

@@ -1157,7 +1157,7 @@ function strictAckFrame(value: Record<string, unknown>): boolean {
 }
 function strictServerFrame(value: unknown): boolean {
   if (!isObject(value) || !validSyncCorrelation(value)) return false;
-  if (agentsServerFrameTypes.has(value.type)) return strictAgentsServerFrame(value);
+  if (typeof value.type === "string" && agentsServerFrameTypes.has(value.type)) return strictAgentsServerFrame(value);
   switch (value.type) {
     case "welcome":
       return strictWelcome(value);
