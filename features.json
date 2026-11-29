@@ -1091,6 +1091,11 @@
         "contract/schema/sync-v1.json",
         "sdks/typescript/client/src/generated/sync.ts"
       ]
+    },
+    {
+      "name": "agent-participant",
+      "summary": "Lets an AI agent join an Episode as an ordinary participant from a Node process.",
+      "paths": ["sdks/typescript/client/docs/node.md", "sdks/typescript/client/src/node", "sdks/typescript/client/src/node.ts", "sdks/typescript/client/src/space-client/agent-activity.ts"]
     }
   ]
 }
