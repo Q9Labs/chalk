@@ -58,7 +58,7 @@ Commit: `365fe064b9e8a72a95fe32a84e4fece3a4cf36b3`. At this commit the model was
 - `NodeComplete`, `NodeFail`, `NodeRelinquish`: `CompleteCaptureRecordingJob`, `FailRecordingJob`, `RelinquishCaptureRecordingJob`.
 - `LeaseExpires`, `Recover`, `ExpireReservation`: the clock, `RecoverExpiredRecordingJobs` (both clauses) and `ExpireRecordingReservations`.
 - `RenderStart`, `RenderCommit`, `RenderFails`: `RequestDeferredRecordingRender`, the render claim and `CommitRecordingArtifact`.
-- `TranscriptionAdmit`, `TranscriptionFinish`: transcription request admission and artifact-job completion in `apps/api/internal/adapters/postgres/transcription_request_tx.go` and `transcription_finalizer.go`, collapsed to none/active/finished.
+- `TranscriptionAdmit`, `TranscriptionFinish`: transcription request admission and artifact-job completion in `apps/api/internal/adapters/postgres/transcription_request_tx.go` and `apps/api/internal/adapters/postgres/transcription_finalizer.go`, collapsed to none/active/finished.
 - `Delete`, `DeleteCleanupStart`, `DeleteObjectSucceeds`, `DeleteObjectFailsOrCrashes`: `DeleteTenantRecording` in `apps/api/internal/adapters/postgres/recordings.go`, the tombstone queries in `apps/api/db/queries/recordings.sql`, and the post-commit scoped `transcription_cleanup_jobs` drain. Phase one is atomic; phase two is resumable.
 - `ReservationEnds`, `SalvageDeadlinePasses`: time.
 
