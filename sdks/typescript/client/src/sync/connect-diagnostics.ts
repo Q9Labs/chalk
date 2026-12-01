@@ -30,6 +30,7 @@ const SAFE_REASONS = new Set([
   "normal",
   "transport error",
   "authentication failed",
+  "access rejected",
   "delivery recovery required",
   "space action delivery recovery required",
   "text frames only",
