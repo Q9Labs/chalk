@@ -83,6 +83,25 @@ describe("FollowViewVersions", () => {
     expect(versions.rememberFollowed(view, "teacher")).toBe(false);
   });
 
+  it("adds up a slow pan: each small move is measured from the view last applied, not the last one received", () => {
+    // Review finding: at 400% zoom a one-pixel pan moves the view 0.25 board units. Measured from the last received view,
+    // every such step stays under the tolerance and the follower never moves.
+    const versions = new FollowViewVersions();
+    expect(versions.rememberFollowed(view, "teacher")).toBe(false);
+    expect(versions.rememberFollowed({ ...view, x: 0.25, ownerSequence: 2 }, "teacher")).toBe(true);
+    expect(versions.rememberFollowed({ ...view, x: 0.5, ownerSequence: 3 }, "teacher")).toBe(false);
+    expect(versions.rememberFollowed({ ...view, x: 0.75, ownerSequence: 4 }, "teacher")).toBe(true);
+    expect(versions.rememberFollowed({ ...view, x: 0.75, ownerSequence: 4 }, "teacher")).toBe(true);
+  });
+
+  it("applies a forced view even when it repeats the one shown, and measures from it after", () => {
+    const versions = new FollowViewVersions();
+    versions.rememberFollowed(view, "teacher");
+    expect(versions.rememberFollowed({ ...view, x: 0.3 }, "teacher", true)).toBe(false);
+    expect(versions.rememberFollowed({ ...view, x: 0.7, ownerSequence: 2 }, "teacher")).toBe(true);
+    expect(versions.rememberFollowed({ ...view, x: 0.8, ownerSequence: 3 }, "teacher")).toBe(false);
+  });
+
   it("still keeps view versions: an older view is not new", () => {
     const versions = new FollowViewVersions();
     versions.rememberFollowed({ ...view, ownerSequence: 3 }, "teacher");

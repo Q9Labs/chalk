@@ -440,7 +440,7 @@ export function Board({
       const view = views.current.get(participantId);
       if (!view || viewportRef.current.width <= 0 || viewportRef.current.height <= 0) return;
       if (!selected && !appliedVersions.current.isNew(view, participantId)) return;
-      if (appliedVersions.current.rememberFollowed(view, participantId) && !selected) return;
+      if (appliedVersions.current.rememberFollowed(view, participantId, selected)) return;
       const cursor = cursors.current.get(participantId);
       const focus = cursor && Date.now() - Date.parse(cursor.occurredAt) <= WHITEBOARD_CURSOR_TTL_MS && cursor.x >= view.x && cursor.x <= view.x + view.width && cursor.y >= view.y && cursor.y <= view.y + view.height ? { x: cursor.x, y: cursor.y, width: 0, height: 0 } : view;
       move(cameraForView(focus, viewportRef.current, camera.cameraRef.current.zoom), animate, "follow");

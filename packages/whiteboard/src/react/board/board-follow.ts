@@ -52,12 +52,16 @@ export class FollowViewVersions extends ChalkWhiteboardViewVersions {
   readonly #followed = new Map<string, ViewRectangle>();
   #scene: string | null = null;
 
-  /** Remembers the view and that this board now follows it; true when it shows the same part of the board as the last one. */
-  rememberFollowed(view: WhiteboardView, participantId: string): boolean {
+  /**
+   * Remembers the view's version; true when this board already shows that part of the board and need not move. Otherwise, or
+   * when forced, the view becomes the one this board shows. Only an applied view moves that mark, so slow pans add up.
+   */
+  rememberFollowed(view: WhiteboardView, participantId: string, force = false): boolean {
     this.remember(view, participantId);
-    const previous = this.#followed.get(participantId);
+    const shown = this.#followed.get(participantId);
+    if (!force && shown !== undefined && sameView(shown, view)) return true;
     this.#followed.set(participantId, { x: view.x, y: view.y, width: view.width, height: view.height });
-    return previous !== undefined && sameView(previous, view);
+    return false;
   }
 
   override forgetParticipant(participantId: string): void {
