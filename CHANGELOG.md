@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.3.1
+
+This patch release ends a call that finished while Sync was reconnecting as ended instead of "Connection lost", keeps a followed board still while the followed person writes, and adds a Node platform so an agent process can join a call.
+
+### Fixes
+
+- A call whose Sync cannot reconnect reads the Episode status once before giving up, so a call that ended through its time limit or a host shows the ended screen instead of "Connection lost". Sync stops redialing when access is refused for good (`access.invalid`) (#1791).
+- A follower's board no longer moves under every stroke. It moves only when the followed pen nears the edge or the followed person pans, a snapshot of the same scene keeps the followed view, and a slow pan in small steps still reaches the follower (#1791).
+
+### Node platform
+
+- `@q9labsai/chalk-client/node` lets a plain Node process join a Space through the ordinary `SpaceClient` with `createNodeSpaceClient`. The application supplies the WebRTC implementation; the package bundles no native WebRTC dependency (#1789).
+
 ## 6.3.0
 
 This minor release adds Focus, AI participant markers and the lobby roster, a redesigned presenter and annotation surface, and server SDK coverage for transcripts, webhook endpoints and Scheduled Episodes, plus fixes for joins that lost remote media, `endEpisode` and refused devices.
