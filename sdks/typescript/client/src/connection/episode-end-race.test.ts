@@ -115,6 +115,35 @@ describe("Episode end wins media rejection", () => {
     }
   });
 
+  // A time-limit end: the Sync socket redials while the Episode is ending, and the token refresh is refused (409
+  // episode.not_active). Sync stops at that refusal; the call must end, not wait out the recovery budget as "Connection lost".
+  it("ends cleanly when Sync stops at a refused token while the Episode is ending", async () => {
+    const test = fixture("ending");
+    try {
+      await test.join();
+      test.platform.emitSync({ ...test.platform.sync.getSnapshot(), connection: { ...test.platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "access_rejected" } });
+      await vi.waitFor(() => expect(test.client.getSnapshot().connection.status).toBe("left"));
+      expect(test.events.ended).toHaveLength(1);
+      expect(test.events.errors).toEqual([]);
+      expect(test.client.getSnapshot().connection.lastError).toBeNull();
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  it("still fails a Sync token refusal while the Episode is active", async () => {
+    const test = fixture("active");
+    try {
+      await test.join();
+      test.platform.emitSync({ ...test.platform.sync.getSnapshot(), connection: { ...test.platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "access_rejected" } });
+      await vi.waitFor(() => expect(test.client.getSnapshot().connection.status).toBe("failed"));
+      expect(test.client.getSnapshot().connection.lastError).toMatchObject({ code: "access.invalid", recoverable: false });
+      expect(test.events.ended).toEqual([]);
+    } finally {
+      test.client.dispose();
+    }
+  });
+
   it("rejects a revoked credential while the Episode is still active", async () => {
     const test = fixture();
     try {

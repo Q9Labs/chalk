@@ -15,6 +15,7 @@ import { arriveAtSpace, arrivalEvent, leaveArrival } from "./arrival";
 import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
 import { entryFailure, neutralSpaceError, type EntryFailure } from "./entry-failure";
 import { FailedEntry } from "./FailedEntry";
+import { HomeCountdown } from "./HomeCountdown";
 type WebJoinSettings = Required<Pick<JoinOptions, "displayName" | "microphone" | "camera">> & Pick<JoinOptions, "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
 const displayNameStorageKey = "chalk.display-name";
 const devicesOff = { microphone: false, camera: false };
@@ -285,6 +286,12 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     if (entrance.phase === "ended" && callSurface) {
       const { call, rejoining, failure, attempt } = entrance;
       const { StatusSurface, statusFailure } = callSurface;
+      const goHome = () => {
+        void call
+          .release()
+          .then(() => globalThis.location.assign("/"))
+          .catch(() => send({ type: "failed", attempt, failure: { message: "Couldn’t leave the call. Try again.", retryable: true } }));
+      };
       return (
         <main className="relative h-full">
           <StatusSurface
@@ -297,13 +304,10 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
             onReportProblem={reportsAvailable && call.reportProblem && !reportExpired ? () => setReportOpen(true) : undefined}
             rejoinDisabled={rejoining}
             onRejoin={() => start(settings)}
-            onHome={() => {
-              void call
-                .release()
-                .then(() => globalThis.location.assign("/"))
-                .catch(() => send({ type: "failed", attempt, failure: { message: "Couldn’t leave the call. Try again.", retryable: true } }));
-            }}
+            onHome={goHome}
           />
+          {/* A call that ended for everyone has nothing to come back to, so the page goes home by itself. */}
+          {call.phase === "episode-ended" && !failure && !rejoining && !reportOpen ? <HomeCountdown onHome={goHome} /> : null}
           {failure ? (
             <p role="alert" className="absolute inset-x-6 bottom-6 text-center text-sm">
               {failure.message}

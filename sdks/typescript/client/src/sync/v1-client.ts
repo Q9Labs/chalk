@@ -17,7 +17,8 @@ import { V1CollaborationState } from "./v1-collaboration-state";
 import { V1CommandScheduler, type V1OperationFrameFactory } from "./v1-command-scheduler";
 import type { CommandOptions, Recovery, RequestDeferred, RequestOptions } from "./v1-client-types";
 import { rejectV1Deferred as rejectDeferred, resolveV1Deferred as resolveDeferred } from "./v1-deferred";
-import { V1SyncError } from "./v1-error";
+import { syncAccessRefused, V1SyncError } from "./v1-error";
+import { v1Hello } from "./v1-hello";
 import { frameSignature, rememberBoundedEvidence } from "./v1-frame-signature";
 import { V1LiveTargetCoordinator } from "./v1-live-target-coordinator";
 import { reportLiveTarget } from "./v1-live-target-telemetry";
@@ -538,24 +539,21 @@ export class V1SyncClient implements V1CollaborationClient {
       if (socket !== this.#socket) return;
       this.#phase = { phase: "recovering" };
       const baggage = baggageRejectingServers.has(this.#options.url) ? undefined : sessionBaggage();
-      const hello = {
-        type: "hello",
-        protocol: 1,
-        ...(this.#options.traceparent ? { traceparent: this.#options.traceparent } : {}),
-        ...(baggage ? { baggage } : {}),
-        token,
-        streams: {
-          control: { cursor: this.#control && { revision: this.#control.revision, state_schema_version: this.#control.stateSchemaVersion, state_digest: this.#control.stateDigest } },
-          media: { cursor: null },
-          presence: { cursor: null },
-          requests: { cursor: null },
-        },
-      } as const;
+      const hello = v1Hello(token, this.#control, this.#options.traceparent, baggage);
       const collaborationExtension = this.#collaborationState.helloExtension;
       this.#baggageHelloSocket = baggage ? socket : null;
       this.#send(collaborationExtension ? { ...hello, extensions: [collaborationExtension] } : hello);
       this.#emit();
-    } catch {
+    } catch (error) {
+      // Access refused for good (the Episode is over, or the seat was replaced) cannot connect again. Stop here so the call
+      // settles from that refusal instead of redialing with it until the recovery budget runs out as "Connection lost".
+      if (socket === this.#socket && syncAccessRefused(error)) {
+        this.#phase = { phase: "terminal", terminalReason: "access_rejected" };
+        this.#timers.cancel("reconnect");
+        this.#emit();
+        socket.close(1000, "access rejected");
+        return;
+      }
       socket.close(CLIENT_RESTART_CLOSE_CODE, "authentication failed");
     }
   }

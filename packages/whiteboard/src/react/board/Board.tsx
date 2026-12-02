@@ -1,7 +1,7 @@
 import { useBoardViewport } from "./board-viewport";
 import type { WhiteboardView as ChalkWhiteboardView } from "../../collab/view";
 import { useEngineHistory } from "./board-history";
-import { ChalkWhiteboardViewVersions as ViewVersions } from "@q9labsai/chalk-client";
+import { FollowViewVersions, followPen } from "./board-follow";
 import { WhiteboardCanvas, type WhiteboardEngineHandle } from "../WhiteboardCanvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { usePrefersReducedMotion } from "./useMediaQuery";
@@ -355,7 +355,7 @@ export function Board({
   const viewSender = useRef(sendView);
   viewSender.current = sendView;
   const selectedFollow = useRef<string | null>(following);
-  const appliedVersions = useRef(new ViewVersions());
+  const appliedVersions = useRef(new FollowViewVersions());
   const previousRoster = useRef(new Set(participantIds ?? people.map((person) => person.id)));
   useEffect(() => {
     const next = new Set(participantIds ?? people.map((person) => person.id));
@@ -440,7 +440,7 @@ export function Board({
       const view = views.current.get(participantId);
       if (!view || viewportRef.current.width <= 0 || viewportRef.current.height <= 0) return;
       if (!selected && !appliedVersions.current.isNew(view, participantId)) return;
-      appliedVersions.current.remember(view, participantId);
+      if (appliedVersions.current.rememberFollowed(view, participantId, selected)) return;
       const cursor = cursors.current.get(participantId);
       const focus = cursor && Date.now() - Date.parse(cursor.occurredAt) <= WHITEBOARD_CURSOR_TTL_MS && cursor.x >= view.x && cursor.x <= view.x + view.width && cursor.y >= view.y && cursor.y <= view.y + view.height ? { x: cursor.x, y: cursor.y, width: 0, height: 0 } : view;
       move(cameraForView(focus, viewportRef.current, camera.cameraRef.current.zoom), animate, "follow");
@@ -460,7 +460,7 @@ export function Board({
       subscribe?.((event) => {
         if (event.type !== "snapshot") return;
         views.current.clear();
-        appliedVersions.current.clear();
+        appliedVersions.current.snapshot(event);
       }),
     [subscribe],
   );
@@ -496,7 +496,7 @@ export function Board({
       if (event.type === "cursor") {
         rememberCursor(cursors.current, event);
         if (followingRef.current === event.participantId && Date.now() - Date.parse(event.occurredAt) <= WHITEBOARD_CURSOR_TTL_MS) {
-          camera.move(cameraForView({ x: event.x, y: event.y, width: 0, height: 0 }, camera.viewportRef.current, camera.cameraRef.current.zoom), false, "follow");
+          followPen(camera, event);
         }
       } else if (event.type === "view") latestView.current(event);
     });
