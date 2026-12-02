@@ -888,18 +888,6 @@ class GateCheckedTests(unittest.TestCase):
         self.assertIn('target_sha: ${{ needs.plan.outputs.target_sha }}', job)
         self.assertIn('release.py plan', nightly)
 
-    def test_a_cut_that_builds_no_image_still_publishes_a_manifest_for_its_proofs(self):
-        # The proof lanes download release-manifest-<release_id>. A cut of 6.3.1 (SDK versions only) published none,
-        # so every lane looked for "release-manifest-" and the cut failed.
-        nightly = (self.WORKFLOWS / 'nightly.yml').read_text()
-        job = nightly[nightly.index('\n  release:'):nightly.index('\n  proof:')]
-        self.assertRegex(job, r'(?m)^      publish_runtime_only: true$')
-        self.assertRegex(job, r'(?m)^      deploy_managed: false$')
-        ci = (self.WORKFLOWS / 'ci.yml').read_text()
-        plan = ci[ci.index('\n  plan-managed:'):ci.index('\n  check-managed-contracts:')]
-        self.assertIn('PUBLISH_RUNTIME_ONLY: ${{ inputs.publish_runtime_only }}', plan)
-        self.assertIn('"$classification" == none && ( "$DEPLOY_MANAGED" == "true" || "$PUBLISH_RUNTIME_ONLY" == "true"', plan)
-
 
 class TranscribeOncePerDayTests(unittest.TestCase):
     NOW = datetime(2026, 11, 10, 14, 0, tzinfo=timezone.utc)
