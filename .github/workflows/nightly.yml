@@ -72,6 +72,9 @@ jobs:
       managed_environment: nightly
       release_managed: true
       deploy_managed: false
+      # A cut whose changes build no API or Sync image (an SDK version bump, say) still publishes a manifest, reusing the
+      # baseline's images, so the proof lanes have a release to run and the cut can be held and promoted.
+      publish_runtime_only: true
       build_web: true
       orchestrated: true
       # `plan` above required the target's green master Gate; the release does not wait for a runner to repeat it.
