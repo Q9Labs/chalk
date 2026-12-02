@@ -40,6 +40,7 @@ describe("Urdu script conversion", () => {
     ['{"tokens":["میرا"]}', "wrong_token_count"],
     ["not json", "malformed_reply"],
     ['{"tokens":["jismein","mera"]}', "not_urdu_script"],
+    ['{"tokens":["جسि","میرाا"]}', "not_urdu_script"],
   ])("keeps the transcript when every reply is %s", async (reply, reason) => {
     const { result, asked, reports } = await transcribeWith([reply]);
     expect(result.text).toBe(text);

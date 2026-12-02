@@ -9,7 +9,8 @@ const VERSION = "openrouter-mai-2-urdu.v1";
 const CONVERSION_MODEL = "deepseek/deepseek-v4-flash-0731";
 // Words a reply got wrong are asked again in smaller batches, which a model keeps aligned more easily.
 const CONVERSION_BATCH_SIZES = [100, 20, 5];
-const URDU_TOKEN = /^[\p{Script=Arabic}\p{M}\p{N}\p{P}\s]+$/u;
+// \p{M} alone would also let Devanagari vowel signs through.
+const URDU_TOKEN = /^(?!.*\p{Script=Devanagari})[\p{Script=Arabic}\p{M}\p{N}\p{P}\s]+$/su;
 const DEVANAGARI = /\p{Script=Devanagari}[\p{Script=Devanagari}\p{M}]*/gu;
 // Microsoft documents these MAI-Transcribe-2 codes. Chalk also accepts legacy Whisper codes.
 const MAI_LANGUAGES: ReadonlySet<string> = new Set([
