@@ -5,8 +5,11 @@ import { configuration } from "./config";
 import { seal, writeCookie } from "./cookies";
 import { ownerAccess } from "./owner-access";
 import type { Identity } from "./identity";
+import webhookEvent from "../../../contract/webhooks/v1/event.schema.json";
 
 afterEach(() => vi.restoreAllMocks());
+
+const mediaProvider = "chalk_sfu";
 
 function testEnv() {
   return configuration({
@@ -59,7 +62,7 @@ it.each([false, true])("refreshes this tab's seat after a sibling join, recoveri
   const access = {
     subject: { tenant_id: tenantId, space_id: spaceId, episode_id: episodeId, participant_id: participantId, participant_generation: 1 },
     sync: { token: "sync", expires_at: "2026-10-22T15:00:00Z" },
-    media: { token: "recovered", expires_at: "2026-10-22T15:00:00Z", provider: "chalk_sfu", client_payload: { connectionId: "replacement" } },
+    media: { token: "recovered", expires_at: "2026-10-22T15:00:00Z", provider: mediaProvider, client_payload: { connectionId: "replacement" } },
   };
   const payloads: unknown[] = [];
   const api = await Effect.runPromise(
@@ -95,4 +98,97 @@ it.each([false, true])("refreshes this tab's seat after a sibling join, recoveri
     { participant_generation: 1, replace_media_connection: false, current_media_token: "lost-response-old-token" },
     { participant_generation: 1, replace_media_connection: true },
   ]);
+});
+
+const ids = { tenantId: "11111111-1111-4111-8111-111111111111", spaceId: "22222222-2222-4222-8222-222222222222", episodeId: "33333333-3333-4333-8333-333333333333" } as const;
+// The previous release derived this version 5 seat for the same owner, Space, Episode and join key.
+const previousSeat = "a7171b1f-41ff-5db7-bf34-8f2252159a14";
+const reloadedKey = "66666666-6666-4666-8666-666666666666";
+const stopped = () => Response.json({ error: { code: "service.unavailable", message: "Stopped after admission" } }, { status: 503 });
+const refusedReplay = () => Response.json({ error: { code: "request.idempotency_conflict", message: "Idempotency-Key was reused with a different request" } }, { status: 409 });
+const admitted = (participantId: string, status: "joining" | "active") =>
+  Response.json(
+    {
+      lifecycle_intent: { created_at: "2026-10-22T14:00:00Z", id: "88888888-8888-4888-8888-888888888888", intent_name: "participant_joined", request_key: reloadedKey, status: status === "active" ? "completed" : "pending" },
+      participant: { capabilities: [], episode_id: ids.episodeId, generation: 2, id: participantId, role: "owner", space_id: ids.spaceId, status, tenant_id: ids.tenantId },
+      access: {
+        subject: { tenant_id: ids.tenantId, space_id: ids.spaceId, episode_id: ids.episodeId, participant_id: participantId, participant_generation: 2 },
+        sync: { token: "sync", expires_at: "2026-10-22T15:00:00Z" },
+        media: { token: "media", expires_at: "2026-10-22T15:00:00Z", provider: mediaProvider, client_payload: { connectionId: "resumed" } },
+      },
+    },
+    { status: 201 },
+  );
+
+/** An owner join against an engine whose admission endpoint answers with `admit`; `seats` records each admission's participant id. */
+async function ownerJoin(admit: (participantId: string) => Response) {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-22T14:00:00Z"));
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const env = testEnv();
+  const tenantId = Schema.decodeUnknownSync(TenantIdSchema)(ids.tenantId);
+  const identity: Identity = { provider: "google", userId: "owner", sessionId: "session", name: "Owner", email: "owner@example.test", avatarUrl: null, expiresAt: Date.now() + 60000 };
+  const seats: string[] = [];
+  const api = await Effect.runPromise(
+    createChalkEffectClient({
+      baseUrl: env.CHALK_API_ORIGIN,
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        if (path.endsWith("/entrance")) return Response.json({ prepared: true });
+        if (path.endsWith("/live-episodes")) return Response.json({ spaces: [{ space_id: ids.spaceId, live_episode: { episode_id: ids.episodeId, participant_count: 1, participants: [] } }] });
+        if (request.method === "GET")
+          return Response.json({
+            id: ids.episodeId,
+            tenant_id: ids.tenantId,
+            space_id: ids.spaceId,
+            status: "active",
+            config_snapshot: { maximum_episode_duration_seconds: 86400 },
+            metadata: {},
+            created_at: "2026-10-22T14:00:00Z",
+            started_at: "2026-10-22T14:00:00Z",
+            updated_at: "2026-10-22T14:00:00Z",
+            deadline_at: "2026-10-22T15:00:00Z",
+            deadline_generation: 1,
+          });
+        const { participant_id } = (await request.json()) as { participant_id: string };
+        seats.push(participant_id);
+        return admit(participant_id);
+      },
+    }),
+  );
+  const engine = { api, tenantId, dashboardOrigin: env.DASHBOARD_ORIGIN, mcpUrl: "https://api.example.test/mcp" };
+  const join = (idempotencyKey: string) => ownerAccess(new Request(env.DASHBOARD_ORIGIN), env, engine, identity, { action: "join", spaceId: ids.spaceId, idempotencyKey });
+  return { seats, join };
+}
+
+it("gives a joining owner a seat id that participant webhooks can carry, the same one for a retried join", async () => {
+  const { seats, join } = await ownerJoin(stopped);
+  // Only the admission requests' seat ids matter here, so each join stops after them.
+  for (const key of [reloadedKey, reloadedKey, "77777777-7777-4777-8777-777777777777"]) await expect(join(key)).rejects.toMatchObject({ status: 502 });
+
+  // Sync encodes participant.joined and participant.left with this pattern; a seat id outside it failed the owner's join.
+  const webhookUuid = new RegExp(webhookEvent.$defs.uuid.pattern);
+  expect(webhookEvent.$defs.participantObject.properties.id.$ref).toBe("#/$defs/uuid");
+  expect(seats).toHaveLength(3);
+  for (const seat of seats) expect(seat).toMatch(webhookUuid);
+  expect(seats[1]).toBe(seats[0]);
+  expect(seats[2]).not.toBe(seats[0]);
+});
+
+it("resumes a seat the previous release joined when its tab reloads with the same join key", async () => {
+  const { seats, join } = await ownerJoin((participantId) => (participantId === previousSeat ? admitted(participantId, "active") : refusedReplay()));
+  const response = await join(reloadedKey);
+
+  expect(((await response.json()) as { access: { subject: { participant_id: string } } }).access.subject.participant_id).toBe(previousSeat);
+  expect(seats).toHaveLength(2);
+  expect(seats[0]).toMatch(new RegExp(webhookEvent.$defs.uuid.pattern));
+  expect(seats[1]).toBe(previousSeat);
+});
+
+it("sends a reload whose previous-release seat never joined back for a fresh join key", async () => {
+  const { seats, join } = await ownerJoin((participantId) => (participantId === previousSeat ? admitted(participantId, "joining") : refusedReplay()));
+
+  // The dashboard rotates its join key on this code, and the fresh key gets a version 4 seat.
+  await expect(join(reloadedKey)).rejects.toMatchObject({ status: 409, code: "participant_not_active" });
+  expect(seats).toEqual([expect.stringMatching(new RegExp(webhookEvent.$defs.uuid.pattern)), previousSeat]);
 });
