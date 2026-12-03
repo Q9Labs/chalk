@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { recordDeviceFailure } from "../media/capture-error";
-import { createBrowserMediaDevices } from "./media-devices";
+import { createBrowserMediaDevices, displayMediaConstraints } from "./media-devices";
 
 function fakeBrowser() {
   const denied = () => new DOMException("Permission denied", "NotAllowedError");
@@ -64,5 +64,18 @@ describe("browser media devices after a refusal", () => {
     const telemetry = { record: (event: unknown) => void records.push(event) };
     for (let attempt = 0; attempt < 4; attempt++) await devices.getUserMedia({ audio: true }).catch((cause: unknown) => recordDeviceFailure(telemetry, cause, "microphone"));
     expect(records).toHaveLength(1);
+  });
+});
+
+describe("screen share picker hints", () => {
+  it("lets Chrome move a tab share to another tab while still hiding the call's own tab", () => {
+    expect(displayMediaConstraints()).toEqual({ video: true, audio: false, systemAudio: "exclude", selfBrowserSurface: "exclude", surfaceSwitching: "include" });
+  });
+
+  it("keeps tab switching when the person prefers a surface and shares its audio", () => {
+    const hints = displayMediaConstraints({ surface: "browser", audio: true });
+    expect(hints.video).toEqual({ displaySurface: "browser" });
+    expect(hints.audio).toEqual({ suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+    expect(hints.surfaceSwitching).toBe("include");
   });
 });
