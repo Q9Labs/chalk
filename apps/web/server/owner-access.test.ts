@@ -5,6 +5,7 @@ import { configuration } from "./config";
 import { seal, writeCookie } from "./cookies";
 import { ownerAccess } from "./owner-access";
 import type { Identity } from "./identity";
+import webhookEvent from "../../../contract/webhooks/v1/event.schema.json";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -95,4 +96,41 @@ it.each([false, true])("refreshes this tab's seat after a sibling join, recoveri
     { participant_generation: 1, replace_media_connection: false, current_media_token: "lost-response-old-token" },
     { participant_generation: 1, replace_media_connection: true },
   ]);
+});
+
+it("gives a joining owner a seat id that participant webhooks can carry, the same one for a retried join", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const env = testEnv();
+  const tenantId = Schema.decodeUnknownSync(TenantIdSchema)("11111111-1111-4111-8111-111111111111");
+  const spaceId = "22222222-2222-4222-8222-222222222222";
+  const episodeId = "33333333-3333-4333-8333-333333333333";
+  const identity: Identity = { provider: "google", userId: "owner", sessionId: "session", name: "Owner", email: "owner@example.test", avatarUrl: null, expiresAt: Date.now() + 60000 };
+  const seats: string[] = [];
+  const api = await Effect.runPromise(
+    createChalkEffectClient({
+      baseUrl: env.CHALK_API_ORIGIN,
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        if (path.endsWith("/entrance")) return Response.json({ prepared: true });
+        if (path.endsWith("/live-episodes")) return Response.json({ spaces: [{ space_id: spaceId, live_episode: { episode_id: episodeId, participant_count: 1, participants: [] } }] });
+        // Only the admission request's seat id matters here, so the join stops at it.
+        seats.push(((await request.json()) as { participant_id: string }).participant_id);
+        return Response.json({ error: { code: "service.unavailable", message: "Stopped after admission" } }, { status: 503 });
+      },
+    }),
+  );
+  const engine = { api, tenantId, dashboardOrigin: env.DASHBOARD_ORIGIN, mcpUrl: "https://api.example.test/mcp" };
+  const join = (idempotencyKey: string) => expect(ownerAccess(new Request(env.DASHBOARD_ORIGIN), env, engine, identity, { action: "join", spaceId, idempotencyKey })).rejects.toMatchObject({ status: 502 });
+  await join("66666666-6666-4666-8666-666666666666");
+  await join("66666666-6666-4666-8666-666666666666");
+  await join("77777777-7777-4777-8777-777777777777");
+
+  // Sync encodes participant.joined and participant.left with this pattern; a seat id outside it failed the owner's join.
+  const webhookUuid = new RegExp(webhookEvent.$defs.uuid.pattern);
+  expect(webhookEvent.$defs.participantObject.properties.id.$ref).toBe("#/$defs/uuid");
+  expect(seats).toHaveLength(3);
+  for (const seat of seats) expect(seat).toMatch(webhookUuid);
+  expect(seats[1]).toBe(seats[0]);
+  expect(seats[2]).not.toBe(seats[0]);
 });
