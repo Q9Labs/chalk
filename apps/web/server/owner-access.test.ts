@@ -9,6 +9,8 @@ import webhookEvent from "../../../contract/webhooks/v1/event.schema.json";
 
 afterEach(() => vi.restoreAllMocks());
 
+const mediaProvider = "chalk_sfu";
+
 function testEnv() {
   return configuration({
     CHALK_ENVIRONMENT: "test",
@@ -60,7 +62,7 @@ it.each([false, true])("refreshes this tab's seat after a sibling join, recoveri
   const access = {
     subject: { tenant_id: tenantId, space_id: spaceId, episode_id: episodeId, participant_id: participantId, participant_generation: 1 },
     sync: { token: "sync", expires_at: "2026-10-22T15:00:00Z" },
-    media: { token: "recovered", expires_at: "2026-10-22T15:00:00Z", provider: "chalk_sfu", client_payload: { connectionId: "replacement" } },
+    media: { token: "recovered", expires_at: "2026-10-22T15:00:00Z", provider: mediaProvider, client_payload: { connectionId: "replacement" } },
   };
   const payloads: unknown[] = [];
   const api = await Effect.runPromise(
@@ -112,7 +114,7 @@ const admitted = (participantId: string, status: "joining" | "active") =>
       access: {
         subject: { tenant_id: ids.tenantId, space_id: ids.spaceId, episode_id: ids.episodeId, participant_id: participantId, participant_generation: 2 },
         sync: { token: "sync", expires_at: "2026-10-22T15:00:00Z" },
-        media: { token: "media", expires_at: "2026-10-22T15:00:00Z", provider: "chalk_sfu", client_payload: { connectionId: "resumed" } },
+        media: { token: "media", expires_at: "2026-10-22T15:00:00Z", provider: mediaProvider, client_payload: { connectionId: "resumed" } },
       },
     },
     { status: 201 },
