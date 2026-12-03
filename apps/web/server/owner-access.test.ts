@@ -98,7 +98,8 @@ it.each([false, true])("refreshes this tab's seat after a sibling join, recoveri
   ]);
 });
 
-it("gives a joining owner a seat id that participant webhooks can carry, the same one for a retried join", async () => {
+/** A dashboard engine whose admission endpoint answers with `admit`, for the owner join path. */
+async function ownerJoin(admit: (participantId: string) => Response) {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const env = testEnv();
   const tenantId = Schema.decodeUnknownSync(TenantIdSchema)("11111111-1111-4111-8111-111111111111");
@@ -114,14 +115,21 @@ it("gives a joining owner a seat id that participant webhooks can carry, the sam
         const path = new URL(request.url).pathname;
         if (path.endsWith("/entrance")) return Response.json({ prepared: true });
         if (path.endsWith("/live-episodes")) return Response.json({ spaces: [{ space_id: spaceId, live_episode: { episode_id: episodeId, participant_count: 1, participants: [] } }] });
-        // Only the admission request's seat id matters here, so the join stops at it.
-        seats.push(((await request.json()) as { participant_id: string }).participant_id);
-        return Response.json({ error: { code: "service.unavailable", message: "Stopped after admission" } }, { status: 503 });
+        const { participant_id } = (await request.json()) as { participant_id: string };
+        seats.push(participant_id);
+        return admit(participant_id);
       },
     }),
   );
   const engine = { api, tenantId, dashboardOrigin: env.DASHBOARD_ORIGIN, mcpUrl: "https://api.example.test/mcp" };
+  // Only the admission requests' seat ids matter here, so each join stops after them.
   const join = (idempotencyKey: string) => expect(ownerAccess(new Request(env.DASHBOARD_ORIGIN), env, engine, identity, { action: "join", spaceId, idempotencyKey })).rejects.toMatchObject({ status: 502 });
+  return { seats, join };
+}
+const stopped = () => Response.json({ error: { code: "service.unavailable", message: "Stopped after admission" } }, { status: 503 });
+
+it("gives a joining owner a seat id that participant webhooks can carry, the same one for a retried join", async () => {
+  const { seats, join } = await ownerJoin(stopped);
   await join("66666666-6666-4666-8666-666666666666");
   await join("66666666-6666-4666-8666-666666666666");
   await join("77777777-7777-4777-8777-777777777777");
@@ -133,4 +141,15 @@ it("gives a joining owner a seat id that participant webhooks can carry, the sam
   for (const seat of seats) expect(seat).toMatch(webhookUuid);
   expect(seats[1]).toBe(seats[0]);
   expect(seats[2]).not.toBe(seats[0]);
+});
+
+it("resumes the seat a join key admitted before version 4 seat ids when its tab reloads", async () => {
+  // The previous release admitted this version 5 seat for the same owner, Space, Episode and join key.
+  const previousSeat = "a7171b1f-41ff-5db7-bf34-8f2252159a14";
+  const { seats, join } = await ownerJoin((participantId) => (participantId === previousSeat ? stopped() : Response.json({ error: { code: "request.idempotency_conflict", message: "Idempotency-Key was reused with a different request" } }, { status: 409 })));
+  await join("66666666-6666-4666-8666-666666666666");
+
+  expect(seats).toHaveLength(2);
+  expect(seats[0]).toMatch(new RegExp(webhookEvent.$defs.uuid.pattern));
+  expect(seats[1]).toBe(previousSeat);
 });
