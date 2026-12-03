@@ -81,15 +81,20 @@ export async function ownerAccess(request: Request, env: DashboardEnvironment, e
       headers: { "Idempotency-Key": action.idempotencyKey },
       payload: { admission: "direct", participant_id: participantId, role: "owner", name: person.name || person.email },
     });
-  const result = await run(
+  const { admission: result, previous } = await run(
     admit(seatId).pipe(
+      Effect.map((admission) => ({ admission, previous: false })),
       // A tab reloading a call it joined before version 4 seat ids replays its
       // join key, and the API refuses a different id under that key. Resume
       // the seat the key already admitted. Remove once every Episode started
       // before this change has ended.
-      Effect.catchTag("RequestIdempotencyConflictError", () => admit(previousSeatId)),
+      Effect.catchTag("RequestIdempotencyConflictError", () => admit(previousSeatId).pipe(Effect.map((admission) => ({ admission, previous: true })))),
     ),
   );
+  // Sync never committed that seat's join, and with a participant webhook it
+  // never can. The browser drops the key on this code and joins again with a
+  // fresh one, which gets a version 4 seat; the old seat's lease expires.
+  if (previous && result.participant.status === "joining") throw new DashboardError(409, "participant_not_active");
   if (!result.access) throw new DashboardError(409, "admission_pending");
   const episode = await run(engine.api.episodes.getEpisode({ params: { ...params, episode_id: episodeId } }));
   return ownerResponse(request, env, person, { userId: person.userId, sessionId: person.sessionId, spaceId, episodeId, participantId: result.participant.id, generation: result.participant.generation, joinKey: action.idempotencyKey }, result.access, episode);
