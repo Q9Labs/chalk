@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.3.2
+
+This patch release lets Chrome move a tab share to another tab without stopping it.
+
+### Screen share
+
+- While a tab is shared in Chrome, the browser offers "Share this tab instead", so the presenter moves the share to another tab without stopping it. The same video track carries on, so viewers and recording continue. Window and screen shares, and the call's own tab, are unchanged. Marks on the share stay where they are after the switch, as they do when the shared tab scrolls or navigates (#1796).
+
 ## 6.3.1
 
 This patch release ends a call that finished while Sync was reconnecting as ended instead of "Connection lost", keeps a followed board still while the followed person writes, and adds a Node platform so an agent process can join a call.

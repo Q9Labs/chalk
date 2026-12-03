@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.3.2
+
+- Screen share asks Chrome to offer "Share this tab instead" during a tab share (`surfaceSwitching: "include"`), so the presenter moves the share to another tab without stopping it. Chrome keeps the same video track and gives the page no event, so the publication and recording continue unchanged. Window and screen shares do not offer it, and the call's own tab stays hidden from the picker.
+
 ## 6.3.1
 
 - A call whose Sync cannot reconnect reads the Episode status once before giving up. A call that ended through its time limit or a host ends as ended (`episodeEnded`) instead of reporting "Connection lost".
