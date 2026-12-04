@@ -18,7 +18,7 @@ For endpoint declarations and codegen, see `route-workflow.md`. For migrations, 
 
 ## Authentication and requests
 
-- Protect `/v1` routes with `requireAuthentication` unless deliberately public (such as auth entrypoints). For tenant resources, call `authorization.TenantPolicy.AuthorizeTenant` with the principal, requested tenant, and permission before reading or writing.
+- Protect `/v1` routes with `requireTenantAuthentication` unless deliberately public (such as auth entrypoints). For tenant resources, call `authorization.TenantPolicy.AuthorizeTenant` with the principal, requested tenant, and permission before reading or writing.
 - Treat cross-tenant listings and queries without tenant filters as privileged. Test anonymous `401` and authenticated-but-unauthorized `403` cases.
 - Bound bodies with `http.MaxBytesReader`. Keep server read/write/idle timeouts and header limits.
 - Rate-limit credential and existence-probing endpoints; use generic failure responses. Keep expiry/revocation filters in credential queries as well as service checks.

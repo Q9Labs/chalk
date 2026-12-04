@@ -52,7 +52,7 @@ User deletion must call `WebhookRepository.EraseUserWebhookEvents` before deleti
 
 **Cloudflare.** TURN credentials (`CHALK_CLOUDFLARE_TURN_KEY_ID` and `CHALK_CLOUDFLARE_TURN_API_TOKEN`, created by [`infrastructure/media-relay-access`](../../infrastructure/media-relay-access/README.md)) are set both or neither. They are issued only to callers tied to an accountable owner; guests of the managed public Tenant get STUN only. If TURN is missing or Cloudflare fails, the join still succeeds with STUN.
 
-**Public invites.** Links are ten-letter codes at `/{abc-defg-hij}`; legacy `cspi1` Ed25519 links stay valid. Hosted environments must set the `CHALK_PUBLIC_INVITE_*` variables defined in `internal/config`. Keep an outgoing public key in `CHALK_PUBLIC_INVITE_VERIFICATION_KEYS` while links it signed must stay valid; removing it invalidates them, while rotating a Space invite invalidates the old link through its stored generation. Native requests with `X-Chalk-Client: react-native` get a legacy link unless they also send `X-Chalk-Invite-Format: code`, which keeps shipped builds working.
+**Public invites.** Links are four-word codes or ten-letter legacy codes; legacy `cspi1` Ed25519 links stay valid. Hosted environments must set the `CHALK_PUBLIC_INVITE_*` variables defined in `internal/config`. Keep an outgoing public key in `CHALK_PUBLIC_INVITE_VERIFICATION_KEYS` while links it signed must stay valid; removing it invalidates them, while rotating a Space invite invalidates the old link through its stored generation. Native requests with `X-Chalk-Client: react-native` get a legacy link unless they also send `X-Chalk-Invite-Format: code`, which keeps shipped builds working.
 
 ## Observability
 
@@ -70,4 +70,4 @@ Run the real-stack proof on Instabox after pushing:
 box run -- 'pnpm install --frozen-lockfile && pnpm --dir sdks/typescript/client exec playwright install --with-deps chromium && node apps/web/tests/dashboard/report-proof.mjs'
 ```
 
-Only Discord and the media vendor are local fixtures. Evidence goes to `artifacts/report-discord`. A live proof also needs `CHALK_REPORT_LIVE_WEBHOOK_URL`, `CHALK_REPORT_LIVE_PROOF=1` and `CHALK_REPORT_LIVE_ONCE_FILE` (a durable marker outside the checkout). Never retry a live run once the marker exists, because delivery may already have succeeded.
+Only Discord and the media vendor are local fixtures. Evidence goes to `artifacts/report-discord`. A live proof also needs `CHALK_REPORT_LIVE_WEBHOOK_URL`, `CHALK_REPORT_LIVE_PROOF=1`. Never retry a live run once its own durable marker exists, because delivery may already have succeeded.

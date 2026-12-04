@@ -33,6 +33,6 @@ await client.close();
 - `createAudioSink(track)` decodes a remote audio track into PCM frames for speech recognition or recording.
 - `onRemoteTrack` receives each remote track with its participant ID, publication ID and media source. The track can be microphone, camera, screen or screen-audio media.
 
-The platform is audio-only in this release. Camera and screen capture reject as unsupported, remote video tiles stay hidden, and the whiteboard is disabled. Sync treats the process as always active and online, and offline actions stay in memory. The process does not use `window`, `document` or `localStorage`; Node 24 or later supplies the `WebSocket`, `crypto` and `performance` globals it needs.
+The platform is audio-only in this release. Camera and screen capture reject as unsupported, remote video tiles stay hidden, and the whiteboard is disabled. Sync treats the process as always active and online, and offline actions stay in memory. The process does not use `window`, `document` or `localStorage`; Node 22 or later supplies the `WebSocket`, `crypto` and `performance` globals it needs.
 
 This entry point is transport and media plumbing, not an agent runtime. Admission, token renewal, speech recognition, model calls, synthesis and voice-activity decisions belong to the service that owns the process.

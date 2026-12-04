@@ -43,7 +43,7 @@ Sync commit: `98385cafd771ec4ea6d0cbd876eb5e4cdc43c7e1`. At this commit the mode
 - `EnableScreen`: `apps/sync/lib/chalk_sync/live/episode.ex` (`enable_reserved_publication` for `:screen`, `acquire_screen_lease`, `retain_or_release_screen_lease`).
 - `StopCommand`: `apps/sync/lib/chalk_sync/live/episode.ex` (`maybe_release_screen_lease`).
 - `Observe`, `Look`, `Conflict`: `apps/sync/lib/chalk_sync/live/episode.ex` (`apply_media_observation`, `compare_media_cursor`, `apply_equal_media_observation`, `apply_newer_media_observation`, `reconcile_screen_leases`).
-- `Handle`, `Observed`, `Rel`: `apps/sync/lib/chalk_sync/live/episode.ex` (`reconcile_observed_screen_lease`, `renew_screen_lease`, `rotate_screen_lease`, `acquire_observed_screen_lease`, `release_absent_screen_leases`, `release_and_forget_screen_lease`, `release_screen_lease`).
+- `Handle`, `Observed`, `Rel`: `apps/sync/lib/chalk_sync/live/episode/` (`reconcile_observed_screen_lease`, `renew_screen_lease`, `rotate_screen_lease`, `acquire_observed_screen_lease`, `release_and_forget_screen_lease`, `release_screen_lease`).
 - `Join`, `Leave`, `ClientStops`: the participant authority generation that `reconcile_observed_screen_lease` reads, and the media plane dropping a publication. Their code is outside this model.
 
 Each Live.Episode step is one `GenServer` call. The lease row changes in its own Postgres transaction, so a failed pass leaves the row changed and the memory unchanged, and the model keeps that split. If a change makes a pass atomic or moves a lease write after the memory update, the model's step is wrong and must change too.
