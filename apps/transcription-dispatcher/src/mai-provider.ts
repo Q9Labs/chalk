@@ -2,10 +2,15 @@ import { ProviderError, providerSchemaError } from "./errors.js";
 import { classifyProviderStatus, openRouterReason } from "./provider-failure.js";
 import { parseJson, parseProviderResponse, parseProviderResult, readProviderBody, valueAt } from "./provider-response.js";
 import { prepareSpeechAudio, type SpeechBatch } from "./speech-audio.js";
-import type { ProviderPolicy, ProviderRequest, ProviderResult, TranscriptionProvider } from "./provider-types.js";
+import type { ProviderPolicy, ProviderRequest, ProviderResult, ScriptFailureReason, TranscriptionProvider } from "./provider-types.js";
 
 const MODEL = "microsoft/mai-transcribe-2";
 const VERSION = "openrouter-mai-2-urdu.v1";
+const CONVERSION_MODEL = "deepseek/deepseek-v4-flash-0731";
+// Words a reply got wrong are asked again in smaller batches, which a model keeps aligned more easily.
+const CONVERSION_BATCH_SIZES = [100, 20, 5];
+// \p{M} alone would also let Devanagari vowel signs through.
+const URDU_TOKEN = /^(?!.*\p{Script=Devanagari})[\p{Script=Arabic}\p{M}\p{N}\p{P}\s]+$/su;
 const DEVANAGARI = /\p{Script=Devanagari}[\p{Script=Devanagari}\p{M}]*/gu;
 // Microsoft documents these MAI-Transcribe-2 codes. Chalk also accepts legacy Whisper codes.
 const MAI_LANGUAGES: ReadonlySet<string> = new Set([
@@ -144,7 +149,7 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
     });
     if (parsed.text.trim() && !parsed.words?.length) throw providerSchemaError("MAI omitted requested word timestamps", "words", "nonempty timed words for speech", undefined);
     const timed = keepUntimedSegmentText(parsed);
-    const converted = fixedLanguage === undefined || fixedLanguage === "ur" ? await this.convertScript(timed, request.signal) : { result: timed, cost: 0 };
+    const converted = fixedLanguage === undefined || fixedLanguage === "ur" ? await this.convertScript(timed, request) : { result: timed, cost: 0 };
     const toSource = <Timed extends { startSeconds: number; endSeconds: number }>(item: Timed): Timed => ({ ...item, startSeconds: batch.sourceSeconds(item.startSeconds, "start"), endSeconds: batch.sourceSeconds(item.endSeconds, "end") });
     const { words } = converted.result;
     return {
@@ -153,15 +158,47 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
     };
   }
 
-  private async convertScript(result: ProviderResult, signal: AbortSignal | undefined): Promise<{ result: ProviderResult; cost: number }> {
+  private async convertScript(result: ProviderResult, request: ProviderRequest): Promise<{ result: ProviderResult; cost: number }> {
     const tokens = [...new Set([result.text, ...result.segments.map((s) => s.text), ...(result.words ?? []).map((w) => w.word)].flatMap((text) => text.match(DEVANAGARI) ?? []))];
     if (!tokens.length) return { result, cost: 0 };
+    const lookup = new Map<string, string>();
+    let cost = 0;
+    let reason: ScriptFailureReason | undefined;
+    for (const batchSize of CONVERSION_BATCH_SIZES) {
+      const remaining = tokens.filter((token) => !lookup.has(token));
+      for (let start = 0; start < remaining.length; start += batchSize) {
+        const batch = remaining.slice(start, start + batchSize);
+        const reply = await this.requestUrduTokens(batch, request.signal);
+        cost += reply.cost;
+        if (reply.tokens?.length !== batch.length) {
+          reason = reply.tokens ? "wrong_token_count" : "malformed_reply";
+          continue;
+        }
+        for (const [index, token] of batch.entries()) {
+          const urdu = reply.tokens[index]?.replace(/\p{Cf}/gu, "").trim() ?? "";
+          if (URDU_TOKEN.test(urdu)) lookup.set(token, urdu);
+          else reason = "not_urdu_script";
+        }
+      }
+      if (lookup.size === tokens.length) break;
+    }
+    // A few words left in Devanagari are better than losing the whole transcript.
+    if (reason && lookup.size < tokens.length) request.onScriptUnconverted?.({ tokens: tokens.length, unconverted: tokens.length - lookup.size, reason });
+    const convert = (text: string) => text.replace(DEVANAGARI, (token) => lookup.get(token) ?? token).replace(/[।॥]/gu, "۔");
+    return {
+      cost,
+      result: { ...result, text: convert(result.text), language: "ur", segments: result.segments.map((segment) => ({ ...segment, text: convert(segment.text) })), ...(result.words ? { words: result.words.map((word) => ({ ...word, word: convert(word.word) })) } : {}) },
+    };
+  }
+
+  private async requestUrduTokens(tokens: string[], signal: AbortSignal | undefined): Promise<{ tokens: string[] | undefined; cost: number }> {
     const response = await this.post(
       "chat/completions",
       {
-        model: "openai/gpt-4.1-mini",
+        model: CONVERSION_MODEL,
         temperature: 0,
         max_tokens: 4096,
+        reasoning: { enabled: false },
         response_format: { type: "json_schema", json_schema: { name: "urdu_script", strict: true, schema: { type: "object", properties: { tokens: { type: "array", items: { type: "string" } } }, required: ["tokens"], additionalProperties: false } } },
         messages: [
           { role: "system", content: 'Transliterate each Devanagari word into Urdu script. Do not translate, add or omit words. Return JSON {"tokens":[...]} in the exact input order, one Urdu string per word. Example: मेरा becomes میرا. Never return Devanagari or Latin letters.' },
@@ -171,14 +208,7 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
       signal,
     );
     const body = parseJson(await readProviderBody(response, this.options.policy.maxResponseBytes));
-    const output = conversionTokens(body);
-    if (output.length !== tokens.length || output.some((text) => !text.trim() || !/^[\p{Script=Arabic}\p{M}\p{N}\p{P}\s]+$/u.test(text) || /\p{Script=Devanagari}/u.test(text))) throw providerSchemaError("Urdu script conversion was invalid", "choices", "one Urdu token per input token", undefined);
-    const lookup = new Map(tokens.map((token, index) => [token, output[index] ?? ""]));
-    const convert = (text: string) => text.replace(DEVANAGARI, (token) => lookup.get(token) ?? token).replace(/[।॥]/gu, "۔");
-    return {
-      cost: reportedCost(body),
-      result: { ...result, text: convert(result.text), language: "ur", segments: result.segments.map((segment) => ({ ...segment, text: convert(segment.text) })), ...(result.words ? { words: result.words.map((word) => ({ ...word, word: convert(word.word) })) } : {}) },
-    };
+    return { tokens: conversionTokens(body), cost: reportedCost(body) };
   }
 
   private async post(path: string, body: object, parent: AbortSignal | undefined): Promise<Response> {
@@ -203,14 +233,19 @@ function reportedCost(body: unknown): number {
   return cost;
 }
 
-function conversionTokens(body: unknown): string[] {
+/** Undefined when the model's reply does not hold a bounded token list. */
+function conversionTokens(body: unknown): string[] | undefined {
   const choices = valueAt(body, "choices");
-  if (!Array.isArray(choices)) throw providerSchemaError("conversion choices missing", "choices", "chat response", undefined);
-  const content = valueAt(choices[0], "message", "content");
-  if (typeof content !== "string") throw providerSchemaError("conversion content missing", "choices", "JSON content", undefined);
-  const tokens = valueAt(parseJson(new TextEncoder().encode(content)), "tokens");
-  if (!Array.isArray(tokens) || !tokens.every((token: unknown): token is string => typeof token === "string" && token.length <= 256)) throw providerSchemaError("conversion tokens missing", "tokens", "bounded string array", undefined);
-  return tokens;
+  const content = Array.isArray(choices) ? valueAt(choices[0], "message", "content") : undefined;
+  if (typeof content !== "string") return undefined;
+  let reply: unknown;
+  try {
+    reply = JSON.parse(content);
+  } catch {
+    return undefined;
+  }
+  const tokens = valueAt(reply, "tokens");
+  return Array.isArray(tokens) && tokens.every((token: unknown): token is string => typeof token === "string" && token.length <= 256) ? tokens : undefined;
 }
 
 /** Partial word timestamps must not discard the rest of a provider segment: a segment whose words do not spell its text keeps its own text. */

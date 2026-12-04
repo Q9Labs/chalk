@@ -39,6 +39,7 @@ async function processAssignment(assignment: TranscriptionAssignment, journey: J
         contentType: audio.contentType,
         chunkId: assignment.chunk.chunkId,
         onTimingRepair: (repair) => logger.warn("provider_segment_timing_repaired", { ...repair }),
+        onScriptUnconverted: (report) => logger.warn("provider_script_unconverted", { ...report }),
       },
       policy: dependencies.config.provider,
       circuit,
