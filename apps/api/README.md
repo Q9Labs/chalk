@@ -70,4 +70,4 @@ Run the real-stack proof on Instabox after pushing:
 box run -- 'pnpm install --frozen-lockfile && pnpm --dir sdks/typescript/client exec playwright install --with-deps chromium && node apps/web/tests/dashboard/report-proof.mjs'
 ```
 
-Only Discord and the media vendor are local fixtures. Evidence goes to `artifacts/report-discord`. A live proof also needs `CHALK_REPORT_LIVE_WEBHOOK_URL`, `CHALK_REPORT_LIVE_PROOF=1`. Never retry a live run once its own durable marker exists, because delivery may already have succeeded.
+Only Discord and the media vendor are local fixtures. Evidence goes to `artifacts/report-discord`. A live proof also needs `CHALK_REPORT_LIVE_WEBHOOK_URL`, `CHALK_REPORT_LIVE_PROOF=1` and `CHALK_REPORT_LIVE_ONCE_FILE` (a durable marker outside the checkout). Never retry a live run once the marker exists, because delivery may already have succeeded.

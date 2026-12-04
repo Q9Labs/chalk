@@ -45,7 +45,7 @@ Sync commit: `98385cafd771ec4ea6d0cbd876eb5e4cdc43c7e1`. At this commit the mode
 - `EnqueueMaximumDuration`: `apps/api/db/queries/sync_lifecycle.sql` (`ClaimDueEpisodeDeadlines`) and `apps/api/internal/adapters/postgres/episode_control.go` (`EnqueueDueEpisodeDeadlines`, `createEndReadyOperation`).
 - `AcceptUserEnd`: `apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_planner.ex` (`prepare_end_operation`, `mark_operation_episode_ending`).
 - `CompleteEnd`, `RejectStaleEnd`: `apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex` (`complete_external_episode`, `complete_episode_participants`, `stale_maximum_duration?`, `settle_stale_maximum_duration`) and `apps/sync/lib/chalk_sync/stateholder/postgres/sql/lifecycle.ex`, `apps/sync/lib/chalk_sync/stateholder/postgres/sql/external_operation_finalizer.ex` (`supersede_pending_lifecycle_intents`, `complete_external_episode_admissions`).
-- `EndRetriesExhausted`: `apps/sync/lib/chalk_sync/external_operation_consumer.ex` (`execute_operation`, `@max_attempts`) and `apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex` (`restore_episode_active`).
+- `EndRetriesExhausted`: `apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex` (`execute_operation`, `@max_attempts`) and `apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex` (`restore_episode_active`).
 
 Each action is one Postgres transaction under the Episode control row lock (`Authority.lock_control`, `for update`) and then the Episode row lock, in that order on the Sync side and on the API side. If a change splits one of these transactions, or moves a read out from under the locks, the model's atomic step is wrong and must be split too.
 
@@ -68,11 +68,11 @@ The full TLC logs go to the folder that the last line prints. CI runs `tools/for
 
 ## Read a failure
 
-Read every TLC result with the `/statechart` skill, and give it `tools/formal/episode-lifecycle/EpisodeLifecycle.view.mjs` as the view, with a config of one person (`People = {a}`, `MaxGen = 1`) so that the chart stays small. It turns a violation into the shortest path in plain words. When everything passes, it draws how an Episode moves between "Running", "Ending" and "Ended" while a person moves between "Joining", "In the call" and "Left".
+Read every TLC result through `tools/formal/episode-lifecycle/EpisodeLifecycle.view.mjs` as the view, with a config of one person (`People = {a}`, `MaxGen = 1`) so that the chart stays small. It turns a violation into the shortest path in plain words. When everything passes, it draws how an Episode moves between "Running", "Ending" and "Ended" while a person moves between "Joining", "In the call" and "Left".
 
 **An anchor fails.** Someone changed code that a model action mirrors. Read the diff against that action. If the guard only moved or was reformatted with the same meaning, update the fragment in `anchors`. If the meaning changed, change the action in `EpisodeLifecycle.tla` to match the new code, then run again. Never edit a fragment just to make it match without reading the code.
 
-**A rule breaks on `Break = "none"`.** Tell the path as `/statechart` gives it, then replay it against the real code before you call it a bug. Each step maps to one transaction, so a replay is a throwaway Postgres session or a Postgres-backed test that drives those transactions in that order (run it on Instabox). If the replay shows the bug, report it with the path in Chalk's words and add the rule to `findings` until it is fixed. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the step.
+**A rule breaks on `Break = "none"`.** Tell the path the view gives, then replay it against the real code before you call it a bug. Each step maps to one transaction, so a replay is a throwaway Postgres session or a Postgres-backed test that drives those transactions in that order (run it on Instabox). If the replay shows the bug, report it with the path in Chalk's words and add the rule to `findings` until it is fixed. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the step.
 
 **A finding is reported as fixed.** `tools/formal/episode-lifecycle/run.sh` says the rule no longer breaks. Move the rule into `INVARIANTS` of `EpisodeLifecycle.cfg` and delete its line from `findings`.
 
