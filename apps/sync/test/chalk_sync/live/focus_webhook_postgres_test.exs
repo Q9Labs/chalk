@@ -1,6 +1,8 @@
 defmodule ChalkSync.Live.FocusWebhookPostgresTest do
   use ChalkSync.Live.FocusPostgresCase, async: false
 
+  alias ChalkSync.Live.Episode, as: LiveEpisode
+  alias ChalkSync.Live.Episode.FocusWebhooks
   alias ChalkSync.TestWSClient, as: Client
   alias ChalkSync.UUID
   alias ChalkSync.Webhooks.FocusProducer
@@ -85,9 +87,9 @@ defmodule ChalkSync.Live.FocusWebhookPostgresTest do
 
     transition_key = "focus_changed:test:durable-transition"
     assert :error = FocusProducer.produce(fixture.episode, %{object | since: nil}, transition_key)
-    assert :ok = FocusProducer.produce(fixture.episode, object, transition_key)
+    assert :inserted = FocusProducer.produce(fixture.episode, object, transition_key)
 
-    assert :ok =
+    assert :duplicate =
              FocusProducer.produce(
                fixture.episode,
                %{object | since: DateTime.add(object.since, 1, :second)},
@@ -100,6 +102,73 @@ defmodule ChalkSync.Live.FocusWebhookPostgresTest do
                "select count(*) from webhook_events where tenant_id=$1 and semantic_transition_key=$2",
                [UUID.dump!(fixture.episode.tenant_id), transition_key]
              ).rows
+  end
+
+  test "a conflicting Focus fact leaves the replacement app report emittable", %{
+    connection: connection,
+    fixture: fixture,
+    host: host,
+    guest: guest
+  } do
+    subscribe_focus_webhook(connection, fixture.episode.tenant_id)
+    step_id = UUID.generate()
+
+    Postgrex.query!(
+      connection,
+      "insert into episode_focus_step_aways (tenant_id,space_id,episode_id,participant_id,actor_participant_id,id,reason) values ($1,$2,$3,$4,$5,$6,'reading')",
+      [
+        UUID.dump!(fixture.episode.tenant_id),
+        UUID.dump!(fixture.episode.space_id),
+        UUID.dump!(fixture.episode.episode_id),
+        UUID.dump!(guest.participant_id),
+        UUID.dump!(host.participant_id),
+        UUID.dump!(step_id)
+      ]
+    )
+
+    transition_key =
+      "focus_changed:#{guest.participant_id}:facts:open:#{step_id}/none"
+
+    object = %{
+      id: guest.participant_id,
+      identity_id: nil,
+      space_id: fixture.episode.space_id,
+      episode_id: fixture.episode.episode_id,
+      app_state: "active",
+      windowed: true,
+      step_away_reason: "reading",
+      other_tabs_allowed: false,
+      since: DateTime.utc_now()
+    }
+
+    assert :inserted = FocusProducer.produce(fixture.episode, object, transition_key)
+
+    socket = self()
+    authority = %{participant_id: guest.participant_id, generation: guest.participant_generation}
+    report = %{state: "background", windowed: true, started_at_ms: 1_000}
+
+    previous_fact = %{
+      step_away_reason: nil,
+      other_tabs_allowed: false,
+      transition_key: "none/none"
+    }
+
+    live =
+      %{
+        LiveEpisode.new(fixture.episode)
+        | connections: %{socket => authority},
+          app_states: %{socket => report},
+          focus_facts: %{guest.participant_id => previous_fact}
+      }
+
+    next = FocusWebhooks.sync_facts(live, true)
+    refute Map.has_key?(next.focus_webhooks, {socket, report.started_at_ms})
+
+    assert :inserted = FocusWebhooks.produce_changed(next, authority, report)
+
+    bodies = focus_webhook_bodies(connection, fixture.episode.tenant_id)
+    assert length(bodies) == 2
+    assert Enum.any?(bodies, &String.contains?(&1, ~s("app_state":"background")))
   end
 
   defp subscribe_focus_webhook(connection, tenant_id) do

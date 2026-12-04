@@ -64,21 +64,31 @@ defmodule ChalkSync.Live.Episode.FocusWebhooks do
         transition_key =
           "focus_changed:#{seat.participant_id}:facts:#{fact.transition_key}"
 
-        if produce_changed(
-             state,
-             authority,
-             report,
-             System.system_time(:millisecond),
-             fact,
-             transition_key
-           ) == :ok do
-          state
-          |> put_in([Access.key(:focus_facts), seat.participant_id], fact)
-          |> put_in([Access.key(:focus_webhooks), {socket, report.started_at_ms}], true)
-        else
-          state
-        end
+        status =
+          produce_changed(
+            state,
+            authority,
+            report,
+            System.system_time(:millisecond),
+            fact,
+            transition_key
+          )
+
+        record_fact_emission(state, seat, fact, socket, report, status)
     end
+  end
+
+  defp record_fact_emission(state, _seat, _fact, _socket, _report, :error), do: state
+
+  defp record_fact_emission(state, seat, fact, socket, report, :inserted) do
+    state
+    |> put_in([Access.key(:focus_facts), seat.participant_id], fact)
+    |> put_in([Access.key(:focus_webhooks), {socket, report.started_at_ms}], true)
+  end
+
+  defp record_fact_emission(state, seat, fact, _socket, _report, status)
+       when status in [:duplicate, :unmatched] do
+    put_in(state.focus_facts[seat.participant_id], fact)
   end
 
   defp produce_changed(state, authority, current, since_ms, fact, transition_key) do

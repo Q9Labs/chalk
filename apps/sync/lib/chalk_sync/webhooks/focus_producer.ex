@@ -6,7 +6,8 @@ defmodule ChalkSync.Webhooks.FocusProducer do
   alias ChalkSync.UUID
   alias ChalkSync.Webhooks.Producer
 
-  @spec produce(EpisodeKey.t(), map(), String.t() | nil) :: :ok | :error
+  @spec produce(EpisodeKey.t(), map(), String.t() | nil) ::
+          :inserted | :duplicate | :unmatched | :error
   def produce(%EpisodeKey{} = episode, object, transition_key \\ nil) do
     Database.guard(fn -> run_produce(episode, object, transition_key) end, :error)
   end
@@ -15,13 +16,14 @@ defmodule ChalkSync.Webhooks.FocusProducer do
     case Postgrex.transaction(Database.connection(episode), fn connection ->
            produce_in_transaction(connection, episode, object, transition_key)
          end) do
-      {:ok, :ok} -> :ok
+      {:ok, status} -> status
       {:error, _reason} -> :error
     end
   end
 
   defp produce_in_transaction(connection, episode, object, transition_key) do
     since_ms = DateTime.to_unix(object.since, :millisecond)
+    journey_id = UUID.generate()
 
     transition_key =
       transition_key ||
@@ -33,12 +35,28 @@ defmodule ChalkSync.Webhooks.FocusProducer do
       %{
         transition_key: transition_key,
         event_name: "participant.focus_changed",
-        journey_id: UUID.generate(),
+        journey_id: journey_id,
         parent_journey_event_id: nil,
         producing_trace_id: nil,
         producing_span_id: nil
       },
       object
     )
+
+    production_status(connection, episode, transition_key, journey_id)
+  end
+
+  defp production_status(connection, episode, transition_key, journey_id) do
+    expected = UUID.dump!(journey_id)
+
+    case Postgrex.query!(
+           connection,
+           "select journey_id from webhook_events where tenant_id=$1 and semantic_transition_key=$2 and api_version=1",
+           [UUID.dump!(episode.tenant_id), transition_key]
+         ).rows do
+      [[^expected]] -> :inserted
+      [[_preexisting]] -> :duplicate
+      [] -> :unmatched
+    end
   end
 end
