@@ -153,7 +153,7 @@
     },
     "focusParticipantObject": {
       "type": "object",
-      "required": ["id", "identity_id", "space_id", "episode_id", "app_state", "windowed", "step_away_reason", "other_tabs_allowed", "since"],
+      "required": ["id", "identity_id", "space_id", "episode_id", "app_state", "windowed", "since"],
       "properties": {
         "id": { "$ref": "#/$defs/uuid" },
         "identity_id": { "$ref": "#/$defs/nullableUUID" },
