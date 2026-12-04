@@ -26,7 +26,8 @@ defmodule ChalkSync.Live.Episode do
     :presence_projection,
     :connection_qualities,
     :app_states,
-    :focus_webhooks
+    :focus_webhooks,
+    :focus_facts
   ]
   defstruct [
     :episode,
@@ -42,7 +43,8 @@ defmodule ChalkSync.Live.Episode do
     :presence_projection,
     :connection_qualities,
     :app_states,
-    :focus_webhooks
+    :focus_webhooks,
+    :focus_facts
   ]
 
   @type t :: %__MODULE__{}
@@ -63,7 +65,8 @@ defmodule ChalkSync.Live.Episode do
       presence_projection: nil,
       connection_qualities: %{},
       app_states: %{},
-      focus_webhooks: %{}
+      focus_webhooks: %{},
+      focus_facts: %{}
     }
   end
 
@@ -73,16 +76,20 @@ defmodule ChalkSync.Live.Episode do
     with {:ok, authority} <- recovery_authority(state, identity),
          {:ok, requests} <-
            DirectedRequests.register(state.requests, authority.participant_id, socket),
-         next = %{
-           state
-           | connections:
-               Map.put(
-                 state.connections,
-                 socket,
-                 authority
-               ),
-             requests: requests
-         },
+         next =
+           sync_focus_facts(
+             %{
+               state
+               | connections:
+                   Map.put(
+                     state.connections,
+                     socket,
+                     authority
+                   ),
+                 requests: requests
+             },
+             false
+           ),
          {:ok, next, _discarded_frames} <- MediaObservation.refresh_media(next, []),
          {:ok, next, snapshots} <- Projections.replace_live_projections(next) do
       {:ok, next, snapshots, snapshots}
@@ -245,7 +252,9 @@ defmodule ChalkSync.Live.Episode do
     )
   end
 
-  defp produce_focus_changed(state, authority, current) do
+  defp produce_focus_changed(state, authority, current, since_ms \\ current.started_at_ms) do
+    fact = focus_fact(state, authority.participant_id)
+
     WebhookProducer.produce_focus_changed(state.episode, %{
       id: authority.participant_id,
       identity_id: Map.get(authority, :identity_id),
@@ -253,8 +262,103 @@ defmodule ChalkSync.Live.Episode do
       episode_id: state.episode.episode_id,
       app_state: current.state,
       windowed: current.windowed,
-      since: DateTime.from_unix!(current.started_at_ms, :millisecond)
+      step_away_reason: fact.step_away_reason,
+      other_tabs_allowed: fact.other_tabs_allowed,
+      since: DateTime.from_unix!(since_ms, :millisecond)
     })
+  end
+
+  defp focus_fact(state, participant_id) do
+    case Stateholder.participant_devices(state.episode) do
+      {:ok, seats} ->
+        seat = Enum.find(seats, &(&1.participant_id == participant_id))
+
+        if seat do
+          %{step_away_reason: seat.step_away_reason, other_tabs_allowed: seat.focus_allowed}
+        else
+          Map.get(state.focus_facts, participant_id, %{
+            step_away_reason: nil,
+            other_tabs_allowed: false
+          })
+        end
+
+      {:retryable, _reason} ->
+        Map.get(state.focus_facts, participant_id, %{
+          step_away_reason: nil,
+          other_tabs_allowed: false
+        })
+    end
+  end
+
+  defp sync_focus_facts(state, emit?) do
+    case Stateholder.participant_devices(state.episode) do
+      {:ok, seats} ->
+        Enum.reduce(seats, state, fn seat, acc ->
+          if focus_tracked?(seat) do
+            fact = %{
+              step_away_reason: seat.step_away_reason,
+              other_tabs_allowed: seat.focus_allowed
+            }
+
+            previous = Map.get(acc.focus_facts, seat.participant_id, :uninitialized)
+
+            cond do
+              previous == :uninitialized ->
+                put_in(acc.focus_facts[seat.participant_id], fact)
+
+              not emit? ->
+                acc
+
+              previous == fact ->
+                acc
+
+              true ->
+                acc = put_in(acc.focus_facts[seat.participant_id], fact)
+
+                case current_focus_report(acc, seat) do
+                  nil ->
+                    acc
+
+                  {socket, authority, report} ->
+                    produce_focus_changed(
+                      acc,
+                      authority,
+                      report,
+                      System.system_time(:millisecond)
+                    )
+
+                    put_in(acc.focus_webhooks[{socket, report.started_at_ms}], true)
+                end
+            end
+          else
+            acc
+          end
+        end)
+
+      {:retryable, _reason} ->
+        state
+    end
+  end
+
+  defp focus_tracked?(seat) do
+    seat.focus_enabled and seat.identity_kind != "agent" and
+      "focus.exempt" not in (seat.capabilities || [])
+  end
+
+  defp current_focus_report(state, seat) do
+    reports =
+      state.connections
+      |> Enum.filter(fn {_socket, authority} ->
+        authority.participant_id == seat.participant_id and
+          authority.generation == seat.generation
+      end)
+      |> Enum.map(fn {socket, authority} ->
+        {socket, authority, Map.get(state.app_states, socket)}
+      end)
+      |> Enum.reject(fn {_socket, _authority, report} -> is_nil(report) end)
+
+    Enum.find(reports, fn {_socket, _authority, report} -> report.state == "active" end) ||
+      List.first(reports)
   end
 
   defp drop_socket_focus_webhooks(webhooks, socket) do
@@ -267,7 +371,11 @@ defmodule ChalkSync.Live.Episode do
   end
 
   @spec presence_snapshot(t()) :: {:ok, t(), [map()]} | {:error, atom()}
-  def presence_snapshot(%__MODULE__{} = state), do: Projections.presence_snapshot(state)
+  def presence_snapshot(%__MODULE__{} = state) do
+    with {:ok, next, frames} <- Projections.presence_snapshot(state) do
+      {:ok, sync_focus_facts(next, true), frames}
+    end
+  end
 
   @spec live_target(t(), Identity.t(), map()) :: {t(), map()}
   def live_target(%__MODULE__{} = state, %Identity{} = identity, target) do

@@ -153,7 +153,7 @@
     },
     "focusParticipantObject": {
       "type": "object",
-      "required": ["id", "identity_id", "space_id", "episode_id", "app_state", "windowed", "since"],
+      "required": ["id", "identity_id", "space_id", "episode_id", "app_state", "windowed", "step_away_reason", "other_tabs_allowed", "since"],
       "properties": {
         "id": { "$ref": "#/$defs/uuid" },
         "identity_id": { "$ref": "#/$defs/nullableUUID" },
@@ -161,6 +161,8 @@
         "episode_id": { "$ref": "#/$defs/uuid" },
         "app_state": { "enum": ["active", "inactive", "background"] },
         "windowed": { "type": "boolean" },
+        "step_away_reason": { "type": ["string", "null"], "enum": ["reading", "notes", "break", null] },
+        "other_tabs_allowed": { "type": "boolean" },
         "since": { "$ref": "#/$defs/timestamp" }
       },
       "additionalProperties": true

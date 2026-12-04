@@ -310,7 +310,7 @@ export const webhookEventSchemaV1 = {
     },
     focusParticipantObject: {
       type: "object",
-      required: ["id", "identity_id", "space_id", "episode_id", "app_state", "windowed", "since"],
+      required: ["id", "identity_id", "space_id", "episode_id", "app_state", "windowed", "step_away_reason", "other_tabs_allowed", "since"],
       properties: {
         id: {
           $ref: "#/$defs/uuid",
@@ -328,6 +328,13 @@ export const webhookEventSchemaV1 = {
           enum: ["active", "inactive", "background"],
         },
         windowed: {
+          type: "boolean",
+        },
+        step_away_reason: {
+          type: ["string", "null"],
+          enum: ["reading", "notes", "break", null],
+        },
+        other_tabs_allowed: {
           type: "boolean",
         },
         since: {

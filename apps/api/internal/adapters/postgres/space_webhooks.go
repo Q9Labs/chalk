@@ -307,6 +307,9 @@ func spaceChangedFields(before spaces.Space, input spaces.UpdateSpaceInput) []st
 			result = append(result, comparison.name)
 		}
 	}
+	if input.Focus.Set && input.Focus.Value != nil && input.Focus.Value.Enabled != before.Focus.Enabled {
+		result = append(result, "focus")
+	}
 	slices.Sort(result)
 	return result
 }

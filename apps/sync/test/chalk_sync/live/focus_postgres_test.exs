@@ -135,9 +135,11 @@ defmodule ChalkSync.Live.FocusPostgresTest do
     host: host,
     guest: guest
   } do
+    subscribe_focus_webhook(connection, fixture.episode.tenant_id)
     path = "/v1/sync?app_state=1"
     {_welcome, _items, sender} = session(port, path, guest)
     {_welcome, _items, viewer} = session(port, path, host)
+    sender = send_state(sender, "active", true)
 
     {ack, sender} = command(sender, "set_focus_step_away", %{"reason" => "reading"})
     assert %{"type" => "ack", "outcome" => "committed"} = ack
@@ -169,8 +171,68 @@ defmodule ChalkSync.Live.FocusPostgresTest do
       ).rows
 
     assert allowances == 1
+
+    wait_until(fn ->
+      focus_webhook_bodies(connection, fixture.episode.tenant_id)
+      |> Enum.any?(&String.contains?(&1, ~s("step_away_reason":"reading")))
+    end)
+
+    wait_until(fn ->
+      focus_webhook_bodies(connection, fixture.episode.tenant_id)
+      |> Enum.any?(&String.contains?(&1, ~s("other_tabs_allowed":true)))
+    end)
+
     Client.close_tcp(sender)
     Client.close_tcp(viewer)
+  end
+
+  defp subscribe_focus_webhook(connection, tenant_id) do
+    endpoint_id = UUID.generate()
+    revision_id = UUID.generate()
+
+    Postgrex.transaction(connection, fn transaction ->
+      Postgrex.query!(
+        transaction,
+        "insert into webhook_endpoints (id, tenant_id, name, enabled, revision, current_target_revision, current_secret_ciphertext) values ($1,$2,$3,true,1,1,$4)",
+        [UUID.dump!(endpoint_id), UUID.dump!(tenant_id), "Focus events", <<1>>]
+      )
+
+      Postgrex.query!(
+        transaction,
+        "insert into webhook_endpoint_revisions (id, tenant_id, endpoint_id, revision, url_ciphertext, url_redacted, api_version, event_types) values ($1,$2,$3,1,$4,$5,1,$6)",
+        [
+          UUID.dump!(revision_id),
+          UUID.dump!(tenant_id),
+          UUID.dump!(endpoint_id),
+          <<1>>,
+          "https://example.com/focus",
+          ["participant.focus_changed"]
+        ]
+      )
+    end)
+  end
+
+  defp focus_webhook_bodies(connection, tenant_id) do
+    Postgrex.query!(
+      connection,
+      "select convert_from(body, 'UTF8') from webhook_events where tenant_id=$1 and event_name='participant.focus_changed' order by created_at",
+      [UUID.dump!(tenant_id)]
+    ).rows
+    |> Enum.map(fn [body] -> body end)
+  end
+
+  defp wait_until(condition, attempts \\ 200) do
+    cond do
+      condition.() ->
+        :ok
+
+      attempts == 0 ->
+        raise "condition not met"
+
+      true ->
+        Process.sleep(10)
+        wait_until(condition, attempts - 1)
+    end
   end
 
   defp command(client, name, payload) do

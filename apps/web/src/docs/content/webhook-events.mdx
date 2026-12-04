@@ -11,6 +11,10 @@ The public contract lists these webhook Event types:
 | Recording   | `recording.started`, `recording.completed`, `recording.failed`        |
 | Transcript  | `transcript.started`, `transcript.completed`, `transcript.failed`     |
 
+`space.updated` consumers must ignore unknown `changed_fields` names. The producer currently withholds `focus`, `recording_policy`, and `transcription_policy` until tolerant receiver SDKs have been installed long enough.
+
+`participant.focus_changed` carries the app report plus `step_away_reason` (`"reading"`, `"notes"`, `"break"`, or `null`) and `other_tabs_allowed`. It is emitted when the app report changes and when step-away or allowance state changes for a tracked Participant with a live report; allowance expiry is observed on the next live reconcile, normally within fifteen seconds.
+
 Create an endpoint with a version, URL, enabled flag, and event list. The management client uses an idempotency key for mutating requests:
 
 ```ts
