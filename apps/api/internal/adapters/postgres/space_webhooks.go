@@ -127,9 +127,10 @@ func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, s
 		return spaces.Space{}, err
 	}
 	after := mapSpace(row)
-	if len(changed) == 0 {
-		// Only the media plane setting or Focus changed. The webhook contract carries
-		// neither, and the media_plane it reports did not change.
+	emittedChanged := emittableSpaceChangedFields(changed)
+	if len(emittedChanged) == 0 {
+		// Only values the installed webhook SDKs cannot yet carry changed. The
+		// update still commits; it just has no contract-safe space.updated Event.
 		if err := tx.Commit(ctx); err != nil {
 			return spaces.Space{}, err
 		}
@@ -143,7 +144,7 @@ func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, s
 		ResourceID:   spaceID,
 		OccurredAt:   after.UpdatedAt,
 		Body: func(metadata webhooks.EventMetadata) ([]byte, [32]byte, error) {
-			return webhooks.EncodeSpaceEvent(metadata, spaceWebhookSnapshot(after), changed)
+			return webhooks.EncodeSpaceEvent(metadata, spaceWebhookSnapshot(after), emittedChanged)
 		},
 	})
 	if err != nil {
@@ -259,6 +260,25 @@ func samePlaneSetting(a, b *mediaplane.Provider) bool {
 		return a == b
 	}
 	return *a == *b
+}
+
+var spaceWebhookChangedFields = map[string]struct{}{
+	"admission_policy": {}, "default_episode_duration_seconds": {}, "linger_window_seconds": {},
+	"maximum_episode_duration_seconds": {}, "media_plane": {}, "metadata": {}, "name": {},
+	"recurring_policy": {}, "slug": {}, "transcript_language": {},
+}
+
+func emittableSpaceChangedFields(changed []string) []string {
+	result := make([]string, 0, len(changed))
+	for _, field := range changed {
+		if _, ok := spaceWebhookChangedFields[field]; ok {
+			result = append(result, field)
+			continue
+		}
+		// TRIPWIRE(owner=api, by=2027-03-04): recording_policy and transcription_policy can be
+		// emitted once SDKs that tolerate unknown changed_fields have been installed long enough.
+	}
+	return result
 }
 
 func spaceChangedFields(before spaces.Space, input spaces.UpdateSpaceInput) []string {
