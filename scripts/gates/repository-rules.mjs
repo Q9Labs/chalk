@@ -54,6 +54,11 @@ export function repositoryRuleErrors(root = repositoryRoot) {
     if (/\b4\s*\*\s*time\.Hour\b/u.test(read(root, file))) fail("single-recording-duration-constant", file, "use artifactpolicy.MaximumRecordingDuration instead of another four-hour literal");
   }
 
+  for (const file of files.filter((file) => file.startsWith("features/media/sfu/") && file.endsWith(".go") && !file.endsWith("_test.go"))) {
+    const sensitiveKey = read(root, file).match(/"(?:sdp|certificate|cert|request_body|body)"\s*,/u);
+    if (sensitiveKey) fail("sfu-sensitive-log-fields", file, `SFU logs must not name or carry ${sensitiveKey[0].replace(/\s*,$/u, "")}`);
+  }
+
   for (const file of files.filter((file) => path.posix.basename(file) === "budgets.json")) {
     if (file !== "perf/budgets.json") fail("single-performance-budget-file", file, "performance budgets live only in perf/budgets.json");
   }

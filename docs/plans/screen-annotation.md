@@ -25,7 +25,7 @@ The durable model is small: pen, highlighter, text and stamp marks in frame coor
 2. Finish calibration and capture-nonce binding so a window binding follows minimize, close and visibility loss without drawing on the wrong surface. Cooperating browser tabs should use Chrome Capture Handle where available.
 3. Reconcile the helper device routes with the plan: the API has start, poll, lookup, approve, remember and revoke; attachment and exchange semantics still need one final contract.
 4. Finish bridge version 2 readiness states and the signed release channels for macOS and Windows.
-5. Enforce the live limits in one place: text length in UTF-8 bytes, presence rate, receipt retention, moderator slots and erase history.
+5. Prove the contract limits end to end as the annotation surface evolves; the schema already owns byte, rate, receipt, moderator and history bounds.
 6. Emit the layer open and close events in the layer transaction and finish the bounded command, paint and overlay metrics.
 7. Wire the acceptance measurements into UI proof: alignment p95 under 0.5% of mapped width on the fiducial grid, 150 ms p95 viewer-to-viewer latency, 200 ms p95 viewer-to-overlay latency, and multi-party TesterArmy journeys on macOS, Windows and Android rigs.
 8. Keep evidence on an Orb for web-visible work and on the native rigs for Helper and mobile work.
