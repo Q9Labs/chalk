@@ -252,7 +252,10 @@ defmodule ChalkSync.Live.Episode do
     )
   end
 
-  defp produce_focus_changed(state, authority, current, since_ms \\ current.started_at_ms) do
+  defp produce_focus_changed(state, authority, current),
+    do: produce_focus_changed(state, authority, current, current.started_at_ms)
+
+  defp produce_focus_changed(state, authority, current, since_ms) do
     fact = focus_fact(state, authority.participant_id)
 
     WebhookProducer.produce_focus_changed(state.episode, %{
