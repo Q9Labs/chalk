@@ -300,15 +300,13 @@ func spaceChangedFields(before spaces.Space, input spaces.UpdateSpaceInput) []st
 		{"recording_policy", optionalComparableChanged(input.RecordingPolicy.Set, input.RecordingPolicy.Value, before.RecordingPolicy)},
 		{"transcription_policy", optionalComparableChanged(input.TranscriptionPolicy.Set, input.TranscriptionPolicy.Value, before.TranscriptionPolicy)},
 		{"transcript_language", optionalDeepEqualChanged(input.TranscriptLanguage.Set, input.TranscriptLanguage.Value, before.TranscriptLanguage)},
+		{"focus", optionalFocusChanged(input.Focus, before.Focus)},
 	}
 	result := []string{}
 	for _, comparison := range comparisons {
 		if comparison.changed {
 			result = append(result, comparison.name)
 		}
-	}
-	if input.Focus.Set && input.Focus.Value != nil && input.Focus.Value.Enabled != before.Focus.Enabled {
-		result = append(result, "focus")
 	}
 	slices.Sort(result)
 	return result
@@ -328,6 +326,10 @@ func optionalJSONChanged(input utilities.OptionalJSON, before json.RawMessage) b
 
 func optionalDeepEqualChanged[T any](set bool, value T, before T) bool {
 	return set && !reflect.DeepEqual(value, before)
+}
+
+func optionalFocusChanged(input spaces.OptionalFocusSettings, before spaces.FocusSettings) bool {
+	return input.Set && input.Value != nil && input.Value.Enabled != before.Enabled
 }
 
 func semanticJSONEqual(left, right []byte) bool {
