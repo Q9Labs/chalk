@@ -4,7 +4,7 @@ import path from "node:path";
 import { repositoryRoot } from "../lib/repository.mjs";
 
 function trackedFiles(root) {
-  return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 })
+  return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 })
     .split("\0")
     .filter(Boolean);
 }
