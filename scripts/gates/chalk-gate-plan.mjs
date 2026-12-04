@@ -486,7 +486,10 @@ export function createGatePlan(files, options = {}) {
   const nativeQuality = full || dependencyChange || nonDocumentationFiles.some((file) => startsWithAny(file, ["sdks/typescript/react-native"]));
   const tasks = [
     task("self-test", "Test network isolation and gate selection", true, "always required", [
-      "node", "scripts/test/run.mjs", "node", "--test",
+      "node",
+      "scripts/test/run.mjs",
+      "node",
+      "--test",
       "scripts/test/no-network.test.mjs",
       "scripts/lib/platform.test.mjs",
       ...["chalk-gate-plan", "chalk-gate-plan-release", "feature-map", "references", "ratchets", "analysis", "ast-grep", "mock-calls", "select-leak-shards"].map((name) => `scripts/gates/${name}.test.mjs`),
