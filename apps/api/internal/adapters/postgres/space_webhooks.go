@@ -281,46 +281,50 @@ func emittableSpaceChangedFields(changed []string) []string {
 	return result
 }
 
+type spaceFieldComparison struct {
+	name    string
+	changed bool
+}
+
 func spaceChangedFields(before spaces.Space, input spaces.UpdateSpaceInput) []string {
+	comparisons := []spaceFieldComparison{
+		{"name", optionalStringChanged(input.Name, before.Name)},
+		{"slug", optionalStringChanged(input.Slug, before.Slug)},
+		{"media_plane", optionalStringChanged(input.MediaPlane, before.MediaPlane)},
+		{"metadata", optionalJSONChanged(input.Metadata, before.Metadata)},
+		{"recurring_policy", optionalJSONChanged(input.RecurringPolicy, before.RecurringPolicy)},
+		{"admission_policy", optionalJSONChanged(input.AdmissionPolicy, before.AdmissionPolicy)},
+		{"default_episode_duration_seconds", optionalComparableChanged(input.DefaultEpisodeDurationSeconds.Set, input.DefaultEpisodeDurationSeconds.Value, before.DefaultEpisodeDurationSeconds)},
+		{"maximum_episode_duration_seconds", optionalComparableChanged(input.MaximumEpisodeDurationSeconds.Set, input.MaximumEpisodeDurationSeconds.Value, before.MaximumEpisodeDurationSeconds)},
+		{"linger_window_seconds", optionalComparableChanged(input.LingerWindowSeconds.Set, input.LingerWindowSeconds.Value, before.LingerWindowSeconds)},
+		{"recording_policy", optionalComparableChanged(input.RecordingPolicy.Set, input.RecordingPolicy.Value, before.RecordingPolicy)},
+		{"transcription_policy", optionalComparableChanged(input.TranscriptionPolicy.Set, input.TranscriptionPolicy.Value, before.TranscriptionPolicy)},
+		{"transcript_language", optionalDeepEqualChanged(input.TranscriptLanguage.Set, input.TranscriptLanguage.Value, before.TranscriptLanguage)},
+	}
 	result := []string{}
-	if input.Name.Set && input.Name.Value != nil && *input.Name.Value != before.Name {
-		result = append(result, "name")
-	}
-	if input.Slug.Set && input.Slug.Value != nil && *input.Slug.Value != before.Slug {
-		result = append(result, "slug")
-	}
-	if input.MediaPlane.Set && input.MediaPlane.Value != nil && *input.MediaPlane.Value != before.MediaPlane {
-		result = append(result, "media_plane")
-	}
-	if input.Metadata.Set && !semanticJSONEqual(input.Metadata.Value, before.Metadata) {
-		result = append(result, "metadata")
-	}
-	if input.RecurringPolicy.Set && !semanticJSONEqual(input.RecurringPolicy.Value, before.RecurringPolicy) {
-		result = append(result, "recurring_policy")
-	}
-	if input.AdmissionPolicy.Set && !semanticJSONEqual(input.AdmissionPolicy.Value, before.AdmissionPolicy) {
-		result = append(result, "admission_policy")
-	}
-	if input.DefaultEpisodeDurationSeconds.Set && input.DefaultEpisodeDurationSeconds.Value != nil && *input.DefaultEpisodeDurationSeconds.Value != before.DefaultEpisodeDurationSeconds {
-		result = append(result, "default_episode_duration_seconds")
-	}
-	if input.MaximumEpisodeDurationSeconds.Set && input.MaximumEpisodeDurationSeconds.Value != nil && *input.MaximumEpisodeDurationSeconds.Value != before.MaximumEpisodeDurationSeconds {
-		result = append(result, "maximum_episode_duration_seconds")
-	}
-	if input.LingerWindowSeconds.Set && input.LingerWindowSeconds.Value != nil && *input.LingerWindowSeconds.Value != before.LingerWindowSeconds {
-		result = append(result, "linger_window_seconds")
-	}
-	if input.RecordingPolicy.Set && input.RecordingPolicy.Value != nil && *input.RecordingPolicy.Value != before.RecordingPolicy {
-		result = append(result, "recording_policy")
-	}
-	if input.TranscriptionPolicy.Set && input.TranscriptionPolicy.Value != nil && *input.TranscriptionPolicy.Value != before.TranscriptionPolicy {
-		result = append(result, "transcription_policy")
-	}
-	if input.TranscriptLanguage.Set && !reflect.DeepEqual(input.TranscriptLanguage.Value, before.TranscriptLanguage) {
-		result = append(result, "transcript_language")
+	for _, comparison := range comparisons {
+		if comparison.changed {
+			result = append(result, comparison.name)
+		}
 	}
 	slices.Sort(result)
 	return result
+}
+
+func optionalStringChanged(input utilities.OptionalString, before string) bool {
+	return optionalComparableChanged(input.Set, input.Value, before)
+}
+
+func optionalComparableChanged[T comparable](set bool, value *T, before T) bool {
+	return set && value != nil && *value != before
+}
+
+func optionalJSONChanged(input utilities.OptionalJSON, before json.RawMessage) bool {
+	return input.Set && !semanticJSONEqual(input.Value, before)
+}
+
+func optionalDeepEqualChanged[T any](set bool, value T, before T) bool {
+	return set && !reflect.DeepEqual(value, before)
 }
 
 func semanticJSONEqual(left, right []byte) bool {
