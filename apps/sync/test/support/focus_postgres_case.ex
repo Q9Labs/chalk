@@ -1,0 +1,179 @@
+defmodule ChalkSync.Live.FocusPostgresCase do
+  @moduledoc "Shared setup and helpers for the split Focus Postgres tests."
+
+  use ExUnit.CaseTemplate
+
+  alias ChalkSync.Auth.DevTokenVerifier
+  alias ChalkSync.Episodes.Reducer
+  alias ChalkSync.Live.MediaPlaneTestAdapter
+  alias ChalkSync.Stateholder.Postgres
+  alias ChalkSync.SyncPostgres
+  alias ChalkSync.TestWSClient, as: Client
+  alias ChalkSync.UUID
+
+  @database_url System.get_env("CHALK_SYNC_TEST_DATABASE_URL") ||
+                  System.get_env("CHALK_DATABASE_URL")
+
+  using do
+    quote do
+      use ChalkSync.ServerCase
+      import ChalkSync.Live.FocusPostgresCase
+    end
+  end
+
+  setup_all do
+    connections = SyncPostgres.start_connections(@database_url, 4)
+
+    previous =
+      for key <- [:stateholder, :database_connections, :media_plane],
+          into: %{},
+          do: {key, Application.get_env(:chalk_sync, key)}
+
+    Application.put_env(:chalk_sync, :stateholder, Postgres)
+    Application.put_env(:chalk_sync, :database_connections, SyncPostgres.selector(connections))
+
+    {:ok, adapter} =
+      MediaPlaneTestAdapter.start_link(outcomes: %{observe_episode_publications: {:ok, []}})
+
+    Application.put_env(:chalk_sync, :media_plane, {MediaPlaneTestAdapter, adapter})
+
+    on_exit(fn ->
+      for {key, value} <- previous do
+        if value,
+          do: Application.put_env(:chalk_sync, key, value),
+          else: Application.delete_env(:chalk_sync, key)
+      end
+
+      for pid <- connections, do: ChalkSync.TestProcess.stop(pid)
+    end)
+
+    {:ok, connection: hd(connections)}
+  end
+
+  setup %{connection: connection} do
+    fixture =
+      SyncPostgres.seed_episode(connection, 3, %{focus: %{"enabled" => true}}, %{
+        participants: [
+          %{
+            capabilities:
+              Reducer.new(UUID.generate()).role_capabilities["owner"] --
+                ["focus.exempt"]
+          },
+          %{role: "observer"},
+          %{role: "collaborator"}
+        ]
+      })
+
+    on_exit(fn -> SyncPostgres.cleanup(connection, fixture.episode) end)
+    [host, guest, collaborator] = fixture.identities
+    {:ok, fixture: fixture, host: host, guest: guest, collaborator: collaborator}
+  end
+
+  def command(client, name, payload) do
+    id = UUID.generate()
+
+    client =
+      Client.send_json(client, %{
+        "type" => "command",
+        "command_id" => id,
+        "name" => name,
+        "payload" => payload
+      })
+
+    receive_ack(client, id)
+  end
+
+  defp receive_ack(client, id) do
+    case Client.recv(client) do
+      {:json, %{"command_id" => ^id} = response, client} -> {response, client}
+      {:json, _other, client} -> receive_ack(client, id)
+    end
+  end
+
+  def session(port, path, identity) do
+    {:ok, client} = Client.connect(port, path)
+
+    client =
+      Client.send_json(client, %{
+        "type" => "hello",
+        "protocol" => 1,
+        "token" => token(identity),
+        "streams" =>
+          Map.new(["control", "media", "presence", "requests"], &{&1, %{"cursor" => nil}})
+      })
+
+    assert {:json, %{"type" => "welcome", "mode" => "snapshot"} = welcome, client} =
+             Client.recv(client)
+
+    client = Client.acknowledge_recovery(client, welcome)
+    {items, client} = recover(client, [])
+    {welcome, items, client}
+  end
+
+  defp recover(client, items) do
+    case Client.recv(client) do
+      {:json, %{"type" => "recovery_complete"}, client} ->
+        {items, client}
+
+      {:json, %{"type" => "projection_snapshot", "stream" => "presence", "items" => found},
+       client} ->
+        recover(client, found)
+
+      {:json, _other, client} ->
+        recover(client, items)
+    end
+  end
+
+  def send_state(client, state, windowed),
+    do:
+      Client.send_json(client, %{
+        "type" => "app_state_set",
+        "state" => state,
+        "windowed" => windowed
+      })
+
+  def presence_snapshot_item(client, items, identity) do
+    case Enum.find(items, &(&1["participant_id"] == identity.participant_id)) do
+      nil -> next_snapshot_item(client, identity)
+      item -> {item, client}
+    end
+  end
+
+  defp next_snapshot_item(client, identity) do
+    case Client.recv(client) do
+      {:json, %{"type" => "projection_snapshot", "stream" => "presence", "items" => items},
+       client} ->
+        presence_snapshot_item(client, items, identity)
+
+      {:json, _other, client} ->
+        next_snapshot_item(client, identity)
+    end
+  end
+
+  def next_presence_item(client, identity) do
+    case Client.recv(client) do
+      {:json, %{"type" => "projection_event", "stream" => "presence", "item" => item}, client} ->
+        if item["participant_id"] == identity.participant_id,
+          do: {item, client},
+          else: next_presence_item(client, identity)
+
+      {:json, _other, client} ->
+        next_presence_item(client, identity)
+    end
+  end
+
+  defp token(identity) do
+    DevTokenVerifier.token(%{
+      "tenant_id" => identity.episode.tenant_id,
+      "space_id" => identity.episode.space_id,
+      "episode_id" => identity.episode.episode_id,
+      "participant_id" => identity.participant_id,
+      "participant_generation" => identity.participant_generation,
+      "admission_lifecycle_intent_id" => identity.admission_lifecycle_intent_id,
+      "role" => identity.role,
+      "capabilities" => identity.capabilities,
+      "issued_at" => 1,
+      "expires_at" => 4_102_444_800
+    })
+  end
+end
