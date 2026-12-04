@@ -3,6 +3,8 @@ import type { AccessGrant } from "../access/grant.js";
 export type { AccessGrant } from "../access/grant.js";
 import type { TenantHandoverClient } from "./tenant-handover-types.js";
 import type { APIKeyList, APIKeyWithSecret, CreateAPIKeyInput, ListAPIKeysInput, RotateAPIKeyInput } from "./api-key-types.js";
+import type { RecordingPolicy, TranscriptionPolicy, SpaceFocusSettings, TranscriptLanguage, CreateSpaceInput, UpdateSpaceInput } from "./space-types.js";
+export type * from "./space-types.js";
 import type { CreateEpisodeInput, Episode, EpisodeAttendance, EpisodeDeadline, EpisodeEnd, EpisodeFocus, EpisodeList, EpisodeTalkTime, ListEpisodesInput, ListLiveEpisodesInput, SetEpisodeDeadlineInput, SpaceLiveEpisodeList } from "./episode-types.js";
 import type { PageInput, ServerResourceMethods, ServerSchemas } from "./resource-types.js";
 export type * from "./api-key-types.js";
@@ -15,30 +17,10 @@ export type ChalkServerClientOptions = {
   readonly headers?: ChalkServerHeaders;
 };
 export type ChalkIdempotencyOptions = { readonly idempotencyKey?: string };
-export type RecordingPolicy = "disabled" | "manual" | "automatic";
-export type TranscriptionPolicy = "disabled" | "on_demand" | "automatic";
-export type CreateSpaceInput = {
-  readonly admissionPolicy?: unknown;
-  readonly defaultEpisodeDurationSeconds: number;
-  readonly lingerWindowSeconds: number;
-  readonly maximumEpisodeDurationSeconds: number;
-  readonly mediaPlane?: "chalk_sfu";
-  readonly metadata?: unknown;
-  readonly name: string;
-  readonly recordingPolicy?: RecordingPolicy;
-  readonly recurringPolicy?: unknown;
-  readonly slug: string;
-  readonly transcriptionPolicy?: TranscriptionPolicy;
-};
-export type UpdateSpaceInput = {
-  readonly metadata?: ServerSchemas["UpdateSpaceRequest"]["metadata"];
-  readonly recordingPolicy?: RecordingPolicy;
-  readonly transcriptionPolicy?: TranscriptionPolicy;
-};
 export type Space = {
   readonly admission_policy: unknown;
   readonly archived: boolean;
-  readonly archived_at?: string;
+  readonly archived_at?: string | null;
   readonly created_at: string;
   readonly created_by_user_id: string | null;
   readonly default_episode_duration_seconds: number;
@@ -50,6 +32,7 @@ export type Space = {
   readonly media_plane_setting: string | null;
   /** The plane a new Episode would start on, before client capability and node room. Read-only. */
   readonly effective_media_plane: string | null;
+  readonly focus: SpaceFocusSettings;
   readonly metadata: unknown;
   readonly name: string;
   readonly recording_policy: RecordingPolicy;
@@ -61,6 +44,7 @@ export type Space = {
   }[];
   readonly slug: string;
   readonly tenant_id: string;
+  readonly transcript_language: TranscriptLanguage | null;
   readonly transcription_policy: TranscriptionPolicy;
   readonly updated_at: string;
 };

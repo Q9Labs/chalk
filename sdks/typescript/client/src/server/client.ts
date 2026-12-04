@@ -2,6 +2,7 @@ import { parseAccessGrant } from "../access/grant.js";
 import { accessRefreshInput } from "./access-refresh.js";
 import { ChalkAPIError } from "./errors.js";
 import type { ServerSchemas } from "./resource-types.js";
+import { createSpaceRequest, updateSpaceRequest } from "./space-requests.js";
 import { createServerRequester, type ServerRequest } from "./transport.js";
 import type {
   APIKeyList,
@@ -11,7 +12,6 @@ import type {
   ChalkServerClient,
   ChalkIdempotencyOptions,
   ChalkServerClientOptions,
-  CreateSpaceInput,
   IssueAccessGrantInput,
   ParticipantLifecycle,
   ParticipantRemoval,
@@ -57,7 +57,7 @@ export function createChalkServerClient(options: ChalkServerClientOptions): Chal
       get: (spaceId) => send<Space>("GET", spacePath(spaceId), 200),
       list: (input) => send<SpaceList>("GET", `${tenantPath}/spaces${query({ archived: input?.archived, cursor: input?.cursor, page_size: input?.pageSize })}`, 200),
       restore: (spaceId) => send<Space>("POST", `${spacePath(spaceId)}/restore`, 200),
-      update: (spaceId, input) => send<Space>("PATCH", spacePath(spaceId), 200, { metadata: input.metadata, recording_policy: input.recordingPolicy, transcription_policy: input.transcriptionPolicy } satisfies ServerSchemas["UpdateSpaceRequest"]),
+      update: (spaceId, input) => send<Space>("PATCH", spacePath(spaceId), 200, updateSpaceRequest(input)),
     },
     episodes: {
       attendance: (spaceId, episodeId) => send<EpisodeAttendance>("GET", `${episodePath(spaceId, episodeId)}/attendance`, 200),
@@ -147,21 +147,6 @@ export function createChalkServerClient(options: ChalkServerClientOptions): Chal
       approve: (spaceId, requestHandle, idempotency) => post<PublicAdmissionRequest>(`${admissionRequestPath(spaceId, requestHandle)}/approval`, 200, idempotency),
       deny: (spaceId, requestHandle, idempotency) => post<PublicAdmissionRequest>(`${admissionRequestPath(spaceId, requestHandle)}/denial`, 200, idempotency),
     },
-  };
-}
-function createSpaceRequest(input: CreateSpaceInput) {
-  return {
-    default_episode_duration_seconds: input.defaultEpisodeDurationSeconds,
-    linger_window_seconds: input.lingerWindowSeconds,
-    maximum_episode_duration_seconds: input.maximumEpisodeDurationSeconds,
-    media_plane: input.mediaPlane,
-    name: input.name,
-    slug: input.slug,
-    admission_policy: input.admissionPolicy,
-    metadata: input.metadata,
-    recording_policy: input.recordingPolicy,
-    recurring_policy: input.recurringPolicy,
-    transcription_policy: input.transcriptionPolicy,
   };
 }
 function participantAdmissionRequest(input: AdmitParticipantInput) {
