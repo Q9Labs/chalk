@@ -256,8 +256,16 @@ defmodule ChalkSync.Live.Episode do
     do: produce_focus_changed(state, authority, current, current.started_at_ms)
 
   defp produce_focus_changed(state, authority, current, since_ms) do
-    fact = focus_fact(state, authority.participant_id)
+    produce_focus_changed(
+      state,
+      authority,
+      current,
+      since_ms,
+      focus_fact(state, authority.participant_id)
+    )
+  end
 
+  defp produce_focus_changed(state, authority, current, since_ms, fact) do
     WebhookProducer.produce_focus_changed(state.episode, %{
       id: authority.participant_id,
       identity_id: Map.get(authority, :identity_id),
@@ -327,7 +335,8 @@ defmodule ChalkSync.Live.Episode do
                       acc,
                       authority,
                       report,
-                      System.system_time(:millisecond)
+                      System.system_time(:millisecond),
+                      fact
                     )
 
                     put_in(acc.focus_webhooks[{socket, report.started_at_ms}], true)

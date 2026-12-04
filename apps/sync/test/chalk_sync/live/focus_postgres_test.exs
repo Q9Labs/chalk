@@ -157,6 +157,11 @@ defmodule ChalkSync.Live.FocusPostgresTest do
     {ack, viewer} = command(viewer, "open_focus_allowance", %{"minutes" => 5})
     assert %{"type" => "ack", "outcome" => "committed"} = ack
 
+    wait_until(fn ->
+      focus_webhook_bodies(connection, fixture.episode.tenant_id)
+      |> Enum.any?(&String.contains?(&1, ~s("other_tabs_allowed":true)))
+    end)
+
     {ack, viewer} = command(viewer, "close_focus_allowance", %{})
     assert %{"type" => "ack", "outcome" => "committed"} = ack
 
@@ -176,11 +181,6 @@ defmodule ChalkSync.Live.FocusPostgresTest do
     wait_until(fn ->
       focus_webhook_bodies(connection, fixture.episode.tenant_id)
       |> Enum.any?(&String.contains?(&1, ~s("step_away_reason":"reading")))
-    end)
-
-    wait_until(fn ->
-      focus_webhook_bodies(connection, fixture.episode.tenant_id)
-      |> Enum.any?(&String.contains?(&1, ~s("other_tabs_allowed":true)))
     end)
 
     Client.close_tcp(sender)
