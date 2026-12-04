@@ -13,7 +13,6 @@ import { isWindows } from "../lib/platform.mjs";
 import { repositoryRoot } from "../lib/repository.mjs";
 import { ratchetArgsFor } from "./ratchet-scope.mjs";
 import { demotion, RegisterError, requireRegistered } from "./register.mjs";
-
 export const workspaceRoots = ["apps", "infrastructure", "packages", "sdks/typescript", "tools"];
 const CALL_LEAK_SHARDS = 3;
 const sourceExtensions = new Set([".cjs", ".ex", ".exs", ".go", ".js", ".jsx", ".kt", ".mjs", ".ts", ".tsx"]);
