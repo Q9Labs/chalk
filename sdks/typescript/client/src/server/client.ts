@@ -13,7 +13,12 @@ import type {
   ChalkServerClientOptions,
   CreateSpaceInput,
   Episode,
+  EpisodeAttendance,
+  EpisodeDeadline,
   EpisodeEnd,
+  EpisodeFocus,
+  EpisodeList,
+  EpisodeTalkTime,
   IssueAccessGrantInput,
   ParticipantLifecycle,
   ParticipantRemoval,
@@ -24,6 +29,7 @@ import type {
   RecordingExportRequestAcceptedResponse,
   RecordingList,
   Space,
+  SpaceLiveEpisodeList,
   SpacePublicInvite,
   SpaceList,
 } from "./types.js";
@@ -61,8 +67,15 @@ export function createChalkServerClient(options: ChalkServerClientOptions): Chal
       update: (spaceId, input) => send<Space>("PATCH", spacePath(spaceId), 200, { metadata: input.metadata, recording_policy: input.recordingPolicy, transcription_policy: input.transcriptionPolicy } satisfies ServerSchemas["UpdateSpaceRequest"]),
     },
     episodes: {
+      attendance: (spaceId, episodeId) => send<EpisodeAttendance>("GET", `${episodePath(spaceId, episodeId)}/attendance`, 200),
       create: (spaceId, input, idempotency) => post<Episode>(`${spacePath(spaceId)}/episodes`, 201, idempotency, { metadata: input.metadata, started_at: input.startedAt }),
       end: (spaceId, episodeId, idempotency) => post<EpisodeEnd>(`${episodePath(spaceId, episodeId)}/end`, 202, idempotency),
+      focus: (spaceId, episodeId) => send<EpisodeFocus>("GET", `${episodePath(spaceId, episodeId)}/focus`, 200),
+      get: (spaceId, episodeId) => send<Episode>("GET", episodePath(spaceId, episodeId), 200),
+      list: (spaceId, input) => send<EpisodeList>("GET", `${spacePath(spaceId)}/episodes${query({ cursor: input?.cursor, page_size: input?.pageSize })}`, 200),
+      listLive: (input) => send<SpaceLiveEpisodeList>("GET", `${tenantPath}/live-episodes${query({ space_ids: input.spaceIds.join(",") })}`, 200),
+      setDeadline: (spaceId, episodeId, input, idempotency) => post<EpisodeDeadline>(`${episodePath(spaceId, episodeId)}/deadline`, 202, idempotency, { deadline_at: input.deadlineAt } satisfies ServerSchemas["SetEpisodeDeadlineRequest"]),
+      talkTime: (spaceId, episodeId) => send<EpisodeTalkTime>("GET", `${episodePath(spaceId, episodeId)}/talk-time`, 200),
     },
     scheduledEpisodes: {
       put: (spaceId, id, input) =>
@@ -127,7 +140,9 @@ export function createChalkServerClient(options: ChalkServerClientOptions): Chal
       rotateSecret: (id, input, idempotency) => post(`${webhookEndpointPath(id)}/rotate-secret`, 200, idempotency, { revoke_previous_immediately: input.revokePreviousImmediately } satisfies ServerSchemas["RotateWebhookSecretRequest"]),
       delete: (id, revision, idempotency) => writeWebhook("DELETE", id, revision, 204, idempotency),
       listDeliveries: (id, input) => send("GET", `${webhookEndpointPath(id)}/deliveries${query({ cursor: input?.cursor, page_size: input?.pageSize, state: input?.states, event_type: input?.eventTypes })}`, 200),
+      getDelivery: (id, deliveryId) => send("GET", `${webhookEndpointPath(id)}/deliveries/${segment(deliveryId)}`, 200),
       redeliver: (id, deliveryId, idempotency) => post(`${webhookEndpointPath(id)}/deliveries/${segment(deliveryId)}/redeliver`, 201, idempotency),
+      test: (id, idempotency) => post(`${webhookEndpointPath(id)}/test`, 201, idempotency),
     },
     publicInvites: {
       get: (spaceId) => send<SpacePublicInvite>("GET", `${spacePath(spaceId)}/public-invite`, 200),
