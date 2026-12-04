@@ -12,7 +12,7 @@ Make the files again with the `/statechart` skill from this folder, then render 
 
 ## Rule that breaks
 
-- **A student who waits for the host is let in or declined by the host, and is not turned away because the host made entry easier.** Path: Join, waiting, the host opens the room to everyone, "Request expired, the host just opened the room". On the next status poll `ArrivalStatus` finds the request still pending, then `pendingGuestArrivalValid` returns false because `space.AdmissionMode != AdmissionKnock` (`apps/api/internal/publicinvites/service.go:1181-1196`, `1291-1294`). The arrival becomes `unavailable` and the web shows "Your request to join expired or is no longer available." (`apps/web/src/components/space/SpacePage.tsx`, `neutralMessage`). Nothing invalidates or approves pending requests when the mode changes. The student can press Join again and enter the open room. Traced against the code, not run.
+- **A student who waits for the host is let in or declined by the host, and is not turned away because the host made entry easier.** Path: Join, waiting, the host opens the room to everyone, "Request expired, the host just opened the room". On the next status poll `ArrivalStatus` finds the request still pending, then `pendingGuestArrivalValid` returns false because `space.AdmissionMode != AdmissionKnock` (`apps/api/internal/publicinvites/service.go:1181-1196`, `1291-1294`). The arrival becomes `unavailable` and the web shows "Your request to join expired or is no longer available." (`apps/web/src/components/space/entry-failure.ts`). Nothing invalidates or approves pending requests when the mode changes. The student can press Join again and enter the open room. Traced against the code, not run.
 
 ## What the chart hides and leaves out
 
