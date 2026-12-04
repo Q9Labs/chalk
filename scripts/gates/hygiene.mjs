@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { repositoryRuleErrors } from "./repository-rules.mjs";
 
 const repoRoot = process.cwd();
 const errors = [];
@@ -69,6 +70,8 @@ for (const script of execFileSync("git", ["ls-files", "scripts/nightly-stack/*.m
   const parsed = spawnSync(process.execPath, ["--check", script], { cwd: repoRoot, encoding: "utf8" });
   if (parsed.status !== 0) errors.push(`${script} does not parse: ${parsed.stderr.split("\n").find((line) => line.includes("Error")) ?? "node --check failed"}`);
 }
+
+errors.push(...repositoryRuleErrors(repoRoot));
 
 if (errors.length > 0) {
   console.error("Gate hygiene failed:");
