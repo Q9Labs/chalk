@@ -3,6 +3,7 @@ import type { AccessGrant } from "../access/grant.js";
 export type { AccessGrant } from "../access/grant.js";
 import type { TenantHandoverClient } from "./tenant-handover-types.js";
 import type { APIKeyList, APIKeyWithSecret, CreateAPIKeyInput, ListAPIKeysInput, RotateAPIKeyInput } from "./api-key-types.js";
+import type { CreateEpisodeInput, Episode, EpisodeAttendance, EpisodeDeadline, EpisodeEnd, EpisodeFocus, EpisodeList, EpisodeTalkTime, ListEpisodesInput, ListLiveEpisodesInput, SetEpisodeDeadlineInput, SpaceLiveEpisodeList } from "./episode-types.js";
 import type { PageInput, ServerResourceMethods, ServerSchemas } from "./resource-types.js";
 export type * from "./api-key-types.js";
 export type ChalkServerHeaders = Readonly<Record<string, string>>;
@@ -75,24 +76,6 @@ export type SpaceList = {
 export type ListSpacesInput = PageInput & {
   readonly archived?: boolean;
 };
-export type CreateEpisodeInput = {
-  readonly metadata?: unknown;
-  readonly startedAt?: string | null;
-};
-export type Episode = ServerSchemas["Episode"];
-export type EpisodeAttendance = ServerSchemas["EpisodeAttendance"];
-export type EpisodeDeadline = ServerSchemas["EpisodeDeadline"];
-export type EpisodeFocus = ServerSchemas["EpisodeFocus"];
-export type EpisodeList = ServerSchemas["EpisodeList"];
-export type EpisodeTalkTime = ServerSchemas["EpisodeTalkTime"];
-export type SpaceLiveEpisodeList = ServerSchemas["SpaceLiveEpisodeList"];
-export type ListEpisodesInput = PageInput;
-export type ListLiveEpisodesInput = {
-  readonly spaceIds: readonly ServerSchemas["SpaceId"][];
-};
-export type SetEpisodeDeadlineInput = {
-  readonly deadlineAt: ServerSchemas["SetEpisodeDeadlineRequest"]["deadline_at"];
-};
 type ExternalOperation = {
   readonly created_at: string;
   readonly deadline_generation?: number | null;
@@ -103,7 +86,6 @@ type ExternalOperation = {
   readonly target_participant_generation?: number | null;
   readonly target_participant_id?: string | null;
 };
-export type EpisodeEnd = ServerSchemas["EpisodeEnd"];
 export type AdmitParticipantInput = {
   readonly admission?: ServerSchemas["AdmitEpisodeParticipantRequest"]["admission"];
   /** Stable person key scoped to this tenant. Mutually exclusive with identityId. */

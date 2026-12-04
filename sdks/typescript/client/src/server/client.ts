@@ -12,13 +12,6 @@ import type {
   ChalkIdempotencyOptions,
   ChalkServerClientOptions,
   CreateSpaceInput,
-  Episode,
-  EpisodeAttendance,
-  EpisodeDeadline,
-  EpisodeEnd,
-  EpisodeFocus,
-  EpisodeList,
-  EpisodeTalkTime,
   IssueAccessGrantInput,
   ParticipantLifecycle,
   ParticipantRemoval,
@@ -29,10 +22,10 @@ import type {
   RecordingExportRequestAcceptedResponse,
   RecordingList,
   Space,
-  SpaceLiveEpisodeList,
   SpacePublicInvite,
   SpaceList,
 } from "./types.js";
+import type { Episode, EpisodeAttendance, EpisodeDeadline, EpisodeEnd, EpisodeFocus, EpisodeList, EpisodeTalkTime, SpaceLiveEpisodeList } from "./episode-types.js";
 import type { TenantHandover } from "./tenant-handover-types.js";
 export function createChalkServerClient(options: ChalkServerClientOptions): ChalkServerClient {
   const apiKey = required(options.apiKey, "apiKey");
