@@ -16,13 +16,13 @@ On the Orb machine, run `node apps/web/tests/dashboard/local-dev-browser.mjs <pu
 
 ## Build
 
-`build:dashboard-functions` runs `wrangler pages functions build --outdir dist/client/_worker.js`. Do not use `--outfile`: it writes a multipart upload envelope, not JavaScript, and `wrangler pages deploy` cannot compile it. Pages deployment and the web Release archive consume the same validated `_worker.js/` directory. The dashboard suite scans every module in it for fixture identity code.
+`build:dashboard-functions` runs `wrangler pages functions build --outdir dist/client/_worker.js --output-routes-path dist/client/_routes.json`. Do not use `--outfile`: it writes a multipart upload envelope, not JavaScript, and `wrangler pages deploy` cannot compile it. Pages deployment and the web Release archive consume the same validated `_worker.js/` directory. The dashboard suite scans every module in it for fixture identity code.
 
 ## Browser contract
 
 - Every response, including errors and redirects, is `Cache-Control: no-store`, except `GET /dashboard-api/favicon`.
 - JSON POSTs need `Origin` equal to `DASHBOARD_ORIGIN` and the `X-CSRF-Token` from `GET /auth/session`. Apple's callback is the only cross-site POST: it accepts form data with `Origin: https://appleid.apple.com`, bound to an unexpired, provider-specific sealed login transaction.
-- Home and Call status checks poll while visible (`useLoad` in `apps/web/src/components/dashboard/AppShell.tsx` sets the interval). Home asks for up to `HOME_STATUS_ROWS` Space IDs in one request, because invite reads mint tokens and spend the engine write bucket, so invite links are fetched only on copy or share. Hidden pages pause and refresh once on return.
+- Home and Call status checks poll while visible (`useLoad` in `apps/web/src/components/dashboard/use-dashboard.ts` sets the interval). Home asks for up to `HOME_STATUS_ROWS` Space IDs in one request, because invite reads mint tokens and spend the engine write bucket, so invite links are fetched only on copy or share. Hidden pages pause and refresh once on return.
 - The sessions and recordings lists have no tenant-wide Episode read. Each request fans out over the newest Spaces and is bounded; `truncated` reports a bound cut the scan. The cursor is a stateless `{time, id}` position.
 - The favicon route fetches icons itself so a visitor never contacts the site. It accepts only public `https` DNS names, re-checks every redirect, and never serves SVG. Workers cannot see which address a name resolves to, so private-address refusal relies on the platform. A miss returns 204 and the page draws a lettered tile.
 - The server never returns provider tokens, credentials, Tenant configuration, the service bearer, storage keys, webhook events or raw engine responses.

@@ -27,7 +27,7 @@ The TypeScript kernel lives in `sdks/typescript/client/src/obs/` and the Elixir 
 
 **Sources** are the witnesses a fact can come from, from `core.json` `sources`: `client` (per seat, delivered per client session through the telemetry ledger), `api`, `sync`, `sfu`, `cf`, `recorder`, `lambda`, `provider_webhook`, `db`, `r2`, `host`, `edge`, `report` and `release`. A source name appears in the registry and in watermarks, never in a finding's `fact:` brackets, which cite only `ev_` handles or `[proven absent]`.
 
-**Fault components** name who owns a failing hop. A finding's `module=` is `<component>.<area>` (the area may be dotted), with the component one of `web`, `react`, `rn`, `sdk`, `mobile`, `ios`, `api`, `sync`, `sfu`, `cf`, `recorder`, `dispatcher`, `postgres`, `storage`, `host` or `tenant`, or it is the standalone `network` or `unknown`. A module never starts with a symptom prefix, and an `expected` finding has no module: it names its reason code in `reason=` instead. [diagnose.md](../../docs/diagnose.md#the-line-grammar) gives the full finding grammar.
+**Fault components** name who owns a failing hop. A finding's `module=` is `<component>.<area>` (the area may be dotted), with the component one of `web`, `react`, `rn`, `sdk`, `mobile`, `ios`, `api`, `sync`, `sfu`, `cf`, `recorder`, `dispatcher`, `postgres`, `storage`, `host` or `tenant`, or it is the standalone `network` or `unknown`. A module never starts with a symptom prefix, and an `expected` finding has no module: it names its reason code in `reason=` instead. [diagnose.md](../../docs/diagnose.md#read-a-verdict) gives the full finding grammar.
 
 ## The envelope and delivery
 
