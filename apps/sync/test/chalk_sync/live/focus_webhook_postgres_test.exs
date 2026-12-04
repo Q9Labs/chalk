@@ -3,6 +3,7 @@ defmodule ChalkSync.Live.FocusWebhookPostgresTest do
 
   alias ChalkSync.TestWSClient, as: Client
   alias ChalkSync.UUID
+  alias ChalkSync.Webhooks.FocusProducer
 
   test "a step away and an allowance are recorded and shown to viewers", %{
     port: port,
@@ -61,6 +62,44 @@ defmodule ChalkSync.Live.FocusWebhookPostgresTest do
 
     Client.close_tcp(sender)
     Client.close_tcp(viewer)
+  end
+
+  test "a failed Focus webhook can retry and a durable transition does not duplicate", %{
+    connection: connection,
+    fixture: fixture,
+    guest: guest
+  } do
+    subscribe_focus_webhook(connection, fixture.episode.tenant_id)
+
+    object = %{
+      id: guest.participant_id,
+      identity_id: nil,
+      space_id: fixture.episode.space_id,
+      episode_id: fixture.episode.episode_id,
+      app_state: "active",
+      windowed: true,
+      step_away_reason: nil,
+      other_tabs_allowed: false,
+      since: DateTime.utc_now()
+    }
+
+    transition_key = "focus_changed:test:durable-transition"
+    assert :error = FocusProducer.produce(fixture.episode, %{object | since: nil}, transition_key)
+    assert :ok = FocusProducer.produce(fixture.episode, object, transition_key)
+
+    assert :ok =
+             FocusProducer.produce(
+               fixture.episode,
+               %{object | since: DateTime.add(object.since, 1, :second)},
+               transition_key
+             )
+
+    assert [[1]] =
+             Postgrex.query!(
+               connection,
+               "select count(*) from webhook_events where tenant_id=$1 and semantic_transition_key=$2",
+               [UUID.dump!(fixture.episode.tenant_id), transition_key]
+             ).rows
   end
 
   defp subscribe_focus_webhook(connection, tenant_id) do

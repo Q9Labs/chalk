@@ -12,7 +12,8 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDevices do
                select p.id, p.generation, p.identity_id, device.device_type, device.device_kind,
                  (seat->>'admission_revision')::bigint, p.capabilities, coalesce(i.kind, 'user'),
                  coalesce((e.config_snapshot->'focus'->>'enabled')::boolean, false),
-                 step.reason, allowance.id is not null
+                 step.active_reason, step.transition_key,
+                allowance.active, allowance.transition_key
                from sync_episode_control control
                join episodes e on e.tenant_id=control.tenant_id and e.space_id=control.space_id
                  and e.id=control.episode_id
@@ -24,17 +25,30 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDevices do
                  and device.participant_id=p.id and device.generation=p.generation
                left join identities i on i.tenant_id=p.tenant_id and i.id=p.identity_id
                left join lateral (
-                 select reason from episode_focus_step_aways step
+                 select
+                   case when step.ended_at is null then step.reason end active_reason,
+                   case
+                     when step.id is null then 'none'
+                     when step.ended_at is null then 'open:' || step.id::text
+                     else 'closed:' || step.id::text
+                   end transition_key
+                 from episode_focus_step_aways step
                  where step.tenant_id=p.tenant_id and step.space_id=p.space_id
                    and step.episode_id=p.episode_id and step.participant_id=p.id
-                   and step.ended_at is null
                  order by step.started_at desc limit 1
                ) step on true
                left join lateral (
-                 select id from episode_focus_allow_windows allowance
+                 select
+                   (allowance.ended_at is null and allowance.ends_at > now()) active,
+                   case
+                     when allowance.id is null then 'none'
+                     when allowance.ended_at is not null then 'closed:' || allowance.id::text
+                     when allowance.ends_at <= now() then 'expired:' || allowance.id::text
+                     else 'open:' || allowance.id::text
+                   end transition_key
+                 from episode_focus_allow_windows allowance
                  where allowance.tenant_id=p.tenant_id and allowance.space_id=p.space_id
-                   and allowance.episode_id=p.episode_id and allowance.ended_at is null
-                   and allowance.ends_at > now()
+                   and allowance.episode_id=p.episode_id
                  order by allowance.started_at desc limit 1
                ) allowance on true
                where control.tenant_id=$1 and control.space_id=$2 and control.episode_id=$3
@@ -58,7 +72,9 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDevices do
                                  identity_kind,
                                  focus_enabled,
                                  step_away_reason,
-                                 allowed
+                                 step_away_key,
+                                 allowed,
+                                 allowance_key
                                ] ->
                %{
                  participant_id: Scope.nullable_uuid(id),
@@ -71,7 +87,9 @@ defmodule ChalkSync.Stateholder.Postgres.ParticipantDevices do
                  identity_kind: identity_kind,
                  focus_enabled: focus_enabled,
                  step_away_reason: step_away_reason,
-                 focus_allowed: allowed
+                 step_away_key: step_away_key || "none",
+                 focus_allowed: allowed || false,
+                 allowance_key: allowance_key || "none"
                }
              end)}
 
