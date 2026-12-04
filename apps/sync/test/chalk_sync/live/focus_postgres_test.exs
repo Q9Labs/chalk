@@ -140,6 +140,7 @@ defmodule ChalkSync.Live.FocusPostgresTest do
     {_welcome, _items, sender} = session(port, path, guest)
     {_welcome, _items, viewer} = session(port, path, host)
     sender = send_state(sender, "active", true)
+    assert {%{"focus_app_state" => "active"}, viewer} = next_presence_item(viewer, guest)
 
     {ack, sender} = command(sender, "set_focus_step_away", %{"reason" => "reading"})
     assert %{"type" => "ack", "outcome" => "committed"} = ack

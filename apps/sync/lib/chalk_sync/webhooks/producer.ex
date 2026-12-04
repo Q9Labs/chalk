@@ -52,7 +52,7 @@ defmodule ChalkSync.Webhooks.Producer do
             episode,
             %{
               transition_key:
-                "focus_changed:#{object.id}:#{since_ms}:#{object.app_state}:#{object.windowed}:#{object.step_away_reason || "none"}:#{object.other_tabs_allowed}",
+                "focus_changed:#{object.id}:#{since_ms}:#{object.app_state}:#{inspect(object.windowed)}:#{object.step_away_reason || "none"}:#{inspect(object.other_tabs_allowed)}",
               event_name: "participant.focus_changed",
               journey_id: UUID.generate(),
               parent_journey_event_id: nil,
