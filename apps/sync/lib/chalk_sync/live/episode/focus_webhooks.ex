@@ -9,13 +9,7 @@ defmodule ChalkSync.Live.Episode.FocusWebhooks do
   def sync_facts(state, emit?) do
     case Stateholder.participant_devices(state.episode) do
       {:ok, seats} ->
-        Enum.reduce(seats, state, fn seat, acc ->
-          if tracked?(seat) do
-            sync_fact(acc, seat, emit?)
-          else
-            acc
-          end
-        end)
+        Enum.reduce(seats, state, &sync_seat(&1, &2, emit?))
 
       {:retryable, _reason} ->
         state
@@ -31,6 +25,10 @@ defmodule ChalkSync.Live.Episode.FocusWebhooks do
       fact(state, authority.participant_id),
       nil
     )
+  end
+
+  defp sync_seat(seat, state, emit?) do
+    if tracked?(seat), do: sync_fact(state, seat, emit?), else: state
   end
 
   defp sync_fact(state, seat, emit?) do
