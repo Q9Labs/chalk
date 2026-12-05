@@ -115,6 +115,17 @@ func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, s
 		return spaces.Space{}, err
 	}
 	before := mapSpace(beforeRow)
+	effectiveDefault := before.DefaultEpisodeDurationSeconds
+	if input.DefaultEpisodeDurationSeconds.Set && input.DefaultEpisodeDurationSeconds.Value != nil {
+		effectiveDefault = *input.DefaultEpisodeDurationSeconds.Value
+	}
+	effectiveMaximum := before.MaximumEpisodeDurationSeconds
+	if input.MaximumEpisodeDurationSeconds.Set && input.MaximumEpisodeDurationSeconds.Value != nil {
+		effectiveMaximum = *input.MaximumEpisodeDurationSeconds.Value
+	}
+	if effectiveDefault > effectiveMaximum {
+		return spaces.Space{}, spaces.ErrInvalidEpisodeCeiling
+	}
 	changed := spaceChangedFields(before, input)
 	if len(changed) == 0 && !spaceSettingsChanged(before, input) {
 		if err := tx.Commit(ctx); err != nil {
@@ -124,6 +135,9 @@ func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, s
 	}
 	row, err := queries.UpdateTenantSpace(ctx, updateTenantSpaceParams(tenantID, spaceID, input))
 	if err != nil {
+		if uniqueConstraintViolation(err, "spaces_tenant_id_slug_key") {
+			return spaces.Space{}, spaces.ErrSpaceSlugAlreadyUsed
+		}
 		return spaces.Space{}, err
 	}
 	after := mapSpace(row)
