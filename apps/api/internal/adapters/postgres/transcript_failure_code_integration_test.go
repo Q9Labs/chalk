@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -132,6 +133,47 @@ func TestATranscriptWhoseWorkerVanishedSaysTheLeaseExpired(t *testing.T) {
 	}
 	if got := f.read(t); got.Status != transcripts.StatusTerminalFailure || got.FailureCode == nil || *got.FailureCode != "lease_expired" {
 		t.Fatalf("Transcript = %s with failure_code %v, want terminal_failure with lease_expired", got.Status, got.FailureCode)
+	}
+}
+
+// A claim that finds a lease expired at the attempt limit dead-letters it and fails the Transcript in the same
+// statement, before it leases anything else.
+func TestATranscriptFailedWhileClaimingSaysTheLeaseExpired(t *testing.T) {
+	f := newFailingTranscript(t, "-1 minute")
+	now := time.Now()
+	_, err := sqlc.New(f.tx).ClaimArtifactJob(t.Context(), sqlc.ClaimArtifactJobParams{
+		LeaseTokenHash: leaseTokenHash(), LeaseOwner: pgtype.Text{String: "another-dispatcher", Valid: true},
+		LeaseExpiresAt: pgtype.Timestamptz{Time: now.Add(15 * time.Minute), Valid: true}, Now: pgtype.Timestamptz{Time: now, Valid: true},
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal(err)
+	}
+	if got := f.read(t); got.Status != transcripts.StatusTerminalFailure || got.FailureCode == nil || *got.FailureCode != "lease_expired" {
+		t.Fatalf("Transcript = %s with failure_code %v, want terminal_failure with lease_expired", got.Status, got.FailureCode)
+	}
+}
+
+// An expired transcription source cancels the chunk jobs and fails the Transcript in one statement, the shape
+// of MarkDueRecordingTranscriptionSourcesForCleanup. No job is dead-lettered, so the cancelled job's code is the reason.
+func TestATranscriptWhoseSourceExpiredSaysSo(t *testing.T) {
+	f := newFailingTranscript(t, "15 minutes")
+	if _, err := f.tx.Exec(t.Context(), `with cancelled_jobs as (
+			update artifact_jobs jobs
+			set state = 'cancelled', error_code = 'transcription_source_expired',
+				error_detail = 'transcription source lease reached its hard deadline',
+				lease_token_hash = null, lease_owner = null, lease_expires_at = null,
+				terminal_at = now(), updated_at = now()
+			where jobs.transcript_id = $1 and jobs.state in ('pending', 'retryable', 'leased')
+			returning jobs.transcript_id
+		)
+		update transcriptions transcript
+		set status = 'terminal_failure', updated_at = now()
+		where transcript.id in (select transcript_id from cancelled_jobs)
+		  and transcript.status not in ('complete', 'terminal_failure', 'deleted')`, f.transcript.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.read(t); got.Status != transcripts.StatusTerminalFailure || got.FailureCode == nil || *got.FailureCode != "transcription_source_expired" {
+		t.Fatalf("Transcript = %s with failure_code %v, want terminal_failure with transcription_source_expired", got.Status, got.FailureCode)
 	}
 }
 

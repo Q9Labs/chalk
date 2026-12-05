@@ -3,6 +3,9 @@ import type { ControlApi, DispatcherLogger, JourneyContext, RelayedEvent } from 
 
 type Fields = Record<string, string | number | boolean>;
 
+// A relay sits on the processing path, so a hung API must not hold the invocation past this.
+const RELAY_TIMEOUT_MS = 2000;
+
 /**
  * The dispatcher logs to CloudWatch only, so its failure events never reached the log store an operator
  * searches. relayEvent sends one to the API, which logs it through an allowlist as transcription.<event>.
@@ -12,7 +15,7 @@ type Fields = Record<string, string | number | boolean>;
 export async function relayEvent(control: Pick<ControlApi, "relay">, logger: DispatcherLogger, jobId: string, event: RelayedEvent, fields: Fields, context: JourneyContext): Promise<void> {
   if (control.relay === undefined) return;
   try {
-    await control.relay({ jobId, event, fields, context });
+    await control.relay({ jobId, event, fields, context, signal: AbortSignal.timeout(RELAY_TIMEOUT_MS) });
   } catch (error) {
     if (error instanceof ControlApiError && error.status === 404) return;
     logger.warn("dispatcher_event_relay_failed", { event, error: safeErrorCode(error) });

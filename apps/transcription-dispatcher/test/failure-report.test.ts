@@ -88,6 +88,15 @@ describe("relaying a failure to the log store", () => {
     expect(warnings).not.toContain("dispatcher_event_relay_failed");
   });
 
+  it("gives up on an API that never answers instead of holding the invocation", async () => {
+    const failure = new AssignmentError("speaker turn manifest is invalid");
+    const hung = (input: RelayInput & { signal?: AbortSignal }) => new Promise<void>((_, reject) => input.signal?.addEventListener("abort", () => reject(input.signal?.reason)));
+    const started = Date.now();
+    const { warnings } = await relayed(failure, hung);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(warnings).toContain("dispatcher_event_relay_failed");
+  }, 10_000);
+
   it("stays quiet when the API predates the route and warns once for any other refusal", async () => {
     const failure = new AssignmentError("speaker turn manifest is invalid");
     expect((await relayed(failure, async () => Promise.reject(new ControlApiError("control API request failed", 404, false, undefined)))).warnings).not.toContain("dispatcher_event_relay_failed");

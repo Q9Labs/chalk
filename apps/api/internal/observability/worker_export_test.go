@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -135,6 +136,14 @@ func TestARecorderWorkerSaysWhereItsTelemetryGoes(t *testing.T) {
 			return WorkerExport{}, errors.New("dial tcp 10.0.0.1:8443: connect: connection refused")
 		})
 		if calls != workerExportAttempts || !strings.Contains(output, "exporting=false reason=control_plane_unavailable") || strings.Contains(output, "10.0.0.1") {
+			t.Fatalf("calls=%d output=%s", calls, output)
+		}
+	})
+	t.Run("a refusal is asked once, so a turned-away node starts at once", func(t *testing.T) {
+		output, _, calls := startRecorderWorker(t, nil, func(context.Context) (WorkerExport, error) {
+			return WorkerExport{}, fmt.Errorf("%w: HTTP 401", ErrWorkerExportRefused)
+		})
+		if calls != 1 || !strings.Contains(output, "exporting=false reason=refused") {
 			t.Fatalf("calls=%d output=%s", calls, output)
 		}
 	})

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/q9labs/chalk/apps/api/internal/httpapi"
@@ -47,22 +48,26 @@ func telemetryClient(t *testing.T, export observability.WorkerExport, verifier r
 	return client
 }
 
+// The API's own ingest headers sit beside the recorder workers' grant in its environment.
+var apiEnvironment = map[string]string{
+	"OTEL_EXPORTER_OTLP_LOGS_HEADERS":            "Authorization=Bearer%20synthetic-api-log-token,X-Axiom-Dataset=api-logs",
+	"OTEL_EXPORTER_OTLP_TRACES_HEADERS":          "Authorization=Bearer%20synthetic-api-trace-token,X-Axiom-Dataset=api-traces",
+	"OTEL_EXPORTER_OTLP_METRICS_HEADERS":         "Authorization=Bearer%20synthetic-api-metric-token,X-Axiom-Dataset=api-metrics",
+	"CHALK_RECORDER_WORKER_OTLP_LOGS_HEADERS":    "Authorization=Bearer%20synthetic-log-token,X-Axiom-Dataset=api-logs",
+	"CHALK_RECORDER_WORKER_OTLP_TRACES_HEADERS":  "Authorization=Bearer%20synthetic-trace-token,X-Axiom-Dataset=api-traces",
+	"CHALK_RECORDER_WORKER_OTLP_METRICS_HEADERS": "Authorization=Bearer%20synthetic-metric-token,X-Axiom-Dataset=api-metrics",
+}
+
 func apiExport() observability.WorkerExport {
-	return observability.NewWorkerExport("https://otlp.example", func(name string) string {
-		return map[string]string{
-			"OTEL_EXPORTER_OTLP_LOGS_HEADERS":    "Authorization=Bearer%20synthetic-log-token,X-Axiom-Dataset=api-logs",
-			"OTEL_EXPORTER_OTLP_TRACES_HEADERS":  "Authorization=Bearer%20synthetic-trace-token,X-Axiom-Dataset=api-traces",
-			"OTEL_EXPORTER_OTLP_METRICS_HEADERS": "Authorization=Bearer%20synthetic-metric-token,X-Axiom-Dataset=api-metrics",
-		}[name]
-	})
+	return observability.NewWorkerExport("https://otlp.example", func(name string) string { return apiEnvironment[name] })
 }
 
 // A node of the on-demand fleet has no ingest token in its image, user data or unit, so its
-// recorder rows never reached the log store. It gets the API's own export over its mTLS identity.
-func TestAWorkerWithoutAnEndpointGetsTheAPIsExportFromTheControlPlane(t *testing.T) {
+// recorder rows never reached the log store. It gets the workers' grant over its mTLS identity.
+func TestAWorkerWithoutAnEndpointGetsTheWorkerGrantFromTheControlPlane(t *testing.T) {
 	want := apiExport()
 	if !want.Enabled() || want.Headers.Logs["Authorization"] != "Bearer synthetic-log-token" || want.Headers.Logs["X-Axiom-Dataset"] != "api-logs" {
-		t.Fatalf("the API export did not read its own headers: %+v", want.Headers)
+		t.Fatalf("the export did not read the workers' grant: %+v", want.Headers)
 	}
 	got, err := telemetryClient(t, want, recorderWorkerVerifier{}, true).TelemetryExport(t.Context())
 	if err != nil {
@@ -78,7 +83,14 @@ func TestTheControlPlaneOffersNoExportWhenTheAPIHasNone(t *testing.T) {
 		"no endpoint": observability.NewWorkerExport("", func(string) string { return "Authorization=Bearer%20x" }),
 		"plain http":  observability.NewWorkerExport("http://otlp.example", func(string) string { return "Authorization=Bearer%20x" }),
 		"a signal missing": observability.NewWorkerExport("https://otlp.example", func(name string) string {
-			return map[string]string{"OTEL_EXPORTER_OTLP_LOGS_HEADERS": "Authorization=Bearer%20x"}[name]
+			return map[string]string{"CHALK_RECORDER_WORKER_OTLP_LOGS_HEADERS": "Authorization=Bearer%20x"}[name]
+		}),
+		// A token leaked from a worker must not be one the API and Sync export with.
+		"only the API's own headers": observability.NewWorkerExport("https://otlp.example", func(name string) string {
+			if strings.HasPrefix(name, "OTEL_EXPORTER_OTLP_") {
+				return apiEnvironment[name]
+			}
+			return ""
 		}),
 		"malformed headers": observability.NewWorkerExport("https://otlp.example", func(string) string { return "no pair here" }),
 	} {
@@ -104,7 +116,7 @@ func TestAnOlderControlPlaneLeavesExportOff(t *testing.T) {
 
 func TestTheControlPlaneGivesNoExportToAnUnauthenticatedCaller(t *testing.T) {
 	got, err := telemetryClient(t, apiExport(), recorderWorkerVerifier{refuse: true}, true).TelemetryExport(t.Context())
-	if err == nil || got.Enabled() {
-		t.Fatalf("export = %+v, %v; want a refusal", got, err)
+	if !errors.Is(err, observability.ErrWorkerExportRefused) || got.Enabled() {
+		t.Fatalf("export = %+v, %v; want a refusal the worker does not retry", got, err)
 	}
 }

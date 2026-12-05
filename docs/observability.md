@@ -42,7 +42,7 @@ Recording alerts need special care because capture, render, upload and finalizat
 
 ## Workers off the API host
 
-Recorder workers, SFU window nodes and the transcription dispatcher run where no operator looks by default. Each either exports to the API's log store or says, on a row that reaches it, that it does not and why. A recorder worker with no endpoint of its own takes the API's export over its control-plane identity and holds the token in memory only. The dispatcher's own log stays in CloudWatch; the API logs every failure the dispatcher reports and relays its failure events through an allowlist, so a failed Transcript's reason is in the store and on the Transcript itself.
+Recorder workers, SFU window nodes and the transcription dispatcher run where no operator looks by default. Each either exports to the API's log store or says, on a row that reaches it, that it does not and why. A recorder worker with no endpoint of its own asks the control plane, over its mTLS identity, for the recorder workers' grant (`CHALK_RECORDER_WORKER_OTLP_{LOGS,TRACES,METRICS}_HEADERS` on the API, never the API's own tokens) and holds it in memory only. Without that grant the worker logs `reason=not_offered` to its journal. The dispatcher's own log stays in CloudWatch; the API logs every failure the dispatcher reports and relays its failure events through an allowlist, so a failed Transcript's reason is in the store and on the Transcript itself.
 
 ## Operational ownership
 

@@ -2,6 +2,7 @@ package observability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -60,7 +61,7 @@ func StartWorker(ctx context.Context, service string, getenv func(string) string
 type WorkerExportSource func(context.Context) (WorkerExport, error)
 
 // StartRecorderWorker is StartWorker for a recorder worker. When the unit names no endpoint, it
-// asks the control plane, which answers with the API's own export over the worker's mTLS
+// asks the control plane, which answers with the recorder workers' grant over the worker's mTLS
 // identity. A node made by the on-demand fleet has nothing else: its user data and image may hold
 // no ingest token. A failed or empty answer leaves export off; it never stops the worker.
 func StartRecorderWorker(ctx context.Context, service string, getenv func(string) string, output io.Writer, source WorkerExportSource) (WorkerTelemetry, error) {
@@ -104,15 +105,21 @@ func StartRecorderWorker(ctx context.Context, service string, getenv func(string
 	return WorkerTelemetry{runtime: runtime, diagnostics: diagnostics}, nil
 }
 
+// The worker asks before it takes work, so at most 3×3 s plus 2×1 s pass before a capture starts.
 const (
 	workerExportAttempts = 3
-	workerExportTimeout  = 5 * time.Second
-	workerExportPause    = 2 * time.Second
+	workerExportTimeout  = 3 * time.Second
+	workerExportPause    = 1 * time.Second
 )
 
+// ErrWorkerExportRefused marks a control-plane answer that asking again would not change, such
+// as a refused identity, closed admission or a malformed answer.
+var ErrWorkerExportRefused = errors.New("recorder worker telemetry export refused")
+
 // fetchWorkerExport returns the export, or the bounded reason it has none: "not_offered" when the
-// control plane exports nothing or predates the route, "control_plane_unavailable" when it did not
-// answer after a few short tries. It never returns the error text, which can name hosts.
+// control plane exports nothing or predates the route, "refused" when it turned the worker away,
+// "control_plane_unavailable" when it did not answer after a few short tries. It never returns
+// the error text, which can name hosts.
 func fetchWorkerExport(ctx context.Context, source WorkerExportSource) (WorkerExport, string) {
 	for attempt := 1; ; attempt++ {
 		attemptCtx, cancel := context.WithTimeout(ctx, workerExportTimeout)
@@ -123,6 +130,8 @@ func fetchWorkerExport(ctx context.Context, source WorkerExportSource) (WorkerEx
 			return export, ""
 		case err == nil:
 			return WorkerExport{}, "not_offered"
+		case errors.Is(err, ErrWorkerExportRefused):
+			return WorkerExport{}, "refused"
 		case attempt >= workerExportAttempts || ctx.Err() != nil:
 			return WorkerExport{}, "control_plane_unavailable"
 		}
@@ -141,9 +150,8 @@ type OTLPHeaders struct {
 	Metrics map[string]string
 }
 
-// WorkerExport is where the API lets a recorder worker export: the API's own OTLP endpoint and
-// ingest headers, so worker rows land in the datasets the API's rows land in. It carries ingest
-// tokens; never log it.
+// WorkerExport is where the API lets a recorder worker export: the API's OTLP endpoint with the
+// recorder workers' own ingest headers. It carries ingest tokens; never log it.
 type WorkerExport struct {
 	Endpoint string
 	Headers  OTLPHeaders
@@ -157,14 +165,16 @@ func (export WorkerExport) Enabled() bool {
 		len(export.Headers.Logs) > 0 && len(export.Headers.Traces) > 0 && len(export.Headers.Metrics) > 0
 }
 
-// NewWorkerExport builds the export the API offers its recorder workers from the API's own
-// endpoint and the OTEL_EXPORTER_OTLP_*_HEADERS of its environment. It is the zero value when
-// the API exports nothing over HTTPS or lacks a header for any signal.
+// NewWorkerExport builds the export the API offers its recorder workers: the API's endpoint with
+// the grant in CHALK_RECORDER_WORKER_OTLP_{LOGS,TRACES,METRICS}_HEADERS. It never offers the
+// API's own OTEL_EXPORTER_OTLP_*_HEADERS: a worker runs media code on what participants send, so
+// a token leaked from one must cost only the workers' grant, not the API's and Sync's. It is the
+// zero value when the API exports nothing over HTTPS or lacks a worker header for any signal.
 func NewWorkerExport(endpoint string, getenv func(string) string) WorkerExport {
 	export := WorkerExport{Endpoint: strings.TrimSpace(endpoint), Headers: OTLPHeaders{
-		Logs:    ParseOTLPHeaders(getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS")),
-		Traces:  ParseOTLPHeaders(getenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS")),
-		Metrics: ParseOTLPHeaders(getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS")),
+		Logs:    ParseOTLPHeaders(getenv("CHALK_RECORDER_WORKER_OTLP_LOGS_HEADERS")),
+		Traces:  ParseOTLPHeaders(getenv("CHALK_RECORDER_WORKER_OTLP_TRACES_HEADERS")),
+		Metrics: ParseOTLPHeaders(getenv("CHALK_RECORDER_WORKER_OTLP_METRICS_HEADERS")),
 	}}
 	if !export.Enabled() {
 		return WorkerExport{}
