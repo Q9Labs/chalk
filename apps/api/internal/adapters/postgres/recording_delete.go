@@ -85,8 +85,12 @@ func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordin
 	if err := q.LockRecordingLifecycleAdmission(ctx, input.RecordingID.String()); err != nil {
 		return recordingDeleteLock{}, fmt.Errorf("lock recording lifecycle for delete: %w", err)
 	}
-	if _, err := q.LockRecordingTranscriptionSourceForDelete(ctx, sqlc.LockRecordingTranscriptionSourceForDeleteParams(jobParams)); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return recordingDeleteLock{}, fmt.Errorf("lock recording transcription source for delete: %w", err)
+	row, err := q.LockTenantRecordingForLifecycle(ctx, sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return recordingDeleteLock{}, recordings.ErrRecordingNotFound
+	}
+	if err != nil {
+		return recordingDeleteLock{}, fmt.Errorf("lock recording for delete: %w", err)
 	}
 	activeRecordingJobs, err := q.CountActiveRecordingJobsForDelete(ctx, jobParams)
 	if err != nil {
@@ -96,24 +100,27 @@ func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordin
 	if err != nil {
 		return recordingDeleteLock{}, fmt.Errorf("count active transcript jobs: %w", err)
 	}
-	row, err := q.LockTenantRecordingForLifecycle(ctx, sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return recordingDeleteLock{}, recordings.ErrRecordingNotFound
+	lock := recordingDeleteLock{
+		recording:           row,
+		activeRecordingJobs: activeRecordingJobs,
+		activeArtifactJobs:  activeArtifactJobs,
 	}
-	if err != nil {
-		return recordingDeleteLock{}, fmt.Errorf("lock recording for delete: %w", err)
+	// Terminal job updates can hold a derivative row and then need the recording
+	// row through a status trigger. A delete that is already disqualified must not
+	// wait on those derivative rows while it holds the recording row.
+	if row.Status == recordings.StatusDeleted || !recordingDeleteStatusAllowed(row.Status) || activeRecordingJobs > 0 || activeArtifactJobs > 0 {
+		return lock, nil
+	}
+	if _, err := q.LockRecordingTranscriptionSourceForDelete(ctx, sqlc.LockRecordingTranscriptionSourceForDeleteParams(jobParams)); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return recordingDeleteLock{}, fmt.Errorf("lock recording transcription source for delete: %w", err)
 	}
 	pipeline, pipelineErr := q.LockRecordingPipelineForDelete(ctx, sqlc.LockRecordingPipelineForDeleteParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
 	if pipelineErr != nil && !errors.Is(pipelineErr, pgx.ErrNoRows) {
 		return recordingDeleteLock{}, fmt.Errorf("lock recording pipeline for delete: %w", pipelineErr)
 	}
-	return recordingDeleteLock{
-		recording:           row,
-		pipelineFound:       pipelineErr == nil,
-		pipelineState:       pipeline.State,
-		activeRecordingJobs: activeRecordingJobs,
-		activeArtifactJobs:  activeArtifactJobs,
-	}, nil
+	lock.pipelineFound = pipelineErr == nil
+	lock.pipelineState = pipeline.State
+	return lock, nil
 }
 
 func validateRecordingDelete(lock recordingDeleteLock) error {
