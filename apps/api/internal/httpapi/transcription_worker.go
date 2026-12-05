@@ -26,6 +26,7 @@ func mountTranscriptWorkerRoutes(r chi.Router, service TranscriptWorkerService, 
 		r.Post("/retry", workerRetryHandler(service, authorizer))
 		r.Post("/complete", workerCompleteHandler(service, authorizer, results))
 		r.Post("/cancel", workerCancelHandler(service, authorizer))
+		r.Post("/events", dispatcherEventHandler(authorizer))
 	})
 }
 
@@ -98,6 +99,7 @@ func workerRetryHandler(service TranscriptWorkerService, auth WorkloadAuthorizer
 			writeWorkerError(w, r, err)
 			return
 		}
+		logTranscriptJobFailure(r.Context(), "chunk", job)
 		writeJSON(w, http.StatusOK, workerJobResponse(job))
 	}
 }

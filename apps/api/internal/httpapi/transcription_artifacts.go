@@ -50,6 +50,9 @@ type transcriptArtifactResponse struct {
 	DeletedAt           *string  `json:"deleted_at,omitempty"`
 	UpdatedAt           string   `json:"updated_at"`
 	CreatedAt           string   `json:"created_at"`
+	// FailureCode says why a terminal_failure Transcript failed (null otherwise), the code the
+	// transcript.failed webhook carries.
+	FailureCode *string `json:"failure_code"`
 }
 
 type transcriptArtifactListResponse struct {
@@ -227,7 +230,7 @@ func decodeCreateTranscriptDownloadRequest(r *http.Request) (createTranscriptDow
 }
 
 func newTranscriptArtifactResponse(value transcripts.Transcript) transcriptArtifactResponse {
-	return transcriptArtifactResponse{TranscriptLanguage: value.TranscriptLanguage.String(), ID: value.ID.String(), TenantID: value.TenantID.String(), RecordingID: value.RecordingID.String(), SpaceID: value.SpaceID.String(), EpisodeID: value.EpisodeID.String(), Status: value.Status, Languages: append([]string{}, value.Languages...), Provider: value.Provider, Model: value.Model, ArtifactSize: value.ArtifactSize, ArtifactContentType: value.ArtifactContentType, SourceExpiresAt: optionalTimestampString(value.SourceExpiresAt), Generation: value.Generation, CompletedAt: optionalTimestampString(value.CompletedAt), DeletedAt: optionalTimestampString(value.DeletedAt), UpdatedAt: utilities.FormatTimestamp(value.UpdatedAt), CreatedAt: utilities.FormatTimestamp(value.CreatedAt)}
+	return transcriptArtifactResponse{TranscriptLanguage: value.TranscriptLanguage.String(), ID: value.ID.String(), TenantID: value.TenantID.String(), RecordingID: value.RecordingID.String(), SpaceID: value.SpaceID.String(), EpisodeID: value.EpisodeID.String(), Status: value.Status, Languages: append([]string{}, value.Languages...), Provider: value.Provider, Model: value.Model, ArtifactSize: value.ArtifactSize, ArtifactContentType: value.ArtifactContentType, SourceExpiresAt: optionalTimestampString(value.SourceExpiresAt), Generation: value.Generation, CompletedAt: optionalTimestampString(value.CompletedAt), DeletedAt: optionalTimestampString(value.DeletedAt), UpdatedAt: utilities.FormatTimestamp(value.UpdatedAt), CreatedAt: utilities.FormatTimestamp(value.CreatedAt), FailureCode: value.FailureCode}
 }
 
 func decodeChecksum(value string) ([]byte, error) {
