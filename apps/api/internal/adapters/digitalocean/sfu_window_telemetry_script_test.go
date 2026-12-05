@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -75,6 +76,9 @@ func fileExists(path string) bool {
 // that the controller would send for this telemetry written where cloud-init writes it.
 func runOnWindowNode(t *testing.T, telemetry SFUWindowTelemetry, edit func(config string)) windowNode {
 	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("the first-boot script runs only on a Linux window node")
+	}
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
