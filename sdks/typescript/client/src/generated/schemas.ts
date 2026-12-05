@@ -301,6 +301,16 @@ export const ChatAttachmentDownloadSchema = /* @__PURE__ */ (() =>
   }))();
 export type ChatAttachmentDownload = typeof ChatAttachmentDownloadSchema.Type;
 
+export const ChatAttachmentDownloadURLSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    expires_at: DateTimeStringSchema,
+    method: Schema.String,
+    signed_at: DateTimeStringSchema,
+    signed_headers: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+    url: Schema.String,
+  }))();
+export type ChatAttachmentDownloadURL = typeof ChatAttachmentDownloadURLSchema.Type;
+
 export const ChatAttachmentUploadSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     attachmentId: Schema.String,
@@ -319,6 +329,12 @@ export const CreateAPIKeyRequestSchema = /* @__PURE__ */ (() =>
     scopes: Schema.Array(Schema.String),
   }))();
 export type CreateAPIKeyRequest = typeof CreateAPIKeyRequestSchema.Type;
+
+export const CreateEpisodeChatAttachmentDownloadURLRequestSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    expires_in_seconds: Schema.Number,
+  }))();
+export type CreateEpisodeChatAttachmentDownloadURLRequest = typeof CreateEpisodeChatAttachmentDownloadURLRequestSchema.Type;
 
 export const CreateEpisodeRequestSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
@@ -628,6 +644,42 @@ export const EpisodeAttendanceSchema = /* @__PURE__ */ (() =>
     ),
   }))();
 export type EpisodeAttendance = typeof EpisodeAttendanceSchema.Type;
+
+export const EpisodeChatMessageListSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    episode_id: EpisodeIdSchema,
+    messages: Schema.Array(
+      Schema.Struct({
+        attachments: Schema.Array(
+          Schema.Struct({
+            attachment_id: UUIDSchema,
+            byte_length: Schema.Number,
+            content_type: Schema.String,
+            expires_at: Schema.NullOr(DateTimeStringSchema),
+            file_name: Schema.String,
+          }),
+        ),
+        created_at: DateTimeStringSchema,
+        message_id: UUIDSchema,
+        reactions: Schema.Array(
+          Schema.Struct({
+            emoji: Schema.String,
+            participant_ids: Schema.Array(ParticipantIdSchema),
+          }),
+        ),
+        sender: Schema.Struct({
+          display_name: Schema.String,
+          external_id: Schema.NullOr(Schema.String),
+          identity_kind: Schema.Literals(["user", "agent", "guest"]),
+          participant_id: ParticipantIdSchema,
+        }),
+        sequence: Schema.Number,
+        text: Schema.String,
+      }),
+    ),
+    pagination: PaginationSchema,
+  }))();
+export type EpisodeChatMessageList = typeof EpisodeChatMessageListSchema.Type;
 
 export const EpisodeDeadlineSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
@@ -2934,6 +2986,29 @@ export const CreateEpisode429ResponseHeadersSchema = /* @__PURE__ */ (() =>
   }))();
 export type CreateEpisode429ResponseHeaders = typeof CreateEpisode429ResponseHeadersSchema.Type;
 
+export const CreateEpisodeChatAttachmentDownloadURLPathParamsSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    attachment_id: UUIDSchema,
+    episode_id: EpisodeIdSchema,
+    space_id: SpaceIdSchema,
+    tenant_id: TenantIdSchema,
+  }))();
+export type CreateEpisodeChatAttachmentDownloadURLPathParams = typeof CreateEpisodeChatAttachmentDownloadURLPathParamsSchema.Type;
+
+export const CreateEpisodeChatAttachmentDownloadURLRequestBodySchema = /* @__PURE__ */ (() => CreateEpisodeChatAttachmentDownloadURLRequestSchema)();
+export type CreateEpisodeChatAttachmentDownloadURLRequestBody = typeof CreateEpisodeChatAttachmentDownloadURLRequestBodySchema.Type;
+
+export const CreateEpisodeChatAttachmentDownloadURLResponseSchema = /* @__PURE__ */ (() => ChatAttachmentDownloadURLSchema)();
+export type CreateEpisodeChatAttachmentDownloadURLResponse = typeof CreateEpisodeChatAttachmentDownloadURLResponseSchema.Type;
+
+export const CreateEpisodeChatAttachmentDownloadURL429ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": RetryAfterHeaderSchema,
+    "X-RateLimit-Limit": RateLimitLimitHeaderSchema,
+    "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
+  }))();
+export type CreateEpisodeChatAttachmentDownloadURL429ResponseHeaders = typeof CreateEpisodeChatAttachmentDownloadURL429ResponseHeadersSchema.Type;
+
 export const CreateMembershipPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     tenant_id: TenantIdSchema,
@@ -3845,6 +3920,32 @@ export type ListAPIKeysQueryParams = typeof ListAPIKeysQueryParamsSchema.Type;
 
 export const ListAPIKeysResponseSchema = /* @__PURE__ */ (() => APIKeyListSchema)();
 export type ListAPIKeysResponse = typeof ListAPIKeysResponseSchema.Type;
+
+export const ListEpisodeChatMessagesPathParamsSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    episode_id: EpisodeIdSchema,
+    space_id: SpaceIdSchema,
+    tenant_id: TenantIdSchema,
+  }))();
+export type ListEpisodeChatMessagesPathParams = typeof ListEpisodeChatMessagesPathParamsSchema.Type;
+
+export const ListEpisodeChatMessagesQueryParamsSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    cursor: Schema.optional(Schema.String),
+    page_size: Schema.optional(Schema.NumberFromString),
+  }))();
+export type ListEpisodeChatMessagesQueryParams = typeof ListEpisodeChatMessagesQueryParamsSchema.Type;
+
+export const ListEpisodeChatMessagesResponseSchema = /* @__PURE__ */ (() => EpisodeChatMessageListSchema)();
+export type ListEpisodeChatMessagesResponse = typeof ListEpisodeChatMessagesResponseSchema.Type;
+
+export const ListEpisodeChatMessages429ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": RetryAfterHeaderSchema,
+    "X-RateLimit-Limit": RateLimitLimitHeaderSchema,
+    "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
+  }))();
+export type ListEpisodeChatMessages429ResponseHeaders = typeof ListEpisodeChatMessages429ResponseHeadersSchema.Type;
 
 export const ListEpisodesPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
@@ -4965,6 +5066,25 @@ export const ArrivalUnavailableErrorWireSchema = Schema.Struct({
 export const ArrivalUnavailableErrorSchema = ArrivalUnavailableErrorWireSchema.pipe(
   Schema.decodeTo(ArrivalUnavailableError, {
     decode: SchemaGetter.transform((wire) => ({ _tag: "ArrivalUnavailableError", ...wire })),
+    encode: SchemaGetter.transform((error) => ({ error: error.error })),
+  }),
+);
+
+export class ChatAttachmentExpiredError extends Schema.TaggedErrorClass<ChatAttachmentExpiredError>()("ChatAttachmentExpiredError", {
+  error: Schema.Struct({
+    code: Schema.Literal("chat.attachment_expired"),
+    message: Schema.String,
+  }),
+}) {}
+export const ChatAttachmentExpiredErrorWireSchema = Schema.Struct({
+  error: Schema.Struct({
+    code: Schema.Literal("chat.attachment_expired"),
+    message: Schema.String,
+  }),
+});
+export const ChatAttachmentExpiredErrorSchema = ChatAttachmentExpiredErrorWireSchema.pipe(
+  Schema.decodeTo(ChatAttachmentExpiredError, {
+    decode: SchemaGetter.transform((wire) => ({ _tag: "ChatAttachmentExpiredError", ...wire })),
     encode: SchemaGetter.transform((error) => ({ error: error.error })),
   }),
 );
@@ -7799,6 +7919,26 @@ export const CreateAPIKeyErrorSchema = Schema.Union([
 ]);
 export type CreateAPIKeyError = typeof CreateAPIKeyErrorSchema.Type;
 
+export const CreateEpisodeChatAttachmentDownloadURLErrorSchema = Schema.Union([
+  AccessForbiddenErrorSchema,
+  AccessUnauthenticatedErrorSchema,
+  ChatAttachmentExpiredErrorSchema,
+  ChatAttachmentNotFoundErrorSchema,
+  ChatInvalidAttachmentErrorSchema,
+  ChatStorageUnavailableErrorSchema,
+  EpisodeInvalidIdErrorSchema,
+  EpisodeNotFoundErrorSchema,
+  RequestInvalidErrorSchema,
+  RequestPayloadTooLargeErrorSchema,
+  RequestRateLimitedErrorSchema,
+  ServiceInternalErrorSchema,
+  ServiceUnavailableErrorSchema,
+  SpaceInvalidIdErrorSchema,
+  TenantInvalidIdErrorSchema,
+  UrlInvalidExpirationErrorSchema,
+]);
+export type CreateEpisodeChatAttachmentDownloadURLError = typeof CreateEpisodeChatAttachmentDownloadURLErrorSchema.Type;
+
 export const CreateEpisodeErrorSchema = Schema.Union([
   AccessForbiddenErrorSchema,
   AccessUnauthenticatedErrorSchema,
@@ -8520,6 +8660,21 @@ export type LeaveSpacePublicInviteArrivalError = typeof LeaveSpacePublicInviteAr
 export const ListAPIKeysErrorSchema = Schema.Union([AccessForbiddenErrorSchema, AccessUnauthenticatedErrorSchema, PaginationInvalidCursorErrorSchema, PaginationInvalidPageSizeErrorSchema, ServiceInternalErrorSchema, ServiceUnavailableErrorSchema, TenantInvalidIdErrorSchema]);
 export type ListAPIKeysError = typeof ListAPIKeysErrorSchema.Type;
 
+export const ListEpisodeChatMessagesErrorSchema = Schema.Union([
+  AccessForbiddenErrorSchema,
+  AccessUnauthenticatedErrorSchema,
+  EpisodeInvalidIdErrorSchema,
+  EpisodeNotFoundErrorSchema,
+  PaginationInvalidCursorErrorSchema,
+  PaginationInvalidPageSizeErrorSchema,
+  RequestRateLimitedErrorSchema,
+  ServiceInternalErrorSchema,
+  ServiceUnavailableErrorSchema,
+  SpaceInvalidIdErrorSchema,
+  TenantInvalidIdErrorSchema,
+]);
+export type ListEpisodeChatMessagesError = typeof ListEpisodeChatMessagesErrorSchema.Type;
+
 export const ListEpisodesErrorSchema = Schema.Union([
   AccessForbiddenErrorSchema,
   AccessUnauthenticatedErrorSchema,
@@ -9111,6 +9266,7 @@ export const ChalkOperationPolicies = {
   cancelTenantHandover: { rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createAPIKey: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createEpisode: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
+  createEpisodeChatAttachmentDownloadURL: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createMembership: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createPresentingDocument: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createPublicSpace: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
@@ -9150,6 +9306,7 @@ export const ChalkOperationPolicies = {
   issueEpisodeParticipantSyncToken: { rateLimit: { limit: 300, policy: "v1.authenticated.read", windowSeconds: 60 } },
   issueScreenAnnotationHelperPairTicket: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   leaveSpacePublicInviteArrival: { rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
+  listEpisodeChatMessages: { rateLimit: { limit: 300, policy: "v1.authenticated.read", windowSeconds: 60 } },
   listEpisodes: { rateLimit: { limit: 300, policy: "v1.authenticated.read", windowSeconds: 60 } },
   listMCPConnections: { rateLimit: { limit: 300, policy: "v1.authenticated.read", windowSeconds: 60 } },
   listScreenAnnotationHelperDevices: { rateLimit: { limit: 300, policy: "v1.authenticated.read", windowSeconds: 60 } },

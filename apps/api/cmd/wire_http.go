@@ -37,6 +37,7 @@ func (w *apiWiring) wireRouters(reportAdapter *discordreports.Adapter) (*http.Se
 	w.options.ScheduledEpisodes = scheduledepisodes.NewService(postgres.NewScheduledEpisodeRepository(w.pool))
 	w.options.RecorderFleetEnvironment = w.cfg.Observability.Environment
 	w.options.EpisodeTalkTime = newEpisodeTalkTime(w.cfg.Capabilities.Transcription, w.episodeService, postgres.NewEpisodeTalkTimeRepository(w.queries), w.recordingStorage)
+	w.options.EpisodeChat = newEpisodeChat(postgres.NewEpisodeChatRepository(w.pool), w.recordingStorage)
 
 	applyCapabilityProfile(&w.options, w.cfg.Capabilities)
 	w.options.Capabilities.ScreenAnnotation = postgres.ScreenAnnotationSettings{
