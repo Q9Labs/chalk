@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/spaces"
@@ -202,53 +202,69 @@ func samePlaneSetting(a, b *mediaplane.Provider) bool {
 	return *a == *b
 }
 
-var spaceWebhookChangedFields = map[string]struct{}{
-	"admission_policy": {}, "default_episode_duration_seconds": {}, "linger_window_seconds": {},
-	"maximum_episode_duration_seconds": {}, "media_plane": {}, "metadata": {}, "name": {},
-	"recurring_policy": {}, "slug": {}, "transcript_language": {},
+// spaceChangedFieldTable is the one list of Space fields space.updated can name. The
+// contract's changed_fields enum must match it (see the drift test).
+var spaceChangedFieldTable = []spaceChangedField{
+	{"admission_policy", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalJSONChanged(i.AdmissionPolicy, b.AdmissionPolicy)
+	}, false},
+	{"default_episode_duration_seconds", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalInt32Changed(i.DefaultEpisodeDurationSeconds, b.DefaultEpisodeDurationSeconds)
+	}, false},
+	{"linger_window_seconds", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalInt32Changed(i.LingerWindowSeconds, b.LingerWindowSeconds)
+	}, false},
+	{"maximum_episode_duration_seconds", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalInt32Changed(i.MaximumEpisodeDurationSeconds, b.MaximumEpisodeDurationSeconds)
+	}, false},
+	{"media_plane", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalStringChanged(i.MediaPlane, b.MediaPlane)
+	}, false},
+	{"metadata", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalJSONChanged(i.Metadata, b.Metadata)
+	}, false},
+	{"name", func(b spaces.Space, i spaces.UpdateSpaceInput) bool { return optionalStringChanged(i.Name, b.Name) }, false},
+	// TRIPWIRE(owner=api, by=2027-03-04): emit recording_policy and transcription_policy once
+	// integrators run an SDK with the open-enum verifier; SDK 6.3.2 rejects names it does not list.
+	{"recording_policy", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalComparableChanged(i.RecordingPolicy.Set, i.RecordingPolicy.Value, b.RecordingPolicy)
+	}, true},
+	{"recurring_policy", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalJSONChanged(i.RecurringPolicy, b.RecurringPolicy)
+	}, false},
+	{"slug", func(b spaces.Space, i spaces.UpdateSpaceInput) bool { return optionalStringChanged(i.Slug, b.Slug) }, false},
+	{"transcript_language", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalDeepEqualChanged(i.TranscriptLanguage.Set, i.TranscriptLanguage.Value, b.TranscriptLanguage)
+	}, false},
+	{"transcription_policy", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalComparableChanged(i.TranscriptionPolicy.Set, i.TranscriptionPolicy.Value, b.TranscriptionPolicy)
+	}, true},
 }
 
-func emittableSpaceChangedFields(changed []string) []string {
-	result := make([]string, 0, len(changed))
-	for _, field := range changed {
-		if _, ok := spaceWebhookChangedFields[field]; ok {
-			result = append(result, field)
+type spaceChangedField struct {
+	name    string
+	changed func(before spaces.Space, input spaces.UpdateSpaceInput) bool
+	// held fields are detected but left out of space.updated until installed SDKs accept them.
+	held bool
+}
+
+// spaceChangedFields returns every changed field and the subset space.updated may carry, both sorted.
+func spaceChangedFields(before spaces.Space, input spaces.UpdateSpaceInput) (changed, emitted []string) {
+	changed, emitted = []string{}, []string{}
+	for _, field := range spaceChangedFieldTable {
+		if !field.changed(before, input) {
 			continue
 		}
-		// TRIPWIRE(owner=api, by=2027-03-04): recording_policy and transcription_policy can be
-		// emitted once SDKs that tolerate unknown changed_fields have been installed long enough.
-	}
-	return result
-}
-
-type spaceFieldComparison struct {
-	name    string
-	changed bool
-}
-
-func spaceChangedFields(before spaces.Space, input spaces.UpdateSpaceInput) []string {
-	comparisons := []spaceFieldComparison{
-		{"name", optionalStringChanged(input.Name, before.Name)},
-		{"slug", optionalStringChanged(input.Slug, before.Slug)},
-		{"media_plane", optionalStringChanged(input.MediaPlane, before.MediaPlane)},
-		{"metadata", optionalJSONChanged(input.Metadata, before.Metadata)},
-		{"recurring_policy", optionalJSONChanged(input.RecurringPolicy, before.RecurringPolicy)},
-		{"admission_policy", optionalJSONChanged(input.AdmissionPolicy, before.AdmissionPolicy)},
-		{"default_episode_duration_seconds", optionalComparableChanged(input.DefaultEpisodeDurationSeconds.Set, input.DefaultEpisodeDurationSeconds.Value, before.DefaultEpisodeDurationSeconds)},
-		{"maximum_episode_duration_seconds", optionalComparableChanged(input.MaximumEpisodeDurationSeconds.Set, input.MaximumEpisodeDurationSeconds.Value, before.MaximumEpisodeDurationSeconds)},
-		{"linger_window_seconds", optionalComparableChanged(input.LingerWindowSeconds.Set, input.LingerWindowSeconds.Value, before.LingerWindowSeconds)},
-		{"recording_policy", optionalComparableChanged(input.RecordingPolicy.Set, input.RecordingPolicy.Value, before.RecordingPolicy)},
-		{"transcription_policy", optionalComparableChanged(input.TranscriptionPolicy.Set, input.TranscriptionPolicy.Value, before.TranscriptionPolicy)},
-		{"transcript_language", optionalDeepEqualChanged(input.TranscriptLanguage.Set, input.TranscriptLanguage.Value, before.TranscriptLanguage)},
-	}
-	result := []string{}
-	for _, comparison := range comparisons {
-		if comparison.changed {
-			result = append(result, comparison.name)
+		changed = append(changed, field.name)
+		if !field.held {
+			emitted = append(emitted, field.name)
 		}
 	}
-	slices.Sort(result)
-	return result
+	return changed, emitted
+}
+
+func optionalInt32Changed(input spaces.OptionalInt32, before int32) bool {
+	return optionalComparableChanged(input.Set, input.Value, before)
 }
 
 func optionalStringChanged(input utilities.OptionalString, before string) bool {
