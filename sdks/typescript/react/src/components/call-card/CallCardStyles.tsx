@@ -961,7 +961,6 @@ const styles =
 }
 
 .call-composer{display:block;gap:normal;padding:var(--space-2) var(--space-3) var(--space-3);border-top:0}
-/* A fixed corner keeps the field a pill on one line and a rounded box when it grows, instead of stretching into an oval. */
 .call-composer-field{display:flex;align-items:flex-end;min-height:44px;padding:var(--space-0-5) var(--space-1);border-radius:var(--corner-3xl);background:var(--chalk-raised);border:1px solid var(--chalk-line)}
 .call-composer-field:focus-within{border-color:var(--chalk-text)}
 .call-composer .call-attach-button{width:36px;height:36px;min-width:36px;margin-block:var(--space-0-5);background:transparent;color:var(--chalk-muted-text)}
