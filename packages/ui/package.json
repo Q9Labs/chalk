@@ -10,7 +10,8 @@
   "style": "./dist/styles.css",
   "files": [
     "dist",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "NOTICE"
   ],
   "type": "module",
   "sideEffects": [

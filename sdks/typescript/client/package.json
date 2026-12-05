@@ -10,6 +10,7 @@
   "files": [
     "dist",
     "CHANGELOG.md",
+    "NOTICE",
     "!dist/**/*.test.helpers.*"
   ],
   "type": "module",
