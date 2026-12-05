@@ -42,6 +42,34 @@ func TestRecordingDeleteRejectsActiveWorkWithoutDeletingObjects(t *testing.T) {
 	}
 }
 
+func TestRecordingDeleteCrossTenantReturnsNotFound(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	defer tx.Rollback(ctx)
+	otherTenantID, err := utilities.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	execCleanupFixture(t, tx, `insert into tenants (id, name) values ($1, $2)`, otherTenantID.Bytes(), "recording delete other tenant")
+	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+
+	err = service.Delete(ctx, otherTenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555")
+	if !errors.Is(err, recordings.ErrRecordingNotFound) {
+		t.Fatalf("cross-tenant delete err = %v, want recording not found", err)
+	}
+	if len(store.deleted) != 0 {
+		t.Fatalf("cross-tenant delete touched objects: %v", store.deleted)
+	}
+	var status string
+	if err := tx.QueryRow(ctx, `select status from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "completed" {
+		t.Fatalf("recording status = %q, want unchanged completed", status)
+	}
+}
+
 func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 	ctx := t.Context()
 	tx, fixture := newAllocationCleanupFixture(t, false, "render")
