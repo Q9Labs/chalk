@@ -60,31 +60,6 @@ const defaultGroup = HttpApiGroup.make("default")
     }),
   )
   .add(
-    HttpApiEndpoint.post("createChatAttachmentDownloadURL", "/v1/tenants/:tenant_id/spaces/:space_id/episodes/:episode_id/chat/attachments/:attachment_id/download-url", {
-      params: S.CreateChatAttachmentDownloadURLPathParamsSchema,
-      payload: S.CreateChatAttachmentDownloadURLRequestBodySchema,
-      success: S.CreateChatAttachmentDownloadURLResponseSchema.pipe(HttpApiSchema.status(200)),
-      error: [
-        S.ChatInvalidAttachmentErrorSchema.pipe(HttpApiSchema.status(400)),
-        S.EpisodeInvalidIdErrorSchema.pipe(HttpApiSchema.status(400)),
-        S.RequestInvalidErrorSchema.pipe(HttpApiSchema.status(400)),
-        S.SpaceInvalidIdErrorSchema.pipe(HttpApiSchema.status(400)),
-        S.TenantInvalidIdErrorSchema.pipe(HttpApiSchema.status(400)),
-        S.UrlInvalidExpirationErrorSchema.pipe(HttpApiSchema.status(400)),
-        S.AccessUnauthenticatedErrorSchema.pipe(HttpApiSchema.status(401)),
-        S.AccessForbiddenErrorSchema.pipe(HttpApiSchema.status(403)),
-        S.ChatAttachmentNotFoundErrorSchema.pipe(HttpApiSchema.status(404)),
-        S.EpisodeNotFoundErrorSchema.pipe(HttpApiSchema.status(404)),
-        S.ChatAttachmentExpiredErrorSchema.pipe(HttpApiSchema.status(410)),
-        S.RequestPayloadTooLargeErrorSchema.pipe(HttpApiSchema.status(413)),
-        S.RequestRateLimitedErrorSchema.pipe(HttpApiSchema.status(429)),
-        S.ServiceInternalErrorSchema.pipe(HttpApiSchema.status(500)),
-        S.ChatStorageUnavailableErrorSchema.pipe(HttpApiSchema.status(503)),
-        S.ServiceUnavailableErrorSchema.pipe(HttpApiSchema.status(503)),
-      ],
-    }),
-  )
-  .add(
     HttpApiEndpoint.post("createPresentingDocument", "/v1/presenting/documents", {
       payload: S.CreatePresentingDocumentRequestBodySchema,
       success: S.CreatePresentingDocumentResponseSchema.pipe(HttpApiSchema.status(200)),
@@ -1020,6 +995,31 @@ const episodesGroup = HttpApiGroup.make("episodes")
         S.RequestRateLimitedErrorSchema.pipe(HttpApiSchema.status(429)),
         S.ServiceInternalErrorSchema.pipe(HttpApiSchema.status(500)),
         S.MediaUnavailableErrorSchema.pipe(HttpApiSchema.status(503)),
+        S.ServiceUnavailableErrorSchema.pipe(HttpApiSchema.status(503)),
+      ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("createEpisodeChatAttachmentDownloadURL", "/v1/tenants/:tenant_id/spaces/:space_id/episodes/:episode_id/chat/attachments/:attachment_id/download-url", {
+      params: S.CreateEpisodeChatAttachmentDownloadURLPathParamsSchema,
+      payload: S.CreateEpisodeChatAttachmentDownloadURLRequestBodySchema,
+      success: S.CreateEpisodeChatAttachmentDownloadURLResponseSchema.pipe(HttpApiSchema.status(200)),
+      error: [
+        S.ChatInvalidAttachmentErrorSchema.pipe(HttpApiSchema.status(400)),
+        S.EpisodeInvalidIdErrorSchema.pipe(HttpApiSchema.status(400)),
+        S.RequestInvalidErrorSchema.pipe(HttpApiSchema.status(400)),
+        S.SpaceInvalidIdErrorSchema.pipe(HttpApiSchema.status(400)),
+        S.TenantInvalidIdErrorSchema.pipe(HttpApiSchema.status(400)),
+        S.UrlInvalidExpirationErrorSchema.pipe(HttpApiSchema.status(400)),
+        S.AccessUnauthenticatedErrorSchema.pipe(HttpApiSchema.status(401)),
+        S.AccessForbiddenErrorSchema.pipe(HttpApiSchema.status(403)),
+        S.ChatAttachmentNotFoundErrorSchema.pipe(HttpApiSchema.status(404)),
+        S.EpisodeNotFoundErrorSchema.pipe(HttpApiSchema.status(404)),
+        S.ChatAttachmentExpiredErrorSchema.pipe(HttpApiSchema.status(410)),
+        S.RequestPayloadTooLargeErrorSchema.pipe(HttpApiSchema.status(413)),
+        S.RequestRateLimitedErrorSchema.pipe(HttpApiSchema.status(429)),
+        S.ServiceInternalErrorSchema.pipe(HttpApiSchema.status(500)),
+        S.ChatStorageUnavailableErrorSchema.pipe(HttpApiSchema.status(503)),
         S.ServiceUnavailableErrorSchema.pipe(HttpApiSchema.status(503)),
       ],
     }),

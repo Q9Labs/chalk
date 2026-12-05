@@ -238,6 +238,6 @@ An authenticated Event name unknown to this SDK is acknowledged with `200` and `
 
 For attendance from each Participant seat’s first join to its latest leave, use `getEpisodeAttendance` (`GET /v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/attendance`, `episodes:read`). It includes Guests and remains available after Episode event retention expires. Rejoins do not create separate intervals. A present seat has null `last_left_at` and `left_reason`; an Episode end closes it with `left_reason: "episode_ended"`. Explicit departures use `"left"`.
 
-To keep an Episode's chat, handle `episode.ended` by paging through `listEpisodeChatMessages` (`GET /v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/messages`, `episodes:read`) and fetching each shared file with `createChatAttachmentDownloadURL`. Chalk deletes the messages and files seven days after the Episode ends, and each file's `expires_at` says when.
+To keep an Episode's chat, handle `episode.ended` by paging through `listEpisodeChatMessages` (`GET /v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/messages`, `episodes:read`) and fetching each shared file with `createEpisodeChatAttachmentDownloadURL`. Chalk deletes the messages and files seven days after the Episode ends, and each file's `expires_at` says when.
 
 For Participant event timing, event-based interval calculations, and the delivery retry schedule, see the [v1 webhook contract](../../../../contract/webhooks/v1/README.md).

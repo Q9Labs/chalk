@@ -64,16 +64,16 @@ type listEpisodeChatMessagesRequest struct {
 	Page      pagination.PageRequest
 }
 
-type createChatAttachmentDownloadURLBody struct {
+type createEpisodeChatAttachmentDownloadURLBody struct {
 	ExpiresInSeconds int `json:"expires_in_seconds"`
 }
 
-type createChatAttachmentDownloadURLRequest struct {
+type createEpisodeChatAttachmentDownloadURLRequest struct {
 	TenantID     utilities.ID
 	SpaceID      utilities.ID
 	EpisodeID    utilities.ID
 	AttachmentID utilities.ID
-	Body         createChatAttachmentDownloadURLBody
+	Body         createEpisodeChatAttachmentDownloadURLBody
 }
 
 type chatAttachmentDownloadURLResponse struct {
@@ -87,7 +87,7 @@ type chatAttachmentDownloadURLResponse struct {
 func episodeChatEndpoints(service EpisodeChatService, authorizer TenantAuthorizer) []RouteEndpoint {
 	return []RouteEndpoint{
 		listEpisodeChatMessagesEndpoint(service, authorizer),
-		createChatAttachmentDownloadURLEndpoint(service, authorizer),
+		createEpisodeChatAttachmentDownloadURLEndpoint(service, authorizer),
 	}
 }
 
@@ -114,8 +114,8 @@ func listEpisodeChatMessagesEndpoint(service EpisodeChatService, authorizer Tena
 		ErrorRules(episodeChatRules)
 }
 
-func createChatAttachmentDownloadURLEndpoint(service EpisodeChatService, authorizer TenantAuthorizer) Endpoint[createChatAttachmentDownloadURLRequest, chatAttachmentDownloadURLResponse] {
-	return Post("/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/attachments/{attachment_id}/download-url", "createChatAttachmentDownloadURL", decodeCreateChatAttachmentDownloadURLRequest, func(ctx context.Context, request createChatAttachmentDownloadURLRequest) (chatAttachmentDownloadURLResponse, error) {
+func createEpisodeChatAttachmentDownloadURLEndpoint(service EpisodeChatService, authorizer TenantAuthorizer) Endpoint[createEpisodeChatAttachmentDownloadURLRequest, chatAttachmentDownloadURLResponse] {
+	return Post("/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/attachments/{attachment_id}/download-url", "createEpisodeChatAttachmentDownloadURL", decodeCreateEpisodeChatAttachmentDownloadURLRequest, func(ctx context.Context, request createEpisodeChatAttachmentDownloadURLRequest) (chatAttachmentDownloadURLResponse, error) {
 		expiresIn, err := artifactDownloadURLLifetime(request.Body.ExpiresInSeconds)
 		if err != nil {
 			return chatAttachmentDownloadURLResponse{}, err
@@ -133,7 +133,7 @@ func createChatAttachmentDownloadURLEndpoint(service EpisodeChatService, authori
 	}).Permission(authorizer, readEpisodesPermission).Needs(service).Auth(APIAuthSessionOrBearer).RateLimit(authenticatedWriteRateLimit).
 		Description("A short-lived signed URL for a file shared in the Episode's chat. A file past its expires_at, or whose stored copy is gone, answers 410 chat.attachment_expired. Requires episodes:read.").
 		Parameters(tenantIDParameter(), spaceIDParameter(), episodeIDParameter(), APIParameterContract{Name: "attachment_id", In: "path", Type: "string", Required: true}).
-		RequestBody("CreateChatAttachmentDownloadURLRequest", createChatAttachmentDownloadURLBody{}).
+		RequestBody("CreateEpisodeChatAttachmentDownloadURLRequest", createEpisodeChatAttachmentDownloadURLBody{}).
 		Responds(http.StatusOK, "ChatAttachmentDownloadURL", chatAttachmentDownloadURLResponse{}).
 		Errors(lifecycleReadErrors(apiErrorInvalidRequest, apiErrorInvalidSpaceID, apiErrorInvalidEpisodeID, apiErrorChatAttachmentInvalid, apiErrorInvalidURLExpiration, apiErrorEpisodeNotFound, apiErrorChatAttachmentMissing, apiErrorChatAttachmentExpired, apiErrorChatAttachmentStorage, apiErrorRateLimited)...).
 		ErrorRules(episodeChatRules)
@@ -151,20 +151,20 @@ func decodeListEpisodeChatMessagesRequest(r *http.Request) (listEpisodeChatMessa
 	return listEpisodeChatMessagesRequest{TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID, Page: page}, nil
 }
 
-func decodeCreateChatAttachmentDownloadURLRequest(r *http.Request) (createChatAttachmentDownloadURLRequest, error) {
+func decodeCreateEpisodeChatAttachmentDownloadURLRequest(r *http.Request) (createEpisodeChatAttachmentDownloadURLRequest, error) {
 	tenantID, spaceID, episodeID, err := tenantSpaceEpisodeIDsRequest(r)
 	if err != nil {
-		return createChatAttachmentDownloadURLRequest{}, err
+		return createEpisodeChatAttachmentDownloadURLRequest{}, err
 	}
 	attachmentID, err := utilities.ParseID(chi.URLParam(r, "attachment_id"))
 	if err != nil {
-		return createChatAttachmentDownloadURLRequest{}, apiErrorChatAttachmentInvalid
+		return createEpisodeChatAttachmentDownloadURLRequest{}, apiErrorChatAttachmentInvalid
 	}
-	body, err := decodeJSONBody[createChatAttachmentDownloadURLBody](r)
+	body, err := decodeJSONBody[createEpisodeChatAttachmentDownloadURLBody](r)
 	if err != nil {
-		return createChatAttachmentDownloadURLRequest{}, err
+		return createEpisodeChatAttachmentDownloadURLRequest{}, err
 	}
-	return createChatAttachmentDownloadURLRequest{TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID, AttachmentID: attachmentID, Body: body}, nil
+	return createEpisodeChatAttachmentDownloadURLRequest{TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID, AttachmentID: attachmentID, Body: body}, nil
 }
 
 func newEpisodeChatMessageResponse(message episodechat.Message, filesExpireAt *time.Time) episodeChatMessageResponse {

@@ -977,10 +977,10 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Create chat attachment download u r l
+     * Create episode chat attachment download u r l
      * @description A short-lived signed URL for a file shared in the Episode's chat. A file past its expires_at, or whose stored copy is gone, answers 410 chat.attachment_expired. Requires episodes:read.
      */
-    post: operations["createChatAttachmentDownloadURL"];
+    post: operations["createEpisodeChatAttachmentDownloadURL"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1910,7 +1910,7 @@ export interface components {
       name: string;
       scopes: string[];
     };
-    CreateChatAttachmentDownloadURLRequest: {
+    CreateEpisodeChatAttachmentDownloadURLRequest: {
       expires_in_seconds: number;
     };
     CreateEpisodeRequest: {
@@ -9807,7 +9807,7 @@ export interface operations {
       };
     };
   };
-  createChatAttachmentDownloadURL: {
+  createEpisodeChatAttachmentDownloadURL: {
     parameters: {
       query?: never;
       header?: never;
@@ -9821,7 +9821,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["CreateChatAttachmentDownloadURLRequest"];
+        "application/json": components["schemas"]["CreateEpisodeChatAttachmentDownloadURLRequest"];
       };
     };
     responses: {

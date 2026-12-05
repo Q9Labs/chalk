@@ -9018,7 +9018,7 @@
     "/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/attachments/{attachment_id}/download-url": {
       "post": {
         "description": "A short-lived signed URL for a file shared in the Episode's chat. A file past its expires_at, or whose stored copy is gone, answers 410 chat.attachment_expired. Requires episodes:read.",
-        "operationId": "createChatAttachmentDownloadURL",
+        "operationId": "createEpisodeChatAttachmentDownloadURL",
         "parameters": [
           {
             "in": "path",
@@ -9057,7 +9057,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateChatAttachmentDownloadURLRequest"
+                "$ref": "#/components/schemas/CreateEpisodeChatAttachmentDownloadURLRequest"
               }
             }
           },
@@ -9199,7 +9199,7 @@
             "sessionOrBearer": []
           }
         ],
-        "summary": "Create chat attachment download u r l",
+        "summary": "Create episode chat attachment download u r l",
         "x-chalk-max-body-bytes": 1048576,
         "x-chalk-rate-limit": {
           "limit": 60,
@@ -17651,7 +17651,7 @@
         "required": ["expires_at", "name", "scopes"],
         "type": "object"
       },
-      "CreateChatAttachmentDownloadURLRequest": {
+      "CreateEpisodeChatAttachmentDownloadURLRequest": {
         "additionalProperties": false,
         "properties": {
           "expires_in_seconds": {

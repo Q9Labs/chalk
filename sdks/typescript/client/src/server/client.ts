@@ -73,7 +73,7 @@ export function createChalkServerClient(options: ChalkServerClientOptions): Chal
     chat: {
       listMessages: (spaceId, episodeId, input) => send("GET", `${episodePath(spaceId, episodeId)}/chat/messages${query({ cursor: input?.cursor, page_size: input?.pageSize })}`, 200),
       createAttachmentDownloadURL: (spaceId, episodeId, attachmentId, input) =>
-        send("POST", `${episodePath(spaceId, episodeId)}/chat/attachments/${segment(attachmentId)}/download-url`, 200, { expires_in_seconds: input.expiresInSeconds } satisfies ServerSchemas["CreateChatAttachmentDownloadURLRequest"]),
+        send("POST", `${episodePath(spaceId, episodeId)}/chat/attachments/${segment(attachmentId)}/download-url`, 200, { expires_in_seconds: input.expiresInSeconds } satisfies ServerSchemas["CreateEpisodeChatAttachmentDownloadURLRequest"]),
     },
     scheduledEpisodes: {
       put: (spaceId, id, input) =>

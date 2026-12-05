@@ -30,7 +30,7 @@ export type EpisodeChatMessage = EpisodeChatMessageList["messages"][number];
 export type ChatAttachmentDownloadURL = ServerSchemas["ChatAttachmentDownloadURL"];
 export type ListEpisodeChatMessagesInput = PageInput;
 export type CreateChatAttachmentDownloadURLInput = {
-  readonly expiresInSeconds: ServerSchemas["CreateChatAttachmentDownloadURLRequest"]["expires_in_seconds"];
+  readonly expiresInSeconds: ServerSchemas["CreateEpisodeChatAttachmentDownloadURLRequest"]["expires_in_seconds"];
 };
 
 export type ScheduledEpisode = ServerSchemas["ScheduledEpisode"];

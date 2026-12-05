@@ -330,11 +330,11 @@ export const CreateAPIKeyRequestSchema = /* @__PURE__ */ (() =>
   }))();
 export type CreateAPIKeyRequest = typeof CreateAPIKeyRequestSchema.Type;
 
-export const CreateChatAttachmentDownloadURLRequestSchema = /* @__PURE__ */ (() =>
+export const CreateEpisodeChatAttachmentDownloadURLRequestSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     expires_in_seconds: Schema.Number,
   }))();
-export type CreateChatAttachmentDownloadURLRequest = typeof CreateChatAttachmentDownloadURLRequestSchema.Type;
+export type CreateEpisodeChatAttachmentDownloadURLRequest = typeof CreateEpisodeChatAttachmentDownloadURLRequestSchema.Type;
 
 export const CreateEpisodeRequestSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
@@ -2958,29 +2958,6 @@ export const CreateAPIKey429ResponseHeadersSchema = /* @__PURE__ */ (() =>
   }))();
 export type CreateAPIKey429ResponseHeaders = typeof CreateAPIKey429ResponseHeadersSchema.Type;
 
-export const CreateChatAttachmentDownloadURLPathParamsSchema = /* @__PURE__ */ (() =>
-  Schema.Struct({
-    attachment_id: UUIDSchema,
-    episode_id: EpisodeIdSchema,
-    space_id: SpaceIdSchema,
-    tenant_id: TenantIdSchema,
-  }))();
-export type CreateChatAttachmentDownloadURLPathParams = typeof CreateChatAttachmentDownloadURLPathParamsSchema.Type;
-
-export const CreateChatAttachmentDownloadURLRequestBodySchema = /* @__PURE__ */ (() => CreateChatAttachmentDownloadURLRequestSchema)();
-export type CreateChatAttachmentDownloadURLRequestBody = typeof CreateChatAttachmentDownloadURLRequestBodySchema.Type;
-
-export const CreateChatAttachmentDownloadURLResponseSchema = /* @__PURE__ */ (() => ChatAttachmentDownloadURLSchema)();
-export type CreateChatAttachmentDownloadURLResponse = typeof CreateChatAttachmentDownloadURLResponseSchema.Type;
-
-export const CreateChatAttachmentDownloadURL429ResponseHeadersSchema = /* @__PURE__ */ (() =>
-  Schema.Struct({
-    "Retry-After": RetryAfterHeaderSchema,
-    "X-RateLimit-Limit": RateLimitLimitHeaderSchema,
-    "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
-  }))();
-export type CreateChatAttachmentDownloadURL429ResponseHeaders = typeof CreateChatAttachmentDownloadURL429ResponseHeadersSchema.Type;
-
 export const CreateEpisodePathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     space_id: SpaceIdSchema,
@@ -3008,6 +2985,29 @@ export const CreateEpisode429ResponseHeadersSchema = /* @__PURE__ */ (() =>
     "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
   }))();
 export type CreateEpisode429ResponseHeaders = typeof CreateEpisode429ResponseHeadersSchema.Type;
+
+export const CreateEpisodeChatAttachmentDownloadURLPathParamsSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    attachment_id: UUIDSchema,
+    episode_id: EpisodeIdSchema,
+    space_id: SpaceIdSchema,
+    tenant_id: TenantIdSchema,
+  }))();
+export type CreateEpisodeChatAttachmentDownloadURLPathParams = typeof CreateEpisodeChatAttachmentDownloadURLPathParamsSchema.Type;
+
+export const CreateEpisodeChatAttachmentDownloadURLRequestBodySchema = /* @__PURE__ */ (() => CreateEpisodeChatAttachmentDownloadURLRequestSchema)();
+export type CreateEpisodeChatAttachmentDownloadURLRequestBody = typeof CreateEpisodeChatAttachmentDownloadURLRequestBodySchema.Type;
+
+export const CreateEpisodeChatAttachmentDownloadURLResponseSchema = /* @__PURE__ */ (() => ChatAttachmentDownloadURLSchema)();
+export type CreateEpisodeChatAttachmentDownloadURLResponse = typeof CreateEpisodeChatAttachmentDownloadURLResponseSchema.Type;
+
+export const CreateEpisodeChatAttachmentDownloadURL429ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": RetryAfterHeaderSchema,
+    "X-RateLimit-Limit": RateLimitLimitHeaderSchema,
+    "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
+  }))();
+export type CreateEpisodeChatAttachmentDownloadURL429ResponseHeaders = typeof CreateEpisodeChatAttachmentDownloadURL429ResponseHeadersSchema.Type;
 
 export const CreateMembershipPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
@@ -7919,7 +7919,7 @@ export const CreateAPIKeyErrorSchema = Schema.Union([
 ]);
 export type CreateAPIKeyError = typeof CreateAPIKeyErrorSchema.Type;
 
-export const CreateChatAttachmentDownloadURLErrorSchema = Schema.Union([
+export const CreateEpisodeChatAttachmentDownloadURLErrorSchema = Schema.Union([
   AccessForbiddenErrorSchema,
   AccessUnauthenticatedErrorSchema,
   ChatAttachmentExpiredErrorSchema,
@@ -7937,7 +7937,7 @@ export const CreateChatAttachmentDownloadURLErrorSchema = Schema.Union([
   TenantInvalidIdErrorSchema,
   UrlInvalidExpirationErrorSchema,
 ]);
-export type CreateChatAttachmentDownloadURLError = typeof CreateChatAttachmentDownloadURLErrorSchema.Type;
+export type CreateEpisodeChatAttachmentDownloadURLError = typeof CreateEpisodeChatAttachmentDownloadURLErrorSchema.Type;
 
 export const CreateEpisodeErrorSchema = Schema.Union([
   AccessForbiddenErrorSchema,
@@ -9265,8 +9265,8 @@ export const ChalkOperationPolicies = {
   cancelSpaceRecordingPreparation: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   cancelTenantHandover: { rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createAPIKey: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
-  createChatAttachmentDownloadURL: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createEpisode: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
+  createEpisodeChatAttachmentDownloadURL: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createMembership: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createPresentingDocument: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
   createPublicSpace: { maxBodyBytes: 1048576, rateLimit: { limit: 60, policy: "v1.authenticated.write", windowSeconds: 60 } },
