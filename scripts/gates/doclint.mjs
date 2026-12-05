@@ -125,8 +125,12 @@ for (const file of featureDocs) {
   if (h2.length !== 4 || h2[0]?.[0] !== expected[0] || h2[1]?.[0] !== expected[1] || !h2[2]?.[0].startsWith("Driving it with ") || h2[3]?.[0] !== "Gotchas") {
     fail(file, h2[0]?.[1] + 1 || 1, "verification feature H2 sections must be Sub-features; How to get to it (user POV); Driving it with <harness>; Gotchas");
   }
-  const paragraph = lines.slice(h1 + 1, h2[0]?.[1] ?? lines.length).filter((line) => line.trim());
-  if (paragraph.length !== 1) fail(file, h1 + 2, "verification feature needs exactly one paragraph between its H1 and Sub-features");
+  const paragraphs = lines
+    .slice(h1 + 1, h2[0]?.[1] ?? lines.length)
+    .join("\n")
+    .split(/\n\s*\n/)
+    .filter((block) => block.trim());
+  if (paragraphs.length !== 1) fail(file, h1 + 2, "verification feature needs exactly one paragraph between its H1 and Sub-features");
 }
 
 if (errors) process.exitCode = 1;

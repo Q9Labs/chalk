@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { repositoryRoot } from "../lib/repository.mjs";
 
 function trackedFiles(root) {
   return execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 })
     .split("\0")
-    .filter(Boolean);
+    .filter((file) => file && existsSync(path.join(root, file)));
 }
 
 function read(root, file) {
