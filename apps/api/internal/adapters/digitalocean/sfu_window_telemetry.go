@@ -31,11 +31,7 @@ func (t SFUWindowTelemetry) validate() error {
 		}
 		return errors.New("window telemetry needs an endpoint and at least one header")
 	}
-	// The node refuses to start on an endpoint with a path or a query (SFU_OTLP_ENDPOINT), so one here would
-	// make every window node a dead Droplet.
-	parsed, err := url.Parse(t.Endpoint)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.Path != "" && parsed.Path != "/" ||
-		parsed.RawQuery != "" || parsed.Fragment != "" || strings.ContainsAny(t.Endpoint, "|&\\\n\r\"' $#?") {
+	if !plainBaseURL(t.Endpoint) {
 		return errors.New("window telemetry endpoint must be a plain https base URL without a path")
 	}
 	for name, value := range map[string]string{"metrics": t.MetricsHeaders, "logs": t.LogsHeaders} {
@@ -44,6 +40,18 @@ func (t SFUWindowTelemetry) validate() error {
 		}
 	}
 	return nil
+}
+
+// plainBaseURL is true for an https URL with a host and nothing else. The node refuses to start on an
+// endpoint with a path or a query (SFU_OTLP_ENDPOINT), so one here would make every window node a dead
+// Droplet; the endpoint also lands in a shell edit, so it carries no shell or sed metacharacters.
+func plainBaseURL(endpoint string) bool {
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+		return false
+	}
+	return (parsed.Path == "" || parsed.Path == "/") && parsed.RawQuery == "" && parsed.Fragment == "" &&
+		!strings.ContainsAny(endpoint, "|&\\\n\r\"' $#?")
 }
 
 // SFUWindowTelemetryState is what a controller's settings give its window nodes. Reason is a fixed code, empty
@@ -69,7 +77,7 @@ func NewSFUWindowTelemetry(endpoint, metricsHeaders, logsHeaders string) (SFUWin
 	}
 	if err := t.validate(); err != nil {
 		reason := "invalid_headers"
-		if (SFUWindowTelemetry{Endpoint: t.Endpoint, LogsHeaders: "x"}).validate() != nil {
+		if !plainBaseURL(t.Endpoint) {
 			reason = "invalid_endpoint"
 		}
 		return SFUWindowTelemetry{}, SFUWindowTelemetryState{Reason: reason}

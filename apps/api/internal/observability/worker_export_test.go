@@ -133,7 +133,7 @@ func TestARecorderWorkerSaysWhereItsTelemetryGoes(t *testing.T) {
 	})
 	t.Run("an unreachable control plane never stops the worker", func(t *testing.T) {
 		output, _, calls := startRecorderWorker(t, nil, func(context.Context) (WorkerExport, error) {
-			return WorkerExport{}, errors.New("dial tcp 10.0.0.1:8443: connect: connection refused")
+			return WorkerExport{}, errors.New("dial tcp 10.0.0.1:9443: connect: connection refused")
 		})
 		if calls != workerExportAttempts || !strings.Contains(output, "exporting=false reason=control_plane_unavailable") || strings.Contains(output, "10.0.0.1") {
 			t.Fatalf("calls=%d output=%s", calls, output)

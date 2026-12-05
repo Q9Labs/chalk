@@ -33,7 +33,10 @@ func telemetryClient(t *testing.T, export observability.WorkerExport, verifier r
 	t.Helper()
 	handler := http.NotFoundHandler()
 	if routes {
-		handler = httpapi.NewRecorderWorkerRouterWithControls(unusedRecorderWorkerService{}, verifier, httpapi.RecorderWorkerControlServices{Telemetry: export})
+		handler = httpapi.NewPrivateWorkerRouter(nil, httpapi.Options{
+			Capabilities: httpapi.CapabilityStatus{Recording: true}, RecorderWorker: unusedRecorderWorkerService{},
+			RecorderWorkerVerifier: verifier, RecorderWorkerTelemetry: export,
+		})
 	}
 	server := httptest.NewTLSServer(handler)
 	t.Cleanup(server.Close)

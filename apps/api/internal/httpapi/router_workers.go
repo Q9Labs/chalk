@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/q9labs/chalk/apps/api/internal/recorderprotocol"
 )
 
 func mountWorkerRoutes(r chi.Router, options Options) {
@@ -29,8 +30,9 @@ func NewPrivateWorkerRouter(providerBridge http.Handler, options Options) http.H
 			CapturePlans: options.RecorderCapturePlans, CaptureSignaling: options.RecorderCaptureSignaling,
 			RecordingKeys: options.RecorderRecordingKeys, RecordingObjects: options.RecorderRecordingObjects, RecordingLifecycle: options.RecorderRecordingLifecycle,
 			RenderAuthority: options.RecorderRenderAuthority, FleetAuthority: options.RecorderFleetWorker,
-			Logger: options.RecorderWorkerLogger, Telemetry: options.RecorderWorkerTelemetry,
+			Logger: options.RecorderWorkerLogger,
 		}))
+		mux.Handle(recorderprotocol.RouteTelemetry.Path(), NewRecorderTelemetryRouter(options.RecorderWorker, options.RecorderWorkerVerifier, options.RecorderWorkerTelemetry))
 	}
 	return mux
 }

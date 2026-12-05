@@ -325,22 +325,7 @@ func (f *Fleet) record(ctx context.Context, node string, ready protocol.ReadyRes
 	f.loads[node] = load
 	f.seen[node] = sighting{at: now, incarnation: load.incarnation, revision: boundedRevision(ready.Revision)}
 	if !wasReady && f.readyFor(node, load, now) {
-		export, level := logsExportOf(ready.LogsExport)
-		f.logTransition(ctx, level, "chalk sfu node is ready for placement", node, "incarnation", load.incarnation, "revision", f.seen[node].revision, "logs_export", export)
-	}
-}
-
-// logsExportOf names whether a node's logs reach the store: "on", "off", or "unknown" for a node
-// that predates the field. A node that takes Episodes with its trail in its journal is a warning,
-// because its Episodes then have no SFU rows and nothing else says why.
-func logsExportOf(export *bool) (string, slog.Level) {
-	switch {
-	case export == nil:
-		return "unknown", slog.LevelInfo
-	case *export:
-		return "on", slog.LevelInfo
-	default:
-		return "off", slog.LevelWarn
+		f.logTransition(ctx, readyLogLevel(ready.LogsExport), "chalk sfu node is ready for placement", node, "incarnation", load.incarnation, "revision", f.seen[node].revision, "logs_export", logsExportOf(ready.LogsExport))
 	}
 }
 

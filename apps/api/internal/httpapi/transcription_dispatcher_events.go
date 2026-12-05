@@ -82,7 +82,10 @@ func dispatcherFieldValue(kind dispatcherField, raw json.RawMessage) (any, bool)
 	switch kind {
 	case fieldBool:
 		var value bool
-		return value, json.Unmarshal(raw, &value) == nil
+		if json.Unmarshal(raw, &value) != nil {
+			return nil, false
+		}
+		return value, true
 	case fieldCount, fieldStatus:
 		var value int64
 		if json.Unmarshal(raw, &value) != nil || value < 0 || value > 1<<40 || kind == fieldStatus && (value < 100 || value > 599) {

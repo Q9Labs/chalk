@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { RecorderControlApiClient } from "../src/control-api.js";
 import { reportAssignmentFailure } from "../src/transcriber.js";
 import { AssignmentError, ControlApiError, ProviderError } from "../src/errors.js";
 import { classifyProviderStatus, openRouterReason } from "../src/provider-failure.js";
@@ -86,6 +87,21 @@ describe("relaying a failure to the log store", () => {
       { jobId: "job-1", event: "dispatcher_assignment_failed", fields: { error_code: "provider_schema_invalid", kind: "schema", terminal: true, attempt: 1, provider_status: 200, reason: "DeepInfra response failed validation" } },
     ]);
     expect(warnings).not.toContain("dispatcher_event_relay_failed");
+  });
+
+  it("posts the event to the API's relay route with the allowlisted fields and the caller's deadline", async () => {
+    const calls: Array<{ url: string; body: unknown; signal: AbortSignal | null | undefined }> = [];
+    const client = new RecorderControlApiClient({
+      baseUrl: "https://control.example.test",
+      signer: () => ({}),
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), body: JSON.parse(String(init?.body)), signal: init?.signal });
+        return new Response(null, { status: 204 });
+      },
+    });
+    const signal = AbortSignal.timeout(2000);
+    await client.relay({ jobId: "job-1", event: "finalize_failed", fields: { error_code: "provider_timeout", attempt: 2 }, context: journey, signal });
+    expect(calls).toEqual([{ url: "https://control.example.test/internal/v1/transcription/jobs/events", body: { event: "finalize_failed", job_id: "job-1", fields: { error_code: "provider_timeout", attempt: 2 } }, signal }]);
   });
 
   it("gives up on an API that never answers instead of holding the invocation", async () => {
