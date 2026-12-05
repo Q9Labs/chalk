@@ -11,11 +11,11 @@ These packages are public. Keep their APIs, compatibility, and examples understa
 
 ## React and styling
 
-- Avoid effects when rendering, event handling, or an external-store subscription is the better fit. The SDK Semgrep rule flags `useEffect`; justify any suppression.
+- Avoid effects when rendering, event handling, or an external-store subscription is the better fit. The SDK ast-grep rule flags `useEffect`; justify any suppression.
 - Preserve accessible names, keyboard behavior, and visible focus. Use the existing theme tokens; the React and React Native package lint scripts check their token rules.
 
 ## Verification
 
 Test observable SDK behavior, including through the published entrypoint where it matters. Use deterministic controls for time and external failures, and place focused tests near the behavior they cover.
 
-Package scripts provide `check-types`, `test`, `build`, and `lint`; the repository gate also runs the relevant shared checks, including Semgrep. Choose the checks that cover the change.
+Package scripts provide `check-types`, `test`, `build`, and `lint`; the repository gate also runs the relevant shared checks, including ast-grep. Choose the checks that cover the change.

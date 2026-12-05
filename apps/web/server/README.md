@@ -1,78 +1,35 @@
 # Dashboard server
 
-The static site uses named Cloudflare Pages Functions only under `/auth/*` and `/dashboard-api/*` (in `apps/web/functions`). The local dev launcher also serves these handlers. The production composition root imports `oauth.ts`, never `tests/dashboard/fixture-provider.ts`. There is no dashboard database and no generic engine proxy.
+The dashboard Pages server is a narrow authenticated proxy to the dashboard engine. Code, contracts and workflows own routes, schemas, constants and test commands; this file keeps the security and product judgment that must survive refactors.
 
-Import DTOs and request schemas from `src/lib/dashboard/contracts.ts`; routes and handlers are the source of truth for the HTTP surface.
+## Trust boundary
 
-## Sign in on a local preview
+The dashboard has no database of its own. It proves the signed-in person's identity to the engine on each request and never returns provider tokens, service credentials, storage keys or other server secrets to the browser. Identity is the provider subject; there is no account linking layer.
 
-Run the repository's `pnpm dev`, or open an Orb running that command. Open `/dashboard/sign-in`, select **Continue with Google** or **Continue with Apple**, then select **Ada**. Both buttons use the same local OAuth fixture; neither contacts a real identity provider. Select **Malik** for an empty account.
+The production entrypoint must reject fixture identity, and the bundle check must reject fixture code. A local sign-in fixture is development convenience only and must never be able to reach production.
 
-Ada has three past calls: Product planning with a transcript and a short synthetic audio recording, Design review with no recording, and Weekly catch-up with a failed recording. Each session has three attendees. Developer lists a Local development API key. These are real API/Postgres records; only identity and artifact storage are local fixtures. Restarting dev preserves the seed rather than adding duplicates.
+Every response is uncached unless it is explicitly static. JSON POSTs require a same-site `Origin` and CSRF proof. The Apple callback is the only deliberate cross-site POST because that is how Apple's browser flow returns.
 
-The middleware is installed programmatically by `scripts/local-dev.mjs`, never by `vite.config.ts` or a deploy-time flag. The production Pages entrypoint still rejects fixture identity, and the production-bundle check rejects fixture code in deployed output.
+## Engine access shape
 
-On the Orb machine, run `node apps/web/tests/dashboard/local-dev-browser.mjs <public-origin> <evidence-directory>` to verify sign-in, Home, Call, session transcript and playback, Developer, Sessions, Recordings, and the empty owner.
+Lists fan out only over the caller's newest Spaces and are honest when truncated. Cursors stay stateless: a client may resume a page, but the server does not retain hidden list state. Owner join and refresh-access use the sealed-seat authority the engine issued; the cookie cache is a performance detail and never a second authority.
 
-## Build
+Webhook update patches only the fields that actually changed. A redacted webhook URL shown to the user is never submitted back as a new secret. Transcript creation requires explicit language choice; the server does not silently invent one.
 
-`build:dashboard-functions` runs `wrangler pages functions build --outdir dist/client/_worker.js`. Do not use `--outfile`: it writes a multipart upload envelope, not JavaScript, and `wrangler pages deploy` cannot compile it. Pages deployment and the web Release archive consume the same validated `_worker.js/` directory. The dashboard suite scans every module in it for fixture identity code.
+## OAuth and cookies
 
-## Browser contract
+Google and Apple have deliberately different login mechanics because their platforms require them. Keep PKCE, state, nonce, form posting and cookie `SameSite` behavior aligned with the provider rather than forcing one shape on both.
 
-- Every response, including errors and redirects, is `Cache-Control: no-store`, except `GET /dashboard-api/favicon`.
-- JSON POSTs need `Origin` equal to `DASHBOARD_ORIGIN` and the `X-CSRF-Token` from `GET /auth/session`. Apple's callback is the only cross-site POST: it accepts form data with `Origin: https://appleid.apple.com`, bound to an unexpired, provider-specific sealed login transaction.
-- Home and Call status checks poll while visible (`useLoad` in `apps/web/src/components/dashboard/AppShell.tsx` sets the interval). Home asks for up to `HOME_STATUS_ROWS` Space IDs in one request, because invite reads mint tokens and spend the engine write bucket, so invite links are fetched only on copy or share. Hidden pages pause and refresh once on return.
-- The sessions and recordings lists have no tenant-wide Episode read. Each request fans out over the newest Spaces and is bounded; `truncated` reports a bound cut the scan. The cursor is a stateless `{time, id}` position.
-- The favicon route fetches icons itself so a visitor never contacts the site. It accepts only public `https` DNS names, re-checks every redirect, and never serves SVG. Workers cannot see which address a name resolves to, so private-address refusal relies on the platform. A miss returns 204 and the page draws a lettered tile.
-- The server never returns provider tokens, credentials, Tenant configuration, the service bearer, storage keys, webhook events or raw engine responses.
-- Owner `join` creates or reuses a live Episode and admits an owner Guest. `refresh-access` is media reconnection, not an identity refresh. The server mints a sealed seat handle bound to user, session, Space and join key; the client supplies no Participant identity or generation, and nothing accepts arbitrary Participant IDs. Each tab keeps its own handle so concurrent cookie writes cannot replace its authority. One HttpOnly cookie caches a few recent seats for older loaded bundles and the "You" marker in past sessions; `POST /auth/clear-owner-seats` and sign-out clear it. A bundle without a join key falls back to the old single-seat path; an unknown key never falls back to the latest seat.
-- `update-webhook` patches only the fields the person changed. Omit `url` unless a new destination was entered, because the DTO holds a redacted URL that must never be submitted as the destination.
-- `create-transcript` requires explicit languages (the engine returns an empty languages array otherwise, which breaks the generated response schema), and the engine refuses it when any transcript already exists for that recording, so a failed-transcript retry needs an engine endpoint.
-- Worst-case engine request counts per page are structural bounds, not measurements. The engine's service read limit applies across requests, so pages never expand an unbounded list per row and never auto-retry. Rate limits surface as `engine_rate_limited` with `Retry-After: 60`.
+A sealed session is bearer authority for its bounded lifetime. There is no refresh token in the browser; sign-out removes the cookie but cannot retroactively invalidate a copy. Callback URLs derive from the public dashboard origin so staging, production and local development cannot be confused silently.
 
-## Identity and session
+## Edge and provider constraints
 
-- Both providers' ID tokens are verified with WebCrypto against their HTTPS JWKS. Identity is the provider `sub`; email is profile data, not an account key. Google and Apple sign-ins are separate accounts even with the same email, and there is no linking.
-- Google uses code + S256 PKCE, state and nonce. Apple uses code, state, nonce and `response_mode=form_post`; Apple has no PKCE, and sends the user's name only on first authorization, so a repeat sign-in from a valid same-account session keeps it.
-- The sealed AES-GCM session expires `SESSION_SECONDS` after sign-in. There are no refresh tokens or rolling sessions, and provider revocation is not checked. Signing out only removes the browser cookie, so a copied cookie stays valid until expiry or a `SESSION_SECRET` rotation. This is the deliberate stateless trade-off.
-- HTTPS cookies are host-only `__Host-chalk_*` with `Secure; HttpOnly; SameSite=Lax`. Only the ten-minute Apple login cookie uses `SameSite=None`, so the browser sends it on Apple's cross-site POST. Loopback HTTP uses `local_chalk_*` names.
-- Clearing the login transaction cookie is not atomic consumption, and there is deliberately no shared transaction store. Replaying the cookie can reach the token endpoint again, but the provider rejects the consumed code, so no second session is created.
-- Workers constraints that shaped `oauth.ts`: `redirect: "error"` is unsupported (use `redirect: "manual"` with fixed `identity_<provider>_redirect` errors); production server code uses no Buffer; JWKS are cached per isolate with a one-hour cap, one refetch for an unknown `kid`, and a 30-second refresh cooldown. Logs hold fixed error codes and request IDs, never input, tokens or cookies.
+Cloudflare Pages Functions are not a general Node server. Redirects stay manual, key discovery is cached briefly rather than per request, and token refresh is cooled down so one failing provider cannot be hammered by every open tab. Validate all bindings at startup; a missing dashboard service token or mismatched engine secret is a deployment failure, not a runtime surprise.
 
-## Runtime bindings
+Rate-limit responses pass through enough information for the user interface to wait instead of retrying immediately.
 
-`config.ts` validates the bindings and is the list. Set them per Pages environment and never expose credentials through `VITE_*`. `DASHBOARD_SERVICE_TOKEN` must equal one of the engine's `CHALK_API_SERVICE_SECRETS`; Pages never uses a System token. The fixture provider is local and test only.
+## Manual smoke judgment
 
-The engine needs this service principal:
+Automated lanes prove the contracts. Before changing the sign-in or owner-refresh boundary, still run one real-provider smoke path: sign in, create or open a Space, refresh media access, revoke it, and sign out. Watch for cookie attributes and provider redirects in the browser; contract tests cannot prove that a provider changed its interpretation of a flow.
 
-```
-CHALK_API_SERVICE_ID=<stable dashboard service id>
-CHALK_API_SERVICE_SECRETS=<comma-separated rotation secrets>
-CHALK_API_SERVICE_SCOPES=tenants:read,tenants:write,spaces:read,spaces:write,episodes:read,episodes:write,recordings:read,recordings:write,transcriptions:read,transcriptions:write,transcriptions:delete,api_keys:read,api_keys:write,api_keys:delete,webhooks:read,webhooks:write,webhooks:delete
-```
-
-It also needs a configured Chalk SFU fleet so owned calls work. Key creation accepts only non-Tenant scopes, and rotation sends only expiry.
-
-Callback URLs are derived from `DASHBOARD_ORIGIN` as `<origin>/auth/callback/google` and `<origin>/auth/callback/apple`. Register Google's exact redirect URIs, set the consent screen to Chalk/chalkmeet.com, verify the domain and publish it. Register Apple's domains and HTTPS return URLs on the Services ID. Apple rejects HTTP and localhost, so real Apple smoke needs staging or production.
-
-First sign-in provisions the Tenant with the permanent `https://chalkmeet.com` allowed website and the environment's `DASHBOARD_ORIGIN`; both are always retained. Sign-up is open.
-
-## Verification
-
-The Gate's `dashboard-engine` lane runs `apps/web/tests/dashboard/check-engine.sh http` for dashboard, SDK dependency and API changes, and the `dashboard-refresh` lane runs `check-engine.sh refresh`, the owner call across the real five-minute media-access lifetime. A pull request runs the refresh lane only for the inputs it exercises; the merge queue runs it for every change. The `board-local` lane (`check-engine.sh board`, group `dashboard-board`) runs the two board proofs of `tests/board.e2e.ts` that need no proof API key in a browser against the same stack, for web and board proof inputs; the third board proof, which joins an SDK guest, needs a deployed target and runs in the nightly cut. It drives the real API and named Pages Functions in workerd with an isolated database; only the engine transport injects 429s. Heavy checks run on Instabox, not a paid timing box.
-
-`apps/web/tests/dashboard/owner-refresh.mjs` runs in the same lane. It holds two owner tabs in one browser across the real media-token refresh and expiry, makes 300 joins across 12 other Spaces to prove cookies survive, and ends for everyone over real Sync. The promote and nightly real-SFU `prod:proof` separately checks post-refresh media.
-
-## Manual real-provider smoke
-
-After redirects, domains and bindings are installed, on staging HTTPS (then production after promotion):
-
-1. Open `/auth/start?provider=google`, confirm Chalk's consent screen, and check `/auth/session` and `/dashboard-api/home` return 200 with `no-store`. A second sign-in must land on the same Tenant.
-2. From a fresh profile, open `/auth/start?provider=apple`. The callback must be a POST to `/auth/callback/apple` followed by `/dashboard`, and the first authorization must keep the name.
-3. Sign in with both providers on one email and confirm separate accounts. POST `{}` to `/auth/sign-out` with exact Origin and CSRF token; cookies must disappear and the session must return 401.
-4. A rejected consent or state must give the provider-specific sign-in error, never a session. Record only status, route and request ID.
-
-## Failure evidence
-
-Pages failures emit a bounded JSON `dashboard.request_failed` event with `request_id`, status, a redacted code, exception category and a bounded source frame, never the exception message. The same ID is returned in `X-Request-ID`. The deployment owner must configure Pages runtime log retention; API and Sync evidence is described in `docs/observability.md`.
+Pages request failures carry a request identifier through the response and the telemetry row so a user report can be tied to one edge invocation.

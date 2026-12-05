@@ -43,7 +43,7 @@ Sync commit: `98385cafd771ec4ea6d0cbd876eb5e4cdc43c7e1`. At this commit the mode
 - `EnableScreen`: `apps/sync/lib/chalk_sync/live/episode.ex` (`enable_reserved_publication` for `:screen`, `acquire_screen_lease`, `retain_or_release_screen_lease`).
 - `StopCommand`: `apps/sync/lib/chalk_sync/live/episode.ex` (`maybe_release_screen_lease`).
 - `Observe`, `Look`, `Conflict`: `apps/sync/lib/chalk_sync/live/episode.ex` (`apply_media_observation`, `compare_media_cursor`, `apply_equal_media_observation`, `apply_newer_media_observation`, `reconcile_screen_leases`).
-- `Handle`, `Observed`, `Rel`: `apps/sync/lib/chalk_sync/live/episode.ex` (`reconcile_observed_screen_lease`, `renew_screen_lease`, `rotate_screen_lease`, `acquire_observed_screen_lease`, `release_absent_screen_leases`, `release_and_forget_screen_lease`, `release_screen_lease`).
+- `Handle`, `Observed`, `Rel`: `apps/sync/lib/chalk_sync/live/episode/` (`reconcile_observed_screen_lease`, `renew_screen_lease`, `rotate_screen_lease`, `acquire_observed_screen_lease`, `release_and_forget_screen_lease`, `release_screen_lease`).
 - `Join`, `Leave`, `ClientStops`: the participant authority generation that `reconcile_observed_screen_lease` reads, and the media plane dropping a publication. Their code is outside this model.
 
 Each Live.Episode step is one `GenServer` call. The lease row changes in its own Postgres transaction, so a failed pass leaves the row changed and the memory unchanged, and the model keeps that split. If a change makes a pass atomic or moves a lease write after the memory update, the model's step is wrong and must change too.
@@ -67,11 +67,11 @@ The full TLC logs go to the folder that the last line prints. CI runs `tools/for
 
 ## Read a failure
 
-Read every TLC result with the `/statechart` skill, and give it `tools/formal/screen-share-lease/ScreenShareLease.view.mjs` as the view, with small bounds (`Horizon = 2`, `Renew = 2`, `Hard = 3`, `Every = 3`, `MaxSeq = 2`, `MaxLid = 2`) so that the chart stays small. It turns a violation into the shortest path in plain words.
+Read every TLC result through `tools/formal/screen-share-lease/ScreenShareLease.view.mjs` as the view, with small bounds (`Horizon = 2`, `Renew = 2`, `Hard = 3`, `Every = 3`, `MaxSeq = 2`, `MaxLid = 2`) so that the chart stays small. It turns a violation into the shortest path in plain words.
 
 **An anchor fails.** Someone changed code that a model action mirrors. Read the diff against that action. If the guard only moved or was reformatted with the same meaning, update the fragment in `anchors`. If the meaning changed, change the action in `ScreenShareLease.tla` to match the new code, then run again. Never edit a fragment just to make it match without reading the code.
 
-**A rule breaks on `Break = "none"`.** Tell the path as `/statechart` gives it, then replay it against the real code before you call it a bug. A replay is a throwaway Postgres-backed test that drives `Live.Episode` with the media-plane test adapter, moves the clock by changing the lease row's timestamps, and forces the release to fail by holding a row lock (run it on Instabox). If the replay shows the bug, report it with the path in Chalk's words and add the rule to `findings` until it is fixed. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the step.
+**A rule breaks on `Break = "none"`.** Tell the path the view gives, then replay it against the real code before you call it a bug. A replay is a throwaway Postgres-backed test that drives `Live.Episode` with the media-plane test adapter, moves the clock by changing the lease row's timestamps, and forces the release to fail by holding a row lock (run it on Instabox). If the replay shows the bug, report it with the path in Chalk's words and add the rule to `findings` until it is fixed. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the step.
 
 **A finding is reported as fixed.** `tools/formal/screen-share-lease/run.sh` says the rule no longer breaks. Move the rule into `INVARIANTS` of `ScreenShareLease.cfg` and delete its line from `findings`.
 

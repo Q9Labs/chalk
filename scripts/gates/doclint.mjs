@@ -109,5 +109,29 @@ for (const file of docs) {
     }
   }
 }
+
+// Verification feature files keep one contract: an H1, one orientation paragraph,
+// then these four H2 sections in this order.
+const featureDocs = docs.filter((file) => file.startsWith(".agents/skills/verify-chalk/features/") && file !== ".agents/skills/verify-chalk/features/README.md");
+for (const file of featureDocs) {
+  const lines = readFileSync(path.join(repositoryRoot, file), "utf8").split(/\r?\n/);
+  const h1 = lines.findIndex((line) => line.startsWith("# "));
+  const h2 = lines
+    .map((line, index) => [line, index])
+    .filter(([line]) => line.startsWith("## "))
+    .map(([line, index]) => [line.slice(3), index]);
+  if (h1 !== 0) fail(file, 1, "verification feature must start with its H1");
+  const expected = ["Sub-features", "How to get to it (user POV)"];
+  if (h2.length !== 4 || h2[0]?.[0] !== expected[0] || h2[1]?.[0] !== expected[1] || !h2[2]?.[0].startsWith("Driving it with ") || h2[3]?.[0] !== "Gotchas") {
+    fail(file, h2[0]?.[1] + 1 || 1, "verification feature H2 sections must be Sub-features; How to get to it (user POV); Driving it with <harness>; Gotchas");
+  }
+  const paragraphs = lines
+    .slice(h1 + 1, h2[0]?.[1] ?? lines.length)
+    .join("\n")
+    .split(/\n\s*\n/)
+    .filter((block) => block.trim());
+  if (paragraphs.length !== 1) fail(file, h1 + 2, "verification feature needs exactly one paragraph between its H1 and Sub-features");
+}
+
 if (errors) process.exitCode = 1;
 else console.log(`doclint: ${docs.length} maintained documents passed`);

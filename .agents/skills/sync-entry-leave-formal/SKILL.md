@@ -61,11 +61,11 @@ CI runs `tools/formal/sync-entry-leave/run.sh` as the `formal-sync` Gate lane wh
 
 ## Read a failure
 
-Read every TLC result with the `/statechart` skill, and give it `tools/formal/sync-entry-leave/EntryLeave.view.mjs` as the view so that states and steps use the words of a person in the call. It turns a violation into the shortest path in plain words. When everything passes, it draws how a person moves between "In the call", "Leave waits for the newer tab", "Leave finishing" and "Left".
+Read every TLC result through `tools/formal/sync-entry-leave/EntryLeave.view.mjs` as the view so that states and steps use the words of a person in the call. It turns a violation into the shortest path in plain words. When everything passes, it draws how a person moves between "In the call", "Leave waits for the newer tab", "Leave finishing" and "Left".
 
 **An anchor fails.** Someone changed code that a model action mirrors. Read the diff against that action. If the guard only moved or was reformatted with the same meaning, update the fragment in `anchors`. If the meaning changed, change the action in `EntryLeave.tla` to match the new code, then run again. Never edit a fragment just to make it match without reading the code.
 
-**A rule breaks on `Break = "none"`.** Tell the path as `/statechart` gives it, then replay it against the real code before you call it a bug. Each step maps to one transaction, so a replay is a throwaway Postgres-backed test you write that drives those transactions in that order (run it on Instabox). If the replay shows the bug, report it with the path in Chalk's words and leave the rule as it is. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the step.
+**A rule breaks on `Break = "none"`.** Tell the path the view gives, then replay it against the real code before you call it a bug. Each step maps to one transaction, so a replay is a throwaway Postgres-backed test you write that drives those transactions in that order (run it on Instabox). If the replay shows the bug, report it with the path in Chalk's words and leave the rule as it is. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the step.
 
 **A broken variant no longer breaks its rule.** The model drifted so that the guard that variant removes no longer matters. Usually an action lost a condition it should have. Compare the action with its code and with the `breaks` line before you change anything. Do not delete the variant.
 
