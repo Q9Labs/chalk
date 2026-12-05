@@ -97,66 +97,6 @@ func (r SpaceRepository) createSpaceWithWebhook(ctx context.Context, input space
 	return r.withSpaceRoles(ctx, space)
 }
 
-func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, spaceID utilities.ID, input spaces.UpdateSpaceInput) (spaces.Space, error) {
-	tx, err := beginPlaneWrite(ctx, r.pool)
-	if err != nil {
-		return spaces.Space{}, err
-	}
-	defer tx.Rollback(ctx)
-	queries := sqlc.New(tx)
-	if _, err = tx.Exec(ctx, `select id from spaces where tenant_id=$1 and id=$2 for update`, uuid(tenantID), uuid(spaceID)); err != nil {
-		return spaces.Space{}, err
-	}
-	beforeRow, err := queries.GetTenantSpace(ctx, sqlc.GetTenantSpaceParams{TenantID: uuid(tenantID), ID: uuid(spaceID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.Space{}, spaces.ErrSpaceNotFound
-	}
-	if err != nil {
-		return spaces.Space{}, err
-	}
-	before := mapSpace(beforeRow)
-	changed := spaceChangedFields(before, input)
-	if len(changed) == 0 && !spaceSettingsChanged(before, input) {
-		if err := tx.Commit(ctx); err != nil {
-			return spaces.Space{}, err
-		}
-		return r.withSpaceRoles(ctx, before)
-	}
-	row, err := queries.UpdateTenantSpace(ctx, updateTenantSpaceParams(tenantID, spaceID, input))
-	if err != nil {
-		return spaces.Space{}, err
-	}
-	after := mapSpace(row)
-	emittedChanged := emittableSpaceChangedFields(changed)
-	if len(emittedChanged) == 0 {
-		// Only values the installed webhook SDKs cannot yet carry changed. The
-		// update still commits; it just has no contract-safe space.updated Event.
-		if err := tx.Commit(ctx); err != nil {
-			return spaces.Space{}, err
-		}
-		return r.withSpaceRoles(ctx, after)
-	}
-	metric, err := fanoutWebhookEvent(ctx, tx, webhookProduction{
-		TenantID:     tenantID,
-		EventName:    webhooks.EventSpaceUpdated,
-		SemanticKey:  "space:" + spaceID.String() + ":space.updated:" + after.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		ResourceType: "space",
-		ResourceID:   spaceID,
-		OccurredAt:   after.UpdatedAt,
-		Body: func(metadata webhooks.EventMetadata) ([]byte, [32]byte, error) {
-			return webhooks.EncodeSpaceEvent(metadata, spaceWebhookSnapshot(after), emittedChanged)
-		},
-	})
-	if err != nil {
-		return spaces.Space{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return spaces.Space{}, err
-	}
-	metric.Record(ctx)
-	return r.withSpaceRoles(ctx, after)
-}
-
 func (r SpaceRepository) archiveSpaceWithWebhook(ctx context.Context, tenantID, spaceID utilities.ID) (spaces.Space, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

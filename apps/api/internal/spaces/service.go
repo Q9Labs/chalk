@@ -473,7 +473,7 @@ func prepareCreateSpaceInput(input *CreateSpaceInput) error {
 		return ErrInvalidTranscriptionPolicy
 	}
 	applySpaceDefaults(input)
-	if err := validateEpisodeDurations(input.DefaultEpisodeDurationSeconds, input.MaximumEpisodeDurationSeconds); err != nil {
+	if err := ValidateEpisodeDurations(input.DefaultEpisodeDurationSeconds, input.MaximumEpisodeDurationSeconds); err != nil {
 		return err
 	}
 	if err := validateLingerWindow(input.LingerWindowSeconds); err != nil {
@@ -549,11 +549,6 @@ func prepareUpdateSpaceInput(input *UpdateSpaceInput) error {
 	if input.MaximumEpisodeDurationSeconds.Set && input.MaximumEpisodeDurationSeconds.Value == nil {
 		return ErrInvalidEpisodeCeiling
 	}
-	if input.DefaultEpisodeDurationSeconds.Set && input.MaximumEpisodeDurationSeconds.Set &&
-		input.DefaultEpisodeDurationSeconds.Value != nil && input.MaximumEpisodeDurationSeconds.Value != nil &&
-		*input.DefaultEpisodeDurationSeconds.Value > *input.MaximumEpisodeDurationSeconds.Value {
-		return ErrInvalidEpisodeCeiling
-	}
 	if err := validateOptionalLingerWindow(input.LingerWindowSeconds); err != nil {
 		return err
 	}
@@ -616,7 +611,8 @@ func applySpaceDefaults(input *CreateSpaceInput) {
 	}
 }
 
-func validateEpisodeDurations(defaultDuration, maximumDuration int32) error {
+// ValidateEpisodeDurations checks the Episode duration bounds and their ordering.
+func ValidateEpisodeDurations(defaultDuration, maximumDuration int32) error {
 	if defaultDuration < calllength.MinimumSeconds || defaultDuration > calllength.MaximumSeconds {
 		return ErrInvalidEpisodeDuration
 	}

@@ -67,7 +67,7 @@ func TestListSpacesByActivityPutsTheMostRecentlyUsedFirst(t *testing.T) {
 		ended.Bytes(), older.Bytes(), tenantID.Bytes(), now.Add(-90*time.Minute))
 	mustExec(t, tx, `update episodes set status = 'ended', end_reason = 'ended_by_participant', ended_at = $2 where id = $1`, ended.Bytes(), now.Add(-10*time.Minute))
 
-	repository := NewSpaceRepository(sqlc.New(tx))
+	repository := NewSpaceRepository(sqlc.New(tx), pool)
 	unarchived := false
 	list := func(order spaces.ListOrder, cursor *pagination.Cursor) spaces.SpaceList {
 		t.Helper()
