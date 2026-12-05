@@ -52,7 +52,9 @@ type RecorderCapturePlanService interface {
 var _ RecorderWorkerService = recordingpipeline.Service{}
 
 type RecorderWorkerControlServices struct {
-	Logger             *slog.Logger
+	Logger *slog.Logger
+	// Telemetry is the export offered to a worker whose unit names none. Its zero value offers none.
+	Telemetry          observability.WorkerExport
 	CapturePlans       RecorderCapturePlanService
 	CaptureSignaling   RecorderCaptureSignalingService
 	RecordingKeys      RecorderRecordingKeyService
@@ -85,6 +87,7 @@ func mountRecorderWorkerRoutesWithControls(r chi.Router, service RecorderWorkerS
 		r.Post(string(recorderprotocol.RouteJobsRelinquish), recorderWorkerRelinquishCaptureHandler(service))
 		r.Post(string(recorderprotocol.RouteJobsComplete), recorderWorkerCompleteHandler(service, controls.Logger))
 		r.Post(string(recorderprotocol.RoutePoolHealth), recorderWorkerPoolHealthHandler(service, controls.FleetAuthority, controls.Logger))
+		r.Post(string(recorderprotocol.RouteTelemetry), recorderWorkerTelemetryHandler(controls.Telemetry))
 		if controls.CapturePlans != nil {
 			r.Post(string(recorderprotocol.RoutePlansWait), recorderWorkerCapturePlanWaitHandler(controls.CapturePlans, controls.Logger))
 		}
@@ -447,6 +450,28 @@ func recorderWorkerPoolHealthHandler(service RecorderWorkerService, fleet Record
 		}
 		logRecorderWorkerResources(request.Context(), logger, identity, "", "", body.Resources)
 		writeJSON(w, http.StatusOK, recorderWorkerPoolHealthResponseValue(health))
+	}
+}
+
+// recorderWorkerTelemetryHandler answers an authenticated worker with the API's own OTLP export, or
+// 204 when the API offers none. The answer carries ingest tokens: it is never logged or cached.
+func recorderWorkerTelemetryHandler(export observability.WorkerExport) http.HandlerFunc {
+	return func(w http.ResponseWriter, request *http.Request) {
+		if _, ok := recorderWorkerRequestIdentity(w, request); !ok {
+			return
+		}
+		if _, ok := decodeRecorderWorkerBody[recorderprotocol.TelemetryRequest](w, request); !ok {
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		if !export.Enabled() {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, http.StatusOK, recorderprotocol.TelemetryResponse{
+			Endpoint: export.Endpoint, LogsHeaders: export.Headers.Logs,
+			TracesHeaders: export.Headers.Traces, MetricsHeaders: export.Headers.Metrics,
+		})
 	}
 }
 
