@@ -2069,6 +2069,7 @@ export const TranscriptSchema = /* @__PURE__ */ (() =>
     created_at: DateTimeStringSchema,
     deleted_at: Schema.optional(Schema.NullOr(DateTimeStringSchema)),
     episode_id: EpisodeIdSchema,
+    failure_code: Schema.NullOr(Schema.String),
     generation: Schema.Number,
     id: TranscriptIdSchema,
     languages: Schema.Array(Schema.String.check(Schema.isMinLength(1))),

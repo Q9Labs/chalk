@@ -23,7 +23,7 @@ func logRecoveredRecordingJob(ctx context.Context, job recordingpipeline.Job) {
 		"event", "recording.job_recovered",
 		"tenant_id", job.TenantID.String(), "episode_id", job.EpisodeID.String(),
 		"recording_id", job.RecordingID.String(), "job_id", job.ID.String(),
-		"kind", job.Kind, "state", job.State, "reason", reason,
+		"kind", string(job.Kind), "state", string(job.State), "reason", reason,
 		"attempt_count", job.AttemptCount, "attempt_limit", job.AttemptLimit,
 		"fencing_generation", job.FencingGeneration, "transition_at", job.UpdatedAt,
 	}
@@ -45,6 +45,6 @@ func logExpiredRecordingReservation(ctx context.Context, reservation recordingpi
 		"event", "recording.reservation_expired",
 		"tenant_id", reservation.TenantID.String(), "space_id", reservation.SpaceID.String(),
 		"episode_id", reservation.EpisodeID.String(), "recording_id", reservation.RecordingID.String(),
-		"reservation_id", reservation.ID.String(), "state", reservation.State,
+		"reservation_id", reservation.ID.String(), "state", string(reservation.State),
 		"reason", "capture_reservation_expired", "transition_at", reservation.UpdatedAt)
 }

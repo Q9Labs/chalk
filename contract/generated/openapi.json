@@ -21718,6 +21718,9 @@
           "episode_id": {
             "$ref": "#/components/schemas/EpisodeId"
           },
+          "failure_code": {
+            "type": ["string", "null"]
+          },
           "generation": {
             "type": "integer"
           },
@@ -21870,7 +21873,7 @@
             "$ref": "#/components/schemas/DateTimeString"
           }
         },
-        "required": ["created_at", "episode_id", "generation", "id", "languages", "recording_id", "space_id", "status", "tenant_id", "transcript_language", "updated_at"],
+        "required": ["created_at", "episode_id", "failure_code", "generation", "id", "languages", "recording_id", "space_id", "status", "tenant_id", "transcript_language", "updated_at"],
         "type": "object"
       },
       "TranscriptDocument": {

@@ -32,11 +32,17 @@ Media quality is a per-leg question. Separate capture, ingress, egress, transpor
 
 During an outage, pair client-reported interruption with server-observed connection loss and recovery. Neither side alone proves perceived silence. Export loss is itself an incident signal: a healthy call with missing rows is not observability success.
 
+Placement sends a new Episode to the node with the most room, so one node that serves with its logs in its journal hides the SFU side of every call it takes, and a fresh window node takes them all. The API names each node's export state when the node enters placement; read a node marked off as export loss for every Episode on it, not as a sick node.
+
 ## Alerts
 
 Alerts are questions with consequences. Before adding one, write the operator action it triggers and the evidence that distinguishes real user harm from telemetry loss. Thresholds belong in the alerting code and runbooks; this document does not copy them.
 
 Recording alerts need special care because capture, render, upload and finalization fail independently. Preserve the failure stage and code, then page on user-visible artifact loss rather than every retriable internal failure.
+
+## Workers off the API host
+
+Recorder workers, SFU window nodes and the transcription dispatcher run where no operator looks by default. Each either exports to the API's log store or says, on a row that reaches it, that it does not and why. A recorder worker with no endpoint of its own asks the control plane, over its mTLS identity, for the recorder workers' grant (`CHALK_RECORDER_WORKER_OTLP_{LOGS,TRACES,METRICS}_HEADERS` on the API, never the API's own tokens) and holds it in memory only. Without that grant the worker logs `reason=not_offered` to its journal. The dispatcher's own log stays in CloudWatch; the API logs every failure the dispatcher reports and relays its failure events through an allowlist, so a failed Transcript's reason is in the store and on the Transcript itself.
 
 ## Operational ownership
 

@@ -38,6 +38,8 @@ Admission protection is host-local. CPU steal, CPU pressure, packet pacing and b
 
 A window node is prebuilt capacity for predictable demand. Its image must boot without private SSH or cloud authority. Telemetry is enabled only when the controller supplies the needed headers; otherwise absence of export is expected, not a node fault.
 
+While a window is open its empty nodes take every new Episode, so a window without log export leaves those calls with no SFU rows. The controller says at start whether its nodes will export logs and metrics and turns export off, rather than stopping, when its settings cannot work. The first-boot install stops before restarting the node when the snapshot's templates do not take an edit, and the API marks a node whose logs stay local when it enters placement. The headers travel in the Droplet's user data, which its metadata service serves for the node's life; they never appear in a log line.
+
 Sealing an image is a security boundary. Do not bake in a capture worker, SSH key, host key or token that the runtime node is supposed to receive later.
 
 ## Watching the cohort

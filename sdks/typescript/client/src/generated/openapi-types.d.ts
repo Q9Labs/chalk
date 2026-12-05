@@ -3410,6 +3410,7 @@ export interface components {
       created_at: components["schemas"]["DateTimeString"];
       deleted_at?: components["schemas"]["DateTimeString"] | null;
       episode_id: components["schemas"]["EpisodeId"];
+      failure_code: string | null;
       generation: number;
       id: components["schemas"]["TranscriptId"];
       languages: string[];

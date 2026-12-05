@@ -1,7 +1,7 @@
 import { ControlApiError, isRetryableStatus } from "./errors.js";
 import { validateAssignment, validateCleanupAssignment, validateFinalizeAssignment } from "./assignment.js";
 import type { ClaimResponse, CleanupAssignment, FinalizeClaimResponse } from "./assignment-types.js";
-import type { CompletionInput, ControlApi, ControlCall, FinalizeCompletionInput, JourneyContext, Lease, RetryInput } from "./types.js";
+import type { CompletionInput, ControlApi, ControlCall, FinalizeCompletionInput, JourneyContext, Lease, RelayInput, RetryInput } from "./types.js";
 import type { WorkloadSigner } from "./workload-auth.js";
 
 interface ControlApiOptions {
@@ -104,6 +104,10 @@ export class RecorderControlApiClient implements ControlApi {
 
   async retryCleanup(input: { assignment: CleanupAssignment; errorCode: string; terminal?: boolean } & ControlCall): Promise<void> {
     await this.call("/internal/v1/transcription/cleanup/retry", retryBody(input.assignment, input), input);
+  }
+
+  async relay(input: RelayInput & ControlCall): Promise<void> {
+    await this.call("/internal/v1/transcription/jobs/events", { event: input.event, job_id: input.jobId, fields: input.fields }, input);
   }
 
   async complete(input: CompletionInput & ControlCall): Promise<void> {
