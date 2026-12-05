@@ -57,7 +57,7 @@ func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, s
 	if err := validateMergedEpisodeDurations(before, input); err != nil {
 		return spaces.Space{}, err
 	}
-	changed := spaceChangedFields(before, input)
+	changed, emittedChanged := spaceChangedFields(before, input)
 	if len(changed) == 0 && !spaceSettingsChanged(before, input) {
 		if err := tx.Commit(ctx); err != nil {
 			return spaces.Space{}, err
@@ -72,7 +72,6 @@ func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, s
 		return spaces.Space{}, err
 	}
 	after := mapSpace(row)
-	emittedChanged := emittableSpaceChangedFields(changed)
 	if len(emittedChanged) == 0 {
 		// Only values the installed webhook SDKs cannot yet carry changed. The
 		// update still commits; it just has no contract-safe space.updated Event.

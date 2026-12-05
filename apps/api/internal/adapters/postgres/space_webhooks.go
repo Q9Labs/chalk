@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/spaces"
@@ -200,82 +199,6 @@ func samePlaneSetting(a, b *mediaplane.Provider) bool {
 		return a == b
 	}
 	return *a == *b
-}
-
-var spaceWebhookChangedFields = map[string]struct{}{
-	"admission_policy": {}, "default_episode_duration_seconds": {}, "linger_window_seconds": {},
-	"maximum_episode_duration_seconds": {}, "media_plane": {}, "metadata": {}, "name": {},
-	"recurring_policy": {}, "slug": {}, "transcript_language": {},
-}
-
-func emittableSpaceChangedFields(changed []string) []string {
-	result := make([]string, 0, len(changed))
-	for _, field := range changed {
-		if _, ok := spaceWebhookChangedFields[field]; ok {
-			result = append(result, field)
-			continue
-		}
-		// TRIPWIRE(owner=api, by=2027-03-04): recording_policy and transcription_policy can be
-		// emitted once SDKs that tolerate unknown changed_fields have been installed long enough.
-	}
-	return result
-}
-
-type spaceFieldComparison struct {
-	name    string
-	changed bool
-}
-
-func spaceChangedFields(before spaces.Space, input spaces.UpdateSpaceInput) []string {
-	comparisons := []spaceFieldComparison{
-		{"name", optionalStringChanged(input.Name, before.Name)},
-		{"slug", optionalStringChanged(input.Slug, before.Slug)},
-		{"media_plane", optionalStringChanged(input.MediaPlane, before.MediaPlane)},
-		{"metadata", optionalJSONChanged(input.Metadata, before.Metadata)},
-		{"recurring_policy", optionalJSONChanged(input.RecurringPolicy, before.RecurringPolicy)},
-		{"admission_policy", optionalJSONChanged(input.AdmissionPolicy, before.AdmissionPolicy)},
-		{"default_episode_duration_seconds", optionalComparableChanged(input.DefaultEpisodeDurationSeconds.Set, input.DefaultEpisodeDurationSeconds.Value, before.DefaultEpisodeDurationSeconds)},
-		{"maximum_episode_duration_seconds", optionalComparableChanged(input.MaximumEpisodeDurationSeconds.Set, input.MaximumEpisodeDurationSeconds.Value, before.MaximumEpisodeDurationSeconds)},
-		{"linger_window_seconds", optionalComparableChanged(input.LingerWindowSeconds.Set, input.LingerWindowSeconds.Value, before.LingerWindowSeconds)},
-		{"recording_policy", optionalComparableChanged(input.RecordingPolicy.Set, input.RecordingPolicy.Value, before.RecordingPolicy)},
-		{"transcription_policy", optionalComparableChanged(input.TranscriptionPolicy.Set, input.TranscriptionPolicy.Value, before.TranscriptionPolicy)},
-		{"transcript_language", optionalDeepEqualChanged(input.TranscriptLanguage.Set, input.TranscriptLanguage.Value, before.TranscriptLanguage)},
-	}
-	result := []string{}
-	for _, comparison := range comparisons {
-		if comparison.changed {
-			result = append(result, comparison.name)
-		}
-	}
-	slices.Sort(result)
-	return result
-}
-
-func optionalStringChanged(input utilities.OptionalString, before string) bool {
-	return optionalComparableChanged(input.Set, input.Value, before)
-}
-
-func optionalComparableChanged[T comparable](set bool, value *T, before T) bool {
-	return set && value != nil && *value != before
-}
-
-func optionalJSONChanged(input utilities.OptionalJSON, before json.RawMessage) bool {
-	return input.Set && !semanticJSONEqual(input.Value, before)
-}
-
-func optionalDeepEqualChanged[T any](set bool, value T, before T) bool {
-	return set && !reflect.DeepEqual(value, before)
-}
-
-func semanticJSONEqual(left, right []byte) bool {
-	if len(left) == 0 && len(right) == 0 {
-		return true
-	}
-	var leftValue, rightValue any
-	if json.Unmarshal(left, &leftValue) != nil || json.Unmarshal(right, &rightValue) != nil {
-		return false
-	}
-	return reflect.DeepEqual(leftValue, rightValue)
 }
 
 func spaceWebhookSnapshot(value spaces.Space) webhooks.SpaceSnapshot {

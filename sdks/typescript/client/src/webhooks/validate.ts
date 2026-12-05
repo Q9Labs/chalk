@@ -34,9 +34,14 @@ const validatesReference = (value: unknown, schema: Schema): boolean | undefined
   return resolved !== undefined && validateSchema(value, resolved);
 };
 
+// Enums are open for receivers: a string enum (nullable or not) accepts any string, so a value
+// Chalk adds later reaches the integrator's code instead of failing verification.
+// Producers still emit only declared values.
+const validatesEnum = (value: unknown, values: readonly unknown[]): boolean => values.some((entry) => Object.is(entry, value)) || (typeof value === "string" && values.every((entry) => typeof entry === "string" || entry === null));
+
 const validatesConstants = (value: unknown, schema: Schema): boolean => {
   if ("const" in schema && !Object.is(value, schema.const)) return false;
-  return !Array.isArray(schema.enum) || schema.enum.some((entry) => Object.is(entry, value));
+  return !Array.isArray(schema.enum) || validatesEnum(value, schema.enum);
 };
 
 const validatesDeclaredType = (value: unknown, schema: Schema): boolean => {

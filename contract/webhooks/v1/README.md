@@ -21,12 +21,16 @@ fixtures. Timestamps are UTC RFC 3339 with exactly three fractional digits.
 Optional snapshot facts are explicit `null`. The body has no insignificant
 whitespace or trailing newline and is stored once before delivery.
 
-Adding optional fields is compatible with version 1. Removing or renaming a
+Adding optional fields is compatible with version 1, and so is adding a value
+to a string enum: every string enum is open. Receivers must accept and ignore
+values they do not know, and the SDK's verifier does. Chalk emits only the
+values this schema lists. Removing or renaming a
 field, changing its JSON type or meaning, or moving an Event's authoritative
 emission boundary requires a new numeric API version and new fixtures.
-`space.updated.data.changed_fields` is an open set of field names. Consumers
-must ignore names they do not know; a producer may start carrying a new name in
-version 1 after receiver SDKs have had time to accept unknown names.
+SDK 6.3.2 and older still reject values they do not list, so Chalk starts
+emitting a newly listed value only once receivers run a verifier with open
+enums. `space.updated` holds back `recording_policy` and `transcription_policy`
+in `changed_fields` for that reason.
 Recording and Transcript lifecycle Events are subscribable. Recording completion
 is emitted with the verified Export MP4 commit; Transcript completion is emitted
 with the ready document commit. Capture readiness and terminal worker failures
