@@ -1956,7 +1956,8 @@ deploy() {
   require_sfu_window_controller_input
   local input_refresh=false
   if [[ "$active_release_retry" == true ]] &&
-    ! jq -e --argjson current "$input_records_json" '.inputs == $current' "$active_pointer" >/dev/null; then
+    ! jq -e --argjson current "$input_records_json" --arg sfu "$SFU_WINDOW_INPUT_ID" \
+      '.inputs == ($current | map(select(.id != $sfu)))' "$active_pointer" >/dev/null; then
     active_release_retry=false
     input_refresh=true
   fi
