@@ -97,6 +97,36 @@ func (r SpaceRepository) createSpaceWithWebhook(ctx context.Context, input space
 	return r.withSpaceRoles(ctx, space)
 }
 
+func lockSpaceForUpdate(ctx context.Context, tx pgx.Tx, queries *sqlc.Queries, tenantID, spaceID utilities.ID) (spaces.Space, error) {
+	if _, err := tx.Exec(ctx, `select id from spaces where tenant_id=$1 and id=$2 for update`, uuid(tenantID), uuid(spaceID)); err != nil {
+		return spaces.Space{}, err
+	}
+	row, err := queries.GetTenantSpace(ctx, sqlc.GetTenantSpaceParams{TenantID: uuid(tenantID), ID: uuid(spaceID)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return spaces.Space{}, spaces.ErrSpaceNotFound
+	}
+	if err != nil {
+		return spaces.Space{}, err
+	}
+	return mapSpace(row), nil
+}
+
+// The default-not-above-maximum rule holds for the Space after the update, so a
+// patch that changes only one duration is checked against the stored other one.
+func validateMergedEpisodeDurations(before spaces.Space, input spaces.UpdateSpaceInput) error {
+	return spaces.ValidateEpisodeDurations(
+		mergedInt32(input.DefaultEpisodeDurationSeconds, before.DefaultEpisodeDurationSeconds),
+		mergedInt32(input.MaximumEpisodeDurationSeconds, before.MaximumEpisodeDurationSeconds),
+	)
+}
+
+func mergedInt32(input spaces.OptionalInt32, stored int32) int32 {
+	if input.Set && input.Value != nil {
+		return *input.Value
+	}
+	return stored
+}
+
 func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, spaceID utilities.ID, input spaces.UpdateSpaceInput) (spaces.Space, error) {
 	tx, err := beginPlaneWrite(ctx, r.pool)
 	if err != nil {
@@ -104,26 +134,11 @@ func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, s
 	}
 	defer tx.Rollback(ctx)
 	queries := sqlc.New(tx)
-	if _, err = tx.Exec(ctx, `select id from spaces where tenant_id=$1 and id=$2 for update`, uuid(tenantID), uuid(spaceID)); err != nil {
-		return spaces.Space{}, err
-	}
-	beforeRow, err := queries.GetTenantSpace(ctx, sqlc.GetTenantSpaceParams{TenantID: uuid(tenantID), ID: uuid(spaceID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.Space{}, spaces.ErrSpaceNotFound
-	}
+	before, err := lockSpaceForUpdate(ctx, tx, queries, tenantID, spaceID)
 	if err != nil {
 		return spaces.Space{}, err
 	}
-	before := mapSpace(beforeRow)
-	effectiveDefault := before.DefaultEpisodeDurationSeconds
-	if input.DefaultEpisodeDurationSeconds.Set && input.DefaultEpisodeDurationSeconds.Value != nil {
-		effectiveDefault = *input.DefaultEpisodeDurationSeconds.Value
-	}
-	effectiveMaximum := before.MaximumEpisodeDurationSeconds
-	if input.MaximumEpisodeDurationSeconds.Set && input.MaximumEpisodeDurationSeconds.Value != nil {
-		effectiveMaximum = *input.MaximumEpisodeDurationSeconds.Value
-	}
-	if err := spaces.ValidateEpisodeDurations(effectiveDefault, effectiveMaximum); err != nil {
+	if err := validateMergedEpisodeDurations(before, input); err != nil {
 		return spaces.Space{}, err
 	}
 	changed := spaceChangedFields(before, input)
@@ -134,10 +149,10 @@ func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, s
 		return r.withSpaceRoles(ctx, before)
 	}
 	row, err := queries.UpdateTenantSpace(ctx, updateTenantSpaceParams(tenantID, spaceID, input))
+	if uniqueConstraintViolation(err, "spaces_tenant_id_slug_key") {
+		return spaces.Space{}, spaces.ErrSpaceSlugAlreadyUsed
+	}
 	if err != nil {
-		if uniqueConstraintViolation(err, "spaces_tenant_id_slug_key") {
-			return spaces.Space{}, spaces.ErrSpaceSlugAlreadyUsed
-		}
 		return spaces.Space{}, err
 	}
 	after := mapSpace(row)
