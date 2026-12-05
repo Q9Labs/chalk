@@ -39,14 +39,14 @@ Read this before you "fix" a rule. These behaviors are real, and the model recor
 Run this, with the commit from the coverage record below:
 
 ```sh
-git diff --stat 7c7012af91091e54f41cab84ea899069e5caeef3 -- $(node tools/formal/select-models.mjs --paths recording-pipeline)
+git diff --stat 4288028284914edc83ff984b7d85f275a7d821c4 -- $(node tools/formal/select-models.mjs --paths recording-pipeline)
 ```
 
 If the diff touches a function in the coverage record, read it against the model action that names that function. A change outside those functions, such as render or artifact code in the same file, needs no model work. Run the check anyway, because it is cheap.
 
 ## Coverage record
 
-Commit: `7c7012af91091e54f41cab84ea899069e5caeef3`. At this commit the model was confirmed to describe the functions below. Move it forward only after you have read the covered functions at the new commit and confirmed that every model action still matches them.
+Commit: `4288028284914edc83ff984b7d85f275a7d821c4`. At this commit the model was confirmed to describe the functions below. Move it forward only after you have read the covered functions at the new commit and confirmed that every model action still matches them.
 
 - `AcceptStart`, `DispatchStart`: `prepare_recording` for `:start_recording` in `apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_planner.ex`, then `dispatch` in `apps/sync/lib/chalk_sync/external_operation_consumer.ex`, which calls `recordingorchestrator` `Controller.Start` and the `CreateRecordingReservation` query.
 - `CaptureReadyFact`, `CaptureFailedFact`: `recording_capture_ready` and `recording_capture_failed` in `apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex`, and `capture_source_pending?` in `apps/sync/lib/chalk_sync/stateholder/postgres/recording.ex`.
