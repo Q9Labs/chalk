@@ -330,6 +330,13 @@ export const webhookEventSchemaV1 = {
         windowed: {
           type: "boolean",
         },
+        step_away_reason: {
+          type: ["string", "null"],
+          enum: ["reading", "notes", "break", null],
+        },
+        other_tabs_allowed: {
+          type: "boolean",
+        },
         since: {
           $ref: "#/$defs/timestamp",
         },

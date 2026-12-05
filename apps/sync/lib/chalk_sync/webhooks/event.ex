@@ -76,6 +76,8 @@ defmodule ChalkSync.Webhooks.Event do
       {"episode_id", object.episode_id},
       {"app_state", object.app_state},
       {"windowed", object.windowed},
+      {"step_away_reason", object.step_away_reason},
+      {"other_tabs_allowed", object.other_tabs_allowed},
       {"since", nullable_timestamp(object.since)}
     ])
   end
@@ -129,7 +131,9 @@ defmodule ChalkSync.Webhooks.Event do
     validate_uuid!(Map.get(object, :episode_id), :episode_id)
 
     unless Map.get(object, :app_state) in ["active", "inactive", "background"] and
-             is_boolean(Map.get(object, :windowed)),
+             is_boolean(Map.get(object, :windowed)) and
+             Map.get(object, :step_away_reason) in [nil, "reading", "notes", "break"] and
+             is_boolean(Map.get(object, :other_tabs_allowed)),
            do: invalid!(:focus_state)
 
     validate_datetime!(Map.get(object, :since), :since)
