@@ -985,6 +985,17 @@
       "sample": "0 of 55 runs failed."
     },
     {
+      "id": "workflow:recording-diagnosis.yml#report",
+      "owner": "Monitoring",
+      "catches": "Why Recordings and Transcripts failed in a window an operator chooses, read from the production logs without handing out a log token.",
+      "runs": ["manual"],
+      "blocks": "advisory",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New check: no runs recorded yet.",
+      "reason": "An operator starts it to diagnose failures that already happened, so there is nothing for it to block; its report goes only to that operator, encrypted."
+    },
+    {
       "id": "workflow:mcp-production-check.yml#mcp",
       "owner": "Monitoring",
       "catches": "The hosted MCP server rejecting sign-in or tool calls the way a client sees them.",
