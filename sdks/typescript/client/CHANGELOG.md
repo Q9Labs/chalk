@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.3.2
+
+- Screen share asks Chrome to offer "Share this tab instead" during a tab share (`surfaceSwitching: "include"`), so the presenter moves the share to another tab without stopping it. Chrome keeps the same video track and gives the page no event, so the publication and recording continue unchanged. Window and screen shares do not offer it, and the call's own tab stays hidden from the picker.
+
+## 6.3.1
+
+- A call whose Sync cannot reconnect reads the Episode status once before giving up. A call that ended through its time limit or a host ends as ended (`episodeEnded`) instead of reporting "Connection lost".
+- Sync stops redialing when the access callback refuses access for good (`access.invalid`).
+- `@q9labsai/chalk-client/node` exports `createNodeSpaceClient`, which composes a `SpaceClient` for a plain Node process such as an agent. The application supplies WebRTC through `NodeWebRTC`; see `docs/node.md`.
+
 ## 6.3.0
 
 - A microphone or camera the browser refused is no longer asked for again until the person acts or the browser's permission changes. Before, a join retry or a failed command that ran again asked the browser each time, and every refusal reported a `device_failed` event. Joining, turning a device on and the camera preview count as the person acting.

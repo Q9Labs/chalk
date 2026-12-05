@@ -88,7 +88,7 @@ cd sdks/typescript/client && pnpm exec vitest run src/connection/recovery-model-
 
 ## Read a failure
 
-Read every TLC result with the `/statechart` skill, and give it `tools/formal/client-recovery/ClientRecovery.view.mjs` as the view so that states and steps use the words of a person in the call. The chart budget is 500 states, so write a small config for the chart. These bounds (`MaxSyncFaults MaxMediaFaults MaxTerminal MaxRefreshFaults MaxLeaves SyncMayDie`) give one chart each:
+Read every TLC result through `tools/formal/client-recovery/ClientRecovery.view.mjs` as the view so that states and steps use the words of a person in the call. The chart budget is 500 states, so write a small config for the chart. These bounds (`MaxSyncFaults MaxMediaFaults MaxTerminal MaxRefreshFaults MaxLeaves SyncMayDie`) give one chart each:
 
 | Chart                                  | Bounds        | What it draws                                                      |
 | -------------------------------------- | ------------- | ------------------------------------------------------------------ |
@@ -102,7 +102,7 @@ Use the `ClientRecovery.cfg` constants with those bounds, add `NoRestartWhileLea
 
 **An anchor fails.** Someone changed code that a model action mirrors. Read the diff against that action. If the guard only moved or was reformatted with the same meaning, update the fragment in `anchors`. If the meaning changed, change the action in `ClientRecovery.tla` to match the new code, then run again. Never edit a fragment just to make it match without reading the code.
 
-**A real-code row fails.** Tell the path as `/statechart` gives it, then replay it against the real lifecycle before you call it a bug: add a case to `sdks/typescript/client/src/connection/recovery-model-replay.test.ts` that drives the same events through the fake Sync and media clients in `sdks/typescript/client/src/space-client/core.test.helpers.ts`, with the manual clock. If the replay shows the bug, report it with the path in Chalk's words and leave the rule as it is. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the model.
+**A real-code row fails.** Tell the path the view gives, then replay it against the real lifecycle before you call it a bug: add a case to `sdks/typescript/client/src/connection/recovery-model-replay.test.ts` that drives the same events through the fake Sync and media clients in `sdks/typescript/client/src/space-client/core.test.helpers.ts`, with the manual clock. If the replay shows the bug, report it with the path in Chalk's words and leave the rule as it is. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the model.
 
 **A broken variant no longer breaks its rule.** The model drifted so that the guard that variant removes no longer matters. Usually an action lost a condition it should have. Compare the action with its code and with the `runs` row before you change anything. Do not delete the variant.
 

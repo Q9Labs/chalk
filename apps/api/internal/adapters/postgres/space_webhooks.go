@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/spaces"
@@ -95,65 +94,6 @@ func (r SpaceRepository) createSpaceWithWebhook(ctx context.Context, input space
 	}
 	metric.Record(ctx)
 	return r.withSpaceRoles(ctx, space)
-}
-
-func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, spaceID utilities.ID, input spaces.UpdateSpaceInput) (spaces.Space, error) {
-	tx, err := beginPlaneWrite(ctx, r.pool)
-	if err != nil {
-		return spaces.Space{}, err
-	}
-	defer tx.Rollback(ctx)
-	queries := sqlc.New(tx)
-	if _, err = tx.Exec(ctx, `select id from spaces where tenant_id=$1 and id=$2 for update`, uuid(tenantID), uuid(spaceID)); err != nil {
-		return spaces.Space{}, err
-	}
-	beforeRow, err := queries.GetTenantSpace(ctx, sqlc.GetTenantSpaceParams{TenantID: uuid(tenantID), ID: uuid(spaceID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.Space{}, spaces.ErrSpaceNotFound
-	}
-	if err != nil {
-		return spaces.Space{}, err
-	}
-	before := mapSpace(beforeRow)
-	changed := spaceChangedFields(before, input)
-	if len(changed) == 0 && !spaceSettingsChanged(before, input) {
-		if err := tx.Commit(ctx); err != nil {
-			return spaces.Space{}, err
-		}
-		return r.withSpaceRoles(ctx, before)
-	}
-	row, err := queries.UpdateTenantSpace(ctx, updateTenantSpaceParams(tenantID, spaceID, input))
-	if err != nil {
-		return spaces.Space{}, err
-	}
-	after := mapSpace(row)
-	if len(changed) == 0 {
-		// Only the media plane setting or Focus changed. The webhook contract carries
-		// neither, and the media_plane it reports did not change.
-		if err := tx.Commit(ctx); err != nil {
-			return spaces.Space{}, err
-		}
-		return r.withSpaceRoles(ctx, after)
-	}
-	metric, err := fanoutWebhookEvent(ctx, tx, webhookProduction{
-		TenantID:     tenantID,
-		EventName:    webhooks.EventSpaceUpdated,
-		SemanticKey:  "space:" + spaceID.String() + ":space.updated:" + after.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		ResourceType: "space",
-		ResourceID:   spaceID,
-		OccurredAt:   after.UpdatedAt,
-		Body: func(metadata webhooks.EventMetadata) ([]byte, [32]byte, error) {
-			return webhooks.EncodeSpaceEvent(metadata, spaceWebhookSnapshot(after), changed)
-		},
-	})
-	if err != nil {
-		return spaces.Space{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return spaces.Space{}, err
-	}
-	metric.Record(ctx)
-	return r.withSpaceRoles(ctx, after)
 }
 
 func (r SpaceRepository) archiveSpaceWithWebhook(ctx context.Context, tenantID, spaceID utilities.ID) (spaces.Space, error) {
@@ -259,59 +199,6 @@ func samePlaneSetting(a, b *mediaplane.Provider) bool {
 		return a == b
 	}
 	return *a == *b
-}
-
-func spaceChangedFields(before spaces.Space, input spaces.UpdateSpaceInput) []string {
-	result := []string{}
-	if input.Name.Set && input.Name.Value != nil && *input.Name.Value != before.Name {
-		result = append(result, "name")
-	}
-	if input.Slug.Set && input.Slug.Value != nil && *input.Slug.Value != before.Slug {
-		result = append(result, "slug")
-	}
-	if input.MediaPlane.Set && input.MediaPlane.Value != nil && *input.MediaPlane.Value != before.MediaPlane {
-		result = append(result, "media_plane")
-	}
-	if input.Metadata.Set && !semanticJSONEqual(input.Metadata.Value, before.Metadata) {
-		result = append(result, "metadata")
-	}
-	if input.RecurringPolicy.Set && !semanticJSONEqual(input.RecurringPolicy.Value, before.RecurringPolicy) {
-		result = append(result, "recurring_policy")
-	}
-	if input.AdmissionPolicy.Set && !semanticJSONEqual(input.AdmissionPolicy.Value, before.AdmissionPolicy) {
-		result = append(result, "admission_policy")
-	}
-	if input.DefaultEpisodeDurationSeconds.Set && input.DefaultEpisodeDurationSeconds.Value != nil && *input.DefaultEpisodeDurationSeconds.Value != before.DefaultEpisodeDurationSeconds {
-		result = append(result, "default_episode_duration_seconds")
-	}
-	if input.MaximumEpisodeDurationSeconds.Set && input.MaximumEpisodeDurationSeconds.Value != nil && *input.MaximumEpisodeDurationSeconds.Value != before.MaximumEpisodeDurationSeconds {
-		result = append(result, "maximum_episode_duration_seconds")
-	}
-	if input.LingerWindowSeconds.Set && input.LingerWindowSeconds.Value != nil && *input.LingerWindowSeconds.Value != before.LingerWindowSeconds {
-		result = append(result, "linger_window_seconds")
-	}
-	if input.RecordingPolicy.Set && input.RecordingPolicy.Value != nil && *input.RecordingPolicy.Value != before.RecordingPolicy {
-		result = append(result, "recording_policy")
-	}
-	if input.TranscriptionPolicy.Set && input.TranscriptionPolicy.Value != nil && *input.TranscriptionPolicy.Value != before.TranscriptionPolicy {
-		result = append(result, "transcription_policy")
-	}
-	if input.TranscriptLanguage.Set && !reflect.DeepEqual(input.TranscriptLanguage.Value, before.TranscriptLanguage) {
-		result = append(result, "transcript_language")
-	}
-	slices.Sort(result)
-	return result
-}
-
-func semanticJSONEqual(left, right []byte) bool {
-	if len(left) == 0 && len(right) == 0 {
-		return true
-	}
-	var leftValue, rightValue any
-	if json.Unmarshal(left, &leftValue) != nil || json.Unmarshal(right, &rightValue) != nil {
-		return false
-	}
-	return reflect.DeepEqual(leftValue, rightValue)
 }
 
 func spaceWebhookSnapshot(value spaces.Space) webhooks.SpaceSnapshot {

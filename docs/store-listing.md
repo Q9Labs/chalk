@@ -39,7 +39,7 @@ In a call you can:
 
 Each person without a camera gets a friendly animated face, so a call never feels like a wall of initials. Chalk comes in Dark and Light, and you choose which one you want.
 
-Chalk is open source (MIT), and one engine runs web, iOS and Android.
+Chalk is open source (Apache 2.0), and one engine runs web, iOS and Android.
 
 ## Apple App Store subtitle
 
@@ -72,7 +72,7 @@ In a call you can:
 
 Each person without a camera gets a friendly animated face, so a call never feels like a wall of initials. Chalk comes in Dark and Light, and you choose which one you want.
 
-Chalk is open source (MIT), and one engine runs web, iOS and Android.
+Chalk is open source (Apache 2.0), and one engine runs web, iOS and Android.
 
 ## Icons and screenshots
 

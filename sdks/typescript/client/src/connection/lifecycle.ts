@@ -1,4 +1,4 @@
-import { EpisodeStatusError, episodeStatusRetryDelay } from "./episode-status";
+import { episodeEndedNow, episodeStatusRetryDelay, readEpisodeStatus, statusCredentialsRejected, statusIsEnded } from "./episode-status";
 import { formatSyncConnectDiagnostic, syncConnectFailureCode } from "../sync/connect-diagnostics";
 import { scheduleForegroundDeadline } from "../foreground-deadline";
 import { Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Queue, Scope, SubscriptionRef } from "effect";
@@ -722,13 +722,18 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
               enqueueBackground(finishRecovery(outcome.attempt, epoch, plan.kind));
               return;
             }
-            yield* enqueue(recoveryExhausted(plan, epoch, attempts));
+            yield* enqueue(yield* recoveryEnd(plan, epoch, attempts));
             if (model.recoveryQueued !== plan.kind) continue;
             const delay = Math.min(BACKGROUND_RETRY_MAX_MS, 250 * 2 ** cycle);
             cycle = Math.min(cycle + 1, 8);
             yield* Effect.race(Effect.sleep(delay * (0.5 + Math.random() * 0.5)), waitForTransportChange(plan.kind));
           }
         });
+      /** Sync that could not reconnect may be gone because the Episode ended (a time limit, or the host): one status read, off the queue, ends that call as ended, not "Connection lost". */
+      const recoveryEnd = (plan: RecoveryPlan, epoch: number, attempts: number): Effect.Effect<Effect.Effect<void>> =>
+        Effect.suspend(() => (plan.kind === "sync" ? episodeEndedNow(episodeHasEnded, access.currentUnsafe(), platform.getEpisodeStatus) : Effect.succeed(false))).pipe(
+          Effect.map((ended) => (ended ? Effect.suspend(() => (model.epoch === epoch && active(model) ? finishEpisodeEnded() : Effect.void)) : recoveryExhausted(plan, epoch, attempts))),
+        );
       const recoveryExhausted = (plan: RecoveryPlan, epoch: number, attempts: number): Effect.Effect<void> =>
         Effect.gen(function* () {
           if (model.epoch !== epoch || !active(model)) return;
@@ -1425,20 +1430,6 @@ function syncStartupFailure(snapshot: V1EpisodeSnapshot): ConnectionLifecycleFai
 // The expired seat cannot reconnect with the same grant; only a new admission can retry it.
 function syncAutoRecoverable(snapshot: V1EpisodeSnapshot, failure: ConnectionLifecycleFailure): boolean {
   return failure.recoverable && snapshot.connection.terminalReason !== "entry_timeout";
-}
-
-function statusIsEnded(status: string | null): boolean {
-  return status === "ending" || status === "ended";
-}
-function statusCredentialsRejected(error: unknown): error is EpisodeStatusError {
-  return error instanceof EpisodeStatusError && (error.status === 401 || error.status === 403);
-}
-function readEpisodeStatus(read: ConnectionDependencies["getEpisodeStatus"], grant: ParsedAccessGrant, rejectedToken: string | null) {
-  if (grant.media.token === rejectedToken) return Effect.succeed({ status: null, cause: null });
-  return Effect.tryPromise({
-    try: (signal) => (read ? read(grant, signal) : Promise.reject(new Error("Episode status lookup unavailable"))),
-    catch: (cause) => cause,
-  }).pipe(Effect.timeout(3000), Effect.match({ onSuccess: (status) => ({ status, cause: null }), onFailure: (cause) => ({ status: null, cause }) }));
 }
 
 function sameBindingCredential(current: ParsedAccessGrant | null, original: ParsedAccessGrant): ParsedAccessGrant {

@@ -73,7 +73,7 @@ const mockCallees = ["$OBJ.mock", "$OBJ.doMock", "$OBJ.setMock", "$OBJ.unstable_
 const mockSpecifiers = ["import($SPEC)", "$SPEC"];
 addSourceRule(
   "forbid-own-module-mocks",
-  "Do not mock a module of this repository. Run the real module and fake only the real boundary (network, time, storage, provider SDK, browser APIs); see CODING_STANDARDS.md.",
+  "Do not mock a module of this repository. Run the real module and fake only the real boundary (network, time, storage, provider SDK, browser APIs).",
   anyPattern(...mockSpecifiers.flatMap((specifier) => mockCallees.flatMap((callee) => [`${callee}(${specifier})`, `${callee}(${specifier}, $$$REST)`]))),
   {
     constraints: { SPEC: { any: [{ kind: "string" }, { kind: "template_string" }], regex: repoModuleSpecifier } },

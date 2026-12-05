@@ -137,8 +137,7 @@ with `pnpm --dir infrastructure test`. The [release mechanism](releases/README.m
 contains the Python-to-TypeScript policy parity table.
 
 The [drift workflow](platform/README.md) is gated off until its dedicated role is
-configured and checked. It follows only active, seeded production cutovers;
-currently that list is empty. Retired Nightly schedules are deleted by
+configured and checked. It follows the active, seeded production cutovers recorded in `registry.ts`. Retired Nightly schedules are deleted by
 retirement, not maintained in a permanently disabled steady state.
 
 ## Migration and retained OpenTofu

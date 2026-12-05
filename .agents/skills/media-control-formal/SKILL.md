@@ -34,10 +34,10 @@ Sync commit: `941d5710deeddb444ef904519bf2a792f608fd36`. Nothing ties the model 
 
 All paths are under `sdks/typescript/client/src/space-client/`.
 
-- The `OffDebt` type and the `offDebt` field (`sdks/typescript/client/src/space-client/media-controller.ts:30`, `:38`) with the comment at `:48` to `:57` are the model's owed off. A user off makes it `owed` (`:514`, `:1534`), Sync accepting an off makes it `sent` (`:601`, `:613`), Sync showing the source off or accepting a newer on makes it `none` (`:962`), and a `sent` off that a snapshot still shows on becomes `owed` again (`:944`). A failed on, a reset and a reconnect leave it alone. This is the `decided` rule.
-- `#failRevision` (`:620`) settles a refused or timed-out revision.
-- `#resumePendingActions` (`:930`) and `#rememberRecoveryIntents` (`:1478`) are the reconnect resend: the device resends its offs and takes every on from Sync.
-- `CameraState` (`:105`) and `#transitionCamera` (`:1054`) are the local capture stop that P1 relies on.
+- The `OffDebt` type and the `offDebt` field are the model's owed off. A user off makes it `owed`, Sync accepting an off makes it `sent`, Sync showing the source off or accepting a newer on makes it `none`, and a `sent` off that a snapshot still shows on becomes `owed` again. A failed on, a reset and a reconnect leave it alone. This is the `decided` rule.
+- `#failRevision` settles a refused or timed-out revision.
+- `#resumePendingActions` and `#rememberRecoveryIntents` are the reconnect resend: the device resends its offs and takes every on from Sync.
+- `CameraState` and `#transitionCamera` are the local capture stop that P1 relies on.
 - The UI state shown as pending until a Sync snapshot shows the source on is P3.
 
 The Sync side (`apps/sync/lib/chalk_sync/live/episode.ex`, `apply_live_target`, `apply_media_pauses`) and the SFU side (the API's publication ledger) are in the model but not covered by any check here.
@@ -48,7 +48,7 @@ The Sync side (`apps/sync/lib/chalk_sync/live/episode.ex`, `apply_live_target`, 
 tools/formal/media-control/run.sh
 ```
 
-It needs Java 11 or later and curl, and it downloads the pinned TLA+ tools (v1.7.4) once into `~/.cache/chalk-tla`. The full run has 15 `runs.txt` rows and 33 `heal-runs.txt` rows and takes about 15 minutes. The script exits non-zero if any row's outcome differs from the `pass` or `violated` in its table.
+It needs Java 11 or later and curl, and it downloads the pinned TLA+ tools (v1.7.4) once into `~/.cache/chalk-tla`. The full run has 17 `runs.txt` rows and 33 `heal-runs.txt` rows and takes about 15 minutes. The script exits non-zero if any row's outcome differs from the `pass` or `violated` in its table.
 
 CI runs a bounded subset in `.github/workflows/formal-models.yml`. the run script takes row names, and then it does not overwrite the summary files:
 
@@ -72,7 +72,7 @@ A failing `decided` row is a finding. Replay its steps in a focused case with th
 
 ## Read a failure
 
-Give the TLC output to `node tools/formal/media-control/trace-diff.mjs results/<row>.txt`. It prints the steps as changes between states. Use the `/statechart` skill if you need a chart of the model.
+Give the TLC output to `node tools/formal/media-control/trace-diff.mjs results/<row>.txt`. It prints the steps as changes between states.
 
 **A `decided` row now fails.** Replay it. If the replay shows the bug, report it with the steps in plain words. Do not weaken a property.
 

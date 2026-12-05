@@ -1,6 +1,6 @@
 # Hyper observability, v2
 
-Code facts about what existed before the foundation come from the inventory at origin/master a09ae4232 ([inventory-ids.md](hyper-observability/inventory-ids.md)); names of the foundation's own code, files and commands are current. Inputs: a code inventory, model consults and two independent reviews, the founder's direction.
+This is a plan snapshot. Current foundation code, contracts, fixtures and checks are authority where they disagree. Inputs: a code inventory, model consults and two independent reviews, the founder's direction.
 
 Direction from the founder:
 
@@ -89,21 +89,6 @@ Every field carries a `sensitivity` slot, left `null` for now. That is "keep pri
 **What the kernel can't do:** it proves presence, not truth. An agent can also satisfy lint with a vague `op("run")` or a fixture that bakes the bug in. The mutation score and the cross-witness rules are the defense against that kind of compliance theater, and review should look at new symptoms and new faults rather than counting wrappers.
 
 ## 2. One coherent trail of IDs
-
-**Today** (Luna, file:line in `docs/plans/hyper-observability/inventory-ids.md`):
-
-- `journey_id` is minted on every API request unless the client sends `x-chalk-journey-id`, which the SDK never does (`apps/api/internal/observability/journey.go:20`).
-- The SDK outbox makes one `traceparent` for the client's whole lifetime (`sdks/typescript/client/src/telemetry/outbox.ts:55`).
-- The outbox's client session id lives as long as one SDK client. The W3C baggage `session.id` on API requests and the Sync `hello` is a different UUID, one per browser tab or app launch, so the two never match. The baggage id is dropped before durable work; the client session id is the telemetry ledger's source key (`telemetry_sources.source_id`).
-- Other IDs:
-  - `operation_id`, seq and event IDs;
-  - the Participant ID plus `generation`;
-  - `admission_request_id`;
-  - `connection_id`, `cloudflare_connection_id` and `provider_session_id`;
-  - `recording_id`, `job_id`, `attempt` and `capture_epoch`;
-  - the webhook delivery ID.
-- The word "session" means five things: the dashboard's word for an Episode, a media provider session, the SDK client session, the per-tab baggage `session.id`, and the dashboard sign-in.
-- Telemetry carries an unkeyed SHA-256 of the Participant ID.
 
 **Domain facts that shape the design** (GLOSSARY, schema):
 

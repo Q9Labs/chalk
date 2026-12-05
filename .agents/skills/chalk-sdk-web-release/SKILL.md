@@ -14,13 +14,13 @@ Ship only the requested targets. Use one pre-push gate, let each release workflo
 - `sdk+web`: Dispatch both workflows from the same release SHA before waiting for either one.
 - `managed`: Deploy API and Sync through the Release workflow. Follow [managed releases](../../../docs/managed-release.md).
 
-Managed backend changes and recorder input reloads must use `deploy_managed=true` with `managed_environment=production`; Nightly has no host. Never use a build-only Release followed by a local SSM command, `release:recorder deploy`, or a non-dry-run managed controller. Never read a skipped managed job as deployment success. The rest is in [managed releases](../../../docs/managed-release.md).
+Managed backend changes and recorder input reloads must use `deploy_managed=true` with `managed_environment=production`; Nightly has no host. Never use a build-only Release followed by a local SSM command or a non-dry-run managed controller. Never read a skipped managed job as deployment success. The rest is in [managed releases](../../../docs/managed-release.md).
 
 An SDK release without an explicit version uses the next patch version. A web request means staging first and then production only when the active thread explicitly approves production shipping.
 
 ## Gate Mode
 
-Choose the gate mode from the changed files, not from the release mode name: `pnpm run gate` by default, `pnpm run gate -- --target web|mobile` for a target-compatible change, `pnpm run gate -- --full` for the full safety net. Target mode rejects mixed or full-required changes; follow the printed `Run instead:` line. The `sdk` and `sdk+web` modes always use the automatic command. Target selection only bounds validation and never changes what ships. Details are in [gate operations](../../../scripts/gates/README.md).
+Choose the gate mode from the changed files, not from the release mode name: `pnpm run gate` by default, `pnpm run gate -- --target web|mobile` for a target-compatible change, `pnpm run gate -- --full` for the full safety net. Target mode rejects mixed or full-required changes; use the wider command it reports. The `sdk` and `sdk+web` modes always use the automatic command. Target selection only bounds validation and never changes what ships. Details are in [gate operations](../../../scripts/gates/README.md).
 
 ## Waste Budget
 
@@ -32,7 +32,6 @@ Choose the gate mode from the changed files, not from the release mode name: `pn
 - Dispatch SDK and web workflows before waiting when both targets were requested.
 - Use `gh run watch <run-id> --exit-status`. Do not poll run status.
 - Never omit `release_managed=false` from a web-only release. Its workflow default is `true` and would build unrelated API and Sync images.
-- Never use `skip_staging=true` unless Hasan explicitly approves an emergency production repair.
 
 ## Prepare One Release SHA
 
@@ -41,7 +40,7 @@ Choose the gate mode from the changed files, not from the release mode name: `pn
 3. Apply only the approved feature commits. If they are already on `origin/master`, do not replay them.
 4. Reuse dogfood evidence for the same code. If a user-facing change has no browser evidence, run one focused browser pass before the gate.
 5. For an SDK release, use `scripts/npm-release.mjs` as the release-set source of truth. Update:
-   - The seven synchronized public Chalk package versions.
+   - The nine synchronized public Chalk package versions.
    - Internal `workspace:` ranges that point to those packages.
    - The SDK runtime release identifier and its focused test when the client version changes.
    - `scripts/npm-release.mjs`, `pnpm-lock.yaml`, and `CHANGELOG.md`.
@@ -100,8 +99,7 @@ WEB_RUN_URL="$(
     --ref master \
     -f target_sha="$RELEASE_SHA" \
     -f release_managed=false \
-    -f deploy_web=true \
-    -f skip_staging=false
+    -f deploy_web=true
 )"
 WEB_RUN_ID="${WEB_RUN_URL##*/}"
 ```
@@ -121,6 +119,8 @@ For an SDK release, verify every synchronized package at the requested version w
 ```text
 @q9labsai/chalk-assets
 @q9labsai/facehash
+@q9labsai/recording-presentation
+@q9labsai/chalk-screen-annotation
 @q9labsai/chalk-ui
 @q9labsai/chalk-whiteboard
 @q9labsai/chalk-client

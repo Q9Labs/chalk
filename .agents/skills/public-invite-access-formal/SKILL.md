@@ -20,10 +20,10 @@ A public invite lets a stranger into a Space. This is a security boundary, so th
 | `ArchiveLeavesNoActiveEpisode` | An auto Space that the lifecycle worker archived has no Episode that is still active. Ending ("ending") is enough. | The Space is archived, so it disappears from the dashboard, while a call in it keeps running.                                        |
 | `OpenedRoomTurnsNoOneAway`     | A guest who waits at a knock Space is not turned away when the host opens the Space.                               | The host opens the room to let people in, and every waiting guest is told the invite is unavailable.                                 |
 
-All seven hold on the real code at the bounds below. Two fixes keep them true:
+All eight hold on the real code at the bounds below. Two fixes keep them true:
 
-- **Archive then end again.** A guest can start an Episode between the worker's first `EndEpisode` and `ArchiveSpace`. An archived Space takes no new guest, so `LifecycleWorker.process` calls `EndEpisode` once more after the archive (request key `end-after-archive`) and only then marks the lifecycle archived. `TestLifecycleWorkerLeavesNoActiveEpisodeInArchivedSpace` and the Postgres replay `TestArchiveLeavesNoActiveEpisode` cover it. The model step is `LifecycleEndAfterArchive`; the variant `archive_without_second_end` drops it.
-- **Open admits the waiting.** When the host changes a knock Space to open, `pendingGuestArrivalValid` accepts open mode and `ArrivalStatus` calls `admitPendingArrival`, the same grant and admit that `Arrive` does for an open Space. The model steps are `HostOpensSpace` and `OpenedAdmit`; the variant `open_turns_away` brings the old turn-away back. `TestStatusAdmitsWaitingGuestWhenHostOpensSpace` covers it. The host's pending request is not decided any more, because its provenance needs mode knock.
+- **Archive then end again.** A guest can start an Episode between the worker's first `EndEpisode` and `ArchiveSpace`. An archived Space takes no new guest, so `LifecycleWorker.process` calls `EndEpisode` once more after the archive (request key `end-after-archive`) and only then marks the lifecycle archived. The Postgres replay `TestArchiveLeavesNoActiveEpisode` covers it. The model step is `LifecycleEndAfterArchive`; the variant `archive_without_second_end` drops it.
+- **Open admits the waiting.** When the host changes a knock Space to open, `pendingGuestArrivalValid` accepts open mode and `ArrivalStatus` calls `admitPendingArrival`, the same grant and admit that `Arrive` does for an open Space. The model steps are `HostOpensSpace` and `OpenedAdmit`; the variant `open_turns_away` brings the old turn-away back. The host's pending request is not decided any more, because its provenance needs mode knock.
 
 `tools/formal/public-invite-access/findings` lists rules that break on the real code and is empty now. `tools/formal/public-invite-access/run.sh` checks every listed rule still breaks, so a new finding goes there until it is fixed.
 
@@ -86,11 +86,11 @@ Real code breaks, shown once: each variant in `breaks` mirrors a one-line edit o
 
 ## Read a failure
 
-Read every TLC result with the `/statechart` skill, and give it `tools/formal/public-invite-access/PublicInviteAccess.view.mjs` as the view so that states and steps use the words of a guest and a host. The model is over the chart budget of 500 states, so `/statechart` draws a chart only for a rule that breaks. To see the finding, copy the cfg, set `MaxGen = 1` and add `ArchiveLeavesNoActiveEpisode` to its `INVARIANTS`.
+Read every TLC result through `tools/formal/public-invite-access/PublicInviteAccess.view.mjs` as the view so that states and steps use the words of a guest and a host. The model is over the chart budget of 500 states, so draw a chart only for a rule that breaks. To see the finding, copy the cfg, set `MaxGen = 1` and add `ArchiveLeavesNoActiveEpisode` to its `INVARIANTS`.
 
 **An anchor fails.** Someone changed code that a model action mirrors. Read the diff against that action. If the guard only moved or was reformatted with the same meaning, update the fragment in `anchors`. If the meaning changed, change the action in `PublicInviteAccess.tla` to match the new code, then run again. Never edit a fragment just to make it match without reading the code.
 
-**A rule breaks on `Break = "none"`.** Tell the path as `/statechart` gives it, then replay it against the real code before you call it a bug. Each step maps to one transaction or call, so a replay is a Postgres-backed Go test that drives those calls in that order, like the one for the finding. If the replay shows the bug, report it with the path in Chalk's words and leave the rule as it is. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the step.
+**A rule breaks on `Break = "none"`.** Tell the path the view gives, then replay it against the real code before you call it a bug. Each step maps to one transaction or call, so a replay is a Postgres-backed Go test that drives those calls in that order, like the one for the finding. If the replay shows the bug, report it with the path in Chalk's words and leave the rule as it is. If the replay does not show it, the model is wrong: find the step whose guard differs from the code and fix the step.
 
 **A broken variant no longer breaks its rule.** The model drifted so that the guard that variant removes no longer matters. Usually an action lost a condition it should have. Compare the action with its code and with the `breaks` line before you change anything. Do not delete the variant.
 
@@ -109,7 +109,7 @@ Never weaken a rule or drop a variant to make the check pass. A rule that fails 
 ## What the model leaves out
 
 - One guest, one invite, one Space. Several guests, the Episode capacity limit and the per-tenant live Episode limit are not modeled.
-- Admission modes are fixed for a run. Changing a Space's admission policy while guests wait is not modeled, and the legacy knock path (`KnockArrivalID`, `decideLegacyAdmissionRequest`) is left out.
+- Admission modes are fixed for a run. Changing a Space's admission policy while guests wait is not modeled, and the legacy knock decision path (`decideLegacyAdmissionRequest`) is left out.
 - Sync is a few steps (apply a decision, end an Episode, finish a leave, expire a request). Its own ordering is covered by `tools/formal/sync-entry-leave`, and its seats, entries and generations are not modeled here.
 - Time is a few events: the arrival and the request expire, the lifecycle worker runs. The worker's claim lease, its retries and its deadline are left out. The guest's identity (guest credential, account, media proof) and the provider binding are not modeled.
 - Each model action is one transaction, as the code orders them. A crash between two of a guest's own calls is covered only where the model keeps them as two steps (a collection's read and commit, a Leave's revoke and finish, a refresh's read and issue).

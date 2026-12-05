@@ -2,14 +2,15 @@
   "name": "@q9labsai/recording-presentation",
   "version": "0.1.2",
   "description": "Deterministic shared-only recording presentation contracts and projection.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/Q9Labs/chalk.git",
     "directory": "packages/recording-presentation"
   },
   "files": [
-    "dist"
+    "dist",
+    "NOTICE"
   ],
   "type": "module",
   "sideEffects": false,

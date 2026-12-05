@@ -33,11 +33,13 @@ type PropertiesType<Schema extends { readonly properties: Readonly<Record<string
   { readonly [Key in keyof Schema["properties"] as Key extends RequiredKeys<Schema> ? Key : never]-?: SchemaType<Schema["properties"][Key]> } &
   { readonly [Key in keyof Schema["properties"] as Key extends RequiredKeys<Schema> ? never : Key]?: SchemaType<Schema["properties"][Key]> } & JsonObject;
 type TypeName<Value> = Value extends "string" ? string : Value extends "number" | "integer" ? number : Value extends "boolean" ? boolean : Value extends "null" ? null : Value extends "array" ? readonly unknown[] : Value extends "object" ? JsonObject : unknown;
+// A string enum also admits values added after this SDK version; (string & {}) keeps completion for the known ones.
+type OpenEnum<Value> = [Exclude<Value, string | null>] extends [never] ? Value | (string & {}) : Value;
 type TypeNames<Values> = Values extends readonly (infer Value)[] ? TypeName<Value> : TypeName<Values>;
 type SchemaBase<Schema> =
   Schema extends { readonly $ref: infer Ref extends string } ? ResolveRef<Ref> :
   Schema extends { readonly const: infer Value } ? Value :
-  Schema extends { readonly enum: readonly (infer Value)[] } ? Value :
+  Schema extends { readonly enum: readonly (infer Value)[] } ? OpenEnum<Value> :
   Schema extends { readonly properties: Readonly<Record<string, unknown>> } ? PropertiesType<Schema> :
   Schema extends { readonly type: "array"; readonly items: infer Item } ? readonly SchemaType<Item>[] :
   Schema extends { readonly type: infer Type } ? TypeNames<Type> : unknown;

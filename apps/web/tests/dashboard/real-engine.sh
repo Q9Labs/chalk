@@ -146,6 +146,8 @@ export SFU_TLS_CERT_FILE="$certificate_dir/server.pem"
 export SFU_TLS_KEY_FILE="$certificate_dir/server.key"
 export SFU_CLIENT_CA_FILE="$certificate_dir/ca.pem"
 export SFU_CLIENT_IDENTITY=spiffe://chalk.local/api
+# The dashboard fixture proves product behavior on a shared CI host, not the SFU host guard.
+export SFU_GUARD_MAX_STEAL_PERCENT=100 SFU_GUARD_MAX_BUSY_PERCENT=100 SFU_GUARD_MAX_SCHEDULER_LATENCY=5s
 export CHALK_SFU_ENABLED=true
 export CHALK_SFU_APPLICATION_ID=dashboard-proof
 export CHALK_SFU_NODES="dashboard=https://${SFU_CONTROL_ADDR}"

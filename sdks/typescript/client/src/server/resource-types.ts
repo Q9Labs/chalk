@@ -45,6 +45,7 @@ export type WebhookEndpointWithSecret = ServerSchemas["WebhookEndpointWithSecret
 export type WebhookEndpointList = ServerSchemas["WebhookEndpointList"];
 export type RotateWebhookSecretResponse = ServerSchemas["RotateWebhookSecretResponse"];
 export type WebhookDeliveryList = ServerSchemas["WebhookDeliveryList"];
+export type WebhookDeliveryDetail = ServerSchemas["WebhookDeliveryDetail"];
 export type WebhookDeliveryCreated = ServerSchemas["WebhookDeliveryCreated"];
 type CreateWebhookRequest = ServerSchemas["CreateWebhookEndpointRequest"];
 type UpdateWebhookRequest = ServerSchemas["UpdateWebhookEndpointRequest"];
@@ -96,6 +97,8 @@ export type ServerResourceMethods = {
     rotateSecret(endpointId: string, input: RotateWebhookSecretInput, options?: ChalkIdempotencyOptions): Promise<RotateWebhookSecretResponse>;
     delete(endpointId: string, revision: number, options?: ChalkIdempotencyOptions): Promise<void>;
     listDeliveries(endpointId: string, input?: ListWebhookDeliveriesInput): Promise<WebhookDeliveryList>;
+    getDelivery(endpointId: string, deliveryId: string): Promise<WebhookDeliveryDetail>;
     redeliver(endpointId: string, deliveryId: string, options?: ChalkIdempotencyOptions): Promise<WebhookDeliveryCreated>;
+    test(endpointId: string, options?: ChalkIdempotencyOptions): Promise<WebhookDeliveryCreated>;
   };
 };

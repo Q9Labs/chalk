@@ -342,6 +342,13 @@ export const webhookEventSchemaV1 = {
         windowed: {
           type: "boolean",
         },
+        step_away_reason: {
+          type: ["string", "null"],
+          enum: ["reading", "notes", "break", null],
+        },
+        other_tabs_allowed: {
+          type: "boolean",
+        },
         since: {
           $ref: "#/$defs/timestamp",
         },
@@ -370,7 +377,8 @@ export const webhookEventSchemaV1 = {
           minItems: 1,
           uniqueItems: true,
           items: {
-            enum: ["admission_policy", "default_episode_duration_seconds", "linger_window_seconds", "maximum_episode_duration_seconds", "media_plane", "metadata", "name", "recurring_policy", "slug", "transcript_language"],
+            type: "string",
+            enum: ["admission_policy", "default_episode_duration_seconds", "linger_window_seconds", "maximum_episode_duration_seconds", "media_plane", "metadata", "name", "recording_policy", "recurring_policy", "slug", "transcript_language", "transcription_policy"],
           },
         },
       },
@@ -974,13 +982,15 @@ type PropertiesType<Schema extends { readonly properties: Readonly<Record<string
   readonly [Key in keyof Schema["properties"] as Key extends RequiredKeys<Schema> ? never : Key]?: SchemaType<Schema["properties"][Key]>;
 } & JsonObject;
 type TypeName<Value> = Value extends "string" ? string : Value extends "number" | "integer" ? number : Value extends "boolean" ? boolean : Value extends "null" ? null : Value extends "array" ? readonly unknown[] : Value extends "object" ? JsonObject : unknown;
+// A string enum also admits values added after this SDK version; (string & {}) keeps completion for the known ones.
+type OpenEnum<Value> = [Exclude<Value, string | null>] extends [never] ? Value | (string & {}) : Value;
 type TypeNames<Values> = Values extends readonly (infer Value)[] ? TypeName<Value> : TypeName<Values>;
 type SchemaBase<Schema> = Schema extends { readonly $ref: infer Ref extends string }
   ? ResolveRef<Ref>
   : Schema extends { readonly const: infer Value }
     ? Value
     : Schema extends { readonly enum: readonly (infer Value)[] }
-      ? Value
+      ? OpenEnum<Value>
       : Schema extends { readonly properties: Readonly<Record<string, unknown>> }
         ? PropertiesType<Schema>
         : Schema extends { readonly type: "array"; readonly items: infer Item }

@@ -42,7 +42,11 @@ const processor = createWebhookProcessor({
 });
 ```
 
-Keep every `whsec_` value in server-side secret storage. During rotation, return both the current and previous secret from `secrets`; Chalk signs with both for the 24-hour overlap. Remove the previous value after its expiry. Recording and Transcript lifecycle Events are subscribable: `started`, `completed`, and `failed`. `recording.completed` is emitted when the verified Export MP4 is ready, not when Capture stops. Its `tenant_id` and `data.object.id` identify the Recording for the download-URL operation. `transcript.completed` means its document is ready. Request an Export from an available Recording source when you need an MP4.
+Keep every `whsec_` value in server-side secret storage. During rotation, return both the current and previous secret from `secrets`; Chalk signs with both for the 24-hour overlap. Remove the previous value after its expiry. `space.updated.data.changed_fields` is an open set of field names. Ignore names a receiver does not know. Current producers emit only the names receiver SDKs have historically accepted; `focus`, `recording_policy`, and `transcription_policy` remain withheld until tolerant receivers have been installed long enough.
+
+`participant.focus_changed.data.object` includes `step_away_reason` (`"reading"`, `"notes"`, `"break"`, or `null`) and `other_tabs_allowed` in addition to the app report. The Event still follows an app-state report; a step-away or allowance change by itself does not emit one. Use the post-call Focus report when you need the complete step-away and allowance history.
+
+Recording and Transcript lifecycle Events are subscribable: `started`, `completed`, and `failed`. `recording.completed` is emitted when the verified Export MP4 is ready, not when Capture stops. Its `tenant_id` and `data.object.id` identify the Recording for the download-URL operation. `transcript.completed` means its document is ready. Request an Export from an available Recording source when you need an MP4.
 
 ## Pass raw request bytes
 

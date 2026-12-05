@@ -14,8 +14,8 @@ Make the files again with the `/statechart` skill from this folder, then render 
 
 `StartClass.broken.cfg` runs the old code, and TLC reports both rules broken there.
 
-- **The person who starts a call can end it for everyone.** The public path joins the starter as `owner` (`PublicRoleOwner` in `apps/api/internal/publicinvites/service.go`, `CreatePublicSpace`). Only `owner` has `endEpisode` (`apps/api/db/queries/spaces.sql`), so End call shows for the starter. Before the fix the starter joined as `collaborator` and a Start call call ended only by its time limit.
-- **One press of Start call, retried after a failure or pressed twice, still means one call.** The web keeps one request key per Start call until the call is created (`createPublicSpace` in `apps/web/src/lib/chalk-access.ts`), and the API makes one Space for one key. Before the fix every press made a new key and so a new Space. The model covers the retry after a lost answer. A double press while the first request runs sends the same key too, and `apps/web/src/lib/start-call-idempotency.test.ts` checks that.
+- **The person who starts a call can end it for everyone.** The public path joins the starter as `owner` (`PublicRoleOwner` in `apps/api/internal/publicinvites/starter_role.go`, `CreatePublicSpace` in `apps/api/internal/publicinvites/create_space.go`). Only `owner` has `endEpisode` (`apps/api/db/queries/spaces.sql`), so End call shows for the starter. Before the fix the starter joined as `collaborator` and a Start call call ended only by its time limit.
+- **One press of Start call, retried after a failure or pressed twice, still means one call.** The web keeps one request key per Start call until the call is created (`createPublicSpaceSession` in `apps/web/src/lib/chalk-access.ts`), and the API makes one Space for one key. Before the fix every press made a new key and so a new Space. The model covers the retry after a lost answer. A double press while the first request runs sends the same key too, and `apps/web/src/lib/start-call-idempotency.test.ts` checks that.
 
 ## What the chart hides and leaves out
 

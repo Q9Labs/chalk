@@ -114,7 +114,7 @@ Telemetry has its own credential, so a loss no longer follows the 5-minute media
 
 ## Known gaps
 
-- **Axiom can lag or refuse delivery.** Pending payloads stay in Postgres and the relay logs `telemetry.relay_retry`. Set up the existing Axiom log dataset and ingest grant before enabling delivery. The shared outbox holds up to 64 MiB of payload and per-row allowance. After that, new V2 payloads get a retryable response without an ACK. Acknowledged evidence does not expire from the outbox.
+- **Axiom can lag or refuse delivery.** Pending payloads stay in Postgres and the relay logs `telemetry.relay_retry`. Set up the existing Axiom log dataset and ingest grant before enabling delivery. The shared outbox holds up to 16 MiB of payload and per-row allowance. After that, new V2 payloads get a retryable response without an ACK. Acknowledged evidence does not expire from the outbox.
 - **Ad blockers.** The path ends in `/telemetry`, which common filter lists match. A neutral alias such as `/v1/tenants/{tenant_id}/client-events` is the proposed fix, but routing stays as it is until a browser test in slice 1 shows real blocking.
 - **React Native has no journal**, so every app kill leaves an unknown tail.
 - **The back-forward cache.** A page restored after `pagehide` clears its closing mark on its next record; the model doesn't cover the restore.

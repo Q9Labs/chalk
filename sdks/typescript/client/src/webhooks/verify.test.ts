@@ -55,6 +55,31 @@ describe("verifyWebhook", () => {
     }
   });
 
+  it("accepts a pre-upgrade participant.focus_changed object", async () => {
+    const secret = vectors.secrets[0]!.value;
+    const fixture = fixtures.fixtures.find((candidate) => candidate.event === "participant.focus_changed");
+    expect(fixture).toBeDefined();
+    const body = JSON.parse(fixture!.body_utf8) as Record<string, unknown>;
+    const object = (body.data as { object: Record<string, unknown> }).object;
+    delete object.step_away_reason;
+    delete object.other_tabs_allowed;
+    const rawBody = encoder.encode(JSON.stringify(body));
+    const signed = await signTestOnlyWebhook({ rawBody, webhookId: String(body.id), timestamp: Number(vectors.webhook_timestamp), secrets: [secret] });
+    await expect(verifyWebhook({ rawBody, headers: signed, secrets: [secret], now })).resolves.toMatchObject({ event: "participant.focus_changed" });
+  });
+
+  it("accepts a space.updated field name added after this SDK version", async () => {
+    const secret = vectors.secrets[0]!.value;
+    const fixture = fixtures.fixtures.find((candidate) => candidate.event === "space.updated");
+    expect(fixture).toBeDefined();
+    const body = JSON.parse(fixture!.body_utf8) as Record<string, unknown>;
+    const data = body.data as { changed_fields: string[] };
+    data.changed_fields = ["name", "recording_policy"];
+    const rawBody = encoder.encode(JSON.stringify(body));
+    const signed = await signTestOnlyWebhook({ rawBody, webhookId: String(body.id), timestamp: Number(vectors.webhook_timestamp), secrets: [secret] });
+    await expect(verifyWebhook({ rawBody, headers: signed, secrets: [secret], now })).resolves.toMatchObject({ event: "space.updated" });
+  });
+
   it("verifies the official Unicode fixture with either rotation secret", async () => {
     for (const secret of vectors.secrets) {
       const event = await verifyWebhook({

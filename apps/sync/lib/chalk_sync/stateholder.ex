@@ -122,6 +122,24 @@ defmodule ChalkSync.Stateholder do
 
   def participant_devices(%EpisodeKey{} = episode), do: impl().participant_devices(episode)
 
+  @doc "The current Focus facts for one participant, or their empty value when they cannot be read."
+  @spec focus_facts(EpisodeKey.t(), String.t()) :: map()
+  def focus_facts(%EpisodeKey{} = episode, participant_id) when is_binary(participant_id) do
+    empty = %{step_away_reason: nil, other_tabs_allowed: false}
+
+    case participant_devices(episode) do
+      {:ok, seats} ->
+        seat = Enum.find(seats, &(&1.participant_id == participant_id))
+
+        if seat,
+          do: %{step_away_reason: seat.step_away_reason, other_tabs_allowed: seat.focus_allowed},
+          else: empty
+
+      {:retryable, _reason} ->
+        empty
+    end
+  end
+
   def acquire_screen_lease(%EpisodeKey{} = episode, participant_id, generation, options),
     do: impl().acquire_screen_lease(episode, participant_id, generation, options)
 
