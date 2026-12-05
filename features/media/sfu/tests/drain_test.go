@@ -79,3 +79,18 @@ func TestDrainRequiresTheMatchingIncarnationWhenSpecified(t *testing.T) {
 	}
 	setDrain(protocol.RouteUndrainFenced, ready.NodeIncarnation, http.StatusOK)
 }
+
+// A node whose logs stay in its journal looks healthy to every probe. Readiness says whether its
+// trail leaves it, so the API can name the node in the store; before the node sets it, it is absent.
+func TestReadinessSaysWhetherTheNodesLogsLeaveIt(t *testing.T) {
+	svc := startService(t, newAuthority(t, "chalk test CA"))
+	if _, ready := svc.ready(t); ready.LogsExport != nil {
+		t.Fatalf("logsExport = %v before the node reported it, want absent", *ready.LogsExport)
+	}
+	for _, on := range []bool{false, true} {
+		svc.server.ReportLogsExport(on)
+		if _, ready := svc.ready(t); ready.LogsExport == nil || *ready.LogsExport != on {
+			t.Fatalf("logsExport = %v, want %v", ready.LogsExport, on)
+		}
+	}
+}

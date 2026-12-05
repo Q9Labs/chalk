@@ -49,6 +49,8 @@ func TestTelemetryWithoutHeadersOrEndpointIsRefused(t *testing.T) {
 		"endpoint without headers": {Endpoint: "https://api.axiom.co"},
 		"plain http":               {Endpoint: "http://api.axiom.co", LogsHeaders: "a=b"},
 		"shell metacharacter":      {Endpoint: "https://api.axiom.co/|x", LogsHeaders: "a=b"},
+		"endpoint with a path":     {Endpoint: "https://api.axiom.co/v1/logs", LogsHeaders: "a=b"},
+		"endpoint with a query":    {Endpoint: "https://api.axiom.co/?a=b", LogsHeaders: "a=b"},
 		"multiline headers":        {Endpoint: "https://api.axiom.co", LogsHeaders: "a=b\nc=d"},
 	} {
 		fake := newFakeDigitalOcean(t, routes(nil, nil))
@@ -63,9 +65,10 @@ func TestTelemetryWithoutHeadersOrEndpointIsRefused(t *testing.T) {
 }
 
 // Podman refuses a file on stdin for "secret create -" and cannot start in a directory the node user may not enter. Both failed on a
-// real window node (27 Nov), so the script keeps the pipe and the cd that deploy gives it.
+// real window node (27 Nov), so the script keeps the pipe and the cd that deploy gives it. The stubbed podman in
+// sfu_window_telemetry_script_test.go refuses both too.
 func TestTelemetryScriptFeedsPodmanThroughAPipeFromTheNodeHome(t *testing.T) {
-	for _, want := range []string{"cd /home/chalk-sfu\n", "cat \"$dir/$file-headers\" | as_sfu podman secret create \"$secret\" -"} {
+	for _, want := range []string{"cd \"$root/home/chalk-sfu\"\n", "cat \"$dir/$file-headers\" | as_sfu podman secret create \"$secret\" -"} {
 		if !strings.Contains(sfuWindowTelemetryScript, want) {
 			t.Errorf("script lacks %q", want)
 		}

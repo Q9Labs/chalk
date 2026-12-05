@@ -187,6 +187,9 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 	}
 	policy.MonthlyNodeTime = time.Duration(hours) * time.Hour
 
+	telemetry, state := digitalocean.NewSFUWindowTelemetry(os.Getenv("CHALK_RECORDER_OTLP_ENDPOINT"),
+		os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS"), os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS"))
+	logWindowTelemetry(slog.Default(), state)
 	do, err := digitalocean.NewSFUWindow(digitalocean.SFUWindowConfig{
 		Token:       os.Getenv("CHALK_SFU_WINDOW_PROVIDER_TOKEN"),
 		OwnerTag:    "chalk-sfu-window-" + env,
@@ -195,11 +198,7 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 		SnapshotID:  snapshot,
 		Region:      os.Getenv("CHALK_SFU_WINDOW_REGION"),
 		VPCUUID:     os.Getenv("CHALK_SFU_WINDOW_VPC_UUID"),
-		Telemetry: digitalocean.SFUWindowTelemetry{
-			Endpoint:       strings.TrimSpace(os.Getenv("CHALK_RECORDER_OTLP_ENDPOINT")),
-			MetricsHeaders: strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS")),
-			LogsHeaders:    strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS")),
-		},
+		Telemetry:   telemetry,
 	})
 	if err != nil {
 		return provider, control, policy, fmt.Errorf("configure SFU window provider: %w", err)
@@ -213,6 +212,21 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 		RequestTimeout: 4 * time.Second,
 	}, os.Getenv("CHALK_SFU_WINDOW_REVISION"))
 	return windowProvider{do}, control, policy, err
+}
+
+// logWindowTelemetry says once, at start, whether the window nodes this controller creates export their logs
+// and metrics. Every new Episode goes to the emptiest node, which is a fresh window node while a window is open,
+// so window nodes without log export leave every call of the window without SFU rows. The line names no value.
+func logWindowTelemetry(logger *slog.Logger, state digitalocean.SFUWindowTelemetryState) {
+	level := slog.LevelInfo
+	if !state.Logs {
+		level = slog.LevelWarn
+	}
+	attrs := []any{"event", "sfu_window.telemetry", "logs_export", state.Logs, "metrics_export", state.Metrics}
+	if state.Reason != "" {
+		attrs = append(attrs, "reason", state.Reason)
+	}
+	logger.Log(context.Background(), level, "SFU window node telemetry", attrs...)
 }
 
 type windowProvider struct{ *digitalocean.SFUWindow }
