@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"mime"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
@@ -160,11 +159,10 @@ func (s Service) Download(
 	if err != nil {
 		return Download{}, err
 	}
-	input := objectstorage.CreateDownloadURLInput{Key: attachment.ObjectKey, ExpiresIn: downloadLifetime}
-	if !previewable(attachment.MIMEType) {
-		input.ContentDisposition = mime.FormatMediaType("attachment", map[string]string{"filename": attachment.FileName})
-	}
-	signed, err := s.objects.CreateDownloadURL(ctx, input)
+	signed, err := s.objects.CreateDownloadURL(ctx, objectstorage.CreateDownloadURLInput{
+		Key: attachment.ObjectKey, ExpiresIn: downloadLifetime,
+		ContentDisposition: DownloadDisposition(attachment.MIMEType, attachment.FileName),
+	})
 	if err != nil {
 		return Download{}, fmt.Errorf("create chat attachment download url: %w", err)
 	}

@@ -2,8 +2,13 @@ export { getAccessRefreshState, type AccessRefreshRequest, type AccessRefreshSta
 export { createChalkServerClient } from "./client.js";
 export { ChalkAPIError, ChalkServerOnlyError, isChalkAccessGrantError, type ChalkAccessGrantErrorCode } from "./errors.js";
 export type {
+  ChatAttachmentDownloadURL,
+  CreateChatAttachmentDownloadURLInput,
   CreateTranscriptDownloadURLInput,
   CreateWebhookEndpointInput,
+  EpisodeChatMessage,
+  EpisodeChatMessageList,
+  ListEpisodeChatMessagesInput,
   ListTranscriptsInput,
   ListWebhookDeliveriesInput,
   ListWebhookEndpointsInput,

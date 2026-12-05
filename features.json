@@ -258,12 +258,17 @@
     },
     {
       "name": "chat",
-      "summary": "Stores the Space chat stream and its attached files.",
+      "summary": "Stores the Space chat stream and its attached files, and lets a Tenant's server read an Episode's chat.",
       "paths": [
         "apps/api/internal/adapters/postgres/chat_attachments.go",
+        "apps/api/internal/adapters/postgres/episode_chat.go",
+        "apps/api/internal/adapters/postgres/episode_chat_integration_test.go",
         "apps/api/internal/adapters/postgres/sqlc/chat_attachments.sql.go",
+        "apps/api/internal/adapters/postgres/sqlc/episode_chat.sql.go",
         "apps/api/internal/chatattachments",
+        "apps/api/internal/episodechat",
         "apps/api/internal/httpapi/chat_attachments.go",
+        "apps/api/internal/httpapi/episode_chat.go",
         "apps/sync/lib/chalk_sync/chat",
         "apps/sync/lib/chalk_sync/chat.ex",
         "apps/sync/lib/chalk_sync/reactions.ex",

@@ -70,6 +70,11 @@ export function createChalkServerClient(options: ChalkServerClientOptions): Chal
       setDeadline: (spaceId, episodeId, input, idempotency) => post<EpisodeDeadline>(`${episodePath(spaceId, episodeId)}/deadline`, 202, idempotency, { deadline_at: input.deadlineAt } satisfies ServerSchemas["SetEpisodeDeadlineRequest"]),
       talkTime: (spaceId, episodeId) => send<EpisodeTalkTime>("GET", `${episodePath(spaceId, episodeId)}/talk-time`, 200),
     },
+    chat: {
+      listMessages: (spaceId, episodeId, input) => send("GET", `${episodePath(spaceId, episodeId)}/chat/messages${query({ cursor: input?.cursor, page_size: input?.pageSize })}`, 200),
+      createAttachmentDownloadURL: (spaceId, episodeId, attachmentId, input) =>
+        send("POST", `${episodePath(spaceId, episodeId)}/chat/attachments/${segment(attachmentId)}/download-url`, 200, { expires_in_seconds: input.expiresInSeconds } satisfies ServerSchemas["CreateChatAttachmentDownloadURLRequest"]),
+    },
     scheduledEpisodes: {
       put: (spaceId, id, input) =>
         send("PUT", scheduledEpisodePath(spaceId, id), 200, {

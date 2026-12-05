@@ -515,6 +515,16 @@ func (g *generator) fieldSchema(schemaName string, fieldName string, field refle
 			}}
 		}
 	}
+	if schemaName == "EpisodeChatMessageList" {
+		switch fieldName {
+		case "external_id":
+			return map[string]any{"type": "string"}
+		case "identity_kind":
+			return map[string]any{"type": "string", "enum": []string{"user", "agent", "guest"}}
+		case "participant_ids":
+			return map[string]any{"type": "array", "items": schemaReference("ParticipantId")}
+		}
+	}
 	if schemaName == "Recording" && fieldName == "source" {
 		return schemaReference("RecordingSource")
 	}

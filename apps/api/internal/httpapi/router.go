@@ -101,6 +101,7 @@ type Options struct {
 	Spaces           SpaceService
 	Episodes         EpisodeLifecycleService
 	EpisodeTalkTime  EpisodeTalkTimeService
+	EpisodeChat      EpisodeChatService
 	ParticipantJoins ParticipantJoinService
 	SyncTokens       SyncTokenIssuer
 	SyncTokenRefresh SyncTokenRefreshIssuer

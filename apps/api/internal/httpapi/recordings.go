@@ -19,6 +19,15 @@ import (
 
 const maximumArtifactDownloadURLLifetime = 5 * time.Minute
 
+// artifactDownloadURLLifetime checks the lifetime a caller asks for. Recording, Transcript and chat file download URLs
+// all use it, so one limit holds for every file a Tenant's server can fetch.
+func artifactDownloadURLLifetime(seconds int) (time.Duration, error) {
+	if seconds <= 0 || seconds > int(maximumArtifactDownloadURLLifetime/time.Second) {
+		return 0, apiErrorInvalidURLExpiration
+	}
+	return time.Duration(seconds) * time.Second, nil
+}
+
 var (
 	readRecordingsPermission = authorization.TenantPermission{
 		Scope:       authentication.ScopeRecordingsRead,
@@ -219,8 +228,9 @@ func getRecordingEndpoint(service RecordingService, artifacts RecordingExportSer
 
 func createRecordingDownloadURLEndpoint(service RecordingService, exports RecordingExportService, downloads RecordingDownloadService, authorizer TenantAuthorizer) Endpoint[createRecordingDownloadURLEndpointRequest, recordingDownloadURLResponse] {
 	return Post("/v1/tenants/{tenant_id}/recordings/{recording_id}/download-url", "createRecordingDownloadURL", decodeCreateRecordingDownloadURLRequest, func(ctx context.Context, request createRecordingDownloadURLEndpointRequest) (recordingDownloadURLResponse, error) {
-		if request.Body.ExpiresInSeconds <= 0 || request.Body.ExpiresInSeconds > int(maximumArtifactDownloadURLLifetime/time.Second) {
-			return recordingDownloadURLResponse{}, apiErrorInvalidURLExpiration
+		expiresIn, err := artifactDownloadURLLifetime(request.Body.ExpiresInSeconds)
+		if err != nil {
+			return recordingDownloadURLResponse{}, err
 		}
 
 		recording, err := service.Get(ctx, request.TenantID, request.RecordingID)
@@ -244,7 +254,6 @@ func createRecordingDownloadURLEndpoint(service RecordingService, exports Record
 			return recordingDownloadURLResponse{}, apiErrorInvalidStorageKey
 		}
 
-		expiresIn := time.Duration(request.Body.ExpiresInSeconds) * time.Second
 		input := objectstorage.CreateDownloadURLInput{Key: *recording.StorageKey, ExpiresIn: expiresIn}
 		if request.Body.Download {
 			input.ContentDisposition = mime.FormatMediaType("attachment", map[string]string{"filename": "recording-" + recording.ID.String() + ".mp4"})
