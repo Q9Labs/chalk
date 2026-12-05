@@ -123,8 +123,8 @@ func (r SpaceRepository) updateSpaceWithWebhook(ctx context.Context, tenantID, s
 	if input.MaximumEpisodeDurationSeconds.Set && input.MaximumEpisodeDurationSeconds.Value != nil {
 		effectiveMaximum = *input.MaximumEpisodeDurationSeconds.Value
 	}
-	if effectiveDefault > effectiveMaximum {
-		return spaces.Space{}, spaces.ErrInvalidEpisodeCeiling
+	if err := spaces.ValidateEpisodeDurations(effectiveDefault, effectiveMaximum); err != nil {
+		return spaces.Space{}, err
 	}
 	changed := spaceChangedFields(before, input)
 	if len(changed) == 0 && !spaceSettingsChanged(before, input) {
