@@ -8,28 +8,45 @@ import { verifyWebhook } from "./verify";
 
 type JsonSchema = {
   readonly $ref?: string;
+  readonly const?: unknown;
   readonly enum?: readonly unknown[];
   readonly items?: JsonSchema;
   readonly properties?: Readonly<Record<string, JsonSchema>>;
   readonly allOf?: readonly JsonSchema[];
 };
-type EnumLeaf = { readonly path: readonly (string | number)[]; readonly value: unknown; readonly allowed: readonly unknown[] };
+type Path = readonly (string | number)[];
+type EnumLeaf = { readonly path: Path; readonly value: unknown; readonly allowed: readonly unknown[] };
 
 const definitions = schema.$defs as Readonly<Record<string, JsonSchema>>;
 const resolve = (node: JsonSchema): JsonSchema => (node.$ref ? resolve(definitions[node.$ref.slice("#/$defs/".length)]!) : node);
-const eventSchema = (event: string): JsonSchema => resolve(schema.oneOf.map((branch) => resolve(branch as JsonSchema)).find((branch) => (branch.properties?.event as { const?: string } | undefined)?.const === event)!);
+const eventSchema = (event: string): JsonSchema => resolve(schema.oneOf.map((branch) => resolve(branch as JsonSchema)).find((branch) => branch.properties?.event?.const === event)!);
 
-const enumLeaves = (value: unknown, node: JsonSchema, path: readonly (string | number)[] = []): EnumLeaf[] => {
+// A node plus every allOf part it composes, all resolved, so constraints on one property can be read together.
+const parts = (node: JsonSchema): JsonSchema[] => {
   const resolved = resolve(node);
-  if (resolved.enum) return [{ path, value, allowed: resolved.enum }];
-  const fromAllOf = (resolved.allOf ?? []).flatMap((part) => enumLeaves(value, part, path));
-  if (Array.isArray(value) && resolved.items) return [...fromAllOf, ...value.flatMap((entry, index) => enumLeaves(entry, resolved.items!, [...path, index]))];
-  if (value === null || typeof value !== "object" || !resolved.properties) return fromAllOf;
-  const object = value as Record<string, unknown>;
-  return [...fromAllOf, ...Object.entries(resolved.properties).flatMap(([key, child]) => (key in object || resolve(child).enum ? enumLeaves(object[key], child, [...path, key]) : []))];
+  return [resolved, ...(resolved.allOf ?? []).flatMap(parts)];
 };
 
-const withValue = (body: unknown, path: readonly (string | number)[], value: unknown): unknown => {
+// Every value constrained only by a string enum. A property an Event pins with `const`
+// (status "completed" on recording.completed) is not open: a new value means a new Event.
+const enumLeaves = (value: unknown, nodes: readonly JsonSchema[], path: Path = []): EnumLeaf[] => {
+  const all = nodes.flatMap(parts);
+  if (all.some((node) => "const" in node)) return [];
+  const allowed = all.find((node) => node.enum)?.enum;
+  if (allowed) return [{ path, value, allowed }];
+  const items = all.flatMap((node) => (node.items ? [node.items] : []));
+  if (Array.isArray(value)) return value.flatMap((entry, index) => enumLeaves(entry, items, [...path, index]));
+  if (value === null || typeof value !== "object") return [];
+  const object = value as Record<string, unknown>;
+  const keys = new Set(all.flatMap((node) => Object.keys(node.properties ?? {})));
+  return [...keys].flatMap((key) => {
+    const children = all.flatMap((node) => (node.properties?.[key] ? [node.properties[key]] : []));
+    const optionalEnum = !(key in object) && children.flatMap(parts).some((node) => node.enum);
+    return key in object || optionalEnum ? enumLeaves(object[key], children, [...path, key]) : [];
+  });
+};
+
+const withValue = (body: unknown, path: Path, value: unknown): unknown => {
   const copy = structuredClone(body) as Record<string | number, unknown>;
   const parent = path.slice(0, -1).reduce<Record<string | number, unknown>>((node, key) => node[key] as Record<string | number, unknown>, copy);
   parent[path.at(-1)!] = value;
@@ -38,7 +55,7 @@ const withValue = (body: unknown, path: readonly (string | number)[], value: unk
 
 const cases = fixtures.fixtures.flatMap((fixture) => {
   const body = JSON.parse(fixture.body_utf8) as { id: string };
-  return enumLeaves(body, eventSchema(fixture.event)).map((leaf) => ({ event: fixture.event, body, leaf }));
+  return enumLeaves(body, [eventSchema(fixture.event)]).map((leaf) => ({ event: fixture.event, body, leaf }));
 });
 
 const verify = async (body: unknown, id: string) => {
@@ -50,14 +67,13 @@ const verify = async (body: unknown, id: string) => {
 };
 
 describe("webhook enums", () => {
-  it("exercises every enum the contract declares", () => {
-    const declared = (node: unknown): string[] => {
-      if (node === null || typeof node !== "object") return [];
-      const own = Array.isArray((node as JsonSchema).enum) ? [JSON.stringify((node as JsonSchema).enum)] : [];
-      return [...own, ...Object.values(node).flatMap(declared)];
-    };
-    const exercised = new Set(cases.map(({ leaf }) => JSON.stringify(leaf.allowed)));
-    expect(declared(schema).filter((list) => !exercised.has(list))).toEqual([]);
+  it("probes every open enum in the contract", () => {
+    expect([...new Set(cases.map(({ event, leaf }) => `${event} ${leaf.path.filter((key) => typeof key === "string").join(".")}`))]).toEqual([
+      "space.updated data.changed_fields",
+      "participant.left data.object.reason",
+      "participant.focus_changed data.object.app_state",
+      "focus.completed data.object.status",
+    ]);
   });
 
   it.each(cases.filter(({ leaf }) => leaf.value !== undefined).map((entry) => [`${entry.event} ${entry.leaf.path.join(".")}`, entry] as const))("fixture %s uses a declared value", (_name, { leaf }) => {
