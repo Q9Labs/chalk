@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.4.0
+
+- The server client can list and read Episodes, list live Episodes across Spaces, read attendance, talk time and Focus, and change an Episode deadline with an idempotency key (#1798).
+- `spaces.create` and `spaces.update` cover every public Space setting, including admission and recurrence policies, Focus, media plane, duration limits, linger window, recording and transcription policies, and transcript language. Update sends only supplied fields, explicit `null` values clear nullable settings, and the Space response type exposes the fields the API returns (#1801).
+- Webhook endpoint management can read one delivery with its event and attempts, and can send a test delivery (#1798).
+- Webhook verification treats `space.updated.data.changed_fields` as an open set (#1799), and every string enum as open, so values added after this SDK's release reach receiver code instead of failing verification. Generated types keep completion for the values this version knows (#1806).
+- `participant.focus_changed` can carry `step_away_reason` and `other_tabs_allowed` with the app report. Events stored before those fields shipped still verify (#1800).
+- The package declares Apache-2.0 and ships the Chalk NOTICE file (#1808).
+
 ## 6.3.2
 
 - Screen share asks Chrome to offer "Share this tab instead" during a tab share (`surfaceSwitching: "include"`), so the presenter moves the share to another tab without stopping it. Chrome keeps the same video track and gives the page no event, so the publication and recording continue unchanged. Window and screen shares do not offer it, and the call's own tab stays hidden from the picker.
