@@ -9015,6 +9015,367 @@
         }
       }
     },
+    "/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/attachments/{attachment_id}/download-url": {
+      "post": {
+        "description": "A short-lived signed URL for a file shared in the Episode's chat. A file past its expires_at, or whose stored copy is gone, answers 410 chat.attachment_expired. Requires episodes:read.",
+        "operationId": "createChatAttachmentDownloadURL",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TenantId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "episode_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EpisodeId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/UUID"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChatAttachmentDownloadURLRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatAttachmentDownloadURL"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-chalk-error-codes": ["chat.invalid_attachment", "episode.invalid_id", "request.invalid", "space.invalid_id", "tenant.invalid_id", "url.invalid_expiration"]
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized",
+            "x-chalk-error-codes": ["access.unauthenticated"]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-chalk-error-codes": ["access.forbidden"]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-chalk-error-codes": ["chat.attachment_not_found", "episode.not_found"]
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gone",
+            "x-chalk-error-codes": ["chat.attachment_expired"]
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large",
+            "x-chalk-error-codes": ["request.payload_too_large"]
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "x-chalk-error-codes": ["request.rate_limited"]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-chalk-error-codes": ["service.internal_error"]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-chalk-error-codes": ["chat.storage_unavailable", "service.unavailable"]
+          }
+        },
+        "security": [
+          {
+            "sessionOrBearer": []
+          }
+        ],
+        "summary": "Create chat attachment download u r l",
+        "x-chalk-max-body-bytes": 1048576,
+        "x-chalk-rate-limit": {
+          "limit": 60,
+          "name": "v1.authenticated.write",
+          "window_seconds": 60
+        }
+      }
+    },
+    "/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/messages": {
+      "get": {
+        "description": "Every chat message of a live or ended Episode, oldest first by sequence, with its sender, text, attached files and reactions. Chalk deletes an Episode's chat seven days after it ends, so copy it before then; each file's expires_at says when it stops being downloadable. Requires episodes:read.",
+        "operationId": "listEpisodeChatMessages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TenantId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SpaceId"
+            }
+          },
+          {
+            "in": "path",
+            "name": "episode_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/EpisodeId"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeChatMessageList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request",
+            "x-chalk-error-codes": ["episode.invalid_id", "pagination.invalid_cursor", "pagination.invalid_page_size", "space.invalid_id", "tenant.invalid_id"]
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized",
+            "x-chalk-error-codes": ["access.unauthenticated"]
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "x-chalk-error-codes": ["access.forbidden"]
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found",
+            "x-chalk-error-codes": ["episode.not_found"]
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Limit": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-RateLimit-Remaining": {
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "x-chalk-error-codes": ["request.rate_limited"]
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "x-chalk-error-codes": ["service.internal_error"]
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "x-chalk-error-codes": ["service.unavailable"]
+          }
+        },
+        "security": [
+          {
+            "sessionOrBearer": []
+          }
+        ],
+        "summary": "List episode chat messages",
+        "x-chalk-rate-limit": {
+          "limit": 300,
+          "name": "v1.authenticated.read",
+          "window_seconds": 60
+        }
+      }
+    },
     "/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/deadline": {
       "post": {
         "operationId": "setEpisodeDeadline",
@@ -17214,6 +17575,34 @@
         "required": ["downloadUrl", "expiresAt"],
         "type": "object"
       },
+      "ChatAttachmentDownloadURL": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "$ref": "#/components/schemas/DateTimeString"
+          },
+          "method": {
+            "type": "string"
+          },
+          "signed_at": {
+            "$ref": "#/components/schemas/DateTimeString"
+          },
+          "signed_headers": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": ["expires_at", "method", "signed_at", "signed_headers", "url"],
+        "type": "object"
+      },
       "ChatAttachmentUpload": {
         "additionalProperties": false,
         "properties": {
@@ -17260,6 +17649,16 @@
           }
         },
         "required": ["expires_at", "name", "scopes"],
+        "type": "object"
+      },
+      "CreateChatAttachmentDownloadURLRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_seconds": {
+            "type": "integer"
+          }
+        },
+        "required": ["expires_in_seconds"],
         "type": "object"
       },
       "CreateEpisodeRequest": {
@@ -17789,6 +18188,112 @@
           }
         },
         "required": ["episode_id", "participants"],
+        "type": "object"
+      },
+      "EpisodeChatMessageList": {
+        "additionalProperties": false,
+        "properties": {
+          "episode_id": {
+            "$ref": "#/components/schemas/EpisodeId"
+          },
+          "messages": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attachments": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attachment_id": {
+                        "$ref": "#/components/schemas/UUID"
+                      },
+                      "byte_length": {
+                        "type": "integer"
+                      },
+                      "content_type": {
+                        "type": "string"
+                      },
+                      "expires_at": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/DateTimeString"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "file_name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["attachment_id", "byte_length", "content_type", "expires_at", "file_name"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "created_at": {
+                  "$ref": "#/components/schemas/DateTimeString"
+                },
+                "message_id": {
+                  "$ref": "#/components/schemas/UUID"
+                },
+                "reactions": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "emoji": {
+                        "type": "string"
+                      },
+                      "participant_ids": {
+                        "items": {
+                          "$ref": "#/components/schemas/ParticipantId"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": ["emoji", "participant_ids"],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "sender": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "display_name": {
+                      "type": "string"
+                    },
+                    "external_id": {
+                      "type": ["string", "null"]
+                    },
+                    "identity_kind": {
+                      "enum": ["user", "agent", "guest"],
+                      "type": "string"
+                    },
+                    "participant_id": {
+                      "$ref": "#/components/schemas/ParticipantId"
+                    }
+                  },
+                  "required": ["display_name", "external_id", "identity_kind", "participant_id"],
+                  "type": "object"
+                },
+                "sequence": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": ["attachments", "created_at", "message_id", "reactions", "sender", "sequence", "text"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": ["episode_id", "messages", "pagination"],
         "type": "object"
       },
       "EpisodeDeadline": {
