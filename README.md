@@ -41,7 +41,7 @@ Batch related changes into one pull request and open it as a draft while iterati
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
 
 ## Tracker workflow
 

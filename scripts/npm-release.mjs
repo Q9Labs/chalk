@@ -116,7 +116,7 @@ function assertPackageManifest(releasePackage, packageManifest) {
   const errors = [
     mismatch("name", packageManifest.name, releasePackage.name),
     mismatch("version", packageManifest.version, releasePackage.independent ? releasePackage.version : chalkReleaseVersion),
-    mismatch("license", packageManifest.license, "MIT"),
+    mismatch("license", packageManifest.license, "Apache-2.0"),
     mismatch("publishConfig.access", packageManifest.publishConfig?.access, "public"),
     mismatch("publishConfig.registry", packageManifest.publishConfig?.registry, registry),
     packageManifest.private === true ? "package is private" : null,

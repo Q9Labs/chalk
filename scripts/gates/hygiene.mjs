@@ -1,10 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { repositoryRuleErrors } from "./repository-rules.mjs";
 
 const repoRoot = process.cwd();
 const errors = [];
+const rootNotice = readFileSync(path.join(repoRoot, "NOTICE"), "utf8");
 
 const packageJsonPaths = execFileSync("git", ["ls-files", "*package.json"], { cwd: repoRoot, encoding: "utf8" }).trim().split(/\r?\n/).filter(Boolean);
 
@@ -17,8 +18,17 @@ function readJson(relativePath) {
 
 for (const relativePath of packageJsonPaths) {
   const pkg = readJson(relativePath);
-  if (pkg.private !== true && pkg.license !== "MIT") {
-    errors.push(`${relativePath}: public package must declare an MIT license`);
+  if (pkg.private !== true) {
+    if (pkg.license !== "Apache-2.0") {
+      errors.push(`${relativePath}: public package must declare an Apache-2.0 license`);
+    }
+    if (!Array.isArray(pkg.files) || !pkg.files.includes("NOTICE")) {
+      errors.push(`${relativePath}: public package must include "NOTICE" in files`);
+    }
+    const packageNoticePath = path.join(repoRoot, path.dirname(relativePath), "NOTICE");
+    if (!existsSync(packageNoticePath) || readFileSync(packageNoticePath, "utf8") !== rootNotice) {
+      errors.push(`${relativePath}: public package NOTICE must match the repository NOTICE`);
+    }
   }
   for (const [name, command] of Object.entries(pkg.scripts ?? {})) {
     const trimmed = String(command).trim();
