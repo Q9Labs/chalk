@@ -2454,9 +2454,12 @@ create table recordings (
     metadata jsonb,
     failure_code text check (failure_code is null or octet_length(failure_code) between 1 and 128),
     failed_at timestamptz,
+    deleted_at timestamptz,
+    deleted_by text check (deleted_by is null or octet_length(deleted_by) between 1 and 256),
     updated_at timestamptz not null default now(),
     created_at timestamptz not null default now(),
-    constraint recordings_failure_state_check check ((status = 'failed') = (failure_code is not null) and (failure_code is null) = (failed_at is null))
+    constraint recordings_failure_state_check check ((status = 'failed') = (failure_code is not null) and (failure_code is null) = (failed_at is null)),
+    constraint recordings_deleted_state_check check ((status = 'deleted') = (deleted_at is not null) and (deleted_at is null) = (deleted_by is null))
 );
 create index recordings_tenant_created_at_id_idx on recordings(tenant_id, created_at desc, id desc);
 create index recordings_tenant_episode_created_at_id_idx on recordings(tenant_id, episode_id, created_at desc, id desc);
@@ -3419,7 +3422,7 @@ create table webhook_endpoint_revisions (
     ),
     constraint webhook_endpoint_revisions_api_version_check check (api_version = 1),
     constraint webhook_endpoint_revisions_event_types_check check (
-        cardinality(event_types) between 1 and 16
+        cardinality(event_types) between 1 and 18
         and event_types <@ array[
             'space.created',
             'space.updated',
@@ -3434,9 +3437,11 @@ create table webhook_endpoint_revisions (
             'recording.started',
             'recording.completed',
             'recording.failed',
+            'recording.deleted',
             'transcript.started',
             'transcript.completed',
-            'transcript.failed'
+            'transcript.failed',
+            'transcript.deleted'
         ]::text[]
     )
 );
@@ -3483,9 +3488,11 @@ create table webhook_events (
         'recording.started',
         'recording.completed',
         'recording.failed',
+        'recording.deleted',
         'transcript.started',
         'transcript.completed',
         'transcript.failed',
+        'transcript.deleted',
         'endpoint.test'
     )),
     constraint webhook_events_api_version_check check (api_version = 1),
@@ -4492,11 +4499,11 @@ alter table transcription_cleanup_jobs
     drop constraint transcription_cleanup_jobs_transcript_id_object_key_key,
     drop constraint transcription_cleanup_jobs_kind_check,
     add constraint transcription_cleanup_jobs_kind_check check (
-        object_kind in ('final_artifact', 'temp_result', 'source_manifest', 'source_chunk', 'recording_source')
+        object_kind in ('final_artifact', 'temp_result', 'source_manifest', 'source_chunk', 'recording_source', 'recording_delete')
     ),
     add constraint transcription_cleanup_jobs_owner_check check (
         (object_kind in ('final_artifact', 'temp_result') and transcript_id is not null)
-        or (object_kind in ('source_manifest', 'source_chunk', 'recording_source'))
+        or (object_kind in ('source_manifest', 'source_chunk', 'recording_source', 'recording_delete'))
     );
 
 create unique index transcription_cleanup_jobs_recording_object_uidx

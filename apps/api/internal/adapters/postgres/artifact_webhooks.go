@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -21,7 +22,7 @@ func produceRecordingWebhook(ctx context.Context, tx pgx.Tx, tenantID, recording
 	}
 	startedAt := timestamp(row.CreatedAt)
 	var captureReadyAt *time.Time
-	if err := tx.QueryRow(ctx, `select capture_ready_at from recording_pipelines where tenant_id=$1 and recording_id=$2`, uuid(tenantID), uuid(recordingID)).Scan(&captureReadyAt); err != nil {
+	if err := tx.QueryRow(ctx, `select capture_ready_at from recording_pipelines where tenant_id=$1 and recording_id=$2`, uuid(tenantID), uuid(recordingID)).Scan(&captureReadyAt); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return webhookCommitMetric{}, fmt.Errorf("load Recording webhook origin: %w", err)
 	}
 	if captureReadyAt != nil {
@@ -34,6 +35,8 @@ func produceRecordingWebhook(ctx context.Context, tx pgx.Tx, tenantID, recording
 	case "failed":
 		snapshot.FailedAt = &occurredAt
 		snapshot.Failure = &webhooks.ArtifactFailure{Code: publicArtifactFailureCode(failureCode)}
+	case "deleted":
+		snapshot.DeletedAt = &occurredAt
 	}
 	return fanoutWebhookEvent(ctx, tx, webhookProduction{TenantID: tenantID, EventName: webhooks.EventName("recording." + status), SemanticKey: "recording:" + recordingID.String() + ":" + status, ResourceType: "recording", ResourceID: recordingID, OccurredAt: occurredAt, Body: func(metadata webhooks.EventMetadata) ([]byte, [32]byte, error) {
 		return webhooks.EncodeRecordingEvent(metadata, snapshot)
@@ -98,8 +101,46 @@ func produceTranscriptWebhook(ctx context.Context, tx pgx.Tx, row sqlc.Transcrip
 	case "failed":
 		snapshot.FailedAt = &occurredAt
 		snapshot.Failure = &webhooks.ArtifactFailure{Code: publicArtifactFailureCode(failureCode)}
+	case "deleted":
+		snapshot.DeletedAt = &occurredAt
 	}
 	return fanoutWebhookEvent(ctx, tx, webhookProduction{TenantID: id(row.TenantID), EventName: webhooks.EventName("transcript." + status), SemanticKey: fmt.Sprintf("transcript:%s:%d:%s", transcriptID.String(), row.Generation, status), ResourceType: "transcript", ResourceID: transcriptID, OccurredAt: occurredAt, Body: func(metadata webhooks.EventMetadata) ([]byte, [32]byte, error) {
+		return webhooks.EncodeTranscriptEvent(metadata, snapshot)
+	}})
+}
+
+func produceRecordingDeletedWebhook(ctx context.Context, tx pgx.Tx, tenantID, recordingID utilities.ID, occurredAt time.Time) (webhookCommitMetric, error) {
+	row, err := sqlc.New(tx).GetTenantRecordingTombstone(ctx, sqlc.GetTenantRecordingTombstoneParams{TenantID: uuid(tenantID), ID: uuid(recordingID)})
+	if err != nil {
+		return webhookCommitMetric{}, fmt.Errorf("load deleted Recording webhook snapshot: %w", err)
+	}
+	if row.Status != "deleted" || !row.DeletedAt.Valid {
+		return webhookCommitMetric{}, fmt.Errorf("recording %s is not a deletion tombstone", recordingID)
+	}
+	startedAt := timestamp(row.CreatedAt)
+	var captureReadyAt *time.Time
+	if err := tx.QueryRow(ctx, `select capture_ready_at from recording_pipelines where tenant_id=$1 and recording_id=$2`, uuid(tenantID), uuid(recordingID)).Scan(&captureReadyAt); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return webhookCommitMetric{}, fmt.Errorf("load deleted Recording webhook origin: %w", err)
+	}
+	if captureReadyAt != nil {
+		startedAt = *captureReadyAt
+	}
+	deletedAt := timestamp(row.DeletedAt)
+	snapshot := webhooks.RecordingSnapshot{ID: recordingID.String(), SpaceID: id(row.SpaceID).String(), EpisodeID: id(row.EpisodeID).String(), Status: "deleted", StartedAt: &startedAt, DeletedAt: &deletedAt, CreatedAt: timestamp(row.CreatedAt), UpdatedAt: timestamp(row.UpdatedAt)}
+	return fanoutWebhookEvent(ctx, tx, webhookProduction{TenantID: tenantID, EventName: webhooks.EventRecordingDeleted, SemanticKey: "recording:" + recordingID.String() + ":deleted", ResourceType: "recording", ResourceID: recordingID, OccurredAt: occurredAt, Body: func(metadata webhooks.EventMetadata) ([]byte, [32]byte, error) {
+		return webhooks.EncodeRecordingEvent(metadata, snapshot)
+	}})
+}
+
+func produceTranscriptDeletedWebhook(ctx context.Context, tx pgx.Tx, row sqlc.Transcription, occurredAt time.Time) (webhookCommitMetric, error) {
+	if row.Status != "deleted" || !row.DeletedAt.Valid {
+		return webhookCommitMetric{}, fmt.Errorf("transcript %s is not a deletion tombstone", id(row.ID))
+	}
+	transcriptID := id(row.ID)
+	startedAt := timestamp(row.CreatedAt)
+	deletedAt := timestamp(row.DeletedAt)
+	snapshot := webhooks.TranscriptSnapshot{ID: transcriptID.String(), RecordingID: id(row.RecordingID).String(), SpaceID: id(row.SpaceID).String(), EpisodeID: id(row.EpisodeID).String(), Status: "deleted", Languages: row.Languages, StartedAt: &startedAt, DeletedAt: &deletedAt, CreatedAt: startedAt, UpdatedAt: timestamp(row.UpdatedAt)}
+	return fanoutWebhookEvent(ctx, tx, webhookProduction{TenantID: id(row.TenantID), EventName: webhooks.EventTranscriptDeleted, SemanticKey: fmt.Sprintf("transcript:%s:%d:deleted", transcriptID.String(), row.Generation), ResourceType: "transcript", ResourceID: transcriptID, OccurredAt: occurredAt, Body: func(metadata webhooks.EventMetadata) ([]byte, [32]byte, error) {
 		return webhooks.EncodeTranscriptEvent(metadata, snapshot)
 	}})
 }

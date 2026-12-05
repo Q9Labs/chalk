@@ -81,13 +81,26 @@ func (s Service) EnqueueCleanup(ctx context.Context, input CleanupEnqueueInput) 
 	if input.TenantID.IsZero() || input.RecordingID.IsZero() || input.ObjectKey == "" || input.DueAt.IsZero() || input.DueAt.After(time.Now().Add(24*time.Hour)) {
 		return CleanupJob{}, ErrInvalidArtifact
 	}
-	if (input.ObjectKind == "final_artifact" || input.ObjectKind == "temp_result") && input.TranscriptID.IsZero() {
+	if cleanupKindNeedsTranscript(input.ObjectKind) && input.TranscriptID.IsZero() {
 		return CleanupJob{}, ErrInvalidArtifact
 	}
-	if input.ObjectKind != "final_artifact" && input.ObjectKind != "temp_result" && input.ObjectKind != "source_manifest" && input.ObjectKind != "source_chunk" && input.ObjectKind != "recording_source" {
+	if !validCleanupObjectKind(input.ObjectKind) {
 		return CleanupJob{}, ErrInvalidArtifact
 	}
 	return s.cleanup.EnqueueCleanup(ctx, input)
+}
+
+func cleanupKindNeedsTranscript(kind string) bool {
+	return kind == "final_artifact" || kind == "temp_result"
+}
+
+func validCleanupObjectKind(kind string) bool {
+	switch kind {
+	case "final_artifact", "temp_result", "source_manifest", "source_chunk", "recording_source", "recording_delete":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s Service) ClaimCleanup(ctx context.Context, input CleanupClaimInput) (CleanupJob, string, error) {

@@ -26,6 +26,7 @@ with expired_terminal as (
     where (
         (state in ('pending', 'retryable') and due_at <= sqlc.arg(now)::timestamptz)
         or (state = 'leased' and lease_expires_at <= sqlc.arg(now)::timestamptz and attempt_count < attempt_limit)
+        or (object_kind = 'recording_delete' and state = 'dead_letter' and updated_at <= sqlc.arg(now)::timestamptz - interval '1 hour')
     )
       and not exists (select 1 from expired_terminal e where e.id = transcription_cleanup_jobs.id)
     order by due_at asc, created_at asc, id asc
@@ -33,11 +34,12 @@ with expired_terminal as (
     limit 1
 )
 update transcription_cleanup_jobs jobs
-set state = 'leased', attempt_count = jobs.attempt_count + 1,
+set state = 'leased',
+    attempt_count = case when jobs.state = 'dead_letter' then 1 else jobs.attempt_count + 1 end,
     lease_token_hash = sqlc.arg(lease_token_hash), lease_owner = sqlc.arg(lease_owner),
-    lease_expires_at = sqlc.arg(lease_expires_at), updated_at = now()
+    lease_expires_at = sqlc.arg(lease_expires_at), error_code = null, error_detail = null, updated_at = now()
 from candidate
-where jobs.id = candidate.id and jobs.attempt_count < jobs.attempt_limit
+where jobs.id = candidate.id and (jobs.attempt_count < jobs.attempt_limit or jobs.state = 'dead_letter')
 returning jobs.*;
 
 -- name: GetTranscriptionCleanupJob :one

@@ -185,6 +185,9 @@
         "apps/api/internal/httpapi/recording_capture_pool.go",
         "apps/api/internal/httpapi/recording_preparation.go",
         "apps/api/internal/httpapi/recordings.go",
+        "apps/api/internal/httpapi/recording_errors.go",
+        "apps/api/internal/httpapi/recording_delete.go",
+        "apps/api/internal/httpapi/recordings_test.go",
         "apps/api/internal/httpapi/recordings_preparation.go",
         "apps/api/internal/mtls",
         "apps/api/internal/providerbridge",
@@ -437,7 +440,7 @@
     },
     {
       "name": "dashboard",
-      "summary": "Provides Chalk’s first-party control plane for managing Spaces, Episodes, and Tenant access.",
+      "summary": "Provides Chalk\u2019s first-party control plane for managing Spaces, Episodes, and Tenant access.",
       "paths": [
         "apps/web/artifacts/dashboard-followups",
         "apps/web/functions/dashboard-api",

@@ -15,10 +15,18 @@ on:
       - apps/api/db/queries/recording_capture_lifecycle.sql
       - apps/api/db/queries/recording_key_object_authority.sql
       - apps/api/db/queries/recording_pipeline.sql
+      - apps/api/db/queries/recordings.sql
       - apps/api/db/queries/sync_lifecycle.sql
       - apps/api/db/queries/telemetry_outbox.sql
       - apps/api/db/queries/telemetry_sources.sql
       - apps/api/internal/adapters/postgres/episode_control.go
+      - apps/api/internal/adapters/postgres/recordings.go
+      - apps/api/internal/adapters/postgres/transcription_request_steps.go
+      - apps/api/internal/adapters/postgres/recording_lifecycle_delete_guard.go
+      - apps/api/internal/adapters/postgres/recording_delete.go
+      - apps/api/internal/adapters/postgres/recording_delete_webhooks.go
+      - apps/api/internal/adapters/postgres/transcription_finalizer.go
+      - apps/api/internal/adapters/postgres/transcription_request_tx.go
       - apps/api/internal/adapters/postgres/episode_lifecycle_create.go
       - apps/api/internal/adapters/postgres/episode_public_join.go
       - apps/api/internal/adapters/postgres/public_episode_admission.go

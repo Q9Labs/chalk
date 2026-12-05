@@ -11,8 +11,8 @@ const EVENT_GROUPS: readonly (readonly [string, readonly EventType[]])[] = [
   ["Episode", ["episode.started", "episode.ended"]],
   ["Participant", ["participant.joined", "participant.left", "participant.focus_changed"]],
   ["Focus", ["focus.completed"]],
-  ["Recording", ["recording.started", "recording.completed", "recording.failed"]],
-  ["Transcript", ["transcript.started", "transcript.completed", "transcript.failed"]],
+  ["Recording", ["recording.started", "recording.completed", "recording.failed", "recording.deleted"]],
+  ["Transcript", ["transcript.started", "transcript.completed", "transcript.failed", "transcript.deleted"]],
   ["Space", ["space.created", "space.updated", "space.archived", "space.restored"]],
 ];
 

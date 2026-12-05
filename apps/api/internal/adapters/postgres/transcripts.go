@@ -16,6 +16,7 @@ import (
 type transcriptQuerier interface {
 	CreateTranscription(context.Context, sqlc.CreateTranscriptionParams) (sqlc.Transcription, error)
 	GetTenantTranscription(context.Context, sqlc.GetTenantTranscriptionParams) (sqlc.Transcription, error)
+	GetTenantTranscriptionForReplay(context.Context, sqlc.GetTenantTranscriptionForReplayParams) (sqlc.Transcription, error)
 	GetTenantTranscriptionByRecording(context.Context, sqlc.GetTenantTranscriptionByRecordingParams) (sqlc.Transcription, error)
 	GetRecordingTranscriptionMode(context.Context, sqlc.GetRecordingTranscriptionModeParams) (string, error)
 	GetTranscriptionChunkJob(context.Context, pgtype.UUID) (sqlc.ArtifactJob, error)
@@ -154,24 +155,17 @@ func (r TranscriptRepository) Request(ctx context.Context, input transcripts.Req
 	if r.transactor == nil {
 		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrArtifactRepository
 	}
-	idempotencyQueries, ok := r.queries.(interface {
-		GetArtifactJobByIdempotency(context.Context, sqlc.GetArtifactJobByIdempotencyParams) (sqlc.ArtifactJob, error)
-	})
+	replayQueries, ok := r.queries.(transcriptionReplayQuerier)
 	if !ok {
 		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrArtifactRepository
 	}
 	firstKey := chunkJobKey(input.IdempotencyKey, 0)
-	if existing, getErr := idempotencyQueries.GetArtifactJobByIdempotency(ctx, sqlc.GetArtifactJobByIdempotencyParams{TenantID: uuid(input.TenantID), IdempotencyKey: firstKey}); getErr == nil {
-		transcript, transcriptErr := r.queries.GetTenantTranscription(ctx, sqlc.GetTenantTranscriptionParams{TenantID: uuid(input.TenantID), ID: existing.TranscriptID})
-		if transcriptErr != nil {
-			return transcripts.Transcript{}, transcripts.Job{}, transcriptErr
-		}
-		if !requestMatchesTranscript(input, transcript) {
-			return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrIdempotencyConflict
-		}
-		return mapTranscript(transcript), mapJob(existing), nil
-	} else if !errors.Is(getErr, pgx.ErrNoRows) {
-		return transcripts.Transcript{}, transcripts.Job{}, getErr
+	transcript, job, replayed, err := replayTranscriptionRequest(ctx, replayQueries, input, firstKey)
+	if err != nil {
+		return transcripts.Transcript{}, transcripts.Job{}, err
+	}
+	if replayed {
+		return transcript, job, nil
 	}
 	mode, err := r.queries.GetRecordingTranscriptionMode(ctx, sqlc.GetRecordingTranscriptionModeParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -188,68 +182,7 @@ func (r TranscriptRepository) Request(ctx context.Context, input transcripts.Req
 		return transcripts.Transcript{}, transcripts.Job{}, fmt.Errorf("begin transcription request: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	q := sqlc.New(tx)
-	if existing, getErr := q.GetArtifactJobByIdempotency(ctx, sqlc.GetArtifactJobByIdempotencyParams{TenantID: uuid(input.TenantID), IdempotencyKey: firstKey}); getErr == nil {
-		transcript, transcriptErr := q.GetTenantTranscription(ctx, sqlc.GetTenantTranscriptionParams{TenantID: uuid(input.TenantID), ID: existing.TranscriptID})
-		if transcriptErr != nil {
-			return transcripts.Transcript{}, transcripts.Job{}, transcriptErr
-		}
-		if !requestMatchesTranscript(input, transcript) {
-			return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrIdempotencyConflict
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return transcripts.Transcript{}, transcripts.Job{}, err
-		}
-		return mapTranscript(transcript), mapJob(existing), nil
-	} else if !errors.Is(getErr, pgx.ErrNoRows) {
-		return transcripts.Transcript{}, transcripts.Job{}, getErr
-	}
-	if _, existingErr := q.GetTenantTranscriptionByRecording(ctx, sqlc.GetTenantTranscriptionByRecordingParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)}); existingErr == nil {
-		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrTranscriptAlreadyExists
-	} else if !errors.Is(existingErr, pgx.ErrNoRows) {
-		return transcripts.Transcript{}, transcripts.Job{}, existingErr
-	}
-	sourceRow, err := q.LockRecordingTranscriptionSource(ctx, sqlc.LockRecordingTranscriptionSourceParams{RecordingID: uuid(input.RecordingID), TenantID: uuid(input.TenantID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrSourceNotReady
-	}
-	if err != nil {
-		return transcripts.Transcript{}, transcripts.Job{}, err
-	}
-	if sourceRow.Status != "ready" || !timestamp(sourceRow.ExpiresAt).After(input.Now) {
-		if sourceRow.Status == "ready" {
-			if _, expireErr := q.MarkRecordingTranscriptionSourceExpired(ctx, sqlc.MarkRecordingTranscriptionSourceExpiredParams{RecordingID: uuid(input.RecordingID), TenantID: uuid(input.TenantID), Now: pgtype.Timestamptz{Time: input.Now, Valid: true}}); expireErr != nil && !errors.Is(expireErr, pgx.ErrNoRows) {
-				return transcripts.Transcript{}, transcripts.Job{}, expireErr
-			}
-			if err := enqueueRecordingTranscriptionSourceCleanupTx(ctx, q, sourceRow, input.Now); err != nil {
-				return transcripts.Transcript{}, transcripts.Job{}, err
-			}
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return transcripts.Transcript{}, transcripts.Job{}, err
-		}
-		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrSourceExpired
-	}
-	chunkRows, err := q.ListRecordingTranscriptionSourceChunks(ctx, sqlc.ListRecordingTranscriptionSourceChunksParams{RecordingID: uuid(input.RecordingID), TenantID: uuid(input.TenantID)})
-	if err != nil {
-		return transcripts.Transcript{}, transcripts.Job{}, err
-	}
-	chunks := make([]transcripts.ChunkInput, 0, len(chunkRows))
-	for _, chunk := range chunkRows {
-		chunks = append(chunks, mapSourceChunk(chunk))
-	}
-	source := mapRecordingTranscriptionSource(sourceRow, chunks)
-	transcript, jobs, err := admitTranscriptionTx(ctx, q, input, source, chunks, false)
-	if err != nil {
-		return transcripts.Transcript{}, transcripts.Job{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return transcripts.Transcript{}, transcripts.Job{}, fmt.Errorf("commit transcription request: %w", err)
-	}
-	if len(jobs) == 0 {
-		return transcript, transcripts.Job{}, nil
-	}
-	return transcript, jobs[0], nil
+	return requestTranscriptionInTx(ctx, tx, sqlc.New(tx), input, firstKey)
 }
 
 func (r TranscriptRepository) mutateLease(ctx context.Context, input transcripts.LeaseInput, mutate func(transcriptArtifactQuerier, []byte) (sqlc.ArtifactJob, error)) (transcripts.Job, error) {

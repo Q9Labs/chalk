@@ -81,6 +81,7 @@ join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
 join episodes on episodes.id = jobs.episode_id
 join tenants on tenants.id = jobs.tenant_id
 where jobs.recording_id = $1
+  and recordings.status <> 'deleted'
   and jobs.kind = 'transcription'
 `
 
@@ -251,7 +252,8 @@ join recordings on recordings.id = jobs.recording_id
 join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
 join episodes on episodes.id = jobs.episode_id
 join tenants on tenants.id = jobs.tenant_id
-where jobs.kind = 'transcription'
+where recordings.status <> 'deleted'
+  and jobs.kind = 'transcription'
   and jobs.state = 'terminal_failure'
   and jobs.error_code = 'recording_source_expired'
   and ($1::uuid is null or jobs.recording_id > $1::uuid)
@@ -371,6 +373,7 @@ join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
 join episodes on episodes.id = jobs.episode_id
 join tenants on tenants.id = jobs.tenant_id
 where jobs.recording_id = $1
+  and recordings.status <> 'deleted'
   and jobs.kind = 'transcription'
 for update of jobs
 `

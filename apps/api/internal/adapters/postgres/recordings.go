@@ -15,17 +15,25 @@ import (
 )
 
 type RecordingRepository struct {
-	queries recordingQuerier
+	queries    recordingQuerier
+	transactor recordingTransactor
+}
+
+type recordingTransactor interface {
+	Begin(context.Context) (pgx.Tx, error)
 }
 
 type recordingQuerier interface {
 	GetTenantRecording(ctx context.Context, arg sqlc.GetTenantRecordingParams) (sqlc.Recording, error)
 	ListTenantRecordings(ctx context.Context, arg sqlc.ListTenantRecordingsParams) ([]sqlc.Recording, error)
 	ListTenantSpaceRecordings(ctx context.Context, arg sqlc.ListTenantSpaceRecordingsParams) ([]sqlc.Recording, error)
+	ClaimRecordingTranscriptionCleanupJob(ctx context.Context, arg sqlc.ClaimRecordingTranscriptionCleanupJobParams) (sqlc.TranscriptionCleanupJob, error)
+	CompleteTranscriptionCleanupJob(ctx context.Context, arg sqlc.CompleteTranscriptionCleanupJobParams) (sqlc.TranscriptionCleanupJob, error)
+	RetryTranscriptionCleanupJob(ctx context.Context, arg sqlc.RetryTranscriptionCleanupJobParams) (sqlc.TranscriptionCleanupJob, error)
 }
 
-func NewRecordingRepository(queries recordingQuerier) RecordingRepository {
-	return RecordingRepository{queries: queries}
+func NewRecordingRepositoryWithPool(queries recordingQuerier, transactor recordingTransactor) RecordingRepository {
+	return RecordingRepository{queries: queries, transactor: transactor}
 }
 
 func (r RecordingRepository) Get(ctx context.Context, tenantID utilities.ID, recordingID utilities.ID) (recordings.Recording, error) {
@@ -128,6 +136,8 @@ func mapRecording(recording sqlc.Recording) recordings.Recording {
 		CompletedAt:        nullableTimestamp(recording.CompletedAt),
 		FailureCode:        nullableText(recording.FailureCode),
 		Metadata:           jsonRaw(recording.Metadata),
+		DeletedAt:          nullableTimestamp(recording.DeletedAt),
+		DeletedBy:          nullableText(recording.DeletedBy),
 		UpdatedAt:          timestamp(recording.UpdatedAt),
 		CreatedAt:          timestamp(recording.CreatedAt),
 	}
