@@ -1,37 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createChalkServerClient } from "./index.js";
-
-const tenantPath = "/v1/tenants/tenant-1";
-const spacePath = `${tenantPath}/spaces/space%2F1`;
-const episodePath = `${spacePath}/episodes/episode-1`;
-const schedulePath = `${spacePath}/scheduled-episodes/schedule-1`;
-const transcriptPath = `${tenantPath}/transcripts/transcript%2F1`;
-const webhookPath = `${tenantPath}/webhook-endpoints/endpoint%2F1`;
-
-function exampleServer(status: number, payload?: unknown) {
-  const requests: Request[] = [];
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    requests.push(new Request(input, init));
-    if (status === 204) return new Response(null, { status });
-    if (typeof payload === "string") return new Response(payload, { status, headers: { "Content-Type": "text/plain" } });
-    return Response.json(payload ?? {}, { status, headers: { "X-Request-ID": "request-1" } });
-  };
-  const client = createChalkServerClient({ apiKey: "test-key", tenantId: "tenant-1", apiBaseURL: "https://api.test", fetch, headers: { "If-Match": "outdated", "X-Extra": "retained" } });
-  async function expectRequest(method: string, path: string, body?: unknown, headers?: Record<string, string>) {
-    expect(requests).toHaveLength(1);
-    const [request] = requests;
-    expect(request.method).toBe(method);
-    expect(request.url).toBe(`https://api.test${path}`);
-    expect(request.headers.get("Authorization")).toBe("Bearer test-key");
-    expect(request.headers.get("X-Extra")).toBe("retained");
-    for (const [name, value] of Object.entries(headers ?? {})) expect(request.headers.get(name)).toBe(value);
-    if (body === undefined) expect(request.body).toBeNull();
-    else expect(await request.json()).toEqual(body);
-    return request;
-  }
-  return { client, expectRequest };
-}
+import { episodePath, exampleServer, schedulePath, spacePath, tenantPath, transcriptPath, webhookPath } from "./server-test-helpers.js";
 
 describe("Space and Participant requests", () => {
   it("serializes Space metadata and both artifact policies together", async () => {
@@ -175,9 +144,21 @@ describe("Webhook endpoints", () => {
     await expectRequest("GET", `${webhookPath}/deliveries?cursor=next&page_size=5&state=pending&state=retry_wait&event_type=episode.ended&event_type=endpoint.test`);
   });
 
+  it("gets a delivery with its event and attempts", async () => {
+    const { client, expectRequest } = exampleServer(200, { id: "delivery-1", event: { type: "episode.ended" }, attempts: [] });
+    expect((await client.webhookEndpoints.getDelivery("endpoint/1", "delivery/1")).attempts).toEqual([]);
+    await expectRequest("GET", `${webhookPath}/deliveries/delivery%2F1`);
+  });
+
   it("redelivers with the requested idempotency key", async () => {
     const { client, expectRequest } = exampleServer(201, { delivery_id: "next-delivery" });
     expect((await client.webhookEndpoints.redeliver("endpoint/1", "delivery/1", idempotency)).delivery_id).toBe("next-delivery");
     await expectRequest("POST", `${webhookPath}/deliveries/delivery%2F1/redeliver`, undefined, keyHeader);
+  });
+
+  it("tests an endpoint with the requested idempotency key", async () => {
+    const { client, expectRequest } = exampleServer(201, { delivery_id: "test-delivery" });
+    expect((await client.webhookEndpoints.test("endpoint/1", idempotency)).delivery_id).toBe("test-delivery");
+    await expectRequest("POST", `${webhookPath}/test`, undefined, keyHeader);
   });
 });

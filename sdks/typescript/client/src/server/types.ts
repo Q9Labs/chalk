@@ -3,6 +3,7 @@ import type { AccessGrant } from "../access/grant.js";
 export type { AccessGrant } from "../access/grant.js";
 import type { TenantHandoverClient } from "./tenant-handover-types.js";
 import type { APIKeyList, APIKeyWithSecret, CreateAPIKeyInput, ListAPIKeysInput, RotateAPIKeyInput } from "./api-key-types.js";
+import type { CreateEpisodeInput, Episode, EpisodeAttendance, EpisodeDeadline, EpisodeEnd, EpisodeFocus, EpisodeList, EpisodeTalkTime, ListEpisodesInput, ListLiveEpisodesInput, SetEpisodeDeadlineInput, SpaceLiveEpisodeList } from "./episode-types.js";
 import type { PageInput, ServerResourceMethods, ServerSchemas } from "./resource-types.js";
 export type * from "./api-key-types.js";
 export type ChalkServerHeaders = Readonly<Record<string, string>>;
@@ -75,25 +76,6 @@ export type SpaceList = {
 export type ListSpacesInput = PageInput & {
   readonly archived?: boolean;
 };
-export type CreateEpisodeInput = {
-  readonly metadata?: unknown;
-  readonly startedAt?: string | null;
-};
-export type Episode = {
-  readonly config_snapshot: unknown;
-  readonly created_at: string;
-  readonly deadline_at: string;
-  readonly deadline_generation: number;
-  readonly end_reason?: string | null;
-  readonly ended_at?: string;
-  readonly id: string;
-  readonly metadata: unknown;
-  readonly space_id: string;
-  readonly started_at: string;
-  readonly status: "active" | "ending" | "ended";
-  readonly tenant_id: string;
-  readonly updated_at: string;
-};
 type ExternalOperation = {
   readonly created_at: string;
   readonly deadline_generation?: number | null;
@@ -103,12 +85,6 @@ type ExternalOperation = {
   readonly status: string;
   readonly target_participant_generation?: number | null;
   readonly target_participant_id?: string | null;
-};
-export type EpisodeEnd = {
-  readonly episode_id: string;
-  /** Absent when the Episode was already ending or had ended, so no end operation was needed. */
-  readonly external_operation?: ExternalOperation;
-  readonly status: string;
 };
 export type AdmitParticipantInput = {
   readonly admission?: ServerSchemas["AdmitEpisodeParticipantRequest"]["admission"];
@@ -266,8 +242,15 @@ export type ChalkServerClient = ServerResourceMethods & {
     update(spaceId: string, input: UpdateSpaceInput): Promise<Space>;
   };
   readonly episodes: {
+    attendance(spaceId: string, episodeId: string): Promise<EpisodeAttendance>;
     create(spaceId: string, input: CreateEpisodeInput, options?: ChalkIdempotencyOptions): Promise<Episode>;
     end(spaceId: string, episodeId: string, options?: ChalkIdempotencyOptions): Promise<EpisodeEnd>;
+    focus(spaceId: string, episodeId: string): Promise<EpisodeFocus>;
+    get(spaceId: string, episodeId: string): Promise<Episode>;
+    list(spaceId: string, input?: ListEpisodesInput): Promise<EpisodeList>;
+    listLive(input: ListLiveEpisodesInput): Promise<SpaceLiveEpisodeList>;
+    setDeadline(spaceId: string, episodeId: string, input: SetEpisodeDeadlineInput, options?: ChalkIdempotencyOptions): Promise<EpisodeDeadline>;
+    talkTime(spaceId: string, episodeId: string): Promise<EpisodeTalkTime>;
   };
   readonly participants: {
     admit(spaceId: string, episodeId: string, input: AdmitParticipantInput, options?: ChalkIdempotencyOptions): Promise<ParticipantLifecycle>;
