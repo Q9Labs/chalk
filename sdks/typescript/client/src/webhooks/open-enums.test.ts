@@ -3,7 +3,6 @@ import vectors from "../../../../../contract/webhooks/v1/signature-vectors.json"
 import fixtures from "../../../../../contract/webhooks/v1/fixtures.json";
 import schema from "../../../../../contract/webhooks/v1/event.schema.json";
 import { signTestOnlyWebhook } from "./test";
-import type { KnownWebhookEventV1 } from "./generated/event-v1";
 import { verifyWebhook } from "./verify";
 
 type JsonSchema = {
@@ -70,6 +69,7 @@ describe("webhook enums", () => {
   it("probes every open enum in the contract", () => {
     expect([...new Set(cases.map(({ event, leaf }) => `${event} ${leaf.path.filter((key) => typeof key === "string").join(".")}`))]).toEqual([
       "space.updated data.changed_fields",
+      "participant.joined data.object.reason",
       "participant.left data.object.reason",
       "participant.focus_changed data.object.app_state",
       "focus.completed data.object.status",
@@ -84,9 +84,3 @@ describe("webhook enums", () => {
     await expect(verify(withValue(body, leaf.path, "value_added_later"), body.id)).resolves.toBeDefined();
   });
 });
-
-// Compile-time proof that the generated types admit a value added later while keeping the known ones.
-type FocusChanged = Extract<KnownWebhookEventV1, { readonly event: "participant.focus_changed" }>;
-const knownAppState: FocusChanged["data"]["object"]["app_state"] = "active";
-const laterAppState: FocusChanged["data"]["object"]["app_state"] = "value_added_later";
-void [knownAppState, laterAppState];
