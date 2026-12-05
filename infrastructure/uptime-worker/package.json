@@ -1,7 +1,7 @@
 {
   "name": "@chalk/uptime-worker",
   "private": true,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "check-types": "tsc-rs --noEmit",

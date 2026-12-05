@@ -26,7 +26,7 @@ Run `pnpm gate` before submitting a change. Open a draft PR, finish checks and s
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
 
 ## Tracker workflow
 

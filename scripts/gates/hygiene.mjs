@@ -16,8 +16,8 @@ function readJson(relativePath) {
 
 for (const relativePath of packageJsonPaths) {
   const pkg = readJson(relativePath);
-  if (pkg.private !== true && pkg.license !== "MIT") {
-    errors.push(`${relativePath}: public package must declare an MIT license`);
+  if (pkg.private !== true && pkg.license !== "Apache-2.0") {
+    errors.push(`${relativePath}: public package must declare an Apache-2.0 license`);
   }
   for (const [name, command] of Object.entries(pkg.scripts ?? {})) {
     const trimmed = String(command).trim();
