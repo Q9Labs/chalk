@@ -26,7 +26,8 @@ test("a window is read in six-hour slices that cover it exactly", () => {
 
 test("queries quote the dataset and keep only well-formed Episode ids", () => {
   assert.match(pipelineQuery("chalk-logs"), /^\['chalk-logs'\]/);
-  assert.match(pipelineQuery("chalk-logs"), /event startswith 'recording\.'/);
+  assert.match(pipelineQuery("chalk-logs"), /event startswith 'record' or event startswith 'transcript'/);
+  assert.match(pipelineQuery("chalk-logs"), /'sfu\.source_lease_node_failed'/);
   const calls = callQuery("chalk-logs", [EPISODE, "x' or true or '"]);
   assert.match(calls, new RegExp(`in \\('${EPISODE}'\\)`));
   assert.doesNotMatch(calls, /or true/);

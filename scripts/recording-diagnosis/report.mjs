@@ -15,7 +15,10 @@ const EPISODE_BATCH = 100;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // The recorder, render and transcription events, and the call events that show whether anyone sent media.
-const PIPELINE_EVENTS = ["dispatcher_assignment_failed", "provider_schema_invalid", "provider_script_unconverted", "finalize_failed"];
+// "record" covers recording.*, recording_sources.*, and the recorder's own and its fleet's events (recorder.*,
+// recorder_fleet.*), which show why a recorder came late; "transcript" covers transcript.* and transcription.*.
+const PIPELINE_PREFIXES = ["record", "transcript"];
+const PIPELINE_EVENTS = ["dispatcher_assignment_failed", "provider_schema_invalid", "provider_script_unconverted", "finalize_failed", "sfu.source_lease_node_failed", "sfu.source_lease_renewal_failed", "workload.release_superseded"];
 const CALL_EVENTS = ["sfu.session.registered", "sfu.session.closed", "sfu.session.refused", "sfu.publication.started", "sfu.publication.held", "sfu.media.ingress", "sfu.unmute.first_voiced"];
 
 const literal = (value) => `'${String(value).replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
@@ -38,7 +41,7 @@ export function slices({ since, until }) {
 export function pipelineQuery(dataset) {
   return `[${literal(dataset)}]
 | extend event=tostring(['attributes.event'])
-| where event startswith 'recording.' or event startswith 'transcript' or event startswith 'transcription.' or event in (${PIPELINE_EVENTS.map(literal).join(", ")})
+| where ${PIPELINE_PREFIXES.map((prefix) => `event startswith ${literal(prefix)}`).join(" or ")} or event in (${PIPELINE_EVENTS.map(literal).join(", ")})
 | take ${ROW_CAP}`;
 }
 

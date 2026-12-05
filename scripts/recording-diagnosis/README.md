@@ -4,7 +4,7 @@ The `Recording diagnosis` workflow tells an operator why Recordings and Transcri
 
 It reads two sets of rows from the log dataset:
 
-- **Pipeline events:** every `recording.*`, `transcript*` and `transcription.*` event in the window, plus the transcription dispatcher's failure events. They show when a capture was claimed, what it captured (`recording.capture_finished` with its outcome, track and packet counts), why an attempt failed, what recovery decided, and why a render or Transcript failed.
+- **Pipeline events:** every `recording.*`, `recording_sources.*`, `recorder.*`, `recorder_fleet.*`, `transcript.*` and `transcription.*` event in the window, plus the SFU's source-lease failures and the transcription dispatcher's failure events. They show whether the recorder fleet was ready or slow to start, when a capture was claimed, what it captured (`recording.capture_finished` with its outcome, track and packet counts), why an attempt failed, what recovery decided, and why a render or Transcript failed.
 - **Call events:** for each Episode those rows name, the Chalk SFU events that show whether anyone sent media (`sfu.session.*`, `sfu.publication.*`, `sfu.media.ingress`, `sfu.unmute.first_voiced`). They separate "nobody published a camera or microphone" from "media arrived but the recorder did not capture it".
 
 The window may be up to 7 days and is read in 6-hour slices of at most 20,000 rows each. summary.json says when a slice reached that cap. The Axiom log dataset keeps events for 30 days, so the window must fall inside the last 30 days.
