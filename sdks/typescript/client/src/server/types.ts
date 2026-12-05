@@ -1,7 +1,12 @@
 import type { AccessRefreshRequest } from "./access-refresh.js";
 import type { AccessGrant } from "../access/grant.js";
 export type { AccessGrant } from "../access/grant.js";
+import type { TenantHandoverClient } from "./tenant-handover-types.js";
 import type { APIKeyList, APIKeyWithSecret, CreateAPIKeyInput, ListAPIKeysInput, RotateAPIKeyInput } from "./api-key-types.js";
+import type { RecordingPolicy, TranscriptionPolicy, CreateSpaceInput, UpdateSpaceInput } from "./space-types.js";
+export type * from "./space-types.js";
+import type { CreateEpisodeInput, Episode, EpisodeAttendance, EpisodeDeadline, EpisodeEnd, EpisodeFocus, EpisodeList, EpisodeTalkTime, ListEpisodesInput, ListLiveEpisodesInput, SetEpisodeDeadlineInput, SpaceLiveEpisodeList } from "./episode-types.js";
+import type { PageInput, ServerResourceMethods, ServerSchemas } from "./resource-types.js";
 export type * from "./api-key-types.js";
 export type ChalkServerHeaders = Readonly<Record<string, string>>;
 export type ChalkServerClientOptions = {
@@ -11,56 +16,12 @@ export type ChalkServerClientOptions = {
   readonly fetch?: typeof globalThis.fetch;
   readonly headers?: ChalkServerHeaders;
 };
-export type ChalkIdempotencyOptions = {
-  readonly idempotencyKey?: string;
-};
-export type RecordingPolicy = "disabled" | "manual" | "automatic";
-export type TranscriptionPolicy = "disabled" | "on_demand" | "automatic";
-export type CreateSpaceInput = {
-  readonly admissionPolicy?: unknown;
-  readonly defaultEpisodeDurationSeconds: number;
-  readonly lingerWindowSeconds: number;
-  readonly maximumEpisodeDurationSeconds: number;
-  readonly mediaPlane?: "chalk_sfu";
-  readonly metadata?: unknown;
-  readonly name: string;
-  readonly recordingPolicy?: RecordingPolicy;
-  readonly recurringPolicy?: unknown;
-  readonly slug: string;
-  readonly transcriptionPolicy?: TranscriptionPolicy;
-};
-export type UpdateSpaceInput = {
-  readonly recordingPolicy?: RecordingPolicy;
-  readonly transcriptionPolicy?: TranscriptionPolicy;
-};
-export type Space = {
-  readonly admission_policy: unknown;
-  readonly archived: boolean;
-  readonly archived_at?: string;
-  readonly created_at: string;
-  readonly created_by_user_id: string | null;
-  readonly default_episode_duration_seconds: number;
-  readonly id: string;
-  readonly linger_window_seconds: number;
-  readonly maximum_episode_duration_seconds: number;
-  readonly media_plane: string;
-  /** The Space's own plane; null means it inherits the Tenant or deployment default. */
-  readonly media_plane_setting: string | null;
-  /** The plane a new Episode would start on, before client capability and node room. Read-only. */
-  readonly effective_media_plane: string | null;
-  readonly metadata: unknown;
-  readonly name: string;
+export type ChalkIdempotencyOptions = { readonly idempotencyKey?: string };
+// Every field the API returns, so a new Space setting reaches integrators without an SDK edit.
+// The policies are refined because the OpenAPI document only says string.
+export type Space = Readonly<Omit<ServerSchemas["Space"], "recording_policy" | "transcription_policy">> & {
   readonly recording_policy: RecordingPolicy;
-  readonly recurring_policy: unknown;
-  readonly roles: readonly {
-    readonly capabilities: readonly string[];
-    readonly id: string;
-    readonly name: string;
-  }[];
-  readonly slug: string;
-  readonly tenant_id: string;
   readonly transcription_policy: TranscriptionPolicy;
-  readonly updated_at: string;
 };
 export type Pagination = {
   readonly has_more: boolean;
@@ -71,29 +32,8 @@ export type SpaceList = {
   readonly spaces: readonly Space[];
   readonly pagination: Pagination;
 };
-export type ListSpacesInput = {
+export type ListSpacesInput = PageInput & {
   readonly archived?: boolean;
-  readonly cursor?: string;
-  readonly pageSize?: number;
-};
-export type CreateEpisodeInput = {
-  readonly metadata?: unknown;
-  readonly startedAt?: string | null;
-};
-export type Episode = {
-  readonly config_snapshot: unknown;
-  readonly created_at: string;
-  readonly deadline_at: string;
-  readonly deadline_generation: number;
-  readonly end_reason?: string | null;
-  readonly ended_at?: string;
-  readonly id: string;
-  readonly metadata: unknown;
-  readonly space_id: string;
-  readonly started_at: string;
-  readonly status: "active" | "ending" | "ended";
-  readonly tenant_id: string;
-  readonly updated_at: string;
 };
 type ExternalOperation = {
   readonly created_at: string;
@@ -105,13 +45,8 @@ type ExternalOperation = {
   readonly target_participant_generation?: number | null;
   readonly target_participant_id?: string | null;
 };
-export type EpisodeEnd = {
-  readonly episode_id: string;
-  /** Absent when the Episode was already ending or had ended, so no end operation was needed. */
-  readonly external_operation?: ExternalOperation;
-  readonly status: string;
-};
 export type AdmitParticipantInput = {
+  readonly admission?: ServerSchemas["AdmitEpisodeParticipantRequest"]["admission"];
   /** Stable person key scoped to this tenant. Mutually exclusive with identityId. */
   readonly identityExternalId?: string;
   readonly identityId?: string;
@@ -248,17 +183,15 @@ export type RecordingList = {
   readonly pagination: Pagination;
   readonly recordings: readonly Recording[];
 };
-export type ListRecordingsInput = {
-  readonly cursor?: string;
+export type ListRecordingsInput = PageInput & {
   readonly episodeId?: string;
-  readonly pageSize?: number;
   readonly spaceId?: string;
 };
 export type CreateRecordingDownloadURLInput = {
   readonly expiresInSeconds: number;
   readonly download?: boolean;
 };
-export type ChalkServerClient = {
+export type ChalkServerClient = ServerResourceMethods & {
   readonly spaces: {
     archive(spaceId: string): Promise<Space>;
     create(input: CreateSpaceInput, options?: ChalkIdempotencyOptions): Promise<Space>;
@@ -268,8 +201,15 @@ export type ChalkServerClient = {
     update(spaceId: string, input: UpdateSpaceInput): Promise<Space>;
   };
   readonly episodes: {
+    attendance(spaceId: string, episodeId: string): Promise<EpisodeAttendance>;
     create(spaceId: string, input: CreateEpisodeInput, options?: ChalkIdempotencyOptions): Promise<Episode>;
     end(spaceId: string, episodeId: string, options?: ChalkIdempotencyOptions): Promise<EpisodeEnd>;
+    focus(spaceId: string, episodeId: string): Promise<EpisodeFocus>;
+    get(spaceId: string, episodeId: string): Promise<Episode>;
+    list(spaceId: string, input?: ListEpisodesInput): Promise<EpisodeList>;
+    listLive(input: ListLiveEpisodesInput): Promise<SpaceLiveEpisodeList>;
+    setDeadline(spaceId: string, episodeId: string, input: SetEpisodeDeadlineInput, options?: ChalkIdempotencyOptions): Promise<EpisodeDeadline>;
+    talkTime(spaceId: string, episodeId: string): Promise<EpisodeTalkTime>;
   };
   readonly participants: {
     admit(spaceId: string, episodeId: string, input: AdmitParticipantInput, options?: ChalkIdempotencyOptions): Promise<ParticipantLifecycle>;
@@ -282,6 +222,7 @@ export type ChalkServerClient = {
     rotate(apiKeyId: string, input?: RotateAPIKeyInput): Promise<APIKeyWithSecret>;
     revoke(apiKeyId: string): Promise<void>;
   };
+  readonly tenantHandovers: TenantHandoverClient;
   readonly recordings: {
     list(input?: ListRecordingsInput): Promise<RecordingList>;
     get(recordingId: string): Promise<Recording>;

@@ -2,6 +2,7 @@
   "entry": [
     "apps/helper/bundle-renderer.mjs",
     "apps/helper/probe/windows-chrome.mjs",
+    "apps/helper/probe/ui-shots.mjs",
     "apps/helper/ui/style.css",
     "gate.config.ts",
     "apps/api/scripts/db-migrate.mjs",
@@ -106,6 +107,8 @@
     "infrastructure/recorder/images/cpu/relocate-renderer.mjs",
     "infrastructure/migration/seed.ts",
     "infrastructure/releases/driver.ts",
+    "infrastructure/releases/renderer-driver.ts",
+    "infrastructure/releases/renderer-image-driver.ts",
     "infrastructure/releases/deploy.ts",
     "infrastructure/releases/destroy-stage.ts",
     "infrastructure/releases/prove-dispatcher.ts",
@@ -130,6 +133,8 @@
     "../../sdks/typescript/client/dist/webhooks/index.js"
   ],
   "ignoreDependencies": [
+    "@ast-grep/cli",
+    "@e2e-dev/web",
     "js-yaml",
     "openapi-typescript",
     "oxlint",

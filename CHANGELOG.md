@@ -1,14 +1,88 @@
 # Changelog
 
-## 6.1.0
+## 6.3.2
+
+This patch release lets Chrome move a tab share to another tab without stopping it.
+
+### Screen share
+
+- While a tab is shared in Chrome, the browser offers "Share this tab instead", so the presenter moves the share to another tab without stopping it. The same video track carries on, so viewers and recording continue. Window and screen shares, and the call's own tab, are unchanged. Marks on the share stay where they are after the switch, as they do when the shared tab scrolls or navigates (#1796).
+
+## 6.3.1
+
+This patch release ends a call that finished while Sync was reconnecting as ended instead of "Connection lost", keeps a followed board still while the followed person writes, and adds a Node platform so an agent process can join a call.
+
+### Fixes
+
+- A call whose Sync cannot reconnect reads the Episode status once before giving up, so a call that ended through its time limit or a host shows the ended screen instead of "Connection lost". Sync stops redialing when access is refused for good (`access.invalid`) (#1791).
+- A follower's board no longer moves under every stroke. It moves only when the followed pen nears the edge or the followed person pans, a snapshot of the same scene keeps the followed view, and a slow pan in small steps still reaches the follower (#1791).
+
+### Node platform
+
+- `@q9labsai/chalk-client/node` lets a plain Node process join a Space through the ordinary `SpaceClient` with `createNodeSpaceClient`. The application supplies the WebRTC implementation; the package bundles no native WebRTC dependency (#1789).
+
+## 6.3.0
+
+This minor release adds Focus, AI participant markers and the lobby roster, a redesigned presenter and annotation surface, and server SDK coverage for transcripts, webhook endpoints and Scheduled Episodes, plus fixes for joins that lost remote media, `endEpisode` and refused devices.
+
+### Focus
+
+- Focus is a Space setting, off by default. When a host turns it on, participants who may view it see when someone has left the call window, with tile chips, People panel grouping, a step-away control and host allowance windows. The `focus.view`, `focus.manage` and `focus.exempt` capabilities control who sees, manages and is left out. `@q9labsai/chalk-react` adds `useFocus`, the client adds `focusChanged` and the `space.focus.*` settings, and `@q9labsai/chalk-react-native` reports its AppState. Older clients negotiate nothing and receive no Focus fields. Apply the `focus_v1` and `focus_command_receipts` migrations before deploying the API and Sync (#1632).
+- Webhooks gain `participant.focus_changed`, sent after a state holds for ten seconds, and `focus.completed`, sent when an Episode ends. `GET .../episodes/{episode_id}/focus` returns the Episode's Focus artifact (#1632).
+
+### AI participants
+
+- Only a service principal or a Tenant API key can admit a participant with `identity_kind: "agent"`. Calls mark AI participants with a sparkle after the name (#1629).
+- The lobby shows who is already in the call before a visitor joins, on web and in React Native. The roster carries only display names and identity kinds (#1638).
+
+### Presenting and annotation
+
+- Hosts can present Office, OpenDocument and plain-text files on the Stage. This stays behind the Office capability flag (#1774).
+- Presenter controls are one header over the page, Present a file lives in the Share menu, and dropping a file shows upload progress and a placeholder. `storeUpload` takes an optional `onProgress` (#1766).
+- Screen annotation has one drawing bar and a Who can draw control with Everyone, Ask first and Only hosts, and Chalk Helper pairing is one step under the share header (#1777, #1778).
+
+### Server SDK
+
+- `createChalkServerClient` covers Transcript listing, retrieval, deletion and on-demand requests, webhook endpoints with revisions, secrets and deliveries, Scheduled Episodes, and tenant handovers. Participant admission forwards `admission` and Space updates forward `metadata` (#1627, #1635).
+
+### Fixes
+
+- A join that holds no grant asks the app for a media connection of its own, so a page restored from the back-forward cache no longer leaves every remote track failing with `duplicate_track` (#1773).
+- `endEpisode` resolves when the end stops Sync before the acknowledgement arrives, instead of rejecting with `client_stopped` (#1763).
+- A microphone or camera the browser refused is no longer requested again until the person acts or the permission changes, and the device-access card shows recovery steps for iPhone Safari, Chrome on iPhone, Android Chrome, macOS and Windows (#1782).
+
+## 6.2.0
+
+This minor release adds Stage file presenting, chat file drop and paste, and iPhone and iPad screen sharing, plus fixes for iPhone cameras, the mobile board and restrictive networks.
+
+### Calls and media
+
+- `@q9labsai/chalk-client` publishes iPhone cameras as a single stream instead of two simulcast encodings. The iOS WebRTC build bundled by `@cloudflare/react-native-webrtc` could negotiate simulcast without producing video, so web kept showing the iPhone guest's avatar while their camera was on (#1630).
+- The client accepts ICE-TCP candidates on port 443, so guests on networks that block UDP and every TCP port except 443 can reach the Chalk SFU. TCP 50000 keeps working for existing clients (#1634).
+- The SFU names the reason when it refuses a malformed request, and the SDK reports media failures with structured fields and a success count, so a listen-only join failure is diagnosable from telemetry (#1593).
 
 ### Screen sharing
 
-- iPhone and iPad can share their screen. `@q9labsai/chalk-react-native` shows Share screen in the More sheet on iOS as it does on Android, opens the system broadcast picker with the app's broadcast extension, and publishes once the broadcast starts. A dismissed picker fails like a declined Android or browser picker. Apps need a ReplayKit broadcast upload extension that posts the Darwin notification `<extension bundle id>.started` from `broadcastStarted`, and must set `RTCScreenSharingExtension` and `RTCAppGroupIdentifier` in Info.plist. Without those keys, or on a simulator, the row stays hidden.
+- iPhone and iPad can share their screen. `@q9labsai/chalk-react-native` shows Share screen in the More sheet on iOS as it does on Android, opens the system broadcast picker with the app's broadcast extension, and publishes once the broadcast starts. A dismissed picker fails like a declined Android or browser picker. Apps need a ReplayKit broadcast upload extension that posts the Darwin notification `<extension bundle id>.started` from `broadcastStarted`, and must set `RTCScreenSharingExtension` and `RTCAppGroupIdentifier` in Info.plist. Without those keys, or on a simulator, the row stays hidden (#1617).
+- iOS sharers can open picture-in-picture to see viewer marks and named cursors over a small copy of the shared frame while they use another app (#1605).
+- `@q9labsai/chalk-react-native` restores the screen-share tile after the board closes; the annotation WebView now loads with its renderer directory as the read root (#1633).
+- Chalk Helper is offered to screen sharers before anyone draws, and pairing requires native Allow and a fresh confirmation code for every attempt (#1603, #1604).
+
+### Board
+
+- Non-host participants who can draw open the board for everyone on mobile, as on web. The draw-permission predicate is shared in `@q9labsai/chalk-client` so web and React Native agree (#1631).
+
+### Chat and presenting
+
+- Dragging files over a call no longer navigates the browser away. `@q9labsai/chalk-react` handles file drags at the call surface and stages dropped or pasted files through the same validation and upload path as the paperclip; with chat closed, a drop opens chat (#1647, #1759).
+- Chat shows file sizes over 1 MB in MB (#1759).
+- Hosts can present PDFs and images up to 25 MiB on the Stage. Pages render through the document renderer and follow the presenter's page turns. The control appears only when the API reports presenting as available (#1648, #1649).
 
 ### Scheduled Episodes
 
 - The API adds `putScheduledEpisode`, `getScheduledEpisode` and `cancelScheduledEpisode` under `/v1/tenants/{tenant_id}/spaces/{space_id}/scheduled-episodes/{scheduled_episode_id}`, so a scheduler can record when an Episode is expected and who is expected. A Scheduled Episode never starts or ends an Episode and grants no access. Apply the `scheduled_episodes` migration before deploying the API. The generated clients gain the three operations and no new scope.
+
+## 6.1.0
 
 ### Screen annotation
 

@@ -3,6 +3,7 @@ defmodule ChalkSync.Live.Projection.Validation do
   Checks the shape and bounds of projection items.
   """
 
+  alias ChalkSync.DeviceKind
   alias ChalkSync.UUID
 
   @limits %{media: 1_500, presence: 500}
@@ -43,7 +44,17 @@ defmodule ChalkSync.Live.Projection.Validation do
       item,
       ["participant_id", "state", "speaking", "active_speaker"] ++
         Enum.filter(
-          ["identity_id", "device_type", "admission_revision", "connection_quality"],
+          [
+            "identity_id",
+            "device_type",
+            "device_kind",
+            "admission_revision",
+            "connection_quality",
+            "focus_app_state",
+            "focus_windowed",
+            "focus_step_away_reason",
+            "focus_allowed"
+          ],
           &Map.has_key?(item, &1)
         )
     ) and
@@ -55,9 +66,24 @@ defmodule ChalkSync.Live.Projection.Validation do
   end
 
   defp valid_presence_hints?(item) do
-    valid_identity_hint?(item) and valid_device_hint?(item) and valid_admission_hint?(item) and
-      valid_connection_quality?(item)
+    valid_identity_hint?(item) and valid_device_hint?(item) and valid_device_kind?(item) and
+      valid_admission_hint?(item) and
+      valid_connection_quality?(item) and valid_focus?(item)
   end
+
+  defp valid_focus?(item) do
+    valid_focus_state?(item) and valid_focus_windowed?(item) and
+      item["focus_step_away_reason"] in [nil, "reading", "notes", "break"] and
+      item["focus_allowed"] in [nil, true]
+  end
+
+  defp valid_focus_state?(%{"focus_app_state" => state}),
+    do: state in ["active", "inactive", "background"]
+
+  defp valid_focus_state?(_item), do: true
+
+  defp valid_focus_windowed?(%{"focus_windowed" => windowed}), do: is_boolean(windowed)
+  defp valid_focus_windowed?(_item), do: true
 
   defp valid_presence_activity?(%{"state" => "connected"}), do: true
   defp valid_presence_activity?(item), do: not item["speaking"] and not item["active_speaker"]
@@ -74,6 +100,9 @@ defmodule ChalkSync.Live.Projection.Validation do
     do: device in ["phone", "tablet", "computer"]
 
   defp valid_device_hint?(_item), do: true
+
+  defp valid_device_kind?(%{"device_kind" => kind}), do: DeviceKind.valid?(kind)
+  defp valid_device_kind?(_item), do: true
 
   defp valid_admission_hint?(%{"admission_revision" => revision}),
     do: is_integer(revision) and revision > 0

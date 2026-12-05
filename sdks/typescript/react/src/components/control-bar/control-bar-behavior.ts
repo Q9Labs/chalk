@@ -1,123 +1,24 @@
 import { mergeDevices, withSelectedDeviceFallback, type MediaDevice } from "./control-bar-devices";
+import { DEFAULT_CONTROL_BAR_BUTTONS, type ConnectedControlBarProps, type ControlBarButtonName, type ControlBarSurfaceProps } from "./control-bar-props";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type React from "react";
 
 import { commandFailure, recordingFailure, type MediaCommandSource, type MediaCommandAction } from "./command-failure";
 import { mediaToggleTarget } from "./media-toggle";
 import { useMirrorSetting } from "../../internal/useMirrorSetting";
-import type { CameraPreview, ClientFailure, MediaSource, ScreenShareOptions } from "@q9labsai/chalk-client";
+import type { ClientFailure } from "@q9labsai/chalk-client";
 import { useCan, useCanDrawWhiteboard, useConnection, useChat, useMedia, useParticipants, useRecording, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { NO_DETECTED_DEVICES, watchMediaDevices } from "../../internal/media-devices";
 import { playSpeakerTestTone } from "../../internal/speaker-test";
 import { getParticipantThemeVariables, type ParticipantGradientPreference } from "../../utils/colorGenerator";
-import type { DeviceAccessControl } from "../device-access/DeviceAccessCard";
 import { useDeviceAccess } from "../device-access/useDeviceAccess";
+import { useJoinRefusals } from "../device-access/useJoinRefusals";
 import type { DeviceKind } from "../device-access/model";
+import { deviceAccessControls } from "./device-access-controls";
 
 export type { MediaDevice } from "./control-bar-devices";
-
-export type ControlBarButtonName = "mic" | "video" | "screenshare" | "record" | "chat" | "participants" | "handraise" | "reactions" | "whiteboard" | "leave";
-
-export interface ControlBarSurfaceProps {
-  layout?: "focus" | "grid";
-  onLayoutChange?: (layout: "focus" | "grid") => void;
-  density?: "comfortable" | "compact";
-  buttons?: ControlBarButtonName[];
-
-  microphoneTrack?: MediaStreamTrack | null;
-  microphonePicker?: ControlBarProps["microphonePicker"];
-  cameraTrack?: MediaStreamTrack | null;
-  captureCameraPreview?: () => Promise<CameraPreview>;
-  microphoneWarning?: boolean;
-  cameraWarning?: boolean;
-  /** A device the browser or the system refuses. Its dock button shows a ring and a badge and opens the access card. */
-  deviceAccess?: Partial<Record<DeviceKind, DeviceAccessControl>>;
-  speakingWhileMuted?: boolean;
-  noiseSuppression?: boolean;
-  onNoiseSuppressionChange?: (enabled: boolean) => void;
-  mirrored?: boolean;
-  onMirrorChange?: (mirrored: boolean) => void;
-  onTestSpeaker?: () => void;
-  onStartScreenShare?: (options: ScreenShareOptions) => void;
-  knockCount?: number;
-  isMuted?: boolean;
-  microphonePending?: boolean;
-  onCancelMicrophonePending?: () => void;
-  mediaEnableDisabled?: boolean;
-  reactionsDisabled?: boolean;
-  cameraPending?: boolean;
-  onCancelCameraPending?: () => void;
-  isVideoEnabled?: boolean;
-  isScreenSharing?: boolean;
-  isRecording?: boolean;
-  isRecordingPending?: boolean;
-  isChatOpen?: boolean;
-  isParticipantsOpen?: boolean;
-  isHandRaised?: boolean;
-  isWhiteboardOpen?: boolean;
-  unreadChatCount?: number;
-  audioInputDevices?: readonly MediaDevice[];
-  audioOutputDevices?: readonly MediaDevice[];
-  videoInputDevices?: readonly MediaDevice[];
-  selectedAudioInput?: string;
-  selectedAudioOutput?: string;
-  selectedVideoInput?: string;
-
-  onToggleMute?: () => void;
-  onToggleVideo?: () => void;
-  onAudioInputChange?: (deviceId: string) => void;
-  onAudioOutputChange?: (deviceId: string) => void;
-  onVideoInputChange?: (deviceId: string) => void;
-  onToggleScreenShare?: () => void;
-  onToggleRecording?: () => void;
-  onToggleChat?: () => void;
-  onToggleParticipants?: () => void;
-  onToggleHandRaise?: () => void;
-  onToggleWhiteboard?: () => void;
-  onOpenReactions?: () => void;
-  /** The reactions tray is open; the button reports it with aria-expanded. */
-  reactionsOpen?: boolean;
-  onLeft?: () => void;
-  onEndForEveryone?: () => void;
-
-  participantColorSeed?: string;
-  participantGradientPreference?: ParticipantGradientPreference;
-  expanded?: boolean;
-  detectDevices?: boolean;
-  /** Render the requested controls as inert display state without commands. */
-  displayOnly?: boolean;
-  className?: string;
-}
-
-export interface ControlBarProps {
-  /** Control the existing microphone picker from elsewhere in the call. */
-  readonly microphonePicker?: { readonly open: boolean; readonly onOpenChange: (open: boolean) => void };
-  /** Local self-view only. Omit to use the persisted mirror preference. */
-  readonly mirrored?: boolean;
-  readonly onMirrorChange?: (mirrored: boolean) => void;
-  readonly layout?: "focus" | "grid";
-  readonly onLayoutChange?: (layout: "focus" | "grid") => void;
-  readonly density?: "comfortable" | "compact";
-  readonly buttons?: ControlBarButtonName[];
-  readonly activePanel?: "chat" | "participants" | null;
-  readonly onToggleChat?: () => void;
-  readonly onToggleParticipants?: () => void;
-  readonly onToggleWhiteboard?: () => void;
-  readonly isWhiteboardOpen?: boolean;
-  readonly onOpenReactions?: () => void;
-  readonly reactionsOpen?: boolean;
-  readonly onLeaveRequest?: () => void;
-  /** Set for hosts: the leave button opens a menu with Leave call and End call for everyone. */
-  readonly onEndForEveryone?: () => void;
-  readonly onLeft?: () => void;
-  /** The second argument retains the published MediaSource contract; the third also identifies speaker commands. */
-  readonly onCommandError?: (failure: ClientFailure | null, source?: MediaSource, commandSource?: MediaCommandSource, action?: MediaCommandAction, retryCommand?: () => Promise<unknown>) => void;
-  readonly participantColorSeed?: string;
-  readonly participantGradientPreference?: ParticipantGradientPreference;
-  readonly className?: string;
-}
-
-export const DEFAULT_CONTROL_BAR_BUTTONS: ControlBarButtonName[] = ["mic", "video", "screenshare", "record", "whiteboard", "handraise", "leave", "participants", "chat", "reactions"];
+export type { ControlBarButtonName, ControlBarSurfaceProps } from "./control-bar-props";
+export { DEFAULT_CONTROL_BAR_BUTTONS } from "./control-bar-props";
 
 interface ControlBarSurfaceBehaviorOptions {
   readonly density: "comfortable" | "compact";
@@ -192,7 +93,7 @@ interface ConnectedControlBarBehavior {
   readonly commandAction?: MediaCommandAction;
 }
 
-export function useConnectedControlBarBehavior(props: ControlBarProps): ConnectedControlBarBehavior {
+export function useConnectedControlBarBehavior(props: ConnectedControlBarProps): ConnectedControlBarBehavior {
   const [mirrored, setMirrored] = useMirrorSetting();
   const client = useSpaceClient();
   const self = useSelf();
@@ -205,7 +106,8 @@ export function useConnectedControlBarBehavior(props: ControlBarProps): Connecte
   const canRaiseHand = useCan("raiseHand");
   const canDrawWhiteboard = useCanDrawWhiteboard();
   const canManageRecording = useCan("manageRecording");
-  const live = useConnection().status === "live";
+  const connection = useConnection();
+  const live = connection.status === "live";
   const microphoneEnabled = media.local.microphone.state === "enabled";
   const cameraEnabled = media.local.camera.state === "enabled";
   const microphoneTarget = mediaToggleTarget(media.local.microphone.state, live);
@@ -243,6 +145,9 @@ export function useConnectedControlBarBehavior(props: ControlBarProps): Connecte
     [props.onCommandError, access.store],
   );
 
+  const turnOnAfterJoin = useCallback((device: "microphone" | "camera") => run(() => (device === "microphone" ? client.media.setMicrophoneEnabled(true) : client.media.setCameraEnabled(true)), device, "start"), [run, client]);
+  useJoinRefusals(access.store, connection.lastError, turnOnAfterJoin);
+
   const leave = useCallback(() => {
     if (props.onLeaveRequest) {
       props.onLeaveRequest();
@@ -259,6 +164,7 @@ export function useConnectedControlBarBehavior(props: ControlBarProps): Connecte
     if (button === "reactions") return canSendReaction;
     if (button === "handraise") return canRaiseHand;
     if (button === "whiteboard") return canDrawWhiteboard;
+    if (button === "presenting") return canPublishScreen;
     if (button === "record") return canManageRecording;
     return true;
   });
@@ -267,12 +173,7 @@ export function useConnectedControlBarBehavior(props: ControlBarProps): Connecte
   const videoInputDevices: MediaDevice[] = media.devices.cameras.map((device) => ({ ...device, kind: "videoinput" }));
   const toggleMicrophone = microphoneTarget === undefined ? undefined : () => void run(() => client.media.setMicrophoneEnabled(microphoneTarget), "microphone", microphoneTarget ? "start" : "stop");
   const toggleCamera = cameraTarget === undefined ? undefined : () => void run(() => client.media.setCameraEnabled(cameraTarget), "camera", cameraTarget ? "start" : "stop");
-  const deviceAccess: Partial<Record<DeviceKind, DeviceAccessControl>> = {};
-  for (const device of ["microphone", "camera", "screen"] as const) {
-    const issue = access.snapshot.issues[device];
-    if (!issue || media.local[device].state === "enabled") continue;
-    deviceAccess[device] = { ...issue, onOpenChange: (open) => access.store.setOpen(device, open), onRetry: () => void access.store.retry(device) };
-  }
+  const deviceAccess = deviceAccessControls({ access, media, client, run });
   const surfaceProps: ControlBarSurfaceProps = {
     ...props,
     detectDevices: false,

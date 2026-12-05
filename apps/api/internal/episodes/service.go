@@ -19,6 +19,7 @@ var (
 	ErrInvalidParticipantID               = errors.New("invalid episode participant id")
 	ErrInvalidParticipantGeneration       = errors.New("invalid episode participant generation")
 	ErrInvalidParticipantName             = errors.New("invalid episode participant name")
+	ErrInvalidParticipantDescription      = errors.New("invalid participant description")
 	ErrInvalidIdentityMode                = errors.New("invalid episode participant identity mode")
 	ErrInvalidAdmissionPolicy             = errors.New("invalid episode admission policy")
 	ErrInvalidRole                        = errors.New("invalid episode participant role")
@@ -83,7 +84,7 @@ var capabilityOrder = []string{
 	"publishAudio", "publishVideo", "publishScreen", "subscribe", "raiseHand", "renameSelf",
 	"sendChat", "sendReaction", "drawWhiteboard", "manageWhiteboard", "manageAdmission", "assignRoles",
 	"muteOthers", "stopVideoOthers", "stopScreenOthers", "requestMediaOthers", "removeParticipant",
-	"manageRecording", "startEpisode", "extendEpisode", "endEpisode", "manageMembers", "clearSpaceContent",
+	"manageRecording", "startEpisode", "extendEpisode", "endEpisode", "manageMembers", "clearSpaceContent", "focus.view", "focus.manage", "focus.exempt",
 }
 
 var validCapabilities = func() map[string]struct{} {
@@ -95,7 +96,9 @@ var validCapabilities = func() map[string]struct{} {
 }()
 
 type Repository interface {
+	ListLobbyParticipants(context.Context, utilities.ID, utilities.ID) ([]LobbyParticipant, error)
 	GetEpisodeAttendance(context.Context, utilities.ID, utilities.ID, utilities.ID) ([]AttendanceParticipant, error)
+	GetEpisodeFocus(context.Context, utilities.ID, utilities.ID, utilities.ID) (FocusArtifact, error)
 	ListSpaceLiveEpisodes(context.Context, utilities.ID, []utilities.ID) ([]SpaceLiveEpisode, error)
 	ListSpaceActivity(context.Context, utilities.ID, []utilities.ID) ([]SpaceActivity, error)
 	CreateEpisode(context.Context, CreateEpisodeInput) (Episode, error)
@@ -231,13 +234,6 @@ func (r Request) Payload() json.RawMessage {
 	return payload
 }
 
-type AdmissionMode string
-
-const (
-	AdmissionPolicy AdmissionMode = "policy"
-	AdmissionDirect AdmissionMode = "direct"
-)
-
 type AdmitParticipantInput struct {
 	Admission          AdmissionMode
 	TenantID           utilities.ID
@@ -245,10 +241,12 @@ type AdmitParticipantInput struct {
 	EpisodeID          utilities.ID
 	ParticipantID      utilities.ID
 	Name               string
+	Description        string
 	Metadata           json.RawMessage
 	Role               string
 	IdentityID         utilities.ID
 	IdentityExternalID string
+	IdentityKind       IdentityKind
 	Request            Request
 }
 
@@ -301,6 +299,7 @@ type Participant struct {
 	AccountID    utilities.ID
 	IdentityID   utilities.ID
 	Role         string
+	Description  string
 	Capabilities []string
 	Generation   int64
 	Status       string

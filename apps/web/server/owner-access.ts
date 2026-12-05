@@ -12,13 +12,16 @@ import type { CallAction, OwnerAccessDTO } from "../src/lib/dashboard/contracts"
 
 // Domain-separated, Tenant/owner/Episode-bound retry identity. A deliberate new
 // join uses a new idempotency key and therefore gets a new seat.
-async function ownerParticipantId(tenantId: Engine["tenantId"], userId: string, spaceId: SpaceId, episodeId: EpisodeId, idempotencyKey: string) {
-  // RFC 9562 UUIDv5 in the URL namespace; Sync accepts UUID versions 1–5.
+async function ownerParticipantId(tenantId: Engine["tenantId"], userId: string, spaceId: SpaceId, episodeId: EpisodeId, idempotencyKey: string, version: 4 | 5) {
+  // A SHA-1 name hash in the URL namespace, stamped as version 4. Participant
+  // webhooks carry this id, and the version 1 webhook contract that Sync and the
+  // SDK enforce accepts only version 4, so a version 5 id fails the join.
+  // Version 5 only reproduces seats admitted before this change.
   const namespace = Uint8Array.from([0x6b, 0xa7, 0xb8, 0x11, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8]);
   const name = new TextEncoder().encode(JSON.stringify(["dashboard-owner-seat-v1", tenantId, userId, spaceId, episodeId, idempotencyKey]));
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", new Uint8Array([...namespace, ...name])));
   const bytes = new DataView(digest.buffer);
-  bytes.setUint8(6, (bytes.getUint8(6) & 0x0f) | 0x50);
+  bytes.setUint8(6, (bytes.getUint8(6) & 0x0f) | (version << 4));
   bytes.setUint8(8, (bytes.getUint8(8) & 0x3f) | 0x80);
   const hex = Array.from(digest.slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return Schema.decodeUnknownSync(ParticipantIdSchema)(`${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`);
@@ -70,13 +73,28 @@ export async function ownerAccess(request: Request, env: DashboardEnvironment, e
   const params = { tenant_id: engine.tenantId, space_id: spaceId };
   await run(engine.api.spaces.prepareSpaceEntrance({ params }));
   const episodeId = await liveOrNewEpisode(engine, spaceId, action.idempotencyKey);
-  const result = await run(
+  const seat = (version: 4 | 5) => ownerParticipantId(engine.tenantId, person.userId, spaceId, episodeId, action.idempotencyKey, version);
+  const [seatId, previousSeatId] = await Promise.all([seat(4), seat(5)]);
+  const admit = (participantId: typeof seatId) =>
     engine.api.episodes.admitEpisodeParticipant({
       params: { ...params, episode_id: episodeId },
       headers: { "Idempotency-Key": action.idempotencyKey },
-      payload: { admission: "direct", participant_id: await ownerParticipantId(engine.tenantId, person.userId, spaceId, episodeId, action.idempotencyKey), role: "owner", name: person.name || person.email },
-    }),
+      payload: { admission: "direct", participant_id: participantId, role: "owner", name: person.name || person.email },
+    });
+  const { admission: result, previous } = await run(
+    admit(seatId).pipe(
+      Effect.map((admission) => ({ admission, previous: false })),
+      // A tab reloading a call it joined before version 4 seat ids replays its
+      // join key, and the API refuses a different id under that key. Resume
+      // the seat the key already admitted. Remove once every Episode started
+      // before this change has ended.
+      Effect.catchTag("RequestIdempotencyConflictError", () => admit(previousSeatId).pipe(Effect.map((admission) => ({ admission, previous: true })))),
+    ),
   );
+  // Sync never committed that seat's join, and with a participant webhook it
+  // never can. The browser drops the key on this code and joins again with a
+  // fresh one, which gets a version 4 seat; the old seat's lease expires.
+  if (previous && result.participant.status === "joining") throw new DashboardError(409, "participant_not_active");
   if (!result.access) throw new DashboardError(409, "admission_pending");
   const episode = await run(engine.api.episodes.getEpisode({ params: { ...params, episode_id: episodeId } }));
   return ownerResponse(request, env, person, { userId: person.userId, sessionId: person.sessionId, spaceId, episodeId, participantId: result.participant.id, generation: result.participant.generation, joinKey: action.idempotencyKey }, result.access, episode);

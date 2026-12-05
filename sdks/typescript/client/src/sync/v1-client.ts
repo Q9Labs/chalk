@@ -1,5 +1,6 @@
+import { observeWebFocus } from "./focus-web";
 import { v1NegotiatedExtensions } from "./v1-negotiated-extensions";
-import { sameHead, sameRawHead, type Head } from "./v1-frame-head";
+import { sameHead, sameRawHead } from "./v1-frame-head";
 import type { TransportDiagnostic } from "../transport-diagnostics";
 import { safeSyncCloseReason, type SyncConnectDiagnostic, type SyncRecoveryDiagnostic } from "./connect-diagnostics";
 import { SYNC_HEALTH_BUDGET, V1SyncHealth } from "./v1-health";
@@ -10,11 +11,14 @@ import type { ClientMediaPlane } from "../media/plane";
 import { sessionBaggage } from "../session";
 import type { ChalkChatReactionInput, ChalkChatReactions, ChalkChatMessage, ChalkChatPageResult, ChalkChatReadReceipt, ChalkReaction, ChalkReactionEvent, ChalkSendChatMessageInput, ChalkSyncV1CollaborationCapability } from "../collaboration/types";
 import { AnnotationReplica } from "../screen-annotation/replica";
+import { createV1PresentingReplica, receiveV1PresentingFrame } from "./v1-presenting";
 import { encodeV1ClientFrame, decodeInboundV1Frame } from "./v1-codec";
 import { V1CollaborationState } from "./v1-collaboration-state";
 import { V1CommandScheduler, type V1OperationFrameFactory } from "./v1-command-scheduler";
-import { rejectV1Deferred as rejectDeferred, resolveV1Deferred as resolveDeferred, type V1Deferred as Deferred } from "./v1-deferred";
-import { V1SyncError } from "./v1-error";
+import type { CommandOptions, Recovery, RequestDeferred, RequestOptions } from "./v1-client-types";
+import { rejectV1Deferred as rejectDeferred, resolveV1Deferred as resolveDeferred } from "./v1-deferred";
+import { syncAccessRefused, V1SyncError } from "./v1-error";
+import { v1Hello } from "./v1-hello";
 import { frameSignature, rememberBoundedEvidence } from "./v1-frame-signature";
 import { V1LiveTargetCoordinator } from "./v1-live-target-coordinator";
 import { reportLiveTarget } from "./v1-live-target-telemetry";
@@ -58,22 +62,6 @@ const DEFAULT_RECONNECT_DELAY_MS = 250;
 const MAX_RECONNECT_DELAY_MS = 5000;
 const FAST_RECONNECT_ATTEMPTS = 8;
 const DIGEST_RECOVERY_COOLDOWN_MS = 60000;
-type RequestDeferred = Deferred<V1DirectedRequestResult> & {
-  readonly frame: SyncV1ClientFrame;
-};
-type Recovery = {
-  readonly id: string;
-  readonly head: Head;
-  replayEvents: number;
-  replayBytes: number;
-  controlComplete: boolean;
-};
-type CommandOptions = {
-  readonly commandId?: string;
-};
-type RequestOptions = {
-  readonly requestId?: string;
-};
 export { V1SyncError } from "./v1-error";
 export class V1SyncClient implements V1CollaborationClient {
   readonly #options: V1SyncClientOptions;
@@ -114,6 +102,7 @@ export class V1SyncClient implements V1CollaborationClient {
   #omittedSocketCloses = 0;
   #lastHeartbeatReplyAt: number | null = null;
   #extensions = v1NegotiatedExtensions();
+  #focusCleanup: (() => void) | null = null;
   readonly annotation = new AnnotationReplica((wire) => {
     if (!this.#socket || this.#phase.phase !== "live" || !this.#extensions.annotation) return false;
     try {
@@ -123,6 +112,7 @@ export class V1SyncClient implements V1CollaborationClient {
       return false;
     }
   });
+  readonly presenting = createV1PresentingReplica(() => ({ socket: this.#socket, phase: this.#phase.phase, negotiated: this.#extensions.presenting }));
   readonly #watch: LinkWatch;
   /** Tells a recovery whether the drop was proven short. */
   readonly link: LinkJudge;
@@ -239,6 +229,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#socket = null;
     this.#phase = { phase: "stopped" };
     this.annotation.disconnected(true);
+    this.presenting.disconnected(true);
     this.#options.mediaPlane?.remotePublicationsChanged?.([], "unavailable");
     this.#rejectEphemeral("client_stopped");
     this.#collaborationState.disconnect("client_stopped");
@@ -265,6 +256,10 @@ export class V1SyncClient implements V1CollaborationClient {
   setConnectionQuality(quality: "good" | "weak" | "poor"): void {
     if (!this.#extensions.connectionQuality || this.#phase.phase !== "live") return;
     this.#send({ type: "connection_quality_set", quality });
+  }
+  setAppState(state: "active" | "inactive" | "background", windowed: boolean): void {
+    if (!this.#extensions.appState || this.#phase.phase !== "live") return;
+    this.#send({ type: "app_state_set", state, windowed });
   }
   getSnapshot(): V1EpisodeSnapshot {
     const pendingCommands = this.#commandScheduler.pendingCommands;
@@ -343,6 +338,19 @@ export class V1SyncClient implements V1CollaborationClient {
   }
   setAdmissionPolicy(policy: V1AdmissionTarget, options?: CommandOptions): Promise<V1CommandResult> {
     return this.#sendTarget({ name: "set_admission_policy", payload: { policy } }, options);
+  }
+  stepAway(reason: "reading" | "notes" | "break", options?: CommandOptions): Promise<V1CommandResult> {
+    return this.#sendTarget({ name: "set_focus_step_away", payload: { reason } }, options);
+  }
+  returnFromStepAway(options?: CommandOptions): Promise<V1CommandResult> {
+    return this.#sendTarget({ name: "clear_focus_step_away", payload: {} }, options);
+  }
+  allowOtherTabs(minutes: number, options?: CommandOptions): Promise<V1CommandResult> {
+    if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 240) throw new V1SyncError("allowance must be a whole number of minutes from 1 through 240", "invalid_payload");
+    return this.#sendTarget({ name: "open_focus_allowance", payload: { minutes } }, options);
+  }
+  endAllowance(options?: CommandOptions): Promise<V1CommandResult> {
+    return this.#sendTarget({ name: "close_focus_allowance", payload: {} }, options);
   }
   assignRole(participantId: string, role: V1AssignableRole, options?: CommandOptions): Promise<V1CommandResult> {
     return this.#sendTarget({ name: "assign_roles", payload: { participant_id: participantId, role } }, options);
@@ -425,6 +433,28 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#send(frame);
     return promise;
   }
+  #startFocusReporting(): void {
+    this.#focusCleanup?.();
+    this.#focusCleanup = null;
+    if (!this.#extensions.appState) return;
+    const isScreenSharing = () => this.#localPublications.some((publication) => (publication.source === "screen" || publication.source === "screen_audio") && publication.enabled);
+    const report = (state: "active" | "inactive" | "background", windowed: boolean) => this.setAppState(state, windowed);
+    if (this.#options.observeAppState) {
+      this.#focusCleanup = this.#options.observeAppState({ report, isScreenSharing });
+      return;
+    }
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    this.#focusCleanup = observeWebFocus(
+      {
+        document,
+        window,
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+        clearTimeout: globalThis.clearTimeout.bind(globalThis),
+        isScreenSharing,
+      },
+      ({ state, windowed }) => report(state, windowed),
+    );
+  }
   #connect(): void {
     if (!this.#started || !this.#transportAvailable || this.#socket || this.#phase.phase === "terminal") return;
     this.#phase = { phase: "connecting" };
@@ -439,7 +469,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#extensions = v1NegotiatedExtensions();
     let socket: V1Socket;
     try {
-      socket = this.#options.webSocket.connect(syncEntryUrl(this.#options.url, this.#entryGeneration, this.#options.entryConfirmation === true));
+      socket = this.#options.webSocket.connect(syncEntryUrl(this.#options.url, this.#entryGeneration, this.#options.entryConfirmation === true, this.#options.deviceKind));
     } catch {
       this.#connectFailure = this.#connectDiagnostic();
       this.#emit();
@@ -509,24 +539,21 @@ export class V1SyncClient implements V1CollaborationClient {
       if (socket !== this.#socket) return;
       this.#phase = { phase: "recovering" };
       const baggage = baggageRejectingServers.has(this.#options.url) ? undefined : sessionBaggage();
-      const hello = {
-        type: "hello",
-        protocol: 1,
-        ...(this.#options.traceparent ? { traceparent: this.#options.traceparent } : {}),
-        ...(baggage ? { baggage } : {}),
-        token,
-        streams: {
-          control: { cursor: this.#control && { revision: this.#control.revision, state_schema_version: this.#control.stateSchemaVersion, state_digest: this.#control.stateDigest } },
-          media: { cursor: null },
-          presence: { cursor: null },
-          requests: { cursor: null },
-        },
-      } as const;
+      const hello = v1Hello(token, this.#control, this.#options.traceparent, baggage);
       const collaborationExtension = this.#collaborationState.helloExtension;
       this.#baggageHelloSocket = baggage ? socket : null;
       this.#send(collaborationExtension ? { ...hello, extensions: [collaborationExtension] } : hello);
       this.#emit();
-    } catch {
+    } catch (error) {
+      // Access refused for good (the Episode is over, or the seat was replaced) cannot connect again. Stop here so the call
+      // settles from that refusal instead of redialing with it until the recovery budget runs out as "Connection lost".
+      if (socket === this.#socket && syncAccessRefused(error)) {
+        this.#phase = { phase: "terminal", terminalReason: "access_rejected" };
+        this.#timers.cancel("reconnect");
+        this.#emit();
+        socket.close(1000, "access rejected");
+        return;
+      }
       socket.close(CLIENT_RESTART_CLOSE_CODE, "authentication failed");
     }
   }
@@ -538,6 +565,7 @@ export class V1SyncClient implements V1CollaborationClient {
         if (this.#extensions.annotation && this.#phase.phase === "live") this.annotation.receive(frame.value);
         return;
       }
+      if (receiveV1PresentingFrame(frame, this.presenting, this.#extensions.presenting, this.#phase.phase)) return;
       await this.#handleFrame(frame.value);
     } catch (error) {
       if (this.#snapshotRecoveryRequested) this.#failDigestRecovery();
@@ -803,12 +831,14 @@ export class V1SyncClient implements V1CollaborationClient {
     if (!this.#recovery?.controlComplete || !this.#media || !this.#presence) return;
     this.#recovery = null;
     this.#phase = { phase: "live" };
+    this.#startFocusReporting();
     this.#connectStartedAt = null;
     this.#connectFailure = undefined;
     this.#reconnectAttempt = 0;
     this.#missedHeartbeats = 0;
     if (this.#entryPending && this.#extensions.entryConfirmation) this.#send({ type: "entered" });
     this.annotation.enterLive(this.#extensions.annotation, this.#extensions.annotationBurnIn);
+    this.presenting.enterLive(this.#extensions.presenting);
     this.#commandScheduler.enterLive();
     this.#liveTargets.enterLive();
     this.#startHeartbeat();
@@ -850,10 +880,13 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#commandScheduler.disconnect();
     this.#media = null;
     this.#presence = null;
+    this.#focusCleanup?.();
+    this.#focusCleanup = null;
     this.#options.mediaPlane?.remotePublicationsChanged?.([], this.#mediaEnded() ? "available" : "unavailable");
     this.#rejectRequests("disconnected_before_delivery");
     this.#collaborationState.disconnect("disconnected_before_delivery");
     this.annotation.disconnected(this.#phase.phase === "terminal");
+    this.presenting.disconnected(this.#phase.phase === "terminal");
     if (!this.#started || this.#phase.phase === "terminal") return;
     this.#phase = { phase: "connecting" };
     this.#emit();
@@ -1066,7 +1099,10 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#timers.cancel("noticeProbe");
   }
   #emit(): void {
-    if (this.#phase.phase === "terminal") this.annotation.disconnected(true);
+    if (this.#phase.phase === "terminal") {
+      this.annotation.disconnected(true);
+      this.presenting.disconnected(true);
+    }
     const snapshot = this.getSnapshot();
     for (const listener of this.#listeners) listener(snapshot);
   }

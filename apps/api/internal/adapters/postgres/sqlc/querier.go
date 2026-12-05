@@ -12,6 +12,7 @@ import (
 
 type Querier interface {
 	AbandonRecordingFleetBootstrap(ctx context.Context, arg AbandonRecordingFleetBootstrapParams) (string, error)
+	AcceptTenantHandover(ctx context.Context, arg AcceptTenantHandoverParams) (TenantHandover, error)
 	AcceptTranscriptionChunkResult(ctx context.Context, arg AcceptTranscriptionChunkResultParams) (TranscriptionChunkResult, error)
 	AcquireRecordingTranscriptionSourceLease(ctx context.Context, arg AcquireRecordingTranscriptionSourceLeaseParams) (RecordingTranscriptionSource, error)
 	ActivateRecordingFleetBootstrap(ctx context.Context, arg ActivateRecordingFleetBootstrapParams) (RecordingFleetNode, error)
@@ -22,6 +23,7 @@ type Querier interface {
 	AdvanceRecordingCaptureCommandSequence(ctx context.Context, arg AdvanceRecordingCaptureCommandSequenceParams) (int64, error)
 	ApplyRecordingCaptureConnectionProjection(ctx context.Context, arg ApplyRecordingCaptureConnectionProjectionParams) (RecordingCaptureConnection, error)
 	ApproveHelperDeviceRequest(ctx context.Context, arg ApproveHelperDeviceRequestParams) error
+	ArchiveRecordingTranscriptionRearmFailure(ctx context.Context, arg ArchiveRecordingTranscriptionRearmFailureParams) (pgtype.UUID, error)
 	ArchiveTenantSpace(ctx context.Context, arg ArchiveTenantSpaceParams) (Space, error)
 	AuthenticateMCPOAuthAccessToken(ctx context.Context, arg AuthenticateMCPOAuthAccessTokenParams) (AuthenticateMCPOAuthAccessTokenRow, error)
 	AuthorizeRecordingArtifactReplay(ctx context.Context, arg AuthorizeRecordingArtifactReplayParams) (bool, error)
@@ -37,6 +39,8 @@ type Querier interface {
 	// Cancels a booking, or records a tombstone for an id that was never written. Cancelling again keeps
 	// the first cancelled_at.
 	CancelScheduledEpisode(ctx context.Context, arg CancelScheduledEpisodeParams) error
+	CancelTenantHandover(ctx context.Context, arg CancelTenantHandoverParams) (TenantHandover, error)
+	CancelTenantHandoverWebhookDeliveries(ctx context.Context, arg CancelTenantHandoverWebhookDeliveriesParams) (int64, error)
 	CancelWebhookDeliveriesForOldTarget(ctx context.Context, arg CancelWebhookDeliveriesForOldTargetParams) (int64, error)
 	CancelWebhookEndpointDeliveries(ctx context.Context, arg CancelWebhookEndpointDeliveriesParams) (int64, error)
 	ClaimArtifactJob(ctx context.Context, arg ClaimArtifactJobParams) (ArtifactJob, error)
@@ -48,6 +52,7 @@ type Querier interface {
 	// the active Episodes, which are few, and checks only their seats; starting from every control row
 	// would walk every ended Episode too.
 	ClaimExpiredParticipantPresence(ctx context.Context, arg ClaimExpiredParticipantPresenceParams) ([]ClaimExpiredParticipantPresenceRow, error)
+	ClaimPresentingRenderJob(ctx context.Context, arg ClaimPresentingRenderJobParams) (PresentingRenderJob, error)
 	ClaimRecordingCaptureCommand(ctx context.Context, arg ClaimRecordingCaptureCommandParams) (RecordingCaptureCommand, error)
 	ClaimRecordingJob(ctx context.Context, arg ClaimRecordingJobParams) (ClaimRecordingJobRow, error)
 	ClaimTranscriptionCleanupJob(ctx context.Context, arg ClaimTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error)
@@ -72,6 +77,8 @@ type Querier interface {
 	CompleteCaptureRecordingJob(ctx context.Context, arg CompleteCaptureRecordingJobParams) (CompleteCaptureRecordingJobRow, error)
 	CompleteChatAttachmentCleanup(ctx context.Context, arg CompleteChatAttachmentCleanupParams) (int64, error)
 	CompleteChatAttachmentUpload(ctx context.Context, arg CompleteChatAttachmentUploadParams) (int64, error)
+	CompletePresentingDocumentIfReady(ctx context.Context, arg CompletePresentingDocumentIfReadyParams) (int64, error)
+	CompletePresentingRenderJob(ctx context.Context, arg CompletePresentingRenderJobParams) (int64, error)
 	CompleteRecordingCaptureCommand(ctx context.Context, arg CompleteRecordingCaptureCommandParams) (RecordingCaptureCommand, error)
 	CompleteRecordingJob(ctx context.Context, arg CompleteRecordingJobParams) (RecordingJob, error)
 	CompleteRecordingRender(ctx context.Context, arg CompleteRecordingRenderParams) (CompleteRecordingRenderRow, error)
@@ -83,6 +90,7 @@ type Querier interface {
 	// A gap bundle holds no media: a capture whose committed bundles are all gaps recorded nothing.
 	CountCommittedCaptureBundles(ctx context.Context, jobID pgtype.UUID) (CountCommittedCaptureBundlesRow, error)
 	CountOrphanWebhookJourneyParents(ctx context.Context) (int64, error)
+	CountPresentingReadyPages(ctx context.Context, arg CountPresentingReadyPagesParams) (int32, error)
 	CountTelemetryParticipantSources(ctx context.Context, arg CountTelemetryParticipantSourcesParams) (int64, error)
 	CountTenantLiveEpisodes(ctx context.Context, tenantID pgtype.UUID) (int64, error)
 	CountWebhookEndpoints(ctx context.Context, tenantID pgtype.UUID) (int32, error)
@@ -103,6 +111,8 @@ type Querier interface {
 	CreateMCPOAuthGrant(ctx context.Context, arg CreateMCPOAuthGrantParams) error
 	CreateMCPOAuthToken(ctx context.Context, arg CreateMCPOAuthTokenParams) error
 	CreateMembership(ctx context.Context, arg CreateMembershipParams) (CreateMembershipRow, error)
+	CreatePresentingDocument(ctx context.Context, arg CreatePresentingDocumentParams) (CreatePresentingDocumentRow, error)
+	CreatePresentingRenderJob(ctx context.Context, arg CreatePresentingRenderJobParams) (PresentingRenderJob, error)
 	CreateRecordingReservation(ctx context.Context, arg CreateRecordingReservationParams) (CreateRecordingReservationRow, error)
 	CreateRecordingTranscriptionSource(ctx context.Context, arg CreateRecordingTranscriptionSourceParams) (RecordingTranscriptionSource, error)
 	CreateRecordingTranscriptionSourceChunk(ctx context.Context, arg CreateRecordingTranscriptionSourceChunkParams) (RecordingTranscriptionSourceChunk, error)
@@ -117,6 +127,8 @@ type Querier interface {
 	CreateTenant(ctx context.Context, arg CreateTenantParams) (CreateTenantRow, error)
 	CreateTenantEndPublicationFence(ctx context.Context, arg CreateTenantEndPublicationFenceParams) (pgtype.UUID, error)
 	CreateTenantExternalOperation(ctx context.Context, arg CreateTenantExternalOperationParams) (SyncExternalOperation, error)
+	CreateTenantHandover(ctx context.Context, arg CreateTenantHandoverParams) (TenantHandover, error)
+	CreateTenantHandoverUser(ctx context.Context, arg CreateTenantHandoverUserParams) (pgtype.UUID, error)
 	CreateTranscriptChunk(ctx context.Context, arg CreateTranscriptChunkParams) (TranscriptChunk, error)
 	CreateTranscription(ctx context.Context, arg CreateTranscriptionParams) (Transcription, error)
 	CreateTranscriptionAttempt(ctx context.Context, arg CreateTranscriptionAttemptParams) (TranscriptionAttempt, error)
@@ -125,12 +137,14 @@ type Querier interface {
 	DecideMCPOAuthAuthorizationRequest(ctx context.Context, arg DecideMCPOAuthAuthorizationRequestParams) (DecideMCPOAuthAuthorizationRequestRow, error)
 	DelayTelemetryOutbox(ctx context.Context, ids []int64) error
 	DeleteExpiredMCPOAuthGrantRows(ctx context.Context, arg DeleteExpiredMCPOAuthGrantRowsParams) error
+	DeletePresentingDocument(ctx context.Context, arg DeletePresentingDocumentParams) (int64, error)
 	DeleteShippedTelemetryOutbox(ctx context.Context, ids []int64) error
 	DeleteStaleMCPOAuthRegistrations(ctx context.Context, cutoff pgtype.Timestamptz) error
 	DeleteTenantTranscription(ctx context.Context, arg DeleteTenantTranscriptionParams) (Transcription, error)
 	DeleteWebhookEndpoint(ctx context.Context, arg DeleteWebhookEndpointParams) (pgtype.UUID, error)
 	DestroyOldWebhookTargetURLs(ctx context.Context, arg DestroyOldWebhookTargetURLsParams) (int64, error)
 	DestroyWebhookEndpointURLs(ctx context.Context, arg DestroyWebhookEndpointURLsParams) (int64, error)
+	DisableTenantHandoverWebhookEndpoints(ctx context.Context, arg DisableTenantHandoverWebhookEndpointsParams) (int64, error)
 	DrainCaptureStopPublications(ctx context.Context, observedAt pgtype.Timestamptz) error
 	// The API registers the capture worker beside each Chalk SFU node from its node list. A revoked or
 	// existing row is never reactivated or rewritten here. These rows live apart from
@@ -142,11 +156,14 @@ type Querier interface {
 	EpisodeLingerStillDue(ctx context.Context, arg EpisodeLingerStillDueParams) (EpisodeLingerStillDueRow, error)
 	EraseWebhookEventsForUser(ctx context.Context, userID pgtype.UUID) (int64, error)
 	ExpireHelperDeviceRequests(ctx context.Context) error
+	ExpirePresentingRenderJobs(ctx context.Context) error
 	ExpireRecordingReservations(ctx context.Context, now pgtype.Timestamptz) ([]ExpireRecordingReservationsRow, error)
 	ExpireUncollectedPublicArrival(ctx context.Context, arg ExpireUncollectedPublicArrivalParams) error
 	ExpiredParticipantPresence(ctx context.Context, arg ExpiredParticipantPresenceParams) ([]ExpiredParticipantPresenceRow, error)
 	FailChatAttachmentUpload(ctx context.Context, arg FailChatAttachmentUploadParams) (int64, error)
 	FailPendingTenantControlOperationsForEnd(ctx context.Context, arg FailPendingTenantControlOperationsForEndParams) (int64, error)
+	FailPresentingDocument(ctx context.Context, arg FailPresentingDocumentParams) (int64, error)
+	FailPresentingRenderJob(ctx context.Context, arg FailPresentingRenderJobParams) (int64, error)
 	FailRecordingCaptureCommand(ctx context.Context, arg FailRecordingCaptureCommandParams) (RecordingCaptureCommand, error)
 	FailRecordingJob(ctx context.Context, arg FailRecordingJobParams) (FailRecordingJobRow, error)
 	FinalizeRecordingBundleAllocation(ctx context.Context, arg FinalizeRecordingBundleAllocationParams) (RecordingBundleAllocation, error)
@@ -164,6 +181,8 @@ type Querier interface {
 	GetArtifactJob(ctx context.Context, id pgtype.UUID) (ArtifactJob, error)
 	GetArtifactJobByIdempotency(ctx context.Context, arg GetArtifactJobByIdempotencyParams) (ArtifactJob, error)
 	GetAuthorizedChatAttachmentDownload(ctx context.Context, arg GetAuthorizedChatAttachmentDownloadParams) (GetAuthorizedChatAttachmentDownloadRow, error)
+	GetAuthorizedPresentingDocument(ctx context.Context, arg GetAuthorizedPresentingDocumentParams) (GetAuthorizedPresentingDocumentRow, error)
+	GetAuthorizedPresentingPage(ctx context.Context, arg GetAuthorizedPresentingPageParams) (GetAuthorizedPresentingPageRow, error)
 	GetAutoSpaceLifecycle(ctx context.Context, arg GetAutoSpaceLifecycleParams) (AutoSpaceLifecycle, error)
 	GetChatAttachmentByClientID(ctx context.Context, arg GetChatAttachmentByClientIDParams) (GetChatAttachmentByClientIDRow, error)
 	GetChatAttachmentByUploadID(ctx context.Context, arg GetChatAttachmentByUploadIDParams) (GetChatAttachmentByUploadIDRow, error)
@@ -172,6 +191,7 @@ type Querier interface {
 	GetEpisodeAttendance(ctx context.Context, arg GetEpisodeAttendanceParams) ([]GetEpisodeAttendanceRow, error)
 	GetEpisodeCreateRequest(ctx context.Context, arg GetEpisodeCreateRequestParams) (EpisodeCreateRequest, error)
 	GetFirstOpenRecordingCaptureCommand(ctx context.Context, arg GetFirstOpenRecordingCaptureCommandParams) (RecordingCaptureCommand, error)
+	GetLatestAcceptedTenantHandoverForEmail(ctx context.Context, email string) (TenantHandover, error)
 	GetLatestRecordingCapturePlan(ctx context.Context, planHandle pgtype.UUID) (RecordingCapturePlan, error)
 	GetLiveEpisodeForPublicJoin(ctx context.Context, arg GetLiveEpisodeForPublicJoinParams) (Episode, error)
 	GetMCPOAuthClientByPublicID(ctx context.Context, clientID string) (McpOauthClient, error)
@@ -179,6 +199,9 @@ type Querier interface {
 	GetMCPOAuthGrant(ctx context.Context, id pgtype.UUID) (GetMCPOAuthGrantRow, error)
 	GetMCPOAuthRefreshToken(ctx context.Context, tokenHash string) (GetMCPOAuthRefreshTokenRow, error)
 	GetOpenMCPOAuthAuthorizationRequest(ctx context.Context, arg GetOpenMCPOAuthAuthorizationRequestParams) (GetOpenMCPOAuthAuthorizationRequestRow, error)
+	GetPresentingAttachmentMIMEType(ctx context.Context, arg GetPresentingAttachmentMIMETypeParams) (string, error)
+	GetPresentingRenderJobDocument(ctx context.Context, arg GetPresentingRenderJobDocumentParams) (GetPresentingRenderJobDocumentRow, error)
+	GetPresentingRenderUpload(ctx context.Context, arg GetPresentingRenderUploadParams) (string, error)
 	GetProblemReportAttribution(ctx context.Context, arg GetProblemReportAttributionParams) (GetProblemReportAttributionRow, error)
 	GetPublicAdmissionBinding(ctx context.Context, arg GetPublicAdmissionBindingParams) (GetPublicAdmissionBindingRow, error)
 	GetPublicEpisodeAdmission(ctx context.Context, arg GetPublicEpisodeAdmissionParams) (SyncAdmissionRequest, error)
@@ -227,6 +250,7 @@ type Querier interface {
 	GetRecordingTranscriptionMode(ctx context.Context, arg GetRecordingTranscriptionModeParams) (string, error)
 	GetRecordingTranscriptionPolicyForCommit(ctx context.Context, arg GetRecordingTranscriptionPolicyForCommitParams) (GetRecordingTranscriptionPolicyForCommitRow, error)
 	GetRecordingTranscriptionPreparationCommit(ctx context.Context, arg GetRecordingTranscriptionPreparationCommitParams) (pgtype.UUID, error)
+	GetRecordingTranscriptionRearmCandidate(ctx context.Context, recordingID pgtype.UUID) (GetRecordingTranscriptionRearmCandidateRow, error)
 	GetRecordingTranscriptionSource(ctx context.Context, arg GetRecordingTranscriptionSourceParams) (RecordingTranscriptionSource, error)
 	GetRecordingTranscriptionSourceChunk(ctx context.Context, arg GetRecordingTranscriptionSourceChunkParams) (RecordingTranscriptionSourceChunk, error)
 	GetScheduledEpisode(ctx context.Context, arg GetScheduledEpisodeParams) (ScheduledEpisode, error)
@@ -245,6 +269,10 @@ type Querier interface {
 	GetTenantAPIKey(ctx context.Context, arg GetTenantAPIKeyParams) (GetTenantAPIKeyRow, error)
 	GetTenantCORSAllowedOrigins(ctx context.Context, id pgtype.UUID) ([]string, error)
 	GetTenantEpisode(ctx context.Context, arg GetTenantEpisodeParams) (Episode, error)
+	GetTenantHandover(ctx context.Context, arg GetTenantHandoverParams) (TenantHandover, error)
+	GetTenantHandoverByID(ctx context.Context, id pgtype.UUID) (TenantHandover, error)
+	GetTenantHandoverByRequestKey(ctx context.Context, arg GetTenantHandoverByRequestKeyParams) (TenantHandover, error)
+	GetTenantHandoverUserID(ctx context.Context, email string) (pgtype.UUID, error)
 	GetTenantIdentityByExternalID(ctx context.Context, arg GetTenantIdentityByExternalIDParams) (Identity, error)
 	GetTenantMembershipForUser(ctx context.Context, arg GetTenantMembershipForUserParams) (Membership, error)
 	GetTenantRecording(ctx context.Context, arg GetTenantRecordingParams) (Recording, error)
@@ -261,8 +289,11 @@ type Querier interface {
 	GetWebhookEndpoint(ctx context.Context, arg GetWebhookEndpointParams) (GetWebhookEndpointRow, error)
 	GetWhiteboardFileUpload(ctx context.Context, arg GetWhiteboardFileUploadParams) (GetWhiteboardFileUploadRow, error)
 	HeartbeatArtifactJob(ctx context.Context, arg HeartbeatArtifactJobParams) (ArtifactJob, error)
+	HeartbeatPresentingRenderJob(ctx context.Context, arg HeartbeatPresentingRenderJobParams) (int64, error)
 	HeartbeatRecordingJob(ctx context.Context, arg HeartbeatRecordingJobParams) (RecordingJob, error)
 	InsertActiveRecordingPresentationReaction(ctx context.Context, arg InsertActiveRecordingPresentationReactionParams) (RecordingPresentationReaction, error)
+	InsertPresentingDocumentPage(ctx context.Context, arg InsertPresentingDocumentPageParams) error
+	InsertPresentingRenderUpload(ctx context.Context, arg InsertPresentingRenderUploadParams) (int64, error)
 	InsertRecordingBundle(ctx context.Context, arg InsertRecordingBundleParams) (InsertRecordingBundleRow, error)
 	InsertRecordingBundleAllocation(ctx context.Context, arg InsertRecordingBundleAllocationParams) (RecordingBundleAllocation, error)
 	InsertRecordingCaptureCommand(ctx context.Context, arg InsertRecordingCaptureCommandParams) (RecordingCaptureCommand, error)
@@ -279,6 +310,7 @@ type Querier interface {
 	InsertRecordingPresentationBaseline(ctx context.Context, arg InsertRecordingPresentationBaselineParams) (RecordingPresentationBaseline, error)
 	InsertRecordingPresentationSource(ctx context.Context, arg InsertRecordingPresentationSourceParams) (RecordingPresentationSource, error)
 	InsertRecordingRenderInput(ctx context.Context, arg InsertRecordingRenderInputParams) (RecordingRenderInput, error)
+	InsertRecordingTranscriptionSourceRenewal(ctx context.Context, arg InsertRecordingTranscriptionSourceRenewalParams) (RecordingTranscriptionSourceRenewal, error)
 	InsertTelemetryOutbox(ctx context.Context, arg InsertTelemetryOutboxParams) error
 	InsertTelemetrySource(ctx context.Context, arg InsertTelemetrySourceParams) (int64, error)
 	InsertWebhookDelivery(ctx context.Context, arg InsertWebhookDeliveryParams) (WebhookDelivery, error)
@@ -297,9 +329,13 @@ type Querier interface {
 	// timeline starts when its capture became ready, falling back to the row's
 	// creation time for Recordings that predate presentation sources.
 	ListEpisodeTalkTimeRecordings(ctx context.Context, arg ListEpisodeTalkTimeRecordingsParams) ([]ListEpisodeTalkTimeRecordingsRow, error)
+	ListExpiredPresentingDocuments(ctx context.Context, arg ListExpiredPresentingDocumentsParams) ([]ListExpiredPresentingDocumentsRow, error)
 	ListHeldCaptureSlots(ctx context.Context, rowLimit int32) ([]ListHeldCaptureSlotsRow, error)
 	ListMatchingWebhookTargets(ctx context.Context, arg ListMatchingWebhookTargetsParams) ([]ListMatchingWebhookTargetsRow, error)
 	ListPendingSpacePublicAdmissionRequests(ctx context.Context, arg ListPendingSpacePublicAdmissionRequestsParams) ([]ListPendingSpacePublicAdmissionRequestsRow, error)
+	ListPresentingDocumentObjectKeys(ctx context.Context, arg ListPresentingDocumentObjectKeysParams) ([]string, error)
+	ListPresentingDocumentPages(ctx context.Context, arg ListPresentingDocumentPagesParams) ([]PresentingDocumentPage, error)
+	ListPresentingPageRanges(ctx context.Context, arg ListPresentingPageRangesParams) ([]int32, error)
 	ListRecordingCompletionRecoveryBundles(ctx context.Context, arg ListRecordingCompletionRecoveryBundlesParams) ([]ListRecordingCompletionRecoveryBundlesRow, error)
 	ListRecordingDeadLetters(ctx context.Context, arg ListRecordingDeadLettersParams) ([]RecordingJob, error)
 	ListRecordingDeferredArtifactStates(ctx context.Context, arg ListRecordingDeferredArtifactStatesParams) ([]ListRecordingDeferredArtifactStatesRow, error)
@@ -309,6 +345,7 @@ type Querier interface {
 	ListRecordingPresentationReactions(ctx context.Context, arg ListRecordingPresentationReactionsParams) ([]RecordingPresentationReaction, error)
 	ListRecordingRenderBackfillCandidates(ctx context.Context, arg ListRecordingRenderBackfillCandidatesParams) ([]ListRecordingRenderBackfillCandidatesRow, error)
 	ListRecordingRenderCaptureObjects(ctx context.Context, arg ListRecordingRenderCaptureObjectsParams) ([]ListRecordingRenderCaptureObjectsRow, error)
+	ListRecordingTranscriptionRearmCandidates(ctx context.Context, arg ListRecordingTranscriptionRearmCandidatesParams) ([]ListRecordingTranscriptionRearmCandidatesRow, error)
 	ListRecordingTranscriptionSourceChunks(ctx context.Context, arg ListRecordingTranscriptionSourceChunksParams) ([]RecordingTranscriptionSourceChunk, error)
 	ListRecordingTranscriptionSourcesNeedingCleanup(ctx context.Context, arg ListRecordingTranscriptionSourcesNeedingCleanupParams) ([]RecordingTranscriptionSource, error)
 	// The newest confirmed grant of every source in a live Chalk SFU Episode whose
@@ -325,7 +362,9 @@ type Querier interface {
 	ListSFUWindowNodes(ctx context.Context, applicationID string) ([]SfuWindowNode, error)
 	ListSpaceActivity(ctx context.Context, arg ListSpaceActivityParams) ([]ListSpaceActivityRow, error)
 	ListSpaceLiveEpisodes(ctx context.Context, arg ListSpaceLiveEpisodesParams) ([]ListSpaceLiveEpisodesRow, error)
+	ListSpaceLobbyParticipants(ctx context.Context, arg ListSpaceLobbyParticipantsParams) ([]ListSpaceLobbyParticipantsRow, error)
 	ListSpaceRoles(ctx context.Context, arg ListSpaceRolesParams) ([]SpaceRole, error)
+	ListStalePresentingRenderJobs(ctx context.Context, arg ListStalePresentingRenderJobsParams) ([]ListStalePresentingRenderJobsRow, error)
 	ListTelemetryEpisodeRows(ctx context.Context, arg ListTelemetryEpisodeRowsParams) ([]TelemetrySource, error)
 	ListTenantAPIKeys(ctx context.Context, arg ListTenantAPIKeysParams) ([]ListTenantAPIKeysRow, error)
 	ListTenantEpisodes(ctx context.Context, arg ListTenantEpisodesParams) ([]Episode, error)
@@ -366,6 +405,9 @@ type Querier interface {
 	LockMediaPlaneKillSwitchForEpisode(ctx context.Context) (bool, error)
 	LockMediaPlaneKillSwitchForUpdate(ctx context.Context) (bool, error)
 	LockPendingDeadlineOperation(ctx context.Context, arg LockPendingDeadlineOperationParams) (SyncExternalOperation, error)
+	LockPresentingRenderDocument(ctx context.Context, arg LockPresentingRenderDocumentParams) (pgtype.UUID, error)
+	LockPresentingRenderSweepAttachments(ctx context.Context) ([]LockPresentingRenderSweepAttachmentsRow, error)
+	LockPresentingRenderSweepDocuments(ctx context.Context) ([]LockPresentingRenderSweepDocumentsRow, error)
 	LockPublicEpisodeAdmission(ctx context.Context, arg LockPublicEpisodeAdmissionParams) (SyncAdmissionRequest, error)
 	LockReadyTelemetryOutbox(ctx context.Context) ([]LockReadyTelemetryOutboxRow, error)
 	LockRecordingCapacity(ctx context.Context) (int16, error)
@@ -382,6 +424,8 @@ type Querier interface {
 	LockRecordingJobClaimRequest(ctx context.Context, claimRequestID string) error
 	LockRecordingRenderCommitAuthority(ctx context.Context, arg LockRecordingRenderCommitAuthorityParams) (LockRecordingRenderCommitAuthorityRow, error)
 	LockRecordingTranscriptionPreparationAuthority(ctx context.Context, arg LockRecordingTranscriptionPreparationAuthorityParams) (LockRecordingTranscriptionPreparationAuthorityRow, error)
+	LockRecordingTranscriptionRearmJob(ctx context.Context, recordingID pgtype.UUID) (LockRecordingTranscriptionRearmJobRow, error)
+	LockRecordingTranscriptionRearmPipeline(ctx context.Context, recordingID pgtype.UUID) (pgtype.UUID, error)
 	LockRecordingTranscriptionSource(ctx context.Context, arg LockRecordingTranscriptionSourceParams) (RecordingTranscriptionSource, error)
 	// The Space a booking belongs to, locked against archive and restore until the transaction ends.
 	LockScheduledEpisodeSpace(ctx context.Context, arg LockScheduledEpisodeSpaceParams) (pgtype.Timestamptz, error)
@@ -402,6 +446,9 @@ type Querier interface {
 	LockTelemetrySourceTable(ctx context.Context) error
 	LockTenantArtifactPolicyForShare(ctx context.Context, tenantID pgtype.UUID) (LockTenantArtifactPolicyForShareRow, error)
 	LockTenantExternalOperationForRequest(ctx context.Context, arg LockTenantExternalOperationForRequestParams) (SyncExternalOperation, error)
+	LockTenantHandover(ctx context.Context, id pgtype.UUID) (TenantHandover, error)
+	LockTenantHandoverTenant(ctx context.Context, tenantID pgtype.UUID) (LockTenantHandoverTenantRow, error)
+	LockTenantHandoverUserEmail(ctx context.Context, email string) error
 	LockTenantMediaLimits(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
 	LockTenantMediaPolicyForEpisode(ctx context.Context, id pgtype.UUID) (LockTenantMediaPolicyForEpisodeRow, error)
 	// Serialize admission and policy changes without blocking the previous API's
@@ -418,6 +465,8 @@ type Querier interface {
 	MarkLifecycleEpisodeEnding(ctx context.Context, arg MarkLifecycleEpisodeEndingParams) (Episode, error)
 	MarkLifecycleParticipantLeaving(ctx context.Context, arg MarkLifecycleParticipantLeavingParams) (Participant, error)
 	MarkMediaPlaneChangesEmitted(ctx context.Context, dollar_1 []int64) error
+	MarkPresentingPageReady(ctx context.Context, arg MarkPresentingPageReadyParams) (int64, error)
+	MarkPresentingZoomReady(ctx context.Context, arg MarkPresentingZoomReadyParams) (int64, error)
 	MarkRecordingCaptureCommandAmbiguous(ctx context.Context, commandID int64) (RecordingCaptureCommand, error)
 	MarkRecordingTranscriptionSourceDeletedIfClean(ctx context.Context, arg MarkRecordingTranscriptionSourceDeletedIfCleanParams) (RecordingTranscriptionSource, error)
 	MarkRecordingTranscriptionSourceExpired(ctx context.Context, arg MarkRecordingTranscriptionSourceExpiredParams) (RecordingTranscriptionSource, error)
@@ -429,6 +478,8 @@ type Querier interface {
 	ObserveRecordingFleetIdentityLeases(ctx context.Context, arg ObserveRecordingFleetIdentityLeasesParams) (ObserveRecordingFleetIdentityLeasesRow, error)
 	PollHelperDeviceRequest(ctx context.Context, pollHash []byte) (HelperDeviceRequest, error)
 	PrepareRecordingSpace(ctx context.Context, arg PrepareRecordingSpaceParams) (PrepareRecordingSpaceRow, error)
+	PresentingEnabled(ctx context.Context, defaultEnabled bool) (bool, error)
+	PublishPresentingServable(ctx context.Context, servable bool) error
 	PublishRecordingFleetPool(ctx context.Context, arg PublishRecordingFleetPoolParams) (string, error)
 	// Replaces the expectation of a booking that is not cancelled. A cancelled booking is left alone and
 	// no row comes back. A replay that changes nothing keeps updated_at.
@@ -436,6 +487,7 @@ type Querier interface {
 	ReadHelperDevices(ctx context.Context, tenantID pgtype.UUID) ([]ReadHelperDevicesRow, error)
 	ReadMediaPlaneKillSwitch(ctx context.Context) (bool, error)
 	ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindowNodeSecondsParams) (int64, error)
+	RearmRecordingTranscriptionJob(ctx context.Context, arg RearmRecordingTranscriptionJobParams) (RecordingJob, error)
 	RecordPublicAdmissionCancellation(ctx context.Context, arg RecordPublicAdmissionCancellationParams) error
 	RecordPublicAdmissionDecision(ctx context.Context, arg RecordPublicAdmissionDecisionParams) error
 	RecordRecordingColocatedWorkerObservation(ctx context.Context, arg RecordRecordingColocatedWorkerObservationParams) (RecordRecordingColocatedWorkerObservationRow, error)
@@ -462,6 +514,7 @@ type Querier interface {
 	RequestRecordingStop(ctx context.Context, arg RequestRecordingStopParams) (RequestRecordingStopRow, error)
 	RequeueArtifactJob(ctx context.Context, arg RequeueArtifactJobParams) (ArtifactJob, error)
 	RequeueFailedAdmissionDecision(ctx context.Context, arg RequeueFailedAdmissionDecisionParams) (SyncExternalOperation, error)
+	RequeuePresentingRenderJob(ctx context.Context, arg RequeuePresentingRenderJobParams) (int64, error)
 	ReserveAPIKeyMutation(ctx context.Context, arg ReserveAPIKeyMutationParams) (ApiKeyMutationRequest, error)
 	ReserveChatAttachmentUpload(ctx context.Context, arg ReserveChatAttachmentUploadParams) (ReserveChatAttachmentUploadRow, error)
 	ReserveEpisodeAdmissionDecision(ctx context.Context, arg ReserveEpisodeAdmissionDecisionParams) (int64, error)
@@ -477,7 +530,7 @@ type Querier interface {
 	ReserveSFUWindowNode(ctx context.Context, arg ReserveSFUWindowNodeParams) (int64, error)
 	ReserveSpaceCreateRequest(ctx context.Context, arg ReserveSpaceCreateRequestParams) (SpaceCreateRequest, error)
 	ReserveWhiteboardFile(ctx context.Context, arg ReserveWhiteboardFileParams) (ReserveWhiteboardFileRow, error)
-	ResolveAdmissionIdentity(ctx context.Context, arg ResolveAdmissionIdentityParams) (pgtype.UUID, error)
+	ResolveAdmissionIdentity(ctx context.Context, arg ResolveAdmissionIdentityParams) (ResolveAdmissionIdentityRow, error)
 	RestoreTenantSpace(ctx context.Context, arg RestoreTenantSpaceParams) (Space, error)
 	RetireRecordingCapturePublication(ctx context.Context, arg RetireRecordingCapturePublicationParams) (int64, error)
 	RetryArtifactJob(ctx context.Context, arg RetryArtifactJobParams) (ArtifactJob, error)
@@ -490,6 +543,7 @@ type Querier interface {
 	// unavailable after row loss uses explicit tombstone placeholders; it can never
 	// authorize a worker or be activated as a bootstrap reservation.
 	RevokeRecordingFleetNode(ctx context.Context, arg RevokeRecordingFleetNodeParams) (string, error)
+	RevokeTenantHandoverAPIKeys(ctx context.Context, arg RevokeTenantHandoverAPIKeysParams) (int64, error)
 	RevokeTenantMCPOAuthGrant(ctx context.Context, arg RevokeTenantMCPOAuthGrantParams) (int64, error)
 	RotateActiveAPIKey(ctx context.Context, arg RotateActiveAPIKeyParams) (RotateActiveAPIKeyRow, error)
 	RotateSpacePublicInvite(ctx context.Context, arg RotateSpacePublicInviteParams) (SpacePublicInvite, error)
@@ -497,6 +551,7 @@ type Querier interface {
 	ScreenAnnotationEnabled(ctx context.Context, defaultEnabled bool) (bool, error)
 	SeedDefaultSpaceRoles(ctx context.Context, arg SeedDefaultSpaceRolesParams) error
 	SetMediaPlaneKillSwitch(ctx context.Context, paused bool) error
+	SetPresentingDocumentInventory(ctx context.Context, arg SetPresentingDocumentInventoryParams) (int64, error)
 	SetRecordingCaptureConnectionActiveCommand(ctx context.Context, arg SetRecordingCaptureConnectionActiveCommandParams) (int64, error)
 	SetRecordingCaptureDurationLimit(ctx context.Context, arg SetRecordingCaptureDurationLimitParams) error
 	SetRecordingCaptureReadyAt(ctx context.Context, arg SetRecordingCaptureReadyAtParams) (pgtype.Timestamptz, error)
@@ -505,8 +560,10 @@ type Querier interface {
 	// The participant row implies a live tenant (participants.tenant_id references tenants). The key
 	// share lock keeps the row from being deleted until the admission commits.
 	TelemetryParticipantLive(ctx context.Context, arg TelemetryParticipantLiveParams) ([]pgtype.UUID, error)
+	TerminalizePresentingRenderJobs(ctx context.Context) error
 	TouchActiveAPIKeyLastUsed(ctx context.Context, arg TouchActiveAPIKeyLastUsedParams) error
 	TouchMCPOAuthGrant(ctx context.Context, arg TouchMCPOAuthGrantParams) error
+	TransferTenantHandoverOwnership(ctx context.Context, arg TransferTenantHandoverOwnershipParams) (pgtype.UUID, error)
 	UpdateSpacePublicAdmissionRequest(ctx context.Context, arg UpdateSpacePublicAdmissionRequestParams) (SpacePublicAdmissionRequest, error)
 	UpdateSpacePublicArrivalState(ctx context.Context, arg UpdateSpacePublicArrivalStateParams) (SpacePublicArrival, error)
 	UpdateSpacePublicInviteEnabled(ctx context.Context, arg UpdateSpacePublicInviteEnabledParams) (SpacePublicInvite, error)
@@ -518,6 +575,7 @@ type Querier interface {
 	UpdateTenantTranscription(ctx context.Context, arg UpdateTenantTranscriptionParams) (Transcription, error)
 	UpdateWebhookEndpoint(ctx context.Context, arg UpdateWebhookEndpointParams) (WebhookEndpoint, error)
 	UpsertRecordingPoolHealth(ctx context.Context, arg UpsertRecordingPoolHealthParams) (UpsertRecordingPoolHealthRow, error)
+	UpsertTenantHandoverOwnerMembership(ctx context.Context, arg UpsertTenantHandoverOwnerMembershipParams) (pgtype.UUID, error)
 }
 
 var _ Querier = (*Queries)(nil)

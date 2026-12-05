@@ -9,6 +9,7 @@ import {
   type ConnectionSlice,
   type MediaSlice,
   type OfflineSlice,
+  type ParticipantFocus,
   type ParticipantsSlice,
   type ReactionsSlice,
   type RecordingSlice,
@@ -16,6 +17,7 @@ import {
   type SpaceClient,
   type SpaceSnapshot,
   type WhiteboardSlice,
+  type PresentingSlice,
 } from "@q9labsai/chalk-client";
 import { useCallback, useContext, useMemo, useSyncExternalStore } from "react";
 
@@ -38,6 +40,7 @@ const selectOffline = (snapshot: SpaceSnapshot): OfflineSlice => snapshot.offlin
 const selectReactions = (snapshot: SpaceSnapshot): ReactionsSlice => snapshot.reactions;
 const selectRecording = (snapshot: SpaceSnapshot): RecordingSlice => snapshot.recording;
 const selectWhiteboard = (snapshot: SpaceSnapshot): WhiteboardSlice => snapshot.whiteboard;
+const selectPresenting = (snapshot: SpaceSnapshot): PresentingSlice => snapshot.presenting;
 
 export function useSpaceClient(): SpaceClient {
   const client = useContext(SpaceClientContext);
@@ -59,6 +62,23 @@ export function useSelf(): SelfSlice {
 
 export function useParticipants(): ParticipantsSlice {
   return useSnapshotSlice(selectParticipants);
+}
+
+/** Focus state and commands. `own` is this device's report; roster entries carry the states the viewer may see. */
+export type UseFocusResult = SpaceClient["focus"] & { readonly own: ParticipantFocus | undefined; readonly participants: ParticipantsSlice["roster"] };
+
+export function useFocus(): UseFocusResult {
+  const client = useSpaceClient();
+  const self = useSelf();
+  const participants = useParticipants();
+  return useMemo(
+    () => ({
+      ...client.focus,
+      own: participants.roster.find((participant) => participant.participantId === self.participantId)?.focus,
+      participants: participants.roster.filter((participant) => participant.focus !== undefined),
+    }),
+    [client.focus, participants.roster, self.participantId],
+  );
 }
 
 export function useMedia(): MediaSlice {
@@ -94,6 +114,10 @@ export function useRecording(): RecordingSlice {
 
 export function useWhiteboard(): WhiteboardSlice {
   return useSnapshotSlice(selectWhiteboard);
+}
+
+export function usePresenting(): PresentingSlice {
+  return useSnapshotSlice(selectPresenting);
 }
 
 export function useCan(capability: Capability): boolean {

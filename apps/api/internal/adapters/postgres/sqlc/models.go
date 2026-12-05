@@ -132,6 +132,44 @@ type EpisodeCreateRequest struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 }
 
+type EpisodeFocusAllowWindow struct {
+	TenantID           pgtype.UUID        `json:"tenant_id"`
+	SpaceID            pgtype.UUID        `json:"space_id"`
+	EpisodeID          pgtype.UUID        `json:"episode_id"`
+	ActorParticipantID pgtype.UUID        `json:"actor_participant_id"`
+	ID                 pgtype.UUID        `json:"id"`
+	StartedAt          pgtype.Timestamptz `json:"started_at"`
+	EndsAt             pgtype.Timestamptz `json:"ends_at"`
+	EndedAt            pgtype.Timestamptz `json:"ended_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type EpisodeFocusInterval struct {
+	TenantID      pgtype.UUID        `json:"tenant_id"`
+	SpaceID       pgtype.UUID        `json:"space_id"`
+	EpisodeID     pgtype.UUID        `json:"episode_id"`
+	ParticipantID pgtype.UUID        `json:"participant_id"`
+	ID            pgtype.UUID        `json:"id"`
+	State         string             `json:"state"`
+	Windowed      bool               `json:"windowed"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	EndedAt       pgtype.Timestamptz `json:"ended_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type EpisodeFocusStepAway struct {
+	TenantID           pgtype.UUID        `json:"tenant_id"`
+	SpaceID            pgtype.UUID        `json:"space_id"`
+	EpisodeID          pgtype.UUID        `json:"episode_id"`
+	ParticipantID      pgtype.UUID        `json:"participant_id"`
+	ActorParticipantID pgtype.UUID        `json:"actor_participant_id"`
+	ID                 pgtype.UUID        `json:"id"`
+	Reason             string             `json:"reason"`
+	StartedAt          pgtype.Timestamptz `json:"started_at"`
+	EndedAt            pgtype.Timestamptz `json:"ended_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
 type EpisodePresenceLease struct {
 	TenantID  pgtype.UUID        `json:"tenant_id"`
 	SpaceID   pgtype.UUID        `json:"space_id"`
@@ -302,6 +340,7 @@ type ObservabilityJourneyEvent struct {
 type Participant struct {
 	ID                        pgtype.UUID        `json:"id"`
 	Name                      pgtype.Text        `json:"name"`
+	Description               pgtype.Text        `json:"description"`
 	Metadata                  []byte             `json:"metadata"`
 	Capabilities              []string           `json:"capabilities"`
 	TenantID                  pgtype.UUID        `json:"tenant_id"`
@@ -329,6 +368,7 @@ type ParticipantDeviceHint struct {
 	ParticipantID pgtype.UUID `json:"participant_id"`
 	Generation    int64       `json:"generation"`
 	DeviceType    pgtype.Text `json:"device_type"`
+	DeviceKind    pgtype.Text `json:"device_kind"`
 }
 
 type ParticipantJoinSeat struct {
@@ -382,6 +422,88 @@ type ParticipantPresenceLease struct {
 	ParticipantID pgtype.UUID        `json:"participant_id"`
 	Generation    int64              `json:"generation"`
 	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+}
+
+type PresentingApiCapability struct {
+	Singleton bool               `json:"singleton"`
+	Servable  bool               `json:"servable"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PresentingDocument struct {
+	TenantID                       pgtype.UUID        `json:"tenant_id"`
+	SpaceID                        pgtype.UUID        `json:"space_id"`
+	EpisodeID                      pgtype.UUID        `json:"episode_id"`
+	DocumentID                     pgtype.UUID        `json:"document_id"`
+	AttachmentID                   pgtype.UUID        `json:"attachment_id"`
+	CreatedByParticipantID         pgtype.UUID        `json:"created_by_participant_id"`
+	CreatedByParticipantGeneration int64              `json:"created_by_participant_generation"`
+	FileName                       string             `json:"file_name"`
+	MimeType                       string             `json:"mime_type"`
+	ByteLength                     int64              `json:"byte_length"`
+	SourceObjectKey                string             `json:"source_object_key"`
+	SourceSha256                   []byte             `json:"source_sha256"`
+	Status                         string             `json:"status"`
+	FailureCode                    pgtype.Text        `json:"failure_code"`
+	FailureMessage                 pgtype.Text        `json:"failure_message"`
+	PageCount                      pgtype.Int4        `json:"page_count"`
+	CreatedAt                      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PresentingDocumentPage struct {
+	TenantID     pgtype.UUID        `json:"tenant_id"`
+	SpaceID      pgtype.UUID        `json:"space_id"`
+	DocumentID   pgtype.UUID        `json:"document_id"`
+	Page         int32              `json:"page"`
+	Width        int32              `json:"width"`
+	Height       int32              `json:"height"`
+	Status       string             `json:"status"`
+	ZoomReadyAt  pgtype.Timestamptz `json:"zoom_ready_at"`
+	ImageKey     pgtype.Text        `json:"image_key"`
+	ThumbnailKey pgtype.Text        `json:"thumbnail_key"`
+	ZoomKey      pgtype.Text        `json:"zoom_key"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PresentingRenderJob struct {
+	TenantID       pgtype.UUID        `json:"tenant_id"`
+	SpaceID        pgtype.UUID        `json:"space_id"`
+	DocumentID     pgtype.UUID        `json:"document_id"`
+	JobID          pgtype.UUID        `json:"job_id"`
+	Kind           string             `json:"kind"`
+	PageStart      int32              `json:"page_start"`
+	PageEnd        int32              `json:"page_end"`
+	Status         string             `json:"status"`
+	AttemptCount   int32              `json:"attempt_count"`
+	AttemptLimit   int32              `json:"attempt_limit"`
+	LeaseToken     pgtype.UUID        `json:"lease_token"`
+	LeaseOwner     pgtype.Text        `json:"lease_owner"`
+	LeaseExpiresAt pgtype.Timestamptz `json:"lease_expires_at"`
+	AvailableAt    pgtype.Timestamptz `json:"available_at"`
+	ErrorCode      pgtype.Text        `json:"error_code"`
+	ErrorMessage   pgtype.Text        `json:"error_message"`
+	CompletedAt    pgtype.Timestamptz `json:"completed_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PresentingRenderUpload struct {
+	TenantID   pgtype.UUID        `json:"tenant_id"`
+	SpaceID    pgtype.UUID        `json:"space_id"`
+	DocumentID pgtype.UUID        `json:"document_id"`
+	JobID      pgtype.UUID        `json:"job_id"`
+	Page       int32              `json:"page"`
+	Rendition  string             `json:"rendition"`
+	Attempt    int32              `json:"attempt"`
+	ObjectKey  string             `json:"object_key"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type PresentingSetting struct {
+	Singleton bool `json:"singleton"`
+	Enabled   bool `json:"enabled"`
 }
 
 type ProviderOperationObservation struct {
@@ -1106,6 +1228,17 @@ type RecordingTranscriptionSourceChunk struct {
 	ObjectEtag            pgtype.Text `json:"object_etag"`
 }
 
+type RecordingTranscriptionSourceRenewal struct {
+	RecordingID       pgtype.UUID        `json:"recording_id"`
+	JobID             pgtype.UUID        `json:"job_id"`
+	FencingGeneration int64              `json:"fencing_generation"`
+	DatabaseUser      string             `json:"database_user"`
+	Operator          string             `json:"operator"`
+	Reason            string             `json:"reason"`
+	SourceExpiresAt   pgtype.Timestamptz `json:"source_expires_at"`
+	RequestedAt       pgtype.Timestamptz `json:"requested_at"`
+}
+
 type ScheduledEpisode struct {
 	TenantID             pgtype.UUID        `json:"tenant_id"`
 	SpaceID              pgtype.UUID        `json:"space_id"`
@@ -1152,6 +1285,7 @@ type Space struct {
 	RecordingPolicy               string             `json:"recording_policy"`
 	TranscriptionPolicy           string             `json:"transcription_policy"`
 	TranscriptLanguage            pgtype.Text        `json:"transcript_language"`
+	Focus                         []byte             `json:"focus"`
 	DefaultEpisodeDurationSeconds int32              `json:"default_episode_duration_seconds"`
 	MaximumEpisodeDurationSeconds int32              `json:"maximum_episode_duration_seconds"`
 	LingerWindowSeconds           int32              `json:"linger_window_seconds"`
@@ -1526,6 +1660,38 @@ type SyncPresenceRuntime struct {
 	RecoverAfter pgtype.Timestamptz `json:"recover_after"`
 }
 
+type SyncPresentingDocument struct {
+	TenantID            pgtype.UUID `json:"tenant_id"`
+	SpaceID             pgtype.UUID `json:"space_id"`
+	EpisodeID           pgtype.UUID `json:"episode_id"`
+	DocumentID          pgtype.UUID `json:"document_id"`
+	PresenterID         pgtype.UUID `json:"presenter_id"`
+	PresenterGeneration int64       `json:"presenter_generation"`
+	Position            int64       `json:"position"`
+	Page                int32       `json:"page"`
+	Zoom                int32       `json:"zoom"`
+	StartedAtMs         int64       `json:"started_at_ms"`
+}
+
+type SyncPresentingReceipt struct {
+	TenantID        pgtype.UUID `json:"tenant_id"`
+	SpaceID         pgtype.UUID `json:"space_id"`
+	EpisodeID       pgtype.UUID `json:"episode_id"`
+	ActorID         pgtype.UUID `json:"actor_id"`
+	ActorGeneration int64       `json:"actor_generation"`
+	OperationID     []byte      `json:"operation_id"`
+	Fingerprint     []byte      `json:"fingerprint"`
+	Revision        int64       `json:"revision"`
+	ExpiresAtMs     int64       `json:"expires_at_ms"`
+}
+
+type SyncPresentingState struct {
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	SpaceID   pgtype.UUID `json:"space_id"`
+	EpisodeID pgtype.UUID `json:"episode_id"`
+	Revision  int64       `json:"revision"`
+}
+
 type SyncPublicationFence struct {
 	TenantID              pgtype.UUID        `json:"tenant_id"`
 	SpaceID               pgtype.UUID        `json:"space_id"`
@@ -1758,6 +1924,29 @@ type TenantArtifactPolicy struct {
 	SourceWindowSeconds        int64              `json:"source_window_seconds"`
 	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
 	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
+}
+
+type TenantHandover struct {
+	ID                   pgtype.UUID        `json:"id"`
+	TenantID             pgtype.UUID        `json:"tenant_id"`
+	RecipientEmail       string             `json:"recipient_email"`
+	Status               string             `json:"status"`
+	RequestKey           string             `json:"request_key"`
+	RequestFingerprint   []byte             `json:"request_fingerprint"`
+	FromServiceID        string             `json:"from_service_id"`
+	ToServiceID          string             `json:"to_service_id"`
+	InitiatedByKind      string             `json:"initiated_by_kind"`
+	InitiatedByServiceID pgtype.Text        `json:"initiated_by_service_id"`
+	InitiatedByOperator  pgtype.Text        `json:"initiated_by_operator"`
+	AcceptedByUserID     pgtype.UUID        `json:"accepted_by_user_id"`
+	AcceptedAt           pgtype.Timestamptz `json:"accepted_at"`
+	CanceledByKind       pgtype.Text        `json:"canceled_by_kind"`
+	CanceledByServiceID  pgtype.Text        `json:"canceled_by_service_id"`
+	CanceledByOperator   pgtype.Text        `json:"canceled_by_operator"`
+	CanceledAt           pgtype.Timestamptz `json:"canceled_at"`
+	ExpiresAt            pgtype.Timestamptz `json:"expires_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 }
 
 type TranscriptChunk struct {

@@ -2,14 +2,18 @@
 
 The public contract lists these webhook Event types:
 
-| Area        | Event types                                                          |
-| ----------- | -------------------------------------------------------------------- |
-| Endpoint    | `endpoint.test`                                                      |
-| Space       | `space.created`, `space.updated`, `space.archived`, `space.restored` |
-| Episode     | `episode.started`, `episode.ended`                                   |
-| Participant | `participant.joined`, `participant.left`                             |
-| Recording   | `recording.started`, `recording.completed`, `recording.failed`       |
-| Transcript  | `transcript.started`, `transcript.completed`, `transcript.failed`    |
+| Area        | Event types                                                           |
+| ----------- | --------------------------------------------------------------------- |
+| Endpoint    | `endpoint.test`                                                       |
+| Space       | `space.created`, `space.updated`, `space.archived`, `space.restored`  |
+| Episode     | `episode.started`, `episode.ended`, `focus.completed`                 |
+| Participant | `participant.joined`, `participant.left`, `participant.focus_changed` |
+| Recording   | `recording.started`, `recording.completed`, `recording.failed`        |
+| Transcript  | `transcript.started`, `transcript.completed`, `transcript.failed`     |
+
+`space.updated` consumers must ignore unknown `changed_fields` names. The producer currently withholds `focus`, `recording_policy`, and `transcription_policy` until tolerant receiver SDKs have been installed long enough.
+
+`participant.focus_changed` carries the app report plus `step_away_reason` (`"reading"`, `"notes"`, `"break"`, or `null`) and `other_tabs_allowed`. Those two fields are optional in the receiver schema so Events stored before they shipped remain valid; current producers include them. The Event still follows an app-state report. A step-away or allowance change by itself does not emit one; the post-call Focus report is the record of those transitions.
 
 Create an endpoint with a version, URL, enabled flag, and event list. The management client uses an idempotency key for mutating requests:
 

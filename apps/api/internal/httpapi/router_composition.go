@@ -22,9 +22,10 @@ func v1RouteGroups(options Options) []routeGroup {
 	tenantEndpointsList := []RouteEndpoint{}
 	for _, endpoints := range [][]RouteEndpoint{
 		apiKeyEndpoints(options.APIKeys, options.TenantAuthz),
-		mcpOAuthConnectionEndpoints(options.OAuth, options.TenantAuthz),
+		mcpOAuthConnectionEndpoints(options.OAuth, options.TenantAuthz, options.DashboardServiceID),
 		tenantEndpoints(options.Tenants, options.TenantAuthz),
 		membershipEndpoints(options.Memberships, options.TenantAuthz),
+		tenantHandoverEndpoints(options.TenantHandovers, options.TenantAuthz, options.DashboardServiceID),
 		{recordingEntranceEndpoint(options.RecordingEntrance, options.TenantAuthz)},
 		spaceEndpoints(options.Spaces, options.TenantAuthz),
 		recordingPreparationEndpoints(options.RecordingPreparations, options.TenantAuthz),
@@ -52,6 +53,7 @@ func v1RouteGroups(options Options) []routeGroup {
 		{
 			endpoints: append([]RouteEndpoint{
 				participantEpisodeStatusEndpoint(options.Episodes, options.ParticipantMediaVerify),
+				participantLobbyEndpoint(options.Episodes, options.ParticipantMediaVerify),
 				telemetryEndpoint(options.TelemetryVerify, options.ParticipantMediaVerify, options.TelemetryLedger),
 				cancelParticipantJoinEndpoint(options.ParticipantJoins, options.ParticipantMediaVerify),
 			}, problemReportEndpoints(options.ProblemReports, options.ParticipantMediaVerify, options.RateLimit)...),
@@ -60,7 +62,7 @@ func v1RouteGroups(options Options) []routeGroup {
 			middleware: []func(http.Handler) http.Handler{requireParticipantMedia(options.ParticipantMediaVerify, options.ParticipantMediaActive)},
 			endpoints:  []RouteEndpoint{helperPairTicketEndpoint(options.HelperAccess, options.CORS.AllowedOrigins), sfuSignalEndpoint(options.Spaces, options.Episodes, options.Tenants, options.MediaPlane, options.MediaPublications)},
 		},
-		{endpoints: append(chatAttachmentEndpoints(options.ChatAttachments, options.ChatParticipants), whiteboardFileEndpoints(options.WhiteboardFiles, options.WhiteboardParticipants)...)},
+		{endpoints: append(append(chatAttachmentEndpoints(options.ChatAttachments, options.ChatParticipants), whiteboardFileEndpoints(options.WhiteboardFiles, options.WhiteboardParticipants)...), presentingEndpoints(options.Presenting, options.ChatParticipants, options.Capabilities.Presenting)...)},
 	}
 }
 

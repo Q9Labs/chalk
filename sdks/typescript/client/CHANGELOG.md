@@ -1,8 +1,27 @@
 # Changelog
 
+## 6.3.2
+
+- Screen share asks Chrome to offer "Share this tab instead" during a tab share (`surfaceSwitching: "include"`), so the presenter moves the share to another tab without stopping it. Chrome keeps the same video track and gives the page no event, so the publication and recording continue unchanged. Window and screen shares do not offer it, and the call's own tab stays hidden from the picker.
+
+## 6.3.1
+
+- A call whose Sync cannot reconnect reads the Episode status once before giving up. A call that ended through its time limit or a host ends as ended (`episodeEnded`) instead of reporting "Connection lost".
+- Sync stops redialing when the access callback refuses access for good (`access.invalid`).
+- `@q9labsai/chalk-client/node` exports `createNodeSpaceClient`, which composes a `SpaceClient` for a plain Node process such as an agent. The application supplies WebRTC through `NodeWebRTC`; see `docs/node.md`.
+
+## 6.3.0
+
+- A microphone or camera the browser refused is no longer asked for again until the person acts or the browser's permission changes. Before, a join retry or a failed command that ran again asked the browser each time, and every refusal reported a `device_failed` event. Joining, turning a device on and the camera preview count as the person acting.
+- `connection.lastError` names the devices a join went ahead without (`devices`) and carries `permissionBlock` when the browser says the operating system refused capture, so an app can show recovery steps for a refusal at join time.
+- The server client supports Transcript listing, retrieval, and deletion, including structured documents, plain text, signed download URLs, and on-demand transcription requests.
+- Manage webhook endpoints and their revisions and secrets, list deliveries, and request redelivery with the server client.
+- Put, get, and cancel Scheduled Episodes with the server client. Participant admission now forwards `admission`, and Space updates forward `metadata` alongside artifact policies.
+
 ## 6.1.0
 
 - Let a WebRTC implementation declare that it cannot send camera simulcast; that client publishes one full-size camera stream instead.
+- Declare the device on the Sync connection (iPhone, iPad, Android phone, tablet or foldable, Mac, Windows, Linux or Chromebook) and carry each participant's device on `Participant.deviceKind`. Export `detectWebDeviceKind`, `participantDevice` and `deviceHint`. Older servers ignore the declaration and omit the field.
 - Negotiate screen annotation with Sync for the active screen publication. The client stops sending annotation commands and withdraws ink when the server disables the feature, without interrupting screen sharing.
 - Carry the HTTP status of a media signalling refusal on `connection.lastError.mediaHttpStatus`, so call screens can say the fault is Chalk's instead of the network's. Report each ICE state the media transport reaches, in order, as a `media_state` event, with the network type where the browser reports one.
 

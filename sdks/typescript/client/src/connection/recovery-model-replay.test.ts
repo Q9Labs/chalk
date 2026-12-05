@@ -16,8 +16,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 type Phase = "idle" | "connecting" | "recovering" | "live" | "terminal" | "stopped";
 
-function fixture(options: { readonly grantLifetimeMs?: number; readonly refresh?: "ok" | "unavailable" | "invalid" } = {}) {
+function fixture(options: { readonly grantLifetimeMs?: number; readonly refresh?: "ok" | "unavailable" | "invalid"; readonly episodeStatus?: "active" | "ending" | "ended" } = {}) {
   const platform = createCoreTestPlatform();
+  const episodeStatus = options.episodeStatus ?? "active";
   const manual = new ManualClock();
   const startedAt = Date.now();
   const clock = { now: () => startedAt + manual.now(), setTimeout: (callback: () => void, delay: number) => manual.setTimeout(callback, delay), clearTimeout: (handle: unknown) => manual.clearTimeout(handle) };
@@ -76,7 +77,7 @@ function fixture(options: { readonly grantLifetimeMs?: number; readonly refresh?
             access,
             apiBaseURL: "https://api.chalk.test",
             syncURL: "wss://sync.chalk.test/v1/sync",
-            dependencies: { ...platform.dependencies, clock, createSyncClient: createSync, createMediaClient: () => ({ ...media, restart }) },
+            dependencies: { ...platform.dependencies, clock, createSyncClient: createSync, createMediaClient: () => ({ ...media, restart }), getEpisodeStatus: async () => episodeStatus },
           }),
         ),
       ),
@@ -157,6 +158,21 @@ describe("A recovery cycle never abandons a pending recovery (NoAbandonedRecover
         test.mediaPhase("live");
         yield* wait(test.advance(120000));
         expect(lifecycle.getSnapshot()).toMatchObject({ state: "failed", failure: { code: "sync_recovery_exhausted" } });
+      }),
+    );
+  });
+
+  // A time-limit end that drops Sync: recovery cannot reconnect because the Episode is over. The call ends as ended,
+  // not as "Connection lost".
+  it.each(["ending", "ended"] as const)("ends the call when Sync is gone for good because the Episode is %s", async (episodeStatus) => {
+    const test = fixture({ episodeStatus });
+    await test.run((lifecycle) =>
+      Effect.gen(function* () {
+        yield* wait(test.advance(1000));
+        test.loseSyncForGood();
+        test.syncPhase("connecting");
+        yield* wait(test.advance(120000));
+        expect(lifecycle.getSnapshot()).toMatchObject({ state: "left", failure: null, episodeEnded: true });
       }),
     );
   });

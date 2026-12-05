@@ -9,10 +9,13 @@ import type { MediaControllerEffects } from "./media-controller";
 import type { OfflineActionsControllerEffects } from "./offline-actions";
 import type { ParticipantsControllerEffects } from "./participants-controller";
 import type { Participant, ParticipantsSlice } from "./participant-types";
-export type { ParticipantPresence, Participant, AdmissionRequest, AdmissionPolicy, AdmissionPolicyTarget, ParticipantsSlice } from "./participant-types";
+import type { FocusControllerEffects } from "./focus-controller";
+export type { ParticipantPresence, ParticipantFocus, Participant, AdmissionRequest, AdmissionPolicy, AdmissionPolicyTarget, ParticipantsSlice } from "./participant-types";
 import type { ReactionsControllerEffects } from "./reactions-controller";
 import type { RecordingControllerEffects } from "./recording-controller";
 import type { WhiteboardControllerEffects } from "./whiteboard-controller";
+import type { PresentingControllerEffects } from "./presenting-controller";
+import type { PresentingSlice } from "../presenting/types";
 import type { PromiseController } from "./promise-facade";
 import type { AccessContext, AccessReason } from "../access/context";
 import type { AppTelemetry } from "../telemetry/app";
@@ -82,6 +85,8 @@ export type ClientFailure = {
   readonly message: string;
   /** Set on `media.permission_denied` when the browser says the operating system refused capture. */
   readonly permissionBlock?: "system";
+  /** Set when a join went ahead without these devices because the browser would not open them. */
+  readonly devices?: readonly ("microphone" | "camera")[];
   readonly sync?: import("../sync/connect-diagnostics").SyncConnectDiagnostic;
   /** Set when Chalk's own media signalling answered with a refusal (HTTP 4xx): the failure is ours, not the person's network. */
   readonly mediaHttpStatus?: number;
@@ -201,6 +206,7 @@ export type SpaceSnapshot = {
   readonly reactions: ReactionsSlice;
   readonly recording: RecordingSlice;
   readonly whiteboard: WhiteboardSlice;
+  readonly presenting: PresentingSlice;
   readonly offline: OfflineSlice;
 };
 export type ChatSendInput = {
@@ -220,6 +226,10 @@ export type ChatUploadFile =
       readonly mimeType: string;
       readonly bytes: ArrayBuffer;
     };
+export type ChatUploadOptions = {
+  /** Called as the file's bytes reach storage, with the share sent so far from 0 to 1. */
+  readonly onProgress?: (fraction: number) => void;
+};
 export type CameraPreview = {
   readonly track: MediaStreamTrack;
   readonly release: () => void;
@@ -230,10 +240,12 @@ export type ChatController = PromiseController<Omit<ChatControllerEffects, "uplo
   readonly files: ChatFilesController;
 };
 export type OfflineController = PromiseController<Omit<OfflineActionsControllerEffects, "dispose">>;
+export type FocusController = PromiseController<Omit<FocusControllerEffects, "dispose">>;
 export type ParticipantsController = PromiseController<Omit<ParticipantsControllerEffects, "dispose">>;
 export type ReactionsController = PromiseController<Omit<ReactionsControllerEffects, "dispose">>;
 export type RecordingController = PromiseController<Omit<RecordingControllerEffects, "dispose">>;
 export type WhiteboardController = PromiseController<Omit<WhiteboardControllerEffects, "dispose">>;
+export type PresentingController = PromiseController<Omit<PresentingControllerEffects, "dispose">>;
 export type ClientEventMap = {
   readonly participantJoined: {
     readonly participant: Participant;
@@ -241,6 +253,7 @@ export type ClientEventMap = {
   readonly participantLeft: {
     readonly participant: Participant;
   };
+  readonly focusChanged: { readonly participant: Participant };
   readonly episodeEnded: {
     readonly episode: EpisodeSummary | null;
     readonly reason?: ConnectionSlice["episodeEndReason"];
@@ -265,9 +278,11 @@ export type SpaceClient = {
   readonly media: MediaController;
   readonly chat: ChatController;
   readonly participants: ParticipantsController;
+  readonly focus: FocusController;
   readonly reactions: ReactionsController;
   readonly recording: RecordingController;
   readonly whiteboard: WhiteboardController;
+  readonly presenting: PresentingController;
   readonly offline: OfflineController;
   readonly telemetry: AppTelemetry;
   readonly join: (options?: JoinOptions) => Promise<void>;

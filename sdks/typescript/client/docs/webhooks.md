@@ -4,34 +4,27 @@ Chalk delivers signed Events at least once and without ordering guarantees. A re
 
 ## Manage webhook endpoints
 
-Use the public HTTP API from your backend to create, update, rotate, test, and inspect webhook endpoints. The `@q9labsai/chalk-client/webhooks` entry point verifies signatures and processes deliveries; it does not manage endpoints.
+Use `createChalkServerClient` from `@q9labsai/chalk-client/server` on your backend to manage webhook endpoints. The separate `@q9labsai/chalk-client/webhooks` entry point verifies signatures and processes incoming deliveries.
 
 Create an endpoint with a Tenant-scoped API key carrying `webhooks:write`. Supply a fresh idempotency key for each new mutation and reuse it when retrying that same request:
 
 ```ts
-const response = await fetch(`https://api.chalkmeet.com/v1/tenants/${process.env.CHALK_TENANT_ID}/webhook-endpoints`, {
-  method: "POST",
-  headers: {
-    authorization: `Bearer ${process.env.CHALK_API_KEY}`,
-    "content-type": "application/json",
-    "Idempotency-Key": crypto.randomUUID(),
-  },
-  body: JSON.stringify({
-    api_version: 1,
+const endpoint = await chalk.webhookEndpoints.create(
+  {
+    apiVersion: 1,
     enabled: true,
-    event_types: ["episode.started", "episode.ended", "recording.started", "recording.completed", "recording.failed", "transcript.started", "transcript.completed", "transcript.failed"],
+    eventTypes: ["episode.ended", "recording.completed", "transcript.completed"],
     name: "Application events",
     url: "https://hooks.example.com/chalk",
-  }),
-});
-if (response.status !== 201) throw new Error(`Webhook creation failed: ${response.status}`);
-const endpoint = await response.json();
+  },
+  { idempotencyKey: crypto.randomUUID() },
+);
 await storeSecret(endpoint.secret);
 ```
 
 Use `webhooks:read` for endpoint and delivery inspection and `webhooks:delete` for deletion. The [public OpenAPI contract](../../../../contract/generated/openapi.json) defines the request and response shapes. Do not put an API key or signing secret in browser code.
 
-The `secret` field appears only in create and rotate-secret responses. Store it immediately; list, get, update, test, and delivery responses cannot recover it. Update and delete calls require the endpoint revision as a quoted `If-Match` value such as `"3"`. Delivery listing accepts `state`, `event_type`, `page_size`, and `cursor`; delivery detail includes every attempt's outcome, HTTP status, timing, latency, and stable error code.
+The `secret` field appears only in `create` and `rotateSecret` responses. Store it immediately; list, get, update, and delivery responses cannot recover it. Pass the current revision in `update(id, { revision, ...changes }, options)` or `delete(id, revision, options)`; the SDK sends the quoted `If-Match` header. Use `listDeliveries(id, { states, eventTypes, pageSize, cursor })` to filter deliveries and `redeliver(id, deliveryId, options)` to enqueue a new delivery. The HTTP API also exposes a test delivery and a delivery detail with each attempt's outcome, HTTP status, timing, latency, and stable error code.
 
 Install the client package and import the server-only receiver surface:
 
@@ -49,7 +42,11 @@ const processor = createWebhookProcessor({
 });
 ```
 
-Keep every `whsec_` value in server-side secret storage. During rotation, return both the current and previous secret from `secrets`; Chalk signs with both for the 24-hour overlap. Remove the previous value after its expiry. Recording and Transcript lifecycle Events are subscribable: `started`, `completed`, and `failed`. `recording.completed` is emitted when the verified Export MP4 is ready, not when Capture stops. Its `tenant_id` and `data.object.id` identify the Recording for the download-URL operation. `transcript.completed` means its document is ready. Request an Export from an available Recording source when you need an MP4.
+Keep every `whsec_` value in server-side secret storage. During rotation, return both the current and previous secret from `secrets`; Chalk signs with both for the 24-hour overlap. Remove the previous value after its expiry. `space.updated.data.changed_fields` is an open set of field names. Ignore names a receiver does not know. Current producers emit only the names receiver SDKs have historically accepted; `focus`, `recording_policy`, and `transcription_policy` remain withheld until tolerant receivers have been installed long enough.
+
+`participant.focus_changed.data.object` includes `step_away_reason` (`"reading"`, `"notes"`, `"break"`, or `null`) and `other_tabs_allowed` in addition to the app report. The Event still follows an app-state report; a step-away or allowance change by itself does not emit one. Use the post-call Focus report when you need the complete step-away and allowance history.
+
+Recording and Transcript lifecycle Events are subscribable: `started`, `completed`, and `failed`. `recording.completed` is emitted when the verified Export MP4 is ready, not when Capture stops. Its `tenant_id` and `data.object.id` identify the Recording for the download-URL operation. `transcript.completed` means its document is ready. Request an Export from an available Recording source when you need an MP4.
 
 ## Pass raw request bytes
 

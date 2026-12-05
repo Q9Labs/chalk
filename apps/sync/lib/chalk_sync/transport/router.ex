@@ -3,6 +3,7 @@ defmodule ChalkSync.Transport.Router do
   use Plug.Router
   plug(:match)
   plug(:dispatch)
+  alias ChalkSync.DeviceKind
   alias ChalkSync.Operations
   alias ChalkSync.Operations.Metrics
   alias ChalkSync.Operations.Readiness
@@ -123,14 +124,19 @@ defmodule ChalkSync.Transport.Router do
             observability: observability,
             entry_confirmation: entry_confirmation,
             participant_devices: conn.query_params["participant_devices"] == "1",
+            participant_device_kinds: conn.query_params["participant_device_kinds"] == "1",
+            device_kind: DeviceKind.parse(conn.query_params["device_kind"]),
             participant_device_admissions:
               conn.query_params["participant_device_admissions"] in ["1", "2"],
             media_off_reason: conn.query_params["media_off_reason"] == "1",
+            participant_details: conn.query_params["participant_details"] == "1",
             screen_annotation: conn.query_params["screen_annotation"] == "1",
             screen_annotation_burn_in:
               conn.query_params["screen_annotation"] == "1" and
                 conn.query_params["screen_annotation_burn_in"] == "1",
+            presenting: conn.query_params["presenting"] == "1",
             connection_quality: conn.query_params["connection_quality"] == "1",
+            app_state: conn.query_params["app_state"] == "1",
             participant_self_identity: conn.query_params["participant_device_admissions"] == "2",
             entry_generation: entry_generation(conn.query_params["entry_generation"]),
             connection_attributes: with_ingress(connection_attributes, direct),

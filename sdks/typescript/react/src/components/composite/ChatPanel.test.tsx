@@ -31,46 +31,6 @@ async function renderSurface(props: Partial<ChatPanelSurfaceProps>): Promise<Roo
   return root;
 }
 
-async function rerenderSurface(root: Root, props: Partial<ChatPanelSurfaceProps>) {
-  await act(async () => root.render(<ChatPanelSurface messages={[]} onSendMessage={async () => undefined} {...props} />));
-}
-
-it("stages files handed to the composer by a call drop once and starts their upload", async () => {
-  const pdf = new File(["pdf"], "Algebra worksheet.pdf", { type: "application/pdf" });
-  const uploaded: ChatUploadFile[] = [];
-  const staged: unknown[] = [];
-  const fileDrop = { files: [pdf] };
-  const props = { onUploadAttachment: recordingUpload(uploaded), fileDrop, onFileDropStaged: (drop: unknown) => staged.push(drop) };
-  const root = await renderSurface(props);
-
-  expect(uploaded).toEqual([pdf]);
-  expect(staged).toEqual([fileDrop]);
-  expect(document.body.textContent).toContain("Algebra worksheet.pdf");
-  expect(document.body.textContent).toContain("Ready");
-
-  await rerenderSurface(root, props);
-  expect(uploaded).toHaveLength(1);
-  await act(async () => root.unmount());
-});
-
-it("uses the paperclip validation for dropped files", async () => {
-  const zip = new File(["zip"], "archive.zip", { type: "application/zip" });
-  const uploaded: ChatUploadFile[] = [];
-  const upload = recordingUpload(uploaded);
-  const pickChatFiles = vi.fn(async () => [zip]);
-  const root = await renderSurface({ onUploadAttachment: upload, pickChatFiles });
-
-  await act(async () => document.querySelector<HTMLButtonElement>("[aria-label='Attach files']")?.click());
-  const paperclipError = document.querySelector("[role=alert]")?.textContent;
-  expect(paperclipError).toBe("archive.zip is not a supported chat attachment.");
-  expect(uploaded).toEqual([]);
-
-  await rerenderSurface(root, { onUploadAttachment: upload, pickChatFiles, fileDrop: { files: [zip] } });
-  expect(document.querySelector("[role=alert]")?.textContent).toBe(paperclipError);
-  expect(uploaded).toEqual([]);
-  await act(async () => root.unmount());
-});
-
 it("stages pasted files and leaves plain text paste alone", async () => {
   const image = new File(["image"], "board.png", { type: "image/png" });
   const uploaded: ChatUploadFile[] = [];

@@ -71,11 +71,11 @@ It needs Java 11 or later and curl, and it downloads the pinned TLA+ tools (v1.7
 
 ## Read a failure
 
-Read every TLC result with the `/statechart` skill. Give it `tools/formal/external-operations/ExternalOperations.chart.cfg` (set its `Break` to the variant you want to read) and `tools/formal/external-operations/ExternalOperations.view.mjs` so that states and steps use the words of a person in the call. Use the chart config as it is: its view is not a bisimulation of the model, so do not add a `VIEW` to the cfg.
+Read every TLC result with `tools/formal/external-operations/ExternalOperations.chart.cfg` (set its `Break` to the variant you want to read) and `tools/formal/external-operations/ExternalOperations.view.mjs` so that states and steps use the words of a person in the call. Use the chart config as it is: its view is not a bisimulation of the model, so do not add a `VIEW` to the cfg.
 
 **An anchor fails.** Someone changed code that a model action mirrors. Read the diff against that action. If the guard only moved or was reformatted with the same meaning, update the fragment in `anchors`. If the meaning changed, change the action in `ExternalOperations.tla` (see below).
 
-**A rule breaks on the real code.** Tell the path as `/statechart` gives it, then replay it against the real code before you call it a bug: each step is one transaction, so a replay is a Postgres-backed test like the ones in `apps/sync/test/chalk_sync/external_operations_findings_test.exs`.
+**A rule breaks on the real code.** Tell the path the view gives, then replay it against the real code before you call it a bug: each step is one transaction, so a replay is a Postgres-backed test like the ones in `apps/sync/test/chalk_sync/external_operations_findings_test.exs`.
 
 **A broken variant no longer breaks its rule.** The model drifted so that the guard that variant removes no longer matters. Compare the action with its code and with the `breaks` line before you change anything. The two claim variants run with `Ordered = FALSE`, because the Chalk SFU refuses a stale control by revision and hides them.
 

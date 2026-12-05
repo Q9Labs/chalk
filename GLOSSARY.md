@@ -159,6 +159,26 @@ role; customers may name their own roles anything, including "host". UI
 renders from capabilities and never infers authority from role names.
 Permission is reserved for OS and browser device grants.
 
+### Stage and Stage item
+
+The **Stage** is the live visual surface of an Episode: the arranged people and
+shared content everyone can see. A **Stage item** is one thing on that surface:
+a Participant tile, a screen share, the Board, or a Document. Stage items are
+live projections, not durable content resources.
+
+### Presenting, Document, Presenter, and Follow
+
+**Presenting** is the act of putting a file on the Stage for everyone in the
+Episode; the dock action is **Present**. A **Document** is the Stage item kind
+for that presented file, shown as rendered pages. A Document is not a screen
+share: it uses no video track and does not consume screen-share concurrency.
+Never call a Document a "presentation"; a Recording presentation is unrelated.
+
+The **Presenter** is the Participant leading a Document and driving its shared
+page and zoom. Viewers **Follow** when their visible page stays in step with
+the Presenter; they may browse independently and then return to the Presenter's
+page.
+
 ### Artifact
 
 What an Episode leaves behind: a **Recording** (captured media) and a
@@ -192,8 +212,8 @@ and **processing time** for elapsed work; never present one as the other.
 
 The turnkey UI component: the complete embedded experience dropped into a
 customer's app. It is a full name, not a prefix;
-its interior tree is platform-named (SpaceView, Stage, panels)
-with no `Chalk*` symbols.
+new interior names are platform-named (SpaceView, Stage, panels);
+existing exported `Chalk*` compatibility names are not a model for new ones.
 
 ### Entrance
 
@@ -261,8 +281,8 @@ Every name is a domain root crossed with a layer shape:
 - UI shape suffixes: Screen, View, Panel, Dialog, Sheet, Popover, Menu,
   Overlay, Banner, Toast, Picker, Selector, Indicator, Preview. The suffix
   states the shape; the prefix states the subject.
-- No `Chalk` prefix on symbols anywhere: the package is the namespace.
-  Case-by-case exception only for Go/Elixir internals with real collisions.
+- Do not add a `Chalk` prefix to new interior symbols: the package is the namespace.
+  Existing public `Chalk*` exports remain for compatibility; Go/Elixir internals may use one only for a real collision.
 
 ## Legacy domain names
 

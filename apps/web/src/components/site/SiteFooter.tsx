@@ -46,7 +46,7 @@ export function SiteFooter({ dither = false }: { readonly dither?: boolean }) {
         </div>
         <div className="legal">
           <span>© 2026 Q9 Labs</span>
-          <a href={`${GITHUB_URL}/blob/master/LICENSE`}>MIT license</a>
+          <a href={`${GITHUB_URL}/blob/master/LICENSE`}>Apache 2.0 license</a>
           <a href="/privacy">Privacy</a>
           <a href="/terms">Terms</a>
         </div>

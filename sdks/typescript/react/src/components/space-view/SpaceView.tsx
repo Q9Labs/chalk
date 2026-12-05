@@ -3,10 +3,9 @@ import { commandFailure, type MediaCommandSource, type MediaCommandAction } from
 import { isDeviceAccessFailure } from "../device-access/model";
 import { DeviceAccessProvider, useDeviceAccess } from "../device-access/useDeviceAccess";
 import { mediaToggleTarget } from "../control-bar/media-toggle";
-import { callLimitMessage, type ChalkWhiteboardView, type ChatUploadFile, type ClientFailure, type Reaction } from "@q9labsai/chalk-client";
-import { DEFAULT_QUICK_REACTIONS } from "@q9labsai/chalk-ui/reactions";
+import { callLimitMessage, type ChalkWhiteboardView, type ChatUploadFile, type ClientFailure } from "@q9labsai/chalk-client";
 import React, { lazy, Suspense, useCallback, useMemo, useState } from "react";
-import { useCan, useCanDrawWhiteboard, useConnection, useMedia, useOffline, useParticipants, useRecording, useSelf, useSpaceClient } from "../../bindings/hooks";
+import { useCan, useCanDrawWhiteboard, useConnection, useMedia, useOffline, useParticipants, usePresenting, useRecording, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { callDiagnostics } from "../space-header/call-diagnostics";
 import { useEpisodeDuration } from "../../internal/useEpisodeDuration";
 import { useIsMobile, usePrefersReducedMotion } from "../../internal/useMediaQuery";
@@ -18,10 +17,7 @@ import { AdmissionPanel } from "../admission-panel/AdmissionPanel";
 import { ParticipantsPanel } from "../participants-panel/ParticipantsPanel";
 import { useHandOrder } from "../../internal/useHandOrder";
 import { ChatPanel } from "../composite/ChatPanel";
-import { useChatFileDropFlow } from "./chat-file-drop";
-import { ReactionPicker } from "../composite/ReactionPicker";
-import { ReactionsOverlay } from "../composite/ReactionsOverlay";
-import { ControlBar, type ControlBarButtonName } from "../control-bar/ControlBar";
+import { ControlBar } from "../control-bar/ControlBar";
 import { failedMediaNotice } from "../control-bar/control-bar-behavior";
 import { ParticipantVolumeProvider } from "../participants-panel/participant-volume-context";
 import { reconnectedToast } from "../connection-status/ConnectionStatus";
@@ -38,10 +34,17 @@ import { useBoardNotices } from "./useBoardNotices";
 import { useCallCountdown } from "./useCallCountdown";
 import { useAnnotationHelperInstall } from "../screen-annotation/use-annotation-helper-install";
 import { useHostControls } from "./useHostControls";
+import { FocusNotice, FocusOwnStatus } from "../focus/FocusOwnStatus";
+import { FOCUS_COPY } from "../focus/focus-copy";
 import { useCallToasts } from "../toast-stack/useCallToasts";
 import { useCallLink } from "../call-limbo/useCallLink";
 import { mediaFailureToast } from "../toast-stack/call-events";
 import { ToastStack, type Toast } from "../toast-stack/ToastStack";
+import { DocumentActionsContext } from "../stage/document-actions";
+import { useFilePresenting } from "./use-file-presenting";
+import { spaceViewControlBarButtons } from "./control-bar-buttons";
+import { spaceViewControlBarActions } from "./control-bar-actions";
+import { renderSpaceViewStageOverlay } from "./space-view-stage-overlay";
 import { MediaRequestDialog } from "../media-request-dialog/MediaRequestDialog";
 import { NoticeButton } from "../toast-stack/NoticeButton";
 import { BoardToastContext } from "@q9labsai/chalk-whiteboard/react";
@@ -173,7 +176,6 @@ export function SpaceView({
   const offlineNotice = offline.notice && offline.notice !== dismissedOfflineNotice ? offline.notice : null;
   const recording = useRecording();
   const canPublishScreen = useCan("publishScreen");
-  const canSendChat = useCan("sendChat");
   const canSendReaction = useCan("sendReaction");
   const canRaiseHand = useCan("raiseHand");
   const canDrawWhiteboard = useCanDrawWhiteboard();
@@ -193,6 +195,7 @@ export function SpaceView({
     setActivePanel(initialPanel);
   }
   const [isReactionPickerOpen, setReactionPickerOpen] = useState(false);
+  const presenting = usePresenting();
   // The tray unmounts when the call leaves live, so its open flag must not survive to the next live call.
   if (isReactionPickerOpen && connection.status !== "live") setReactionPickerOpen(false);
   const [commandError, setCommandError] = useState<string | ClientFailure | null>(null);
@@ -210,29 +213,43 @@ export function SpaceView({
   const layout = onLayoutChange ? (controlledLayout ?? uncontrolledLayout) : uncontrolledLayout;
   const feature = (name: keyof SpaceViewFeatures) => features?.[name] !== false;
   const localId = self.participantId ?? "local";
+  const filePresenting = useFilePresenting({
+    client,
+    notify: callToasts.notify,
+    live: connection.status === "live",
+    chatOpen: activePanel === "chat",
+    chatEnabled: feature("chat"),
+    presentingAvailable: presenting.available,
+    formats: presenting.formats,
+    pickChatFiles,
+    openChat: () => setActivePanel("chat"),
+  });
   const seenConnected = useSeenConnected(participantsSlice.roster);
+  const selfFocus = participantsSlice.roster.find((person) => person.participantId === self.participantId)?.focus;
+  const focusFailure = (cause: unknown) => onCommandError(cause instanceof Error ? cause.message : "The Focus action couldn't be completed.");
+  const stepAwayActions = selfFocus?.steppedAway
+    ? [{ label: FOCUS_COPY.imBack, run: () => void client.focus.return().catch(focusFailure) }]
+    : (
+        [
+          ["reading", FOCUS_COPY.reasons.reading],
+          ["notes", FOCUS_COPY.reasons.notes],
+          ["break", FOCUS_COPY.reasons.break],
+        ] as const
+      ).map(([reason, label]) => ({
+        label: `${FOCUS_COPY.stepAway} · ${label}`,
+        run: () => void client.focus.stepAway(reason).catch(focusFailure),
+      }));
   const tiles = useMemo(
     () =>
       toVideoParticipants(participantsSlice.roster, media.remote, localId, self.displayName ?? "You", media.local).map(({ isReconnecting, ...tile }) => ({
         ...tile,
         ...(isReconnecting && seenConnected.has(tile.id) ? { isReconnecting } : {}),
+        ...(tile.isLocal && selfFocus ? { focusActions: stepAwayActions } : {}),
         screenShareHasAudio: tile.isLocal ? media.screenShare.hasAudio : participantsSlice.roster.find((person) => person.participantId === tile.id)?.media.screenShareHasAudio,
       })),
-    [localId, media.local, media.remote, media.screenShare.hasAudio, participantsSlice.roster, seenConnected, self.displayName],
+    [localId, media.local, media.remote, media.screenShare.hasAudio, participantsSlice.roster, seenConnected, self.displayName, selfFocus, stepAwayActions],
   );
-  const chatFileDrop = useChatFileDropFlow({ chatOpen: activePanel === "chat", chatAvailable: feature("chat") && canSendChat, onOpenChat: () => setActivePanel("chat") });
-  const buttons: ControlBarButtonName[] = [
-    "mic",
-    "video",
-    ...(feature("screenShare") && canPublishScreen ? ["screenshare" as const] : []),
-    ...(feature("recording") && canManageRecording ? ["record" as const] : []),
-    ...(feature("participants") ? ["participants" as const] : []),
-    ...(feature("chat") ? ["chat" as const] : []),
-    ...(feature("handRaise") ? ["handraise" as const] : []),
-    ...(feature("reactions") && canSendReaction ? ["reactions" as const] : []),
-    ...(feature("whiteboard") && canDrawWhiteboard ? ["whiteboard" as const] : []),
-    "leave",
-  ];
+  const buttons = spaceViewControlBarButtons({ features, canPublishScreen, presentingAvailable: presenting.available, canManageRecording, canSendReaction, canDrawWhiteboard });
   const headerLayout = pinnedId ? "focus" : layout;
   const updateLayout = (nextLayout: "grid" | "focus") => {
     if (nextLayout === "grid") setPinnedId(null);
@@ -320,172 +337,174 @@ export function SpaceView({
       <BoardToastContext.Provider value={showBoardToast}>
         <FrozenFramesContext.Provider value={connectionPhase.kind === "reconnecting" || connectionPhase.kind === "failed"}>
           <CallLimboContext.Provider value={limbo}>
-            <SpacePresentation
-              connectionTrouble={connectionPhase.kind === "failed" ? "lost" : connectionPhase.kind === "reconnecting" ? "reconnecting" : undefined}
-              colorScheme={colorScheme}
-              stageBackground={stageBackground}
-              {...chatFileDrop.handlers}
-              header={{
-                colorScheme,
-                onColorSchemeChange,
-                spaceName,
-                people: participantsSlice.roster,
-                onTogglePeople: feature("participants") ? () => setActivePanel((current) => (current === "participants" ? null : "participants")) : undefined,
-                ...hostHeader,
-                shareUrl: effectiveShareUrl,
-                callLinkOpen: (callLinkOpen ?? callLink.open) && live,
-                onCallLinkToggle: onCallLinkToggle ?? callLink.toggle,
-                onReportProblem,
-                onOpenReportProblem,
-                reportUnavailableReason,
-                diagnostics: callDiagnostics(connection, media),
-                network: { live: connection.status === "live", samples: media.callStats, link: media.link },
-                videoOn: media.local.camera.state === "enabled",
-                onTurnOffVideo: () => void runCommand(() => client.media.setCameraEnabled(false), "camera", "stop"),
-                shortcuts: {
-                  isMuted: media.local.microphone.state !== "enabled",
-                  onToggleMute: microphoneTarget === undefined ? undefined : () => void runCommand(() => client.media.setMicrophoneEnabled(microphoneTarget), "microphone", microphoneTarget ? "start" : "stop"),
-                  onToggleVideo: cameraTarget === undefined ? undefined : () => void runCommand(() => client.media.setCameraEnabled(cameraTarget), "camera", cameraTarget ? "start" : "stop"),
-                  onToggleHand: feature("handRaise") && canRaiseHand ? () => void runCommand(() => (self.handRaised ? client.participants.lowerHand() : client.participants.raiseHand())) : undefined,
-                  onToggleChat: feature("chat") ? () => setActivePanel((current) => (current === "chat" ? null : "chat")) : undefined,
+            <DocumentActionsContext.Provider value={filePresenting.documentActions}>
+              <SpacePresentation
+                connectionTrouble={connectionPhase.kind === "failed" ? "lost" : connectionPhase.kind === "reconnecting" ? "reconnecting" : undefined}
+                colorScheme={colorScheme}
+                stageBackground={stageBackground}
+                header={{
+                  colorScheme,
+                  onColorSchemeChange,
+                  spaceName,
+                  people: participantsSlice.roster,
                   onTogglePeople: feature("participants") ? () => setActivePanel((current) => (current === "participants" ? null : "participants")) : undefined,
-                  onToggleLayout: () => updateLayout(headerLayout === "grid" ? "focus" : "grid"),
-                  onToggleFullscreen: toggleCallFullscreen,
-                  onClosePanel: () => setActivePanel(null),
-                  onPushToTalk: (enabled) => {
-                    if (enabled && connection.status !== "live") return;
-                    void runCommand(() => client.media.setMicrophoneEnabled(enabled), "microphone", enabled ? "start" : "stop");
+                  ...hostHeader,
+                  shareUrl: effectiveShareUrl,
+                  callLinkOpen: (callLinkOpen ?? callLink.open) && live,
+                  onCallLinkToggle: onCallLinkToggle ?? callLink.toggle,
+                  onReportProblem,
+                  onOpenReportProblem,
+                  reportUnavailableReason,
+                  diagnostics: callDiagnostics(connection, media),
+                  network: { live: connection.status === "live", samples: media.callStats, link: media.link },
+                  videoOn: media.local.camera.state === "enabled",
+                  onTurnOffVideo: () => void runCommand(() => client.media.setCameraEnabled(false), "camera", "stop"),
+                  shortcuts: {
+                    isMuted: media.local.microphone.state !== "enabled",
+                    onToggleMute: microphoneTarget === undefined ? undefined : () => void runCommand(() => client.media.setMicrophoneEnabled(microphoneTarget), "microphone", microphoneTarget ? "start" : "stop"),
+                    onToggleVideo: cameraTarget === undefined ? undefined : () => void runCommand(() => client.media.setCameraEnabled(cameraTarget), "camera", cameraTarget ? "start" : "stop"),
+                    onToggleHand: feature("handRaise") && canRaiseHand ? () => void runCommand(() => (self.handRaised ? client.participants.lowerHand() : client.participants.raiseHand())) : undefined,
+                    onToggleChat: feature("chat") ? () => setActivePanel((current) => (current === "chat" ? null : "chat")) : undefined,
+                    onTogglePeople: feature("participants") ? () => setActivePanel((current) => (current === "participants" ? null : "participants")) : undefined,
+                    onToggleLayout: () => updateLayout(headerLayout === "grid" ? "focus" : "grid"),
+                    onToggleFullscreen: toggleCallFullscreen,
+                    onClosePanel: () => setActivePanel(null),
+                    onPushToTalk: (enabled) => {
+                      if (enabled && connection.status !== "live") return;
+                      void runCommand(() => client.media.setMicrophoneEnabled(enabled), "microphone", enabled ? "start" : "stop");
+                    },
                   },
-                },
-                duration: episodeDuration,
-                timeLeft: countdown.seconds,
-                isRecording: recording.current?.status === "recording",
-                layout: headerLayout,
-                onLayoutChange: updateLayout,
-                notices: folded.length ? <NoticeButton toasts={folded} onDismiss={dismissToast} /> : undefined,
-              }}
-              stage={
-                <SpaceStage
-                  pinnedId={pinnedId}
-                  onPinnedChange={setPinnedId}
-                  tiles={tiles}
-                  layout={layout}
-                  onLayoutChange={updateLayout}
-                  generatedAvatars={generatedAvatars}
-                  whiteboard={whiteboard}
-                  onCloseBoard={whiteboard?.isOpen ? onToggleWhiteboard : undefined}
-                  colorScheme={colorScheme}
-                  onOverflowClick={feature("participants") ? () => setActivePanel("participants") : undefined}
-                  shareCapture={media.screenShare.capture}
-                  screenAnnotation={screenAnnotation}
-                  onStopSharing={async () => {
-                    await client.media.setScreenShareEnabled(false);
-                  }}
-                  onChangeShare={
-                    connection.status === "live"
-                      ? async (options) => {
-                          await client.media.setScreenShareEnabled(true, options);
-                        }
-                      : undefined
-                  }
-                  className="h-full"
-                />
-              }
-              controls={
-                <DeviceAccessProvider value={deviceAccess}>
-                  <ControlBar
-                    density="comfortable"
+                  duration: episodeDuration,
+                  timeLeft: countdown.seconds,
+                  isRecording: recording.current?.status === "recording",
+                  layout: headerLayout,
+                  onLayoutChange: updateLayout,
+                  notices:
+                    selfFocus || folded.length ? (
+                      <>
+                        {selfFocus ? <FocusOwnStatus focus={selfFocus} /> : null}
+                        {folded.length ? <NoticeButton toasts={folded} onDismiss={dismissToast} /> : null}
+                      </>
+                    ) : undefined,
+                }}
+                stage={
+                  <SpaceStage
+                    pinnedId={pinnedId}
+                    onPinnedChange={setPinnedId}
+                    tiles={tiles}
                     layout={layout}
                     onLayoutChange={updateLayout}
-                    buttons={buttons}
-                    microphonePicker={microphoneNotice.picker}
-                    helperInstallUrl={helperInstallUrl}
-                    activePanel={activePanel === "chat" || activePanel === "participants" ? activePanel : null}
-                    onToggleChat={() => setActivePanel((current) => (current === "chat" ? null : "chat"))}
-                    onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
-                    onToggleWhiteboard={onToggleWhiteboard}
-                    isWhiteboardOpen={whiteboard?.isOpen}
-                    onOpenReactions={() => setReactionPickerOpen((current) => !current)}
-                    reactionsOpen={isReactionPickerOpen}
-                    onCommandError={onCommandError}
-                    onLeaveRequest={leaveCall}
-                    onEndForEveryone={endCallForEveryone}
+                    generatedAvatars={generatedAvatars}
+                    whiteboard={whiteboard}
+                    onCloseBoard={whiteboard?.isOpen ? onToggleWhiteboard : undefined}
+                    colorScheme={colorScheme}
+                    onOverflowClick={feature("participants") ? () => setActivePanel("participants") : undefined}
+                    shareCapture={media.screenShare.capture}
+                    screenAnnotation={screenAnnotation}
+                    onStopSharing={async () => {
+                      await client.media.setScreenShareEnabled(false);
+                    }}
+                    onChangeShare={
+                      connection.status === "live"
+                        ? async (options) => {
+                            await client.media.setScreenShareEnabled(true, options);
+                          }
+                        : undefined
+                    }
+                    className="h-full"
                   />
-                </DeviceAccessProvider>
-              }
-              stageOverlay={
-                <>
-                  {feature("reactions") ? <ReactionsOverlay /> : null}
-                  {/* The tray wrapper must not be transformed: a transformed ancestor shrinks the tray's fixed backdrop to an empty box. Its z-index stays under the notices (45) so they remain clickable over the backdrop. */}
-                  {feature("reactions") && canSendReaction && connection.status === "live" ? (
-                    <div className="absolute bottom-24 left-1/2 z-44">
-                      <ReactionPicker
-                        isHandRaised={self.handRaised}
-                        onToggleHandRaise={feature("handRaise") && canRaiseHand ? () => void runCommand(() => (self.handRaised ? client.participants.lowerHand() : client.participants.raiseHand())) : undefined}
-                        isOpen={isReactionPickerOpen}
-                        onClose={() => setReactionPickerOpen(false)}
-                        allowedReactions={[...DEFAULT_QUICK_REACTIONS]}
-                        onSelect={(reaction) => void runCommand(() => client.reactions.send(reaction as Reaction))}
-                        size="compact"
-                      />
-                    </div>
-                  ) : null}
-                </>
-              }
-              sidebar={
-                <CallCard state={drawer.state} panel={drawer.panel} onPanelChange={setActivePanel} peopleCount={participantsSlice.roster.length} participantsEnabled={feature("participants")} chatEnabled={feature("chat")} onClose={() => setActivePanel(null)} overlay={chatFileDrop.overlay}>
-                  {drawer.panel === "chat" && feature("chat") ? <ChatPanel variant="mobile" generatedAvatars={generatedAvatars} onClose={() => setActivePanel(null)} pickChatFiles={pickChatFiles} {...chatFileDrop.panelProps} /> : null}
-                  {drawer.panel === "participants" && feature("participants") ? (
-                    <ParticipantsPanel
-                      onParticipantClick={(id) => {
-                        setPinnedId((current) => (current === id ? null : id));
-                        if (phone) setActivePanel(null);
-                      }}
-                      variant="mobile"
-                      handOrders={handOrders}
-                      admissionEnabled={feature("admission")}
-                      generatedAvatars={generatedAvatars}
+                }
+                controls={
+                  <DeviceAccessProvider value={deviceAccess}>
+                    <ControlBar
+                      density="comfortable"
+                      layout={layout}
+                      onLayoutChange={updateLayout}
+                      buttons={buttons}
+                      microphonePicker={microphoneNotice.picker}
+                      helperInstallUrl={helperInstallUrl}
+                      activePanel={activePanel === "chat" || activePanel === "participants" ? activePanel : null}
+                      onToggleChat={() => setActivePanel((current) => (current === "chat" ? null : "chat"))}
+                      onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
+                      onToggleWhiteboard={onToggleWhiteboard}
+                      isWhiteboardOpen={whiteboard?.isOpen}
+                      presentHint={filePresenting.presentHint}
+                      {...spaceViewControlBarActions({ choosePresentFiles: filePresenting.choosePresentFiles, setReactionPickerOpen, documents: presenting.documents, selfId: self.participantId })}
+                      reactionsOpen={isReactionPickerOpen}
                       onCommandError={onCommandError}
-                      onClose={() => setActivePanel(null)}
+                      onLeaveRequest={leaveCall}
+                      onEndForEveryone={endCallForEveryone}
                     />
-                  ) : null}
-                  {drawer.panel === "admission" && feature("admission") ? (
-                    <Suspense fallback={null}>
-                      <AdmissionPanel className="h-full w-full rounded-none shadow-none" onClose={() => setActivePanel(null)} />
-                    </Suspense>
-                  ) : null}
-                </CallCard>
-              }
-              toasts={
-                <ToastStack toasts={toasts} onDismiss={dismissToast} onFold={setFoldedNotices}>
-                  {mediaRequest ? (
-                    <MediaRequestDialog
-                      request={mediaRequest}
-                      onDecline={() => void runCommand(() => client.media.declineRequest(mediaRequest.requestId), mediaRequest.kind === "start_camera" ? "camera" : "microphone", "request")}
-                      onAllow={() => void runCommand(() => client.media.acceptRequest(mediaRequest.requestId), mediaRequest.kind === "start_camera" ? "camera" : "microphone", "request")}
-                    />
-                  ) : null}
-                </ToastStack>
-              }
-              mediaOutput={
-                <div className="[&>div]:top-[68px] [&>div>button]:h-11 [&>div>button]:shadow-(--elevation-toast)">
-                  <AudioOutput resumeAudioLabel="Your browser paused the sound. Click to hear the call" />
-                </div>
-              }
-              overlays={
-                <>
-                  {chatFileDrop.dimmer}
-                  <LiveConnectionStatus phase={connectionPhase} onRejoin={onRejoin} onLeave={leaveCall} onReportProblem={onReportProblem && !reportUnavailableReason ? onOpenReportProblem : undefined} />
-                  {feature("admission") && canManageAdmission && participantsSlice.admissionQueue.length > 0 && activePanel !== "participants" ? (
-                    <Suspense fallback={null}>
-                      <KnockNotice hiddenIds={hiddenKnocks} onReview={() => setActivePanel(feature("participants") ? "participants" : "admission")} onHide={(ids) => setHiddenKnocks((current) => new Set([...current, ...ids]))} />
-                    </Suspense>
-                  ) : null}
-                  {overlay}
-                </>
-              }
-              className={className}
-            />
+                  </DeviceAccessProvider>
+                }
+                stageOverlay={renderSpaceViewStageOverlay({
+                  ...filePresenting,
+                  reactionsEnabled: feature("reactions"),
+                  canSendReaction,
+                  live: connection.status === "live",
+                  handRaiseEnabled: feature("handRaise"),
+                  canRaiseHand,
+                  isHandRaised: self.handRaised,
+                  onToggleHandRaise: () => void runCommand(() => (self.handRaised ? client.participants.lowerHand() : client.participants.raiseHand())),
+                  reactionPickerOpen: isReactionPickerOpen,
+                  onReactionPickerClose: () => setReactionPickerOpen(false),
+                  onSelectReaction: (reaction) => void runCommand(() => client.reactions.send(reaction)),
+                })}
+                sidebar={
+                  <CallCard state={drawer.state} panel={drawer.panel} onPanelChange={setActivePanel} peopleCount={participantsSlice.roster.length} participantsEnabled={feature("participants")} chatEnabled={feature("chat")} onClose={() => setActivePanel(null)}>
+                    {drawer.panel === "chat" && feature("chat") ? <ChatPanel variant="mobile" generatedAvatars={generatedAvatars} onClose={() => setActivePanel(null)} pickChatFiles={pickChatFiles} droppedFiles={filePresenting.chatDrop} onDroppedFilesChange={filePresenting.updateChatDrop} /> : null}
+                    {drawer.panel === "participants" && feature("participants") ? (
+                      <ParticipantsPanel
+                        onParticipantClick={(id) => {
+                          setPinnedId((current) => (current === id ? null : id));
+                          if (phone) setActivePanel(null);
+                        }}
+                        variant="mobile"
+                        handOrders={handOrders}
+                        admissionEnabled={feature("admission")}
+                        generatedAvatars={generatedAvatars}
+                        onCommandError={onCommandError}
+                        onClose={() => setActivePanel(null)}
+                      />
+                    ) : null}
+                    {drawer.panel === "admission" && feature("admission") ? (
+                      <Suspense fallback={null}>
+                        <AdmissionPanel className="h-full w-full rounded-none shadow-none" onClose={() => setActivePanel(null)} />
+                      </Suspense>
+                    ) : null}
+                  </CallCard>
+                }
+                toasts={
+                  <ToastStack toasts={toasts} onDismiss={dismissToast} onFold={setFoldedNotices}>
+                    {mediaRequest ? (
+                      <MediaRequestDialog
+                        request={mediaRequest}
+                        onDecline={() => void runCommand(() => client.media.declineRequest(mediaRequest.requestId), mediaRequest.kind === "start_camera" ? "camera" : "microphone", "request")}
+                        onAllow={() => void runCommand(() => client.media.acceptRequest(mediaRequest.requestId), mediaRequest.kind === "start_camera" ? "camera" : "microphone", "request")}
+                      />
+                    ) : null}
+                  </ToastStack>
+                }
+                mediaOutput={
+                  <div className="[&>div]:top-[68px] [&>div>button]:h-11 [&>div>button]:shadow-(--elevation-toast)">
+                    <AudioOutput resumeAudioLabel="Your browser paused the sound. Click to hear the call" />
+                  </div>
+                }
+                overlays={
+                  <>
+                    <LiveConnectionStatus phase={connectionPhase} onRejoin={onRejoin} onLeave={leaveCall} onReportProblem={onReportProblem && !reportUnavailableReason ? onOpenReportProblem : undefined} />
+                    <FocusNotice focus={selfFocus} space={spaceName} />
+                    {feature("admission") && canManageAdmission && participantsSlice.admissionQueue.length > 0 && activePanel !== "participants" ? (
+                      <Suspense fallback={null}>
+                        <KnockNotice hiddenIds={hiddenKnocks} onReview={() => setActivePanel(feature("participants") ? "participants" : "admission")} onHide={(ids) => setHiddenKnocks((current) => new Set([...current, ...ids]))} />
+                      </Suspense>
+                    ) : null}
+                    {overlay}
+                  </>
+                }
+                className={className}
+              />
+            </DocumentActionsContext.Provider>
           </CallLimboContext.Provider>
         </FrozenFramesContext.Provider>
       </BoardToastContext.Provider>

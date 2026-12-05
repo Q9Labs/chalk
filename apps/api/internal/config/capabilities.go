@@ -6,6 +6,9 @@ const (
 	TranscriptionEnabled     = "CHALK_TRANSCRIPTION_ENABLED"
 	WhiteboardFilesEnabled   = "CHALK_WHITEBOARD_FILES_ENABLED"
 	ScreenAnnotationEnabled  = "CHALK_SCREEN_ANNOTATION_ENABLED"
+	PresentingEnabled        = "CHALK_PRESENTING_ENABLED"
+	PresentingOfficeEnabled  = "CHALK_PRESENTING_OFFICE_ENABLED"
+	PresentingKeynoteEnabled = "CHALK_PRESENTING_KEYNOTE_ENABLED"
 )
 
 type CapabilityConfig struct {
@@ -13,6 +16,10 @@ type CapabilityConfig struct {
 	Transcription    bool
 	WhiteboardFiles  bool
 	ScreenAnnotation bool
+	Presenting       bool
+
+	PresentingOffice  bool
+	PresentingKeynote bool
 }
 
 func loadCapabilityConfig(environment string) (CapabilityConfig, error) {
@@ -33,9 +40,22 @@ func loadCapabilityConfig(environment string) (CapabilityConfig, error) {
 	if err != nil {
 		return CapabilityConfig{}, err
 	}
+	presenting, err := envStrictBool(PresentingEnabled, defaultScreenAnnotation(environment))
+	if err != nil {
+		return CapabilityConfig{}, err
+	}
+	presentingOffice, err := envStrictBool(PresentingOfficeEnabled, defaultScreenAnnotation(environment))
+	if err != nil {
+		return CapabilityConfig{}, err
+	}
+	presentingKeynote, err := envStrictBool(PresentingKeynoteEnabled, defaultScreenAnnotation(environment))
+	if err != nil {
+		return CapabilityConfig{}, err
+	}
 	return CapabilityConfig{
 		Recording: recording, Transcription: transcription, WhiteboardFiles: whiteboardFiles,
-		ScreenAnnotation: screenAnnotation,
+		ScreenAnnotation: screenAnnotation, Presenting: presenting,
+		PresentingOffice: presentingOffice, PresentingKeynote: presentingOffice && presentingKeynote,
 	}, nil
 }
 
