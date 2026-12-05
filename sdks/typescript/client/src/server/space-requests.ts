@@ -1,6 +1,9 @@
 import type { ServerSchemas } from "./resource-types.js";
 import type { CreateSpaceInput, UpdateSpaceInput } from "./types.js";
 
+// Lists every request field, so check-types fails when the API gains a Space setting this mapping lacks.
+type EveryField<Request> = { readonly [Field in keyof Request]-?: unknown };
+
 export function createSpaceRequest(input: CreateSpaceInput) {
   return {
     default_episode_duration_seconds: input.defaultEpisodeDurationSeconds,
@@ -16,7 +19,7 @@ export function createSpaceRequest(input: CreateSpaceInput) {
     recurring_policy: input.recurringPolicy,
     transcript_language: input.transcriptLanguage,
     transcription_policy: input.transcriptionPolicy,
-  } satisfies ServerSchemas["CreateSpaceRequest"];
+  } satisfies ServerSchemas["CreateSpaceRequest"] & EveryField<ServerSchemas["CreateSpaceRequest"]>;
 }
 export function updateSpaceRequest(input: UpdateSpaceInput) {
   return {
@@ -33,5 +36,5 @@ export function updateSpaceRequest(input: UpdateSpaceInput) {
     slug: input.slug,
     transcript_language: input.transcriptLanguage,
     transcription_policy: input.transcriptionPolicy,
-  } satisfies ServerSchemas["UpdateSpaceRequest"];
+  } satisfies ServerSchemas["UpdateSpaceRequest"] & EveryField<ServerSchemas["UpdateSpaceRequest"]>;
 }
