@@ -1,8 +1,109 @@
 import { describe, expect, it } from "vitest";
 
+import { MEDIA_PROVIDERS } from "../urls.js";
 import { episodePath, exampleServer, schedulePath, spacePath, tenantPath, transcriptPath, webhookPath } from "./server-test-helpers.js";
 
 describe("Space and Participant requests", () => {
+  it("serializes every Space create setting", async () => {
+    const { client, expectRequest } = exampleServer(201, { id: "space-1" });
+    const idempotency = { idempotencyKey: "space-create-1" };
+    expect(
+      (
+        await client.spaces.create(
+          {
+            admissionPolicy: { mode: "knock" },
+            defaultEpisodeDurationSeconds: 900,
+            focus: { enabled: true },
+            lingerWindowSeconds: 30,
+            maximumEpisodeDurationSeconds: 3600,
+            mediaPlane: MEDIA_PROVIDERS,
+            metadata: { label: "team" },
+            name: "Team",
+            recordingPolicy: "manual",
+            recurringPolicy: null,
+            slug: "team",
+            transcriptLanguage: "ar",
+            transcriptionPolicy: "on_demand",
+          },
+          idempotency,
+        )
+      ).id,
+    ).toBe("space-1");
+    await expectRequest(
+      "POST",
+      `${tenantPath}/spaces`,
+      {
+        admission_policy: { mode: "knock" },
+        default_episode_duration_seconds: 900,
+        focus: { enabled: true },
+        linger_window_seconds: 30,
+        maximum_episode_duration_seconds: 3600,
+        media_plane: MEDIA_PROVIDERS,
+        metadata: { label: "team" },
+        name: "Team",
+        recording_policy: "manual",
+        recurring_policy: null,
+        slug: "team",
+        transcript_language: "ar",
+        transcription_policy: "on_demand",
+      },
+      { "Idempotency-Key": idempotency.idempotencyKey },
+    );
+  });
+
+  it("serializes every Space update setting with explicit nulls", async () => {
+    const { client, expectRequest } = exampleServer(200, { id: "space-1" });
+    expect(
+      (
+        await client.spaces.update("space/1", {
+          admissionPolicy: { mode: "knock" },
+          defaultEpisodeDurationSeconds: 900,
+          focus: { enabled: true },
+          lingerWindowSeconds: 30,
+          maximumEpisodeDurationSeconds: 3600,
+          mediaPlane: null,
+          metadata: null,
+          name: "Renamed",
+          recordingPolicy: "manual",
+          recurringPolicy: null,
+          slug: "renamed",
+          transcriptLanguage: null,
+          transcriptionPolicy: "disabled",
+        })
+      ).id,
+    ).toBe("space-1");
+    await expectRequest("PATCH", spacePath, {
+      admission_policy: { mode: "knock" },
+      default_episode_duration_seconds: 900,
+      focus: { enabled: true },
+      linger_window_seconds: 30,
+      maximum_episode_duration_seconds: 3600,
+      media_plane: null,
+      metadata: null,
+      name: "Renamed",
+      recording_policy: "manual",
+      recurring_policy: null,
+      slug: "renamed",
+      transcript_language: null,
+      transcription_policy: "disabled",
+    });
+  });
+
+  it("omits every absent Space update field", async () => {
+    const { client, expectRequest } = exampleServer(200, { id: "space-1" });
+    expect((await client.spaces.update("space/1", {})).id).toBe("space-1");
+    await expectRequest("PATCH", spacePath, {});
+  });
+
+  it("returns the Space Focus and transcript language fields", async () => {
+    const { client, expectRequest } = exampleServer(200, { focus: { enabled: true }, transcript_language: "ar", archived_at: null });
+    const space = await client.spaces.get("space/1");
+    expect(space.focus).toEqual({ enabled: true });
+    expect(space.transcript_language).toBe("ar");
+    expect(space.archived_at).toBeNull();
+    await expectRequest("GET", spacePath);
+  });
+
   it("serializes Space metadata and both artifact policies together", async () => {
     const { client, expectRequest } = exampleServer(200, { metadata: null });
     expect((await client.spaces.update("space/1", { metadata: null, recordingPolicy: "automatic", transcriptionPolicy: "on_demand" })).metadata).toBeNull();

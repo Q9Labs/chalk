@@ -3,6 +3,8 @@ import type { AccessGrant } from "../access/grant.js";
 export type { AccessGrant } from "../access/grant.js";
 import type { TenantHandoverClient } from "./tenant-handover-types.js";
 import type { APIKeyList, APIKeyWithSecret, CreateAPIKeyInput, ListAPIKeysInput, RotateAPIKeyInput } from "./api-key-types.js";
+import type { RecordingPolicy, TranscriptionPolicy, CreateSpaceInput, UpdateSpaceInput } from "./space-types.js";
+export type * from "./space-types.js";
 import type { CreateEpisodeInput, Episode, EpisodeAttendance, EpisodeDeadline, EpisodeEnd, EpisodeFocus, EpisodeList, EpisodeTalkTime, ListEpisodesInput, ListLiveEpisodesInput, SetEpisodeDeadlineInput, SpaceLiveEpisodeList } from "./episode-types.js";
 import type { PageInput, ServerResourceMethods, ServerSchemas } from "./resource-types.js";
 export type * from "./api-key-types.js";
@@ -15,54 +17,11 @@ export type ChalkServerClientOptions = {
   readonly headers?: ChalkServerHeaders;
 };
 export type ChalkIdempotencyOptions = { readonly idempotencyKey?: string };
-export type RecordingPolicy = "disabled" | "manual" | "automatic";
-export type TranscriptionPolicy = "disabled" | "on_demand" | "automatic";
-export type CreateSpaceInput = {
-  readonly admissionPolicy?: unknown;
-  readonly defaultEpisodeDurationSeconds: number;
-  readonly lingerWindowSeconds: number;
-  readonly maximumEpisodeDurationSeconds: number;
-  readonly mediaPlane?: "chalk_sfu";
-  readonly metadata?: unknown;
-  readonly name: string;
-  readonly recordingPolicy?: RecordingPolicy;
-  readonly recurringPolicy?: unknown;
-  readonly slug: string;
-  readonly transcriptionPolicy?: TranscriptionPolicy;
-};
-export type UpdateSpaceInput = {
-  readonly metadata?: ServerSchemas["UpdateSpaceRequest"]["metadata"];
-  readonly recordingPolicy?: RecordingPolicy;
-  readonly transcriptionPolicy?: TranscriptionPolicy;
-};
-export type Space = {
-  readonly admission_policy: unknown;
-  readonly archived: boolean;
-  readonly archived_at?: string;
-  readonly created_at: string;
-  readonly created_by_user_id: string | null;
-  readonly default_episode_duration_seconds: number;
-  readonly id: string;
-  readonly linger_window_seconds: number;
-  readonly maximum_episode_duration_seconds: number;
-  readonly media_plane: string;
-  /** The Space's own plane; null means it inherits the Tenant or deployment default. */
-  readonly media_plane_setting: string | null;
-  /** The plane a new Episode would start on, before client capability and node room. Read-only. */
-  readonly effective_media_plane: string | null;
-  readonly metadata: unknown;
-  readonly name: string;
+// Every field the API returns, so a new Space setting reaches integrators without an SDK edit.
+// The policies are refined because the OpenAPI document only says string.
+export type Space = Readonly<Omit<ServerSchemas["Space"], "recording_policy" | "transcription_policy">> & {
   readonly recording_policy: RecordingPolicy;
-  readonly recurring_policy: unknown;
-  readonly roles: readonly {
-    readonly capabilities: readonly string[];
-    readonly id: string;
-    readonly name: string;
-  }[];
-  readonly slug: string;
-  readonly tenant_id: string;
   readonly transcription_policy: TranscriptionPolicy;
-  readonly updated_at: string;
 };
 export type Pagination = {
   readonly has_more: boolean;
