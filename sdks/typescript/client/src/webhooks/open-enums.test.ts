@@ -72,6 +72,7 @@ describe("webhook enums", () => {
       "participant.joined data.object.reason",
       "participant.left data.object.reason",
       "participant.focus_changed data.object.app_state",
+      "participant.focus_changed data.object.step_away_reason",
       "focus.completed data.object.status",
     ]);
   });
