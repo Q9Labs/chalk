@@ -715,7 +715,7 @@ select id, status
 from recordings
 where tenant_id = $1
   and id = $2
-for update
+for no key update
 `
 
 type LockTenantRecordingForLifecycleParams struct {

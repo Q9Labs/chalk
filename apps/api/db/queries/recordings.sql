@@ -142,7 +142,7 @@ select id, status
 from recordings
 where tenant_id = sqlc.arg(tenant_id)
   and id = sqlc.arg(id)
-for update;
+for no key update;
 
 -- name: LockRecordingForLifecycle :one
 select id, status
