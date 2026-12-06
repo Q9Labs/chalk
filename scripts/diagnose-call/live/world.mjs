@@ -58,7 +58,7 @@ import { clientWatermark } from "./watermarks.mjs";
  */
 
 /** The service name each server source's rows carry in Axiom. */
-const SERVICES = Object.freeze({ api: "chalk-api", sync: "chalk-sync", sfu: "chalk-sfu" });
+const SERVICES = Object.freeze({ api: "chalk-api", sync: "chalk-sync", sfu: "chalk-sfu", recorder: "chalk-recorder", web: "chalk-web" });
 
 /**
  * One Axiom row as the row adapter reads it: the event fields (Axiom nests them under `attributes`) at the top and the service name
@@ -165,7 +165,7 @@ export function liveWorld({ db, ledger: report, rows, asof_ms }) {
   const { usable: flat, ignored } = deliveredRows(read, "unavailable" in ledger ? [] : ledger.sources);
   const { observations, dropped } = observationsFromRows(flat);
   const at = { asof_ms, start_ms: declaration.window.from_ms };
-  const watermarks = [...declaration.seats.map((seat) => clientWatermark(seat, ledger, flat, at)), serverWatermark("api", flat), { ...serverWatermark("sync", flat), ...certifiedEnd(db.episode, flat) }, serverWatermark("sfu", flat)];
+  const watermarks = [...declaration.seats.map((seat) => clientWatermark(seat, ledger, flat, at)), serverWatermark("api", flat), { ...serverWatermark("sync", flat), ...certifiedEnd(db.episode, flat) }, serverWatermark("sfu", flat), serverWatermark("recorder", flat), serverWatermark("web", flat)];
   const storeWatermark = (source) => ({
     source,
     subject: ITEM,
