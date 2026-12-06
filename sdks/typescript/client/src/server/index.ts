@@ -38,6 +38,7 @@ export type {
   APIKeyList,
   APIKeyWithSecret,
   AdmitParticipantInput,
+  SyncToken,
   ChalkIdempotencyOptions,
   ChalkServerClient,
   ChalkServerClientOptions,

@@ -8678,6 +8678,7 @@ export const IssueEpisodeParticipantSyncTokenErrorSchema = Schema.Union([
   AccessForbiddenErrorSchema,
   AccessUnauthenticatedErrorSchema,
   EpisodeInvalidIdErrorSchema,
+  IdentityKindForbiddenErrorSchema,
   ParticipantInvalidIdErrorSchema,
   ParticipantNotFoundErrorSchema,
   RequestRateLimitedErrorSchema,

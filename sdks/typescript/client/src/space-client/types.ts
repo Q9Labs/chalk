@@ -16,6 +16,7 @@ import type { RecordingControllerEffects } from "./recording-controller";
 import type { WhiteboardControllerEffects } from "./whiteboard-controller";
 import type { PresentingControllerEffects } from "./presenting-controller";
 import type { PresentingSlice } from "../presenting/types";
+import type { AgentsController, AgentsSlice } from "./agents-controller";
 import type { PromiseController } from "./promise-facade";
 import type { AccessContext, AccessReason } from "../access/context";
 import type { AppTelemetry } from "../telemetry/app";
@@ -23,12 +24,7 @@ export type { AccessContext, AccessReason };
 /** What `getAccess` resolves with: the server-minted grant, as the `Response` that carries it or its decoded JSON. */
 export type AccessGrantSource = AccessGrant | Response | object;
 export type GetAccess = (context: AccessContext) => Promise<AccessGrantSource>;
-export type Logger = {
-  readonly debug?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void;
-  readonly info?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void;
-  readonly warn?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void;
-  readonly error?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void;
-};
+export type Logger = { readonly [Level in "debug" | "info" | "warn" | "error"]?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void };
 export type SpaceClientOptions = {
   readonly space: string;
   readonly getAccess: GetAccess;
@@ -208,6 +204,8 @@ export type SpaceSnapshot = {
   readonly recording: RecordingSlice;
   readonly whiteboard: WhiteboardSlice;
   readonly presenting: PresentingSlice;
+  /** Agent cards and private messages this participant may see. */
+  readonly agents: AgentsSlice;
   readonly offline: OfflineSlice;
 };
 export type ChatSendInput = {
@@ -284,6 +282,7 @@ export type SpaceClient = {
   readonly recording: RecordingController;
   readonly whiteboard: WhiteboardController;
   readonly presenting: PresentingController;
+  readonly agents: AgentsController;
   readonly offline: OfflineController;
   readonly telemetry: AppTelemetry;
   readonly join: (options?: JoinOptions) => Promise<void>;

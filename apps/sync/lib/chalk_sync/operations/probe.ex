@@ -1,8 +1,6 @@
 defmodule ChalkSync.Operations.Probe do
   @moduledoc false
 
-  require Logger
-
   alias ChalkSync.Database
   alias ChalkSync.Operations.Probe.Database
   alias ChalkSync.Operations.Probe.Report

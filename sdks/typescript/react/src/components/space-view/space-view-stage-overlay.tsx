@@ -1,7 +1,8 @@
 import { CHALK_CHAT_ATTACHMENT_LIMITS, type ChatUploadFile, type PresentingFormatId, type Reaction } from "@q9labsai/chalk-client";
 import { DEFAULT_QUICK_REACTIONS } from "@q9labsai/chalk-ui/reactions";
 import type React from "react";
-import type { RefObject } from "react";
+import { lazy, Suspense, type RefObject } from "react";
+import { useAgentsSlice } from "../../bindings/hooks";
 import { ReactionPicker } from "../composite/ReactionPicker";
 import { ReactionsOverlay } from "../composite/ReactionsOverlay";
 import { FileTypeBadge } from "../stage/FileTypeBadge";
@@ -151,11 +152,28 @@ function renderReactions({ reactionsEnabled, canSendReaction, live, handRaiseEna
   );
 }
 
-export function renderSpaceViewStageOverlay(options: SpaceViewStageOverlayOptions): React.JSX.Element {
+const LazyAgentCards = lazy(() => import("../agent-cards/AgentCards").then((module) => ({ default: module.AgentCards })));
+
+/** Loads the card UI only once an Agent has shown this person something, so calls without Agents don't pay for it. */
+function AgentCardsSlot(): React.JSX.Element | null {
+  const agents = useAgentsSlice();
+  if (agents.cards.length + agents.privateMessages.length === 0) return null;
   return (
-    <>
-      {renderFilePresentingOverlay(options)}
-      {renderReactions(options)}
-    </>
+    <Suspense fallback={null}>
+      <LazyAgentCards />
+    </Suspense>
   );
+}
+
+/** What SpaceView puts around the Stage: overlays on it, and Agent cards beside it. */
+export function spaceViewStageSlots(options: SpaceViewStageOverlayOptions): { readonly stageOverlay: React.JSX.Element; readonly stageAside: React.JSX.Element } {
+  return {
+    stageOverlay: (
+      <>
+        {renderFilePresentingOverlay(options)}
+        {renderReactions(options)}
+      </>
+    ),
+    stageAside: <AgentCardsSlot />,
+  };
 }

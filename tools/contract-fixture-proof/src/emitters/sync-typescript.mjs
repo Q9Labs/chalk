@@ -5,16 +5,19 @@ import path from "node:path";
 import { execCommand } from "../../../../scripts/lib/platform.mjs";
 import { codegenPath, loadSyncContract, pascalCase, stableJson } from "./sync-contract.mjs";
 import { renderStruct, schemaForField, snakeCase, withCorrelationFields } from "./sync-typescript-schema.mjs";
+import { renderAgentsTypeScript } from "./sync-typescript-agents.mjs";
 import { renderWelcomeSchemas, welcomeFlagsFor } from "./sync-welcome.mjs";
 
 const execute = execCommand;
 const outputPath = codegenPath("CODEGEN_SYNC_TYPESCRIPT_OUTPUT_PATH", "sdks/typescript/client/src/generated/sync.ts");
+const agentsOutputPath = codegenPath("CODEGEN_SYNC_AGENTS_TYPESCRIPT_OUTPUT_PATH", "sdks/typescript/client/src/generated/sync-agents.ts");
 const contract = await loadSyncContract();
 const source = renderTypeScript(contract);
 
 await mkdir(path.dirname(outputPath), { recursive: true });
 await writeFile(outputPath, source);
-await execute("pnpm", ["exec", "oxfmt", "--write", outputPath]);
+await writeFile(agentsOutputPath, renderAgentsTypeScript(contract.agents, Object.keys(contract.correlation.optionalTopLevelFields), contract.limits.decodedInboundFrameBytes));
+await execute("pnpm", ["exec", "oxfmt", "--write", outputPath, agentsOutputPath]);
 
 /**
  * @param {Record<string, any>} contract
@@ -70,7 +73,7 @@ function renderTypeScript(contract) {
     "export function encodedSyncFrameBytes(frame: unknown): number { return textEncoder.encode(JSON.stringify(frame)).byteLength; }",
     "function boundedUtf8String(maxBytes: number, minBytes = 0) { return Schema.String.check(Schema.makeFilter((value) => { const bytes = textEncoder.encode(value).byteLength; return bytes >= minBytes && bytes <= maxBytes ? undefined : { path: [], issue: 'must fit the UTF-8 byte bounds' }; })); }",
     "function boundedFrame(maxBytes: number) { return Schema.makeFilter((frame) => encodedSyncFrameBytes(frame) <= maxBytes ? undefined : { path: [], issue: 'must fit the encoded byte limit' }); }",
-    "function isObject(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }",
+    "export function isObject(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }",
     "function exactObject(value: unknown, keys: readonly string[]): value is Record<string, unknown> { return isObject(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key)); }",
     "function exactObjectWithOptional(value: unknown, requiredKeys: readonly string[], optionalKeys: readonly string[]): value is Record<string, unknown> { return isObject(value) && requiredKeys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => requiredKeys.includes(key) || optionalKeys.includes(key)); }",
     `const syncCorrelationKeys = ${JSON.stringify(correlationKeys)} as const;`,
@@ -80,7 +83,7 @@ function renderTypeScript(contract) {
     `const syncTraceparentPattern = new RegExp(${JSON.stringify(correlationFields.traceparent.pattern)}, "u");`,
     `const syncTracestatePattern = new RegExp(${JSON.stringify(correlationFields.tracestate.pattern)}, "u");`,
     `function boundedCorrelationString(value: unknown, minBytes: number, maxBytes: number): value is string { return typeof value === 'string' && textEncoder.encode(value).byteLength >= minBytes && textEncoder.encode(value).byteLength <= maxBytes; }`,
-    "function validSyncCorrelation(value: unknown): value is Record<string, unknown> { if (!isObject(value)) return false; const journeyId = value.journey_id; const traceparent = value.traceparent; const tracestate = value.tracestate; return (journeyId === undefined || (boundedCorrelationString(journeyId, 36, 36) && syncJourneyIdPattern.test(journeyId) && !/^0{8}-0{4}-0{4}-0{4}-0{12}$/u.test(journeyId))) && (traceparent === undefined || (boundedCorrelationString(traceparent, 55, 55) && syncTraceparentPattern.test(traceparent) && !/^00-0{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u.test(traceparent) && !/^00-[0-9a-f]{32}-0{16}-[0-9a-f]{2}$/u.test(traceparent))) && (tracestate === undefined || (boundedCorrelationString(tracestate, 1, 512) && syncTracestatePattern.test(tracestate))); }",
+    "export function validSyncCorrelation(value: unknown): value is Record<string, unknown> { if (!isObject(value)) return false; const journeyId = value.journey_id; const traceparent = value.traceparent; const tracestate = value.tracestate; return (journeyId === undefined || (boundedCorrelationString(journeyId, 36, 36) && syncJourneyIdPattern.test(journeyId) && !/^0{8}-0{4}-0{4}-0{4}-0{12}$/u.test(journeyId))) && (traceparent === undefined || (boundedCorrelationString(traceparent, 55, 55) && syncTraceparentPattern.test(traceparent) && !/^00-0{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u.test(traceparent) && !/^00-[0-9a-f]{32}-0{16}-[0-9a-f]{2}$/u.test(traceparent))) && (tracestate === undefined || (boundedCorrelationString(tracestate, 1, 512) && syncTracestatePattern.test(tracestate))); }",
     "function exactObjectWithCorrelation(value: unknown, keys: readonly string[]): value is Record<string, unknown> { return validSyncCorrelation(value) && isObject(value) && Object.keys(value).length >= keys.length && keys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => keys.includes(key) || (syncCorrelationKeys as readonly string[]).includes(key)); }",
     "function serverExactKeys(keys: readonly string[]) { return Schema.makeFilter((value) => exactObjectWithCorrelation(value, keys) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' }); }",
     "function exactKeys(keys: readonly string[]) { return Schema.makeFilter((value) => exactObject(value, keys) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' }); }",
@@ -229,14 +232,10 @@ function renderTypeScript(contract) {
     "  const budget = completeSyncCorrelation(value) ? limit : limit - SyncProtocolLimits.correlationReservedBytes;",
     "  return encodedSyncFrameBytes(value) <= budget;",
     "}",
-    "function strictServerFrame(value: unknown): boolean {",
-    "  if (!isObject(value) || !validSyncCorrelation(value)) return false;",
-    "  switch (value.type) {",
-    "    case 'welcome': return strictWelcome(value);",
-    "    case 'replay_page': return exactObjectWithCorrelation(value, ['type', 'recovery_id', 'first_revision', 'last_revision', 'events']) && Array.isArray(value.events) && value.events.every((event) => isObject(event) && strictEvent(event));",
-    "    case 'recovery_complete': return exactObjectWithCorrelation(value, ['type', 'recovery_id', 'head']) && strictCursor(value.head);",
-    "    case 'event': return strictEvent(value);",
-    "    case 'ack': return value.outcome === 'committed' ? exactObjectWithCorrelation(value, " +
+    `/** Agents frames are the server frames named agent*: the generator refuses a contract where that prefix is ambiguous. */`,
+    "export function isSyncAgentsServerFrameType(type: string): boolean { return type.startsWith('agent'); }",
+    "function strictAckFrame(value: Record<string, unknown>): boolean {",
+    "  return value.outcome === 'committed' ? exactObjectWithCorrelation(value, " +
       JSON.stringify(["type", ...contract.acks.committedFields]) +
       ") : value.outcome === 'satisfied' ? exactObjectWithCorrelation(value, " +
       JSON.stringify(["type", ...contract.acks.satisfiedFields]) +
@@ -245,6 +244,15 @@ function renderTypeScript(contract) {
       ") : value.outcome === 'command_id_conflict' && exactObjectWithCorrelation(value, " +
       JSON.stringify(["type", ...contract.acks.conflictFields]) +
       ");",
+    "}",
+    "function strictServerFrame(value: unknown): boolean {",
+    "  if (!isObject(value) || !validSyncCorrelation(value)) return false;",
+    "  switch (value.type) {",
+    "    case 'welcome': return strictWelcome(value);",
+    "    case 'replay_page': return exactObjectWithCorrelation(value, ['type', 'recovery_id', 'first_revision', 'last_revision', 'events']) && Array.isArray(value.events) && value.events.every((event) => isObject(event) && strictEvent(event));",
+    "    case 'recovery_complete': return exactObjectWithCorrelation(value, ['type', 'recovery_id', 'head']) && strictCursor(value.head);",
+    "    case 'event': return strictEvent(value);",
+    "    case 'ack': return strictAckFrame(value);",
     "    case 'projection_snapshot':",
     "    case 'projection_event': return strictProjection(value);",
     "    case 'live_target_result': return exactObjectWithCorrelation(value, " + JSON.stringify(contract.liveTargetFrames.result.exactFields) + ");",
@@ -519,7 +527,10 @@ function renderTypeScript(contract) {
   );
   lines.push("export type SyncV1ServerFrame = typeof SyncV1ServerFrameSchema.Type;");
   lines.push("export function encodeSyncFrame(frame: SyncV1ClientFrame | SyncV1ServerFrame): string { return JSON.stringify(frame); }");
-  return `${lines.join("\n")}\n`;
+  const output = `${lines.join("\n")}\n`;
+  const agentTypes = Object.values(contract.agents.serverFrames).map((frame) => frame.type);
+  if (!agentTypes.every((type) => type.startsWith("agent")) || /type: Schema\.Literal\(["']agent/u.test(output)) throw new Error("agents server frames must be the only frames whose type starts with agent");
+  return output;
 }
 
 /** @param {unknown[]} values */

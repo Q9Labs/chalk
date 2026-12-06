@@ -40,7 +40,25 @@ export const SyncProtocolMetadata = {
     },
     {
       id: "live",
-      accepts: ["entered", "command", "live_target", "directed_request", "delivery_ack", "request_ack", "reaction_send", "chat_send", "chat_page_request", "chat_read_set", "chat_reaction_set", "connection_quality_set", "app_state_set", "ping"],
+      accepts: [
+        "entered",
+        "command",
+        "live_target",
+        "directed_request",
+        "delivery_ack",
+        "request_ack",
+        "reaction_send",
+        "chat_send",
+        "chat_page_request",
+        "chat_read_set",
+        "chat_reaction_set",
+        "connection_quality_set",
+        "app_state_set",
+        "agent_card_send",
+        "agent_card_respond",
+        "agent_private_send",
+        "ping",
+      ],
       heartbeat: {
         intervalMs: 20000,
         missedDeadlinesBeforeClose: 5,
@@ -370,7 +388,7 @@ function boundedUtf8String(maxBytes: number, minBytes = 0) {
 function boundedFrame(maxBytes: number) {
   return Schema.makeFilter((frame) => (encodedSyncFrameBytes(frame) <= maxBytes ? undefined : { path: [], issue: "must fit the encoded byte limit" }));
 }
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function exactObject(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
@@ -395,7 +413,7 @@ const syncTracestatePattern = new RegExp("^[a-z][a-z0-9_*\\-/]{0,255}=[\\x21-\\x
 function boundedCorrelationString(value: unknown, minBytes: number, maxBytes: number): value is string {
   return typeof value === "string" && textEncoder.encode(value).byteLength >= minBytes && textEncoder.encode(value).byteLength <= maxBytes;
 }
-function validSyncCorrelation(value: unknown): value is Record<string, unknown> {
+export function validSyncCorrelation(value: unknown): value is Record<string, unknown> {
   if (!isObject(value)) return false;
   const journeyId = value.journey_id;
   const traceparent = value.traceparent;
@@ -670,7 +688,7 @@ function strictWelcome(value: Record<string, unknown>): boolean {
   const extension = Array.isArray(value.extensions) && value.extensions.length === 1 ? value.extensions[0] : undefined;
   const extensionValid =
     isObject(extension) && ["collaboration_v1", "collaboration_v2"].includes(String(extension.name)) && exactObject(extension, ["name", "capabilities", "participant_capabilities", "chat_head_sequence", "retained_floor_sequence", "read_receipts"]) && Array.isArray(extension.read_receipts);
-  const flags = ["entry_confirmation", "participant_details", "media_off_reason", "connection_quality", "app_state", "screen_annotation", "screen_annotation_burn_in", "presenting", "document_annotation"].filter((key) => Object.hasOwn(value, key));
+  const flags = ["entry_confirmation", "agents", "participant_details", "media_off_reason", "connection_quality", "app_state", "screen_annotation", "screen_annotation_burn_in", "presenting", "document_annotation"].filter((key) => Object.hasOwn(value, key));
   if (flags.some((key) => value[key] !== true)) return false;
   if (value.screen_annotation_burn_in === true && value.screen_annotation !== true) return false;
   const fields = [...base, ...flags, ...(extensionValid ? ["extensions"] : []), ...["entry_generation", "participant_identity_id"].filter((key) => Object.hasOwn(value, key))];
@@ -703,6 +721,19 @@ function serverFrameWithinLimit(value: unknown): boolean {
   const budget = completeSyncCorrelation(value) ? limit : limit - SyncProtocolLimits.correlationReservedBytes;
   return encodedSyncFrameBytes(value) <= budget;
 }
+/** Agents frames are the server frames named agent*: the generator refuses a contract where that prefix is ambiguous. */
+export function isSyncAgentsServerFrameType(type: string): boolean {
+  return type.startsWith("agent");
+}
+function strictAckFrame(value: Record<string, unknown>): boolean {
+  return value.outcome === "committed"
+    ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "event_id", "revision", "state_digest"])
+    : value.outcome === "satisfied"
+      ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "revision", "state_digest"])
+      : value.outcome === "rejected"
+        ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "reason"])
+        : value.outcome === "command_id_conflict" && exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "reason"]);
+}
 function strictServerFrame(value: unknown): boolean {
   if (!isObject(value) || !validSyncCorrelation(value)) return false;
   switch (value.type) {
@@ -715,13 +746,7 @@ function strictServerFrame(value: unknown): boolean {
     case "event":
       return strictEvent(value);
     case "ack":
-      return value.outcome === "committed"
-        ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "event_id", "revision", "state_digest"])
-        : value.outcome === "satisfied"
-          ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "revision", "state_digest"])
-          : value.outcome === "rejected"
-            ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "reason"])
-            : value.outcome === "command_id_conflict" && exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "reason"]);
+      return strictAckFrame(value);
     case "projection_snapshot":
     case "projection_event":
       return strictProjection(value);
@@ -1429,6 +1454,7 @@ const WelcomeBase = {
   recovery_id: UuidSchema,
   head: ControlCursorSchema,
   entry_confirmation: Schema.optionalKey(Schema.Literal(true)),
+  agents: Schema.optionalKey(Schema.Literal(true)),
   participant_details: Schema.optionalKey(Schema.Literal(true)),
   media_off_reason: Schema.optionalKey(Schema.Literal(true)),
   connection_quality: Schema.optionalKey(Schema.Literal(true)),

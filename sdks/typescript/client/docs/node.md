@@ -35,4 +35,6 @@ await client.close();
 
 The platform is audio-only in this release. Camera and screen capture reject as unsupported, remote video tiles stay hidden, and the whiteboard is disabled. Sync treats the process as always active and online, and offline actions stay in memory. The process does not use `window`, `document` or `localStorage`; Node 22 or later supplies the `WebSocket`, `crypto` and `performance` globals it needs.
 
+The same client shows cards and sends private messages through `client.agents`. `spaceClientAgentTools(client)` wraps them as tools for a managed voice agent; a worker that needs only cards can skip media and use `syncClientAgentTools` on a `createV1SyncClient` connection authorised by `participants.issueSyncToken`. [The Agent design](../../../../docs/agent-participant.md#cards-and-private-messages) lists the tools.
+
 This entry point is transport and media plumbing, not an agent runtime. Admission, token renewal, speech recognition, model calls, synthesis and voice-activity decisions belong to the service that owns the process.

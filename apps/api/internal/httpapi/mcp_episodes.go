@@ -77,7 +77,7 @@ func bindMCPEpisodeTools(registry *mcptools.Registry, o Options) {
 		)
 		switch i.Action {
 		case "admit":
-			endpoint := admitParticipantEndpoint(o.Episodes, o.SyncTokens, o.SyncTokenRefresh, o.ParticipantMediaIssuer, o.ParticipantGeneration, o.Spaces, o.Tenants, o.MediaPlane, o.TenantAuthz)
+			endpoint := admitParticipantEndpoint(o.Episodes, o.SyncTokenRefresh, o.ParticipantMediaIssuer, o.ParticipantGeneration, o.Spaces, o.Tenants, o.MediaPlane, o.TenantAuthz)
 			data, err = mcpInvoke(b, endpoint, admitParticipantEndpointRequest{TenantID: b.tenant, SpaceID: space, EpisodeID: episode, RequestKey: i.RequestKey, MediaClients: mediaplane.AllClientProviders(), ParticipantID: participant, IdentityID: b.optionalID(i.IdentityID), Body: admitParticipantRequest{Admission: episodes.AdmissionMode(i.Admission), Name: i.Name, Metadata: utilities.OptionalJSON{Set: len(i.Metadata) > 0, Value: i.Metadata}, Role: i.Role, IdentityID: i.IdentityID, IdentityExternalID: i.IdentityExternalID}})
 		case "sync_token":
 			data, err = mcpInvoke(b, issueSyncTokenEndpoint(o.SyncTokenRefresh, o.TenantAuthz), issueSyncTokenEndpointRequest{TenantID: b.tenant, SpaceID: space, EpisodeID: episode, ParticipantID: participant})

@@ -72,7 +72,7 @@ func (reader admissionTenants) GetTenant(context.Context, utilities.ID) (tenants
 	return tenants.Tenant{CreatedByServiceID: &reader.serviceID}, nil
 }
 
-func admissionRouter(service EpisodeLifecycleService, principal authentication.Principal) http.Handler {
+func admissionRouter(service EpisodeLifecycleService, principal authentication.Principal, refresh SyncTokenRefreshIssuer) http.Handler {
 	router := chi.NewRouter()
 	router.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +80,7 @@ func admissionRouter(service EpisodeLifecycleService, principal authentication.P
 		})
 	})
 	policy := authorization.NewTenantPolicy(admissionMemberships{}, admissionTenants{serviceID: "backend"})
-	admitParticipantEndpoint(service, nil, nil, nil, nil, nil, nil, nil, policy).Mount(router, RateLimitOptions{})
+	admitParticipantEndpoint(service, refresh, nil, nil, nil, nil, nil, policy).Mount(router, RateLimitOptions{})
 	return router
 }
 
@@ -109,7 +109,7 @@ func TestAdmitParticipantAgentKindRequiresBackendCredential(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		request.Header.Set(idempotencyKeyHeader, "admission-request-1")
 		response := httptest.NewRecorder()
-		admissionRouter(probe, principal).ServeHTTP(response, request)
+		admissionRouter(probe, principal, nil).ServeHTTP(response, request)
 		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), `"identity.kind_forbidden"`) {
 			t.Fatalf("status/body = %d %s, want identity.kind_forbidden 403", response.Code, response.Body.String())
 		}
@@ -124,7 +124,7 @@ func TestAdmitParticipantAgentKindRequiresBackendCredential(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"name":"Akash Rao","role":"collaborator","description":"AI teammate"}`))
 		request.Header.Set(idempotencyKeyHeader, "admission-request-1")
 		response := httptest.NewRecorder()
-		admissionRouter(probe, principal).ServeHTTP(response, request)
+		admissionRouter(probe, principal, nil).ServeHTTP(response, request)
 		if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), `"participant.description_forbidden"`) {
 			t.Fatalf("status/body = %d %s, want participant.description_forbidden 403", response.Code, response.Body.String())
 		}
@@ -145,7 +145,7 @@ func TestAdmitParticipantAgentKindRequiresBackendCredential(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 			request.Header.Set(idempotencyKeyHeader, "admission-request-1")
 			response := httptest.NewRecorder()
-			admissionRouter(probe, tc.principal).ServeHTTP(response, request)
+			admissionRouter(probe, tc.principal, nil).ServeHTTP(response, request)
 			if response.Code != http.StatusCreated {
 				t.Fatalf("status = %d, want 201: %s", response.Code, response.Body.String())
 			}

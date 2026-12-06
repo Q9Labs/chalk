@@ -38,6 +38,7 @@ defmodule ChalkSync.Transport.Socket.State do
       screen_annotation: Map.get(opts, :screen_annotation, false),
       screen_annotation_burn_in: Map.get(opts, :screen_annotation_burn_in, false),
       presenting: Map.get(opts, :presenting, false),
+      agents: Map.get(opts, :agents, false),
       presenting_state: nil,
       presenting_commands: [],
       document_annotation: Map.get(opts, :document_annotation, false),

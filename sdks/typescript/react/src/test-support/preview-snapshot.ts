@@ -24,5 +24,6 @@ export function createSnapshot(capabilities: readonly Capability[] = ["sendChat"
     offline: { pending: [], decisionNeeded: false, policy: "ask" },
     whiteboard: { open: false, engine: { status: "unsubscribed", sceneId: null, revision: null, presenting: false, error: null }, access: { canDraw: false, policy: null, permissions: [] } },
     presenting: createPreviewPresentingSnapshot(),
+    agents: { status: "unavailable", cards: [], responses: [], privateMessages: [] },
   };
 }

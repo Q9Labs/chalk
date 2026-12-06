@@ -22,6 +22,7 @@ export function syncEntryUrl(value: string, generation: number | null, confirmat
   url.searchParams.set("screen_annotation", "1");
   url.searchParams.set("screen_annotation_burn_in", "1");
   url.searchParams.set("presenting", "1");
+  url.searchParams.set("agents", "1");
   // Previous Sync ignores this query and never sends Document annotation frames.
   url.searchParams.set("document_annotation", "1");
   url.searchParams.set("entry_generation", generation === null ? "new" : String(generation));

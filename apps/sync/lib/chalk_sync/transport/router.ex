@@ -135,6 +135,7 @@ defmodule ChalkSync.Transport.Router do
               conn.query_params["screen_annotation"] == "1" and
                 conn.query_params["screen_annotation_burn_in"] == "1",
             presenting: conn.query_params["presenting"] == "1",
+            agents: conn.query_params["agents"] == "1",
             document_annotation:
               Enum.all?(
                 ["document_annotation", "screen_annotation", "presenting"],

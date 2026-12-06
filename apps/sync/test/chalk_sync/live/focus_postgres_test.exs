@@ -89,20 +89,11 @@ defmodule ChalkSync.Live.FocusPostgresTest do
     # The tracked participant always sees their own state, even without focus.view.
     assert {%{"focus_app_state" => "background"}, sender} = next_presence_item(sender, guest)
 
+    Process.sleep(2)
     sender = send_state(sender, "active", false)
     assert {%{"focus_app_state" => "active"}, viewer} = next_presence_item(viewer, guest)
 
-    [[state, windowed]] =
-      Postgrex.query!(
-        connection,
-        "select state, windowed from episode_focus_intervals where tenant_id=$1 and space_id=$2 and episode_id=$3 and participant_id=$4",
-        [
-          ChalkSync.UUID.dump!(fixture.episode.tenant_id),
-          ChalkSync.UUID.dump!(fixture.episode.space_id),
-          ChalkSync.UUID.dump!(fixture.episode.episode_id),
-          ChalkSync.UUID.dump!(guest.participant_id)
-        ]
-      ).rows
+    [[state, windowed]] = read_focus_state(connection, fixture, guest.participant_id)
 
     assert {state, windowed} == {"background", false}
 
@@ -171,6 +162,32 @@ defmodule ChalkSync.Live.FocusPostgresTest do
     assert allowances == 1
     Client.close_tcp(sender)
     Client.close_tcp(viewer)
+  end
+
+  defp read_focus_state(connection, fixture, participant_id, attempts \\ 100) do
+    rows =
+      Postgrex.query!(
+        connection,
+        "select state, windowed from episode_focus_intervals where tenant_id=$1 and space_id=$2 and episode_id=$3 and participant_id=$4",
+        [
+          ChalkSync.UUID.dump!(fixture.episode.tenant_id),
+          ChalkSync.UUID.dump!(fixture.episode.space_id),
+          ChalkSync.UUID.dump!(fixture.episode.episode_id),
+          ChalkSync.UUID.dump!(participant_id)
+        ]
+      ).rows
+
+    case {rows, attempts} do
+      {[_row] = rows, _attempts} ->
+        rows
+
+      {[], 0} ->
+        []
+
+      {[], attempts} ->
+        Process.sleep(10)
+        read_focus_state(connection, fixture, participant_id, attempts - 1)
+    end
   end
 
   defp command(client, name, payload) do

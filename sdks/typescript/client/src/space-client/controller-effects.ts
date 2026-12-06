@@ -13,6 +13,7 @@ import { makeRecordingController, type RecordingControllerEffects } from "./reco
 import { SpaceStore } from "./store";
 import { makeWhiteboardController, type WhiteboardControllerEffects } from "./whiteboard-controller";
 import { makePresentingController, type PresentingControllerEffects } from "./presenting-controller";
+import { makeAgentsController, type AgentsControllerEffects } from "./agents-controller";
 export type ControllerEffects = {
   readonly media: MediaControllerEffects;
   readonly offline: OfflineActionsControllerEffects;
@@ -23,6 +24,7 @@ export type ControllerEffects = {
   readonly recording: RecordingControllerEffects;
   readonly whiteboard: WhiteboardControllerEffects;
   readonly presenting: PresentingControllerEffects;
+  readonly agents: AgentsControllerEffects;
 };
 /** Native controller composition: no Promise controller wrapper remains. */
 export const makeControllerEffects = (input: {
@@ -45,5 +47,6 @@ export const makeControllerEffects = (input: {
     const recording = yield* makeRecordingController(input.connection, input.store);
     const whiteboard = yield* makeWhiteboardController(input.connection, input.store, input.featureFactories?.createWhiteboardClient);
     const presenting = yield* makePresentingController({ connection: input.connection, store: input.store, apiBaseUrl: input.apiBaseUrl, fetch: input.fetch });
-    return { media, offline: offlineActions, chat, participants, focus, reactions, recording, whiteboard, presenting };
+    const agents = yield* makeAgentsController(input.connection, input.store);
+    return { media, offline: offlineActions, chat, participants, focus, reactions, recording, whiteboard, presenting, agents };
   });

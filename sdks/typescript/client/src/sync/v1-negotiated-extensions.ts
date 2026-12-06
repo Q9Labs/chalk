@@ -13,6 +13,7 @@ export function v1NegotiatedExtensions(welcome?: Welcome) {
     annotation,
     annotationBurnIn: annotation && welcome?.screen_annotation_burn_in === true,
     presenting: welcome?.presenting === true,
+    agents: welcome?.agents === true,
     documentAnnotation: annotation && welcome?.presenting === true && welcome.document_annotation === true,
   };
 }

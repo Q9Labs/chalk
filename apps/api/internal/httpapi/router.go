@@ -106,7 +106,6 @@ type Options struct {
 	EpisodeTalkTime  EpisodeTalkTimeService
 	EpisodeChat      EpisodeChatService
 	ParticipantJoins ParticipantJoinService
-	SyncTokens       SyncTokenIssuer
 	SyncTokenRefresh SyncTokenRefreshIssuer
 
 	TenantAuthz            TenantAuthorizer

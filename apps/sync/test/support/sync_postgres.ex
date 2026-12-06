@@ -83,6 +83,7 @@ defmodule ChalkSync.SyncPostgres do
           capabilities: capabilities,
           role: role,
           description: Map.get(participant, :description),
+          identity_kind: Map.get(participant, :identity_kind),
           admission_lifecycle_intent_id:
             Map.get_lazy(participant, :admission_lifecycle_intent_id, &UUID.generate/0)
         }
@@ -164,6 +165,9 @@ defmodule ChalkSync.SyncPostgres do
       delete(transaction, "sync_whiteboard_draw_policy_receipts", tenant_id)
       delete(transaction, "sync_whiteboard_elements", tenant_id)
       delete(transaction, "sync_whiteboard_scenes", tenant_id)
+      delete(transaction, "sync_agent_card_responses", tenant_id)
+      delete(transaction, "sync_agent_private_messages", tenant_id)
+      delete(transaction, "sync_agent_cards", tenant_id)
       delete(transaction, "sync_chat_read_receipts", tenant_id)
       delete(transaction, "sync_chat_attachments", tenant_id)
       delete(transaction, "sync_chat_messages", tenant_id)

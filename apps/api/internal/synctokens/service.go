@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/q9labs/chalk/apps/api/internal/episodes"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -39,6 +40,8 @@ type Input struct {
 	DisplayName                string
 	Role                       string
 	Capabilities               []string
+	// Agent marks a seat held by an agent identity. It is not a claim; it decides who may be issued the seat.
+	Agent bool
 }
 
 type Token struct {
@@ -88,12 +91,17 @@ func (b Broker) Issue(ctx context.Context, input Input) (Token, error) {
 	return b.signer.Issue(ctx, input)
 }
 
-func (b Broker) IssueForParticipant(ctx context.Context, key SubjectKey) (Token, error) {
+// IssueForParticipant signs a stored seat's token. An agent's seat goes only to a backend caller, so a person with
+// Episode write access cannot speak as the agent or read its private messages.
+func (b Broker) IssueForParticipant(ctx context.Context, key SubjectKey, backend bool) (Token, error) {
 	if key.TenantID.IsZero() || key.SpaceID.IsZero() || key.EpisodeID.IsZero() || key.ParticipantID.IsZero() {
 		return Token{}, ErrInvalidInput
 	}
 	input, err := b.repository.GetSyncTokenSubject(ctx, key)
 	if err != nil {
+		return Token{}, err
+	}
+	if err := episodes.AuthorizeAgentSeat(input.Agent, backend); err != nil {
 		return Token{}, err
 	}
 	return b.signer.Issue(ctx, input)

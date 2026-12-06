@@ -108,6 +108,9 @@ defmodule ChalkSync.Retention.CleanupWorker do
       |> Enum.reduce(%Result{}, fn row, result ->
         cleanup_in_savepoint(transaction, candidate(row), now, result)
       end)
+      |> tap(fn _result ->
+        _swept = Deletion.sweep_cleaned_agents(transaction, cutoff, batch_size)
+      end)
     end)
   end
 

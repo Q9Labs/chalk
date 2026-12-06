@@ -1,7 +1,13 @@
-import { forwardRef, type HTMLAttributes } from "react";
+import { forwardRef, type CSSProperties, type HTMLAttributes } from "react";
 
 import { cn } from "../../utils/cn";
-import { CLASSIC_FOCUS_CLASSES, CLASSIC_PANEL_CLASSES, mergeStyle, type ChalkTone } from "./common";
+import { CLASSIC_PANEL_CLASSES, type ChalkTone } from "./common";
+
+const CLASSIC_FOCUS_CLASSES = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chalk-app-control-active-line,var(--chalk-focus))] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--chalk-app-canvas,var(--chalk-canvas))]";
+
+function mergeStyle(style: CSSProperties | undefined, position: CSSProperties["position"] = "relative"): CSSProperties {
+  return { position, ...style };
+}
 
 export interface ChalkPanelProps extends HTMLAttributes<HTMLDivElement> {
   readonly tone?: ChalkTone;

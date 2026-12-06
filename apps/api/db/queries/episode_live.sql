@@ -60,6 +60,9 @@ values (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.arg(kind), sqlc.arg(external_id)
 on conflict (tenant_id, external_id) do update set external_id = excluded.external_id
 returning id, kind;
 
+-- name: GetAdmissionIdentityKind :one
+select kind from identities where tenant_id = sqlc.arg(tenant_id) and id = sqlc.arg(id);
+
 -- name: ListSpaceLobbyParticipants :many
 select participants.id,
        coalesce(participants.name, '') as display_name,

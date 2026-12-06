@@ -1412,6 +1412,58 @@
 .chalk-frame:has(.chalk-drawer[data-state="open"]) .chalk-stage-layout {
   right: 368px;
 }
+/* Agent cards take their own column beside the Stage, left of an open drawer, and the Stage shrinks to leave it room:
+   cards never cover tiles, their names or the filmstrip. Narrow calls move them to a band above the dock instead. */
+.chalk-agent-cards {
+  position: absolute;
+  top: 60px;
+  right: 16px;
+  bottom: 84px;
+  width: 20rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.chalk-frame:has(.chalk-agent-cards) .chalk-stage-layout {
+  right: calc(16px + 20rem + var(--space-3));
+}
+.chalk-frame:has(.chalk-drawer[data-state="open"]) .chalk-agent-cards {
+  right: 368px;
+}
+.chalk-frame:has(.chalk-drawer[data-state="open"]):has(.chalk-agent-cards) .chalk-stage-layout {
+  right: calc(368px + 20rem + var(--space-3));
+}
+@container chalk-call (max-width: 1023px) {
+  .chalk-agent-cards {
+    top: auto;
+    left: 16px;
+    width: auto;
+    max-height: 45%;
+  }
+  .chalk-frame:has(.chalk-agent-cards) .chalk-stage-layout {
+    right: 16px;
+    bottom: calc(84px + var(--chalk-agent-cards-height, 0px) + var(--space-2));
+  }
+  .chalk-frame:has(.chalk-drawer[data-state="open"]):has(.chalk-agent-cards) .chalk-stage-layout {
+    right: 368px;
+  }
+}
+@container chalk-call (max-width: 640px) {
+  .chalk-agent-cards,
+  .chalk-frame:has(.chalk-drawer[data-state="open"]) .chalk-agent-cards {
+    left: 8px;
+    right: 8px;
+    bottom: 106px;
+  }
+  .chalk-frame:has(.chalk-agent-cards) .chalk-stage-layout,
+  .chalk-frame:has(.chalk-drawer[data-state="open"]):has(.chalk-agent-cards) .chalk-stage-layout {
+    right: 8px;
+    bottom: calc(106px + var(--chalk-agent-cards-height, 0px) + var(--space-2));
+  }
+}
 .chalk-stage-layout [data-testid="stage"] {
   overflow: visible;
 }

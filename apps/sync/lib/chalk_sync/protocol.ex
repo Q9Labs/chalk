@@ -2,10 +2,7 @@ defmodule ChalkSync.ProtocolV1 do
   @moduledoc "Strict protocol-v1 framing at the WebSocket boundary."
 
   alias ChalkSync.Contract.GeneratedV1
-  alias ChalkSync.Stateholder.Decision
-  alias ChalkSync.Stateholder.Identity
-  alias ChalkSync.Stateholder.OperationDecision
-  alias ChalkSync.Stateholder.Recovery
+  alias ChalkSync.Stateholder.{Decision, Identity, OperationDecision, Recovery}
   alias ChalkSync.UUID
 
   @limits GeneratedV1.limits()
@@ -21,6 +18,7 @@ defmodule ChalkSync.ProtocolV1 do
     with {:ok, %{} = frame} <- JSON.decode(text),
          :base <- ChalkSync.ScreenAnnotation.Protocol.decode(frame, byte_size(text)),
          :base <- ChalkSync.Presenting.Protocol.decode(frame, byte_size(text)),
+         :base <- ChalkSync.AgentCards.Protocol.decode(frame),
          {:ok, decoded} <- GeneratedV1.decode_client_frame(drop_invalid_baggage(frame)),
          {:ok, normalized} <- normalize(decoded) do
       {:ok, normalized}
@@ -44,7 +42,7 @@ defmodule ChalkSync.ProtocolV1 do
   defp drop_invalid_baggage(frame), do: frame
 
   # Each negotiated extension shows up in the welcome as `<name>: true`.
-  @welcome_flags ~w(entry_confirmation media_off_reason participant_details connection_quality app_state screen_annotation screen_annotation_burn_in presenting document_annotation)a
+  @welcome_flags ~w(entry_confirmation media_off_reason participant_details connection_quality app_state screen_annotation screen_annotation_burn_in presenting document_annotation agents)a
 
   def recovery_id, do: UUID.generate()
 

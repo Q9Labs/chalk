@@ -10,8 +10,7 @@ import { SyncProtocolLimits, type SyncV1ClientFrame, type SyncV1ServerFrame } fr
 import type { ClientMediaPlane } from "../media/plane";
 import { sessionBaggage } from "../session";
 import type { ChalkChatReactionInput, ChalkChatReactions, ChalkChatMessage, ChalkChatPageResult, ChalkChatReadReceipt, ChalkReaction, ChalkReactionEvent, ChalkSendChatMessageInput, ChalkSyncV1CollaborationCapability } from "../collaboration/types";
-import { createV1AnnotationReplicas, receiveV1AnnotationFrame } from "./v1-annotation";
-import { createV1PresentingReplica, receiveV1PresentingFrame } from "./v1-presenting";
+import { createV1ExtensionReplicas, disconnectV1Extensions, receiveV1ExtensionFrame } from "./v1-extensions";
 import { encodeV1ClientFrame, decodeInboundV1Frame } from "./v1-codec";
 import { V1CollaborationState } from "./v1-collaboration-state";
 import { V1CommandScheduler, type V1OperationFrameFactory } from "./v1-command-scheduler";
@@ -103,10 +102,11 @@ export class V1SyncClient implements V1CollaborationClient {
   #lastHeartbeatReplyAt: number | null = null;
   #extensions = v1NegotiatedExtensions();
   #focusCleanup: (() => void) | null = null;
-  readonly #annotations = createV1AnnotationReplicas(() => ({ socket: this.#socket, phase: this.#phase.phase, extensions: this.#extensions }));
-  readonly annotation = this.#annotations.annotation;
-  readonly documentAnnotation = this.#annotations.documentAnnotation;
-  readonly presenting = createV1PresentingReplica(() => ({ socket: this.#socket, phase: this.#phase.phase, negotiated: this.#extensions.presenting }));
+  readonly #replicas = createV1ExtensionReplicas(() => ({ socket: this.#socket, phase: this.#phase.phase, extensions: this.#extensions }), { requestId: () => this.#nextRequestId(), recover: () => this.#recover("invalid_frame") });
+  readonly annotation = this.#replicas.annotation;
+  readonly documentAnnotation = this.#replicas.documentAnnotation;
+  readonly presenting = this.#replicas.presenting;
+  readonly agents = this.#replicas.agents;
   readonly #watch: LinkWatch;
   /** Tells a recovery whether the drop was proven short. */
   readonly link: LinkJudge;
@@ -222,9 +222,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#socket?.close(1000, "client stopped");
     this.#socket = null;
     this.#phase = { phase: "stopped" };
-    this.annotation.disconnected(true);
-    this.documentAnnotation.disconnected(true);
-    this.presenting.disconnected(true);
+    disconnectV1Extensions(this.#replicas, true);
     this.#options.mediaPlane?.remotePublicationsChanged?.([], "unavailable");
     this.#rejectEphemeral("client_stopped");
     this.#collaborationState.disconnect("client_stopped");
@@ -556,8 +554,7 @@ export class V1SyncClient implements V1CollaborationClient {
     if (socket !== this.#socket) return;
     try {
       const frame = decodeInboundV1Frame(data);
-      if (receiveV1AnnotationFrame(frame, this, this.#extensions, this.#phase.phase)) return;
-      if (receiveV1PresentingFrame(frame, this.presenting, this.#extensions.presenting, this.#phase.phase)) return;
+      if (receiveV1ExtensionFrame(frame, this.#replicas, this.#extensions, this.#phase.phase)) return;
       await this.#handleFrame(frame.value);
     } catch (error) {
       if (this.#snapshotRecoveryRequested) this.#failDigestRecovery();
@@ -699,6 +696,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#baggageHelloSocket = null;
     this.#collaborationState.acceptWelcome(frame);
     this.#extensions = v1NegotiatedExtensions(frame);
+    this.agents.welcomed(this.#extensions.agents);
     this.#entryGeneration = frame.entry_generation ?? this.#entryGeneration;
     this.#participantId = frame.participant_id;
     this.#participantGeneration = frame.participant_generation;
@@ -878,9 +876,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#options.mediaPlane?.remotePublicationsChanged?.([], this.#mediaEnded() ? "available" : "unavailable");
     this.#rejectRequests("disconnected_before_delivery");
     this.#collaborationState.disconnect("disconnected_before_delivery");
-    this.annotation.disconnected(this.#phase.phase === "terminal");
-    this.documentAnnotation.disconnected(this.#phase.phase === "terminal");
-    this.presenting.disconnected(this.#phase.phase === "terminal");
+    disconnectV1Extensions(this.#replicas, this.#phase.phase === "terminal");
     if (!this.#started || this.#phase.phase === "terminal") return;
     this.#phase = { phase: "connecting" };
     this.#emit();
@@ -1093,11 +1089,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#timers.cancel("noticeProbe");
   }
   #emit(): void {
-    if (this.#phase.phase === "terminal") {
-      this.annotation.disconnected(true);
-      this.documentAnnotation.disconnected(true);
-      this.presenting.disconnected(true);
-    }
+    if (this.#phase.phase === "terminal") disconnectV1Extensions(this.#replicas, true);
     const snapshot = this.getSnapshot();
     for (const listener of this.#listeners) listener(snapshot);
   }

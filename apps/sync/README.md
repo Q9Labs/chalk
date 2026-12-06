@@ -39,3 +39,7 @@ Prefer small, explicit transactions over clever cross-process locking. Use datab
 When a durable behavior changes, prove the failure cases, not only the happy path: connection loss before commit, after commit before delivery, redelivery after reconnect, rollback with old rows present, and a fleet containing both old and new Sync nodes.
 
 Performance work must preserve authority order. A cache, batch or queue that can acknowledge before Postgres commits is not an optimization; it is a new consistency bug.
+
+## Agent cards and private messages
+
+With `agents=1`, Sync delivers episode-scoped cards to their sender and audience, responses only to the sender and responder, and private person-to-agent messages only to their two participants. Card revisions revoke removed viewers. Cards and private messages are deleted with Episode retention. Image blocks are rejected until attachment access covers cards.

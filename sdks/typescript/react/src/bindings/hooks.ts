@@ -18,6 +18,7 @@ import {
   type SpaceSnapshot,
   type WhiteboardSlice,
   type PresentingSlice,
+  type AgentsSlice,
 } from "@q9labsai/chalk-client";
 import { useCallback, useContext, useMemo, useSyncExternalStore } from "react";
 
@@ -41,6 +42,7 @@ const selectReactions = (snapshot: SpaceSnapshot): ReactionsSlice => snapshot.re
 const selectRecording = (snapshot: SpaceSnapshot): RecordingSlice => snapshot.recording;
 const selectWhiteboard = (snapshot: SpaceSnapshot): WhiteboardSlice => snapshot.whiteboard;
 const selectPresenting = (snapshot: SpaceSnapshot): PresentingSlice => snapshot.presenting;
+const selectAgents = (snapshot: SpaceSnapshot): AgentsSlice => snapshot.agents;
 
 export function useSpaceClient(): SpaceClient {
   const client = useContext(SpaceClientContext);
@@ -118,6 +120,11 @@ export function useWhiteboard(): WhiteboardSlice {
 
 export function usePresenting(): PresentingSlice {
   return useSnapshotSlice(selectPresenting);
+}
+
+/** The raw agents slice. `useAgents` derives the views from it in its own module, so only the card UI loads them. */
+export function useAgentsSlice(): AgentsSlice {
+  return useSnapshotSlice(selectAgents);
 }
 
 export function useCan(capability: Capability): boolean {

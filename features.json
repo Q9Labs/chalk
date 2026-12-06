@@ -1103,6 +1103,28 @@
       ]
     },
     {
+      "name": "agents",
+      "summary": "Lets an Agent participant show versioned declarative cards in an Episode, receive targeted responses, and exchange private messages with a person through Sync; the web and React Native call UIs render them and the SDK exposes them as tools for a managed voice agent.",
+      "paths": [
+        "apps/api/db/migrations/20261206170000_sync_agent_cards.sql",
+        "apps/api/internal/httpapi/admission_agent_replay_test.go",
+        "apps/api/internal/httpapi/sync_token_agent_seat_test.go",
+        "apps/sync/lib/chalk_sync/agent_cards",
+        "apps/sync/lib/chalk_sync/agent_cards.ex",
+        "apps/sync/lib/chalk_sync/transport/socket/agents.ex",
+        "apps/sync/test/support/agent_cards_socket_case.ex",
+        "apps/sync/test/chalk_sync/agent_cards",
+        "apps/sync/test/chalk_sync/retention",
+        "contract/schema/sync-v1.json",
+        "sdks/typescript/client/src/generated/sync-agents.ts",
+        "sdks/typescript/client/src/agents",
+        "sdks/typescript/client/src/space-client/agents-controller.ts",
+        "sdks/typescript/react/src/components/agent-cards",
+        "sdks/typescript/react-native/src/agent-cards",
+        "tests/agent-cards.e2e.ts"
+      ]
+    },
+    {
       "name": "agent-participant",
       "summary": "Lets an AI agent join an Episode as an ordinary participant from a Node process.",
       "paths": ["sdks/typescript/client/docs/node.md", "sdks/typescript/client/src/node", "sdks/typescript/client/src/node.ts", "sdks/typescript/client/src/space-client/agent-activity.ts"]

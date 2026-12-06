@@ -14,6 +14,7 @@ import { useCan, useConnection, useMedia, useWhiteboard } from "../hooks/space-h
 import { timings } from "../motion/motion";
 import { ToastStack, useToasts } from "../primitives/toast/ToastStack";
 import { ChatNotices } from "../sheets/people-chat/ChatNotices";
+import { AgentCardsView, agentCardsHeight, agentCardsLayout, useAgentCards } from "../agent-cards/AgentCards";
 import { PeopleChatSheet } from "../sheets/people-chat/PeopleChatSheet";
 import { playSound } from "../sounds/sounds";
 import type { ScreenAnnotationActions } from "../screen-annotation/model";
@@ -80,6 +81,9 @@ export function CallFrame({ displayName, callName = "Call", inviteLink, annotati
   const menuCount = usePortalCount("menus");
   const layered = sheetCount > 0 || menuCount > 0;
   const regions = useMemo(() => frameRegions(layout.arrangement, layout.width, layout.height, layout.insets), [layout]);
+  const [cardsHeight, setCardsHeight] = useState(0);
+  const agentCards = useAgentCards();
+  const cardsLayout = agentCardsLayout(regions.stage, agentCardsHeight(agentCards, cardsHeight));
   const screenStyle = [styles.root, { backgroundColor: colors.canvas }];
   const screenRef = useMeasuredRef<View>("frame.screen", screenStyle);
 
@@ -154,8 +158,9 @@ export function CallFrame({ displayName, callName = "Call", inviteLink, annotati
       <StatusBar barStyle={scheme === "dark" ? "light-content" : "dark-content"} />
       <View accessibilityElementsHidden={layered} importantForAccessibility={layered ? "no-hide-descendants" : "auto"} style={StyleSheet.absoluteFill}>
         <LandscapeControlsContext.Provider value={layout.arrangement === "landscape" && !chrome.hidden}>
-          <Stage annotation={annotation} frame={regions.stage} onOpenPeople={() => setSheet("people")} shareAnnotationPiP={shareAnnotationPiP} />
+          <Stage annotation={annotation} frame={cardsLayout.stage} onOpenPeople={() => setSheet("people")} shareAnnotationPiP={shareAnnotationPiP} />
         </LandscapeControlsContext.Provider>
+        <AgentCardsView frame={cardsLayout.cards} onContentHeight={setCardsHeight} {...agentCards} />
         <PortalHost layer="annotation" />
         {chrome.hidden ? <Pressable accessibilityLabel="Show call controls" onPress={chrome.show} style={StyleSheet.absoluteFill} testID="frame.show-controls" /> : null}
         <Animated.View pointerEvents={chrome.hidden ? "none" : "box-none"} style={[styles.region, frameStyle(regions.header), chromeStyle]}>

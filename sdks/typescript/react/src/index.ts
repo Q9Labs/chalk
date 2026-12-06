@@ -1,5 +1,6 @@
 export { ChalkProvider } from "./bindings/context";
 export type { ChalkProviderProps } from "./bindings/context";
+export { useAgents, type UseAgentsResult } from "./bindings/agents";
 export { useCan, useChat, useConnection, useMedia, useScreenShare, useOffline, useParticipants, useReactions, useRecording, useSelf, useSpaceClient, useWhiteboard } from "./bindings/hooks";
 export { usePreJoinDevices } from "./pre-join/usePreJoinDevices";
 export type { PreJoinAccess, PreJoinDevices, PreJoinJoinOptions } from "./pre-join/usePreJoinDevices";

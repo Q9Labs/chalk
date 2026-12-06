@@ -78,6 +78,22 @@ func (q *Queries) CreateDashboardLifecycleParticipant(ctx context.Context, arg C
 	return i, err
 }
 
+const getAdmissionIdentityKind = `-- name: GetAdmissionIdentityKind :one
+select kind from identities where tenant_id = $1 and id = $2
+`
+
+type GetAdmissionIdentityKindParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	ID       pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetAdmissionIdentityKind(ctx context.Context, arg GetAdmissionIdentityKindParams) (string, error) {
+	row := q.db.QueryRow(ctx, getAdmissionIdentityKind, arg.TenantID, arg.ID)
+	var kind string
+	err := row.Scan(&kind)
+	return kind, err
+}
+
 const getLiveEpisodeForPublicJoin = `-- name: GetLiveEpisodeForPublicJoin :one
 select id, status, metadata, space_id, tenant_id, created_by_user_id, started_at, ended_at, config_snapshot, end_reason, deadline_at, deadline_generation, updated_at, created_at from episodes
 where tenant_id = $1 and space_id = $2

@@ -182,12 +182,11 @@ defmodule ChalkSync.Stateholder.Postgres.Lifecycle do
   defp lifecycle_terminal_reason("participant_generation_replaced"),
     do: :participant_generation_replaced
 
-  defp overlay_join_details(%LifecycleDecision{event: event} = decision, connection, episode)
-       when is_map(event) do
-    %{decision | event: overlay_event_details(event, connection, episode)}
+  defp overlay_join_details(%LifecycleDecision{event: event} = decision, connection, episode) do
+    if is_map(event),
+      do: %{decision | event: overlay_event_details(event, connection, episode)},
+      else: decision
   end
-
-  defp overlay_join_details(decision, _connection, _episode), do: decision
 
   defp overlay_event_details(%{name: "participant_joined"} = event, connection, episode) do
     details = ParticipantDetails.read!(connection, episode)
