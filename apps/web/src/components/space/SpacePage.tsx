@@ -142,7 +142,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   useEffect(() => {
     if (warmAfterCall) warmCall();
   }, [warmAfterCall]);
-  const resumeReload = useCallback((attempt: number) => resumeReloadAdmission({ storage: globalThis.sessionStorage, client, marker: reloadMarker, expectedSlug: slug, attempted: resumeAttempted, attempt, settle }), [client, reloadMarker, settle, slug]);
+  const resumeReload = useCallback((attempt: number) => resumeReloadAdmission({ storage: () => globalThis.sessionStorage, client, marker: reloadMarker, expectedSlug: slug, attempted: resumeAttempted, attempt, settle }), [client, reloadMarker, settle, slug]);
   useEffect(() => {
     if (resumeAutomatically) resumeReload(latest.current.attempt);
   }, [latest, resumeAutomatically, resumeReload]);

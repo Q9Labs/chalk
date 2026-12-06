@@ -63,7 +63,7 @@ export async function arrivalEvent(client: ChalkPublicClient, arrival: PublicSpa
 
 /** Starts the admission resume a reload marker allows at most once. */
 export function resumeReloadAdmission(options: {
-  readonly storage: Pick<Storage, "getItem" | "removeItem">;
+  readonly storage: () => Pick<Storage, "getItem" | "removeItem">;
   readonly client: ChalkPublicClient;
   readonly marker: ReloadRejoinMarker | null;
   readonly expectedSlug: string | undefined;
@@ -72,7 +72,13 @@ export function resumeReloadAdmission(options: {
   readonly settle: (attempt: number, outcome: ArrivalOutcome) => void;
 }): boolean {
   if (options.attempted.current || !options.marker) return false;
-  if (!consumeReloadRejoin(options.storage, options.marker.space)) return false;
+  let marker: ReloadRejoinMarker | null;
+  try {
+    marker = consumeReloadRejoin(options.storage(), options.marker.space);
+  } catch {
+    return false; // Storage may be denied; the join can still ask for a fresh admission.
+  }
+  if (!marker) return false;
   options.attempted.current = true;
   resumedAdmissionOutcome(options.client, options.marker, options.expectedSlug).then(
     (outcome) => options.settle(options.attempt, outcome),

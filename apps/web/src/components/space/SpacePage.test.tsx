@@ -171,3 +171,24 @@ it("gives back an admission that finishes after Cancel and a new Join, instead o
   expect(document.body.textContent).toContain("Asking to join");
   expect(calls).not.toContain("leave second");
 });
+
+it("joins fresh when session storage is denied", async () => {
+  localStorage.setItem("chalk.display-name", "Ada");
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    get: () => {
+      throw new DOMException("denied", "SecurityError");
+    },
+  });
+  try {
+    await entry("access.media_proof_rejected");
+    const join = [...document.querySelectorAll("button")].find((button) => button.textContent === "Join call");
+
+    await act(async () => join?.click());
+
+    await vi.waitFor(() => expect(requests).toContain("fresh"));
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "sessionStorage", descriptor);
+  }
+});
