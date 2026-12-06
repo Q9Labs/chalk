@@ -13,7 +13,6 @@ export const symptom = "playback.url_expired";
 export const expected = "a playback URL is always used inside its signed lifetime, or refreshed before it lapses";
 export const settle_ms = 60_000;
 
-
 export const applies = renderJob;
 
 /** @param {DecideInput} input @returns {Decision} */
@@ -31,10 +30,7 @@ export function decide({ readings }) {
         hop: "player",
         module: "web.dashboard_player",
         observed: `media_error code=${err.claim} on a URL ${age}ms old against a ${lifetime}ms lifetime`,
-        facts: [
-          fact(`media_error code=${err.claim} url_age_ms=${age} url_lifetime_ms=${lifetime}`, [err]),
-          fact(`mint signed=${field(mint, "playback_signed_ms", 0)} expires=${field(mint, "playback_expires_ms", 0)}`, [mint]),
-        ],
+        facts: [fact(`media_error code=${err.claim} url_age_ms=${age} url_lifetime_ms=${lifetime}`, [err]), fact(`mint signed=${field(mint, "playback_signed_ms", 0)} expires=${field(mint, "playback_expires_ms", 0)}`, [mint])],
         at: err.window.from_ms,
         evidence: [err, mint],
       });

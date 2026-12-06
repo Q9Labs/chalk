@@ -87,8 +87,7 @@ export function Player({ ids, recording, onTime, seekRef }: { readonly ids: Ids;
   const [time, setTime] = useState(0);
   const [length, setLength] = useState(0);
 
-  const playbackEvent = (name: "playback.media_error" | "playback.progressed" | "playback.player_error_note", extra?: Record<string, unknown>) =>
-    void act("past-session", { action: "playback-event", ...ids, recordingId: recording.id, name, playerId, ...extra }).catch(() => {});
+  const playbackEvent = (name: "playback.media_error" | "playback.progressed" | "playback.player_error_note", extra?: Record<string, unknown>) => void act("past-session", { action: "playback-event", ...ids, recordingId: recording.id, name, playerId, ...extra }).catch(() => {});
 
   useEffect(() => {
     if (failed) playbackEvent("playback.player_error_note", { surfaceState: "shown" });

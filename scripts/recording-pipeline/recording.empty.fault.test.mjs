@@ -13,16 +13,27 @@ import { captureWorld, containerUp, decideFor, handoff, healthyCapture, rows, se
 
 test("recording.empty: the seeded fault names the expected outcome and hop", { skip: !containerUp() && "isolated postgres is not running" }, async () => {
   const { jobId } = seed({
-    jobState: "terminal_failure", errorCode: "capture_empty", attemptCount: 1, terminalMs: T0 + 600000,
-    pipelineState: "capture_complete", mediaBundles: 0, gapBundles: 0, completeness: "partial", trackCount: 0, packetCount: 0,
-    stopRequestedMs: T0 + 540000, captureCompletedMs: T0 + 560000,
+    jobState: "terminal_failure",
+    errorCode: "capture_empty",
+    attemptCount: 1,
+    terminalMs: T0 + 600000,
+    pipelineState: "capture_complete",
+    mediaBundles: 0,
+    gapBundles: 0,
+    completeness: "partial",
+    trackCount: 0,
+    packetCount: 0,
+    stopRequestedMs: T0 + 540000,
+    captureCompletedMs: T0 + 560000,
   });
   world({
     logs: {
       "sfu.log": [
-        rows.sfuSession("participant", "p1", T0 + 60000), rows.sfuSession("capture", "cap1", T0 + 61000),
+        rows.sfuSession("participant", "p1", T0 + 60000),
+        rows.sfuSession("capture", "cap1", T0 + 61000),
         rows.sfuPublication("p1", "camera", "video", T0 + 62000),
-        rows.sfuIngress("p1", "video", 1200, false, T0 + 100000), rows.sfuTransport("cap1", 0, 0, true, T0 + 540000),
+        rows.sfuIngress("p1", "video", 1200, false, T0 + 100000),
+        rows.sfuTransport("cap1", 0, 0, true, T0 + 540000),
         rows.sfuClosed("capture", "cap1", "completed", T0 + 590000),
       ],
       "recorder.log": [rows.captureAttempt(1, 0, 0, "explicit", T0 + 550000), rows.captureFinished("stopped_without_media", 0, 0, "explicit", T0 + 560000)],

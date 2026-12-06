@@ -16,7 +16,6 @@ export const expected = "a viewer who can play MP4 always plays a committed Reco
 export const settle_ms = 60_000;
 export const healthy_absent = ["playback.error"];
 
-
 export const applies = renderJob;
 
 /** MediaError codes: 3 decode, 4 src_not_supported. */

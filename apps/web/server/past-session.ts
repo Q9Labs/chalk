@@ -74,7 +74,20 @@ export async function pastMutation(engine: Engine, action: PastSessionAction): P
         if (action.urlLifetimeMs !== undefined) fields.url_lifetime_ms = action.urlLifetimeMs;
         if (action.mintCount !== undefined) fields.mint_count = action.mintCount;
         if (action.canPlayMp4 !== undefined) fields.can_play_mp4 = action.canPlayMp4;
-        console.warn(JSON.stringify({ event: action.name, name: action.name, kind, event_id: crypto.randomUUID(), est_server_ms: Date.now(), tenant_id: engine.tenantId, space_id: action.spaceId, episode_id: action.episodeId, ...(kind === "surface" ? { surface_state: action.surfaceState ?? "shown" } : {}), ...fields }));
+        console.warn(
+          JSON.stringify({
+            event: action.name,
+            name: action.name,
+            kind,
+            event_id: crypto.randomUUID(),
+            est_server_ms: Date.now(),
+            tenant_id: engine.tenantId,
+            space_id: action.spaceId,
+            episode_id: action.episodeId,
+            ...(kind === "surface" ? { surface_state: action.surfaceState ?? "shown" } : {}),
+            ...fields,
+          }),
+        );
         return { ok: true };
       }
       case "transcripts": {

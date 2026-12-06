@@ -12,11 +12,20 @@ import { captureWorld, containerUp, decideFor, handoff, healthyCapture, rows, se
 
 test("recording.missing_span: the seeded fault names the expected outcome and hop", { skip: !containerUp() && "isolated postgres is not running" }, async () => {
   const { jobId } = seed({
-    jobState: "leased", attemptCount: 2, claimLagMs: 200000, placement: "fleet", leaseExpiresMs: T0 + 3600000,
+    jobState: "leased",
+    attemptCount: 2,
+    claimLagMs: 200000,
+    placement: "fleet",
+    leaseExpiresMs: T0 + 3600000,
     failures: [{ attempt: 1, code: "media_io", at: T0 + 120000 }],
     journeyEvents: [{ name: "recording.failed", phase: "capture_attempt", state: "failed", at: T0 + 120000, attributes: { error_code: "media_io", capture_outcome: "failed" } }],
-    pipelineState: "capturing_segmented", mediaBundles: 0, gapBundles: 0, trackCount: 1, packetCount: 400,
-    captureCompletedMs: T0 + 590000, pipelineUpdatedMs: T0 + 300000,
+    pipelineState: "capturing_segmented",
+    mediaBundles: 0,
+    gapBundles: 0,
+    trackCount: 1,
+    packetCount: 400,
+    captureCompletedMs: T0 + 590000,
+    pipelineUpdatedMs: T0 + 300000,
   });
   world({
     logs: {

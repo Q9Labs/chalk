@@ -12,10 +12,20 @@ import { captureWorld, containerUp, decideFor, handoff, healthyRender, rows, see
 
 test("render.failed: the seeded fault names the expected outcome and hop", { skip: !containerUp() && "isolated postgres is not running" }, async () => {
   const { jobId } = seed({
-    kind: "render", jobState: "terminal_failure", errorCode: "render_probe", attemptCount: 4, terminalMs: T0 + 600000,
+    kind: "render",
+    jobState: "terminal_failure",
+    errorCode: "render_probe",
+    attemptCount: 4,
+    terminalMs: T0 + 600000,
     failures: [{ attempt: 4, code: "render_probe", at: T0 + 600000 }],
-    pipelineState: "terminal_failure", mediaBundles: 3, gapBundles: 0, completeness: "complete", trackCount: 2, packetCount: 1200,
-    stopRequestedMs: T0 + 540000, captureCompletedMs: T0 + 560000,
+    pipelineState: "terminal_failure",
+    mediaBundles: 3,
+    gapBundles: 0,
+    completeness: "complete",
+    trackCount: 2,
+    packetCount: 1200,
+    stopRequestedMs: T0 + 540000,
+    captureCompletedMs: T0 + 560000,
   });
   world({
     logs: {

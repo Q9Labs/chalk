@@ -14,7 +14,6 @@ export const symptom = "recording.capture_failed";
 export const expected = "a claimed capture attempt either finishes or fails retryable until its limit, never silently";
 export const settle_ms = 60_000;
 
-
 export const applies = captureJob;
 
 /** @param {DecideInput} input @returns {Decision} */
@@ -48,10 +47,7 @@ export function decide({ readings }) {
     hop: "capture_attempt",
     module: "recorder.capture",
     observed: `job terminal_failure after ${attempts} attempt(s), error_code=${code || "none"}`,
-    facts: [
-      fact(`job terminal_failure error_code=${code || "none"} attempt=${attempts}/${field(job, "recording_attempt_limit", 0)}`, [job]),
-      ...failures.map((o) => fact(`attempt ${field(o, "recording_attempt", 0)} failed: ${o.claim}`, [o])),
-    ],
+    facts: [fact(`job terminal_failure error_code=${code || "none"} attempt=${attempts}/${field(job, "recording_attempt_limit", 0)}`, [job]), ...failures.map((o) => fact(`attempt ${field(o, "recording_attempt", 0)} failed: ${o.claim}`, [o]))],
     at,
     evidence: [job, ...failures],
   });

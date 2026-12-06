@@ -70,10 +70,7 @@ export function decide({ readings }) {
     reason: null,
     upstream: "unknown",
     observed: findings.map((f) => f.text).join("; "),
-    facts: [
-      fact(`job ${job.claim} attempt_count=${attempts}`, [job]),
-      ...findings.map((f) => fact(f.text, evidence)),
-    ],
+    facts: [fact(`job ${job.claim} attempt_count=${attempts}`, [job]), ...findings.map((f) => fact(f.text, evidence))],
     hypothesis: null,
     falsify: { absence: null, attribution: "evidence the capture's span was continuous" },
   };

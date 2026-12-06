@@ -12,8 +12,15 @@ import { captureWorld, containerUp, decideFor, handoff, healthyRender, seed, wor
 
 test("recording.not_ready: the seeded fault names the expected outcome and hop", { skip: !containerUp() && "isolated postgres is not running" }, async () => {
   const { jobId } = seed({
-    kind: "render", jobState: "terminal_failure", errorCode: "render_probe", attemptCount: 4, terminalMs: T0 + 900000,
-    pipelineState: "terminal_failure", recordingStatus: "failed", failureCode: "render_lost", failedMs: T0 + 900000,
+    kind: "render",
+    jobState: "terminal_failure",
+    errorCode: "render_probe",
+    attemptCount: 4,
+    terminalMs: T0 + 900000,
+    pipelineState: "terminal_failure",
+    recordingStatus: "failed",
+    failureCode: "render_lost",
+    failedMs: T0 + 900000,
   });
   world({});
   const obs = await decideFor(jobId, rule);
