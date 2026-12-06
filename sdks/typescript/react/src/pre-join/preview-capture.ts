@@ -20,6 +20,7 @@ export function usePreviewCapture(
   hasMicrophone: boolean,
   hasCamera: boolean,
   captureAttempts: number,
+  requesting: boolean,
   microphones: readonly MediaDeviceInfo[],
   cameras: readonly MediaDeviceInfo[],
   refreshDevices: { readonly current: () => void },
@@ -56,7 +57,8 @@ export function usePreviewCapture(
       const tracks = { microphone: opened.stream?.getAudioTracks()[0] ?? null, camera: opened.stream?.getVideoTracks()[0] ?? null };
       for (const track of [tracks.microphone, tracks.camera]) track?.addEventListener("ended", () => setGeneration((count) => count + 1), { once: true });
       setCapture({ ...tracks, missing: opened.missing, denied: opened.denied });
-      setAccess(opened.denied ? "blocked" : "granted");
+      if (opened.denied) setAccess("blocked");
+      else if (requesting) setAccess("granted");
       refreshDevices.current();
     });
     return () => {
@@ -64,7 +66,7 @@ export function usePreviewCapture(
       // A fallback capture that is still waiting on the next one must not outlive the step.
       if (!settled) held.forEach((captured) => captured.getTracks().forEach((track) => track.stop()));
     };
-  }, [devicesKnown, wantMicrophone, wantCamera, chosenMicrophone, chosenCamera, hasMicrophone, hasCamera, retryMicrophone, retryCamera, generation, captureAttempts, refreshDevices, setAccess]);
+  }, [devicesKnown, wantMicrophone, wantCamera, chosenMicrophone, chosenCamera, hasMicrophone, hasCamera, retryMicrophone, retryCamera, generation, captureAttempts, requesting, refreshDevices, setAccess]);
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Stop the preview tracks when the step unmounts so the camera light goes off.
   useEffect(() => () => adopt(stream, null), []);

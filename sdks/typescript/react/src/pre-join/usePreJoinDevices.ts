@@ -102,13 +102,15 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
   const wantCamera = wants.camera;
   const hasMicrophone = microphones.length > 0;
   const hasCamera = cameras.length > 0;
-  const capture = usePreviewCapture(devicesKnown, wantMicrophone, wantCamera, chosenMicrophone, chosenCamera, hasMicrophone, hasCamera, captureAttempts, microphones, cameras, refreshDevices, setAccess);
+  const capture = usePreviewCapture(devicesKnown, wantMicrophone, wantCamera, chosenMicrophone, chosenCamera, hasMicrophone, hasCamera, captureAttempts, access === "requesting", microphones, cameras, refreshDevices, setAccess);
 
   const granted = access === "granted";
-  const microphoneMissing = granted && (capture.missing.has("microphone") || (devicesKnown && !hasMicrophone));
-  const cameraMissing = granted && (capture.missing.has("camera") || (devicesKnown && !hasCamera));
-  const microphoneOn = granted && choice.microphone && !microphoneMissing;
-  const cameraOn = granted && choice.camera && !cameraMissing;
+  const microphonePermitted = inputPermitted("microphone", access, inputPermissions);
+  const cameraPermitted = inputPermitted("camera", access, inputPermissions);
+  const microphoneMissing = microphonePermitted && (capture.missing.has("microphone") || (devicesKnown && !hasMicrophone));
+  const cameraMissing = cameraPermitted && (capture.missing.has("camera") || (devicesKnown && !hasCamera));
+  const microphoneOn = microphonePermitted && choice.microphone && !microphoneMissing;
+  const cameraOn = cameraPermitted && choice.camera && !cameraMissing;
   const microphoneId = chosenMicrophone ?? knownDevice(capture.microphone?.getSettings().deviceId, microphones) ?? microphones[0]?.deviceId;
   const cameraId = chosenCamera ?? knownDevice(capture.camera?.getSettings().deviceId, cameras) ?? cameras[0]?.deviceId;
   const canChooseSpeaker = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
@@ -130,11 +132,11 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
     () => ({
       microphone: microphoneOn,
       camera: cameraOn,
-      ...(granted && microphoneId ? { microphoneDeviceId: microphoneId } : {}),
-      ...(granted && cameraId ? { cameraDeviceId: cameraId } : {}),
+      ...(microphonePermitted && microphoneId ? { microphoneDeviceId: microphoneId } : {}),
+      ...(cameraPermitted && cameraId ? { cameraDeviceId: cameraId } : {}),
       ...(granted && canChooseSpeaker && chosenSpeaker ? { speakerDeviceId: chosenSpeaker } : {}),
     }),
-    [granted, microphoneOn, cameraOn, microphoneId, cameraId, canChooseSpeaker, chosenSpeaker],
+    [granted, microphonePermitted, cameraPermitted, microphoneOn, cameraOn, microphoneId, cameraId, canChooseSpeaker, chosenSpeaker],
   );
 
   return {
@@ -177,16 +179,15 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
 }
 
 function captureWants(access: PreJoinAccess, choice: RememberedDevices, permissions: InputPermissions): { readonly microphone: boolean; readonly camera: boolean } {
-  const capturing = shouldCapture(access);
   return {
-    microphone: capturing && choice.microphone && (access !== "blocked" || permissions.microphone === "granted"),
-    camera: capturing && choice.camera && (access !== "blocked" || permissions.camera === "granted"),
+    microphone: choice.microphone && (access === "requesting" || inputPermitted("microphone", access, permissions)),
+    camera: choice.camera && (access === "requesting" || inputPermitted("camera", access, permissions)),
   };
 }
 
-// A denied permission for one input must not stop the other input from opening: a separate capture can still succeed.
-function shouldCapture(access: PreJoinAccess): boolean {
-  return access === "granted" || access === "requesting" || access === "blocked";
+// A prompt or denial for one input must not stop an input the browser already granted from opening.
+function inputPermitted(input: "microphone" | "camera", access: PreJoinAccess, permissions: InputPermissions): boolean {
+  return permissions[input] === "granted" || (permissions[input] === undefined && access === "granted");
 }
 
 function rememberCommitChoice(choice: RememberedDevices, granted: boolean, seeded: boolean, inputTouched: boolean, speakerTouched: boolean): void {

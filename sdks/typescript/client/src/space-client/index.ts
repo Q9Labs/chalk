@@ -78,5 +78,5 @@ export type {
   WhiteboardSlice,
 } from "./types";
 export { sessionExit, type SessionExit } from "./session-exit";
-export { reloadRejoinAccess, reloadRejoinPresence, readReloadRejoin, writeReloadRejoin, resumeReloadRejoin, reloadRejoinStorageKey } from "./reload-rejoin";
+export { reloadRejoinAccess, reloadRejoinPresence, readReloadRejoin, consumeReloadRejoin, writeReloadRejoin, resumeReloadRejoin, reloadRejoinStorageKey } from "./reload-rejoin";
 export type { ReloadRejoinMarker } from "./reload-rejoin";

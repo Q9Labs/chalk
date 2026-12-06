@@ -4,6 +4,7 @@ export { useCan, useChat, useConnection, useMedia, useScreenShare, useOffline, u
 export { usePreJoinDevices } from "./pre-join/usePreJoinDevices";
 export type { PreJoinAccess, PreJoinDevices, PreJoinJoinOptions } from "./pre-join/usePreJoinDevices";
 export { listedRememberedDevices, readRememberedDevices } from "./pre-join/remembered-devices";
+export { unlockAudioOutput } from "./components/audio-output/audio-output-unlock";
 export type { RememberedDevices } from "./pre-join/remembered-devices";
 export { Chalk } from "./components/chalk/Chalk";
 export type { ChalkFeatures, ChalkProps, SpaceLayout } from "./components/chalk/Chalk";

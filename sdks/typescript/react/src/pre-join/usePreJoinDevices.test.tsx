@@ -220,3 +220,27 @@ it("tries capture again when access is requested after a refusal", async () => {
   await flush();
   expect(requests.length).toBeGreaterThan(firstCount);
 });
+
+it("uses a granted camera when the microphone permission is still unset on reload", async () => {
+  restoreNavigator();
+  const permissionState = { camera: "granted", microphone: "prompt" };
+  const requests: MediaStreamConstraints[] = [];
+  const mediaDevices = {
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    enumerateDevices: vi.fn(async () => [mediaDevice("audioinput", "microphone"), mediaDevice("videoinput", "camera"), mediaDevice("audiooutput", "speaker")]),
+    getUserMedia: vi.fn(async (constraints: MediaStreamConstraints) => {
+      requests.push(constraints);
+      return new FakeMediaStream(constraints.video ? [mediaTrack("video", "camera")] : []) as unknown as MediaStream;
+    }),
+  } as unknown as MediaDevices;
+  restoreNavigator = defineNavigatorProperties([
+    ["mediaDevices", mediaDevices],
+    ["permissions", { query: vi.fn(async ({ name }: PermissionName) => ({ state: permissionState[name as "camera" | "microphone"], addEventListener: () => undefined, removeEventListener: () => undefined })) }],
+  ]);
+  const devices = await mountDevices({ initialDevices: { microphone: false, camera: true } });
+
+  expect(devices().access).toBe("ask");
+  expect(requests).toEqual([{ audio: false, video: true }]);
+  expect(devices().joinOptions).toMatchObject({ microphone: false, camera: true });
+});

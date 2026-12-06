@@ -20,25 +20,9 @@ const instrumentation = `(() => {
       }
     };
   }
-  const autoplay = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "autoplay");
-  if (autoplay?.get && autoplay.set) {
-    Object.defineProperty(HTMLMediaElement.prototype, "autoplay", {
-      configurable: true,
-      enumerable: autoplay.enumerable,
-      get: autoplay.get,
-      set(value) {
-        autoplay.set.call(this, window.__autoplayBlockPlayback && !window.__autoplayPlaybackUnlocked ? false : value);
-      },
-    });
-  }
-  for (const event of ["pointerdown", "keydown"]) {
-    window.addEventListener(event, () => {
-      if (window.__autoplayBlockPlayback) window.__autoplayPlaybackUnlocked = true;
-    }, { capture: true });
-  }
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...args) {
-    if (window.__autoplayBlockPlayback && !window.__autoplayPlaybackUnlocked) {
+    if (window.__autoplayBlockPlayback && !navigator.userActivation?.isActive) {
       return Promise.reject(new DOMException("play() failed because the user didn't interact with the document first.", "NotAllowedError"));
     }
     return play.apply(this, args);
@@ -51,10 +35,10 @@ const rememberedName = (name) => `(() => {
 
 async function playbackEvidence(page) {
   return page.evaluate(() => {
-    const audio = [...(window.__agreementAudio ?? [])].filter((element) => element.srcObject).at(-1);
+    const audio = [...(window.__agreementAudio ?? [])].filter((element) => element.srcObject && element.dataset.participantId).at(-1);
     const contexts = (window.__autoplayContexts ?? []).filter((context) => context.state !== "closed");
     return {
-      audioElements: (window.__agreementAudio ?? []).filter((element) => element.srcObject).length,
+      audioElements: (window.__agreementAudio ?? []).filter((element) => element.srcObject && element.dataset.participantId).length,
       paused: audio?.paused ?? null,
       audioMuted: audio?.muted ?? null,
       contexts: contexts.map((context) => context.state),
@@ -108,6 +92,7 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
   const host = await person("AutoplayHost", 1, { permission: "granted" });
   const strict = await person("StrictGuest", 2, { permission: "granted", autoplayPolicy: strictPolicy, initScript: instrumentation });
   const allowed = await person("AllowedGuest", 3, { permission: "granted", initScript: `${instrumentation}\n${rememberedName("AllowedGuest")}` });
+  const webkitListener = await person("WebKitListener", 4, { engine: "webkit", permission: "granted" });
   let link;
   let ids;
 
@@ -146,6 +131,8 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
     await strict.page.reload();
     await Promise.race([contextConstructed, strict.page.waitForTimeout(1_500)]);
     await strict.page.getByLabel("Your name", { exact: true }).waitFor({ timeout: 15_000 });
+    await strict.page.reload();
+    await strict.page.getByLabel("Your name", { exact: true }).waitFor({ timeout: 15_000 });
     if (
       await strict.page
         .getByRole("button", { name: tile(strict.name), exact: true })
@@ -172,6 +159,30 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
     return { ...playback, audioLevel: await waitForAudibleTone(strict.page, "blocked reload") };
   });
 
+  await step("criterion 2: a listen-only WebKit reload hears sound after one Join click", async () => {
+    await webkitListener.page.goto(link);
+    await webkitListener.page.getByLabel("Your name", { exact: true }).fill(webkitListener.name);
+    await webkitListener.page.getByRole("button", { name: "Join call", exact: true }).click();
+    await webkitListener.page.getByRole("button", { name: tile(webkitListener.name), exact: true }).waitFor({ timeout: 60_000 });
+    await webkitListener.page.reload();
+    await webkitListener.page.getByLabel("Your name", { exact: true }).waitFor({ timeout: 15_000 });
+    await webkitListener.page.getByRole("button", { name: "Join call", exact: true }).click();
+    await webkitListener.page.getByRole("button", { name: tile(webkitListener.name), exact: true }).waitFor({ timeout: 60_000 });
+    if (
+      await webkitListener.page
+        .getByText(/^Asking to join/)
+        .isVisible()
+        .catch(() => false)
+    )
+      throw new Error("WebKit reload Join created a fresh admission request instead of resuming the reloaded one");
+    const audio = await webkitListener.page.evaluate(() => {
+      const element = [...(window.__agreementAudio ?? [])].filter((candidate) => candidate.srcObject && candidate.dataset.participantId).at(-1);
+      return { paused: element?.paused ?? null, elements: (window.__agreementAudio ?? []).filter((candidate) => candidate.srcObject && candidate.dataset.participantId).length };
+    });
+    if (audio.paused !== false) throw new Error(`WebKit listen-only reload audio element did not play: ${JSON.stringify(audio)}`);
+    return { ...audio, audioLevel: await waitForAudibleTone(webkitListener.page, "WebKit listen-only reload") };
+  });
+
   await step("criterion 4: reload recovery keeps the muted microphone muted and the live camera live", async () => {
     await waitForControl(strict.page, "Unmute microphone");
     await waitForControl(strict.page, "Turn off camera");
@@ -181,10 +192,9 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
   await step("criterion 3: a mid-call playback refusal shows one toast action that resumes sound without lobby or reload", async () => {
     const url = strict.page.url();
     await control(host, "Mute microphone");
-    await strict.page.waitForFunction(() => [...(window.__agreementAudio ?? [])].every((element) => !element.srcObject), undefined, { timeout: 10_000 });
+    await strict.page.waitForFunction(() => [...(window.__agreementAudio ?? [])].every((element) => !element.dataset.participantId || !element.srcObject), undefined, { timeout: 10_000 });
     await strict.page.evaluate(() => {
       window.__autoplayBlockPlayback = true;
-      window.__autoplayPlaybackUnlocked = false;
     });
     await control(host, "Unmute microphone");
     const toast = strict.page.locator('[data-part="toast"]').filter({ hasText: "Sound is off" });
