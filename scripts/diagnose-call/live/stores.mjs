@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { axiom, quote } from "../axiom.mjs";
 import { connectionEnv } from "../database.mjs";
 import { liveWorld } from "./world.mjs";
-import { artifactAccount, bundleKeys, dbRowsForJob } from "../../recording-pipeline/evidence.mjs";
+import { artifactAccount, bundleKeys, dbRowsForJob, logRows } from "../../recording-pipeline/evidence.mjs";
 import { artifactReadback, bundleHead } from "../readback.mjs";
 
 /** @typedef {import("./world.mjs").DbEpisode} DbEpisode */
@@ -110,6 +110,7 @@ export function realStores(env, fetchImpl = fetch) {
       }
     },
     async rows(episode, window) {
+      if (env.CHALK_DIAGNOSE_LOCAL_LOGS) return ["api.log", "sfu.log", "recorder.log", "web.log", "client.log", "r2.log"].flatMap((name) => logRows(name) ?? []);
       return readAll((part) => ask(`where ['attributes.episode_id'] == ${quote(episode)}`, part), window);
     },
     async recordingRows(jobs, asof_ms) {
