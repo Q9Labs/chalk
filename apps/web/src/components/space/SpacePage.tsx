@@ -2,7 +2,7 @@ import { PrivacyNotice } from "../privacy/PrivacyNotice";
 import { browserAllowsAutomaticEntry } from "./browser-autoplay";
 import { useTheme } from "../../lib/theme-context";
 import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, consumeReloadRejoin, readReloadRejoin, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
-import { CallLimbo, listedRememberedDevices, readRememberedDevices, unlockAudioOutput, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
+import { CallLimbo, listedRememberedDevices, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
@@ -105,7 +105,16 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   const reportExpired = useReportCredentialExpired(ended?.reportExpiresAt ?? liveReportExpiresAt);
   const reportsAvailable = useProblemReports(publicAPIBaseURL(), session?.reloadMarker().tenantId ?? ended?.tenantId);
   const active = useRef(true);
+  const audioOutputUnlock = useRef<AudioOutputUnlock | null>(null);
+  const releaseAudioOutputUnlock = useCallback(() => {
+    audioOutputUnlock.current?.release();
+    audioOutputUnlock.current = null;
+  }, []);
   const defaultJoinOptions = useMemo<WebJoinSettings>(() => ({ ...(entranceSettings ?? devicesOff), displayName }), [displayName, entranceSettings]);
+  useEffect(() => {
+    if (entrance.phase === "idle" || entrance.phase === "failed" || entrance.phase === "ended") releaseAudioOutputUnlock();
+  }, [entrance.phase, releaseAudioOutputUnlock]);
+  useEffect(() => releaseAudioOutputUnlock, [releaseAudioOutputUnlock]);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -151,10 +160,10 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   }, [latest, resumeAutomatically, resumeReload]);
   const start = useCallback(
     (settings: WebJoinSettings = defaultJoinOptions, fromStep = false) => {
-      unlockAudioOutput();
       const normalizedDisplayName = settings.displayName.trim();
       const inviteToken = inviteCode ?? readSpaceInviteToken(globalThis.location?.hash ?? "");
       if (!normalizedDisplayName || !canStart(latest.current)) return;
+      audioOutputUnlock.current ??= unlockAudioOutput();
       const previous = latest.current;
       setDisplayName(normalizedDisplayName);
       setEntranceSettings({ ...settings, displayName: normalizedDisplayName });
@@ -342,6 +351,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
           spaceName={entrance.joined.spaceName}
           inviteLink={entrance.joined.inviteLink}
           onEnded={onEnded}
+          audioOutputUnlock={audioOutputUnlock.current}
         />
       );
     }
