@@ -180,10 +180,10 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 	if err != nil || slots < 1 || slots > 40 {
 		return provider, control, policy, errors.New("set CHALK_SFU_WINDOW_STANDING_SLOTS to measured standing capacity (1 to 40 class slots)")
 	}
-	policy.Capacity = sfufleet.Capacity{StandingSlots: int(slots), SlotsPerNode: 4, SpareSlots: 4, MaxNodes: 6}
+	policy.Capacity = sfufleet.Capacity{StandingSlots: int(slots), SlotsPerNode: 4, SpareSlots: 4, MaxNodes: sfufleet.MaxWindowNodes}
 	hours, err := readNumber("CHALK_SFU_WINDOW_BUDGET_NODE_HOURS", 900)
-	if err != nil || hours < 1 || hours > 930 {
-		return provider, control, policy, errors.New("CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to 930")
+	if err != nil || hours < 1 || hours > sfufleet.MaxBudgetNodeHours {
+		return provider, control, policy, fmt.Errorf("CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to %d", sfufleet.MaxBudgetNodeHours)
 	}
 	policy.MonthlyNodeTime = time.Duration(hours) * time.Hour
 
