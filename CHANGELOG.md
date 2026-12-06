@@ -1,5 +1,46 @@
 # Changelog
 
+## 6.4.0
+
+This minor release expands the server client across Spaces, Episodes and webhook endpoints, makes webhook receivers tolerant of values added after their SDK release, carries Focus facts in participant webhooks, and moves the public packages to Apache-2.0.
+
+### Server SDK
+
+- `createChalkServerClient` can list and read Episodes, list live Episodes across Spaces, read attendance, talk time and Focus, and change an Episode deadline with an idempotency key (#1798).
+- `spaces.create` and `spaces.update` cover every public Space setting, including admission and recurrence policies, Focus, media plane, duration limits, linger window, recording and transcription policies, and transcript language. Update sends only supplied fields, explicit `null` values clear nullable settings, and the Space response type exposes the fields the API returns (#1801).
+- Webhook endpoint management can read one delivery with its event and attempts, and can send a test delivery (#1798).
+
+### Webhooks
+
+- The webhook verifier accepts string enum values added after this SDK's release, so a future leave reason, app state, step-away reason or `space.updated` field name reaches receiver code instead of failing verification. The generated types keep completion for the values this version knows (#1806).
+- `participant.focus_changed` can carry `step_away_reason` and `other_tabs_allowed` with the app report. Events stored before those fields shipped still verify (#1800).
+- A Space update that changes only Recording or Transcription policy commits without `space.updated`, and a mixed update leaves those two names out of `changed_fields` until receivers running open-enum SDKs have had time to replace 6.3.2 and older (#1799, #1806).
+
+### License
+
+- The public packages declare Apache-2.0 and ship the Chalk NOTICE file. `@q9labsai/recording-presentation` advances independently to 0.1.3 so its published artifact carries the same license and notice (#1808).
+
+## 6.3.2
+
+This patch release lets Chrome move a tab share to another tab without stopping it.
+
+### Screen share
+
+- While a tab is shared in Chrome, the browser offers "Share this tab instead", so the presenter moves the share to another tab without stopping it. The same video track carries on, so viewers and recording continue. Window and screen shares, and the call's own tab, are unchanged. Marks on the share stay where they are after the switch, as they do when the shared tab scrolls or navigates (#1796).
+
+## 6.3.1
+
+This patch release ends a call that finished while Sync was reconnecting as ended instead of "Connection lost", keeps a followed board still while the followed person writes, and adds a Node platform so an agent process can join a call.
+
+### Fixes
+
+- A call whose Sync cannot reconnect reads the Episode status once before giving up, so a call that ended through its time limit or a host shows the ended screen instead of "Connection lost". Sync stops redialing when access is refused for good (`access.invalid`) (#1791).
+- A follower's board no longer moves under every stroke. It moves only when the followed pen nears the edge or the followed person pans, a snapshot of the same scene keeps the followed view, and a slow pan in small steps still reaches the follower (#1791).
+
+### Node platform
+
+- `@q9labsai/chalk-client/node` lets a plain Node process join a Space through the ordinary `SpaceClient` with `createNodeSpaceClient`. The application supplies the WebRTC implementation; the package bundles no native WebRTC dependency (#1789).
+
 ## 6.3.0
 
 This minor release adds Focus, AI participant markers and the lobby roster, a redesigned presenter and annotation surface, and server SDK coverage for transcripts, webhook endpoints and Scheduled Episodes, plus fixes for joins that lost remote media, `endEpisode` and refused devices.

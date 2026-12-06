@@ -3,11 +3,12 @@ import type { TranscriptionAssignment } from "./assignment-types.js";
 import { normalizeTranscriptChunk, serializeTranscript } from "./normalize.js";
 import { isReasonWord } from "./provider-failure.js";
 import { loggerOf, reportRetry } from "./queue.js";
+import { relayEvent, relayFields } from "./relay.js";
 import type { JobQueue } from "./queue.js";
 import { InvocationCircuit, transcribeWithRetry } from "./retry.js";
 import { validateSpeakerTurnManifest } from "./speaker-turn-manifest.js";
 import { fetchVerified, putResult } from "./storage.js";
-import type { ProviderResult } from "./provider-types.js";
+import type { ProviderResult, ProviderScriptUnconverted } from "./provider-types.js";
 import type { CompletionInput, ControlApi, DispatcherContext, DispatcherDependencies, DispatcherLogger, JourneyContext } from "./types.js";
 
 type Manifest = ReturnType<typeof validateSpeakerTurnManifest>;
@@ -27,6 +28,7 @@ export function transcriptionQueue(context: DispatcherContext, dependencies: Dis
 
 async function processAssignment(assignment: TranscriptionAssignment, journey: JourneyContext, context: DispatcherContext, dependencies: DispatcherDependencies, circuit: InvocationCircuit, now: () => number): Promise<"completed" | "failed"> {
   const logger = loggerOf(dependencies);
+  const unconverted: ProviderScriptUnconverted[] = [];
   try {
     await dependencies.control.heartbeat({ assignment, context: journey });
     const { audio, manifest } = await fetchInputs(assignment, dependencies);
@@ -39,6 +41,10 @@ async function processAssignment(assignment: TranscriptionAssignment, journey: J
         contentType: audio.contentType,
         chunkId: assignment.chunk.chunkId,
         onTimingRepair: (repair) => logger.warn("provider_segment_timing_repaired", { ...repair }),
+        onScriptUnconverted: (report) => {
+          logger.warn("provider_script_unconverted", { ...report });
+          if (unconverted.length < 3) unconverted.push(report);
+        },
       },
       policy: dependencies.config.provider,
       circuit,
@@ -66,6 +72,7 @@ async function processAssignment(assignment: TranscriptionAssignment, journey: J
     const stored = await putResult({ fetch: dependencies.fetch, url: assignment.outputPutUrl, body: serializeTranscript(document), maxBytes: dependencies.config.provider.maxResponseBytes, tooLarge: "normalized transcript exceeded bound", logger, logPrefix: "dispatcher" });
     await dependencies.control.complete({ ...completionInput(assignment, stored, transcription.result), context: journey });
     logger.info("dispatcher_completed", { provider: transcription.result.provider, attempts: transcription.providerAttempts });
+    for (const report of unconverted) await relayEvent(dependencies.control, logger, assignment.jobId, "provider_script_unconverted", { ...report }, journey);
     return "completed";
   } catch (error) {
     if (isLateCompletion(error)) {
@@ -133,11 +140,13 @@ function completionInput(assignment: TranscriptionAssignment, stored: { checksum
 }
 
 // The error code is stored only by the control plane, so a terminal failure needs this line to have a reason anywhere else.
-export async function reportAssignmentFailure(error: unknown, assignment: TranscriptionAssignment, journey: JourneyContext, control: Pick<ControlApi, "retry">, logger: DispatcherLogger): Promise<void> {
+// The API logs the committed report as transcription.job_failed and the relayed events as transcription.<event>.
+export async function reportAssignmentFailure(error: unknown, assignment: TranscriptionAssignment, journey: JourneyContext, control: Pick<ControlApi, "retry" | "relay">, logger: DispatcherLogger): Promise<void> {
   const terminal = isTerminalFailure(error);
-  if (error instanceof ProviderError && error.kind === "schema") logger.warn("provider_schema_invalid", { ...providerSchemaFields(error) });
+  const schema = error instanceof ProviderError && error.kind === "schema" ? providerSchemaFields(error) : undefined;
+  if (schema !== undefined) logger.warn("provider_schema_invalid", { ...schema });
   const errorCode = safeErrorCode(error);
-  logger.warn("dispatcher_assignment_failed", {
+  const failure = {
     jobId: assignment.jobId,
     journeyId: journey.journeyId,
     errorCode,
@@ -147,8 +156,13 @@ export async function reportAssignmentFailure(error: unknown, assignment: Transc
     ...(error instanceof ProviderError && error.status !== undefined ? { providerStatus: error.status } : {}),
     ...(error instanceof ProviderError && error.providerCode !== undefined && isReasonWord(error.providerCode) ? { providerReason: error.providerCode } : {}),
     reason: failureReason(error),
-  });
+  };
+  logger.warn("dispatcher_assignment_failed", failure);
   await safeRetry(control, assignment, journey, errorCode, terminal, logger, creditRetryAt(error, assignment));
+  if (schema !== undefined) {
+    await relayEvent(control, logger, assignment.jobId, "provider_schema_invalid", relayFields({ ...schema }, { fieldPath: "field_path", expectedType: "expected_type", actualType: "actual_type", responseSizeBytes: "response_size_bytes", providerRequestId: "provider_request_id" }), journey);
+  }
+  await relayEvent(control, logger, assignment.jobId, "dispatcher_assignment_failed", relayFields(failure, { errorCode: "error_code", kind: "kind", terminal: "terminal", attempt: "attempt", providerStatus: "provider_status", providerReason: "provider_reason", reason: "reason" }), journey);
 }
 
 // OpenRouter answers 402 when the credit is short or the chunks of one recording together exceed its in-flight budget; both pass within minutes, so the attempts wait 20, 40 and 60 seconds instead of burning the control plane's four attempts at once.

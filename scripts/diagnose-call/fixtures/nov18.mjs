@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The 18 Nov world: the worked example from docs/plans/hyper-observability (c-compact.txt as the reviewer corrected it), and the
+ * The 18 Nov world: the worked example from the hyper-observability review, and the
  * items around it that `day`, `check`, `participant` and lookup need. Every name, id and number is invented.
  *
  * - ep_9feb (TH, 14:45 local, 60 min, 4 seats): Haris unmuted at +07:10 for 3.5 min while SFU ingress counted 10480 packets and

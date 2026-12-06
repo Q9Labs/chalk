@@ -3,6 +3,7 @@ import { mergeTranscriptDocuments } from "./finalizer-merge.js";
 import type { ChunkDocument } from "./finalizer-merge.js";
 import { serializeTranscript } from "./normalize.js";
 import { loggerOf, reportRetry } from "./queue.js";
+import { relayEvent } from "./relay.js";
 import type { JobQueue } from "./queue.js";
 import { fetchVerified, putResult } from "./storage.js";
 import type { FinalizeAssignment } from "./assignment-types.js";
@@ -53,6 +54,7 @@ async function processFinalizeAssignment(assignment: FinalizeAssignment, journey
     const errorCode = safeErrorCode(error);
     logger.warn("finalize_failed", { error: errorCode, attempt: assignment.attempt, terminal });
     await retryFinalize(dependencies, assignment, journey, errorCode, terminal);
+    await relayEvent(dependencies.control, logger, assignment.jobId, "finalize_failed", { error_code: errorCode, attempt: assignment.attempt, terminal }, journey);
     return "failed";
   }
 }

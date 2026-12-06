@@ -91,6 +91,9 @@ type Transcript struct {
 	CompletedAt               *time.Time
 	UpdatedAt                 time.Time
 	CreatedAt                 time.Time
+	// FailureCode is why a terminal_failure Transcript failed, the same bounded code the
+	// transcript.failed webhook carries. Nil in every other status.
+	FailureCode *string
 }
 
 type Repository interface {

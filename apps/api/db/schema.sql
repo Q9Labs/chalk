@@ -2489,6 +2489,8 @@ create table transcriptions (
     deleted_at timestamptz,
     updated_at timestamptz not null default now(),
     created_at timestamptz not null default now(),
+    -- Set by transcription_sync_failure_code while status is terminal_failure.
+    failure_code text check (failure_code is null or octet_length(failure_code) between 1 and 96),
     constraint transcriptions_status_check check (status in ('not_requested', 'preparing', 'transcribing', 'verifying', 'complete', 'retryable_failure', 'terminal_failure', 'deleted')),
     constraint transcriptions_generation_check check (generation > 0),
     constraint transcriptions_artifact_sha256_check check (artifact_sha256 is null or octet_length(artifact_sha256) = 32),
@@ -2592,6 +2594,35 @@ create table artifact_jobs (
 create index artifact_jobs_claim_idx on artifact_jobs(priority desc, available_at asc, created_at asc, id asc) where state in ('pending', 'retryable');
 create index artifact_jobs_lease_expiry_idx on artifact_jobs(lease_expires_at) where state = 'leased';
 create index artifact_jobs_tenant_created_idx on artifact_jobs(tenant_id, created_at desc, id desc);
+
+create function transcription_sync_failure_code() returns trigger language plpgsql as $$
+begin
+    if new.status = 'terminal_failure' then
+        -- An AFTER trigger runs once the whole statement is done, so it sees the job the same statement
+        -- dead-lettered or cancelled. Siblings cancelled because of that failure say nothing about it.
+        -- The code is bounded like the webhook's, so the two always agree.
+        update transcriptions
+        set failure_code = coalesce(
+            (select case when octet_length(jobs.error_code) between 1 and 96 then jobs.error_code else 'worker_failed' end
+             from artifact_jobs jobs
+             where jobs.tenant_id = new.tenant_id and jobs.transcript_id = new.id
+               and jobs.state in ('dead_letter', 'cancelled') and jobs.error_code is not null
+               and jobs.error_code <> 'transcript_terminal_failure'
+             order by jobs.terminal_at desc nulls last, jobs.state = 'dead_letter' desc, jobs.updated_at desc
+             limit 1),
+            'transcript_failed')
+        where id = new.id;
+    elsif old.status = 'terminal_failure' then
+        update transcriptions set failure_code = null where id = new.id;
+    end if;
+    return null;
+end;
+$$;
+
+create trigger transcriptions_sync_failure_code
+    after update of status on transcriptions
+    for each row when (old.status is distinct from new.status)
+    execute function transcription_sync_failure_code();
 
 create table transcript_chunks (
     id uuid primary key,

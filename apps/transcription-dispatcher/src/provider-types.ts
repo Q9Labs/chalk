@@ -47,6 +47,15 @@ export interface ProviderTimingRepair {
   previousEndSeconds?: number;
 }
 
+export type ScriptFailureReason = "malformed_reply" | "wrong_token_count" | "not_urdu_script";
+
+/** Words left in Devanagari after every conversion attempt; counts only, never transcript text. */
+export interface ProviderScriptUnconverted {
+  tokens: number;
+  unconverted: number;
+  reason: ScriptFailureReason;
+}
+
 export interface ProviderRequest {
   transcriptLanguage?: TranscriptLanguageMode;
   audio: Uint8Array;
@@ -54,6 +63,7 @@ export interface ProviderRequest {
   chunkId: string;
   signal?: AbortSignal;
   onTimingRepair?: (repair: ProviderTimingRepair) => void;
+  onScriptUnconverted?: (report: ProviderScriptUnconverted) => void;
 }
 
 export interface TranscriptionProvider {

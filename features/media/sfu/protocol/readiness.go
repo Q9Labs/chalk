@@ -21,6 +21,9 @@ type ReadyResponse struct {
 	SessionKinds []string `json:"sessionKinds,omitempty"`
 	// DrainIfMatch advertises the incarnation precondition on drain and undrain.
 	DrainIfMatch bool `json:"drainIfMatch,omitempty"`
+	// LogsExport says whether the node's diagnosis trail leaves it for the log store. A node that
+	// predates the field omits it, so a caller reads absence as unknown, never as off.
+	LogsExport *bool `json:"logsExport,omitempty"`
 	DrainState
 }
 

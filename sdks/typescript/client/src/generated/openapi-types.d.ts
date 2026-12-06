@@ -967,6 +967,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/attachments/{attachment_id}/download-url": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create episode chat attachment download u r l
+     * @description A short-lived signed URL for a file shared in the Episode's chat. A file past its expires_at, or whose stored copy is gone, answers 410 chat.attachment_expired. Requires episodes:read.
+     */
+    post: operations["createEpisodeChatAttachmentDownloadURL"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List episode chat messages
+     * @description Every chat message of a live or ended Episode, oldest first by sequence, with its sender, text, attached files and reactions. Chalk deletes an Episode's chat seven days after it ends, so copy it before then; each file's expires_at says when it stops being downloadable. Requires episodes:read.
+     */
+    get: operations["listEpisodeChatMessages"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/deadline": {
     parameters: {
       query?: never;
@@ -1846,6 +1886,15 @@ export interface components {
       downloadUrl: string;
       expiresAt: string;
     };
+    ChatAttachmentDownloadURL: {
+      expires_at: components["schemas"]["DateTimeString"];
+      method: string;
+      signed_at: components["schemas"]["DateTimeString"];
+      signed_headers: {
+        [key: string]: string[];
+      };
+      url: string;
+    };
     ChatAttachmentUpload: {
       attachmentId: string;
       expiresAt: string;
@@ -1860,6 +1909,9 @@ export interface components {
       expires_at: components["schemas"]["DateTimeString"];
       name: string;
       scopes: string[];
+    };
+    CreateEpisodeChatAttachmentDownloadURLRequest: {
+      expires_in_seconds: number;
     };
     CreateEpisodeRequest: {
       metadata?:
@@ -2133,6 +2185,34 @@ export interface components {
         left_reason: ("left" | "episode_ended") | null;
         participant_id: components["schemas"]["ParticipantId"];
       }[];
+    };
+    EpisodeChatMessageList: {
+      episode_id: components["schemas"]["EpisodeId"];
+      messages: {
+        attachments: {
+          attachment_id: components["schemas"]["UUID"];
+          byte_length: number;
+          content_type: string;
+          expires_at: components["schemas"]["DateTimeString"] | null;
+          file_name: string;
+        }[];
+        created_at: components["schemas"]["DateTimeString"];
+        message_id: components["schemas"]["UUID"];
+        reactions: {
+          emoji: string;
+          participant_ids: components["schemas"]["ParticipantId"][];
+        }[];
+        sender: {
+          display_name: string;
+          external_id: string | null;
+          /** @enum {string} */
+          identity_kind: "user" | "agent" | "guest";
+          participant_id: components["schemas"]["ParticipantId"];
+        };
+        sequence: number;
+        text: string;
+      }[];
+      pagination: components["schemas"]["Pagination"];
     };
     EpisodeDeadline: {
       episode_id: components["schemas"]["EpisodeId"];
@@ -3330,6 +3410,7 @@ export interface components {
       created_at: components["schemas"]["DateTimeString"];
       deleted_at?: components["schemas"]["DateTimeString"] | null;
       episode_id: components["schemas"]["EpisodeId"];
+      failure_code: string | null;
       generation: number;
       id: components["schemas"]["TranscriptId"];
       languages: string[];
@@ -9657,6 +9738,212 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EpisodeAttendance"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          "Retry-After": number;
+          "X-RateLimit-Limit": number;
+          "X-RateLimit-Remaining": number;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  createEpisodeChatAttachmentDownloadURL: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenant_id: components["schemas"]["TenantId"];
+        space_id: components["schemas"]["SpaceId"];
+        episode_id: components["schemas"]["EpisodeId"];
+        attachment_id: components["schemas"]["UUID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateEpisodeChatAttachmentDownloadURLRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChatAttachmentDownloadURL"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Gone */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          "Retry-After": number;
+          "X-RateLimit-Limit": number;
+          "X-RateLimit-Remaining": number;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listEpisodeChatMessages: {
+    parameters: {
+      query?: {
+        page_size?: number;
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        tenant_id: components["schemas"]["TenantId"];
+        space_id: components["schemas"]["SpaceId"];
+        episode_id: components["schemas"]["EpisodeId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EpisodeChatMessageList"];
         };
       };
       /** @description Bad Request */

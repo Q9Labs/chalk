@@ -1,11 +1,12 @@
 {
   "name": "@q9labsai/chalk-screen-annotation",
-  "version": "6.3.0",
+  "version": "6.4.0",
   "description": "Shared frame geometry and Canvas renderer for Chalk screen annotation.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "files": [
     "dist",
-    "fonts"
+    "fonts",
+    "NOTICE"
   ],
   "type": "module",
   "sideEffects": false,

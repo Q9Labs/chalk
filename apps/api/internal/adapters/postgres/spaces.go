@@ -23,48 +23,25 @@ type SpaceRepository struct {
 }
 
 type spaceQuerier interface {
-	CreateSpace(ctx context.Context, arg sqlc.CreateSpaceParams) (sqlc.CreateSpaceRow, error)
 	ListSpaceRoles(ctx context.Context, arg sqlc.ListSpaceRolesParams) ([]sqlc.SpaceRole, error)
 	GetTenantSpace(ctx context.Context, arg sqlc.GetTenantSpaceParams) (sqlc.Space, error)
 	ListTenantSpaces(ctx context.Context, arg sqlc.ListTenantSpacesParams) ([]sqlc.Space, error)
 	ListTenantSpacesByActivity(ctx context.Context, arg sqlc.ListTenantSpacesByActivityParams) ([]sqlc.ListTenantSpacesByActivityRow, error)
-	UpdateTenantSpace(ctx context.Context, arg sqlc.UpdateTenantSpaceParams) (sqlc.Space, error)
-	ArchiveTenantSpace(ctx context.Context, arg sqlc.ArchiveTenantSpaceParams) (sqlc.Space, error)
-	RestoreTenantSpace(ctx context.Context, arg sqlc.RestoreTenantSpaceParams) (sqlc.Space, error)
 	AdoptSpaceMediaPlaneSetting(ctx context.Context, arg sqlc.AdoptSpaceMediaPlaneSettingParams) (int64, error)
 }
 
-func NewSpaceRepository(queries spaceQuerier, pools ...*pgxpool.Pool) SpaceRepository {
-	var pool *pgxpool.Pool
-	if len(pools) > 0 {
-		pool = pools[0]
-	}
+func NewSpaceRepository(queries spaceQuerier, pool *pgxpool.Pool) SpaceRepository {
 	return SpaceRepository{queries: queries, pool: pool}
 }
 
 func (r SpaceRepository) CreateSpace(ctx context.Context, input spaces.CreateSpaceInput) (spaces.Space, error) {
-	if r.pool != nil {
-		return r.createSpaceWithWebhook(ctx, input)
-	}
-
-	space, err := r.queries.CreateSpace(ctx, createSpaceParams(input))
-	if err != nil {
-		if uniqueConstraintViolation(err, "spaces_tenant_id_slug_key") {
-			return spaces.Space{}, spaces.ErrSpaceSlugAlreadyUsed
-		}
-		return spaces.Space{}, fmt.Errorf("create space: %w", err)
-	}
-
-	return r.withSpaceRoles(ctx, mapCreatedSpace(space))
+	return r.createSpaceWithWebhook(ctx, input)
 }
 
 // CreateSpaceIdempotent persists the request reservation and Space in the
 // same transaction. Replays return the original resource metadata and never
 // emit a second space.created webhook.
 func (r SpaceRepository) CreateSpaceIdempotent(ctx context.Context, input spaces.CreateSpaceInput) (spaces.Space, error) {
-	if r.pool == nil {
-		return spaces.Space{}, errors.New("space idempotency requires a postgres pool")
-	}
 	return r.createSpaceWithWebhook(ctx, input)
 }
 
@@ -81,50 +58,15 @@ func (r SpaceRepository) GetSpace(ctx context.Context, tenantID utilities.ID, sp
 }
 
 func (r SpaceRepository) UpdateSpace(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID, input spaces.UpdateSpaceInput) (spaces.Space, error) {
-	if r.pool != nil {
-		return r.updateSpaceWithWebhook(ctx, tenantID, spaceID, input)
-	}
-
-	space, err := r.queries.UpdateTenantSpace(ctx, updateTenantSpaceParams(tenantID, spaceID, input))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.Space{}, spaces.ErrSpaceNotFound
-	}
-	if err != nil {
-		if uniqueConstraintViolation(err, "spaces_tenant_id_slug_key") {
-			return spaces.Space{}, spaces.ErrSpaceSlugAlreadyUsed
-		}
-		return spaces.Space{}, fmt.Errorf("update space: %w", err)
-	}
-
-	return r.withSpaceRoles(ctx, mapSpace(space))
+	return r.updateSpaceWithWebhook(ctx, tenantID, spaceID, input)
 }
 
 func (r SpaceRepository) ArchiveSpace(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID) (spaces.Space, error) {
-	if r.pool != nil {
-		return r.archiveSpaceWithWebhook(ctx, tenantID, spaceID)
-	}
-	space, err := r.queries.ArchiveTenantSpace(ctx, sqlc.ArchiveTenantSpaceParams{TenantID: uuid(tenantID), ID: uuid(spaceID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.Space{}, spaces.ErrSpaceNotFound
-	}
-	if err != nil {
-		return spaces.Space{}, fmt.Errorf("archive space: %w", err)
-	}
-	return r.withSpaceRoles(ctx, mapSpace(space))
+	return r.archiveSpaceWithWebhook(ctx, tenantID, spaceID)
 }
 
 func (r SpaceRepository) RestoreSpace(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID) (spaces.Space, error) {
-	if r.pool != nil {
-		return r.restoreSpaceWithWebhook(ctx, tenantID, spaceID)
-	}
-	space, err := r.queries.RestoreTenantSpace(ctx, sqlc.RestoreTenantSpaceParams{TenantID: uuid(tenantID), ID: uuid(spaceID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.Space{}, spaces.ErrSpaceNotFound
-	}
-	if err != nil {
-		return spaces.Space{}, fmt.Errorf("restore space: %w", err)
-	}
-	return r.withSpaceRoles(ctx, mapSpace(space))
+	return r.restoreSpaceWithWebhook(ctx, tenantID, spaceID)
 }
 
 func (r SpaceRepository) withSpaceRoles(ctx context.Context, space spaces.Space) (spaces.Space, error) {

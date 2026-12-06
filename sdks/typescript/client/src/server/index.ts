@@ -2,8 +2,13 @@ export { getAccessRefreshState, type AccessRefreshRequest, type AccessRefreshSta
 export { createChalkServerClient } from "./client.js";
 export { ChalkAPIError, ChalkServerOnlyError, isChalkAccessGrantError, type ChalkAccessGrantErrorCode } from "./errors.js";
 export type {
+  ChatAttachmentDownloadURL,
+  CreateChatAttachmentDownloadURLInput,
   CreateTranscriptDownloadURLInput,
   CreateWebhookEndpointInput,
+  EpisodeChatMessage,
+  EpisodeChatMessageList,
+  ListEpisodeChatMessagesInput,
   ListTranscriptsInput,
   ListWebhookDeliveriesInput,
   ListWebhookEndpointsInput,
@@ -21,11 +26,13 @@ export type {
   TranscriptText,
   UpdateWebhookEndpointInput,
   WebhookDeliveryCreated,
+  WebhookDeliveryDetail,
   WebhookDeliveryList,
   WebhookEndpoint,
   WebhookEndpointList,
   WebhookEndpointWithSecret,
 } from "./resource-types.js";
+export type { CreateEpisodeInput, Episode, EpisodeAttendance, EpisodeDeadline, EpisodeEnd, EpisodeFocus, EpisodeList, EpisodeTalkTime, ListEpisodesInput, ListLiveEpisodesInput, SetEpisodeDeadlineInput, SpaceLiveEpisodeList } from "./episode-types.js";
 export type {
   APIKey,
   APIKeyList,
@@ -36,11 +43,8 @@ export type {
   ChalkServerClientOptions,
   ChalkServerHeaders,
   CreateAPIKeyInput,
-  CreateEpisodeInput,
   CreateRecordingDownloadURLInput,
   CreateSpaceInput,
-  Episode,
-  EpisodeEnd,
   IssueAccessGrantInput,
   ListPublicAdmissionRequestsInput,
   ListRecordingsInput,
@@ -63,8 +67,11 @@ export type {
   RemoveParticipantInput,
   RotateAPIKeyInput,
   Space,
+  SpaceAdmissionPolicy,
+  SpaceFocusSettings,
   SpacePublicInvite,
   SpaceList,
+  TranscriptLanguage,
   TranscriptionPolicy,
   UpdateSpaceInput,
   UpdateSpacePublicInviteInput,

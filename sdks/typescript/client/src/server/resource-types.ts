@@ -25,6 +25,14 @@ export type RequestTranscriptInput = {
   readonly languages?: Readonly<NonNullable<ServerSchemas["RequestTranscriptRequest"]["languages"]>>;
 };
 
+export type EpisodeChatMessageList = ServerSchemas["EpisodeChatMessageList"];
+export type EpisodeChatMessage = EpisodeChatMessageList["messages"][number];
+export type ChatAttachmentDownloadURL = ServerSchemas["ChatAttachmentDownloadURL"];
+export type ListEpisodeChatMessagesInput = PageInput;
+export type CreateChatAttachmentDownloadURLInput = {
+  readonly expiresInSeconds: ServerSchemas["CreateEpisodeChatAttachmentDownloadURLRequest"]["expires_in_seconds"];
+};
+
 export type ScheduledEpisode = ServerSchemas["ScheduledEpisode"];
 type ScheduledEpisodeRequest = ServerSchemas["PutScheduledEpisodeRequest"];
 type ExpectedParticipant = NonNullable<ScheduledEpisodeRequest["expected_participants"]>[number];
@@ -45,6 +53,7 @@ export type WebhookEndpointWithSecret = ServerSchemas["WebhookEndpointWithSecret
 export type WebhookEndpointList = ServerSchemas["WebhookEndpointList"];
 export type RotateWebhookSecretResponse = ServerSchemas["RotateWebhookSecretResponse"];
 export type WebhookDeliveryList = ServerSchemas["WebhookDeliveryList"];
+export type WebhookDeliveryDetail = ServerSchemas["WebhookDeliveryDetail"];
 export type WebhookDeliveryCreated = ServerSchemas["WebhookDeliveryCreated"];
 type CreateWebhookRequest = ServerSchemas["CreateWebhookEndpointRequest"];
 type UpdateWebhookRequest = ServerSchemas["UpdateWebhookEndpointRequest"];
@@ -74,6 +83,10 @@ export type ListWebhookDeliveriesInput = PageInput & {
 };
 
 export type ServerResourceMethods = {
+  readonly chat: {
+    listMessages(spaceId: string, episodeId: string, input?: ListEpisodeChatMessagesInput): Promise<EpisodeChatMessageList>;
+    createAttachmentDownloadURL(spaceId: string, episodeId: string, attachmentId: string, input: CreateChatAttachmentDownloadURLInput): Promise<ChatAttachmentDownloadURL>;
+  };
   readonly scheduledEpisodes: {
     put(spaceId: string, scheduledEpisodeId: string, input: PutScheduledEpisodeInput): Promise<ScheduledEpisode>;
     get(spaceId: string, scheduledEpisodeId: string): Promise<ScheduledEpisode>;
@@ -96,6 +109,8 @@ export type ServerResourceMethods = {
     rotateSecret(endpointId: string, input: RotateWebhookSecretInput, options?: ChalkIdempotencyOptions): Promise<RotateWebhookSecretResponse>;
     delete(endpointId: string, revision: number, options?: ChalkIdempotencyOptions): Promise<void>;
     listDeliveries(endpointId: string, input?: ListWebhookDeliveriesInput): Promise<WebhookDeliveryList>;
+    getDelivery(endpointId: string, deliveryId: string): Promise<WebhookDeliveryDetail>;
     redeliver(endpointId: string, deliveryId: string, options?: ChalkIdempotencyOptions): Promise<WebhookDeliveryCreated>;
+    test(endpointId: string, options?: ChalkIdempotencyOptions): Promise<WebhookDeliveryCreated>;
   };
 };

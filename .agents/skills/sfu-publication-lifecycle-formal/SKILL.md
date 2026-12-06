@@ -1,6 +1,6 @@
 ---
 name: sfu-publication-lifecycle-formal
-description: 'Model-check the SFUClient local publication lifecycle with TLA+: pending, confirmed, held, retiring and retired across reconnect, connection replacement, user pause/resume and stop(). Use when a change touches sdks/typescript/client/src/media/client.ts publication lifecycle fields, #markPublicationRetiring, #holdOwnedPublication or #heldPublication, when the "SFU publication lifecycle model" CI check fails, or to prove a stop-wins or pause/resume ordering bug.'
+description: 'Model-check the SFUClient local publication lifecycle with TLA+: pending, confirmed, held, retiring and retired across reconnect, connection replacement, user pause/resume and stop(). Use when a change touches sdks/typescript/client/src/media/client.ts publication lifecycle fields, LocalPublicationLedger.markRetiring, #holdOwnedPublication or LocalPublicationLedger.reusable, when the "SFU publication lifecycle model" CI check fails, or to prove a stop-wins or pause/resume ordering bug.'
 ---
 
 # SFU publication lifecycle model
@@ -30,7 +30,7 @@ race on fingerprint state.
 - `confirmed`: the SFU assigned a publication id (`LocalPublicationHandle`).
 - `held`: a `user_pause` retirement parked the publication with its handle
   (`#holdOwnedPublication`), so a resume needs no new publish.
-- `retiring`: `#markPublicationRetiring` from any live phase; `handle` is
+- `retiring`: `LocalPublicationLedger.markRetiring` from any live phase; `handle` is
   null only when it came from `pending`.
 - `retired`: terminal; the publication leaves `#ownedPublications`.
 

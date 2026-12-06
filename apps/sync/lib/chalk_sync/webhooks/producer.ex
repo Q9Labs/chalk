@@ -41,31 +41,31 @@ defmodule ChalkSync.Webhooks.Producer do
   def produce_external(_connection, %EpisodeKey{}, _external, _event, _object), do: :ok
 
   @spec produce_focus_changed(EpisodeKey.t(), map()) :: :ok
-  def produce_focus_changed(%EpisodeKey{} = episode, object) do
-    Database.guard(
-      fn ->
-        Postgrex.transaction(Database.connection(episode), fn connection ->
-          since_ms = DateTime.to_unix(object.since, :millisecond)
+  def produce_focus_changed(%EpisodeKey{} = episode, object),
+    do: Database.guard(fn -> run_focus_changed(episode, object) end, :ok)
 
-          produce_source(
-            connection,
-            episode,
-            %{
-              transition_key: "focus_changed:#{object.id}:#{since_ms}",
-              event_name: "participant.focus_changed",
-              journey_id: UUID.generate(),
-              parent_journey_event_id: nil,
-              producing_trace_id: nil,
-              producing_span_id: nil
-            },
-            object
-          )
-        end)
+  defp run_focus_changed(episode, object) do
+    object = Map.merge(object, ChalkSync.Stateholder.focus_facts(episode, object.id))
 
-        :ok
-      end,
-      :ok
-    )
+    Postgrex.transaction(Database.connection(episode), fn connection ->
+      since_ms = DateTime.to_unix(object.since, :millisecond)
+
+      produce_source(
+        connection,
+        episode,
+        %{
+          transition_key: "focus_changed:#{object.id}:#{since_ms}",
+          event_name: "participant.focus_changed",
+          journey_id: UUID.generate(),
+          parent_journey_event_id: nil,
+          producing_trace_id: nil,
+          producing_span_id: nil
+        },
+        object
+      )
+    end)
+
+    :ok
   end
 
   def produce_episode_departures(connection, episode, context, objects) do

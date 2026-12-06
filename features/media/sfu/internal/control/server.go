@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/q9labs/chalk/features/media/sfu/internal/config"
@@ -26,7 +27,13 @@ type Server struct {
 	http     *http.Server
 	listener net.Listener
 	served   chan error
+	// logsExport is what ReportLogsExport set; nil until then, so readiness omits it.
+	logsExport atomic.Pointer[bool]
 }
+
+// ReportLogsExport sets whether the node's logs leave it, which readiness then carries. The API logs it
+// with the node's first ready answer, so a node whose trail stays in its journal is named in the store.
+func (s *Server) ReportLogsExport(on bool) { s.logsExport.Store(&on) }
 
 // Start binds the media and control sockets and begins serving.
 func Start(cfg config.Config, log *slog.Logger) (*Server, error) {

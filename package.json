@@ -1,7 +1,7 @@
 {
   "name": "chalk",
   "private": true,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "workspaces": [
     "packages/*",
     "sdks/typescript/*",
@@ -21,7 +21,6 @@
     "dev:status": "node scripts/dev/cli.mjs status",
     "renderer:build": "bash scripts/build-document-renderer.sh",
     "renderer:benchmark": "bash scripts/benchmarks/document-renderer.sh",
-    "renderer:test-signer": "bash scripts/test-presenting-workload-signer.sh",
     "dev:logs": "node scripts/dev/cli.mjs logs",
     "dev:stop": "node scripts/dev/cli.mjs stop",
     "dev:doctor": "node scripts/dev/cli.mjs doctor",

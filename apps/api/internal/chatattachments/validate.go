@@ -87,6 +87,15 @@ func validFileName(value string) (string, bool) {
 	return value, true
 }
 
+// DownloadDisposition is the Content-Disposition of a chat file's download URL: empty for an image a browser can
+// show inline, otherwise an attachment under its original name. Every chat file download uses it.
+func DownloadDisposition(mimeType, fileName string) string {
+	if previewable(mimeType) {
+		return ""
+	}
+	return mime.FormatMediaType("attachment", map[string]string{"filename": fileName})
+}
+
 func previewable(mimeType string) bool {
 	return mimeType == "image/png" || mimeType == "image/jpeg" ||
 		mimeType == "image/gif" || mimeType == "image/webp"

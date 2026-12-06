@@ -2035,6 +2035,7 @@ type Transcription struct {
 	DeletedAt                 pgtype.Timestamptz `json:"deleted_at"`
 	UpdatedAt                 pgtype.Timestamptz `json:"updated_at"`
 	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	FailureCode               pgtype.Text        `json:"failure_code"`
 	SourceExpiresAt           pgtype.Timestamptz `json:"source_expires_at"`
 }
 

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { RecorderControlApiClient } from "../src/control-api.js";
 import { reportAssignmentFailure } from "../src/transcriber.js";
-import { AssignmentError, ProviderError } from "../src/errors.js";
+import { AssignmentError, ControlApiError, ProviderError } from "../src/errors.js";
 import { classifyProviderStatus, openRouterReason } from "../src/provider-failure.js";
-import type { DispatcherLogger, RetryInput } from "../src/types.js";
+import type { DispatcherLogger, RelayInput, RetryInput } from "../src/types.js";
 
 const lease = { jobId: "job-1", attempt: 1, leaseToken: "lease-token" };
 const journey = { journeyId: "journey-1" };
@@ -58,5 +59,63 @@ describe("reporting a failed assignment", () => {
     expect(await openRouterReason(body("Contains Spaces and sk-or-v1-secret"))).toBeUndefined();
     expect(await openRouterReason(new Response("not json", { status: 402 }))).toBeUndefined();
     expect(await openRouterReason(new Response(JSON.stringify({ error: { message: "x" } }), { status: 402 }))).toBeUndefined();
+  });
+});
+
+describe("relaying a failure to the log store", () => {
+  async function relayed(error: unknown, relay: (input: RelayInput) => Promise<void>) {
+    const sent: RelayInput[] = [];
+    const warnings: string[] = [];
+    const control = {
+      retry: async () => undefined,
+      relay: async (input: RelayInput) => {
+        sent.push({ jobId: input.jobId, event: input.event, fields: input.fields });
+        await relay(input);
+      },
+    };
+    const logger: DispatcherLogger = { info: () => undefined, warn: (event) => void warnings.push(event) };
+    await reportAssignmentFailure(error, lease, journey, control, logger);
+    return { sent, warnings };
+  }
+
+  it("sends the failure and the schema fault to the API under the allowlisted names, after the report", async () => {
+    const error = new ProviderError("DeepInfra response failed validation", "schema", { status: 200 });
+    error.schemaFailure = { fieldPath: "$.segments[0].start", expectedType: "number", actualType: "string", responseSizeBytes: 120, providerRequestId: "req_1", startSeconds: 1 };
+    const { sent, warnings } = await relayed(error, async () => undefined);
+    expect(sent).toEqual([
+      { jobId: "job-1", event: "provider_schema_invalid", fields: { field_path: "$.segments[0].start", expected_type: "number", actual_type: "string", response_size_bytes: 120, provider_request_id: "req_1" } },
+      { jobId: "job-1", event: "dispatcher_assignment_failed", fields: { error_code: "provider_schema_invalid", kind: "schema", terminal: true, attempt: 1, provider_status: 200, reason: "DeepInfra response failed validation" } },
+    ]);
+    expect(warnings).not.toContain("dispatcher_event_relay_failed");
+  });
+
+  it("posts the event to the API's relay route with the allowlisted fields and the caller's deadline", async () => {
+    const calls: Array<{ url: string; body: unknown; signal: AbortSignal | null | undefined }> = [];
+    const client = new RecorderControlApiClient({
+      baseUrl: "https://control.example.test",
+      signer: () => ({}),
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), body: JSON.parse(String(init?.body)), signal: init?.signal });
+        return new Response(null, { status: 204 });
+      },
+    });
+    const signal = AbortSignal.timeout(2000);
+    await client.relay({ jobId: "job-1", event: "finalize_failed", fields: { error_code: "provider_timeout", attempt: 2 }, context: journey, signal });
+    expect(calls).toEqual([{ url: "https://control.example.test/internal/v1/transcription/jobs/events", body: { event: "finalize_failed", job_id: "job-1", fields: { error_code: "provider_timeout", attempt: 2 } }, signal }]);
+  });
+
+  it("gives up on an API that never answers instead of holding the invocation", async () => {
+    const failure = new AssignmentError("speaker turn manifest is invalid");
+    const hung = (input: RelayInput & { signal?: AbortSignal }) => new Promise<void>((_, reject) => input.signal?.addEventListener("abort", () => reject(input.signal?.reason)));
+    const started = Date.now();
+    const { warnings } = await relayed(failure, hung);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(warnings).toContain("dispatcher_event_relay_failed");
+  }, 10_000);
+
+  it("stays quiet when the API predates the route and warns once for any other refusal", async () => {
+    const failure = new AssignmentError("speaker turn manifest is invalid");
+    expect((await relayed(failure, async () => Promise.reject(new ControlApiError("control API request failed", 404, false, undefined)))).warnings).not.toContain("dispatcher_event_relay_failed");
+    expect((await relayed(failure, async () => Promise.reject(new ControlApiError("control API request failed", 500, true, undefined)))).warnings).toContain("dispatcher_event_relay_failed");
   });
 });

@@ -29,14 +29,14 @@ executions never share fingerprint state.
   `LocalPublicationRetirementCause`; a late response can still attach a handle.
 - `retired`: terminal; the slot goes idle for the next publication.
 - `Reconnect`: a `confirmed` or `held` publication on a replaced connection
-  retires — `#heldPublication` only reuses a publication on the current
-  connection.
+  retires — `LocalPublicationLedger.reusable` and `.held` only reuse a publication
+  on the current connection.
 - `Stop`: `stop()` retires every owned publication at once and wins over any
   response still in flight.
-- Publish/retire serialization: the publish path awaits `#retirement` before
+- Publish/retire serialization: the publish path awaits `#locals.retirement` before
   it publishes, so `Create` is disabled while another publication is still
   live or retiring. A publication retired while `pending` keeps waiting for
-  its response because `#retiringOwnedPublications` only closes ones that
+  its response because `LocalPublicationLedger.retiring` selects only ones that
   carry a handle.
 
 ## Rules checked

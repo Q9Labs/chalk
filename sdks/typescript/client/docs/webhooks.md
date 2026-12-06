@@ -42,7 +42,11 @@ const processor = createWebhookProcessor({
 });
 ```
 
-Keep every `whsec_` value in server-side secret storage. During rotation, return both the current and previous secret from `secrets`; Chalk signs with both for the 24-hour overlap. Remove the previous value after its expiry. Recording and Transcript lifecycle Events are subscribable: `started`, `completed`, and `failed`. `recording.completed` is emitted when the verified Export MP4 is ready, not when Capture stops. Its `tenant_id` and `data.object.id` identify the Recording for the download-URL operation. `transcript.completed` means its document is ready. Request an Export from an available Recording source when you need an MP4.
+Keep every `whsec_` value in server-side secret storage. During rotation, return both the current and previous secret from `secrets`; Chalk signs with both for the 24-hour overlap. Remove the previous value after its expiry. `space.updated.data.changed_fields` is an open set of field names. Ignore names a receiver does not know. Current producers emit only the names receiver SDKs have historically accepted; `focus`, `recording_policy`, and `transcription_policy` remain withheld until tolerant receivers have been installed long enough.
+
+`participant.focus_changed.data.object` includes `step_away_reason` (`"reading"`, `"notes"`, `"break"`, or `null`) and `other_tabs_allowed` in addition to the app report. The Event still follows an app-state report; a step-away or allowance change by itself does not emit one. Use the post-call Focus report when you need the complete step-away and allowance history.
+
+Recording and Transcript lifecycle Events are subscribable: `started`, `completed`, and `failed`. `recording.completed` is emitted when the verified Export MP4 is ready, not when Capture stops. Its `tenant_id` and `data.object.id` identify the Recording for the download-URL operation. `transcript.completed` means its document is ready. Request an Export from an available Recording source when you need an MP4.
 
 ## Pass raw request bytes
 
@@ -233,5 +237,7 @@ The inbox prevents concurrent handling and remembers completed Events, but it ca
 An authenticated Event name unknown to this SDK is acknowledged with `200` and `outcome: "ignored"`. Verification failures return content-free safe results, and busy leases return `503` with bounded `Retry-After`. Every subscribed known Event needs a typed handler: a missing handler releases the lease and returns retryable `500` with `handler_missing`, while a handler failure releases it with `handler_failed`. Neither path marks the Event complete. Typed handlers are awaited and determine delivery success. `onUnknownEvent` and `onDiagnostic` are observational: their returned promises are not awaited, and synchronous throws or asynchronous rejections are ignored. Diagnostics contain only bounded phases, outcomes, duration, Event name, API version, and opaque IDs; they never export data by themselves.
 
 For attendance from each Participant seat’s first join to its latest leave, use `getEpisodeAttendance` (`GET /v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/attendance`, `episodes:read`). It includes Guests and remains available after Episode event retention expires. Rejoins do not create separate intervals. A present seat has null `last_left_at` and `left_reason`; an Episode end closes it with `left_reason: "episode_ended"`. Explicit departures use `"left"`.
+
+To keep an Episode's chat, handle `episode.ended` by paging through `listEpisodeChatMessages` (`GET /v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/chat/messages`, `episodes:read`) and fetching each shared file with `createEpisodeChatAttachmentDownloadURL`. Chalk deletes the messages and files seven days after the Episode ends, and each file's `expires_at` says when.
 
 For Participant event timing, event-based interval calculations, and the delivery retry schedule, see the [v1 webhook contract](../../../../contract/webhooks/v1/README.md).

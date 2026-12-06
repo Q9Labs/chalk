@@ -61,15 +61,27 @@ func Start(ctx context.Context, config Config) (Runtime, error) {
 	traceOptions := []trace.TracerProviderOption{trace.WithResource(resource), trace.WithSampler(trace.ParentBased(trace.AlwaysSample())), trace.WithSpanProcessor(sessionSpanProcessor{})}
 	meterOptions := []sdkmetric.Option{sdkmetric.WithResource(resource)}
 	logOptions := []sdklog.LoggerProviderOption{sdklog.WithResource(resource)}
-	traceExporter, err := otlptracehttp.New(ctx, otlpHTTPOptions(endpoint, config.OTLPInsecure)...)
+	traceOptionsHTTP, metricOptionsHTTP, logOptionsHTTP := otlpHTTPOptions(endpoint, config.OTLPInsecure), otlpMetricHTTPOptions(endpoint, config.OTLPInsecure), otlpLogHTTPOptions(endpoint, config.OTLPInsecure)
+	// Headers handed over in memory replace the OTEL_EXPORTER_OTLP_*_HEADERS variables, so an ingest
+	// token a worker received from the control plane never enters the environment its children inherit.
+	if config.OTLPHeaders.Traces != nil {
+		traceOptionsHTTP = append(traceOptionsHTTP, otlptracehttp.WithHeaders(config.OTLPHeaders.Traces))
+	}
+	if config.OTLPHeaders.Metrics != nil {
+		metricOptionsHTTP = append(metricOptionsHTTP, otlpmetrichttp.WithHeaders(config.OTLPHeaders.Metrics))
+	}
+	if config.OTLPHeaders.Logs != nil {
+		logOptionsHTTP = append(logOptionsHTTP, otlploghttp.WithHeaders(config.OTLPHeaders.Logs))
+	}
+	traceExporter, err := otlptracehttp.New(ctx, traceOptionsHTTP...)
 	if err != nil {
 		return Runtime{}, fmt.Errorf("create OTLP trace exporter: %w", err)
 	}
-	metricExporter, err := otlpmetrichttp.New(ctx, otlpMetricHTTPOptions(endpoint, config.OTLPInsecure)...)
+	metricExporter, err := otlpmetrichttp.New(ctx, metricOptionsHTTP...)
 	if err != nil {
 		return Runtime{}, fmt.Errorf("create OTLP metric exporter: %w", err)
 	}
-	logExporter, err := otlploghttp.New(ctx, otlpLogHTTPOptions(endpoint, config.OTLPInsecure)...)
+	logExporter, err := otlploghttp.New(ctx, logOptionsHTTP...)
 	if err != nil {
 		return Runtime{}, fmt.Errorf("create OTLP log exporter: %w", err)
 	}

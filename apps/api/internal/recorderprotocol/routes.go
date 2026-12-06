@@ -20,6 +20,7 @@ const (
 	RouteJobsRelinquish           Route = "/jobs/capture/relinquish"
 	RouteJobsComplete             Route = "/jobs/complete"
 	RoutePoolHealth               Route = "/pool-health"
+	RouteTelemetry                Route = "/telemetry"
 	RoutePlansWait                Route = "/plans/wait"
 	RouteKeysAccess               Route = "/keys/access"
 	RouteBundlesReserve           Route = "/bundles/reserve"

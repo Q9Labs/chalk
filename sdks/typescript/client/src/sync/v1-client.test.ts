@@ -147,4 +147,35 @@ describe("V1SyncClient", () => {
     expect(decoded.participants.find((participant) => participant.participantId === peerId)?.description).toBe("AI teammate");
     expect(await computeV1StateDigest(decoded)).toBe(await computeV1StateDigest(base));
   });
+  it("stops at a refused token instead of redialing with it", async () => {
+    const refusal = Object.assign(new Error("Access grant request failed with HTTP 409"), { code: "access.invalid" });
+    const { client, clock, sockets } = recordingClient({ reconnectDelayMs: 1, token: () => Promise.reject(refusal) });
+    await client.start();
+    sockets[0]!.open();
+    await settle();
+    clock.advance(0);
+    await settle();
+    expect(client.getSnapshot().connection).toMatchObject({ phase: "terminal", terminalReason: "access_rejected" });
+    expect(sockets[0]!.closeCalls).toEqual([{ code: 1000, reason: "access rejected" }]);
+    clock.advance(60000);
+    await settle();
+    expect(sockets).toHaveLength(1);
+  });
+  it("redials when the token is only unavailable", async () => {
+    let calls = 0;
+    const { client, clock, sockets } = recordingClient({
+      reconnectDelayMs: 1,
+      token: () => (++calls === 1 ? Promise.reject(Object.assign(new Error("Access grant request failed with HTTP 503"), { code: "access.unavailable" })) : Promise.resolve("token")),
+    });
+    await client.start();
+    sockets[0]!.open();
+    await settle();
+    clock.advance(0);
+    await settle();
+    expect(sockets[0]!.closeCalls).toEqual([{ code: 4000, reason: "authentication failed" }]);
+    expect(client.getSnapshot().connection.phase).not.toBe("terminal");
+    clock.advance(1);
+    await settle();
+    expect(sockets).toHaveLength(2);
+  });
 });
