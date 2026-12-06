@@ -55,6 +55,13 @@ defmodule ChalkSync.AgentCards.ValidationTest do
 
     assert {:error, :invalid_payload} = Validation.validate_card(%{card() | "audience" => []})
 
+    # An uppercase id would pass validation and then match no socket, so nobody would see the card.
+    assert {:error, :invalid_payload} =
+             Validation.validate_card(%{
+               card()
+               | "audience" => [String.upcase("aaaaaaaa-1111-4111-8111-111111111111")]
+             })
+
     assert {:error, :invalid_payload} =
              Validation.validate_card(%{card() | "audience" => [@a], "responders" => [@b]})
 

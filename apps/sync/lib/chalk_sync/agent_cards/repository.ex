@@ -9,6 +9,7 @@ defmodule ChalkSync.AgentCards.Repository do
   alias ChalkSync.UUID
 
   @timeout TransactionSettings.transaction_timeout_ms()
+  @snapshot_bytes 960_000
 
   def snapshot(identity) do
     Database.guard(
@@ -25,7 +26,7 @@ defmodule ChalkSync.AgentCards.Repository do
              {:ok, %{rows: private_messages}} <-
                Postgrex.query(connection, snapshot_private_sql(), params, timeout: 1_000) do
           {:ok,
-           %{
+           fit(%{
              "type" => "agents_snapshot",
              "cards" =>
                Enum.flat_map(cards, fn [payload, _card_id, _revision, sender] ->
@@ -39,7 +40,7 @@ defmodule ChalkSync.AgentCards.Repository do
                Map.new(cards, fn [_payload, card_id, revision, _sender] -> {card_id, revision} end),
              "responses" => Enum.map(responses, fn [payload] -> payload end),
              "private_messages" => Enum.map(private_messages, &private_message_row/1)
-           }}
+           })}
         else
           _ -> {:retryable, :dependency_unavailable}
         end
@@ -150,6 +151,24 @@ defmodule ChalkSync.AgentCards.Repository do
     :exit, _ -> {:error, :dependency_unavailable}
   end
 
+  # Clients reject frames over 1 MiB, so an oversized snapshot would fail every reconnect. Cards alone stay under the
+  # budget (64 cards of at most 12 KiB), so the oldest responses and then the oldest private messages give way first.
+  defp fit(snapshot) do
+    cond do
+      byte_size(JSON.encode!(snapshot)) <= @snapshot_bytes ->
+        snapshot
+
+      snapshot["responses"] != [] ->
+        fit(Map.update!(snapshot, "responses", &Enum.take(&1, div(length(&1), 2))))
+
+      snapshot["private_messages"] != [] ->
+        fit(Map.update!(snapshot, "private_messages", &Enum.drop(&1, div(length(&1) + 1, 2))))
+
+      true ->
+        snapshot
+    end
+  end
+
   defp episode_params(identity),
     do: [UUID.dump!(identity.episode.tenant_id), UUID.dump!(identity.episode.episode_id)]
 
@@ -167,7 +186,7 @@ defmodule ChalkSync.AgentCards.Repository do
   end
 
   defp snapshot_responses_sql do
-    "select jsonb_build_object('card_id',r.card_id,'revision',r.revision,'responder_participant_id',r.responder_participant_id,'action_id',r.action_id,'values',r.values,'created_at',to_char(r.created_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) from sync_agent_cards c cross join lateral (select * from sync_agent_card_responses recent where recent.tenant_id=c.tenant_id and recent.episode_id=c.episode_id and recent.card_id=c.card_id and recent.revision=c.revision order by recent.created_at desc, recent.responder_participant_id desc limit 200) r where c.tenant_id=$1 and c.episode_id=$2 and (c.sender_participant_id=$3 or r.responder_participant_id=$3) and (c.sender_participant_id=$3 or c.audience is null or $3 = any(c.audience)) order by r.created_at desc, r.card_id, r.responder_participant_id"
+    "select jsonb_build_object('card_id',r.card_id,'revision',r.revision,'responder_participant_id',r.responder_participant_id,'action_id',r.action_id,'values',r.values,'created_at',to_char(r.created_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) from sync_agent_cards c cross join lateral (select * from sync_agent_card_responses recent where recent.tenant_id=c.tenant_id and recent.episode_id=c.episode_id and recent.card_id=c.card_id and recent.revision=c.revision and (c.sender_participant_id=$3 or recent.responder_participant_id=$3) order by recent.created_at desc, recent.responder_participant_id desc limit 200) r where c.tenant_id=$1 and c.episode_id=$2 and (c.sender_participant_id=$3 or c.audience is null or $3 = any(c.audience)) order by r.created_at desc, r.card_id, r.responder_participant_id"
   end
 
   defp snapshot_private_sql do

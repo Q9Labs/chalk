@@ -4,7 +4,8 @@ defmodule ChalkSync.AgentCards.Validation do
   alias ChalkSync.AgentCards.Validation.Blocks
 
   @id ~r/\A[A-Za-z0-9_-]{1,64}\z/
-  @uuid ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/i
+  # Lowercase only: visibility compares against the canonical lowercase ids Sync gives each socket.
+  @uuid ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/
   @encoded_card_bytes 12_288
 
   def validate_card(card) when is_map(card) do
