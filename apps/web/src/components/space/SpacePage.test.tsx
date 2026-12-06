@@ -25,6 +25,15 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // Vitest leaves Node's localStorage in place when it exists. Use the browser storage.
   vi.stubGlobal("localStorage", jsdom.window.localStorage);
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      readonly state = "running";
+      close() {
+        return Promise.resolve();
+      }
+    },
+  );
   requests.length = 0;
   window.name = "";
   sessionStorage.clear();
@@ -161,4 +170,25 @@ it("gives back an admission that finishes after Cancel and a new Join, instead o
   await act(async () => undefined);
   expect(document.body.textContent).toContain("Asking to join");
   expect(calls).not.toContain("leave second");
+});
+
+it("joins fresh when session storage is denied", async () => {
+  localStorage.setItem("chalk.display-name", "Ada");
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    get: () => {
+      throw new DOMException("denied", "SecurityError");
+    },
+  });
+  try {
+    await entry("access.media_proof_rejected");
+    const join = [...document.querySelectorAll("button")].find((button) => button.textContent === "Join call");
+
+    await act(async () => join?.click());
+
+    await vi.waitFor(() => expect(requests).toContain("fresh"));
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "sessionStorage", descriptor);
+  }
 });

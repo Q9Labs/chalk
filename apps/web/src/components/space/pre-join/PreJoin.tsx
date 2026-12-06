@@ -42,6 +42,8 @@ export type PreJoinProps = {
   readonly joining: boolean;
   readonly onJoin: (devices: PreJoinJoinOptions) => void;
   readonly participants?: readonly LobbyParticipant[];
+  /** Reload recovery seeds the toggles with the devices the visitor had when the page went away. */
+  readonly initialDevices?: Pick<PreJoinJoinOptions, "microphone" | "camera">;
 };
 
 /** Who is already in the call. Nothing shows until the roster is known, and an empty roster says so. */
@@ -51,8 +53,8 @@ function Lobby({ participants }: { readonly participants?: readonly LobbyPartici
 }
 
 /** The step before the call: see yourself, hear yourself, press Join. */
-export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, onJoin, participants }: PreJoinProps) {
-  const devices = usePreJoinDevices();
+export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, onJoin, participants, initialDevices }: PreJoinProps) {
+  const devices = usePreJoinDevices({ initialDevices });
   const stacked = useMediaQuery(STACKED);
   const [dismissed, setDismissed] = useState(false);
   const { access } = devices;

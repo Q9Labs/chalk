@@ -2,13 +2,13 @@ import type { ClientFailure } from "@q9labsai/chalk-client";
 import { useCallback, useEffect, useRef } from "react";
 
 import { useMedia, useSpaceClient } from "../bindings/hooks";
-import { createSoundPlayer, diffSoundCues, type SoundCue, type SoundPlayer } from "./sound-cues";
+import { createSoundPlayer, diffSoundCues, type SoundCue, type SoundPlayer, type SoundPlayerOptions } from "./sound-cues";
 
 /**
  * Plays the join / leave / message / hand-raise / reaction cues for snapshot changes on the
  * current client while `enabled`. Autoplay refusals are retried after the next user gesture.
  */
-export function useSoundCues(enabled: boolean, createPlayer: (options: { readonly outputDeviceId?: string }) => SoundPlayer = createSoundPlayer): (cue: SoundCue, failure?: ClientFailure) => void {
+export function useSoundCues(enabled: boolean, createPlayer: (options: SoundPlayerOptions) => SoundPlayer = createSoundPlayer): (cue: SoundCue, failure?: ClientFailure) => void {
   const playerRef = useRef<SoundPlayer | null>(null);
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
@@ -33,7 +33,7 @@ export function useSoundCues(enabled: boolean, createPlayer: (options: { readonl
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Own the sound player and client subscriptions; dispose audio, subscriptions and queued failure cues on replacement.
   useEffect(() => {
-    const player = createPlayerRef.current({ outputDeviceId });
+    const player = createPlayerRef.current({ outputDeviceId, observeAudioContext: (context) => client.media.observeAudioContext(context) });
     playerRef.current = player;
     let previous = client.getSnapshot();
     const seenParticipants = new Set(previous.participants.roster.map((participant) => participant.participantId));

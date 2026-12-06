@@ -38,10 +38,8 @@ const reloadMarkerSchema = Schema.Struct({
 export const reloadRejoinStorageKey = "chalk.reload-rejoin";
 export const reloadRejoinLifetimeMs = 120_000;
 
-export function readReloadRejoin(storage: Pick<Storage, "getItem" | "removeItem">, space: string, now = Date.now()): ReloadRejoinMarker | null {
+export function readReloadRejoin(storage: Pick<Storage, "getItem">, space: string, now = Date.now()): ReloadRejoinMarker | null {
   const encoded = storage.getItem(reloadRejoinStorageKey);
-  // Consume before any network request: a failed attempt must not loop on reload.
-  storage.removeItem(reloadRejoinStorageKey);
   if (!encoded) return null;
   try {
     const value = Schema.decodeUnknownSync(reloadMarkerSchema)(JSON.parse(encoded));
@@ -62,6 +60,12 @@ export function readReloadRejoin(storage: Pick<Storage, "getItem" | "removeItem"
   } catch {
     return null;
   }
+}
+
+export function consumeReloadRejoin(storage: Pick<Storage, "getItem" | "removeItem">, space: string, now = Date.now()): ReloadRejoinMarker | null {
+  const marker = readReloadRejoin(storage, space, now);
+  storage.removeItem(reloadRejoinStorageKey);
+  return marker;
 }
 
 export function writeReloadRejoin(storage: Pick<Storage, "setItem">, marker: Omit<ReloadRejoinMarker, "version" | "expiresAt">, now = Date.now()): void {

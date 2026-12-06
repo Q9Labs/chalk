@@ -1,4 +1,4 @@
-import type { SpaceSnapshot } from "@q9labsai/chalk-client";
+import type { AudioContextObservation, SpaceSnapshot } from "@q9labsai/chalk-client";
 export type SoundCue = "join" | "leave" | "message" | "hand-raise" | "reaction" | "knock" | "mute" | "unmute" | "recording" | "error";
 /** Cues raised by a snapshot change; the player decides whether they are audible. */
 export const SNAPSHOT_SOUND_CUES = ["join", "leave", "message", "hand-raise", "reaction", "knock", "mute", "unmute", "recording"] as const satisfies readonly SoundCue[];
@@ -52,15 +52,22 @@ export interface SoundPlayer {
   readonly dispose: () => void;
 }
 
+export type SoundPlayerOptions = {
+  readonly outputDeviceId?: string;
+  readonly observeAudioContext?: (context: AudioContext) => AudioContextObservation;
+};
+
 /** A player belongs to one mounted call and closes its context on disposal. */
-export function createSoundPlayer({ outputDeviceId }: { readonly outputDeviceId?: string } = {}): SoundPlayer {
+export function createSoundPlayer({ outputDeviceId, observeAudioContext }: SoundPlayerOptions = {}): SoundPlayer {
   let context: AudioContext | null = null;
+  let observation: AudioContextObservation | null = null;
   let disposed = false;
   const unlock = () => {
     if (disposed || typeof AudioContext === "undefined") return;
     const created = !context;
     try {
       context ??= new AudioContext();
+      if (created) observation = observeAudioContext?.(context) ?? null;
       if (created && outputDeviceId && "setSinkId" in context && typeof context.setSinkId === "function") void Promise.resolve(context.setSinkId(outputDeviceId)).catch(() => undefined);
       if (context.state === "suspended") void context.resume().catch(() => undefined);
     } catch {
@@ -169,6 +176,8 @@ export function createSoundPlayer({ outputDeviceId }: { readonly outputDeviceId?
         window.removeEventListener("click", unlock, true);
         window.removeEventListener("keydown", unlock, true);
       }
+      observation?.detach();
+      observation = null;
       if (context) void Promise.resolve(context.close()).catch(() => undefined);
     },
   };

@@ -1,4 +1,4 @@
-import { readReloadRejoin, reloadRejoinAccess, reloadRejoinPresence, reloadRejoinStorageKey, writeReloadRejoin, type GetAccess, type SpaceClient } from "@q9labsai/chalk-client";
+import { consumeReloadRejoin, reloadRejoinAccess, reloadRejoinPresence, reloadRejoinStorageKey, writeReloadRejoin, type GetAccess, type SpaceClient } from "@q9labsai/chalk-client";
 import { Schema } from "effect";
 
 import type { OwnerAccessDTO } from "../../lib/dashboard/contracts";
@@ -10,7 +10,7 @@ const isOwnerReloadIntent = Schema.is(Schema.Struct({ ownerJoinKey: Schema.Strin
 function readOwnerReload(spaceId: string, userId: string) {
   try {
     const encoded = window.sessionStorage.getItem(reloadRejoinStorageKey);
-    const marker = readReloadRejoin(window.sessionStorage, spaceId);
+    const marker = consumeReloadRejoin(window.sessionStorage, spaceId);
     const saved: unknown = encoded ? JSON.parse(encoded) : null;
     return marker && isOwnerReloadIntent(saved) && saved.ownerUserId === userId ? { episodeId: marker.episodeId, joinKey: saved.ownerJoinKey } : null;
   } catch {

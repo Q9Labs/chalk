@@ -39,6 +39,7 @@ import { FOCUS_COPY } from "../focus/focus-copy";
 import { useCallToasts } from "../toast-stack/useCallToasts";
 import { useCallLink } from "../call-limbo/useCallLink";
 import { mediaFailureToast } from "../toast-stack/call-events";
+import { blockedAudioPlaybackToasts } from "../toast-stack/audio-playback-toast";
 import { ToastStack, type Toast } from "../toast-stack/ToastStack";
 import { DocumentActionsContext } from "../stage/document-actions";
 import { useFilePresenting } from "./use-file-presenting";
@@ -309,6 +310,7 @@ export function SpaceView({
   };
   const mediaNotice = useMediaNotice(failedMediaNotice(media.local, deviceAccessSnapshot.issues), (device) => void runCommand(() => (device === "microphone" ? client.media.setMicrophoneEnabled(true) : client.media.setCameraEnabled(true)), device, "start"));
   const limitToast: Toast[] = limitWarning ? [{ id: limitWarning.id, type: limitWarning.minutes === 1 ? "error" : "warning", duration: Infinity, message: `${callLimitMessage(limitWarning.minutes)} ${timeLimit?.message ?? "This call is reaching its time limit."}`, action: timeLimit?.action }] : [];
+  const audioPlaybackToasts = blockedAudioPlaybackToasts(media.audioPlayback.blocked, () => void client.media.resumeAudioPlayback().catch(() => undefined));
   const toasts: Toast[] = [
     ...limitToast,
     ...callToasts.toasts.filter((toast) => !(typeof displayedCommandError === "object" && displayedCommandError && toast.failureCode === displayedCommandError.code)),
@@ -318,6 +320,7 @@ export function SpaceView({
     ...(connectionPhase.kind === "reconnected" ? [reconnectedToast(connectionPhase.awayMs)] : []),
     ...(offlineNotice ? [{ id: "offline-notice", message: offlineNotice }] : []),
     ...microphoneNotice.toasts,
+    ...audioPlaybackToasts,
   ];
   const dismissToast = (id: string) => {
     if (id.startsWith("time-limit-")) dismissLimitWarning();
@@ -485,11 +488,7 @@ export function SpaceView({
                     ) : null}
                   </ToastStack>
                 }
-                mediaOutput={
-                  <div className="[&>div]:top-[68px] [&>div>button]:h-11 [&>div>button]:shadow-(--elevation-toast)">
-                    <AudioOutput resumeAudioLabel="Your browser paused the sound. Click to hear the call" />
-                  </div>
-                }
+                mediaOutput={<AudioOutput />}
                 overlays={
                   <>
                     <LiveConnectionStatus phase={connectionPhase} onRejoin={onRejoin} onLeave={leaveCall} onReportProblem={onReportProblem && !reportUnavailableReason ? onOpenReportProblem : undefined} />
