@@ -220,11 +220,12 @@ type CreateSpaceInput struct {
 	MediaPlaneFromConfig bool
 	// MediaPlaneSetting is the Space's own choice; nil inherits. The service fills
 	// it and MediaPlane from the request, so a caller sets only MediaPlane.
-	MediaPlaneSetting             *mediaplane.Provider
-	Metadata                      json.RawMessage
-	RecurringPolicy               json.RawMessage
-	AdmissionPolicy               json.RawMessage
-	Focus                         FocusSettings
+	MediaPlaneSetting *mediaplane.Provider
+	Metadata          json.RawMessage
+	RecurringPolicy   json.RawMessage
+	AdmissionPolicy   json.RawMessage
+	// Focus is nil when the caller didn't choose; CreateSpace turns it on.
+	Focus                         *FocusSettings
 	RecordingPolicy               artifactpolicy.RecordingMode
 	RecordingPolicySet            bool
 	TranscriptLanguage            *artifactpolicy.TranscriptLanguage
@@ -345,6 +346,9 @@ func (s Service) CreateSpace(ctx context.Context, input CreateSpaceInput) (Space
 	}
 	if !explicitPlane && !transcriptionPolicySet && s.newSpace.TranscriptionPolicy != "" {
 		input.TranscriptionPolicy, input.TranscriptionPolicySet = s.newSpace.TranscriptionPolicy, true
+	}
+	if input.Focus == nil {
+		input.Focus = &FocusSettings{Enabled: true}
 	}
 	if _, err := rand.Read(input.PublicInviteHandle[:]); err != nil {
 		return Space{}, err
@@ -682,7 +686,7 @@ type createFingerprintInput struct {
 	Metadata                      json.RawMessage                    `json:"metadata"`
 	RecurringPolicy               json.RawMessage                    `json:"recurring_policy"`
 	AdmissionPolicy               json.RawMessage                    `json:"admission_policy"`
-	Focus                         FocusSettings                      `json:"focus"`
+	Focus                         *FocusSettings                     `json:"focus"`
 	RecordingPolicy               artifactpolicy.RecordingMode       `json:"recording_policy"`
 	RecordingPolicySet            bool                               `json:"recording_policy_set"`
 	TranscriptLanguage            *artifactpolicy.TranscriptLanguage `json:"transcript_language,omitempty"`

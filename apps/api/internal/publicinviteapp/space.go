@@ -89,13 +89,15 @@ func (a spacePort) CreatePublicSpace(ctx context.Context, input publicinvites.Cr
 		name = name[:spaces.MaxNameCodePoints]
 	}
 	created, err := a.spaces.CreateSpace(ctx, spaces.CreateSpaceInput{
-		Name:                          string(name),
-		TenantID:                      a.config.ManagedTenantID,
-		Slug:                          publicSpaceSlug(input.RequestKey),
-		MediaPlane:                    a.config.DefaultMediaPlane.SettingName(),
-		MediaPlaneFromConfig:          true,
-		Metadata:                      json.RawMessage(`{}`),
-		AdmissionPolicy:               json.RawMessage(`{"mode":"open"}`),
+		Name:                 string(name),
+		TenantID:             a.config.ManagedTenantID,
+		Slug:                 publicSpaceSlug(input.RequestKey),
+		MediaPlane:           a.config.DefaultMediaPlane.SettingName(),
+		MediaPlaneFromConfig: true,
+		Metadata:             json.RawMessage(`{}`),
+		AdmissionPolicy:      json.RawMessage(`{"mode":"open"}`),
+		// A quick call is not a class, so it skips the Focus notice every new Space now shows.
+		Focus:                         &spaces.FocusSettings{Enabled: false},
 		DefaultEpisodeDurationSeconds: calllength.Anonymous.DefaultSeconds,
 		MaximumEpisodeDurationSeconds: calllength.Anonymous.MaximumSeconds,
 		LingerWindowSeconds:           calllength.Anonymous.LingerSeconds,
