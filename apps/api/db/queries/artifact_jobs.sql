@@ -42,11 +42,34 @@ where transcript_id = sqlc.arg(transcript_id)
   and artifact_kind = 'transcription_chunk'
 order by created_at asc, id asc;
 
--- name: ListTranscriptionFinalizerJobs :many
-select * from artifact_jobs
-where transcript_id = sqlc.arg(transcript_id)
-  and artifact_kind = 'transcription_finalize'
-order by created_at asc, id asc;
+
+
+-- name: ListTranscriptionCleanupAttempts :many
+select inventory.artifact_kind, inventory.transcript_id, inventory.recording_id, inventory.attempt_count,
+    inventory.generation, inventory.chunk_index, inventory.artifact_key
+from (
+    select jobs.artifact_kind, jobs.transcript_id, jobs.recording_id, jobs.attempt_count,
+        chunks.generation, chunks.chunk_index, null::text as artifact_key
+    from artifact_jobs jobs
+    left join transcript_chunks chunks on chunks.id = jobs.chunk_id
+    where jobs.tenant_id = sqlc.arg(tenant_id)
+      and jobs.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+      and jobs.transcript_id is not null
+    union all
+    select 'final_artifact', transcriptions.id, transcriptions.recording_id, 0, null::bigint, null::integer, transcriptions.artifact_key
+    from transcriptions
+    where transcriptions.tenant_id = sqlc.arg(tenant_id)
+      and transcriptions.artifact_key is not null
+    union all
+    select cleanup.object_kind, cleanup.transcript_id, cleanup.recording_id, 0, null::bigint, null::integer, cleanup.object_key
+    from transcription_cleanup_jobs cleanup
+    where cleanup.tenant_id = sqlc.arg(tenant_id)
+      and cleanup.transcript_id is not null
+      and cleanup.object_kind in ('final_artifact', 'temp_result')
+) inventory
+where (sqlc.narg(recording_id)::uuid is null or inventory.recording_id = sqlc.narg(recording_id)::uuid)
+  and (sqlc.narg(transcript_id)::uuid is null or inventory.transcript_id = sqlc.narg(transcript_id)::uuid)
+order by inventory.artifact_kind, inventory.transcript_id, inventory.chunk_index;
 
 -- name: GetTranscriptionChunkJob :one
 select * from artifact_jobs
@@ -91,6 +114,8 @@ with expired_terminal as (
 ), candidate as (
     select artifact_jobs.id, source.lease_expires_at as source_deadline
     from artifact_jobs
+    join transcriptions owner on owner.id = artifact_jobs.transcript_id
+      and owner.status <> 'deleted'
     join recording_transcription_sources source
       on source.recording_id = artifact_jobs.recording_id
      and source.status = 'leased'
@@ -149,15 +174,17 @@ with expired_terminal as (
       and j.state in ('pending', 'retryable', 'leased')
       and exists (select 1 from projected p where p.id = j.transcript_id)
 ), candidate as (
-    select id from artifact_jobs
+    select artifact_jobs.id from artifact_jobs
+    join transcriptions owner on owner.id = artifact_jobs.transcript_id
+      and owner.status <> 'deleted'
     where artifact_kind = 'transcription_finalize'
       and (
-        (state in ('pending', 'retryable') and available_at <= sqlc.arg(now)::timestamptz)
-        or (state = 'leased' and lease_expires_at <= sqlc.arg(now)::timestamptz and attempt_count < attempt_limit)
+        (artifact_jobs.state in ('pending', 'retryable') and artifact_jobs.available_at <= sqlc.arg(now)::timestamptz)
+        or (artifact_jobs.state = 'leased' and artifact_jobs.lease_expires_at <= sqlc.arg(now)::timestamptz and artifact_jobs.attempt_count < artifact_jobs.attempt_limit)
       )
       and not exists (select 1 from expired_terminal e where e.id = artifact_jobs.id)
-    order by priority desc, available_at asc, created_at asc, id asc
-    for update skip locked
+    order by artifact_jobs.priority desc, artifact_jobs.available_at asc, artifact_jobs.created_at asc, artifact_jobs.id asc
+    for update of artifact_jobs skip locked
     limit 1
 )
 update artifact_jobs jobs

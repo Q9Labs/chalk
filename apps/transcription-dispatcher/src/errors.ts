@@ -112,6 +112,8 @@ function providerErrorCode(error: ProviderError): string {
   if (error.kind === "timeout") return "provider_timeout";
   if (error.kind === "schema") return "provider_schema_invalid";
   if (error.status === 429) return "provider_rate_limited";
+  // A 402 is OpenRouter refusing for credit or its in-flight budget, not this request, so its code says so.
+  if (error.status === 402) return "provider_payment_required";
   if (error.status && error.status >= 500) return "provider_unavailable";
   return "provider_rejected";
 }

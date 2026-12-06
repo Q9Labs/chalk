@@ -84,19 +84,17 @@ func (r RecordingPipelineRepository) requestRender(ctx context.Context, input re
 	traceID, spanID, _, _ := lifecycleTraceContext(ctx)
 	var row sqlc.RequestDeferredRecordingRenderRow
 	err := r.transaction(ctx, func(tx pgx.Tx, queries recordingPipelineQuerier) error {
-		// Acquire the lock before the request statement so concurrent requests
-		// observe the committed job and failure history in a fresh snapshot.
-		if _, err := tx.Exec(ctx, `select recording_id from recording_pipelines where tenant_id=$1 and recording_id=$2 for update`, input.TenantID.Bytes(), input.RecordingID.Bytes()); err != nil {
-			return fmt.Errorf("lock recording export request: %w", err)
+		if err := lockRecordingExportAdmission(ctx, tx, input.TenantID, input.RecordingID); err != nil {
+			return err
 		}
-		var err error
-		row, err = queries.RequestDeferredRecordingRender(ctx, sqlc.RequestDeferredRecordingRenderParams{
+		var requestErr error
+		row, requestErr = queries.RequestDeferredRecordingRender(ctx, sqlc.RequestDeferredRecordingRenderParams{
 			AllowManualRetry: allowManualRetry,
 			JourneyID:        uuid(journeyID), TraceID: optionalText(traceID), SpanID: optionalText(spanID),
 			TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), RenderJobID: uuid(renderJobID),
 			PayloadSchemaVersion: recordingpipeline.DefaultPayloadSchemaVersion, Priority: 0, AttemptLimit: recordingpipeline.DefaultRenderAttemptLimit,
 		})
-		return err
+		return requestErr
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return recordingpipeline.Job{}, recordingpipeline.ErrExportUnavailable

@@ -536,6 +536,7 @@ select boundary.*,
     ), '[]'::jsonb)::text as reactions_json
 from boundary cross join annotation_size;
 
+
 -- name: InsertRecordingPresentation :one
 insert into recording_presentations (
     presentation_handle, tenant_id, space_id, episode_id, recording_id,

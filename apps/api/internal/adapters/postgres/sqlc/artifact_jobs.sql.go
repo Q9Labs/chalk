@@ -112,6 +112,8 @@ with expired_terminal as (
 ), candidate as (
     select artifact_jobs.id, source.lease_expires_at as source_deadline
     from artifact_jobs
+    join transcriptions owner on owner.id = artifact_jobs.transcript_id
+      and owner.status <> 'deleted'
     join recording_transcription_sources source
       on source.recording_id = artifact_jobs.recording_id
      and source.status = 'leased'
@@ -217,15 +219,17 @@ with expired_terminal as (
       and j.state in ('pending', 'retryable', 'leased')
       and exists (select 1 from projected p where p.id = j.transcript_id)
 ), candidate as (
-    select id from artifact_jobs
+    select artifact_jobs.id from artifact_jobs
+    join transcriptions owner on owner.id = artifact_jobs.transcript_id
+      and owner.status <> 'deleted'
     where artifact_kind = 'transcription_finalize'
       and (
-        (state in ('pending', 'retryable') and available_at <= $4::timestamptz)
-        or (state = 'leased' and lease_expires_at <= $4::timestamptz and attempt_count < attempt_limit)
+        (artifact_jobs.state in ('pending', 'retryable') and artifact_jobs.available_at <= $4::timestamptz)
+        or (artifact_jobs.state = 'leased' and artifact_jobs.lease_expires_at <= $4::timestamptz and artifact_jobs.attempt_count < artifact_jobs.attempt_limit)
       )
       and not exists (select 1 from expired_terminal e where e.id = artifact_jobs.id)
-    order by priority desc, available_at asc, created_at asc, id asc
-    for update skip locked
+    order by artifact_jobs.priority desc, artifact_jobs.available_at asc, artifact_jobs.created_at asc, artifact_jobs.id asc
+    for update of artifact_jobs skip locked
     limit 1
 )
 update artifact_jobs jobs
@@ -764,49 +768,67 @@ func (q *Queries) ListTranscriptionChunkJobs(ctx context.Context, transcriptID p
 	return items, nil
 }
 
-const listTranscriptionFinalizerJobs = `-- name: ListTranscriptionFinalizerJobs :many
-select transcript_language, id, idempotency_key, tenant_id, episode_id, recording_id, transcript_id, chunk_id, artifact_kind, payload_schema_version, state, priority, available_at, attempt_count, attempt_limit, lease_token_hash, lease_owner, lease_expires_at, error_code, error_detail, journey_id, traceparent, tracestate, terminal_at, updated_at, created_at from artifact_jobs
-where transcript_id = $1
-  and artifact_kind = 'transcription_finalize'
-order by created_at asc, id asc
+const listTranscriptionCleanupAttempts = `-- name: ListTranscriptionCleanupAttempts :many
+select inventory.artifact_kind, inventory.transcript_id, inventory.recording_id, inventory.attempt_count,
+    inventory.generation, inventory.chunk_index, inventory.artifact_key
+from (
+    select jobs.artifact_kind, jobs.transcript_id, jobs.recording_id, jobs.attempt_count,
+        chunks.generation, chunks.chunk_index, null::text as artifact_key
+    from artifact_jobs jobs
+    left join transcript_chunks chunks on chunks.id = jobs.chunk_id
+    where jobs.tenant_id = $1
+      and jobs.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+      and jobs.transcript_id is not null
+    union all
+    select 'final_artifact', transcriptions.id, transcriptions.recording_id, 0, null::bigint, null::integer, transcriptions.artifact_key
+    from transcriptions
+    where transcriptions.tenant_id = $1
+      and transcriptions.artifact_key is not null
+    union all
+    select cleanup.object_kind, cleanup.transcript_id, cleanup.recording_id, 0, null::bigint, null::integer, cleanup.object_key
+    from transcription_cleanup_jobs cleanup
+    where cleanup.tenant_id = $1
+      and cleanup.transcript_id is not null
+      and cleanup.object_kind in ('final_artifact', 'temp_result')
+) inventory
+where ($2::uuid is null or inventory.recording_id = $2::uuid)
+  and ($3::uuid is null or inventory.transcript_id = $3::uuid)
+order by inventory.artifact_kind, inventory.transcript_id, inventory.chunk_index
 `
 
-func (q *Queries) ListTranscriptionFinalizerJobs(ctx context.Context, transcriptID pgtype.UUID) ([]ArtifactJob, error) {
-	rows, err := q.db.Query(ctx, listTranscriptionFinalizerJobs, transcriptID)
+type ListTranscriptionCleanupAttemptsParams struct {
+	TenantID     pgtype.UUID `json:"tenant_id"`
+	RecordingID  pgtype.UUID `json:"recording_id"`
+	TranscriptID pgtype.UUID `json:"transcript_id"`
+}
+
+type ListTranscriptionCleanupAttemptsRow struct {
+	ArtifactKind string      `json:"artifact_kind"`
+	TranscriptID pgtype.UUID `json:"transcript_id"`
+	RecordingID  pgtype.UUID `json:"recording_id"`
+	AttemptCount int32       `json:"attempt_count"`
+	Generation   pgtype.Int8 `json:"generation"`
+	ChunkIndex   pgtype.Int4 `json:"chunk_index"`
+	ArtifactKey  pgtype.Text `json:"artifact_key"`
+}
+
+func (q *Queries) ListTranscriptionCleanupAttempts(ctx context.Context, arg ListTranscriptionCleanupAttemptsParams) ([]ListTranscriptionCleanupAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listTranscriptionCleanupAttempts, arg.TenantID, arg.RecordingID, arg.TranscriptID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ArtifactJob
+	var items []ListTranscriptionCleanupAttemptsRow
 	for rows.Next() {
-		var i ArtifactJob
+		var i ListTranscriptionCleanupAttemptsRow
 		if err := rows.Scan(
-			&i.TranscriptLanguage,
-			&i.ID,
-			&i.IdempotencyKey,
-			&i.TenantID,
-			&i.EpisodeID,
-			&i.RecordingID,
-			&i.TranscriptID,
-			&i.ChunkID,
 			&i.ArtifactKind,
-			&i.PayloadSchemaVersion,
-			&i.State,
-			&i.Priority,
-			&i.AvailableAt,
+			&i.TranscriptID,
+			&i.RecordingID,
 			&i.AttemptCount,
-			&i.AttemptLimit,
-			&i.LeaseTokenHash,
-			&i.LeaseOwner,
-			&i.LeaseExpiresAt,
-			&i.ErrorCode,
-			&i.ErrorDetail,
-			&i.JourneyID,
-			&i.Traceparent,
-			&i.Tracestate,
-			&i.TerminalAt,
-			&i.UpdatedAt,
-			&i.CreatedAt,
+			&i.Generation,
+			&i.ChunkIndex,
+			&i.ArtifactKey,
 		); err != nil {
 			return nil, err
 		}

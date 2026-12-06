@@ -7,9 +7,9 @@ import { localDate, localMidnight, ref } from "./output/format.mjs";
 import { UsageError } from "./output/page.mjs";
 import { realDate } from "./output/query.mjs";
 import { resolve } from "./output/resolve.mjs";
-import { evidenceView, itemView } from "./output/item-views.mjs";
-import { checkView } from "./output/lookup-views.mjs";
-import { dayView, quoteArg, rangeView, refKind } from "./output/views.mjs";
+import { evidenceView, findingRecords, itemView } from "./output/item-views.mjs";
+import { checkItemKey, checkView } from "./output/lookup-views.mjs";
+import { dayView, itemClock, quoteArg, rangeView, refKind } from "./output/views.mjs";
 import { UTC_TENANT, candidates, itemsIn, statusFor, tenantOf, rangeOf, rangeArgs, dateArg, nextDate, need, describe } from "./scope.mjs";
 
 /** @typedef {import("./output/views.mjs").View} View */
@@ -104,7 +104,18 @@ export async function runCheck(session, query, tenantScope) {
   const target = checkTarget(session, query, tenantScope);
   if ("view" in target) return target.view;
   const results = await check(target.scope, session.ports, { catalogue: session.ctx.catalogue, rules: session.ctx.rules, asof_ms: session.ctx.asof_ms });
-  return checkView({ scope: target.shown, tz: target.tz, results, ctx: session.ctx, again: checkAgain(query, tenantScope) });
+  return checkView({ scope: target.shown, tz: target.tz, results, ctx: session.ctx, again: checkAgain(query, tenantScope), detail: [] });
+}
+
+/**
+ * Checks every job of a live Recording's world and shows each finding with its hop and facts, as `job` does.
+ * @param {Session} session
+ * @param {string} recording
+ */
+export async function runRecordingCheck(session, recording) {
+  const results = await check({ tenant: null, from_ms: -Infinity, to_ms: Infinity }, session.ports, { catalogue: session.ctx.catalogue, rules: session.ctx.rules, asof_ms: session.ctx.asof_ms });
+  const detail = results.flatMap(({ item, verdict }) => findingRecords(verdict, item.declaration, itemClock(item.declaration)).map((record) => ({ ...record, key: `${checkItemKey(item)}|${record.key}` })));
+  return checkView({ scope: { recording }, tz: "UTC", results, ctx: session.ctx, again: ["check"], detail });
 }
 
 /**

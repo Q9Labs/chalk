@@ -42,6 +42,19 @@ describe("verifyWebhook", () => {
     await expect(verifyWebhook({ rawBody: unknownRawBody, headers: unknownHeaders, secrets: [secret], now })).resolves.toMatchObject({ event: "space.future_state" });
   });
 
+  it("accepts stored recording Events written before deleted_at existed", async () => {
+    const secret = vectors.secrets[0]!.value;
+    for (const eventName of ["recording.completed"] as const) {
+      const fixture = fixtures.fixtures.find((entry) => entry.event === eventName);
+      expect(fixture).toBeDefined();
+      const body = JSON.parse(fixture!.body_utf8) as { id: string; data: { object: Record<string, unknown> } };
+      delete body.data.object.deleted_at;
+      const rawBody = encoder.encode(JSON.stringify(body));
+      const signed = await signTestOnlyWebhook({ rawBody, webhookId: body.id, timestamp: Number(vectors.webhook_timestamp), secrets: [secret] });
+      await expect(verifyWebhook({ rawBody, headers: signed, secrets: [secret], now })).resolves.toMatchObject({ event: eventName });
+    }
+  });
+
   it("accepts a pre-upgrade participant.focus_changed object", async () => {
     const secret = vectors.secrets[0]!.value;
     const fixture = fixtures.fixtures.find((candidate) => candidate.event === "participant.focus_changed");

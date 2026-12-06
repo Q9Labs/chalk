@@ -26,6 +26,7 @@ var (
 type RecordingService interface {
 	Get(ctx context.Context, tenantID utilities.ID, recordingID utilities.ID) (recordings.Recording, error)
 	List(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID, episodeID utilities.ID, page pagination.PageRequest) (recordings.RecordingList, error)
+	Delete(ctx context.Context, tenantID utilities.ID, recordingID utilities.ID, deletedBy string) error
 }
 
 type RecordingDownloadService interface {
@@ -135,6 +136,7 @@ func recordingEndpoints(service RecordingService, exports RecordingExportService
 		getRecordingEndpoint(service, exports, authorizer),
 		requestRecordingExportEndpoint(service, exports, authorizer),
 		createRecordingDownloadURLEndpoint(service, exports, downloads, authorizer),
+		deleteRecordingEndpoint(service, authorizer),
 	}
 }
 
@@ -328,24 +330,6 @@ func recordingReadErrors(extra ...APIError) []APIError {
 		apiErrorInvalidTenantID,
 		apiErrorInternal,
 	}, extra...)
-}
-
-var recordingRules = errorRules{
-	ruleFor(apiErrorInvalidTenantID, recordings.ErrInvalidTenantID),
-	ruleFor(apiErrorInvalidRecordingID, recordings.ErrInvalidRecordingID),
-	ruleFor(apiErrorRecordingNotFound, recordings.ErrRecordingNotFound),
-	ruleFor(apiErrorInvalidTenantID, recordingpipeline.ErrInvalidTenantID),
-	ruleFor(apiErrorInvalidRecordingID, recordingpipeline.ErrInvalidRecordingID),
-	ruleFor(apiErrorRecordingNotFound, recordingpipeline.ErrPipelineNotFound),
-	ruleFor(apiErrorRecordingNotReady, recordingpipeline.ErrExportUnavailable),
-	ruleFor(apiErrorRecordingExportRetryLimit, recordingpipeline.ErrExportRetryLimit),
-}
-
-var objectStorageRules = errorRules{
-	ruleFor(apiErrorInvalidStorageKey, objectstorage.ErrInvalidObjectKey),
-	ruleFor(apiErrorInvalidURLExpiration, objectstorage.ErrInvalidURLExpiration),
-	ruleFor(apiErrorServiceUnavailable, objectstorage.ErrStoreUnavailable),
-	ruleFor(apiErrorRecordingArtifactNotFound, objectstorage.ErrObjectNotFound),
 }
 
 func newRecordingListResponse(ctx context.Context, list recordings.RecordingList, artifacts RecordingExportService) (recordingListResponse, error) {

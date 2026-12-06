@@ -2454,9 +2454,13 @@ create table recordings (
     metadata jsonb,
     failure_code text check (failure_code is null or octet_length(failure_code) between 1 and 128),
     failed_at timestamptz,
+    deleted_at timestamptz,
+    deleted_by text check (deleted_by is null or octet_length(deleted_by) between 1 and 256),
+    deletion_completed_at timestamptz,
     updated_at timestamptz not null default now(),
     created_at timestamptz not null default now(),
-    constraint recordings_failure_state_check check ((status = 'failed') = (failure_code is not null) and (failure_code is null) = (failed_at is null))
+    constraint recordings_failure_state_check check ((status = 'failed') = (failure_code is not null) and (failure_code is null) = (failed_at is null)),
+    constraint recordings_deleted_state_check check ((status = 'deleted') = (deleted_at is not null) and (deleted_at is null) = (deleted_by is null) and (status = 'deleted' or deletion_completed_at is null))
 );
 create index recordings_tenant_created_at_id_idx on recordings(tenant_id, created_at desc, id desc);
 create index recordings_tenant_episode_created_at_id_idx on recordings(tenant_id, episode_id, created_at desc, id desc);
@@ -2594,6 +2598,7 @@ create table artifact_jobs (
 create index artifact_jobs_claim_idx on artifact_jobs(priority desc, available_at asc, created_at asc, id asc) where state in ('pending', 'retryable');
 create index artifact_jobs_lease_expiry_idx on artifact_jobs(lease_expires_at) where state = 'leased';
 create index artifact_jobs_tenant_created_idx on artifact_jobs(tenant_id, created_at desc, id desc);
+create index artifact_jobs_transcript_idx on artifact_jobs(transcript_id) where transcript_id is not null;
 
 create function transcription_sync_failure_code() returns trigger language plpgsql as $$
 begin
@@ -3450,7 +3455,7 @@ create table webhook_endpoint_revisions (
     ),
     constraint webhook_endpoint_revisions_api_version_check check (api_version = 1),
     constraint webhook_endpoint_revisions_event_types_check check (
-        cardinality(event_types) between 1 and 16
+        cardinality(event_types) between 1 and 17
         and event_types <@ array[
             'space.created',
             'space.updated',
@@ -3465,6 +3470,7 @@ create table webhook_endpoint_revisions (
             'recording.started',
             'recording.completed',
             'recording.failed',
+            'recording.deleted',
             'transcript.started',
             'transcript.completed',
             'transcript.failed'
@@ -3514,6 +3520,7 @@ create table webhook_events (
         'recording.started',
         'recording.completed',
         'recording.failed',
+        'recording.deleted',
         'transcript.started',
         'transcript.completed',
         'transcript.failed',
@@ -4107,6 +4114,7 @@ create table recording_presentation_sources (
     check (jsonb_array_length(initial_chat_messages) <= 100)
 );
 
+
 create table recording_presentations (
     presentation_handle uuid primary key references recording_presentation_sources(presentation_handle) on delete restrict,
     tenant_id uuid not null,
@@ -4523,16 +4531,47 @@ alter table transcription_cleanup_jobs
     drop constraint transcription_cleanup_jobs_transcript_id_object_key_key,
     drop constraint transcription_cleanup_jobs_kind_check,
     add constraint transcription_cleanup_jobs_kind_check check (
-        object_kind in ('final_artifact', 'temp_result', 'source_manifest', 'source_chunk', 'recording_source')
+        object_kind in ('final_artifact', 'temp_result', 'source_manifest', 'source_chunk', 'recording_source', 'recording_delete')
     ),
     add constraint transcription_cleanup_jobs_owner_check check (
         (object_kind in ('final_artifact', 'temp_result') and transcript_id is not null)
-        or (object_kind in ('source_manifest', 'source_chunk', 'recording_source'))
+        or (object_kind in ('source_manifest', 'source_chunk', 'recording_source', 'recording_delete'))
     );
 
 create unique index transcription_cleanup_jobs_recording_object_uidx
     on transcription_cleanup_jobs(recording_id, object_key);
 
+-- +goose StatementBegin
+create or replace function reject_recording_presentation_mutation() returns trigger
+language plpgsql as $$
+declare
+    subject_tenant_id uuid;
+    subject_recording_id uuid;
+begin
+    if coalesce(current_setting('chalk.recording_content_erasure', true), '') = 'on' then
+        if tg_op = 'DELETE' then
+            subject_tenant_id := old.tenant_id;
+            subject_recording_id := old.recording_id;
+        else
+            subject_tenant_id := new.tenant_id;
+            subject_recording_id := new.recording_id;
+        end if;
+        if exists (
+            select 1 from recordings
+            where tenant_id = subject_tenant_id
+              and id = subject_recording_id
+              and status = 'deleted'
+        ) then
+            if tg_op = 'DELETE' then
+                return old;
+            end if;
+            return new;
+        end if;
+    end if;
+    raise exception 'recording presentation authority is append-only';
+end;
+$$;
+-- +goose StatementEnd
 
 
 alter table recording_pool_health

@@ -47,6 +47,21 @@ func (s Service) InspectObject(ctx context.Context, key string) (ObjectFacts, er
 	return s.store.InspectObject(ctx, key)
 }
 
+func (s Service) ListObjectKeys(ctx context.Context, prefix string) ([]string, error) {
+	if s.store == nil {
+		return nil, ErrStoreUnavailable
+	}
+	prefix, err := objectKeyPrefix(prefix)
+	if err != nil {
+		return nil, ErrInvalidObjectKey
+	}
+	lister, ok := s.store.(ObjectKeyLister)
+	if !ok {
+		return nil, ErrStoreUnavailable
+	}
+	return lister.ListObjectKeys(ctx, prefix)
+}
+
 func (s Service) DeleteObject(ctx context.Context, key string) error {
 	if s.store == nil {
 		return ErrStoreUnavailable

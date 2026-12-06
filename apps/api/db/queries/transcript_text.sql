@@ -15,4 +15,6 @@ left join recording_presentations presentations
     on presentations.tenant_id = recordings.tenant_id and presentations.recording_id = recordings.id
 left join recording_presentation_sources sources
     on sources.tenant_id = presentations.tenant_id and sources.presentation_handle = presentations.presentation_handle
-where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.id = sqlc.arg(transcript_id);
+where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.id = sqlc.arg(transcript_id)
+  and transcriptions.status <> 'deleted'
+  and recordings.status <> 'deleted';

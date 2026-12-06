@@ -1,0 +1,47 @@
+{
+  "description": "The render worker could not prepare the capture's source and failed the render job.",
+  "asof_ms": 1795600060000,
+  "chain": ["observability/fixtures/recording.not_ready/chain/render-failed.json"],
+  "declaration": {
+    "kind": "job",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "tenant": "00000000-0000-4000-8000-000000000002",
+    "episode": "00000000-0000-4000-8000-000000000003",
+    "job_kind": "render",
+    "window": {
+      "from_ms": 1795600000000,
+      "to_ms": 1795600000000
+    }
+  },
+  "rows": [
+    {
+      "attempt_count": 1,
+      "claimed": true,
+      "clock_state": "server",
+      "episode_id": "00000000-0000-4000-8000-000000000003",
+      "error_code": "render_source_preparation_failed",
+      "est_server_ms": 1795600000000,
+      "event_id": "00000000-0000-4000-8000-000000000004",
+      "job_id": "00000000-0000-4000-8000-000000000001",
+      "job_kind": "render",
+      "job_state": "terminal_failure",
+      "kind": "fact",
+      "name": "recording.db.job",
+      "recording_id": "00000000-0000-4000-8000-000000000005",
+      "tenant_id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "attempt_count": 1,
+      "clock_state": "server",
+      "episode_id": "00000000-0000-4000-8000-000000000003",
+      "error_code": "render_source_preparation_failed",
+      "est_server_ms": 1795600000000,
+      "event_id": "00000000-0000-4000-8000-000000000006",
+      "job_id": "00000000-0000-4000-8000-000000000001",
+      "kind": "fact",
+      "name": "recording.db.attempt_failure",
+      "recording_id": "00000000-0000-4000-8000-000000000005",
+      "tenant_id": "00000000-0000-4000-8000-000000000002"
+    }
+  ]
+}

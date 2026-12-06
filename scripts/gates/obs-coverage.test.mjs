@@ -20,7 +20,7 @@ function scratch() {
 test("the worked example is covered end to end and every other symptom is allow-listed", async () => {
   const result = await checkCoverage({ root, graph });
   assert.deepEqual(result.failures, []);
-  assert.ok(result.covered.includes("end.wrong_screen"));
+  for (const code of ["end.wrong_screen", "recording.not_ready", "transcript.not_ready"]) assert.ok(result.covered.includes(code), `${code} is not covered`);
   assert.equal(result.allowlisted.length, graph.symptoms.length - result.covered.length);
   for (const entry of result.allowlisted) assert.ok(entry.missing.length > 0, `${entry.code} lists no missing link`);
 });

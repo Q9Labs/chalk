@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -15,13 +16,13 @@ import (
 
 // Artifact webhook snapshots contain public identities, never storage keys or signed URLs.
 func produceRecordingWebhook(ctx context.Context, tx pgx.Tx, tenantID, recordingID utilities.ID, status string, occurredAt time.Time, failureCode string) (webhookCommitMetric, error) {
-	row, err := sqlc.New(tx).GetTenantRecording(ctx, sqlc.GetTenantRecordingParams{TenantID: uuid(tenantID), ID: uuid(recordingID)})
+	row, err := sqlc.New(tx).GetTenantRecordingTombstone(ctx, sqlc.GetTenantRecordingTombstoneParams{TenantID: uuid(tenantID), ID: uuid(recordingID)})
 	if err != nil {
 		return webhookCommitMetric{}, fmt.Errorf("load Recording webhook snapshot: %w", err)
 	}
 	startedAt := timestamp(row.CreatedAt)
 	var captureReadyAt *time.Time
-	if err := tx.QueryRow(ctx, `select capture_ready_at from recording_pipelines where tenant_id=$1 and recording_id=$2`, uuid(tenantID), uuid(recordingID)).Scan(&captureReadyAt); err != nil {
+	if err := tx.QueryRow(ctx, `select capture_ready_at from recording_pipelines where tenant_id=$1 and recording_id=$2`, uuid(tenantID), uuid(recordingID)).Scan(&captureReadyAt); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return webhookCommitMetric{}, fmt.Errorf("load Recording webhook origin: %w", err)
 	}
 	if captureReadyAt != nil {
@@ -34,6 +35,12 @@ func produceRecordingWebhook(ctx context.Context, tx pgx.Tx, tenantID, recording
 	case "failed":
 		snapshot.FailedAt = &occurredAt
 		snapshot.Failure = &webhooks.ArtifactFailure{Code: publicArtifactFailureCode(failureCode)}
+	case "deleted":
+		deletedAt := occurredAt
+		if row.DeletedAt.Valid {
+			deletedAt = timestamp(row.DeletedAt)
+		}
+		snapshot.DeletedAt = &deletedAt
 	}
 	return fanoutWebhookEvent(ctx, tx, webhookProduction{TenantID: tenantID, EventName: webhooks.EventName("recording." + status), SemanticKey: "recording:" + recordingID.String() + ":" + status, ResourceType: "recording", ResourceID: recordingID, OccurredAt: occurredAt, Body: func(metadata webhooks.EventMetadata) ([]byte, [32]byte, error) {
 		return webhooks.EncodeRecordingEvent(metadata, snapshot)

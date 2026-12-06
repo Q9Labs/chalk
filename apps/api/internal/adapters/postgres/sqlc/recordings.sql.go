@@ -11,6 +11,185 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActiveArtifactJobsForDelete = `-- name: CountActiveArtifactJobsForDelete :one
+select count(*)::integer
+from artifact_jobs jobs
+where jobs.tenant_id = $1
+  and jobs.recording_id = $2
+  and state in ('pending', 'leased', 'retryable')
+`
+
+type CountActiveArtifactJobsForDeleteParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) CountActiveArtifactJobsForDelete(ctx context.Context, arg CountActiveArtifactJobsForDeleteParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countActiveArtifactJobsForDelete, arg.TenantID, arg.RecordingID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countActiveRecordingJobsForDelete = `-- name: CountActiveRecordingJobsForDelete :one
+select count(*)::integer
+from recording_jobs jobs
+where jobs.tenant_id = $1
+  and jobs.recording_id = $2
+  and state in ('pending', 'leased', 'retryable_failure')
+`
+
+type CountActiveRecordingJobsForDeleteParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) CountActiveRecordingJobsForDelete(ctx context.Context, arg CountActiveRecordingJobsForDeleteParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countActiveRecordingJobsForDelete, arg.TenantID, arg.RecordingID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const deleteRecordingPresentationReactionContent = `-- name: DeleteRecordingPresentationReactionContent :exec
+delete from recording_presentation_reactions
+where tenant_id = $1
+  and recording_id = $2
+`
+
+type DeleteRecordingPresentationReactionContentParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) DeleteRecordingPresentationReactionContent(ctx context.Context, arg DeleteRecordingPresentationReactionContentParams) error {
+	_, err := q.db.Exec(ctx, deleteRecordingPresentationReactionContent, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const deleteRecordingScreenAnnotationBudgets = `-- name: DeleteRecordingScreenAnnotationBudgets :exec
+delete from recording_screen_annotation_budgets
+where recording_id = $1
+`
+
+func (q *Queries) DeleteRecordingScreenAnnotationBudgets(ctx context.Context, recordingID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecordingScreenAnnotationBudgets, recordingID)
+	return err
+}
+
+const deleteRecordingScreenAnnotationChanges = `-- name: DeleteRecordingScreenAnnotationChanges :exec
+delete from recording_screen_annotation_changes
+where tenant_id = $1
+  and recording_id = $2
+`
+
+type DeleteRecordingScreenAnnotationChangesParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) DeleteRecordingScreenAnnotationChanges(ctx context.Context, arg DeleteRecordingScreenAnnotationChangesParams) error {
+	_, err := q.db.Exec(ctx, deleteRecordingScreenAnnotationChanges, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const deleteRecordingScreenAnnotationLayers = `-- name: DeleteRecordingScreenAnnotationLayers :exec
+delete from recording_screen_annotation_layers
+where tenant_id = $1
+  and recording_id = $2
+`
+
+type DeleteRecordingScreenAnnotationLayersParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) DeleteRecordingScreenAnnotationLayers(ctx context.Context, arg DeleteRecordingScreenAnnotationLayersParams) error {
+	_, err := q.db.Exec(ctx, deleteRecordingScreenAnnotationLayers, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const enableRecordingContentErasure = `-- name: EnableRecordingContentErasure :exec
+select set_config('chalk.recording_content_erasure', 'on', true)
+`
+
+func (q *Queries) EnableRecordingContentErasure(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, enableRecordingContentErasure)
+	return err
+}
+
+const getRecordingDeleteWriteDrain = `-- name: GetRecordingDeleteWriteDrain :one
+select max(deadline)::timestamptz as deadline
+from (
+    select max(expires_at) as deadline from recording_bundle_allocations objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+    union all
+    select max(upload_expires_at) from recording_render_object_allocations objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+    union all
+    select max(lease_expires_at) from recording_transcription_sources objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+    union all
+    select max(lease_expires_at) from artifact_jobs objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+      and objects.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+    union all
+    select max(updated_at) + make_interval(secs => 900) from artifact_jobs objects
+    where objects.tenant_id = $1 and objects.recording_id = $2
+      and objects.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+) deadlines
+`
+
+type GetRecordingDeleteWriteDrainParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) GetRecordingDeleteWriteDrain(ctx context.Context, arg GetRecordingDeleteWriteDrainParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getRecordingDeleteWriteDrain, arg.TenantID, arg.RecordingID)
+	var deadline pgtype.Timestamptz
+	err := row.Scan(&deadline)
+	return deadline, err
+}
+
+const getRecordingPipelineForDelete = `-- name: GetRecordingPipelineForDelete :one
+select recording_id, tenant_id, reservation_id, capture_epoch, state, stop_operation_id, stop_requested_at, capture_completed_at, committed_at, capture_media_bundle_count, capture_gap_bundle_count, capture_track_count, capture_packet_count, capture_completeness, failure_webhook_enqueued, updated_at, created_at, capture_ready_at
+from recording_pipelines
+where tenant_id = $1
+  and recording_id = $2
+`
+
+type GetRecordingPipelineForDeleteParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) GetRecordingPipelineForDelete(ctx context.Context, arg GetRecordingPipelineForDeleteParams) (RecordingPipeline, error) {
+	row := q.db.QueryRow(ctx, getRecordingPipelineForDelete, arg.TenantID, arg.RecordingID)
+	var i RecordingPipeline
+	err := row.Scan(
+		&i.RecordingID,
+		&i.TenantID,
+		&i.ReservationID,
+		&i.CaptureEpoch,
+		&i.State,
+		&i.StopOperationID,
+		&i.StopRequestedAt,
+		&i.CaptureCompletedAt,
+		&i.CommittedAt,
+		&i.CaptureMediaBundleCount,
+		&i.CaptureGapBundleCount,
+		&i.CaptureTrackCount,
+		&i.CapturePacketCount,
+		&i.CaptureCompleteness,
+		&i.FailureWebhookEnqueued,
+		&i.UpdatedAt,
+		&i.CreatedAt,
+		&i.CaptureReadyAt,
+	)
+	return i, err
+}
+
 const getTenantRecording = `-- name: GetTenantRecording :one
 select
     id,
@@ -28,12 +207,16 @@ select
     metadata,
     failure_code,
     failed_at,
+    deleted_at,
+    deleted_by,
+    deletion_completed_at,
     updated_at,
     created_at
 from recordings
 where
     tenant_id = $1
     and id = $2
+    and status <> 'deleted'
 `
 
 type GetTenantRecordingParams struct {
@@ -60,10 +243,85 @@ func (q *Queries) GetTenantRecording(ctx context.Context, arg GetTenantRecording
 		&i.Metadata,
 		&i.FailureCode,
 		&i.FailedAt,
+		&i.DeletedAt,
+		&i.DeletedBy,
+		&i.DeletionCompletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getTenantRecordingTombstone = `-- name: GetTenantRecordingTombstone :one
+select space_id, episode_id, created_at, deleted_at
+from recordings
+where
+    tenant_id = $1
+    and id = $2
+`
+
+type GetTenantRecordingTombstoneParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	ID       pgtype.UUID `json:"id"`
+}
+
+type GetTenantRecordingTombstoneRow struct {
+	SpaceID   pgtype.UUID        `json:"space_id"`
+	EpisodeID pgtype.UUID        `json:"episode_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
+}
+
+func (q *Queries) GetTenantRecordingTombstone(ctx context.Context, arg GetTenantRecordingTombstoneParams) (GetTenantRecordingTombstoneRow, error) {
+	row := q.db.QueryRow(ctx, getTenantRecordingTombstone, arg.TenantID, arg.ID)
+	var i GetTenantRecordingTombstoneRow
+	err := row.Scan(
+		&i.SpaceID,
+		&i.EpisodeID,
+		&i.CreatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const listRecordingRetiredCaptureBundleKeys = `-- name: ListRecordingRetiredCaptureBundleKeys :many
+with keys as (
+    select object_key from recording_bundle_allocations objects
+    where objects.tenant_id = $2 and objects.recording_id = $3
+    union
+    select object_key from recording_bundles objects
+    where objects.tenant_id = $2 and objects.recording_id = $3
+)
+select object_key
+from keys
+where object_key not like $1 || '%'
+order by object_key
+`
+
+type ListRecordingRetiredCaptureBundleKeysParams struct {
+	RecordingPrefix pgtype.Text `json:"recording_prefix"`
+	TenantID        pgtype.UUID `json:"tenant_id"`
+	RecordingID     pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) ListRecordingRetiredCaptureBundleKeys(ctx context.Context, arg ListRecordingRetiredCaptureBundleKeysParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRecordingRetiredCaptureBundleKeys, arg.RecordingPrefix, arg.TenantID, arg.RecordingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var object_key string
+		if err := rows.Scan(&object_key); err != nil {
+			return nil, err
+		}
+		items = append(items, object_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTenantRecordings = `-- name: ListTenantRecordings :many
@@ -83,11 +341,15 @@ select
     metadata,
     failure_code,
     failed_at,
+    deleted_at,
+    deleted_by,
+    deletion_completed_at,
     updated_at,
     created_at
 from recordings
 where
     tenant_id = $1
+    and status <> 'deleted'
     and (
         $2::uuid is null
         or episode_id = $2::uuid
@@ -150,6 +412,9 @@ func (q *Queries) ListTenantRecordings(ctx context.Context, arg ListTenantRecord
 			&i.Metadata,
 			&i.FailureCode,
 			&i.FailedAt,
+			&i.DeletedAt,
+			&i.DeletedBy,
+			&i.DeletionCompletedAt,
 			&i.UpdatedAt,
 			&i.CreatedAt,
 		); err != nil {
@@ -180,12 +445,16 @@ select
     metadata,
     failure_code,
     failed_at,
+    deleted_at,
+    deleted_by,
+    deletion_completed_at,
     updated_at,
     created_at
 from recordings
 where
     tenant_id = $1
     and space_id = $2
+    and status <> 'deleted'
     and (
         $3::uuid is null
         or episode_id = $3::uuid
@@ -244,6 +513,9 @@ func (q *Queries) ListTenantSpaceRecordings(ctx context.Context, arg ListTenantS
 			&i.Metadata,
 			&i.FailureCode,
 			&i.FailedAt,
+			&i.DeletedAt,
+			&i.DeletedBy,
+			&i.DeletionCompletedAt,
 			&i.UpdatedAt,
 			&i.CreatedAt,
 		); err != nil {
@@ -255,4 +527,306 @@ func (q *Queries) ListTenantSpaceRecordings(ctx context.Context, arg ListTenantS
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockRecordingForLifecycle = `-- name: LockRecordingForLifecycle :one
+select id, status
+from recordings
+where id = $1
+for update
+`
+
+type LockRecordingForLifecycleRow struct {
+	ID     pgtype.UUID `json:"id"`
+	Status string      `json:"status"`
+}
+
+func (q *Queries) LockRecordingForLifecycle(ctx context.Context, id pgtype.UUID) (LockRecordingForLifecycleRow, error) {
+	row := q.db.QueryRow(ctx, lockRecordingForLifecycle, id)
+	var i LockRecordingForLifecycleRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
+const lockRecordingLifecycleAdmission = `-- name: LockRecordingLifecycleAdmission :exec
+select pg_advisory_xact_lock(hashtextextended('recording-lifecycle:' || $1::text, 0))
+`
+
+func (q *Queries) LockRecordingLifecycleAdmission(ctx context.Context, recordingID string) error {
+	_, err := q.db.Exec(ctx, lockRecordingLifecycleAdmission, recordingID)
+	return err
+}
+
+const lockRecordingLifecyclePipeline = `-- name: LockRecordingLifecyclePipeline :one
+select state
+from recording_pipelines
+where recording_id = $1
+for update
+`
+
+func (q *Queries) LockRecordingLifecyclePipeline(ctx context.Context, recordingID pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lockRecordingLifecyclePipeline, recordingID)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
+const lockRecordingTranscriptionSourceForDelete = `-- name: LockRecordingTranscriptionSourceForDelete :one
+select recording_id
+from recording_transcription_sources
+where tenant_id = $1
+  and recording_id = $2
+for update
+`
+
+type LockRecordingTranscriptionSourceForDeleteParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) LockRecordingTranscriptionSourceForDelete(ctx context.Context, arg LockRecordingTranscriptionSourceForDeleteParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockRecordingTranscriptionSourceForDelete, arg.TenantID, arg.RecordingID)
+	var recording_id pgtype.UUID
+	err := row.Scan(&recording_id)
+	return recording_id, err
+}
+
+const lockTenantRecordingForLifecycle = `-- name: LockTenantRecordingForLifecycle :one
+select id, status
+from recordings
+where tenant_id = $1
+  and id = $2
+for no key update
+`
+
+type LockTenantRecordingForLifecycleParams struct {
+	TenantID pgtype.UUID `json:"tenant_id"`
+	ID       pgtype.UUID `json:"id"`
+}
+
+type LockTenantRecordingForLifecycleRow struct {
+	ID     pgtype.UUID `json:"id"`
+	Status string      `json:"status"`
+}
+
+func (q *Queries) LockTenantRecordingForLifecycle(ctx context.Context, arg LockTenantRecordingForLifecycleParams) (LockTenantRecordingForLifecycleRow, error) {
+	row := q.db.QueryRow(ctx, lockTenantRecordingForLifecycle, arg.TenantID, arg.ID)
+	var i LockTenantRecordingForLifecycleRow
+	err := row.Scan(&i.ID, &i.Status)
+	return i, err
+}
+
+const markRecordingPipelineDeleted = `-- name: MarkRecordingPipelineDeleted :exec
+update recording_pipelines
+set state = 'deleted', updated_at = now()
+where tenant_id = $1
+  and recording_id = $2
+  and state <> 'deleted'
+`
+
+type MarkRecordingPipelineDeletedParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) MarkRecordingPipelineDeleted(ctx context.Context, arg MarkRecordingPipelineDeletedParams) error {
+	_, err := q.db.Exec(ctx, markRecordingPipelineDeleted, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const markRecordingTranscriptionSourceDeleted = `-- name: MarkRecordingTranscriptionSourceDeleted :exec
+update recording_transcription_sources
+set status = 'deleted',
+    lease_transcript_id = null,
+    lease_expires_at = null,
+    cleanup_due_at = now(),
+    deleted_at = coalesce(deleted_at, now()),
+    updated_at = now()
+where tenant_id = $1
+  and recording_id = $2
+  and status <> 'deleted'
+`
+
+type MarkRecordingTranscriptionSourceDeletedParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) MarkRecordingTranscriptionSourceDeleted(ctx context.Context, arg MarkRecordingTranscriptionSourceDeletedParams) error {
+	_, err := q.db.Exec(ctx, markRecordingTranscriptionSourceDeleted, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const queueRecordingDeleteCleanupJobs = `-- name: QueueRecordingDeleteCleanupJobs :exec
+insert into transcription_cleanup_jobs (
+    id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
+)
+select gen_random_uuid(), $1, $2,
+    null, objects.object_key, 'recording_delete', $3
+from unnest($4::text[]) as objects(object_key)
+on conflict (recording_id, object_key) do update set
+    transcript_id = null,
+    object_kind = 'recording_delete',
+    due_at = excluded.due_at,
+    state = 'pending',
+    attempt_count = 0,
+    lease_token_hash = null,
+    lease_owner = null,
+    lease_expires_at = null,
+    error_code = null,
+    error_detail = null,
+    verified_at = null,
+    provider_copy_status = 'not_applicable',
+    updated_at = now()
+`
+
+type QueueRecordingDeleteCleanupJobsParams struct {
+	TenantID    pgtype.UUID        `json:"tenant_id"`
+	RecordingID pgtype.UUID        `json:"recording_id"`
+	DueAt       pgtype.Timestamptz `json:"due_at"`
+	ObjectKeys  []string           `json:"object_keys"`
+}
+
+func (q *Queries) QueueRecordingDeleteCleanupJobs(ctx context.Context, arg QueueRecordingDeleteCleanupJobsParams) error {
+	_, err := q.db.Exec(ctx, queueRecordingDeleteCleanupJobs,
+		arg.TenantID,
+		arg.RecordingID,
+		arg.DueAt,
+		arg.ObjectKeys,
+	)
+	return err
+}
+
+const scrubRecordingPresentationBaselineContent = `-- name: ScrubRecordingPresentationBaselineContent :exec
+update recording_presentation_baselines
+set profile = jsonb_build_object('version', profile_version),
+    space_name = 'deleted',
+    episode_folded_state = '{}'::jsonb,
+    participant_facts = '[]'::jsonb,
+    whiteboard_scene_id = null,
+    whiteboard_revision = null,
+    whiteboard_snapshot = null
+where tenant_id = $1
+  and recording_id = $2
+`
+
+type ScrubRecordingPresentationBaselineContentParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) ScrubRecordingPresentationBaselineContent(ctx context.Context, arg ScrubRecordingPresentationBaselineContentParams) error {
+	_, err := q.db.Exec(ctx, scrubRecordingPresentationBaselineContent, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const scrubRecordingPresentationSourceContent = `-- name: ScrubRecordingPresentationSourceContent :exec
+update recording_presentation_sources
+set episode_control_events = '[]'::jsonb,
+    participant_facts = '[]'::jsonb,
+    initial_chat_messages = '[]'::jsonb,
+    whiteboard_events = '[]'::jsonb
+where tenant_id = $1
+  and recording_id = $2
+`
+
+type ScrubRecordingPresentationSourceContentParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) ScrubRecordingPresentationSourceContent(ctx context.Context, arg ScrubRecordingPresentationSourceContentParams) error {
+	_, err := q.db.Exec(ctx, scrubRecordingPresentationSourceContent, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const settleRecordingDeletionIfClean = `-- name: SettleRecordingDeletionIfClean :one
+update recordings
+set deletion_completed_at = now(),
+    updated_at = now()
+where recordings.tenant_id = $1
+  and recordings.id = $2
+  and recordings.status = 'deleted'
+  and deletion_completed_at is null
+  and not exists (
+      select 1
+      from transcription_cleanup_jobs
+      where transcription_cleanup_jobs.tenant_id = $1
+        and transcription_cleanup_jobs.recording_id = $2
+        and transcription_cleanup_jobs.object_kind = 'recording_delete'
+        and transcription_cleanup_jobs.state <> 'completed'
+  )
+returning deletion_completed_at
+`
+
+type SettleRecordingDeletionIfCleanParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) SettleRecordingDeletionIfClean(ctx context.Context, arg SettleRecordingDeletionIfCleanParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, settleRecordingDeletionIfClean, arg.TenantID, arg.RecordingID)
+	var deletion_completed_at pgtype.Timestamptz
+	err := row.Scan(&deletion_completed_at)
+	return deletion_completed_at, err
+}
+
+const tombstoneRecordingTranscripts = `-- name: TombstoneRecordingTranscripts :exec
+update transcriptions
+set status = 'deleted',
+    deleted_at = coalesce(deleted_at, now()),
+    metadata = null,
+    artifact_key = null,
+    artifact_sha256 = null,
+    artifact_size = null,
+    artifact_content_type = null,
+    source_manifest_key = null,
+    source_manifest_sha256 = null,
+    source_manifest_size = null,
+    source_manifest_content_type = null,
+    updated_at = now()
+where tenant_id = $1
+  and recording_id = $2
+  and status <> 'deleted'
+`
+
+type TombstoneRecordingTranscriptsParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) TombstoneRecordingTranscripts(ctx context.Context, arg TombstoneRecordingTranscriptsParams) error {
+	_, err := q.db.Exec(ctx, tombstoneRecordingTranscripts, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const tombstoneTenantRecording = `-- name: TombstoneTenantRecording :exec
+update recordings
+set status = 'deleted',
+    storage_key = null,
+    storage_content_type = null,
+    storage_size = null,
+    storage_checksum = null,
+    duration_millis = null,
+    completed_at = null,
+    metadata = null,
+    failure_code = null,
+    failed_at = null,
+    deleted_at = now(),
+    deleted_by = $1,
+    updated_at = now()
+where tenant_id = $2
+  and id = $3
+  and status <> 'deleted'
+`
+
+type TombstoneTenantRecordingParams struct {
+	DeletedBy pgtype.Text `json:"deleted_by"`
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	ID        pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) TombstoneTenantRecording(ctx context.Context, arg TombstoneTenantRecordingParams) error {
+	_, err := q.db.Exec(ctx, tombstoneTenantRecording, arg.DeletedBy, arg.TenantID, arg.ID)
+	return err
 }

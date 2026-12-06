@@ -31,8 +31,22 @@ type TenantPolicy struct {
 }
 
 type TenantPermission struct {
-	Scope       authentication.Scope
-	MinimumRole memberships.Role
+	Scope            authentication.Scope
+	AdditionalScopes []authentication.Scope
+	MinimumRole      memberships.Role
+}
+
+func (p TenantPermission) scopes() []authentication.Scope {
+	return append([]authentication.Scope{p.Scope}, p.AdditionalScopes...)
+}
+
+func hasScopes(principal authentication.Principal, scopes []authentication.Scope) bool {
+	for _, scope := range scopes {
+		if !principal.HasScope(scope) {
+			return false
+		}
+	}
+	return true
 }
 
 func NewTenantPolicy(memberships TenantMembershipReader, tenants TenantReader) TenantPolicy {
@@ -51,7 +65,7 @@ func (p TenantPolicy) AuthorizeTenant(ctx context.Context, principal authenticat
 	case authentication.PrincipalSystem:
 		return nil
 	case authentication.PrincipalService:
-		if !principal.HasScope(permission.Scope) || p.tenants == nil {
+		if !hasScopes(principal, permission.scopes()) || p.tenants == nil {
 			return ErrForbidden
 		}
 		tenant, err := p.tenants.GetTenant(ctx, tenantID)
@@ -66,9 +80,9 @@ func (p TenantPolicy) AuthorizeTenant(ctx context.Context, principal authenticat
 		}
 		return nil
 	case authentication.PrincipalAPIKey:
-		return authorizeTenantCredential(principal, principal.APIKeyID, tenantID, permission.Scope)
+		return authorizeTenantCredential(principal, principal.APIKeyID, tenantID, permission)
 	case authentication.PrincipalOAuth:
-		return authorizeTenantCredential(principal, principal.GrantID, tenantID, permission.Scope)
+		return authorizeTenantCredential(principal, principal.GrantID, tenantID, permission)
 	case authentication.PrincipalUser:
 		return p.authorizeTenantUser(ctx, principal, tenantID, permission.MinimumRole)
 	default:
@@ -78,14 +92,14 @@ func (p TenantPolicy) AuthorizeTenant(ctx context.Context, principal authenticat
 
 // authorizeTenantCredential covers tenant-bound credentials (API keys and MCP
 // OAuth grants): the Tenant must match and the credential must hold the scope.
-func authorizeTenantCredential(principal authentication.Principal, credentialID utilities.ID, tenantID utilities.ID, scope authentication.Scope) error {
+func authorizeTenantCredential(principal authentication.Principal, credentialID utilities.ID, tenantID utilities.ID, permission TenantPermission) error {
 	if credentialID.IsZero() || principal.TenantID.IsZero() {
 		return ErrUnauthenticated
 	}
 	if principal.TenantID.String() != tenantID.String() {
 		return ErrForbidden
 	}
-	if !principal.HasScope(scope) {
+	if !hasScopes(principal, permission.scopes()) {
 		return ErrForbidden
 	}
 

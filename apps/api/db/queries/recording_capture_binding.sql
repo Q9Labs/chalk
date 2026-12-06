@@ -8,4 +8,5 @@ join episodes
 where recordings.id = sqlc.arg(recording_id)
   and recordings.tenant_id = sqlc.arg(tenant_id)
   and recordings.space_id = sqlc.arg(space_id)
-  and recordings.episode_id = sqlc.arg(episode_id);
+  and recordings.episode_id = sqlc.arg(episode_id)
+  and recordings.status <> 'deleted';

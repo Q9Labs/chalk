@@ -111,15 +111,15 @@ func (r TranscriptRepository) CompleteFinalizer(ctx context.Context, input trans
 		return transcripts.Transcript{}, err
 	}
 	dueAt := input.Now
+	objects := make(map[string]string)
 	for _, artifact := range finalizerPreviousCleanupArtifacts(tenantID, transcriptID, input.Attempt) {
-		if err := enqueueCleanupTx(ctx, q, row, artifact.key, artifact.kind, dueAt); err != nil {
-			return transcripts.Transcript{}, err
-		}
+		objects[artifact.key] = artifact.kind
 	}
 	for _, artifact := range finalizerCleanupArtifacts(tenantID, transcriptID, chunks, jobs) {
-		if err := enqueueCleanupTx(ctx, q, row, artifact.key, artifact.kind, dueAt); err != nil {
-			return transcripts.Transcript{}, err
-		}
+		objects[artifact.key] = artifact.kind
+	}
+	if err := enqueueCleanupObjectsTx(ctx, q, tenantID, utilities.IDFromBytes(row.RecordingID.Bytes), transcriptID, objects, dueAt, false); err != nil {
+		return transcripts.Transcript{}, err
 	}
 	source, err := q.ReleaseRecordingTranscriptionSource(ctx, sqlc.ReleaseRecordingTranscriptionSourceParams{
 		RecordingID: row.RecordingID, TenantID: row.TenantID, TranscriptID: row.ID,
