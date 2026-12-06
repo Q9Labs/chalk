@@ -21,7 +21,7 @@ export async function bootstrapLocalSpace({ apiOrigin, systemToken, runtimeId, f
       systemToken,
       method: "POST",
       headers: { "Idempotency-Key": `chalk-local-space-${marker}` },
-      body: { name: `Chalk local Space ${marker}`, slug: spaceSlug },
+      body: { name: `Chalk local Space ${marker}`, slug: spaceSlug, focus: { enabled: false } },
     });
   }
   return {
