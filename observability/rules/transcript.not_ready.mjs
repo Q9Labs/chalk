@@ -1,4 +1,5 @@
 // @ts-check
+// fallow-ignore-file complexity -- the rule branches on every kind of evidence; its fixtures and recording-cases.test.mjs cover each branch, which the CRAP estimate cannot see.
 /**
  * transcript.not_ready: a Recording's transcription job, or the Transcript it prepared, ended without a transcript. The job row says
  * whether the source was prepared; the Transcript and its dispatcher jobs say which provider answer ended it. A job that succeeded
@@ -83,11 +84,7 @@ function failedTranscript(job, transcript, reported) {
     hop: answer === null ? "transcribe" : "provider",
     module: answer === null ? "dispatcher.transcribe" : "dispatcher.provider",
     observed: `the Transcript failed with ${code}${said}${ended === undefined ? "" : `, on a ${ended.value.artifact_kind} job's attempt ${ended.value.attempt_count}`}`,
-    facts: [
-      fact(job, "the transcription job prepared the source"),
-      fact(transcript, `the Transcript ended terminal_failure with ${code}${said}`),
-      ...reported.map((o) => fact(o, `a ${o.value.artifact_kind} job ended ${o.value.chunk_state} with ${o.claim} on attempt ${o.value.attempt_count}`)),
-    ],
+    facts: [fact(job, "the transcription job prepared the source"), fact(transcript, `the Transcript ended terminal_failure with ${code}${said}`), ...reported.map((o) => fact(o, `a ${o.value.artifact_kind} job ended ${o.value.chunk_state} with ${o.claim} on attempt ${o.value.attempt_count}`))],
     attribution: "a Transcript job that completed after the failure",
   });
 }

@@ -2,8 +2,7 @@
 // The views of a check run on demand and of a lookup that matched more than one thing.
 import { isoMinute, localAnchor, localWhen, ref } from "./format.mjs";
 import { page } from "./page.mjs";
-import { findingRecords } from "./item-views.mjs";
-import { EMPTY, aggregate, coverageOf, finish, itemClock, itemGaps, itemRef, pad, quoteArg, short } from "./views.mjs";
+import { EMPTY, aggregate, coverageOf, finish, itemGaps, itemRef, pad, quoteArg, short } from "./views.mjs";
 
 /** @typedef {import("./views.mjs").Candidate} Candidate */
 /** @typedef {import("./views.mjs").Head} Head */
@@ -15,17 +14,16 @@ import { EMPTY, aggregate, coverageOf, finish, itemClock, itemGaps, itemRef, pad
 /** @typedef {import("./views.mjs").ViewContext} ViewContext */
 
 /**
- * What one `check` run did: each item it checked, rechecked or found current, and with `findings` each item's findings in full.
- * @param {{ scope: Record<string, unknown>, tz: string, results: readonly { item: Item, action: string, was: Outcome | null, verdict: Verdict }[], ctx: ViewContext, again: readonly string[], findings?: boolean }} input
+ * What one `check` run did: each item it checked, rechecked or found current, plus any `detail` records keyed under their item
+ * (checkItemKey), such as each finding in full.
+ * @param {{ scope: Record<string, unknown>, tz: string, results: readonly { item: Item, action: string, was: Outcome | null, verdict: Verdict }[], ctx: ViewContext, again: readonly string[], detail: readonly { key: string }[] }} input
  * @returns {View}
  */
-export function checkView({ scope, tz, results, ctx, again, findings = false }) {
+export function checkView({ scope, tz, results, ctx, again, detail }) {
   const entries = results.map(({ item, verdict }) => ({ item, status: /** @type {Status} */ ({ state: "current", stored: { item, declaration: "", fingerprint: "", verdict } }) }));
-  const itemKey = (/** @type {Item} */ item) => `${pad(item.declaration.window.from_ms)}|${short(item.id)}`;
-  const detail = findings ? results.flatMap(({ item, verdict }) => findingRecords(verdict, item.declaration, itemClock(item.declaration)).map((record) => ({ ...record, key: `${itemKey(item)}|${record.key}` }))) : [];
   const records = [
     ...results.map(({ item, action, was, verdict }) => ({
-      key: itemKey(item),
+      key: checkItemKey(item),
       t: "item",
       state: action,
       item: itemRef(item),
@@ -47,6 +45,9 @@ export function checkView({ scope, tz, results, ctx, again, findings = false }) 
   if (paged.page.cursor) next.push([...again, "--cursor", paged.page.cursor]);
   return finish({ view: "check", head, anchor: { utc: isoMinute(ctx.asof_ms), local: localAnchor(ctx.asof_ms, tz, true), tz }, via: null, records: paged.records, gaps, page: paged.page, next });
 }
+
+/** Where an item's line sorts in a check view; its detail records sort right after it. @param {Item} item */
+export const checkItemKey = (item) => `${pad(item.declaration.window.from_ms)}|${short(item.id)}`;
 
 /**
  * The candidates for an ambiguous lookup. Never a silent pick: each candidate is a line, and the agent chooses.

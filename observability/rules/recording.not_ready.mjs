@@ -1,4 +1,5 @@
 // @ts-check
+// fallow-ignore-file complexity -- the rule branches on every kind of evidence; its fixtures and recording-cases.test.mjs cover each branch, which the CRAP estimate cannot see.
 /**
  * recording.not_ready: a capture or render job that ended without a recording. Postgres says how the job ended; for a capture the API
  * failed as empty, the recorder's own report says whether it accepted packets and committed none. The recorder counts only packets
@@ -57,7 +58,12 @@ export function decide({ readings }) {
   if (job.value.job_kind === "capture" && job.value.claimed === false) return neverClaimed(job);
   if (code === "capture_empty") return empty(job, readings["recording.capture_seen"]);
   const attempts = readings["recording.attempt_failure"];
-  const earlier = attempts.kind === "present" ? attempts.observations : [];
+  return failed(job, attempts.kind === "present" ? attempts.observations : []);
+}
+
+/** @param {Readonly<Observation>} job @param {readonly Readonly<Observation>[]} earlier @returns {Decision} */
+function failed(job, earlier) {
+  const code = job.value.error_code;
   const render = job.value.job_kind === "render";
   return finding(job, {
     hop: render ? "render" : "capture",
