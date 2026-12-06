@@ -31,34 +31,38 @@ export function decide({ readings, window }) {
   const terminal = readings["recording.job_state"];
   if (terminal.kind === "unknown") return { status: "unknown", reason: "job state not read" };
   if (terminal.kind === "present") {
-    const failed = terminal.observations.find((o) => o.claim !== "succeeded");
-    if (!failed) return { status: "pass" };
+    const state = terminal.observations[0];
+    if (!state) return { status: "unknown", reason: "job state not read" };
+    if (state.claim === "terminal_failure" || state.claim === "cancelled") {
+      return {
+        status: "finding",
+        outcome: "broken",
+        window: state.window,
+        hop: "recorder",
+        module: "recorder.job",
+        reason: null,
+        upstream: "unknown",
+        observed: `job ended ${state.claim}`,
+        facts: [{ text: `job ended ${state.claim}`, evidence: cite(state), window: state.window, absent: null }],
+        hypothesis: null,
+        falsify: { absence: null, attribution: "a later succeeded state for the same job" },
+      };
+    }
+    if (state.claim !== "pending") return { status: "pass" };
+    if (window.to_ms - window.from_ms <= RECORDING_READY_MS) return { status: "unknown", reason: `pending for less than ${RECORDING_READY_MS / 60_000} min` };
     return {
       status: "finding",
-      outcome: "broken",
-      window: failed.window,
+      outcome: "degraded",
+      window,
       hop: "recorder",
       module: "recorder.job",
       reason: null,
       upstream: "unknown",
-      observed: `job ended ${failed.claim}`,
-      facts: [{ text: `job ended ${failed.claim}`, evidence: cite(failed), window: failed.window, absent: null }],
+      observed: `job pending ${Math.round((window.to_ms - window.from_ms) / 60_000)} min after the Episode ended`,
+      facts: [{ text: "job still pending", evidence: cite(state), window: state.window, absent: null }],
       hypothesis: null,
-      falsify: { absence: null, attribution: "a later succeeded state for the same job" },
+      falsify: { absence: null, attribution: "a terminal state row for the job inside the window" },
     };
   }
-  if (window.to_ms - window.from_ms <= RECORDING_READY_MS) return { status: "unknown", reason: `pending for less than ${RECORDING_READY_MS / 60_000} min` };
-  return {
-    status: "finding",
-    outcome: "degraded",
-    window,
-    hop: "recorder",
-    module: "recorder.job",
-    reason: null,
-    upstream: "unknown",
-    observed: `no terminal state ${Math.round((window.to_ms - window.from_ms) / 60_000)} min after the Episode ended`,
-    facts: [{ text: "no terminal job state", evidence: [], window, absent: "recording.job_state" }],
-    hypothesis: null,
-    falsify: { absence: "a terminal state row for the job inside the window", attribution: null },
-  };
+  return { status: "unknown", reason: "job state not read" };
 }

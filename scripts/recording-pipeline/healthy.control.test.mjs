@@ -60,7 +60,7 @@ test("healthy control: no slice-10 rule finds a fault in a healthy render+playba
     },
   });
   commitObject(recordingId, jobId, "obj/k", r2Dir);
-  const extra = readbackRows(recordingId, jobId);
+  const extra = await readbackRows(recordingId, jobId);
   assert.equal(extra[0]?.recording_r2_result, "ok", "the healthy object's readback must be ok");
   for (const name of renderRules) {
     const rule = await import(`../../observability/rules/${name}.mjs`);

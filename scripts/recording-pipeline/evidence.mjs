@@ -16,6 +16,7 @@ const USER = process.env.CHALK_RECORDING_PSQL_USER ?? "postgres";
 // When set, queries go through a local psql against this host (a socket dir or hostname) instead
 // of docker exec — the same isolated-Postgres contract, for hosts where Postgres runs natively.
 const HOST = process.env.CHALK_RECORDING_PSQL_HOST;
+const DATABASE_URL = process.env.CHALK_DATABASE_URL;
 const logsDir = () => process.env.CHALK_DIAGNOSE_LOCAL_LOGS ?? ".logs/diagnose";
 
 const ms = (v) => (v === null || v === undefined ? null : new Date(v).getTime());
@@ -23,14 +24,19 @@ const ms = (v) => (v === null || v === undefined ? null : new Date(v).getTime())
 /** Run one read-only query, returning parsed row objects. */
 export function psql(sql) {
   const q = `select coalesce(json_agg(t), '[]'::json) from (${sql}) t`;
-  const out = HOST ? execFileSync("psql", ["-h", HOST, "-U", USER, "-d", DB, "-At", "-c", q], { encoding: "utf8", maxBuffer: 64 << 20 }) : execFileSync("docker", ["exec", CONTAINER, "psql", "-U", USER, "-d", DB, "-At", "-c", q], { encoding: "utf8", maxBuffer: 64 << 20 });
+  const out =
+    DATABASE_URL && !HOST
+      ? execFileSync("psql", [DATABASE_URL, "-At", "-c", q], { encoding: "utf8", maxBuffer: 64 << 20 })
+      : HOST
+        ? execFileSync("psql", ["-h", HOST, "-U", USER, "-d", DB, "-At", "-c", q], { encoding: "utf8", maxBuffer: 64 << 20 })
+        : execFileSync("docker", ["exec", CONTAINER, "psql", "-U", USER, "-d", DB, "-At", "-c", q], { encoding: "utf8", maxBuffer: 64 << 20 });
   return JSON.parse(out.trim() || "[]");
 }
 
 const row = (event, est, fields) => ({ event, est_server_ms: est, ...fields });
 
 /** The db evidence rows for one capture or render job (kind 'capture'|'render'). */
-export function dbRowsForJob(jobId) {
+export function dbRowsForJob(jobId, asOf = Date.now()) {
   const rows = [];
   const [job] = psql(`select * from recording_jobs where id = '${jobId}'`);
   if (!job) return rows;
@@ -157,17 +163,41 @@ export function dbRowsForJob(jobId) {
   for (const b of psql(`select * from recording_bundles where recording_id = '${rid}' order by sequence_number`)) {
     rows.push(row("recording.db.bundle", ms(b.created_at), { recording_id: rid, recording_bundle_sequence: b.sequence_number, recording_size_bytes: b.byte_size }));
   }
-  return rows;
+  return rows.map((r, index) => {
+    const at = r.est_server_ms;
+    return {
+      kind: "fact",
+      name: r.event,
+      event_id: `db.${jobId}.${index}`,
+      tenant_id: job.tenant_id,
+      episode_id: job.episode_id,
+      space_id: rec?.space_id,
+      job_id: jobId,
+      duration_ms: Math.max(0, asOf - at),
+      ...r,
+    };
+  });
 }
 
 /** The bundle object keys for r2 bundle-head reads (keys themselves are never emitted). */
 export function bundleKeys(recordingId) {
   return psql(`select sequence_number, object_key from recording_bundles where recording_id = '${recordingId}' order by sequence_number`).map((r) => ({ seq: r.sequence_number, key: r.object_key }));
 }
+/** The committed object account for the artifact readback (keys themselves are never emitted). */
+export function artifactAccount(recordingId) {
+  const [a] = psql(`select object_key, byte_size, checksum, duration_millis from recording_artifacts where recording_id = '${recordingId}'`);
+  if (!a) return null;
+  return {
+    key: a.object_key ?? null,
+    byte_size: a.byte_size ?? undefined,
+    checksum_hex: a.checksum ? String(a.checksum).replace(/^\\x/, "") : undefined,
+    duration_millis: a.duration_millis ?? undefined,
+  };
+}
+
 /** The committed object key for the artifact readback (never emitted). */
 export function artifactKey(recordingId) {
-  const [a] = psql(`select object_key from recording_artifacts where recording_id = '${recordingId}'`);
-  return a?.object_key ?? null;
+  return artifactAccount(recordingId)?.key ?? null;
 }
 
 /** Read a JSON-lines log file into raw rows; missing file means the source was not read. */
@@ -187,4 +217,4 @@ export function logRows(name) {
     .filter(Boolean);
 }
 
-export default { dbRowsForJob, bundleKeys, artifactKey, logRows, psql };
+export default { dbRowsForJob, bundleKeys, artifactAccount, artifactKey, logRows, psql };

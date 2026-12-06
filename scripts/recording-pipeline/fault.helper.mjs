@@ -15,6 +15,7 @@ import { psql, dbRowsForJob, logRows, artifactKey } from "./evidence.mjs";
 import { artifactReadback } from "../diagnose-call/readback.mjs";
 import { chainFiles, coverageRows, itemRows, writeOrCompareRows } from "./fixture-rows.helper.mjs";
 import coverage from "./chain-inputs/recording.coverage.mjs";
+import { observationsFromRows, rowSources } from "../diagnose-call/proof/rows.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -148,7 +149,7 @@ export function commitObject(recordingId, jobId, key, r2Dir) {
 }
 
 /** The r2 readback rows for a committed Recording: real HEAD/probe/decode against the world's objects. */
-export function readbackRows(recordingId, jobId, at = T0 + 700000) {
+export async function readbackRows(recordingId, jobId, at = T0 + 700000) {
   const [art] = psql(`select * from recording_artifacts where recording_id = '${recordingId}'`);
   if (!art) return [];
   const key = artifactKey(recordingId);
@@ -157,7 +158,7 @@ export function readbackRows(recordingId, jobId, at = T0 + 700000) {
     checksum_hex: art.checksum ? String(art.checksum).replace(/^\\x/, "") : undefined,
     duration_millis: art.duration_millis ?? undefined,
   };
-  return [artifactReadback(recordingId, key, expected, at)];
+  return [await artifactReadback(recordingId, key, expected, at)];
 }
 
 /** Emitter rows the fault worlds write into the local-log evidence source, one helper per event. */
@@ -249,7 +250,7 @@ export async function healthyRender() {
     },
   });
   commitObject(seeded.recordingId, seeded.jobId, "obj/k", dirs.r2Dir);
-  const extra = readbackRows(seeded.recordingId, seeded.jobId);
+  const extra = await readbackRows(seeded.recordingId, seeded.jobId);
   return { ...seeded, ...dirs, extra };
 }
 
@@ -263,33 +264,27 @@ const SOURCES = ["db", "api", "sfu", "recorder", "client", "web", "r2"];
  * rows (e.g. readbacks).
  */
 export async function captureWorld(jobId, { extra = [], asOf = T0 + 86400000 } = {}) {
-  const rows = [...dbRowsForJob(jobId), ...["api.log", "sfu.log", "recorder.log", "web.log", "client.log", "r2.log"].flatMap((n) => logRows(n) ?? []), ...extra];
-  const registry = (await import("../../observability/generated/registry.json", { with: { type: "json" } })).default;
-  const factOf = new Map();
-  for (const fact of registry.facts) for (const ev of fact.events) factOf.set(`${ev.event}|${ev.source}`, { fact: fact.name, claim: ev.claim });
-  const readings = {};
-  const observations = [];
-  for (const r of rows) {
-    const eventName = r.event ?? r.name;
-    const hit = SOURCES.map((source) => ({ source, hit: factOf.get(`${eventName}|${source}`) })).find((entry) => entry.hit);
-    if (!hit) continue;
-    if (r[hit.hit.claim] === undefined || r[hit.hit.claim] === null) continue; // a row without its claim field places nothing
-    readings[hit.hit.fact] = readings[hit.hit.fact] ?? { kind: "present", observations: [] };
-    const observation = {
-      id: `${eventName}|${rows.indexOf(r)}`,
-      fact: hit.hit.fact,
-      source: hit.source,
-      origin: `measured:${hit.source}`,
-      subject: { job: jobId, tenant: T, space: S, episode: E, recording: r.recording_id ?? R },
-      window: { from_ms: r.est_server_ms ?? T0, to_ms: asOf },
-      claim: String(r[hit.hit.claim]),
-      value: r,
-      failure: false,
+  const rows = [...dbRowsForJob(jobId, asOf), ...["api.log", "sfu.log", "recorder.log", "web.log", "client.log", "r2.log"].flatMap((n) => logRows(n) ?? []), ...extra].map((r, index) => {
+    const event = r.event ?? r.name;
+    return {
+      tenant_id: T,
+      episode_id: E,
+      space_id: S,
+      recording_id: R,
+      job_id: jobId,
+      kind: "fact",
+      name: event,
+      event_id: `${event}|${index}`,
+      ...r,
     };
-    observations.push(observation);
-    readings[hit.hit.fact].observations.push(observation);
+  });
+  const { observations } = observationsFromRows(rows);
+  const readings = {};
+  for (const o of observations) {
+    readings[o.fact] = readings[o.fact] ?? { kind: "present", observations: [] };
+    readings[o.fact].observations.push(o);
   }
-  return { readings, rows, world: { evidence: { [jobId]: { observations } }, asof_ms: asOf } };
+  return { readings, rows, world: { rows, evidence: { [jobId]: { observations } }, asof_ms: asOf } };
 }
 
 /**

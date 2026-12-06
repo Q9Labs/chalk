@@ -34,7 +34,7 @@ import { symptomCode, openItem, openEntry, runCheck, day, openDay } from "./comm
 /** @typedef {import("./proof/fixture-world.mjs").World} World */
 /** @typedef {{ catalogue: readonly import("./proof/profile.mjs").CheckDef[], rules: string }} Checks */
 
-const DISCOVERY_COMMANDS = new Set(["attempt", "job", "day", "space", "tenant", "platform", "pattern", "window"]);
+const DISCOVERY_COMMANDS = new Set(["attempt", "day", "space", "tenant", "platform", "pattern", "window"]);
 const FIXTURES = { nov18: new URL("./fixtures/nov18.mjs", import.meta.url).href };
 /**
  * Runs one command and returns its output instead of printing it, so tests call it directly.

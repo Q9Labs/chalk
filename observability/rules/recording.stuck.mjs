@@ -18,7 +18,7 @@ const PENDING_BOUND_MS = 15 * 60_000;
 const CAPTURE_BOUND_AFTER_END_MS = 2 * 60_000;
 /** recordingpipeline.MaximumRenderDuration = 7 x MaximumRecordingDuration (4h) = 28h. */
 const RENDER_BOUND_MS = 28 * 60 * 60_000;
-const CAPTURE_STATES = new Set(["capture_leased", "capturing_segmented", "capture_complete"]);
+const CAPTURE_STATES = new Set(["capture_leased", "capturing_segmented"]);
 const RENDER_STATES = new Set(["render_queued", "rendering", "verifying"]);
 const PIPELINE_DONE = new Set(["committed", "retryable_failure", "terminal_failure", "deleted"]);
 

@@ -21,20 +21,20 @@ export function decide({ readings }) {
   const errors = obs(readings["playback.error"]);
   if (!mints.length) return unknown("the API's URL mints are not witnessed");
   for (const err of errors) {
+    const code = Number(err.claim);
+    if (code !== 2 && code !== 4) continue;
     const age = field(err, "url_age_ms", null);
     const lifetime = field(err, "url_lifetime_ms", null);
-    if (age === null || lifetime === null) continue;
-    if (age >= lifetime) {
-      const mint = mints.find((m) => Math.abs(field(m, "playback_expires_ms", 0) - (field(m, "playback_signed_ms", 0) + lifetime)) < 60_000) ?? mints[0];
-      return broken({
-        hop: "player",
-        module: "web.dashboard_player",
-        observed: `media_error code=${err.claim} on a URL ${age}ms old against a ${lifetime}ms lifetime`,
-        facts: [fact(`media_error code=${err.claim} url_age_ms=${age} url_lifetime_ms=${lifetime}`, [err]), fact(`mint signed=${field(mint, "playback_signed_ms", 0)} expires=${field(mint, "playback_expires_ms", 0)}`, [mint])],
-        at: err.window.from_ms,
-        evidence: [err, mint],
-      });
-    }
+    if (age === null || lifetime === null || age < lifetime) continue;
+    const mint = mints.find((m) => Math.abs(field(m, "playback_expires_ms", 0) - (field(m, "playback_signed_ms", 0) + lifetime)) < 60_000);
+    return broken({
+      hop: "player",
+      module: "web.dashboard_player",
+      observed: `media_error code=${err.claim} on a URL ${age}ms old against a ${lifetime}ms lifetime`,
+      facts: [fact(`media_error code=${err.claim} url_age_ms=${age} url_lifetime_ms=${lifetime}`, [err]), ...(mint ? [fact(`mint signed=${field(mint, "playback_signed_ms", 0)} expires=${field(mint, "playback_expires_ms", 0)}`, [mint])] : [])],
+      at: err.window.from_ms,
+      evidence: [err, ...(mint ? [mint] : [])],
+    });
   }
   return PASS;
 }

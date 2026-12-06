@@ -9,7 +9,7 @@
 /** @typedef {import("../../scripts/diagnose-call/proof/profile.mjs").DecideInput} DecideInput */
 /** @typedef {import("../../scripts/diagnose-call/proof/profile.mjs").Decision} Decision */
 
-import { PASS, broken, expectedFinding, fact, field, jobRow, obs, renderJob, unknown } from "./recording.shared.mjs";
+import { PASS, broken, fact, field, jobRow, obs, renderJob, unknown } from "./recording.shared.mjs";
 
 export const symptom = "render.failed";
 export const expected = "every render stage completes, or names the stage it failed in and whether storage still had the bundle";
@@ -49,17 +49,6 @@ export function decide({ readings }) {
       facts,
       at,
       evidence: [job, ...missing],
-    });
-  }
-  if (stage === "download_capture" && heads.length && !missing.length) {
-    return expectedFinding({
-      hop,
-      module: "storage.r2",
-      reason: "render.source_expired",
-      observed: `${code} and every committed bundle HEAD resolves: the capture source outlived its retention`,
-      facts,
-      at,
-      evidence: [job, ...heads],
     });
   }
   return broken({

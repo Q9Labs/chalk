@@ -15,6 +15,7 @@
  *   emit. A fact never seen at a build reads as not emitted, so its absence is unknown, never proven.
  */
 import { ITEM } from "../proof/profile.mjs";
+import { FACTS } from "../proof/facts.mjs";
 import { observationsFromRows } from "../proof/rows.mjs";
 import { deliveredRows, observedEmits } from "./delivery.mjs";
 import { clientWatermark } from "./watermarks.mjs";
@@ -37,7 +38,11 @@ import { clientWatermark } from "./watermarks.mjs";
  *   episode: { id: string, tenant: string, space: string, created_at: string, started_at: string | null, ended_at: string | null, end_reason: string | null },
  *   tenant: { id: string, name: string },
  *   seats: readonly DbSeat[],
+ *   jobs: readonly DbJob[],
  * }} DbEpisode
+ * @typedef {{
+ *   id: string, tenant: string, episode: string, recording: string, space: string, kind: string, created_at: string, terminal_at: string | null,
+ * }} DbJob
  */
 
 /**
@@ -154,13 +159,25 @@ const boundLedger = (ledger, declaration) => {
  */
 export function liveWorld({ db, ledger: report, rows, asof_ms }) {
   const declaration = declarationOf(db);
+  const jobs = (db.jobs ?? []).map((job) => ({ kind: "job", id: job.id, tenant: job.tenant, episode: job.episode, job_kind: job.kind, window: { from_ms: Date.parse(job.created_at), to_ms: ms(job.terminal_at) } }));
   const ledger = boundLedger(report, declaration);
   const read = rows.map(unwrapRow).filter((row) => row.episode_id === declaration.id && row.tenant_id === declaration.tenant);
   const { usable: flat, ignored } = deliveredRows(read, "unavailable" in ledger ? [] : ledger.sources);
   const { observations, dropped } = observationsFromRows(flat);
   const at = { asof_ms, start_ms: declaration.window.from_ms };
   const watermarks = [...declaration.seats.map((seat) => clientWatermark(seat, ledger, flat, at)), serverWatermark("api", flat), { ...serverWatermark("sync", flat), ...certifiedEnd(db.episode, flat) }, serverWatermark("sfu", flat)];
-  const evidence = { observations: [...observations], watermarks };
+  const storeWatermark = (source) => ({
+    source,
+    subject: ITEM,
+    complete_to_ms: asof_ms,
+    evidence_gaps: [],
+    emits: Object.entries(FACTS)
+      .filter(([, fact]) => fact.events.some((event) => event.source === source))
+      .map(([name]) => name),
+    build: `${source} live store`,
+  });
+  const jobEvidence = new Map(jobs.map((job) => [job.id, { observations: observations.filter((o) => o.subject.job === job.id), watermarks: [storeWatermark("db"), storeWatermark("r2"), ...watermarks.filter((w) => ["api", "sfu", "web", "recorder"].includes(w.source))] }]));
+  const evidence = { observations: observations.filter((o) => o.subject.job === undefined), watermarks };
   /** @type {Map<string, World["sessions"][number]>} */
   const sessions = new Map();
   for (const row of flat) {
@@ -181,10 +198,10 @@ export function liveWorld({ db, ledger: report, rows, asof_ms }) {
       asof_ms,
       tenants: [{ id: db.tenant.id, name: db.tenant.name, tz: "UTC" }],
       people: [...new Map(people.map((person) => [person.id, person])).values()],
-      declarations: [declaration],
+      declarations: [declaration, ...jobs],
       sessions: [...sessions.values()],
-      evidence: { [declaration.id]: evidence },
-      history: [{ item: declaration.id, asof_ms, evidence }],
+      evidence: { [declaration.id]: evidence, ...Object.fromEntries(jobEvidence) },
+      history: [{ item: declaration.id, asof_ms, evidence }, ...jobs.map((job) => ({ item: job.id, asof_ms, evidence: jobEvidence.get(job.id) }))],
     },
     notes,
   };

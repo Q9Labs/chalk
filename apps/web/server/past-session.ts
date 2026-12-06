@@ -68,7 +68,7 @@ export async function pastMutation(engine: Engine, action: PastSessionAction): P
       case "playback-event": {
         // The client sends one of "playback.media_error", "playback.progressed", "playback.player_error_note".
         const kind = action.name === "playback.player_error_note" ? "surface" : "fact";
-        const fields: Record<string, unknown> = { recording_id: params.recording_id, player_id: action.playerId };
+        const fields: Record<string, unknown> = { recording_id: params.recording_id, player_id: action.playerId, job_id: recording.export.job_id };
         if (action.mediaErrorCode !== undefined) fields.media_error_code = action.mediaErrorCode;
         if (action.urlAgeMs !== undefined) fields.url_age_ms = action.urlAgeMs;
         if (action.urlLifetimeMs !== undefined) fields.url_lifetime_ms = action.urlLifetimeMs;

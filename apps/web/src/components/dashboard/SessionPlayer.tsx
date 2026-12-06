@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 
 import type { RecordingDTO } from "../../lib/dashboard/contracts";
 import { act } from "../../lib/dashboard/client";
@@ -25,7 +25,7 @@ function useRecordingSource(ids: Ids, recordingId: string, onMint: (expiresAt: s
     return () => {
       current = false;
     };
-  }, [ids, recordingId, onMint]);
+  }, [ids.spaceId, ids.episodeId, recordingId, onMint]);
   return { source, failed };
 }
 
@@ -76,11 +76,11 @@ export function Player({ ids, recording, onTime, seekRef }: { readonly ids: Ids;
   const expiresAt = useRef(0);
   const mints = useRef(0);
   const progressed = useRef(false);
-  const onMint = (expires: string) => {
+  const onMint = useCallback((expires: string) => {
     mintedAt.current = Date.now();
     expiresAt.current = Date.parse(expires);
     mints.current += 1;
-  };
+  }, []);
   const { source, failed } = useRecordingSource(ids, recording.id, onMint);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);

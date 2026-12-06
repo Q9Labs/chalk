@@ -20,7 +20,7 @@ test("playback.decode_failed: the seeded fault names the expected outcome and ho
     logs: { "web.log": [rows.mediaError(3, 60000, LIFETIME, T0 + 180000), rows.playerErrorNote("pl1", T0 + 181000)] },
   });
   commitObject(recordingId, jobId, "obj/k", r2Dir);
-  const extra = readbackRows(recordingId, jobId);
+  const extra = await readbackRows(recordingId, jobId);
   assert.equal(extra[0]?.recording_r2_result, "ok", "the seeded object's readback must be readable");
   const obs = await decideFor(jobId, rule, { extra });
   assert.equal(obs.decision.status, "finding");

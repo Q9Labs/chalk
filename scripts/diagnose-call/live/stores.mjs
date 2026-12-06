@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import { axiom, quote } from "../axiom.mjs";
 import { connectionEnv } from "../database.mjs";
 import { liveWorld } from "./world.mjs";
+import { artifactAccount, bundleKeys, dbRowsForJob } from "../../recording-pipeline/evidence.mjs";
+import { artifactReadback, bundleHead } from "../readback.mjs";
 
 /** @typedef {import("./world.mjs").DbEpisode} DbEpisode */
 /** @typedef {import("./world.mjs").Ledger} Ledger */
@@ -23,6 +25,7 @@ import { liveWorld } from "./world.mjs";
  *   declaration(target: Target): Promise<DbEpisode | null>,
  *   ledger(target: Target): Promise<Ledger>,
  *   rows(episode: string, window: { from_ms: number, to_ms: number }): Promise<Readonly<Record<string, any>>[]>,
+ *   recordingRows(jobs: readonly import("./world.mjs").DbJob[], asof_ms: number): Promise<Readonly<Record<string, any>>[]>,
  * }} Stores
  */
 
@@ -46,8 +49,9 @@ export async function openLive(target, stores, { now = Date.now() }) {
   // Query by ingest time through now, so late uploads can fill seqs. The
   // proof rules select witnesses by their event intervals, including clock error.
   const window = { from_ms: Date.parse(db.episode.created_at), to_ms: now };
-  const [ledger, rows] = await Promise.all([stores.ledger(target), stores.rows(target.episode, window)]);
-  return liveWorld({ db, ledger, rows, asof_ms: now });
+  const [ledger, logRows] = await Promise.all([stores.ledger(target), stores.rows(target.episode, window)]);
+  const recordingRows = await stores.recordingRows(db.jobs, now);
+  return liveWorld({ db, ledger, rows: [...logRows, ...recordingRows], asof_ms: now });
 }
 
 /**
@@ -108,6 +112,26 @@ export function realStores(env, fetchImpl = fetch) {
     async rows(episode, window) {
       return readAll((part) => ask(`where ['attributes.episode_id'] == ${quote(episode)}`, part), window);
     },
+    async recordingRows(jobs, asof_ms) {
+      const rows = [];
+      for (const job of jobs) {
+        rows.push(...dbRowsForJob(job.id, asof_ms));
+        const artifact = artifactAccount(job.recording);
+        const envelope = (row, event) => ({
+          kind: "fact",
+          name: row.event,
+          event_id: crypto.randomUUID(),
+          tenant_id: job.tenant,
+          episode_id: job.episode,
+          space_id: job.space,
+          job_id: job.id,
+          ...row,
+        });
+        if (artifact?.key) rows.push(envelope(await artifactReadback(job.recording, artifact.key, artifact, asof_ms), "artifact"));
+        for (const bundle of bundleKeys(job.recording)) rows.push(envelope(await bundleHead(job.recording, bundle.key, bundle.seq, asof_ms), "bundle"));
+      }
+      return rows;
+    },
   };
 }
 
@@ -143,5 +167,11 @@ select json_build_object(
       'identity', case when i.id is null then null else json_build_object('id', i.id, 'kind', i.kind, 'name', i.display_name) end
     ) order by p.created_at, p.id)
     from ep join participants p on p.episode_id = ep.id and p.tenant_id = ep.tenant_id
-    left join identities i on i.id = p.identity_id and i.tenant_id = p.tenant_id), '[]'::json))`;
+    left join identities i on i.id = p.identity_id and i.tenant_id = p.tenant_id), '[]'::json),
+  'jobs', coalesce((select json_agg(json_build_object(
+      'id', j.id, 'tenant', j.tenant_id, 'episode', j.episode_id, 'recording', j.recording_id, 'space', r.space_id,
+      'kind', j.kind, 'created_at', j.created_at, 'terminal_at', j.terminal_at
+    ) order by j.created_at, j.id)
+    from ep join recording_jobs j on j.episode_id = ep.id and j.tenant_id = ep.tenant_id
+    join recordings r on r.id = j.recording_id and r.tenant_id = j.tenant_id), '[]'::json))`;
 }

@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { rowSources } from "../diagnose-call/proof/rows.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
@@ -87,13 +88,14 @@ export function rowOf(o, tenant = o.subject?.tenant) {
  * @returns {Map<string, Record<string, unknown>[]>} `<source>-rows` name -> rows, sorted for a stable replay
  */
 export function itemRows(world, item) {
-  const observations = world.evidence[item]?.observations;
-  assert(Array.isArray(observations), `world has no evidence for item ${item}`);
+  assert(Array.isArray(world.rows), `world has no raw rows for item ${item}`);
   /** @type {Map<string, Record<string, unknown>[]>} */
   const files = new Map();
-  for (const o of observations) {
-    const file = `${o.source}-rows`;
-    files.set(file, [...(files.get(file) ?? []), rowOf(o)]);
+  for (const row of world.rows) {
+    const source = rowSources(row)[0];
+    assert(source, `${String(row.name ?? row.event)} names no evidence source: the world's rows predate the registry`);
+    const file = `${source}-rows`;
+    files.set(file, [...(files.get(file) ?? []), row]);
   }
   for (const rows of files.values()) rows.sort(byRow);
   return files;

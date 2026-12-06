@@ -95,7 +95,7 @@ export const pastAction = z.discriminatedUnion("action", [
     episodeId: id,
     recordingId: id,
     name: z.enum(["playback.media_error", "playback.progressed", "playback.player_error_note"]),
-    playerId: z.string().max(128),
+    playerId: id,
     mediaErrorCode: z.number().int().min(0).max(16).optional(),
     urlAgeMs: z.number().int().min(0).optional(),
     urlLifetimeMs: z.number().int().min(0).optional(),

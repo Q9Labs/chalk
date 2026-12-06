@@ -29,7 +29,7 @@ test("recording.artifact_unreadable: the seeded fault names the expected outcome
     artifact: { complete: true, size: 12345, sha: "ab".repeat(16), duration: 30000 },
   });
   world({ objects: { "obj/k": { bytes: Buffer.alloc(12345, 0x0) } } });
-  const extra = readbackRows(recordingId, jobId);
+  const extra = await readbackRows(recordingId, jobId);
   assert.equal(extra[0]?.recording_r2_result, "checksum_mismatch");
   const obs = await decideFor(jobId, rule, { extra });
   assert.equal(obs.decision.status, "finding");

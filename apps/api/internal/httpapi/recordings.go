@@ -216,6 +216,24 @@ func getRecordingEndpoint(service RecordingService, artifacts RecordingExportSer
 		ErrorRules(recordingRules)
 }
 
+func emitPlaybackURLMinted(ctx context.Context, recording recordings.Recording, download bool, state recordingpipeline.ArtifactState, url objectstorage.SignedURL) {
+	attrs := []slog.Attr{
+		slog.String("tenant_id", recording.TenantID.String()),
+		slog.String("space_id", recording.SpaceID.String()),
+		slog.String("episode_id", recording.EpisodeID.String()),
+		slog.String(obs.FieldRecordingID, recording.ID.String()),
+		slog.Int64(obs.FieldPlaybackSignedMs, url.SignedAt.UnixMilli()),
+		slog.Int64(obs.FieldPlaybackExpiresMs, url.ExpiresAt.UnixMilli()),
+		slog.Int64(obs.FieldURLLifetimeMs, url.ExpiresAt.Sub(url.SignedAt).Milliseconds()),
+		slog.Bool(obs.FieldPlaybackDownload, download),
+		slog.Int("mint_count", 1),
+	}
+	if state.ExportJobID != nil {
+		attrs = append(attrs, slog.String("job_id", state.ExportJobID.String()))
+	}
+	obs.Fact(ctx, obs.EventPlaybackURLMinted, attrs...)
+}
+
 func createRecordingDownloadURLEndpoint(service RecordingService, exports RecordingExportService, downloads RecordingDownloadService, authorizer TenantAuthorizer) Endpoint[createRecordingDownloadURLEndpointRequest, recordingDownloadURLResponse] {
 	return Post("/v1/tenants/{tenant_id}/recordings/{recording_id}/download-url", "createRecordingDownloadURL", decodeCreateRecordingDownloadURLRequest, func(ctx context.Context, request createRecordingDownloadURLEndpointRequest) (recordingDownloadURLResponse, error) {
 		expiresIn, err := artifactDownloadURLLifetime(request.Body.ExpiresInSeconds)
@@ -252,12 +270,7 @@ func createRecordingDownloadURLEndpoint(service RecordingService, exports Record
 		if err != nil {
 			return recordingDownloadURLResponse{}, err
 		}
-		obs.Fact(ctx, obs.EventPlaybackURLMinted,
-			slog.String(obs.FieldRecordingID, recording.ID.String()),
-			slog.Int64(obs.FieldPlaybackSignedMs, url.SignedAt.UnixMilli()),
-			slog.Int64(obs.FieldPlaybackExpiresMs, url.ExpiresAt.UnixMilli()),
-			slog.Int64(obs.FieldURLLifetimeMs, url.ExpiresAt.Sub(url.SignedAt).Milliseconds()),
-			slog.Bool(obs.FieldPlaybackDownload, request.Body.Download))
+		emitPlaybackURLMinted(ctx, recording, request.Body.Download, state, url)
 
 		return recordingDownloadURLResponse{
 			Method:       url.Method,
