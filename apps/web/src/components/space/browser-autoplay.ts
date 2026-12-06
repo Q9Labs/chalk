@@ -3,7 +3,7 @@ export function browserAllowsAutomaticEntry(): boolean {
   const policy = autoplayPolicy();
   if (policy !== undefined) return policy === "allowed";
   const Context = globalThis.AudioContext;
-  if (!Context) return false;
+  if (!Context) return true;
   try {
     const context = new Context();
     const allowed = context.state === "running";

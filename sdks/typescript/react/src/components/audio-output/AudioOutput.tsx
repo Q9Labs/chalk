@@ -181,7 +181,6 @@ export function AudioOutput({ participants, volume = 1, audioOutputDeviceId, get
         observationsRef.current.set(audioEl, observation);
 
         // Handle autoplay restrictions
-        const attachedElement = audioEl;
         audioEl
           .play()
           .then(() => {
@@ -293,7 +292,6 @@ export function AudioOutput({ participants, volume = 1, audioOutputDeviceId, get
         audioEl.srcObject = stream;
         const observation = client.media.observeAudioElement(screenShareAudioTrack, audioEl);
         observationsRef.current.set(audioEl, observation);
-        const attachedElement = audioEl;
         audioEl
           .play()
           .then(() => {
