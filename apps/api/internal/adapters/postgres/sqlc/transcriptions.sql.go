@@ -97,7 +97,7 @@ where recordings.tenant_id = $12
   and recordings.id = $13
   and recordings.status <> 'deleted'
 on conflict (recording_id) do nothing
-returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
+returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at
 `
 
 type CreateRenderCommittedTranscriptionParams struct {
@@ -158,6 +158,7 @@ func (q *Queries) CreateRenderCommittedTranscription(ctx context.Context, arg Cr
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
@@ -179,7 +180,7 @@ where recordings.tenant_id = $12
   and recordings.id = $13
   and recordings.status <> 'deleted'
 on conflict (recording_id) do nothing
-returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
+returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at
 `
 
 type CreateRequestedTranscriptionParams struct {
@@ -240,6 +241,7 @@ func (q *Queries) CreateRequestedTranscription(ctx context.Context, arg CreateRe
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
@@ -336,7 +338,7 @@ where recordings.tenant_id = $12
   and recordings.space_id = $14
   and recordings.episode_id = $15
   and recordings.status = 'completed'
-returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
+returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at
 `
 
 type CreateTranscriptionParams struct {
@@ -401,6 +403,7 @@ func (q *Queries) CreateTranscription(ctx context.Context, arg CreateTranscripti
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
@@ -506,7 +509,7 @@ with cancelled as (
 update transcriptions
 set status = 'deleted', deleted_at = now(), updated_at = now()
 where transcriptions.tenant_id = $1 and transcriptions.id = $2
-returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
+returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at
 `
 
 type DeleteTenantTranscriptionParams struct {
@@ -542,6 +545,7 @@ func (q *Queries) DeleteTenantTranscription(ctx context.Context, arg DeleteTenan
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
@@ -557,7 +561,7 @@ set status = 'complete',
 where t.id = $8 and t.status in ('preparing', 'transcribing', 'verifying')
   and exists (select 1 from transcript_chunks c where c.transcript_id = t.id)
   and not exists (select 1 from artifact_jobs j where j.transcript_id = t.id and j.artifact_kind = 'transcription_chunk' and j.state <> 'completed')
-returning t.transcript_language, t.id, t.tenant_id, t.recording_id, t.space_id, t.episode_id, t.status, t.provider, t.model, t.languages, t.metadata, t.artifact_key, t.artifact_sha256, t.artifact_size, t.artifact_content_type, t.source_manifest_key, t.source_manifest_sha256, t.source_manifest_size, t.source_manifest_content_type, t.generation, t.completed_at, t.deleted_at, t.updated_at, t.created_at, t.source_expires_at
+returning t.transcript_language, t.id, t.tenant_id, t.recording_id, t.space_id, t.episode_id, t.status, t.provider, t.model, t.languages, t.metadata, t.artifact_key, t.artifact_sha256, t.artifact_size, t.artifact_content_type, t.source_manifest_key, t.source_manifest_sha256, t.source_manifest_size, t.source_manifest_content_type, t.generation, t.completed_at, t.deleted_at, t.updated_at, t.created_at, t.failure_code, t.source_expires_at
 `
 
 type FinalizeTranscriptionParams struct {
@@ -608,6 +612,7 @@ func (q *Queries) FinalizeTranscription(ctx context.Context, arg FinalizeTranscr
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
@@ -734,7 +739,7 @@ func (q *Queries) GetRecordingTranscriptionMode(ctx context.Context, arg GetReco
 }
 
 const getTenantTranscription = `-- name: GetTenantTranscription :one
-select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.source_expires_at from transcriptions
+select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.failure_code, transcriptions.source_expires_at from transcriptions
 join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.id = transcriptions.recording_id
     and recordings.status <> 'deleted'
@@ -774,13 +779,14 @@ func (q *Queries) GetTenantTranscription(ctx context.Context, arg GetTenantTrans
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
 }
 
 const getTenantTranscriptionByRecording = `-- name: GetTenantTranscriptionByRecording :one
-select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.source_expires_at from transcriptions
+select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.failure_code, transcriptions.source_expires_at from transcriptions
 join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.id = transcriptions.recording_id
     and recordings.status <> 'deleted'
@@ -820,13 +826,14 @@ func (q *Queries) GetTenantTranscriptionByRecording(ctx context.Context, arg Get
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
 }
 
 const getTenantTranscriptionForReplay = `-- name: GetTenantTranscriptionForReplay :one
-select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
+select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at from transcriptions
 where tenant_id = $1 and id = $2
 `
 
@@ -863,6 +870,7 @@ func (q *Queries) GetTenantTranscriptionForReplay(ctx context.Context, arg GetTe
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
@@ -931,7 +939,7 @@ func (q *Queries) GetTranscriptChunkResult(ctx context.Context, arg GetTranscrip
 }
 
 const listDeletedRecordingTranscriptions = `-- name: ListDeletedRecordingTranscriptions :many
-select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
+select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at from transcriptions
 where tenant_id = $1
   and recording_id = $2
   and status = 'deleted'
@@ -977,6 +985,7 @@ func (q *Queries) ListDeletedRecordingTranscriptions(ctx context.Context, arg Li
 			&i.DeletedAt,
 			&i.UpdatedAt,
 			&i.CreatedAt,
+			&i.FailureCode,
 			&i.SourceExpiresAt,
 		); err != nil {
 			return nil, err
@@ -990,7 +999,7 @@ func (q *Queries) ListDeletedRecordingTranscriptions(ctx context.Context, arg Li
 }
 
 const listTenantTranscriptions = `-- name: ListTenantTranscriptions :many
-select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.source_expires_at from transcriptions
+select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.failure_code, transcriptions.source_expires_at from transcriptions
 join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.id = transcriptions.recording_id
     and recordings.status <> 'deleted'
@@ -1052,6 +1061,7 @@ func (q *Queries) ListTenantTranscriptions(ctx context.Context, arg ListTenantTr
 			&i.DeletedAt,
 			&i.UpdatedAt,
 			&i.CreatedAt,
+			&i.FailureCode,
 			&i.SourceExpiresAt,
 		); err != nil {
 			return nil, err
@@ -1114,7 +1124,7 @@ func (q *Queries) ListTranscriptChunks(ctx context.Context, arg ListTranscriptCh
 }
 
 const lockTenantTranscriptionForUpdate = `-- name: LockTenantTranscriptionForUpdate :one
-select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at from transcriptions
+select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at from transcriptions
 where tenant_id = $1 and id = $2
 for update
 `
@@ -1152,6 +1162,7 @@ func (q *Queries) LockTenantTranscriptionForUpdate(ctx context.Context, arg Lock
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
@@ -1162,7 +1173,7 @@ update transcriptions
 set status = 'transcribing', updated_at = now()
 where tenant_id = $1 and id = $2
   and status in ('preparing', 'retryable_failure', 'transcribing')
-returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
+returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at
 `
 
 type MarkTranscriptionTranscribingParams struct {
@@ -1198,6 +1209,7 @@ func (q *Queries) MarkTranscriptionTranscribing(ctx context.Context, arg MarkTra
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
@@ -1208,7 +1220,7 @@ update transcriptions
 set status = 'verifying', updated_at = now()
 where tenant_id = $1 and id = $2
   and status in ('preparing', 'transcribing', 'retryable_failure', 'verifying')
-returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
+returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at
 `
 
 type MarkTranscriptionVerifyingParams struct {
@@ -1244,6 +1256,7 @@ func (q *Queries) MarkTranscriptionVerifying(ctx context.Context, arg MarkTransc
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err
@@ -1263,7 +1276,7 @@ update transcriptions set
     deleted_at = case when $19::boolean then $20::timestamptz else deleted_at end,
     updated_at = now()
 where tenant_id = $21 and id = $22
-returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
+returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at
 `
 
 type UpdateTenantTranscriptionParams struct {
@@ -1342,6 +1355,7 @@ func (q *Queries) UpdateTenantTranscription(ctx context.Context, arg UpdateTenan
 		&i.DeletedAt,
 		&i.UpdatedAt,
 		&i.CreatedAt,
+		&i.FailureCode,
 		&i.SourceExpiresAt,
 	)
 	return i, err

@@ -42,6 +42,9 @@ type Config struct {
 	Service              string
 	SlowRequestThreshold time.Duration
 	Version              string
+
+	// OTLPHeaders, when set for a signal, replace that signal's OTEL_EXPORTER_OTLP_*_HEADERS.
+	OTLPHeaders OTLPHeaders
 }
 
 type Diagnostics struct {
@@ -67,7 +70,7 @@ func New(config Config, output io.Writer) Diagnostics {
 	if strings.TrimSpace(config.OTLPEndpoint) != "" {
 		handler = fanoutHandler{handlers: []slog.Handler{
 			handler,
-			otelslog.NewHandler("github.com/q9labs/chalk/apps/api", otelslog.WithVersion(valueOrDefault(config.Version, "dev"))),
+			plainValuesHandler{next: otelslog.NewHandler("github.com/q9labs/chalk/apps/api", otelslog.WithVersion(valueOrDefault(config.Version, "dev")))},
 		}}
 	}
 	handler = logLevelHandler{next: handler, level: logLevel}

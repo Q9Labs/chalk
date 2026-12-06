@@ -193,6 +193,10 @@ type Querier interface {
 	// A capture that ended without media is settled too: a retry whose answer was lost gets the same terminal job.
 	GetCompletedCaptureRecordingJob(ctx context.Context, arg GetCompletedCaptureRecordingJobParams) (RecordingJob, error)
 	GetEpisodeAttendance(ctx context.Context, arg GetEpisodeAttendanceParams) ([]GetEpisodeAttendanceRow, error)
+	GetEpisodeChatAttachment(ctx context.Context, arg GetEpisodeChatAttachmentParams) (GetEpisodeChatAttachmentRow, error)
+	// The Episode is qualified by Tenant and Space, so another Tenant's or Space's Episode reads as missing.
+	GetEpisodeChatEpisode(ctx context.Context, arg GetEpisodeChatEpisodeParams) (pgtype.Timestamptz, error)
+	GetEpisodeChatMessageSequence(ctx context.Context, arg GetEpisodeChatMessageSequenceParams) (int64, error)
 	GetEpisodeCreateRequest(ctx context.Context, arg GetEpisodeCreateRequestParams) (EpisodeCreateRequest, error)
 	GetFirstOpenRecordingCaptureCommand(ctx context.Context, arg GetFirstOpenRecordingCaptureCommandParams) (RecordingCaptureCommand, error)
 	GetLatestAcceptedTenantHandoverForEmail(ctx context.Context, email string) (TenantHandover, error)
@@ -333,6 +337,11 @@ type Querier interface {
 	// cleanup at current active seats, never at retained admitted-request history.
 	ListDueAdmissionRequests(ctx context.Context, pageSize int32) ([]ListDueAdmissionRequestsRow, error)
 	ListDueAutoSpaceLifecycles(ctx context.Context, arg ListDueAutoSpaceLifecyclesParams) ([]AutoSpaceLifecycle, error)
+	// Only a file attached to a message was shared in the chat; an upload never sent stays private to its sender.
+	ListEpisodeChatMessageAttachments(ctx context.Context, arg ListEpisodeChatMessageAttachmentsParams) ([]ListEpisodeChatMessageAttachmentsRow, error)
+	ListEpisodeChatMessageReactions(ctx context.Context, arg ListEpisodeChatMessageReactionsParams) ([]ListEpisodeChatMessageReactionsRow, error)
+	// identity_kind matches GetEpisodeAttendance, so a sender maps to the same person in both reads.
+	ListEpisodeChatMessages(ctx context.Context, arg ListEpisodeChatMessagesParams) ([]ListEpisodeChatMessagesRow, error)
 	// Each Recording of the Episode with its transcript, if any. A Recording's
 	// timeline starts when its capture became ready, falling back to the row's
 	// creation time for Recordings that predate presentation sources.

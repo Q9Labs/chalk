@@ -25,6 +25,14 @@ export type RequestTranscriptInput = {
   readonly languages?: Readonly<NonNullable<ServerSchemas["RequestTranscriptRequest"]["languages"]>>;
 };
 
+export type EpisodeChatMessageList = ServerSchemas["EpisodeChatMessageList"];
+export type EpisodeChatMessage = EpisodeChatMessageList["messages"][number];
+export type ChatAttachmentDownloadURL = ServerSchemas["ChatAttachmentDownloadURL"];
+export type ListEpisodeChatMessagesInput = PageInput;
+export type CreateChatAttachmentDownloadURLInput = {
+  readonly expiresInSeconds: ServerSchemas["CreateEpisodeChatAttachmentDownloadURLRequest"]["expires_in_seconds"];
+};
+
 export type ScheduledEpisode = ServerSchemas["ScheduledEpisode"];
 type ScheduledEpisodeRequest = ServerSchemas["PutScheduledEpisodeRequest"];
 type ExpectedParticipant = NonNullable<ScheduledEpisodeRequest["expected_participants"]>[number];
@@ -75,6 +83,10 @@ export type ListWebhookDeliveriesInput = PageInput & {
 };
 
 export type ServerResourceMethods = {
+  readonly chat: {
+    listMessages(spaceId: string, episodeId: string, input?: ListEpisodeChatMessagesInput): Promise<EpisodeChatMessageList>;
+    createAttachmentDownloadURL(spaceId: string, episodeId: string, attachmentId: string, input: CreateChatAttachmentDownloadURLInput): Promise<ChatAttachmentDownloadURL>;
+  };
   readonly scheduledEpisodes: {
     put(spaceId: string, scheduledEpisodeId: string, input: PutScheduledEpisodeInput): Promise<ScheduledEpisode>;
     get(spaceId: string, scheduledEpisodeId: string): Promise<ScheduledEpisode>;

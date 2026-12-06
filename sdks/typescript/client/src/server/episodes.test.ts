@@ -47,3 +47,22 @@ describe("Episodes", () => {
     await expectRequest("POST", `${episodePath}/deadline`, { deadline_at: deadlineAt }, { "Idempotency-Key": idempotency.idempotencyKey });
   });
 });
+
+describe("Episode chat", () => {
+  it("lists an Episode's chat messages with pagination", async () => {
+    const { client, expectRequest } = exampleServer(200, { episode_id: "episode-1", messages: [], pagination: { page_size: 5, next_cursor: null, has_more: false } });
+    expect((await client.chat.listMessages("space/1", "episode-1", { cursor: "cursor+1", pageSize: 5 })).pagination.has_more).toBe(false);
+    await expectRequest("GET", `${episodePath}/chat/messages?cursor=cursor%2B1&page_size=5`);
+  });
+
+  it("creates a download URL for a shared file", async () => {
+    const { client, expectRequest } = exampleServer(200, { method: "GET", url: "https://download.test/file", signed_at: "2030-01-01T10:00:00Z", expires_at: "2030-01-01T10:01:00Z", signed_headers: {} });
+    expect((await client.chat.createAttachmentDownloadURL("space/1", "episode-1", "attachment/1", { expiresInSeconds: 60 })).url).toBe("https://download.test/file");
+    await expectRequest("POST", `${episodePath}/chat/attachments/attachment%2F1/download-url`, { expires_in_seconds: 60 });
+  });
+
+  it("reports an expired file with its stable code", async () => {
+    const { client } = exampleServer(410, { error: { code: "chat.attachment_expired" } });
+    await expect(client.chat.createAttachmentDownloadURL("space/1", "episode-1", "attachment-1", { expiresInSeconds: 60 })).rejects.toMatchObject({ name: "ChalkAPIError", status: 410, code: "chat.attachment_expired", retryable: false });
+  });
+});

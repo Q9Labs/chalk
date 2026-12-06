@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.4.0
+
+- The package declares Apache-2.0 and ships the Chalk NOTICE file. There are no API changes (#1808).
+
 ## 6.1.0
 
 - Publish an iPhone camera as one stream because RTKWebRTC's iOS encoder factory cannot encode camera simulcast, so remote participants receive the video instead of a permanent avatar.

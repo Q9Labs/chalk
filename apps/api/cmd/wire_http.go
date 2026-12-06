@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/db/migrations"
@@ -12,6 +13,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/httpapi"
 	"github.com/q9labs/chalk/apps/api/internal/mcpauth"
+	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/problemreports"
 	"github.com/q9labs/chalk/apps/api/internal/scheduledepisodes"
 )
@@ -36,7 +38,11 @@ func (w *apiWiring) wireRouters(reportAdapter *discordreports.Adapter) (*http.Se
 	w.options.ProblemReports = problemreports.NewService(postgres.NewProblemReportRepository(w.pool), reportSender)
 	w.options.ScheduledEpisodes = scheduledepisodes.NewService(postgres.NewScheduledEpisodeRepository(w.pool))
 	w.options.RecorderFleetEnvironment = w.cfg.Observability.Environment
+	// Recorder workers export to the API's endpoint with their own grant, never the API's tokens. A node of
+	// the on-demand fleet holds no ingest token, so it asks the control plane over its mTLS identity for it.
+	w.options.RecorderWorkerTelemetry = observability.NewWorkerExport(w.cfg.Observability.OTLPEndpoint, os.Getenv)
 	w.options.EpisodeTalkTime = newEpisodeTalkTime(w.cfg.Capabilities.Transcription, w.episodeService, postgres.NewEpisodeTalkTimeRepository(w.queries), w.recordingStorage)
+	w.options.EpisodeChat = newEpisodeChat(postgres.NewEpisodeChatRepository(w.pool), w.recordingStorage)
 
 	applyCapabilityProfile(&w.options, w.cfg.Capabilities)
 	w.options.Capabilities.ScreenAnnotation = postgres.ScreenAnnotationSettings{
@@ -93,6 +99,7 @@ func applyCapabilityProfile(options *httpapi.Options, capabilities config.Capabi
 		options.RecorderFleetVerifier = nil
 		options.RecorderFleetEnvironment = ""
 		options.RecorderWorkerVerifier = nil
+		options.RecorderWorkerTelemetry = observability.WorkerExport{}
 	}
 	if !capabilities.Presenting {
 		options.Presenting = nil

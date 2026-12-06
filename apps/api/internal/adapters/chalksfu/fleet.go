@@ -325,7 +325,7 @@ func (f *Fleet) record(ctx context.Context, node string, ready protocol.ReadyRes
 	f.loads[node] = load
 	f.seen[node] = sighting{at: now, incarnation: load.incarnation, revision: boundedRevision(ready.Revision)}
 	if !wasReady && f.readyFor(node, load, now) {
-		f.logTransition(ctx, slog.LevelInfo, "chalk sfu node is ready for placement", node, "incarnation", load.incarnation, "revision", f.seen[node].revision)
+		f.logTransition(ctx, readyLogLevel(ready.LogsExport), "chalk sfu node is ready for placement", node, "incarnation", load.incarnation, "revision", f.seen[node].revision, "logs_export", logsExportOf(ready.LogsExport))
 	}
 }
 
