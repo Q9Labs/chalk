@@ -32,7 +32,12 @@ const card: AgentCard = {
 const view: AgentCardView = { card, agentName: "Notes agent", onlyYou: false, answer: null, canAnswer: true };
 
 it("builds an answer, sends it for the card's revision and shows a failed send without losing it", async () => {
-  const respond = vi.fn().mockResolvedValueOnce({ kind: "delivery_unknown" }).mockResolvedValueOnce({ kind: "accepted" });
+  const sent: unknown[] = [];
+  const outcomes = [{ kind: "delivery_unknown" } as const, { kind: "accepted" } as const];
+  const respond = async (input: unknown) => {
+    sent.push(input);
+    return outcomes[sent.length - 1] ?? { kind: "accepted" as const };
+  };
   const ui = new AgentCardsUi({ respond, sendPrivate: vi.fn() });
   const choices = card.blocks[0];
   if (choices?.type !== "choices") throw new Error("expected the choices block");
@@ -40,7 +45,7 @@ it("builds an answer, sends it for the card's revision and shows a failed send w
   ui.choose(view, choices, "b");
   ui.choose(view, choices, "a");
   await ui.submit(view, "submit");
-  expect(respond).toHaveBeenCalledWith({ cardId: "lunch", revision: 1, actionId: "submit", values: { answer: ["b"] } });
+  expect(sent).toEqual([{ cardId: "lunch", revision: 1, actionId: "submit", values: { answer: ["b"] } }]);
   expect(ui.draft(view)).toEqual({ values: { answer: ["b"] }, sending: false, failed: true });
   await ui.submit(view, "submit");
   expect(ui.draft(view).failed).toBe(false);
@@ -48,7 +53,12 @@ it("builds an answer, sends it for the card's revision and shows a failed send w
 });
 
 it("dismisses one revision, keeps a reply draft until it sends and counts a timer down", async () => {
-  const sendPrivate = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ kind: "accepted" });
+  const replies: unknown[] = [];
+  const sendPrivate = async (input: unknown) => {
+    replies.push(input);
+    if (replies.length === 1) throw new Error("offline");
+    return { kind: "accepted" as const, message: { messageId: "m1", clientMessageId: "c1", fromParticipantId: "me", toParticipantId: "agent", displayName: "Me", text: "thanks", createdAt: "2026-12-06T10:00:02.000Z" } };
+  };
   const ui = new AgentCardsUi({ respond: vi.fn(), sendPrivate });
   ui.dismiss(view);
   expect(ui.visible([view, { ...view, card: { ...card, revision: 2 } }])).toHaveLength(1);
@@ -57,7 +67,7 @@ it("dismisses one revision, keeps a reply draft until it sends and counts a time
   await ui.sendReply("agent");
   expect(ui.reply("agent")).toEqual({ text: "  thanks ", failed: true });
   await ui.sendReply("agent");
-  expect(sendPrivate).toHaveBeenLastCalledWith({ toParticipantId: "agent", text: "thanks" });
+  expect(replies.at(-1)).toEqual({ toParticipantId: "agent", text: "thanks" });
   expect(ui.reply("agent")).toEqual({ text: "", failed: false });
 
   vi.useFakeTimers({ now: Date.parse("2026-12-06T10:00:00.000Z") });

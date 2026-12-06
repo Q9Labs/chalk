@@ -1,7 +1,6 @@
-import type { Schema } from "effect";
-import type { AgentErrorCodeSchema } from "../generated/sync";
+import type { AgentErrorCode } from "../generated/sync-agents";
 
-export type AgentErrorCode = Schema.Schema.Type<typeof AgentErrorCodeSchema>;
+export type { AgentErrorCode };
 
 export type AgentCardAction = { readonly id: string; readonly label: string; readonly style: "primary" | "secondary" | "danger" };
 export type AgentCardChoiceOption = { readonly id: string; readonly label: string };

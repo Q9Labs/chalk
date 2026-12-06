@@ -309,399 +309,6 @@ export const SyncProtocolMetadata = {
     },
     errorCodes: ["capability_denied", "invalid_payload", "rate_limited", "overloaded", "episode_ended", "participant_stale", "client_message_id_conflict", "attachment_not_found", "attachment_not_ready", "attachment_already_claimed", "attachment_quota_exceeded", "dependency_unavailable"],
   },
-  agents: {
-    extension: "agents",
-    query: "agents=1",
-    welcomeFlag: "agents",
-    snapshotAfterWelcome: "agents_snapshot",
-    wireCase: "snake_case",
-    sdkCase: "camelCase",
-    id: {
-      pattern: "^[A-Za-z0-9_-]{1,64}$",
-      minScalars: 1,
-      maxScalars: 64,
-    },
-    encodedCardBytes: 12288,
-    limits: {
-      cardsPerEpisode: 64,
-      revisionsPerCard: 50,
-      responsesPerCard: 500,
-      sendsPerAgentPerWindow: 10,
-      responsesPerParticipantPerWindow: 10,
-      rateWindowMs: 10000,
-      audienceMaxParticipants: 50,
-      blocksPerCard: {
-        min: 1,
-        max: 24,
-      },
-      actionsPerCard: {
-        min: 0,
-        max: 3,
-      },
-      privateMessagesPerSnapshot: 200,
-      privateMessagesPerEpisode: 5000,
-      privateSendsPerParticipantPerWindow: 20,
-    },
-    card: {
-      exactFields: ["card_id", "revision", "state", "audience", "responders", "blocks", "actions", "sender_participant_id", "created_at", "updated_at"],
-      optionalFields: ["title"],
-      agentFields: ["card_id", "revision", "state", "audience", "responders", "blocks", "actions"],
-      syncFields: ["sender_participant_id", "created_at", "updated_at"],
-      fields: {
-        card_id: "id",
-        revision: {
-          kind: "integer",
-          minimum: 1,
-        },
-        state: ["open", "closed"],
-        audience: {
-          kind: "array",
-          nullable: true,
-          of: "participant_id",
-          minItems: 1,
-          maxItems: 50,
-          unique: true,
-        },
-        responders: {
-          kind: "array",
-          nullable: true,
-          of: "participant_id",
-          minItems: 0,
-          maxItems: 50,
-          unique: true,
-          subsetOf: "audience",
-        },
-        title: {
-          kind: "string",
-          optional: true,
-          minScalars: 1,
-          maxScalars: 120,
-        },
-        blocks: {
-          kind: "array",
-          of: "agent_card_block",
-          minItems: 1,
-          maxItems: 24,
-        },
-        actions: {
-          kind: "array",
-          of: "agent_card_action",
-          minItems: 0,
-          maxItems: 3,
-          requiredWhen: "any_input_block",
-        },
-        sender_participant_id: "participant_id",
-        created_at: "iso8601Utc",
-        updated_at: "iso8601Utc",
-      },
-      action: {
-        exactFields: ["id", "label", "style"],
-        fields: {
-          id: "id",
-          label: {
-            kind: "string",
-            minScalars: 1,
-            maxScalars: 40,
-          },
-          style: ["primary", "secondary", "danger"],
-        },
-      },
-      blocks: {
-        discriminator: "type",
-        text: {
-          exactFields: ["type", "text", "tone"],
-          requiredFields: ["type", "text"],
-          fields: {
-            text: {
-              kind: "string",
-              minScalars: 1,
-              maxScalars: 2000,
-            },
-            tone: {
-              optional: true,
-              enum: ["default", "muted", "heading"],
-            },
-          },
-        },
-        list: {
-          exactFields: ["type", "style", "items"],
-          requiredFields: ["type", "style", "items"],
-          fields: {
-            style: ["bullet", "number"],
-            items: {
-              kind: "array",
-              of: {
-                kind: "string",
-                minScalars: 1,
-                maxScalars: 500,
-              },
-              minItems: 1,
-              maxItems: 20,
-            },
-          },
-        },
-        code: {
-          exactFields: ["type", "code", "language"],
-          requiredFields: ["type", "code"],
-          fields: {
-            code: {
-              kind: "string",
-              minScalars: 1,
-              maxScalars: 8000,
-            },
-            language: {
-              kind: "string",
-              optional: true,
-              minScalars: 1,
-              maxScalars: 32,
-            },
-          },
-        },
-        timer: {
-          exactFields: ["type", "ends_at", "label"],
-          requiredFields: ["type", "ends_at"],
-          fields: {
-            ends_at: "iso8601Utc",
-            label: {
-              kind: "string",
-              optional: true,
-              minScalars: 1,
-              maxScalars: 80,
-            },
-          },
-        },
-        image: {
-          exactFields: ["type", "attachment_id", "alt"],
-          requiredFields: ["type", "attachment_id", "alt"],
-          accepted: false,
-          rejection: "invalid_payload until attachment access is extended beyond chat-message claims",
-          fields: {
-            attachment_id: "uuid",
-            alt: {
-              kind: "string",
-              minScalars: 1,
-              maxScalars: 300,
-            },
-          },
-        },
-        choices: {
-          input: true,
-          exactFields: ["type", "id", "label", "options", "multiple", "required"],
-          requiredFields: ["type", "id", "options", "multiple", "required"],
-          fields: {
-            id: "id",
-            label: {
-              kind: "string",
-              optional: true,
-              minScalars: 1,
-              maxScalars: 200,
-            },
-            options: {
-              kind: "array",
-              minItems: 2,
-              maxItems: 12,
-              of: {
-                exactFields: ["id", "label"],
-                fields: {
-                  id: "id",
-                  label: {
-                    kind: "string",
-                    minScalars: 1,
-                    maxScalars: 80,
-                  },
-                },
-              },
-            },
-            multiple: {
-              kind: "boolean",
-            },
-            required: {
-              kind: "boolean",
-            },
-          },
-        },
-        short_text: {
-          input: true,
-          exactFields: ["type", "id", "label", "placeholder", "max_length", "required"],
-          requiredFields: ["type", "id", "label", "max_length", "required"],
-          fields: {
-            id: "id",
-            label: {
-              kind: "string",
-              minScalars: 1,
-              maxScalars: 200,
-            },
-            placeholder: {
-              kind: "string",
-              optional: true,
-              minScalars: 1,
-              maxScalars: 120,
-            },
-            max_length: {
-              kind: "integer",
-              minimum: 1,
-              maximum: 500,
-            },
-            required: {
-              kind: "boolean",
-            },
-          },
-        },
-        rating: {
-          input: true,
-          exactFields: ["type", "id", "label", "scale", "low_label", "high_label", "required"],
-          requiredFields: ["type", "id", "label", "scale", "required"],
-          fields: {
-            id: "id",
-            label: {
-              kind: "string",
-              minScalars: 1,
-              maxScalars: 200,
-            },
-            scale: {
-              kind: "integer",
-              minimum: 3,
-              maximum: 10,
-            },
-            low_label: {
-              kind: "string",
-              optional: true,
-              minScalars: 1,
-              maxScalars: 40,
-            },
-            high_label: {
-              kind: "string",
-              optional: true,
-              minScalars: 1,
-              maxScalars: 40,
-            },
-            required: {
-              kind: "boolean",
-            },
-          },
-        },
-      },
-      idUniqueness: "block ids and action ids are unique within one card",
-    },
-    response: {
-      exactFields: ["card_id", "revision", "responder_participant_id", "action_id", "values", "created_at"],
-      fields: {
-        card_id: "id",
-        revision: {
-          kind: "integer",
-          minimum: 1,
-        },
-        responder_participant_id: "participant_id",
-        action_id: "id",
-        values: {
-          kind: "object",
-          additionalProperties: true,
-          value: "string | string[] | number",
-        },
-        created_at: "iso8601Utc",
-      },
-      visibility: ["card_sender", "responder"],
-      oncePer: ["card_id", "revision", "responder_participant_id"],
-    },
-    clientFrames: {
-      sendCard: {
-        type: "agent_card_send",
-        exactFields: ["type", "request_id", "card"],
-      },
-      respondCard: {
-        type: "agent_card_respond",
-        exactFields: ["type", "request_id", "card_id", "revision", "action_id", "values"],
-      },
-      privateSend: {
-        type: "agent_private_send",
-        exactFields: ["type", "request_id", "client_message_id", "to_participant_id", "text"],
-      },
-    },
-    serverFrames: {
-      snapshot: {
-        type: "agents_snapshot",
-        exactFields: ["type", "cards", "responses", "private_messages"],
-      },
-      card: {
-        type: "agent_card",
-        exactFields: ["type", "card"],
-      },
-      revoked: {
-        type: "agent_card_revoked",
-        exactFields: ["type", "card_id"],
-      },
-      response: {
-        type: "agent_card_response",
-        exactFields: ["type", "response"],
-      },
-      sendResult: {
-        type: "agent_card_send_result",
-        acceptedFields: ["type", "request_id", "outcome", "card_id", "revision"],
-        rejectedFields: ["type", "request_id", "outcome", "card_id", "revision", "error_code"],
-        outcomes: ["accepted", "rejected"],
-      },
-      respondResult: {
-        type: "agent_card_respond_result",
-        acceptedFields: ["type", "request_id", "outcome"],
-        rejectedFields: ["type", "request_id", "outcome", "error_code"],
-        outcomes: ["accepted", "rejected"],
-      },
-      privateMessage: {
-        type: "agent_private_message",
-        exactFields: ["type", "message"],
-      },
-      privateSendResult: {
-        type: "agent_private_send_result",
-        acceptedFields: ["type", "request_id", "outcome", "message"],
-        rejectedFields: ["type", "request_id", "outcome", "error_code"],
-        outcomes: ["accepted", "rejected"],
-      },
-    },
-    errorCodes: [
-      "capability_denied",
-      "invalid_payload",
-      "card_revision_conflict",
-      "card_not_found",
-      "card_closed",
-      "card_stale",
-      "already_responded",
-      "audience_unknown_participant",
-      "card_limit_exceeded",
-      "limit_exceeded",
-      "rate_limited",
-      "episode_ended",
-      "dependency_unavailable",
-      "recipient_not_found",
-    ],
-    authorization: {
-      send: "participant identity_kind agent with sendChat",
-      visibility: "sender plus audience; null audience means everyone in the Episode",
-      respond: "responders, or the whole audience when responders is null",
-      privateSend: "sender has sendChat; exactly one party has identity_kind agent; both parties are distinct participants of the same Episode",
-    },
-    privateMessage: {
-      exactFields: ["message_id", "client_message_id", "from_participant_id", "to_participant_id", "display_name", "text", "created_at"],
-      fields: {
-        message_id: "uuid",
-        client_message_id: "uuid",
-        from_participant_id: "participant_id",
-        to_participant_id: "participant_id",
-        display_name: {
-          kind: "string",
-          minScalars: 1,
-        },
-        text: "chat_text",
-        created_at: "iso8601Utc",
-      },
-    },
-    retention: "deleted with the Episode history seven days after the end",
-    folding: {
-      cards: ["card_id"],
-      responses: ["card_id", "revision", "responder_participant_id"],
-      idempotent: true,
-    },
-    pinnedCardRule: "the open visible card with the latest updated_at where the viewer is an allowed responder; otherwise the latest open visible card",
-  },
   continuity: {
     cursor: {
       field: "streams.control.cursor",
@@ -781,7 +388,7 @@ function boundedUtf8String(maxBytes: number, minBytes = 0) {
 function boundedFrame(maxBytes: number) {
   return Schema.makeFilter((frame) => (encodedSyncFrameBytes(frame) <= maxBytes ? undefined : { path: [], issue: "must fit the encoded byte limit" }));
 }
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function exactObject(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
@@ -806,7 +413,7 @@ const syncTracestatePattern = new RegExp("^[a-z][a-z0-9_*\\-/]{0,255}=[\\x21-\\x
 function boundedCorrelationString(value: unknown, minBytes: number, maxBytes: number): value is string {
   return typeof value === "string" && textEncoder.encode(value).byteLength >= minBytes && textEncoder.encode(value).byteLength <= maxBytes;
 }
-function validSyncCorrelation(value: unknown): value is Record<string, unknown> {
+export function validSyncCorrelation(value: unknown): value is Record<string, unknown> {
   if (!isObject(value)) return false;
   const journeyId = value.journey_id;
   const traceparent = value.traceparent;
@@ -817,7 +424,7 @@ function validSyncCorrelation(value: unknown): value is Record<string, unknown> 
     (tracestate === undefined || (boundedCorrelationString(tracestate, 1, 512) && syncTracestatePattern.test(tracestate)))
   );
 }
-function exactObjectWithCorrelation(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+export function exactObjectWithCorrelation(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   return validSyncCorrelation(value) && isObject(value) && Object.keys(value).length >= keys.length && keys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => keys.includes(key) || (syncCorrelationKeys as readonly string[]).includes(key));
 }
 function serverExactKeys(keys: readonly string[]) {
@@ -960,12 +567,6 @@ function strictClientFrame(value: unknown): boolean {
       return exactObject(value, ["type", "quality"]);
     case "app_state_set":
       return exactObject(value, ["type", "state", "windowed"]);
-    case "agent_card_send":
-      return exactObject(value, ["type", "request_id", "card"]);
-    case "agent_card_respond":
-      return exactObject(value, ["type", "request_id", "card_id", "revision", "action_id", "values"]);
-    case "agent_private_send":
-      return exactObject(value, ["type", "request_id", "client_message_id", "to_participant_id", "text"]);
     case "entered":
       return exactObject(value, ["type"]);
     case "ping":
@@ -1120,29 +721,7 @@ function serverFrameWithinLimit(value: unknown): boolean {
   const budget = completeSyncCorrelation(value) ? limit : limit - SyncProtocolLimits.correlationReservedBytes;
   return encodedSyncFrameBytes(value) <= budget;
 }
-const agentsServerFrameTypes = new Set(["agents_snapshot", "agent_card", "agent_card_revoked", "agent_card_response", "agent_card_send_result", "agent_card_respond_result", "agent_private_message", "agent_private_send_result"]);
-function strictAgentsServerFrame(value: Record<string, unknown>): boolean {
-  switch (value.type) {
-    case "agents_snapshot":
-      return exactObjectWithCorrelation(value, ["type", "cards", "responses", "private_messages"]);
-    case "agent_card":
-      return exactObjectWithCorrelation(value, ["type", "card"]);
-    case "agent_card_revoked":
-      return exactObjectWithCorrelation(value, ["type", "card_id"]);
-    case "agent_card_response":
-      return exactObjectWithCorrelation(value, ["type", "response"]);
-    case "agent_card_send_result":
-      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision", "error_code"]);
-    case "agent_card_respond_result":
-      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
-    case "agent_private_message":
-      return exactObjectWithCorrelation(value, ["type", "message"]);
-    case "agent_private_send_result":
-      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "message"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
-    default:
-      return false;
-  }
-}
+export const SyncAgentsServerFrameTypes: ReadonlySet<string> = new Set(["agents_snapshot", "agent_card", "agent_card_revoked", "agent_card_response", "agent_card_send_result", "agent_card_respond_result", "agent_private_message", "agent_private_send_result"]);
 function strictAckFrame(value: Record<string, unknown>): boolean {
   return value.outcome === "committed"
     ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "event_id", "revision", "state_digest"])
@@ -1154,7 +733,6 @@ function strictAckFrame(value: Record<string, unknown>): boolean {
 }
 function strictServerFrame(value: unknown): boolean {
   if (!isObject(value) || !validSyncCorrelation(value)) return false;
-  if (typeof value.type === "string" && agentsServerFrameTypes.has(value.type)) return strictAgentsServerFrame(value);
   switch (value.type) {
     case "welcome":
       return strictWelcome(value);
@@ -2089,70 +1667,6 @@ export const EnteredFrameSchema = Schema.Struct({ type: Schema.Literal("entered"
 export const EnteredAckFrameSchema = Schema.Struct({ type: Schema.Literal("entered_ack"), ...ServerCorrelationFields });
 export const ConnectionQualitySetFrameSchema = Schema.Struct({ type: Schema.Literal("connection_quality_set"), quality: Schema.Union([Schema.Literal("good"), Schema.Literal("weak"), Schema.Literal("poor")]) });
 export const AppStateSetFrameSchema = Schema.Struct({ type: Schema.Literal("app_state_set"), state: Schema.Union([Schema.Literal("active"), Schema.Literal("inactive"), Schema.Literal("background")]), windowed: Schema.Boolean });
-export const AgentIdSchema = Schema.String.check(Schema.isPattern(new RegExp("^[A-Za-z0-9_-]{1,64}$", "u")));
-export const AgentErrorCodeSchema = Schema.Literals([
-  "capability_denied",
-  "invalid_payload",
-  "card_revision_conflict",
-  "card_not_found",
-  "card_closed",
-  "card_stale",
-  "already_responded",
-  "audience_unknown_participant",
-  "card_limit_exceeded",
-  "limit_exceeded",
-  "rate_limited",
-  "episode_ended",
-  "dependency_unavailable",
-  "recipient_not_found",
-]);
-export const AgentCardActionSchema = Schema.Struct({ id: AgentIdSchema, label: Schema.String, style: Schema.Literals(["primary", "secondary", "danger"]) });
-export const AgentCardChoiceOptionSchema = Schema.Struct({ id: AgentIdSchema, label: Schema.String });
-export const AgentCardTextBlockSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String, tone: Schema.optionalKey(Schema.Literals(["default", "muted", "heading"])) });
-export const AgentCardListBlockSchema = Schema.Struct({ type: Schema.Literal("list"), style: Schema.Literals(["bullet", "number"]), items: Schema.Array(Schema.String) });
-export const AgentCardCodeBlockSchema = Schema.Struct({ type: Schema.Literal("code"), code: Schema.String, language: Schema.optionalKey(Schema.String) });
-export const AgentCardTimerBlockSchema = Schema.Struct({ type: Schema.Literal("timer"), ends_at: Schema.String, label: Schema.optionalKey(Schema.String) });
-export const AgentCardImageBlockSchema = Schema.Struct({ type: Schema.Literal("image"), attachment_id: UuidSchema, alt: Schema.String });
-export const AgentCardChoicesBlockSchema = Schema.Struct({ type: Schema.Literal("choices"), id: AgentIdSchema, label: Schema.optionalKey(Schema.String), options: Schema.Array(AgentCardChoiceOptionSchema), multiple: Schema.Boolean, required: Schema.Boolean });
-export const AgentCardShortTextBlockSchema = Schema.Struct({ type: Schema.Literal("short_text"), id: AgentIdSchema, label: Schema.String, placeholder: Schema.optionalKey(Schema.String), max_length: PositiveIntegerSchema, required: Schema.Boolean });
-export const AgentCardRatingBlockSchema = Schema.Struct({ type: Schema.Literal("rating"), id: AgentIdSchema, label: Schema.String, scale: PositiveIntegerSchema, low_label: Schema.optionalKey(Schema.String), high_label: Schema.optionalKey(Schema.String), required: Schema.Boolean });
-export const AgentCardBlockSchema = Schema.Union([AgentCardTextBlockSchema, AgentCardListBlockSchema, AgentCardCodeBlockSchema, AgentCardTimerBlockSchema, AgentCardImageBlockSchema, AgentCardChoicesBlockSchema, AgentCardShortTextBlockSchema, AgentCardRatingBlockSchema]);
-const AgentCardInputFields = {
-  card_id: AgentIdSchema,
-  revision: PositiveIntegerSchema,
-  state: Schema.Literals(["open", "closed"]),
-  audience: Schema.NullOr(Schema.Array(UuidSchema)),
-  responders: Schema.NullOr(Schema.Array(UuidSchema)),
-  title: Schema.optionalKey(Schema.String),
-  blocks: Schema.Array(AgentCardBlockSchema),
-  actions: Schema.Array(AgentCardActionSchema),
-};
-/** What an Agent sends: the card without the fields Sync stamps. */
-export const AgentCardInputSchema = Schema.Struct(AgentCardInputFields);
-export const AgentCardSchema = Schema.Struct({ ...AgentCardInputFields, sender_participant_id: UuidSchema, created_at: Schema.String, updated_at: Schema.String });
-export const AgentCardResponseValueSchema = Schema.Union([Schema.String, Schema.Array(Schema.String), Schema.Number]);
-export const AgentCardResponseSchema = Schema.Struct({ card_id: AgentIdSchema, revision: PositiveIntegerSchema, responder_participant_id: UuidSchema, action_id: AgentIdSchema, values: Schema.Record(AgentIdSchema, AgentCardResponseValueSchema), created_at: Schema.String });
-export const AgentCardSendFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_send"), request_id: RequestIdSchema, card: AgentCardInputSchema });
-export const AgentCardRespondFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_respond"), request_id: RequestIdSchema, card_id: AgentIdSchema, revision: PositiveIntegerSchema, action_id: AgentIdSchema, values: Schema.Record(AgentIdSchema, AgentCardResponseValueSchema) });
-export const AgentPrivateMessageSchema = Schema.Struct({ message_id: UuidSchema, client_message_id: UuidSchema, from_participant_id: UuidSchema, to_participant_id: UuidSchema, display_name: Schema.String, text: Schema.String, created_at: Schema.String });
-export const AgentPrivateSendFrameSchema = Schema.Struct({ type: Schema.Literal("agent_private_send"), request_id: RequestIdSchema, client_message_id: UuidSchema, to_participant_id: UuidSchema, text: Schema.String });
-export const AgentPrivateMessageFrameSchema = Schema.Struct({ type: Schema.Literal("agent_private_message"), message: AgentPrivateMessageSchema, ...ServerCorrelationFields });
-export const AgentPrivateSendResultFrameSchema = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("agent_private_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), message: AgentPrivateMessageSchema, ...ServerCorrelationFields }),
-  Schema.Struct({ type: Schema.Literal("agent_private_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("rejected"), error_code: AgentErrorCodeSchema, ...ServerCorrelationFields }),
-]);
-export const AgentCardsSnapshotFrameSchema = Schema.Struct({ type: Schema.Literal("agents_snapshot"), cards: Schema.Array(AgentCardSchema), responses: Schema.Array(AgentCardResponseSchema), private_messages: Schema.Array(AgentPrivateMessageSchema), ...ServerCorrelationFields });
-export const AgentCardFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card"), card: AgentCardSchema, ...ServerCorrelationFields });
-export const AgentCardResponseFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_response"), response: AgentCardResponseSchema, ...ServerCorrelationFields });
-export const AgentCardRevokedFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_revoked"), card_id: AgentIdSchema, ...ServerCorrelationFields });
-export const AgentCardSendResultFrameSchema = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("agent_card_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), card_id: AgentIdSchema, revision: PositiveIntegerSchema, ...ServerCorrelationFields }),
-  Schema.Struct({ type: Schema.Literal("agent_card_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("rejected"), card_id: Schema.NullOr(AgentIdSchema), revision: Schema.NullOr(PositiveIntegerSchema), error_code: AgentErrorCodeSchema, ...ServerCorrelationFields }),
-]);
-export const AgentCardRespondResultFrameSchema = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("agent_card_respond_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), ...ServerCorrelationFields }),
-  Schema.Struct({ type: Schema.Literal("agent_card_respond_result"), request_id: RequestIdSchema, outcome: Schema.Literal("rejected"), error_code: AgentErrorCodeSchema, ...ServerCorrelationFields }),
-]);
 export const PingFrameSchema = Schema.Struct({ type: Schema.Literal("ping") });
 export const PongFrameSchema = Schema.Struct({ type: Schema.Literal("pong"), ...ServerCorrelationFields });
 
@@ -2195,9 +1709,6 @@ export const SyncV1ClientFrameSchema = Schema.Unknown.check(Schema.makeFilter((f
         EnteredFrameSchema,
         ConnectionQualitySetFrameSchema,
         AppStateSetFrameSchema,
-        AgentCardSendFrameSchema,
-        AgentCardRespondFrameSchema,
-        AgentPrivateSendFrameSchema,
         PingFrameSchema,
       ]),
     ),
@@ -2230,14 +1741,6 @@ export const SyncV1ServerFrameSchema = Schema.Unknown.check(Schema.makeFilter((f
         ChatReadResultFrameSchema,
         ChatReactionsFrameSchema,
         ChatReactionResultFrameSchema,
-        AgentCardsSnapshotFrameSchema,
-        AgentCardFrameSchema,
-        AgentCardResponseFrameSchema,
-        AgentCardRevokedFrameSchema,
-        AgentCardSendResultFrameSchema,
-        AgentCardRespondResultFrameSchema,
-        AgentPrivateMessageFrameSchema,
-        AgentPrivateSendResultFrameSchema,
         RetryableErrorFrameSchema,
         ErrorFrameSchema,
         EnteredAckFrameSchema,

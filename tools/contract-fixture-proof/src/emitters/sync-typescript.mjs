@@ -5,17 +5,19 @@ import path from "node:path";
 import { execCommand } from "../../../../scripts/lib/platform.mjs";
 import { codegenPath, loadSyncContract, pascalCase, stableJson } from "./sync-contract.mjs";
 import { renderStruct, schemaForField, snakeCase, withCorrelationFields } from "./sync-typescript-schema.mjs";
-import { agentsClientDecoderLines, agentsSchemaLines, agentsServerDecoderLines } from "./sync-typescript-agents.mjs";
+import { renderAgentsTypeScript } from "./sync-typescript-agents.mjs";
 import { renderWelcomeSchemas, welcomeFlagsFor } from "./sync-welcome.mjs";
 
 const execute = execCommand;
 const outputPath = codegenPath("CODEGEN_SYNC_TYPESCRIPT_OUTPUT_PATH", "sdks/typescript/client/src/generated/sync.ts");
+const agentsOutputPath = codegenPath("CODEGEN_SYNC_AGENTS_TYPESCRIPT_OUTPUT_PATH", "sdks/typescript/client/src/generated/sync-agents.ts");
 const contract = await loadSyncContract();
 const source = renderTypeScript(contract);
 
 await mkdir(path.dirname(outputPath), { recursive: true });
 await writeFile(outputPath, source);
-await execute("pnpm", ["exec", "oxfmt", "--write", outputPath]);
+await writeFile(agentsOutputPath, renderAgentsTypeScript(contract.agents, Object.keys(contract.correlation.optionalTopLevelFields), contract.limits.decodedInboundFrameBytes));
+await execute("pnpm", ["exec", "oxfmt", "--write", outputPath, agentsOutputPath]);
 
 /**
  * @param {Record<string, any>} contract
@@ -34,7 +36,6 @@ function renderTypeScript(contract) {
     externalIntents: contract.externalIntents,
     limits,
     collaboration: contract.collaboration,
-    agents: contract.agents,
     continuity: contract.continuity,
     idempotency: contract.idempotency,
     closeCodes: contract.closeCodes,
@@ -72,7 +73,7 @@ function renderTypeScript(contract) {
     "export function encodedSyncFrameBytes(frame: unknown): number { return textEncoder.encode(JSON.stringify(frame)).byteLength; }",
     "function boundedUtf8String(maxBytes: number, minBytes = 0) { return Schema.String.check(Schema.makeFilter((value) => { const bytes = textEncoder.encode(value).byteLength; return bytes >= minBytes && bytes <= maxBytes ? undefined : { path: [], issue: 'must fit the UTF-8 byte bounds' }; })); }",
     "function boundedFrame(maxBytes: number) { return Schema.makeFilter((frame) => encodedSyncFrameBytes(frame) <= maxBytes ? undefined : { path: [], issue: 'must fit the encoded byte limit' }); }",
-    "function isObject(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }",
+    "export function isObject(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }",
     "function exactObject(value: unknown, keys: readonly string[]): value is Record<string, unknown> { return isObject(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key)); }",
     "function exactObjectWithOptional(value: unknown, requiredKeys: readonly string[], optionalKeys: readonly string[]): value is Record<string, unknown> { return isObject(value) && requiredKeys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => requiredKeys.includes(key) || optionalKeys.includes(key)); }",
     `const syncCorrelationKeys = ${JSON.stringify(correlationKeys)} as const;`,
@@ -82,8 +83,8 @@ function renderTypeScript(contract) {
     `const syncTraceparentPattern = new RegExp(${JSON.stringify(correlationFields.traceparent.pattern)}, "u");`,
     `const syncTracestatePattern = new RegExp(${JSON.stringify(correlationFields.tracestate.pattern)}, "u");`,
     `function boundedCorrelationString(value: unknown, minBytes: number, maxBytes: number): value is string { return typeof value === 'string' && textEncoder.encode(value).byteLength >= minBytes && textEncoder.encode(value).byteLength <= maxBytes; }`,
-    "function validSyncCorrelation(value: unknown): value is Record<string, unknown> { if (!isObject(value)) return false; const journeyId = value.journey_id; const traceparent = value.traceparent; const tracestate = value.tracestate; return (journeyId === undefined || (boundedCorrelationString(journeyId, 36, 36) && syncJourneyIdPattern.test(journeyId) && !/^0{8}-0{4}-0{4}-0{4}-0{12}$/u.test(journeyId))) && (traceparent === undefined || (boundedCorrelationString(traceparent, 55, 55) && syncTraceparentPattern.test(traceparent) && !/^00-0{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u.test(traceparent) && !/^00-[0-9a-f]{32}-0{16}-[0-9a-f]{2}$/u.test(traceparent))) && (tracestate === undefined || (boundedCorrelationString(tracestate, 1, 512) && syncTracestatePattern.test(tracestate))); }",
-    "function exactObjectWithCorrelation(value: unknown, keys: readonly string[]): value is Record<string, unknown> { return validSyncCorrelation(value) && isObject(value) && Object.keys(value).length >= keys.length && keys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => keys.includes(key) || (syncCorrelationKeys as readonly string[]).includes(key)); }",
+    "export function validSyncCorrelation(value: unknown): value is Record<string, unknown> { if (!isObject(value)) return false; const journeyId = value.journey_id; const traceparent = value.traceparent; const tracestate = value.tracestate; return (journeyId === undefined || (boundedCorrelationString(journeyId, 36, 36) && syncJourneyIdPattern.test(journeyId) && !/^0{8}-0{4}-0{4}-0{4}-0{12}$/u.test(journeyId))) && (traceparent === undefined || (boundedCorrelationString(traceparent, 55, 55) && syncTraceparentPattern.test(traceparent) && !/^00-0{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u.test(traceparent) && !/^00-[0-9a-f]{32}-0{16}-[0-9a-f]{2}$/u.test(traceparent))) && (tracestate === undefined || (boundedCorrelationString(tracestate, 1, 512) && syncTracestatePattern.test(tracestate))); }",
+    "export function exactObjectWithCorrelation(value: unknown, keys: readonly string[]): value is Record<string, unknown> { return validSyncCorrelation(value) && isObject(value) && Object.keys(value).length >= keys.length && keys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => keys.includes(key) || (syncCorrelationKeys as readonly string[]).includes(key)); }",
     "function serverExactKeys(keys: readonly string[]) { return Schema.makeFilter((value) => exactObjectWithCorrelation(value, keys) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' }); }",
     "function exactKeys(keys: readonly string[]) { return Schema.makeFilter((value) => exactObject(value, keys) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' }); }",
     "function exactKeysWithOptional(requiredKeys: readonly string[], optionalKeys: readonly string[]) { return Schema.makeFilter((value) => exactObjectWithOptional(value, requiredKeys, optionalKeys) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' }); }",
@@ -143,7 +144,6 @@ function renderTypeScript(contract) {
     "    case 'recovery_ack': return exactObject(value, ['type', 'recovery_id', 'revision', 'state_digest']);",
     "    case 'connection_quality_set': return exactObject(value, " + JSON.stringify(contract.connectionQualitySet.exactFields) + ");",
     "    case 'app_state_set': return exactObject(value, " + JSON.stringify(contract.appStateSet.exactFields) + ");",
-    ...agentsClientDecoderLines(contract.agents),
     "    case 'entered': return exactObject(value, ['type']);",
     "    case 'ping': return exactObject(value, ['type']);",
     "    default: return false;",
@@ -232,7 +232,7 @@ function renderTypeScript(contract) {
     "  const budget = completeSyncCorrelation(value) ? limit : limit - SyncProtocolLimits.correlationReservedBytes;",
     "  return encodedSyncFrameBytes(value) <= budget;",
     "}",
-    ...agentsServerDecoderLines(contract.agents),
+    `export const SyncAgentsServerFrameTypes: ReadonlySet<string> = new Set(${JSON.stringify(Object.values(contract.agents.serverFrames).map((frame) => frame.type))});`,
     "function strictAckFrame(value: Record<string, unknown>): boolean {",
     "  return value.outcome === 'committed' ? exactObjectWithCorrelation(value, " +
       JSON.stringify(["type", ...contract.acks.committedFields]) +
@@ -246,7 +246,6 @@ function renderTypeScript(contract) {
     "}",
     "function strictServerFrame(value: unknown): boolean {",
     "  if (!isObject(value) || !validSyncCorrelation(value)) return false;",
-    "  if (typeof value.type === 'string' && agentsServerFrameTypes.has(value.type)) return strictAgentsServerFrame(value);",
     "  switch (value.type) {",
     "    case 'welcome': return strictWelcome(value);",
     "    case 'replay_page': return exactObjectWithCorrelation(value, ['type', 'recovery_id', 'first_revision', 'last_revision', 'events']) && Array.isArray(value.events) && value.events.every((event) => isObject(event) && strictEvent(event));",
@@ -515,16 +514,15 @@ function renderTypeScript(contract) {
   lines.push("export const EnteredAckFrameSchema = Schema.Struct({ type: Schema.Literal('entered_ack'), ...ServerCorrelationFields });");
   lines.push("export const ConnectionQualitySetFrameSchema = Schema.Struct({ type: Schema.Literal('connection_quality_set'), quality: " + renderLiteralUnion(contract.connectionQualitySet.quality) + " });");
   lines.push("export const AppStateSetFrameSchema = Schema.Struct({ type: Schema.Literal('app_state_set'), state: " + renderLiteralUnion(contract.appStateSet.state) + ", windowed: Schema.Boolean });");
-  lines.push(...agentsSchemaLines(contract.agents));
   lines.push("export const PingFrameSchema = Schema.Struct({ type: Schema.Literal('ping') });");
   lines.push("export const PongFrameSchema = Schema.Struct({ type: Schema.Literal('pong'), ...ServerCorrelationFields });");
   lines.push("");
   lines.push(
-    `export const SyncV1ClientFrameSchema = Schema.Unknown.check(Schema.makeFilter((frame) => strictClientFrame(frame) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' })).pipe(Schema.decodeTo(Schema.Union([ExtendedHelloFrameSchema, HelloFrameSchema, ${commandSchemaNames.join(", ")}, ${operationSchemaNames.join(", ")}, LiveTargetFrameSchema, DirectedRequestSendFrameSchema, RequestAckFrameSchema, ReactionSendFrameSchema, ChatSendFrameSchema, ChatPageRequestFrameSchema, ChatReadSetFrameSchema, ChatReactionSetFrameSchema, DeliveryAckFrameSchema, RecoveryAckFrameSchema, EnteredFrameSchema, ConnectionQualitySetFrameSchema, AppStateSetFrameSchema, AgentCardSendFrameSchema, AgentCardRespondFrameSchema, AgentPrivateSendFrameSchema, PingFrameSchema]))).check(boundedFrame(SyncProtocolLimits.decodedInboundFrameBytes));`,
+    `export const SyncV1ClientFrameSchema = Schema.Unknown.check(Schema.makeFilter((frame) => strictClientFrame(frame) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' })).pipe(Schema.decodeTo(Schema.Union([ExtendedHelloFrameSchema, HelloFrameSchema, ${commandSchemaNames.join(", ")}, ${operationSchemaNames.join(", ")}, LiveTargetFrameSchema, DirectedRequestSendFrameSchema, RequestAckFrameSchema, ReactionSendFrameSchema, ChatSendFrameSchema, ChatPageRequestFrameSchema, ChatReadSetFrameSchema, ChatReactionSetFrameSchema, DeliveryAckFrameSchema, RecoveryAckFrameSchema, EnteredFrameSchema, ConnectionQualitySetFrameSchema, AppStateSetFrameSchema, PingFrameSchema]))).check(boundedFrame(SyncProtocolLimits.decodedInboundFrameBytes));`,
   );
   lines.push("export type SyncV1ClientFrame = typeof SyncV1ClientFrameSchema.Type;");
   lines.push(
-    `export const SyncV1ServerFrameSchema = Schema.Unknown.check(Schema.makeFilter((frame) => strictServerFrame(frame) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' })).pipe(Schema.decodeTo(Schema.Union([WelcomeFrameSchema, ReplayPageFrameSchema, RecoveryCompleteFrameSchema, EventFrameSchema, CommittedAckFrameSchema, SatisfiedAckFrameSchema, RejectedAckFrameSchema, CommandIdConflictAckFrameSchema, ProjectionFrameSchema, LiveTargetResultFrameSchema, DirectedRequestDeliverFrameSchema, DirectedRequestResultFrameSchema, ReactionEventFrameSchema, ReactionResultFrameSchema, ChatMessageFrameSchema, ChatSendResultFrameSchema, ChatPageFrameSchema, ChatHeadFrameSchema, ChatReadReceiptFrameSchema, ChatReadResultFrameSchema, ChatReactionsFrameSchema, ChatReactionResultFrameSchema, AgentCardsSnapshotFrameSchema, AgentCardFrameSchema, AgentCardResponseFrameSchema, AgentCardRevokedFrameSchema, AgentCardSendResultFrameSchema, AgentCardRespondResultFrameSchema, AgentPrivateMessageFrameSchema, AgentPrivateSendResultFrameSchema, RetryableErrorFrameSchema, ErrorFrameSchema, EnteredAckFrameSchema, PongFrameSchema]))).check(Schema.makeFilter((frame) => serverFrameWithinLimit(frame) ? undefined : { path: [], issue: 'must fit the encoded byte limit including correlation reserve' }));`,
+    `export const SyncV1ServerFrameSchema = Schema.Unknown.check(Schema.makeFilter((frame) => strictServerFrame(frame) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' })).pipe(Schema.decodeTo(Schema.Union([WelcomeFrameSchema, ReplayPageFrameSchema, RecoveryCompleteFrameSchema, EventFrameSchema, CommittedAckFrameSchema, SatisfiedAckFrameSchema, RejectedAckFrameSchema, CommandIdConflictAckFrameSchema, ProjectionFrameSchema, LiveTargetResultFrameSchema, DirectedRequestDeliverFrameSchema, DirectedRequestResultFrameSchema, ReactionEventFrameSchema, ReactionResultFrameSchema, ChatMessageFrameSchema, ChatSendResultFrameSchema, ChatPageFrameSchema, ChatHeadFrameSchema, ChatReadReceiptFrameSchema, ChatReadResultFrameSchema, ChatReactionsFrameSchema, ChatReactionResultFrameSchema, RetryableErrorFrameSchema, ErrorFrameSchema, EnteredAckFrameSchema, PongFrameSchema]))).check(Schema.makeFilter((frame) => serverFrameWithinLimit(frame) ? undefined : { path: [], issue: 'must fit the encoded byte limit including correlation reserve' }));`,
   );
   lines.push("export type SyncV1ServerFrame = typeof SyncV1ServerFrameSchema.Type;");
   lines.push("export function encodeSyncFrame(frame: SyncV1ClientFrame | SyncV1ServerFrame): string { return JSON.stringify(frame); }");

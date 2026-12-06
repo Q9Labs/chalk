@@ -149,7 +149,8 @@ defmodule ChalkSync.AgentCards.CardsPostgresTest do
             }, first_client} = recv_agent_frame(first_client)
 
     # Revision 3 asks afresh: the answer to revision 2 no longer counts, so the same person answers again.
-    first_client = send_frame(first_client, %{response | "request_id" => "answer-3", "revision" => 3})
+    first_client =
+      send_frame(first_client, %{response | "request_id" => "answer-3", "revision" => 3})
 
     assert {:json, %{"type" => "agent_card_respond_result", "outcome" => "accepted"},
             first_client} = recv_agent_type(first_client, "agent_card_respond_result")

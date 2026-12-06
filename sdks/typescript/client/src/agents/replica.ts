@@ -1,9 +1,7 @@
-import type { SyncV1ClientFrame, SyncV1ServerFrame } from "../generated/sync";
+import { decodeAgentsServerFrame, encodeAgentsClientFrame, type AgentsClientFrame, type AgentsServerFrame } from "../generated/sync-agents";
 import type { AgentCard, AgentCardInput, AgentCardRespondResult, AgentCardResponse, AgentCardResponseValues, AgentCardSendResult, AgentPrivateMessage, AgentPrivateSendResult, AgentsSnapshot } from "./types";
 import { cardFromWire, cardInputToWire, privateMessageFromWire, responseFromWire } from "./wire";
 
-const AGENT_FRAME_TYPES = ["agents_snapshot", "agent_card", "agent_card_revoked", "agent_card_response", "agent_private_message", "agent_card_send_result", "agent_card_respond_result", "agent_private_send_result"] as const;
-export type AgentsServerFrame = Extract<SyncV1ServerFrame, { readonly type: (typeof AGENT_FRAME_TYPES)[number] }>;
 type ResultFrame = Extract<AgentsServerFrame, { readonly request_id: string }>;
 type Settle = (frame: ResultFrame | null) => void;
 type Pending = { readonly settle: Settle; readonly timeout: ReturnType<typeof setTimeout> };
@@ -12,13 +10,9 @@ const RESULT_TIMEOUT_MS = 10_000;
 const unknownResult = { kind: "delivery_unknown" } as const;
 const unavailable = { kind: "unavailable" } as const;
 
-export function isAgentsServerFrame(frame: SyncV1ServerFrame): frame is AgentsServerFrame {
-  return AGENT_FRAME_TYPES.some((type) => type === frame.type);
-}
-
 export type AgentsReplicaPorts = {
-  /** Sends a frame when this connection is live and negotiated the extension; false when it could not. */
-  readonly send: (frame: SyncV1ClientFrame) => boolean;
+  /** Sends an encoded frame when this connection is live and negotiated the extension; false when it could not. */
+  readonly send: (wire: string) => boolean;
   readonly requestId: () => string;
   readonly messageId: () => string;
 };
@@ -36,11 +30,13 @@ export class AgentsReplica {
   readonly #cards = new Map<string, AgentCard>();
   readonly #responses = new Map<string, AgentCardResponse>();
   readonly #privateMessages = new Map<string, AgentPrivateMessage>();
-  #status: AgentsSnapshot["status"] = "connecting";
-  #snapshot: AgentsSnapshot = { status: "connecting", cards: [], responses: [], privateMessages: [] };
+  #status: AgentsSnapshot["status"];
+  #snapshot: AgentsSnapshot;
 
-  constructor(ports: AgentsReplicaPorts) {
+  constructor(ports: AgentsReplicaPorts, status: AgentsSnapshot["status"] = "connecting") {
     this.#ports = ports;
+    this.#status = status;
+    this.#snapshot = { status, cards: [], responses: [], privateMessages: [] };
   }
 
   getSnapshot = (): AgentsSnapshot => this.#snapshot;
@@ -64,7 +60,9 @@ export class AgentsReplica {
     this.#publish(status);
   }
 
-  receive(frame: AgentsServerFrame): void {
+  /** Decodes one agents frame from the socket; a frame that breaks the contract throws, and the connection recovers. */
+  receive(wire: unknown): void {
+    const frame = decodeAgentsServerFrame(wire);
     if (!("request_id" in frame)) {
       this.#fold(frame);
       this.#publish(frame.type === "agents_snapshot" ? "ready" : this.#status);
@@ -131,14 +129,14 @@ export class AgentsReplica {
     );
   }
 
-  #request<T>(frame: (requestId: string) => SyncV1ClientFrame, result: (frame: ResultFrame) => T | null): Promise<T | typeof unknownResult | typeof unavailable> {
+  #request<T>(frame: (requestId: string) => AgentsClientFrame, result: (frame: ResultFrame) => T | null): Promise<T | typeof unknownResult | typeof unavailable> {
     if (this.#status !== "ready") return Promise.resolve(unavailable);
     const requestId = this.#ports.requestId();
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => this.#settle(requestId, null), RESULT_TIMEOUT_MS);
       this.#pending.set(requestId, { settle: (reply) => resolve((reply && result(reply)) ?? unknownResult), timeout });
       try {
-        if (!this.#ports.send(frame(requestId))) this.#settle(requestId, null);
+        if (!this.#ports.send(encodeAgentsClientFrame(frame(requestId)))) this.#settle(requestId, null);
       } catch (error) {
         // The frame failed the contract before it left, so nothing was delivered: report why instead of a lost delivery.
         clearTimeout(timeout);

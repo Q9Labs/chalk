@@ -1105,7 +1105,7 @@
         "apps/sync/test/chalk_sync/agent_cards",
         "apps/sync/test/chalk_sync/retention",
         "contract/schema/sync-v1.json",
-        "sdks/typescript/client/src/generated/sync.ts",
+        "sdks/typescript/client/src/generated/sync-agents.ts",
         "sdks/typescript/client/src/agents",
         "sdks/typescript/client/src/space-client/agents-controller.ts",
         "sdks/typescript/react/src/components/agent-cards",

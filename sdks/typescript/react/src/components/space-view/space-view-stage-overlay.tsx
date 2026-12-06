@@ -2,7 +2,7 @@ import { CHALK_CHAT_ATTACHMENT_LIMITS, type ChatUploadFile, type PresentingForma
 import { DEFAULT_QUICK_REACTIONS } from "@q9labsai/chalk-ui/reactions";
 import type React from "react";
 import { lazy, Suspense, type RefObject } from "react";
-import { useAgents } from "../../bindings/hooks";
+import { useAgentsSlice, useSelf } from "../../bindings/hooks";
 import { ReactionPicker } from "../composite/ReactionPicker";
 import { ReactionsOverlay } from "../composite/ReactionsOverlay";
 import { FileTypeBadge } from "../stage/FileTypeBadge";
@@ -155,21 +155,26 @@ function renderReactions({ reactionsEnabled, canSendReaction, live, handRaiseEna
 const LazyAgentCards = lazy(() => import("../agent-cards/AgentCards").then((module) => ({ default: module.AgentCards })));
 
 /** Loads the card UI only once an Agent has shown this person something, so calls without Agents don't pay for it. */
-export function AgentCardsSlot(): React.JSX.Element | null {
-  const agents = useAgents();
-  if (agents.cards.length === 0 && agents.conversations.length === 0) return null;
+function AgentCardsSlot(): React.JSX.Element | null {
+  const agents = useAgentsSlice();
+  const { participantId } = useSelf();
+  if (agents.privateMessages.length === 0 && agents.cards.every((card) => card.senderParticipantId === participantId)) return null;
   return (
     <Suspense fallback={null}>
-      <LazyAgentCards agents={agents} />
+      <LazyAgentCards />
     </Suspense>
   );
 }
 
-export function renderSpaceViewStageOverlay(options: SpaceViewStageOverlayOptions): React.JSX.Element {
-  return (
-    <>
-      {renderFilePresentingOverlay(options)}
-      {renderReactions(options)}
-    </>
-  );
+/** What SpaceView puts around the Stage: overlays on it, and Agent cards beside it. */
+export function spaceViewStageSlots(options: SpaceViewStageOverlayOptions): { readonly stageOverlay: React.JSX.Element; readonly stageAside: React.JSX.Element } {
+  return {
+    stageOverlay: (
+      <>
+        {renderFilePresentingOverlay(options)}
+        {renderReactions(options)}
+      </>
+    ),
+    stageAside: <AgentCardsSlot />,
+  };
 }

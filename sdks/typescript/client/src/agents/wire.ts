@@ -1,12 +1,8 @@
-import type { Schema } from "effect";
-import type { AgentCardBlockSchema, AgentCardInputSchema, AgentCardResponseSchema, AgentCardSchema, AgentPrivateMessageSchema } from "../generated/sync";
+import type { WireAgentCard, WireAgentCardBlock, WireAgentCardInput, WireAgentCardResponse, WireAgentPrivateMessage } from "../generated/sync-agents";
 import type { AgentCard, AgentCardBlock, AgentCardInput, AgentCardResponse, AgentPrivateMessage } from "./types";
 
-type WireBlock = Schema.Schema.Type<typeof AgentCardBlockSchema>;
-type WireCardInput = Schema.Schema.Type<typeof AgentCardInputSchema>;
-
 /** The wire is snake_case and the SDK camelCase; only these fields differ. */
-function blockFromWire(block: WireBlock): AgentCardBlock {
+function blockFromWire(block: WireAgentCardBlock): AgentCardBlock {
   switch (block.type) {
     case "timer": {
       const { ends_at, ...rest } = block;
@@ -29,7 +25,7 @@ function blockFromWire(block: WireBlock): AgentCardBlock {
   }
 }
 
-function blockToWire(block: AgentCardBlock): WireBlock {
+function blockToWire(block: AgentCardBlock): WireAgentCardBlock {
   switch (block.type) {
     case "timer": {
       const { endsAt, ...rest } = block;
@@ -52,7 +48,7 @@ function blockToWire(block: AgentCardBlock): WireBlock {
   }
 }
 
-export function cardInputToWire(card: AgentCardInput): WireCardInput {
+export function cardInputToWire(card: AgentCardInput): WireAgentCardInput {
   return {
     card_id: card.cardId,
     revision: card.revision,
@@ -65,7 +61,7 @@ export function cardInputToWire(card: AgentCardInput): WireCardInput {
   };
 }
 
-export function cardFromWire(card: Schema.Schema.Type<typeof AgentCardSchema>): AgentCard {
+export function cardFromWire(card: WireAgentCard): AgentCard {
   return {
     cardId: card.card_id,
     revision: card.revision,
@@ -81,7 +77,7 @@ export function cardFromWire(card: Schema.Schema.Type<typeof AgentCardSchema>): 
   };
 }
 
-export function responseFromWire(response: Schema.Schema.Type<typeof AgentCardResponseSchema>): AgentCardResponse {
+export function responseFromWire(response: WireAgentCardResponse): AgentCardResponse {
   return {
     cardId: response.card_id,
     revision: response.revision,
@@ -92,7 +88,7 @@ export function responseFromWire(response: Schema.Schema.Type<typeof AgentCardRe
   };
 }
 
-export function privateMessageFromWire(message: Schema.Schema.Type<typeof AgentPrivateMessageSchema>): AgentPrivateMessage {
+export function privateMessageFromWire(message: WireAgentPrivateMessage): AgentPrivateMessage {
   return {
     messageId: message.message_id,
     clientMessageId: message.client_message_id,

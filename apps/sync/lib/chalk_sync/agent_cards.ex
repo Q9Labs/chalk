@@ -37,7 +37,11 @@ defmodule ChalkSync.AgentCards do
          :ok <- RateLimit.admit_private(identity),
          {:ok, result} <- Repository.send_private(identity, input) do
       {:ok,
-       %{"type" => "agent_private_send_result", "outcome" => "accepted", "message" => result.message}}
+       %{
+         "type" => "agent_private_send_result",
+         "outcome" => "accepted",
+         "message" => result.message
+       }}
     else
       {:error, reason} ->
         {:ok,

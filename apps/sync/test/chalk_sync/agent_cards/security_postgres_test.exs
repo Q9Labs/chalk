@@ -216,6 +216,7 @@ defmodule ChalkSync.AgentCards.SecurityPostgresTest do
     assert [%{"revision" => 1}] = snapshot["cards"]
 
     stale = card(1, nil, text_blocks()) |> Map.put("sender_participant_id", agent.participant_id)
+
     Fanout.deliver_card(
       Fanout,
       fixture.episode,
@@ -223,6 +224,7 @@ defmodule ChalkSync.AgentCards.SecurityPostgresTest do
       %{"had_previous" => false},
       MapSet.new([first.participant_id])
     )
+
     assert_no_agent_frame(first_client)
   end
 

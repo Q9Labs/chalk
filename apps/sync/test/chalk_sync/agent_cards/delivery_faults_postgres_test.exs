@@ -34,11 +34,12 @@ defmodule ChalkSync.AgentCards.DeliveryFaultsPostgresTest do
     on_exit(fn -> FaultyReader.inject(nil) end)
   end
 
-  test "a notification read that times out once still reaches the recipient on the same socket", %{
-    port: port,
-    agent: agent,
-    first: first
-  } do
+  test "a notification read that times out once still reaches the recipient on the same socket",
+       %{
+         port: port,
+         agent: agent,
+         first: first
+       } do
     {agent_client, _} = session(port, "/v1/sync?agents=1", agent)
     {first_client, _} = session(port, "/v1/sync?agents=1", first)
     FaultyReader.inject(:private_read_timeout)

@@ -19,10 +19,6 @@ import {
   type WhiteboardSlice,
   type PresentingSlice,
   type AgentsSlice,
-  type AgentCardView,
-  type AgentConversationView,
-  agentCardViews,
-  agentConversations,
 } from "@q9labsai/chalk-client";
 import { useCallback, useContext, useMemo, useSyncExternalStore } from "react";
 
@@ -126,21 +122,9 @@ export function usePresenting(): PresentingSlice {
   return useSnapshotSlice(selectPresenting);
 }
 
-export type UseAgentsResult = {
-  /** Cards from Agents this person may see, oldest first. */
-  readonly cards: readonly AgentCardView[];
-  /** This person's private conversations with Agents. Nobody else sees them. */
-  readonly conversations: readonly AgentConversationView[];
-  readonly respond: SpaceClient["agents"]["respond"];
-  readonly sendPrivate: SpaceClient["agents"]["sendPrivate"];
-};
-
-export function useAgents(): UseAgentsResult {
-  const agents = useSnapshotSlice(selectAgents);
-  const self = useSelf();
-  const { roster } = useParticipants();
-  const client = useSpaceClient();
-  return useMemo(() => ({ cards: agentCardViews(agents, self.participantId, roster), conversations: agentConversations(agents, self.participantId, roster), respond: client.agents.respond, sendPrivate: client.agents.sendPrivate }), [agents, client, roster, self.participantId]);
+/** The raw agents slice. `useAgents` derives the views from it in its own module, so only the card UI loads them. */
+export function useAgentsSlice(): AgentsSlice {
+  return useSnapshotSlice(selectAgents);
 }
 
 export function useCan(capability: Capability): boolean {

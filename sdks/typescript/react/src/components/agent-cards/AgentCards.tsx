@@ -1,6 +1,6 @@
 import { agentCardAnswerComplete, agentCardAnswerText, agentCardsHaveTimer, AgentCardsUi, type AgentCardBlock, type AgentCardView, type AgentConversationView } from "@q9labsai/chalk-client";
 import React, { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { UseAgentsResult } from "../../bindings/hooks";
+import { useAgents } from "../../bindings/agents";
 import { cn } from "../../utils/cn";
 import { AIBadge } from "../atomic/AIBadge";
 import { ChalkButton } from "../chalk-ui/ChalkButton";
@@ -8,12 +8,13 @@ import { ChalkInput } from "../chalk-ui/ChalkInput";
 import { ChalkPanel } from "../chalk-ui/ChalkPanel";
 
 /** Cards and private messages from Agents in the call, in their own column (wide) or band above the dock (narrow), so the Stage shrinks around them instead of being covered. */
-export function AgentCards({ agents }: { readonly agents: UseAgentsResult }): React.JSX.Element | null {
-  const { cards, conversations, respond, sendPrivate } = agents;
+export function AgentCards(): React.JSX.Element | null {
+  const { cards, conversations, respond, sendPrivate } = useAgents();
   const ui = useMemo(() => new AgentCardsUi({ respond, sendPrivate }), [respond, sendPrivate]);
   useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot);
   const visible = ui.visible(cards);
   const ticking = agentCardsHaveTimer(visible);
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [timer] Ticks a shown timer card's countdown once a second and stops the interval when no timer card is shown or the cards unmount.
   useEffect(() => (ticking ? ui.startClock() : undefined), [ui, ticking]);
   const ref = useBlockSize<HTMLElement>("--chalk-agent-cards-height");
   if (visible.length === 0 && conversations.length === 0) return null;

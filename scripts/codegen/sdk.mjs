@@ -19,7 +19,7 @@ const openapiTypes = `${clientGenerated}/openapi-types.d.ts`;
 const emitters = [
   { script: "effect-schemas", outputs: { CODEGEN_EFFECT_OUTPUT_PATH: `${clientGenerated}/schemas.ts` } },
   { script: "effect-http-api", outputs: { CODEGEN_HTTP_API_OUTPUT_PATH: `${clientGenerated}/http-api.ts`, CODEGEN_PUBLIC_HTTP_API_OUTPUT_PATH: `${clientGenerated}/public-http-api.ts` } },
-  { script: "sync-typescript", outputs: { CODEGEN_SYNC_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync.ts` } },
+  { script: "sync-typescript", outputs: { CODEGEN_SYNC_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync.ts`, CODEGEN_SYNC_AGENTS_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync-agents.ts` } },
   { script: "sync-elixir", outputs: { CODEGEN_SYNC_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated.ex" } },
   { script: "whiteboard-typescript", outputs: { CODEGEN_WHITEBOARD_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/whiteboard-v1.ts`, CODEGEN_WHITEBOARD_WIRE_LIMITS_OUTPUT_PATH: "packages/whiteboard/src/collab/wire-limits.ts" } },
   { script: "whiteboard-elixir", outputs: { CODEGEN_WHITEBOARD_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated_whiteboard_v1.ex" } },

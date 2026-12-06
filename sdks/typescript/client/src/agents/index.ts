@@ -16,7 +16,7 @@ export type {
   AgentPrivateSendResult,
   AgentsSnapshot,
 } from "./types";
-export { AgentsReplica } from "./replica";
+export type { AgentsLink } from "./link";
 export { agentTools, spaceClientAgentTools, syncClientAgentTools, type AgentToolDefinition, type AgentToolName, type AgentToolResult, type AgentTools, type AgentToolsHost } from "./tools";
 export { agentCardAnswerComplete, agentCardAnswerText, agentCardInputs, agentCardViews, agentConversations, type AgentCardView, type AgentConversationView } from "./view";
 export { AgentCardsUi, agentCardsHaveTimer, type AgentCardDraft, type AgentCardsUiPorts, type AgentReplyDraft } from "./cards-ui";

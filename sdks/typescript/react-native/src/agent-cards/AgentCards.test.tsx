@@ -2,7 +2,7 @@ import type { AgentCard, AgentCardView, AgentConversationView } from "@q9labsai/
 import type { ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
-import { AgentCardsView, agentCardsLayout } from "./AgentCards";
+import { AgentCardsView, agentCardsLayout, useAgentCardsState } from "./AgentCards";
 
 type HostProps = { readonly children?: ReactNode | ((state: { readonly pressed: boolean }) => ReactNode); readonly [key: string]: unknown };
 
@@ -67,15 +67,23 @@ const poll: AgentCard = {
 };
 const frame = { x: 0, y: 0, width: 390, height: 600 };
 
+function Cards(agents: Parameters<typeof useAgentCardsState>[0]) {
+  return <AgentCardsView frame={frame} onContentHeight={() => undefined} {...useAgentCardsState(agents)} />;
+}
+
 function render(cards: readonly AgentCardView[], conversations: readonly AgentConversationView[] = []) {
-  const respond = vi.fn(async () => ({ kind: "accepted" as const }));
+  const responses: unknown[] = [];
+  const respond = async (input: unknown) => {
+    responses.push(input);
+    return { kind: "accepted" as const };
+  };
   const sendPrivate = vi.fn(async () => ({ kind: "unavailable" as const }));
   let renderer: ReactTestRenderer | undefined;
   act(() => {
-    renderer = create(<AgentCardsView cards={cards} conversations={conversations} frame={frame} onContentHeight={() => undefined} respond={respond} sendPrivate={sendPrivate} />);
+    renderer = create(<Cards cards={cards} conversations={conversations} respond={respond} sendPrivate={sendPrivate} />);
   });
   if (!renderer) throw new Error("AgentCardsView did not render");
-  return { renderer, respond };
+  return { renderer, responses };
 }
 
 /** The pressable a person would tap: the one labelled, or showing, this text. */
@@ -90,11 +98,11 @@ it("renders nothing without cards or private messages", () => {
 });
 
 it("sends the chosen option for the card's current revision", async () => {
-  const { renderer, respond } = render([{ card: poll, agentName: "Notes agent", onlyYou: false, answer: null, canAnswer: true }]);
+  const { renderer, responses } = render([{ card: poll, agentName: "Notes agent", onlyYou: false, answer: null, canAnswer: true }]);
   expect(renderer.root.findAllByProps({ accessibilityLabel: "Card from Notes agent: Lunch" })).not.toHaveLength(0);
   await act(async () => byLabel(renderer, "Sushi").props.onPress());
   await act(async () => byLabel(renderer, "Send").props.onPress());
-  expect(respond.mock.calls).toEqual([[{ cardId: "lunch", revision: 1, actionId: "submit", values: { answer: ["option-2"] } }]]);
+  expect(responses).toEqual([{ cardId: "lunch", revision: 1, actionId: "submit", values: { answer: ["option-2"] } }]);
 });
 
 it("shows a closed card's answer and a private conversation only the recipient renders", () => {

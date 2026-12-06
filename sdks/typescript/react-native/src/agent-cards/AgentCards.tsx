@@ -26,22 +26,32 @@ export function agentCardsLayout(stage: Frame, cardsHeight: number): { readonly 
   return { stage: band > 0 ? { ...stage, height: stage.height - band - GAP } : stage, cards: { x: stage.x, y: stage.y + stage.height - band, width: stage.width, height: band } };
 }
 
-/** Cards and private messages from Agents, in the room `agentCardsLayout` leaves beside the stage. */
-export function AgentCards({ frame, onContentHeight }: { readonly frame: Frame; readonly onContentHeight: (height: number) => void }): React.JSX.Element | null {
-  return <AgentCardsView frame={frame} onContentHeight={onContentHeight} {...useAgents()} />;
+export type AgentCardsState = { readonly ui: AgentCardsUi; readonly visible: readonly AgentCardView[]; readonly conversations: readonly AgentConversationView[] };
+
+/** The cards this person hasn't dismissed and their private conversations with Agents. */
+export function useAgentCards(): AgentCardsState {
+  return useAgentCardsState(useAgents());
 }
 
-export function AgentCardsView({ frame, onContentHeight, cards, conversations, respond, sendPrivate }: UseAgentsResult & { readonly frame: Frame; readonly onContentHeight: (height: number) => void }): React.JSX.Element | null {
+export function useAgentCardsState({ cards, conversations, respond, sendPrivate }: UseAgentsResult): AgentCardsState {
   const ui = useMemo(() => new AgentCardsUi({ respond, sendPrivate }), [respond, sendPrivate]);
   useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot);
   const visible = ui.visible(cards);
   const ticking = agentCardsHaveTimer(visible);
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [timer] Ticks a shown timer card's countdown once a second and stops the interval when no timer card is shown or the cards unmount.
   useEffect(() => (ticking ? ui.startClock() : undefined), [ui, ticking]);
-  const empty = visible.length === 0 && conversations.length === 0;
-  useEffect(() => {
-    if (empty) onContentHeight(0);
-  }, [empty, onContentHeight]);
-  if (empty) return null;
+  return { ui, visible, conversations };
+}
+
+const agentCardsEmpty = (state: AgentCardsState): boolean => state.visible.length === 0 && state.conversations.length === 0;
+
+/** The height the cards take: the last one measured while they show, and none once they're gone. */
+export const agentCardsHeight = (state: AgentCardsState, measured: number): number => (agentCardsEmpty(state) ? 0 : measured);
+
+/** Cards and private messages from Agents, in the room `agentCardsLayout` leaves beside the stage. */
+export function AgentCardsView({ frame, onContentHeight, ...state }: AgentCardsState & { readonly frame: Frame; readonly onContentHeight: (height: number) => void }): React.JSX.Element | null {
+  const { ui, visible, conversations } = state;
+  if (agentCardsEmpty(state)) return null;
   return (
     <ScrollView accessibilityLabel="From AI participants" contentContainerStyle={styles.stack} onContentSizeChange={(_width, height) => onContentHeight(height)} style={[styles.overlay, { top: frame.y, left: frame.x, width: frame.width, height: frame.height }]} testID="agent-cards">
       {conversations.map((conversation) => (

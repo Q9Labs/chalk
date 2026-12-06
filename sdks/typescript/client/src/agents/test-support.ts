@@ -1,6 +1,5 @@
-import { decodeV1ClientFrame, decodeV1ServerValue } from "../sync/v1-codec";
-import type { SyncV1ClientFrame } from "../generated/sync";
-import { AgentsReplica, isAgentsServerFrame } from "./replica";
+import { decodeAgentsClientFrame, type AgentsClientFrame } from "../generated/sync-agents";
+import { AgentsReplica } from "./replica";
 
 export const AGENT = "018f2f65-2a77-7a44-8e9a-5b0b6f8d4c21";
 export const NORA = "018f2f65-2a77-7a44-8e9a-5b0b6f8d4c22";
@@ -9,22 +8,18 @@ export const MALIK = "018f2f65-2a77-7a44-8e9a-5b0b6f8d4c23";
 let sequence = 0;
 const nextId = () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, "0")}`;
 
-/** A replica whose frames go through the generated Sync codec both ways, as they do on a real socket. */
+/** A replica whose frames go through the generated agents codec both ways, as they do on a real socket. */
 export function agentsReplica() {
-  const outbound: SyncV1ClientFrame[] = [];
+  const outbound: AgentsClientFrame[] = [];
   const replica = new AgentsReplica({
-    send: (frame) => {
-      outbound.push(decodeV1ClientFrame(JSON.parse(JSON.stringify(frame))));
+    send: (wire) => {
+      outbound.push(decodeAgentsClientFrame(JSON.parse(wire)));
       return true;
     },
     requestId: nextId,
     messageId: nextId,
   });
-  const receive = (wire: unknown) => {
-    const frame = decodeV1ServerValue(wire);
-    if (!isAgentsServerFrame(frame)) throw new Error(`not an agents frame: ${frame.type}`);
-    replica.receive(frame);
-  };
+  const receive = (wire: unknown) => replica.receive(JSON.parse(JSON.stringify(wire)));
   receive({ type: "agents_snapshot", cards: [], responses: [], private_messages: [] });
   return { replica, outbound, receive };
 }

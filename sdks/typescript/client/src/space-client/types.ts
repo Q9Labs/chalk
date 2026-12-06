@@ -16,8 +16,8 @@ import type { RecordingControllerEffects } from "./recording-controller";
 import type { WhiteboardControllerEffects } from "./whiteboard-controller";
 import type { PresentingControllerEffects } from "./presenting-controller";
 import type { PresentingSlice } from "../presenting/types";
-import type { AgentsSnapshot } from "../agents/types";
 import type { AgentsControllerEffects } from "./agents-controller";
+export type AgentsSlice = import("../agents/types").AgentsSnapshot;
 import type { PromiseController } from "./promise-facade";
 import type { AccessContext, AccessReason } from "../access/context";
 import type { AppTelemetry } from "../telemetry/app";
@@ -25,12 +25,7 @@ export type { AccessContext, AccessReason };
 /** What `getAccess` resolves with: the server-minted grant, as the `Response` that carries it or its decoded JSON. */
 export type AccessGrantSource = AccessGrant | Response | object;
 export type GetAccess = (context: AccessContext) => Promise<AccessGrantSource>;
-export type Logger = {
-  readonly debug?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void;
-  readonly info?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void;
-  readonly warn?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void;
-  readonly error?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void;
-};
+export type Logger = { readonly [Level in "debug" | "info" | "warn" | "error"]?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void };
 export type SpaceClientOptions = {
   readonly space: string;
   readonly getAccess: GetAccess;
@@ -213,7 +208,6 @@ export type SpaceSnapshot = {
   readonly agents: AgentsSlice;
   readonly offline: OfflineSlice;
 };
-export type AgentsSlice = AgentsSnapshot;
 export type ChatSendInput = {
   readonly text: string;
   readonly attachments?: readonly ChatAttachment[];

@@ -1,6 +1,6 @@
 import { Effect, type Scope } from "effect";
 import type { ConnectionLifecycleCapability, ConnectionPorts } from "../connection";
-import type { AgentsReplica } from "../agents/replica";
+import type { AgentsLink } from "../agents/link";
 import type { AgentCardInput, AgentCardRespondResult, AgentCardResponseValues, AgentCardSendResult, AgentPrivateSendResult, AgentsSnapshot } from "../agents/types";
 import { SpaceStore } from "./store";
 import { foreign, normalizeClientError, type ClientEffect } from "./errors";
@@ -35,8 +35,7 @@ export const makeAgentsController = (connection: ConnectionLifecycleCapability, 
       bind(null);
     };
     yield* Effect.addFinalizer(() => Effect.sync(dispose));
-    const command = <A>(operation: (replica: AgentsReplica) => Promise<A>): ClientEffect<A | Unavailable> =>
-      connection.runCommand(({ sync }) => foreign((): Promise<A | Unavailable> => (sync.agents ? operation(sync.agents) : Promise.resolve(unavailable)))).pipe(Effect.mapError(normalizeClientError));
+    const command = <A>(operation: (replica: AgentsLink) => Promise<A>): ClientEffect<A | Unavailable> => connection.runCommand(({ sync }) => foreign((): Promise<A | Unavailable> => (sync.agents ? operation(sync.agents) : Promise.resolve(unavailable)))).pipe(Effect.mapError(normalizeClientError));
     return {
       sendCard: (card) => command((replica) => replica.sendCard(card)),
       respond: (input) => command((replica) => replica.respond(input)),
