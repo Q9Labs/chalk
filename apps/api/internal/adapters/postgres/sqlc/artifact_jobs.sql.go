@@ -769,16 +769,31 @@ func (q *Queries) ListTranscriptionChunkJobs(ctx context.Context, transcriptID p
 }
 
 const listTranscriptionCleanupAttempts = `-- name: ListTranscriptionCleanupAttempts :many
-select jobs.artifact_kind, jobs.transcript_id, jobs.attempt_count,
-    chunks.generation, chunks.chunk_index
-from artifact_jobs jobs
-left join transcript_chunks chunks on chunks.id = jobs.chunk_id
-where jobs.tenant_id = $1
-  and jobs.artifact_kind in ('transcription_chunk', 'transcription_finalize')
-  and jobs.transcript_id is not null
-  and ($2::uuid is null or jobs.recording_id = $2::uuid)
-  and ($3::uuid is null or jobs.transcript_id = $3::uuid)
-order by jobs.artifact_kind, jobs.transcript_id, chunks.chunk_index
+select inventory.artifact_kind, inventory.transcript_id, inventory.recording_id, inventory.attempt_count,
+    inventory.generation, inventory.chunk_index, inventory.artifact_key
+from (
+    select jobs.artifact_kind, jobs.transcript_id, jobs.recording_id, jobs.attempt_count,
+        chunks.generation, chunks.chunk_index, null::text as artifact_key
+    from artifact_jobs jobs
+    left join transcript_chunks chunks on chunks.id = jobs.chunk_id
+    where jobs.tenant_id = $1
+      and jobs.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+      and jobs.transcript_id is not null
+    union all
+    select 'final_artifact', transcriptions.id, transcriptions.recording_id, 0, null::bigint, null::integer, transcriptions.artifact_key
+    from transcriptions
+    where transcriptions.tenant_id = $1
+      and transcriptions.artifact_key is not null
+    union all
+    select cleanup.object_kind, cleanup.transcript_id, cleanup.recording_id, 0, null::bigint, null::integer, cleanup.object_key
+    from transcription_cleanup_jobs cleanup
+    where cleanup.tenant_id = $1
+      and cleanup.transcript_id is not null
+      and cleanup.object_kind in ('final_artifact', 'temp_result')
+) inventory
+where ($2::uuid is null or inventory.recording_id = $2::uuid)
+  and ($3::uuid is null or inventory.transcript_id = $3::uuid)
+order by inventory.artifact_kind, inventory.transcript_id, inventory.chunk_index
 `
 
 type ListTranscriptionCleanupAttemptsParams struct {
@@ -790,9 +805,11 @@ type ListTranscriptionCleanupAttemptsParams struct {
 type ListTranscriptionCleanupAttemptsRow struct {
 	ArtifactKind string      `json:"artifact_kind"`
 	TranscriptID pgtype.UUID `json:"transcript_id"`
+	RecordingID  pgtype.UUID `json:"recording_id"`
 	AttemptCount int32       `json:"attempt_count"`
 	Generation   pgtype.Int8 `json:"generation"`
 	ChunkIndex   pgtype.Int4 `json:"chunk_index"`
+	ArtifactKey  pgtype.Text `json:"artifact_key"`
 }
 
 func (q *Queries) ListTranscriptionCleanupAttempts(ctx context.Context, arg ListTranscriptionCleanupAttemptsParams) ([]ListTranscriptionCleanupAttemptsRow, error) {
@@ -807,63 +824,11 @@ func (q *Queries) ListTranscriptionCleanupAttempts(ctx context.Context, arg List
 		if err := rows.Scan(
 			&i.ArtifactKind,
 			&i.TranscriptID,
+			&i.RecordingID,
 			&i.AttemptCount,
 			&i.Generation,
 			&i.ChunkIndex,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTranscriptionFinalizerJobs = `-- name: ListTranscriptionFinalizerJobs :many
-select transcript_language, id, idempotency_key, tenant_id, episode_id, recording_id, transcript_id, chunk_id, artifact_kind, payload_schema_version, state, priority, available_at, attempt_count, attempt_limit, lease_token_hash, lease_owner, lease_expires_at, error_code, error_detail, journey_id, traceparent, tracestate, terminal_at, updated_at, created_at from artifact_jobs
-where transcript_id = $1
-  and artifact_kind = 'transcription_finalize'
-order by created_at asc, id asc
-`
-
-func (q *Queries) ListTranscriptionFinalizerJobs(ctx context.Context, transcriptID pgtype.UUID) ([]ArtifactJob, error) {
-	rows, err := q.db.Query(ctx, listTranscriptionFinalizerJobs, transcriptID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ArtifactJob
-	for rows.Next() {
-		var i ArtifactJob
-		if err := rows.Scan(
-			&i.TranscriptLanguage,
-			&i.ID,
-			&i.IdempotencyKey,
-			&i.TenantID,
-			&i.EpisodeID,
-			&i.RecordingID,
-			&i.TranscriptID,
-			&i.ChunkID,
-			&i.ArtifactKind,
-			&i.PayloadSchemaVersion,
-			&i.State,
-			&i.Priority,
-			&i.AvailableAt,
-			&i.AttemptCount,
-			&i.AttemptLimit,
-			&i.LeaseTokenHash,
-			&i.LeaseOwner,
-			&i.LeaseExpiresAt,
-			&i.ErrorCode,
-			&i.ErrorDetail,
-			&i.JourneyID,
-			&i.Traceparent,
-			&i.Tracestate,
-			&i.TerminalAt,
-			&i.UpdatedAt,
-			&i.CreatedAt,
+			&i.ArtifactKey,
 		); err != nil {
 			return nil, err
 		}

@@ -101,6 +101,24 @@ func ValidateKey(value string) error {
 	return err
 }
 
+func objectKeyPrefix(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > maxObjectKeyBytes || strings.HasPrefix(value, "/") || !strings.HasSuffix(value, "/") {
+		return "", ErrInvalidObjectKey
+	}
+	for _, part := range strings.Split(strings.TrimSuffix(value, "/"), "/") {
+		if part == "" || part == "." || part == ".." {
+			return "", ErrInvalidObjectKey
+		}
+	}
+	for _, char := range value {
+		if unicode.IsControl(char) {
+			return "", ErrInvalidObjectKey
+		}
+	}
+	return value, nil
+}
+
 func objectKey(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" || len(value) > maxObjectKeyBytes || strings.HasPrefix(value, "/") {

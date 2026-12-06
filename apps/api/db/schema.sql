@@ -4113,13 +4113,6 @@ create table recording_presentation_sources (
     check (jsonb_array_length(initial_chat_messages) <= 100)
 );
 
-create table recording_presentation_object_keys (
-    tenant_id uuid not null references tenants(id) on delete restrict,
-    recording_id uuid not null references recordings(id) on delete restrict,
-    object_key text not null check (length(object_key) between 1 and 1024 and object_key !~ '(^/|//|(^|/)\.\.?(/|$))'),
-    created_at timestamptz not null default now(),
-    primary key (tenant_id, recording_id, object_key)
-);
 
 create table recording_presentations (
     presentation_handle uuid primary key references recording_presentation_sources(presentation_handle) on delete restrict,

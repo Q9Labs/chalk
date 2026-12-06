@@ -537,12 +537,6 @@ select boundary.*,
 from boundary cross join annotation_size;
 
 
--- name: RecordRecordingPresentationObjectKeys :exec
-insert into recording_presentation_object_keys (tenant_id, recording_id, object_key)
-select sqlc.arg(tenant_id), sqlc.arg(recording_id), objects.object_key
-from unnest(sqlc.slice('object_keys')::text[]) as objects(object_key)
-on conflict do nothing;
-
 -- name: InsertRecordingPresentation :one
 insert into recording_presentations (
     presentation_handle, tenant_id, space_id, episode_id, recording_id,

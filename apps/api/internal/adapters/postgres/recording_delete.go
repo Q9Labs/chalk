@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/recordingobjectkey"
 	"github.com/q9labs/chalk/apps/api/internal/recordings"
+	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 type recordingDeleteLock struct {
@@ -94,7 +95,7 @@ func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordin
 	if _, err := q.LockRecordingTranscriptionSourceForDelete(ctx, sqlc.LockRecordingTranscriptionSourceForDeleteParams(jobParams)); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return recordingDeleteLock{}, fmt.Errorf("lock recording transcription source for delete: %w", err)
 	}
-	pipeline, pipelineErr := q.LockRecordingPipelineForDelete(ctx, sqlc.LockRecordingPipelineForDeleteParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
+	pipeline, pipelineErr := q.GetRecordingPipelineForDelete(ctx, sqlc.GetRecordingPipelineForDeleteParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
 	if pipelineErr != nil && !errors.Is(pipelineErr, pgx.ErrNoRows) {
 		return recordingDeleteLock{}, fmt.Errorf("lock recording pipeline for delete: %w", pipelineErr)
 	}
@@ -138,25 +139,6 @@ func recordingDeletePipelineIdle(state string) bool {
 }
 
 func queueRecordingDeleteObjects(ctx context.Context, q *sqlc.Queries, input recordings.DeleteInput, jobParams sqlc.CountActiveRecordingJobsForDeleteParams) error {
-	objectRows, err := q.ListTenantRecordingDeleteObjectKeys(ctx, sqlc.ListTenantRecordingDeleteObjectKeysParams(jobParams))
-	if err != nil {
-		return fmt.Errorf("list recording delete object keys: %w", err)
-	}
-	keys := make(map[string]bool, len(objectRows))
-	for _, object := range objectRows {
-		if object.ObjectKey.Valid && object.ObjectKey.String != "" {
-			keys[object.ObjectKey.String] = object.Shared
-		}
-	}
-	artifactRows, err := q.ListTranscriptionCleanupAttempts(ctx, sqlc.ListTranscriptionCleanupAttemptsParams{
-		TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID),
-	})
-	if err != nil {
-		return fmt.Errorf("list recording delete artifact attempts: %w", err)
-	}
-	for key := range transcriptionAttemptCleanupObjects(input.TenantID, artifactRows) {
-		keys[key] = false
-	}
 	drain, err := q.GetRecordingDeleteWriteDrain(ctx, sqlc.GetRecordingDeleteWriteDrainParams(jobParams))
 	if err != nil {
 		return fmt.Errorf("read recording delete write drain: %w", err)
@@ -165,24 +147,38 @@ func queueRecordingDeleteObjects(ctx context.Context, q *sqlc.Queries, input rec
 	if drain.Valid {
 		dueAt = drain.Time.UTC().Add(2 * time.Minute)
 	}
-	prefix := recordings.TenantStorageKeyPrefix(input.TenantID) + input.RecordingID.String() + "/"
-	objectKeys := make([]string, 0, len(keys))
-	for key, shared := range keys {
-		// Presentation asset rows can point at a live Space object such as a whiteboard
-		// image. Delete those only when the render copied them into recording storage.
-		if !shared || strings.HasPrefix(key, prefix) {
-			objectKeys = append(objectKeys, key)
-		}
+	prefix := recordingobjectkey.TenantRecordingsPrefix(input.TenantID.String()) + input.RecordingID.String() + "/"
+	retiredKeys, err := q.ListRecordingRetiredCaptureBundleKeys(ctx, sqlc.ListRecordingRetiredCaptureBundleKeysParams{
+		TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), RecordingPrefix: pgtype.Text{String: prefix, Valid: true},
+	})
+	if err != nil {
+		return fmt.Errorf("list retired capture bundle keys: %w", err)
 	}
-	if len(objectKeys) == 0 {
-		return nil
+	objectKeys := make([]string, 0, len(retiredKeys)+1)
+	objectKeys = append(objectKeys, prefix)
+	for _, key := range retiredKeys {
+		objectKeys = append(objectKeys, key)
 	}
-	sort.Strings(objectKeys)
 	if err := q.QueueRecordingDeleteCleanupJobs(ctx, sqlc.QueueRecordingDeleteCleanupJobsParams{
 		TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), ObjectKeys: objectKeys,
 		DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true},
 	}); err != nil {
 		return fmt.Errorf("queue recording delete objects: %w", err)
+	}
+	artifactRows, err := q.ListTranscriptionCleanupAttempts(ctx, sqlc.ListTranscriptionCleanupAttemptsParams{
+		TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID),
+	})
+	if err != nil {
+		return fmt.Errorf("list recording delete artifact attempts: %w", err)
+	}
+	transcriptObjects := transcriptionAttemptCleanupObjects(input.TenantID, artifactRows)
+	for key := range transcriptObjects {
+		if strings.HasPrefix(key, prefix) {
+			delete(transcriptObjects, key)
+		}
+	}
+	if err := enqueueCleanupObjectsTx(ctx, q, input.TenantID, input.RecordingID, utilities.ID{}, transcriptObjects, dueAt, true); err != nil {
+		return err
 	}
 	return nil
 }

@@ -29,7 +29,6 @@ type transcriptArtifactQuerier interface {
 	GetArtifactJobByIdempotency(context.Context, sqlc.GetArtifactJobByIdempotencyParams) (sqlc.ArtifactJob, error)
 	GetArtifactJob(context.Context, pgtype.UUID) (sqlc.ArtifactJob, error)
 	ListTranscriptionChunkJobs(context.Context, pgtype.UUID) ([]sqlc.ArtifactJob, error)
-	ListTranscriptionFinalizerJobs(context.Context, pgtype.UUID) ([]sqlc.ArtifactJob, error)
 	GetTranscriptionChunkJob(context.Context, pgtype.UUID) (sqlc.ArtifactJob, error)
 	LockTenantTranscriptionForUpdate(context.Context, sqlc.LockTenantTranscriptionForUpdateParams) (sqlc.Transcription, error)
 	MarkTranscriptionTranscribing(context.Context, sqlc.MarkTranscriptionTranscribingParams) (sqlc.Transcription, error)

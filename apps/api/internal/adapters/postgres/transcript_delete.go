@@ -63,14 +63,7 @@ func deleteTranscriptTx(ctx context.Context, tx pgx.Tx, tenantID, transcriptID u
 		return transcripts.Transcript{}, err
 	}
 	objects := transcriptionAttemptCleanupObjects(tenantID, attemptRows)
-	hasFinalizer := false
-	for _, attempt := range attemptRows {
-		hasFinalizer = hasFinalizer || attempt.ArtifactKind == "transcription_finalize"
-	}
-	if !hasFinalizer && row.ArtifactKey.Valid {
-		objects[row.ArtifactKey.String] = "final_artifact"
-	}
-	if err := enqueueCleanupObjectsTx(ctx, q, tenantID, utilities.IDFromBytes(row.RecordingID.Bytes), transcriptID, objects, dueAt); err != nil {
+	if err := enqueueCleanupObjectsTx(ctx, q, tenantID, utilities.IDFromBytes(row.RecordingID.Bytes), transcriptID, objects, dueAt, false); err != nil {
 		return transcripts.Transcript{}, err
 	}
 	source, err := q.ReleaseRecordingTranscriptionSource(ctx, sqlc.ReleaseRecordingTranscriptionSourceParams{
@@ -90,9 +83,21 @@ func deleteTranscriptTx(ctx context.Context, tx pgx.Tx, tenantID, transcriptID u
 
 func enqueueCleanupObjectsTx(ctx context.Context, q interface {
 	CreateTranscriptionCleanupJobs(context.Context, sqlc.CreateTranscriptionCleanupJobsParams) error
-}, tenantID, recordingID, transcriptID utilities.ID, objects map[string]string, dueAt time.Time) error {
+	QueueRecordingDeleteCleanupJobs(context.Context, sqlc.QueueRecordingDeleteCleanupJobsParams) error
+}, tenantID, recordingID, transcriptID utilities.ID, objects map[string]string, dueAt time.Time, resetExisting bool) error {
 	if len(objects) == 0 {
 		return nil
+	}
+	if resetExisting {
+		keys := make([]string, 0, len(objects))
+		for key := range objects {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		return q.QueueRecordingDeleteCleanupJobs(ctx, sqlc.QueueRecordingDeleteCleanupJobsParams{
+			TenantID: uuid(tenantID), RecordingID: uuid(recordingID), ObjectKeys: keys,
+			DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true},
+		})
 	}
 	finalKeys := make([]string, 0, len(objects))
 	tempKeys := make([]string, 0, len(objects))
@@ -110,15 +115,4 @@ func enqueueCleanupObjectsTx(ctx context.Context, q interface {
 		TenantID: uuid(tenantID), RecordingID: uuid(recordingID), TranscriptID: uuid(transcriptID),
 		FinalArtifactKeys: finalKeys, TempResultKeys: tempKeys, DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true},
 	})
-}
-
-func enqueueCleanupTx(ctx context.Context, q interface {
-	CreateTranscriptionCleanupJob(context.Context, sqlc.CreateTranscriptionCleanupJobParams) (sqlc.TranscriptionCleanupJob, error)
-}, row sqlc.Transcription, key, kind string, dueAt time.Time) error {
-	id, err := utilities.NewID()
-	if err != nil {
-		return err
-	}
-	_, err = q.CreateTranscriptionCleanupJob(ctx, sqlc.CreateTranscriptionCleanupJobParams{ID: uuid(id), TenantID: row.TenantID, RecordingID: row.RecordingID, TranscriptID: row.ID, ObjectKey: key, ObjectKind: kind, DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true}})
-	return err
 }

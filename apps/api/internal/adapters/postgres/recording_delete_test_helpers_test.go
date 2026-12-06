@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -35,6 +36,16 @@ func (f *recordingDeleteObjectFake) DeleteObject(_ context.Context, key string) 
 	}
 	delete(f.objects, key)
 	return nil
+}
+
+func (f *recordingDeleteObjectFake) ListObjectKeys(_ context.Context, prefix string) ([]string, error) {
+	var keys []string
+	for key := range f.objects {
+		if strings.HasPrefix(key, prefix) {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
 }
 
 func (f *recordingDeleteObjectFake) PutObject(context.Context, objectstorage.PutObjectInput) (objectstorage.Object, error) {

@@ -28,6 +28,7 @@ with expired_terminal as (
         or (state = 'leased' and lease_expires_at <= $4::timestamptz and attempt_count < attempt_limit)
         or (object_kind = 'recording_delete' and state = 'dead_letter' and updated_at <= $4::timestamptz - interval '1 hour')
     )
+      and (object_kind <> 'recording_delete' or $2 = 'recording-source-cleanup')
       and not exists (select 1 from expired_terminal e where e.id = transcription_cleanup_jobs.id)
     order by due_at asc, created_at asc, id asc
     for update skip locked

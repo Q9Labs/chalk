@@ -100,11 +100,6 @@ where jobs.recording_id = sqlc.arg(recording_id)
   and recordings.status <> 'deleted'
   and jobs.kind = 'transcription';
 
--- name: LockRecordingTranscriptionRearmPipeline :one
-select recording_id from recording_pipelines
-where recording_id = sqlc.arg(recording_id)
-for update;
-
 -- name: LockRecordingTranscriptionRearmJob :one
 select jobs.id, jobs.tenant_id, jobs.episode_id, jobs.recording_id, jobs.state,
     jobs.error_code, jobs.attempt_count, jobs.fencing_generation, jobs.terminal_at,

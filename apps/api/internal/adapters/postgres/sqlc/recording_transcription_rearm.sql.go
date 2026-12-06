@@ -435,19 +435,6 @@ func (q *Queries) LockRecordingTranscriptionRearmJob(ctx context.Context, record
 	return i, err
 }
 
-const lockRecordingTranscriptionRearmPipeline = `-- name: LockRecordingTranscriptionRearmPipeline :one
-select recording_id from recording_pipelines
-where recording_id = $1
-for update
-`
-
-func (q *Queries) LockRecordingTranscriptionRearmPipeline(ctx context.Context, recordingID pgtype.UUID) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, lockRecordingTranscriptionRearmPipeline, recordingID)
-	var recording_id pgtype.UUID
-	err := row.Scan(&recording_id)
-	return recording_id, err
-}
-
 const rearmRecordingTranscriptionJob = `-- name: RearmRecordingTranscriptionJob :one
 update recording_jobs
 set state = 'pending', available_at = now(), lease_token = null,

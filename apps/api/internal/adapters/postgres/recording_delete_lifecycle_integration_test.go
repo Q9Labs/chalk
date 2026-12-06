@@ -167,9 +167,8 @@ func TestRecordingDeleteWaitsForWriteDrainBeforeDeletingRecreatedObjects(t *test
 		t.Fatal(err)
 	}
 	tenantID := utilities.IDFromBytes(tenant.Bytes)
-	recreatedKey := fixture.orphanKeys[0]
-	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
-	delete(store.objects, recreatedKey)
+	recreatedKey := "tenants/" + tenantID.String() + "/recordings/" + fixture.recordingID.String() + "/capture/recreated.object"
+	store := newRecordingDeleteObjectFake()
 	objects := objectstorage.NewService(store)
 	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}))
 

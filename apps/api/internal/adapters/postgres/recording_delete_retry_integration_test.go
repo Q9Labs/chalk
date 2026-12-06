@@ -80,8 +80,11 @@ func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	tenantID := utilities.IDFromBytes(tenant.Bytes)
-	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
-	store.failures = map[string]error{fixture.orphanKeys[1]: objectstorage.ErrStoreUnavailable}
+	recordingPrefix := "tenants/" + tenantID.String() + "/recordings/" + fixture.recordingID.String() + "/"
+	firstKey := recordingPrefix + "capture/first.object"
+	failedKey := recordingPrefix + "capture/failed.object"
+	store := newRecordingDeleteObjectFake(firstKey, failedKey)
+	store.failures = map[string]error{failedKey: objectstorage.ErrStoreUnavailable}
 	objects := objectstorage.NewService(store)
 	repository := postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})
 	service := recordings.NewService(repository)
@@ -100,7 +103,7 @@ func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 	if status != "deleted" {
 		t.Fatalf("status after failed post-commit object cleanup = %q, want deleted tombstone", status)
 	}
-	if _, present := store.objects[fixture.orphanKeys[1]]; !present {
+	if _, present := store.objects[failedKey]; !present {
 		t.Fatalf("injected failure key was deleted anyway: deleted=%v", store.deleted)
 	}
 	var unfinished int
@@ -114,7 +117,7 @@ func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set state = 'dead_letter', attempt_count = attempt_limit, lease_token_hash = null, lease_owner = null, lease_expires_at = null, updated_at = now() - interval '2 hours' where recording_id = $1 and object_kind = 'recording_delete' and state <> 'completed'`, fixture.recordingID.Bytes())
 	now := time.Now().UTC()
 	tokenHash := sha256.Sum256([]byte("sweeper-lease"))
-	claimed, err := sqlc.New(tx).ClaimTranscriptionCleanupJob(ctx, sqlc.ClaimTranscriptionCleanupJobParams{LeaseTokenHash: tokenHash[:], LeaseOwner: pgtype.Text{String: "sweeper", Valid: true}, LeaseExpiresAt: pgtype.Timestamptz{Time: now.Add(time.Minute), Valid: true}, Now: pgtype.Timestamptz{Time: now, Valid: true}})
+	claimed, err := sqlc.New(tx).ClaimTranscriptionCleanupJob(ctx, sqlc.ClaimTranscriptionCleanupJobParams{LeaseTokenHash: tokenHash[:], LeaseOwner: pgtype.Text{String: "recording-source-cleanup", Valid: true}, LeaseExpiresAt: pgtype.Timestamptz{Time: now.Add(time.Minute), Valid: true}, Now: pgtype.Timestamptz{Time: now, Valid: true}})
 	if err != nil {
 		t.Fatalf("sweeper claim dead-lettered recording cleanup after rearm delay: %v", err)
 	}

@@ -67,6 +67,16 @@ func (s *presentationManifestFailureStore) DeleteObject(_ context.Context, key s
 	return nil
 }
 
+func (s *presentationManifestFailureStore) ListObjectKeys(_ context.Context, prefix string) ([]string, error) {
+	var keys []string
+	for key := range s.objects {
+		if strings.HasPrefix(key, prefix) {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
+}
+
 func (s *presentationManifestFailureStore) CreateUploadURL(context.Context, objectstorage.CreateUploadURLInput) (objectstorage.SignedURL, error) {
 	return objectstorage.SignedURL{}, objectstorage.ErrStoreUnavailable
 }

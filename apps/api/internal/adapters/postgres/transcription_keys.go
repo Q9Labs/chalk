@@ -22,6 +22,12 @@ func transcriptionAttemptCleanupObjects(tenantID utilities.ID, rows []sqlc.ListT
 	objects := make(map[string]string, len(rows))
 	for _, row := range rows {
 		transcriptID := utilities.IDFromBytes(row.TranscriptID.Bytes)
+		if row.ArtifactKey.Valid && row.ArtifactKey.String != "" {
+			if row.ArtifactKind == "final_artifact" || row.ArtifactKind == "temp_result" {
+				objects[row.ArtifactKey.String] = row.ArtifactKind
+			}
+			continue
+		}
 		for attempt := 1; attempt <= int(row.AttemptCount); attempt++ {
 			switch row.ArtifactKind {
 			case "transcription_finalize":

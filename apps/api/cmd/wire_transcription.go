@@ -51,7 +51,7 @@ func (w *apiWiring) wireTranscription() error {
 		w.options.TranscriptWorker = transcriptService
 		w.options.WorkloadAuthorizer = authorizer
 	}
-	if !w.cfg.Capabilities.Transcription && w.recordingStorage != nil {
+	if w.recordingStorage != nil {
 		worker := transcripts.NewLocalCleanupWorker(transcriptService, *w.recordingStorage)
 		w.recordingSourceCleanupScheduler = transcripts.NewLocalCleanupScheduler(worker, 0, w.logger)
 	}

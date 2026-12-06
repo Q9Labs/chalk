@@ -1294,21 +1294,3 @@ func (q *Queries) ListRecordingPresentationReactions(ctx context.Context, arg Li
 	}
 	return items, nil
 }
-
-const recordRecordingPresentationObjectKeys = `-- name: RecordRecordingPresentationObjectKeys :exec
-insert into recording_presentation_object_keys (tenant_id, recording_id, object_key)
-select $1, $2, objects.object_key
-from unnest($3::text[]) as objects(object_key)
-on conflict do nothing
-`
-
-type RecordRecordingPresentationObjectKeysParams struct {
-	TenantID    pgtype.UUID `json:"tenant_id"`
-	RecordingID pgtype.UUID `json:"recording_id"`
-	ObjectKeys  []string    `json:"object_keys"`
-}
-
-func (q *Queries) RecordRecordingPresentationObjectKeys(ctx context.Context, arg RecordRecordingPresentationObjectKeysParams) error {
-	_, err := q.db.Exec(ctx, recordRecordingPresentationObjectKeys, arg.TenantID, arg.RecordingID, arg.ObjectKeys)
-	return err
-}

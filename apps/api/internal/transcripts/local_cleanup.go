@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
@@ -31,6 +32,7 @@ type LocalCleanupService interface {
 
 type LocalCleanupObjectStore interface {
 	DeleteObject(context.Context, string) error
+	ListObjectKeys(context.Context, string) ([]string, error)
 }
 
 type LocalCleanupResult struct {
@@ -79,10 +81,7 @@ func (w LocalCleanupWorker) Run(ctx context.Context) (result LocalCleanupResult,
 		lease := CleanupLeaseInput{JobID: job.ID, Attempt: job.Attempt, LeaseOwner: "recording-source-cleanup", LeaseToken: token, Now: now}
 		key, err := w.service.CleanupKey(ctx, lease)
 		if err == nil {
-			err = w.objects.DeleteObject(ctx, key)
-			if errors.Is(err, objectstorage.ErrObjectNotFound) {
-				err = nil
-			}
+			err = w.deleteObject(ctx, job, key)
 		}
 		if err != nil {
 			result.Failed++
@@ -106,6 +105,33 @@ func (w LocalCleanupWorker) Run(ctx context.Context) (result LocalCleanupResult,
 		result.Completed++
 	}
 	return result, errors.Join(failures...)
+}
+
+func (w LocalCleanupWorker) deleteObject(ctx context.Context, job CleanupJob, key string) error {
+	if job.ObjectKind != "recording_delete" || !strings.HasSuffix(key, "/") {
+		err := w.objects.DeleteObject(ctx, key)
+		if errors.Is(err, objectstorage.ErrObjectNotFound) {
+			return nil
+		}
+		return err
+	}
+	keys, err := w.objects.ListObjectKeys(ctx, key)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, objectKey := range keys {
+		if err := w.objects.DeleteObject(ctx, objectKey); err != nil && !errors.Is(err, objectstorage.ErrObjectNotFound) {
+			failures = append(failures, err)
+		}
+	}
+	remaining, err := w.objects.ListObjectKeys(ctx, key)
+	if err != nil {
+		failures = append(failures, err)
+	} else if len(remaining) != 0 {
+		failures = append(failures, fmt.Errorf("%d objects remain under recording prefix", len(remaining)))
+	}
+	return errors.Join(failures...)
 }
 
 type LocalCleanupScheduler struct {

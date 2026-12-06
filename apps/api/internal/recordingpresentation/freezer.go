@@ -20,12 +20,12 @@ type presentationObjectStore interface {
 }
 
 type Freezer struct {
-	sources CompletionSourceStore
+	sources CompletionSourceReader
 	objects presentationObjectStore
 	now     func() time.Time
 }
 
-func NewFreezer(sources CompletionSourceStore, objects presentationObjectStore) (Freezer, error) {
+func NewFreezer(sources CompletionSourceReader, objects presentationObjectStore) (Freezer, error) {
 	if sources == nil || objects == nil {
 		return Freezer{}, ErrInvalidCompletionSource
 	}
@@ -68,8 +68,6 @@ func (freezer Freezer) Prepare(ctx context.Context, authority CompletionAuthorit
 		return PreparedPresentation{}, err
 	}
 	span.AddEvent("presentation_built")
-	stage = "object_inventory"
-
 	stage = "object_io"
 	assets, timelineObject, manifestObject, timelineDigest, err := freezer.prepareObjects(ctx, source, built)
 	if err != nil {
@@ -96,14 +94,6 @@ func (freezer Freezer) prepareObjects(ctx context.Context, source CompletionSour
 	}
 	timelineDigest := sha256.Sum256(timelineBytes)
 	timelineKey := presentationObjectPrefix(source) + "/timeline-" + hex.EncodeToString(timelineDigest[:]) + ".json"
-	plannedKeys := make([]string, 0, len(built.Assets)+1)
-	for _, material := range built.Assets {
-		plannedKeys = append(plannedKeys, material.Asset.ObjectKey)
-	}
-	plannedKeys = append(plannedKeys, timelineKey)
-	if err := freezer.sources.RecordPresentationObjectKeys(ctx, source, plannedKeys); err != nil {
-		return nil, ObjectFact{}, ObjectFact{}, [32]byte{}, fmt.Errorf("record recording presentation object keys: %w", err)
-	}
 	assets := make([]PreparedAsset, 0, len(built.Assets))
 	for ordinal, material := range built.Assets {
 		var facts ObjectFact
@@ -144,9 +134,6 @@ func (freezer Freezer) prepareObjects(ctx context.Context, source CompletionSour
 	}
 	manifestDigest := sha256.Sum256(manifestBytes)
 	manifestKey := presentationObjectPrefix(source) + "/assets-" + hex.EncodeToString(manifestDigest[:]) + ".json"
-	if err := freezer.sources.RecordPresentationObjectKeys(ctx, source, []string{manifestKey}); err != nil {
-		return nil, ObjectFact{}, ObjectFact{}, [32]byte{}, fmt.Errorf("record recording presentation manifest object key: %w", err)
-	}
 	manifestObject, err := freezer.putCanonical(ctx, source, manifestKey, "application/json", manifestBytes)
 	if err != nil {
 		return nil, ObjectFact{}, ObjectFact{}, [32]byte{}, fmt.Errorf("store recording presentation asset manifest: %w", err)

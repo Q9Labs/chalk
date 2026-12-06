@@ -1000,13 +1000,6 @@ type RecordingPresentationBaseline struct {
 	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
 }
 
-type RecordingPresentationObjectKey struct {
-	TenantID    pgtype.UUID        `json:"tenant_id"`
-	RecordingID pgtype.UUID        `json:"recording_id"`
-	ObjectKey   string             `json:"object_key"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-}
-
 type RecordingPresentationReaction struct {
 	ReactionID            pgtype.UUID        `json:"reaction_id"`
 	PresentationHandle    pgtype.UUID        `json:"presentation_handle"`

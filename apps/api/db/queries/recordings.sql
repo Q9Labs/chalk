@@ -27,32 +27,11 @@ where
     and status <> 'deleted';
 
 -- name: GetTenantRecordingTombstone :one
-select
-    id,
-    tenant_id,
-    space_id,
-    episode_id,
-    status,
-    storage_provider,
-    storage_key,
-    storage_content_type,
-    storage_size,
-    storage_checksum,
-    duration_millis,
-    completed_at,
-    metadata,
-    failure_code,
-    failed_at,
-    deleted_at,
-    deleted_by,
-    deletion_completed_at,
-    updated_at,
-    created_at
+select space_id, episode_id, created_at
 from recordings
 where
     tenant_id = sqlc.arg(tenant_id)
     and id = sqlc.arg(id);
-
 -- name: ListTenantRecordings :many
 select
     id,
@@ -154,12 +133,17 @@ from recordings
 where id = sqlc.arg(id)
 for update;
 
--- name: LockRecordingPipelineForDelete :one
+-- name: LockRecordingLifecyclePipeline :one
+select state
+from recording_pipelines
+where recording_id = sqlc.arg(recording_id)
+for update;
+
+-- name: GetRecordingPipelineForDelete :one
 select *
 from recording_pipelines
 where tenant_id = sqlc.arg(tenant_id)
-  and recording_id = sqlc.arg(recording_id)
-for update;
+  and recording_id = sqlc.arg(recording_id);
 
 -- name: CountActiveRecordingJobsForDelete :one
 select count(*)::integer
@@ -175,84 +159,17 @@ where jobs.tenant_id = sqlc.arg(tenant_id)
   and jobs.recording_id = sqlc.arg(recording_id)
   and state in ('pending', 'leased', 'retryable');
 
--- name: ListTenantRecordingDeleteObjectKeys :many
+-- name: ListRecordingRetiredCaptureBundleKeys :many
 with keys as (
-    select storage_key as object_key, false as shared
-    from recordings recordings
-    where recordings.tenant_id = sqlc.arg(tenant_id) and recordings.id = sqlc.arg(recording_id) and storage_key is not null
-    union all
-    select object_key, false
-    from recording_artifacts objects
+    select object_key from recording_bundle_allocations objects
     where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select object_key, false
-    from recording_bundles objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select object_key, false
-    from recording_bundle_allocations objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select presentation_object_key, false
-    from recording_presentations objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select asset_manifest_object_key, false
-    from recording_presentations objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select object_key, false
-    from recording_render_object_allocations objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select manifest_key, false
-    from recording_transcription_sources objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select storage_key, false
-    from recording_transcription_source_chunks objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select artifact_key, false
-    from transcriptions objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id) and artifact_key is not null
-    union all
-    select source_manifest_key, false
-    from transcriptions objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id) and source_manifest_key is not null
-    union all
-    select objects.storage_key, false
-    from transcript_chunks objects
-    join transcriptions owner on owner.id = objects.transcript_id
-    where objects.tenant_id = sqlc.arg(tenant_id) and owner.recording_id = sqlc.arg(recording_id)
-    union all
-    select objects.result_key, false
-    from transcript_chunks objects
-    join transcriptions owner on owner.id = objects.transcript_id
-    where objects.tenant_id = sqlc.arg(tenant_id) and owner.recording_id = sqlc.arg(recording_id)
-    union all
-    select objects.result_key, false
-    from transcription_chunk_results objects
-    join transcript_chunks chunks on chunks.id = objects.chunk_id
-    join transcriptions owner on owner.id = chunks.transcript_id
-    where chunks.tenant_id = sqlc.arg(tenant_id) and owner.recording_id = sqlc.arg(recording_id)
-    union all
-    select object_key, true
-    from recording_presentation_assets objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select object_key, false
-    from recording_presentation_object_keys objects
-    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
-    union all
-    select object_key, false
-    from transcription_cleanup_jobs objects
+    union
+    select object_key from recording_bundles objects
     where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
 )
-select object_key, bool_and(shared) as shared
+select object_key
 from keys
-where object_key <> ''
-group by object_key
+where object_key not like sqlc.arg(recording_prefix) || '%'
 order by object_key;
 
 -- name: TombstoneRecordingTranscripts :exec
@@ -411,7 +328,6 @@ where recordings.tenant_id = sqlc.arg(tenant_id)
       from transcription_cleanup_jobs
       where transcription_cleanup_jobs.tenant_id = sqlc.arg(tenant_id)
         and transcription_cleanup_jobs.recording_id = sqlc.arg(recording_id)
-        and transcription_cleanup_jobs.object_kind = 'recording_delete'
         and transcription_cleanup_jobs.state <> 'completed'
   )
 returning deletion_completed_at;
