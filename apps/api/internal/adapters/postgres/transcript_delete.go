@@ -31,21 +31,25 @@ func (r TranscriptRepository) Delete(ctx context.Context, tenantID, transcriptID
 	return value, nil
 }
 
+func replayDeletedTranscript(ctx context.Context, q *sqlc.Queries, tenantID, transcriptID utilities.ID) (transcripts.Transcript, error) {
+	row, err := q.GetTenantTranscriptionForReplay(ctx, sqlc.GetTenantTranscriptionForReplayParams{TenantID: uuid(tenantID), ID: uuid(transcriptID)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return transcripts.Transcript{}, transcripts.ErrTranscriptNotFound
+	}
+	if err != nil {
+		return transcripts.Transcript{}, err
+	}
+	if row.Status != transcripts.StatusDeleted {
+		return transcripts.Transcript{}, transcripts.ErrTranscriptNotFound
+	}
+	return mapTranscript(row), nil
+}
+
 func deleteTranscriptTx(ctx context.Context, tx pgx.Tx, tenantID, transcriptID utilities.ID) (transcripts.Transcript, error) {
 	q := sqlc.New(tx)
 	row, err := q.DeleteTenantTranscription(ctx, sqlc.DeleteTenantTranscriptionParams{TenantID: uuid(tenantID), ID: uuid(transcriptID)})
 	if errors.Is(err, pgx.ErrNoRows) {
-		row, err = q.GetTenantTranscriptionForReplay(ctx, sqlc.GetTenantTranscriptionForReplayParams{TenantID: uuid(tenantID), ID: uuid(transcriptID)})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return transcripts.Transcript{}, transcripts.ErrTranscriptNotFound
-		}
-		if err != nil {
-			return transcripts.Transcript{}, err
-		}
-		if row.Status == transcripts.StatusDeleted {
-			return mapTranscript(row), nil
-		}
-		return transcripts.Transcript{}, transcripts.ErrTranscriptNotFound
+		return replayDeletedTranscript(ctx, q, tenantID, transcriptID)
 	}
 	if err != nil {
 		return transcripts.Transcript{}, err
