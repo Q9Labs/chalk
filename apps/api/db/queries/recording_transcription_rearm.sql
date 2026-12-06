@@ -43,7 +43,8 @@ join recordings on recordings.id = jobs.recording_id
 join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
 join episodes on episodes.id = jobs.episode_id
 join tenants on tenants.id = jobs.tenant_id
-where jobs.kind = 'transcription'
+where recordings.status <> 'deleted'
+  and jobs.kind = 'transcription'
   and jobs.state = 'terminal_failure'
   and jobs.error_code = 'recording_source_expired'
   and (sqlc.narg(after_recording_id)::uuid is null or jobs.recording_id > sqlc.narg(after_recording_id)::uuid)
@@ -96,12 +97,8 @@ join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
 join episodes on episodes.id = jobs.episode_id
 join tenants on tenants.id = jobs.tenant_id
 where jobs.recording_id = sqlc.arg(recording_id)
+  and recordings.status <> 'deleted'
   and jobs.kind = 'transcription';
-
--- name: LockRecordingTranscriptionRearmPipeline :one
-select recording_id from recording_pipelines
-where recording_id = sqlc.arg(recording_id)
-for update;
 
 -- name: LockRecordingTranscriptionRearmJob :one
 select jobs.id, jobs.tenant_id, jobs.episode_id, jobs.recording_id, jobs.state,
@@ -138,6 +135,7 @@ join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
 join episodes on episodes.id = jobs.episode_id
 join tenants on tenants.id = jobs.tenant_id
 where jobs.recording_id = sqlc.arg(recording_id)
+  and recordings.status <> 'deleted'
   and jobs.kind = 'transcription'
 for update of jobs;
 

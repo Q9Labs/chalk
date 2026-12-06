@@ -33,6 +33,12 @@ func (r RecordingPipelineRepository) RequestCompletionRecovery(ctx context.Conte
 	}
 	err := r.transaction(ctx, func(tx pgx.Tx, _ recordingPipelineQuerier) error {
 		queries := sqlc.New(tx)
+		if _, err := lockRecordingLifecycle(ctx, queries, input.TenantID, input.RecordingID); err != nil {
+			if errors.Is(err, errRecordingLifecycleDeleted) {
+				return recordingpipeline.ErrCompletionRecoveryUnavailable
+			}
+			return err
+		}
 		// A separate locking statement ensures duplicate requests see the committed
 		// grant, including requests that were blocked on the first transaction.
 		if _, err := queries.LockRecordingCompletionRecovery(ctx, sqlc.LockRecordingCompletionRecoveryParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)}); err != nil {
@@ -62,17 +68,9 @@ func (r RecordingPipelineRepository) RequestCompletionRecovery(ctx context.Conte
 			reason = "source_missing"
 			return recordingpipeline.ErrCompletionRecoveryUnavailable
 		}
-		for _, bundle := range bundles {
-			facts, err := objects.InspectObject(ctx, bundle.ObjectKey)
-			if err != nil {
-				reason = "source_inspection_failed"
-				return fmt.Errorf("inspect Recording recovery source: %w: %w", recordingpipeline.ErrCompletionRecoveryUnavailable, err)
-			}
-			checksum, err := objectstorage.ObjectSHA256(facts)
-			if err != nil || facts.Size != bundle.ByteSize || !bytes.Equal(checksum, bundle.Checksum) {
-				reason = "source_facts_mismatch"
-				return recordingpipeline.ErrCompletionRecoveryUnavailable
-			}
+		if failureReason, err := validateCompletionRecoveryBundles(ctx, objects, bundles); err != nil {
+			reason = failureReason
+			return err
 		}
 		_, err = queries.RequestRecordingCompletionRecovery(ctx, sqlc.RequestRecordingCompletionRecoveryParams{
 			JobID: candidate.ID, RequestID: uuid(input.RequestID), Operator: input.Operator, Reason: input.Reason, SourceExpiresAt: candidate.SourceExpiresAt,
@@ -89,4 +87,18 @@ func (r RecordingPipelineRepository) RequestCompletionRecovery(ctx context.Conte
 		outcome, reason = "accepted", "queued"
 	}
 	return nil
+}
+
+func validateCompletionRecoveryBundles(ctx context.Context, objects recordingpipeline.CompletionRecoveryObjects, bundles []sqlc.ListRecordingCompletionRecoveryBundlesRow) (string, error) {
+	for _, bundle := range bundles {
+		facts, err := objects.InspectObject(ctx, bundle.ObjectKey)
+		if err != nil {
+			return "source_inspection_failed", fmt.Errorf("inspect Recording recovery source: %w: %w", recordingpipeline.ErrCompletionRecoveryUnavailable, err)
+		}
+		checksum, err := objectstorage.ObjectSHA256(facts)
+		if err != nil || facts.Size != bundle.ByteSize || !bytes.Equal(checksum, bundle.Checksum) {
+			return "source_facts_mismatch", recordingpipeline.ErrCompletionRecoveryUnavailable
+		}
+	}
+	return "", nil
 }

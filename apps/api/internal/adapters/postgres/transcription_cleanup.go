@@ -131,9 +131,17 @@ func (r TranscriptRepository) CompleteCleanup(ctx context.Context, input transcr
 			return transcripts.CleanupJob{}, err
 		}
 	}
+	var metric webhookCommitMetric
+	if row.ObjectKind == "recording_delete" {
+		metric, err = settleRecordingDeletionIfClean(ctx, tx, utilities.IDFromBytes(row.TenantID.Bytes), utilities.IDFromBytes(row.RecordingID.Bytes))
+		if err != nil {
+			return transcripts.CleanupJob{}, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return transcripts.CleanupJob{}, err
 	}
+	metric.Record(ctx)
 	return mapCleanupJob(row), nil
 }
 

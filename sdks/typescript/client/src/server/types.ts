@@ -228,6 +228,7 @@ export type ChalkServerClient = ServerResourceMethods & {
     get(recordingId: string): Promise<Recording>;
     requestExport(recordingId: string): Promise<RecordingExportRequestAcceptedResponse>;
     createDownloadURL(recordingId: string, input: CreateRecordingDownloadURLInput): Promise<RecordingDownloadURL>;
+    delete(recordingId: string): Promise<void>;
   };
   readonly publicInvites: {
     get(spaceId: string): Promise<SpacePublicInvite>;

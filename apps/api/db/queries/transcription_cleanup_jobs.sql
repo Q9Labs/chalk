@@ -11,6 +11,22 @@ on conflict (recording_id, object_key) do update set
     updated_at = now()
 returning *;
 
+
+-- name: CreateTranscriptionCleanupJobs :exec
+insert into transcription_cleanup_jobs (
+    id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
+)
+select gen_random_uuid(), sqlc.arg(tenant_id), sqlc.arg(recording_id),
+    sqlc.narg(transcript_id), objects.object_key, objects.object_kind, sqlc.arg(due_at)
+from (
+    select unnest(sqlc.slice('final_artifact_keys')::text[]) as object_key, 'final_artifact' as object_kind
+    union all
+    select unnest(sqlc.slice('temp_result_keys')::text[]) as object_key, 'temp_result' as object_kind
+) objects
+on conflict (recording_id, object_key) do update set
+    due_at = least(transcription_cleanup_jobs.due_at, excluded.due_at),
+    updated_at = now();
+
 -- name: ClaimTranscriptionCleanupJob :one
 with expired_terminal as (
     update transcription_cleanup_jobs
@@ -26,18 +42,21 @@ with expired_terminal as (
     where (
         (state in ('pending', 'retryable') and due_at <= sqlc.arg(now)::timestamptz)
         or (state = 'leased' and lease_expires_at <= sqlc.arg(now)::timestamptz and attempt_count < attempt_limit)
+        or (object_kind = 'recording_delete' and state = 'dead_letter' and updated_at <= sqlc.arg(now)::timestamptz - interval '1 hour')
     )
+      and (object_kind <> 'recording_delete' or sqlc.arg(lease_owner) = 'recording-source-cleanup')
       and not exists (select 1 from expired_terminal e where e.id = transcription_cleanup_jobs.id)
     order by due_at asc, created_at asc, id asc
     for update skip locked
     limit 1
 )
 update transcription_cleanup_jobs jobs
-set state = 'leased', attempt_count = jobs.attempt_count + 1,
+set state = 'leased',
+    attempt_count = case when jobs.state = 'dead_letter' then 1 else jobs.attempt_count + 1 end,
     lease_token_hash = sqlc.arg(lease_token_hash), lease_owner = sqlc.arg(lease_owner),
-    lease_expires_at = sqlc.arg(lease_expires_at), updated_at = now()
+    lease_expires_at = sqlc.arg(lease_expires_at), error_code = null, error_detail = null, updated_at = now()
 from candidate
-where jobs.id = candidate.id and jobs.attempt_count < jobs.attempt_limit
+where jobs.id = candidate.id and (jobs.attempt_count < jobs.attempt_limit or jobs.state = 'dead_letter')
 returning jobs.*;
 
 -- name: GetTranscriptionCleanupJob :one
