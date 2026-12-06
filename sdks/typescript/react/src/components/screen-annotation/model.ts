@@ -1,5 +1,6 @@
 import type { ScreenAnnotationActions as SharedActions, ScreenAnnotationFrame as SharedFrame } from "@q9labsai/chalk-screen-annotation";
-import type { ChalkWhiteboardV1Transport, ScreenAnnotationClient, ScreenAnnotationDraft, ScreenAnnotationFrameSize, ScreenAnnotationMark, ScreenAnnotationState, ScreenAnnotationTarget, SpaceClient } from "@q9labsai/chalk-client";
+import type { AnnotationLayerState, ChalkWhiteboardV1Transport, ScreenAnnotationClient, ScreenAnnotationDraft, ScreenAnnotationFrameSize, ScreenAnnotationMark, ScreenAnnotationState, ScreenAnnotationTarget, SpaceClient } from "@q9labsai/chalk-client";
+import type { RefObject } from "react";
 
 export type AnnotationAuthor = ScreenAnnotationMark["author"];
 
@@ -41,21 +42,35 @@ export function penWidth(tool: AnnotationTool): number {
   return tool === "highlighter" ? 900 : defaultBrush.width;
 }
 
-export function targetOf(state: ScreenAnnotationState): ScreenAnnotationTarget {
+/** What the ink sits on: a screen share's video, or a Document page of a known size. */
+export type AnnotationMedia = { readonly kind: "video"; readonly track: MediaStreamTrack; readonly videoRef: RefObject<HTMLVideoElement | null> } | { readonly kind: "page"; readonly frame: ScreenAnnotationFrameSize };
+
+export function mediaFrame(media: AnnotationMedia): ScreenAnnotationFrameSize | null {
+  if (media.kind === "page") return media.frame;
+  const video = media.videoRef.current;
+  return video && videoMatchesTrack(video, media.track) ? decodedSize(video) : null;
+}
+
+/** Only a screen share can carry its marks in the video itself. */
+export function isBaked(state: AnnotationLayerState): boolean {
+  return "burned_in" in state.layer && state.layer.burned_in === true;
+}
+
+export function targetOf(state: AnnotationLayerState): ScreenAnnotationTarget {
   return { layerId: state.layer.layer_id, fence: state.fence };
 }
 
-export function canDraw(state: ScreenAnnotationState, actorId: string): boolean {
+export function canDraw(state: AnnotationLayerState, actorId: string): boolean {
   return state.access.can_draw && (!state.paused || state.layer.sharer_id === actorId);
 }
 
-export function matchesTarget(client: ScreenAnnotationClient, target: ScreenAnnotationTarget): ScreenAnnotationState | null {
+export function matchesTarget<State extends AnnotationLayerState>(client: ScreenAnnotationClient<State>, target: ScreenAnnotationTarget): State | null {
   const snapshot = client.getSnapshot();
   const state = snapshot.status === "ready" ? snapshot.state : null;
   return state?.layer.layer_id === target.layerId && state.fence === target.fence ? state : null;
 }
 
-export function visibleMarks(state: ScreenAnnotationState, nowMs: number): readonly ScreenAnnotationMark[] {
+export function visibleMarks(state: AnnotationLayerState, nowMs: number): readonly ScreenAnnotationMark[] {
   return state.marks.filter((mark) => (!state.paused || mark.author.participant_id === state.layer.sharer_id) && (mark.expires_at_ms === null || mark.expires_at_ms > nowMs));
 }
 

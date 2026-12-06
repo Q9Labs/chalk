@@ -1525,6 +1525,34 @@ type SyncControlEvent struct {
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 }
 
+type SyncDocumentAnnotationLayer struct {
+	TenantID       pgtype.UUID `json:"tenant_id"`
+	SpaceID        pgtype.UUID `json:"space_id"`
+	EpisodeID      pgtype.UUID `json:"episode_id"`
+	DocumentID     pgtype.UUID `json:"document_id"`
+	Page           int32       `json:"page"`
+	LayerID        pgtype.UUID `json:"layer_id"`
+	Revision       int64       `json:"revision"`
+	Fence          int64       `json:"fence"`
+	Paused         bool        `json:"paused"`
+	Marks          []byte      `json:"marks"`
+	Requests       []byte      `json:"requests"`
+	History        []byte      `json:"history"`
+	LastChange     []byte      `json:"last_change"`
+	NextExpiryAtMs pgtype.Int8 `json:"next_expiry_at_ms"`
+	StartedAtMs    int64       `json:"started_at_ms"`
+}
+
+type SyncDocumentAnnotationReceipt struct {
+	LayerID       pgtype.UUID `json:"layer_id"`
+	ParticipantID pgtype.UUID `json:"participant_id"`
+	Generation    int64       `json:"generation"`
+	OperationID   pgtype.UUID `json:"operation_id"`
+	Fingerprint   []byte      `json:"fingerprint"`
+	Revision      int64       `json:"revision"`
+	ExpiresAtMs   int64       `json:"expires_at_ms"`
+}
+
 type SyncEntryRollout struct {
 	Singleton  bool               `json:"singleton"`
 	Enforced   bool               `json:"enforced"`

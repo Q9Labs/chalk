@@ -87,7 +87,7 @@ export function SpaceStage({ pinnedId, onPinnedChange, tiles, layout, onLayoutCh
   );
   const renderContentTile = useCallback(
     (item: ContentItem, context: StageTileRenderContext) => {
-      if (item.kind === "document") return renderDocumentContentTile({ item, context, tiles });
+      if (item.kind === "document") return renderDocumentContentTile({ item, context, tiles, annotation: screenAnnotation });
       if (item.kind === "screen-share") return renderScreenShareContentTile({ item, context, shares, shareCapture, screenAnnotation, onStopSharing, onChangeShare, setPin, setSelectedShare });
       return renderBoardContentTile({ item, context, whiteboard, tiles, followed, follow, canFollow, onCloseBoard, colorScheme });
     },

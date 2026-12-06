@@ -5,6 +5,7 @@ defmodule ChalkSync.Transport.Socket.Outbound do
 
   alias ChalkSync.Episodes.Coordinator
   alias ChalkSync.Transport.Socket.Annotation
+  alias ChalkSync.Transport.Socket.DocumentAnnotation
   alias ChalkSync.Transport.Socket.Frames
   alias ChalkSync.Transport.Socket.Lifecycle
   alias ChalkSync.Transport.Socket.Presenting
@@ -26,6 +27,7 @@ defmodule ChalkSync.Transport.Socket.Outbound do
           |> Lifecycle.start_entry_deadline()
           |> Annotation.enter()
           |> Presenting.enter()
+          |> DocumentAnnotation.enter()
 
         send(self(), :collaboration_drain)
         {:push, {:text, Frames.encode_with_context(next, encoded)}, next}
