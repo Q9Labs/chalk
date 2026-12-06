@@ -886,7 +886,7 @@ set status = 'deleted',
 where tenant_id = $1
   and recording_id = $2
   and status <> 'deleted'
-returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, source_expires_at
+returning transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at
 `
 
 type TombstoneRecordingTranscriptsParams struct {
@@ -928,6 +928,7 @@ func (q *Queries) TombstoneRecordingTranscripts(ctx context.Context, arg Tombsto
 			&i.DeletedAt,
 			&i.UpdatedAt,
 			&i.CreatedAt,
+			&i.FailureCode,
 			&i.SourceExpiresAt,
 		); err != nil {
 			return nil, err
