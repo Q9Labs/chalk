@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/q9labs/chalk/apps/api/internal/capturesignaling"
+	"github.com/q9labs/chalk/apps/api/internal/obs"
 	"github.com/q9labs/chalk/apps/api/internal/recordercapture"
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
@@ -37,19 +38,23 @@ func logCaptureSummary(ctx context.Context, a *PionCaptureAttempt, writer *captu
 	if writer == nil {
 		return
 	}
-	level, outcome := slog.LevelInfo, "stopped"
+	outcome := "stopped"
 	switch {
 	case result != nil:
-		level, outcome = slog.LevelWarn, "failed"
+		outcome = "failed"
 	case writer.packets == 0:
-		level, outcome = slog.LevelWarn, "stopped_without_media"
+		outcome = "stopped_without_media"
 	}
-	slog.Log(ctx, level, "recording capture finished",
-		"event", "recording.capture_finished", "outcome", outcome,
-		"job_id", a.authority.JobID.String(), "recording_id", a.authority.RecordingID.String(),
-		"episode_id", a.authority.EpisodeID.String(), "tenant_id", a.authority.TenantID.String(),
-		"track_count", len(writer.clocks), "packet_count", writer.packets,
-		"stop_cause", captureStopCause(stop))
+	obs.Fact(ctx, obs.EventRecordingCaptureFinished,
+		slog.String(obs.FieldJobID, a.authority.JobID.String()),
+		slog.String(obs.FieldRecordingID, a.authority.RecordingID.String()),
+		slog.String(obs.FieldEpisodeID, a.authority.EpisodeID.String()),
+		slog.String(obs.FieldTenantID, a.authority.TenantID.String()),
+		slog.String(obs.FieldRecordingCaptureOutcome, outcome),
+		slog.Int64(obs.FieldCapturePacketCount, int64(writer.packets)),
+		slog.Int64(obs.FieldCaptureTrackCount, int64(len(writer.clocks))),
+		slog.String(obs.FieldStopCause, captureStopCause(stop)),
+	)
 }
 
 // captureStopCause names the stop in words that carry no peer or storage text.

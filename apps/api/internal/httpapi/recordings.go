@@ -226,7 +226,6 @@ func emitPlaybackURLMinted(ctx context.Context, recording recordings.Recording, 
 		slog.Int64(obs.FieldPlaybackExpiresMs, url.ExpiresAt.UnixMilli()),
 		slog.Int64(obs.FieldURLLifetimeMs, url.ExpiresAt.Sub(url.SignedAt).Milliseconds()),
 		slog.Bool(obs.FieldPlaybackDownload, download),
-		slog.Int("mint_count", 1),
 	}
 	if state.ExportJobID != nil {
 		attrs = append(attrs, slog.String("job_id", state.ExportJobID.String()))
