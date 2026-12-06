@@ -14,7 +14,7 @@ import { useEntrance } from "./useEntrance";
 import { useLobbyParticipants } from "./useLobbyParticipants";
 import type { ReportProblem } from "../../lib/send-problem-report";
 import { arriveAtSpace, arrivalEvent, leaveArrival, reArrive, resumeReloadOutcome } from "./arrival";
-import { canStart, entranceReducer, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance, type EntranceEvent } from "./entrance-machine";
+import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
 import { entryFailure, neutralSpaceError, resumeFailure } from "./entry-failure";
 import { FailedEntry } from "./FailedEntry";
 import { HomeCountdown } from "./HomeCountdown";
