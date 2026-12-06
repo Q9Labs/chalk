@@ -140,6 +140,8 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
 
   await step("criterion 2: a reload with blocked autoplay shows the lobby and Join resumes the same admission with sound within one second", async () => {
     await system("PATCH", `/v1/tenants/${ids.tenantId}/spaces/${ids.spaceId}`, { admission_policy: { mode: "knock" } });
+    // A reload inside the click's transient activation window is still a gestured entry in Chromium.
+    await strict.page.waitForFunction(() => navigator.userActivation?.isActive === false, undefined, { timeout: 10_000 });
     const contextConstructed = strict.page.waitForEvent("console", { predicate: (message) => message.text().includes("autoplay-entry-proof audio-context"), timeout: 15_000 }).catch(() => undefined);
     await strict.page.reload();
     await Promise.race([contextConstructed, strict.page.waitForTimeout(1_500)]);

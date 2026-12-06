@@ -1,11 +1,10 @@
 import { PrivacyNotice } from "../privacy/PrivacyNotice";
-import { browserAllowsAutomaticEntry } from "./browser-autoplay";
-import { entranceAutoplayDecision } from "./entrance-autoplay";
+import { useAutoplayEntrance } from "./use-autoplay-entrance";
 import { useTheme } from "../../lib/theme-context";
-import { AccessMediaProofRejectedError, arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, MediaUnavailableError, preconnect, readReloadRejoin, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
+import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readReloadRejoin, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
 import { CallLimbo, listedRememberedDevices, readRememberedDevices, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient, resumePublicSpace } from "../../lib/chalk-access";
+import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
 import { reloadAfterChunkLoadFailure } from "../../lib/chunkReload";
 import type * as CallSurface from "./SpaceCall";
@@ -13,9 +12,9 @@ import { PreJoin } from "./pre-join/PreJoin";
 import { useEntrance } from "./useEntrance";
 import { useLobbyParticipants } from "./useLobbyParticipants";
 import { reportCredentialExpiredReason, useProblemReports, useReportCredentialExpired, type ReportProblem } from "../../lib/problem-reports";
-import { arriveAtSpace, arrivalEvent, leaveArrival } from "./arrival";
+import { arriveAtSpace, arrivalEvent, leaveArrival, resumedAdmissionOutcome } from "./arrival";
 import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
-import { entryFailure, neutralSpaceError, type EntryFailure } from "./entry-failure";
+import { entryFailure, neutralSpaceError, resumeFailure } from "./entry-failure";
 import { FailedEntry } from "./FailedEntry";
 import { HomeCountdown } from "./HomeCountdown";
 type WebJoinSettings = Required<Pick<JoinOptions, "displayName" | "microphone" | "camera">> & Pick<JoinOptions, "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
@@ -87,9 +86,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   });
   // A visitor who already chose devices in this browser skips the device step and joins with that choice.
   const [rememberedDevices] = useState(() => readRememberedDevices());
-  const automaticCandidate = Boolean(reloadMarker || (automaticName && rememberedDevices));
-  const [automaticEntry] = useState(() => automaticCandidate && browserAllowsAutomaticEntry());
-  const autoplayEntry = entranceAutoplayDecision({ automaticEntry, reloadMarker: Boolean(reloadMarker), automaticName, rememberedDevices: Boolean(rememberedDevices) });
+  const autoplayEntry = useAutoplayEntrance(Boolean(reloadMarker), automaticName, Boolean(rememberedDevices));
   const resumeAutomatically = autoplayEntry === "resume";
   const rememberedAutoArrival = autoplayEntry === "arrive";
   const { entrance, send, latest } = useEntrance(() => initialEntrance({ resuming: resumeAutomatically, stepOpen: !resumeAutomatically && !rememberedAutoArrival }));
@@ -143,8 +140,8 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     setDisplayName(reloadMarker.displayName);
     setEntranceSettings({ displayName: reloadMarker.displayName, microphone: reloadMarker.microphone, camera: reloadMarker.camera });
     void loadCallSurface().catch(() => undefined);
-    resumePublicSpace(client, reloadMarker, slug).then(
-      (admission) => settle(attempt, { type: "admitted", joined: { ...admission, spaceName: admission.arrival.space?.name } }),
+    resumedAdmissionOutcome(client, reloadMarker, slug).then(
+      (outcome) => settle(attempt, outcome),
       (cause: unknown) => settle(attempt, { type: "failed", failure: resumeFailure(cause) }),
     );
   }, [client, latest, reloadMarker, resumeAutomatically, send, settle, slug]);
@@ -178,11 +175,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
           if (!active.current || !send({ type: "rejoinReleased", attempt })) return;
           attempt = latest.current.attempt;
         }
-        if (reloadResumeMarker) {
-          const admission = await resumePublicSpace(client, reloadResumeMarker, slug);
-          settle(attempt, { type: "admitted", joined: { ...admission, spaceName: admission.arrival.space?.name } });
-          return;
-        }
+        if (reloadResumeMarker) return settle(attempt, await resumedAdmissionOutcome(client, reloadResumeMarker, slug));
         const arrived = await arriveAtSpace(client, { displayName: normalizedDisplayName, slug, inviteToken });
         try {
           await navigatePublicSpace(arrived.canonicalSlug, arrived.inviteLink);
@@ -412,12 +405,6 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
       ) : null}
     </div>
   );
-}
-
-function resumeFailure(cause: unknown): EntryFailure {
-  if (cause instanceof AccessMediaProofRejectedError) return { message: "Could not return to this call. It may be open in another tab or device. Join as a new participant to continue here.", retryable: true, retryLabel: "Join as a new participant" };
-  if (cause instanceof MediaUnavailableError) return entryFailure(cause);
-  return { message: "Could not return to the Episode. Check your access before joining again.", retryable: true };
 }
 
 /** Gives back an admission the entrance no longer wants. Any other outcome holds nothing to give back. */
