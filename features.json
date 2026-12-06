@@ -687,7 +687,7 @@
         "apps/api/internal/adapters/postgres/presenting_zoom.go",
         "sdks/typescript/react/src/components/composite/chat-composer-effects.ts",
         "sdks/typescript/react/src/components/composite/ReactionSheet.test.tsx",
-        "apps/api/db/migrations/20261206120000_document_annotation.sql",
+        "apps/api/db/migrations/20261206130000_document_annotation.sql",
         "apps/sync/lib/chalk_sync/document_annotation.ex",
         "apps/sync/lib/chalk_sync/document_annotation",
         "apps/sync/lib/chalk_sync/transport/socket/document_annotation.ex",
