@@ -1,4 +1,4 @@
-import { ArrivalUnavailableError, MediaUnavailableError, SpacePublicInviteUnavailableError } from "@q9labsai/chalk-client";
+import { AccessMediaProofRejectedError, ArrivalUnavailableError, MediaUnavailableError, SpacePublicInviteUnavailableError } from "@q9labsai/chalk-client";
 
 export type EntryFailure = { readonly message: string; readonly retryable: boolean; readonly retryLabel?: string; readonly reason?: "declined" | "expired" };
 
@@ -9,6 +9,12 @@ export function declinedFailure(state: string): EntryFailure {
   if (state === "rejected") return { message: "The host didn’t let you in", retryable: true, reason: "declined" };
   if (state === "unavailable") return { message: "Your request to join expired or is no longer available.", retryable: true, reason: "expired" };
   return { message: "Your request to join is no longer active.", retryable: true };
+}
+
+export function resumeFailure(cause: unknown): EntryFailure {
+  if (cause instanceof AccessMediaProofRejectedError) return { message: "Could not return to this call. It may be open in another tab or device. Join as a new participant to continue here.", retryable: true, retryLabel: "Join as a new participant" };
+  if (cause instanceof MediaUnavailableError) return entryFailure(cause);
+  return { message: "Could not return to the Episode. Check your access before joining again.", retryable: true };
 }
 
 export function entryFailure(cause: unknown): EntryFailure {

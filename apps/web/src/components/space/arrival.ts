@@ -1,5 +1,5 @@
-import { canonicalSpaceInviteLink, DEFAULT_INVITE_ORIGIN, entranceStep, verifiedSpaceInviteLink, type ChalkPublicClient, type PublicSpaceArrival } from "@q9labsai/chalk-client";
-import { admitPublicSpace } from "../../lib/chalk-access";
+import { canonicalSpaceInviteLink, DEFAULT_INVITE_ORIGIN, entranceStep, verifiedSpaceInviteLink, type ChalkPublicClient, type PublicSpaceArrival, type ReloadRejoinMarker } from "@q9labsai/chalk-client";
+import { admitPublicSpace, resumePublicSpace } from "../../lib/chalk-access";
 import type { ArrivalOutcome, WaitingArrival } from "./entrance-machine";
 import { declinedFailure, neutralSpaceError } from "./entry-failure";
 
@@ -30,6 +30,12 @@ export async function arriveAtSpace(client: ChalkPublicClient, options: { readon
   const created = await client.create({ displayName: options.displayName }, { idempotencyKey: startCallKey(options.displayName) });
   startCall = undefined;
   return { arrival: created.arrival, canonicalSlug: created.space.slug, inviteLink: verifiedSpaceInviteLink(origin, created.space.slug, created.invite_link), spaceName: created.space.name };
+}
+
+/** Resumes the admission a reload marker belongs to. */
+export async function resumedAdmissionOutcome(client: ChalkPublicClient, marker: ReloadRejoinMarker, expectedSlug: string | undefined): Promise<ArrivalOutcome> {
+  const admission = await resumePublicSpace(client, marker, expectedSlug);
+  return { type: "admitted", joined: { ...admission, spaceName: admission.arrival.space?.name } };
 }
 
 export async function leaveArrival(client: ChalkPublicClient, arrival: PublicSpaceArrival): Promise<void> {

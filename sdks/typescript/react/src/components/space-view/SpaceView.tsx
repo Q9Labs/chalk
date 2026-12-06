@@ -39,6 +39,7 @@ import { FOCUS_COPY } from "../focus/focus-copy";
 import { useCallToasts } from "../toast-stack/useCallToasts";
 import { useCallLink } from "../call-limbo/useCallLink";
 import { mediaFailureToast } from "../toast-stack/call-events";
+import { blockedAudioPlaybackToasts } from "../toast-stack/audio-playback-toast";
 import { ToastStack, type Toast } from "../toast-stack/ToastStack";
 import { DocumentActionsContext } from "../stage/document-actions";
 import { useFilePresenting } from "./use-file-presenting";
@@ -309,18 +310,7 @@ export function SpaceView({
   };
   const mediaNotice = useMediaNotice(failedMediaNotice(media.local, deviceAccessSnapshot.issues), (device) => void runCommand(() => (device === "microphone" ? client.media.setMicrophoneEnabled(true) : client.media.setCameraEnabled(true)), device, "start"));
   const limitToast: Toast[] = limitWarning ? [{ id: limitWarning.id, type: limitWarning.minutes === 1 ? "error" : "warning", duration: Infinity, message: `${callLimitMessage(limitWarning.minutes)} ${timeLimit?.message ?? "This call is reaching its time limit."}`, action: timeLimit?.action }] : [];
-  const audioPlaybackToasts: Toast[] = media.audioPlayback.blocked
-    ? [
-        {
-          id: "audio-playback-blocked",
-          type: "warning",
-          duration: Infinity,
-          dismissible: false,
-          message: "Sound is off",
-          action: { label: "Turn sound on", onClick: () => void client.media.resumeAudioPlayback().catch(() => undefined) },
-        },
-      ]
-    : [];
+  const audioPlaybackToasts = blockedAudioPlaybackToasts(media.audioPlayback.blocked, () => void client.media.resumeAudioPlayback().catch(() => undefined));
   const toasts: Toast[] = [
     ...limitToast,
     ...callToasts.toasts.filter((toast) => !(typeof displayedCommandError === "object" && displayedCommandError && toast.failureCode === displayedCommandError.code)),
