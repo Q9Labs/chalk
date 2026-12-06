@@ -4,7 +4,7 @@
 import { runJourney } from "./journey.mjs";
 import { incomingAudioLevel } from "../../../../scripts/web-proof/media.mjs";
 
-const strictPolicy = "user-gesture-required";
+const strictPolicy = "document-user-activation-required";
 const tile = (name) => `Video tile for ${name}`;
 const stage = { name: "Space stage", exact: true };
 
