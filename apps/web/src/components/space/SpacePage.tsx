@@ -1,9 +1,10 @@
 import { PrivacyNotice } from "../privacy/PrivacyNotice";
 import { automaticEntryDecision } from "./browser-autoplay";
 import { useTheme } from "../../lib/theme-context";
-import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readReloadRejoin, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
+import { LazyCallLimbo, LazyFailedEntry, warmLimbo } from "./lazy-limbo";
+import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
 import { listedRememberedDevices, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
 import { reloadAfterChunkLoadFailure } from "../../lib/chunkReload";
@@ -12,16 +13,10 @@ import { PreJoin } from "./pre-join/PreJoin";
 import { useEntrance } from "./useEntrance";
 import { useLobbyParticipants } from "./useLobbyParticipants";
 import { reportCredentialExpiredReason, useProblemReports, useReportCredentialExpired, type ReportProblem } from "../../lib/problem-reports";
-import { arriveAtSpace, arrivalEvent, leaveArrival, resumeReloadAdmission } from "./arrival";
+import { arriveAtSpace, arrivalEvent, leaveArrival, readInitialReloadMarker, resumeReloadAdmission } from "./arrival";
 import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
 import { entryFailure, neutralSpaceError } from "./entry-failure";
 import { HomeCountdown } from "./HomeCountdown";
-const LazyCallLimbo = lazy(() => import("./limbo").then((module) => ({ default: module.CallLimbo })));
-const LazyFailedEntry = lazy(() => import("./limbo").then((module) => ({ default: module.FailedEntry })));
-/** Warms the joining and waiting surfaces, so they are ready before the admission answer comes back. */
-function warmLimbo(): void {
-  void import("./limbo");
-}
 type WebJoinSettings = Required<Pick<JoinOptions, "displayName" | "microphone" | "camera">> & Pick<JoinOptions, "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
 const displayNameStorageKey = "chalk.display-name";
 const devicesOff = { microphone: false, camera: false };
@@ -70,16 +65,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   const [reportOpen, setReportOpen] = useState(false);
   const [reportDialog, setReportDialog] = useState<{ send: ReportProblem; diagnostics: string } | null>(null);
   const reportFocusScope = useRef<HTMLDivElement>(null);
-  const [reloadMarker] = useState(() => {
-    const routeKey = slug ?? inviteCode;
-    if (!routeKey) return null;
-    try {
-      const marker = readReloadRejoin(globalThis.sessionStorage, routeKey);
-      return marker?.arrivalHandle ? marker : null;
-    } catch {
-      return null; // Storage may be disabled; manual entry remains available.
-    }
-  });
+  const [reloadMarker] = useState(() => readInitialReloadMarker(slug ?? inviteCode));
   const [automaticName, setAutomaticName] = useState(() => {
     const queryName = new URLSearchParams(globalThis.location?.search ?? "").get("name")?.trim();
     if (queryName) return queryName;

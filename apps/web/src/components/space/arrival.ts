@@ -1,7 +1,18 @@
-import { canonicalSpaceInviteLink, consumeReloadRejoin, DEFAULT_INVITE_ORIGIN, entranceStep, verifiedSpaceInviteLink, type ChalkPublicClient, type PublicSpaceArrival, type ReloadRejoinMarker } from "@q9labsai/chalk-client";
+import { canonicalSpaceInviteLink, consumeReloadRejoin, DEFAULT_INVITE_ORIGIN, entranceStep, readReloadRejoin, verifiedSpaceInviteLink, type ChalkPublicClient, type PublicSpaceArrival, type ReloadRejoinMarker } from "@q9labsai/chalk-client";
 import { admitPublicSpace, resumePublicSpace } from "../../lib/chalk-access";
 import type { ArrivalOutcome, WaitingArrival } from "./entrance-machine";
 import { declinedFailure, neutralSpaceError, resumeFailure } from "./entry-failure";
+
+/** Reads the reload marker a route may resume, when storage allows it. */
+export function readInitialReloadMarker(routeKey: string | undefined): ReloadRejoinMarker | null {
+  if (!routeKey) return null;
+  try {
+    const marker = readReloadRejoin(globalThis.sessionStorage, routeKey);
+    return marker?.arrivalHandle ? marker : null;
+  } catch {
+    return null; // Storage may be disabled; manual entry remains available.
+  }
+}
 
 /** What asking to enter a Space returned: the server's answer and the link that now names the Space. */
 export type ArrivedSpace = {
