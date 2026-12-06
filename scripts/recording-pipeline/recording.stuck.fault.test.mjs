@@ -12,9 +12,17 @@ import { captureWorld, containerUp, decideFor, handoff, healthyCapture, seed, wo
 
 test("recording.stuck: the seeded fault names the expected outcome and hop", { skip: !containerUp() && "isolated postgres is not running" }, async () => {
   const { jobId } = seed({
-    jobState: "leased", attemptCount: 1, claimLagMs: 5000, leaseExpiresMs: T0 + 120000,
-    pipelineState: "capturing_segmented", mediaBundles: 1, gapBundles: 0, trackCount: 1, packetCount: 400,
-    jobUpdatedMs: T0 + 30000, pipelineUpdatedMs: T0 + 30000,
+    jobState: "leased",
+    attemptCount: 1,
+    claimLagMs: 5000,
+    leaseExpiresMs: T0 + 120000,
+    pipelineState: "capturing_segmented",
+    mediaBundles: 1,
+    gapBundles: 0,
+    trackCount: 1,
+    packetCount: 400,
+    jobUpdatedMs: T0 + 30000,
+    pipelineUpdatedMs: T0 + 30000,
   });
   world({});
   const obs = await decideFor(jobId, rule, { asOf: T0 + 4 * 3600000 });

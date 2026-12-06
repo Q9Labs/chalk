@@ -22,8 +22,7 @@ export function decide({ readings }) {
   const job = jobRow(readings);
   const pipeline = pipelineRow(readings);
   if (!job || !pipeline) return unknown("the job or pipeline row is not witnessed");
-  const empty = field(job, "recording_error_code", "") === "capture_empty" ||
-    (job.claim === "succeeded" && field(pipeline, "recording_media_bundles", null) === 0 && field(pipeline, "recording_gap_bundles", 0) === 0);
+  const empty = field(job, "recording_error_code", "") === "capture_empty" || (job.claim === "succeeded" && field(pipeline, "recording_media_bundles", null) === 0 && field(pipeline, "recording_gap_bundles", 0) === 0);
   if (!empty) return PASS;
 
   const sent = captureSent(readings);
@@ -53,8 +52,7 @@ export function decide({ readings }) {
     });
   }
 
-  const sfuCovered = readings["recording.session_register"]?.kind === "present" ||
-    (readings["recording.session_register"]?.kind === "absent" && readings["recording.publication"]?.kind === "absent");
+  const sfuCovered = readings["recording.session_register"]?.kind === "present" || (readings["recording.session_register"]?.kind === "absent" && readings["recording.publication"]?.kind === "absent");
   const clientCovered = readings["recording.media_publish"]?.kind !== "unknown";
   if (!publications.length && !publishes.length && sessions.length > 0 && clientCovered) {
     return expectedFinding({
@@ -62,11 +60,7 @@ export function decide({ readings }) {
       module: "recorder.capture",
       reason: "recording.no_publication",
       observed: `capture_empty and the node reported ${sessions.length} participant session(s) with no publication and no client publish`,
-      facts: [
-        fact(`job ${job.claim} error_code=capture_empty`, [job]),
-        fact(`${sessions.length} participant session(s) reported, no sfu.publication.started`, sessions),
-        fact("no media_result publish succeeded", [], "the client publish rows are absent"),
-      ],
+      facts: [fact(`job ${job.claim} error_code=capture_empty`, [job]), fact(`${sessions.length} participant session(s) reported, no sfu.publication.started`, sessions), fact("no media_result publish succeeded", [], "the client publish rows are absent")],
       at,
       evidence: [job, ...sessions],
     });
@@ -76,11 +70,7 @@ export function decide({ readings }) {
       hop: "capture_complete",
       module: "sfu.media",
       observed: `capture_empty while ${publications.length + publishes.length} publication(s) were reported but no media reached the capture session`,
-      facts: [
-        fact(`job ${job.claim} error_code=capture_empty`, [job]),
-        ...publications.map((o) => fact(`sfu.publication.started ${o.claim} on ${field(o, "participant_id", "?")}`, [o])),
-        ...publishes.map((o) => fact(`media_result publish succeeded`, [o])),
-      ],
+      facts: [fact(`job ${job.claim} error_code=capture_empty`, [job]), ...publications.map((o) => fact(`sfu.publication.started ${o.claim} on ${field(o, "participant_id", "?")}`, [o])), ...publishes.map((o) => fact(`media_result publish succeeded`, [o]))],
       at,
       evidence: [job, ...publications, ...publishes],
     });

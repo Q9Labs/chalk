@@ -121,7 +121,9 @@ async function remoteReadback(recordingId, key, expected, now_ms) {
       if (!decodes(tmp)) return { ...base, recording_r2_result: "decode_failed", recording_size_bytes: size, recording_sha_match: true, recording_probe_duration_ms: durationMs };
       return { ...base, recording_r2_result: "ok", recording_size_bytes: size, recording_sha_match: true, recording_probe_duration_ms: durationMs };
     } finally {
-      try { unlinkSync(tmp); } catch {}
+      try {
+        unlinkSync(tmp);
+      } catch {}
     }
   } catch {
     return { ...base, recording_r2_result: "error" };

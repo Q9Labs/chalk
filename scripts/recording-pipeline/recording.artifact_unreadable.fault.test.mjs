@@ -13,9 +13,19 @@ import { captureWorld, containerUp, decideFor, handoff, healthyRender, readbackR
 
 test("recording.artifact_unreadable: the seeded fault names the expected outcome and hop", { skip: !containerUp() && "isolated postgres is not running" }, async () => {
   const { jobId, recordingId } = seed({
-    kind: "render", jobState: "succeeded", recordingStatus: "completed", completedMs: T0 + 700000,
-    pipelineState: "committed", mediaBundles: 3, gapBundles: 0, completeness: "complete", trackCount: 2, packetCount: 1200,
-    stopRequestedMs: T0 + 540000, captureCompletedMs: T0 + 560000, committedMs: T0 + 700000,
+    kind: "render",
+    jobState: "succeeded",
+    recordingStatus: "completed",
+    completedMs: T0 + 700000,
+    pipelineState: "committed",
+    mediaBundles: 3,
+    gapBundles: 0,
+    completeness: "complete",
+    trackCount: 2,
+    packetCount: 1200,
+    stopRequestedMs: T0 + 540000,
+    captureCompletedMs: T0 + 560000,
+    committedMs: T0 + 700000,
     artifact: { complete: true, size: 12345, sha: "ab".repeat(16), duration: 30000 },
   });
   world({ objects: { "obj/k": { bytes: Buffer.alloc(12345, 0x0) } } });

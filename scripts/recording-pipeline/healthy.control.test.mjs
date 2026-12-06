@@ -9,26 +9,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { commitObject, containerUp, decideFor, readbackRows, seed, world, R, T0 } from "./fault.helper.mjs";
 
-const captureRules = [
-  "recording.never_captured",
-  "recording.capture_failed",
-  "recording.missing_span",
-  "recording.empty",
-  "recording.stuck",
-];
-const renderRules = [
-  "render.failed",
-  "recording.artifact_unreadable",
-  "playback.url_expired",
-  "playback.decode_failed",
-  "recording.not_ready",
-  "recording.stuck",
-];
+const captureRules = ["recording.never_captured", "recording.capture_failed", "recording.missing_span", "recording.empty", "recording.stuck"];
+const renderRules = ["render.failed", "recording.artifact_unreadable", "playback.url_expired", "playback.decode_failed", "recording.not_ready", "recording.stuck"];
 
 test("healthy control: no slice-10 rule finds a fault in a healthy capture", { skip: !containerUp() && "isolated postgres is not running" }, async () => {
   const { jobId } = seed({
-    jobState: "succeeded", attemptCount: 1, terminalMs: T0 + 600000, claimLagMs: 5000,
-    pipelineState: "committed", mediaBundles: 3, gapBundles: 0, completeness: "complete",
+    jobState: "succeeded",
+    attemptCount: 1,
+    terminalMs: T0 + 600000,
+    claimLagMs: 5000,
+    pipelineState: "committed",
+    mediaBundles: 3,
+    gapBundles: 0,
+    completeness: "complete",
   });
   world({
     logs: {
@@ -51,18 +44,19 @@ test("healthy control: no slice-10 rule finds a fault in a healthy capture", { s
 
 test("healthy control: no slice-10 rule finds a fault in a healthy render+playback", { skip: !containerUp() && "isolated postgres is not running" }, async () => {
   const { jobId, recordingId } = seed({
-    kind: "render", jobState: "succeeded", attemptCount: 1, terminalMs: T0 + 900000,
-    pipelineState: "committed", recordingStatus: "completed", artifact: { complete: true },
+    kind: "render",
+    jobState: "succeeded",
+    attemptCount: 1,
+    terminalMs: T0 + 900000,
+    pipelineState: "committed",
+    recordingStatus: "completed",
+    artifact: { complete: true },
   });
   const { r2Dir } = world({
     objects: { "obj/k": { mp4: { seconds: 2 } } },
     logs: {
-      "api.log": [
-        { event: "playback.url_minted", recording_id: R, playback_signed_ms: T0 + 960000, playback_expires_ms: T0 + 960000 + 3600000, mint_count: 1, est_server_ms: T0 + 960000 },
-      ],
-      "web.log": [
-        { event: "playback.progressed", recording_id: R, player_id: "pl1", playback_progress_ms: 1500, url_age_ms: 30000, url_lifetime_ms: 3600000, mint_count: 1, est_server_ms: T0 + 990000 },
-      ],
+      "api.log": [{ event: "playback.url_minted", recording_id: R, playback_signed_ms: T0 + 960000, playback_expires_ms: T0 + 960000 + 3600000, mint_count: 1, est_server_ms: T0 + 960000 }],
+      "web.log": [{ event: "playback.progressed", recording_id: R, player_id: "pl1", playback_progress_ms: 1500, url_age_ms: 30000, url_lifetime_ms: 3600000, mint_count: 1, est_server_ms: T0 + 990000 }],
     },
   });
   commitObject(recordingId, jobId, "obj/k", r2Dir);

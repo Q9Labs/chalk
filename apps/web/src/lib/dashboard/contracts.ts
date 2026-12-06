@@ -90,7 +90,10 @@ export const pastAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("transcript-document"), spaceId: id, episodeId: id, transcriptId: id }),
   z.strictObject({ action: z.literal("delete-transcript"), spaceId: id, episodeId: id, transcriptId: id }),
   z.strictObject({
-    action: z.literal("playback-event"), spaceId: id, episodeId: id, recordingId: id,
+    action: z.literal("playback-event"),
+    spaceId: id,
+    episodeId: id,
+    recordingId: id,
     name: z.enum(["playback.media_error", "playback.progressed", "playback.player_error_note"]),
     playerId: z.string().max(128),
     mediaErrorCode: z.number().int().min(0).max(16).optional(),

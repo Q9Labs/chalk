@@ -23,14 +23,22 @@ export function decide({ readings }) {
   if (!job) return unknown("the job row is not witnessed");
   if (job.claim !== "terminal_failure") return PASS;
   const code = field(job, "recording_error_code", "");
-  const stage = /^render_([a-z_]+)_failed$/.exec(code)?.[1] ?? field(obs(readings["recording.render_result"]).find((o) => field(o, "recording_stage", null) !== null), "recording_stage", null);
+  const stage =
+    /^render_([a-z_]+)_failed$/.exec(code)?.[1] ??
+    field(
+      obs(readings["recording.render_result"]).find((o) => field(o, "recording_stage", null) !== null),
+      "recording_stage",
+      null,
+    );
   const heads = obs(readings["recording.bundle_head"]);
   const missing = heads.filter((o) => o.claim === "not_found");
   const at = field(job, "recording_terminal_ms", job.window.to_ms);
   const hop = stage ? `render_${stage}` : "render";
   const facts = [
     fact(`job terminal_failure error_code=${code || "none"} attempt=${field(job, "recording_attempt_count", 0)}/${field(job, "recording_attempt_limit", 0)}`, [job]),
-    ...obs(readings["recording.render_result"]).filter((o) => o.claim !== "ok").map((o) => fact(`render stage ${field(o, "recording_stage", "?")} ${o.claim}${field(o, "reason_code", null) ? ` (${field(o, "reason_code", "")})` : ""}`, [o])),
+    ...obs(readings["recording.render_result"])
+      .filter((o) => o.claim !== "ok")
+      .map((o) => fact(`render stage ${field(o, "recording_stage", "?")} ${o.claim}${field(o, "reason_code", null) ? ` (${field(o, "reason_code", "")})` : ""}`, [o])),
     ...missing.map((o) => fact(`bundle ${field(o, "recording_bundle_sequence", "?")} HEAD not_found`, [o])),
   ];
   if (stage === "download_capture" && missing.length) {

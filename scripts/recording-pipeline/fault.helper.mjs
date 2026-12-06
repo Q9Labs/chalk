@@ -24,9 +24,7 @@ const U = () => process.env.CHALK_RECORDING_PSQL_USER ?? "postgres";
 // CHALK_RECORDING_PSQL_HOST switches the whole harness from docker exec to a local psql — the
 // same isolated-Postgres contract for hosts where Postgres runs natively (a socket dir or host).
 const H = () => process.env.CHALK_RECORDING_PSQL_HOST;
-const sql = (q) => H()
-  ? execFileSync("psql", ["-h", H(), "-U", U(), "-d", D(), "-q", "-c", q], { stdio: "pipe" })
-  : execFileSync("docker", ["exec", C(), "psql", "-U", U(), "-d", D(), "-q", "-c", q], { stdio: "pipe" });
+const sql = (q) => (H() ? execFileSync("psql", ["-h", H(), "-U", U(), "-d", D(), "-q", "-c", q], { stdio: "pipe" }) : execFileSync("docker", ["exec", C(), "psql", "-U", U(), "-d", D(), "-q", "-c", q], { stdio: "pipe" }));
 
 export const T = "11111111-1111-4111-8111-111111111111";
 export const S = "22222222-2222-4222-8222-222222222222";
@@ -46,7 +44,9 @@ export function containerUp() {
       execFileSync("docker", ["exec", process.env.CHALK_RECORDING_PSQL_CONTAINER ?? "chalk-postgres-s10", "psql", "-U", "postgres", "-d", "chalk", "-Atc", "select 1"], { stdio: "pipe" });
     }
     return true;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 /** Seed the FK chain + one recording job and its companions; callers then mutate into the fault shape. */
@@ -64,26 +64,42 @@ export function seed(over = {}) {
   s(`insert into spaces(id,name,tenant_id,slug,media_plane) values('${S}','s','${T}','s','chalk_sfu') on conflict do nothing`);
   s(`insert into episodes(id,status,space_id,tenant_id,ended_at,config_snapshot) values('${E}','ended','${S}','${T}','${iso(T0 + 3600000)}','{"media_plane":"chalk_sfu"}') on conflict do nothing`);
   s(`insert into sync_episode_control(tenant_id,space_id,episode_id,folded_state,state_schema_version,state_digest,snapshot_bytes) values('${T}','${S}','${E}','{}',1,decode('0000000000000000000000000000000000000000000000000000000000000000','hex'),0) on conflict do nothing`);
-  s(`insert into sync_external_operations(tenant_id,space_id,episode_id,external_operation_id,request_key,request_fingerprint,operation_name,payload,status,completed_at) values('${T}','${S}','${E}','${OP}','k0000000000000000',decode('0000000000000000000000000000000000000000000000000000000000000000','hex'),'start_recording','{}','applied','${iso(T0)}') on conflict do nothing`);
-  s(`insert into recordings(id,tenant_id,space_id,episode_id,status,storage_provider,failure_code,failed_at,completed_at,created_at) values('${R}','${T}','${S}','${E}','${over.recordingStatus ?? "processing"}','r2',${over.failureCode ? `'${over.failureCode}'` : "null"},${over.failedMs ? `'${iso(over.failedMs)}'` : "null"},${over.completedMs ? `'${iso(over.completedMs)}'` : "null"},'${iso(T0)}')`);
+  s(
+    `insert into sync_external_operations(tenant_id,space_id,episode_id,external_operation_id,request_key,request_fingerprint,operation_name,payload,status,completed_at) values('${T}','${S}','${E}','${OP}','k0000000000000000',decode('0000000000000000000000000000000000000000000000000000000000000000','hex'),'start_recording','{}','applied','${iso(T0)}') on conflict do nothing`,
+  );
+  s(
+    `insert into recordings(id,tenant_id,space_id,episode_id,status,storage_provider,failure_code,failed_at,completed_at,created_at) values('${R}','${T}','${S}','${E}','${over.recordingStatus ?? "processing"}','r2',${over.failureCode ? `'${over.failureCode}'` : "null"},${over.failedMs ? `'${iso(over.failedMs)}'` : "null"},${over.completedMs ? `'${iso(over.completedMs)}'` : "null"},'${iso(T0)}')`,
+  );
   s(`insert into sync_recordings(tenant_id,space_id,episode_id,recording_id,status,generation,start_external_operation_id,created_at) values('${T}','${S}','${E}','${R}','${over.syncStatus ?? "recording"}',1,'${OP}','${iso(over.syncCreatedMs ?? T0)}')`);
-  s(`insert into recording_reservations(id,tenant_id,space_id,episode_id,recording_id,idempotency_key,request_fingerprint,policy_snapshot_version,participant_count,max_duration_seconds,input_bitrate_bps,state,starts_at,ends_at,created_at) values('${RES}','${T}','${S}','${E}','${R}','k',decode('${'00'.repeat(32)}','hex'),'episode_config.v2',2,3600,2000000,'${over.reservationState ?? "released"}',${over.reservationStartsMs ? `'${iso(over.reservationStartsMs)}'` : "null"},'${iso(T0 + 3600000)}','${iso(T0)}')`);
-  s(`insert into recording_pipelines(recording_id,tenant_id,reservation_id,state,capture_media_bundle_count,capture_gap_bundle_count,capture_completeness,capture_track_count,capture_packet_count,stop_operation_id,stop_requested_at,capture_completed_at,committed_at,created_at,updated_at) values('${R}','${T}','${RES}','${over.pipelineState ?? "reserved"}',${over.mediaBundles ?? "null"},${over.gapBundles ?? "null"},${over.completeness ? `'${over.completeness}'` : "null"},${over.trackCount ?? "null"},${over.packetCount ?? "null"},${over.stopRequestedMs ? `'${OP}'` : "null"},${over.stopRequestedMs ? `'${iso(over.stopRequestedMs)}'` : "null"},${over.captureCompletedMs ? `'${iso(over.captureCompletedMs)}'` : "null"},${over.committedMs ? `'${iso(over.committedMs)}'` : "null"},'${iso(T0)}','${iso(over.pipelineUpdatedMs ?? T0 + 60000)}')`);
+  s(
+    `insert into recording_reservations(id,tenant_id,space_id,episode_id,recording_id,idempotency_key,request_fingerprint,policy_snapshot_version,participant_count,max_duration_seconds,input_bitrate_bps,state,starts_at,ends_at,created_at) values('${RES}','${T}','${S}','${E}','${R}','k',decode('${"00".repeat(32)}','hex'),'episode_config.v2',2,3600,2000000,'${over.reservationState ?? "released"}',${over.reservationStartsMs ? `'${iso(over.reservationStartsMs)}'` : "null"},'${iso(T0 + 3600000)}','${iso(T0)}')`,
+  );
+  s(
+    `insert into recording_pipelines(recording_id,tenant_id,reservation_id,state,capture_media_bundle_count,capture_gap_bundle_count,capture_completeness,capture_track_count,capture_packet_count,stop_operation_id,stop_requested_at,capture_completed_at,committed_at,created_at,updated_at) values('${R}','${T}','${RES}','${over.pipelineState ?? "reserved"}',${over.mediaBundles ?? "null"},${over.gapBundles ?? "null"},${over.completeness ? `'${over.completeness}'` : "null"},${over.trackCount ?? "null"},${over.packetCount ?? "null"},${over.stopRequestedMs ? `'${OP}'` : "null"},${over.stopRequestedMs ? `'${iso(over.stopRequestedMs)}'` : "null"},${over.captureCompletedMs ? `'${iso(over.captureCompletedMs)}'` : "null"},${over.committedMs ? `'${iso(over.committedMs)}'` : "null"},'${iso(T0)}','${iso(over.pipelineUpdatedMs ?? T0 + 60000)}')`,
+  );
   const jobId = over.jobId ?? "77777777-7777-4777-8777-777777777777";
   const leased = (over.jobState ?? "pending") === "leased";
-  s(`insert into recording_jobs(id,tenant_id,episode_id,recording_id,kind,idempotency_key,payload_schema_version,state,available_at,attempt_count,attempt_limit,error_code,terminal_at,lease_token,lease_owner,lease_expires_at,created_at,updated_at) values('${jobId}','${T}','${E}','${R}','${over.kind ?? "capture"}','${jobId}',1,'${over.jobState ?? "pending"}','${iso(over.availableMs ?? T0)}',${over.attemptCount ?? 0},${over.attemptLimit ?? 4},${over.errorCode ? `'${over.errorCode}'` : "null"},${over.terminalMs ? `'${iso(over.terminalMs)}'` : "null"},${leased ? `'${jobId}-lease','w','${iso(over.leaseExpiresMs ?? T0 + 120000)}'` : "null,null,null"},'${iso(T0)}','${iso(over.jobUpdatedMs ?? T0 + 60000)}')`);
+  s(
+    `insert into recording_jobs(id,tenant_id,episode_id,recording_id,kind,idempotency_key,payload_schema_version,state,available_at,attempt_count,attempt_limit,error_code,terminal_at,lease_token,lease_owner,lease_expires_at,created_at,updated_at) values('${jobId}','${T}','${E}','${R}','${over.kind ?? "capture"}','${jobId}',1,'${over.jobState ?? "pending"}','${iso(over.availableMs ?? T0)}',${over.attemptCount ?? 0},${over.attemptLimit ?? 4},${over.errorCode ? `'${over.errorCode}'` : "null"},${over.terminalMs ? `'${iso(over.terminalMs)}'` : "null"},${leased ? `'${jobId}-lease','w','${iso(over.leaseExpiresMs ?? T0 + 120000)}'` : "null,null,null"},'${iso(T0)}','${iso(over.jobUpdatedMs ?? T0 + 60000)}')`,
+  );
   if (over.claimLagMs !== undefined) {
-    s(`insert into observability_journey_events(event_id,journey_id,sequence,occurred_at,name,phase,state,origin_kind,first_observed_layer,upstream_visibility,attributes) values(gen_random_uuid(),'${R}',0,'${iso(T0 + (over.claimLagMs ?? 0))}','recording.claimed','capture_claim','succeeded','server','api','visible','{"recording_id":"${R}","job_id":"${jobId}","claim_lag_ms":${over.claimLagMs ?? 0},"placement":"${over.placement ?? "colocated"}"}')`);
+    s(
+      `insert into observability_journey_events(event_id,journey_id,sequence,occurred_at,name,phase,state,origin_kind,first_observed_layer,upstream_visibility,attributes) values(gen_random_uuid(),'${R}',0,'${iso(T0 + (over.claimLagMs ?? 0))}','recording.claimed','capture_claim','succeeded','server','api','visible','{"recording_id":"${R}","job_id":"${jobId}","claim_lag_ms":${over.claimLagMs ?? 0},"placement":"${over.placement ?? "colocated"}"}')`,
+    );
   }
   for (const j of over.journeyEvents ?? []) {
-    s(`insert into observability_journey_events(event_id,journey_id,sequence,occurred_at,name,phase,state,origin_kind,first_observed_layer,upstream_visibility,attributes) values(gen_random_uuid(),'${R}',${j.sequence ?? 1},'${iso(j.at ?? T0)}','${j.name}','${j.phase ?? "capture_complete"}','${j.state ?? "failed"}','${j.originKind ?? "server"}','${j.firstLayer ?? "recorder"}','visible','${JSON.stringify({ recording_id: R, job_id: jobId, ...(j.attributes ?? {}) }).replace(/'/g, "''")}')`);
+    s(
+      `insert into observability_journey_events(event_id,journey_id,sequence,occurred_at,name,phase,state,origin_kind,first_observed_layer,upstream_visibility,attributes) values(gen_random_uuid(),'${R}',${j.sequence ?? 1},'${iso(j.at ?? T0)}','${j.name}','${j.phase ?? "capture_complete"}','${j.state ?? "failed"}','${j.originKind ?? "server"}','${j.firstLayer ?? "recorder"}','visible','${JSON.stringify({ recording_id: R, job_id: jobId, ...(j.attributes ?? {}) }).replace(/'/g, "''")}')`,
+    );
   }
   for (const f of over.failures ?? []) {
     s(`insert into recording_job_attempt_failures(job_id,attempt_count,fencing_generation,kind,error_code,error_detail,lease_owner,failed_at) values('${jobId}',${f.attempt},1,'${over.kind ?? "capture"}','${f.code}','d','w','${iso(f.at)}')`);
   }
   if (over.artifact) {
     const a = over.artifact;
-    s(`insert into recording_artifacts(recording_id,tenant_id,render_job_id,object_key,content_type,byte_size,checksum,duration_millis,committed_at,expires_at) values('${R}','${T}','${jobId}','${a.key ?? "obj/k"}','video/mp4',${a.size ?? 1000},decode('${a.sha ?? "00".repeat(16)}','hex'),${a.duration ?? 30000},'${iso(a.committedMs ?? T0 + 120000)}','${iso(a.expiresMs ?? T0 + 120000 + 90 * 86400000)}')`);
+    s(
+      `insert into recording_artifacts(recording_id,tenant_id,render_job_id,object_key,content_type,byte_size,checksum,duration_millis,committed_at,expires_at) values('${R}','${T}','${jobId}','${a.key ?? "obj/k"}','video/mp4',${a.size ?? 1000},decode('${a.sha ?? "00".repeat(16)}','hex'),${a.duration ?? 30000},'${iso(a.committedMs ?? T0 + 120000)}','${iso(a.expiresMs ?? T0 + 120000 + 90 * 86400000)}')`,
+    );
     if (a.complete) s(`update recordings set status='completed',storage_key='${a.key ?? "obj/k"}',storage_size=${a.size ?? 1000},storage_checksum=decode('${a.sha ?? "00".repeat(16)}','hex'),duration_millis=${a.duration ?? 30000},completed_at='${iso(a.committedMs ?? T0 + 120000)}' where id='${R}'`);
   }
   return { jobId, recordingId: R, episodeId: E, tenant: T };
@@ -167,20 +183,35 @@ export const rows = {
 /** The healthy capture world: claimed inside the bound, media committed, every source reporting. */
 export function healthyCapture() {
   const seeded = seed({
-    jobState: "succeeded", attemptCount: 1, terminalMs: T0 + 600000, claimLagMs: 5000, reservationStartsMs: T0,
-    recordingStatus: "completed", completedMs: T0 + 620000,
-    pipelineState: "committed", mediaBundles: 3, gapBundles: 0, completeness: "complete", trackCount: 2, packetCount: 1200,
-    stopRequestedMs: T0 + 540000, captureCompletedMs: T0 + 560000, committedMs: T0 + 620000,
+    jobState: "succeeded",
+    attemptCount: 1,
+    terminalMs: T0 + 600000,
+    claimLagMs: 5000,
+    reservationStartsMs: T0,
+    recordingStatus: "completed",
+    completedMs: T0 + 620000,
+    pipelineState: "committed",
+    mediaBundles: 3,
+    gapBundles: 0,
+    completeness: "complete",
+    trackCount: 2,
+    packetCount: 1200,
+    stopRequestedMs: T0 + 540000,
+    captureCompletedMs: T0 + 560000,
+    committedMs: T0 + 620000,
   });
   const dirs = world({
     logs: {
       "api.log": [rows.apiClaim(1, 5000, "colocated", T0 + 5000)],
       "sfu.log": [
-        rows.sfuSession("participant", "p1", T0 + 60000), rows.sfuSession("capture", "cap1", T0 + 61000),
+        rows.sfuSession("participant", "p1", T0 + 60000),
+        rows.sfuSession("capture", "cap1", T0 + 61000),
         rows.sfuPublication("p1", "camera", "video", T0 + 62000),
-        rows.sfuIngress("p1", "video", 1200, false, T0 + 100000), rows.sfuTransport("cap1", 800, 1200, false, T0 + 100000),
+        rows.sfuIngress("p1", "video", 1200, false, T0 + 100000),
+        rows.sfuTransport("cap1", 800, 1200, false, T0 + 100000),
         rows.sfuTransport("cap1", 900, 1300, true, T0 + 540000),
-        rows.sfuClosed("participant", "p1", "completed", T0 + 580000), rows.sfuClosed("capture", "cap1", "completed", T0 + 590000),
+        rows.sfuClosed("participant", "p1", "completed", T0 + 580000),
+        rows.sfuClosed("capture", "cap1", "completed", T0 + 590000),
       ],
       "recorder.log": [rows.captureAttempt(1, 1200, 2, "explicit", T0 + 550000), rows.captureFinished("stopped", 1200, 2, "explicit", T0 + 560000)],
     },
@@ -191,10 +222,23 @@ export function healthyCapture() {
 /** The healthy render world: committed pipeline, a real MP4 in the object dir, mint used, player progressing. */
 export async function healthyRender() {
   const seeded = seed({
-    kind: "render", jobState: "succeeded", attemptCount: 1, terminalMs: T0 + 900000, reservationStartsMs: T0,
-    recordingStatus: "completed", completedMs: T0 + 700000, artifact: { complete: true },
-    pipelineState: "committed", mediaBundles: 3, gapBundles: 0, completeness: "complete", trackCount: 2, packetCount: 1200,
-    stopRequestedMs: T0 + 540000, captureCompletedMs: T0 + 560000, committedMs: T0 + 700000,
+    kind: "render",
+    jobState: "succeeded",
+    attemptCount: 1,
+    terminalMs: T0 + 900000,
+    reservationStartsMs: T0,
+    recordingStatus: "completed",
+    completedMs: T0 + 700000,
+    artifact: { complete: true },
+    pipelineState: "committed",
+    mediaBundles: 3,
+    gapBundles: 0,
+    completeness: "complete",
+    trackCount: 2,
+    packetCount: 1200,
+    stopRequestedMs: T0 + 540000,
+    captureCompletedMs: T0 + 560000,
+    committedMs: T0 + 700000,
   });
   const dirs = world({
     objects: { "obj/k": { mp4: { seconds: 2 } } },
@@ -219,11 +263,7 @@ const SOURCES = ["db", "api", "sfu", "recorder", "client", "web", "r2"];
  * rows (e.g. readbacks).
  */
 export async function captureWorld(jobId, { extra = [], asOf = T0 + 86400000 } = {}) {
-  const rows = [
-    ...dbRowsForJob(jobId),
-    ...["api.log", "sfu.log", "recorder.log", "web.log", "client.log", "r2.log"].flatMap((n) => logRows(n) ?? []),
-    ...extra,
-  ];
+  const rows = [...dbRowsForJob(jobId), ...["api.log", "sfu.log", "recorder.log", "web.log", "client.log", "r2.log"].flatMap((n) => logRows(n) ?? []), ...extra];
   const registry = (await import("../../observability/generated/registry.json", { with: { type: "json" } })).default;
   const factOf = new Map();
   for (const fact of registry.facts) for (const ev of fact.events) factOf.set(`${ev.event}|${ev.source}`, { fact: fact.name, claim: ev.claim });
@@ -272,11 +312,7 @@ export async function decideFor(jobId, ruleModule, { extra = [], asOf = T0 + 864
  */
 export function handoff(code, positive, healthy) {
   const dir = join(ROOT, "observability", "fixtures", code, "chain");
-  const positiveFiles = chainFiles(
-    itemRows(positive.world, positive.item),
-    coverageRows(code, coverage, { asof_ms: positive.world.asof_ms, tenant: T }),
-    "positive",
-  );
+  const positiveFiles = chainFiles(itemRows(positive.world, positive.item), coverageRows(code, coverage, { asof_ms: positive.world.asof_ms, tenant: T }), "positive");
   const healthyFiles = chainFiles(itemRows(healthy.world, healthy.item), { witness: [], coverage: [] }, "healthy");
   const writes = [...positiveFiles, ...healthyFiles].map(([name]) => name);
   const hops = {
