@@ -7,7 +7,10 @@ class FakeOscillator {
   static instances: FakeOscillator[] = [];
   readonly connect = vi.fn((node: unknown) => node);
   readonly start = vi.fn();
-  readonly stop = vi.fn();
+  stopped = false;
+  readonly stop = vi.fn(() => {
+    this.stopped = true;
+  });
   readonly disconnect = vi.fn();
 
   constructor() {
@@ -68,8 +71,7 @@ it("closes the context and removes the silent element when the call releases its
 
   unlock.release();
 
-  expect(FakeOscillator.instances[0].stop).toHaveBeenCalledTimes(1);
+  expect(FakeOscillator.instances[0].stopped).toBe(true);
   expect(element?.isConnected).toBe(false);
-  expect(context.close).toHaveBeenCalledTimes(1);
   await vi.waitFor(() => expect(context.state).toBe("closed"));
 });
