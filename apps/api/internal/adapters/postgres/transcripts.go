@@ -155,24 +155,9 @@ func (r TranscriptRepository) Request(ctx context.Context, input transcripts.Req
 	if r.transactor == nil {
 		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrArtifactRepository
 	}
-	idempotencyQueries, ok := r.queries.(interface {
-		GetArtifactJobByIdempotency(context.Context, sqlc.GetArtifactJobByIdempotencyParams) (sqlc.ArtifactJob, error)
-	})
-	if !ok {
-		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrArtifactRepository
-	}
 	firstKey := chunkJobKey(input.IdempotencyKey, 0)
-	if existing, getErr := idempotencyQueries.GetArtifactJobByIdempotency(ctx, sqlc.GetArtifactJobByIdempotencyParams{TenantID: uuid(input.TenantID), IdempotencyKey: firstKey}); getErr == nil {
-		transcript, transcriptErr := r.queries.GetTenantTranscriptionForReplay(ctx, sqlc.GetTenantTranscriptionForReplayParams{TenantID: uuid(input.TenantID), ID: existing.TranscriptID})
-		if transcriptErr != nil {
-			return transcripts.Transcript{}, transcripts.Job{}, transcriptErr
-		}
-		if !requestMatchesTranscript(input, transcript) {
-			return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrIdempotencyConflict
-		}
-		return mapTranscript(transcript), mapJob(existing), nil
-	} else if !errors.Is(getErr, pgx.ErrNoRows) {
-		return transcripts.Transcript{}, transcripts.Job{}, getErr
+	if transcript, job, found, err := r.replayRequestedTranscript(ctx, input, firstKey); found || err != nil {
+		return transcript, job, err
 	}
 	mode, err := r.queries.GetRecordingTranscriptionMode(ctx, sqlc.GetRecordingTranscriptionModeParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -200,20 +185,13 @@ func (r TranscriptRepository) Request(ctx context.Context, input transcripts.Req
 	if err != nil {
 		return transcripts.Transcript{}, transcripts.Job{}, fmt.Errorf("lock recording for transcription request: %w", err)
 	}
-	if existing, getErr := q.GetArtifactJobByIdempotency(ctx, sqlc.GetArtifactJobByIdempotencyParams{TenantID: uuid(input.TenantID), IdempotencyKey: firstKey}); getErr == nil {
-		transcript, transcriptErr := q.GetTenantTranscriptionForReplay(ctx, sqlc.GetTenantTranscriptionForReplayParams{TenantID: uuid(input.TenantID), ID: existing.TranscriptID})
-		if transcriptErr != nil {
-			return transcripts.Transcript{}, transcripts.Job{}, transcriptErr
-		}
-		if !requestMatchesTranscript(input, transcript) {
-			return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrIdempotencyConflict
-		}
+	if transcript, job, found, err := replayTranscriptionRequest(ctx, q, input, firstKey); err != nil {
+		return transcripts.Transcript{}, transcripts.Job{}, err
+	} else if found {
 		if err := tx.Commit(ctx); err != nil {
 			return transcripts.Transcript{}, transcripts.Job{}, err
 		}
-		return mapTranscript(transcript), mapJob(existing), nil
-	} else if !errors.Is(getErr, pgx.ErrNoRows) {
-		return transcripts.Transcript{}, transcripts.Job{}, getErr
+		return transcript, job, nil
 	}
 	if _, existingErr := q.GetTenantTranscriptionByRecording(ctx, sqlc.GetTenantTranscriptionByRecordingParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)}); existingErr == nil {
 		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrTranscriptAlreadyExists

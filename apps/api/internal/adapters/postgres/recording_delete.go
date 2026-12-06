@@ -152,19 +152,7 @@ func queueRecordingDeleteObjects(ctx context.Context, q *sqlc.Queries, input rec
 	if err != nil {
 		return fmt.Errorf("list recording delete artifact attempts: %w", err)
 	}
-	for _, job := range artifactRows {
-		transcriptID := utilities.IDFromBytes(job.TranscriptID.Bytes)
-		for attempt := 1; attempt <= int(job.AttemptCount); attempt++ {
-			switch job.ArtifactKind {
-			case "transcription_finalize":
-				keys[finalArtifactKey(input.TenantID, transcriptID, attempt)] = false
-			case "transcription_chunk":
-				if job.Generation.Valid && job.ChunkIndex.Valid {
-					keys[chunkResultKey(input.TenantID, transcriptID, job.Generation.Int64, int(job.ChunkIndex.Int32), attempt)] = false
-				}
-			}
-		}
-	}
+	addRecordingDeleteArtifactKeys(keys, artifactRows, input.TenantID)
 	drain, err := q.GetRecordingDeleteWriteDrain(ctx, sqlc.GetRecordingDeleteWriteDrainParams(jobParams))
 	if err != nil {
 		return fmt.Errorf("read recording delete write drain: %w", err)
@@ -185,6 +173,22 @@ func queueRecordingDeleteObjects(ctx context.Context, q *sqlc.Queries, input rec
 		}
 	}
 	return nil
+}
+
+func addRecordingDeleteArtifactKeys(keys map[string]bool, artifactRows []sqlc.ListTenantRecordingDeleteArtifactAttemptsRow, tenantID utilities.ID) {
+	for _, job := range artifactRows {
+		transcriptID := utilities.IDFromBytes(job.TranscriptID.Bytes)
+		for attempt := 1; attempt <= int(job.AttemptCount); attempt++ {
+			switch job.ArtifactKind {
+			case "transcription_finalize":
+				keys[finalArtifactKey(tenantID, transcriptID, attempt)] = false
+			case "transcription_chunk":
+				if job.Generation.Valid && job.ChunkIndex.Valid {
+					keys[chunkResultKey(tenantID, transcriptID, job.Generation.Int64, int(job.ChunkIndex.Int32), attempt)] = false
+				}
+			}
+		}
+	}
 }
 
 func queueRecordingDeleteObject(ctx context.Context, q *sqlc.Queries, input recordings.DeleteInput, key string, dueAt time.Time) error {
