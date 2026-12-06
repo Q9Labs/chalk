@@ -215,6 +215,18 @@ func tombstoneRecordingDeleteRows(ctx context.Context, q *sqlc.Queries, input re
 	if _, err := q.TombstoneTenantRecording(ctx, sqlc.TombstoneTenantRecordingParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID), DeletedBy: pgtype.Text{String: input.DeletedBy, Valid: true}}); err != nil {
 		return fmt.Errorf("tombstone recording: %w", err)
 	}
+	if err := q.EnableRecordingContentErasure(ctx); err != nil {
+		return fmt.Errorf("enable recording content erasure: %w", err)
+	}
+	if err := q.ScrubRecordingPresentationBaselineContent(ctx, sqlc.ScrubRecordingPresentationBaselineContentParams(jobParams)); err != nil {
+		return fmt.Errorf("scrub recording presentation baseline: %w", err)
+	}
+	if err := q.ScrubRecordingPresentationSourceContent(ctx, sqlc.ScrubRecordingPresentationSourceContentParams(jobParams)); err != nil {
+		return fmt.Errorf("scrub recording presentation source: %w", err)
+	}
+	if err := q.DeleteRecordingPresentationReactionContent(ctx, sqlc.DeleteRecordingPresentationReactionContentParams(jobParams)); err != nil {
+		return fmt.Errorf("delete recording presentation reactions: %w", err)
+	}
 	return nil
 }
 

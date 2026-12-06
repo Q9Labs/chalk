@@ -149,6 +149,7 @@ with cancelled as (
 update transcriptions
 set status = 'deleted', deleted_at = now(), updated_at = now()
 where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.id = sqlc.arg(id)
+  and transcriptions.status <> 'deleted'
 returning *;
 
 -- name: FinalizeTranscription :one

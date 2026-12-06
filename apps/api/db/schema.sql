@@ -4540,6 +4540,37 @@ alter table transcription_cleanup_jobs
 create unique index transcription_cleanup_jobs_recording_object_uidx
     on transcription_cleanup_jobs(recording_id, object_key);
 
+-- +goose StatementBegin
+create or replace function reject_recording_presentation_mutation() returns trigger
+language plpgsql as $$
+declare
+    subject_tenant_id uuid;
+    subject_recording_id uuid;
+begin
+    if coalesce(current_setting('chalk.recording_content_erasure', true), '') = 'on' then
+        if tg_op = 'DELETE' then
+            subject_tenant_id := old.tenant_id;
+            subject_recording_id := old.recording_id;
+        else
+            subject_tenant_id := new.tenant_id;
+            subject_recording_id := new.recording_id;
+        end if;
+        if exists (
+            select 1 from recordings
+            where tenant_id = subject_tenant_id
+              and id = subject_recording_id
+              and status = 'deleted'
+        ) then
+            if tg_op = 'DELETE' then
+                return old;
+            end if;
+            return new;
+        end if;
+    end if;
+    raise exception 'recording presentation authority is append-only';
+end;
+$$;
+-- +goose StatementEnd
 
 
 alter table recording_pool_health

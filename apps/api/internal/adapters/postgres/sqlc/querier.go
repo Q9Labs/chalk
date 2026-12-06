@@ -142,6 +142,7 @@ type Querier interface {
 	DelayTelemetryOutbox(ctx context.Context, ids []int64) error
 	DeleteExpiredMCPOAuthGrantRows(ctx context.Context, arg DeleteExpiredMCPOAuthGrantRowsParams) error
 	DeletePresentingDocument(ctx context.Context, arg DeletePresentingDocumentParams) (int64, error)
+	DeleteRecordingPresentationReactionContent(ctx context.Context, arg DeleteRecordingPresentationReactionContentParams) error
 	DeleteShippedTelemetryOutbox(ctx context.Context, ids []int64) error
 	DeleteStaleMCPOAuthRegistrations(ctx context.Context, cutoff pgtype.Timestamptz) error
 	DeleteTenantTranscription(ctx context.Context, arg DeleteTenantTranscriptionParams) (Transcription, error)
@@ -150,6 +151,7 @@ type Querier interface {
 	DestroyWebhookEndpointURLs(ctx context.Context, arg DestroyWebhookEndpointURLsParams) (int64, error)
 	DisableTenantHandoverWebhookEndpoints(ctx context.Context, arg DisableTenantHandoverWebhookEndpointsParams) (int64, error)
 	DrainCaptureStopPublications(ctx context.Context, observedAt pgtype.Timestamptz) error
+	EnableRecordingContentErasure(ctx context.Context) error
 	// The API registers the capture worker beside each Chalk SFU node from its node list. A revoked or
 	// existing row is never reactivated or rewritten here. These rows live apart from
 	// recording_fleet_nodes, which earlier releases read as the DigitalOcean fleet.
@@ -576,6 +578,8 @@ type Querier interface {
 	RotateSpacePublicInvite(ctx context.Context, arg RotateSpacePublicInviteParams) (SpacePublicInvite, error)
 	RotateWebhookEndpointSecret(ctx context.Context, arg RotateWebhookEndpointSecretParams) (RotateWebhookEndpointSecretRow, error)
 	ScreenAnnotationEnabled(ctx context.Context, defaultEnabled bool) (bool, error)
+	ScrubRecordingPresentationBaselineContent(ctx context.Context, arg ScrubRecordingPresentationBaselineContentParams) error
+	ScrubRecordingPresentationSourceContent(ctx context.Context, arg ScrubRecordingPresentationSourceContentParams) error
 	SeedDefaultSpaceRoles(ctx context.Context, arg SeedDefaultSpaceRolesParams) error
 	SetMediaPlaneKillSwitch(ctx context.Context, paused bool) error
 	SetPresentingDocumentInventory(ctx context.Context, arg SetPresentingDocumentInventoryParams) (int64, error)

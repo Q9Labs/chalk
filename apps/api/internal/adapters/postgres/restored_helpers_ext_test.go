@@ -202,16 +202,30 @@ func newAllocationCleanupFixtureWithMode(t *testing.T, expiredLease bool, jobKin
 			lease_owner, lease_token, lease_expires_at, envelope_bytes, envelope_digest
 		) values ($1, 1, 1, 1, $2, $7, $3, $4, $5, $8, $6)`,
 		jobID.Bytes(), claimID.Bytes(), leaseOwner, leaseToken, leaseExpiresAt, digest[:], jobKind, envelopeBytes)
-	execCleanupFixture(t, transaction, `
-		insert into recording_presentation_baselines (
-			presentation_handle, tenant_id, space_id, episode_id, recording_id,
-			schema_version, profile_version, profile, space_name,
-			episode_control_revision, episode_folded_state, participant_facts,
-			chat_head_sequence, baseline_at
-		) values ($1, $2, $3, $4, $5, 'recording_presentation.v1', 'profile.v1',
-			'{"version":"profile.v1"}'::jsonb, 'transcription allocation cleanup', 0,
-			'{}'::jsonb, '[]'::jsonb, 0, now())`,
-		presentationID.Bytes(), tenantID.Bytes(), spaceID.Bytes(), episodeID.Bytes(), recordingID.Bytes())
+	if freezePresentation {
+		execCleanupFixture(t, transaction, `
+			insert into recording_presentation_baselines (
+				presentation_handle, tenant_id, space_id, episode_id, recording_id,
+				schema_version, profile_version, profile, space_name,
+				episode_control_revision, episode_folded_state, participant_facts,
+				chat_head_sequence, whiteboard_scene_id, whiteboard_revision, whiteboard_snapshot, baseline_at
+			) values ($1, $2, $3, $4, $5, 'recording_presentation.v1', 'profile.v1',
+				'{"version":"profile.v1","private_palette":"secret"}'::jsonb, 'private space name', 0,
+				'{"secret":"folded"}'::jsonb, '[{"display_name":"Ada Secret"}]'::jsonb, 3,
+				'44444444-4444-4444-8444-444444444444', 7, '{"secret":"whiteboard"}'::jsonb, now())`,
+			presentationID.Bytes(), tenantID.Bytes(), spaceID.Bytes(), episodeID.Bytes(), recordingID.Bytes())
+	} else {
+		execCleanupFixture(t, transaction, `
+			insert into recording_presentation_baselines (
+				presentation_handle, tenant_id, space_id, episode_id, recording_id,
+				schema_version, profile_version, profile, space_name,
+				episode_control_revision, episode_folded_state, participant_facts,
+				chat_head_sequence, baseline_at
+			) values ($1, $2, $3, $4, $5, 'recording_presentation.v1', 'profile.v1',
+				'{"version":"profile.v1"}'::jsonb, 'transcription allocation cleanup', 0,
+				'{}'::jsonb, '[]'::jsonb, 0, now())`,
+			presentationID.Bytes(), tenantID.Bytes(), spaceID.Bytes(), episodeID.Bytes(), recordingID.Bytes())
+	}
 	fixture := transcriptionAllocationCleanupFixture{
 		recordingID: recordingID, jobID: jobID, captureEpoch: 1, digest: digest[:], leaseToken: leaseToken, leaseOwner: leaseOwner,
 	}
@@ -219,16 +233,30 @@ func newAllocationCleanupFixtureWithMode(t *testing.T, expiredLease bool, jobKin
 		completed = true
 		return transaction, fixture
 	}
-	execCleanupFixture(t, transaction, `
-		insert into recording_presentation_sources (
-			presentation_handle, tenant_id, space_id, episode_id, recording_id, capture_epoch,
-			capture_ready_at, episode_control_start_revision, episode_control_events,
-			episode_control_end_revision, participant_facts, chat_start_sequence,
-			initial_chat_messages, whiteboard_start_revision, whiteboard_events,
-			whiteboard_end_revision, capture_plan_start_revision
-		) values ($1, $2, $3, $4, $5, 1, now(), 0, '[]'::jsonb, 0, '[]'::jsonb,
-			0, '[]'::jsonb, 0, '[]'::jsonb, 0, 0)`,
-		presentationID.Bytes(), tenantID.Bytes(), spaceID.Bytes(), episodeID.Bytes(), recordingID.Bytes())
+	if freezePresentation {
+		execCleanupFixture(t, transaction, `
+			insert into recording_presentation_sources (
+				presentation_handle, tenant_id, space_id, episode_id, recording_id, capture_epoch,
+				capture_ready_at, episode_control_start_revision, episode_control_events,
+				episode_control_end_revision, participant_facts, chat_start_sequence,
+				initial_chat_messages, whiteboard_start_revision, whiteboard_events,
+				whiteboard_end_revision, capture_plan_start_revision
+			) values ($1, $2, $3, $4, $5, 1, now(), 0, '[{"secret":"control"}]'::jsonb,
+				0, '[{"display_name":"Ada Secret"}]'::jsonb, 0, '[{"message_text":"secret chat"}]'::jsonb,
+				0, '[{"secret":"whiteboard event"}]'::jsonb, 0, 0)`,
+			presentationID.Bytes(), tenantID.Bytes(), spaceID.Bytes(), episodeID.Bytes(), recordingID.Bytes())
+	} else {
+		execCleanupFixture(t, transaction, `
+			insert into recording_presentation_sources (
+				presentation_handle, tenant_id, space_id, episode_id, recording_id, capture_epoch,
+				capture_ready_at, episode_control_start_revision, episode_control_events,
+				episode_control_end_revision, participant_facts, chat_start_sequence,
+				initial_chat_messages, whiteboard_start_revision, whiteboard_events,
+				whiteboard_end_revision, capture_plan_start_revision
+			) values ($1, $2, $3, $4, $5, 1, now(), 0, '[]'::jsonb, 0, '[]'::jsonb,
+				0, '[]'::jsonb, 0, '[]'::jsonb, 0, 0)`,
+			presentationID.Bytes(), tenantID.Bytes(), spaceID.Bytes(), episodeID.Bytes(), recordingID.Bytes())
+	}
 	execCleanupFixture(t, transaction, `
 		insert into recording_presentations (
 			presentation_handle, tenant_id, space_id, episode_id, recording_id, capture_epoch,

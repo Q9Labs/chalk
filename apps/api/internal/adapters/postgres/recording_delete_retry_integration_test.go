@@ -138,3 +138,35 @@ func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 		t.Fatalf("unfinished cleanup jobs after retry = %d, want none", unfinished)
 	}
 }
+
+func TestTranscriptDeleteReplayDoesNotAccelerateRecordingDeleteCleanup(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	defer tx.Rollback(ctx)
+	var tenant pgtype.UUID
+	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	transcriptID, err := utilities.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifactKey := "tenants/" + utilities.IDFromBytes(tenant.Bytes).String() + "/transcripts/" + transcriptID.String() + "/attempts/1/document.json"
+	execCleanupFixture(t, tx, `insert into transcriptions (id, tenant_id, recording_id, space_id, episode_id, status, languages, artifact_key, completed_at, deleted_at)
+		select $1, tenant_id, id, space_id, episode_id, 'deleted', array['en'], $2, now() - interval '2 hours', now() - interval '1 hour' from recordings where id = $3`, transcriptID.Bytes(), artifactKey, fixture.recordingID.Bytes())
+	deferredDueAt := time.Now().UTC().Add(30 * time.Minute)
+	execCleanupFixture(t, tx, `insert into transcription_cleanup_jobs (id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at)
+		values (gen_random_uuid(), $1, $2, null, $3, 'recording_delete', $4)`, tenant.Bytes, fixture.recordingID.Bytes(), artifactKey, deferredDueAt)
+	repository := postgres.NewTranscriptRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})
+
+	if _, err := repository.Delete(ctx, utilities.IDFromBytes(tenant.Bytes), transcriptID); err != nil {
+		t.Fatalf("replay transcript delete: %v", err)
+	}
+	var dueAt time.Time
+	if err := tx.QueryRow(ctx, `select due_at from transcription_cleanup_jobs where recording_id = $1 and object_key = $2`, fixture.recordingID.Bytes(), artifactKey).Scan(&dueAt); err != nil {
+		t.Fatal(err)
+	}
+	if dueAt.Before(deferredDueAt.Add(-time.Second)) {
+		t.Fatalf("transcript delete replay accelerated recording cleanup to %v, want deferred due_at %v", dueAt, deferredDueAt)
+	}
+}

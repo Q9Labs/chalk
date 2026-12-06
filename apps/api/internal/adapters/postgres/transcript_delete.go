@@ -35,6 +35,16 @@ func deleteTranscriptTx(ctx context.Context, tx pgx.Tx, tenantID, transcriptID u
 	q := sqlc.New(tx)
 	row, err := q.DeleteTenantTranscription(ctx, sqlc.DeleteTenantTranscriptionParams{TenantID: uuid(tenantID), ID: uuid(transcriptID)})
 	if errors.Is(err, pgx.ErrNoRows) {
+		row, err = q.GetTenantTranscriptionForReplay(ctx, sqlc.GetTenantTranscriptionForReplayParams{TenantID: uuid(tenantID), ID: uuid(transcriptID)})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return transcripts.Transcript{}, transcripts.ErrTranscriptNotFound
+		}
+		if err != nil {
+			return transcripts.Transcript{}, err
+		}
+		if row.Status == transcripts.StatusDeleted {
+			return mapTranscript(row), nil
+		}
 		return transcripts.Transcript{}, transcripts.ErrTranscriptNotFound
 	}
 	if err != nil {

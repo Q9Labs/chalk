@@ -149,6 +149,31 @@ func (q *Queries) CountUnfinishedRecordingDeleteCleanupJobs(ctx context.Context,
 	return column_1, err
 }
 
+const deleteRecordingPresentationReactionContent = `-- name: DeleteRecordingPresentationReactionContent :exec
+delete from recording_presentation_reactions
+where tenant_id = $1
+  and recording_id = $2
+`
+
+type DeleteRecordingPresentationReactionContentParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) DeleteRecordingPresentationReactionContent(ctx context.Context, arg DeleteRecordingPresentationReactionContentParams) error {
+	_, err := q.db.Exec(ctx, deleteRecordingPresentationReactionContent, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const enableRecordingContentErasure = `-- name: EnableRecordingContentErasure :exec
+select set_config('chalk.recording_content_erasure', 'on', true)
+`
+
+func (q *Queries) EnableRecordingContentErasure(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, enableRecordingContentErasure)
+	return err
+}
+
 const getRecordingDeleteWriteDrain = `-- name: GetRecordingDeleteWriteDrain :one
 select max(deadline)::timestamptz as deadline
 from (
@@ -866,6 +891,49 @@ type RearmDeadRecordingDeleteCleanupJobsParams struct {
 
 func (q *Queries) RearmDeadRecordingDeleteCleanupJobs(ctx context.Context, arg RearmDeadRecordingDeleteCleanupJobsParams) error {
 	_, err := q.db.Exec(ctx, rearmDeadRecordingDeleteCleanupJobs, arg.Now, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const scrubRecordingPresentationBaselineContent = `-- name: ScrubRecordingPresentationBaselineContent :exec
+update recording_presentation_baselines
+set profile = jsonb_build_object('version', profile_version),
+    space_name = 'deleted',
+    episode_folded_state = '{}'::jsonb,
+    participant_facts = '[]'::jsonb,
+    whiteboard_scene_id = null,
+    whiteboard_revision = null,
+    whiteboard_snapshot = null
+where tenant_id = $1
+  and recording_id = $2
+`
+
+type ScrubRecordingPresentationBaselineContentParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) ScrubRecordingPresentationBaselineContent(ctx context.Context, arg ScrubRecordingPresentationBaselineContentParams) error {
+	_, err := q.db.Exec(ctx, scrubRecordingPresentationBaselineContent, arg.TenantID, arg.RecordingID)
+	return err
+}
+
+const scrubRecordingPresentationSourceContent = `-- name: ScrubRecordingPresentationSourceContent :exec
+update recording_presentation_sources
+set episode_control_events = '[]'::jsonb,
+    participant_facts = '[]'::jsonb,
+    initial_chat_messages = '[]'::jsonb,
+    whiteboard_events = '[]'::jsonb
+where tenant_id = $1
+  and recording_id = $2
+`
+
+type ScrubRecordingPresentationSourceContentParams struct {
+	TenantID    pgtype.UUID `json:"tenant_id"`
+	RecordingID pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) ScrubRecordingPresentationSourceContent(ctx context.Context, arg ScrubRecordingPresentationSourceContentParams) error {
+	_, err := q.db.Exec(ctx, scrubRecordingPresentationSourceContent, arg.TenantID, arg.RecordingID)
 	return err
 }
 

@@ -205,6 +205,46 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 	}
 }
 
+func TestRecordingDeleteScrubsPresentationContentRows(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	defer tx.Rollback(ctx)
+	execCleanupFixture(t, tx, `update recording_jobs set state = 'succeeded', terminal_at = now(), lease_token = null, lease_owner = null, lease_expires_at = null where id = $1`, fixture.jobID.Bytes())
+	var tenant pgtype.UUID
+	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+
+	if err := service.Delete(ctx, utilities.IDFromBytes(tenant.Bytes), fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
+		t.Fatalf("delete recording: %v", err)
+	}
+
+	var spaceName string
+	var baselineFacts, baselineSnapshot []byte
+	if err := tx.QueryRow(ctx, `select space_name, participant_facts::text, whiteboard_snapshot::text from recording_presentation_baselines where recording_id = $1`, fixture.recordingID.Bytes()).Scan(&spaceName, &baselineFacts, &baselineSnapshot); err != nil {
+		t.Fatal(err)
+	}
+	if spaceName == "private space name" || string(baselineFacts) != "[]" || baselineSnapshot != nil {
+		t.Fatalf("baseline content after delete = space:%q facts:%s snapshot:%s", spaceName, baselineFacts, baselineSnapshot)
+	}
+	var controlEvents, sourceFacts, chatMessages, whiteboardEvents []byte
+	if err := tx.QueryRow(ctx, `select episode_control_events::text, participant_facts::text, initial_chat_messages::text, whiteboard_events::text from recording_presentation_sources where recording_id = $1`, fixture.recordingID.Bytes()).Scan(&controlEvents, &sourceFacts, &chatMessages, &whiteboardEvents); err != nil {
+		t.Fatal(err)
+	}
+	if string(controlEvents) != "[]" || string(sourceFacts) != "[]" || string(chatMessages) != "[]" || string(whiteboardEvents) != "[]" {
+		t.Fatalf("source content after delete = control:%s participants:%s chat:%s whiteboard:%s", controlEvents, sourceFacts, chatMessages, whiteboardEvents)
+	}
+	var reactionRows int
+	if err := tx.QueryRow(ctx, `select count(*) from recording_presentation_reactions where recording_id = $1`, fixture.recordingID.Bytes()).Scan(&reactionRows); err != nil {
+		t.Fatal(err)
+	}
+	if reactionRows != 0 {
+		t.Fatalf("presentation reaction rows after delete = %d, want none", reactionRows)
+	}
+}
+
 func TestRecordingDeleteWithoutObjectsPublishesInTombstoneTransaction(t *testing.T) {
 	ctx := t.Context()
 	tx, fixture := newAllocationCleanupFixtureWithMode(t, false, "render", "on_demand", false)
