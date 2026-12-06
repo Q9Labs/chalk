@@ -40,7 +40,9 @@ func NewCDN(baseURL, keyPairID, privateKeyBase64 string) (*CDN, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &CDN{baseURL: parsed, keyPairID: keyPairID, signer: sign.NewURLSigner(keyPairID, key)}, nil
+	signer := sign.NewURLSigner(keyPairID, key)
+	signer.HashAlg = sign.HashSHA256
+	return &CDN{baseURL: parsed, keyPairID: keyPairID, signer: signer}, nil
 }
 
 // OptionalCDN accepts all three CDN settings or none and returns nil for none, so links come from S3.
