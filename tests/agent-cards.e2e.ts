@@ -116,6 +116,19 @@ function serveTools(tools: AgentTools): Promise<Server> {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
+type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+async function expectCardsClear(page: Page): Promise<void> {
+  const stack = await page.getByRole("region", { name: "From AI participants" }).boundingBox();
+  if (!stack) throw new Error("The cards are not on screen");
+  const covered = [...(await page.getByRole("button", { name: /^Video tile for / }).all()), ...(await page.locator('[data-part="dock-region"] button').all())];
+  for (const element of covered) {
+    const box = await element.boundingBox();
+    if (box && box.width > 0 && box.height > 0 && overlaps(stack, box)) throw new Error(`The cards cover ${(await element.getAttribute("aria-label")) ?? (await element.textContent()) ?? "a control"}`);
+  }
+}
+
 const card = (page: Page, title: string) => page.getByRole("article", { name: `Card from Notes agent: ${title}` });
 
 test("an Agent shows cards, reads answers and messages one person privately", async () => {
@@ -143,6 +156,7 @@ test("an Agent shows cards, reads answers and messages one person privately", as
     const latencies = (await seen).map((at) => at - shown);
     console.log(`card visible after ${latencies.join(" ms, ")} ms`);
     for (const latency of latencies) expect(latency).toBeLessThan(1_000);
+    await host.waitForTimeout(600);
     await host.screenshot({ path: `${screenshots}/1-poll-open.png` });
 
     // 2. Each answer reaches the Agent; people see only their own answer until the Agent closes the poll with totals.
@@ -183,7 +197,20 @@ test("an Agent shows cards, reads answers and messages one person privately", as
     const late = await join(await person(), host.url(), names.late);
     await card(late, "Agenda").getByText("Pricing").waitFor({ timeout: 10_000 });
     await closeDetails(late);
+    await late.waitForTimeout(600);
     await late.screenshot({ path: `${screenshots}/6-late-joiner.png` });
+
+    // 5. Cards take their own room on every width: they never cover a tile, its name, the filmstrip or the call controls.
+    for (const [shot, viewport] of [
+      ["7-phone-placement", { width: 390, height: 844 }],
+      ["8-tablet-placement", { width: 820, height: 1180 }],
+      ["9-desktop-placement", { width: 1440, height: 900 }],
+    ] as const) {
+      await guest.setViewportSize(viewport);
+      await guest.waitForTimeout(500);
+      await expectCardsClear(guest);
+      await guest.screenshot({ path: `${screenshots}/${shot}.png` });
+    }
   } finally {
     await agent?.stop();
     await browser.close();

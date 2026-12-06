@@ -5,19 +5,17 @@ defmodule ChalkSync.Transport.Socket.Agents do
   alias ChalkSync.AgentCards.{Fanout, Protocol, Repository}
   alias ChalkSync.Observability
   alias ChalkSync.Transport.Socket.Frames
-  alias ChalkSync.Transport.Socket.Lifecycle
 
-  def enter(%{agents: true, identity: identity} = state) do
-    with :ok <- Fanout.subscribe(identity.episode, identity.participant_id),
-         {:ok, snapshot} <- Repository.snapshot(identity) do
-      {snapshot, revisions} = split_snapshot(snapshot)
-      {:ok, Map.put(state, :agents_card_revisions, revisions), [encode(state, snapshot)]}
-    else
-      _ -> {:error, state}
-    end
+  @retry_ms 2_000
+
+  # Cards never gate entering the call: the welcome leaves first and the snapshot follows from the mailbox. Until it
+  # lands the client reports cards as connecting, and a failed read retries instead of closing the socket.
+  def enter(%{agents: true} = state) do
+    send(self(), {:agents_resync, :enter})
+    state
   end
 
-  def enter(state), do: {:ok, state, []}
+  def enter(state), do: state
 
   def handle({:agent_card_send, request_id, card}, %{phase: :live, agents: true} = state) do
     {:ok, result} = AgentCards.send_card(state.identity, card)
@@ -63,25 +61,36 @@ defmodule ChalkSync.Transport.Socket.Agents do
   def frame(state, _frame), do: {:ok, state}
 
   def resync(%{agents: true, identity: identity} = state, generation) do
-    case Repository.snapshot(identity) do
-      {:ok, snapshot} ->
-        _reply = Fanout.resync_done(identity.episode, self(), generation)
-        {snapshot, revisions} = split_snapshot(snapshot)
-        push(Map.put(state, :agents_card_revisions, revisions), snapshot)
-
+    with :ok <- subscribe(identity),
+         {:ok, frames, revisions} <- Repository.snapshot(identity) do
+      if generation != :enter, do: resync_done(identity, generation)
+      state = Map.put(state, :agents_card_revisions, revisions)
+      {:push, Enum.map(frames, &encode(state, &1)), state}
+    else
       _ ->
-        Lifecycle.stop(state, 1012, "agent cards recovery required", :delivery_failure)
+        Process.send_after(self(), {:agents_resync, generation}, @retry_ms)
+        {:ok, observe_result(state, "snapshot", %{"outcome" => "unavailable"})}
     end
   end
 
   def resync(state, _generation), do: {:ok, state}
 
-  def leave(%{identity: identity}) when is_map(identity), do: Fanout.unsubscribe(identity.episode)
+  def leave(%{agents: true, identity: identity}) when is_map(identity),
+    do: safely(fn -> Fanout.unsubscribe(identity.episode) end)
+
   def leave(_state), do: :ok
 
-  defp split_snapshot(snapshot) do
-    {revisions, frame} = Map.pop(snapshot, "_card_revisions", %{})
-    {frame, revisions}
+  defp subscribe(identity),
+    do: safely(fn -> Fanout.subscribe(identity.episode, identity.participant_id) end)
+
+  defp resync_done(identity, generation),
+    do: safely(fn -> Fanout.resync_done(identity.episode, self(), generation) end)
+
+  # Fanout is a shared process; a slow or restarting one must cost this socket its cards, never the call.
+  defp safely(call) do
+    call.()
+  catch
+    :exit, _reason -> {:error, :unavailable}
   end
 
   defp observe_result(state, operation, result) do

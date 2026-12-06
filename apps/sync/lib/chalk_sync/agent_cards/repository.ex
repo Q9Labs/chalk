@@ -3,6 +3,7 @@ defmodule ChalkSync.AgentCards.Repository do
 
   alias ChalkSync.AgentCards.Repository.{Private, Respond, Send}
   alias ChalkSync.AgentCards.Repository.Shared
+  alias ChalkSync.AgentCards.Validation
   alias ChalkSync.Database
   alias ChalkSync.Database.TransactionSettings
   alias ChalkSync.Stateholder.Identity
@@ -11,6 +12,10 @@ defmodule ChalkSync.AgentCards.Repository do
   @timeout TransactionSettings.transaction_timeout_ms()
   @snapshot_bytes 960_000
 
+  @doc """
+  The frames that rebuild one participant's agents state: an `agents_snapshot`, then any answers that did not fit in
+  it as `agent_card_response` frames, plus each card's stored revision for deduplicating live frames.
+  """
   def snapshot(identity) do
     Database.guard(
       fn ->
@@ -22,25 +27,15 @@ defmodule ChalkSync.AgentCards.Repository do
                  timeout: 1_000
                ),
              {:ok, %{rows: responses}} <-
-               Postgrex.query(connection, snapshot_responses_sql(), params, timeout: 1_000),
+               Postgrex.query(
+                 connection,
+                 snapshot_responses_sql(),
+                 params ++ [identity.participant_id],
+                 timeout: 1_000
+               ),
              {:ok, %{rows: private_messages}} <-
                Postgrex.query(connection, snapshot_private_sql(), params, timeout: 1_000) do
-          {:ok,
-           fit(%{
-             "type" => "agents_snapshot",
-             "cards" =>
-               Enum.flat_map(cards, fn [payload, _card_id, _revision, sender] ->
-                 if visible_card?(payload, UUID.load!(sender), identity.participant_id) do
-                   [Map.put(payload, "sender_participant_id", UUID.load!(sender))]
-                 else
-                   []
-                 end
-               end),
-             "_card_revisions" =>
-               Map.new(cards, fn [_payload, card_id, revision, _sender] -> {card_id, revision} end),
-             "responses" => Enum.map(responses, fn [payload] -> payload end),
-             "private_messages" => Enum.map(private_messages, &private_message_row/1)
-           })}
+          snapshot_frames(identity, cards, responses, private_messages)
         else
           _ -> {:retryable, :dependency_unavailable}
         end
@@ -151,22 +146,57 @@ defmodule ChalkSync.AgentCards.Repository do
     :exit, _ -> {:error, :dependency_unavailable}
   end
 
-  # Clients reject frames over 1 MiB, so an oversized snapshot would fail every reconnect. Cards alone stay under the
-  # budget (64 cards of at most 12 KiB), so the oldest responses and then the oldest private messages give way first.
-  defp fit(snapshot) do
-    cond do
-      byte_size(JSON.encode!(snapshot)) <= @snapshot_bytes ->
-        snapshot
+  defp snapshot_frames(identity, cards, responses, private_messages) do
+    snapshot = %{
+      "type" => "agents_snapshot",
+      "cards" => visible_cards(cards, identity.participant_id),
+      "responses" => [],
+      "private_messages" => Enum.map(private_messages, &private_message_row/1)
+    }
 
-      snapshot["responses"] != [] ->
-        fit(Map.update!(snapshot, "responses", &Enum.take(&1, div(length(&1), 2))))
+    revisions =
+      Map.new(cards, fn [_payload, card_id, revision, _sender] -> {card_id, revision} end)
 
-      snapshot["private_messages"] != [] ->
-        fit(Map.update!(snapshot, "private_messages", &Enum.drop(&1, div(length(&1) + 1, 2))))
+    {:ok, fit(snapshot, Enum.map(responses, fn [payload] -> payload end)), revisions}
+  end
 
-      true ->
-        snapshot
-    end
+  defp visible_cards(rows, participant_id) do
+    rows
+    |> Enum.map(fn [payload, _card_id, _revision, sender] ->
+      Map.put(payload, "sender_participant_id", UUID.load!(sender))
+    end)
+    |> Enum.filter(&Validation.visible_to?(&1, participant_id))
+  end
+
+  # Clients reject frames over 1 MiB. Cards alone stay under the budget (64 cards of at most 12 KiB), and an Agent may
+  # hold up to 500 answers on each of them, so answers fill the snapshot in order and the rest follow it as ordinary
+  # response frames: none is dropped. Only the oldest private messages give way when they alone overflow the budget.
+  defp fit(snapshot, responses) do
+    snapshot = fit_private(snapshot)
+    budget = @snapshot_bytes - byte_size(JSON.encode!(snapshot))
+
+    {inline, rest, _budget} =
+      Enum.reduce(responses, {[], [], budget}, fn response, {inline, rest, budget} ->
+        size = byte_size(JSON.encode!(response)) + 1
+
+        if rest == [] and size <= budget,
+          do: {[response | inline], rest, budget - size},
+          else: {inline, [response | rest], budget}
+      end)
+
+    [
+      Map.put(snapshot, "responses", Enum.reverse(inline))
+      | Enum.map(Enum.reverse(rest), &%{"type" => "agent_card_response", "response" => &1})
+    ]
+  end
+
+  defp fit_private(snapshot) do
+    if byte_size(JSON.encode!(snapshot)) > @snapshot_bytes and snapshot["private_messages"] != [],
+      do:
+        fit_private(
+          Map.update!(snapshot, "private_messages", &Enum.drop(&1, div(length(&1) + 1, 2)))
+        ),
+      else: snapshot
   end
 
   defp episode_params(identity),
@@ -180,13 +210,23 @@ defmodule ChalkSync.AgentCards.Repository do
     "select payload,card_id,revision,sender_participant_id from sync_agent_cards where tenant_id=$1 and episode_id=$2 order by updated_at, card_id"
   end
 
-  defp visible_card?(payload, sender, participant_id) do
-    sender == participant_id or is_nil(payload["audience"]) or
-      participant_id in (payload["audience"] || [])
-  end
-
+  # Each person's latest answer to every card they may see, across the card's revisions: closing a poll or adding its
+  # totals is a new revision, and the answers given before it still count. The Agent gets every answer; anyone else
+  # only their own. Visibility reads the card's payload, the one authority for its audience.
   defp snapshot_responses_sql do
-    "select jsonb_build_object('card_id',r.card_id,'revision',r.revision,'responder_participant_id',r.responder_participant_id,'action_id',r.action_id,'values',r.values,'created_at',to_char(r.created_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) from sync_agent_cards c cross join lateral (select * from sync_agent_card_responses recent where recent.tenant_id=c.tenant_id and recent.episode_id=c.episode_id and recent.card_id=c.card_id and recent.revision=c.revision and (c.sender_participant_id=$3 or recent.responder_participant_id=$3) order by recent.created_at desc, recent.responder_participant_id desc limit 200) r where c.tenant_id=$1 and c.episode_id=$2 and (c.sender_participant_id=$3 or c.audience is null or $3 = any(c.audience)) order by r.created_at desc, r.card_id, r.responder_participant_id"
+    """
+    select payload from (
+      select distinct on (r.card_id, r.responder_participant_id)
+        jsonb_build_object('card_id',r.card_id,'revision',r.revision,'responder_participant_id',r.responder_participant_id,'action_id',r.action_id,'values',r.values,'created_at',to_char(r.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) as payload,
+        r.created_at
+      from sync_agent_cards c
+      join sync_agent_card_responses r on r.tenant_id=c.tenant_id and r.episode_id=c.episode_id and r.card_id=c.card_id
+      where c.tenant_id=$1 and c.episode_id=$2
+        and (c.sender_participant_id=$3 or (r.responder_participant_id=$3 and (jsonb_typeof(c.payload->'audience') is distinct from 'array' or c.payload->'audience' ? $4::text)))
+      order by r.card_id, r.responder_participant_id, r.created_at desc, r.revision desc
+    ) latest
+    order by created_at, payload->>'card_id', payload->>'responder_participant_id'
+    """
   end
 
   defp snapshot_private_sql do

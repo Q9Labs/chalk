@@ -207,7 +207,8 @@ defmodule ChalkSync.AgentCards.CardsPostgresTest do
     Client.close_tcp(first_client)
     {reconnected, snapshot} = session(port, "/v1/sync?agents=1", first)
     assert [%{"card_id" => "card-1", "revision" => 4, "state" => "closed"}] = snapshot["cards"]
-    assert snapshot["responses"] == []
+    assert [%{"revision" => 2, "responder_participant_id" => responder}] = snapshot["responses"]
+    assert responder == first.participant_id
     Client.close_tcp(reconnected)
     Client.close_tcp(second_client)
     {second_reconnected, second_snapshot} = session(port, "/v1/sync?agents=1", second)

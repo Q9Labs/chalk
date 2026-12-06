@@ -15,7 +15,7 @@ defmodule ChalkSync.AgentCards.SocketCase do
     end
   end
 
-  defp database_url do
+  def database_url do
     System.get_env("CHALK_SYNC_TEST_DATABASE_URL") ||
       System.get_env("CHALK_DATABASE_URL")
   end
@@ -151,10 +151,10 @@ defmodule ChalkSync.AgentCards.SocketCase do
     end
   end
 
-  def agent_snapshot(client) do
-    case Client.recv(client) do
+  def agent_snapshot(client, timeout \\ 2_000) do
+    case Client.recv(client, timeout) do
       {:json, %{"type" => "agents_snapshot"} = snapshot, client} -> {snapshot, client}
-      {:json, _frame, client} -> agent_snapshot(client)
+      {:json, _frame, client} -> agent_snapshot(client, timeout)
     end
   end
 

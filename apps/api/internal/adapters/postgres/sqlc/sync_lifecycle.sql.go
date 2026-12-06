@@ -1230,12 +1230,16 @@ select
     participants.name,
     participants.role,
     participants.capabilities,
-    sync_lifecycle_intents.lifecycle_intent_id as admission_lifecycle_intent_id
+    sync_lifecycle_intents.lifecycle_intent_id as admission_lifecycle_intent_id,
+    coalesce(identities.kind = 'agent', false)::boolean as agent
 from participants
 join episodes on
     episodes.tenant_id = participants.tenant_id
     and episodes.space_id = participants.space_id
     and episodes.id = participants.episode_id
+left join identities on
+    identities.tenant_id = participants.tenant_id
+    and identities.id = participants.identity_id
 join sync_lifecycle_intents on
     sync_lifecycle_intents.tenant_id = participants.tenant_id
     and sync_lifecycle_intents.space_id = participants.space_id
@@ -1288,6 +1292,7 @@ type GetSyncTokenSubjectRow struct {
 	Role                       string             `json:"role"`
 	Capabilities               []string           `json:"capabilities"`
 	AdmissionLifecycleIntentID pgtype.UUID        `json:"admission_lifecycle_intent_id"`
+	Agent                      bool               `json:"agent"`
 }
 
 func (q *Queries) GetSyncTokenSubject(ctx context.Context, arg GetSyncTokenSubjectParams) (GetSyncTokenSubjectRow, error) {
@@ -1309,6 +1314,7 @@ func (q *Queries) GetSyncTokenSubject(ctx context.Context, arg GetSyncTokenSubje
 		&i.Role,
 		&i.Capabilities,
 		&i.AdmissionLifecycleIntentID,
+		&i.Agent,
 	)
 	return i, err
 }

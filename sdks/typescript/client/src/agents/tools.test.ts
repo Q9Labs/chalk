@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { agentTools, type AgentToolsHost } from "./tools";
-import { AGENT, MALIK, NORA, agentsReplica, wireResponse } from "./test-support";
+import { AGENT, MALIK, NORA, agentsReplica, wireCard, wireResponse } from "./test-support";
 
 /** A Sync stand-in: it accepts each card the tools send and fans the stored card back, as Sync does to the sender. */
 function host() {
@@ -91,4 +91,29 @@ it("returns invalid model arguments and Chalk refusals as results the model can 
   if (frame?.type !== "agent_private_send") throw new Error("expected a private send");
   receive({ type: "agent_private_send_result", request_id: frame.request_id, outcome: "rejected", error_code: "rate_limited" });
   expect(await sent).toEqual({ ok: false, error: "Chalk rejected it: rate_limited" });
+});
+
+it("keeps every vote after the poll closes and the Agent reconnects, including answers that follow the snapshot", async () => {
+  const { tools, replica, receive } = host();
+  await tools.call("show_card", { card_id: "lunch", title: "Lunch", ask: { kind: "choice", label: "Where?", options: ["Pizza", "Sushi"] } });
+  receive({ type: "agent_card_response", response: wireResponse(NORA, { answer: ["option-1"] }) });
+  await tools.call("close_card", { card_id: "lunch" });
+
+  // Reconnect: Sync replays the closed revision with the earlier answers, the ones past its frame budget as response frames.
+  replica.disconnected(false);
+  replica.welcomed(true);
+  receive({ type: "agents_snapshot", cards: [wireCard({ revision: 2, state: "closed" })], responses: [wireResponse(NORA, { answer: ["option-1"] })], private_messages: [] });
+  receive({ type: "agent_card_response", response: wireResponse(MALIK, { answer: ["option-2"] }) });
+
+  expect(await tools.call("card_answers", { card_id: "lunch" })).toEqual({
+    ok: true,
+    result: {
+      state: "closed",
+      answers: [
+        { participant_id: NORA, name: "Nora", answer: "Pizza" },
+        { participant_id: MALIK, name: "Malik", answer: "Sushi" },
+      ],
+      totals: ["Pizza: 1", "Sushi: 1"],
+    },
+  });
 });

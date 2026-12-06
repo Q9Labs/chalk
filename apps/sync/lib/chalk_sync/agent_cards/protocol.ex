@@ -1,6 +1,8 @@
 defmodule ChalkSync.AgentCards.Protocol do
   @moduledoc "Wire shape boundary for the agents extension."
 
+  alias ChalkSync.Contract.GeneratedV1
+
   def decode(%{"type" => "agent_card_send", "request_id" => request_id, "card" => card} = frame)
       when is_binary(request_id) and map_size(frame) == 3 do
     {:extension, {:agent_card_send, request_id, card}}
@@ -53,33 +55,21 @@ defmodule ChalkSync.AgentCards.Protocol do
 
   def decode(_frame), do: :base
 
-  def valid_server_frame?(
-        %{"type" => "agents_snapshot", "cards" => cards, "responses" => responses} = frame
-      ),
-      do:
-        map_size(frame) in 3..6 and is_list(cards) and is_list(responses) and
-          is_list(frame["private_messages"])
+  # Frame shapes come from the Sync contract, the same source the SDK's decoder is generated from.
+  @server_frames GeneratedV1.metadata()["agents"]["serverFrames"]
+                 |> Map.values()
+                 |> Map.new(&{&1["type"], &1})
 
-  def valid_server_frame?(%{"type" => "agent_card", "card" => card} = frame),
-    do: map_size(frame) in 2..5 and is_map(card)
-
-  def valid_server_frame?(%{"type" => "agent_card_revoked", "card_id" => card_id} = frame),
-    do: map_size(frame) in 2..5 and is_binary(card_id)
-
-  def valid_server_frame?(%{"type" => "agent_card_response", "response" => response} = frame),
-    do: map_size(frame) in 2..5 and is_map(response)
-
-  def valid_server_frame?(%{"type" => "agent_private_message", "message" => message} = frame),
-    do: map_size(frame) in 2..5 and is_map(message)
-
-  def valid_server_frame?(%{"type" => type, "outcome" => outcome} = frame)
-      when type in [
-             "agent_card_send_result",
-             "agent_card_respond_result",
-             "agent_private_send_result"
-           ] do
-    outcome in ["accepted", "rejected"] and is_binary(frame["request_id"])
+  def valid_server_frame?(%{"type" => type} = frame) do
+    case {@server_frames[type], frame["outcome"]} do
+      {%{"exactFields" => fields}, _outcome} -> exact?(frame, fields)
+      {%{"acceptedFields" => fields}, "accepted"} -> exact?(frame, fields)
+      {%{"rejectedFields" => fields}, "rejected"} -> exact?(frame, fields)
+      _other -> false
+    end
   end
 
   def valid_server_frame?(_frame), do: false
+
+  defp exact?(frame, fields), do: Enum.sort(Map.keys(frame)) == Enum.sort(fields)
 end

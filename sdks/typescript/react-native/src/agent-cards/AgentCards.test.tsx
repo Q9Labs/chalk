@@ -2,7 +2,7 @@ import type { AgentCard, AgentCardView, AgentConversationView } from "@q9labsai/
 import type { ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { expect, it, vi } from "vitest";
-import { AgentCardsView } from "./AgentCards";
+import { AgentCardsView, agentCardsLayout } from "./AgentCards";
 
 type HostProps = { readonly children?: ReactNode | ((state: { readonly pressed: boolean }) => ReactNode); readonly [key: string]: unknown };
 
@@ -72,7 +72,7 @@ function render(cards: readonly AgentCardView[], conversations: readonly AgentCo
   const sendPrivate = vi.fn(async () => ({ kind: "unavailable" as const }));
   let renderer: ReactTestRenderer | undefined;
   act(() => {
-    renderer = create(<AgentCardsView cards={cards} conversations={conversations} frame={frame} respond={respond} sendPrivate={sendPrivate} />);
+    renderer = create(<AgentCardsView cards={cards} conversations={conversations} frame={frame} onContentHeight={() => undefined} respond={respond} sendPrivate={sendPrivate} />);
   });
   if (!renderer) throw new Error("AgentCardsView did not render");
   return { renderer, respond };
@@ -106,4 +106,16 @@ it("shows a closed card's answer and a private conversation only the recipient r
   expect(text).toContain("Pizza");
   expect(text).toContain("Only you can see this");
   expect(text).toContain("Your seat code is 7731");
+});
+
+it("gives cards their own room so the stage, its filmstrip and names are never under them", () => {
+  const overlaps = (a: typeof frame, b: typeof frame) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const phone = agentCardsLayout(frame, 240);
+  expect(phone.cards).toEqual({ x: 0, y: 360, width: 390, height: 240 });
+  expect(overlaps(phone.stage, phone.cards)).toBe(false);
+  expect(agentCardsLayout(frame, 2_000).cards.height).toBe(270);
+  const tablet = agentCardsLayout({ x: 0, y: 40, width: 1180, height: 700 }, 500);
+  expect(tablet.cards).toMatchObject({ x: 860, width: 320, height: 700 });
+  expect(overlaps(tablet.stage, tablet.cards)).toBe(false);
+  expect(agentCardsLayout(frame, 0).stage).toEqual(frame);
 });

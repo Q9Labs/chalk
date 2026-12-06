@@ -15,9 +15,6 @@ defmodule ChalkSync.AgentCards.Repository.Shared do
     ]
   end
 
-  def uuid_array(nil), do: nil
-  def uuid_array(values), do: Enum.map(values, &UUID.dump!/1)
-
   def lock_active_episode(connection, %Identity{} = identity) do
     rows =
       Postgrex.query!(

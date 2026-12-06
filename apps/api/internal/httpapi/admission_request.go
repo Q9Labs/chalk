@@ -50,15 +50,20 @@ func authorizeParticipantDetails(ctx context.Context, kind episodes.IdentityKind
 	if kind != episodes.IdentityKindAgent && description == "" {
 		return nil
 	}
-	principal, ok := authentication.PrincipalFromContext(ctx)
-	if !ok {
+	if _, ok := authentication.PrincipalFromContext(ctx); !ok {
 		return apiErrorUnauthenticated
 	}
-	if principal.Kind == authentication.PrincipalAPIKey || principal.Kind == authentication.PrincipalService {
+	if backendCaller(ctx) {
 		return nil
 	}
 	if kind == episodes.IdentityKindAgent {
 		return apiErrorIdentityKindForbidden
 	}
 	return apiErrorParticipantDescriptionForbidden
+}
+
+// backendCaller reports whether a Tenant API key or a service, rather than a person's session, made the request.
+func backendCaller(ctx context.Context) bool {
+	principal, ok := authentication.PrincipalFromContext(ctx)
+	return ok && (principal.Kind == authentication.PrincipalAPIKey || principal.Kind == authentication.PrincipalService)
 }

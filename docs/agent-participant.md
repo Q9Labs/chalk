@@ -67,7 +67,9 @@ The Agent is a managed voice agent (Ultravox, Cartesia or similar), not a
 speech pipeline Chalk runs. Besides speaking, it can put structured cards in
 the call and message one person privately. Sync's `agents` extension carries
 both; the TypeScript SDK exposes them as `client.agents` and the `agents`
-snapshot slice, and the web and React Native call UIs render them.
+snapshot slice, and the web and React Native call UIs render them in their own
+column beside the Stage (or a band above the controls on narrow screens), so
+cards never cover tiles, names or controls.
 
 - **Cards.** A card is a title, blocks (text, a list, code, a countdown) and at
   most one set of inputs (choices, a short text field or a rating) with up to
@@ -76,7 +78,16 @@ snapshot slice, and the web and React Native call UIs render them.
   gets the open cards in the snapshot Sync sends after its welcome.
 - **Answers.** A response goes only to the card's sender and the person who
   answered. Nobody else sees an individual answer; to show totals the Agent
-  sends a new revision, which is what `close_card` does for a poll.
+  sends a new revision, which is what `close_card` does for a poll. Answers
+  outlive revisions: after a reconnect the Agent gets each person's latest
+  answer to every card, with any that don't fit the snapshot frame following it
+  as response frames.
+- **Entry.** Cards never gate joining the call. Sync sends the cards snapshot
+  after the welcome, and if it can't read the cards it keeps the person in the
+  call and retries every two seconds.
+- **The Agent's seat.** Only a backend credential (a Tenant API key or a
+  service) can issue an Agent participant's Sync token, the same rule as
+  admitting one, so nobody with Episode access can post cards as the Agent.
 - **Private messages.** A message between one person and one Agent reaches only
   those two participants. It is not shared chat, so the host, chat exports, the
   chat API and webhooks never see it, and it is deleted with the Episode's

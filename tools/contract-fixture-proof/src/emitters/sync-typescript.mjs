@@ -5,7 +5,7 @@ import path from "node:path";
 import { execCommand } from "../../../../scripts/lib/platform.mjs";
 import { codegenPath, loadSyncContract, pascalCase, stableJson } from "./sync-contract.mjs";
 import { renderStruct, schemaForField, snakeCase, withCorrelationFields } from "./sync-typescript-schema.mjs";
-import { agentsSchemaLines, agentsServerDecoderLines } from "./sync-typescript-agents.mjs";
+import { agentsClientDecoderLines, agentsSchemaLines, agentsServerDecoderLines } from "./sync-typescript-agents.mjs";
 import { renderWelcomeSchemas, welcomeFlagsFor } from "./sync-welcome.mjs";
 
 const execute = execCommand;
@@ -143,9 +143,7 @@ function renderTypeScript(contract) {
     "    case 'recovery_ack': return exactObject(value, ['type', 'recovery_id', 'revision', 'state_digest']);",
     "    case 'connection_quality_set': return exactObject(value, " + JSON.stringify(contract.connectionQualitySet.exactFields) + ");",
     "    case 'app_state_set': return exactObject(value, " + JSON.stringify(contract.appStateSet.exactFields) + ");",
-    "    case 'agent_card_send': return exactObject(value, ['type', 'request_id', 'card']);",
-    "    case 'agent_card_respond': return exactObject(value, ['type', 'request_id', 'card_id', 'revision', 'action_id', 'values']);",
-    "    case 'agent_private_send': return exactObject(value, ['type', 'request_id', 'client_message_id', 'to_participant_id', 'text']);",
+    ...agentsClientDecoderLines(contract.agents),
     "    case 'entered': return exactObject(value, ['type']);",
     "    case 'ping': return exactObject(value, ['type']);",
     "    default: return false;",
@@ -234,7 +232,7 @@ function renderTypeScript(contract) {
     "  const budget = completeSyncCorrelation(value) ? limit : limit - SyncProtocolLimits.correlationReservedBytes;",
     "  return encodedSyncFrameBytes(value) <= budget;",
     "}",
-    ...agentsServerDecoderLines(),
+    ...agentsServerDecoderLines(contract.agents),
     "function strictAckFrame(value: Record<string, unknown>): boolean {",
     "  return value.outcome === 'committed' ? exactObjectWithCorrelation(value, " +
       JSON.stringify(["type", ...contract.acks.committedFields]) +

@@ -44,7 +44,7 @@ import { DocumentActionsContext } from "../stage/document-actions";
 import { useFilePresenting } from "./use-file-presenting";
 import { spaceViewControlBarButtons } from "./control-bar-buttons";
 import { spaceViewControlBarActions } from "./control-bar-actions";
-import { renderSpaceViewStageOverlay } from "./space-view-stage-overlay";
+import { AgentCardsSlot, renderSpaceViewStageOverlay } from "./space-view-stage-overlay";
 import { MediaRequestDialog } from "../media-request-dialog/MediaRequestDialog";
 import { NoticeButton } from "../toast-stack/NoticeButton";
 import { BoardToastContext } from "@q9labsai/chalk-whiteboard/react";
@@ -437,6 +437,7 @@ export function SpaceView({
                     />
                   </DeviceAccessProvider>
                 }
+                stageAside={<AgentCardsSlot />}
                 stageOverlay={renderSpaceViewStageOverlay({
                   ...filePresenting,
                   reactionsEnabled: feature("reactions"),

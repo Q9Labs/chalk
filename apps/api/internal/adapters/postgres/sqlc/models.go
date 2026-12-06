@@ -1404,9 +1404,6 @@ type SyncAgentCard struct {
 	Revision            int64              `json:"revision"`
 	RevisionCount       int64              `json:"revision_count"`
 	SenderParticipantID pgtype.UUID        `json:"sender_participant_id"`
-	State               string             `json:"state"`
-	Audience            []pgtype.UUID      `json:"audience"`
-	Responders          []pgtype.UUID      `json:"responders"`
 	Payload             []byte             `json:"payload"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`

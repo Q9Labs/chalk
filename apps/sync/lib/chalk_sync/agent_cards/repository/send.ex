@@ -87,18 +87,9 @@ defmodule ChalkSync.AgentCards.Repository.Send do
       :ok ->
         Postgrex.query!(
           connection,
-          "insert into sync_agent_cards (tenant_id, space_id, episode_id, card_id, revision, revision_count, sender_participant_id, state, audience, responders, payload, created_at, updated_at) values ($1,$2,$3,$4,$5,1,$6,$7,$8,$9,$10,$11,$11)",
+          "insert into sync_agent_cards (tenant_id, space_id, episode_id, card_id, revision, revision_count, sender_participant_id, payload, created_at, updated_at) values ($1,$2,$3,$4,$5,1,$6,$7,$8,$8)",
           Shared.write_params(identity) ++
-            [
-              input["card_id"],
-              input["revision"],
-              UUID.dump!(identity.participant_id),
-              input["state"],
-              Shared.uuid_array(input["audience"]),
-              Shared.uuid_array(input["responders"]),
-              card,
-              now
-            ]
+            [input["card_id"], input["revision"], UUID.dump!(identity.participant_id), card, now]
         )
 
         {:ok, :committed, card, nil}
@@ -147,17 +138,8 @@ defmodule ChalkSync.AgentCards.Repository.Send do
       :ok ->
         Postgrex.query!(
           connection,
-          "update sync_agent_cards set revision=$4, revision_count=revision_count+1, state=$5, audience=$6, responders=$7, payload=$8, updated_at=$9 where tenant_id=$1 and episode_id=$2 and card_id=$3",
-          Shared.episode_params(identity) ++
-            [
-              input["card_id"],
-              input["revision"],
-              input["state"],
-              Shared.uuid_array(input["audience"]),
-              Shared.uuid_array(input["responders"]),
-              card,
-              now
-            ]
+          "update sync_agent_cards set revision=$4, revision_count=revision_count+1, payload=$5, updated_at=$6 where tenant_id=$1 and episode_id=$2 and card_id=$3",
+          Shared.episode_params(identity) ++ [input["card_id"], input["revision"], card, now]
         )
 
         {:ok, :committed, card}

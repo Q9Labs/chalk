@@ -1,19 +1,48 @@
 // @ts-check
 
-/** Generated strict decoder for the agents extension server frames. */
-export function agentsServerDecoderLines() {
+/**
+ * The part of the Sync contract's `agents` section these emitters read.
+ * @typedef {{ readonly type: string, readonly exactFields?: readonly string[], readonly acceptedFields?: readonly string[], readonly rejectedFields?: readonly string[] }} AgentsFrame
+ * @typedef {{
+ *   readonly id: { readonly pattern: string },
+ *   readonly errorCodes: readonly string[],
+ *   readonly clientFrames: Readonly<Record<string, AgentsFrame>>,
+ *   readonly serverFrames: Readonly<Record<string, AgentsFrame>>,
+ *   readonly card: {
+ *     readonly fields: { readonly state: readonly string[] },
+ *     readonly action: { readonly fields: { readonly style: readonly string[] } },
+ *     readonly blocks: {
+ *       readonly text: { readonly fields: { readonly tone: { readonly enum: readonly string[] } } },
+ *       readonly list: { readonly fields: { readonly style: readonly string[] } },
+ *     },
+ *   },
+ * }} AgentsContract
+ */
+
+/**
+ * Exact-field checks for the agents client frames, from the contract.
+ * @param {AgentsContract} agents
+ */
+export function agentsClientDecoderLines(agents) {
+  return Object.values(agents.clientFrames).map((frame) => `    case '${frame.type}': return exactObject(value, ${JSON.stringify(frame.exactFields)});`);
+}
+
+/**
+ * Exact-field checks for the agents server frames, from the contract.
+ * @param {AgentsContract} agents
+ */
+export function agentsServerDecoderLines(agents) {
+  const frames = Object.values(agents.serverFrames);
+  /** @param {AgentsFrame} frame */
+  const check = (frame) =>
+    frame.exactFields
+      ? `exactObjectWithCorrelation(value, ${JSON.stringify(frame.exactFields)})`
+      : `value.outcome === 'accepted' ? exactObjectWithCorrelation(value, ${JSON.stringify(frame.acceptedFields)}) : value.outcome === 'rejected' && exactObjectWithCorrelation(value, ${JSON.stringify(frame.rejectedFields)})`;
   return [
-    "const agentsServerFrameTypes = new Set(['agents_snapshot', 'agent_private_message', 'agent_private_send_result', 'agent_card', 'agent_card_response', 'agent_card_revoked', 'agent_card_send_result', 'agent_card_respond_result']);",
+    `const agentsServerFrameTypes = new Set(${JSON.stringify(frames.map((frame) => frame.type))});`,
     "function strictAgentsServerFrame(value: Record<string, unknown>): boolean {",
     "  switch (value.type) {",
-    "    case 'agents_snapshot': return exactObjectWithCorrelation(value, ['type', 'cards', 'responses', 'private_messages']);",
-    "    case 'agent_private_message': return exactObjectWithCorrelation(value, ['type', 'message']);",
-    "    case 'agent_private_send_result': return value.outcome === 'accepted' ? exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'message', 'recipient_unsupported']) : value.outcome === 'rejected' && exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'error_code']);",
-    "    case 'agent_card': return exactObjectWithCorrelation(value, ['type', 'card']);",
-    "    case 'agent_card_response': return exactObjectWithCorrelation(value, ['type', 'response']);",
-    "    case 'agent_card_revoked': return exactObjectWithCorrelation(value, ['type', 'card_id']);",
-    "    case 'agent_card_send_result': return value.outcome === 'accepted' ? exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'card_id', 'revision', 'unsupported_participant_ids']) : value.outcome === 'rejected' && exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'card_id', 'revision', 'error_code']);",
-    "    case 'agent_card_respond_result': return value.outcome === 'accepted' ? exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome']) : value.outcome === 'rejected' && exactObjectWithCorrelation(value, ['type', 'request_id', 'outcome', 'error_code']);",
+    ...frames.map((frame) => `    case '${frame.type}': return ${check(frame)};`),
     "    default: return false;",
     "  }",
     "}",
@@ -28,11 +57,12 @@ function literals(values) {
 /**
  * Typed schemas for the agents extension. Sync validates every limit; these schemas give the SDK the shapes, the ids and
  * the closed enums so a frame that decodes is a well-formed card, response or private message.
- * @param {Record<string, any>} agents
+ * @param {AgentsContract} agents
  */
 export function agentsSchemaLines(agents) {
   const blocks = agents.card.blocks;
   const action = agents.card.action.fields;
+  /** @param {string} schema */
   const optional = (schema) => `Schema.optionalKey(${schema})`;
   const card = agents.card.fields;
   return [

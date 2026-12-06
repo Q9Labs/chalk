@@ -12,6 +12,8 @@ export interface SpacePresentationProps {
   readonly controls: ReactNode;
   readonly compactControls?: ReactNode;
   readonly stageOverlay?: ReactNode;
+  /** Beside the Stage rather than over it: the Stage shrinks to leave this room. */
+  readonly stageAside?: ReactNode;
   readonly sidebar?: ReactNode;
   readonly mediaOutput?: ReactNode;
   readonly toasts?: ReactNode;
@@ -27,7 +29,25 @@ export interface SpacePresentationProps {
  * Presentation-only Space chrome shared by the live controller and deterministic
  * Recording projection. Networking, device effects and commands stay in callers.
  */
-export function SpacePresentation({ colorScheme = "dark", stageBackground, header, stage, controls, compactControls, stageOverlay, sidebar, mediaOutput, toasts, overlays, dialogs, renderToken, interactive = true, connectionTrouble, className }: SpacePresentationProps): React.JSX.Element {
+export function SpacePresentation({
+  colorScheme = "dark",
+  stageBackground,
+  header,
+  stage,
+  controls,
+  compactControls,
+  stageOverlay,
+  stageAside,
+  sidebar,
+  mediaOutput,
+  toasts,
+  overlays,
+  dialogs,
+  renderToken,
+  interactive = true,
+  connectionTrouble,
+  className,
+}: SpacePresentationProps): React.JSX.Element {
   const root = useRef<HTMLElement>(null);
   const idle = useIdleChrome(root, interactive && connectionTrouble === undefined);
   const narrow = useNarrowCallFrame(root);
@@ -51,6 +71,7 @@ export function SpacePresentation({ colorScheme = "dark", stageBackground, heade
             {stage}
             {stageOverlay}
           </div>
+          {stageAside}
         </section>
         <div data-part="dock-region" className="chalk-frame-dock">
           <div className={compactControls ? "chalk-frame-regular" : undefined} style={compactControls ? undefined : { display: "contents" }}>

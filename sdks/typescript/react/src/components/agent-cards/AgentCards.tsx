@@ -1,5 +1,5 @@
-import { agentCardAnswerComplete, agentCardAnswerText, type AgentCardBlock, type AgentCardResponseValue, type AgentCardView, type AgentConversationView } from "@q9labsai/chalk-client";
-import React, { useEffect, useState } from "react";
+import { agentCardAnswerComplete, agentCardAnswerText, agentCardsHaveTimer, AgentCardsUi, type AgentCardBlock, type AgentCardView, type AgentConversationView } from "@q9labsai/chalk-client";
+import React, { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useAgents } from "../../bindings/hooks";
 import { cn } from "../../utils/cn";
 import { AIBadge } from "../atomic/AIBadge";
@@ -7,29 +7,42 @@ import { ChalkButton } from "../chalk-ui/ChalkButton";
 import { ChalkInput } from "../chalk-ui/ChalkInput";
 import { ChalkPanel } from "../chalk-ui/ChalkPanel";
 
-type Values = Readonly<Record<string, AgentCardResponseValue>>;
-
-/** Cards and private messages from Agents in the call, stacked over the Stage's top-right corner. */
+/** Cards and private messages from Agents in the call, in their own column (wide) or band above the dock (narrow), so the Stage shrinks around them instead of being covered. */
 export function AgentCards(): React.JSX.Element | null {
   const { cards, conversations, respond, sendPrivate } = useAgents();
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
-  const visible = cards.filter((view) => !dismissed.has(`${view.card.cardId}:${view.card.revision}`));
+  const ui = useMemo(() => new AgentCardsUi({ respond, sendPrivate }), [respond, sendPrivate]);
+  useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot);
+  const visible = ui.visible(cards);
+  const ticking = agentCardsHaveTimer(visible);
+  useEffect(() => (ticking ? ui.startClock() : undefined), [ui, ticking]);
+  const ref = useBlockSize<HTMLElement>("--chalk-agent-cards-height");
   if (visible.length === 0 && conversations.length === 0) return null;
   return (
-    <section aria-label="From AI participants" className="pointer-events-auto absolute right-3 top-3 z-40 flex max-h-[calc(100%-7rem)] w-[min(22rem,calc(100%-1.5rem))] flex-col gap-2 overflow-y-auto">
+    <section ref={ref} aria-label="From AI participants" className="chalk-agent-cards">
       {conversations.map((conversation) => (
-        <PrivateConversation key={conversation.agentParticipantId} conversation={conversation} onSend={(text) => sendPrivate({ toParticipantId: conversation.agentParticipantId, text })} />
+        <PrivateConversation key={conversation.agentParticipantId} conversation={conversation} ui={ui} />
       ))}
       {visible.map((view) => (
-        <AgentCardPanel
-          key={`${view.card.cardId}:${view.card.revision}`}
-          view={view}
-          onRespond={(actionId, values) => respond({ cardId: view.card.cardId, revision: view.card.revision, actionId, values })}
-          onDismiss={() => setDismissed((current) => new Set(current).add(`${view.card.cardId}:${view.card.revision}`))}
-        />
+        <AgentCardPanel key={`${view.card.cardId}:${view.card.revision}`} view={view} ui={ui} />
       ))}
     </section>
   );
+}
+
+/** Publishes the element's height on the call frame, so the Stage can end above a band of cards. */
+function useBlockSize<T extends HTMLElement>(property: string) {
+  const [element, setElement] = useState<T | null>(null);
+  useLayoutEffect(() => {
+    const frame = element?.closest<HTMLElement>(".chalk-frame");
+    if (!element || !frame) return;
+    const observer = new ResizeObserver(() => frame.style.setProperty(property, `${element.offsetHeight}px`));
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      frame.style.removeProperty(property);
+    };
+  }, [element, property]);
+  return setElement;
 }
 
 function Sender({ name, note }: { readonly name: string; readonly note?: string }): React.JSX.Element {
@@ -42,41 +55,38 @@ function Sender({ name, note }: { readonly name: string; readonly note?: string 
   );
 }
 
-function AgentCardPanel({ view, onRespond, onDismiss }: { readonly view: AgentCardView; readonly onRespond: (actionId: string, values: Values) => Promise<{ readonly kind: string }>; readonly onDismiss: () => void }): React.JSX.Element {
+function AgentCardPanel({ view, ui }: { readonly view: AgentCardView; readonly ui: AgentCardsUi }): React.JSX.Element {
   const { card } = view;
-  const [values, setValues] = useState<Values>({});
-  const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const complete = agentCardAnswerComplete(card, values);
-  const send = async (actionId: string) => {
-    setSending(true);
-    setFailed(false);
-    const result = await onRespond(actionId, values).catch(() => ({ kind: "failed" }));
-    setSending(false);
-    setFailed(result.kind !== "accepted");
-  };
+  const draft = ui.draft(view);
   return (
     <ChalkPanel role="article" aria-label={`Card from ${view.agentName}${card.title ? `: ${card.title}` : ""}`} data-agent-card={card.cardId} data-card-state={card.state} className="p-3" contentClassName="flex flex-col gap-2">
       <Sender name={view.agentName} note={card.state === "closed" ? "Closed" : view.onlyYou ? "Only you" : undefined} />
       {card.title ? <h3 className="text-sm font-semibold">{card.title}</h3> : null}
       {card.blocks.map((block, index) => (
-        <Block key={"id" in block ? block.id : index} block={block} values={values} disabled={!view.canAnswer || sending} onChange={(id, value) => setValues((current) => ({ ...current, [id]: value }))} />
+        <Block key={"id" in block ? block.id : index} block={block} view={view} ui={ui} />
       ))}
       {view.answer ? <p className="text-xs text-[var(--chalk-app-text-muted,var(--chalk-muted-text))]">You answered: {agentCardAnswerText(card, view.answer) || card.actions.find((action) => action.id === view.answer?.actionId)?.label}</p> : null}
-      {failed ? (
+      {draft.failed ? (
         <p role="alert" className="text-xs text-[var(--chalk-app-danger,var(--chalk-danger))]">
           Your answer didn't send. Try again.
         </p>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">
         {card.state === "closed" || !view.canAnswer ? (
-          <ChalkButton variant="ghost" onClick={onDismiss}>
+          <ChalkButton variant="ghost" onClick={() => ui.dismiss(view)}>
             Dismiss
           </ChalkButton>
         ) : null}
         {view.canAnswer
           ? card.actions.map((action) => (
-              <ChalkButton key={action.id} variant={action.style === "primary" ? "solid" : "outline"} tone={action.style === "danger" ? "danger" : action.style === "primary" ? "accent" : "neutral"} disabled={!complete} loading={sending} onClick={() => void send(action.id)}>
+              <ChalkButton
+                key={action.id}
+                variant={action.style === "primary" ? "solid" : "outline"}
+                tone={action.style === "danger" ? "danger" : action.style === "primary" ? "accent" : "neutral"}
+                disabled={!agentCardAnswerComplete(card, draft.values)}
+                loading={draft.sending}
+                onClick={() => void ui.submit(view, action.id)}
+              >
                 {action.label}
               </ChalkButton>
             ))
@@ -86,7 +96,9 @@ function AgentCardPanel({ view, onRespond, onDismiss }: { readonly view: AgentCa
   );
 }
 
-function Block({ block, values, disabled, onChange }: { readonly block: AgentCardBlock; readonly values: Values; readonly disabled: boolean; readonly onChange: (id: string, value: AgentCardResponseValue) => void }): React.JSX.Element | null {
+function Block({ block, view, ui }: { readonly block: AgentCardBlock; readonly view: AgentCardView; readonly ui: AgentCardsUi }): React.JSX.Element | null {
+  const values = ui.draft(view).values;
+  const disabled = !ui.editable(view);
   switch (block.type) {
     case "text":
       return <p className={cn("whitespace-pre-wrap text-sm", block.tone === "heading" && "font-semibold", block.tone === "muted" && "text-[var(--chalk-app-text-muted,var(--chalk-muted-text))]")}>{block.text}</p>;
@@ -107,7 +119,11 @@ function Block({ block, values, disabled, onChange }: { readonly block: AgentCar
         </pre>
       );
     case "timer":
-      return <Countdown endsAt={block.endsAt} label={block.label} />;
+      return (
+        <p className="text-sm tabular-nums" role="timer">
+          {ui.timerText(block.endsAt, block.label)}
+        </p>
+      );
     case "image":
       return <p className="text-sm italic">{block.alt}</p>;
     case "choices": {
@@ -130,7 +146,7 @@ function Block({ block, values, disabled, onChange }: { readonly block: AgentCar
                     ? "border-[var(--chalk-app-control-active-line,var(--chalk-focus))] bg-[var(--chalk-app-control-active,var(--chalk-surface))] text-[var(--chalk-app-control-active-text,inherit)]"
                     : "border-[var(--chalk-app-line,var(--chalk-line))] bg-[var(--chalk-app-control,var(--chalk-surface))]",
                 )}
-                onClick={() => onChange(block.id, block.multiple ? (on ? selected.filter((id) => id !== option.id) : [...selected, option.id]) : [option.id])}
+                onClick={() => ui.choose(view, block, option.id)}
               >
                 {option.label}
               </button>
@@ -144,7 +160,7 @@ function Block({ block, values, disabled, onChange }: { readonly block: AgentCar
       return (
         <label className="flex flex-col gap-1 text-sm">
           {block.label}
-          <ChalkInput value={typeof value === "string" ? value : ""} maxLength={block.maxLength} placeholder={block.placeholder} disabled={disabled} onChange={(event) => onChange(block.id, event.target.value)} />
+          <ChalkInput value={typeof value === "string" ? value : ""} maxLength={block.maxLength} placeholder={block.placeholder} disabled={disabled} onChange={(event) => ui.setValue(view, block.id, event.target.value)} />
         </label>
       );
     }
@@ -164,7 +180,7 @@ function Block({ block, values, disabled, onChange }: { readonly block: AgentCar
                   "min-w-8 flex-1 rounded-md border py-1.5 text-sm disabled:opacity-60",
                   value === score ? "border-[var(--chalk-app-control-active-line,var(--chalk-focus))] bg-[var(--chalk-app-control-active,var(--chalk-surface))] text-[var(--chalk-app-control-active-text,inherit)]" : "border-[var(--chalk-app-line,var(--chalk-line))]",
                 )}
-                onClick={() => onChange(block.id, score)}
+                onClick={() => ui.setValue(view, block.id, score)}
               >
                 {score}
               </button>
@@ -182,33 +198,9 @@ function Block({ block, values, disabled, onChange }: { readonly block: AgentCar
   }
 }
 
-function Countdown({ endsAt, label }: { readonly endsAt: string; readonly label?: string }): React.JSX.Element {
-  const end = Date.parse(endsAt);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  const seconds = Math.max(0, Math.ceil((end - now) / 1000));
-  return (
-    <p className="text-sm tabular-nums" role="timer">
-      {label ? `${label} ` : ""}
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-    </p>
-  );
-}
-
-function PrivateConversation({ conversation, onSend }: { readonly conversation: AgentConversationView; readonly onSend: (text: string) => Promise<{ readonly kind: string }> }): React.JSX.Element {
-  const [draft, setDraft] = useState("");
-  const [failed, setFailed] = useState(false);
-  const send = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const text = draft.trim();
-    if (!text) return;
-    const result = await onSend(text).catch(() => ({ kind: "failed" }));
-    setFailed(result.kind !== "accepted");
-    if (result.kind === "accepted") setDraft("");
-  };
+function PrivateConversation({ conversation, ui }: { readonly conversation: AgentConversationView; readonly ui: AgentCardsUi }): React.JSX.Element {
+  const agent = conversation.agentParticipantId;
+  const reply = ui.reply(agent);
   return (
     <ChalkPanel role="article" aria-label={`Private messages with ${conversation.agentName}`} data-agent-private={conversation.agentParticipantId} className="p-3" contentClassName="flex flex-col gap-2">
       <Sender name={conversation.agentName} note="Only you can see this" />
@@ -216,19 +208,28 @@ function PrivateConversation({ conversation, onSend }: { readonly conversation: 
         {conversation.messages.map((message) => (
           <li
             key={message.messageId}
-            className={cn("max-w-[85%] whitespace-pre-wrap rounded-lg px-2.5 py-1.5", message.fromParticipantId === conversation.agentParticipantId ? "self-start bg-[var(--chalk-app-control,var(--chalk-surface))]" : "self-end bg-[var(--chalk-app-control-active,var(--chalk-surface))]")}
+            className={cn(
+              "max-w-[85%] whitespace-pre-wrap rounded-lg px-2.5 py-1.5",
+              message.fromParticipantId === conversation.agentParticipantId ? "self-start bg-[var(--chalk-app-control,var(--chalk-surface))]" : "self-end bg-[var(--chalk-app-control-active,var(--chalk-surface))] text-[var(--chalk-app-control-active-text,inherit)]",
+            )}
           >
             {message.text}
           </li>
         ))}
       </ol>
-      <form className="flex gap-2" onSubmit={(event) => void send(event)}>
-        <ChalkInput wrapperClassName="flex-1" aria-label={`Reply privately to ${conversation.agentName}`} placeholder="Reply privately" value={draft} onChange={(event) => setDraft(event.target.value)} />
-        <ChalkButton type="submit" variant="solid" tone="accent" disabled={!draft.trim()}>
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void ui.sendReply(agent);
+        }}
+      >
+        <ChalkInput wrapperClassName="flex-1" aria-label={`Reply privately to ${conversation.agentName}`} placeholder="Reply privately" value={reply.text} onChange={(event) => ui.setReply(agent, event.target.value)} />
+        <ChalkButton type="submit" variant="solid" tone="accent" disabled={!reply.text.trim()}>
           Send
         </ChalkButton>
       </form>
-      {failed ? (
+      {reply.failed ? (
         <p role="alert" className="text-xs text-[var(--chalk-app-danger,var(--chalk-danger))]">
           That didn't send. Try again.
         </p>

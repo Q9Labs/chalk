@@ -155,7 +155,7 @@ function renderReactions({ reactionsEnabled, canSendReaction, live, handRaiseEna
 const LazyAgentCards = lazy(() => import("../agent-cards/AgentCards").then((module) => ({ default: module.AgentCards })));
 
 /** Loads the card UI only once an Agent has shown this person something, so calls without Agents don't pay for it. */
-function AgentCardsSlot(): React.JSX.Element | null {
+export function AgentCardsSlot(): React.JSX.Element | null {
   const { cards, conversations } = useAgents();
   if (cards.length === 0 && conversations.length === 0) return null;
   return (
@@ -170,7 +170,6 @@ export function renderSpaceViewStageOverlay(options: SpaceViewStageOverlayOption
     <>
       {renderFilePresentingOverlay(options)}
       {renderReactions(options)}
-      <AgentCardsSlot />
     </>
   );
 }

@@ -17,6 +17,7 @@ import (
 
 var ErrInvalidInput = errors.New("invalid sync token input")
 var ErrSubjectNotFound = errors.New("sync token subject not found")
+var ErrAgentSeat = errors.New("only a backend credential may act as an agent participant")
 
 const Lifetime = 5 * time.Minute
 
@@ -39,6 +40,8 @@ type Input struct {
 	DisplayName                string
 	Role                       string
 	Capabilities               []string
+	// Agent marks a seat held by an agent identity. It is not a claim; it decides who may be issued the seat.
+	Agent bool
 }
 
 type Token struct {
@@ -95,6 +98,22 @@ func (b Broker) IssueForParticipant(ctx context.Context, key SubjectKey) (Token,
 	input, err := b.repository.GetSyncTokenSubject(ctx, key)
 	if err != nil {
 		return Token{}, err
+	}
+	return b.signer.Issue(ctx, input)
+}
+
+// IssueForSeat issues a seat's token to a caller other than its holder. An agent's seat goes only to a backend
+// credential, the only caller that may admit an agent, so a person with Episode write access cannot speak as the agent.
+func (b Broker) IssueForSeat(ctx context.Context, key SubjectKey, backend bool) (Token, error) {
+	if key.TenantID.IsZero() || key.SpaceID.IsZero() || key.EpisodeID.IsZero() || key.ParticipantID.IsZero() {
+		return Token{}, ErrInvalidInput
+	}
+	input, err := b.repository.GetSyncTokenSubject(ctx, key)
+	if err != nil {
+		return Token{}, err
+	}
+	if input.Agent && !backend {
+		return Token{}, ErrAgentSeat
 	}
 	return b.signer.Issue(ctx, input)
 }

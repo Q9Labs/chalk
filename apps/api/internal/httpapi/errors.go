@@ -60,6 +60,7 @@ var (
 	apiErrorIdempotencyConflict             = APIError{Status: http.StatusConflict, Code: "request.idempotency_conflict", Message: "Idempotency key was already used for another request"}
 	apiErrorIdentityKindConflict            = APIError{Status: http.StatusConflict, Code: "identity.kind_conflict", Message: "Identity kind conflicts with the registered identity"}
 	apiErrorIdentityKindForbidden           = APIError{Status: http.StatusForbidden, Code: "identity.kind_forbidden", Message: "Only a backend credential may admit an agent participant"}
+	apiErrorAgentSeatForbidden              = APIError{Status: http.StatusForbidden, Code: "participant.agent_seat_forbidden", Message: "Only a backend credential may issue an agent participant's Sync token"}
 	apiErrorParticipantDescriptionForbidden = APIError{Status: http.StatusForbidden, Code: "participant.description_forbidden", Message: "Only a backend credential may set a participant description"}
 	apiErrorEpisodeCapacityExceeded         = APIError{Status: http.StatusConflict, Code: "episode.capacity_exceeded", Message: "Episode capacity is exhausted"}
 	apiErrorMediaPlaneUnavailable           = APIError{Status: http.StatusServiceUnavailable, Code: "media.unavailable", Message: "Media plane is unavailable"}

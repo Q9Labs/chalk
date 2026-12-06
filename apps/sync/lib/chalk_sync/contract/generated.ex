@@ -498,7 +498,6 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         "cardsPerEpisode" => 64,
         "revisionsPerCard" => 50,
         "responsesPerCard" => 500,
-        "responsesPerCardSnapshot" => 200,
         "sendsPerAgentPerWindow" => 10,
         "responsesPerParticipantPerWindow" => 10,
         "rateWindowMs" => 10_000,

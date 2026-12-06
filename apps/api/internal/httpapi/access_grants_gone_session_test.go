@@ -71,6 +71,10 @@ func (*goneSessionPlane) IssueForParticipant(context.Context, synctokens.Subject
 	return synctokens.Token{Value: "sync", ExpiresAt: time.Now().Add(5 * time.Minute)}, nil
 }
 
+func (p *goneSessionPlane) IssueForSeat(ctx context.Context, key synctokens.SubjectKey, _ bool) (synctokens.Token, error) {
+	return p.IssueForParticipant(ctx, key)
+}
+
 // goneSessionRepository holds the one connection bound to the participant and the sealed
 // response of the request that replaced it.
 type goneSessionRepository struct {
