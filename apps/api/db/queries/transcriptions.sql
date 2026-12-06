@@ -58,7 +58,7 @@ select transcriptions.* from transcriptions
 join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.id = transcriptions.recording_id
     and recordings.status <> 'deleted'
-where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.id = sqlc.arg(id) and transcriptions.status <> 'deleted';
+where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.id = sqlc.arg(id);
 
 -- name: GetTenantTranscriptionForReplay :one
 select * from transcriptions
@@ -69,14 +69,7 @@ select transcriptions.* from transcriptions
 join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.id = transcriptions.recording_id
     and recordings.status <> 'deleted'
-where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.recording_id = sqlc.arg(recording_id) and transcriptions.status <> 'deleted';
-
--- name: ListDeletedRecordingTranscriptions :many
-select * from transcriptions
-where tenant_id = sqlc.arg(tenant_id)
-  and recording_id = sqlc.arg(recording_id)
-  and status = 'deleted'
-order by created_at asc, id asc;
+where transcriptions.tenant_id = sqlc.arg(tenant_id) and transcriptions.recording_id = sqlc.arg(recording_id);
 
 -- name: GetRecordingTranscriptionMode :one
 select case
@@ -116,7 +109,6 @@ join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.id = transcriptions.recording_id
     and recordings.status <> 'deleted'
 where transcriptions.tenant_id = sqlc.arg(tenant_id)
-  and transcriptions.status <> 'deleted'
   and (sqlc.narg(recording_id)::uuid is null or transcriptions.recording_id = sqlc.narg(recording_id)::uuid)
   and (not sqlc.arg(cursor_set)::boolean or (transcriptions.created_at, transcriptions.id) < (sqlc.arg(cursor_created_at)::timestamptz, sqlc.arg(cursor_id)::uuid))
 order by transcriptions.created_at desc, transcriptions.id desc

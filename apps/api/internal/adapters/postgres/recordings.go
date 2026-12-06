@@ -133,8 +133,6 @@ func mapRecording(recording sqlc.Recording) recordings.Recording {
 		CompletedAt:        nullableTimestamp(recording.CompletedAt),
 		FailureCode:        nullableText(recording.FailureCode),
 		Metadata:           jsonRaw(recording.Metadata),
-		DeletedAt:          nullableTimestamp(recording.DeletedAt),
-		DeletedBy:          nullableText(recording.DeletedBy),
 		UpdatedAt:          timestamp(recording.UpdatedAt),
 		CreatedAt:          timestamp(recording.CreatedAt),
 	}

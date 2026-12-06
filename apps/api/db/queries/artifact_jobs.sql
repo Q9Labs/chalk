@@ -48,6 +48,19 @@ where transcript_id = sqlc.arg(transcript_id)
   and artifact_kind = 'transcription_finalize'
 order by created_at asc, id asc;
 
+
+-- name: ListTranscriptionCleanupAttempts :many
+select jobs.artifact_kind, jobs.transcript_id, jobs.attempt_count,
+    chunks.generation, chunks.chunk_index
+from artifact_jobs jobs
+left join transcript_chunks chunks on chunks.id = jobs.chunk_id
+where jobs.tenant_id = sqlc.arg(tenant_id)
+  and jobs.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+  and jobs.transcript_id is not null
+  and (sqlc.narg(recording_id)::uuid is null or jobs.recording_id = sqlc.narg(recording_id)::uuid)
+  and (sqlc.narg(transcript_id)::uuid is null or jobs.transcript_id = sqlc.narg(transcript_id)::uuid)
+order by jobs.artifact_kind, jobs.transcript_id, chunks.chunk_index;
+
 -- name: GetTranscriptionChunkJob :one
 select * from artifact_jobs
 where transcript_id = sqlc.arg(transcript_id) and artifact_kind = 'transcription_chunk'

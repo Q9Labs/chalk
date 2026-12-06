@@ -135,6 +135,7 @@ type Querier interface {
 	CreateTranscription(ctx context.Context, arg CreateTranscriptionParams) (Transcription, error)
 	CreateTranscriptionAttempt(ctx context.Context, arg CreateTranscriptionAttemptParams) (TranscriptionAttempt, error)
 	CreateTranscriptionCleanupJob(ctx context.Context, arg CreateTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error)
+	CreateTranscriptionCleanupJobs(ctx context.Context, arg CreateTranscriptionCleanupJobsParams) error
 	CreateTranscriptionFinalizerJobIfReady(ctx context.Context, arg CreateTranscriptionFinalizerJobIfReadyParams) (ArtifactJob, error)
 	DecideMCPOAuthAuthorizationRequest(ctx context.Context, arg DecideMCPOAuthAuthorizationRequestParams) (DecideMCPOAuthAuthorizationRequestRow, error)
 	DelayTelemetryOutbox(ctx context.Context, ids []int64) error
@@ -335,7 +336,6 @@ type Querier interface {
 	IsSFUWindowNodeGone(ctx context.Context, arg IsSFUWindowNodeGoneParams) (bool, error)
 	IsSFUWindowNodeUnbound(ctx context.Context, arg IsSFUWindowNodeUnboundParams) (bool, error)
 	LinkAPIKeyMutation(ctx context.Context, arg LinkAPIKeyMutationParams) error
-	ListDeletedRecordingTranscriptions(ctx context.Context, arg ListDeletedRecordingTranscriptionsParams) ([]Transcription, error)
 	// Separate pending expiry from admitted cleanup. The lateral lookup starts
 	// cleanup at current active seats, never at retained admitted-request history.
 	ListDueAdmissionRequests(ctx context.Context, pageSize int32) ([]ListDueAdmissionRequestsRow, error)
@@ -390,7 +390,6 @@ type Querier interface {
 	ListTenantEpisodes(ctx context.Context, arg ListTenantEpisodesParams) ([]Episode, error)
 	ListTenantMCPOAuthGrants(ctx context.Context, arg ListTenantMCPOAuthGrantsParams) ([]ListTenantMCPOAuthGrantsRow, error)
 	ListTenantMemberships(ctx context.Context, arg ListTenantMembershipsParams) ([]ListTenantMembershipsRow, error)
-	ListTenantRecordingDeleteArtifactAttempts(ctx context.Context, arg ListTenantRecordingDeleteArtifactAttemptsParams) ([]ListTenantRecordingDeleteArtifactAttemptsRow, error)
 	ListTenantRecordingDeleteObjectKeys(ctx context.Context, arg ListTenantRecordingDeleteObjectKeysParams) ([]ListTenantRecordingDeleteObjectKeysRow, error)
 	ListTenantRecordings(ctx context.Context, arg ListTenantRecordingsParams) ([]Recording, error)
 	ListTenantSpaceRecordings(ctx context.Context, arg ListTenantSpaceRecordingsParams) ([]Recording, error)
@@ -400,6 +399,7 @@ type Querier interface {
 	ListTenants(ctx context.Context, arg ListTenantsParams) ([]ListTenantsRow, error)
 	ListTranscriptChunks(ctx context.Context, arg ListTranscriptChunksParams) ([]TranscriptChunk, error)
 	ListTranscriptionChunkJobs(ctx context.Context, transcriptID pgtype.UUID) ([]ArtifactJob, error)
+	ListTranscriptionCleanupAttempts(ctx context.Context, arg ListTranscriptionCleanupAttemptsParams) ([]ListTranscriptionCleanupAttemptsRow, error)
 	ListTranscriptionFinalizerJobs(ctx context.Context, transcriptID pgtype.UUID) ([]ArtifactJob, error)
 	ListUpcomingScheduledEpisodes(ctx context.Context, arg ListUpcomingScheduledEpisodesParams) ([]ListUpcomingScheduledEpisodesRow, error)
 	ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeliveriesParams) ([]ListWebhookDeliveriesRow, error)
@@ -513,7 +513,7 @@ type Querier interface {
 	// Replaces the expectation of a booking that is not cancelled. A cancelled booking is left alone and
 	// no row comes back. A replay that changes nothing keeps updated_at.
 	PutScheduledEpisode(ctx context.Context, arg PutScheduledEpisodeParams) (ScheduledEpisode, error)
-	QueueRecordingDeleteCleanupJob(ctx context.Context, arg QueueRecordingDeleteCleanupJobParams) (TranscriptionCleanupJob, error)
+	QueueRecordingDeleteCleanupJobs(ctx context.Context, arg QueueRecordingDeleteCleanupJobsParams) error
 	ReadHelperDevices(ctx context.Context, tenantID pgtype.UUID) ([]ReadHelperDevicesRow, error)
 	ReadMediaPlaneKillSwitch(ctx context.Context) (bool, error)
 	ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindowNodeSecondsParams) (int64, error)
@@ -522,6 +522,7 @@ type Querier interface {
 	RecordPublicAdmissionDecision(ctx context.Context, arg RecordPublicAdmissionDecisionParams) error
 	RecordRecordingColocatedWorkerObservation(ctx context.Context, arg RecordRecordingColocatedWorkerObservationParams) (RecordRecordingColocatedWorkerObservationRow, error)
 	RecordRecordingFleetWorkerObservation(ctx context.Context, arg RecordRecordingFleetWorkerObservationParams) (RecordRecordingFleetWorkerObservationRow, error)
+	RecordRecordingPresentationObjectKeys(ctx context.Context, arg RecordRecordingPresentationObjectKeysParams) error
 	RecoverExpiredArtifactJobs(ctx context.Context, arg RecoverExpiredArtifactJobsParams) ([]ArtifactJob, error)
 	RecoverExpiredRecordingJobs(ctx context.Context, maximumRenderSeconds int32) ([]RecoverExpiredRecordingJobsRow, error)
 	RecoverExpiredTranscriptionCleanupJobs(ctx context.Context, arg RecoverExpiredTranscriptionCleanupJobsParams) ([]TranscriptionCleanupJob, error)
@@ -594,8 +595,8 @@ type Querier interface {
 	// share lock keeps the row from being deleted until the admission commits.
 	TelemetryParticipantLive(ctx context.Context, arg TelemetryParticipantLiveParams) ([]pgtype.UUID, error)
 	TerminalizePresentingRenderJobs(ctx context.Context) error
-	TombstoneRecordingTranscripts(ctx context.Context, arg TombstoneRecordingTranscriptsParams) ([]Transcription, error)
-	TombstoneTenantRecording(ctx context.Context, arg TombstoneTenantRecordingParams) (Recording, error)
+	TombstoneRecordingTranscripts(ctx context.Context, arg TombstoneRecordingTranscriptsParams) error
+	TombstoneTenantRecording(ctx context.Context, arg TombstoneTenantRecordingParams) error
 	TouchActiveAPIKeyLastUsed(ctx context.Context, arg TouchActiveAPIKeyLastUsedParams) error
 	TouchMCPOAuthGrant(ctx context.Context, arg TouchMCPOAuthGrantParams) error
 	TransferTenantHandoverOwnership(ctx context.Context, arg TransferTenantHandoverOwnershipParams) (pgtype.UUID, error)

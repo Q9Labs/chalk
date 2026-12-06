@@ -242,6 +242,10 @@ with keys as (
     where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
     union all
     select object_key, false
+    from recording_presentation_object_keys objects
+    where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
+    union all
+    select object_key, false
     from transcription_cleanup_jobs objects
     where objects.tenant_id = sqlc.arg(tenant_id) and objects.recording_id = sqlc.arg(recording_id)
 )
@@ -251,18 +255,7 @@ where object_key <> ''
 group by object_key
 order by object_key;
 
--- name: ListTenantRecordingDeleteArtifactAttempts :many
-select jobs.artifact_kind, jobs.transcript_id, jobs.attempt_count,
-    chunks.generation, chunks.chunk_index
-from artifact_jobs jobs
-left join transcript_chunks chunks on chunks.id = jobs.chunk_id
-where jobs.tenant_id = sqlc.arg(tenant_id)
-  and jobs.recording_id = sqlc.arg(recording_id)
-  and jobs.artifact_kind in ('transcription_chunk', 'transcription_finalize')
-  and jobs.transcript_id is not null
-order by jobs.artifact_kind, jobs.transcript_id, chunks.chunk_index;
-
--- name: TombstoneRecordingTranscripts :many
+-- name: TombstoneRecordingTranscripts :exec
 update transcriptions
 set status = 'deleted',
     deleted_at = coalesce(deleted_at, now()),
@@ -278,8 +271,7 @@ set status = 'deleted',
     updated_at = now()
 where tenant_id = sqlc.arg(tenant_id)
   and recording_id = sqlc.arg(recording_id)
-  and status <> 'deleted'
-returning *;
+  and status <> 'deleted';
 
 -- name: MarkRecordingTranscriptionSourceDeleted :exec
 update recording_transcription_sources
@@ -300,7 +292,7 @@ where tenant_id = sqlc.arg(tenant_id)
   and recording_id = sqlc.arg(recording_id)
   and state <> 'deleted';
 
--- name: TombstoneTenantRecording :one
+-- name: TombstoneTenantRecording :exec
 update recordings
 set status = 'deleted',
     storage_key = null,
@@ -317,8 +309,7 @@ set status = 'deleted',
     updated_at = now()
 where tenant_id = sqlc.arg(tenant_id)
   and id = sqlc.arg(id)
-  and status <> 'deleted'
-returning *;
+  and status <> 'deleted';
 
 -- name: EnableRecordingContentErasure :exec
 select set_config('chalk.recording_content_erasure', 'on', true);
@@ -385,13 +376,13 @@ from (
 ) deadlines;
 
 
--- name: QueueRecordingDeleteCleanupJob :one
+-- name: QueueRecordingDeleteCleanupJobs :exec
 insert into transcription_cleanup_jobs (
     id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
-) values (
-    sqlc.arg(id), sqlc.arg(tenant_id), sqlc.arg(recording_id),
-    null, sqlc.arg(object_key), 'recording_delete', sqlc.arg(due_at)
 )
+select gen_random_uuid(), sqlc.arg(tenant_id), sqlc.arg(recording_id),
+    null, objects.object_key, 'recording_delete', sqlc.arg(due_at)
+from unnest(sqlc.slice('object_keys')::text[]) as objects(object_key)
 on conflict (recording_id, object_key) do update set
     transcript_id = null,
     object_kind = 'recording_delete',
@@ -405,8 +396,7 @@ on conflict (recording_id, object_key) do update set
     error_detail = null,
     verified_at = null,
     provider_copy_status = 'not_applicable',
-    updated_at = now()
-returning *;
+    updated_at = now();
 
 -- name: SettleRecordingDeletionIfClean :one
 update recordings

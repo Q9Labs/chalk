@@ -3,6 +3,7 @@ package postgres
 import (
 	"fmt"
 
+	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -15,4 +16,22 @@ func chunkResultKey(tenantID, transcriptID utilities.ID, generation int64, chunk
 // finalArtifactKey is API-owned and fenced by the finalizer lease attempt.
 func finalArtifactKey(tenantID, transcriptID utilities.ID, attempt int) string {
 	return fmt.Sprintf("tenants/%s/transcripts/%s/attempts/%d/document.json", tenantID, transcriptID, attempt)
+}
+
+func transcriptionAttemptCleanupObjects(tenantID utilities.ID, rows []sqlc.ListTranscriptionCleanupAttemptsRow) map[string]string {
+	objects := make(map[string]string, len(rows))
+	for _, row := range rows {
+		transcriptID := utilities.IDFromBytes(row.TranscriptID.Bytes)
+		for attempt := 1; attempt <= int(row.AttemptCount); attempt++ {
+			switch row.ArtifactKind {
+			case "transcription_finalize":
+				objects[finalArtifactKey(tenantID, transcriptID, attempt)] = "final_artifact"
+			case "transcription_chunk":
+				if row.Generation.Valid && row.ChunkIndex.Valid {
+					objects[chunkResultKey(tenantID, transcriptID, row.Generation.Int64, int(row.ChunkIndex.Int32), attempt)] = "temp_result"
+				}
+			}
+		}
+	}
+	return objects
 }

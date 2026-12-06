@@ -744,7 +744,7 @@ select transcriptions.transcript_language, transcriptions.id, transcriptions.ten
 join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.id = transcriptions.recording_id
     and recordings.status <> 'deleted'
-where transcriptions.tenant_id = $1 and transcriptions.id = $2 and transcriptions.status <> 'deleted'
+where transcriptions.tenant_id = $1 and transcriptions.id = $2
 `
 
 type GetTenantTranscriptionParams struct {
@@ -791,7 +791,7 @@ select transcriptions.transcript_language, transcriptions.id, transcriptions.ten
 join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.id = transcriptions.recording_id
     and recordings.status <> 'deleted'
-where transcriptions.tenant_id = $1 and transcriptions.recording_id = $2 and transcriptions.status <> 'deleted'
+where transcriptions.tenant_id = $1 and transcriptions.recording_id = $2
 `
 
 type GetTenantTranscriptionByRecordingParams struct {
@@ -939,73 +939,12 @@ func (q *Queries) GetTranscriptChunkResult(ctx context.Context, arg GetTranscrip
 	return i, err
 }
 
-const listDeletedRecordingTranscriptions = `-- name: ListDeletedRecordingTranscriptions :many
-select transcript_language, id, tenant_id, recording_id, space_id, episode_id, status, provider, model, languages, metadata, artifact_key, artifact_sha256, artifact_size, artifact_content_type, source_manifest_key, source_manifest_sha256, source_manifest_size, source_manifest_content_type, generation, completed_at, deleted_at, updated_at, created_at, failure_code, source_expires_at from transcriptions
-where tenant_id = $1
-  and recording_id = $2
-  and status = 'deleted'
-order by created_at asc, id asc
-`
-
-type ListDeletedRecordingTranscriptionsParams struct {
-	TenantID    pgtype.UUID `json:"tenant_id"`
-	RecordingID pgtype.UUID `json:"recording_id"`
-}
-
-func (q *Queries) ListDeletedRecordingTranscriptions(ctx context.Context, arg ListDeletedRecordingTranscriptionsParams) ([]Transcription, error) {
-	rows, err := q.db.Query(ctx, listDeletedRecordingTranscriptions, arg.TenantID, arg.RecordingID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Transcription
-	for rows.Next() {
-		var i Transcription
-		if err := rows.Scan(
-			&i.TranscriptLanguage,
-			&i.ID,
-			&i.TenantID,
-			&i.RecordingID,
-			&i.SpaceID,
-			&i.EpisodeID,
-			&i.Status,
-			&i.Provider,
-			&i.Model,
-			&i.Languages,
-			&i.Metadata,
-			&i.ArtifactKey,
-			&i.ArtifactSha256,
-			&i.ArtifactSize,
-			&i.ArtifactContentType,
-			&i.SourceManifestKey,
-			&i.SourceManifestSha256,
-			&i.SourceManifestSize,
-			&i.SourceManifestContentType,
-			&i.Generation,
-			&i.CompletedAt,
-			&i.DeletedAt,
-			&i.UpdatedAt,
-			&i.CreatedAt,
-			&i.FailureCode,
-			&i.SourceExpiresAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTenantTranscriptions = `-- name: ListTenantTranscriptions :many
 select transcriptions.transcript_language, transcriptions.id, transcriptions.tenant_id, transcriptions.recording_id, transcriptions.space_id, transcriptions.episode_id, transcriptions.status, transcriptions.provider, transcriptions.model, transcriptions.languages, transcriptions.metadata, transcriptions.artifact_key, transcriptions.artifact_sha256, transcriptions.artifact_size, transcriptions.artifact_content_type, transcriptions.source_manifest_key, transcriptions.source_manifest_sha256, transcriptions.source_manifest_size, transcriptions.source_manifest_content_type, transcriptions.generation, transcriptions.completed_at, transcriptions.deleted_at, transcriptions.updated_at, transcriptions.created_at, transcriptions.failure_code, transcriptions.source_expires_at from transcriptions
 join recordings on recordings.tenant_id = transcriptions.tenant_id
     and recordings.id = transcriptions.recording_id
     and recordings.status <> 'deleted'
 where transcriptions.tenant_id = $1
-  and transcriptions.status <> 'deleted'
   and ($2::uuid is null or transcriptions.recording_id = $2::uuid)
   and (not $3::boolean or (transcriptions.created_at, transcriptions.id) < ($4::timestamptz, $5::uuid))
 order by transcriptions.created_at desc, transcriptions.id desc

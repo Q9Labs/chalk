@@ -175,14 +175,10 @@ func (r TranscriptRepository) Request(ctx context.Context, input transcripts.Req
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := sqlc.New(tx)
-	if err := q.LockRecordingLifecycleAdmission(ctx, input.RecordingID.String()); err != nil {
-		return transcripts.Transcript{}, transcripts.Job{}, fmt.Errorf("lock recording transcription lifecycle: %w", err)
-	}
-	recording, err := q.LockTenantRecordingForLifecycle(ctx, sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID)})
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && recording.Status == "deleted") {
-		return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrRecordingNotFound
-	}
-	if err != nil {
+	if _, err := lockRecordingLifecycle(ctx, q, input.TenantID, input.RecordingID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, errRecordingLifecycleDeleted) {
+			return transcripts.Transcript{}, transcripts.Job{}, transcripts.ErrRecordingNotFound
+		}
 		return transcripts.Transcript{}, transcripts.Job{}, fmt.Errorf("lock recording for transcription request: %w", err)
 	}
 	if transcript, job, found, err := replayTranscriptionRequest(ctx, q, input, firstKey); err != nil {

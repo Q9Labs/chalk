@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -11,11 +12,10 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/recordings"
-	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 type recordingDeleteLock struct {
-	recording           sqlc.LockTenantRecordingForLifecycleRow
+	recordingStatus     string
 	pipelineFound       bool
 	pipelineState       string
 	activeRecordingJobs int32
@@ -50,7 +50,7 @@ func prepareRecordingDelete(ctx context.Context, tx pgx.Tx, input recordings.Del
 	if err != nil {
 		return webhookCommitMetric{}, err
 	}
-	if lock.recording.Status == recordings.StatusDeleted {
+	if lock.recordingStatus == recordings.StatusDeleted {
 		return webhookCommitMetric{}, nil
 	}
 	if err := validateRecordingDelete(lock); err != nil {
@@ -66,10 +66,10 @@ func prepareRecordingDelete(ctx context.Context, tx pgx.Tx, input recordings.Del
 }
 
 func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordings.DeleteInput, jobParams sqlc.CountActiveRecordingJobsForDeleteParams) (recordingDeleteLock, error) {
-	if err := q.LockRecordingLifecycleAdmission(ctx, input.RecordingID.String()); err != nil {
-		return recordingDeleteLock{}, fmt.Errorf("lock recording lifecycle for delete: %w", err)
+	status, err := lockRecordingLifecycle(ctx, q, input.TenantID, input.RecordingID)
+	if errors.Is(err, errRecordingLifecycleDeleted) {
+		err = nil
 	}
-	row, err := q.LockTenantRecordingForLifecycle(ctx, sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return recordingDeleteLock{}, recordings.ErrRecordingNotFound
 	}
@@ -84,11 +84,11 @@ func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordin
 	if err != nil {
 		return recordingDeleteLock{}, fmt.Errorf("count active transcript jobs: %w", err)
 	}
-	lock := recordingDeleteLock{recording: row, activeRecordingJobs: activeRecordingJobs, activeArtifactJobs: activeArtifactJobs}
+	lock := recordingDeleteLock{recordingStatus: status, activeRecordingJobs: activeRecordingJobs, activeArtifactJobs: activeArtifactJobs}
 	// Terminal job updates can hold a derivative row and then need the recording
 	// row through a status trigger. A delete that is already disqualified must not
 	// wait on those derivative rows while it holds the recording row.
-	if row.Status == recordings.StatusDeleted || !recordingDeleteStatusAllowed(row.Status) || activeRecordingJobs > 0 || activeArtifactJobs > 0 {
+	if status == recordings.StatusDeleted || !recordingDeleteStatusAllowed(status) || activeRecordingJobs > 0 || activeArtifactJobs > 0 {
 		return lock, nil
 	}
 	if _, err := q.LockRecordingTranscriptionSourceForDelete(ctx, sqlc.LockRecordingTranscriptionSourceForDeleteParams(jobParams)); err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -104,11 +104,11 @@ func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordin
 }
 
 func validateRecordingDelete(lock recordingDeleteLock) error {
-	if !recordingDeleteStatusAllowed(lock.recording.Status) || lock.activeRecordingJobs > 0 || lock.activeArtifactJobs > 0 {
+	if !recordingDeleteStatusAllowed(lock.recordingStatus) || lock.activeRecordingJobs > 0 || lock.activeArtifactJobs > 0 {
 		return recordings.ErrRecordingDeleteConflict
 	}
 	if !lock.pipelineFound {
-		if lock.recording.Status == recordings.StatusCompleted || lock.recording.Status == recordings.StatusFailed {
+		if lock.recordingStatus == recordings.StatusCompleted || lock.recordingStatus == recordings.StatusFailed {
 			return nil
 		}
 		return recordings.ErrRecordingDeleteConflict
@@ -148,11 +148,15 @@ func queueRecordingDeleteObjects(ctx context.Context, q *sqlc.Queries, input rec
 			keys[object.ObjectKey.String] = object.Shared
 		}
 	}
-	artifactRows, err := q.ListTenantRecordingDeleteArtifactAttempts(ctx, sqlc.ListTenantRecordingDeleteArtifactAttemptsParams(jobParams))
+	artifactRows, err := q.ListTranscriptionCleanupAttempts(ctx, sqlc.ListTranscriptionCleanupAttemptsParams{
+		TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID),
+	})
 	if err != nil {
 		return fmt.Errorf("list recording delete artifact attempts: %w", err)
 	}
-	addRecordingDeleteArtifactKeys(keys, artifactRows, input.TenantID)
+	for key := range transcriptionAttemptCleanupObjects(input.TenantID, artifactRows) {
+		keys[key] = false
+	}
 	drain, err := q.GetRecordingDeleteWriteDrain(ctx, sqlc.GetRecordingDeleteWriteDrainParams(jobParams))
 	if err != nil {
 		return fmt.Errorf("read recording delete write drain: %w", err)
@@ -162,48 +166,29 @@ func queueRecordingDeleteObjects(ctx context.Context, q *sqlc.Queries, input rec
 		dueAt = drain.Time.UTC().Add(2 * time.Minute)
 	}
 	prefix := recordings.TenantStorageKeyPrefix(input.TenantID) + input.RecordingID.String() + "/"
+	objectKeys := make([]string, 0, len(keys))
 	for key, shared := range keys {
 		// Presentation asset rows can point at a live Space object such as a whiteboard
 		// image. Delete those only when the render copied them into recording storage.
-		if shared && !strings.HasPrefix(key, prefix) {
-			continue
-		}
-		if err := queueRecordingDeleteObject(ctx, q, input, key, dueAt); err != nil {
-			return err
+		if !shared || strings.HasPrefix(key, prefix) {
+			objectKeys = append(objectKeys, key)
 		}
 	}
-	return nil
-}
-
-func addRecordingDeleteArtifactKeys(keys map[string]bool, artifactRows []sqlc.ListTenantRecordingDeleteArtifactAttemptsRow, tenantID utilities.ID) {
-	for _, job := range artifactRows {
-		transcriptID := utilities.IDFromBytes(job.TranscriptID.Bytes)
-		for attempt := 1; attempt <= int(job.AttemptCount); attempt++ {
-			switch job.ArtifactKind {
-			case "transcription_finalize":
-				keys[finalArtifactKey(tenantID, transcriptID, attempt)] = false
-			case "transcription_chunk":
-				if job.Generation.Valid && job.ChunkIndex.Valid {
-					keys[chunkResultKey(tenantID, transcriptID, job.Generation.Int64, int(job.ChunkIndex.Int32), attempt)] = false
-				}
-			}
-		}
+	if len(objectKeys) == 0 {
+		return nil
 	}
-}
-
-func queueRecordingDeleteObject(ctx context.Context, q *sqlc.Queries, input recordings.DeleteInput, key string, dueAt time.Time) error {
-	id, err := utilities.NewID()
-	if err != nil {
-		return err
-	}
-	if _, err := q.QueueRecordingDeleteCleanupJob(ctx, sqlc.QueueRecordingDeleteCleanupJobParams{ID: uuid(id), TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), ObjectKey: key, DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true}}); err != nil {
-		return fmt.Errorf("queue recording delete object: %w", err)
+	sort.Strings(objectKeys)
+	if err := q.QueueRecordingDeleteCleanupJobs(ctx, sqlc.QueueRecordingDeleteCleanupJobsParams{
+		TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), ObjectKeys: objectKeys,
+		DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("queue recording delete objects: %w", err)
 	}
 	return nil
 }
 
 func tombstoneRecordingDeleteRows(ctx context.Context, q *sqlc.Queries, input recordings.DeleteInput, jobParams sqlc.CountActiveRecordingJobsForDeleteParams) error {
-	if _, err := q.TombstoneRecordingTranscripts(ctx, sqlc.TombstoneRecordingTranscriptsParams(jobParams)); err != nil {
+	if err := q.TombstoneRecordingTranscripts(ctx, sqlc.TombstoneRecordingTranscriptsParams(jobParams)); err != nil {
 		return fmt.Errorf("tombstone recording transcripts: %w", err)
 	}
 	if err := q.MarkRecordingTranscriptionSourceDeleted(ctx, sqlc.MarkRecordingTranscriptionSourceDeletedParams(jobParams)); err != nil {
@@ -212,7 +197,7 @@ func tombstoneRecordingDeleteRows(ctx context.Context, q *sqlc.Queries, input re
 	if err := q.MarkRecordingPipelineDeleted(ctx, sqlc.MarkRecordingPipelineDeletedParams(jobParams)); err != nil {
 		return fmt.Errorf("delete recording pipeline: %w", err)
 	}
-	if _, err := q.TombstoneTenantRecording(ctx, sqlc.TombstoneTenantRecordingParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID), DeletedBy: pgtype.Text{String: input.DeletedBy, Valid: true}}); err != nil {
+	if err := q.TombstoneTenantRecording(ctx, sqlc.TombstoneTenantRecordingParams{TenantID: uuid(input.TenantID), ID: uuid(input.RecordingID), DeletedBy: pgtype.Text{String: input.DeletedBy, Valid: true}}); err != nil {
 		return fmt.Errorf("tombstone recording: %w", err)
 	}
 	if err := q.EnableRecordingContentErasure(ctx); err != nil {

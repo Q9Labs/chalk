@@ -768,6 +768,59 @@ func (q *Queries) ListTranscriptionChunkJobs(ctx context.Context, transcriptID p
 	return items, nil
 }
 
+const listTranscriptionCleanupAttempts = `-- name: ListTranscriptionCleanupAttempts :many
+select jobs.artifact_kind, jobs.transcript_id, jobs.attempt_count,
+    chunks.generation, chunks.chunk_index
+from artifact_jobs jobs
+left join transcript_chunks chunks on chunks.id = jobs.chunk_id
+where jobs.tenant_id = $1
+  and jobs.artifact_kind in ('transcription_chunk', 'transcription_finalize')
+  and jobs.transcript_id is not null
+  and ($2::uuid is null or jobs.recording_id = $2::uuid)
+  and ($3::uuid is null or jobs.transcript_id = $3::uuid)
+order by jobs.artifact_kind, jobs.transcript_id, chunks.chunk_index
+`
+
+type ListTranscriptionCleanupAttemptsParams struct {
+	TenantID     pgtype.UUID `json:"tenant_id"`
+	RecordingID  pgtype.UUID `json:"recording_id"`
+	TranscriptID pgtype.UUID `json:"transcript_id"`
+}
+
+type ListTranscriptionCleanupAttemptsRow struct {
+	ArtifactKind string      `json:"artifact_kind"`
+	TranscriptID pgtype.UUID `json:"transcript_id"`
+	AttemptCount int32       `json:"attempt_count"`
+	Generation   pgtype.Int8 `json:"generation"`
+	ChunkIndex   pgtype.Int4 `json:"chunk_index"`
+}
+
+func (q *Queries) ListTranscriptionCleanupAttempts(ctx context.Context, arg ListTranscriptionCleanupAttemptsParams) ([]ListTranscriptionCleanupAttemptsRow, error) {
+	rows, err := q.db.Query(ctx, listTranscriptionCleanupAttempts, arg.TenantID, arg.RecordingID, arg.TranscriptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTranscriptionCleanupAttemptsRow
+	for rows.Next() {
+		var i ListTranscriptionCleanupAttemptsRow
+		if err := rows.Scan(
+			&i.ArtifactKind,
+			&i.TranscriptID,
+			&i.AttemptCount,
+			&i.Generation,
+			&i.ChunkIndex,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptionFinalizerJobs = `-- name: ListTranscriptionFinalizerJobs :many
 select transcript_language, id, idempotency_key, tenant_id, episode_id, recording_id, transcript_id, chunk_id, artifact_kind, payload_schema_version, state, priority, available_at, attempt_count, attempt_limit, lease_token_hash, lease_owner, lease_expires_at, error_code, error_detail, journey_id, traceparent, tracestate, terminal_at, updated_at, created_at from artifact_jobs
 where transcript_id = $1

@@ -25,12 +25,12 @@ type presentationObjectStore interface {
 }
 
 type Freezer struct {
-	sources CompletionSourceReader
+	sources CompletionSourceStore
 	objects presentationObjectStore
 	now     func() time.Time
 }
 
-func NewFreezer(sources CompletionSourceReader, objects presentationObjectStore) (Freezer, error) {
+func NewFreezer(sources CompletionSourceStore, objects presentationObjectStore) (Freezer, error) {
 	if sources == nil || objects == nil {
 		return Freezer{}, ErrInvalidCompletionSource
 	}
@@ -73,6 +73,22 @@ func (freezer Freezer) Prepare(ctx context.Context, authority CompletionAuthorit
 		return PreparedPresentation{}, err
 	}
 	span.AddEvent("presentation_built")
+	stage = "object_inventory"
+
+	timelineBytes, err := built.Timeline.CanonicalBytes()
+	if err != nil {
+		return PreparedPresentation{}, err
+	}
+	timelineDigest := sha256.Sum256(timelineBytes)
+	timelineKey := presentationObjectPrefix(source) + "/timeline-" + hex.EncodeToString(timelineDigest[:]) + ".json"
+	plannedKeys := make([]string, 0, len(built.Assets)+1)
+	for _, material := range built.Assets {
+		plannedKeys = append(plannedKeys, material.Asset.ObjectKey)
+	}
+	plannedKeys = append(plannedKeys, timelineKey)
+	if err := freezer.sources.RecordPresentationObjectKeys(ctx, source, plannedKeys); err != nil {
+		return PreparedPresentation{}, fmt.Errorf("record recording presentation object keys: %w", err)
+	}
 	stage = "object_io"
 
 	assets := make([]PreparedAsset, 0, len(built.Assets))
@@ -92,12 +108,6 @@ func (freezer Freezer) Prepare(ctx context.Context, authority CompletionAuthorit
 		assets = append(assets, PreparedAsset{Ordinal: ordinal, Asset: material.Asset, Object: facts})
 	}
 
-	timelineBytes, err := built.Timeline.CanonicalBytes()
-	if err != nil {
-		return PreparedPresentation{}, err
-	}
-	timelineDigest := sha256.Sum256(timelineBytes)
-	timelineKey := presentationObjectPrefix(source) + "/timeline-" + hex.EncodeToString(timelineDigest[:]) + ".json"
 	timelineObject, err := freezer.putCanonical(ctx, source, timelineKey, "application/json", timelineBytes)
 	if err != nil {
 		return PreparedPresentation{}, fmt.Errorf("store recording presentation timeline: %w", err)
@@ -121,6 +131,9 @@ func (freezer Freezer) Prepare(ctx context.Context, authority CompletionAuthorit
 	}
 	manifestDigest := sha256.Sum256(manifestBytes)
 	manifestKey := presentationObjectPrefix(source) + "/assets-" + hex.EncodeToString(manifestDigest[:]) + ".json"
+	if err := freezer.sources.RecordPresentationObjectKeys(ctx, source, []string{manifestKey}); err != nil {
+		return PreparedPresentation{}, fmt.Errorf("record recording presentation manifest object key: %w", err)
+	}
 	manifestObject, err := freezer.putCanonical(ctx, source, manifestKey, "application/json", manifestBytes)
 	if err != nil {
 		return PreparedPresentation{}, fmt.Errorf("store recording presentation asset manifest: %w", err)

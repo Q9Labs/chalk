@@ -11,6 +11,22 @@ on conflict (recording_id, object_key) do update set
     updated_at = now()
 returning *;
 
+
+-- name: CreateTranscriptionCleanupJobs :exec
+insert into transcription_cleanup_jobs (
+    id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
+)
+select gen_random_uuid(), sqlc.arg(tenant_id), sqlc.arg(recording_id),
+    sqlc.narg(transcript_id), objects.object_key, objects.object_kind, sqlc.arg(due_at)
+from (
+    select unnest(sqlc.slice('final_artifact_keys')::text[]) as object_key, 'final_artifact' as object_kind
+    union all
+    select unnest(sqlc.slice('temp_result_keys')::text[]) as object_key, 'temp_result' as object_kind
+) objects
+on conflict (recording_id, object_key) do update set
+    due_at = least(transcription_cleanup_jobs.due_at, excluded.due_at),
+    updated_at = now();
+
 -- name: ClaimTranscriptionCleanupJob :one
 with expired_terminal as (
     update transcription_cleanup_jobs

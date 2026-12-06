@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -11,29 +12,42 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-// lockRecordingLifecycleWork serializes recording work admission with recording
-// deletion and refuses work after the recording tombstone. lockErrorContext is
-// the wrapping text used by callers that already had one.
-func lockRecordingLifecycleWork(ctx context.Context, queries *sqlc.Queries, tenantID, recordingID utilities.ID, unavailable error, lockErrorContext string) error {
+var errRecordingLifecycleDeleted = errors.New("recording lifecycle tombstoned")
+
+// lockRecordingLifecycle serializes recording work admission with deletion in
+// one lock order and makes the tombstone decision before any derivative row is
+// locked. A zero tenant id means the caller is an operator path keyed only by
+// the recording's globally unique id.
+func lockRecordingLifecycle(ctx context.Context, queries *sqlc.Queries, tenantID, recordingID utilities.ID) (string, error) {
 	if err := queries.LockRecordingLifecycleAdmission(ctx, recordingID.String()); err != nil {
-		if lockErrorContext == "" {
-			return err
-		}
-		return fmt.Errorf("%s: %w", lockErrorContext, err)
+		return "", err
 	}
-	recording, err := queries.LockTenantRecordingForLifecycle(ctx, sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(tenantID), ID: uuid(recordingID)})
+	var status string
+	var err error
+	if tenantID.IsZero() {
+		var recording sqlc.LockRecordingForLifecycleRow
+		recording, err = queries.LockRecordingForLifecycle(ctx, uuid(recordingID))
+		status = recording.Status
+	} else {
+		var recording sqlc.LockTenantRecordingForLifecycleRow
+		recording, err = queries.LockTenantRecordingForLifecycle(ctx, sqlc.LockTenantRecordingForLifecycleParams{TenantID: uuid(tenantID), ID: uuid(recordingID)})
+		status = recording.Status
+	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	if recording.Status == "deleted" {
-		return unavailable
+	if status == "deleted" {
+		return status, errRecordingLifecycleDeleted
 	}
-	return nil
+	return status, nil
 }
 
 func lockRecordingExportAdmission(ctx context.Context, tx pgx.Tx, tenantID, recordingID utilities.ID) error {
-	if err := lockRecordingLifecycleWork(ctx, sqlc.New(tx), tenantID, recordingID, recordingpipeline.ErrExportUnavailable, "lock recording export lifecycle"); err != nil {
-		return err
+	if _, err := lockRecordingLifecycle(ctx, sqlc.New(tx), tenantID, recordingID); err != nil {
+		if errors.Is(err, errRecordingLifecycleDeleted) {
+			return recordingpipeline.ErrExportUnavailable
+		}
+		return fmt.Errorf("lock recording export lifecycle: %w", err)
 	}
 	return lockRecordingPipelineExport(ctx, tx, tenantID, recordingID)
 }

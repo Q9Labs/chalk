@@ -46,8 +46,6 @@ type Recording struct {
 	CompletedAt        *time.Time
 	FailureCode        *string
 	Metadata           json.RawMessage
-	DeletedAt          *time.Time
-	DeletedBy          *string
 	UpdatedAt          time.Time
 	CreatedAt          time.Time
 }

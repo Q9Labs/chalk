@@ -41,8 +41,9 @@ func (authority CompletionAuthority) Validate() error {
 	return nil
 }
 
-type CompletionSourceReader interface {
+type CompletionSourceStore interface {
 	LoadCompletionSource(context.Context, CompletionAuthority) (CompletionSource, error)
+	RecordPresentationObjectKeys(context.Context, CompletionSource, []string) error
 }
 
 type CompletionSource struct {

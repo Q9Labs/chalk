@@ -10,6 +10,14 @@ alter table recordings
 
 alter table recordings validate constraint recordings_deleted_state_check;
 
+create table recording_presentation_object_keys (
+    tenant_id uuid not null references tenants(id) on delete restrict,
+    recording_id uuid not null references recordings(id) on delete restrict,
+    object_key text not null check (length(object_key) between 1 and 1024 and object_key !~ '(^/|//|(^|/)\.\.?(/|$))'),
+    created_at timestamptz not null default now(),
+    primary key (tenant_id, recording_id, object_key)
+);
+
 alter table webhook_endpoint_revisions drop constraint webhook_endpoint_revisions_event_types_check;
 alter table webhook_endpoint_revisions add constraint webhook_endpoint_revisions_event_types_check check (
     cardinality(event_types) between 1 and 17
@@ -122,6 +130,8 @@ begin
 end;
 $$;
 -- +goose StatementEnd
+
+drop table recording_presentation_object_keys;
 
 alter table webhook_endpoint_revisions drop constraint webhook_endpoint_revisions_event_types_check;
 alter table webhook_endpoint_revisions add constraint webhook_endpoint_revisions_event_types_check check (

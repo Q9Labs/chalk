@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -55,35 +56,22 @@ func deleteTranscriptTx(ctx context.Context, tx pgx.Tx, tenantID, transcriptID u
 		return transcripts.Transcript{}, err
 	}
 	dueAt := time.Now()
-	finalizerJobs, err := q.ListTranscriptionFinalizerJobs(ctx, row.ID)
+	attemptRows, err := q.ListTranscriptionCleanupAttempts(ctx, sqlc.ListTranscriptionCleanupAttemptsParams{
+		TenantID: row.TenantID, TranscriptID: row.ID,
+	})
 	if err != nil {
 		return transcripts.Transcript{}, err
 	}
-	if len(finalizerJobs) == 0 && row.ArtifactKey.Valid {
-		if err := enqueueCleanupTx(ctx, q, row, row.ArtifactKey.String, "final_artifact", dueAt); err != nil {
-			return transcripts.Transcript{}, err
-		}
+	objects := transcriptionAttemptCleanupObjects(tenantID, attemptRows)
+	hasFinalizer := false
+	for _, attempt := range attemptRows {
+		hasFinalizer = hasFinalizer || attempt.ArtifactKind == "transcription_finalize"
 	}
-	for _, finalizerJob := range finalizerJobs {
-		for attempt := 1; attempt <= int(finalizerJob.AttemptCount); attempt++ {
-			key := finalArtifactKey(tenantID, transcriptID, attempt)
-			if err := enqueueCleanupTx(ctx, q, row, key, "final_artifact", dueAt); err != nil {
-				return transcripts.Transcript{}, err
-			}
-		}
+	if !hasFinalizer && row.ArtifactKey.Valid {
+		objects[row.ArtifactKey.String] = "final_artifact"
 	}
-	chunks, err := q.ListTranscriptChunks(ctx, sqlc.ListTranscriptChunksParams{TranscriptID: row.ID, Generation: row.Generation})
-	if err != nil {
+	if err := enqueueCleanupObjectsTx(ctx, q, tenantID, utilities.IDFromBytes(row.RecordingID.Bytes), transcriptID, objects, dueAt); err != nil {
 		return transcripts.Transcript{}, err
-	}
-	jobs, err := q.ListTranscriptionChunkJobs(ctx, row.ID)
-	if err != nil {
-		return transcripts.Transcript{}, err
-	}
-	for _, artifact := range finalizerCleanupArtifacts(tenantID, transcriptID, chunks, jobs) {
-		if err := enqueueCleanupTx(ctx, q, row, artifact.key, artifact.kind, dueAt); err != nil {
-			return transcripts.Transcript{}, err
-		}
 	}
 	source, err := q.ReleaseRecordingTranscriptionSource(ctx, sqlc.ReleaseRecordingTranscriptionSourceParams{
 		RecordingID: row.RecordingID, TenantID: row.TenantID, TranscriptID: row.ID,
@@ -98,6 +86,30 @@ func deleteTranscriptTx(ctx context.Context, tx pgx.Tx, tenantID, transcriptID u
 		}
 	}
 	return mapTranscript(row), nil
+}
+
+func enqueueCleanupObjectsTx(ctx context.Context, q interface {
+	CreateTranscriptionCleanupJobs(context.Context, sqlc.CreateTranscriptionCleanupJobsParams) error
+}, tenantID, recordingID, transcriptID utilities.ID, objects map[string]string, dueAt time.Time) error {
+	if len(objects) == 0 {
+		return nil
+	}
+	finalKeys := make([]string, 0, len(objects))
+	tempKeys := make([]string, 0, len(objects))
+	for key, kind := range objects {
+		switch kind {
+		case "final_artifact":
+			finalKeys = append(finalKeys, key)
+		case "temp_result":
+			tempKeys = append(tempKeys, key)
+		}
+	}
+	sort.Strings(finalKeys)
+	sort.Strings(tempKeys)
+	return q.CreateTranscriptionCleanupJobs(ctx, sqlc.CreateTranscriptionCleanupJobsParams{
+		TenantID: uuid(tenantID), RecordingID: uuid(recordingID), TranscriptID: uuid(transcriptID),
+		FinalArtifactKeys: finalKeys, TempResultKeys: tempKeys, DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true},
+	})
 }
 
 func enqueueCleanupTx(ctx context.Context, q interface {

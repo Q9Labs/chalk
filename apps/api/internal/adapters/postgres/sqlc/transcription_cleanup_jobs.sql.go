@@ -192,6 +192,43 @@ func (q *Queries) CreateTranscriptionCleanupJob(ctx context.Context, arg CreateT
 	return i, err
 }
 
+const createTranscriptionCleanupJobs = `-- name: CreateTranscriptionCleanupJobs :exec
+insert into transcription_cleanup_jobs (
+    id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
+)
+select gen_random_uuid(), $1, $2,
+    $3, objects.object_key, objects.object_kind, $4
+from (
+    select unnest($5::text[]) as object_key, 'final_artifact' as object_kind
+    union all
+    select unnest($6::text[]) as object_key, 'temp_result' as object_kind
+) objects
+on conflict (recording_id, object_key) do update set
+    due_at = least(transcription_cleanup_jobs.due_at, excluded.due_at),
+    updated_at = now()
+`
+
+type CreateTranscriptionCleanupJobsParams struct {
+	TenantID          pgtype.UUID        `json:"tenant_id"`
+	RecordingID       pgtype.UUID        `json:"recording_id"`
+	TranscriptID      pgtype.UUID        `json:"transcript_id"`
+	DueAt             pgtype.Timestamptz `json:"due_at"`
+	FinalArtifactKeys []string           `json:"final_artifact_keys"`
+	TempResultKeys    []string           `json:"temp_result_keys"`
+}
+
+func (q *Queries) CreateTranscriptionCleanupJobs(ctx context.Context, arg CreateTranscriptionCleanupJobsParams) error {
+	_, err := q.db.Exec(ctx, createTranscriptionCleanupJobs,
+		arg.TenantID,
+		arg.RecordingID,
+		arg.TranscriptID,
+		arg.DueAt,
+		arg.FinalArtifactKeys,
+		arg.TempResultKeys,
+	)
+	return err
+}
+
 const getTranscriptionCleanupJob = `-- name: GetTranscriptionCleanupJob :one
 select id, tenant_id, transcript_id, object_key, object_kind, due_at, state, attempt_count, attempt_limit, lease_token_hash, lease_owner, lease_expires_at, error_code, error_detail, verified_at, provider_copy_status, updated_at, created_at, recording_id from transcription_cleanup_jobs where id = $1
 `

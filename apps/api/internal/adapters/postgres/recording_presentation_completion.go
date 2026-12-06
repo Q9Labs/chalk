@@ -18,6 +18,7 @@ import (
 
 type recordingPresentationCompletionQuerier interface {
 	GetRecordingPresentationCompletionSource(context.Context, sqlc.GetRecordingPresentationCompletionSourceParams) (sqlc.GetRecordingPresentationCompletionSourceRow, error)
+	RecordRecordingPresentationObjectKeys(context.Context, sqlc.RecordRecordingPresentationObjectKeysParams) error
 }
 
 type RecordingPresentationCompletionSourceRepository struct {
@@ -103,6 +104,21 @@ type completionReactionWire struct {
 	Value                 string    `json:"reaction"`
 	OccurredAt            time.Time `json:"occurred_at"`
 	ExpiresAt             time.Time `json:"expires_at"`
+}
+
+func (repository RecordingPresentationCompletionSourceRepository) RecordPresentationObjectKeys(ctx context.Context, source recordingpresentation.CompletionSource, keys []string) error {
+	if repository.queries == nil {
+		return recordingpresentation.ErrCompletionSourceNotFound
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	if err := repository.queries.RecordRecordingPresentationObjectKeys(ctx, sqlc.RecordRecordingPresentationObjectKeysParams{
+		TenantID: uuid(source.TenantID), RecordingID: uuid(source.RecordingID), ObjectKeys: keys,
+	}); err != nil {
+		return fmt.Errorf("record recording presentation object keys: %w", err)
+	}
+	return nil
 }
 
 func mapRecordingPresentationCompletionSource(row sqlc.GetRecordingPresentationCompletionSourceRow) (recordingpresentation.CompletionSource, error) {
