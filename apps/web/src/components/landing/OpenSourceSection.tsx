@@ -17,7 +17,7 @@ export function OpenSourceSection() {
           <h2 className="h2" id="oss-title">
             Open source. Run it where you like.
           </h2>
-          <p className="sub">Chalk is MIT licensed. Use chalkmeet.com, or run the API, the sync service and Postgres on your own machines.</p>
+          <p className="sub">Chalk is Apache 2.0 licensed. Use chalkmeet.com, or run the API, the sync service and Postgres on your own machines.</p>
           <div className="ghrow">
             <GitHubMark size={28} />
             <div>

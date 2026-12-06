@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SFUError } from "../media";
+import { V1SyncError } from "../sync";
 import type { ConnectionDependencies, ConnectionMediaFactoryInput } from "./dependencies";
 import { createCoreTestPlatform, opaqueAccessGrant } from "../space-client/core.test.helpers";
 import { createSpaceClientForPlatform } from "../space-client/space-client";
@@ -77,6 +78,67 @@ describe("Episode end wins media rejection", () => {
       await vi.waitFor(() => expect(test.client.getSnapshot().connection.status).toBe("left"));
       expect(test.events.ended).toHaveLength(1);
       expect(test.client.getSnapshot().connection.lastError).toBeNull();
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  // Production class 6 of the 27 Nov load test: Sync ended the Episode, the terminal snapshot stopped the Sync client, and the host's
+  // endEpisode() rejected with client_stopped before the acknowledgement arrived, although the Episode had ended.
+  it("resolves the host's endEpisode when the end stops the Sync client before the acknowledgement", async () => {
+    const test = fixture();
+    try {
+      await test.join();
+      test.platform.sync.endEpisode = async () => {
+        test.endEvent();
+        throw new V1SyncError("client_stopped", "client_stopped");
+      };
+      await expect(test.client.endEpisode()).resolves.toBeUndefined();
+      expect(test.client.getSnapshot().connection.status).toBe("left");
+      expect(test.events.ended).toHaveLength(1);
+      expect(test.events.errors).toEqual([]);
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  it("still rejects endEpisode with client_stopped when the Episode did not end", async () => {
+    const test = fixture();
+    try {
+      await test.join();
+      test.platform.sync.endEpisode = async () => {
+        throw new V1SyncError("client_stopped", "client_stopped");
+      };
+      await expect(test.client.endEpisode()).rejects.toThrow("client_stopped");
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  // A time-limit end: the Sync socket redials while the Episode is ending, and the token refresh is refused (409
+  // episode.not_active). Sync stops at that refusal; the call must end, not wait out the recovery budget as "Connection lost".
+  it("ends cleanly when Sync stops at a refused token while the Episode is ending", async () => {
+    const test = fixture("ending");
+    try {
+      await test.join();
+      test.platform.emitSync({ ...test.platform.sync.getSnapshot(), connection: { ...test.platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "access_rejected" } });
+      await vi.waitFor(() => expect(test.client.getSnapshot().connection.status).toBe("left"));
+      expect(test.events.ended).toHaveLength(1);
+      expect(test.events.errors).toEqual([]);
+      expect(test.client.getSnapshot().connection.lastError).toBeNull();
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  it("still fails a Sync token refusal while the Episode is active", async () => {
+    const test = fixture("active");
+    try {
+      await test.join();
+      test.platform.emitSync({ ...test.platform.sync.getSnapshot(), connection: { ...test.platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "access_rejected" } });
+      await vi.waitFor(() => expect(test.client.getSnapshot().connection.status).toBe("failed"));
+      expect(test.client.getSnapshot().connection.lastError).toMatchObject({ code: "access.invalid", recoverable: false });
+      expect(test.events.ended).toEqual([]);
     } finally {
       test.client.dispose();
     }

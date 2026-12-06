@@ -28,6 +28,8 @@ var allowedMIMETypes = map[string]struct{}{
 	"application/vnd.oasis.opendocument.text":                                   {},
 	"application/vnd.oasis.opendocument.spreadsheet":                            {},
 	"application/vnd.oasis.opendocument.presentation":                           {},
+	"application/vnd.apple.keynote":                                             {},
+	"application/x-iwork-keynote-sffkey":                                        {},
 }
 
 // initiateRequest holds the validated, normalized form of an InitiateInput.
@@ -83,6 +85,15 @@ func validFileName(value string) (string, bool) {
 		}
 	}
 	return value, true
+}
+
+// DownloadDisposition is the Content-Disposition of a chat file's download URL: empty for an image a browser can
+// show inline, otherwise an attachment under its original name. Every chat file download uses it.
+func DownloadDisposition(mimeType, fileName string) string {
+	if previewable(mimeType) {
+		return ""
+	}
+	return mime.FormatMediaType("attachment", map[string]string{"filename": fileName})
 }
 
 func previewable(mimeType string) bool {

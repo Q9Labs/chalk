@@ -961,10 +961,10 @@ const styles =
 }
 
 .call-composer{display:block;gap:normal;padding:var(--space-2) var(--space-3) var(--space-3);border-top:0}
-.call-composer-field{display:flex;align-items:center;min-height:44px;padding:0 var(--space-1);border-radius:var(--corner-pill);background:var(--chalk-raised);border:1px solid var(--chalk-line)}
+.call-composer-field{display:flex;align-items:flex-end;min-height:44px;padding:var(--space-0-5) var(--space-1);border-radius:var(--corner-3xl);background:var(--chalk-raised);border:1px solid var(--chalk-line)}
 .call-composer-field:focus-within{border-color:var(--chalk-text)}
-.call-composer .call-attach-button{width:36px;height:36px;min-width:36px;background:transparent;color:var(--chalk-muted-text)}
-.call-composer .call-send-button{width:36px;height:36px;min-width:36px;border:0 solid currentColor;font-weight:400;line-height:1.4;transition:transform .15s ease-out}
+.call-composer .call-attach-button{width:36px;height:36px;min-width:36px;margin-block:var(--space-0-5);background:transparent;color:var(--chalk-muted-text)}
+.call-composer .call-send-button{width:36px;height:36px;min-width:36px;margin-block:var(--space-0-5);border:0 solid currentColor;font-weight:400;line-height:1.4;transition:transform .15s ease-out}
 .call-composer .call-send-button:active{transform:scale(.94)}
 .call-composer .call-send-button:disabled{opacity:1;background:var(--chalk-hover);color:var(--chalk-muted-text);cursor:default;transform:none}
 /* token-ratchet-ignore: none !important is the reset that beats the host page, not a design value */

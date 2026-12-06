@@ -11,6 +11,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/authorization"
 	"github.com/q9labs/chalk/apps/api/internal/helperaccess"
 	"github.com/q9labs/chalk/apps/api/internal/mediapublications"
+	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 	"github.com/q9labs/chalk/apps/api/internal/workeridentity"
 )
@@ -46,7 +47,8 @@ type Options struct {
 	Capabilities         CapabilityStatus
 	CORS                 CORSOptions
 	LocalSystemToken     string
-	ServicePrincipal     authentication.ServiceCredential
+	ServicePrincipals    []authentication.ServiceCredential
+	DashboardServiceID   string
 
 	Middleware []func(http.Handler) http.Handler
 	Profiler   http.Handler
@@ -70,6 +72,8 @@ type Options struct {
 	RecorderFleetVerifier      RecorderFleetControllerVerifier
 	RecorderFleetEnvironment   string
 	RecorderWorkerVerifier     RecorderWorkerVerifier
+	// RecorderWorkerTelemetry is the OTLP export the API offers recorder workers whose unit names none.
+	RecorderWorkerTelemetry observability.WorkerExport
 
 	APIKeys                APIKeyService
 	APIKeyAuthentication   APIKeyAuthenticator
@@ -85,7 +89,8 @@ type Options struct {
 	ParticipantMediaActive ActiveParticipantAuthorizer
 	ParticipantGeneration  ParticipantGenerationAuthorizer
 
-	Memberships MembershipService
+	Memberships     MembershipService
+	TenantHandovers TenantHandoverService
 
 	RecordingDownloads    RecordingDownloadService
 	RecordingExports      RecordingExportService
@@ -99,6 +104,7 @@ type Options struct {
 	Spaces           SpaceService
 	Episodes         EpisodeLifecycleService
 	EpisodeTalkTime  EpisodeTalkTimeService
+	EpisodeChat      EpisodeChatService
 	ParticipantJoins ParticipantJoinService
 	SyncTokens       SyncTokenIssuer
 	SyncTokenRefresh SyncTokenRefreshIssuer
@@ -142,8 +148,8 @@ func NewRouter(options Options) http.Handler {
 		r.Use(acceptLocalSystemToken(options.LocalSystemToken))
 	}
 
-	if options.ServicePrincipal.ID != "" {
-		r.Use(acceptServiceCredential(options.ServicePrincipal))
+	if len(options.ServicePrincipals) > 0 {
+		r.Use(acceptServiceCredentials(options.ServicePrincipals))
 	}
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

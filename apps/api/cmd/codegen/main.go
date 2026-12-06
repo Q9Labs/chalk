@@ -395,6 +395,16 @@ func (g *generator) schemaFromType(t reflect.Type, request bool, currentName str
 	if isOptionalInt32(t) {
 		return map[string]any{"type": "integer"}
 	}
+	if isOptionalFocusSettings(t) {
+		return map[string]any{
+			"type":                 "object",
+			"required":             []string{"enabled"},
+			"additionalProperties": false,
+			"properties": map[string]any{
+				"enabled": map[string]any{"type": "boolean"},
+			},
+		}
+	}
 	if isOptionalCORSOrigins(t) {
 		return map[string]any{
 			"type":     "array",
@@ -492,18 +502,8 @@ func (g *generator) objectSchema(t reflect.Type, request bool, currentName strin
 
 func (g *generator) fieldSchema(schemaName string, fieldName string, field reflect.StructField, request bool) map[string]any {
 	fieldType := field.Type
-	if schemaName == "EpisodeAttendance" {
-		switch fieldName {
-		case "external_id":
-			return map[string]any{"type": "string"}
-		case "identity_kind":
-			return map[string]any{"type": "string", "enum": []string{"user", "agent", "guest"}}
-		case "left_reason":
-			return map[string]any{"anyOf": []map[string]any{
-				{"type": "string", "enum": []string{"left", "episode_ended"}},
-				{"type": "null"},
-			}}
-		}
+	if override, ok := fieldSchemaOverride(schemaName, fieldName); ok {
+		return override
 	}
 	if schemaName == "Recording" && fieldName == "source" {
 		return schemaReference("RecordingSource")
@@ -653,10 +653,7 @@ func applyFieldConstraints(schema map[string]any, schemaName string, fieldName s
 		schema["maxLength"] = 512
 		schema[lengthUnitExtension] = codePointLengthUnit
 	}
-	if fieldName == "identity_external_id" {
-		schema["minLength"] = 1
-		schema["maxLength"] = 256
-	}
+	applyAdmissionFieldConstraints(schema, request, schemaName, fieldName)
 	if fieldName == "email" {
 		schema["format"] = "email"
 	}
@@ -755,6 +752,7 @@ func isOptionalRequestField(t reflect.Type) bool {
 		isOptionalStrings(t) ||
 		isOptionalInt64(t) ||
 		isOptionalInt32(t) ||
+		isOptionalFocusSettings(t) ||
 		isOptionalCORSOrigins(t) ||
 		isOptionalTimeRequest(t)
 }
@@ -813,6 +811,10 @@ func isOptionalInt64(t reflect.Type) bool {
 
 func isOptionalInt32(t reflect.Type) bool {
 	return dereference(t) == reflect.TypeOf(spaces.OptionalInt32{})
+}
+
+func isOptionalFocusSettings(t reflect.Type) bool {
+	return dereference(t) == reflect.TypeOf(spaces.OptionalFocusSettings{})
 }
 
 func isOptionalCORSOrigins(t reflect.Type) bool {
@@ -1080,7 +1082,7 @@ func isOpaqueIDField(schemaName string, fieldName string) bool {
 	if schemaName == "IssueAccessGrantRequest" && fieldName == "expected_media_connection_id" {
 		return true
 	}
-	if fieldName == "publication_id" || fieldName == "track_id" || fieldName == "external_id" || fieldName == "identity_external_id" {
+	if fieldName == "publication_id" || fieldName == "track_id" || fieldName == "external_id" || fieldName == "identity_external_id" || fieldName == "service_id" || fieldName == "from_service_id" || fieldName == "to_service_id" {
 		return true
 	}
 	return fieldName == "connection_id" && strings.HasPrefix(schemaName, "ChalkSFU")

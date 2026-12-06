@@ -52,6 +52,12 @@ export const webhookEventSchemaV1 = {
       $ref: "#/$defs/participantLeft",
     },
     {
+      $ref: "#/$defs/participantFocusChanged",
+    },
+    {
+      $ref: "#/$defs/focusCompleted",
+    },
+    {
       $ref: "#/$defs/recordingStarted",
     },
     {
@@ -302,6 +308,41 @@ export const webhookEventSchemaV1 = {
       },
       additionalProperties: true,
     },
+    focusParticipantObject: {
+      type: "object",
+      required: ["id", "identity_id", "space_id", "episode_id", "app_state", "windowed", "since"],
+      properties: {
+        id: {
+          $ref: "#/$defs/uuid",
+        },
+        identity_id: {
+          $ref: "#/$defs/nullableUUID",
+        },
+        space_id: {
+          $ref: "#/$defs/uuid",
+        },
+        episode_id: {
+          $ref: "#/$defs/uuid",
+        },
+        app_state: {
+          enum: ["active", "inactive", "background"],
+        },
+        windowed: {
+          type: "boolean",
+        },
+        step_away_reason: {
+          type: ["string", "null"],
+          enum: ["reading", "notes", "break", null],
+        },
+        other_tabs_allowed: {
+          type: "boolean",
+        },
+        since: {
+          $ref: "#/$defs/timestamp",
+        },
+      },
+      additionalProperties: true,
+    },
     spaceData: {
       type: "object",
       required: ["object"],
@@ -324,7 +365,8 @@ export const webhookEventSchemaV1 = {
           minItems: 1,
           uniqueItems: true,
           items: {
-            enum: ["admission_policy", "default_episode_duration_seconds", "linger_window_seconds", "maximum_episode_duration_seconds", "media_plane", "metadata", "name", "recurring_policy", "slug", "transcript_language"],
+            type: "string",
+            enum: ["admission_policy", "default_episode_duration_seconds", "linger_window_seconds", "maximum_episode_duration_seconds", "media_plane", "metadata", "name", "recording_policy", "recurring_policy", "slug", "transcript_language", "transcription_policy"],
           },
         },
       },
@@ -346,6 +388,16 @@ export const webhookEventSchemaV1 = {
       properties: {
         object: {
           $ref: "#/$defs/participantObject",
+        },
+      },
+      additionalProperties: true,
+    },
+    focusParticipantData: {
+      type: "object",
+      required: ["object"],
+      properties: {
+        object: {
+          $ref: "#/$defs/focusParticipantObject",
         },
       },
       additionalProperties: true,
@@ -538,6 +590,26 @@ export const webhookEventSchemaV1 = {
               },
             },
           ],
+        },
+      },
+    },
+    participantFocusChanged: {
+      properties: {
+        event: {
+          const: "participant.focus_changed",
+        },
+        data: {
+          $ref: "#/$defs/focusParticipantData",
+        },
+      },
+    },
+    focusCompleted: {
+      properties: {
+        event: {
+          const: "focus.completed",
+        },
+        data: {
+          $ref: "#/$defs/episodeData",
         },
       },
     },
@@ -781,6 +853,8 @@ export const knownWebhookEventNamesV1 = [
   "episode.ended",
   "participant.joined",
   "participant.left",
+  "participant.focus_changed",
+  "focus.completed",
   "recording.started",
   "recording.completed",
   "recording.failed",
@@ -800,13 +874,15 @@ type PropertiesType<Schema extends { readonly properties: Readonly<Record<string
   readonly [Key in keyof Schema["properties"] as Key extends RequiredKeys<Schema> ? never : Key]?: SchemaType<Schema["properties"][Key]>;
 } & JsonObject;
 type TypeName<Value> = Value extends "string" ? string : Value extends "number" | "integer" ? number : Value extends "boolean" ? boolean : Value extends "null" ? null : Value extends "array" ? readonly unknown[] : Value extends "object" ? JsonObject : unknown;
+// A string enum also admits values added after this SDK version; (string & {}) keeps completion for the known ones.
+type OpenEnum<Value> = [Exclude<Value, string | null>] extends [never] ? Value | (string & {}) : Value;
 type TypeNames<Values> = Values extends readonly (infer Value)[] ? TypeName<Value> : TypeName<Values>;
 type SchemaBase<Schema> = Schema extends { readonly $ref: infer Ref extends string }
   ? ResolveRef<Ref>
   : Schema extends { readonly const: infer Value }
     ? Value
     : Schema extends { readonly enum: readonly (infer Value)[] }
-      ? Value
+      ? OpenEnum<Value>
       : Schema extends { readonly properties: Readonly<Record<string, unknown>> }
         ? PropertiesType<Schema>
         : Schema extends { readonly type: "array"; readonly items: infer Item }

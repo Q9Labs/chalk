@@ -212,8 +212,8 @@ and **processing time** for elapsed work; never present one as the other.
 
 The turnkey UI component: the complete embedded experience dropped into a
 customer's app. It is a full name, not a prefix;
-its interior tree is platform-named (SpaceView, Stage, panels)
-with no `Chalk*` symbols.
+new interior names are platform-named (SpaceView, Stage, panels);
+existing exported `Chalk*` compatibility names are not a model for new ones.
 
 ### Entrance
 
@@ -281,8 +281,8 @@ Every name is a domain root crossed with a layer shape:
 - UI shape suffixes: Screen, View, Panel, Dialog, Sheet, Popover, Menu,
   Overlay, Banner, Toast, Picker, Selector, Indicator, Preview. The suffix
   states the shape; the prefix states the subject.
-- No `Chalk` prefix on symbols anywhere: the package is the namespace.
-  Case-by-case exception only for Go/Elixir internals with real collisions.
+- Do not add a `Chalk` prefix to new interior symbols: the package is the namespace.
+  Existing public `Chalk*` exports remain for compatibility; Go/Elixir internals may use one only for a real collision.
 
 ## Legacy domain names
 

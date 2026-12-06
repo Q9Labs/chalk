@@ -37,7 +37,10 @@ type Config struct {
 	SyncToken     SyncTokenConfig
 	Transcription TranscriptionConfig
 	Presenting    PresentingConfig
-	Webhooks      WebhookConfig
+	// PresentingConfigError is the non-secret reason a non-production default-on presenting
+	// capability was disabled. Explicitly enabled or production configuration fails instead.
+	PresentingConfigError string
+	Webhooks              WebhookConfig
 }
 
 func Load() (Config, error) {
@@ -111,7 +114,7 @@ func (cfg *Config) loadCredentials(environment string) error {
 	if environment != DefaultEnvironment && cfg.API.LocalSystemToken != "" {
 		return fmt.Errorf("%s is only supported in local environments", APILocalSystemToken)
 	}
-	cfg.API.ServicePrincipal, err = loadServicePrincipal(cfg.API.LocalSystemToken)
+	cfg.API.ServicePrincipals, cfg.API.DashboardServiceID, err = loadServicePrincipals(cfg.API.LocalSystemToken)
 	if err != nil {
 		return err
 	}

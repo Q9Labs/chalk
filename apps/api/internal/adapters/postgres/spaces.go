@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -22,48 +23,25 @@ type SpaceRepository struct {
 }
 
 type spaceQuerier interface {
-	CreateSpace(ctx context.Context, arg sqlc.CreateSpaceParams) (sqlc.CreateSpaceRow, error)
 	ListSpaceRoles(ctx context.Context, arg sqlc.ListSpaceRolesParams) ([]sqlc.SpaceRole, error)
 	GetTenantSpace(ctx context.Context, arg sqlc.GetTenantSpaceParams) (sqlc.Space, error)
 	ListTenantSpaces(ctx context.Context, arg sqlc.ListTenantSpacesParams) ([]sqlc.Space, error)
 	ListTenantSpacesByActivity(ctx context.Context, arg sqlc.ListTenantSpacesByActivityParams) ([]sqlc.ListTenantSpacesByActivityRow, error)
-	UpdateTenantSpace(ctx context.Context, arg sqlc.UpdateTenantSpaceParams) (sqlc.Space, error)
-	ArchiveTenantSpace(ctx context.Context, arg sqlc.ArchiveTenantSpaceParams) (sqlc.Space, error)
-	RestoreTenantSpace(ctx context.Context, arg sqlc.RestoreTenantSpaceParams) (sqlc.Space, error)
 	AdoptSpaceMediaPlaneSetting(ctx context.Context, arg sqlc.AdoptSpaceMediaPlaneSettingParams) (int64, error)
 }
 
-func NewSpaceRepository(queries spaceQuerier, pools ...*pgxpool.Pool) SpaceRepository {
-	var pool *pgxpool.Pool
-	if len(pools) > 0 {
-		pool = pools[0]
-	}
+func NewSpaceRepository(queries spaceQuerier, pool *pgxpool.Pool) SpaceRepository {
 	return SpaceRepository{queries: queries, pool: pool}
 }
 
 func (r SpaceRepository) CreateSpace(ctx context.Context, input spaces.CreateSpaceInput) (spaces.Space, error) {
-	if r.pool != nil {
-		return r.createSpaceWithWebhook(ctx, input)
-	}
-
-	space, err := r.queries.CreateSpace(ctx, createSpaceParams(input))
-	if err != nil {
-		if uniqueConstraintViolation(err, "spaces_tenant_id_slug_key") {
-			return spaces.Space{}, spaces.ErrSpaceSlugAlreadyUsed
-		}
-		return spaces.Space{}, fmt.Errorf("create space: %w", err)
-	}
-
-	return r.withSpaceRoles(ctx, mapCreatedSpace(space))
+	return r.createSpaceWithWebhook(ctx, input)
 }
 
 // CreateSpaceIdempotent persists the request reservation and Space in the
 // same transaction. Replays return the original resource metadata and never
 // emit a second space.created webhook.
 func (r SpaceRepository) CreateSpaceIdempotent(ctx context.Context, input spaces.CreateSpaceInput) (spaces.Space, error) {
-	if r.pool == nil {
-		return spaces.Space{}, errors.New("space idempotency requires a postgres pool")
-	}
 	return r.createSpaceWithWebhook(ctx, input)
 }
 
@@ -80,79 +58,15 @@ func (r SpaceRepository) GetSpace(ctx context.Context, tenantID utilities.ID, sp
 }
 
 func (r SpaceRepository) UpdateSpace(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID, input spaces.UpdateSpaceInput) (spaces.Space, error) {
-	if r.pool != nil {
-		return r.updateSpaceWithWebhook(ctx, tenantID, spaceID, input)
-	}
-
-	space, err := r.queries.UpdateTenantSpace(ctx, sqlc.UpdateTenantSpaceParams{
-		TenantID:                         uuid(tenantID),
-		ID:                               uuid(spaceID),
-		NameSet:                          input.Name.Set,
-		Name:                             requiredText(input.Name),
-		SlugSet:                          input.Slug.Set,
-		Slug:                             requiredText(input.Slug),
-		MediaPlaneSet:                    input.MediaPlane.Set,
-		MediaPlane:                       requiredText(input.MediaPlane),
-		MediaPlaneSettingSet:             input.MediaPlaneSetting.Set,
-		MediaPlaneSetting:                optionalPlaneSetting(input.MediaPlaneSetting),
-		MetadataSet:                      input.Metadata.Set,
-		Metadata:                         jsonBytes(input.Metadata.Value),
-		RecurringPolicySet:               input.RecurringPolicy.Set,
-		RecurringPolicy:                  jsonBytes(input.RecurringPolicy.Value),
-		AdmissionPolicySet:               input.AdmissionPolicy.Set,
-		AdmissionPolicy:                  jsonBytes(input.AdmissionPolicy.Value),
-		DefaultEpisodeDurationSecondsSet: input.DefaultEpisodeDurationSeconds.Set,
-		DefaultEpisodeDurationSeconds:    optionalInt32(input.DefaultEpisodeDurationSeconds),
-		MaximumEpisodeDurationSecondsSet: input.MaximumEpisodeDurationSeconds.Set,
-		MaximumEpisodeDurationSeconds:    optionalInt32(input.MaximumEpisodeDurationSeconds),
-		LingerWindowSecondsSet:           input.LingerWindowSeconds.Set,
-		LingerWindowSeconds:              optionalInt32(input.LingerWindowSeconds),
-		RecordingPolicySet:               input.RecordingPolicy.Set,
-		RecordingPolicy:                  optionalRecordingPolicy(input.RecordingPolicy),
-		TranscriptionPolicySet:           input.TranscriptionPolicy.Set,
-		TranscriptLanguageSet:            input.TranscriptLanguage.Set,
-		TranscriptLanguage:               text(optionalLanguageString(input.TranscriptLanguage.Value)),
-		TranscriptionPolicy:              optionalTranscriptionPolicy(input.TranscriptionPolicy),
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.Space{}, spaces.ErrSpaceNotFound
-	}
-	if err != nil {
-		if uniqueConstraintViolation(err, "spaces_tenant_id_slug_key") {
-			return spaces.Space{}, spaces.ErrSpaceSlugAlreadyUsed
-		}
-		return spaces.Space{}, fmt.Errorf("update space: %w", err)
-	}
-
-	return r.withSpaceRoles(ctx, mapSpace(space))
+	return r.updateSpaceWithWebhook(ctx, tenantID, spaceID, input)
 }
 
 func (r SpaceRepository) ArchiveSpace(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID) (spaces.Space, error) {
-	if r.pool != nil {
-		return r.archiveSpaceWithWebhook(ctx, tenantID, spaceID)
-	}
-	space, err := r.queries.ArchiveTenantSpace(ctx, sqlc.ArchiveTenantSpaceParams{TenantID: uuid(tenantID), ID: uuid(spaceID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.Space{}, spaces.ErrSpaceNotFound
-	}
-	if err != nil {
-		return spaces.Space{}, fmt.Errorf("archive space: %w", err)
-	}
-	return r.withSpaceRoles(ctx, mapSpace(space))
+	return r.archiveSpaceWithWebhook(ctx, tenantID, spaceID)
 }
 
 func (r SpaceRepository) RestoreSpace(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID) (spaces.Space, error) {
-	if r.pool != nil {
-		return r.restoreSpaceWithWebhook(ctx, tenantID, spaceID)
-	}
-	space, err := r.queries.RestoreTenantSpace(ctx, sqlc.RestoreTenantSpaceParams{TenantID: uuid(tenantID), ID: uuid(spaceID)})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return spaces.Space{}, spaces.ErrSpaceNotFound
-	}
-	if err != nil {
-		return spaces.Space{}, fmt.Errorf("restore space: %w", err)
-	}
-	return r.withSpaceRoles(ctx, mapSpace(space))
+	return r.restoreSpaceWithWebhook(ctx, tenantID, spaceID)
 }
 
 func (r SpaceRepository) withSpaceRoles(ctx context.Context, space spaces.Space) (spaces.Space, error) {
@@ -182,6 +96,7 @@ func createSpaceParams(input spaces.CreateSpaceInput) sqlc.CreateSpaceParams {
 		RecordingPolicy:               policyText(string(input.RecordingPolicy), input.RecordingPolicySet),
 		TranscriptionPolicy:           policyText(string(input.TranscriptionPolicy), input.TranscriptionPolicySet),
 		TranscriptLanguage:            text(optionalLanguageString(input.TranscriptLanguage)),
+		Focus:                         focusJSON(input.Focus),
 		DefaultEpisodeDurationSeconds: input.DefaultEpisodeDurationSeconds,
 		MaximumEpisodeDurationSeconds: input.MaximumEpisodeDurationSeconds,
 		LingerWindowSeconds:           input.LingerWindowSeconds,
@@ -268,6 +183,7 @@ func mapSpace(space sqlc.Space) spaces.Space {
 		Metadata:                      jsonRaw(space.Metadata),
 		RecurringPolicy:               jsonRaw(space.RecurringPolicy),
 		AdmissionPolicy:               jsonRaw(space.AdmissionPolicy),
+		Focus:                         parseFocusSettings(space.Focus),
 		DefaultEpisodeDurationSeconds: space.DefaultEpisodeDurationSeconds,
 		MaximumEpisodeDurationSeconds: space.MaximumEpisodeDurationSeconds,
 		LingerWindowSeconds:           space.LingerWindowSeconds,
@@ -292,6 +208,7 @@ func mapCreatedSpace(space sqlc.CreateSpaceRow) spaces.Space {
 		Metadata:                      jsonRaw(space.Metadata),
 		RecurringPolicy:               jsonRaw(space.RecurringPolicy),
 		AdmissionPolicy:               jsonRaw(space.AdmissionPolicy),
+		Focus:                         parseFocusSettings(space.Focus),
 		DefaultEpisodeDurationSeconds: space.DefaultEpisodeDurationSeconds,
 		MaximumEpisodeDurationSeconds: space.MaximumEpisodeDurationSeconds,
 		LingerWindowSeconds:           space.LingerWindowSeconds,
@@ -300,6 +217,29 @@ func mapCreatedSpace(space sqlc.CreateSpaceRow) spaces.Space {
 		UpdatedAt:                     timestamp(space.UpdatedAt),
 		CreatedAt:                     timestamp(space.CreatedAt),
 	}
+}
+
+func focusJSON(settings spaces.FocusSettings) []byte {
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return []byte(`{"enabled":false}`)
+	}
+	return data
+}
+
+func optionalFocusJSON(settings spaces.OptionalFocusSettings) []byte {
+	if !settings.Set || settings.Value == nil {
+		return nil
+	}
+	return focusJSON(*settings.Value)
+}
+
+func parseFocusSettings(data []byte) spaces.FocusSettings {
+	var settings spaces.FocusSettings
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return spaces.FocusSettings{}
+	}
+	return settings
 }
 
 func mapSpaceRole(role sqlc.SpaceRole) spaces.Role {

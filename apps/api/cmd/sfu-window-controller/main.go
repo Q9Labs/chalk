@@ -22,6 +22,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/adapters/digitalocean"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/config"
+	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 )
 
@@ -30,7 +31,12 @@ const controllerLease = 0x4348414c4b534655
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
+	telemetry, err := observability.StartWorker(ctx, "chalk-sfu-window-controller", os.Getenv, os.Stderr)
+	if err == nil {
+		err = run(ctx)
+		telemetry.Close("sfu-window-controller", os.Stderr)
+	}
+	if err != nil {
 		slog.Error("SFU window controller stopped", "reason", err)
 		os.Exit(1)
 	}
@@ -116,7 +122,7 @@ func reconcileContinuously(ctx context.Context, conn *pgx.Conn, reconciler *sfuf
 		cancel()
 		if err == nil {
 			slog.Info("SFU window plan", "booked_slots", result.PeakBookedSlots,
-				"required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
+				"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
 				"serving", result.Serving, "online", result.Online, "starting", result.Starting,
 				"draining", result.Draining, "deleting", result.Deleting, "budget_limited", result.BudgetLimited)
 			if !notified {
@@ -128,7 +134,7 @@ func reconcileContinuously(ctx context.Context, conn *pgx.Conn, reconciler *sfuf
 			}
 		} else if ctx.Err() == nil {
 			slog.Warn("SFU window reconcile incomplete", "reason", err, "booked_slots", result.PeakBookedSlots,
-				"required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
+				"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
 				"serving", result.Serving, "online", result.Online, "starting", result.Starting,
 				"draining", result.Draining, "deleting", result.Deleting, "budget_limited", result.BudgetLimited)
 		}
@@ -181,6 +187,9 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 	}
 	policy.MonthlyNodeTime = time.Duration(hours) * time.Hour
 
+	telemetry, state := digitalocean.NewSFUWindowTelemetry(os.Getenv("CHALK_RECORDER_OTLP_ENDPOINT"),
+		os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS"), os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS"))
+	logWindowTelemetry(slog.Default(), state)
 	do, err := digitalocean.NewSFUWindow(digitalocean.SFUWindowConfig{
 		Token:       os.Getenv("CHALK_SFU_WINDOW_PROVIDER_TOKEN"),
 		OwnerTag:    "chalk-sfu-window-" + env,
@@ -189,6 +198,7 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 		SnapshotID:  snapshot,
 		Region:      os.Getenv("CHALK_SFU_WINDOW_REGION"),
 		VPCUUID:     os.Getenv("CHALK_SFU_WINDOW_VPC_UUID"),
+		Telemetry:   telemetry,
 	})
 	if err != nil {
 		return provider, control, policy, fmt.Errorf("configure SFU window provider: %w", err)
@@ -202,6 +212,21 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 		RequestTimeout: 4 * time.Second,
 	}, os.Getenv("CHALK_SFU_WINDOW_REVISION"))
 	return windowProvider{do}, control, policy, err
+}
+
+// logWindowTelemetry says once, at start, whether the window nodes this controller creates export their logs
+// and metrics. Every new Episode goes to the emptiest node, which is a fresh window node while a window is open,
+// so window nodes without log export leave every call of the window without SFU rows. The line names no value.
+func logWindowTelemetry(logger *slog.Logger, state digitalocean.SFUWindowTelemetryState) {
+	level := slog.LevelInfo
+	if !state.Logs {
+		level = slog.LevelWarn
+	}
+	attrs := []any{"event", "sfu_window.telemetry", "logs_export", state.Logs, "metrics_export", state.Metrics}
+	if state.Reason != "" {
+		attrs = append(attrs, "reason", state.Reason)
+	}
+	logger.Log(context.Background(), level, "SFU window node telemetry", attrs...)
 }
 
 type windowProvider struct{ *digitalocean.SFUWindow }

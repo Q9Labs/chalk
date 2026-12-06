@@ -165,6 +165,8 @@ export type SFUClientOptions = {
   readonly unreportedVideoTileWaitMs?: number;
   /** False on a WebRTC implementation whose camera encoder cannot send simulcast; the camera then publishes one full-size stream. */
   readonly cameraSimulcast?: boolean;
+  /** True when a runtime has no video tiles: unreported remote video stays hidden until the application reports it visible. */
+  readonly videoTilesHiddenByDefault?: boolean;
   readonly onError?: (error: unknown, mediaConnectionId: string) => void;
   readonly onDiagnostic?: (event: SFULocalOfferDiagnostic) => void;
   readonly onRemoteTrack?: (publication: SFURemoteTrack) => void;

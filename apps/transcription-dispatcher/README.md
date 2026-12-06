@@ -30,8 +30,11 @@ A completely silent source makes no request. If the entire track is below the
 gate but contains a signal, MAI receives it rather than losing quiet speech.
 Missing word timings for nonempty
 speech or missing OpenRouter `usage.cost` fail response validation. For Auto
-and fixed Urdu, the adapter sends only Devanagari tokens to GPT-4.1 Mini for
-Urdu-script transliteration and includes that request's cost. Both calls request
+and fixed Urdu, the adapter sends only Devanagari tokens to DeepSeek V4 Flash
+(`deepseek/deepseek-v4-flash-0731`) for Urdu-script transliteration and includes
+that cost. Words a reply gets wrong are asked again in smaller batches; any that
+still fail stay in Devanagari and log `provider_script_unconverted` with counts
+and a reason, so they never fail the transcript. Both calls request
 `provider.zdr=true` and `data_collection=deny`. If strict ZDR is required, the
 OpenRouter key's privacy settings must exclude Safety Retention.
 

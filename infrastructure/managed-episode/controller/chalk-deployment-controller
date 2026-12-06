@@ -430,6 +430,53 @@ write_input_file() {
   chmod 600 "$target"
 }
 
+# An environment input may carry lines such as `#chalk-include api.env.2:7`. Each names another SecureString under the
+# same prefix and its exact version, and its text is appended in order. One input can then outgrow one SSM value, and the
+# recorded version of the input still fixes every byte, because the pinned versions are part of its text. A release that
+# does not know the directive reads the line as a comment. A key that appears in two parts fails the deploy.
+expand_env_includes() {
+  local file="$1"
+  local name="$2"
+  local region="$3"
+  local -a directives
+  mapfile -t directives < <(grep -E '^#chalk-include ' "$file" || true)
+  ((${#directives[@]} > 0)) || return 0
+  ((${#directives[@]} <= 8)) || fail "environment input includes more than 8 parameters"
+  local work="${stage_root}/env-include"
+  remove_staged_tree "$work"
+  mkdir -p "$work"
+  chmod 700 "$work"
+  umask 077
+  local merged="${work}/merged" part="${work}/part" response="${work}/response.json"
+  local directive include version include_name
+  { grep -Ev '^#chalk-include ' "$file" || true; } >"$merged"
+  sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$merged" | sort -u >"${work}/keys"
+  for directive in "${directives[@]}"; do
+    [[ "$directive" =~ ^#chalk-include\ (api\.env\.[a-z0-9-]+):([1-9][0-9]*)$ ]] || fail "environment include directive is malformed"
+    include="${BASH_REMATCH[1]}"
+    version="${BASH_REMATCH[2]}"
+    include_name="${name%/*}/${include}"
+    if ! "$aws_bin" ssm get-parameters --names "${include_name}:${version}" --with-decryption --region "$region" --output json >"$response" 2>"${work}/ssm-error.log"; then
+      fail "SSM environment include fetch failed: ${include}"
+    fi
+    jq -e --arg name "$include_name" --argjson version "$version" '
+      (.InvalidParameters // []) == [] and (.Parameters | type == "array" and length == 1) and
+      .Parameters[0].Name == $name and .Parameters[0].Version == $version and .Parameters[0].Type == "SecureString" and
+      (.Parameters[0].Value | type == "string" and length > 0)
+    ' "$response" >/dev/null 2>&1 || fail "SSM environment include response is malformed: ${include}"
+    jq -j '.Parameters[0].Value' "$response" >"$part"
+    ! grep -Eq '^#chalk-include ' "$part" || fail "environment include cannot include another parameter: ${include}"
+    sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' "$part" | sort -u >"${work}/part-keys"
+    [[ -z "$(comm -12 "${work}/keys" "${work}/part-keys")" ]] || fail "environment include repeats a key of the input: ${include}"
+    [[ ! -s "$merged" || "$(tail -c 1 "$merged" | wc -l)" -ge 1 ]] || printf '\n' >>"$merged"
+    cat "$part" >>"$merged"
+    sort -u -o "${work}/keys" "${work}/keys" "${work}/part-keys"
+  done
+  chmod 600 "$merged"
+  mv -f "$merged" "$file" || fail "environment input could not be replaced with its merged text"
+  remove_staged_tree "$work"
+}
+
 read_env_value() {
   local file="$1"
   local name="$2"
@@ -612,6 +659,7 @@ fetch_deployment_inputs() {
     fi
     [[ "$value_length" != 0 ]] || fail "required SSM runtime input is empty: ${id}"
     write_input_file "$destination" "$response_file" "$name"
+    [[ "$id" != api-env ]] || expand_env_includes "${stage_root}/${destination}" "$name" "$request_region"
     record_input "$id" "$suffix" "$destination" "$kind" "$name" "$version" false
   done
 
@@ -1695,7 +1743,11 @@ persist_release() {
 
 remove_unpublished_release() {
   local release_root="$1"
-  [[ "$release_root" == "${state_root}/releases/${request_release_id}" ]] || return 1
+  local release_root_base="${state_root}/releases/${request_release_id}"
+  case "$release_root" in
+    "$release_root_base" | "$release_root_base"--inputs-*) ;;
+    *) return 1 ;;
+  esac
   [[ ! -e "$release_root" && ! -L "$release_root" ]] && return 0
   [[ -d "$release_root" && ! -L "$release_root" ]] || return 1
   if [[ -f "$active_pointer" && ! -L "$active_pointer" ]] && jq -e --arg release_root "$release_root" '.release_root == $release_root' "$active_pointer" >/dev/null 2>&1; then
@@ -1747,7 +1799,11 @@ load_active_pointer() {
   local pointer_release_root
   pointer_release_root="$(jq -er '.release_root' "$active_pointer")"
   [[ "$pointer_release_root" == "${state_root}/releases/"* && "$pointer_release_root" != *'..'* ]] || fail "active release pointer escapes state root"
-  [[ "$pointer_release_root" == "${state_root}/releases/$(jq -er '.release_id' "$active_pointer")" ]] || fail "active release pointer release root is inconsistent"
+  local pointer_release_base="${state_root}/releases/$(jq -er '.release_id' "$active_pointer")"
+  case "$pointer_release_root" in
+    "$pointer_release_base" | "$pointer_release_base"--inputs-*) ;;
+    *) fail "active release pointer release root is inconsistent" ;;
+  esac
   local durable_manifest
   durable_manifest="${pointer_release_root}/release-manifest.json"
   require_regular_file "$durable_manifest"
@@ -1789,6 +1845,7 @@ restore_inputs_from_pointer() {
     returned_value_length="$(jq -er '.Parameters[0].Value | strings | length' "$response_file")" || fail "SSM restore parameter value is malformed"
     [[ "$returned_value_length" != 0 ]] || fail "required exact-version runtime input is empty: ${id}"
     write_input_file "$destination" "$response_file" "$name"
+    [[ "$id" != api-env ]] || expand_env_includes "${stage_root}/${destination}" "$name" "$pointer_region"
     record_input "$id" "$suffix" "$destination" "$kind" "$name" "$version" false
   done < <(jq -r '.inputs[] | [.id, .name, (.version // 0), .missing, .destination, .kind, .suffix] | @tsv' "$pointer_file")
 }
@@ -1864,8 +1921,9 @@ rollback_to_stable() {
   fi
 }
 
-# A job re-run repeats a deploy this host already promoted. It must not cut API/Sync over again, but it still
-# verifies the independent controller against this release; the same release id with another manifest is refused.
+# A job re-run repeats a deploy this host already promoted. With its exact input versions unchanged it does not cut
+# API/Sync over again, but it still verifies the independent controller against this release. Changed input versions
+# redeploy the same release. The same release id with another manifest is refused, as is any other active release.
 release_already_active() {
   [[ -f "$active_pointer" && ! -L "$active_pointer" ]] || return 1
   [[ "$(jq -r '.release_id // empty' "$active_pointer" 2>/dev/null)" == "$request_release_id" ]] || return 1
@@ -1896,6 +1954,13 @@ deploy() {
   fi
   fetch_deployment_inputs
   require_sfu_window_controller_input
+  local input_refresh=false
+  if [[ "$active_release_retry" == true ]] &&
+    ! jq -e --argjson current "$input_records_json" --arg sfu "$SFU_WINDOW_INPUT_ID" \
+      '.inputs == ($current | map(select(.id != $sfu)))' "$active_pointer" >/dev/null; then
+    active_release_retry=false
+    input_refresh=true
+  fi
   inject_runtime_identity
   local rendered_root="${stage_root}/runtime"
   mkdir -p "$rendered_root"
@@ -1965,6 +2030,9 @@ deploy() {
     fi
   fi
   local release_root="${state_root}/releases/${request_release_id}"
+  if [[ "$input_refresh" == true ]]; then
+    release_root="${release_root}--inputs-${request_id}"
+  fi
   [[ ! -e "$release_root" ]] || fail "release already exists in durable state"
   local stable_pointer_copy="${stage_root}/stable-pointer.json"
   if [[ "$stable_exists" == true ]]; then

@@ -22,14 +22,16 @@ func v1RouteGroups(options Options) []routeGroup {
 	tenantEndpointsList := []RouteEndpoint{}
 	for _, endpoints := range [][]RouteEndpoint{
 		apiKeyEndpoints(options.APIKeys, options.TenantAuthz),
-		mcpOAuthConnectionEndpoints(options.OAuth, options.TenantAuthz),
+		mcpOAuthConnectionEndpoints(options.OAuth, options.TenantAuthz, options.DashboardServiceID),
 		tenantEndpoints(options.Tenants, options.TenantAuthz),
 		membershipEndpoints(options.Memberships, options.TenantAuthz),
+		tenantHandoverEndpoints(options.TenantHandovers, options.TenantAuthz, options.DashboardServiceID),
 		{recordingEntranceEndpoint(options.RecordingEntrance, options.TenantAuthz)},
 		spaceEndpoints(options.Spaces, options.TenantAuthz),
 		recordingPreparationEndpoints(options.RecordingPreparations, options.TenantAuthz),
 		episodeLifecycleEndpoints(options.Spaces, options.Tenants, options.Episodes, options.SyncTokens, options.SyncTokenRefresh, options.ParticipantMediaIssuer, options.ParticipantMediaVerify, options.ParticipantMediaActive, options.ParticipantGeneration, options.MediaPlane, options.TenantAuthz),
 		{getEpisodeTalkTimeEndpoint(options.EpisodeTalkTime, options.TenantAuthz)},
+		episodeChatEndpoints(options.EpisodeChat, options.TenantAuthz),
 		scheduledEpisodeEndpoints(options.ScheduledEpisodes, options.TenantAuthz),
 		recordingEndpoints(options.Recordings, options.RecordingExports, options.RecordingDownloads, options.TenantAuthz),
 		{getRecordingCapturePoolEndpoint(options.RecordingCapturePool, options.TenantAuthz)},
@@ -52,6 +54,7 @@ func v1RouteGroups(options Options) []routeGroup {
 		{
 			endpoints: append([]RouteEndpoint{
 				participantEpisodeStatusEndpoint(options.Episodes, options.ParticipantMediaVerify),
+				participantLobbyEndpoint(options.Episodes, options.ParticipantMediaVerify),
 				telemetryEndpoint(options.TelemetryVerify, options.ParticipantMediaVerify, options.TelemetryLedger),
 				cancelParticipantJoinEndpoint(options.ParticipantJoins, options.ParticipantMediaVerify),
 			}, problemReportEndpoints(options.ProblemReports, options.ParticipantMediaVerify, options.RateLimit)...),

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/db/migrations"
@@ -10,6 +13,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/httpapi"
 	"github.com/q9labs/chalk/apps/api/internal/mcpauth"
+	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/problemreports"
 	"github.com/q9labs/chalk/apps/api/internal/scheduledepisodes"
 )
@@ -22,7 +26,8 @@ func (w *apiWiring) wireRouters(reportAdapter *discordreports.Adapter) (*http.Se
 	w.options.RecorderWorkerLogger = w.logger
 	w.options.CORS = httpapi.CORSOptions{AllowedOrigins: w.cfg.API.CORSAllowedOrigins, TenantOrigins: w.tenantService}
 	w.options.LocalSystemToken = w.cfg.API.LocalSystemToken
-	w.options.ServicePrincipal = w.cfg.API.ServicePrincipal
+	w.options.ServicePrincipals = w.cfg.API.ServicePrincipals
+	w.options.DashboardServiceID = w.cfg.API.DashboardServiceID
 	w.options.OperatorReadTokenSHA256 = config.OperatorReadTokenSHA256()
 	w.options.Readiness = postgres.Readiness{Pool: w.pool, RequiredMigration: migrations.LatestVersion}
 	w.options.RetirementBacklog = func() (int, time.Duration, bool) {
@@ -33,16 +38,21 @@ func (w *apiWiring) wireRouters(reportAdapter *discordreports.Adapter) (*http.Se
 	w.options.ProblemReports = problemreports.NewService(postgres.NewProblemReportRepository(w.pool), reportSender)
 	w.options.ScheduledEpisodes = scheduledepisodes.NewService(postgres.NewScheduledEpisodeRepository(w.pool))
 	w.options.RecorderFleetEnvironment = w.cfg.Observability.Environment
+	// Recorder workers export to the API's endpoint with their own grant, never the API's tokens. A node of
+	// the on-demand fleet holds no ingest token, so it asks the control plane over its mTLS identity for it.
+	w.options.RecorderWorkerTelemetry = observability.NewWorkerExport(w.cfg.Observability.OTLPEndpoint, os.Getenv)
 	w.options.EpisodeTalkTime = newEpisodeTalkTime(w.cfg.Capabilities.Transcription, w.episodeService, postgres.NewEpisodeTalkTimeRepository(w.queries), w.recordingStorage)
+	w.options.EpisodeChat = newEpisodeChat(postgres.NewEpisodeChatRepository(w.pool), w.recordingStorage)
 
 	applyCapabilityProfile(&w.options, w.cfg.Capabilities)
 	w.options.Capabilities.ScreenAnnotation = postgres.ScreenAnnotationSettings{
 		Queries: w.queries, DefaultEnabled: w.cfg.Capabilities.ScreenAnnotation,
 	}.Enabled
-	presentingWired := w.options.Presenting != nil && w.options.PresentingCapabilityAuthorizer != nil
-	w.options.Capabilities.Presenting = postgres.PresentingSettings{
-		Queries: w.queries, DefaultEnabled: w.cfg.Capabilities.Presenting && presentingWired,
-	}.Enabled
+	presentingServable := w.cfg.Capabilities.Presenting && w.options.Presenting != nil && w.options.PresentingCapabilityAuthorizer != nil
+	if err := w.queries.PublishPresentingServable(context.Background(), presentingServable); err != nil {
+		return nil, fmt.Errorf("publish presenting availability: %w", err)
+	}
+	w.options.Capabilities.Presenting = postgres.PresentingSettings{Queries: w.queries, Servable: presentingServable}.Enabled
 	if w.options.HelperAccess != nil {
 		w.options.HelperAccess.WithAnnotationAvailability(w.options.Capabilities.ScreenAnnotation)
 	}
@@ -89,6 +99,7 @@ func applyCapabilityProfile(options *httpapi.Options, capabilities config.Capabi
 		options.RecorderFleetVerifier = nil
 		options.RecorderFleetEnvironment = ""
 		options.RecorderWorkerVerifier = nil
+		options.RecorderWorkerTelemetry = observability.WorkerExport{}
 	}
 	if !capabilities.Presenting {
 		options.Presenting = nil

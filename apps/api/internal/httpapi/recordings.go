@@ -4,7 +4,6 @@ import (
 	"context"
 	"mime"
 	"net/http"
-	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
 	"github.com/q9labs/chalk/apps/api/internal/authentication"
@@ -16,8 +15,6 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/recordings"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
-
-const maximumArtifactDownloadURLLifetime = 5 * time.Minute
 
 var (
 	readRecordingsPermission = authorization.TenantPermission{
@@ -219,8 +216,9 @@ func getRecordingEndpoint(service RecordingService, artifacts RecordingExportSer
 
 func createRecordingDownloadURLEndpoint(service RecordingService, exports RecordingExportService, downloads RecordingDownloadService, authorizer TenantAuthorizer) Endpoint[createRecordingDownloadURLEndpointRequest, recordingDownloadURLResponse] {
 	return Post("/v1/tenants/{tenant_id}/recordings/{recording_id}/download-url", "createRecordingDownloadURL", decodeCreateRecordingDownloadURLRequest, func(ctx context.Context, request createRecordingDownloadURLEndpointRequest) (recordingDownloadURLResponse, error) {
-		if request.Body.ExpiresInSeconds <= 0 || request.Body.ExpiresInSeconds > int(maximumArtifactDownloadURLLifetime/time.Second) {
-			return recordingDownloadURLResponse{}, apiErrorInvalidURLExpiration
+		expiresIn, err := artifactDownloadURLLifetime(request.Body.ExpiresInSeconds)
+		if err != nil {
+			return recordingDownloadURLResponse{}, err
 		}
 
 		recording, err := service.Get(ctx, request.TenantID, request.RecordingID)
@@ -244,7 +242,6 @@ func createRecordingDownloadURLEndpoint(service RecordingService, exports Record
 			return recordingDownloadURLResponse{}, apiErrorInvalidStorageKey
 		}
 
-		expiresIn := time.Duration(request.Body.ExpiresInSeconds) * time.Second
 		input := objectstorage.CreateDownloadURLInput{Key: *recording.StorageKey, ExpiresIn: expiresIn}
 		if request.Body.Download {
 			input.ContentDisposition = mime.FormatMediaType("attachment", map[string]string{"filename": "recording-" + recording.ID.String() + ".mp4"})

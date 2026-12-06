@@ -6,8 +6,6 @@ A TLA+ model of how a device, Sync and an SFU keep one participant's microphone,
 - Turning media on is Sync's decision. The UI shows pending until Sync shows the source live.
 - After a reconnect, the device resends its offs and takes every on from Sync.
 
-The same model also holds a switchable variant, `current`, that reproduces how the SDK handled reconnects before the owed-off rule (`offDebt`) shipped. The check finds a counterexample for `current` and none for `decided`.
-
 ## Result
 
 Under the decided rule all four properties hold at the checked bounds, for the Chalk SFU, for an idealized Chalk SFU and for the Chalk SFU as a separate service. The `current` variant (the SDK before `offDebt`) violates P2 and P4. `./run.sh` reproduces them.
@@ -22,39 +20,6 @@ Under the decided rule all four properties hold at the checked bounds, for the C
 P1 and P3 hold for `current` because the SDK stops capture locally and shows on only from a Sync snapshot. The failure is purely an off that Sync never receives.
 
 `runs.txt` lists every run with its bounds and expected outcome (`pass` or `violated`). `./run.sh` runs them and fails if any outcome differs.
-
-## Counterexample for the current SDK
-
-TLC's shortest violation of P4 (`results/cf-current-P4-1src.txt`, condensed with `node trace-diff.mjs results/cf-current-P4-1src.txt`) needs no reconnect at all:
-
-1. The user turns the microphone on. The device sends `on` (revision 1).
-2. The user turns it off. The device stops capture and sends `off` (revision 2).
-3. The network loses the `off`.
-4. The off command times out, and the SDK records it as failed.
-5. Sync receives the late `on` and grants the microphone.
-6. Sync sends its snapshot. The device applies it, still off.
-
-The end state never changes: the device is off, Sync grants and shows the microphone on, and nothing resends the off.
-
-TLC's shortest violation of P2 (`results/cf-current-P2-1src.txt`) adds the reconnect that the code skips: steps 1 to 4 above, then the Sync link drops and returns, and the failed off is neither queued nor sent. Replay it against the SDK like this:
-
-1. Join a Space with a fake Sync port and turn the microphone on. Sync confirms and the snapshot shows the participant's microphone enabled.
-2. Call `setMicrophoneEnabled(false)`. The track stops at once. Make `ports.sync.setMicrophoneEnabled(false)` reject while the connection stays live. `#failRevision` records `result = { status: "failed", cleanup: true }` (`sdks/typescript/client/src/space-client/media-controller.ts:476`).
-3. Drop the Sync connection and reconnect. Serve a snapshot that still shows the participant's microphone enabled.
-4. Observe that no second `setMicrophoneEnabled(false)` is sent. `#resumePendingActions` skips the source because `result.revision === desired.revision` (`sdks/typescript/client/src/space-client/media-controller.ts:702`); if the ports were unbound in between, `#resetObservations` turns the failed result into `confirmed` (`sdks/typescript/client/src/space-client/media-controller.ts:607`). Remote participants keep seeing the microphone as on.
-
-The steps are written from the model and from reading the code on `origin/master` at `3f9fe4385`; no one has run them against the SDK yet.
-
-## Recommended SDK fix
-
-All paths are in `sdks/typescript/client/src/space-client/media-controller.ts` at `3f9fe4385`.
-
-1. `:702` in `#resumePendingActions`: do not skip a source whose off failed. Change the condition to skip only when `desired.enabled` is true, or when the result matches the revision and is not a failed off that still needs cleanup:
-   `const offOwed = !state.desired.enabled && state.result.status === "failed" && state.result.cleanup;` then `if (source !== "screen" && (state.desired.enabled || (state.result.revision === state.desired.revision && !offOwed))) continue;`
-2. `:604-609` in `#resetObservations`: keep a failed off with `cleanup: true` instead of rewriting every result to `confirmed`, so an unbind during a reconnect does not forget it.
-3. `:688` in `#reconcileIntents`, which runs on every Sync snapshot: add the mirror of `#pauseRecoveredIntents` (`:1157-1163`, which only handles device on and Sync off). When a source has `desired.enabled === false` and the participant's own item in `snapshot.media.items` is still `enabled`, run `#work` for that source again. This resends the off without a reconnect (the P4 trace above) and keeps the resend going until Sync shows it off.
-
-Fixes 1 and 2 close P2. Fix 3 is what makes P4 hold when the link never drops.
 
 ## What the model covers
 
@@ -82,7 +47,7 @@ The deployed Chalk SFU (`distributed`) runs apart from the API. A remote revoke 
 - **Sync ordering is assumed.** The model gives each device command a revision and has Sync ignore any command older than one it already accepted. The SDK sends command ids and compares control revisions; I did not verify that the Sync server orders a device's commands the same way.
 - **An off with no publication.** In `apply_live_target`, an off for a source with no observed publication is confirmed without storing a pause. The model always stores the off. This path is not covered.
 - **One participant, one device.** Other-device microphone handoff, screen leases, subscribers, recording, receive-side behavior and the media itself are out of scope. Timeouts are nondeterministic steps, not clocks.
-- **Not connected to the code.** The model describes `origin/master` at `3f9fe4385` and is not tied to it by an executable test, so it cannot detect drift. A passing model does not prove the SDK. The counterexample steps above are the bridge: turn them into an SDK test, and the model's `decided` variant is what that test should satisfy.
+- **Not connected to the code.** The model describes `origin/master` at `3f9fe4385` and is not tied to it by an executable test, so it cannot detect drift. A passing model does not prove the SDK. Its executable anchors and findings tests are the bridge to the SDK.
 - **Not in CI.** `./run.sh` runs by hand. The default set takes a few minutes; `DEEP=1` adds about 20 minutes.
 
 ## Run it
@@ -154,12 +119,6 @@ Actors: the publisher (the decided on/off rules, reduced to one source), Sync (o
 ### Fairness
 
 Weak fairness only, on every repair step: deliveries, resends, reconnects, the heal tick (backoff, flat sample, drop, pull), the republish steps and SFU garbage collection. Faults, host mutes and user actions get none; their budgets bound them. Strong fairness is not needed: once faults stop, every repair step becomes enabled and stays enabled, so weak fairness already forces it. The model has no clock: a backoff, a flat sample count and a drop count stand for about 500 ms ticks.
-
-### Recovery rule (found bug on master)
-
-`#pauseRecoveredIntents` pauses a device after a reconnect when `snapshot.media.items[]` has no item for it with `enabled` true. In Sync, `enabled` is true only while the API observes a live publication for that participant and source; Sync also projects it to false while a pause is held (`apps/sync/lib/chalk_sync/live/episode.ex`). It is not the grant. So when the grant is on but no publication is listed yet (the first publish is in flight), or the dead path has just removed the publication, a reconnect pauses the device. The wanted state stays on, nothing turns capture back on, and listeners hear silence until the user toggles off and on. `heal-sdk-today-P5src` is that counterexample (`RecoveryPause="item"`, 12 states); `heal-witness-W5` shows the dead-path variant is reachable.
-
-`RecoveryPause="grant"` is a proposed rule, not a tested fix: pause only when Sync has seen the remembered on-revision and its grant is off, which is what a moderation pause looks like. With it, every property holds, W4 (a device that wants capture but has none) is unreachable, and a host mute during a reconnect still stops capture (`heal-hostmute-grant-P1d`). `"none"` (never pause on recovery) loses the host mute (`heal-hostmute-none-P1d` is violated). Whether the real client can read the grant from a snapshot is open: the snapshot item does not carry it.
 
 ### Mutants
 

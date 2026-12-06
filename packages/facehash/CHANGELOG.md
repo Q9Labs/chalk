@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.4.0
+
+- The package declares Apache-2.0 and ships the Chalk NOTICE file. There are no API changes (#1808).
+
 ## 5.2.0
 
 - Advance to 5.2.0 with the coordinated Chalk SDK release.

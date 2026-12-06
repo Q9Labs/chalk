@@ -2,11 +2,26 @@
 
 Decision: an Agent that listens and speaks in a live Episode is a headless SDK
 client in its own worker service, admitted through the normal admission path. It
-is not the recorder. Nothing here is built.
+is not the recorder. The TypeScript client SDK now has a supported Node platform for this worker.
 
 An Agent is the identity kind in [GLOSSARY.md](../GLOSSARY.md): a full peer of a
 User with the same lifecycle and media rights. Bot, Assistant and AI are not
 domain nouns.
+
+## Admission identity kind
+
+Admission accepts `identity_kind` as `user` or `agent`, defaulting to `user`.
+Only a trusted backend credential can set it to `agent`: a service principal or
+a Tenant API key. A browser/session credential that sends `agent` is rejected
+with `identity.kind_forbidden`. Display names and client media or Sync
+connections cannot change it. An agent admission must use an external identity
+(`identity_external_id`) so the person or service represented by the Agent
+remains tenant-scoped and idempotent.
+
+Re-admitting the same external identity with the same kind keeps the normal
+idempotent admission semantics. Re-admitting it with a different kind is
+rejected with `identity.kind_conflict`; create a distinct external identity
+instead of changing what an existing identity is.
 
 ## Why not the recorder
 
@@ -20,14 +35,14 @@ an MCP client reads with `inspect_transcripts`.
 
 - Admission already accepts an identity (`identity_id` or
   `identity_external_id`) with a role, so an Agent can be admitted like anyone.
-- The media client takes an optional `peerConnectionFactory`
-  (`sdks/typescript/client/src/media/client.ts`), and the React Native SDK already
-  supplies a native one. A Node WebRTC library would use the same seam.
-- It hears remote audio in real time. Subscribe to audio only by reporting every
-  remote tile hidden with `setVideoTileVisibility(publicationId, null)`.
-- It speaks by publishing a synthetic audio track, and sends Sync messages as any
-  participant does. Latency is the speech-to-text, model and synthesis loop, not
-  Chalk.
+- `@q9labsai/chalk-client/node` composes the client without browser globals. The
+  worker supplies `NodeWebRTC`; the SDK does not bundle a native WebRTC library.
+- It hears remote audio in real time. `onRemoteTrack` carries participant,
+  publication and source metadata, and remote video tiles stay hidden by default.
+- It speaks by writing PCM to the `NodeAudioSource`; that source's track is
+  published only while the microphone is enabled. Sync messages use the ordinary
+  participant surface. Latency is the speech-to-text, model and synthesis loop,
+  not Chalk.
 
 The MCP server can hand out the credentials (`chalk_control_call`, see
 [the MCP guide](mcp.md)) but cannot be the participant: a model in a chat loop
@@ -36,15 +51,13 @@ key, calls the admission steps, renews the five-minute tokens, runs the speech
 loop and leaves when the Episode ends or an idle limit passes. The model sees
 text only.
 
-## Open question
+## Node worker platform
 
-Whether the SDK media client runs in Node with an injected WebRTC library against
-the Chalk SFU is unproven. Answer it with a one-day
-spike (join, subscribe to one audio track, publish one tone, record CPU and
-memory) before building. The fallback is headless Chromium with fake media
-devices, as `scripts/prod-proof` already does. It works but costs more per Agent.
-Worker cost, vendor prices and whether an Agent identity can be registered with a
-role that excludes recording and moderation are also unmeasured.
+The SDK platform contract is in [the Node guide](../sdks/typescript/client/docs/node.md).
+The worker still owns the remaining agent runtime: admission, token renewal,
+speech recognition, model calls, synthesis, voice-activity detection, CPU and
+memory limits, and the decision to leave. A future agent package can build on the
+platform without reaching into SDK internals.
 
 ## Risks and the limits that answer them
 

@@ -1,16 +1,16 @@
-import { EpisodeStatusError, episodeStatusRetryDelay } from "./episode-status";
+import { episodeEndedNow, episodeStatusRetryDelay, readEpisodeStatus, statusCredentialsRejected, statusIsEnded } from "./episode-status";
 import { formatSyncConnectDiagnostic, syncConnectFailureCode } from "../sync/connect-diagnostics";
 import { scheduleForegroundDeadline } from "../foreground-deadline";
 import { Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Queue, Scope, SubscriptionRef } from "effect";
 import { SFUError, type ConnectionMediaSnapshot } from "../media";
-import type { V1EpisodeSnapshot } from "../sync";
+import { V1SyncError, type V1EpisodeSnapshot } from "../sync";
 import { ConnectionAccessFailure, ConnectionAccessService, makeConnectionAccessLayer } from "../access/manager";
 import { AccessGrantError, type ParsedAccessGrant } from "../access/grant";
 import type { ConnectionLifecycleSnapshot, ConnectionOptions, ConnectionPorts } from "./index";
 import { ConnectionDiagnostics, isReportedDiagnostic, type ConnectionDiagnostic, type ConnectionJoinTraceEvent, type ConnectionJoinTraceStep } from "./diagnostics";
 import { ConnectionPlatformService, makeConnectionPlatformLayer, type ConnectionDependencies, type ConnectionMediaClient, type ConnectionSyncClient } from "./dependencies";
 import { acquireInitialMedia, releaseLocalTracks, type InitialMedia } from "./initial-media";
-import { ConnectionLifecycleFailure, lifecycleFailure, type LifecycleFailureCode, mediaIceFailureField, mediaRefusalField } from "./lifecycle-failure";
+import { ConnectionLifecycleFailure, lifecycleFailure, type LifecycleFailureCode, mediaDeviceFields, mediaIceFailureField, mediaRefusalField } from "./lifecycle-failure";
 import { streamFromTracks } from "./media-devices";
 import { classifyMediaFailure, grantedMediaFromStream, type GrantedMedia } from "../media/failure-diagnostics";
 import { episodeNoLongerActive, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
@@ -19,7 +19,6 @@ import { createDefaultConnectionDependencies } from "./production";
 import { callEndReason, createOutageClock, telemetryCredential } from "./telemetry";
 import type { TelemetrySink } from "../telemetry/types";
 import { diagnosticEvent, transportEvent } from "../telemetry/events";
-import { deviceFailedEvent } from "../media/capture-error";
 import type { TransportDiagnostic } from "../transport-diagnostics";
 import { ConnectionError, type ConnectionConnectionPhase, type ConnectionFailure, type ConnectionState } from "./types";
 // SFU negotiation can take 35s; the lifecycle waiting budget must not cancel its ownership.
@@ -76,7 +75,7 @@ export type ConnectionLifecycleCapability = {
   ) => Effect.Effect<void, ConnectionLifecycleFailure>;
   readonly getSyncToken: () => Effect.Effect<string, ConnectionLifecycleFailure>;
   readonly confirmEpisodeEnded: Effect.Effect<void>;
-  readonly runEpisodeEnd: <A, E>(operation: Effect.Effect<A, E>) => Effect.Effect<A, E>;
+  readonly runEpisodeEnd: <E>(operation: Effect.Effect<unknown, E>) => Effect.Effect<void, E>;
   readonly join: () => Effect.Effect<void, ConnectionLifecycleFailure>;
   readonly leave: () => Effect.Effect<void, ConnectionLifecycleFailure>;
   readonly runCommand: <A, E>(operation: (ports: ConnectionPorts) => Effect.Effect<A, E>) => Effect.Effect<A, ConnectionLifecycleFailure | E>;
@@ -566,10 +565,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           let captureWarning: ConnectionLifecycleFailure | null = null;
           yield* Effect.gen(function* () {
             if (model.joinCancelled) return yield* Effect.fail(joinCancelledFailure());
-            const captured = yield* trace(
-              "acquire_initial_media",
-              acquireInitialMedia(model.initialMedia, model.initialMediaIntent?.() ?? model.intent, platform.mediaDevices, (source, cause) => telemetry?.record(deviceFailedEvent(cause, source))),
-            );
+            const captured = yield* trace("acquire_initial_media", acquireInitialMedia(model.initialMedia, model.initialMediaIntent?.() ?? model.intent, platform.mediaDevices, telemetry));
             const capturedStream = captured.stream;
             stream = capturedStream;
             grantedMedia = grantedMediaFromStream(capturedStream);
@@ -726,13 +722,18 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
               enqueueBackground(finishRecovery(outcome.attempt, epoch, plan.kind));
               return;
             }
-            yield* enqueue(recoveryExhausted(plan, epoch, attempts));
+            yield* enqueue(yield* recoveryEnd(plan, epoch, attempts));
             if (model.recoveryQueued !== plan.kind) continue;
             const delay = Math.min(BACKGROUND_RETRY_MAX_MS, 250 * 2 ** cycle);
             cycle = Math.min(cycle + 1, 8);
             yield* Effect.race(Effect.sleep(delay * (0.5 + Math.random() * 0.5)), waitForTransportChange(plan.kind));
           }
         });
+      /** Sync that could not reconnect may be gone because the Episode ended (a time limit, or the host): one status read, off the queue, ends that call as ended, not "Connection lost". */
+      const recoveryEnd = (plan: RecoveryPlan, epoch: number, attempts: number): Effect.Effect<Effect.Effect<void>> =>
+        Effect.suspend(() => (plan.kind === "sync" ? episodeEndedNow(episodeHasEnded, access.currentUnsafe(), platform.getEpisodeStatus) : Effect.succeed(false))).pipe(
+          Effect.map((ended) => (ended ? Effect.suspend(() => (model.epoch === epoch && active(model) ? finishEpisodeEnded() : Effect.void)) : recoveryExhausted(plan, epoch, attempts))),
+        );
       const recoveryExhausted = (plan: RecoveryPlan, epoch: number, attempts: number): Effect.Effect<void> =>
         Effect.gen(function* () {
           if (model.epoch !== epoch || !active(model)) return;
@@ -1247,11 +1248,10 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             const epoch = model.epoch;
             pendingEpisodeEnd = completed;
             return yield* operation.pipe(
-              Effect.tap(() =>
-                Effect.sync(() => {
-                  if (model.epoch === epoch) model.episodeEndConfirmed = true;
-                }),
-              ),
+              Effect.tap(() => Effect.sync(() => void (model.epoch === epoch && (model.episodeEndConfirmed = true)))),
+              // The end can stop Sync before it acknowledges the command, which rejects it; the snapshot shows the end, so it succeeded.
+              Effect.catch((error) => (model.epoch === epoch && episodeHasEnded() && error instanceof V1SyncError && error.code === "client_stopped" ? Effect.void : Effect.fail(error))),
+              Effect.asVoid,
               Effect.ensuring(
                 Effect.gen(function* () {
                   if (pendingEpisodeEnd === completed) pendingEpisodeEnd = null;
@@ -1264,6 +1264,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           Effect.suspend(() => {
             if (model.state === "live") return Effect.void;
             if (joinDeferred) return Deferred.await(joinDeferred);
+            platform.mediaDevices.allowRetry?.();
             return Effect.gen(function* () {
               const deferred = yield* Deferred.make<void, ConnectionLifecycleFailure>();
               model.joinCancelled = false;
@@ -1366,7 +1367,7 @@ function joinCancelledFailure(): ConnectionLifecycleFailure {
   return lifecycleFailure("invalid_state", false, "Join was cancelled by Leave");
 }
 function toFailure(value: ConnectionLifecycleFailure): ConnectionFailure {
-  return Object.freeze({ code: value.code, action: null, recoverable: value.recoverable, message: value.message, ...(value.sync ? { sync: value.sync } : {}), ...mediaRefusalField(value.cause), ...mediaIceFailureField(value.cause) });
+  return Object.freeze({ code: value.code, action: null, recoverable: value.recoverable, message: value.message, ...(value.sync ? { sync: value.sync } : {}), ...mediaDeviceFields(value), ...mediaRefusalField(value.cause), ...mediaIceFailureField(value.cause) });
 }
 function startFailure(code: LifecycleFailureCode, message: string): (cause: unknown) => ConnectionLifecycleFailure {
   return (cause) => (accessRejected(cause) ? lifecycleFailure("invalid_access", false, "Access was rejected", cause) : lifecycleFailure(code, true, message, cause));
@@ -1429,20 +1430,6 @@ function syncStartupFailure(snapshot: V1EpisodeSnapshot): ConnectionLifecycleFai
 // The expired seat cannot reconnect with the same grant; only a new admission can retry it.
 function syncAutoRecoverable(snapshot: V1EpisodeSnapshot, failure: ConnectionLifecycleFailure): boolean {
   return failure.recoverable && snapshot.connection.terminalReason !== "entry_timeout";
-}
-
-function statusIsEnded(status: string | null): boolean {
-  return status === "ending" || status === "ended";
-}
-function statusCredentialsRejected(error: unknown): error is EpisodeStatusError {
-  return error instanceof EpisodeStatusError && (error.status === 401 || error.status === 403);
-}
-function readEpisodeStatus(read: ConnectionDependencies["getEpisodeStatus"], grant: ParsedAccessGrant, rejectedToken: string | null) {
-  if (grant.media.token === rejectedToken) return Effect.succeed({ status: null, cause: null });
-  return Effect.tryPromise({
-    try: (signal) => (read ? read(grant, signal) : Promise.reject(new Error("Episode status lookup unavailable"))),
-    catch: (cause) => cause,
-  }).pipe(Effect.timeout(3000), Effect.match({ onSuccess: (status) => ({ status, cause: null }), onFailure: (cause) => ({ status: null, cause }) }));
 }
 
 function sameBindingCredential(current: ParsedAccessGrant | null, original: ParsedAccessGrant): ParsedAccessGrant {

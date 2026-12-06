@@ -235,6 +235,7 @@ func finalizerRetryHandler(service TranscriptFinalizerWorkerService, auth Worklo
 			writeWorkerError(w, r, err)
 			return
 		}
+		logTranscriptJobFailure(r.Context(), "finalize", job)
 		writeJSON(w, http.StatusOK, workerJobResponse(job))
 	}
 }

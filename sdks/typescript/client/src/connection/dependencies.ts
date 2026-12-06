@@ -26,6 +26,8 @@ export type ConnectionMediaDevices = {
   /** Intrinsic frame size witnessed on this exact native capture before publishing. */
   readonly verifiedAnnotationCapture?: (track: MediaStreamTrack) => import("../screen-annotation").ScreenAnnotationFrameSize | undefined;
   readonly enumerateDevices?: () => Promise<readonly MediaDeviceInfo[]>;
+  /** Lets the next capture ask the browser again for a device it refused. Called when the person acts, such as joining or turning a device on. */
+  readonly allowRetry?: () => void;
   /**
    * Ends a local capture track and frees the capture behind it. Web stops the track. React Native also calls
    * `release()`, because `stop()` there only marks the track ended and the native capture stays open.
@@ -61,6 +63,10 @@ export type ConnectionSyncClient = V1CollaborationClient & {
   readonly setHandRaised: (raised: boolean) => Promise<V1CommandResult>;
   readonly setDisplayName: (displayName: string) => Promise<V1CommandResult>;
   readonly setAdmissionPolicy: (policy: V1AdmissionTarget) => Promise<V1CommandResult>;
+  readonly stepAway: (reason: "reading" | "notes" | "break") => Promise<V1CommandResult>;
+  readonly returnFromStepAway: () => Promise<V1CommandResult>;
+  readonly allowOtherTabs: (minutes: number) => Promise<V1CommandResult>;
+  readonly endAllowance: () => Promise<V1CommandResult>;
   readonly assignRole: (participantId: string, role: V1AssignableRole) => Promise<V1CommandResult>;
   readonly admit: (admissionRequestId: string) => Promise<V1CommandResult>;
   readonly deny: (admissionRequestId: string) => Promise<V1CommandResult>;

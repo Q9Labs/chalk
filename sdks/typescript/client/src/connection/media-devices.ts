@@ -3,15 +3,21 @@ import type { ConnectionMediaDevices } from "./dependencies";
 import { ConnectionError } from "./types";
 import { markMediaFailure } from "../media/failure-diagnostics";
 import { processCameraStream } from "../media/camera-effects";
+import { createRefusalLatch, type PermissionQuery } from "./refusal-latch";
 
-export function createBrowserMediaDevices(mediaDevices: MediaDevices | undefined = globalThis.navigator?.mediaDevices): ConnectionMediaDevices {
+export function createBrowserMediaDevices(mediaDevices: MediaDevices | undefined = globalThis.navigator?.mediaDevices, permissions: PermissionQuery | undefined = globalThis.navigator?.permissions as PermissionQuery | undefined): ConnectionMediaDevices {
+  const latch = createRefusalLatch(permissions);
   return {
+    allowRetry: latch.allowAll,
     async getUserMedia(constraints, signal) {
+      const wanted = latch.wantedBy(constraints);
+      latch.rejectIfRefused(wanted);
       if (!mediaDevices?.getUserMedia || globalThis.isSecureContext === false) throw new ConnectionError({ code: "unsupported_environment", action: null, recoverable: false, message: "Browser media capture is unavailable. Use a supported browser over HTTPS." });
       try {
         return await processCameraStream(await mediaDevices.getUserMedia(constraints), signal);
       } catch (error) {
         markMediaFailure(error, "local_capture");
+        latch.noteFailure(wanted, error);
         throw error;
       }
     },
@@ -62,14 +68,22 @@ export function requireDisplayVideoTrack(stream: MediaStream): MediaStreamTrack 
   return video;
 }
 
-/** Browser picker hints, not guarantees about the selected source. */
-export function displayMediaConstraints(options: ScreenShareOptions = {}): DisplayMediaStreamOptions & { selfBrowserSurface: "exclude"; surfaceSwitching: "exclude"; systemAudio: "exclude"; audio: boolean | (MediaTrackConstraints & { suppressLocalAudioPlayback: boolean }) } {
+/**
+ * Browser picker hints, not guarantees about the selected source.
+ *
+ * `surfaceSwitching: "include"` lets Chrome offer "Share this tab instead" while a tab is shared, so the
+ * presenter moves the share to another tab without stopping it. Chrome offers it only for a tab share, not
+ * a window or screen (the only captures Chalk Helper binds), and never on the call's own tab. The same track
+ * carries on, so the publication, viewers and recording continue. Chrome does not tell the page that the tab
+ * changed, so marks on the share stay where they are, as they do when the shared tab scrolls or navigates.
+ */
+export function displayMediaConstraints(options: ScreenShareOptions = {}): DisplayMediaStreamOptions & { selfBrowserSurface: "exclude"; surfaceSwitching: "include"; systemAudio: "exclude"; audio: boolean | (MediaTrackConstraints & { suppressLocalAudioPlayback: boolean }) } {
   return {
     video: options.surface ? { displaySurface: options.surface } : true,
     audio: options.audio ? { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
     systemAudio: "exclude",
     selfBrowserSurface: "exclude",
-    surfaceSwitching: "exclude",
+    surfaceSwitching: "include",
   };
 }
 

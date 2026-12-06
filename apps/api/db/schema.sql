@@ -1,4 +1,4 @@
--- Schema snapshot through migration 20261126090000.
+-- Schema snapshot through migration 20261128200000.
 create table tenants (
     recording_render_mode text not null default 'on_demand' check (recording_render_mode in ('on_demand', 'automatic')),
     id uuid primary key,
@@ -113,6 +113,48 @@ create table login_sessions (
     created_at timestamptz not null default now(),
     unique(token_hash)
 );
+
+create table tenant_handovers (
+    id uuid primary key,
+    tenant_id uuid not null references tenants(id),
+    recipient_email text not null,
+    status text not null check (status in ('pending', 'accepted', 'canceled')),
+    request_key text not null,
+    request_fingerprint bytea not null,
+    from_service_id text not null,
+    to_service_id text not null,
+    initiated_by_kind text not null check (initiated_by_kind in ('service', 'operator')),
+    initiated_by_service_id text,
+    initiated_by_operator text,
+    accepted_by_user_id uuid references users(id),
+    accepted_at timestamptz,
+    canceled_by_kind text check (canceled_by_kind in ('service', 'operator')),
+    canceled_by_service_id text,
+    canceled_by_operator text,
+    canceled_at timestamptz,
+    expires_at timestamptz not null,
+    updated_at timestamptz not null default now(),
+    created_at timestamptz not null default now(),
+    unique (tenant_id, request_key),
+    constraint tenant_handovers_emails_check check (length(recipient_email) between 3 and 320 and btrim(recipient_email) = recipient_email),
+    constraint tenant_handovers_services_check check (
+        length(from_service_id) between 1 and 128 and btrim(from_service_id) = from_service_id
+        and length(to_service_id) between 1 and 128 and btrim(to_service_id) = to_service_id
+    ),
+    constraint tenant_handovers_initiator_check check (
+        (initiated_by_kind = 'service' and initiated_by_service_id is not null and initiated_by_operator is null)
+        or (initiated_by_kind = 'operator' and initiated_by_operator is not null and initiated_by_service_id is null)
+    ),
+    constraint tenant_handovers_acceptor_check check ((accepted_at is null) = (accepted_by_user_id is null)),
+    constraint tenant_handovers_canceler_check check (
+        (canceled_at is null) = (canceled_by_kind is null)
+        and (canceled_by_kind is null or (canceled_by_kind = 'service' and canceled_by_service_id is not null and canceled_by_operator is null)
+        or (canceled_by_kind = 'operator' and canceled_by_operator is not null and canceled_by_service_id is null))
+    )
+);
+create unique index tenant_handovers_one_pending_idx on tenant_handovers(tenant_id) where status = 'pending';
+create index tenant_handovers_tenant_created_at_id_idx on tenant_handovers(tenant_id, created_at desc, id desc);
+create index tenant_handovers_recipient_status_idx on tenant_handovers(recipient_email, status, created_at desc);
 
 create table api_keys (
     id uuid primary key,
@@ -250,6 +292,7 @@ create table spaces (
     transcription_policy text not null default 'automatic'
         check (transcription_policy in ('disabled', 'on_demand', 'automatic')),
     transcript_language text check (transcript_language in ('auto','af','am','ar','as','az','ba','be','bg','bn','bo','br','bs','ca','cs','cy','da','de','el','en','es','et','eu','fa','fi','fo','fr','gl','gu','ha','haw','he','hi','hr','ht','hu','hy','id','is','it','ja','jw','ka','kk','km','kn','ko','la','lb','ln','lo','lt','lv','mg','mi','mk','ml','mn','mr','ms','mt','my','ne','nl','nn','no','oc','pa','pl','ps','pt','ro','ru','sa','sd','si','sk','sl','sn','so','sq','sr','su','sv','sw','ta','te','tg','th','tk','tl','tr','tt','uk','ur','uz','vi','yi','yo','yue','zh')),
+    focus jsonb not null default '{"enabled":false}'::jsonb,
     default_episode_duration_seconds integer not null default 86400,
     maximum_episode_duration_seconds integer not null default 86400,
     linger_window_seconds integer not null default 0,
@@ -262,7 +305,12 @@ create table spaces (
     check (default_episode_duration_seconds between 60 and 604800),
     check (maximum_episode_duration_seconds between 60 and 604800),
     check (default_episode_duration_seconds <= maximum_episode_duration_seconds),
-    check (linger_window_seconds >= 0)
+    check (linger_window_seconds >= 0),
+    constraint spaces_focus_check check (
+        jsonb_typeof(focus) = 'object'
+        and focus - 'enabled' = '{}'::jsonb
+        and jsonb_typeof(focus -> 'enabled') = 'boolean'
+    )
 );
 create index spaces_tenant_created_at_id_idx on spaces(tenant_id, created_at desc, id desc);
 create index spaces_tenant_archived_created_at_id_idx on spaces(tenant_id, archived_at, created_at desc, id desc);
@@ -296,9 +344,9 @@ as $$
         'assignRoles', 'muteOthers', 'stopVideoOthers', 'stopScreenOthers',
         'requestMediaOthers', 'removeParticipant', 'manageRecording',
         'startEpisode', 'extendEpisode', 'endEpisode', 'manageMembers',
-        'clearSpaceContent'
+        'clearSpaceContent', 'focus.view', 'focus.manage', 'focus.exempt'
     ]::text[]
-        and cardinality(value) <= 23
+        and cardinality(value) <= 26
         and cardinality(value) = (select count(distinct capability) from unnest(value) as capability)
 $$;
 
@@ -566,6 +614,7 @@ create table episode_create_requests (
 create table participants (
     id uuid primary key,
     name text,
+    description text,
     metadata jsonb,
     capabilities text[] not null,
     tenant_id uuid not null references tenants(id),
@@ -808,7 +857,9 @@ create table sync_chat_attachments (
             'application/vnd.openxmlformats-officedocument.presentationml.presentation',
             'application/vnd.oasis.opendocument.text',
             'application/vnd.oasis.opendocument.spreadsheet',
-            'application/vnd.oasis.opendocument.presentation'
+            'application/vnd.oasis.opendocument.presentation',
+            'application/vnd.apple.keynote',
+            'application/x-iwork-keynote-sffkey'
         )
     ),
     check (byte_length between 1 and 26214400),
@@ -1586,6 +1637,75 @@ create index sync_lifecycle_intents_episode_pending_idx
     on sync_lifecycle_intents(tenant_id, episode_id)
     where status = 'pending';
 
+create table episode_focus_intervals (
+    tenant_id uuid not null,
+    space_id uuid not null,
+    episode_id uuid not null,
+    participant_id uuid not null,
+    id uuid not null default gen_random_uuid(),
+    state text not null check (state in ('active', 'inactive', 'background')),
+    windowed boolean not null,
+    started_at timestamptz not null,
+    ended_at timestamptz not null,
+    created_at timestamptz not null default now(),
+    primary key (tenant_id, episode_id, id),
+    unique (tenant_id, space_id, episode_id, id),
+    foreign key (tenant_id, space_id, episode_id)
+        references episodes(tenant_id, space_id, id) on delete restrict,
+    foreign key (tenant_id, space_id, episode_id, participant_id)
+        references participants(tenant_id, space_id, episode_id, id) on delete restrict,
+    check (ended_at > started_at)
+);
+create index episode_focus_intervals_participant_idx
+    on episode_focus_intervals(tenant_id, space_id, episode_id, participant_id, started_at);
+
+create table episode_focus_step_aways (
+    tenant_id uuid not null,
+    space_id uuid not null,
+    episode_id uuid not null,
+    participant_id uuid not null,
+    actor_participant_id uuid not null,
+    id uuid not null default gen_random_uuid(),
+    reason text not null check (reason in ('reading', 'notes', 'break')),
+    started_at timestamptz not null default now(),
+    ended_at timestamptz,
+    created_at timestamptz not null default now(),
+    primary key (tenant_id, episode_id, id),
+    unique (tenant_id, space_id, episode_id, id),
+    foreign key (tenant_id, space_id, episode_id)
+        references episodes(tenant_id, space_id, id) on delete restrict,
+    foreign key (tenant_id, space_id, episode_id, participant_id)
+        references participants(tenant_id, space_id, episode_id, id) on delete restrict,
+    foreign key (tenant_id, space_id, episode_id, actor_participant_id)
+        references participants(tenant_id, space_id, episode_id, id) on delete restrict,
+    check (ended_at is null or ended_at >= started_at)
+);
+create unique index episode_focus_step_aways_one_open_idx
+    on episode_focus_step_aways(tenant_id, space_id, episode_id, participant_id)
+    where ended_at is null;
+
+create table episode_focus_allow_windows (
+    tenant_id uuid not null,
+    space_id uuid not null,
+    episode_id uuid not null,
+    actor_participant_id uuid not null,
+    id uuid not null default gen_random_uuid(),
+    started_at timestamptz not null default now(),
+    ends_at timestamptz not null,
+    ended_at timestamptz,
+    created_at timestamptz not null default now(),
+    primary key (tenant_id, episode_id, id),
+    unique (tenant_id, space_id, episode_id, id),
+    foreign key (tenant_id, space_id, episode_id)
+        references episodes(tenant_id, space_id, id) on delete restrict,
+    foreign key (tenant_id, space_id, episode_id, actor_participant_id)
+        references participants(tenant_id, space_id, episode_id, id) on delete restrict,
+    check (ends_at > started_at),
+    check (ended_at is null or ended_at >= started_at)
+);
+create index episode_focus_allow_windows_episode_idx
+    on episode_focus_allow_windows(tenant_id, space_id, episode_id, started_at);
+
 create table sync_control_events (
     tenant_id uuid not null,
     space_id uuid not null,
@@ -1689,7 +1809,11 @@ create table sync_command_receipts (
         'participant_leave',
         'start_episode',
         'extend_episode',
-        'end_episode'
+        'end_episode',
+        'set_focus_step_away',
+        'clear_focus_step_away',
+        'open_focus_allowance',
+        'close_focus_allowance'
     )),
     outcome text not null,
     rejection_reason text,
@@ -1757,7 +1881,11 @@ create table sync_command_receipts (
                 'participant_leave',
                 'start_episode',
                 'extend_episode',
-                'end_episode'
+                'end_episode',
+                'set_focus_step_away',
+                'clear_focus_step_away',
+                'open_focus_allowance',
+                'close_focus_allowance'
             )
             and (
                 (
@@ -2361,6 +2489,8 @@ create table transcriptions (
     deleted_at timestamptz,
     updated_at timestamptz not null default now(),
     created_at timestamptz not null default now(),
+    -- Set by transcription_sync_failure_code while status is terminal_failure.
+    failure_code text check (failure_code is null or octet_length(failure_code) between 1 and 96),
     constraint transcriptions_status_check check (status in ('not_requested', 'preparing', 'transcribing', 'verifying', 'complete', 'retryable_failure', 'terminal_failure', 'deleted')),
     constraint transcriptions_generation_check check (generation > 0),
     constraint transcriptions_artifact_sha256_check check (artifact_sha256 is null or octet_length(artifact_sha256) = 32),
@@ -2464,6 +2594,35 @@ create table artifact_jobs (
 create index artifact_jobs_claim_idx on artifact_jobs(priority desc, available_at asc, created_at asc, id asc) where state in ('pending', 'retryable');
 create index artifact_jobs_lease_expiry_idx on artifact_jobs(lease_expires_at) where state = 'leased';
 create index artifact_jobs_tenant_created_idx on artifact_jobs(tenant_id, created_at desc, id desc);
+
+create function transcription_sync_failure_code() returns trigger language plpgsql as $$
+begin
+    if new.status = 'terminal_failure' then
+        -- An AFTER trigger runs once the whole statement is done, so it sees the job the same statement
+        -- dead-lettered or cancelled. Siblings cancelled because of that failure say nothing about it.
+        -- The code is bounded like the webhook's, so the two always agree.
+        update transcriptions
+        set failure_code = coalesce(
+            (select case when octet_length(jobs.error_code) between 1 and 96 then jobs.error_code else 'worker_failed' end
+             from artifact_jobs jobs
+             where jobs.tenant_id = new.tenant_id and jobs.transcript_id = new.id
+               and jobs.state in ('dead_letter', 'cancelled') and jobs.error_code is not null
+               and jobs.error_code <> 'transcript_terminal_failure'
+             order by jobs.terminal_at desc nulls last, jobs.state = 'dead_letter' desc, jobs.updated_at desc
+             limit 1),
+            'transcript_failed')
+        where id = new.id;
+    elsif old.status = 'terminal_failure' then
+        update transcriptions set failure_code = null where id = new.id;
+    end if;
+    return null;
+end;
+$$;
+
+create trigger transcriptions_sync_failure_code
+    after update of status on transcriptions
+    for each row when (old.status is distinct from new.status)
+    execute function transcription_sync_failure_code();
 
 create table transcript_chunks (
     id uuid primary key,
@@ -3291,7 +3450,7 @@ create table webhook_endpoint_revisions (
     ),
     constraint webhook_endpoint_revisions_api_version_check check (api_version = 1),
     constraint webhook_endpoint_revisions_event_types_check check (
-        cardinality(event_types) between 1 and 14
+        cardinality(event_types) between 1 and 16
         and event_types <@ array[
             'space.created',
             'space.updated',
@@ -3301,6 +3460,8 @@ create table webhook_endpoint_revisions (
             'episode.ended',
             'participant.joined',
             'participant.left',
+            'participant.focus_changed',
+            'focus.completed',
             'recording.started',
             'recording.completed',
             'recording.failed',
@@ -3348,6 +3509,8 @@ create table webhook_events (
         'episode.ended',
         'participant.joined',
         'participant.left',
+        'participant.focus_changed',
+        'focus.completed',
         'recording.started',
         'recording.completed',
         'recording.failed',
@@ -5259,6 +5422,7 @@ create table participant_device_hints (
     participant_id uuid primary key,
     generation bigint not null check (generation > 0),
     device_type text check (device_type in ('phone', 'tablet', 'computer')),
+    device_kind text check (device_kind in ('iphone', 'ipad', 'android_phone', 'android_tablet', 'android_foldable', 'mac', 'windows', 'linux', 'chromeos')),
     foreign key (tenant_id, space_id, episode_id, participant_id)
         references participants(tenant_id, space_id, episode_id, id) on delete cascade
 );
@@ -5696,6 +5860,12 @@ create table presenting_settings (
     enabled boolean not null
 );
 
+create table presenting_api_capability (
+    singleton boolean primary key default true check (singleton),
+    servable boolean not null,
+    updated_at timestamptz not null default now()
+);
+
 create table presenting_documents (
     tenant_id uuid not null,
     space_id uuid not null,
@@ -5724,7 +5894,7 @@ create table presenting_documents (
         references participants(tenant_id, space_id, episode_id, id, generation)
         on delete restrict,
     check (status in ('preparing', 'ready', 'failed')),
-    check (mime_type in ('application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp')),
+    check (mime_type in ('application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.ms-powerpoint', 'application/vnd.oasis.opendocument.presentation', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'application/vnd.oasis.opendocument.text', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'application/vnd.oasis.opendocument.spreadsheet', 'text/plain', 'application/vnd.apple.keynote', 'application/x-iwork-keynote-sffkey')),
     check (byte_length between 1 and 26214400),
     check (octet_length(source_sha256) = 32),
     check (octet_length(source_object_key) between 1 and 1024),

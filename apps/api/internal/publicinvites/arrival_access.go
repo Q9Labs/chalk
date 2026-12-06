@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"strings"
 
+	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
@@ -48,6 +50,12 @@ func (r Runtime) RefreshAccess(ctx context.Context, input PublicInviteRefreshInp
 		return PublicAccessGrant{}, ErrArrivalUnavailable
 	}
 	grant, err := r.access.RefreshPublicAccess(ctx, PublicAccessInput{Arrival: arrival, MediaProof: input.MediaProof, ReplaceMediaConnection: input.ReplaceMediaConnection, MediaClients: input.MediaClients})
+	if errors.Is(err, mediaplane.ErrConnectionNotFound) && !input.ReplaceMediaConnection {
+		// A closed media session (a frozen or backgrounded tab, a failed peer connection) does not revoke admission. Ask for
+		// a replacement connection, as a member refresh does, instead of answering 404 and leaving the guest reconnecting.
+		input.ReplaceMediaConnection = true
+		grant, err = r.access.RefreshPublicAccess(ctx, PublicAccessInput{Arrival: arrival, MediaProof: input.MediaProof, ReplaceMediaConnection: true, MediaClients: input.MediaClients})
+	}
 	if err != nil {
 		return PublicAccessGrant{}, err
 	}

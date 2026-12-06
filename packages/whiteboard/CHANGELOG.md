@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.4.0
+
+- The package declares Apache-2.0 and ships the Chalk NOTICE file. There are no API changes (#1808).
+
+## 6.3.1
+
+- A follower's board stays still while the followed person writes. It moves only when the followed pen nears the edge of the follower's view or the followed person pans, and a snapshot of the same scene keeps the followed view. A slow pan in small steps is measured from the last view applied, so it still reaches the follower.
+
 ## 6.1.0
 
 - Add to board can save a clean screen frame with editable marks, or one marked image if the video already includes its ink. It requires the Whiteboard files capability.

@@ -68,6 +68,15 @@ export interface RetryInput extends Lease {
   terminal?: boolean;
 }
 
+/** The dispatcher events the API relays to the log store (see relay.ts). */
+export type RelayedEvent = "dispatcher_assignment_failed" | "provider_schema_invalid" | "provider_script_unconverted" | "finalize_failed";
+
+export interface RelayInput {
+  jobId: string;
+  event: RelayedEvent;
+  fields: Record<string, string | number | boolean>;
+}
+
 export interface ControlApi {
   claim(input: { limit: number } & ControlCall): Promise<ClaimResponse>;
   heartbeat(input: { assignment: Lease } & ControlCall): Promise<void>;
@@ -79,6 +88,8 @@ export interface ControlApi {
   claimCleanup(input: { limit: number } & ControlCall): Promise<{ assignments: CleanupAssignment[] }>;
   completeCleanup(input: { assignment: CleanupAssignment } & ControlCall): Promise<void>;
   retryCleanup(input: { assignment: CleanupAssignment; errorCode: string; terminal?: boolean } & ControlCall): Promise<void>;
+  /** Best effort; optional so a fake control plane needs none. */
+  relay?(input: RelayInput & ControlCall): Promise<void>;
 }
 
 export interface DispatcherContext {

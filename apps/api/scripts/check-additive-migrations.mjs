@@ -64,7 +64,9 @@ function check(sql) {
   }
   if (!sawUp) return "Missing goose Up section";
   const sqlUp = up.join(" ").toUpperCase();
-  const destructive = /\b(?:DROP|RENAME)\b|\bALTER\s+(?:COLUMN\s+)?\w+\s+(?:SET\s+DATA\s+)?TYPE\b/.exec(sqlUp);
+  // Dropping a CHECK and adding one of the same name on the same table in the next statement redefines it in one transaction.
+  const withoutCheckRedefinitions = sqlUp.replace(/ALTER TABLE (\w+) DROP CONSTRAINT (\w+) ; ALTER TABLE \1 ADD CONSTRAINT \2 CHECK\b/g, "ALTER TABLE $1 ADD CONSTRAINT $2 CHECK");
+  const destructive = /\b(?:DROP|RENAME)\b|\bALTER\s+(?:COLUMN\s+)?\w+\s+(?:SET\s+DATA\s+)?TYPE\b/.exec(withoutCheckRedefinitions);
   // This exact replacement only loosens the existing participant CHECK. No other
   // statement or constraint can enter through this exception.
   const widensRecordingParticipants = sqlUp === "ALTER TABLE RECORDING_CAPACITY DROP CONSTRAINT RECORDING_CAPACITY_RESERVED_PARTICIPANTS_CHECK1 ; ALTER TABLE RECORDING_CAPACITY ADD CONSTRAINT RECORDING_CAPACITY_RESERVED_PARTICIPANTS_CHECK1 CHECK ( RESERVED_PARTICIPANTS BETWEEN 0 AND 2 0 0 ) ;";
@@ -76,7 +78,11 @@ function check(sql) {
   const screenAnnotationAssetWidening =
     "alter table recording_presentation_assets drop constraint recording_presentation_assets_asset_kind_check, add constraint recording_presentation_assets_asset_kind_check check (asset_kind in ('logo', 'avatar', 'chat_attachment', 'whiteboard_state', 'whiteboard_file', 'font', 'screen_annotation'));";
   const widensRecordingAssets = sqlUp === [...tokens(screenAnnotationAssetWidening)].join(" ").toUpperCase();
-  if (destructive && !approved && !widensRecordingParticipants && !widensRecordingDuration && !widensRecordingAssets) {
+  // Both CHECKs only gain the Office, OpenDocument, text and Keynote types; every previously accepted type stays valid.
+  const presentingMimeWidening =
+    "alter table presenting_documents drop constraint presenting_documents_mime_type_check, add constraint presenting_documents_mime_type_check check (mime_type in ('application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.ms-powerpoint', 'application/vnd.oasis.opendocument.presentation', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'application/vnd.oasis.opendocument.text', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'application/vnd.oasis.opendocument.spreadsheet', 'text/plain', 'application/vnd.apple.keynote', 'application/x-iwork-keynote-sffkey'));\nalter table sync_chat_attachments drop constraint sync_chat_attachments_mime_type_check1, add constraint sync_chat_attachments_mime_type_check1 check (mime_type in ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/plain', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.oasis.opendocument.text', 'application/vnd.oasis.opendocument.spreadsheet', 'application/vnd.oasis.opendocument.presentation', 'application/vnd.apple.keynote', 'application/x-iwork-keynote-sffkey'));";
+  const widensPresentingMimeTypes = sqlUp === [...tokens(presentingMimeWidening)].join(" ").toUpperCase();
+  if (destructive && !approved && !widensRecordingParticipants && !widensRecordingDuration && !widensRecordingAssets && !widensPresentingMimeTypes) {
     return `${destructive[0]} in Up needs -- chalk:removed-in #<PR> naming the merged pull request that stopped using the object`;
   }
 }

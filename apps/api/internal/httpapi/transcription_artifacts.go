@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/authentication"
 	"github.com/q9labs/chalk/apps/api/internal/authorization"
@@ -51,6 +50,9 @@ type transcriptArtifactResponse struct {
 	DeletedAt           *string  `json:"deleted_at,omitempty"`
 	UpdatedAt           string   `json:"updated_at"`
 	CreatedAt           string   `json:"created_at"`
+	// FailureCode says why a terminal_failure Transcript failed (null otherwise), the code the
+	// transcript.failed webhook carries.
+	FailureCode *string `json:"failure_code"`
 }
 
 type transcriptArtifactListResponse struct {
@@ -183,8 +185,9 @@ func decodeDeleteTranscriptRequest(r *http.Request) (deleteTranscriptRequest, er
 
 func transcriptArtifactDownloadEndpoint(service TranscriptArtifactService, downloads RecordingDownloadService, authorizer TenantAuthorizer) Endpoint[createTranscriptDownloadRequest, transcriptDownloadResponse] {
 	return Post("/v1/tenants/{tenant_id}/transcripts/{transcript_id}/download-url", "createTranscriptDownloadURL", decodeCreateTranscriptDownloadRequest, func(ctx context.Context, request createTranscriptDownloadRequest) (transcriptDownloadResponse, error) {
-		if request.Body.ExpiresInSeconds <= 0 || request.Body.ExpiresInSeconds > int(maximumArtifactDownloadURLLifetime/time.Second) {
-			return transcriptDownloadResponse{}, apiErrorInvalidURLExpiration
+		expiresIn, err := artifactDownloadURLLifetime(request.Body.ExpiresInSeconds)
+		if err != nil {
+			return transcriptDownloadResponse{}, err
 		}
 		transcript, err := service.Get(ctx, request.TenantID, request.TranscriptID)
 		if err != nil {
@@ -193,7 +196,7 @@ func transcriptArtifactDownloadEndpoint(service TranscriptArtifactService, downl
 		if transcript.Status != transcripts.StatusComplete || transcript.ArtifactKey == nil {
 			return transcriptDownloadResponse{}, apiErrorTranscriptNotReady
 		}
-		signed, err := downloads.CreateDownloadURL(ctx, objectstorage.CreateDownloadURLInput{Key: *transcript.ArtifactKey, ExpiresIn: time.Duration(request.Body.ExpiresInSeconds) * time.Second})
+		signed, err := downloads.CreateDownloadURL(ctx, objectstorage.CreateDownloadURLInput{Key: *transcript.ArtifactKey, ExpiresIn: expiresIn})
 		if err != nil {
 			return transcriptDownloadResponse{}, err
 		}
@@ -227,7 +230,7 @@ func decodeCreateTranscriptDownloadRequest(r *http.Request) (createTranscriptDow
 }
 
 func newTranscriptArtifactResponse(value transcripts.Transcript) transcriptArtifactResponse {
-	return transcriptArtifactResponse{TranscriptLanguage: value.TranscriptLanguage.String(), ID: value.ID.String(), TenantID: value.TenantID.String(), RecordingID: value.RecordingID.String(), SpaceID: value.SpaceID.String(), EpisodeID: value.EpisodeID.String(), Status: value.Status, Languages: append([]string{}, value.Languages...), Provider: value.Provider, Model: value.Model, ArtifactSize: value.ArtifactSize, ArtifactContentType: value.ArtifactContentType, SourceExpiresAt: optionalTimestampString(value.SourceExpiresAt), Generation: value.Generation, CompletedAt: optionalTimestampString(value.CompletedAt), DeletedAt: optionalTimestampString(value.DeletedAt), UpdatedAt: utilities.FormatTimestamp(value.UpdatedAt), CreatedAt: utilities.FormatTimestamp(value.CreatedAt)}
+	return transcriptArtifactResponse{TranscriptLanguage: value.TranscriptLanguage.String(), ID: value.ID.String(), TenantID: value.TenantID.String(), RecordingID: value.RecordingID.String(), SpaceID: value.SpaceID.String(), EpisodeID: value.EpisodeID.String(), Status: value.Status, Languages: append([]string{}, value.Languages...), Provider: value.Provider, Model: value.Model, ArtifactSize: value.ArtifactSize, ArtifactContentType: value.ArtifactContentType, SourceExpiresAt: optionalTimestampString(value.SourceExpiresAt), Generation: value.Generation, CompletedAt: optionalTimestampString(value.CompletedAt), DeletedAt: optionalTimestampString(value.DeletedAt), UpdatedAt: utilities.FormatTimestamp(value.UpdatedAt), CreatedAt: utilities.FormatTimestamp(value.CreatedAt), FailureCode: value.FailureCode}
 }
 
 func decodeChecksum(value string) ([]byte, error) {

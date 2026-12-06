@@ -160,6 +160,8 @@ for name in "${names[@]}"; do
   if [[ "$name" == *:* ]]; then
     base="${name%:*}"
     version="${name##*:}"
+  elif [[ -n "${FAKE_VERSION_SUFFIX:-}" && "$base" == *"/${FAKE_VERSION_SUFFIX}" ]]; then
+    version="${FAKE_PARAMETER_VERSION:-2}"
   fi
   if [[ -n "${FAKE_MISSING_SUFFIX:-}" && "$base" == *"/${FAKE_MISSING_SUFFIX}" ]]; then
     continue
@@ -167,6 +169,11 @@ for name in "${names[@]}"; do
   value=test-only-secret-bytes
   if [[ "$base" == */api.env ]]; then
     value="$(printf 'CHALK_API_VERSION=%s' "${FAKE_API_RELEASE_ID:-test-release}")"
+    if [[ -n "${FAKE_API_ENV_INCLUDE:-}" ]]; then
+      value="$(printf '%s\n#chalk-include %s' "$value" "$FAKE_API_ENV_INCLUDE")"
+    fi
+  elif [[ "$base" == */api.env.2 ]]; then
+    value="${FAKE_API_ENV_PART:-EXTRA_ONE=1}"
   elif [[ "$base" == */sync.env ]]; then
     value="$(printf 'CHALK_SYNC_INSTANCE_ID=sync-test-instance\nCHALK_SYNC_RELEASE_ID=%s\nCHALK_SYNC_SOURCE_COMMIT=%s\nOTEL_RESOURCE_ATTRIBUTES=service.name=chalk-sync,service.version=%s,deployment.environment.name=production,service.instance.id=sync-test-instance' "${FAKE_SYNC_RELEASE_ID:-test-release}" "${FAKE_SYNC_SOURCE_COMMIT:-test-source-revision}" "${FAKE_SYNC_RELEASE_ID:-test-release}")"
   fi
@@ -1129,6 +1136,44 @@ FAKE_EMPTY_SUFFIX=api.env run_controller "$empty_state" "${fixture_root}/empty-r
 jq -e '.inputs[] | select(.id == "api-env" and .missing == true and .version == 1)' "${empty_state}/active-release.json" >/dev/null || fail "excluded empty input was not recorded as missing"
 [[ ! -e "${fixture_root}/run/env/api.env" ]] || fail "excluded empty input was published to /run"
 
+include_state="${fixture_root}/include-state"
+mkdir -p "$include_state"
+make_request include "${fixture_root}/include-request.json"
+make_manifest include >"${fixture_root}/include-manifest.json"
+find "${fixture_root}/run" -mindepth 1 -depth -delete
+: >"${fixture_root}/aws.log"
+FAKE_API_ENV_INCLUDE=api.env.2:3 FAKE_API_ENV_PART=$'EXTRA_ONE=1\nEXTRA_TWO=2\n' run_controller "$include_state" "${fixture_root}/include-request.json" "${fixture_root}/include-manifest.json" ok >/dev/null
+assert_included_api_env() {
+  for line in EXTRA_ONE=1 EXTRA_TWO=2; do
+    grep -Fxq "$line" "${fixture_root}/run/env/api.env" || fail "included parameter text did not reach the runtime environment: $1"
+  done
+  [[ "$(grep -c '^CHALK_API_VERSION=' "${fixture_root}/run/env/api.env")" == 1 ]] || fail "the input's own key was lost or repeated: $1"
+  ! grep -Fq 'chalk-include' "${fixture_root}/run/env/api.env" || fail "the include directive reached the runtime environment: $1"
+}
+assert_included_api_env deploy
+grep -Fq -- '--names /chalk/production/managed-episode/api.env.2:3 ' "${fixture_root}/aws.log" || fail "the included parameter was not requested at its pinned version"
+find "${fixture_root}/run" -mindepth 1 -depth -delete
+printf '0' >"${fixture_root}/health-index"
+FAKE_API_ENV_INCLUDE=api.env.2:3 FAKE_API_ENV_PART=$'EXTRA_ONE=1\nEXTRA_TWO=2\n' run_restore "$include_state" ok >/dev/null
+assert_included_api_env restore
+include_rejected=0
+assert_include_rejected() {
+  local description="$1"
+  shift
+  include_rejected=$((include_rejected + 1))
+  local state="${fixture_root}/include-rejected-state-${include_rejected}"
+  mkdir -p "$state"
+  if (export "$@"; run_controller "$state" "${fixture_root}/include-request.json" "${fixture_root}/include-manifest.json" ok >/dev/null 2>&1); then
+    fail "an environment include was accepted: $description"
+  fi
+}
+assert_include_rejected "a key repeated across parts" FAKE_API_ENV_INCLUDE=api.env.2:3 FAKE_API_ENV_PART=CHALK_API_VERSION=other
+assert_include_rejected "an indented key repeated across parts" FAKE_API_ENV_INCLUDE=api.env.2:3 "FAKE_API_ENV_PART=  CHALK_API_VERSION=other"
+assert_include_rejected "a parameter outside the api.env family" FAKE_API_ENV_INCLUDE=sync.env:1
+assert_include_rejected "a version that is not pinned" FAKE_API_ENV_INCLUDE=api.env.2:0
+assert_include_rejected "a nested include" FAKE_API_ENV_INCLUDE=api.env.2:3 "FAKE_API_ENV_PART=#chalk-include api.env.3:1"
+assert_include_rejected "a missing included parameter" FAKE_API_ENV_INCLUDE=api.env.2:3 FAKE_MISSING_SUFFIX=api.env.2
+
 window_excluded_state="${fixture_root}/window-excluded-state"
 mkdir -p "$window_excluded_state"
 make_request window-excluded "${fixture_root}/window-excluded-request.json" '["sfu-window-controller-env"]'
@@ -1508,6 +1553,17 @@ rm -f "${fixture_root}/commands.log.sfu-window-active"
 run_controller "$retry_state" "${fixture_root}/retry-request.json" "${fixture_root}/retry-manifest.json" ok >"${fixture_root}/retry-controller-inactive.log" 2>&1 || fail "a repeated deploy did not repair an inactive SFU window controller"
 grep -Fq 'RESULT {"schema_version":1,"status":"deployed","release_id":"retry"' "${fixture_root}/retry-controller-inactive.log" || fail "an inactive controller repair did not report deployed"
 [[ -e "${fixture_root}/commands.log.sfu-window-active" ]] || fail "an inactive controller repair did not restart the controller"
+# The same release is not a no-op when an input version moves: it is deployed again with a fresh durable input-refresh root.
+: >"${fixture_root}/commands.log"
+printf '0' >"${fixture_root}/health-index"
+rm -f "${fixture_root}/systemctl-failed"
+FAKE_VERSION_SUFFIX=api.env FAKE_PARAMETER_VERSION=2 run_controller "$retry_state" "${fixture_root}/retry-request.json" "${fixture_root}/retry-manifest.json" ok >"${fixture_root}/retry-input-refresh.log" 2>&1 || fail "an input version change did not redeploy the active release"
+jq -e '.release_id == "retry" and (.release_root | endswith("--inputs-test-retry")) and (.inputs[] | select(.id == "api-env") | .version == 2)' "${retry_state}/active-release.json" >/dev/null || fail "an input refresh did not persist its exact input version"
+[[ -d "${retry_state}/releases/retry/runtime" ]] || fail "an input refresh removed the rollback copy of the original release root"
+[[ -d "${retry_state}/releases/retry--inputs-test-retry/runtime" ]] || fail "an input refresh did not keep its own durable runtime"
+grep -Eq '^systemctl .*start chalk-runtime.target' "${fixture_root}/commands.log" || fail "an input refresh did not restart the runtime"
+FAKE_VERSION_SUFFIX=api.env FAKE_PARAMETER_VERSION=2 run_controller "$retry_state" "${fixture_root}/retry-request.json" "${fixture_root}/retry-manifest.json" ok >"${fixture_root}/retry-input-repeat.log" 2>&1 || fail "an unchanged input refresh repeat did not pass"
+jq -e -s 'length == 2' "${retry_state}/ledger.jsonl" >/dev/null || fail "an unchanged input refresh repeat wrote another ledger record"
 fi
 make_manifest candidate >"${fixture_root}/candidate-manifest.json"
 if group_enabled rollback; then
