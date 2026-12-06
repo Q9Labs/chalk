@@ -16,18 +16,34 @@ const instrumentation = `(() => {
       constructor(...args) {
         super(...args);
         window.__autoplayContexts.push(this);
+        console.info("autoplay-entry-proof audio-context " + JSON.stringify({ state: this.state, activation: navigator.userActivation?.hasBeenActive ?? null }));
       }
     };
   }
+  const autoplay = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "autoplay");
+  if (autoplay?.get && autoplay.set) {
+    Object.defineProperty(HTMLMediaElement.prototype, "autoplay", {
+      configurable: true,
+      enumerable: autoplay.enumerable,
+      get: autoplay.get,
+      set(value) {
+        autoplay.set.call(this, window.__autoplayBlockPlayback && !window.__autoplayPlaybackUnlocked ? false : value);
+      },
+    });
+  }
+  for (const event of ["pointerdown", "keydown"]) {
+    window.addEventListener(event, () => {
+      if (window.__autoplayBlockPlayback) window.__autoplayPlaybackUnlocked = true;
+    }, { capture: true });
+  }
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...args) {
-    if (window.__autoplayBlockOnce) {
-      window.__autoplayBlockOnce = false;
+    if (window.__autoplayBlockPlayback && !window.__autoplayPlaybackUnlocked) {
       return Promise.reject(new DOMException("play() failed because the user didn't interact with the document first.", "NotAllowedError"));
     }
     return play.apply(this, args);
   };
-})()`;
+})();`;
 
 const rememberedName = (name) => `(() => {
   localStorage.setItem("chalk.display-name", ${JSON.stringify(name)});
@@ -52,11 +68,13 @@ async function playbackEvidence(page) {
 async function waitForPlayback(page, timeoutMs, label) {
   const deadline = Date.now() + timeoutMs;
   let evidence = await playbackEvidence(page);
+  if (evidence.paused === false && evidence.runningContext) return { ...evidence, waitedMs: null };
   while (Date.now() < deadline) {
     if (evidence.paused === false && evidence.runningContext) return { ...evidence, waitedMs: null };
     await page.waitForTimeout(25);
     evidence = await playbackEvidence(page);
   }
+  if (evidence.paused === false && evidence.runningContext) return { ...evidence, waitedMs: null };
   throw new Error(`${label}: audio element or AudioContext did not run: ${JSON.stringify(evidence)}`);
 }
 
@@ -122,7 +140,9 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
 
   await step("criterion 2: a reload with blocked autoplay shows the lobby and Join resumes the same admission with sound within one second", async () => {
     await system("PATCH", `/v1/tenants/${ids.tenantId}/spaces/${ids.spaceId}`, { admission_policy: { mode: "knock" } });
+    const contextConstructed = strict.page.waitForEvent("console", { predicate: (message) => message.text().includes("autoplay-entry-proof audio-context"), timeout: 15_000 }).catch(() => undefined);
     await strict.page.reload();
+    await Promise.race([contextConstructed, strict.page.waitForTimeout(1_500)]);
     await strict.page.getByLabel("Your name", { exact: true }).waitFor({ timeout: 15_000 });
     if (
       await strict.page
@@ -136,10 +156,9 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
     await join.waitFor({ timeout: 10_000 });
     const clickedAt = Date.now();
     await join.click();
-    await strict.page.getByRole("button", { name: tile(strict.name), exact: true }).waitFor({ timeout: 60_000 });
-    const remainingMs = 1_000 - (Date.now() - clickedAt);
-    const playback = await waitForPlayback(strict.page, Math.max(0, remainingMs), "blocked reload one-click join");
+    const playback = await waitForPlayback(strict.page, 1_000, "blocked reload one-click join");
     playback.waitedMs = Date.now() - clickedAt;
+    await strict.page.getByRole("button", { name: tile(strict.name), exact: true }).waitFor({ timeout: 60_000 });
     if (
       await strict.page
         .getByText(/^Asking to join/)
@@ -162,11 +181,16 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
     await control(host, "Mute microphone");
     await strict.page.waitForFunction(() => [...(window.__agreementAudio ?? [])].every((element) => !element.srcObject), undefined, { timeout: 10_000 });
     await strict.page.evaluate(() => {
-      window.__autoplayBlockOnce = true;
+      window.__autoplayBlockPlayback = true;
+      window.__autoplayPlaybackUnlocked = false;
     });
     await control(host, "Unmute microphone");
     const toast = strict.page.locator('[data-part="toast"]').filter({ hasText: "Sound is off" });
-    await toast.waitFor({ timeout: 15_000 });
+    const toastVisible = await toast.waitFor({ timeout: 15_000 }).then(
+      () => true,
+      () => false,
+    );
+    if (!toastVisible) throw new Error("mid-call playback refusal did not show the sound toast: " + JSON.stringify(await playbackEvidence(strict.page)));
     await shot(strict, "criterion-3-mid-call-toast");
     if (
       await strict.page
