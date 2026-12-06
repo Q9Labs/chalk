@@ -279,8 +279,10 @@ function validateDocument(document) {
     language === null ||
     (typeof language === "object" &&
       language !== null &&
-      /** @type {Record<string, unknown>} */ ((language.mode === "auto" && !nonEmpty(/** @type {Record<string, unknown>} */ (language).language)) ||
-        /** @type {Record<string, unknown>} */ (language.mode === "fixed" && nonEmpty(/** @type {Record<string, unknown>} */ (language).language) && /** @type {Record<string, unknown>} */ (language).language !== "auto")));
+      /** @type {Record<string, unknown>} */ (
+        (language.mode === "auto" && !nonEmpty(/** @type {Record<string, unknown>} */ (language).language)) ||
+          /** @type {Record<string, unknown>} */ (language.mode === "fixed" && nonEmpty(/** @type {Record<string, unknown>} */ (language).language) && /** @type {Record<string, unknown>} */ (language).language !== "auto")
+      ));
   const documentOk =
     languageOk &&
     doc.schemaVersion === "transcript.v1" &&
