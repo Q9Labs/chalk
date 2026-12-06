@@ -29,7 +29,7 @@ func v1RouteGroups(options Options) []routeGroup {
 		{recordingEntranceEndpoint(options.RecordingEntrance, options.TenantAuthz)},
 		spaceEndpoints(options.Spaces, options.TenantAuthz),
 		recordingPreparationEndpoints(options.RecordingPreparations, options.TenantAuthz),
-		episodeLifecycleEndpoints(options.Spaces, options.Tenants, options.Episodes, options.SyncTokens, options.SyncTokenRefresh, options.ParticipantMediaIssuer, options.ParticipantMediaVerify, options.ParticipantMediaActive, options.ParticipantGeneration, options.MediaPlane, options.TenantAuthz),
+		episodeLifecycleEndpoints(options.Spaces, options.Tenants, options.Episodes, options.SyncTokenRefresh, options.ParticipantMediaIssuer, options.ParticipantMediaVerify, options.ParticipantMediaActive, options.ParticipantGeneration, options.MediaPlane, options.TenantAuthz),
 		{getEpisodeTalkTimeEndpoint(options.EpisodeTalkTime, options.TenantAuthz)},
 		episodeChatEndpoints(options.EpisodeChat, options.TenantAuthz),
 		scheduledEpisodeEndpoints(options.ScheduledEpisodes, options.TenantAuthz),
