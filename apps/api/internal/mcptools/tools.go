@@ -65,7 +65,7 @@ var ControlCall = Append("control_call", "Mint the credentials a Participant nee
 
 var ExportRecording = Append("export_recording", "Request recording export and return job status immediately; poll inspect_recordings view=recording. Uses recordings:read despite this additive side effect.", authentication.ScopeRecordingsRead, map[string]*Schema{"recording_id": id()}, "recording_id")
 
-var DeleteRecording = Mutate("delete_recording", "Permanently delete a finished recording and every transcript made from it. Capture, export, or transcription work must already be finished; active work is rejected.", authentication.ScopeRecordingsDelete, map[string]*Schema{"recording_id": id()}, "recording_id")
+var DeleteRecording = Mutate("delete_recording", "Permanently delete a finished recording and every transcript made from it. Credentials need both recordings:delete and transcriptions:delete. Capture, export, or transcription work must already be finished; active work is rejected.", authentication.ScopeRecordingsDelete, map[string]*Schema{"recording_id": id()}, "recording_id")
 
 var DeleteTranscript = Mutate("delete_transcript", "Delete a transcript artifact, preserving existing retention and source-policy checks.", authentication.ScopeTranscriptionsDelete, map[string]*Schema{"transcript_id": id()}, "transcript_id")
 

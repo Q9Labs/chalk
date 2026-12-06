@@ -14,7 +14,7 @@ const endpoint: WebhookDTO = {
   url: "https://example.com/chalk/webhooks",
   enabled: true,
   revision: 1,
-  eventTypes: ["recording.completed", "recording.deleted", "transcript.deleted"],
+  eventTypes: ["recording.completed", "recording.deleted"],
 };
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

@@ -105,13 +105,12 @@ const eventType = z.enum([
   "transcript.started",
   "transcript.completed",
   "transcript.failed",
-  "transcript.deleted",
   "space.archived",
   "space.created",
   "space.restored",
   "space.updated",
 ]);
-const webhookFields = { name, url: z.url().refine((value) => new URL(value).protocol === "https:", "HTTPS required"), enabled: z.boolean(), eventTypes: z.array(eventType).min(1).max(18) };
+const webhookFields = { name, url: z.url().refine((value) => new URL(value).protocol === "https:", "HTTPS required"), enabled: z.boolean(), eventTypes: z.array(eventType).min(1).max(17) };
 const websiteOrigin = z
   .string()
   .max(2048)

@@ -79,9 +79,6 @@ export const webhookEventSchemaV1 = {
       $ref: "#/$defs/transcriptFailed",
     },
     {
-      $ref: "#/$defs/transcriptDeleted",
-    },
-    {
       $ref: "#/$defs/endpointTest",
     },
   ],
@@ -287,7 +284,7 @@ export const webhookEventSchemaV1 = {
           $ref: "#/$defs/uuid",
         },
         status: {
-          enum: ["started", "completed", "failed", "deleted"],
+          enum: ["started", "completed", "failed"],
         },
         languages: {
           type: "array",
@@ -648,9 +645,6 @@ export const webhookEventSchemaV1 = {
                     failed_at: {
                       type: "null",
                     },
-                    deleted_at: {
-                      type: "null",
-                    },
                     failure: {
                       type: "null",
                     },
@@ -683,9 +677,6 @@ export const webhookEventSchemaV1 = {
                       $ref: "#/$defs/timestamp",
                     },
                     failed_at: {
-                      type: "null",
-                    },
-                    deleted_at: {
                       type: "null",
                     },
                     failure: {
@@ -721,9 +712,6 @@ export const webhookEventSchemaV1 = {
                     },
                     failed_at: {
                       $ref: "#/$defs/timestamp",
-                    },
-                    deleted_at: {
-                      type: "null",
                     },
                     failure: {
                       type: "object",
@@ -885,44 +873,6 @@ export const webhookEventSchemaV1 = {
         },
       },
     },
-    transcriptDeleted: {
-      properties: {
-        event: {
-          const: "transcript.deleted",
-        },
-        data: {
-          allOf: [
-            {
-              $ref: "#/$defs/transcriptData",
-            },
-            {
-              properties: {
-                object: {
-                  required: ["deleted_at"],
-                  properties: {
-                    status: {
-                      const: "deleted",
-                    },
-                    completed_at: {
-                      type: "null",
-                    },
-                    failed_at: {
-                      type: "null",
-                    },
-                    deleted_at: {
-                      $ref: "#/$defs/timestamp",
-                    },
-                    failure: {
-                      type: "null",
-                    },
-                  },
-                },
-              },
-            },
-          ],
-        },
-      },
-    },
     endpointTest: {
       properties: {
         event: {
@@ -968,7 +918,6 @@ export const knownWebhookEventNamesV1 = [
   "transcript.started",
   "transcript.completed",
   "transcript.failed",
-  "transcript.deleted",
   "endpoint.test",
 ] as const;
 export type KnownWebhookEventNameV1 = (typeof knownWebhookEventNamesV1)[number];

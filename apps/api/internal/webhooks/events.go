@@ -53,7 +53,7 @@ type RecordingSnapshot struct {
 type TranscriptSnapshot struct {
 	ID, RecordingID, SpaceID, EpisodeID, Status string
 	Languages                                   []string
-	StartedAt, CompletedAt, FailedAt, DeletedAt *time.Time
+	StartedAt, CompletedAt, FailedAt            *time.Time
 	Failure                                     *ArtifactFailure
 	CreatedAt, UpdatedAt                        time.Time
 }
@@ -125,7 +125,6 @@ type transcriptObject struct {
 	StartedAt   *string          `json:"started_at"`
 	CompletedAt *string          `json:"completed_at"`
 	FailedAt    *string          `json:"failed_at"`
-	DeletedAt   *string          `json:"deleted_at"`
 	Failure     *ArtifactFailure `json:"failure"`
 	CreatedAt   string           `json:"created_at"`
 	UpdatedAt   string           `json:"updated_at"`
@@ -209,7 +208,7 @@ func EncodeRecordingEvent(metadata EventMetadata, s RecordingSnapshot) ([]byte, 
 	return encodeEvent(metadata, recordingData{Object: recordingObject{s.ID, s.SpaceID, s.EpisodeID, s.Status, optionalTimestamp(s.StartedAt), optionalTimestamp(s.CompletedAt), optionalTimestamp(s.FailedAt), optionalTimestamp(s.DeletedAt), s.Failure, timestamp(s.CreatedAt), timestamp(s.UpdatedAt)}})
 }
 func EncodeTranscriptEvent(metadata EventMetadata, s TranscriptSnapshot) ([]byte, [32]byte, error) {
-	if !metadata.Name.isOneOf(EventTranscriptStarted, EventTranscriptCompleted, EventTranscriptFailed, EventTranscriptDeleted) {
+	if !metadata.Name.isOneOf(EventTranscriptStarted, EventTranscriptCompleted, EventTranscriptFailed) {
 		return nil, [32]byte{}, ErrInvalidEventType
 	}
 	if !validUUIDv4(s.ID) || !validRecordingID(s.RecordingID) || !validUUIDv4(s.SpaceID) || !validUUIDv4(s.EpisodeID) || s.CreatedAt.IsZero() || s.UpdatedAt.IsZero() {
@@ -222,14 +221,14 @@ func EncodeTranscriptEvent(metadata EventMetadata, s TranscriptSnapshot) ([]byte
 		}
 		seenLanguages[language] = struct{}{}
 	}
-	if err := validateArtifactTransition(metadata.Name, s.Status, s.StartedAt, s.CompletedAt, s.FailedAt, s.DeletedAt, s.Failure); err != nil {
+	if err := validateArtifactTransition(metadata.Name, s.Status, s.StartedAt, s.CompletedAt, s.FailedAt, nil, s.Failure); err != nil {
 		return nil, [32]byte{}, err
 	}
 	languages := s.Languages
 	if languages == nil {
 		languages = []string{}
 	}
-	return encodeEvent(metadata, transcriptData{Object: transcriptObject{s.ID, s.RecordingID, s.SpaceID, s.EpisodeID, s.Status, languages, optionalTimestamp(s.StartedAt), optionalTimestamp(s.CompletedAt), optionalTimestamp(s.FailedAt), optionalTimestamp(s.DeletedAt), s.Failure, timestamp(s.CreatedAt), timestamp(s.UpdatedAt)}})
+	return encodeEvent(metadata, transcriptData{Object: transcriptObject{s.ID, s.RecordingID, s.SpaceID, s.EpisodeID, s.Status, languages, optionalTimestamp(s.StartedAt), optionalTimestamp(s.CompletedAt), optionalTimestamp(s.FailedAt), s.Failure, timestamp(s.CreatedAt), timestamp(s.UpdatedAt)}})
 }
 
 func encodeEvent[T any](metadata EventMetadata, data T) ([]byte, [32]byte, error) {

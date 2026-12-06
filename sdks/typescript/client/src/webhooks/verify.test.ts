@@ -42,9 +42,9 @@ describe("verifyWebhook", () => {
     await expect(verifyWebhook({ rawBody: unknownRawBody, headers: unknownHeaders, secrets: [secret], now })).resolves.toMatchObject({ event: "space.future_state" });
   });
 
-  it("accepts stored recording and transcript Events written before deleted_at existed", async () => {
+  it("accepts stored recording Events written before deleted_at existed", async () => {
     const secret = vectors.secrets[0]!.value;
-    for (const eventName of ["recording.completed", "transcript.completed"] as const) {
+    for (const eventName of ["recording.completed"] as const) {
       const fixture = fixtures.fixtures.find((entry) => entry.event === eventName);
       expect(fixture).toBeDefined();
       const body = JSON.parse(fixture!.body_utf8) as { id: string; data: { object: Record<string, unknown> } };

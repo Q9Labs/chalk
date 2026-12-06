@@ -773,7 +773,7 @@ export interface paths {
     post?: never;
     /**
      * Delete recording
-     * @description Permanently deletes one recording and every transcript derived from it. Credentials need both recordings:delete and transcriptions:delete. The operation is idempotent. It tombstones the recording, deletes every recording-owned export, rendition and transcript object, then emits recording.deleted and transcript.deleted only after that object cleanup is complete; until object deletion finishes, a replayed DELETE continues the same cleanup. Outstanding signed download URLs stop resolving when their object is deleted because object storage cannot revoke a signed URL before expiry. A recording with active capture, export or transcription work is rejected with recording.delete_conflict instead of being cancelled. Only a tombstone with the deleting credential and deletion time remains.
+     * @description Permanently deletes one recording and every transcript derived from it. Credentials need both recordings:delete and transcriptions:delete. The operation is idempotent. It tombstones the recording and queues every recording-owned export, rendition and transcript object on the durable cleanup queue, then emits recording.deleted only after that object cleanup is complete. Outstanding signed download URLs stop resolving when their object is deleted because object storage cannot revoke a signed URL before expiry. A recording with active capture, export or transcription work is rejected with recording.delete_conflict instead of being cancelled. Only a tombstone with the deleting credential and deletion time remains.
      */
     delete: operations["deleteRecording"];
     options?: never;
@@ -2124,7 +2124,6 @@ export interface components {
         | "transcript.started"
         | "transcript.completed"
         | "transcript.failed"
-        | "transcript.deleted"
         | "space.archived"
         | "space.created"
         | "space.restored"
@@ -3867,7 +3866,6 @@ export interface components {
         | "transcript.started"
         | "transcript.completed"
         | "transcript.failed"
-        | "transcript.deleted"
         | "space.archived"
         | "space.created"
         | "space.restored"
@@ -3953,7 +3951,6 @@ export interface components {
         | "transcript.started"
         | "transcript.completed"
         | "transcript.failed"
-        | "transcript.deleted"
         | "space.archived"
         | "space.created"
         | "space.restored"
@@ -3990,7 +3987,6 @@ export interface components {
         | "transcript.started"
         | "transcript.completed"
         | "transcript.failed"
-        | "transcript.deleted"
         | "space.archived"
         | "space.created"
         | "space.restored"
@@ -13816,7 +13812,6 @@ export interface operations {
           | "space.restored"
           | "space.updated"
           | "transcript.completed"
-          | "transcript.deleted"
           | "transcript.failed"
           | "transcript.started"
         )[];

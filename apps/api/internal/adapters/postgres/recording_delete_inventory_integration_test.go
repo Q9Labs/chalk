@@ -99,7 +99,7 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 		select $1, tenant_id, space_id, episode_id, 'completed', 'r2', $2 from recordings where id = $3`, otherRecordingID.Bytes(), otherRecordingKey, fixture.recordingID.Bytes())
 	execCleanupFixture(t, tx, `insert into webhook_endpoints (id, tenant_id, name, enabled, revision, current_target_revision, current_secret_ciphertext) values (gen_random_uuid(), $1, 'delete subscriber', true, 1, 1, '\x01')`, tenant.Bytes)
 	execCleanupFixture(t, tx, `insert into webhook_endpoint_revisions (id, tenant_id, endpoint_id, revision, url_ciphertext, url_redacted, api_version, event_types)
-		select gen_random_uuid(), tenant_id, id, 1, '\x01', 'https://subscriber.invalid', 1, array['recording.deleted', 'transcript.deleted'] from webhook_endpoints where tenant_id = $1`, tenant.Bytes)
+		select gen_random_uuid(), tenant_id, id, 1, '\x01', 'https://subscriber.invalid', 1, array['recording.deleted'] from webhook_endpoints where tenant_id = $1`, tenant.Bytes)
 
 	ownedKeys := []string{exportKey, transcriptKey, "fixtures/presentation.json", "fixtures/assets.json", fixture.sourceKey,
 		bundleKey, bundleAllocationKey, ownedAssetKey, sourceChunkKey, transcriptChunkSourceKey, transcriptChunkResultKey, transcriptFinalResultKey, transcriptChunkDeadLetterKey, cleanupOnlyKey}
@@ -107,7 +107,7 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 	store := newRecordingDeleteObjectFake(keys...)
 	objects := objectstorage.NewService(store)
 	repository := postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})
-	service := recordings.NewService(repository).WithObjectDeleter(objects)
+	service := recordings.NewService(repository)
 	input := struct {
 		tenant, recording utilities.ID
 	}{tenantID, fixture.recordingID}
@@ -116,7 +116,7 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 		t.Fatalf("delete recording: %v", err)
 	}
 	var prematureEvents int
-	if err := tx.QueryRow(ctx, `select count(*) from webhook_events where tenant_id = $1 and event_name in ('recording.deleted', 'transcript.deleted')`, tenant.Bytes).Scan(&prematureEvents); err != nil {
+	if err := tx.QueryRow(ctx, `select count(*) from webhook_events where tenant_id = $1 and event_name = 'recording.deleted'`, tenant.Bytes).Scan(&prematureEvents); err != nil {
 		t.Fatal(err)
 	}
 	if prematureEvents != 0 {
@@ -125,6 +125,9 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set due_at = now() - interval '1 minute' where recording_id = $1 and object_kind = 'recording_delete'`, fixture.recordingID.Bytes())
 	if err := service.Delete(ctx, input.tenant, input.recording, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("repeat delete recording: %v", err)
+	}
+	if _, err := runRecordingDeleteCleanup(t, tx, objects); err != nil {
+		t.Fatalf("run recording delete cleanup: %v", err)
 	}
 
 	if len(store.objects) != 2 || store.objects[spaceAssetKey] == nil || store.objects[otherRecordingKey] == nil {
@@ -165,7 +168,7 @@ func TestRecordingDeleteRemovesObjectsTombstonesAndPublishesOnce(t *testing.T) {
 		t.Fatalf("transcript tombstone = status:%q artifact:%v", transcriptStatus, transcriptArtifact)
 	}
 
-	for _, event := range []string{"recording.deleted", "transcript.deleted"} {
+	for _, event := range []string{"recording.deleted"} {
 		var events, deliveries int
 		if err := tx.QueryRow(ctx, `select count(distinct event.id), count(delivery.id) from webhook_events event left join webhook_deliveries delivery on delivery.event_id = event.id where event.tenant_id = $1 and event.event_name = $2`, tenant.Bytes, event).Scan(&events, &deliveries); err != nil {
 			t.Fatal(err)
@@ -214,8 +217,7 @@ func TestRecordingDeleteScrubsPresentationContentRows(t *testing.T) {
 	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
 		t.Fatal(err)
 	}
-	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
-	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}))
 
 	if err := service.Delete(ctx, utilities.IDFromBytes(tenant.Bytes), fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("delete recording: %v", err)
@@ -245,6 +247,54 @@ func TestRecordingDeleteScrubsPresentationContentRows(t *testing.T) {
 	}
 }
 
+func TestRecordingDeleteErasesScreenAnnotations(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	defer tx.Rollback(ctx)
+	execCleanupFixture(t, tx, `update recording_jobs set state = 'succeeded', terminal_at = now(), lease_token = null, lease_owner = null, lease_expires_at = null where id = $1`, fixture.jobID.Bytes())
+	execCleanupFixture(t, tx, `update recording_pipelines set state = 'committed' where recording_id = $1`, fixture.recordingID.Bytes())
+	var tenant, space, episode pgtype.UUID
+	if err := tx.QueryRow(ctx, `select tenant_id, space_id, episode_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant, &space, &episode); err != nil {
+		t.Fatal(err)
+	}
+	layerID, err := utilities.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	execCleanupFixture(t, tx, `insert into recording_screen_annotation_layers (
+		tenant_id, space_id, episode_id, recording_id, capture_epoch, layer_id,
+		publication_id, sharer_generation, layer, initial_at_ms, initial_revision, initial_paused, initial_marks
+	) values ($1, $2, $3, $4, $5, $6, 'screen', 1, '{"kind":"screen"}'::jsonb, 10, 0, false, '[{"pen":"secret drawing"}]'::jsonb)`,
+		tenant.Bytes, space.Bytes, episode.Bytes, fixture.recordingID.Bytes(), fixture.captureEpoch, layerID.Bytes())
+	execCleanupFixture(t, tx, `insert into recording_screen_annotation_changes (
+		tenant_id, space_id, episode_id, recording_id, capture_epoch, layer_id, revision, at_ms, change
+	) values ($1, $2, $3, $4, $5, $6, 1, 20, '{"stroke":"secret edit history"}'::jsonb)`,
+		tenant.Bytes, space.Bytes, episode.Bytes, fixture.recordingID.Bytes(), fixture.captureEpoch, layerID.Bytes())
+	var before int
+	if err := tx.QueryRow(ctx, `select (select count(*) from recording_screen_annotation_layers where recording_id = $1) + (select count(*) from recording_screen_annotation_changes where recording_id = $1) + (select count(*) from recording_screen_annotation_budgets where recording_id = $1)`, fixture.recordingID.Bytes()).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if before != 3 {
+		t.Fatalf("annotation fixture rows before delete = %d, want layer, change, and budget", before)
+	}
+
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}))
+	if err := service.Delete(ctx, utilities.IDFromBytes(tenant.Bytes), fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
+		t.Fatalf("delete annotated recording: %v", err)
+	}
+
+	var layers, changes, budgets int
+	if err := tx.QueryRow(ctx, `select
+		(select count(*) from recording_screen_annotation_layers where recording_id = $1),
+		(select count(*) from recording_screen_annotation_changes where recording_id = $1),
+		(select count(*) from recording_screen_annotation_budgets where recording_id = $1)`, fixture.recordingID.Bytes()).Scan(&layers, &changes, &budgets); err != nil {
+		t.Fatal(err)
+	}
+	if layers != 0 || changes != 0 || budgets != 0 {
+		t.Fatalf("screen annotation rows after delete = layers:%d changes:%d budgets:%d, want none", layers, changes, budgets)
+	}
+}
+
 func TestRecordingDeleteWithoutObjectsPublishesInTombstoneTransaction(t *testing.T) {
 	ctx := t.Context()
 	tx, fixture := newAllocationCleanupFixtureWithMode(t, false, "render", "on_demand", false)
@@ -257,10 +307,9 @@ func TestRecordingDeleteWithoutObjectsPublishesInTombstoneTransaction(t *testing
 	tenantID := utilities.IDFromBytes(tenant.Bytes)
 	execCleanupFixture(t, tx, `insert into webhook_endpoints (id, tenant_id, name, enabled, revision, current_target_revision, current_secret_ciphertext) values (gen_random_uuid(), $1, 'delete subscriber', true, 1, 1, '\x01')`, tenant.Bytes)
 	execCleanupFixture(t, tx, `insert into webhook_endpoint_revisions (id, tenant_id, endpoint_id, revision, url_ciphertext, url_redacted, api_version, event_types)
-		select gen_random_uuid(), tenant_id, id, 1, '\x01', 'https://subscriber.invalid', 1, array['recording.deleted', 'transcript.deleted'] from webhook_endpoints where tenant_id = $1`, tenant.Bytes)
+		select gen_random_uuid(), tenant_id, id, 1, '\x01', 'https://subscriber.invalid', 1, array['recording.deleted'] from webhook_endpoints where tenant_id = $1`, tenant.Bytes)
 
-	store := newRecordingDeleteObjectFake()
-	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}))
 	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("delete recording without objects: %v", err)
 	}

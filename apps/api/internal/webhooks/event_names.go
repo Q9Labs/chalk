@@ -29,7 +29,6 @@ const (
 	EventTranscriptStarted       EventName = "transcript.started"
 	EventTranscriptCompleted     EventName = "transcript.completed"
 	EventTranscriptFailed        EventName = "transcript.failed"
-	EventTranscriptDeleted       EventName = "transcript.deleted"
 	// EventEndpointTest is sent on request to one endpoint. No endpoint subscribes to it.
 	EventEndpointTest EventName = "endpoint.test"
 )
@@ -39,7 +38,7 @@ const (
 var subscribable = []EventName{
 	EventEpisodeEnded, EventEpisodeStarted, EventParticipantJoined, EventParticipantLeft, EventParticipantFocusChanged, EventFocusCompleted,
 	EventRecordingStarted, EventRecordingCompleted, EventRecordingFailed, EventRecordingDeleted,
-	EventTranscriptStarted, EventTranscriptCompleted, EventTranscriptFailed, EventTranscriptDeleted,
+	EventTranscriptStarted, EventTranscriptCompleted, EventTranscriptFailed,
 	EventSpaceArchived, EventSpaceCreated, EventSpaceRestored, EventSpaceUpdated,
 }
 

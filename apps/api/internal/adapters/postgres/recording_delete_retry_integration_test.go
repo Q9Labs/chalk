@@ -23,9 +23,8 @@ func TestRecordingDeleteRejectsActiveWorkWithoutDeletingObjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
-	objects := objectstorage.NewService(store)
 	repository := postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})
-	service := recordings.NewService(repository).WithObjectDeleter(objects)
+	service := recordings.NewService(repository)
 	err := service.Delete(ctx, utilities.IDFromBytes(tenant.Bytes), fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555")
 	if err != recordings.ErrRecordingDeleteConflict {
 		t.Fatalf("delete err = %v, want delete conflict", err)
@@ -52,7 +51,7 @@ func TestRecordingDeleteCrossTenantReturnsNotFound(t *testing.T) {
 	}
 	execCleanupFixture(t, tx, `insert into tenants (id, name) values ($1, $2)`, otherTenantID.Bytes(), "recording delete other tenant")
 	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
-	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}))
 
 	err = service.Delete(ctx, otherTenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555")
 	if !errors.Is(err, recordings.ErrRecordingNotFound) {
@@ -85,15 +84,14 @@ func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 	store.failures = map[string]error{fixture.orphanKeys[1]: objectstorage.ErrStoreUnavailable}
 	objects := objectstorage.NewService(store)
 	repository := postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})
-	service := recordings.NewService(repository).WithObjectDeleter(objects)
+	service := recordings.NewService(repository)
 
 	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("tombstone delete: %v", err)
 	}
 	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set due_at = now() - interval '1 minute' where recording_id = $1 and object_kind = 'recording_delete'`, fixture.recordingID.Bytes())
-	err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555")
-	if err == nil || errors.Is(err, objectstorage.ErrObjectNotFound) {
-		t.Fatalf("first cleanup err = %v, want injected storage failure", err)
+	if _, err := runRecordingDeleteCleanup(t, tx, objects); err == nil {
+		t.Fatal("first cleanup succeeded despite the injected storage failure")
 	}
 	var status string
 	if err := tx.QueryRow(ctx, `select status from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&status); err != nil {
@@ -125,8 +123,9 @@ func TestRecordingDeleteRetryAfterPartialObjectDeletion(t *testing.T) {
 	}
 	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set lease_expires_at = now() - interval '1 minute' where id = $1`, claimed.ID.Bytes)
 	store.failures = nil
-	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
-		t.Fatalf("retry delete after partial object deletion: %v", err)
+	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set due_at = now() - interval '1 minute' where recording_id = $1 and object_kind = 'recording_delete' and state <> 'completed'`, fixture.recordingID.Bytes())
+	if _, err := runRecordingDeleteCleanup(t, tx, objects); err != nil {
+		t.Fatalf("retry cleanup after partial object deletion: %v", err)
 	}
 	if len(store.objects) != 0 {
 		t.Fatalf("objects remain after retry: %v", store.objects)

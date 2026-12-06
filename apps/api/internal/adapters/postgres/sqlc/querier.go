@@ -55,7 +55,6 @@ type Querier interface {
 	ClaimPresentingRenderJob(ctx context.Context, arg ClaimPresentingRenderJobParams) (PresentingRenderJob, error)
 	ClaimRecordingCaptureCommand(ctx context.Context, arg ClaimRecordingCaptureCommandParams) (RecordingCaptureCommand, error)
 	ClaimRecordingJob(ctx context.Context, arg ClaimRecordingJobParams) (ClaimRecordingJobRow, error)
-	ClaimRecordingTranscriptionCleanupJob(ctx context.Context, arg ClaimRecordingTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error)
 	ClaimTranscriptionCleanupJob(ctx context.Context, arg ClaimTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error)
 	ClaimTranscriptionFinalizerJob(ctx context.Context, arg ClaimTranscriptionFinalizerJobParams) (ArtifactJob, error)
 	ClaimUnemittedMediaPlaneChanges(ctx context.Context, limit int32) ([]ClaimUnemittedMediaPlaneChangesRow, error)
@@ -96,7 +95,6 @@ type Querier interface {
 	CountPresentingReadyPages(ctx context.Context, arg CountPresentingReadyPagesParams) (int32, error)
 	CountTelemetryParticipantSources(ctx context.Context, arg CountTelemetryParticipantSourcesParams) (int64, error)
 	CountTenantLiveEpisodes(ctx context.Context, tenantID pgtype.UUID) (int64, error)
-	CountUnfinishedRecordingDeleteCleanupJobs(ctx context.Context, arg CountUnfinishedRecordingDeleteCleanupJobsParams) (int32, error)
 	CountWebhookEndpoints(ctx context.Context, tenantID pgtype.UUID) (int32, error)
 	CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (CreateAPIKeyRow, error)
 	CreateAdmissionRequest(ctx context.Context, arg CreateAdmissionRequestParams) (SyncAdmissionRequest, error)
@@ -143,6 +141,9 @@ type Querier interface {
 	DeleteExpiredMCPOAuthGrantRows(ctx context.Context, arg DeleteExpiredMCPOAuthGrantRowsParams) error
 	DeletePresentingDocument(ctx context.Context, arg DeletePresentingDocumentParams) (int64, error)
 	DeleteRecordingPresentationReactionContent(ctx context.Context, arg DeleteRecordingPresentationReactionContentParams) error
+	DeleteRecordingScreenAnnotationBudgets(ctx context.Context, recordingID pgtype.UUID) error
+	DeleteRecordingScreenAnnotationChanges(ctx context.Context, arg DeleteRecordingScreenAnnotationChangesParams) error
+	DeleteRecordingScreenAnnotationLayers(ctx context.Context, arg DeleteRecordingScreenAnnotationLayersParams) error
 	DeleteShippedTelemetryOutbox(ctx context.Context, ids []int64) error
 	DeleteStaleMCPOAuthRegistrations(ctx context.Context, cutoff pgtype.Timestamptz) error
 	DeleteTenantTranscription(ctx context.Context, arg DeleteTenantTranscriptionParams) (Transcription, error)
@@ -389,6 +390,7 @@ type Querier interface {
 	ListTenantEpisodes(ctx context.Context, arg ListTenantEpisodesParams) ([]Episode, error)
 	ListTenantMCPOAuthGrants(ctx context.Context, arg ListTenantMCPOAuthGrantsParams) ([]ListTenantMCPOAuthGrantsRow, error)
 	ListTenantMemberships(ctx context.Context, arg ListTenantMembershipsParams) ([]ListTenantMembershipsRow, error)
+	ListTenantRecordingDeleteArtifactAttempts(ctx context.Context, arg ListTenantRecordingDeleteArtifactAttemptsParams) ([]ListTenantRecordingDeleteArtifactAttemptsRow, error)
 	ListTenantRecordingDeleteObjectKeys(ctx context.Context, arg ListTenantRecordingDeleteObjectKeysParams) ([]ListTenantRecordingDeleteObjectKeysRow, error)
 	ListTenantRecordings(ctx context.Context, arg ListTenantRecordingsParams) ([]Recording, error)
 	ListTenantSpaceRecordings(ctx context.Context, arg ListTenantSpaceRecordingsParams) ([]Recording, error)
@@ -515,7 +517,6 @@ type Querier interface {
 	ReadHelperDevices(ctx context.Context, tenantID pgtype.UUID) ([]ReadHelperDevicesRow, error)
 	ReadMediaPlaneKillSwitch(ctx context.Context) (bool, error)
 	ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindowNodeSecondsParams) (int64, error)
-	RearmDeadRecordingDeleteCleanupJobs(ctx context.Context, arg RearmDeadRecordingDeleteCleanupJobsParams) error
 	RearmRecordingTranscriptionJob(ctx context.Context, arg RearmRecordingTranscriptionJobParams) (RecordingJob, error)
 	RecordPublicAdmissionCancellation(ctx context.Context, arg RecordPublicAdmissionCancellationParams) error
 	RecordPublicAdmissionDecision(ctx context.Context, arg RecordPublicAdmissionDecisionParams) error
@@ -587,6 +588,7 @@ type Querier interface {
 	SetRecordingCaptureDurationLimit(ctx context.Context, arg SetRecordingCaptureDurationLimitParams) error
 	SetRecordingCaptureReadyAt(ctx context.Context, arg SetRecordingCaptureReadyAtParams) (pgtype.Timestamptz, error)
 	SetSFUWindowNodePhase(ctx context.Context, arg SetSFUWindowNodePhaseParams) (int64, error)
+	SettleRecordingDeletionIfClean(ctx context.Context, arg SettleRecordingDeletionIfCleanParams) (pgtype.Timestamptz, error)
 	StartHelperDeviceRequest(ctx context.Context, arg StartHelperDeviceRequestParams) error
 	// The participant row implies a live tenant (participants.tenant_id references tenants). The key
 	// share lock keeps the row from being deleted until the admission commits.

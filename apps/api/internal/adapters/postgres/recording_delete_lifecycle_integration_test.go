@@ -97,10 +97,8 @@ func testRecordingDeleteAdmissionRace(t *testing.T, admit func(context.Context, 
 		time.Sleep(2 * time.Millisecond)
 	}
 
-	store := newRecordingDeleteObjectFake()
-	objects := objectstorage.NewService(store)
 	repository := postgres.NewRecordingRepositoryWithPool(sqlc.New(lockTx), nestedTransactor{lockTx})
-	service := recordings.NewService(repository).WithObjectDeleter(objects)
+	service := recordings.NewService(repository)
 	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("delete while admission waits: %v", err)
 	}
@@ -122,8 +120,7 @@ func TestRecordingDeleteAllowsPendingCaptureComplete(t *testing.T) {
 	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
 		t.Fatal(err)
 	}
-	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
-	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}))
 	if err := service.Delete(ctx, utilities.IDFromBytes(tenant.Bytes), fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("delete pending capture_complete recording: %v", err)
 	}
@@ -146,8 +143,7 @@ func TestRecordingDeleteAllowsCompletedLegacyRecordingWithoutPipeline(t *testing
 	if err := tx.QueryRow(ctx, `select tenant_id from recordings where id = $1`, fixture.recordingID.Bytes()).Scan(&tenant); err != nil {
 		t.Fatal(err)
 	}
-	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
-	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}))
 	if err := service.Delete(ctx, utilities.IDFromBytes(tenant.Bytes), fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("delete completed legacy recording without pipeline: %v", err)
 	}
@@ -174,7 +170,8 @@ func TestRecordingDeleteWaitsForWriteDrainBeforeDeletingRecreatedObjects(t *test
 	recreatedKey := fixture.orphanKeys[0]
 	store := newRecordingDeleteObjectFake(fixture.orphanKeys...)
 	delete(store.objects, recreatedKey)
-	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(store))
+	objects := objectstorage.NewService(store)
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}))
 
 	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("delete with outstanding write grants: %v", err)
@@ -195,8 +192,8 @@ func TestRecordingDeleteWaitsForWriteDrainBeforeDeletingRecreatedObjects(t *test
 	// object until that grant expires. The queued cleanup must remove the recreated bytes.
 	store.objects[recreatedKey] = []byte("recreated after delete")
 	execCleanupFixture(t, tx, `update transcription_cleanup_jobs set due_at = now() - interval '1 minute', state = 'pending', lease_token_hash = null, lease_owner = null, lease_expires_at = null where recording_id = $1 and object_kind = 'recording_delete'`, fixture.recordingID.Bytes())
-	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
-		t.Fatalf("retry delete after write drain: %v", err)
+	if _, err := runRecordingDeleteCleanup(t, tx, objects); err != nil {
+		t.Fatalf("cleanup after write drain: %v", err)
 	}
 	if len(store.objects) != 0 {
 		t.Fatalf("objects remain after drained cleanup: %v", store.objects)
@@ -226,7 +223,7 @@ func TestTranscriptRequestReplayAfterRecordingDeleteReturnsTombstone(t *testing.
 	}
 	execCleanupFixture(t, tx, `update artifact_jobs set state = 'completed', terminal_at = now(), updated_at = now() - interval '30 minutes', lease_token_hash = null, lease_owner = null, lease_expires_at = null where recording_id = $1`, fixture.recordingID.Bytes())
 
-	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx})).WithObjectDeleter(objectstorage.NewService(newRecordingDeleteObjectFake()))
+	service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}))
 	if err := service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555"); err != nil {
 		t.Fatalf("delete recording: %v", err)
 	}

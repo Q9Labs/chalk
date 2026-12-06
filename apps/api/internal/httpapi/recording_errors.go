@@ -11,7 +11,6 @@ var recordingRules = errorRules{
 	ruleFor(apiErrorInvalidRecordingID, recordings.ErrInvalidRecordingID),
 	ruleFor(apiErrorRecordingNotFound, recordings.ErrRecordingNotFound),
 	ruleFor(apiErrorRecordingDeleteConflict, recordings.ErrRecordingDeleteConflict),
-	ruleFor(apiErrorServiceUnavailable, recordings.ErrRecordingDeleteStorage),
 	ruleFor(apiErrorInvalidTenantID, recordingpipeline.ErrInvalidTenantID),
 	ruleFor(apiErrorInvalidRecordingID, recordingpipeline.ErrInvalidRecordingID),
 	ruleFor(apiErrorRecordingNotFound, recordingpipeline.ErrPipelineNotFound),

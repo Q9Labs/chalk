@@ -11,7 +11,6 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/config"
-	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
 	"github.com/q9labs/chalk/apps/api/internal/recordings"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
@@ -56,8 +55,7 @@ func TestRecordingDeleteDoesNotDeadlockTranscriptionRetention(t *testing.T) {
 
 	deleteResult := make(chan error, 1)
 	go func() {
-		store := newRecordingDeleteObjectFake()
-		service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(pool), pool)).WithObjectDeleter(objectstorage.NewService(store))
+		service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(pool), pool))
 		deleteResult <- service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555")
 	}()
 	deadline := time.Now().Add(2 * time.Second)
@@ -142,8 +140,7 @@ func TestRecordingDeleteAndTranscriptionRetentionConcurrent(t *testing.T) {
 	deleteResult := make(chan error, 1)
 	retentionResult := make(chan error, 1)
 	go func() {
-		store := newRecordingDeleteObjectFake()
-		service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(pool), pool)).WithObjectDeleter(objectstorage.NewService(store))
+		service := recordings.NewService(postgres.NewRecordingRepositoryWithPool(sqlc.New(pool), pool))
 		deleteResult <- service.Delete(ctx, tenantID, fixture.recordingID, "api_key:55555555-5555-4555-8555-555555555555")
 	}()
 	go func() {

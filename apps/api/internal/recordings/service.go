@@ -19,7 +19,6 @@ var (
 	ErrRecordingNotFound       = errors.New("recording not found")
 	ErrRecordingDeleteConflict = errors.New("recording is still in progress or exporting")
 	ErrRecordingDeleteActor    = errors.New("recording delete actor is required")
-	ErrRecordingDeleteStorage  = errors.New("recording delete storage unavailable")
 )
 
 const (
@@ -59,21 +58,14 @@ type DeleteInput struct {
 	DeletedBy   string
 }
 
-type DeleteObject func(ctx context.Context, key string) error
-
-type ObjectDeleter interface {
-	DeleteObject(context.Context, string) error
-}
-
 type Repository interface {
 	Get(ctx context.Context, tenantID utilities.ID, recordingID utilities.ID) (Recording, error)
 	List(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID, episodeID utilities.ID, page pagination.PageRequest) (RecordingList, error)
-	Delete(ctx context.Context, input DeleteInput, deleteObject DeleteObject) error
+	Delete(ctx context.Context, input DeleteInput) error
 }
 
 type Service struct {
 	repository Repository
-	objects    ObjectDeleter
 }
 
 type RecordingList struct {
@@ -83,11 +75,6 @@ type RecordingList struct {
 
 func NewService(repository Repository) Service {
 	return Service{repository: repository}
-}
-
-func (s Service) WithObjectDeleter(objects ObjectDeleter) Service {
-	s.objects = objects
-	return s
 }
 
 func (s Service) Get(ctx context.Context, tenantID utilities.ID, recordingID utilities.ID) (Recording, error) {
@@ -119,15 +106,7 @@ func (s Service) Delete(ctx context.Context, tenantID utilities.ID, recordingID 
 	if strings.TrimSpace(deletedBy) == "" {
 		return ErrRecordingDeleteActor
 	}
-	if s.objects == nil {
-		return ErrRecordingDeleteStorage
-	}
-	return s.repository.Delete(ctx, DeleteInput{TenantID: tenantID, RecordingID: recordingID, DeletedBy: deletedBy}, func(ctx context.Context, key string) error {
-		if err := s.objects.DeleteObject(ctx, key); err != nil && !errors.Is(err, objectstorage.ErrObjectNotFound) {
-			return err
-		}
-		return nil
-	})
+	return s.repository.Delete(ctx, DeleteInput{TenantID: tenantID, RecordingID: recordingID, DeletedBy: deletedBy})
 }
 
 func TenantStorageKeyPrefix(tenantID utilities.ID) string {

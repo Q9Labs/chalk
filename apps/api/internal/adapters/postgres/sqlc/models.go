@@ -546,25 +546,26 @@ type ProviderOperationReceipt struct {
 }
 
 type Recording struct {
-	ID                 pgtype.UUID        `json:"id"`
-	TenantID           pgtype.UUID        `json:"tenant_id"`
-	SpaceID            pgtype.UUID        `json:"space_id"`
-	EpisodeID          pgtype.UUID        `json:"episode_id"`
-	Status             string             `json:"status"`
-	StorageProvider    string             `json:"storage_provider"`
-	StorageKey         pgtype.Text        `json:"storage_key"`
-	StorageContentType pgtype.Text        `json:"storage_content_type"`
-	StorageSize        pgtype.Int8        `json:"storage_size"`
-	StorageChecksum    []byte             `json:"storage_checksum"`
-	DurationMillis     pgtype.Int8        `json:"duration_millis"`
-	CompletedAt        pgtype.Timestamptz `json:"completed_at"`
-	Metadata           []byte             `json:"metadata"`
-	FailureCode        pgtype.Text        `json:"failure_code"`
-	FailedAt           pgtype.Timestamptz `json:"failed_at"`
-	DeletedAt          pgtype.Timestamptz `json:"deleted_at"`
-	DeletedBy          pgtype.Text        `json:"deleted_by"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ID                  pgtype.UUID        `json:"id"`
+	TenantID            pgtype.UUID        `json:"tenant_id"`
+	SpaceID             pgtype.UUID        `json:"space_id"`
+	EpisodeID           pgtype.UUID        `json:"episode_id"`
+	Status              string             `json:"status"`
+	StorageProvider     string             `json:"storage_provider"`
+	StorageKey          pgtype.Text        `json:"storage_key"`
+	StorageContentType  pgtype.Text        `json:"storage_content_type"`
+	StorageSize         pgtype.Int8        `json:"storage_size"`
+	StorageChecksum     []byte             `json:"storage_checksum"`
+	DurationMillis      pgtype.Int8        `json:"duration_millis"`
+	CompletedAt         pgtype.Timestamptz `json:"completed_at"`
+	Metadata            []byte             `json:"metadata"`
+	FailureCode         pgtype.Text        `json:"failure_code"`
+	FailedAt            pgtype.Timestamptz `json:"failed_at"`
+	DeletedAt           pgtype.Timestamptz `json:"deleted_at"`
+	DeletedBy           pgtype.Text        `json:"deleted_by"`
+	DeletionCompletedAt pgtype.Timestamptz `json:"deletion_completed_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 }
 
 type RecordingArtifact struct {

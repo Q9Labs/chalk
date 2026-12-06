@@ -27,9 +27,6 @@ type recordingQuerier interface {
 	GetTenantRecording(ctx context.Context, arg sqlc.GetTenantRecordingParams) (sqlc.Recording, error)
 	ListTenantRecordings(ctx context.Context, arg sqlc.ListTenantRecordingsParams) ([]sqlc.Recording, error)
 	ListTenantSpaceRecordings(ctx context.Context, arg sqlc.ListTenantSpaceRecordingsParams) ([]sqlc.Recording, error)
-	ClaimRecordingTranscriptionCleanupJob(ctx context.Context, arg sqlc.ClaimRecordingTranscriptionCleanupJobParams) (sqlc.TranscriptionCleanupJob, error)
-	CompleteTranscriptionCleanupJob(ctx context.Context, arg sqlc.CompleteTranscriptionCleanupJobParams) (sqlc.TranscriptionCleanupJob, error)
-	RetryTranscriptionCleanupJob(ctx context.Context, arg sqlc.RetryTranscriptionCleanupJobParams) (sqlc.TranscriptionCleanupJob, error)
 }
 
 func NewRecordingRepositoryWithPool(queries recordingQuerier, transactor recordingTransactor) RecordingRepository {

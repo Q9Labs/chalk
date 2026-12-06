@@ -1,17 +1,18 @@
 -- +goose Up
 alter table recordings
     add column deleted_at timestamptz,
-    add column deleted_by text check (deleted_by is null or octet_length(deleted_by) between 1 and 256);
+    add column deleted_by text check (deleted_by is null or octet_length(deleted_by) between 1 and 256),
+    add column deletion_completed_at timestamptz;
 
 alter table recordings
     add constraint recordings_deleted_state_check
-    check ((status = 'deleted') = (deleted_at is not null) and (deleted_at is null) = (deleted_by is null)) not valid;
+    check ((status = 'deleted') = (deleted_at is not null) and (deleted_at is null) = (deleted_by is null) and (status = 'deleted' or deletion_completed_at is null)) not valid;
 
 alter table recordings validate constraint recordings_deleted_state_check;
 
 alter table webhook_endpoint_revisions drop constraint webhook_endpoint_revisions_event_types_check;
 alter table webhook_endpoint_revisions add constraint webhook_endpoint_revisions_event_types_check check (
-    cardinality(event_types) between 1 and 18
+    cardinality(event_types) between 1 and 17
     and event_types <@ array[
         'space.created',
         'space.updated',
@@ -29,8 +30,7 @@ alter table webhook_endpoint_revisions add constraint webhook_endpoint_revisions
         'recording.deleted',
         'transcript.started',
         'transcript.completed',
-        'transcript.failed',
-        'transcript.deleted'
+        'transcript.failed'
     ]::text[]
 );
 
@@ -53,7 +53,6 @@ alter table webhook_events add constraint webhook_events_name_check check (event
     'transcript.started',
     'transcript.completed',
     'transcript.failed',
-    'transcript.deleted',
     'endpoint.test'
 ));
 
@@ -107,8 +106,8 @@ do $$
 begin
     if exists (select 1 from recordings where status = 'deleted' or deleted_at is not null or deleted_by is not null)
         or exists (select 1 from transcription_cleanup_jobs where object_kind = 'recording_delete')
-        or exists (select 1 from webhook_events where event_name in ('recording.deleted', 'transcript.deleted'))
-        or exists (select 1 from webhook_endpoint_revisions where event_types && array['recording.deleted', 'transcript.deleted']::text[]) then
+        or exists (select 1 from webhook_events where event_name = 'recording.deleted')
+        or exists (select 1 from webhook_endpoint_revisions where event_types && array['recording.deleted']::text[]) then
         raise exception 'recording deletion is irreversible after deletion rows, events, subscriptions, or cleanup work exist';
     end if;
 end $$;
@@ -181,4 +180,4 @@ alter table transcription_cleanup_jobs add constraint transcription_cleanup_jobs
 );
 
 alter table recordings drop constraint recordings_deleted_state_check;
-alter table recordings drop column deleted_at, drop column deleted_by;
+alter table recordings drop column deleted_at, drop column deleted_by, drop column deletion_completed_at;

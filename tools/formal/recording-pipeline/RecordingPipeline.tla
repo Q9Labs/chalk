@@ -30,8 +30,7 @@ BreakNames == {
     "segment_after_complete",   \* InsertRecordingBundle drops `state = 'leased'`
     "recover_skips_stopped",    \* RecoverExpiredRecordingJobs drops the pending-after-stop clause
     "end_skips_recording_stop", \* end_episode finalizes without the API stop (invoke_end_cleanup skips the recording call)
-    "salvage_not_flagged",      \* CompleteCaptureRecordingJob drops the recording.capture.salvaged event
-    "delete_ignores_active_transcription" \* DeleteTenantRecording drops the active artifact-job guard
+    "salvage_not_flagged"       \* CompleteCaptureRecordingJob drops the recording.capture.salvaged event
 }
 
 ASSUME Nodes # {} /\ TryLimit \in 1..4 /\ MaxSegments \in 1..2
@@ -65,15 +64,12 @@ VARIABLES
     resEnded,     \* recording_reservations.ends_at <= now()
     salvageOver,  \* recording_capture_salvage_deadline(recording_id) <= clock_timestamp()
     nodeGen,      \* the fencing generation each node was handed by its last claim
-    transcription,\* transcription work derived from this recording: "none", "active", "finished" or "deleted"
-    objects,      \* recording-owned object bytes still exist in object storage
-    cleanupRun,   \* a retry or sweeper is currently deleting the durable recording-delete object keys
     bad           \* accepted steps the rules forbid: "stale" write, "stolen" lease, "fresh" capture after a stop
 
 vars == <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp,
           pipe, job, pipeStop, ready, gen, tries, compTries, holder, leaseLive, compOnly,
           alloc, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver,
-          nodeGen, transcription, objects, cleanupRun, bad>>
+          nodeGen, bad>>
 
 MaxGen == TryLimit + 3
 Gens == 0..MaxGen
@@ -88,7 +84,7 @@ TypeOK ==
     /\ endHasRec \in BOOLEAN /\ endStopDone \in BOOLEAN
     /\ capStopOp \in {"none", "pending", "applied"}
     /\ pipe \in {"none", "reserved", "leased", "capturing", "retryable", "complete",
-                 "rendering", "committed", "terminal", "deleted"}
+                 "rendering", "committed", "terminal"}
     /\ job \in {"none", "pending", "leased", "succeeded", "terminal"}
     /\ pipeStop \in {"none", "manual", "episode"}
     /\ ready \in BOOLEAN
@@ -99,10 +95,7 @@ TypeOK ==
     /\ lostTail \in BOOLEAN /\ salvaged \in BOOLEAN
     /\ resEnded \in BOOLEAN /\ salvageOver \in BOOLEAN
     /\ nodeGen \in [Nodes -> Gens]
-    /\ transcription \in {"none", "active", "finished", "deleted"}
-    /\ objects \in BOOLEAN
-    /\ cleanupRun \in BOOLEAN
-    /\ bad \subseteq {"stale", "stolen", "fresh", "work_at_delete", "bytes_before_tombstone"}
+    /\ bad \subseteq {"stale", "stolen", "fresh"}
 
 Init ==
     /\ ep = "active" /\ rec = "none" /\ startOp = "none" /\ syncStop = "none"
@@ -114,7 +107,6 @@ Init ==
     /\ committed = 0 /\ closedSegs = 0 /\ lostTail = FALSE /\ salvaged = FALSE
     /\ resEnded = FALSE /\ salvageOver = FALSE
     /\ nodeGen = [n \in Nodes |-> 0]
-    /\ transcription = "none" /\ objects = FALSE /\ cleanupRun = FALSE
     /\ bad = {}
 
 (***************************************************************************)
@@ -157,7 +149,7 @@ AcceptStart ==
     /\ rec' = "starting" /\ startOp' = "pending"
     /\ UNCHANGED <<ep, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* external_operation_consumer.ex dispatch (:start_recording) -> recordingorchestrator Controller.Start ->
 \* CreateRecordingReservation. The SQL checks that the episode exists, not that it is active.
@@ -167,7 +159,7 @@ DispatchStart ==
     /\ pipe' = "reserved" /\ job' = "pending"
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* Sync applies the recording_capture_ready fact once the API recorded capture_ready_at:
 \* external_operation_finalizer.ex (recording_capture_ready), recording.ex capture_source_pending?.
@@ -177,7 +169,7 @@ CaptureReadyFact ==
     /\ rec' = "recording" /\ startOp' = "applied"
     /\ UNCHANGED <<ep, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* recording_capture_failed: the API gave up (terminal pipeline) while Sync still shows the recording
 \* as starting, recording or stopping. Sync finalizes it only while the Episode is active.
@@ -188,7 +180,7 @@ CaptureFailedFact ==
     /\ startOp' = IF startOp = "pending" THEN "failed" ELSE startOp
     /\ UNCHANGED <<ep, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* external_operation_planner.ex prepare_recording (:stop_recording) + SQL.accept_recording_stop.
 AcceptManualStop ==
@@ -196,7 +188,7 @@ AcceptManualStop ==
     /\ rec' = "stopping" /\ syncStop' = "manual" /\ stopOp' = "pending"
     /\ UNCHANGED <<ep, startOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* Controller.Stop -> RequestRecordingStop. stop_operation_id keeps the first stop; the SQL accepts a
 \* manual stop only for its own operation and an end operation while it is pending.
@@ -206,7 +198,7 @@ DispatchManualStop ==
     /\ stopOp' = "applied"
     /\ UNCHANGED <<ep, rec, startOp, syncStop, endOp, endHasRec, endStopDone, capStopOp, pipe, job,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* external_operation_planner.ex prepare_end_operation: the end carries the recording that
 \* SQL.lock_active_recording_for_end finds in starting, recording or stopping.
@@ -216,7 +208,7 @@ AcceptEnd ==
     /\ endHasRec' = (rec \in {"starting", "recording", "stopping"})
     /\ UNCHANGED <<rec, startOp, syncStop, stopOp, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* external_operation_consumer.ex invoke_end_cleanup -> end_recording_call -> RequestRecordingStop.
 \* A missing pipeline is ErrPipelineNotFound, which sfu_executor.go recordingExecutionFailure maps to a
@@ -225,13 +217,13 @@ DispatchEndStop ==
     /\ endOp = "pending" /\ ep = "ending" /\ endHasRec /\ ~endStopDone
     /\ IF pipe = "none"
          THEN /\ endOp' = "failed" /\ ep' = "active" /\ endHasRec' = FALSE
-              /\ UNCHANGED <<endStopDone, pipeStop, transcription, objects, cleanupRun>>
+              /\ UNCHANGED <<endStopDone, pipeStop>>
          ELSE /\ endStopDone' = TRUE
               /\ pipeStop' = IF pipeStop = "none" THEN "episode" ELSE pipeStop
-              /\ UNCHANGED <<endOp, ep, endHasRec, transcription, objects, cleanupRun>>
+              /\ UNCHANGED <<endOp, ep, endHasRec>>
     /\ UNCHANGED <<rec, startOp, syncStop, stopOp, capStopOp, pipe, job,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* external_operation_finalizer.ex finalize_confirmed_operation for end_episode:
 \* complete_external_episode_recordings marks the Sync recording stopped without waiting for the API.
@@ -242,7 +234,7 @@ FinalizeEnd ==
     /\ rec' = IF rec \in {"starting", "recording", "stopping"} THEN "stopped" ELSE rec
     /\ UNCHANGED <<startOp, syncStop, stopOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* recording_publish_completed_capture_stop / recording_try_publish_capture_stop: after capture
 \* completed for a manual stop that Sync still shows as stopping, the API inserts the operation.
@@ -253,7 +245,7 @@ PublishCaptureStopped ==
     /\ capStopOp' = "pending"
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* The capture reached its reservation deadline without a stop request: the worker publishes
 \* recording_capture_stopped with the deadline payload (recording_lifecycle.go deadlineStop) and Sync
@@ -264,7 +256,7 @@ ApplyDeadlineStop ==
     /\ rec' = "stopped"
     /\ UNCHANGED <<ep, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* recording.ex prepare_capture_stopped + finalizer: Sync marks the recording stopped.
 ApplyCaptureStopped ==
@@ -272,7 +264,7 @@ ApplyCaptureStopped ==
     /\ rec' = "stopped" /\ capStopOp' = "applied"
     /\ UNCHANGED <<ep, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 (***************************************************************************)
 (* API actions                                                              *)
@@ -301,7 +293,7 @@ Claim(n) ==
     /\ bad' = bad \cup (IF job = "leased" /\ leaseLive THEN {"stolen"} ELSE {})
                   \cup (IF pipeStop # "none" /\ ~CompletionAvailable THEN {"fresh"} ELSE {})
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
-                   ready, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver, transcription, objects, cleanupRun>>
+                   ready, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver>>
 
 \* The lease runs out: time passes, nobody heartbeats (HeartbeatRecordingJob needs a live lease).
 LeaseExpires ==
@@ -309,7 +301,7 @@ LeaseExpires ==
     /\ leaseLive' = FALSE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* SetRecordingCaptureReadyAt: capture_leased -> capturing_segmented. Only a normal attempt starts capture.
 NodeReady(n) ==
@@ -317,16 +309,16 @@ NodeReady(n) ==
     /\ pipe' = "capturing" /\ ready' = TRUE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, job, pipeStop,
                    gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* ReserveRecordingBundleAllocation / InsertRecordingBundleAllocation: an allocated segment.
 NodeAllocate(n) ==
     /\ CanWrite(n) /\ ~compOnly /\ ready /\ ~alloc /\ committed < MaxSegments
-    /\ alloc' = TRUE /\ objects' = TRUE
+    /\ alloc' = TRUE
     /\ bad' = bad \cup (IF Holds(n) THEN {} ELSE {"stale"})
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, transcription, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen>>
 
 \* CommitRecordingBundleAllocation / InsertRecordingBundle: the segment becomes committed.
 NodeCommit(n) ==
@@ -336,7 +328,7 @@ NodeCommit(n) ==
     /\ bad' = bad \cup (IF Holds(n) THEN {} ELSE {"stale"})
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen>>
 
 \* CompleteCaptureRecordingJob: the job succeeds, the pipeline moves on, the reservation is released.
 \* A normal holder commits its last segment first. A completion-only holder inherits whatever the
@@ -352,7 +344,7 @@ NodeComplete(n) ==
     /\ salvaged' = (salvaged \/ (compOnly /\ ~StopConfirmed /\ Break # "salvage_not_flagged"))
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
                    ready, gen, tries, compTries, compOnly, alloc, committed, resEnded, salvageOver,
-                   nodeGen, bad, transcription, objects, cleanupRun>>
+                   nodeGen, bad>>
 
 \* FailRecordingJob: a normal failure retries until the attempt limit. After a stop was requested, a
 \* completion failure retries until three completion-only attempts have run.
@@ -366,7 +358,7 @@ NodeFail(n, completionFailure) ==
     /\ holder' = "none" /\ leaseLive' = FALSE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
                    ready, gen, tries, compTries, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* RelinquishCaptureRecordingJob: a node hands the job back before any stop was requested.
 NodeRelinquish(n) ==
@@ -375,7 +367,7 @@ NodeRelinquish(n) ==
     /\ holder' = "none" /\ leaseLive' = FALSE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
                    ready, gen, compTries, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* RecoverExpiredRecordingJobs: expired leases, and (second clause) pending capture jobs whose stop was
 \* requested. The job goes terminal when attempts ran out outside completion-only mode, when the salvage
@@ -393,7 +385,7 @@ Recover ==
     /\ holder' = "none" /\ leaseLive' = FALSE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
                    ready, gen, tries, compTries, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* ExpireRecordingReservations: a reservation nobody claimed in time fails.
 ExpireReservation ==
@@ -401,121 +393,39 @@ ExpireReservation ==
     /\ job' = "terminal" /\ pipe' = "terminal"
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* Render and commit (RequestDeferredRecordingRender / ClaimRecordingJob render / CommitRecordingArtifact).
 RenderStart ==
     /\ pipe = "complete" /\ pipe' = "rendering"
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 RenderCommit ==
-    /\ pipe = "rendering" /\ pipe' = "committed" /\ objects' = TRUE
+    /\ pipe = "rendering" /\ pipe' = "committed"
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 RenderFails ==
     /\ pipe = "rendering" /\ pipe' = "terminal"
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
-
-\* RequestDeferredRecordingRender can manually retry a render that failed after capture
-\* completed. Capture terminal failure has job = terminal and is not retryable here.
-RenderRetry ==
-    /\ pipe = "terminal" /\ job = "succeeded" /\ pipe' = "rendering"
-    /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, job, pipeStop,
-                   ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
-
-
-\* Request transcription admission. The real request also checks the public recording row;
-\* in this model that row is collapsed into the pipeline states it reaches: capture_complete,
-\* committed and terminal_failure are the states DeleteTenantRecording may delete.
-TranscriptionAdmit ==
-    /\ transcription = "none"
-    /\ pipe \in {"complete", "committed", "terminal"}
-    /\ transcription' = "active"
-    /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp,
-                   pipe, job, pipeStop, ready, gen, tries, compTries, holder, leaseLive, compOnly,
-                   alloc, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver,
-                   nodeGen, objects, cleanupRun, bad>>
-
-\* A transcription worker finishes. A failed finalizer can have uploaded its document before
-\* it dead-lettered, so failure nondeterministically leaves an object for delete to inventory.
-TranscriptionFinish ==
-    /\ transcription = "active"
-    /\ transcription' = "finished"
-    /\ objects' = TRUE
-    /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp,
-                   pipe, job, pipeStop, ready, gen, tries, compTries, holder, leaseLive, compOnly,
-                   alloc, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver,
-                   nodeGen, cleanupRun, bad>>
-
-\* DeleteTenantRecording, phase one: one transaction checks the guards, tombstones the recording
-\* and transcripts, and queues the object keys durably. Capture lease and completion work is
-\* recording_jobs in this model; export work is the render pipeline; transcription work is the
-\* transcription variable. The write drain only delays cleanup, so it does not change the state
-\* machine here. The deletion webhook is committed with final cleanup completion, but delivery
-\* fanout is outside this ordering model.
-Delete ==
-    /\ pipe \in {"complete", "committed", "terminal"}
-    /\ job \in {"succeeded", "terminal"}
-    /\ (Break = "delete_ignores_active_transcription" \/ transcription # "active")
-    /\ pipe' = "deleted"
-    /\ transcription' = IF transcription = "none" THEN "none" ELSE "deleted"
-    /\ bad' = bad \cup (IF transcription = "active" \/ job \notin {"succeeded", "terminal"} THEN {"work_at_delete"} ELSE {})
-    /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp,
-                   job, pipeStop, ready, gen, tries, compTries, holder, leaseLive, compOnly,
-                   alloc, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver,
-                   nodeGen, objects, cleanupRun>>
-
-\* A DELETE retry or the background sweeper starts the durable cleanup after the tombstone commit.
-DeleteCleanupStart ==
-    /\ pipe = "deleted" /\ objects
-    /\ ~cleanupRun
-    /\ cleanupRun' = TRUE
-    /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp,
-                   pipe, job, pipeStop, ready, gen, tries, compTries, holder, leaseLive, compOnly,
-                   alloc, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver,
-                   nodeGen, transcription, objects, bad>>
-
-\* Phase two can delete the remaining objects only after phase one committed. The boolean stands
-\* for the whole durable key set: a partial object failure leaves it true and the queue retains
-\* the keys that are still present.
-DeleteObjectSucceeds ==
-    /\ cleanupRun /\ objects
-    /\ objects' = FALSE /\ cleanupRun' = FALSE
-    /\ bad' = bad \cup (IF pipe = "deleted" THEN {} ELSE {"bytes_before_tombstone"})
-    /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp,
-                   pipe, job, pipeStop, ready, gen, tries, compTries, holder, leaseLive, compOnly,
-                   alloc, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver,
-                   nodeGen, transcription>>
-
-\* Object deletion can fail, or the worker can crash after the tombstone commit. Either way the
-\* durable queue keeps the remaining keys and a later retry or sweeper can resume them.
-DeleteObjectFailsOrCrashes ==
-    /\ cleanupRun /\ objects
-    /\ cleanupRun' = FALSE
-    /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp,
-                   pipe, job, pipeStop, ready, gen, tries, compTries, holder, leaseLive, compOnly,
-                   alloc, committed, closedSegs, lostTail, salvaged, resEnded, salvageOver,
-                   nodeGen, transcription, objects, bad>>
+                   closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
 \* Time passes: the reservation ends, then (once a stop was requested) the salvage deadline.
 ReservationEnds ==
     /\ ~resEnded /\ resEnded' = TRUE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, salvageOver, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, salvageOver, nodeGen, bad>>
 
 SalvageDeadlinePasses ==
     /\ resEnded /\ pipeStop # "none" /\ ~salvageOver /\ salvageOver' = TRUE
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipe, job, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,
-                   closedSegs, lostTail, salvaged, resEnded, nodeGen, bad, transcription, objects, cleanupRun>>
+                   closedSegs, lostTail, salvaged, resEnded, nodeGen, bad>>
 
 \* Every state with no step out is a correct end state.
 Done == UNCHANGED vars
@@ -529,9 +439,7 @@ Next ==
          \/ Claim(n) \/ NodeReady(n) \/ NodeAllocate(n) \/ NodeCommit(n)
          \/ NodeComplete(n) \/ NodeFail(n, FALSE) \/ NodeFail(n, TRUE) \/ NodeRelinquish(n)
     \/ LeaseExpires \/ Recover \/ ExpireReservation
-    \/ RenderStart \/ RenderCommit \/ RenderFails \/ RenderRetry
-    \/ TranscriptionAdmit \/ TranscriptionFinish
-    \/ Delete \/ DeleteCleanupStart \/ DeleteObjectSucceeds \/ DeleteObjectFailsOrCrashes
+    \/ RenderStart \/ RenderCommit \/ RenderFails
     \/ ReservationEnds \/ SalvageDeadlinePasses
     \/ Done
 
@@ -562,35 +470,15 @@ EndedEpisodeHasNoUnstoppedCapture ==
 \* Sync shows a recording as recording or stopping only while the API has its pipeline.
 SyncRecordingHasPipeline == (rec \in {"recording", "stopping"}) => pipe # "none"
 
-\* A committed pipeline changes only to deleted, a capture-terminal pipeline changes only
-\* to deleted, and deleted never changes. A render-terminal pipeline can be manually retried
-\* while its capture source is retained; job = succeeded distinguishes that terminal state.
+\* committed and terminal pipelines never change. (deleted is not modeled: no production code calls
+\* Service.ReleaseReservation, the only writer of that state.)
 FinalStatesStay ==
-    [][ /\ pipe = "committed" => pipe' \in {"committed", "deleted"}
-        /\ pipe = "terminal" /\ job = "terminal" => pipe' \in {"terminal", "deleted"}
-        /\ pipe = "terminal" /\ job = "succeeded" => pipe' \in {"terminal", "rendering", "deleted"}
-        /\ pipe = "deleted" => pipe' = "deleted" ]_vars
-
-\* After a delete there is no live capture lease, and no segment writer still owns the capture.
-DeleteOnlyWhenIdle ==
-    /\ "work_at_delete" \notin bad
-    /\ pipe = "deleted" => (holder = "none" /\ ~leaseLive /\ job \in {"none", "succeeded", "terminal"})
-
-\* No capture claim or completion, render/export admission, or transcription admission is active
-\* after delete. The action guards make those starts impossible once pipe is deleted.
-NoWorkAfterDelete ==
-    pipe = "deleted" => (job \in {"none", "succeeded", "terminal"} /\ transcription # "active")
-
-\* An object is never deleted before the recording row is tombstoned.
-TombstoneBeforeBytes == "bytes_before_tombstone" \notin bad
-
-\* Once tombstoned, retries and the sweeper eventually remove every queued object.
-DeleteEventuallyClean ==
-    (pipe = "deleted" /\ objects) ~> ~objects
+    [][ /\ pipe = "committed" => pipe' = "committed"
+        /\ pipe = "terminal" => pipe' = "terminal" ]_vars
 
 \* Once Sync ended the Episode, the API recording always reaches capture complete or a terminal state.
 EndedEpisodeResolves ==
-    (ep = "ended") ~> (pipe \in {"none", "complete", "rendering", "committed", "terminal", "deleted"})
+    (ep = "ended") ~> (pipe \in {"none", "complete", "rendering", "committed", "terminal"})
 
 \* Once Sync ended the Episode, its recording row is no longer starting, recording or stopping.
 \* (Before the end nothing promises it: a capture job that failed after the reservation ended is
@@ -607,8 +495,6 @@ Fairness ==
     /\ WF_vars(ReservationEnds)
     /\ WF_vars(SalvageDeadlinePasses)
     /\ WF_vars(ExpireReservation)
-    /\ WF_vars(DeleteCleanupStart)
-    /\ SF_vars(DeleteObjectSucceeds)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 

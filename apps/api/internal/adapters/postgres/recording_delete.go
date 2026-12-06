@@ -22,7 +22,7 @@ type recordingDeleteLock struct {
 	activeArtifactJobs  int32
 }
 
-func (r RecordingRepository) Delete(ctx context.Context, input recordings.DeleteInput, deleteObject recordings.DeleteObject) error {
+func (r RecordingRepository) Delete(ctx context.Context, input recordings.DeleteInput) error {
 	if r.transactor == nil {
 		return fmt.Errorf("delete recording: repository has no transaction boundary")
 	}
@@ -32,53 +32,37 @@ func (r RecordingRepository) Delete(ctx context.Context, input recordings.Delete
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	replay, metrics, err := prepareRecordingDelete(ctx, tx, input)
+	metric, err := prepareRecordingDelete(ctx, tx, input)
 	if err != nil {
 		return err
 	}
-	commitMessage := "commit delete recording transaction"
-	if replay {
-		commitMessage = "commit recording delete replay"
-	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("%s: %w", commitMessage, err)
+		return fmt.Errorf("commit delete recording transaction: %w", err)
 	}
-	for _, metric := range metrics {
-		metric.Record(ctx)
-	}
-	if err := r.deleteQueuedObjects(ctx, input, deleteObject); err != nil {
-		return err
-	}
-	return r.publishRecordingDeleteWebhooks(ctx, input)
+	metric.Record(ctx)
+	return nil
 }
 
-func prepareRecordingDelete(ctx context.Context, tx pgx.Tx, input recordings.DeleteInput) (bool, []webhookCommitMetric, error) {
+func prepareRecordingDelete(ctx context.Context, tx pgx.Tx, input recordings.DeleteInput) (webhookCommitMetric, error) {
 	q := sqlc.New(tx)
 	jobParams := sqlc.CountActiveRecordingJobsForDeleteParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID)}
 	lock, err := lockRecordingForDelete(ctx, q, input, jobParams)
 	if err != nil {
-		return false, nil, err
+		return webhookCommitMetric{}, err
 	}
 	if lock.recording.Status == recordings.StatusDeleted {
-		if err := q.RearmDeadRecordingDeleteCleanupJobs(ctx, sqlc.RearmDeadRecordingDeleteCleanupJobsParams{TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), Now: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}}); err != nil {
-			return false, nil, fmt.Errorf("rearm dead recording delete cleanup: %w", err)
-		}
-		return true, nil, nil
+		return webhookCommitMetric{}, nil
 	}
 	if err := validateRecordingDelete(lock); err != nil {
-		return false, nil, err
+		return webhookCommitMetric{}, err
 	}
 	if err := queueRecordingDeleteObjects(ctx, q, input, jobParams); err != nil {
-		return false, nil, err
+		return webhookCommitMetric{}, err
 	}
 	if err := tombstoneRecordingDeleteRows(ctx, q, input, jobParams); err != nil {
-		return false, nil, err
+		return webhookCommitMetric{}, err
 	}
-	metrics, err := publishRecordingDeleteWebhooksIfClean(ctx, tx, input.TenantID, input.RecordingID)
-	if err != nil {
-		return false, nil, err
-	}
-	return false, metrics, nil
+	return settleRecordingDeletionIfClean(ctx, tx, input.TenantID, input.RecordingID)
 }
 
 func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordings.DeleteInput, jobParams sqlc.CountActiveRecordingJobsForDeleteParams) (recordingDeleteLock, error) {
@@ -100,11 +84,7 @@ func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordin
 	if err != nil {
 		return recordingDeleteLock{}, fmt.Errorf("count active transcript jobs: %w", err)
 	}
-	lock := recordingDeleteLock{
-		recording:           row,
-		activeRecordingJobs: activeRecordingJobs,
-		activeArtifactJobs:  activeArtifactJobs,
-	}
+	lock := recordingDeleteLock{recording: row, activeRecordingJobs: activeRecordingJobs, activeArtifactJobs: activeArtifactJobs}
 	// Terminal job updates can hold a derivative row and then need the recording
 	// row through a status trigger. A delete that is already disqualified must not
 	// wait on those derivative rows while it holds the recording row.
@@ -124,10 +104,7 @@ func lockRecordingForDelete(ctx context.Context, q *sqlc.Queries, input recordin
 }
 
 func validateRecordingDelete(lock recordingDeleteLock) error {
-	if !recordingDeleteStatusAllowed(lock.recording.Status) {
-		return recordings.ErrRecordingDeleteConflict
-	}
-	if lock.activeRecordingJobs > 0 || lock.activeArtifactJobs > 0 {
+	if !recordingDeleteStatusAllowed(lock.recording.Status) || lock.activeRecordingJobs > 0 || lock.activeArtifactJobs > 0 {
 		return recordings.ErrRecordingDeleteConflict
 	}
 	if !lock.pipelineFound {
@@ -165,6 +142,29 @@ func queueRecordingDeleteObjects(ctx context.Context, q *sqlc.Queries, input rec
 	if err != nil {
 		return fmt.Errorf("list recording delete object keys: %w", err)
 	}
+	keys := make(map[string]bool, len(objectRows))
+	for _, object := range objectRows {
+		if object.ObjectKey.Valid && object.ObjectKey.String != "" {
+			keys[object.ObjectKey.String] = object.Shared
+		}
+	}
+	artifactRows, err := q.ListTenantRecordingDeleteArtifactAttempts(ctx, sqlc.ListTenantRecordingDeleteArtifactAttemptsParams(jobParams))
+	if err != nil {
+		return fmt.Errorf("list recording delete artifact attempts: %w", err)
+	}
+	for _, job := range artifactRows {
+		transcriptID := utilities.IDFromBytes(job.TranscriptID.Bytes)
+		for attempt := 1; attempt <= int(job.AttemptCount); attempt++ {
+			switch job.ArtifactKind {
+			case "transcription_finalize":
+				keys[finalArtifactKey(input.TenantID, transcriptID, attempt)] = false
+			case "transcription_chunk":
+				if job.Generation.Valid && job.ChunkIndex.Valid {
+					keys[chunkResultKey(input.TenantID, transcriptID, job.Generation.Int64, int(job.ChunkIndex.Int32), attempt)] = false
+				}
+			}
+		}
+	}
 	drain, err := q.GetRecordingDeleteWriteDrain(ctx, sqlc.GetRecordingDeleteWriteDrainParams(jobParams))
 	if err != nil {
 		return fmt.Errorf("read recording delete write drain: %w", err)
@@ -174,14 +174,10 @@ func queueRecordingDeleteObjects(ctx context.Context, q *sqlc.Queries, input rec
 		dueAt = drain.Time.UTC().Add(2 * time.Minute)
 	}
 	prefix := recordings.TenantStorageKeyPrefix(input.TenantID) + input.RecordingID.String() + "/"
-	for _, object := range objectRows {
-		if !object.ObjectKey.Valid || object.ObjectKey.String == "" {
-			continue
-		}
-		key := object.ObjectKey.String
+	for key, shared := range keys {
 		// Presentation asset rows can point at a live Space object such as a whiteboard
 		// image. Delete those only when the render copied them into recording storage.
-		if object.Shared && !strings.HasPrefix(key, prefix) {
+		if shared && !strings.HasPrefix(key, prefix) {
 			continue
 		}
 		if err := queueRecordingDeleteObject(ctx, q, input, key, dueAt); err != nil {
@@ -227,53 +223,14 @@ func tombstoneRecordingDeleteRows(ctx context.Context, q *sqlc.Queries, input re
 	if err := q.DeleteRecordingPresentationReactionContent(ctx, sqlc.DeleteRecordingPresentationReactionContentParams(jobParams)); err != nil {
 		return fmt.Errorf("delete recording presentation reactions: %w", err)
 	}
+	if err := q.DeleteRecordingScreenAnnotationChanges(ctx, sqlc.DeleteRecordingScreenAnnotationChangesParams(jobParams)); err != nil {
+		return fmt.Errorf("delete recording screen annotation changes: %w", err)
+	}
+	if err := q.DeleteRecordingScreenAnnotationLayers(ctx, sqlc.DeleteRecordingScreenAnnotationLayersParams(jobParams)); err != nil {
+		return fmt.Errorf("delete recording screen annotation layers: %w", err)
+	}
+	if err := q.DeleteRecordingScreenAnnotationBudgets(ctx, uuid(input.RecordingID)); err != nil {
+		return fmt.Errorf("delete recording screen annotation budget: %w", err)
+	}
 	return nil
-}
-
-func (r RecordingRepository) deleteQueuedObjects(ctx context.Context, input recordings.DeleteInput, deleteObject recordings.DeleteObject) error {
-	owner := "recording-delete"
-	for {
-		now := time.Now().UTC()
-		token, err := leaseToken()
-		if err != nil {
-			return err
-		}
-		job, err := r.queries.ClaimRecordingTranscriptionCleanupJob(ctx, sqlc.ClaimRecordingTranscriptionCleanupJobParams{
-			TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), Now: pgtype.Timestamptz{Time: now, Valid: true},
-			LeaseOwner: pgtype.Text{String: owner, Valid: true}, LeaseTokenHash: leaseHash(token), LeaseExpiresAt: pgtype.Timestamptz{Time: now.Add(2 * time.Minute), Valid: true},
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("claim recording delete object: %w", err)
-		}
-		metrics, err := r.finishQueuedObject(ctx, job, token, owner, now, deleteObject)
-		if err != nil {
-			return err
-		}
-		for _, metric := range metrics {
-			metric.Record(ctx)
-		}
-	}
-}
-
-func (r RecordingRepository) finishQueuedObject(ctx context.Context, job sqlc.TranscriptionCleanupJob, token, owner string, now time.Time, deleteObject recordings.DeleteObject) ([]webhookCommitMetric, error) {
-	lease := sqlc.CompleteTranscriptionCleanupJobParams{ID: job.ID, Attempt: job.AttemptCount, LeaseOwner: pgtype.Text{String: owner, Valid: true}, LeaseTokenHash: leaseHash(token), Now: pgtype.Timestamptz{Time: now, Valid: true}}
-	deleteErr := deleteObject(ctx, job.ObjectKey)
-	if deleteErr == nil {
-		metrics, err := r.completeQueuedObject(ctx, lease)
-		if err != nil {
-			return nil, fmt.Errorf("complete recording delete object cleanup: %w", err)
-		}
-		return metrics, nil
-	}
-	_, retryErr := r.queries.RetryTranscriptionCleanupJob(ctx, sqlc.RetryTranscriptionCleanupJobParams{
-		ID: job.ID, Attempt: job.AttemptCount, LeaseOwner: lease.LeaseOwner, LeaseTokenHash: lease.LeaseTokenHash,
-		Now: lease.Now, DueAt: pgtype.Timestamptz{Time: now, Valid: true}, ErrorCode: pgtype.Text{String: "recording_delete_object_failed", Valid: true},
-	})
-	if retryErr != nil {
-		return nil, fmt.Errorf("retry recording delete object cleanup after %w: %v", deleteErr, retryErr)
-	}
-	return nil, fmt.Errorf("delete queued recording object %s: %w", job.ObjectKey, deleteErr)
 }

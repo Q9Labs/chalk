@@ -34,7 +34,7 @@ in `changed_fields` for that reason.
 Recording and Transcript lifecycle Events are subscribable. Recording completion
 is emitted with the verified Export MP4 commit; Transcript completion is emitted
 with the ready document commit. Capture readiness and terminal worker failures
-produce their corresponding lifecycle Events transactionally. Permanent deletion first commits the Recording and Transcript tombstones, then removes every recording-owned object. `recording.deleted` and each `transcript.deleted` are committed together only after that object cleanup is complete, so delivery of those Events means the stored bytes are gone. Their `occurred_at` is the cleanup completion time; `deleted_at` is the tombstone time. Delivery begins after that commit. Receivers must accept pre-deletion recording and transcript Events stored before `deleted_at` existed; producers still write it as explicit `null`.
+produce their corresponding lifecycle Events transactionally. Permanent deletion first commits the Recording tombstone, then removes every recording-owned object. `recording.deleted` is committed only after that object cleanup is complete, so delivery means the stored bytes are gone. Its `occurred_at` is the cleanup completion time. Receivers must accept pre-deletion recording Events stored before `deleted_at` existed; producers still write it as explicit `null`.
 
 ## Participant timing and computing attendance
 

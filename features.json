@@ -452,7 +452,7 @@
     },
     {
       "name": "dashboard",
-      "summary": "Provides Chalk\u2019s first-party control plane for managing Spaces, Episodes, and Tenant access.",
+      "summary": "Provides Chalk’s first-party control plane for managing Spaces, Episodes, and Tenant access.",
       "paths": [
         "apps/web/artifacts/dashboard-followups",
         "apps/web/functions/dashboard-api",

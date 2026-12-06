@@ -2,8 +2,13 @@ package postgres_test
 
 import (
 	"context"
+	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
+	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 )
 
 type recordingDeleteObjectFake struct {
@@ -49,4 +54,10 @@ func (f *recordingDeleteObjectFake) CreateDownloadURL(context.Context, objectsto
 }
 func (f *recordingDeleteObjectFake) CreateDeleteURL(context.Context, objectstorage.CreateDeleteURLInput) (objectstorage.SignedURL, error) {
 	return objectstorage.SignedURL{}, objectstorage.ErrStoreUnavailable
+}
+
+func runRecordingDeleteCleanup(t *testing.T, tx pgx.Tx, objects objectstorage.Service) (transcripts.LocalCleanupResult, error) {
+	t.Helper()
+	worker := transcripts.NewLocalCleanupWorker(postgres.NewTranscriptRepositoryWithPool(sqlc.New(tx), nestedTransactor{tx}), objects)
+	return worker.Run(t.Context())
 }

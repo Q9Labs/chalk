@@ -19,9 +19,3 @@ FinalizeEnd	apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_fin
 FinalizeEnd	apps/sync/lib/chalk_sync/stateholder/postgres/sql/external_operation_finalizer.ex	update sync_recordings set status = 'stopped', completed_at = now(), updated_at = now() where tenant_id = $1 and space_id = $2 and episode_id = $3 and status in ('starting', 'recording', 'stopping')
 CaptureReadyFact	apps/sync/lib/chalk_sync/stateholder/postgres/recording.ex	def capture_source_pending?(connection, episode, %{name: name, payload: payload})
 ApplyCaptureStopped	apps/sync/lib/chalk_sync/episodes/reducer/events.ex	defp valid_recording_transition(nil, %{"status" => "starting"}), do: :ok
-DeleteGuard	apps/api/internal/adapters/postgres/recording_delete.go	case "capture_complete", "committed", "terminal_failure":
-DeleteGuard	apps/api/db/queries/recordings.sql	and state in ('pending', 'leased', 'retryable_failure')
-DeleteGuard	apps/api/db/queries/recordings.sql	and state in ('pending', 'leased', 'retryable')
-DeleteTombstone	apps/api/db/queries/recordings.sql	set status = 'deleted', deleted_at = coalesce(deleted_at, now()), metadata = null
-DeleteCleanup	apps/api/internal/adapters/postgres/recording_delete.go	q.QueueRecordingDeleteCleanupJob(ctx, sqlc.QueueRecordingDeleteCleanupJobParams
-DeleteCleanup	apps/api/internal/adapters/postgres/recording_delete.go	job, err := r.queries.ClaimRecordingTranscriptionCleanupJob(ctx, sqlc.ClaimRecordingTranscriptionCleanupJobParams{
