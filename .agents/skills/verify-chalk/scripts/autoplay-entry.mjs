@@ -160,7 +160,7 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
   await step("criterion 3: a mid-call playback refusal shows one toast action that resumes sound without lobby or reload", async () => {
     const url = strict.page.url();
     await control(host, "Mute microphone");
-    await strict.page.waitForTimeout(500);
+    await strict.page.waitForFunction(() => [...(window.__agreementAudio ?? [])].every((element) => !element.srcObject), undefined, { timeout: 10_000 });
     await strict.page.evaluate(() => {
       window.__autoplayBlockOnce = true;
     });

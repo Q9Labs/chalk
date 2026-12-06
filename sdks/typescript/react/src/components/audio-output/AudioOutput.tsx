@@ -39,7 +39,7 @@ type SinkAwareAudioElement = HTMLAudioElement & {
   sinkId?: string;
 };
 
-const UNLOCK_EVENTS = ["touchend", "click", "keydown"] as const;
+const UNLOCK_EVENTS = ["touchend", "click", "keydown"];
 
 export function AudioOutput({ participants, volume = 1, audioOutputDeviceId, getParticipantVolume }: AudioOutputProps) {
   const client = useSpaceClient();
