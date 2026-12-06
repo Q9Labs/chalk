@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { Effect } from "effect";
-import { pastMutation } from "../../apps/web/server/past-session";
+import { pastMutation } from "../server/past-session";
 
 const out = process.env.CHALK_PLAYBACK_EVENT_OUT;
 if (!out) throw new Error("CHALK_PLAYBACK_EVENT_OUT is required");

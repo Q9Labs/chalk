@@ -32,7 +32,7 @@ export function playbackProductionRows() {
   const mint = join(dir, "mint.jsonl");
   const error = join(dir, "media-error.jsonl");
   run("go", ["test", "./internal/httpapi", "-run", "^TestPlaybackURLMintedEmitter$", "-count=1"], join(ROOT, "apps", "api"), { CHALK_PLAYBACK_MINT_OUT: mint });
-  run("pnpm", ["exec", "tsx", "scripts/recording-pipeline/emit-playback-event.ts"], ROOT, { CHALK_PLAYBACK_EVENT_OUT: error, CHALK_PLAYBACK_EVENT_AT: String(T0 + 720000) });
+  run("pnpm", ["exec", "tsx", "apps/web/test-support/emit-playback-event.ts"], ROOT, { CHALK_PLAYBACK_EVENT_OUT: error, CHALK_PLAYBACK_EVENT_AT: String(T0 + 720000) });
   return {
     api: lines(mint).map((row, index) => evidenceRow(row, index, Number(row.playback_signed_ms))),
     web: lines(error),
