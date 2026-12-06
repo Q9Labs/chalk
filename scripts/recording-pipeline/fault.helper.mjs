@@ -29,7 +29,9 @@ const U = () => process.env.CHALK_RECORDING_PSQL_USER ?? PGURL()?.username ?? "p
 const H = () => process.env.CHALK_RECORDING_PSQL_HOST ?? PGURL()?.hostname;
 const P = () => PGURL()?.port ?? "5432";
 const hostArgs = () => ["-h", /** @type {string} */ (H()), "-p", P(), "-U", U(), "-d", D()];
-const sql = (q) => (H() ? execFileSync("psql", [...hostArgs(), "-q", "-c", q], { stdio: "pipe" }) : execFileSync("docker", ["exec", C(), "psql", "-U", U(), "-d", D(), "-q", "-c", q], { stdio: "pipe" }));
+const direct = () => process.env.CHALK_RECORDING_PSQL_HOST === undefined && URL_ENV() !== undefined;
+const sql = (q) =>
+  direct() ? execFileSync("psql", [/** @type {string} */ (URL_ENV()), "-q", "-c", q], { stdio: "pipe" }) : H() ? execFileSync("psql", [...hostArgs(), "-q", "-c", q], { stdio: "pipe" }) : execFileSync("docker", ["exec", C(), "psql", "-U", U(), "-d", D(), "-q", "-c", q], { stdio: "pipe" });
 
 export const T = "11111111-1111-4111-8111-111111111111";
 export const S = "22222222-2222-4222-8222-222222222222";
@@ -43,7 +45,9 @@ const iso = (ms) => new Date(ms).toISOString();
 /** True when the isolated Postgres is reachable. */
 export function containerUp() {
   try {
-    if (H()) {
+    if (direct()) {
+      execFileSync("psql", [/** @type {string} */ (URL_ENV()), "-Atc", "select 1"], { stdio: "pipe" });
+    } else if (H()) {
       execFileSync("psql", [...hostArgs(), "-Atc", "select 1"], { stdio: "pipe" });
     } else {
       execFileSync("docker", ["exec", process.env.CHALK_RECORDING_PSQL_CONTAINER ?? "chalk-postgres-s10", "psql", "-U", "postgres", "-d", "chalk", "-Atc", "select 1"], { stdio: "pipe" });
