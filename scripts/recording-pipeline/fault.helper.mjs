@@ -20,12 +20,16 @@ import { observationsFromRows, rowSources } from "../diagnose-call/proof/rows.mj
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const C = () => process.env.CHALK_RECORDING_PSQL_CONTAINER ?? "chalk-postgres-s10";
-const D = () => process.env.CHALK_RECORDING_PSQL_DB ?? "chalk";
-const U = () => process.env.CHALK_RECORDING_PSQL_USER ?? "postgres";
-// CHALK_RECORDING_PSQL_HOST switches the whole harness from docker exec to a local psql — the
-// same isolated-Postgres contract for hosts where Postgres runs natively (a socket dir or host).
-const H = () => process.env.CHALK_RECORDING_PSQL_HOST;
-const sql = (q) => (H() ? execFileSync("psql", ["-h", H(), "-U", U(), "-d", D(), "-q", "-c", q], { stdio: "pipe" }) : execFileSync("docker", ["exec", C(), "psql", "-U", U(), "-d", D(), "-q", "-c", q], { stdio: "pipe" }));
+const URL_ENV = () => process.env.CHALK_RECORDING_PSQL_URL ?? process.env.CHALK_DATABASE_URL;
+const PGURL = () => (URL_ENV() ? new URL(/** @type {string} */ (URL_ENV())) : null);
+const D = () => process.env.CHALK_RECORDING_PSQL_DB ?? PGURL()?.pathname.slice(1) ?? "chalk";
+const U = () => process.env.CHALK_RECORDING_PSQL_USER ?? PGURL()?.username ?? "postgres";
+// CHALK_RECORDING_PSQL_HOST or CHALK_DATABASE_URL switches the harness from docker exec to local
+// psql — the same isolated-Postgres contract for hosts where Postgres runs natively.
+const H = () => process.env.CHALK_RECORDING_PSQL_HOST ?? PGURL()?.hostname;
+const P = () => PGURL()?.port ?? "5432";
+const hostArgs = () => ["-h", /** @type {string} */ (H()), "-p", P(), "-U", U(), "-d", D()];
+const sql = (q) => (H() ? execFileSync("psql", [...hostArgs(), "-q", "-c", q], { stdio: "pipe" }) : execFileSync("docker", ["exec", C(), "psql", "-U", U(), "-d", D(), "-q", "-c", q], { stdio: "pipe" }));
 
 export const T = "11111111-1111-4111-8111-111111111111";
 export const S = "22222222-2222-4222-8222-222222222222";
@@ -39,8 +43,8 @@ const iso = (ms) => new Date(ms).toISOString();
 /** True when the isolated Postgres is reachable. */
 export function containerUp() {
   try {
-    if (process.env.CHALK_RECORDING_PSQL_HOST) {
-      execFileSync("psql", ["-h", process.env.CHALK_RECORDING_PSQL_HOST, "-U", U(), "-d", D(), "-Atc", "select 1"], { stdio: "pipe" });
+    if (H()) {
+      execFileSync("psql", [...hostArgs(), "-Atc", "select 1"], { stdio: "pipe" });
     } else {
       execFileSync("docker", ["exec", process.env.CHALK_RECORDING_PSQL_CONTAINER ?? "chalk-postgres-s10", "psql", "-U", "postgres", "-d", "chalk", "-Atc", "select 1"], { stdio: "pipe" });
     }
