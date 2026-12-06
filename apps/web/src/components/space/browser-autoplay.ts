@@ -9,7 +9,14 @@ export async function browserAllowsAutomaticEntry(): Promise<boolean> {
   if (!globalThis.document) return true;
   const audio = globalThis.document.createElement("audio");
   audio.src = probeSource;
-  const playback = audio.play().then(
+  let attempt: unknown;
+  try {
+    attempt = audio.play();
+  } catch (cause) {
+    return !autoplayRefusal(cause);
+  }
+  if (!isPlaybackPromise(attempt)) return true;
+  const playback = attempt.then(
     () => true,
     (cause: unknown) => !autoplayRefusal(cause),
   );
@@ -20,6 +27,10 @@ export async function browserAllowsAutomaticEntry(): Promise<boolean> {
     audio.pause();
     audio.removeAttribute("src");
   }
+}
+
+function isPlaybackPromise(result: unknown): result is Promise<void> {
+  return typeof result === "object" && result !== null && "then" in result && typeof result.then === "function";
 }
 
 function autoplayPolicy(): string | undefined {
