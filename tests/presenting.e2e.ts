@@ -25,6 +25,29 @@ startxref
 156
 %%EOF`;
 
+/** A blank PDF with the given number of Letter pages, with a correct cross-reference table. */
+function blankPdf(pages: number): Buffer {
+  const kids = Array.from({ length: pages }, (_, index) => `${index + 3} 0 R`).join(" ");
+  const objects = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Kids[${kids}]/Count ${pages}>>`, ...Array.from({ length: pages }, () => "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>")];
+  let body = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = body.length;
+    body += `${index + 1} 0 obj${object}endobj\n`;
+    return offset;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
+  body += `trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(body);
+}
+
+async function join(page: Page, url: string, name: string): Promise<void> {
+  await page.goto(url);
+  await page.getByLabel("Your name", { exact: true }).fill(name);
+  await page.getByRole("button", { name: "Join call", exact: true }).click();
+  await page.getByRole("button", { name: `Video tile for ${name}`, exact: true }).waitFor();
+}
+
 async function joinTwo(contexts: BrowserContext[]): Promise<[Page, Page]> {
   const [a, b] = await Promise.all(contexts.map((context) => context.newPage()));
   await a.goto(new URL("/space/", process.env.CHALK_PROOF_WEB_URL ?? `http://localhost:${ports.web}`).href);
@@ -108,5 +131,85 @@ test("Present a file is hidden from the Share menu when Sync does not offer Pres
   } finally {
     await browser?.close();
     await presentingEnabled(true);
+  }
+});
+
+/** Painted pixels on the ink canvas over the Document page this person sees. */
+async function inkPixels(page: Page): Promise<number> {
+  return page.locator('[data-part="document-annotation-ink"] canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext("2d");
+    if (!context || !canvas.width || !canvas.height) return 0;
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let painted = 0;
+    for (let alpha = 3; alpha < pixels.length; alpha += 4) if (pixels[alpha] > 0) painted += 1;
+    return painted;
+  });
+}
+
+/** Drags across the page itself; the ink box is the image box, and the fitted page sits centred in it. */
+async function stroke(page: Page, from: readonly [number, number], to: readonly [number, number]): Promise<void> {
+  const box = await page.locator('[data-part="document-annotation-ink"]').boundingBox();
+  const natural = await page.locator("[data-document-viewer] img").evaluate((image: HTMLImageElement) => ({ width: image.naturalWidth, height: image.naturalHeight }));
+  if (!box || !natural.width) throw new Error("The Document page has no ink box.");
+  const scale = Math.min(box.width / natural.width, box.height / natural.height);
+  const width = natural.width * scale;
+  const height = natural.height * scale;
+  const left = box.x + (box.width - width) / 2;
+  const top = box.y + (box.height - height) / 2;
+  const at = ([x, y]: readonly [number, number]) => [left + width * x, top + height * y] as const;
+  await page.mouse.move(...at(from));
+  await page.mouse.down();
+  for (let step = 1; step <= 8; step += 1) await page.mouse.move(...at([from[0] + ((to[0] - from[0]) * step) / 8, from[1] + ((to[1] - from[1]) * step) / 8]));
+  await page.mouse.up();
+}
+
+const drawButton = (page: Page) => page.locator("[data-document-viewer]").getByRole("button", { name: "Draw", exact: true });
+
+const shots = new URL("../.private/web-proof/e2e/document-annotation/", import.meta.url);
+
+test("marks drawn on a presented Document stay on their page for everyone, including a late joiner", async () => {
+  const browser = await chromium.launch();
+  const contexts = await Promise.all([browser.newContext(), browser.newContext(), browser.newContext()]);
+  for (const context of contexts) await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
+  try {
+    const [nora, malik] = await joinTwo(contexts.slice(0, 2));
+    await nora.getByRole("button", { name: "Share options", exact: true }).click();
+    const [fileChooser] = await Promise.all([nora.waitForEvent("filechooser"), nora.getByRole("menuitem", { name: /^A file/ }).click()]);
+    await fileChooser.setFiles({ name: "two-pages.pdf", mimeType: "application/pdf", buffer: blankPdf(2) });
+    for (const page of [nora, malik]) await page.getByRole("img", { name: "two-pages.pdf, page 1" }).waitFor({ timeout: 60_000 });
+
+    // The presenter draws on page 1 in their own colour.
+    await drawButton(nora).click();
+    await nora.getByRole("toolbar", { name: "Drawing tools" }).waitFor();
+    await stroke(nora, [0.2, 0.2], [0.8, 0.3]);
+    await nora.getByRole("button", { name: "Done", exact: true }).click();
+    for (const page of [nora, malik]) await expect.poll(() => inkPixels(page), { timeout: 10_000 }).toBeGreaterThan(0);
+    const noraInk = await inkPixels(nora);
+
+    // Page 2 has its own empty layer, and turning back finds page 1's marks.
+    await nora.getByRole("button", { name: "Next page", exact: true }).click();
+    for (const page of [nora, malik]) await page.getByRole("img", { name: "two-pages.pdf, page 2" }).waitFor();
+    for (const page of [nora, malik]) await expect.poll(() => inkPixels(page), { timeout: 10_000 }).toBe(0);
+    await nora.getByRole("button", { name: "Previous page", exact: true }).click();
+    for (const page of [nora, malik]) await expect.poll(() => inkPixels(page), { timeout: 10_000 }).toBeGreaterThan(0);
+
+    // A viewer draws too, and their Clear removes only their own marks.
+    await drawButton(malik).click();
+    await stroke(malik, [0.2, 0.7], [0.8, 0.8]);
+    await expect.poll(() => inkPixels(nora), { timeout: 10_000 }).toBeGreaterThan(noraInk);
+    await nora.screenshot({ path: new URL("presenter-both-marks.png", shots).pathname });
+    await malik.screenshot({ path: new URL("viewer-both-marks.png", shots).pathname });
+    await malik.getByRole("toolbar", { name: "Drawing tools" }).getByRole("button", { name: "More", exact: true }).click();
+    await malik.getByRole("menuitem", { name: "Clear my marks" }).click();
+    await expect.poll(() => inkPixels(nora), { timeout: 10_000 }).toBe(noraInk);
+
+    // Someone who joins now sees the presenter's marks on page 1.
+    const late = await contexts[2].newPage();
+    await join(late, nora.url(), "Ava");
+    await late.getByRole("img", { name: "two-pages.pdf, page 1" }).waitFor({ timeout: 30_000 });
+    await expect.poll(() => inkPixels(late), { timeout: 15_000 }).toBeGreaterThan(0);
+    await late.screenshot({ path: new URL("late-joiner.png", shots).pathname });
+  } finally {
+    await browser.close();
   }
 });

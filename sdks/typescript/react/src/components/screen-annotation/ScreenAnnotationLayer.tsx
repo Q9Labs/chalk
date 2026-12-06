@@ -1,10 +1,10 @@
 import { AnnotationTextForm } from "./AnnotationTextForm";
 import { type BakedExportProof, canvasAnnotationTextMeasure, framePoint, INK_PROOF_TIMEOUT_MS, hitTestAnnotation, type AnnotationFit } from "@q9labsai/chalk-screen-annotation";
-import type { ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationPresence, ScreenAnnotationState } from "@q9labsai/chalk-client";
-import { useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import type { AnnotationLayerState, ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationPresence, ScreenAnnotationState } from "@q9labsai/chalk-client";
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { annotationCanvasGeometry, useAnnotationFramePaint, type Preview } from "./use-annotation-frame-paint";
 import { addGesturePoint, clampPoint, gestureDraft, localPoint, sameRect, type Gesture } from "./gesture";
-import { canDraw, matchesTarget, targetOf, type AnnotationAuthor, type AnnotationBrush } from "./model";
+import { canDraw, isBaked, matchesTarget, targetOf, type AnnotationAuthor, type AnnotationBrush, type AnnotationMedia } from "./model";
 
 export interface ScreenAnnotationLayerProps {
   readonly client: ScreenAnnotationClient;
@@ -28,11 +28,19 @@ export interface ScreenAnnotationLayerProps {
 type TextAnchor = { readonly fence: number; readonly at: ScreenAnnotationCursor["point"]; readonly style: Omit<ScreenAnnotationDraft, "shape"> };
 
 /** The canvas and video must occupy the same positioned box and use the same fit and transforms. */
-export function ScreenAnnotationLayer(props: ScreenAnnotationLayerProps): React.JSX.Element {
-  return <LayerCanvas key={`${props.state.layer.layer_id}:${props.state.layer.publication_id}:${props.track.id}`} {...props} />;
+export function ScreenAnnotationLayer({ track, videoRef, ...props }: ScreenAnnotationLayerProps): React.JSX.Element {
+  const media = useMemo((): AnnotationMedia => ({ kind: "video", track, videoRef }), [track, videoRef]);
+  return <AnnotationInk key={`${props.state.layer.layer_id}:${props.state.layer.publication_id}:${track.id}`} {...props} media={media} />;
 }
 
-function LayerCanvas({ client, state, presence, fontUrl, track, videoRef, fit, input, exportProof, bakedFrame, viewerId }: ScreenAnnotationLayerProps): React.JSX.Element {
+export type AnnotationInkProps = Omit<ScreenAnnotationLayerProps, "client" | "state" | "track" | "videoRef"> & {
+  readonly client: ScreenAnnotationClient<AnnotationLayerState>;
+  readonly state: AnnotationLayerState;
+  readonly media: AnnotationMedia;
+};
+
+/** The ink canvas over any media. Key it by layer, so a new layer starts with no gesture or preview. */
+export function AnnotationInk({ client, state, presence, fontUrl, media, fit, input, exportProof, bakedFrame, viewerId }: AnnotationInkProps): React.JSX.Element {
   const gesture = useRef<Gesture | null>(null);
   const cursor = useRef<ScreenAnnotationCursor | null>(null);
   const localPresenceAt = useRef(0);
@@ -43,9 +51,9 @@ function LayerCanvas({ client, state, presence, fontUrl, track, videoRef, fit, i
   const actor = input?.actor;
   const drawing = Boolean(input && actor && canDraw(state, actor.participant_id));
   const target = targetOf(state);
-  const baked = state.layer.burned_in === true;
+  const baked = isBaked(state);
 
-  const { canvasRef, refresh, videoSurface, exportSamples } = useAnnotationFramePaint({ client, state, presence, fontUrl, track, videoRef, fit, actor, viewerId, drawing, baked, exportProof, bakedFrame, gesture, cursor, localPresenceAt, optimistic });
+  const { canvasRef, refresh, videoSurface, exportSamples } = useAnnotationFramePaint({ client, state, presence, fontUrl, media, fit, actor, viewerId, drawing, baked, exportProof, bakedFrame, gesture, cursor, localPresenceAt, optimistic });
 
   const { layerId, fence } = target;
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Cancel latest-value presence and input on disable or when the gesture's authority is retired.
@@ -130,7 +138,7 @@ function LayerCanvas({ client, state, presence, fontUrl, track, videoRef, fit, i
   };
   const pointFrom = (event: PointerEvent<HTMLCanvasElement>, clamp = false) => {
     const bounds = event.currentTarget.getBoundingClientRect();
-    const mapped = annotationCanvasGeometry(event.currentTarget, videoRef.current, track, fit);
+    const mapped = annotationCanvasGeometry(event.currentTarget, media, fit);
     if (!mapped || !bounds.width || !bounds.height) return null;
     const point = localPoint(bounds, mapped.clip, event);
     const normalized = framePoint(mapped.rect, clamp ? clampPoint(mapped.rect, clampPoint(mapped.clip, point)) : point);

@@ -1,6 +1,6 @@
-import type { ScreenAnnotationPresence, ScreenAnnotationState } from "./index";
+import type { AnnotationLayerState, ScreenAnnotationPresence } from "./index";
 
-export function expireAnnotationState(state: ScreenAnnotationState, now: number) {
+export function expireAnnotationState<State extends AnnotationLayerState>(state: State, now: number): { readonly freshState: State; readonly nextExpiry: number } {
   let nextExpiry = Infinity;
   const fresh = (value: { readonly expires_at_ms: number | null }): boolean => {
     const expiry = value.expires_at_ms;

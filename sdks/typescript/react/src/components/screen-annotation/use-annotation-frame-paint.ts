@@ -1,4 +1,4 @@
-import type { ScreenAnnotationClient, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationPresence, ScreenAnnotationState } from "@q9labsai/chalk-client";
+import type { AnnotationLayerState, ScreenAnnotationClient, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationPresence } from "@q9labsai/chalk-client";
 import {
   frameContainsStroke,
   frameProvesStroke,
@@ -20,7 +20,7 @@ import { CHALK_THEME_TOKENS } from "../../theme";
 import { createBakedVideoSurface } from "./baked-video";
 import { loadAnnotationFont } from "./font";
 import { gestureDraft, type Gesture } from "./gesture";
-import { decodedSize, videoMatchesTrack, visibleMarks, type AnnotationAuthor } from "./model";
+import { decodedSize, mediaFrame, videoMatchesTrack, visibleMarks, type AnnotationAuthor, type AnnotationMedia } from "./model";
 
 export type Preview = {
   readonly draft: ScreenAnnotationDraft;
@@ -33,12 +33,12 @@ export type Preview = {
 };
 type ExportSample = { readonly proof: BakedStrokeProof; readonly revision?: number; readonly expiresAt: number };
 
-function hasTimeVaryingInk(marks: ScreenAnnotationState["marks"], remote: readonly ScreenAnnotationPresence[], nowMs: number): boolean {
+function hasTimeVaryingInk(marks: AnnotationLayerState["marks"], remote: readonly ScreenAnnotationPresence[], nowMs: number): boolean {
   return marks.some((mark) => mark.expires_at_ms !== null && mark.expires_at_ms > nowMs) || remote.some((peer) => peer.expires_at_ms > nowMs);
 }
 
-export function annotationCanvasGeometry(canvas: HTMLCanvasElement, video: HTMLVideoElement | null, track: MediaStreamTrack, fit: AnnotationFit) {
-  const frame = video && videoMatchesTrack(video, track) ? decodedSize(video) : null;
+export function annotationCanvasGeometry(canvas: HTMLCanvasElement, media: AnnotationMedia, fit: AnnotationFit) {
+  const frame = mediaFrame(media);
   if (!frame || !canvas.clientWidth || !canvas.clientHeight) return null;
   const clip: AnnotationRect = { x: 0, y: 0, width: canvas.clientWidth, height: canvas.clientHeight };
   const rect = contentRect(frame, clip, fit);
@@ -56,12 +56,11 @@ function resetCanvas(context: CanvasRenderingContext2D, clip: AnnotationRect, sc
 }
 
 type FramePaintOptions = {
-  readonly client: ScreenAnnotationClient;
-  readonly state: ScreenAnnotationState;
+  readonly client: ScreenAnnotationClient<AnnotationLayerState>;
+  readonly state: AnnotationLayerState;
   readonly presence: readonly ScreenAnnotationPresence[];
   readonly fontUrl?: string;
-  readonly track: MediaStreamTrack;
-  readonly videoRef: RefObject<HTMLVideoElement | null>;
+  readonly media: AnnotationMedia;
   readonly fit: AnnotationFit;
   readonly actor?: AnnotationAuthor;
   readonly viewerId?: string;
@@ -75,7 +74,7 @@ type FramePaintOptions = {
   readonly optimistic: RefObject<Map<string, Preview>>;
 };
 
-export function useAnnotationFramePaint({ client, state, presence, fontUrl, track, videoRef, fit, actor, viewerId, drawing, baked, exportProof, bakedFrame, gesture, cursor, localPresenceAt, optimistic }: FramePaintOptions) {
+export function useAnnotationFramePaint({ client, state, presence, fontUrl, media, fit, actor, viewerId, drawing, baked, exportProof, bakedFrame, gesture, cursor, localPresenceAt, optimistic }: FramePaintOptions) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const exportSamples = useRef(new Map<string, ExportSample>());
   const videoSurface = useRef<ReturnType<typeof createBakedVideoSurface>>(null);
@@ -86,8 +85,10 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, trac
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [dom] Keep frame capture attached across Sync and pointer updates.
   useEffect(() => {
     const canvas = canvasRef.current;
-    const video = videoRef.current;
-    if (!baked || !canvas || !video || typeof video.requestVideoFrameCallback !== "function") return;
+    if (!baked || media.kind !== "video") return;
+    const { track } = media;
+    const video = media.videoRef.current;
+    if (!canvas || !video || typeof video.requestVideoFrameCallback !== "function") return;
     const surface = createBakedVideoSurface(canvas.ownerDocument);
     if (!surface) return;
     videoSurface.current = surface;
@@ -105,7 +106,7 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, trac
       videoSurface.current = null;
       if (bakedFrame) bakedFrame.current = null;
     };
-  }, [baked, bakedFrame, track, videoRef]);
+  }, [baked, bakedFrame, media]);
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Release export proofs when Sync removes their marks.
   useEffect(() => {
@@ -115,7 +116,7 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, trac
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [dom] Paint the canvas on committed state, geometry, animation and pointer changes; release observers and frames on teardown.
   useEffect(() => {
     const canvas = canvasRef.current;
-    const video = videoRef.current;
+    const video = media.kind === "video" ? media.videoRef.current : null;
     const window = canvas?.ownerDocument.defaultView;
     const context = canvas?.getContext("2d");
     if (!canvas || !window || !context) return;
@@ -123,7 +124,7 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, trac
     const paint = () => {
       window.cancelAnimationFrame(raf);
       raf = 0;
-      const mapped = annotationCanvasGeometry(canvas, video, track, fit);
+      const mapped = annotationCanvasGeometry(canvas, media, fit);
       if (!mapped) {
         context.clearRect(0, 0, canvas.width, canvas.height);
         return;
@@ -141,8 +142,8 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, trac
       const remote = baked ? peers.map((peer) => ({ ...peer, draft: null })) : peers;
       const draft = gesture.current ? gestureDraft(gesture.current) : null;
       if (actor && drawing && (cursor.current || draft)) pending.push(localSample(actor, draft, baked ? null : cursor.current));
-      const localTouch = state.layer.burned_in && actor && drawing && nowMs - localPresenceAt.current < LASER_TRAIL_MS ? cursor.current?.point : undefined;
-      paintAnnotation(context, { rect, clip, sharerId: state.layer.sharer_id, paused: state.paused, marks: state.layer.burned_in ? [] : state.marks, presence: tracker.current.update([...remote, ...pending], nowMs), localTouch, nameMarksExcept: viewerId ?? actor?.participant_id, nowMs });
+      const localTouch = baked && actor && drawing && nowMs - localPresenceAt.current < LASER_TRAIL_MS ? cursor.current?.point : undefined;
+      paintAnnotation(context, { rect, clip, sharerId: state.layer.sharer_id, paused: state.paused, marks: baked ? [] : state.marks, presence: tracker.current.update([...remote, ...pending], nowMs), localTouch, nameMarksExcept: viewerId ?? actor?.participant_id, nowMs });
       if (animateAgain(remote, nowMs, localTouch !== undefined)) schedule();
     };
     function animateAgain(remote: readonly ScreenAnnotationPresence[], nowMs: number, touch: boolean) {
@@ -228,7 +229,7 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, trac
       refresh.current = () => undefined;
       paintCurrent.current = () => undefined;
     };
-  }, [client, state, presence, fontUrl, track, videoRef, fit, actor, viewerId, drawing, baked, exportProof, gesture, cursor, localPresenceAt, optimistic]);
+  }, [client, state, presence, fontUrl, media, fit, actor, viewerId, drawing, baked, exportProof, gesture, cursor, localPresenceAt, optimistic]);
 
   return { canvasRef, refresh, videoSurface, exportSamples };
 }

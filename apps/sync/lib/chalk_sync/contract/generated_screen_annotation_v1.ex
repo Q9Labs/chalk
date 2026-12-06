@@ -39,6 +39,12 @@ defmodule ChalkSync.Contract.GeneratedScreenAnnotationV1 do
       "operationFutureSkewMs" => 30_000,
       "operationReceiptsPerLayer" => 16_384,
       "moderationReceiptReserve" => 256
+    },
+    "documentNegotiation" => %{
+      "query" => "document_annotation",
+      "version" => 1,
+      "welcome" => "document_annotation",
+      "requires" => ["screen_annotation", "presenting"]
     }
   }
   @definitions %{
@@ -611,6 +617,195 @@ defmodule ChalkSync.Contract.GeneratedScreenAnnotationV1 do
         %{"$ref" => "#/$defs/ServerClosed"},
         %{"$ref" => "#/$defs/ServerReceipt"},
         %{"$ref" => "#/$defs/ServerPresence"}
+      ]
+    },
+    "DocumentTarget" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["document_id", "page"],
+      "properties" => %{
+        "document_id" => %{"type" => "string", "format" => "uuid"},
+        "page" => %{"type" => "integer", "minimum" => 1, "maximum" => 10_000}
+      }
+    },
+    "DocumentLayer" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["layer_id", "document_id", "page", "sharer_id", "frame"],
+      "properties" => %{
+        "layer_id" => %{"type" => "string", "format" => "uuid"},
+        "document_id" => %{"type" => "string", "format" => "uuid"},
+        "page" => %{"type" => "integer", "minimum" => 1, "maximum" => 10_000},
+        "sharer_id" => %{"type" => "string", "format" => "uuid"},
+        "frame" => %{"$ref" => "#/$defs/FrameSize"}
+      }
+    },
+    "DocumentState" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["layer", "revision", "fence", "paused", "access", "marks"],
+      "properties" => %{
+        "layer" => %{"$ref" => "#/$defs/DocumentLayer"},
+        "revision" => %{"type" => "integer", "minimum" => 1, "maximum" => 9_007_199_254_740_991},
+        "fence" => %{"type" => "integer", "minimum" => 1, "maximum" => 9_007_199_254_740_991},
+        "paused" => %{"type" => "boolean"},
+        "access" => %{"$ref" => "#/$defs/Access"},
+        "marks" => %{
+          "type" => "array",
+          "items" => %{"$ref" => "#/$defs/Mark"},
+          "minItems" => 0,
+          "maxItems" => 512
+        }
+      }
+    },
+    "DocumentClientWatch" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["type", "target"],
+      "properties" => %{
+        "type" => %{"enum" => ["document_annotation_watch"]},
+        "target" => %{"oneOf" => [%{"$ref" => "#/$defs/DocumentTarget"}, %{"type" => "null"}]}
+      }
+    },
+    "DocumentClientCommand" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["type", "operation_id", "target", "layer_id", "fence", "command"],
+      "properties" => %{
+        "type" => %{"enum" => ["document_annotation_command"]},
+        "operation_id" => %{"type" => "string", "format" => "uuid"},
+        "target" => %{"$ref" => "#/$defs/DocumentTarget"},
+        "layer_id" => %{"type" => "string", "format" => "uuid"},
+        "fence" => %{"type" => "integer", "minimum" => 1, "maximum" => 9_007_199_254_740_991},
+        "command" => %{"$ref" => "#/$defs/Command"}
+      }
+    },
+    "DocumentClientPresence" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["type", "layer_id", "fence", "cursor", "draft"],
+      "properties" => %{
+        "type" => %{"enum" => ["document_annotation_presence"]},
+        "layer_id" => %{"type" => "string", "format" => "uuid"},
+        "fence" => %{"type" => "integer", "minimum" => 1, "maximum" => 9_007_199_254_740_991},
+        "cursor" => %{"oneOf" => [%{"$ref" => "#/$defs/Cursor"}, %{"type" => "null"}]},
+        "draft" => %{"oneOf" => [%{"$ref" => "#/$defs/Draft"}, %{"type" => "null"}]}
+      }
+    },
+    "DocumentServerState" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["type", "server_at_ms", "target", "state"],
+      "properties" => %{
+        "type" => %{"enum" => ["document_annotation_state"]},
+        "server_at_ms" => %{
+          "type" => "integer",
+          "minimum" => 1,
+          "maximum" => 9_007_199_254_740_991
+        },
+        "enabled" => %{"enum" => [false]},
+        "target" => %{"oneOf" => [%{"$ref" => "#/$defs/DocumentTarget"}, %{"type" => "null"}]},
+        "state" => %{"oneOf" => [%{"$ref" => "#/$defs/DocumentState"}, %{"type" => "null"}]}
+      }
+    },
+    "DocumentServerChange" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["type", "layer_id", "revision", "fence", "server_at_ms", "change"],
+      "properties" => %{
+        "type" => %{"enum" => ["document_annotation_changed"]},
+        "layer_id" => %{"type" => "string", "format" => "uuid"},
+        "revision" => %{"type" => "integer", "minimum" => 2, "maximum" => 9_007_199_254_740_991},
+        "fence" => %{"type" => "integer", "minimum" => 1, "maximum" => 9_007_199_254_740_991},
+        "server_at_ms" => %{
+          "type" => "integer",
+          "minimum" => 1,
+          "maximum" => 9_007_199_254_740_991
+        },
+        "change" => %{"$ref" => "#/$defs/Change"}
+      }
+    },
+    "DocumentServerReceipt" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => ["type", "operation_id", "result"],
+      "properties" => %{
+        "type" => %{"enum" => ["document_annotation_receipt"]},
+        "operation_id" => %{"type" => "string", "format" => "uuid"},
+        "result" => %{
+          "oneOf" => [
+            %{
+              "type" => "object",
+              "additionalProperties" => false,
+              "required" => ["kind", "layer_id", "revision"],
+              "properties" => %{
+                "kind" => %{"enum" => ["accepted"]},
+                "layer_id" => %{"type" => "string", "format" => "uuid"},
+                "revision" => %{
+                  "type" => "integer",
+                  "minimum" => 1,
+                  "maximum" => 9_007_199_254_740_991
+                }
+              }
+            },
+            %{
+              "type" => "object",
+              "additionalProperties" => false,
+              "required" => ["kind", "reason"],
+              "properties" => %{
+                "kind" => %{"enum" => ["rejected"]},
+                "reason" => %{"$ref" => "#/$defs/Rejection"}
+              }
+            }
+          ]
+        }
+      }
+    },
+    "DocumentServerPresence" => %{
+      "type" => "object",
+      "additionalProperties" => false,
+      "required" => [
+        "type",
+        "layer_id",
+        "fence",
+        "author",
+        "server_at_ms",
+        "expires_at_ms",
+        "cursor",
+        "draft"
+      ],
+      "properties" => %{
+        "type" => %{"enum" => ["document_annotation_presence"]},
+        "layer_id" => %{"type" => "string", "format" => "uuid"},
+        "fence" => %{"type" => "integer", "minimum" => 1, "maximum" => 9_007_199_254_740_991},
+        "author" => %{"$ref" => "#/$defs/Contributor"},
+        "server_at_ms" => %{
+          "type" => "integer",
+          "minimum" => 1,
+          "maximum" => 9_007_199_254_740_991
+        },
+        "expires_at_ms" => %{
+          "type" => "integer",
+          "minimum" => 1,
+          "maximum" => 9_007_199_254_740_991
+        },
+        "cursor" => %{"oneOf" => [%{"$ref" => "#/$defs/Cursor"}, %{"type" => "null"}]},
+        "draft" => %{"oneOf" => [%{"$ref" => "#/$defs/Draft"}, %{"type" => "null"}]}
+      }
+    },
+    "DocumentClientFrame" => %{
+      "oneOf" => [
+        %{"$ref" => "#/$defs/DocumentClientWatch"},
+        %{"$ref" => "#/$defs/DocumentClientCommand"},
+        %{"$ref" => "#/$defs/DocumentClientPresence"}
+      ]
+    },
+    "DocumentServerFrame" => %{
+      "oneOf" => [
+        %{"$ref" => "#/$defs/DocumentServerState"},
+        %{"$ref" => "#/$defs/DocumentServerChange"},
+        %{"$ref" => "#/$defs/DocumentServerReceipt"},
+        %{"$ref" => "#/$defs/DocumentServerPresence"}
       ]
     }
   }

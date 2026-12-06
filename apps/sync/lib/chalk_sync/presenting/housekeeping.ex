@@ -1,5 +1,5 @@
 defmodule ChalkSync.Presenting.Housekeeping do
-  @moduledoc "Bounded cleanup for expired Stage Document operation receipts."
+  @moduledoc "Bounded cleanup for expired Stage Document and Document annotation operation receipts."
 
   use GenServer
 
@@ -25,22 +25,22 @@ defmodule ChalkSync.Presenting.Housekeeping do
   end
 
   def sweep(connection) do
-    case Postgrex.query(connection, expired_receipts(), [@receipt_batch],
-           log: nil,
-           timeout: 1_000
-         ) do
-      {:ok, _} -> :ok
-      failure -> failure
+    with {:ok, _} <- run(connection, expired_receipts("sync_presenting_receipts")),
+         {:ok, _} <- run(connection, expired_receipts("sync_document_annotation_receipts")) do
+      :ok
     end
   end
 
-  defp expired_receipts do
+  defp run(connection, sql),
+    do: Postgrex.query(connection, sql, [@receipt_batch], log: nil, timeout: 1_000)
+
+  defp expired_receipts(table) do
     """
     with expired as (
-      select ctid from sync_presenting_receipts where expires_at_ms <= #{@now}
+      select ctid from #{table} where expires_at_ms <= #{@now}
       order by expires_at_ms limit $1 for update skip locked
     )
-    delete from sync_presenting_receipts receipt using expired where receipt.ctid = expired.ctid
+    delete from #{table} receipt using expired where receipt.ctid = expired.ctid
     """
   end
 end

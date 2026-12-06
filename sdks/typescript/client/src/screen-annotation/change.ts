@@ -1,8 +1,9 @@
 import type { components } from "../generated/screen-annotation-v1";
+import type { AnnotationLayerState } from "./index";
 
 type Wire = components["schemas"];
 
-export function applyChange(state: Wire["State"], frame: Wire["ServerChange"]): Wire["State"] {
+export function applyChange<State extends AnnotationLayerState>(state: State, frame: Wire["ServerChange"]): State {
   const { change, fence, revision } = frame;
   const next = { ...state, fence, revision };
   switch (change.kind) {
@@ -17,11 +18,11 @@ export function applyChange(state: Wire["State"], frame: Wire["ServerChange"]): 
   }
 }
 
-function isCommittedPreview(state: Wire["State"], draftId: string | undefined): boolean {
+function isCommittedPreview(state: AnnotationLayerState, draftId: string | undefined): boolean {
   return draftId !== undefined && state.marks.some((mark) => mark.draft.mark_id === draftId);
 }
 
-export function isObsoletePresence(state: Wire["State"], frame: Wire["ServerPresence"], previous: Wire["ServerPresence"] | undefined): boolean {
+export function isObsoletePresence(state: AnnotationLayerState, frame: Wire["ServerPresence"], previous: Wire["ServerPresence"] | undefined): boolean {
   return Boolean(previous && previous.server_at_ms > frame.server_at_ms) || isCommittedPreview(state, frame.draft?.mark_id);
 }
 

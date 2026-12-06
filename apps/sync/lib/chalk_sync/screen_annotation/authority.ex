@@ -36,15 +36,7 @@ defmodule ChalkSync.ScreenAnnotation.Authority do
       now
     ] = row
 
-    actor = %{
-      id: identity.participant_id,
-      generation: identity.participant_generation,
-      author: Layer.contributor(identity.participant_id, name),
-      manager: "manageWhiteboard" in capabilities,
-      can_draw: draw?,
-      draw_policy: policy,
-      explicit_grant: explicit
-    }
+    actor = actor(identity, [name, capabilities, draw?, policy, explicit])
 
     share =
       if is_binary(publication) and is_binary(owner) and
@@ -75,6 +67,19 @@ defmodule ChalkSync.ScreenAnnotation.Authority do
       end
 
     {:ok, actor, share, layer, now}
+  end
+
+  @doc "The drawing actor from the leading columns of a drawing-authority read."
+  def actor(identity, [name, capabilities, draw?, policy, explicit]) do
+    %{
+      id: identity.participant_id,
+      generation: identity.participant_generation,
+      author: Layer.contributor(identity.participant_id, name),
+      manager: "manageWhiteboard" in capabilities,
+      can_draw: draw?,
+      draw_policy: policy,
+      explicit_grant: explicit
+    }
   end
 
   # The provider's v1 publication reference is the generation witness. A legacy

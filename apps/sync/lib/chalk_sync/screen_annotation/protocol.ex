@@ -8,24 +8,29 @@ defmodule ChalkSync.ScreenAnnotation.Protocol do
   @definitions Schema.definitions()
   @limits Schema.limits()
   @types %{
-    "annotation_state_request" => "ClientRequest",
-    "annotation_command" => "ClientCommand",
-    "annotation_presence" => "ClientPresence"
+    "annotation_state_request" => {:screen_annotation, "ClientRequest"},
+    "annotation_command" => {:screen_annotation, "ClientCommand"},
+    "annotation_presence" => {:screen_annotation, "ClientPresence"},
+    "document_annotation_watch" => {:document_annotation, "DocumentClientWatch"},
+    "document_annotation_command" => {:document_annotation, "DocumentClientCommand"},
+    "document_annotation_presence" => {:document_annotation, "DocumentClientPresence"}
   }
+  @presence_types ["annotation_presence", "document_annotation_presence"]
   @operation_id ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/
   @context ["journey_id", "traceparent", "tracestate"]
 
   def decode(%{"type" => type} = frame, bytes) when is_map_key(@types, type) do
     limit =
-      if type == "annotation_presence",
+      if type in @presence_types,
         do: @limits["presenceBytes"],
         else: @limits["commandBytes"]
 
     payload = Map.drop(frame, @context)
+    {surface, definition} = Map.fetch!(@types, type)
 
     if bytes <= limit and GeneratedV1.valid_correlation_fields?(frame) and
-         valid?(payload, Map.fetch!(@definitions, @types[type])) do
-      {:extension, {:screen_annotation, payload}}
+         valid?(payload, Map.fetch!(@definitions, definition)) do
+      {:extension, {surface, payload}}
     else
       {:error, :invalid_annotation_frame}
     end

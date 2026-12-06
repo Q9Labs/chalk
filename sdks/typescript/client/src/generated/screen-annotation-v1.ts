@@ -310,6 +310,106 @@ export interface components {
     };
     readonly ClientFrame: components["schemas"]["ClientRequest"] | components["schemas"]["ClientCommand"] | components["schemas"]["ClientPresence"];
     readonly ServerFrame: components["schemas"]["ServerState"] | components["schemas"]["ServerChange"] | components["schemas"]["ServerClosed"] | components["schemas"]["ServerReceipt"] | components["schemas"]["ServerPresence"];
+    readonly DocumentTarget: {
+      /** Format: uuid */
+      readonly document_id: string;
+      readonly page: number;
+    };
+    readonly DocumentLayer: {
+      /** Format: uuid */
+      readonly layer_id: string;
+      /** Format: uuid */
+      readonly document_id: string;
+      readonly page: number;
+      /** Format: uuid */
+      readonly sharer_id: string;
+      readonly frame: components["schemas"]["FrameSize"];
+    };
+    readonly DocumentState: {
+      readonly layer: components["schemas"]["DocumentLayer"];
+      readonly revision: number;
+      readonly fence: number;
+      readonly paused: boolean;
+      readonly access: components["schemas"]["Access"];
+      readonly marks: readonly components["schemas"]["Mark"][];
+    };
+    readonly DocumentClientWatch: {
+      /** @enum {unknown} */
+      readonly type: "document_annotation_watch";
+      readonly target: components["schemas"]["DocumentTarget"] | null;
+    };
+    readonly DocumentClientCommand: {
+      /** @enum {unknown} */
+      readonly type: "document_annotation_command";
+      /** Format: uuid */
+      readonly operation_id: string;
+      readonly target: components["schemas"]["DocumentTarget"];
+      /** Format: uuid */
+      readonly layer_id: string;
+      readonly fence: number;
+      readonly command: components["schemas"]["Command"];
+    };
+    readonly DocumentClientPresence: {
+      /** @enum {unknown} */
+      readonly type: "document_annotation_presence";
+      /** Format: uuid */
+      readonly layer_id: string;
+      readonly fence: number;
+      readonly cursor: components["schemas"]["Cursor"] | null;
+      readonly draft: components["schemas"]["Draft"] | null;
+    };
+    readonly DocumentServerState: {
+      /** @enum {unknown} */
+      readonly type: "document_annotation_state";
+      readonly server_at_ms: number;
+      /** @enum {unknown} */
+      readonly enabled?: false;
+      readonly target: components["schemas"]["DocumentTarget"] | null;
+      readonly state: components["schemas"]["DocumentState"] | null;
+    };
+    readonly DocumentServerChange: {
+      /** @enum {unknown} */
+      readonly type: "document_annotation_changed";
+      /** Format: uuid */
+      readonly layer_id: string;
+      readonly revision: number;
+      readonly fence: number;
+      readonly server_at_ms: number;
+      readonly change: components["schemas"]["Change"];
+    };
+    readonly DocumentServerReceipt: {
+      /** @enum {unknown} */
+      readonly type: "document_annotation_receipt";
+      /** Format: uuid */
+      readonly operation_id: string;
+      readonly result:
+        | {
+            /** @enum {unknown} */
+            readonly kind: "accepted";
+            /** Format: uuid */
+            readonly layer_id: string;
+            readonly revision: number;
+          }
+        | {
+            /** @enum {unknown} */
+            readonly kind: "rejected";
+            readonly reason: components["schemas"]["Rejection"];
+          };
+    };
+    readonly DocumentServerPresence: {
+      /** @enum {unknown} */
+      readonly type: "document_annotation_presence";
+      /** Format: uuid */
+      readonly layer_id: string;
+      readonly fence: number;
+      readonly author: components["schemas"]["Contributor"];
+      readonly server_at_ms: number;
+      readonly expires_at_ms: number;
+      readonly cursor: components["schemas"]["Cursor"] | null;
+      readonly draft: components["schemas"]["Draft"] | null;
+    };
+    readonly DocumentClientFrame: components["schemas"]["DocumentClientWatch"] | components["schemas"]["DocumentClientCommand"] | components["schemas"]["DocumentClientPresence"];
+    readonly DocumentServerFrame: components["schemas"]["DocumentServerState"] | components["schemas"]["DocumentServerChange"] | components["schemas"]["DocumentServerReceipt"] | components["schemas"]["DocumentServerPresence"];
   };
   responses: never;
   parameters: never;
@@ -356,6 +456,12 @@ export const screenAnnotationV1 = {
     operationFutureSkewMs: 30000,
     operationReceiptsPerLayer: 16384,
     moderationReceiptReserve: 256,
+  },
+  documentNegotiation: {
+    query: "document_annotation",
+    version: 1,
+    welcome: "document_annotation",
+    requires: ["screen_annotation", "presenting"],
   },
 } as const;
 export const screenAnnotationDefinitions = {
@@ -1300,6 +1406,372 @@ export const screenAnnotationDefinitions = {
       },
       {
         $ref: "#/$defs/ServerPresence",
+      },
+    ],
+  },
+  DocumentTarget: {
+    type: "object",
+    additionalProperties: false,
+    required: ["document_id", "page"],
+    properties: {
+      document_id: {
+        type: "string",
+        format: "uuid",
+      },
+      page: {
+        type: "integer",
+        minimum: 1,
+        maximum: 10000,
+      },
+    },
+  },
+  DocumentLayer: {
+    type: "object",
+    additionalProperties: false,
+    required: ["layer_id", "document_id", "page", "sharer_id", "frame"],
+    properties: {
+      layer_id: {
+        type: "string",
+        format: "uuid",
+      },
+      document_id: {
+        type: "string",
+        format: "uuid",
+      },
+      page: {
+        type: "integer",
+        minimum: 1,
+        maximum: 10000,
+      },
+      sharer_id: {
+        type: "string",
+        format: "uuid",
+      },
+      frame: {
+        $ref: "#/$defs/FrameSize",
+      },
+    },
+  },
+  DocumentState: {
+    type: "object",
+    additionalProperties: false,
+    required: ["layer", "revision", "fence", "paused", "access", "marks"],
+    properties: {
+      layer: {
+        $ref: "#/$defs/DocumentLayer",
+      },
+      revision: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      fence: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      paused: {
+        type: "boolean",
+      },
+      access: {
+        $ref: "#/$defs/Access",
+      },
+      marks: {
+        type: "array",
+        items: {
+          $ref: "#/$defs/Mark",
+        },
+        minItems: 0,
+        maxItems: 512,
+      },
+    },
+  },
+  DocumentClientWatch: {
+    type: "object",
+    additionalProperties: false,
+    required: ["type", "target"],
+    properties: {
+      type: {
+        enum: ["document_annotation_watch"],
+      },
+      target: {
+        oneOf: [
+          {
+            $ref: "#/$defs/DocumentTarget",
+          },
+          {
+            type: "null",
+          },
+        ],
+      },
+    },
+  },
+  DocumentClientCommand: {
+    type: "object",
+    additionalProperties: false,
+    required: ["type", "operation_id", "target", "layer_id", "fence", "command"],
+    properties: {
+      type: {
+        enum: ["document_annotation_command"],
+      },
+      operation_id: {
+        type: "string",
+        format: "uuid",
+      },
+      target: {
+        $ref: "#/$defs/DocumentTarget",
+      },
+      layer_id: {
+        type: "string",
+        format: "uuid",
+      },
+      fence: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      command: {
+        $ref: "#/$defs/Command",
+      },
+    },
+  },
+  DocumentClientPresence: {
+    type: "object",
+    additionalProperties: false,
+    required: ["type", "layer_id", "fence", "cursor", "draft"],
+    properties: {
+      type: {
+        enum: ["document_annotation_presence"],
+      },
+      layer_id: {
+        type: "string",
+        format: "uuid",
+      },
+      fence: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      cursor: {
+        oneOf: [
+          {
+            $ref: "#/$defs/Cursor",
+          },
+          {
+            type: "null",
+          },
+        ],
+      },
+      draft: {
+        oneOf: [
+          {
+            $ref: "#/$defs/Draft",
+          },
+          {
+            type: "null",
+          },
+        ],
+      },
+    },
+  },
+  DocumentServerState: {
+    type: "object",
+    additionalProperties: false,
+    required: ["type", "server_at_ms", "target", "state"],
+    properties: {
+      type: {
+        enum: ["document_annotation_state"],
+      },
+      server_at_ms: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      enabled: {
+        enum: [false],
+      },
+      target: {
+        oneOf: [
+          {
+            $ref: "#/$defs/DocumentTarget",
+          },
+          {
+            type: "null",
+          },
+        ],
+      },
+      state: {
+        oneOf: [
+          {
+            $ref: "#/$defs/DocumentState",
+          },
+          {
+            type: "null",
+          },
+        ],
+      },
+    },
+  },
+  DocumentServerChange: {
+    type: "object",
+    additionalProperties: false,
+    required: ["type", "layer_id", "revision", "fence", "server_at_ms", "change"],
+    properties: {
+      type: {
+        enum: ["document_annotation_changed"],
+      },
+      layer_id: {
+        type: "string",
+        format: "uuid",
+      },
+      revision: {
+        type: "integer",
+        minimum: 2,
+        maximum: 9007199254740991,
+      },
+      fence: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      server_at_ms: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      change: {
+        $ref: "#/$defs/Change",
+      },
+    },
+  },
+  DocumentServerReceipt: {
+    type: "object",
+    additionalProperties: false,
+    required: ["type", "operation_id", "result"],
+    properties: {
+      type: {
+        enum: ["document_annotation_receipt"],
+      },
+      operation_id: {
+        type: "string",
+        format: "uuid",
+      },
+      result: {
+        oneOf: [
+          {
+            type: "object",
+            additionalProperties: false,
+            required: ["kind", "layer_id", "revision"],
+            properties: {
+              kind: {
+                enum: ["accepted"],
+              },
+              layer_id: {
+                type: "string",
+                format: "uuid",
+              },
+              revision: {
+                type: "integer",
+                minimum: 1,
+                maximum: 9007199254740991,
+              },
+            },
+          },
+          {
+            type: "object",
+            additionalProperties: false,
+            required: ["kind", "reason"],
+            properties: {
+              kind: {
+                enum: ["rejected"],
+              },
+              reason: {
+                $ref: "#/$defs/Rejection",
+              },
+            },
+          },
+        ],
+      },
+    },
+  },
+  DocumentServerPresence: {
+    type: "object",
+    additionalProperties: false,
+    required: ["type", "layer_id", "fence", "author", "server_at_ms", "expires_at_ms", "cursor", "draft"],
+    properties: {
+      type: {
+        enum: ["document_annotation_presence"],
+      },
+      layer_id: {
+        type: "string",
+        format: "uuid",
+      },
+      fence: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      author: {
+        $ref: "#/$defs/Contributor",
+      },
+      server_at_ms: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      expires_at_ms: {
+        type: "integer",
+        minimum: 1,
+        maximum: 9007199254740991,
+      },
+      cursor: {
+        oneOf: [
+          {
+            $ref: "#/$defs/Cursor",
+          },
+          {
+            type: "null",
+          },
+        ],
+      },
+      draft: {
+        oneOf: [
+          {
+            $ref: "#/$defs/Draft",
+          },
+          {
+            type: "null",
+          },
+        ],
+      },
+    },
+  },
+  DocumentClientFrame: {
+    oneOf: [
+      {
+        $ref: "#/$defs/DocumentClientWatch",
+      },
+      {
+        $ref: "#/$defs/DocumentClientCommand",
+      },
+      {
+        $ref: "#/$defs/DocumentClientPresence",
+      },
+    ],
+  },
+  DocumentServerFrame: {
+    oneOf: [
+      {
+        $ref: "#/$defs/DocumentServerState",
+      },
+      {
+        $ref: "#/$defs/DocumentServerChange",
+      },
+      {
+        $ref: "#/$defs/DocumentServerReceipt",
+      },
+      {
+        $ref: "#/$defs/DocumentServerPresence",
       },
     ],
   },
