@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "45389e204510",
+  "schema_ver": "7afc14236848",
   "symptoms": [
     {
       "code": "access.connection_lost",
@@ -1678,7 +1678,7 @@
       "code": "transcript.attempt_lost",
       "area": "transcription",
       "slice": 11,
-      "allowlisted": true,
+      "allowlisted": false,
       "item": "job",
       "per": "item",
       "witnesses": [
@@ -1863,7 +1863,7 @@
       "code": "transcript.failed",
       "area": "transcription",
       "slice": 11,
-      "allowlisted": true,
+      "allowlisted": false,
       "item": "job",
       "per": "item",
       "witnesses": [
@@ -2077,7 +2077,7 @@
       "code": "transcript.late",
       "area": "transcription",
       "slice": 11,
-      "allowlisted": true,
+      "allowlisted": false,
       "item": "job",
       "per": "item",
       "witnesses": [
@@ -2203,7 +2203,7 @@
       "code": "transcript.speech_dropped",
       "area": "transcription",
       "slice": 11,
-      "allowlisted": true,
+      "allowlisted": false,
       "item": "job",
       "per": "item",
       "witnesses": [
@@ -2316,7 +2316,7 @@
       "code": "transcript.stuck",
       "area": "transcription",
       "slice": 11,
-      "allowlisted": true,
+      "allowlisted": false,
       "item": "job",
       "per": "item",
       "witnesses": [
@@ -2552,7 +2552,7 @@
       "code": "transcript.talk_time_stuck",
       "area": "transcription",
       "slice": 11,
-      "allowlisted": true,
+      "allowlisted": false,
       "item": "episode",
       "per": "item",
       "witnesses": [
@@ -2724,7 +2724,7 @@
       "code": "transcript.unreadable",
       "area": "transcription",
       "slice": 11,
-      "allowlisted": true,
+      "allowlisted": false,
       "item": "job",
       "per": "item",
       "witnesses": [
@@ -2841,7 +2841,7 @@
       "code": "transcript.wake_lost",
       "area": "transcription",
       "slice": 11,
-      "allowlisted": true,
+      "allowlisted": false,
       "item": "job",
       "per": "item",
       "witnesses": [
