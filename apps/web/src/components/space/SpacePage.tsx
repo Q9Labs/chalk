@@ -2,8 +2,8 @@ import { PrivacyNotice } from "../privacy/PrivacyNotice";
 import { automaticEntryDecision } from "./browser-autoplay";
 import { useTheme } from "../../lib/theme-context";
 import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readReloadRejoin, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
-import { CallLimbo, listedRememberedDevices, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { listedRememberedDevices, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
 import { reloadAfterChunkLoadFailure } from "../../lib/chunkReload";
@@ -15,8 +15,13 @@ import { reportCredentialExpiredReason, useProblemReports, useReportCredentialEx
 import { arriveAtSpace, arrivalEvent, leaveArrival, resumeReloadAdmission } from "./arrival";
 import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
 import { entryFailure, neutralSpaceError } from "./entry-failure";
-import { FailedEntry } from "./FailedEntry";
 import { HomeCountdown } from "./HomeCountdown";
+const LazyCallLimbo = lazy(() => import("./limbo").then((module) => ({ default: module.CallLimbo })));
+const LazyFailedEntry = lazy(() => import("./limbo").then((module) => ({ default: module.FailedEntry })));
+/** Warms the joining and waiting surfaces, so they are ready before the admission answer comes back. */
+function warmLimbo(): void {
+  void import("./limbo");
+}
 type WebJoinSettings = Required<Pick<JoinOptions, "displayName" | "microphone" | "camera">> & Pick<JoinOptions, "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
 const displayNameStorageKey = "chalk.display-name";
 const devicesOff = { microphone: false, camera: false };
@@ -86,7 +91,11 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   });
   // A visitor who already chose devices in this browser skips the device step and joins with that choice.
   const [rememberedDevices] = useState(() => readRememberedDevices());
-  const [autoplayEntry] = useState(() => automaticEntryDecision(Boolean(reloadMarker), automaticName, Boolean(rememberedDevices)));
+  const [autoplayEntry] = useState(() => {
+    const decision = automaticEntryDecision(Boolean(reloadMarker), automaticName, Boolean(rememberedDevices));
+    if (decision.resume || decision.arrive) warmLimbo();
+    return decision;
+  });
   const resumeAutomatically = autoplayEntry.resume;
   const rememberedAutoArrival = autoplayEntry.arrive;
   const { entrance, send, latest } = useEntrance(() => initialEntrance({ resuming: resumeAutomatically, stepOpen: !resumeAutomatically && !rememberedAutoArrival }));
@@ -167,6 +176,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
       send({ type: "started", fromStep });
       let { attempt } = latest.current;
       warmCall();
+      warmLimbo();
       void loadCallSurface().catch(() => undefined);
       void (async () => {
         const release = pendingRelease(previous);
@@ -345,7 +355,9 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     }
     return (
       <main data-chalk data-chalk-theme={mode} className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-        <div className="min-h-0 flex-1">{renderEntrance(entrance)}</div>
+        <div className="min-h-0 flex-1">
+          <Suspense fallback={null}>{renderEntrance(entrance)}</Suspense>
+        </div>
       </main>
     );
   };
@@ -353,7 +365,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     switch (current.phase) {
       case "waiting":
         return (
-          <CallLimbo
+          <LazyCallLimbo
             theme={{ colorScheme: mode }}
             spaceName={current.waiting.spaceName}
             message={current.failure?.message ?? `Asking to join ${current.waiting.spaceName ?? "the call"}`}
@@ -364,7 +376,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
           />
         );
       case "failed":
-        return <FailedEntry failure={current.failure} spaceName={callName} colorScheme={mode} restarting={current.restarting} onAskAgain={() => start()} />;
+        return <LazyFailedEntry failure={current.failure} spaceName={callName} colorScheme={mode} restarting={current.restarting} onAskAgain={() => start()} />;
       case "idle":
       case "arriving":
       case "admitted":
@@ -383,10 +395,10 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
             onJoin={(devices: PreJoinJoinOptions) => start({ ...devices, displayName }, true)}
           />
         ) : (
-          <CallLimbo theme={{ colorScheme: mode }} spaceName={callName} message={`Joining ${callName ?? "the call"}…`} />
+          <LazyCallLimbo theme={{ colorScheme: mode }} spaceName={callName} message={`Joining ${callName ?? "the call"}…`} />
         );
       case "ended":
-        return <CallLimbo theme={{ colorScheme: mode }} spaceName={callName} message={`Joining ${callName ?? "the call"}…`} />;
+        return <LazyCallLimbo theme={{ colorScheme: mode }} spaceName={callName} message={`Joining ${callName ?? "the call"}…`} />;
     }
   };
   const sendReport = ended?.reportProblem ?? reportDialog?.send;
