@@ -6,6 +6,10 @@ export type AudioOutputUnlock = {
 export function unlockAudioOutput(): AudioOutputUnlock {
   if (typeof AudioContext === "undefined" || typeof Audio === "undefined" || !document.body) return { release: () => undefined };
   const context = new AudioContext();
+  if (typeof context.createMediaStreamDestination !== "function" || typeof context.createOscillator !== "function" || typeof context.createGain !== "function") {
+    void context.close().catch(() => undefined);
+    return { release: () => undefined };
+  }
   const destination = context.createMediaStreamDestination();
   const oscillator = context.createOscillator();
   const silence = context.createGain();
