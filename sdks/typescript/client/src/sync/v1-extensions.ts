@@ -1,4 +1,4 @@
-import { AgentsLink } from "../agents/link";
+import { createAgentsLink, type AgentsLink } from "../agents/link";
 import { PresentingReplica } from "../presenting/replica";
 import { DocumentAnnotationReplica } from "../screen-annotation/document-replica";
 import { AnnotationReplica } from "../screen-annotation/replica";
@@ -35,7 +35,7 @@ export function createV1ExtensionReplicas(connection: () => ExtensionConnection,
     annotation: new AnnotationReplica(sender((extensions) => extensions.annotation)),
     documentAnnotation: new DocumentAnnotationReplica(sender((extensions) => extensions.documentAnnotation)),
     presenting: new PresentingReplica(sender((extensions) => extensions.presenting)),
-    agents: new AgentsLink({ send: sender((extensions) => extensions.agents), requestId: ports.requestId, messageId: ports.requestId, invalid: ports.recover }),
+    agents: createAgentsLink({ send: sender((extensions) => extensions.agents), requestId: ports.requestId, messageId: ports.requestId, invalid: ports.recover }),
   };
 }
 

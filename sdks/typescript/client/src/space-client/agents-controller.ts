@@ -1,9 +1,13 @@
 import { Effect, type Scope } from "effect";
 import type { ConnectionLifecycleCapability, ConnectionPorts } from "../connection";
-import type { AgentsLink } from "../agents/link";
-import type { AgentCardInput, AgentCardRespondResult, AgentCardResponseValues, AgentCardSendResult, AgentPrivateSendResult } from "../agents/types";
-import { SpaceStore, emptyAgents } from "./store";
+import { connectingAgents, type AgentsLink } from "../agents/link";
+import type { AgentCardInput, AgentCardRespondResult, AgentCardResponseValues, AgentCardSendResult, AgentPrivateSendResult, AgentsSnapshot } from "../agents/types";
+import type { PromiseController } from "./promise-facade";
+import { SpaceStore } from "./store";
 import { foreign, normalizeClientError, type ClientEffect } from "./errors";
+
+/** Agent cards and private messages this participant may see. */
+export type AgentsSlice = AgentsSnapshot;
 
 export type AgentsControllerEffects = {
   /** Shows a card, or a new revision of it, to its audience. Only an Agent participant may send cards. */
@@ -14,6 +18,8 @@ export type AgentsControllerEffects = {
   readonly sendPrivate: (input: { readonly toParticipantId: string; readonly text: string }) => ClientEffect<AgentPrivateSendResult>;
   readonly dispose: () => void;
 };
+
+export type AgentsController = PromiseController<Omit<AgentsControllerEffects, "dispose">>;
 
 type Unavailable = { readonly kind: "unavailable" };
 const unavailable: Unavailable = { kind: "unavailable" };
@@ -26,7 +32,7 @@ export const makeAgentsController = (connection: ConnectionLifecycleCapability, 
       unsubscribeReplica?.();
       const replica = ports?.sync.agents ?? null;
       unsubscribeReplica = replica ? replica.subscribe(() => store.update("agents", replica.getSnapshot())) : null;
-      store.update("agents", replica?.getSnapshot() ?? emptyAgents);
+      store.update("agents", replica?.getSnapshot() ?? connectingAgents);
     };
     const unsubscribeConnection = connection.subscribePorts(bind);
     const dispose = () => {

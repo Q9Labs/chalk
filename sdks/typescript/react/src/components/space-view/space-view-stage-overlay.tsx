@@ -2,7 +2,7 @@ import { CHALK_CHAT_ATTACHMENT_LIMITS, type ChatUploadFile, type PresentingForma
 import { DEFAULT_QUICK_REACTIONS } from "@q9labsai/chalk-ui/reactions";
 import type React from "react";
 import { lazy, Suspense, type RefObject } from "react";
-import { useAgentsSlice, useSelf } from "../../bindings/hooks";
+import { useAgentsSlice } from "../../bindings/hooks";
 import { ReactionPicker } from "../composite/ReactionPicker";
 import { ReactionsOverlay } from "../composite/ReactionsOverlay";
 import { FileTypeBadge } from "../stage/FileTypeBadge";
@@ -157,8 +157,7 @@ const LazyAgentCards = lazy(() => import("../agent-cards/AgentCards").then((modu
 /** Loads the card UI only once an Agent has shown this person something, so calls without Agents don't pay for it. */
 function AgentCardsSlot(): React.JSX.Element | null {
   const agents = useAgentsSlice();
-  const { participantId } = useSelf();
-  if (agents.privateMessages.length === 0 && agents.cards.every((card) => card.senderParticipantId === participantId)) return null;
+  if (agents.cards.length + agents.privateMessages.length === 0) return null;
   return (
     <Suspense fallback={null}>
       <LazyAgentCards />

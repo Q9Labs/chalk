@@ -1,13 +1,7 @@
-import type { CSSProperties } from "react";
-
 export type ChalkTone = "neutral" | "accent" | "danger" | "success";
 export type ChalkButtonVariant = "outline" | "solid" | "ghost";
 
-export const CLASSIC_SURFACE_CLASSES = "border border-[var(--chalk-app-line,var(--chalk-line))] bg-[var(--chalk-app-control,var(--chalk-surface))]";
 export const CLASSIC_PANEL_CLASSES = "border border-[var(--chalk-app-line,var(--chalk-line))] bg-[var(--chalk-app-panel,var(--chalk-surface))]";
-export const CLASSIC_FOCUS_CLASSES = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chalk-app-control-active-line,var(--chalk-focus))] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--chalk-app-canvas,var(--chalk-canvas))]";
-export const CLASSIC_FOCUS_WITHIN_CLASSES =
-  "focus-within:border-[var(--chalk-app-control-active-line,var(--chalk-focus))] focus-within:ring-2 focus-within:ring-[var(--chalk-app-control-active-line,var(--chalk-focus))] focus-within:ring-offset-1 focus-within:ring-offset-[var(--chalk-app-canvas,var(--chalk-canvas))]";
 
 type ToneClasses = {
   readonly border: string;
@@ -46,8 +40,4 @@ export function classicToneSurfaceClasses(tone: ChalkTone): string {
 export function classicTonePanelClasses(tone: ChalkTone): string {
   const toneClasses = CLASSIC_TONE_CLASSES[tone];
   return `${toneClasses.border} ${toneClasses.text}`;
-}
-
-export function mergeStyle(style: CSSProperties | undefined, position: CSSProperties["position"] = "relative"): CSSProperties {
-  return { position, ...style };
 }

@@ -1,7 +1,8 @@
 import { forwardRef, type InputHTMLAttributes } from "react";
 
 import { cn } from "../../utils/cn";
-import { CLASSIC_FOCUS_WITHIN_CLASSES, CLASSIC_SURFACE_CLASSES, type ChalkTone } from "./common";
+import { type ChalkTone } from "./common";
+import { CLASSIC_FOCUS_WITHIN_CLASSES, CLASSIC_SURFACE_CLASSES } from "./field";
 
 export interface ChalkInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "color"> {
   readonly tone?: ChalkTone;

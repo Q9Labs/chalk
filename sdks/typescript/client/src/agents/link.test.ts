@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { AgentsLink } from "./link";
+import { createAgentsLink } from "./link";
 import { wireCard } from "./test-support";
 
 const emptySnapshot = { type: "agents_snapshot", cards: [], responses: [], private_messages: [] };
@@ -9,14 +9,14 @@ function link() {
   let invalid = 0;
   let sequence = 0;
   const nextId = () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, "0")}`;
-  const agents = new AgentsLink({ send: (wire) => sent.push(wire) > 0, requestId: nextId, messageId: nextId, invalid: () => (invalid += 1) });
+  const agents = createAgentsLink({ send: (wire) => sent.push(wire) > 0, requestId: nextId, messageId: nextId, invalid: () => (invalid += 1) });
   return { agents, sent, invalid: () => invalid };
 }
 
-it("is ready on an empty snapshot and applies the frames that wait for the replica in order", async () => {
+it("loads the replica with the first frame and applies the frames that wait for it in order", async () => {
   const { agents } = link();
   agents.receive(emptySnapshot);
-  expect(agents.getSnapshot()).toEqual({ status: "ready", cards: [], responses: [], privateMessages: [] });
+  expect(agents.getSnapshot()).toEqual({ status: "connecting", cards: [], responses: [], privateMessages: [] });
   agents.receive({ type: "agent_card", card: wireCard() });
   agents.receive({ type: "agent_card", card: wireCard({ revision: 2, title: "Dinner" }) });
   await vi.dynamicImportSettled();

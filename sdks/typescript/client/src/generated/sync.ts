@@ -424,7 +424,7 @@ export function validSyncCorrelation(value: unknown): value is Record<string, un
     (tracestate === undefined || (boundedCorrelationString(tracestate, 1, 512) && syncTracestatePattern.test(tracestate)))
   );
 }
-export function exactObjectWithCorrelation(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+function exactObjectWithCorrelation(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   return validSyncCorrelation(value) && isObject(value) && Object.keys(value).length >= keys.length && keys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => keys.includes(key) || (syncCorrelationKeys as readonly string[]).includes(key));
 }
 function serverExactKeys(keys: readonly string[]) {
@@ -721,7 +721,10 @@ function serverFrameWithinLimit(value: unknown): boolean {
   const budget = completeSyncCorrelation(value) ? limit : limit - SyncProtocolLimits.correlationReservedBytes;
   return encodedSyncFrameBytes(value) <= budget;
 }
-export const SyncAgentsServerFrameTypes: ReadonlySet<string> = new Set(["agents_snapshot", "agent_card", "agent_card_revoked", "agent_card_response", "agent_card_send_result", "agent_card_respond_result", "agent_private_message", "agent_private_send_result"]);
+/** Agents frames are the server frames named agent*: the generator refuses a contract where that prefix is ambiguous. */
+export function isSyncAgentsServerFrameType(type: string): boolean {
+  return type.startsWith("agent");
+}
 function strictAckFrame(value: Record<string, unknown>): boolean {
   return value.outcome === "committed"
     ? exactObjectWithCorrelation(value, ["type", "command_id", "delivery", "outcome", "event_id", "revision", "state_digest"])

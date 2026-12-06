@@ -84,7 +84,7 @@ function renderTypeScript(contract) {
     `const syncTracestatePattern = new RegExp(${JSON.stringify(correlationFields.tracestate.pattern)}, "u");`,
     `function boundedCorrelationString(value: unknown, minBytes: number, maxBytes: number): value is string { return typeof value === 'string' && textEncoder.encode(value).byteLength >= minBytes && textEncoder.encode(value).byteLength <= maxBytes; }`,
     "export function validSyncCorrelation(value: unknown): value is Record<string, unknown> { if (!isObject(value)) return false; const journeyId = value.journey_id; const traceparent = value.traceparent; const tracestate = value.tracestate; return (journeyId === undefined || (boundedCorrelationString(journeyId, 36, 36) && syncJourneyIdPattern.test(journeyId) && !/^0{8}-0{4}-0{4}-0{4}-0{12}$/u.test(journeyId))) && (traceparent === undefined || (boundedCorrelationString(traceparent, 55, 55) && syncTraceparentPattern.test(traceparent) && !/^00-0{32}-[0-9a-f]{16}-[0-9a-f]{2}$/u.test(traceparent) && !/^00-[0-9a-f]{32}-0{16}-[0-9a-f]{2}$/u.test(traceparent))) && (tracestate === undefined || (boundedCorrelationString(tracestate, 1, 512) && syncTracestatePattern.test(tracestate))); }",
-    "export function exactObjectWithCorrelation(value: unknown, keys: readonly string[]): value is Record<string, unknown> { return validSyncCorrelation(value) && isObject(value) && Object.keys(value).length >= keys.length && keys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => keys.includes(key) || (syncCorrelationKeys as readonly string[]).includes(key)); }",
+    "function exactObjectWithCorrelation(value: unknown, keys: readonly string[]): value is Record<string, unknown> { return validSyncCorrelation(value) && isObject(value) && Object.keys(value).length >= keys.length && keys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => keys.includes(key) || (syncCorrelationKeys as readonly string[]).includes(key)); }",
     "function serverExactKeys(keys: readonly string[]) { return Schema.makeFilter((value) => exactObjectWithCorrelation(value, keys) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' }); }",
     "function exactKeys(keys: readonly string[]) { return Schema.makeFilter((value) => exactObject(value, keys) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' }); }",
     "function exactKeysWithOptional(requiredKeys: readonly string[], optionalKeys: readonly string[]) { return Schema.makeFilter((value) => exactObjectWithOptional(value, requiredKeys, optionalKeys) ? undefined : { path: [], issue: 'must not contain unknown or missing fields' }); }",
@@ -232,7 +232,8 @@ function renderTypeScript(contract) {
     "  const budget = completeSyncCorrelation(value) ? limit : limit - SyncProtocolLimits.correlationReservedBytes;",
     "  return encodedSyncFrameBytes(value) <= budget;",
     "}",
-    `export const SyncAgentsServerFrameTypes: ReadonlySet<string> = new Set(${JSON.stringify(Object.values(contract.agents.serverFrames).map((frame) => frame.type))});`,
+    `/** Agents frames are the server frames named agent*: the generator refuses a contract where that prefix is ambiguous. */`,
+    "export function isSyncAgentsServerFrameType(type: string): boolean { return type.startsWith('agent'); }",
     "function strictAckFrame(value: Record<string, unknown>): boolean {",
     "  return value.outcome === 'committed' ? exactObjectWithCorrelation(value, " +
       JSON.stringify(["type", ...contract.acks.committedFields]) +
@@ -526,7 +527,10 @@ function renderTypeScript(contract) {
   );
   lines.push("export type SyncV1ServerFrame = typeof SyncV1ServerFrameSchema.Type;");
   lines.push("export function encodeSyncFrame(frame: SyncV1ClientFrame | SyncV1ServerFrame): string { return JSON.stringify(frame); }");
-  return `${lines.join("\n")}\n`;
+  const output = `${lines.join("\n")}\n`;
+  const agentTypes = Object.values(contract.agents.serverFrames).map((frame) => frame.type);
+  if (!agentTypes.every((type) => type.startsWith("agent")) || /type: Schema\.Literal\(["']agent/u.test(output)) throw new Error("agents server frames must be the only frames whose type starts with agent");
+  return output;
 }
 
 /** @param {unknown[]} values */

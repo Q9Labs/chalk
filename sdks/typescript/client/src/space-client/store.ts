@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { connectionErrorCode } from "./errors";
 import { presentingFormatIdsFor } from "../presenting/files";
+import { connectingAgents } from "../agents/link";
 import { structurallyEqual } from "./structural-equal";
 import type { ConnectionLifecycleSnapshot } from "../connection";
 import type { ConnectionSlice, MediaSlice, SpaceSnapshot } from "./types";
@@ -27,9 +28,8 @@ const EMPTY = empty({
   offline: empty({ pending: empty([]), decisionNeeded: false, policy: "send" }),
   whiteboard: empty({ open: false, engine: empty({ status: "unsubscribed", sceneId: null, revision: null, presenting: false, error: null }), access: empty({ canDraw: false, policy: null, permissions: empty([]) }) }),
   presenting: empty({ status: "connecting", available: false, formats: presentingFormatIdsFor(), revision: 0, documents: empty([]), manifests: empty({}) }),
-  agents: empty({ status: "connecting", cards: empty([]), responses: empty([]), privateMessages: empty([]) }),
+  agents: connectingAgents,
 }) satisfies SpaceSnapshot;
-export const emptyAgents = EMPTY.agents;
 
 export class SpaceStore {
   readonly #listeners = new Set<() => void>();

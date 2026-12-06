@@ -2,7 +2,7 @@ import { annotationServerFrame, documentAnnotationServerFrame } from "../screen-
 import { presentingServerFrame } from "../presenting/codec";
 import { V1ReplicaError } from "./v1-reducer";
 import { Schema } from "effect";
-import { SyncAgentsServerFrameTypes, SyncProtocolLimits, SyncV1ClientFrameSchema, SyncV1ServerFrameSchema, encodeSyncFrame, isObject, validSyncCorrelation, type SyncV1ClientFrame, type SyncV1ServerFrame } from "../generated/sync";
+import { isSyncAgentsServerFrameType, SyncProtocolLimits, SyncV1ClientFrameSchema, SyncV1ServerFrameSchema, encodeSyncFrame, isObject, validSyncCorrelation, type SyncV1ClientFrame, type SyncV1ServerFrame } from "../generated/sync";
 
 export function encodeV1ClientFrame(frame: unknown): string {
   return encodeSyncFrame(Schema.decodeUnknownSync(SyncV1ClientFrameSchema)(frame));
@@ -27,7 +27,7 @@ export function decodeInboundV1Frame(data: unknown) {
   const size = encoder.encode(data).byteLength;
   if (size > SyncProtocolLimits.snapshotEncodedBytes) throw new V1ReplicaError("invalid inbound frame size");
   const value: unknown = JSON.parse(data);
-  if (isObject(value) && typeof value.type === "string" && SyncAgentsServerFrameTypes.has(value.type)) {
+  if (isObject(value) && typeof value.type === "string" && isSyncAgentsServerFrameType(value.type)) {
     if (!validSyncCorrelation(value)) throw new V1ReplicaError("invalid_frame");
     return { kind: "agents" as const, value };
   }

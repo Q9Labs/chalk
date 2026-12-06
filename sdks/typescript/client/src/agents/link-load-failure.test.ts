@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { AgentsLink } from "./link";
+import { createAgentsLink } from "./link";
 
 const card = (revision: number) => ({ card_id: "lunch", revision, title: "Lunch" });
 
@@ -10,7 +10,7 @@ it("keeps the call when the agents code fails to load: agents turn unavailable a
   const warn = vi.spyOn(console, "warn").mockImplementation((event: unknown) => void warnings.push(event));
   const sent: string[] = [];
   let recoveries = 0;
-  const agents = new AgentsLink({ send: (wire) => sent.push(wire) > 0, requestId: () => "request", messageId: () => "message", invalid: () => (recoveries += 1) }, missingChunk);
+  const agents = createAgentsLink({ send: (wire) => sent.push(wire) > 0, requestId: () => "request", messageId: () => "message", invalid: () => (recoveries += 1) }, missingChunk);
   agents.welcomed(true);
 
   agents.receive({ type: "agents_snapshot", cards: [card(1)], responses: [], private_messages: [] });
