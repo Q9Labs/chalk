@@ -9,6 +9,9 @@ const tile = (name) => `Video tile for ${name}`;
 const stage = { name: "Space stage", exact: true };
 
 const instrumentation = `(() => {
+  const autoplayDocument = String((Number(sessionStorage.getItem("autoplay-entry-proof-document")) || 0) + 1);
+  sessionStorage.setItem("autoplay-entry-proof-document", autoplayDocument);
+  console.info("autoplay-entry-proof init " + autoplayDocument);
   window.__autoplayContexts = [];
   const NativeAudioContext = window.AudioContext;
   if (NativeAudioContext) {
@@ -16,7 +19,7 @@ const instrumentation = `(() => {
       constructor(...args) {
         super(...args);
         window.__autoplayContexts.push(this);
-        console.info("autoplay-entry-proof audio-context " + JSON.stringify({ state: this.state, activation: navigator.userActivation?.hasBeenActive ?? null }));
+        console.info("autoplay-entry-proof audio-context " + JSON.stringify({ document: autoplayDocument, state: this.state, activation: navigator.userActivation?.hasBeenActive ?? null }));
       }
     };
   }
@@ -142,9 +145,12 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
     await system("PATCH", `/v1/tenants/${ids.tenantId}/spaces/${ids.spaceId}`, { admission_policy: { mode: "knock" } });
     // A reload inside the click's transient activation window is still a gestured entry in Chromium.
     await strict.page.waitForFunction(() => navigator.userActivation?.isActive === false, undefined, { timeout: 10_000 });
-    const contextConstructed = strict.page.waitForEvent("console", { predicate: (message) => message.text().includes("autoplay-entry-proof audio-context"), timeout: 15_000 }).catch(() => undefined);
+    const documentBeforeReload = Number(await strict.page.evaluate(() => sessionStorage.getItem("autoplay-entry-proof-document")));
+    const reloadedProbe = strict.page.waitForEvent("console", { predicate: (message) => message.text().includes(`autoplay-entry-proof audio-context {"document":"${documentBeforeReload + 1}"`), timeout: 15_000 });
     await strict.page.reload();
-    await Promise.race([contextConstructed, strict.page.waitForTimeout(1_500)]);
+    // Playwright's locator probes count as gestures in Chromium. Wait for the page's own synchronous
+    // autoplay probe before any locator touches the reloaded document.
+    await reloadedProbe;
     await strict.page.getByLabel("Your name", { exact: true }).waitFor({ timeout: 15_000 });
     if (
       await strict.page
