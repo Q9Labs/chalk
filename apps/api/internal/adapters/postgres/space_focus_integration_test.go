@@ -40,6 +40,8 @@ func TestCreateSpaceTurnsFocusOnByDefault(t *testing.T) {
 	pool := settingsPool(t)
 	own := mediaplane.ProviderChalkSFU.SettingName()
 	tenant, _ := seedSettingsSpace(t, pool, nil, &own, own)
+	// Cleanups run last-in first-out, so the create reservations go before the Spaces they point at.
+	t.Cleanup(func() { mustExec(t, pool, `delete from space_create_requests where tenant_id=$1`, tenant.Bytes()) })
 	repository := NewSpaceRepository(sqlc.New(pool), pool)
 	service := spaces.NewService(repository)
 	request, err := utilities.NewID()
