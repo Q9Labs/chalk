@@ -87,8 +87,10 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   });
   // A visitor who already chose devices in this browser skips the device step and joins with that choice.
   const [rememberedDevices] = useState(() => readRememberedDevices());
+  const automaticCandidate = Boolean(reloadMarker || (automaticName && rememberedDevices));
   const [automaticEntry, setAutomaticEntry] = useState<boolean | undefined>(undefined);
   useEffect(() => {
+    if (!automaticCandidate) return;
     let cancelled = false;
     void browserAllowsAutomaticEntry().then((allowed) => {
       if (!cancelled) setAutomaticEntry(allowed);
@@ -96,11 +98,11 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [automaticCandidate]);
   const autoplayEntry = automaticEntry === undefined ? "pending" : entranceAutoplayDecision({ automaticEntry, reloadMarker: Boolean(reloadMarker), automaticName, rememberedDevices: Boolean(rememberedDevices) });
   const resumeAutomatically = autoplayEntry === "resume";
   const rememberedAutoArrival = autoplayEntry === "arrive";
-  const { entrance, send, latest } = useEntrance(() => initialEntrance({ resuming: false, stepOpen: !reloadMarker && !(automaticName && rememberedDevices) }));
+  const { entrance, send, latest } = useEntrance(() => initialEntrance({ resuming: false, stepOpen: !automaticCandidate }));
   const [displayName, setDisplayName] = useState(reloadMarker?.displayName ?? automaticName);
   const [entranceSettings, setEntranceSettings] = useState<WebJoinSettings | null>(reloadMarker ? { displayName: reloadMarker.displayName, microphone: reloadMarker.microphone, camera: reloadMarker.camera } : null);
   const [callName, setCallName] = useState<string>();
