@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/mtls"
+	"github.com/q9labs/chalk/apps/api/internal/obs"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/recorderworker"
 )
@@ -46,6 +47,7 @@ func runWorker(config renderWorkerConfig) error {
 	if config.Environment == "" {
 		return errors.New("--environment or CHALK_RECORDER_ENVIRONMENT is required")
 	}
+	obs.Configure(obs.Config{Module: "recorder_render", Env: config.Environment})
 	base, err := renderControlPlaneURL(config.ControlPlaneURL)
 	if err != nil {
 		return err

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/mtls"
+	"github.com/q9labs/chalk/apps/api/internal/obs"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/recorderworker"
 	"github.com/q9labs/chalk/apps/api/internal/recordingkeys"
@@ -27,6 +28,7 @@ func runWorker(environment, controlPlaneURL, workerCertificate, workerKey, serve
 	if strings.TrimSpace(environment) == "" {
 		return errors.New("--environment or CHALK_RECORDER_ENVIRONMENT is required")
 	}
+	obs.Configure(obs.Config{Module: "recorder_capture", Env: strings.TrimSpace(environment)})
 	if strings.TrimSpace(controlPlaneURL) == "" {
 		return errors.New("--control-plane-url or CHALK_RECORDER_CONTROL_PLANE_URL is required")
 	}
