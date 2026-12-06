@@ -1,8 +1,8 @@
 import { expireAnnotationPresence, expireAnnotationState } from "./expire-state";
 import { applyChange, discardCommittedPreview, isObsoletePresence } from "./change";
 import { screenAnnotationV1, type components } from "../generated/screen-annotation-v1";
-import { encodeAnnotationFrame } from "./codec";
-import type { ScreenAnnotationClient, ScreenAnnotationResult, ScreenAnnotationSnapshot, ScreenAnnotationTarget } from "./index";
+import { screenWire, uuidV7, type AnnotationReplicaFrame, type AnnotationReplicaWire } from "./codec";
+import type { AnnotationLayerState, ScreenAnnotationClient, ScreenAnnotationResult, ScreenAnnotationSnapshot, ScreenAnnotationTarget } from "./index";
 
 type Wire = components["schemas"];
 type Target = ScreenAnnotationTarget;
@@ -21,12 +21,13 @@ const sampleIntervalMs = Math.ceil(1_000 / screenAnnotationV1.limits.previewPerS
 const unknown = { kind: "delivery_unknown" } as const;
 const unavailable = { kind: "unavailable" } as const;
 
-export class AnnotationReplica implements ScreenAnnotationClient {
+export class AnnotationReplica<State extends AnnotationLayerState = Wire["State"]> implements ScreenAnnotationClient<State> {
   readonly #send: (wire: string) => boolean;
+  readonly #wire: AnnotationReplicaWire;
   readonly #listeners = new Set<() => void>();
   readonly #pending = new Map<string, Pending>();
   readonly #presence = new Map<string, Wire["ServerPresence"]>();
-  #snapshot: ScreenAnnotationSnapshot = { status: "connecting" };
+  #snapshot: ScreenAnnotationSnapshot<State> = { status: "connecting" };
   #live = false;
   #burnIn = false;
   #retryAfterReconnect = false;
@@ -38,11 +39,12 @@ export class AnnotationReplica implements ScreenAnnotationClient {
   #stateRequestedAt: number | undefined;
   #clockOffset = Date.now() - performance.now();
 
-  constructor(send: (wire: string) => boolean) {
+  constructor(send: (wire: string) => boolean, wire: AnnotationReplicaWire = screenWire) {
     this.#send = send;
+    this.#wire = wire;
   }
 
-  getSnapshot = (): ScreenAnnotationSnapshot => this.#snapshot;
+  getSnapshot = (): ScreenAnnotationSnapshot<State> => this.#snapshot;
   subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
     return () => {
@@ -74,7 +76,12 @@ export class AnnotationReplica implements ScreenAnnotationClient {
     this.#reset(terminal ? "unavailable" : "connecting", terminal);
   }
 
-  receive(frame: Wire["ServerFrame"]): void {
+  /** Drop the current layer and ask for a fresh state, as after a change of what this replica shows. */
+  requestState(): void {
+    if (this.#live) this.#requestState();
+  }
+
+  receive(frame: AnnotationReplicaFrame<State>): void {
     if (!this.#live) return;
     switch (frame.type) {
       case "annotation_state":
@@ -95,7 +102,8 @@ export class AnnotationReplica implements ScreenAnnotationClient {
   }
 
   bind(publicationId: string, frame: Wire["FrameSize"], burnedIn = false): Promise<Result> {
-    if (this.#state()?.layer.publication_id === publicationId || Array.from(this.#pending.values()).some((pending) => pending.publicationId === publicationId)) {
+    const layer = this.#state()?.layer;
+    if ((layer && "publication_id" in layer && layer.publication_id === publicationId) || Array.from(this.#pending.values()).some((pending) => pending.publicationId === publicationId)) {
       return Promise.resolve(unavailable);
     }
     if (burnedIn && !this.burnInNegotiated) return Promise.resolve(unavailable);
@@ -125,7 +133,7 @@ export class AnnotationReplica implements ScreenAnnotationClient {
     const sample = this.#sample;
     this.#sample = null;
     this.#sampleTimer = undefined;
-    const wire = sample && encodeAnnotationFrame(sample);
+    const wire = sample && this.#wire.encode(sample);
     if (wire && this.#send(wire)) this.#lastSampleSentAt = performance.now();
   }
 
@@ -135,7 +143,7 @@ export class AnnotationReplica implements ScreenAnnotationClient {
     const operationId = uuidV7(Date.now());
     const fields = { type: "annotation_command", operation_id: operationId } as const;
     const frame: Wire["ClientCommand"] | null = command.kind === "bind" ? { ...fields, layer_id: null, fence: null, command } : target && { ...fields, layer_id: target.layerId, fence: target.fence, command };
-    const wire = frame && encodeAnnotationFrame(frame);
+    const wire = frame && this.#wire.encode(frame);
     if (!wire) return Promise.resolve({ kind: "rejected", reason: "invalid_target" });
 
     return new Promise((resolve) => {
@@ -158,7 +166,7 @@ export class AnnotationReplica implements ScreenAnnotationClient {
     pending.resolve(result);
   }
 
-  #receiveState(frame: Wire["ServerState"]): void {
+  #receiveState(frame: Extract<AnnotationReplicaFrame<State>, { readonly type: "annotation_state" }>): void {
     if (frame.enabled === false) {
       this.#retryAfterReconnect = false;
       this.#reset("unavailable", true);
@@ -217,7 +225,7 @@ export class AnnotationReplica implements ScreenAnnotationClient {
     this.#set({ ...this.#snapshot, presence: Array.from(this.#presence.values()) });
   }
 
-  #state(): Wire["State"] | null {
+  #state(): State | null {
     return this.#snapshot.status === "ready" ? this.#snapshot.state : null;
   }
 
@@ -239,7 +247,8 @@ export class AnnotationReplica implements ScreenAnnotationClient {
   #requestState(): void {
     this.#reset("connecting", false);
     this.#stateRequestedAt = performance.now();
-    if (!this.#send(JSON.stringify({ type: "annotation_state_request" }))) {
+    const request = this.#wire.stateRequest();
+    if (!request || !this.#send(request)) {
       this.#stateRequestedAt = undefined;
     }
   }
@@ -261,7 +270,7 @@ export class AnnotationReplica implements ScreenAnnotationClient {
     if (this.#snapshot.status !== status) this.#set({ status });
   }
 
-  #set(snapshot: ScreenAnnotationSnapshot): void {
+  #set(snapshot: ScreenAnnotationSnapshot<State>): void {
     if (snapshot.status !== "ready" || snapshot.state !== this.#state()) {
       clearTimeout(this.#stateExpiryTimer);
       if (snapshot.status === "ready" && snapshot.state) {
@@ -272,7 +281,7 @@ export class AnnotationReplica implements ScreenAnnotationClient {
     for (const listener of this.#listeners) listener();
   }
 
-  #expireState(state: Wire["State"]): Wire["State"] {
+  #expireState(state: State): State {
     const now = this.serverNowMs();
     const { freshState, nextExpiry } = expireAnnotationState(state, now);
     if (Number.isFinite(nextExpiry)) {
@@ -287,10 +296,4 @@ export class AnnotationReplica implements ScreenAnnotationClient {
     }
     return freshState;
   }
-}
-
-function uuidV7(timeMs: number): string {
-  const nonce = crypto.randomUUID();
-  const timestamp = timeMs.toString(16).padStart(12, "0");
-  return `${timestamp.slice(0, 8)}-${timestamp.slice(8)}-7${nonce.slice(15)}`;
 }

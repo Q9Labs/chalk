@@ -43,6 +43,8 @@ export function DocumentPageArea({
   presenterName,
   onClose,
   onChooseAnother,
+  inkRef,
+  dockRef,
 }: {
   readonly manifest?: PresentingDocumentManifest;
   readonly fileName: string;
@@ -53,10 +55,13 @@ export function DocumentPageArea({
   readonly presenterName: string;
   readonly onClose: () => void;
   readonly onChooseAnother?: () => void;
+  /** Receive the box over the page image, and the page area, for drawing. */
+  readonly inkRef?: (element: HTMLElement | null) => void;
+  readonly dockRef?: (element: HTMLElement | null) => void;
 }): React.JSX.Element {
-  const content = <PageContent page={page} imageUrl={imageUrl} fileName={fileName} zoom={zoom} />;
+  const content = <PageContent page={page} imageUrl={imageUrl} fileName={fileName} zoom={zoom} inkRef={inkRef} />;
   return (
-    <div className="relative min-h-0 flex-1">
+    <div className="relative min-h-0 flex-1" ref={dockRef}>
       {manifest?.status === "preparing" || !manifest ? (
         <DocumentPreparing manifest={manifest} fileName={fileName} mine={mine} presenterName={presenterName} />
       ) : manifest.status === "failed" ? (
@@ -112,7 +117,7 @@ function DocumentPreparing({ manifest, fileName, mine, presenterName }: { readon
   );
 }
 
-function PageContent({ page, imageUrl, fileName, zoom }: { readonly page: number; readonly imageUrl?: string; readonly fileName: string; readonly zoom: number }): React.JSX.Element {
+function PageContent({ page, imageUrl, fileName, zoom, inkRef }: { readonly page: number; readonly imageUrl?: string; readonly fileName: string; readonly zoom: number; readonly inkRef?: (element: HTMLElement | null) => void }): React.JSX.Element {
   if (!imageUrl) {
     return (
       <div role="status" className="rounded-xl bg-[var(--chalk-overlay-scrim-soft)] px-4 py-3 text-sm">
@@ -121,7 +126,13 @@ function PageContent({ page, imageUrl, fileName, zoom }: { readonly page: number
     );
   }
   const fit = zoom === 100;
-  return <img src={imageUrl} alt={`${fileName}, page ${page}`} draggable={false} className={fit ? "h-full w-full object-contain shadow-2xl" : "max-w-none shrink-0 shadow-2xl"} style={fit ? undefined : { width: `${zoom}%`, maxWidth: "none" }} />;
+  // The ink box is the image box, so the fitted page maps the same way in both.
+  return (
+    <div className={fit ? "relative h-full w-full" : "relative shrink-0"} style={fit ? undefined : { width: `${zoom}%` }}>
+      <img src={imageUrl} alt={`${fileName}, page ${page}`} draggable={false} className={fit ? "h-full w-full object-contain shadow-2xl" : "block w-full shadow-2xl"} />
+      {inkRef ? <div ref={inkRef} className="absolute inset-0" data-part="document-annotation-ink" /> : null}
+    </div>
+  );
 }
 
 function preparedPercent(manifest?: PresentingDocumentManifest): number | null {
