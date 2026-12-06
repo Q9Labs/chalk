@@ -25,6 +25,25 @@ func TestWindowReconcilerAcceptsProductionStandingCapacity(t *testing.T) {
 	}
 }
 
+func TestWindowReconcilerAcceptsTwentyWindowNodes(t *testing.T) {
+	f := &windowFixture{state: Snapshot{ObservedAt: time.Now()}}
+	policy := func(nodes int, budget time.Duration) Policy {
+		return Policy{
+			Application: "test", Capacity: Capacity{StandingSlots: 8, SlotsPerNode: 4, SpareSlots: 4, MaxNodes: nodes},
+			MonthlyNodeTime: budget,
+		}
+	}
+	if _, err := NewReconciler(policy(20, 20*31*24*time.Hour), f, fakeWindowProvider{f}, f); err != nil {
+		t.Fatalf("rejected 20 window nodes with a full-month budget: %v", err)
+	}
+	if _, err := NewReconciler(policy(21, 900*time.Hour), f, fakeWindowProvider{f}, f); err == nil {
+		t.Fatal("accepted more window nodes than the controller bound")
+	}
+	if _, err := NewReconciler(policy(20, (20*31*24+1)*time.Hour), f, fakeWindowProvider{f}, f); err == nil {
+		t.Fatal("accepted a budget above every window node for 31 days")
+	}
+}
+
 func TestWindowReconcilerKeepsLiveBindingsAndConfirmsDrain(t *testing.T) {
 	f := newWindowFixture(t)
 	address := netip.MustParseAddr("192.0.2.9")

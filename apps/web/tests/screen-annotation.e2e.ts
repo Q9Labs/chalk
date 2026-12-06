@@ -193,6 +193,8 @@ test("live annotation: a dashboard host and a guest each get Helper before and a
     // identity rather than a narrow viewport or an absent capture API.
     const mobileContext = await browser.newContext({ ...devices["iPhone 15"], viewport: { width: 1440, height: 960 } });
     await Promise.all([hostContext, guestContext, mobileContext].map((context, index) => installAnnotationCaptureFixture(context, index)));
+    // Every new call is its own Space with Focus on; this test is about drawing, so the Focus notice counts as seen.
+    await Promise.all([hostContext, guestContext, mobileContext].map((context) => context.addInitScript(() => localStorage.setItem("chalk.focus.notice.v1", "seen"))));
     // Same live media path, without the Chromium-only Document PiP API.
     await guestContext.addInitScript(() => Object.defineProperty(window, "documentPictureInPicture", { value: undefined }));
     const [host, guest, mobile] = await Promise.all([hostContext.newPage(), guestContext.newPage(), mobileContext.newPage()]);
