@@ -81,6 +81,8 @@ defmodule ChalkSync.Transport.Socket.Agents do
     end
   end
 
+  def resync(state, _generation), do: {:ok, state}
+
   @doc """
   The wait before the next snapshot read after `failures` failed in a row. It doubles up to a minute, and half of it
   is random, so the sockets of an Episode whose database reads fail spread their retries instead of arriving together.
@@ -91,8 +93,6 @@ defmodule ChalkSync.Transport.Socket.Agents do
     half = div(capped, 2)
     half + uniform.(half)
   end
-
-  def resync(state, _generation), do: {:ok, state}
 
   def leave(%{agents: true, identity: identity}) when is_map(identity),
     do: safely(fn -> Fanout.unsubscribe(identity.episode) end)
