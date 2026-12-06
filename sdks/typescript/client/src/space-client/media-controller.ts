@@ -19,8 +19,6 @@ import type { MediaDeviceSelection } from "./media-device-selection";
 import { SpaceStore } from "./store";
 import { MediaProjectionMonitor } from "./media-projection-monitor";
 import type { IncomingMediaRequest, CameraPreview, MediaSlice, ScreenShareOptions, SpaceSnapshot } from "./types";
-import { createMediaAudioPlayback, type MediaAudioPlaybackEffects } from "./media-audio-playback";
-import type { CameraOwner, CameraState } from "./camera-state";
 const ENABLE_ACTION = { microphone: "setMicrophoneEnabled", camera: "setCameraEnabled", screen: "startScreenShare" } as const;
 const MEDIA_READY_TIMEOUT_MS = 10000;
 /** How long a muted microphone or camera stays open for a quick unmute before its track is released. */
@@ -99,7 +97,17 @@ type CaptureRollback = {
   readonly source: MediaSource;
   readonly track: MediaStreamTrack | null;
 };
-export type MediaControllerEffects = MediaAudioPlaybackEffects & {
+type CameraOwner = {
+  readonly result: Deferred.Deferred<MediaStreamTrack, unknown>;
+  readonly cancel: () => void;
+  references: number;
+};
+type CameraState =
+  | { readonly status: "idle" | "ended" }
+  | { readonly status: "capturing"; readonly owner: CameraOwner }
+  | { readonly status: "live"; readonly owner: CameraOwner; readonly track: MediaStreamTrack; readonly publication: ConnectionPorts["media"] | "initial" | null; readonly onEnded: () => void };
+export type MediaControllerEffects = {
+  readonly observeAudioElement: (track: MediaStreamTrack, element: HTMLAudioElement) => { played(result: unknown): void; detach(): void };
   readonly configure: (
     intent: Readonly<{
       microphone?: boolean;
@@ -184,10 +192,6 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #unsubscribePorts: (() => void) | null = null;
   #microphoneWatch: { readonly track: MediaStreamTrack; readonly unsubscribe: () => void } | null = null;
   readonly #projection: MediaProjectionMonitor;
-  readonly #playback = createMediaAudioPlayback(
-    () => this.#ports?.media,
-    () => this.#publish(),
-  );
   #microphoneMutedByOtherDevice = false;
   #ownMicrophoneOff = false;
   constructor(connection: ConnectionLifecycleCapability, store: SpaceStore, selection: MediaDeviceSelection, gates: ReadonlyMap<MediaSource, Semaphore.Semaphore>, now: () => number, fork: ScopedFork<Clock.Clock>) {
@@ -221,9 +225,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
     if (intent.microphone !== undefined) this.#recordIntent("microphone", intent.microphone);
     if (intent.camera !== undefined) this.#recordIntent("camera", intent.camera);
   }
-  observeAudioElement = this.#playback.observeAudioElement;
-  observeAudioContext = this.#playback.observeAudioContext;
-  resumeAudioPlayback = this.#playback.resumeAudioPlayback;
+  observeAudioElement = (track: MediaStreamTrack, element: HTMLAudioElement): { played(result: unknown): void; detach(): void } => this.#ports?.media.observeAudioElement?.(track, element) ?? { played: () => {}, detach: () => {} };
   consumeOwnMicrophoneOff = (): boolean => {
     const own = this.#ownMicrophoneOff;
     this.#ownMicrophoneOff = false;
@@ -391,7 +393,6 @@ class MediaControllerRuntime implements MediaControllerEffects {
     this.#unsubscribeScreenEnded = null;
     this.#unsubscribePorts = null;
     this.#ports = null;
-    this.#playback.dispose();
     this.#resetObservations();
     this.#clearTracks();
     this.#clearRequests();
@@ -1734,7 +1735,6 @@ class MediaControllerRuntime implements MediaControllerEffects {
       remote,
       screenShare: screenShareMedia(local.screen, snapshot, this.#screenShareHasAudio(snapshot), this.#syncLive ? this.#ports?.sync : undefined),
       incomingRequests: this.#requests,
-      audioPlayback: this.#playback.snapshot,
       callStats: snapshot?.callStats,
       link,
     });

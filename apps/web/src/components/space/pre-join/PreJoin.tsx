@@ -1,5 +1,5 @@
 import { LobbyParticipants, usePreJoinDevices, type LobbyParticipant, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
-import { MediaGlyphStyles } from "@q9labsai/chalk-react/utils";
+import { ShellStyles } from "@q9labsai/chalk-react/utils";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMediaQuery } from "../../../lib/use-media-query";
 import { AccessCard, type AccessReason } from "./AccessCard";
@@ -40,24 +40,9 @@ export type PreJoinProps = {
   readonly onDisplayNameChange: (name: string) => void;
   /** The visitor pressed Join: fields lock and the preview keeps running until the call replaces this step. */
   readonly joining: boolean;
-  /** A reload is returning to the same call rather than asking for a new seat. */
-  readonly rejoin?: boolean;
   readonly onJoin: (devices: PreJoinJoinOptions) => void;
   readonly participants?: readonly LobbyParticipant[];
 };
-
-function joinReady(named: boolean, joining: boolean, access: string, dismissed: boolean): boolean {
-  return named && !joining && access !== "checking" && (access !== "requesting" || dismissed);
-}
-
-function joinTitle(spaceName: string | undefined, rejoin: boolean): string {
-  if (rejoin) return "Rejoin the call";
-  return spaceName ?? "Join the call";
-}
-
-function joinLabel(rejoin: boolean): string {
-  return rejoin ? "Rejoin" : "Join call";
-}
 
 /** Who is already in the call. Nothing shows until the roster is known, and an empty roster says so. */
 function Lobby({ participants }: { readonly participants?: readonly LobbyParticipant[] }) {
@@ -66,15 +51,15 @@ function Lobby({ participants }: { readonly participants?: readonly LobbyPartici
 }
 
 /** The step before the call: see yourself, hear yourself, press Join. */
-export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, rejoin = false, onJoin, participants }: PreJoinProps) {
-  const devices = usePreJoinDevices({ startWithDevicesOff: rejoin });
+export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, onJoin, participants }: PreJoinProps) {
+  const devices = usePreJoinDevices();
   const stacked = useMediaQuery(STACKED);
   const [dismissed, setDismissed] = useState(false);
   const { access } = devices;
   const reason: AccessReason | null = dismissed || joining ? null : access === "blocked" ? "blocked" : access === "ask" || access === "requesting" ? "ask" : null;
   const named = displayName.trim() !== "";
   // A visitor who dismissed the card while the browser prompt is still open can join with devices off.
-  const ready = joinReady(named, joining, access, dismissed);
+  const ready = named && !joining && access !== "checking" && (access !== "requesting" || dismissed);
   // Join is disabled while the browser's permission is read, so it takes focus the first time it can: Enter then joins.
   const joinButton = useRef<HTMLButtonElement>(null);
   const focusedJoin = useRef(false);
@@ -91,11 +76,11 @@ export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, 
   };
   const card = reason ? <AccessCard reason={reason} requesting={access === "requesting"} onDismiss={() => setDismissed(true)} onAllow={devices.requestAccess} /> : null;
 
-  const title = <h1 className="text-(length:--type-headline) font-semibold leading-snug">{joinTitle(spaceName, rejoin)}</h1>;
+  const title = <h1 className="text-(length:--type-headline) font-semibold leading-snug">{spaceName ?? "Join the call"}</h1>;
   const lobby = <Lobby participants={participants} />;
   const preview = (
     <>
-      <MediaGlyphStyles />
+      <ShellStyles />
       <PreviewTile devices={devices} displayName={displayName} locked={joining} dimmed={reason !== null} onToggle={toggle}>
         {card && !stacked ? <div className="absolute left-1/2 top-1/2 z-10 w-80 -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[var(--chalk-line-strong)] bg-[var(--chalk-popover)]">{card}</div> : null}
       </PreviewTile>
@@ -130,7 +115,7 @@ export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, 
               Joining…
             </>
           ) : (
-            joinLabel(rejoin)
+            "Join call"
           )}
         </button>
         <p role="status" style={{ minHeight: "var(--space-5)" }} className="text-center text-(length:--type-caption) leading-snug text-[var(--chalk-muted-text)]">

@@ -13,7 +13,6 @@ const parseAvailability = Schema.decodeUnknownSync(Schema.Struct({ available: Sc
 export function useReportCredentialExpired(expiresAt: number | undefined) {
   const [expiredAt, setExpiredAt] = useState<number>();
   useEffect(() => {
-    setExpiredAt(undefined);
     if (expiresAt === undefined) return;
     const timer = globalThis.setTimeout(() => setExpiredAt(expiresAt), Math.max(0, expiresAt - Date.now()));
     return () => globalThis.clearTimeout(timer);
@@ -25,11 +24,11 @@ export function useReportCredentialExpired(expiresAt: number | undefined) {
  * Whether the call should offer "Report a problem". It stays true until the server answers that reports are
  * off, so a slow or failed probe never hides the item. A failed probe retries, and a send that fails shows its own error.
  */
-export function useProblemReports(baseURL: string, tenantId: string | undefined, enabled = true) {
+export function useProblemReports(baseURL: string, tenantId: string | undefined) {
   const [refused, setRefused] = useState(false);
   useEffect(() => {
     setRefused(false);
-    if (!enabled || !tenantId) return;
+    if (!tenantId) return;
     const controller = new AbortController();
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,6 +68,6 @@ export function useProblemReports(baseURL: string, tenantId: string | undefined,
       clearTimeout(timer);
       window.removeEventListener("online", online);
     };
-  }, [baseURL, tenantId, enabled]);
+  }, [baseURL, tenantId]);
   return !refused;
 }
