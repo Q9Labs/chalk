@@ -63,7 +63,7 @@ select
     coalesce(sqlc.narg(recording_policy)::text, 'automatic'),
     coalesce(sqlc.narg(transcription_policy)::text, tenant_facts.transcription_default_mode),
     sqlc.narg(transcript_language)::text,
-    coalesce(sqlc.narg(focus)::jsonb, '{"enabled":false}'::jsonb),
+    coalesce(sqlc.narg(focus)::jsonb, '{"enabled":true}'::jsonb),
     sqlc.arg(default_episode_duration_seconds),
     sqlc.arg(maximum_episode_duration_seconds),
     sqlc.arg(linger_window_seconds),

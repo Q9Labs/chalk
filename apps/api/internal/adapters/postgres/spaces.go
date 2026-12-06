@@ -96,7 +96,7 @@ func createSpaceParams(input spaces.CreateSpaceInput) sqlc.CreateSpaceParams {
 		RecordingPolicy:               policyText(string(input.RecordingPolicy), input.RecordingPolicySet),
 		TranscriptionPolicy:           policyText(string(input.TranscriptionPolicy), input.TranscriptionPolicySet),
 		TranscriptLanguage:            text(optionalLanguageString(input.TranscriptLanguage)),
-		Focus:                         focusJSON(input.Focus),
+		Focus:                         createFocusJSON(input.Focus),
 		DefaultEpisodeDurationSeconds: input.DefaultEpisodeDurationSeconds,
 		MaximumEpisodeDurationSeconds: input.MaximumEpisodeDurationSeconds,
 		LingerWindowSeconds:           input.LingerWindowSeconds,
@@ -225,6 +225,14 @@ func focusJSON(settings spaces.FocusSettings) []byte {
 		return []byte(`{"enabled":false}`)
 	}
 	return data
+}
+
+// createFocusJSON leaves an unchosen Focus to the column default.
+func createFocusJSON(settings *spaces.FocusSettings) []byte {
+	if settings == nil {
+		return nil
+	}
+	return focusJSON(*settings)
 }
 
 func optionalFocusJSON(settings spaces.OptionalFocusSettings) []byte {
