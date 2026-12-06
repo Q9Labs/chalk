@@ -37,8 +37,8 @@ try {
     name: "playback.media_error",
     playerId: "66666666-6666-4666-8666-666666666666",
     mediaErrorCode: 2,
-    urlAgeMs: 660000,
-    urlLifetimeMs: 600000,
+    urlAgeMs: 360000,
+    urlLifetimeMs: 300000,
     mintCount: 1,
     canPlayMp4: "probably",
   });
