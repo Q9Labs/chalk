@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import type { ChatAttachment, PresentingDocumentManifest, SpaceClient } from "@q9labsai/chalk-client";
+import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { documentAnnotationFor, type ChatAttachment, type PresentingDocumentManifest, type SpaceClient } from "@q9labsai/chalk-client";
 import { usePresenting, useSelf, useSpaceClient } from "../../bindings/hooks";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 import { DocumentPageArea, DocumentPageStrip, DocumentThumbnail } from "./DocumentPages";
@@ -9,11 +9,15 @@ import { DocumentToolbar } from "./DocumentToolbar";
 import { useDocumentActions } from "./document-actions";
 import type { StageDocument } from "./stage-items";
 
+const DocumentAnnotationSurface = lazy(() => import("../screen-annotation/DocumentAnnotationSurface"));
+
 export interface DocumentViewProps {
   readonly document: StageDocument;
   readonly people: readonly Participant[];
   readonly primary: boolean;
   readonly interactive: boolean;
+  /** Present when the app offers drawing on shared content. */
+  readonly annotation?: { readonly fontUrl?: string };
 }
 
 export function documentSourceAttachment(manifest: PresentingDocumentManifest): ChatAttachment {
@@ -45,7 +49,7 @@ export function documentKeyTurnEvent(event: Pick<KeyboardEvent, "key" | "target"
 }
 
 /** The lazy Document renderer. Sync owns the presenter's page; browsing away is local viewer state. */
-export function DocumentView({ document, people, primary, interactive }: DocumentViewProps): React.JSX.Element {
+export function DocumentView({ document, people, primary, interactive, annotation }: DocumentViewProps): React.JSX.Element {
   const client = useSpaceClient();
   const self = useSelf();
   const { presentAnother: onPresentAnother } = useDocumentActions();
@@ -106,6 +110,7 @@ export function DocumentView({ document, people, primary, interactive }: Documen
 
   return (
     <PrimaryDocument
+      draw={interactive && ready ? drawing(annotation, self, people) : undefined}
       documentId={document.documentId}
       manifest={manifest}
       fileName={fileName}
@@ -131,7 +136,20 @@ export function DocumentView({ document, people, primary, interactive }: Documen
   );
 }
 
+interface Drawing {
+  readonly fontUrl?: string;
+  readonly actorId: string;
+  readonly actorName: string;
+  readonly people: readonly { readonly id: string; readonly name: string }[];
+}
+
+function drawing(annotation: DocumentViewProps["annotation"], self: ReturnType<typeof useSelf>, people: readonly Participant[]): Drawing | undefined {
+  if (!annotation || !self.participantId) return undefined;
+  return { ...annotation, actorId: self.participantId, actorName: self.displayName ?? "You", people: people.map((person) => ({ id: person.id, name: person.displayName })) };
+}
+
 interface PrimaryDocumentProps {
+  readonly draw?: Drawing;
   readonly documentId: string;
   readonly manifest: PresentingDocumentManifest | undefined;
   readonly fileName: string;
@@ -157,7 +175,12 @@ interface PrimaryDocumentProps {
 
 /** The Document as the Stage's primary tile: control header, optional page rail, and the page. */
 function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
+  const client = useSpaceClient();
   const pages = props.manifest?.pages ?? [];
+  const [inkHost, setInkHost] = useState<HTMLElement | null>(null);
+  const [entryHost, setEntryHost] = useState<HTMLElement | null>(null);
+  const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
+  const draw = props.draw;
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--chalk-app-tile-base)] text-[var(--chalk-on-overlay)]" data-document-viewer data-document-id={props.documentId}>
       {props.interactive ? (
@@ -179,12 +202,40 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
           onZoom={props.onZoom}
           onReturn={props.onReturn}
           onPresentAnother={props.onPresentAnother}
+          annotationSlot={draw ? setEntryHost : undefined}
         />
+      ) : null}
+      {draw ? (
+        <Suspense fallback={null}>
+          <DocumentAnnotationSurface
+            client={documentAnnotationFor(client)}
+            documentId={props.documentId}
+            page={props.page}
+            presenterName={props.presenterName}
+            actorId={draw.actorId}
+            actorName={draw.actorName}
+            people={draw.people}
+            fontUrl={draw.fontUrl}
+            hosts={{ ink: inkHost, entry: entryHost, dock: dockHost }}
+          />
+        </Suspense>
       ) : null}
       <div className="relative flex min-h-0 flex-1">
         {props.thumbnails && props.ready ? <DocumentPageStrip pages={pages} page={props.page} onSelect={props.onTurn} /> : null}
         <div className="relative flex min-w-0 flex-1 flex-col">
-          <DocumentPageArea manifest={props.manifest} fileName={props.fileName} page={props.page} imageUrl={props.pageImageUrl} zoom={props.zoom} mine={props.mine} presenterName={props.presenterName} onClose={props.onClose} onChooseAnother={props.onPresentAnother} />
+          <DocumentPageArea
+            manifest={props.manifest}
+            fileName={props.fileName}
+            page={props.page}
+            imageUrl={props.pageImageUrl}
+            zoom={props.zoom}
+            mine={props.mine}
+            presenterName={props.presenterName}
+            onClose={props.onClose}
+            onChooseAnother={props.onPresentAnother}
+            inkRef={draw ? setInkHost : undefined}
+            dockRef={draw ? setDockHost : undefined}
+          />
         </div>
       </div>
     </div>

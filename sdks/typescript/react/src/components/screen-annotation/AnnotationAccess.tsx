@@ -3,7 +3,7 @@ import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import UserGroupIcon from "@hugeicons/core-free-icons/UserGroupIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { firstName } from "@q9labsai/chalk-screen-annotation";
-import type { ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationPresence, ScreenAnnotationState } from "@q9labsai/chalk-client";
+import type { AnnotationLayerState, ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationPresence, ScreenAnnotationState } from "@q9labsai/chalk-client";
 import { useEffect, useState } from "react";
 import { usePhoneCall } from "../../internal/call-width";
 import { ChalkMenu, ChalkMenuPrimitive as Menu, ChalkSpinner } from "../chalk-ui";
@@ -29,7 +29,7 @@ export const policies = [
 export const policyLabel = (policy: DrawPolicy): string => policies.find((entry) => entry.value === policy)?.label ?? "Everyone";
 
 /** Re-render when the earliest pending draw request expires, since Sync sends no frame for it. */
-function useLiveRequests(client: ScreenAnnotationClient, state: ScreenAnnotationState) {
+function useLiveRequests(client: ScreenAnnotationClient<AnnotationLayerState>, state: AnnotationLayerState) {
   const [, tick] = useState(0);
   const requests = state.access.requests.filter((request) => request.expires_at_ms > client.serverNowMs());
   const nextExpiry = requests.reduce((next, request) => Math.min(next, request.expires_at_ms), Infinity);
@@ -43,7 +43,21 @@ function useLiveRequests(client: ScreenAnnotationClient, state: ScreenAnnotation
 }
 
 /** The viewer's single entry to drawing, in the share header: Draw, Ask to draw, or the pending ask. Nothing when hosts only. */
-export function DrawEntry({ client, state, actorId, sharerName, onDraw, onRequest }: { readonly client: ScreenAnnotationClient; readonly state: ScreenAnnotationState; readonly actorId: string; readonly sharerName: string; readonly onDraw: () => void; readonly onRequest: () => void }) {
+export function DrawEntry({
+  client,
+  state,
+  actorId,
+  sharerName,
+  onDraw,
+  onRequest,
+}: {
+  readonly client: ScreenAnnotationClient<AnnotationLayerState>;
+  readonly state: AnnotationLayerState;
+  readonly actorId: string;
+  readonly sharerName: string;
+  readonly onDraw: () => void;
+  readonly onRequest: () => void;
+}) {
   const requests = useLiveRequests(client, state);
   const { access, paused } = state;
   if (canDraw(state, actorId)) {
@@ -79,7 +93,7 @@ export function DrawEntry({ client, state, actorId, sharerName, onDraw, onReques
 }
 
 /** The sharer's "Who can draw" pill and its menu. */
-export function WhoCanDrawMenu({ state, command }: { readonly state: ScreenAnnotationState; readonly command: (command: ScreenAnnotationCommand) => void }) {
+export function WhoCanDrawMenu({ state, command }: { readonly state: AnnotationLayerState; readonly command: (command: ScreenAnnotationCommand) => void }) {
   const policy = state.access.draw_policy;
   const phone = usePhoneCall();
   return (
@@ -93,21 +107,26 @@ export function WhoCanDrawMenu({ state, command }: { readonly state: ScreenAnnot
         </button>
       }
     >
-      <div className="chalk-menu-label">Who can draw</div>
-      {policies.map(({ value, label }) => (
-        <Menu.Item key={value} className="chalk-menu-item" role="menuitemradio" aria-checked={policy === value} onClick={() => policy !== value && command({ kind: "set_policy", policy: value })}>
-          <span>{label}</span>
-          <span className="chalk-menu-check" aria-hidden="true">
-            {policy === value ? (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
-            ) : null}
-          </span>
-        </Menu.Item>
-      ))}
-      <div className="chalk-menu-label">Applies to the board too</div>
-      <Menu.Separator className="chalk-shell-menu-separator" />
+      {/* The policy is the Space's whiteboard policy, so only people who manage it may change it here. */}
+      {state.access.can_manage_policy ? (
+        <>
+          <div className="chalk-menu-label">Who can draw</div>
+          {policies.map(({ value, label }) => (
+            <Menu.Item key={value} className="chalk-menu-item" role="menuitemradio" aria-checked={policy === value} onClick={() => policy !== value && command({ kind: "set_policy", policy: value })}>
+              <span>{label}</span>
+              <span className="chalk-menu-check" aria-hidden="true">
+                {policy === value ? (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                ) : null}
+              </span>
+            </Menu.Item>
+          ))}
+          <div className="chalk-menu-label">Applies to the board too</div>
+          <Menu.Separator className="chalk-shell-menu-separator" />
+        </>
+      ) : null}
       <Menu.CheckboxItem className="chalk-menu-item" checked={state.paused} onCheckedChange={(paused) => command({ kind: "pause", paused })} closeOnClick={false}>
         <span>Pause drawing</span>
         <span className="chalk-shell-menu-switch" aria-hidden="true">
@@ -124,7 +143,7 @@ export function WhoCanDrawMenu({ state, command }: { readonly state: ScreenAnnot
   );
 }
 
-function drawerOf(state: ScreenAnnotationState, presence: readonly ScreenAnnotationPresence[], actorId: string, now: number): string | undefined {
+function drawerOf(state: AnnotationLayerState, presence: readonly ScreenAnnotationPresence[], actorId: string, now: number): string | undefined {
   if (state.paused) return undefined;
   const live = presence.find((peer) => peer.author.participant_id !== actorId && peer.expires_at_ms > now && (peer.draft || peer.cursor?.tool === "pointer"));
   return (live ?? visibleMarks(state, now).find((mark) => mark.author.participant_id !== actorId))?.author.display_name;
@@ -140,11 +159,11 @@ export function SharerTitle({
   helperShowing,
   command,
 }: {
-  readonly client: ScreenAnnotationClient;
-  readonly state: ScreenAnnotationState;
+  readonly client: ScreenAnnotationClient<AnnotationLayerState>;
+  readonly state: AnnotationLayerState;
   readonly presence: readonly ScreenAnnotationPresence[];
   readonly actorId: string;
-  readonly people: readonly AnnotationPerson[];
+  readonly people: readonly Pick<AnnotationPerson, "id" | "name">[];
   readonly helperShowing: boolean;
   readonly command: (command: ScreenAnnotationCommand) => void;
 }) {

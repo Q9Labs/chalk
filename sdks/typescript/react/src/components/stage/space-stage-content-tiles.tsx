@@ -43,9 +43,11 @@ export interface DocumentContentTileOptions {
   readonly item: DocumentContentItem;
   readonly context: StageTileRenderContext;
   readonly tiles: readonly Participant[];
+  /** Present when the app offers drawing on shared content. */
+  readonly annotation?: Pick<StageScreenAnnotation, "fontUrl">;
 }
 
-export function renderDocumentContentTile({ item, context, tiles }: DocumentContentTileOptions): React.JSX.Element {
+export function renderDocumentContentTile({ item, context, tiles, annotation }: DocumentContentTileOptions): React.JSX.Element {
   return (
     <StageContentTileSurface
       item={item}
@@ -54,7 +56,7 @@ export function renderDocumentContentTile({ item, context, tiles }: DocumentCont
       media={
         <div className={cn("h-full", !context.primary && "pointer-events-none")} inert={!context.primary || undefined}>
           <Suspense fallback={<div className="grid h-full place-items-center bg-[var(--chalk-app-tile-base)] text-sm text-[var(--chalk-on-overlay)] opacity-70">Opening document</div>}>
-            <DocumentView document={item.document} people={tiles} primary={context.primary} interactive={context.active} />
+            <DocumentView document={item.document} people={tiles} primary={context.primary} interactive={context.active} annotation={annotation} />
           </Suspense>
         </div>
       }

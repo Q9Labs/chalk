@@ -1,5 +1,9 @@
 defmodule ChalkSync.ScreenAnnotation.Fanout do
-  @moduledoc "Committed layer invalidations and disposable cross-node presence."
+  @moduledoc """
+  Committed layer invalidations and disposable cross-node presence.
+
+  Each annotation surface runs one instance with its own channels and Presence server.
+  """
 
   @behaviour Postgrex.SimpleConnection
 
@@ -13,65 +17,75 @@ defmodule ChalkSync.ScreenAnnotation.Fanout do
   @control_channel "chalk_screen_annotation"
   @presence_channel "chalk_annotation_presence"
 
-  def child_spec(options),
-    do: %{id: __MODULE__, start: {__MODULE__, :start_link, [options]}}
+  def child_spec(options) do
+    name = Keyword.get(options, :name, __MODULE__)
+    %{id: name, start: {__MODULE__, :start_link, [options]}}
+  end
 
   def start_link(options) do
     {:ok, opts} = Database.connection_options(Keyword.fetch!(options, :url))
-    source = Keyword.fetch!(options, :source_id)
+
+    channels = %{
+      source: Keyword.fetch!(options, :source_id),
+      presence: Keyword.get(options, :presence, Presence),
+      control: Keyword.get(options, :control_channel, @control_channel),
+      relay: Keyword.get(options, :presence_channel, @presence_channel)
+    }
 
     SimpleConnection.start_link(
       __MODULE__,
-      {opts, source},
+      {opts, channels},
       opts ++
         [name: Keyword.get(options, :name, __MODULE__), auto_reconnect: true, sync_connect: false]
     )
   end
 
   @impl true
-  def init({opts, source}) do
-    :ok = Presence.watch_listener()
+  def init({opts, channels}) do
+    :ok = Presence.watch_listener(channels.presence)
     {:ok, publisher} = Postgrex.start_link(opts)
 
     # A slow presence write must not delay access revocations on the listener.
-    {:ok, _relay} = PresenceRelay.start_link(publisher, source, @presence_channel)
-    {:ok, source}
+    {:ok, _relay} =
+      PresenceRelay.start_link(publisher, channels.source, channels.relay, channels.presence)
+
+    {:ok, channels}
   end
 
   @impl true
-  def handle_connect(source),
-    do: {:query, "LISTEN #{@control_channel}; LISTEN #{@presence_channel}", source}
+  def handle_connect(channels),
+    do: {:query, "LISTEN #{channels.control}; LISTEN #{channels.relay}", channels}
 
   @impl true
-  def handle_result([%{command: :listen}, %{command: :listen}], source) do
-    :ok = Presence.listener_status(:ready)
-    {:noreply, source}
+  def handle_result([%{command: :listen}, %{command: :listen}], channels) do
+    :ok = Presence.listener_status(:ready, channels.presence)
+    {:noreply, channels}
   end
 
-  def handle_result(%Postgrex.Error{} = error, _source), do: raise(error)
+  def handle_result(%Postgrex.Error{} = error, _channels), do: raise(error)
 
   @impl true
-  def handle_disconnect(source) do
-    :ok = Presence.listener_status(:offline)
-    {:noreply, source}
+  def handle_disconnect(channels) do
+    :ok = Presence.listener_status(:offline, channels.presence)
+    {:noreply, channels}
   end
 
   @impl true
-  def notify(@control_channel, payload, _source) do
+  def notify(channel, payload, %{control: channel} = channels) do
     with [tenant, space, episode, kind] when kind in ["control", "marks"] <-
            String.split(payload, ":"),
          {:ok, key} <- episode_key([tenant, space, episode]) do
-      Presence.change(key, kind == "control")
+      Presence.change(key, kind == "control", channels.presence)
     end
 
     :ok
   end
 
-  def notify(@presence_channel, payload, local_source) do
+  def notify(channel, payload, %{relay: channel} = channels) do
     with {:ok, [source, episode, frame]} <- JSON.decode(payload),
-         false <- source == local_source,
+         false <- source == channels.source,
          {:ok, key} <- episode_key(episode) do
-      Presence.relay(key, frame)
+      Presence.relay(key, frame, channels.presence)
     end
 
     :ok
