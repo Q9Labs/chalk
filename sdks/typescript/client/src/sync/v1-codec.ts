@@ -1,4 +1,4 @@
-import { annotationServerFrame } from "../screen-annotation/codec";
+import { annotationServerFrame, documentAnnotationServerFrame } from "../screen-annotation/codec";
 import { presentingServerFrame } from "../presenting/codec";
 import { V1ReplicaError } from "./v1-reducer";
 import { Schema } from "effect";
@@ -33,6 +33,8 @@ export function decodeInboundV1Frame(data: unknown) {
   }
   const annotation = annotationServerFrame(value, size);
   if (annotation) return { kind: "annotation" as const, value: annotation };
+  const documentAnnotation = documentAnnotationServerFrame(value, size);
+  if (documentAnnotation) return { kind: "document_annotation" as const, value: documentAnnotation };
   const presenting = presentingServerFrame(value);
   return presenting ? { kind: "presenting" as const, value: presenting } : { kind: "base" as const, value: decodeV1ServerValue(value) };
 }

@@ -27,6 +27,8 @@ export interface DocumentToolbarProps {
   readonly onZoom: (zoom: number) => void;
   readonly onReturn: () => void;
   readonly onPresentAnother?: () => void;
+  /** Receives the element that holds the drawing entry, when drawing is offered. */
+  readonly annotationSlot?: (element: HTMLElement | null) => void;
 }
 
 /** Phones and narrow tiles move page-rail and stop controls into More; the header keeps only what fits. */
@@ -86,6 +88,7 @@ export function DocumentToolbar(props: DocumentToolbarProps): React.JSX.Element 
           </button>
         ) : null}
       </div>
+      {props.annotationSlot ? <div ref={props.annotationSlot} className="flex shrink-0 items-center gap-1.5 pr-1" data-part="document-annotation-entry" /> : null}
       {props.ready ? <PageControls {...props} /> : null}
       {props.ready ? <DocumentMore {...props} stop={stop} /> : null}
       {stop ? (

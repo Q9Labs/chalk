@@ -104,6 +104,7 @@ export class V1SyncClient implements V1CollaborationClient {
   #focusCleanup: (() => void) | null = null;
   readonly #replicas = createV1ExtensionReplicas(() => ({ socket: this.#socket, phase: this.#phase.phase, extensions: this.#extensions }), { requestId: () => this.#nextRequestId(), recover: () => this.#recover("invalid_frame") });
   readonly annotation = this.#replicas.annotation;
+  readonly documentAnnotation = this.#replicas.documentAnnotation;
   readonly presenting = this.#replicas.presenting;
   readonly agents = this.#replicas.agents;
   readonly #watch: LinkWatch;
@@ -827,6 +828,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#missedHeartbeats = 0;
     if (this.#entryPending && this.#extensions.entryConfirmation) this.#send({ type: "entered" });
     this.annotation.enterLive(this.#extensions.annotation, this.#extensions.annotationBurnIn);
+    this.documentAnnotation.enterLive(this.#extensions.documentAnnotation);
     this.presenting.enterLive(this.#extensions.presenting);
     this.#commandScheduler.enterLive();
     this.#liveTargets.enterLive();

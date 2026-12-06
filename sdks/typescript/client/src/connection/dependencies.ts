@@ -42,6 +42,7 @@ export type ConnectionMediaDevices = {
 };
 export type ConnectionSyncClient = V1CollaborationClient & {
   readonly annotation?: import("../screen-annotation/replica").AnnotationReplica;
+  readonly documentAnnotation?: import("../screen-annotation/document-replica").DocumentAnnotationReplica;
   readonly presenting?: import("../presenting/replica").PresentingReplica;
   readonly agents?: import("../agents/link").AgentsLink;
   readonly start: () => Promise<void>;

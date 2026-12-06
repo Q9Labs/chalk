@@ -1,4 +1,5 @@
 import { AnnotationSession } from "../screen-annotation/session";
+import { DocumentAnnotationSession } from "../screen-annotation/document-session";
 import { Clock, Context, Duration, Effect, Layer } from "effect";
 import type { DirectPathMode } from "../direct-path";
 import { requireParsedAccessGrant, type AccessGrant } from "../access/grant";
@@ -106,6 +107,7 @@ const silentTelemetry: AppTelemetry = { sessionId: "", problemReported: () => un
 export class SpaceClientCore {
   readonly controllers: ControllerEffects;
   readonly annotation: AnnotationSession;
+  readonly documentAnnotation: DocumentAnnotationSession;
   readonly telemetry: AppTelemetry;
   readonly #connection: ConnectionLifecycleCapability;
   readonly #store: SpaceStore;
@@ -121,6 +123,7 @@ export class SpaceClientCore {
     this.telemetry = telemetry;
     this.#connection = connection;
     this.annotation = new AnnotationSession(connection, verifiedCapture);
+    this.documentAnnotation = new DocumentAnnotationSession(connection);
     this.#store = store;
     this.controllers = controllers;
     this.#store.updateConnection(connection.getSnapshot());
@@ -180,6 +183,7 @@ export class SpaceClientCore {
     if (this.#disposed) return;
     this.#disposed = true;
     this.annotation.dispose();
+    this.documentAnnotation.dispose();
     this.#unsubscribeConnection?.();
     this.#unsubscribeStore?.();
     this.#unsubscribeConnection = null;

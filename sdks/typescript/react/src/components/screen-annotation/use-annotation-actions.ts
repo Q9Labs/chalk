@@ -1,7 +1,24 @@
 import { captureAnnotationVideoFrame, type BakedExportProof } from "@q9labsai/chalk-screen-annotation";
-import type { ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationState, ScreenAnnotationTarget } from "@q9labsai/chalk-client";
+import type { AnnotationLayerState, ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationState, ScreenAnnotationTarget } from "@q9labsai/chalk-client";
 import { useRef, useState, type RefObject } from "react";
 import { canDraw, matchesTarget, targetOf, videoMatchesTrack, visibleMarks, type ScreenAnnotationActions, type ScreenAnnotationFrame } from "./model";
+
+/** Layer commands with one error line, for any annotation surface. */
+export function useAnnotationCommand(client: ScreenAnnotationClient<AnnotationLayerState>, state: AnnotationLayerState) {
+  const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const target = targetOf(state);
+  const onError = (message: string) => setFeedback({ message, error: true });
+  const command = async (command: ScreenAnnotationCommand) => {
+    setFeedback(null);
+    try {
+      const result = await client.dispatch(target, command);
+      if (result.kind !== "accepted" && matchesTarget(client, target)) onError("The annotation action could not be applied.");
+    } catch {
+      if (matchesTarget(client, target)) onError("The annotation action could not be applied.");
+    }
+  };
+  return { feedback, setFeedback, onError, command };
+}
 
 export function useAnnotationActions({
   client,
@@ -24,24 +41,13 @@ export function useAnnotationActions({
   readonly exportProof: BakedExportProof;
   readonly bakedFrame: RefObject<HTMLCanvasElement | null>;
 }) {
-  const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const { feedback, setFeedback, onError, command } = useAnnotationCommand(client, state);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const boardRetry = useRef<{ frame: ScreenAnnotationFrame; target: ScreenAnnotationTarget; action: NonNullable<ScreenAnnotationActions["saveToWhiteboard"]> } | null>(null);
   const target = targetOf(state);
   const { saveToWhiteboard, downloadPng } = actions ?? {};
 
-  const onError = (message: string) => setFeedback({ message, error: true });
-
-  const command = async (command: ScreenAnnotationCommand) => {
-    setFeedback(null);
-    try {
-      const result = await client.dispatch(target, command);
-      if (result.kind !== "accepted" && matchesTarget(client, target)) onError("The annotation action could not be applied.");
-    } catch {
-      if (matchesTarget(client, target)) onError("The annotation action could not be applied.");
-    }
-  };
   function currentShare(video: HTMLVideoElement | null): ScreenAnnotationState | null {
     const live = matchesTarget(client, target);
     return live && video && videoRef.current === video && videoMatchesTrack(video, track) && canDraw(live, actorId) ? live : null;

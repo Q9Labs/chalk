@@ -37,6 +37,7 @@ defmodule ChalkSync.Application do
         presenting_availability_child(),
         presenting_fanout_child(),
         presenting_housekeeping_child(),
+        document_annotation_presence_child(),
         lifecycle_consumer_child(),
         external_operation_consumer_children(),
         retention_scheduler_child(),
@@ -187,6 +188,28 @@ defmodule ChalkSync.Application do
   defp presenting_fanout_child do
     if database_workers?() do
       {ChalkSync.Presenting.Fanout, url: Application.fetch_env!(:chalk_sync, :database_url)}
+    end
+  end
+
+  defp document_annotation_presence_child do
+    presence = ChalkSync.DocumentAnnotation.presence_options()
+
+    if database_workers?() do
+      fanout =
+        ChalkSync.DocumentAnnotation.fanout_options() ++
+          [url: Application.fetch_env!(:chalk_sync, :database_url), source_id: instance_id()]
+
+      children = [
+        {ChalkSync.ScreenAnnotation.Presence, presence},
+        {ChalkSync.ScreenAnnotation.Fanout, fanout}
+      ]
+
+      %{
+        id: ChalkSync.DocumentAnnotation.presence(),
+        start: {Supervisor, :start_link, [children, [strategy: :rest_for_one]]}
+      }
+    else
+      {ChalkSync.ScreenAnnotation.Presence, presence ++ [local_only: true]}
     end
   end
 

@@ -1,5 +1,6 @@
 import { AgentsLink } from "../agents/link";
 import { PresentingReplica } from "../presenting/replica";
+import { DocumentAnnotationReplica } from "../screen-annotation/document-replica";
 import { AnnotationReplica } from "../screen-annotation/replica";
 import type { V1ConnectionPhase, V1Socket } from "./v1-types";
 import type { decodeInboundV1Frame } from "./v1-codec";
@@ -14,7 +15,7 @@ type ExtensionConnection = {
   readonly extensions: Extensions;
 };
 
-export type V1ExtensionReplicas = { readonly annotation: AnnotationReplica; readonly presenting: PresentingReplica; readonly agents: AgentsLink };
+export type V1ExtensionReplicas = { readonly annotation: AnnotationReplica; readonly documentAnnotation: DocumentAnnotationReplica; readonly presenting: PresentingReplica; readonly agents: AgentsLink };
 
 /** The replicas of the extensions Sync may negotiate. Each sends only on a live connection that negotiated its extension. */
 export function createV1ExtensionReplicas(connection: () => ExtensionConnection, ports: { readonly requestId: () => string; readonly recover: () => void }): V1ExtensionReplicas {
@@ -32,6 +33,7 @@ export function createV1ExtensionReplicas(connection: () => ExtensionConnection,
     };
   return {
     annotation: new AnnotationReplica(sender((extensions) => extensions.annotation)),
+    documentAnnotation: new DocumentAnnotationReplica(sender((extensions) => extensions.documentAnnotation)),
     presenting: new PresentingReplica(sender((extensions) => extensions.presenting)),
     agents: new AgentsLink({ send: sender((extensions) => extensions.agents), requestId: ports.requestId, messageId: ports.requestId, invalid: ports.recover }),
   };
@@ -51,6 +53,9 @@ export function receiveV1ExtensionFrame(frame: InboundFrame, replicas: V1Extensi
     case "annotation":
       if (extensions.annotation && phase === "live") replicas.annotation.receive(frame.value);
       return true;
+    case "document_annotation":
+      if (extensions.documentAnnotation && phase === "live") replicas.documentAnnotation.receive(frame.value);
+      return true;
     case "presenting":
       if (extensions.presenting && phase === "live") replicas.presenting.receive(frame.value);
       return true;
@@ -59,6 +64,7 @@ export function receiveV1ExtensionFrame(frame: InboundFrame, replicas: V1Extensi
 
 export function disconnectV1Extensions(replicas: V1ExtensionReplicas, terminal: boolean): void {
   replicas.annotation.disconnected(terminal);
+  replicas.documentAnnotation.disconnected(terminal);
   replicas.presenting.disconnected(terminal);
   replicas.agents.disconnected(terminal);
 }

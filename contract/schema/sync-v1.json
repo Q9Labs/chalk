@@ -508,6 +508,12 @@
       "value": true,
       "description": "Present only on a connection that negotiated presenting=1. Enables the separate presenting v1 extension after recovery."
     },
+    "documentAnnotation": {
+      "wireName": "document_annotation",
+      "optional": true,
+      "value": true,
+      "description": "Present only on a connection that negotiated document_annotation=1 alongside screen_annotation and presenting. Enables the document frames of the screen annotation v1 extension after recovery."
+    },
     "entryGeneration": {
       "wireName": "entry_generation",
       "optional": true,

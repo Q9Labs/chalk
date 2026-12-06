@@ -13,7 +13,15 @@ defmodule ChalkSync.Transport.SocketV1 do
   alias ChalkSync.Stateholder
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
   alias ChalkSync.Transport.DirectLimits
-  alias ChalkSync.Transport.Socket.{Acknowledgements, Agents, Annotation, Collaboration, Commands}
+
+  alias ChalkSync.Transport.Socket.{
+    Acknowledgements,
+    Agents,
+    Annotation,
+    Collaboration,
+    Commands,
+    DocumentAnnotation
+  }
 
   alias ChalkSync.Transport.Socket.{
     Frames,
@@ -151,10 +159,7 @@ defmodule ChalkSync.Transport.SocketV1 do
      Lifecycle.mark_control_checked(state)}
   end
 
-  def handle_info(
-        {:directed_request, frame},
-        %{phase: :live} = state
-      ) do
+  def handle_info({:directed_request, frame}, %{phase: :live} = state) do
     {:push, {:text, Frames.encode_with_context(state, frame)},
      Lifecycle.mark_control_checked(state)}
   end
@@ -170,8 +175,8 @@ defmodule ChalkSync.Transport.SocketV1 do
 
   def handle_info(:presenting_tick, state), do: Presenting.tick(state)
 
-  def handle_info(:presenting_changed, state),
-    do: Presenting.changed(state)
+  def handle_info(:presenting_changed, state), do: Presenting.changed(state)
+  def handle_info({:document_annotation, event}, state), do: DocumentAnnotation.info(event, state)
 
   def handle_info(:collaboration_drain, state), do: Collaboration.push_collaboration(state)
 
@@ -197,10 +202,7 @@ defmodule ChalkSync.Transport.SocketV1 do
     Outbound.pop(state)
   end
 
-  def handle_info(
-        {:sync_outbound_overflow, reason, _last_revision},
-        state
-      ) do
+  def handle_info({:sync_outbound_overflow, reason, _last_revision}, state) do
     Logger.warning("sync v1 delivery recovery required: reason=#{reason}")
     Lifecycle.stop(state, 1012, "delivery recovery required", :delivery_failure)
   end
@@ -217,6 +219,7 @@ defmodule ChalkSync.Transport.SocketV1 do
     if state.screen_annotation, do: AnnotationPresence.leave()
     Presenting.leave(state)
     Agents.leave(state)
+    DocumentAnnotation.leave(state)
     Collaboration.unsubscribe_collaboration(state)
     CollaborationQueue.close(state.collaboration_queue)
     if is_pid(state.coordinator), do: Coordinator.unsubscribe(state.coordinator, self())
@@ -290,8 +293,10 @@ defmodule ChalkSync.Transport.SocketV1 do
 
   defp handle_frame({:screen_annotation, frame}, state), do: Annotation.handle(frame, state)
 
-  defp handle_frame({:presenting, frame}, state),
-    do: Presenting.handle(frame, state)
+  defp handle_frame({:presenting, frame}, state), do: Presenting.handle(frame, state)
+
+  defp handle_frame({:document_annotation, frame}, state),
+    do: DocumentAnnotation.handle(frame, state)
 
   defp handle_frame({kind, request_id, input}, state)
        when kind in [:agent_card_send, :agent_card_respond, :agent_private_send],
