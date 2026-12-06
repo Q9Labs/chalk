@@ -1096,7 +1096,7 @@
       "name": "agents",
       "summary": "Lets an Agent participant show versioned declarative cards in an Episode, receive targeted responses, and exchange private messages with a person through Sync.",
       "paths": [
-        "apps/api/db/migrations/20261129100000_sync_agent_cards.sql",
+        "apps/api/db/migrations/20261206120000_sync_agent_cards.sql",
         "apps/sync/lib/chalk_sync/agent_cards",
         "apps/sync/lib/chalk_sync/agent_cards.ex",
         "apps/sync/lib/chalk_sync/transport/socket/agents.ex",

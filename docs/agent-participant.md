@@ -41,23 +41,25 @@ an MCP client reads with `inspect_transcripts`.
   publication and source metadata, and remote video tiles stay hidden by default.
 - It speaks by writing PCM to the `NodeAudioSource`; that source's track is
   published only while the microphone is enabled. Sync messages use the ordinary
-  participant surface. Latency is the speech-to-text, model and synthesis loop,
-  not Chalk.
+  participant surface. The managed voice agent owns the speech interaction.
 
 The MCP server can hand out the credentials (`chalk_control_call`, see
 [the MCP guide](mcp.md)) but cannot be the participant: a model in a chat loop
 cannot hold a WebRTC or Sync connection. A separate worker holds the tenant API
-key, calls the admission steps, renews the five-minute tokens, runs the speech
-loop and leaves when the Episode ends or an idle limit passes. The model sees
-text only.
+key, calls the admission steps, renews the five-minute tokens, connects a managed
+voice agent and leaves when the Episode ends or an idle limit passes. The worker
+should expose narrowly scoped tools to the managed agent while keeping Chalk
+credentials out of the model context.
 
 ## Node worker platform
 
 The SDK platform contract is in [the Node guide](../sdks/typescript/client/docs/node.md).
 The worker still owns the remaining agent runtime: admission, token renewal,
-speech recognition, model calls, synthesis, voice-activity detection, CPU and
-memory limits, and the decision to leave. A future agent package can build on the
-platform without reaching into SDK internals.
+the managed voice agent integration (such as Ultravox or Cartesia), resource
+limits, and the decision to leave. The managed agent provides speech recognition,
+model inference, synthesis, and voice-activity handling; Chalk does not build a
+cascaded speech pipeline. A future agent package can build on the platform
+without reaching into SDK internals.
 
 ## Risks and the limits that answer them
 
