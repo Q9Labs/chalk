@@ -35,18 +35,19 @@ func TestUpdateSpaceStoresFocusOnItsOwn(t *testing.T) {
 	}
 }
 
-// A Space created without a Focus setting starts with Focus on.
+// A Space created without a Focus setting starts with Focus on; an explicit choice wins.
 func TestCreateSpaceTurnsFocusOnByDefault(t *testing.T) {
 	pool := settingsPool(t)
 	own := mediaplane.ProviderChalkSFU.SettingName()
 	tenant, _ := seedSettingsSpace(t, pool, nil, &own, own)
 	repository := NewSpaceRepository(sqlc.New(pool), pool)
+	service := spaces.NewService(repository)
 	request, err := utilities.NewID()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	created, err := repository.CreateSpace(t.Context(), spaces.CreateSpaceInput{
+	created, err := service.CreateSpace(t.Context(), spaces.CreateSpaceInput{
 		TenantID: tenant, Name: "Focus default", Slug: "focus-default-" + request.String(),
 		MediaPlane: own, AdmissionPolicy: json.RawMessage(`{"mode":"open"}`),
 		DefaultEpisodeDurationSeconds: 3600, MaximumEpisodeDurationSeconds: 86400, LingerWindowSeconds: 60,
@@ -57,5 +58,19 @@ func TestCreateSpaceTurnsFocusOnByDefault(t *testing.T) {
 	}
 	if !created.Focus.Enabled {
 		t.Fatal("a new Space started with Focus off")
+	}
+
+	chosen, err := service.CreateSpace(t.Context(), spaces.CreateSpaceInput{
+		TenantID: tenant, Name: "Focus chosen off", Slug: "focus-off-" + request.String(),
+		MediaPlane: own, AdmissionPolicy: json.RawMessage(`{"mode":"open"}`),
+		Focus:                         &spaces.FocusSettings{Enabled: false},
+		DefaultEpisodeDurationSeconds: 3600, MaximumEpisodeDurationSeconds: 86400, LingerWindowSeconds: 60,
+		RequestKey: "off-" + request.String(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chosen.Focus.Enabled {
+		t.Fatal("a Space created with Focus off started with it on")
 	}
 }

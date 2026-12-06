@@ -484,7 +484,7 @@ func (request createSpaceRequest) toCreateInput(tenantID utilities.ID, userID ut
 		Metadata:                      request.Metadata.Value,
 		RecurringPolicy:               request.RecurringPolicy.Value,
 		AdmissionPolicy:               request.AdmissionPolicy.Value,
-		Focus:                         createFocusSettings(request.Focus),
+		Focus:                         request.Focus,
 		DefaultEpisodeDurationSeconds: request.DefaultEpisodeDurationSeconds,
 		MaximumEpisodeDurationSeconds: request.MaximumEpisodeDurationSeconds,
 		LingerWindowSeconds:           request.LingerWindowSeconds,
@@ -496,14 +496,6 @@ func (request createSpaceRequest) toCreateInput(tenantID utilities.ID, userID ut
 		CreatedByUserID:               userID,
 		RequestKey:                    requestKey,
 	}, nil
-}
-
-func createFocusSettings(settings *spaces.FocusSettings) spaces.FocusSettings {
-	var focus spaces.FocusSettings
-	if settings != nil {
-		focus = *settings
-	}
-	return focus
 }
 
 func (request updateSpaceRequest) toUpdateInput() (spaces.UpdateSpaceInput, error) {
