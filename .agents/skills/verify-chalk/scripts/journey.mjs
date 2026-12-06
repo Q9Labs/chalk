@@ -91,7 +91,8 @@ export async function runJourney(journey, body) {
     const tabTitle = typeof display === "string" ? display : undefined;
     const key = `${browserEngine === webkit ? "webkit" : display ? `chromium+display:${display}` : "chromium"}:${autoplayPolicy}`;
     if (!browsers.has(key)) {
-      const args = [`--autoplay-policy=${autoplayPolicy}`, ...(display && !tabTitle ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-usermedia-screen-capturing"] : [])];
+      const strictAutoplay = autoplayPolicy === "document-user-activation-required" ? ["--disable-features=AutoplayBypassForMicCamera,MediaEngagementBypassAutoplayPolicies,PreloadMediaEngagementData"] : [];
+      const args = [`--autoplay-policy=${autoplayPolicy}`, ...strictAutoplay, ...(display && !tabTitle ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-usermedia-screen-capturing"] : [])];
       if (tabTitle) args.push(`--auto-select-tab-capture-source-by-title=${tabTitle}`);
       browsers.set(key, browserEngine.launch({ headless: true, ...(browserEngine === chromium ? { args, ...(tabTitle ? { channel: "chromium" } : {}) } : {}) }));
     }

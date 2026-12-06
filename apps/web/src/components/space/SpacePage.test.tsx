@@ -9,6 +9,12 @@ import { writeReloadRejoin } from "@q9labsai/chalk-client";
 import { ThemeProvider } from "../../lib/theme-context";
 import { SpacePage } from "./SpacePage";
 
+const unlockAudioOutputMock = vi.hoisted(() => vi.fn());
+vi.mock("@q9labsai/chalk-react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@q9labsai/chalk-react")>();
+  return { ...actual, unlockAudioOutput: unlockAudioOutputMock };
+});
+
 const restoreCanvas = vi.hoisted(() => {
   const descriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext");
   if (!descriptor) throw new Error("Missing canvas browser boundary");
@@ -35,6 +41,7 @@ beforeEach(() => {
     },
   );
   requests.length = 0;
+  unlockAudioOutputMock.mockReset();
   window.name = "";
   sessionStorage.clear();
   localStorage.clear();
@@ -170,4 +177,20 @@ it("gives back an admission that finishes after Cancel and a new Join, instead o
   await act(async () => undefined);
   expect(document.body.textContent).toContain("Asking to join");
   expect(calls).not.toContain("leave second");
+});
+
+it("unlocks the persistent audio output before the Join click starts its async admission", async () => {
+  localStorage.setItem("chalk.display-name", "Ada");
+  localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: false, camera: false }));
+  await entry("access.media_proof_rejected");
+  const join = [...document.querySelectorAll("button")].find((button) => button.textContent === "Join call");
+  const requestsAtUnlock: string[] = [];
+  unlockAudioOutputMock.mockImplementation(() => {
+    requestsAtUnlock.push(...requests);
+  });
+
+  await act(async () => join?.click());
+
+  expect(unlockAudioOutputMock).toHaveBeenCalledTimes(1);
+  expect(requestsAtUnlock).toEqual([]);
 });

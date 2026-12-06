@@ -10,6 +10,10 @@ export function unlockAudioOutput(): void {
   if (typeof AudioContext === "undefined" || typeof Audio === "undefined" || !document.body) return;
   if (!active) {
     const context = new AudioContext();
+    if (typeof context.createMediaStreamDestination !== "function" || typeof context.createOscillator !== "function" || typeof context.createGain !== "function") {
+      void context.close().catch(() => undefined);
+      return;
+    }
     const destination = context.createMediaStreamDestination();
     const oscillator = context.createOscillator();
     const silence = context.createGain();
@@ -27,6 +31,10 @@ export function unlockAudioOutput(): void {
     document.body.append(element);
     active = { context, element };
   }
-  void active.context.resume().catch(() => undefined);
-  void active.element.play().catch(() => undefined);
+  try {
+    void active.context.resume().catch(() => undefined);
+    void active.element.play().catch(() => undefined);
+  } catch {
+    // Unlocking is best-effort; joining must not depend on a partial browser or test double.
+  }
 }

@@ -19,7 +19,7 @@ export function useInputPermissions(): { readonly access: PreJoinAccess; readonl
       if (cancelled) return;
       const states = statuses.map(([, status]) => status.state);
       setInputPermissions(Object.fromEntries(statuses.map(([name, status]) => [name, status.state])));
-      const next = states.includes("denied") ? "blocked" : states.every((state) => state === "granted") ? "granted" : "ask";
+      const next = states.includes("granted") ? "granted" : states.includes("denied") ? "blocked" : "ask";
       setAccess((current) => (current === "requesting" ? current : next));
     };
     void (async () => {

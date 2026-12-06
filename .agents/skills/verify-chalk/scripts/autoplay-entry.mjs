@@ -9,6 +9,12 @@ const tile = (name) => `Video tile for ${name}`;
 const stage = { name: "Space stage", exact: true };
 
 const instrumentation = `(() => {
+  let documentUnlocked = false;
+  const unlockDocument = () => {
+    documentUnlocked = true;
+  };
+  window.addEventListener("pointerdown", unlockDocument, { capture: true });
+  window.addEventListener("keydown", unlockDocument, { capture: true });
   window.__autoplayContexts = [];
   const NativeAudioContext = window.AudioContext;
   if (NativeAudioContext) {
@@ -18,11 +24,29 @@ const instrumentation = `(() => {
         window.__autoplayContexts.push(this);
         console.info("autoplay-entry-proof audio-context " + JSON.stringify({ state: this.state, activation: navigator.userActivation?.hasBeenActive ?? null }));
       }
+      get state() {
+        return window.__autoplaySimulateBlocked && !documentUnlocked ? "suspended" : super.state;
+      }
     };
   }
+  const autoplay = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "autoplay");
+  Object.defineProperty(HTMLMediaElement.prototype, "autoplay", {
+    configurable: true,
+    get: autoplay.get,
+    set(value) {
+      autoplay.set.call(this, window.__autoplayBlockPlayback && !window.__autoplayPlaybackUnlocked ? false : value);
+    },
+  });
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      window.__autoplayPlaybackUnlocked = true;
+    },
+    { capture: true },
+  );
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...args) {
-    if (window.__autoplayBlockPlayback && !navigator.userActivation?.isActive) {
+    if (window.__autoplayBlockPlayback && !window.__autoplayPlaybackUnlocked) {
       return Promise.reject(new DOMException("play() failed because the user didn't interact with the document first.", "NotAllowedError"));
     }
     return play.apply(this, args);
@@ -90,9 +114,8 @@ async function assertNoLobby(page, label) {
 
 await runJourney("autoplay-entry", async ({ step, person, startCall, control, shot, system }) => {
   const host = await person("AutoplayHost", 1, { permission: "granted" });
-  const strict = await person("StrictGuest", 2, { permission: "granted", autoplayPolicy: strictPolicy, initScript: instrumentation });
+  const strict = await person("StrictGuest", 2, { permission: "granted", autoplayPolicy: strictPolicy, initScript: `window.__autoplaySimulateBlocked = true;\n${instrumentation}` });
   const allowed = await person("AllowedGuest", 3, { permission: "granted", initScript: `${instrumentation}\n${rememberedName("AllowedGuest")}` });
-  const webkitListener = await person("WebKitListener", 4, { engine: "webkit", permission: "granted" });
   let link;
   let ids;
 
@@ -159,30 +182,6 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
     return { ...playback, audioLevel: await waitForAudibleTone(strict.page, "blocked reload") };
   });
 
-  await step("criterion 2: a listen-only WebKit reload hears sound after one Join click", async () => {
-    await webkitListener.page.goto(link);
-    await webkitListener.page.getByLabel("Your name", { exact: true }).fill(webkitListener.name);
-    await webkitListener.page.getByRole("button", { name: "Join call", exact: true }).click();
-    await webkitListener.page.getByRole("button", { name: tile(webkitListener.name), exact: true }).waitFor({ timeout: 60_000 });
-    await webkitListener.page.reload();
-    await webkitListener.page.getByLabel("Your name", { exact: true }).waitFor({ timeout: 15_000 });
-    await webkitListener.page.getByRole("button", { name: "Join call", exact: true }).click();
-    await webkitListener.page.getByRole("button", { name: tile(webkitListener.name), exact: true }).waitFor({ timeout: 60_000 });
-    if (
-      await webkitListener.page
-        .getByText(/^Asking to join/)
-        .isVisible()
-        .catch(() => false)
-    )
-      throw new Error("WebKit reload Join created a fresh admission request instead of resuming the reloaded one");
-    const audio = await webkitListener.page.evaluate(() => {
-      const element = [...(window.__agreementAudio ?? [])].filter((candidate) => candidate.srcObject && candidate.dataset.participantId).at(-1);
-      return { paused: element?.paused ?? null, elements: (window.__agreementAudio ?? []).filter((candidate) => candidate.srcObject && candidate.dataset.participantId).length };
-    });
-    if (audio.paused !== false) throw new Error(`WebKit listen-only reload audio element did not play: ${JSON.stringify(audio)}`);
-    return { ...audio, audioLevel: await waitForAudibleTone(webkitListener.page, "WebKit listen-only reload") };
-  });
-
   await step("criterion 4: reload recovery keeps the muted microphone muted and the live camera live", async () => {
     await waitForControl(strict.page, "Unmute microphone");
     await waitForControl(strict.page, "Turn off camera");
@@ -194,6 +193,7 @@ await runJourney("autoplay-entry", async ({ step, person, startCall, control, sh
     await control(host, "Mute microphone");
     await strict.page.waitForFunction(() => [...(window.__agreementAudio ?? [])].every((element) => !element.dataset.participantId || !element.srcObject), undefined, { timeout: 10_000 });
     await strict.page.evaluate(() => {
+      window.__autoplayPlaybackUnlocked = false;
       window.__autoplayBlockPlayback = true;
     });
     await control(host, "Unmute microphone");

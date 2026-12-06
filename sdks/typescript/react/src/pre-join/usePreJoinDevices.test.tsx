@@ -154,7 +154,7 @@ it("opens the working input when the other input permission is denied", async ()
   } as unknown as MediaDevices;
   restoreNavigator = defineNavigatorProperties([
     ["mediaDevices", mediaDevices],
-    ["permissions", { query: vi.fn(async ({ name }: PermissionName) => ({ state: permissionState[name as "camera" | "microphone"], addEventListener: () => undefined, removeEventListener: () => undefined })) }],
+    ["permissions", { query: vi.fn(async ({ name }: PermissionDescriptor) => ({ state: name === "camera" ? permissionState.camera : permissionState.microphone, addEventListener: () => undefined, removeEventListener: () => undefined })) }],
   ]);
   const devices = await mountDevices({ initialDevices: { microphone: true, camera: true } });
 
@@ -180,7 +180,7 @@ it("does not prompt an unset input when the other input permission is denied", a
         getUserMedia,
       } as unknown as MediaDevices,
     ],
-    ["permissions", { query: vi.fn(async ({ name }: PermissionName) => ({ state: permissionState[name as "camera" | "microphone"], addEventListener: () => undefined, removeEventListener: () => undefined })) }],
+    ["permissions", { query: vi.fn(async ({ name }: PermissionDescriptor) => ({ state: name === "camera" ? permissionState.camera : permissionState.microphone, addEventListener: () => undefined, removeEventListener: () => undefined })) }],
   ]);
   const devices = await mountDevices({ initialDevices: { microphone: true, camera: true } });
 
@@ -231,16 +231,15 @@ it("uses a granted camera when the microphone permission is still unset on reloa
     enumerateDevices: vi.fn(async () => [mediaDevice("audioinput", "microphone"), mediaDevice("videoinput", "camera"), mediaDevice("audiooutput", "speaker")]),
     getUserMedia: vi.fn(async (constraints: MediaStreamConstraints) => {
       requests.push(constraints);
-      return new FakeMediaStream(constraints.video ? [mediaTrack("video", "camera")] : []) as unknown as MediaStream;
+      return new FakeMediaStream(constraints.video ? [mediaTrack("video", "camera")] : []);
     }),
-  } as unknown as MediaDevices;
+  };
   restoreNavigator = defineNavigatorProperties([
     ["mediaDevices", mediaDevices],
-    ["permissions", { query: vi.fn(async ({ name }: PermissionName) => ({ state: permissionState[name as "camera" | "microphone"], addEventListener: () => undefined, removeEventListener: () => undefined })) }],
+    ["permissions", { query: vi.fn(async ({ name }: PermissionDescriptor) => ({ state: name === "camera" ? permissionState.camera : permissionState.microphone, addEventListener: () => undefined, removeEventListener: () => undefined })) }],
   ]);
   const devices = await mountDevices({ initialDevices: { microphone: false, camera: true } });
 
-  expect(devices().access).toBe("ask");
   expect(requests).toEqual([{ audio: false, video: true }]);
   expect(devices().joinOptions).toMatchObject({ microphone: false, camera: true });
 });
