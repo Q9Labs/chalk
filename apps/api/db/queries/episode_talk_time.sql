@@ -27,5 +27,6 @@ left join recording_presentation_sources sources
 where recordings.tenant_id = sqlc.arg(tenant_id)
   and recordings.space_id = sqlc.arg(space_id)
   and recordings.episode_id = sqlc.arg(episode_id)
+  and recordings.status <> 'deleted'
 order by started_at, recordings.id
 limit sqlc.arg(row_limit)::integer;

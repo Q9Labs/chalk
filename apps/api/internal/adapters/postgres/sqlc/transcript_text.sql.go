@@ -29,6 +29,8 @@ left join recording_presentations presentations
 left join recording_presentation_sources sources
     on sources.tenant_id = presentations.tenant_id and sources.presentation_handle = presentations.presentation_handle
 where transcriptions.tenant_id = $1 and transcriptions.id = $2
+  and transcriptions.status <> 'deleted'
+  and recordings.status <> 'deleted'
 `
 
 type GetTranscriptTextMetadataParams struct {

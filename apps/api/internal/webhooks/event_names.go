@@ -25,6 +25,7 @@ const (
 	EventRecordingStarted        EventName = "recording.started"
 	EventRecordingCompleted      EventName = "recording.completed"
 	EventRecordingFailed         EventName = "recording.failed"
+	EventRecordingDeleted        EventName = "recording.deleted"
 	EventTranscriptStarted       EventName = "transcript.started"
 	EventTranscriptCompleted     EventName = "transcript.completed"
 	EventTranscriptFailed        EventName = "transcript.failed"
@@ -36,7 +37,7 @@ const (
 // API documents them.
 var subscribable = []EventName{
 	EventEpisodeEnded, EventEpisodeStarted, EventParticipantJoined, EventParticipantLeft, EventParticipantFocusChanged, EventFocusCompleted,
-	EventRecordingStarted, EventRecordingCompleted, EventRecordingFailed,
+	EventRecordingStarted, EventRecordingCompleted, EventRecordingFailed, EventRecordingDeleted,
 	EventTranscriptStarted, EventTranscriptCompleted, EventTranscriptFailed,
 	EventSpaceArchived, EventSpaceCreated, EventSpaceRestored, EventSpaceUpdated,
 }

@@ -26,18 +26,21 @@ with expired_terminal as (
     where (
         (state in ('pending', 'retryable') and due_at <= $4::timestamptz)
         or (state = 'leased' and lease_expires_at <= $4::timestamptz and attempt_count < attempt_limit)
+        or (object_kind = 'recording_delete' and state = 'dead_letter' and updated_at <= $4::timestamptz - interval '1 hour')
     )
+      and (object_kind <> 'recording_delete' or $2 = 'recording-source-cleanup')
       and not exists (select 1 from expired_terminal e where e.id = transcription_cleanup_jobs.id)
     order by due_at asc, created_at asc, id asc
     for update skip locked
     limit 1
 )
 update transcription_cleanup_jobs jobs
-set state = 'leased', attempt_count = jobs.attempt_count + 1,
+set state = 'leased',
+    attempt_count = case when jobs.state = 'dead_letter' then 1 else jobs.attempt_count + 1 end,
     lease_token_hash = $1, lease_owner = $2,
-    lease_expires_at = $3, updated_at = now()
+    lease_expires_at = $3, error_code = null, error_detail = null, updated_at = now()
 from candidate
-where jobs.id = candidate.id and jobs.attempt_count < jobs.attempt_limit
+where jobs.id = candidate.id and (jobs.attempt_count < jobs.attempt_limit or jobs.state = 'dead_letter')
 returning jobs.id, jobs.tenant_id, jobs.transcript_id, jobs.object_key, jobs.object_kind, jobs.due_at, jobs.state, jobs.attempt_count, jobs.attempt_limit, jobs.lease_token_hash, jobs.lease_owner, jobs.lease_expires_at, jobs.error_code, jobs.error_detail, jobs.verified_at, jobs.provider_copy_status, jobs.updated_at, jobs.created_at, jobs.recording_id
 `
 
@@ -188,6 +191,43 @@ func (q *Queries) CreateTranscriptionCleanupJob(ctx context.Context, arg CreateT
 		&i.RecordingID,
 	)
 	return i, err
+}
+
+const createTranscriptionCleanupJobs = `-- name: CreateTranscriptionCleanupJobs :exec
+insert into transcription_cleanup_jobs (
+    id, tenant_id, recording_id, transcript_id, object_key, object_kind, due_at
+)
+select gen_random_uuid(), $1, $2,
+    $3, objects.object_key, objects.object_kind, $4
+from (
+    select unnest($5::text[]) as object_key, 'final_artifact' as object_kind
+    union all
+    select unnest($6::text[]) as object_key, 'temp_result' as object_kind
+) objects
+on conflict (recording_id, object_key) do update set
+    due_at = least(transcription_cleanup_jobs.due_at, excluded.due_at),
+    updated_at = now()
+`
+
+type CreateTranscriptionCleanupJobsParams struct {
+	TenantID          pgtype.UUID        `json:"tenant_id"`
+	RecordingID       pgtype.UUID        `json:"recording_id"`
+	TranscriptID      pgtype.UUID        `json:"transcript_id"`
+	DueAt             pgtype.Timestamptz `json:"due_at"`
+	FinalArtifactKeys []string           `json:"final_artifact_keys"`
+	TempResultKeys    []string           `json:"temp_result_keys"`
+}
+
+func (q *Queries) CreateTranscriptionCleanupJobs(ctx context.Context, arg CreateTranscriptionCleanupJobsParams) error {
+	_, err := q.db.Exec(ctx, createTranscriptionCleanupJobs,
+		arg.TenantID,
+		arg.RecordingID,
+		arg.TranscriptID,
+		arg.DueAt,
+		arg.FinalArtifactKeys,
+		arg.TempResultKeys,
+	)
+	return err
 }
 
 const getTranscriptionCleanupJob = `-- name: GetTranscriptionCleanupJob :one

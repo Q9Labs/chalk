@@ -15,7 +15,12 @@ import (
 )
 
 type RecordingRepository struct {
-	queries recordingQuerier
+	queries    recordingQuerier
+	transactor recordingTransactor
+}
+
+type recordingTransactor interface {
+	Begin(context.Context) (pgx.Tx, error)
 }
 
 type recordingQuerier interface {
@@ -24,8 +29,8 @@ type recordingQuerier interface {
 	ListTenantSpaceRecordings(ctx context.Context, arg sqlc.ListTenantSpaceRecordingsParams) ([]sqlc.Recording, error)
 }
 
-func NewRecordingRepository(queries recordingQuerier) RecordingRepository {
-	return RecordingRepository{queries: queries}
+func NewRecordingRepositoryWithPool(queries recordingQuerier, transactor recordingTransactor) RecordingRepository {
+	return RecordingRepository{queries: queries, transactor: transactor}
 }
 
 func (r RecordingRepository) Get(ctx context.Context, tenantID utilities.ID, recordingID utilities.ID) (recordings.Recording, error) {
