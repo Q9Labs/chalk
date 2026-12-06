@@ -253,7 +253,7 @@ func (q *Queries) GetTenantRecording(ctx context.Context, arg GetTenantRecording
 }
 
 const getTenantRecordingTombstone = `-- name: GetTenantRecordingTombstone :one
-select space_id, episode_id, created_at
+select space_id, episode_id, created_at, deleted_at
 from recordings
 where
     tenant_id = $1
@@ -269,12 +269,18 @@ type GetTenantRecordingTombstoneRow struct {
 	SpaceID   pgtype.UUID        `json:"space_id"`
 	EpisodeID pgtype.UUID        `json:"episode_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
 }
 
 func (q *Queries) GetTenantRecordingTombstone(ctx context.Context, arg GetTenantRecordingTombstoneParams) (GetTenantRecordingTombstoneRow, error) {
 	row := q.db.QueryRow(ctx, getTenantRecordingTombstone, arg.TenantID, arg.ID)
 	var i GetTenantRecordingTombstoneRow
-	err := row.Scan(&i.SpaceID, &i.EpisodeID, &i.CreatedAt)
+	err := row.Scan(
+		&i.SpaceID,
+		&i.EpisodeID,
+		&i.CreatedAt,
+		&i.DeletedAt,
+	)
 	return i, err
 }
 
@@ -747,6 +753,7 @@ where recordings.tenant_id = $1
       from transcription_cleanup_jobs
       where transcription_cleanup_jobs.tenant_id = $1
         and transcription_cleanup_jobs.recording_id = $2
+        and transcription_cleanup_jobs.object_kind = 'recording_delete'
         and transcription_cleanup_jobs.state <> 'completed'
   )
 returning deletion_completed_at

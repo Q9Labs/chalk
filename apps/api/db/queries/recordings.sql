@@ -27,7 +27,7 @@ where
     and status <> 'deleted';
 
 -- name: GetTenantRecordingTombstone :one
-select space_id, episode_id, created_at
+select space_id, episode_id, created_at, deleted_at
 from recordings
 where
     tenant_id = sqlc.arg(tenant_id)
@@ -328,6 +328,7 @@ where recordings.tenant_id = sqlc.arg(tenant_id)
       from transcription_cleanup_jobs
       where transcription_cleanup_jobs.tenant_id = sqlc.arg(tenant_id)
         and transcription_cleanup_jobs.recording_id = sqlc.arg(recording_id)
+        and transcription_cleanup_jobs.object_kind = 'recording_delete'
         and transcription_cleanup_jobs.state <> 'completed'
   )
 returning deletion_completed_at;

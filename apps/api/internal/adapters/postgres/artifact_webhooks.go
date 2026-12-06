@@ -36,7 +36,11 @@ func produceRecordingWebhook(ctx context.Context, tx pgx.Tx, tenantID, recording
 		snapshot.FailedAt = &occurredAt
 		snapshot.Failure = &webhooks.ArtifactFailure{Code: publicArtifactFailureCode(failureCode)}
 	case "deleted":
-		snapshot.DeletedAt = &occurredAt
+		deletedAt := occurredAt
+		if row.DeletedAt.Valid {
+			deletedAt = timestamp(row.DeletedAt)
+		}
+		snapshot.DeletedAt = &deletedAt
 	}
 	return fanoutWebhookEvent(ctx, tx, webhookProduction{TenantID: tenantID, EventName: webhooks.EventName("recording." + status), SemanticKey: "recording:" + recordingID.String() + ":" + status, ResourceType: "recording", ResourceID: recordingID, OccurredAt: occurredAt, Body: func(metadata webhooks.EventMetadata) ([]byte, [32]byte, error) {
 		return webhooks.EncodeRecordingEvent(metadata, snapshot)

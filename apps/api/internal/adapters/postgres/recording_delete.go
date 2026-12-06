@@ -156,9 +156,7 @@ func queueRecordingDeleteObjects(ctx context.Context, q *sqlc.Queries, input rec
 	}
 	objectKeys := make([]string, 0, len(retiredKeys)+1)
 	objectKeys = append(objectKeys, prefix)
-	for _, key := range retiredKeys {
-		objectKeys = append(objectKeys, key)
-	}
+	objectKeys = append(objectKeys, retiredKeys...)
 	if err := q.QueueRecordingDeleteCleanupJobs(ctx, sqlc.QueueRecordingDeleteCleanupJobsParams{
 		TenantID: uuid(input.TenantID), RecordingID: uuid(input.RecordingID), ObjectKeys: objectKeys,
 		DueAt: pgtype.Timestamptz{Time: dueAt, Valid: true},
