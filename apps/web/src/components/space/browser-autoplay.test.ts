@@ -1,54 +1,31 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { browserAllowsAutomaticEntry } from "./browser-autoplay";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
-it("uses the browser's media autoplay policy when it answers", () => {
+it("uses the browser's media autoplay policy when it answers", async () => {
   vi.stubGlobal("navigator", { getAutoplayPolicy: () => "disallowed" });
-  vi.stubGlobal(
-    "AudioContext",
-    class {
-      readonly state = "running";
-      async close() {}
-    },
-  );
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
 
-  expect(browserAllowsAutomaticEntry()).toBe(false);
+  await expect(browserAllowsAutomaticEntry()).resolves.toBe(false);
 });
 
-it("treats a running fallback probe as automatic entry and a suspended probe as blocked", () => {
+it("treats a playback probe that starts as automatic entry", async () => {
   vi.stubGlobal("navigator", {});
-  vi.stubGlobal(
-    "AudioContext",
-    class {
-      readonly state = "running";
-      async close() {}
-    },
-  );
-  expect(browserAllowsAutomaticEntry()).toBe(true);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
 
-  vi.stubGlobal(
-    "AudioContext",
-    class {
-      readonly state = "suspended";
-      async close() {}
-    },
-  );
-  expect(browserAllowsAutomaticEntry()).toBe(false);
+  await expect(browserAllowsAutomaticEntry()).resolves.toBe(true);
 });
 
-it("fails closed when the probe cannot open and preserves automatic entry where AudioContext is absent", () => {
+it("treats only an autoplay refusal as blocked", async () => {
   vi.stubGlobal("navigator", {});
-  vi.stubGlobal(
-    "AudioContext",
-    class {
-      constructor() {
-        throw new Error("Audio output is unavailable");
-      }
-    },
-  );
-  expect(browserAllowsAutomaticEntry()).toBe(false);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new DOMException("blocked", "NotAllowedError"));
+  await expect(browserAllowsAutomaticEntry()).resolves.toBe(false);
 
-  vi.stubGlobal("AudioContext", undefined);
-  expect(browserAllowsAutomaticEntry()).toBe(true);
+  vi.restoreAllMocks();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new DOMException("unsupported", "NotSupportedError"));
+  await expect(browserAllowsAutomaticEntry()).resolves.toBe(true);
 });

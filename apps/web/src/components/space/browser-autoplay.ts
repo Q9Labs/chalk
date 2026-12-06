@@ -1,16 +1,24 @@
-/** Whether entry may start without another gesture, based on the browser's own autoplay evidence. */
-export function browserAllowsAutomaticEntry(): boolean {
+const probeSource =
+  "data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgDGPzoAxj86AMY/OgD";
+const probeTimeoutMs = 1000;
+
+/** Whether entry may start without another gesture, based on the browser's own answer to audible media playback. */
+export async function browserAllowsAutomaticEntry(): Promise<boolean> {
   const policy = autoplayPolicy();
   if (policy !== undefined) return policy === "allowed";
-  const Context = globalThis.AudioContext;
-  if (!Context) return true;
+  if (!globalThis.document) return true;
+  const audio = globalThis.document.createElement("audio");
+  audio.src = probeSource;
+  const playback = audio.play().then(
+    () => true,
+    (cause: unknown) => !autoplayRefusal(cause),
+  );
+  const timeout = new Promise<boolean>((resolve) => globalThis.setTimeout(() => resolve(false), probeTimeoutMs));
   try {
-    const context = new Context();
-    const allowed = context.state === "running";
-    void context.close().catch(() => undefined);
-    return allowed;
-  } catch {
-    return false;
+    return await Promise.race([playback, timeout]);
+  } finally {
+    audio.pause();
+    audio.removeAttribute("src");
   }
 }
 
@@ -24,4 +32,8 @@ function autoplayPolicy(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function autoplayRefusal(cause: unknown): boolean {
+  return typeof cause === "object" && cause !== null && "name" in cause && cause.name === "NotAllowedError";
 }

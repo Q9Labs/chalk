@@ -58,6 +58,7 @@ export type ArrivalOutcome = { readonly type: "waitingForHost"; readonly waiting
 
 export type EntranceEvent =
   | { readonly type: "started"; readonly fromStep: boolean }
+  | { readonly type: "stepOpened" }
   | { readonly type: "rejoinReleased"; readonly attempt: number }
   | (ArrivalOutcome & { readonly attempt: number })
   | { readonly type: "callUiReady"; readonly attempt: number }
@@ -93,6 +94,8 @@ export function canStart(entrance: Entrance): boolean {
 export function entranceReducer(entrance: Entrance, event: EntranceEvent): Entrance {
   if ("attempt" in event && event.attempt !== entrance.attempt) return entrance;
   switch (event.type) {
+    case "stepOpened":
+      return entrance.phase === "idle" ? { ...entrance, stepOpen: true } : entrance;
     case "started":
       if (!canStart(entrance)) return entrance;
       if (entrance.phase === "ended") return { ...entrance, rejoining: true };
