@@ -9,6 +9,7 @@ import type {
   APIKeyWithSecret,
   AccessGrant,
   AdmitParticipantInput,
+  SyncToken,
   ChalkServerClient,
   ChalkIdempotencyOptions,
   ChalkServerClientOptions,
@@ -102,6 +103,7 @@ export function createChalkServerClient(options: ChalkServerClientOptions): Chal
         });
         return accessGrant(access);
       },
+      issueSyncToken: (spaceId, episodeId, participantId) => send<SyncToken>("POST", `${participantPath(spaceId, episodeId, participantId)}/sync-token`, 201),
       remove: (spaceId, episodeId, participantId, input, idempotency) => post<ParticipantRemoval>(`${participantPath(spaceId, episodeId, participantId)}/remove`, 202, idempotency, { participant_generation: input.participantGeneration }),
     },
     apiKeys: {
@@ -161,6 +163,8 @@ function participantAdmissionRequest(input: AdmitParticipantInput) {
     role: input.role,
     identity_id: input.identityId,
     identity_external_id: input.identityExternalId,
+    identity_kind: input.identityKind,
+    description: input.description,
     metadata: input.metadata,
     participant_id: input.participantId,
   };

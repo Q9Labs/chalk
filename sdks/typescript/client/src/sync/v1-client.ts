@@ -12,6 +12,7 @@ import { sessionBaggage } from "../session";
 import type { ChalkChatReactionInput, ChalkChatReactions, ChalkChatMessage, ChalkChatPageResult, ChalkChatReadReceipt, ChalkReaction, ChalkReactionEvent, ChalkSendChatMessageInput, ChalkSyncV1CollaborationCapability } from "../collaboration/types";
 import { AnnotationReplica } from "../screen-annotation/replica";
 import { createV1PresentingReplica, receiveV1PresentingFrame } from "./v1-presenting";
+import { AgentsReplica, isAgentsServerFrame } from "../agents/replica";
 import { encodeV1ClientFrame, decodeInboundV1Frame } from "./v1-codec";
 import { V1CollaborationState } from "./v1-collaboration-state";
 import { V1CommandScheduler, type V1OperationFrameFactory } from "./v1-command-scheduler";
@@ -113,6 +114,15 @@ export class V1SyncClient implements V1CollaborationClient {
     }
   });
   readonly presenting = createV1PresentingReplica(() => ({ socket: this.#socket, phase: this.#phase.phase, negotiated: this.#extensions.presenting }));
+  readonly agents = new AgentsReplica({
+    send: (frame) => {
+      if (!this.#socket || this.#phase.phase !== "live" || !this.#extensions.agents) return false;
+      this.#send(frame);
+      return true;
+    },
+    requestId: () => this.#nextRequestId(),
+    messageId: () => this.#nextRequestId(),
+  });
   readonly #watch: LinkWatch;
   /** Tells a recovery whether the drop was proven short. */
   readonly link: LinkJudge;
@@ -230,6 +240,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#phase = { phase: "stopped" };
     this.annotation.disconnected(true);
     this.presenting.disconnected(true);
+    this.agents.disconnected(true);
     this.#options.mediaPlane?.remotePublicationsChanged?.([], "unavailable");
     this.#rejectEphemeral("client_stopped");
     this.#collaborationState.disconnect("client_stopped");
@@ -574,6 +585,10 @@ export class V1SyncClient implements V1CollaborationClient {
     }
   }
   async #handleFrame(frame: SyncV1ServerFrame): Promise<void> {
+    if (isAgentsServerFrame(frame)) {
+      this.agents.receive(frame);
+      return;
+    }
     switch (frame.type) {
       case "welcome":
         await this.#welcome(frame);
@@ -707,6 +722,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#baggageHelloSocket = null;
     this.#collaborationState.acceptWelcome(frame);
     this.#extensions = v1NegotiatedExtensions(frame);
+    this.agents.welcomed(this.#extensions.agents);
     this.#entryGeneration = frame.entry_generation ?? this.#entryGeneration;
     this.#participantId = frame.participant_id;
     this.#participantGeneration = frame.participant_generation;
@@ -887,6 +903,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#collaborationState.disconnect("disconnected_before_delivery");
     this.annotation.disconnected(this.#phase.phase === "terminal");
     this.presenting.disconnected(this.#phase.phase === "terminal");
+    this.agents.disconnected(this.#phase.phase === "terminal");
     if (!this.#started || this.#phase.phase === "terminal") return;
     this.#phase = { phase: "connecting" };
     this.#emit();
@@ -1102,6 +1119,7 @@ export class V1SyncClient implements V1CollaborationClient {
     if (this.#phase.phase === "terminal") {
       this.annotation.disconnected(true);
       this.presenting.disconnected(true);
+      this.agents.disconnected(true);
     }
     const snapshot = this.getSnapshot();
     for (const listener of this.#listeners) listener(snapshot);

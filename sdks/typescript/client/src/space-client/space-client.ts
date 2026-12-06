@@ -14,6 +14,7 @@ class PromiseSpaceClient implements SpaceClient {
   readonly recording;
   readonly whiteboard;
   readonly presenting;
+  readonly agents;
   readonly telemetry;
   readonly #core: SpaceClientCore;
   readonly #runtime: ManagedRuntime.ManagedRuntime<SpaceClientCoreService, never>;
@@ -39,6 +40,7 @@ class PromiseSpaceClient implements SpaceClient {
     this.recording = toPromiseController(this.#runtime, controllers.recording);
     this.whiteboard = toPromiseController(this.#runtime, controllers.whiteboard);
     this.presenting = toPromiseController(this.#runtime, controllers.presenting);
+    this.agents = toPromiseController(this.#runtime, controllers.agents);
   }
 
   join = (options?: Parameters<SpaceClient["join"]>[0]): Promise<void> => this.#runtime.runPromise(this.#core.join(options));

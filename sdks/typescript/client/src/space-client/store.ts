@@ -26,6 +26,7 @@ const EMPTY = empty({
   offline: empty({ pending: empty([]), decisionNeeded: false, policy: "send" }),
   whiteboard: empty({ open: false, engine: empty({ status: "unsubscribed", sceneId: null, revision: null, presenting: false, error: null }), access: empty({ canDraw: false, policy: null, permissions: empty([]) }) }),
   presenting: empty({ status: "connecting", available: false, formats: presentingFormatIdsFor(), revision: 0, documents: empty([]), manifests: empty({}) }),
+  agents: empty({ status: "connecting", cards: empty([]), responses: empty([]), privateMessages: empty([]) }),
 }) satisfies SpaceSnapshot;
 
 export class SpaceStore {

@@ -50,6 +50,10 @@ export type AdmitParticipantInput = {
   /** Stable person key scoped to this tenant. Mutually exclusive with identityId. */
   readonly identityExternalId?: string;
   readonly identityId?: string;
+  /** `agent` admits an Agent participant; only a backend credential may set it. Defaults to `user`. */
+  readonly identityKind?: "user" | "agent";
+  /** A short line other participants see under an Agent's name, such as what it does. */
+  readonly description?: string;
   readonly metadata?: unknown;
   readonly name: string;
   readonly participantId?: string;
@@ -90,6 +94,7 @@ export type ParticipantLifecycle = {
   readonly participant: Participant;
   readonly sync_token?: string;
 };
+export type SyncToken = { readonly sync_token: string; readonly expires_at: string };
 export type RemoveParticipantInput = {
   readonly participantGeneration: number;
 };
@@ -214,6 +219,8 @@ export type ChalkServerClient = ServerResourceMethods & {
   readonly participants: {
     admit(spaceId: string, episodeId: string, input: AdmitParticipantInput, options?: ChalkIdempotencyOptions): Promise<ParticipantLifecycle>;
     issueAccess(spaceId: string, episodeId: string, participantId: string, input: IssueAccessGrantInput, refreshRequest?: AccessRefreshRequest): Promise<AccessGrant>;
+    /** A Sync credential alone, for a worker that holds only a Sync connection, such as an Agent that shows cards. */
+    issueSyncToken(spaceId: string, episodeId: string, participantId: string): Promise<SyncToken>;
     remove(spaceId: string, episodeId: string, participantId: string, input: RemoveParticipantInput, options?: ChalkIdempotencyOptions): Promise<ParticipantRemoval>;
   };
   readonly apiKeys: {

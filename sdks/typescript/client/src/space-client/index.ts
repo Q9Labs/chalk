@@ -46,6 +46,8 @@ export type {
   OfflineActionKind,
   OfflineActionsPolicy,
   OfflineController,
+  AgentsController,
+  AgentsSlice,
   OfflineSlice,
   MediaController,
   MediaDevice,

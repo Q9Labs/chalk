@@ -16,6 +16,8 @@ import type { RecordingControllerEffects } from "./recording-controller";
 import type { WhiteboardControllerEffects } from "./whiteboard-controller";
 import type { PresentingControllerEffects } from "./presenting-controller";
 import type { PresentingSlice } from "../presenting/types";
+import type { AgentsSnapshot } from "../agents/types";
+import type { AgentsControllerEffects } from "./agents-controller";
 import type { PromiseController } from "./promise-facade";
 import type { AccessContext, AccessReason } from "../access/context";
 import type { AppTelemetry } from "../telemetry/app";
@@ -207,8 +209,11 @@ export type SpaceSnapshot = {
   readonly recording: RecordingSlice;
   readonly whiteboard: WhiteboardSlice;
   readonly presenting: PresentingSlice;
+  /** Agent cards and private messages this participant may see. */
+  readonly agents: AgentsSlice;
   readonly offline: OfflineSlice;
 };
+export type AgentsSlice = AgentsSnapshot;
 export type ChatSendInput = {
   readonly text: string;
   readonly attachments?: readonly ChatAttachment[];
@@ -246,6 +251,7 @@ export type ReactionsController = PromiseController<Omit<ReactionsControllerEffe
 export type RecordingController = PromiseController<Omit<RecordingControllerEffects, "dispose">>;
 export type WhiteboardController = PromiseController<Omit<WhiteboardControllerEffects, "dispose">>;
 export type PresentingController = PromiseController<Omit<PresentingControllerEffects, "dispose">>;
+export type AgentsController = PromiseController<Omit<AgentsControllerEffects, "dispose">>;
 export type ClientEventMap = {
   readonly participantJoined: {
     readonly participant: Participant;
@@ -283,6 +289,7 @@ export type SpaceClient = {
   readonly recording: RecordingController;
   readonly whiteboard: WhiteboardController;
   readonly presenting: PresentingController;
+  readonly agents: AgentsController;
   readonly offline: OfflineController;
   readonly telemetry: AppTelemetry;
   readonly join: (options?: JoinOptions) => Promise<void>;

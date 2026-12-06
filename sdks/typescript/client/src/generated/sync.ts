@@ -2092,37 +2092,70 @@ export const EnteredFrameSchema = Schema.Struct({ type: Schema.Literal("entered"
 export const EnteredAckFrameSchema = Schema.Struct({ type: Schema.Literal("entered_ack"), ...ServerCorrelationFields });
 export const ConnectionQualitySetFrameSchema = Schema.Struct({ type: Schema.Literal("connection_quality_set"), quality: Schema.Union([Schema.Literal("good"), Schema.Literal("weak"), Schema.Literal("poor")]) });
 export const AppStateSetFrameSchema = Schema.Struct({ type: Schema.Literal("app_state_set"), state: Schema.Union([Schema.Literal("active"), Schema.Literal("inactive"), Schema.Literal("background")]), windowed: Schema.Boolean });
-export const AgentCardSchema = Schema.Unknown;
-export const AgentCardResponseSchema = Schema.Unknown;
-export const AgentCardSendFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_send"), request_id: RequestIdSchema, card: AgentCardSchema });
-export const AgentCardRespondFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_respond"), request_id: RequestIdSchema, card_id: Schema.String, revision: PositiveIntegerSchema, action_id: Schema.String, values: Schema.Record(Schema.String, Schema.Unknown) });
+export const AgentIdSchema = Schema.String.check(Schema.isPattern(new RegExp("^[A-Za-z0-9_-]{1,64}$", "u")));
+export const AgentErrorCodeSchema = Schema.Literals([
+  "capability_denied",
+  "invalid_payload",
+  "card_revision_conflict",
+  "card_not_found",
+  "card_closed",
+  "card_stale",
+  "already_responded",
+  "audience_unknown_participant",
+  "card_limit_exceeded",
+  "limit_exceeded",
+  "rate_limited",
+  "episode_ended",
+  "dependency_unavailable",
+  "recipient_not_found",
+]);
+export const AgentCardActionSchema = Schema.Struct({ id: AgentIdSchema, label: Schema.String, style: Schema.Literals(["primary", "secondary", "danger"]) });
+export const AgentCardChoiceOptionSchema = Schema.Struct({ id: AgentIdSchema, label: Schema.String });
+export const AgentCardTextBlockSchema = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String, tone: Schema.optionalKey(Schema.Literals(["default", "muted", "heading"])) });
+export const AgentCardListBlockSchema = Schema.Struct({ type: Schema.Literal("list"), style: Schema.Literals(["bullet", "number"]), items: Schema.Array(Schema.String) });
+export const AgentCardCodeBlockSchema = Schema.Struct({ type: Schema.Literal("code"), code: Schema.String, language: Schema.optionalKey(Schema.String) });
+export const AgentCardTimerBlockSchema = Schema.Struct({ type: Schema.Literal("timer"), ends_at: Schema.String, label: Schema.optionalKey(Schema.String) });
+export const AgentCardImageBlockSchema = Schema.Struct({ type: Schema.Literal("image"), attachment_id: UuidSchema, alt: Schema.String });
+export const AgentCardChoicesBlockSchema = Schema.Struct({ type: Schema.Literal("choices"), id: AgentIdSchema, label: Schema.optionalKey(Schema.String), options: Schema.Array(AgentCardChoiceOptionSchema), multiple: Schema.Boolean, required: Schema.Boolean });
+export const AgentCardShortTextBlockSchema = Schema.Struct({ type: Schema.Literal("short_text"), id: AgentIdSchema, label: Schema.String, placeholder: Schema.optionalKey(Schema.String), max_length: PositiveIntegerSchema, required: Schema.Boolean });
+export const AgentCardRatingBlockSchema = Schema.Struct({ type: Schema.Literal("rating"), id: AgentIdSchema, label: Schema.String, scale: PositiveIntegerSchema, low_label: Schema.optionalKey(Schema.String), high_label: Schema.optionalKey(Schema.String), required: Schema.Boolean });
+export const AgentCardBlockSchema = Schema.Union([AgentCardTextBlockSchema, AgentCardListBlockSchema, AgentCardCodeBlockSchema, AgentCardTimerBlockSchema, AgentCardImageBlockSchema, AgentCardChoicesBlockSchema, AgentCardShortTextBlockSchema, AgentCardRatingBlockSchema]);
+const AgentCardInputFields = {
+  card_id: AgentIdSchema,
+  revision: PositiveIntegerSchema,
+  state: Schema.Literals(["open", "closed"]),
+  audience: Schema.NullOr(Schema.Array(UuidSchema)),
+  responders: Schema.NullOr(Schema.Array(UuidSchema)),
+  title: Schema.optionalKey(Schema.String),
+  blocks: Schema.Array(AgentCardBlockSchema),
+  actions: Schema.Array(AgentCardActionSchema),
+};
+/** What an Agent sends: the card without the fields Sync stamps. */
+export const AgentCardInputSchema = Schema.Struct(AgentCardInputFields);
+export const AgentCardSchema = Schema.Struct({ ...AgentCardInputFields, sender_participant_id: UuidSchema, created_at: Schema.String, updated_at: Schema.String });
+export const AgentCardResponseValueSchema = Schema.Union([Schema.String, Schema.Array(Schema.String), Schema.Number]);
+export const AgentCardResponseSchema = Schema.Struct({ card_id: AgentIdSchema, revision: PositiveIntegerSchema, responder_participant_id: UuidSchema, action_id: AgentIdSchema, values: Schema.Record(AgentIdSchema, AgentCardResponseValueSchema), created_at: Schema.String });
+export const AgentCardSendFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_send"), request_id: RequestIdSchema, card: AgentCardInputSchema });
+export const AgentCardRespondFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_respond"), request_id: RequestIdSchema, card_id: AgentIdSchema, revision: PositiveIntegerSchema, action_id: AgentIdSchema, values: Schema.Record(AgentIdSchema, AgentCardResponseValueSchema) });
 export const AgentPrivateMessageSchema = Schema.Struct({ message_id: UuidSchema, client_message_id: UuidSchema, from_participant_id: UuidSchema, to_participant_id: UuidSchema, display_name: Schema.String, text: Schema.String, created_at: Schema.String });
 export const AgentPrivateSendFrameSchema = Schema.Struct({ type: Schema.Literal("agent_private_send"), request_id: RequestIdSchema, client_message_id: UuidSchema, to_participant_id: UuidSchema, text: Schema.String });
 export const AgentPrivateMessageFrameSchema = Schema.Struct({ type: Schema.Literal("agent_private_message"), message: AgentPrivateMessageSchema, ...ServerCorrelationFields });
-export const AgentPrivateSendResultFrameSchema = Schema.Struct({
-  type: Schema.Literal("agent_private_send_result"),
-  request_id: RequestIdSchema,
-  outcome: Schema.Union([Schema.Literal("accepted"), Schema.Literal("rejected")]),
-  message: Schema.optional(AgentPrivateMessageSchema),
-  recipient_unsupported: Schema.optional(Schema.Boolean),
-  error_code: Schema.optional(Schema.String),
-  ...ServerCorrelationFields,
-});
+export const AgentPrivateSendResultFrameSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("agent_private_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), message: AgentPrivateMessageSchema, recipient_unsupported: Schema.Boolean, ...ServerCorrelationFields }),
+  Schema.Struct({ type: Schema.Literal("agent_private_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("rejected"), error_code: AgentErrorCodeSchema, ...ServerCorrelationFields }),
+]);
 export const AgentCardsSnapshotFrameSchema = Schema.Struct({ type: Schema.Literal("agents_snapshot"), cards: Schema.Array(AgentCardSchema), responses: Schema.Array(AgentCardResponseSchema), private_messages: Schema.Array(AgentPrivateMessageSchema), ...ServerCorrelationFields });
 export const AgentCardFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card"), card: AgentCardSchema, ...ServerCorrelationFields });
 export const AgentCardResponseFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_response"), response: AgentCardResponseSchema, ...ServerCorrelationFields });
-export const AgentCardRevokedFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_revoked"), card_id: boundedUtf8String(64, 1), ...ServerCorrelationFields });
-export const AgentCardSendResultFrameSchema = Schema.Struct({
-  type: Schema.Literal("agent_card_send_result"),
-  request_id: RequestIdSchema,
-  outcome: Schema.Union([Schema.Literal("accepted"), Schema.Literal("rejected")]),
-  card_id: Schema.optional(Schema.String),
-  revision: Schema.optional(PositiveIntegerSchema),
-  unsupported_participant_ids: Schema.optional(Schema.Array(UuidSchema)),
-  error_code: Schema.optional(Schema.String),
-  ...ServerCorrelationFields,
-});
-export const AgentCardRespondResultFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_respond_result"), request_id: RequestIdSchema, outcome: Schema.Union([Schema.Literal("accepted"), Schema.Literal("rejected")]), error_code: Schema.optional(Schema.String), ...ServerCorrelationFields });
+export const AgentCardRevokedFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_revoked"), card_id: AgentIdSchema, ...ServerCorrelationFields });
+export const AgentCardSendResultFrameSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("agent_card_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), card_id: AgentIdSchema, revision: PositiveIntegerSchema, unsupported_participant_ids: Schema.Array(UuidSchema), ...ServerCorrelationFields }),
+  Schema.Struct({ type: Schema.Literal("agent_card_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("rejected"), card_id: Schema.NullOr(AgentIdSchema), revision: Schema.NullOr(PositiveIntegerSchema), error_code: AgentErrorCodeSchema, ...ServerCorrelationFields }),
+]);
+export const AgentCardRespondResultFrameSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("agent_card_respond_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), ...ServerCorrelationFields }),
+  Schema.Struct({ type: Schema.Literal("agent_card_respond_result"), request_id: RequestIdSchema, outcome: Schema.Literal("rejected"), error_code: AgentErrorCodeSchema, ...ServerCorrelationFields }),
+]);
 export const PingFrameSchema = Schema.Struct({ type: Schema.Literal("ping") });
 export const PongFrameSchema = Schema.Struct({ type: Schema.Literal("pong"), ...ServerCorrelationFields });
 
@@ -2167,6 +2200,7 @@ export const SyncV1ClientFrameSchema = Schema.Unknown.check(Schema.makeFilter((f
         AppStateSetFrameSchema,
         AgentCardSendFrameSchema,
         AgentCardRespondFrameSchema,
+        AgentPrivateSendFrameSchema,
         PingFrameSchema,
       ]),
     ),
@@ -2205,6 +2239,8 @@ export const SyncV1ServerFrameSchema = Schema.Unknown.check(Schema.makeFilter((f
         AgentCardRevokedFrameSchema,
         AgentCardSendResultFrameSchema,
         AgentCardRespondResultFrameSchema,
+        AgentPrivateMessageFrameSchema,
+        AgentPrivateSendResultFrameSchema,
         RetryableErrorFrameSchema,
         ErrorFrameSchema,
         EnteredAckFrameSchema,
