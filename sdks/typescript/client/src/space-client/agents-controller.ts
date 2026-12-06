@@ -1,8 +1,8 @@
 import { Effect, type Scope } from "effect";
 import type { ConnectionLifecycleCapability, ConnectionPorts } from "../connection";
 import type { AgentsLink } from "../agents/link";
-import type { AgentCardInput, AgentCardRespondResult, AgentCardResponseValues, AgentCardSendResult, AgentPrivateSendResult, AgentsSnapshot } from "../agents/types";
-import { SpaceStore } from "./store";
+import type { AgentCardInput, AgentCardRespondResult, AgentCardResponseValues, AgentCardSendResult, AgentPrivateSendResult } from "../agents/types";
+import { SpaceStore, emptyAgents } from "./store";
 import { foreign, normalizeClientError, type ClientEffect } from "./errors";
 
 export type AgentsControllerEffects = {
@@ -17,7 +17,6 @@ export type AgentsControllerEffects = {
 
 type Unavailable = { readonly kind: "unavailable" };
 const unavailable: Unavailable = { kind: "unavailable" };
-const EMPTY: AgentsSnapshot = Object.freeze({ status: "connecting", cards: Object.freeze([]), responses: Object.freeze([]), privateMessages: Object.freeze([]) });
 
 /** Mirrors the live Sync connection's agents replica into the `agents` slice and runs its commands. */
 export const makeAgentsController = (connection: ConnectionLifecycleCapability, store: SpaceStore): Effect.Effect<AgentsControllerEffects, never, Scope.Scope> =>
@@ -27,7 +26,7 @@ export const makeAgentsController = (connection: ConnectionLifecycleCapability, 
       unsubscribeReplica?.();
       const replica = ports?.sync.agents ?? null;
       unsubscribeReplica = replica ? replica.subscribe(() => store.update("agents", replica.getSnapshot())) : null;
-      store.update("agents", replica?.getSnapshot() ?? EMPTY);
+      store.update("agents", replica?.getSnapshot() ?? emptyAgents);
     };
     const unsubscribeConnection = connection.subscribePorts(bind);
     const dispose = () => {

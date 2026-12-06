@@ -28,6 +28,7 @@ const EMPTY = empty({
   presenting: empty({ status: "connecting", available: false, formats: presentingFormatIdsFor(), revision: 0, documents: empty([]), manifests: empty({}) }),
   agents: empty({ status: "connecting", cards: empty([]), responses: empty([]), privateMessages: empty([]) }),
 }) satisfies SpaceSnapshot;
+export const emptyAgents = EMPTY.agents;
 
 export class SpaceStore {
   readonly #listeners = new Set<() => void>();

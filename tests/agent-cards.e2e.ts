@@ -214,5 +214,12 @@ test("an Agent shows cards, reads answers and messages one person privately", as
   } finally {
     await agent?.stop();
     await browser.close();
+    if (agent) await endCall(agent);
   }
 });
+
+/** Ends the call so its media leaves the local SFU before the next e2e test starts one. */
+async function endCall({ chalk, spaceId, episodeId }: Awaited<ReturnType<typeof startAgentWorker>>) {
+  await chalk.episodes.end(spaceId, episodeId, { idempotencyKey: crypto.randomUUID() });
+  await expect.poll(async () => (await chalk.episodes.get(spaceId, episodeId)).status, { timeout: 30_000 }).toBe("ended");
+}

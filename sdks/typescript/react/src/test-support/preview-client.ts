@@ -6,6 +6,8 @@ import { callEvents, createSpaceClient } from "@q9labsai/chalk-client";
 export { PREVIEW_DEVICE_FIXTURES } from "./preview-devices";
 export { createSnapshot } from "./preview-snapshot";
 
+const unavailable = async () => ({ kind: "unavailable" as const });
+
 export type PreviewClientCommand =
   | { readonly type: "join" }
   | { readonly type: "leave" }
@@ -185,7 +187,7 @@ export function createPreviewClient(initialSnapshot = createSnapshot(), options:
     },
     whiteboard: { transport: () => null },
     presenting: createPreviewPresenting(),
-    agents: { sendCard: async () => ({ kind: "unavailable" }), respond: async () => ({ kind: "unavailable" }), sendPrivate: async () => ({ kind: "unavailable" }) },
+    agents: { sendCard: unavailable, respond: unavailable, sendPrivate: unavailable },
     telemetry: { sessionId: "", problemReported: () => undefined, renderCrashed: () => undefined },
     join: () => dispatch({ type: "join" }),
     leave: () => dispatch({ type: "leave" }),
