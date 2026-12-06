@@ -161,3 +161,62 @@ it("opens the working input when the other input permission is denied", async ()
   expect(devices().access).toBe("granted");
   expect(devices().joinOptions).toMatchObject({ microphone: false, camera: true });
 });
+
+it("does not prompt an unset input when the other input permission is denied", async () => {
+  restoreNavigator();
+  const permissionState = { camera: "prompt", microphone: "denied" };
+  const requests: MediaStreamConstraints[] = [];
+  const getUserMedia = async (constraints: MediaStreamConstraints) => {
+    requests.push(constraints);
+    return new FakeMediaStream([]) as unknown as MediaStream;
+  };
+  restoreNavigator = defineNavigatorProperties([
+    [
+      "mediaDevices",
+      {
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        enumerateDevices: vi.fn(async () => [mediaDevice("audioinput", "microphone"), mediaDevice("videoinput", "camera")]),
+        getUserMedia,
+      } as unknown as MediaDevices,
+    ],
+    ["permissions", { query: vi.fn(async ({ name }: PermissionName) => ({ state: permissionState[name as "camera" | "microphone"], addEventListener: () => undefined, removeEventListener: () => undefined })) }],
+  ]);
+  const devices = await mountDevices({ initialDevices: { microphone: true, camera: true } });
+
+  expect(devices().access).toBe("blocked");
+  expect(requests).toEqual([]);
+});
+
+it("tries capture again when access is requested after a refusal", async () => {
+  restoreNavigator();
+  const requests: MediaStreamConstraints[] = [];
+  const getUserMedia = async (constraints: MediaStreamConstraints) => {
+    requests.push(constraints);
+    throw new DOMException("denied", "NotAllowedError");
+  };
+  const granted = { state: "granted", addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as PermissionStatus;
+  restoreNavigator = defineNavigatorProperties([
+    [
+      "mediaDevices",
+      {
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        enumerateDevices: vi.fn(async () => [mediaDevice("audioinput", "microphone"), mediaDevice("videoinput", "camera")]),
+        getUserMedia,
+      } as unknown as MediaDevices,
+    ],
+    ["permissions", { query: vi.fn(async () => granted) }],
+  ]);
+  const devices = await mountDevices({ initialDevices: { microphone: true, camera: true } });
+
+  await act(async () => devices().requestAccess());
+  await flush();
+  const firstCount = requests.length;
+  expect(firstCount).toBeGreaterThan(0);
+  expect(devices().access).toBe("blocked");
+
+  await act(async () => devices().requestAccess());
+  await flush();
+  expect(requests.length).toBeGreaterThan(firstCount);
+});
