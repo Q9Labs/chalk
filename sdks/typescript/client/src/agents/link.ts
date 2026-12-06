@@ -3,14 +3,16 @@ import type { AgentsReplica, AgentsReplicaPorts } from "./replica";
 import type { AgentCardInput, AgentCardRespondResult, AgentCardResponseValues, AgentCardSendResult, AgentPrivateSendResult, AgentsSnapshot } from "./types";
 
 export type AgentsLinkPorts = AgentsReplicaPorts & {
-  /** The extension's codec refused a frame that waited for it, or failed to load: the connection should recover. */
+  /** The extension's codec refused a frame that waited for it: the connection should recover. */
   readonly invalid: () => void;
 };
 
 type Status = AgentsSnapshot["status"];
 type Step = (replica: AgentsReplica) => void;
+type LoadReplica = () => Promise<typeof import("./replica")>;
 
 const snapshotOf = (status: Status): AgentsSnapshot => Object.freeze({ status, cards: [], responses: [], privateMessages: [] });
+const unavailable = { kind: "unavailable" } as const;
 
 function emptySnapshot(value: unknown): boolean {
   if (!exactObjectWithCorrelation(value, ["type", "cards", "responses", "private_messages"]) || value.type !== "agents_snapshot") return false;
@@ -21,17 +23,22 @@ function emptySnapshot(value: unknown): boolean {
  * The agents extension as a connection sees it. Most calls have no Agent, so Sync's snapshot after each welcome is empty and
  * this link only tracks the status. The codec and replica load the first time a card, message or command needs them;
  * frames that arrive meanwhile wait in order, and a disconnect drops them because the next welcome's snapshot replaces them.
+ * If the code fails to load, for example in a tab left open across a deploy, agents stay unavailable for this session
+ * and the call carries on without them.
  */
 export class AgentsLink {
   readonly #ports: AgentsLinkPorts;
+  readonly #loadReplica: LoadReplica;
   readonly #listeners = new Set<() => void>();
   #replica: AgentsReplica | null = null;
-  #loading: Promise<AgentsReplica> | null = null;
+  #loading: Promise<AgentsReplica | null> | null = null;
+  #failed = false;
   #waiting: Step[] = [];
   #snapshot = snapshotOf("connecting");
 
-  constructor(ports: AgentsLinkPorts) {
+  constructor(ports: AgentsLinkPorts, loadReplica: LoadReplica = () => import("./replica")) {
     this.#ports = ports;
+    this.#loadReplica = loadReplica;
   }
 
   getSnapshot = (): AgentsSnapshot => this.#replica?.getSnapshot() ?? this.#snapshot;
@@ -59,21 +66,22 @@ export class AgentsLink {
 
   receive(wire: unknown): void {
     if (this.#replica) return this.#replica.receive(wire);
+    if (this.#failed) return;
     if (!this.#loading && emptySnapshot(wire)) return this.#publish("ready");
     this.#waiting.push((replica) => replica.receive(wire));
-    void this.#load().catch(() => undefined);
+    void this.#load();
   }
 
   sendCard(card: AgentCardInput): Promise<AgentCardSendResult> {
-    return this.#load().then((replica) => replica.sendCard(card));
+    return this.#load().then((replica) => replica?.sendCard(card) ?? unavailable);
   }
 
   respond(input: { readonly cardId: string; readonly revision: number; readonly actionId: string; readonly values: AgentCardResponseValues }): Promise<AgentCardRespondResult> {
-    return this.#load().then((replica) => replica.respond(input));
+    return this.#load().then((replica) => replica?.respond(input) ?? unavailable);
   }
 
   sendPrivate(input: { readonly toParticipantId: string; readonly text: string }): Promise<AgentPrivateSendResult> {
-    return this.#load().then((replica) => replica.sendPrivate(input));
+    return this.#load().then((replica) => replica?.sendPrivate(input) ?? unavailable);
   }
 
   #step(onReplica: Step, local: () => void): void {
@@ -82,14 +90,17 @@ export class AgentsLink {
     else local();
   }
 
-  #load(): Promise<AgentsReplica> {
-    this.#loading ??= import("./replica").then(
+  #load(): Promise<AgentsReplica | null> {
+    if (this.#failed) return Promise.resolve(null);
+    this.#loading ??= this.#loadReplica().then(
       ({ AgentsReplica }) => this.#start(new AgentsReplica(this.#ports, this.#snapshot.status)),
       (error: unknown) => {
+        console.warn("chalk.agents.load_failed", error);
+        this.#failed = true;
         this.#loading = null;
         this.#waiting = [];
-        this.#ports.invalid();
-        throw error;
+        this.#publish("unavailable");
+        return null;
       },
     );
     return this.#loading;
@@ -109,7 +120,8 @@ export class AgentsLink {
     return replica;
   }
 
-  #publish(status: Status): void {
+  #publish(requested: Status): void {
+    const status = this.#failed ? "unavailable" : requested;
     if (this.#snapshot.status === status) return;
     this.#snapshot = snapshotOf(status);
     this.#notify();
