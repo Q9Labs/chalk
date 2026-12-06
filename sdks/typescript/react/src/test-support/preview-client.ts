@@ -185,6 +185,7 @@ export function createPreviewClient(initialSnapshot = createSnapshot(), options:
     },
     whiteboard: { transport: () => null },
     presenting: createPreviewPresenting(),
+    agents: { sendCard: async () => ({ kind: "unavailable" }), respond: async () => ({ kind: "unavailable" }), sendPrivate: async () => ({ kind: "unavailable" }) },
     telemetry: { sessionId: "", problemReported: () => undefined, renderCrashed: () => undefined },
     join: () => dispatch({ type: "join" }),
     leave: () => dispatch({ type: "leave" }),

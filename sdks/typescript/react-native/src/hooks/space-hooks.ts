@@ -1,5 +1,5 @@
-import { canDrawWhiteboard, type Capability, type SpaceSnapshot } from "@q9labsai/chalk-client";
-import { useCallback, useSyncExternalStore } from "react";
+import { agentCardViews, agentConversations, canDrawWhiteboard, type AgentCardView, type AgentConversationView, type Capability, type SpaceClient, type SpaceSnapshot } from "@q9labsai/chalk-client";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import { useSpaceClient } from "../context/space-client-context";
 
@@ -49,4 +49,20 @@ export function useCan(capability: Capability): boolean {
 /** Whether this person can draw on the board, with the same policy fallback as web. */
 export function useCanDrawWhiteboard(): boolean {
   return canDrawWhiteboard(useWhiteboard(), useCan("drawWhiteboard"));
+}
+
+export type UseAgentsResult = {
+  readonly cards: readonly AgentCardView[];
+  readonly conversations: readonly AgentConversationView[];
+  readonly respond: SpaceClient["agents"]["respond"];
+  readonly sendPrivate: SpaceClient["agents"]["sendPrivate"];
+};
+
+/** Agent cards and private messages this person may see, in the same view as web. */
+export function useAgents(): UseAgentsResult {
+  const agents = useSpaceSlice("agents");
+  const self = useSelf();
+  const { roster } = useParticipants();
+  const client = useSpaceClient();
+  return useMemo(() => ({ cards: agentCardViews(agents, self.participantId, roster), conversations: agentConversations(agents, self.participantId, roster), respond: client.agents.respond, sendPrivate: client.agents.sendPrivate }), [agents, client, roster, self.participantId]);
 }

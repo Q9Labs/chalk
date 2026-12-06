@@ -18,6 +18,11 @@ import {
   type SpaceSnapshot,
   type WhiteboardSlice,
   type PresentingSlice,
+  type AgentsSlice,
+  type AgentCardView,
+  type AgentConversationView,
+  agentCardViews,
+  agentConversations,
 } from "@q9labsai/chalk-client";
 import { useCallback, useContext, useMemo, useSyncExternalStore } from "react";
 
@@ -41,6 +46,7 @@ const selectReactions = (snapshot: SpaceSnapshot): ReactionsSlice => snapshot.re
 const selectRecording = (snapshot: SpaceSnapshot): RecordingSlice => snapshot.recording;
 const selectWhiteboard = (snapshot: SpaceSnapshot): WhiteboardSlice => snapshot.whiteboard;
 const selectPresenting = (snapshot: SpaceSnapshot): PresentingSlice => snapshot.presenting;
+const selectAgents = (snapshot: SpaceSnapshot): AgentsSlice => snapshot.agents;
 
 export function useSpaceClient(): SpaceClient {
   const client = useContext(SpaceClientContext);
@@ -118,6 +124,23 @@ export function useWhiteboard(): WhiteboardSlice {
 
 export function usePresenting(): PresentingSlice {
   return useSnapshotSlice(selectPresenting);
+}
+
+export type UseAgentsResult = {
+  /** Cards from Agents this person may see, oldest first. */
+  readonly cards: readonly AgentCardView[];
+  /** This person's private conversations with Agents. Nobody else sees them. */
+  readonly conversations: readonly AgentConversationView[];
+  readonly respond: SpaceClient["agents"]["respond"];
+  readonly sendPrivate: SpaceClient["agents"]["sendPrivate"];
+};
+
+export function useAgents(): UseAgentsResult {
+  const agents = useSnapshotSlice(selectAgents);
+  const self = useSelf();
+  const { roster } = useParticipants();
+  const client = useSpaceClient();
+  return useMemo(() => ({ cards: agentCardViews(agents, self.participantId, roster), conversations: agentConversations(agents, self.participantId, roster), respond: client.agents.respond, sendPrivate: client.agents.sendPrivate }), [agents, client, roster, self.participantId]);
 }
 
 export function useCan(capability: Capability): boolean {

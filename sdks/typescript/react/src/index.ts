@@ -1,6 +1,6 @@
 export { ChalkProvider } from "./bindings/context";
 export type { ChalkProviderProps } from "./bindings/context";
-export { useCan, useChat, useConnection, useMedia, useScreenShare, useOffline, useParticipants, useReactions, useRecording, useSelf, useSpaceClient, useWhiteboard } from "./bindings/hooks";
+export { useAgents, useCan, useChat, useConnection, useMedia, useScreenShare, useOffline, useParticipants, useReactions, useRecording, useSelf, useSpaceClient, useWhiteboard } from "./bindings/hooks";
 export { usePreJoinDevices } from "./pre-join/usePreJoinDevices";
 export type { PreJoinAccess, PreJoinDevices, PreJoinJoinOptions } from "./pre-join/usePreJoinDevices";
 export { listedRememberedDevices, readRememberedDevices } from "./pre-join/remembered-devices";
@@ -66,7 +66,7 @@ export type { ScreenShareOptions, ScreenShareSurface, ScreenShareCapture } from 
 
 export type { ChatReactionInput, ChatReaction, ChatReactions } from "@q9labsai/chalk-client";
 
-export type { MessageReaction, ReactChatMessage, UseChatResult } from "./bindings/hooks";
+export type { MessageReaction, ReactChatMessage, UseAgentsResult, UseChatResult } from "./bindings/hooks";
 export { CHALK_REACTIONS } from "@q9labsai/chalk-client";
 
 export { ControlBar } from "./components/control-bar/ControlBar";
