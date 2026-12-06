@@ -6,7 +6,8 @@ defmodule ChalkSync.Transport.Socket.Agents do
   alias ChalkSync.Observability
   alias ChalkSync.Transport.Socket.Frames
 
-  @retry_ms 2_000
+  @retry_base_ms 2_000
+  @retry_max_ms 60_000
 
   # Cards never gate entering the call: the welcome leaves first and the snapshot follows from the mailbox. Until it
   # lands the client reports cards as connecting, and a failed read retries instead of closing the socket.
@@ -64,13 +65,31 @@ defmodule ChalkSync.Transport.Socket.Agents do
     with :ok <- subscribe(identity),
          {:ok, frames, revisions} <- Repository.snapshot(identity) do
       if generation != :enter, do: resync_done(identity, generation)
-      state = Map.put(state, :agents_card_revisions, revisions)
+
+      state =
+        state
+        |> Map.put(:agents_card_revisions, revisions)
+        |> Map.delete(:agents_resync_failures)
+
       {:push, Enum.map(frames, &encode(state, &1)), state}
     else
       _ ->
-        Process.send_after(self(), {:agents_resync, generation}, @retry_ms)
+        failures = Map.get(state, :agents_resync_failures, 0) + 1
+        Process.send_after(self(), {:agents_resync, generation}, retry_delay(failures))
+        state = Map.put(state, :agents_resync_failures, failures)
         {:ok, observe_result(state, "snapshot", %{"outcome" => "unavailable"})}
     end
+  end
+
+  @doc """
+  The wait before the next snapshot read after `failures` failed in a row. It doubles up to a minute, and half of it
+  is random, so the sockets of an Episode whose database reads fail spread their retries instead of arriving together.
+  """
+  @spec retry_delay(pos_integer(), (pos_integer() -> pos_integer())) :: pos_integer()
+  def retry_delay(failures, uniform \\ &:rand.uniform/1) do
+    capped = min(@retry_base_ms * Integer.pow(2, min(failures - 1, 5)), @retry_max_ms)
+    half = div(capped, 2)
+    half + uniform.(half)
   end
 
   def resync(state, _generation), do: {:ok, state}
