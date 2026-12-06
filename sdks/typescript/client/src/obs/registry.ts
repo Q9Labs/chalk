@@ -50,13 +50,9 @@ export const FIELDS = {
   agent_id: { type: "id", group: "trail" },
   app_build: { type: "string", group: "build" },
   app_version: { type: "string", group: "build" },
-  artifact_kind: { type: "enum", values: ["transcription_chunk", "transcription_finalize"], group: "event" },
   attempt: { type: "int", group: "trail" },
-  attempt_count: { type: "int", group: "event" },
   banner_kind: { type: "enum", values: ["info", "warning"], group: "event" },
   batch_id: { type: "id", group: "delivery" },
-  chunk_state: { type: "enum", values: ["pending", "leased", "retryable", "completed", "dead_letter", "cancelled"], group: "event" },
-  claimed: { type: "bool", group: "event" },
   client_mono_ms: { type: "number", group: "clock" },
   client_session_id: { type: "id", group: "trail" },
   client_wall_ms: { type: "int", group: "clock" },
@@ -74,23 +70,18 @@ export const FIELDS = {
   end_reason: { type: "enum", values: ["ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration", "left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"], group: "event" },
   env: { type: "enum", values: ["local", "test", "nightly", "staging", "production"], group: "build" },
   episode_id: { type: "id", group: "trail" },
-  error_code: { type: "string", group: "event" },
   est_server_ms: { type: "int", group: "clock" },
   event_id: { type: "id", group: "delivery" },
   flags: { type: "map", group: "event" },
   flags_hash: { type: "string", group: "flags" },
   from_state: { type: "string", group: "record" },
-  gap_bundle_count: { type: "int", group: "event" },
   generation: { type: "int", group: "trail" },
   item_count: { type: "int", group: "event" },
   job_id: { type: "id", group: "trail" },
-  job_kind: { type: "enum", values: ["capture", "render", "transcription"], group: "event" },
-  job_state: { type: "enum", values: ["pending", "leased", "succeeded", "retryable_failure", "terminal_failure", "cancelled"], group: "event" },
   journey_id: { type: "id", group: "trail" },
   jump_ms: { type: "int", group: "event" },
   kind: { type: "enum", values: ["op", "transition", "decision", "surface", "fact"], group: "record" },
   machine: { type: "string", group: "record" },
-  media_bundle_count: { type: "int", group: "event" },
   media_connection_id: { type: "id", group: "trail" },
   module: { type: "enum", values: ["api", "sync", "sfu", "recorder_capture", "recorder_render", "transcription_dispatcher", "recording_renderer", "sdk", "web", "mobile", "checker"], group: "build" },
   name: { type: "string", group: "record" },
@@ -98,7 +89,6 @@ export const FIELDS = {
   note_kind: { type: "enum", values: ["a", "b"], group: "event" },
   op_id: { type: "id", group: "record" },
   outcome: { type: "enum", values: ["ok", "expected", "error"], group: "record" },
-  packet_count: { type: "int", group: "event" },
   parent_op_id: { type: "id", group: "record" },
   participant_id: { type: "id", group: "trail" },
   platform: { type: "enum", values: ["web", "ios", "android", "server", "lambda", "node"], group: "build" },
@@ -106,7 +96,6 @@ export const FIELDS = {
   reason_code: { type: "string", group: "record" },
   recording_id: { type: "id", group: "trail" },
   release_sha: { type: "string", group: "build" },
-  renewal_count: { type: "int", group: "event" },
   request_id: { type: "id", group: "trail" },
   schema_ver: { type: "string", group: "build" },
   sdk_version: { type: "string", group: "build" },
@@ -115,14 +104,11 @@ export const FIELDS = {
   source_id: { type: "string", group: "delivery" },
   space_id: { type: "id", group: "trail" },
   span_id: { type: "id", group: "trail" },
-  stop_after_ms: { type: "int", group: "event" },
   surface_state: { type: "enum", values: ["shown", "dismissed"], group: "record" },
   sync_connection_id: { type: "id", group: "trail" },
   tenant_id: { type: "id", group: "trail" },
   to_state: { type: "string", group: "record" },
   trace_id: { type: "id", group: "trail" },
-  track_count: { type: "int", group: "event" },
-  transcript_status: { type: "enum", values: ["not_requested", "preparing", "transcribing", "verifying", "complete", "retryable_failure", "terminal_failure", "deleted"], group: "event" },
   trigger: { type: "string", group: "record" },
   user_id: { type: "id", group: "trail" },
   webhook_delivery_id: { type: "id", group: "trail" },
@@ -131,42 +117,10 @@ export const EVENTS = {
   "client.call_ended": { kind: "fact", dataset: "lifecycle", decisions: [], fields: { client_session_id: { required: true }, end_reason: { required: true, values: ["left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"] } } },
   "obs.clock_jump": { kind: "fact", dataset: "lifecycle", decisions: [], fields: { jump_ms: { required: true } } },
   "obs.flags_snapshot": { kind: "fact", dataset: "infra", decisions: [], fields: { flags: { required: true } } },
-  "recording.capture_empty": {
-    kind: "fact",
-    dataset: "lifecycle",
-    decisions: [],
-    fields: { job_id: { required: true }, recording_id: { required: true }, media_bundle_count: { required: true }, gap_bundle_count: { required: true }, track_count: { required: false }, packet_count: { required: false } },
-  },
-  "recording.db.attempt_failure": { kind: "fact", dataset: "lifecycle", decisions: [], fields: { job_id: { required: true }, recording_id: { required: true }, episode_id: { required: true }, attempt_count: { required: true }, error_code: { required: true } } },
-  "recording.db.job": {
-    kind: "fact",
-    dataset: "lifecycle",
-    decisions: [],
-    fields: {
-      job_id: { required: true },
-      recording_id: { required: true },
-      episode_id: { required: true },
-      job_kind: { required: true },
-      job_state: { required: true },
-      error_code: { required: false },
-      attempt_count: { required: true },
-      claimed: { required: true },
-      stop_after_ms: { required: false },
-      renewal_count: { required: false },
-    },
-  },
   "selftest.admit": { kind: "decision", dataset: "lifecycle", decisions: ["admitted", "refused"], fields: {} },
   "selftest.banner": { kind: "surface", dataset: "lifecycle", decisions: [], fields: { banner_kind: { required: true } } },
   "selftest.note": { kind: "fact", dataset: "lifecycle", decisions: [], fields: { note_kind: { required: true, values: ["a"] } } },
   "selftest.work": { kind: "op", dataset: "lifecycle", decisions: [], fields: { item_count: { required: false } } },
-  "sync.episode.ended": { kind: "fact", dataset: "lifecycle", decisions: [], fields: { episode_id: { required: true }, end_reason: { required: true, values: ["ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration"] } } },
-  "transcript.db.chunk_job": {
-    kind: "fact",
-    dataset: "lifecycle",
-    decisions: [],
-    fields: { job_id: { required: true }, recording_id: { required: true }, episode_id: { required: true }, artifact_kind: { required: true }, chunk_state: { required: true }, attempt_count: { required: true }, error_code: { required: true } },
-  },
-  "transcript.db.transcript": { kind: "fact", dataset: "lifecycle", decisions: [], fields: { job_id: { required: true }, recording_id: { required: true }, episode_id: { required: true }, transcript_status: { required: true }, error_code: { required: false } } },
 } as const;
 export const MACHINES = {
   "client.connection": {
@@ -226,7 +180,7 @@ export type FieldName = keyof typeof FIELDS;
 export type OpName = "selftest.work";
 export type DecisionName = "selftest.admit";
 export type SurfaceName = "selftest.banner";
-export type FactName = "client.call_ended" | "obs.clock_jump" | "obs.flags_snapshot" | "recording.capture_empty" | "recording.db.attempt_failure" | "recording.db.job" | "selftest.note" | "sync.episode.ended" | "transcript.db.chunk_job" | "transcript.db.transcript";
+export type FactName = "client.call_ended" | "obs.clock_jump" | "obs.flags_snapshot" | "selftest.note";
 export type DecisionValue<N extends DecisionName> = (typeof EVENTS)[N]["decisions"][number];
 export type MachineName = keyof typeof MACHINES;
 export type MachineState<M extends MachineName> = (typeof MACHINES)[M]["states"][number];
@@ -262,39 +216,8 @@ export type EventFields = {
   "client.call_ended": { readonly client_session_id: string; readonly end_reason: "left" | "episode_ended" | "time_limit" | "removed" | "connection_lost" | "join_failed" | "page_closed" } & Omit<Trail, "client_session_id">;
   "obs.clock_jump": { readonly jump_ms: number } & Trail;
   "obs.flags_snapshot": { readonly flags: FlagMap } & Trail;
-  "recording.capture_empty": { readonly job_id: string; readonly recording_id: string; readonly media_bundle_count: number; readonly gap_bundle_count: number; readonly track_count?: number; readonly packet_count?: number } & Omit<Trail, "job_id" | "recording_id">;
-  "recording.db.attempt_failure": { readonly job_id: string; readonly recording_id: string; readonly episode_id: string; readonly attempt_count: number; readonly error_code: string } & Omit<Trail, "job_id" | "recording_id" | "episode_id">;
-  "recording.db.job": {
-    readonly job_id: string;
-    readonly recording_id: string;
-    readonly episode_id: string;
-    readonly job_kind: "capture" | "render" | "transcription";
-    readonly job_state: "pending" | "leased" | "succeeded" | "retryable_failure" | "terminal_failure" | "cancelled";
-    readonly error_code?: string;
-    readonly attempt_count: number;
-    readonly claimed: boolean;
-    readonly stop_after_ms?: number;
-    readonly renewal_count?: number;
-  } & Omit<Trail, "job_id" | "recording_id" | "episode_id">;
   "selftest.admit": {} & Trail;
   "selftest.banner": { readonly banner_kind: "info" | "warning" } & Trail;
   "selftest.note": { readonly note_kind: "a" } & Trail;
   "selftest.work": { readonly item_count?: number } & Trail;
-  "sync.episode.ended": { readonly episode_id: string; readonly end_reason: "ended_by_participant" | "tenant_recovery" | "linger_expired" | "maximum_duration" } & Omit<Trail, "episode_id">;
-  "transcript.db.chunk_job": {
-    readonly job_id: string;
-    readonly recording_id: string;
-    readonly episode_id: string;
-    readonly artifact_kind: "transcription_chunk" | "transcription_finalize";
-    readonly chunk_state: "pending" | "leased" | "retryable" | "completed" | "dead_letter" | "cancelled";
-    readonly attempt_count: number;
-    readonly error_code: string;
-  } & Omit<Trail, "job_id" | "recording_id" | "episode_id">;
-  "transcript.db.transcript": {
-    readonly job_id: string;
-    readonly recording_id: string;
-    readonly episode_id: string;
-    readonly transcript_status: "not_requested" | "preparing" | "transcribing" | "verifying" | "complete" | "retryable_failure" | "terminal_failure" | "deleted";
-    readonly error_code?: string;
-  } & Omit<Trail, "job_id" | "recording_id" | "episode_id">;
 };

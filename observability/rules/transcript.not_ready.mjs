@@ -65,17 +65,27 @@ export function decide({ readings }) {
   if (transcript.claim === "complete") return { status: "pass" };
   if (transcript.claim !== "terminal_failure") return { status: "unknown", reason: `the Transcript is ${transcript.claim}` };
   const chunks = readings["transcript.chunk_failure"];
-  const reported = chunks.kind === "present" ? chunks.observations : [];
+  return failedTranscript(job, transcript, chunks.kind === "present" ? chunks.observations : []);
+}
+
+/**
+ * @param {Readonly<Observation>} job
+ * @param {Readonly<Observation>} transcript
+ * @param {readonly Readonly<Observation>[]} reported
+ * @returns {Decision}
+ */
+function failedTranscript(job, transcript, reported) {
   const code = String(transcript.value.error_code ?? "no code");
   const answer = PROVIDER_ANSWERS.get(code) ?? null;
   const ended = reported.find((o) => o.value.chunk_state === "dead_letter" && o.claim === code);
+  const said = answer === null ? "" : `: ${answer}`;
   return finding(transcript, {
     hop: answer === null ? "transcribe" : "provider",
     module: answer === null ? "dispatcher.transcribe" : "dispatcher.provider",
-    observed: `the Transcript failed with ${code}${answer === null ? "" : `: ${answer}`}${ended === undefined ? "" : `, on a ${ended.value.artifact_kind} job's attempt ${ended.value.attempt_count}`}`,
+    observed: `the Transcript failed with ${code}${said}${ended === undefined ? "" : `, on a ${ended.value.artifact_kind} job's attempt ${ended.value.attempt_count}`}`,
     facts: [
       fact(job, "the transcription job prepared the source"),
-      fact(transcript, `the Transcript ended terminal_failure with ${code}${answer === null ? "" : `: ${answer}`}`),
+      fact(transcript, `the Transcript ended terminal_failure with ${code}${said}`),
       ...reported.map((o) => fact(o, `a ${o.value.artifact_kind} job ended ${o.value.chunk_state} with ${o.claim} on attempt ${o.value.attempt_count}`)),
     ],
     attribution: "a Transcript job that completed after the failure",

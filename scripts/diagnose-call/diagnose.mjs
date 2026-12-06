@@ -54,27 +54,46 @@ export async function run(argv, { cwd = process.cwd(), stores, now, checks = { c
     return { code: await main([...argv.slice(1)]), out: "", err: "" };
   }
   try {
-    const { live, rest } = liveTarget(argv);
-    const query = parseQuery(rest);
-    if (live !== null) validateLiveQuery(query, live);
-    if (live === null && query.options.fixture === null) {
-      return { code: 69, out: "", err: "diagnose: the verdict commands need a world; pass --fixture nov18, --live --tenant <uuid> --episode <uuid> (or --recording <uuid>), or run `diagnose call <episode uuid>` for the single-call report\n" };
-    }
-    const opened = live === null ? { world: await fixtureWorld(query, cwd), notes: [] } : await openLive(live, stores ?? realStores(process.env), { now });
-    const session = await open(query, cwd, opened.world, checks);
-    // A Recording's own check covers every job it has, however long ago it ended, and shows each finding in full.
-    const dispatched = live !== null && "recording" in live && query.command === "check" && query.args.length === 0 ? await runRecordingCheck(session, live.recording) : await dispatch(query, session);
-    // A live read without --store keeps nothing, so its head says so and no line claims a verdict retained from an earlier run.
-    const fresh = live !== null && query.options.store === null;
-    const selector = worldSelector(live, query.options);
-    const view = { ...dispatched, head: fresh ? { ...dispatched.head, read: /** @type {const} */ ("fresh") } : dispatched.head, next: dispatched.next.map((command) => `${command} ${selector}`) };
-    const notes = [...opened.notes, ...(fresh ? ["fresh read: without --store nothing is retained across runs, so no verdict here rests on history"] : [])];
-    return { code: exitCode(view, query), out: query.options.json ? renderJson(view) : renderText(view), err: notes.map((note) => `diagnose: live: ${note}\n`).join("") };
+    return await answer(argv, { cwd, stores, now, checks });
   } catch (error) {
     if (error instanceof UsageError) return { code: 64, out: "", err: `diagnose: ${error.message}\n${USAGE}\n` };
     if (error instanceof SourceError || error instanceof StoreError) return { code: 69, out: "", err: `diagnose: ${error.message}\n` };
     throw error;
   }
+}
+
+/**
+ * One verdict command against its world.
+ * @param {readonly string[]} argv
+ * @param {{ cwd: string, stores: import("./live/stores.mjs").Stores | undefined, now: number | undefined, checks: Checks }} options
+ */
+async function answer(argv, { cwd, stores, now, checks }) {
+  const { live, rest } = liveTarget(argv);
+  const query = parseQuery(rest);
+  if (live !== null) validateLiveQuery(query, live);
+  if (live === null && query.options.fixture === null) {
+    return { code: 69, out: "", err: "diagnose: the verdict commands need a world; pass --fixture nov18, --live --tenant <uuid> --episode <uuid> (or --recording <uuid>), or run `diagnose call <episode uuid>` for the single-call report\n" };
+  }
+  const opened = live === null ? { world: await fixtureWorld(query, cwd), notes: [] } : await openLive(live, stores ?? realStores(process.env), { now });
+  const session = await open(query, cwd, opened.world, checks);
+  const recording = recordingCheck(live, query);
+  const dispatched = recording === null ? await dispatch(query, session) : await runRecordingCheck(session, recording);
+  // A live read without --store keeps nothing, so its head says so and no line claims a verdict retained from an earlier run.
+  const fresh = live !== null && query.options.store === null;
+  const selector = worldSelector(live, query.options);
+  const view = { ...dispatched, head: fresh ? { ...dispatched.head, read: /** @type {const} */ ("fresh") } : dispatched.head, next: dispatched.next.map((command) => `${command} ${selector}`) };
+  const notes = [...opened.notes, ...(fresh ? ["fresh read: without --store nothing is retained across runs, so no verdict here rests on history"] : [])];
+  return { code: exitCode(view, query), out: query.options.json ? renderJson(view) : renderText(view), err: notes.map((note) => `diagnose: live: ${note}\n`).join("") };
+}
+
+/**
+ * The Recording a bare live `check` covers: all its jobs, however long ago they ended, each finding shown in full. Null otherwise.
+ * @param {LiveTarget | null} live
+ * @param {Query} query
+ */
+function recordingCheck(live, query) {
+  if (live === null || !("recording" in live)) return null;
+  return query.command === "check" && query.args.length === 0 ? live.recording : null;
 }
 
 /** @param {Query} query @param {LiveTarget} live */
