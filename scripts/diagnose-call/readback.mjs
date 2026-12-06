@@ -57,7 +57,7 @@ function localObject(key) {
   const path = join(dir, key);
   if (!existsSync(path)) return { missing: true };
   const bytes = readFileSync(path);
-  return { path, sha256: createHash("sha256").update(bytes).digest("hex"), size: statSync(path).size };
+  return { target: path, sha256: createHash("sha256").update(bytes).digest("hex"), size: statSync(path).size };
 }
 
 /**
