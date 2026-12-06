@@ -13,26 +13,19 @@ defmodule ChalkSync.Transport.SocketV1 do
   alias ChalkSync.Stateholder
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
   alias ChalkSync.Transport.DirectLimits
-
-  alias ChalkSync.Transport.Socket.{
-    Acknowledgements,
-    Agents,
-    Annotation,
-    Collaboration,
-    Commands,
-    DocumentAnnotation
-  }
-
-  alias ChalkSync.Transport.Socket.{
-    Frames,
-    Hello,
-    Lifecycle,
-    LiveRequests,
-    Outbound,
-    Presenting,
-    State
-  }
-
+  alias ChalkSync.Transport.Socket.Acknowledgements
+  alias ChalkSync.Transport.Socket.Agents
+  alias ChalkSync.Transport.Socket.Annotation
+  alias ChalkSync.Transport.Socket.Collaboration
+  alias ChalkSync.Transport.Socket.Commands
+  alias ChalkSync.Transport.Socket.DocumentAnnotation
+  alias ChalkSync.Transport.Socket.Frames
+  alias ChalkSync.Transport.Socket.Hello
+  alias ChalkSync.Transport.Socket.Lifecycle
+  alias ChalkSync.Transport.Socket.LiveRequests
+  alias ChalkSync.Transport.Socket.Outbound
+  alias ChalkSync.Transport.Socket.Presenting
+  alias ChalkSync.Transport.Socket.State
   alias ChalkSync.Transport.SocketClose
   alias ChalkSync.Transport.SocketContext
 
