@@ -25,6 +25,15 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // Vitest leaves Node's localStorage in place when it exists. Use the browser storage.
   vi.stubGlobal("localStorage", jsdom.window.localStorage);
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      readonly state = "running";
+      close() {
+        return Promise.resolve();
+      }
+    },
+  );
   requests.length = 0;
   window.name = "";
   sessionStorage.clear();

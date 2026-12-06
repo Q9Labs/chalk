@@ -76,10 +76,16 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
   const stream = useRef<MediaStream | null>(null);
 
   const latestChoice = useRef(choice);
+  const inputChoiceTouched = useRef(false);
+  const speakerChoiceTouched = useRef(false);
   const update = (change: Partial<RememberedDevices>) => {
     const next = { ...latestChoice.current, ...change };
     latestChoice.current = next;
     setChoice(next);
+  };
+  const updateInput = (change: Partial<RememberedDevices>) => {
+    inputChoiceTouched.current = true;
+    update(change);
   };
 
   const microphones = devices?.audioinput ?? NO_DETECTED_DEVICES.audioinput;
@@ -88,7 +94,8 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
   const chosenMicrophone = knownDevice(choice.microphoneDeviceId, microphones);
   const chosenCamera = knownDevice(choice.cameraDeviceId, cameras);
   const chosenSpeaker = knownDevice(choice.speakerDeviceId, speakers);
-  const capturing = access === "granted" || access === "requesting";
+  // A denied permission for one input must not stop the other input from opening: a separate capture can still succeed.
+  const capturing = access === "granted" || access === "requesting" || access === "blocked";
   const devicesKnown = devices !== null;
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Enumerate devices and follow devicechange; remove the listener and ignore late results on cleanup.
@@ -211,7 +218,7 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
     access,
     requestAccess: () => {
       setAccess("requesting");
-      update({ microphone: true, camera: true });
+      updateInput({ microphone: true, camera: true });
     },
     microphones,
     cameras,
@@ -223,11 +230,14 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
     cameraOn,
     microphoneMissing,
     cameraMissing,
-    setMicrophoneOn: (on) => update({ microphone: on }),
-    setCameraOn: (on) => update({ camera: on }),
-    selectMicrophone: (deviceId) => update({ microphoneDeviceId: deviceId }),
-    selectCamera: (deviceId) => update({ cameraDeviceId: deviceId }),
-    selectSpeaker: (deviceId) => update({ speakerDeviceId: deviceId }),
+    setMicrophoneOn: (on) => updateInput({ microphone: on }),
+    setCameraOn: (on) => updateInput({ camera: on }),
+    selectMicrophone: (deviceId) => updateInput({ microphoneDeviceId: deviceId }),
+    selectCamera: (deviceId) => updateInput({ cameraDeviceId: deviceId }),
+    selectSpeaker: (deviceId) => {
+      speakerChoiceTouched.current = true;
+      update({ speakerDeviceId: deviceId });
+    },
     cameraTrack: cameraOn ? capture.camera : null,
     microphoneLevel,
     mirrored,
@@ -236,11 +246,18 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
     testSpeaker,
     joinOptions,
     commit: () => {
-      // The toggles are what the visitor asked for, so a camera that was busy once does not turn it off for good. Only picked device ids are kept.
-      if (granted) rememberDevices(latestChoice.current);
+      rememberCommitChoice(latestChoice.current, granted, Boolean(options.initialDevices), inputChoiceTouched.current, speakerChoiceTouched.current);
       return joinOptions;
     },
   };
+}
+
+function rememberCommitChoice(choice: RememberedDevices, granted: boolean, seeded: boolean, inputTouched: boolean, speakerTouched: boolean): void {
+  if (!granted) return;
+  if (!seeded || inputTouched) return rememberDevices(choice);
+  if (!speakerTouched) return;
+  const saved = readRememberedDevices() ?? { microphone: true, camera: true };
+  rememberDevices({ ...saved, ...(choice.speakerDeviceId ? { speakerDeviceId: choice.speakerDeviceId } : {}) });
 }
 
 /** A remembered device only counts while the browser still lists it. */
