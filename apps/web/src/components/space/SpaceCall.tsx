@@ -1,5 +1,5 @@
 import { canExtendCall, reloadRejoinPresence, reloadRejoinStorageKey, sessionExit, writeReloadRejoin, type ClientFailure, type JoinOptions } from "@q9labsai/chalk-client";
-import { Chalk, reportDiagnostics } from "@q9labsai/chalk-react";
+import { Chalk, reportDiagnostics, type AudioOutputUnlock } from "@q9labsai/chalk-react";
 import { callAnnotation } from "../../lib/screen-annotation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PublicSpaceAdmission } from "../../lib/chalk-access";
@@ -24,6 +24,7 @@ export function LocalSpace({
   spaceName,
   inviteLink,
   onEnded,
+  audioOutputUnlock,
 }: {
   readonly admission: PublicSpaceAdmission;
   readonly reportsAvailable: boolean;
@@ -34,6 +35,7 @@ export function LocalSpace({
   readonly inviteLink?: string;
   readonly spaceName?: string;
   readonly onEnded: (call: EndedCall) => void;
+  readonly audioOutputUnlock?: AudioOutputUnlock | null;
 }) {
   const { mode, setPreference } = useTheme();
   const { session, credential, arrival } = admission;
@@ -42,9 +44,10 @@ export function LocalSpace({
   const client = useMemo(() => createLocalSpaceClient({ credential, getAccess: session.getAccess, connectionAccess: session.connectionAccess }), [credential, session]);
   const signUp = { label: "Sign up free", onClick: () => globalThis.location.assign("/dashboard/sign-in") };
   const release = useCallback(async () => {
+    audioOutputUnlock?.release();
     await client.close();
     await session.leave();
-  }, [client, session]);
+  }, [audioOutputUnlock, client, session]);
   const [homeError, setHomeError] = useState<string | null>(null);
   const connection = useSyncExternalStore(client.subscribe, client.getSnapshot, client.getSnapshot).connection;
   const tenantId = session.reloadMarker().tenantId;

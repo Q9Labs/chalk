@@ -4,16 +4,17 @@ import type { ConnectionMediaSnapshot, MediaSource } from "../media";
 import type { LocalPublicationRetirementCause } from "../media/plane";
 import { createLinkTracker, type LinkTier, type LinkTracker } from "../media/link-quality";
 import { cameraEffectFailure } from "../media/camera-effects";
-import { describeMediaCaptureError, failCapture } from "../media/capture-error";
+import { failCapture } from "../media/capture-error";
 import type { ConnectionLifecycleCapability, ConnectionPorts } from "../connection";
-import type { ConnectionMediaDevices } from "../connection/dependencies";
 import { displayMediaConstraints, releaseTracks, requireDisplayVideoTrack, streamFromTracks } from "../connection/media-devices";
 import { ConnectionError } from "../connection/types";
 import type { V1DirectedRequest } from "../sync";
 import type { LinkReading } from "../sync/link-watch";
 import { V1SyncError } from "../sync/v1-error";
 import { MEDIA_SOURCES, confirmedLocalMediaState, livePublication, pausedPublicationIds, sameMediaSlice, screenLocalMedia, screenShareMedia } from "./media-snapshot";
+import { AudioPlayback, type AudioContextObservation, type AudioElementObservation } from "./audio-playback";
 import { makeScopedFork, type ScopedFork } from "./scoped-fork";
+import { captureError, isPermissionDenied, mediaDevicesOfKind, refusedBySync, selectInitialTracks } from "./media-capture";
 import { foreign, isAccessInvalid, normalizeMediaError, SpaceClientError, type ClientEffect } from "./errors";
 import type { MediaDeviceSelection } from "./media-device-selection";
 import { SpaceStore } from "./store";
@@ -107,7 +108,9 @@ type CameraState =
   | { readonly status: "capturing"; readonly owner: CameraOwner }
   | { readonly status: "live"; readonly owner: CameraOwner; readonly track: MediaStreamTrack; readonly publication: ConnectionPorts["media"] | "initial" | null; readonly onEnded: () => void };
 export type MediaControllerEffects = {
-  readonly observeAudioElement: (track: MediaStreamTrack, element: HTMLAudioElement) => { played(result: unknown): void; detach(): void };
+  readonly observeAudioElement: (track: MediaStreamTrack, element: HTMLAudioElement) => AudioElementObservation;
+  readonly observeAudioContext: (context: AudioContext) => AudioContextObservation;
+  readonly resumeAudioPlayback: () => ClientEffect<void>;
   readonly configure: (
     intent: Readonly<{
       microphone?: boolean;
@@ -192,6 +195,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #unsubscribePorts: (() => void) | null = null;
   #microphoneWatch: { readonly track: MediaStreamTrack; readonly unsubscribe: () => void } | null = null;
   readonly #projection: MediaProjectionMonitor;
+  readonly #playback: AudioPlayback;
   #microphoneMutedByOtherDevice = false;
   #ownMicrophoneOff = false;
   constructor(connection: ConnectionLifecycleCapability, store: SpaceStore, selection: MediaDeviceSelection, gates: ReadonlyMap<MediaSource, Semaphore.Semaphore>, now: () => number, fork: ScopedFork<Clock.Clock>) {
@@ -212,6 +216,10 @@ class MediaControllerRuntime implements MediaControllerEffects {
         if (this.#ports) this.#pausePublication(this.#ports, source, revision, "projection_mismatch");
       },
     });
+    this.#playback = new AudioPlayback({
+      observeElement: (track, element) => this.#ports?.media.observeAudioElement?.(track, element) ?? { played: () => {}, detach: () => {} },
+      changed: () => this.#publish(),
+    });
     this.#unsubscribeConnection = connection.subscribe(() => this.#handleConnectionChange());
     this.#unsubscribeScreenEnded = connection.subscribeScreenEnded(() => this.#handleScreenEnded());
     this.#unsubscribePorts = connection.subscribePorts((ports) => this.#bind(ports));
@@ -225,7 +233,9 @@ class MediaControllerRuntime implements MediaControllerEffects {
     if (intent.microphone !== undefined) this.#recordIntent("microphone", intent.microphone);
     if (intent.camera !== undefined) this.#recordIntent("camera", intent.camera);
   }
-  observeAudioElement = (track: MediaStreamTrack, element: HTMLAudioElement): { played(result: unknown): void; detach(): void } => this.#ports?.media.observeAudioElement?.(track, element) ?? { played: () => {}, detach: () => {} };
+  observeAudioElement = (track: MediaStreamTrack, element: HTMLAudioElement): AudioElementObservation => this.#playback.observeElement(track, element);
+  observeAudioContext = (context: AudioContext): AudioContextObservation => this.#playback.observeAudioContext(context);
+  resumeAudioPlayback = (): ClientEffect<void> => foreign(() => this.#playback.resume()).pipe(Effect.mapError(normalizeMediaError));
   consumeOwnMicrophoneOff = (): boolean => {
     const own = this.#ownMicrophoneOff;
     this.#ownMicrophoneOff = false;
@@ -393,6 +403,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
     this.#unsubscribeScreenEnded = null;
     this.#unsubscribePorts = null;
     this.#ports = null;
+    this.#playback.dispose();
     this.#resetObservations();
     this.#clearTracks();
     this.#clearRequests();
@@ -1735,43 +1746,10 @@ class MediaControllerRuntime implements MediaControllerEffects {
       remote,
       screenShare: screenShareMedia(local.screen, snapshot, this.#screenShareHasAudio(snapshot), this.#syncLive ? this.#ports?.sync : undefined),
       incomingRequests: this.#requests,
+      audioPlayback: this.#playback.snapshot,
       callStats: snapshot?.callStats,
       link,
     });
     if (!sameMediaSlice(current.media, media)) this.#store.update("media", media);
   }
-}
-/** Sync answered the on with a refusal; a lost connection, a left call or a timeout is not one. */
-function refusedBySync(cause: unknown): boolean {
-  return cause instanceof V1SyncError && cause.code === "terminal_failure";
-}
-function selectInitialTracks(stream: MediaStream, intent: Readonly<Record<"microphone" | "camera", boolean>>, devices: Pick<ConnectionMediaDevices, "releaseTrack">): Map<"microphone" | "camera", MediaStreamTrack> {
-  const tracks = stream.getTracks();
-  const selected = new Map<"microphone" | "camera", MediaStreamTrack>();
-  for (const [source, kind] of [
-    ["microphone", "audio"],
-    ["camera", "video"],
-  ] as const) {
-    if (!intent[source]) continue;
-    const track = tracks.find((track) => track.kind === kind);
-    if (track) selected.set(source, track);
-  }
-  const retained = new Set(selected.values());
-  const unused = tracks.filter((track) => !retained.has(track));
-  const complete = selected.size === Number(intent.microphone) + Number(intent.camera);
-  releaseTracks(devices, complete ? unused : [...unused, ...retained]);
-  if (!complete) throw new TypeError("Media capture did not return every requested track");
-  return selected;
-}
-function mediaDevicesOfKind(devices: readonly MediaDeviceInfo[], kind: MediaDeviceKind): MediaSlice["devices"]["microphones"] {
-  return Object.freeze(devices.filter((device) => device.kind === kind).map((device) => Object.freeze({ deviceId: device.deviceId, label: device.label })));
-}
-function captureError(cause: unknown, action: "join" | "setMicrophoneEnabled" | "setCameraEnabled" | "startScreenShare", permissionMessage: string): ConnectionError {
-  if (cause instanceof ConnectionError) return cause;
-  if (isPermissionDenied(cause)) return new ConnectionError({ code: "permission_denied", action, recoverable: true, message: permissionMessage }, { cause });
-  const failure = describeMediaCaptureError(cause);
-  return new ConnectionError({ ...failure, action, message: action === "startScreenShare" ? "Screen sharing could not start. Check screen recording permission and try again in a supported browser or app." : failure.message }, { cause });
-}
-function isPermissionDenied(cause: unknown): boolean {
-  return describeMediaCaptureError(cause).code === "permission_denied";
 }

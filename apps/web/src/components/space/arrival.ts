@@ -1,7 +1,18 @@
-import { canonicalSpaceInviteLink, DEFAULT_INVITE_ORIGIN, entranceStep, verifiedSpaceInviteLink, type ChalkPublicClient, type PublicSpaceArrival } from "@q9labsai/chalk-client";
-import { admitPublicSpace } from "../../lib/chalk-access";
+import { canonicalSpaceInviteLink, consumeReloadRejoin, DEFAULT_INVITE_ORIGIN, entranceStep, readReloadRejoin, verifiedSpaceInviteLink, type ChalkPublicClient, type PublicSpaceArrival, type ReloadRejoinMarker } from "@q9labsai/chalk-client";
+import { admitPublicSpace, resumePublicSpace } from "../../lib/chalk-access";
 import type { ArrivalOutcome, WaitingArrival } from "./entrance-machine";
-import { declinedFailure, neutralSpaceError } from "./entry-failure";
+import { declinedFailure, neutralSpaceError, resumeFailure } from "./entry-failure";
+
+/** Reads the reload marker a route may resume, when storage allows it. */
+export function readInitialReloadMarker(routeKey: string | undefined): ReloadRejoinMarker | null {
+  if (!routeKey) return null;
+  try {
+    const marker = readReloadRejoin(globalThis.sessionStorage, routeKey);
+    return marker?.arrivalHandle ? marker : null;
+  } catch {
+    return null; // Storage may be disabled; manual entry remains available.
+  }
+}
 
 /** What asking to enter a Space returned: the server's answer and the link that now names the Space. */
 export type ArrivedSpace = {
@@ -32,6 +43,12 @@ export async function arriveAtSpace(client: ChalkPublicClient, options: { readon
   return { arrival: created.arrival, canonicalSlug: created.space.slug, inviteLink: verifiedSpaceInviteLink(origin, created.space.slug, created.invite_link), spaceName: created.space.name };
 }
 
+/** Resumes the admission a reload marker belongs to. */
+async function resumedAdmissionOutcome(client: ChalkPublicClient, marker: ReloadRejoinMarker, expectedSlug: string | undefined): Promise<ArrivalOutcome> {
+  const admission = await resumePublicSpace(client, marker, expectedSlug);
+  return { type: "admitted", joined: { ...admission, spaceName: admission.arrival.space?.name } };
+}
+
 export async function leaveArrival(client: ChalkPublicClient, arrival: PublicSpaceArrival): Promise<void> {
   if (arrival.arrival_handle) await client.leave({ arrivalHandle: arrival.arrival_handle });
 }
@@ -53,4 +70,30 @@ export async function arrivalEvent(client: ChalkPublicClient, arrival: PublicSpa
       return { type: "admitted", joined: { ...admitPublicSpace(client, await again(arrival.arrival_handle)), ...link } };
     }
   }
+}
+
+/** Starts the admission resume a reload marker allows at most once. */
+export function resumeReloadAdmission(options: {
+  readonly storage: () => Pick<Storage, "getItem" | "removeItem">;
+  readonly client: ChalkPublicClient;
+  readonly marker: ReloadRejoinMarker | null;
+  readonly expectedSlug: string | undefined;
+  readonly attempted: { current: boolean };
+  readonly attempt: number;
+  readonly settle: (attempt: number, outcome: ArrivalOutcome) => void;
+}): boolean {
+  if (options.attempted.current || !options.marker) return false;
+  let marker: ReloadRejoinMarker | null;
+  try {
+    marker = consumeReloadRejoin(options.storage(), options.marker.space);
+  } catch {
+    return false; // Storage may be denied; the join can still ask for a fresh admission.
+  }
+  if (!marker) return false;
+  options.attempted.current = true;
+  resumedAdmissionOutcome(options.client, options.marker, options.expectedSlug).then(
+    (outcome) => options.settle(options.attempt, outcome),
+    (cause: unknown) => options.settle(options.attempt, { type: "failed", failure: resumeFailure(cause) }),
+  );
+  return true;
 }
