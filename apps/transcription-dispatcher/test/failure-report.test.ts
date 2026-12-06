@@ -20,8 +20,8 @@ async function report(error: unknown) {
 describe("reporting a failed assignment", () => {
   it("logs the code, the provider status and the reason of a terminal failure, and reports it to the control plane", async () => {
     const { retries, logs } = await report(new ProviderError("OpenRouter request failed", "nonretryable", { status: 402 }));
-    expect(retries).toMatchObject([{ jobId: "job-1", attempt: 1, errorCode: "provider_rejected", terminal: true }]);
-    expect(logs).toEqual([{ event: "dispatcher_assignment_failed", fields: { jobId: "job-1", journeyId: "journey-1", errorCode: "provider_rejected", kind: "nonretryable", terminal: true, attempt: 1, providerStatus: 402, reason: "OpenRouter request failed" } }]);
+    expect(retries).toMatchObject([{ jobId: "job-1", attempt: 1, errorCode: "provider_payment_required", terminal: true }]);
+    expect(logs).toEqual([{ event: "dispatcher_assignment_failed", fields: { jobId: "job-1", journeyId: "journey-1", errorCode: "provider_payment_required", kind: "nonretryable", terminal: true, attempt: 1, providerStatus: 402, reason: "OpenRouter request failed" } }]);
   });
 
   it("logs a retryable failure as not terminal", async () => {
@@ -41,7 +41,7 @@ describe("reporting a failed assignment", () => {
     expect(classifyProviderStatus(401, "openrouter")).toBe("nonretryable");
     const before = Date.now();
     const { retries, logs } = await report(new ProviderError("OpenRouter request failed", classifyProviderStatus(402, "openrouter"), { status: 402 }));
-    expect(retries).toMatchObject([{ attempt: 1, terminal: false }]);
+    expect(retries).toMatchObject([{ attempt: 1, errorCode: "provider_payment_required", terminal: false }]);
     expect(Date.parse(retries[0]?.retryAt ?? "")).toBeGreaterThanOrEqual(before + 20_000);
     expect(logs[0]?.fields).toMatchObject({ providerStatus: 402, kind: "retryable", terminal: false });
     const named = await report(new ProviderError("OpenRouter request failed", "retryable", { status: 402, providerCode: "in_flight_budget_exhausted" }));
@@ -50,7 +50,9 @@ describe("reporting a failed assignment", () => {
     expect(numeric.logs[0]?.fields).toMatchObject({ providerReason: "3007" });
     const echoed = await report(new ProviderError("DeepInfra request failed", "nonretryable", { status: 400, providerCode: "Bearer sk-secret echoed" }));
     expect(echoed.logs[0]?.fields).not.toHaveProperty("providerReason");
-    expect((await report(new ProviderError("OpenRouter request failed", "nonretryable", { status: 401 }))).retries[0]?.retryAt).toBeUndefined();
+    const unauthorized = (await report(new ProviderError("OpenRouter request failed", "nonretryable", { status: 401 }))).retries[0];
+    expect(unauthorized).toMatchObject({ errorCode: "provider_rejected" });
+    expect(unauthorized?.retryAt).toBeUndefined();
   });
 
   it("keeps only the short reason word from an OpenRouter error body", async () => {

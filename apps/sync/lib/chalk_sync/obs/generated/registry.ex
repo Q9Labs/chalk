@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "2637fcfa1f33"
+  @schema_ver "99c298502f52"
 
   @events %{
     "client.call_ended" => %{
@@ -39,6 +39,93 @@ defmodule ChalkSync.Obs.Registry do
       "fields" => %{
         "flags" => %{
           "required" => true
+        }
+      }
+    },
+    "recording.capture_empty" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "job_id" => %{
+          "required" => true
+        },
+        "recording_id" => %{
+          "required" => true
+        },
+        "media_bundle_count" => %{
+          "required" => true
+        },
+        "gap_bundle_count" => %{
+          "required" => true
+        },
+        "track_count" => %{
+          "required" => false
+        },
+        "packet_count" => %{
+          "required" => false
+        }
+      }
+    },
+    "recording.db.attempt_failure" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "job_id" => %{
+          "required" => true
+        },
+        "recording_id" => %{
+          "required" => true
+        },
+        "episode_id" => %{
+          "required" => true
+        },
+        "attempt_count" => %{
+          "required" => true
+        },
+        "error_code" => %{
+          "required" => true
+        }
+      }
+    },
+    "recording.db.job" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "job_id" => %{
+          "required" => true
+        },
+        "recording_id" => %{
+          "required" => true
+        },
+        "episode_id" => %{
+          "required" => true
+        },
+        "job_kind" => %{
+          "required" => true
+        },
+        "job_state" => %{
+          "required" => true
+        },
+        "error_code" => %{
+          "required" => false
+        },
+        "attempt_count" => %{
+          "required" => true
+        },
+        "claimed" => %{
+          "required" => true
+        },
+        "stop_after_ms" => %{
+          "required" => false
+        },
+        "renewal_count" => %{
+          "required" => false
         }
       }
     },
@@ -97,6 +184,58 @@ defmodule ChalkSync.Obs.Registry do
           "values" => ["ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration"]
         }
       }
+    },
+    "transcript.db.chunk_job" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "job_id" => %{
+          "required" => true
+        },
+        "recording_id" => %{
+          "required" => true
+        },
+        "episode_id" => %{
+          "required" => true
+        },
+        "artifact_kind" => %{
+          "required" => true
+        },
+        "chunk_state" => %{
+          "required" => true
+        },
+        "attempt_count" => %{
+          "required" => true
+        },
+        "error_code" => %{
+          "required" => true
+        }
+      }
+    },
+    "transcript.db.transcript" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "job_id" => %{
+          "required" => true
+        },
+        "recording_id" => %{
+          "required" => true
+        },
+        "episode_id" => %{
+          "required" => true
+        },
+        "transcript_status" => %{
+          "required" => true
+        },
+        "error_code" => %{
+          "required" => false
+        }
+      }
     }
   }
 
@@ -125,9 +264,21 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "artifact_kind" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["transcription_chunk", "transcription_finalize"]
+    },
     "attempt" => %{
       "type" => "int",
       "group" => "trail",
+      "required" => false,
+      "values" => nil
+    },
+    "attempt_count" => %{
+      "type" => "int",
+      "group" => "event",
       "required" => false,
       "values" => nil
     },
@@ -140,6 +291,18 @@ defmodule ChalkSync.Obs.Registry do
     "batch_id" => %{
       "type" => "id",
       "group" => "delivery",
+      "required" => false,
+      "values" => nil
+    },
+    "chunk_state" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["pending", "leased", "retryable", "completed", "dead_letter", "cancelled"]
+    },
+    "claimed" => %{
+      "type" => "bool",
+      "group" => "event",
       "required" => false,
       "values" => nil
     },
@@ -245,6 +408,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "error_code" => %{
+      "type" => "string",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "est_server_ms" => %{
       "type" => "int",
       "group" => "clock",
@@ -275,6 +444,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "gap_bundle_count" => %{
+      "type" => "int",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "generation" => %{
       "type" => "int",
       "group" => "trail",
@@ -292,6 +467,18 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "trail",
       "required" => false,
       "values" => nil
+    },
+    "job_kind" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["capture", "render", "transcription"]
+    },
+    "job_state" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["pending", "leased", "succeeded", "retryable_failure", "terminal_failure", "cancelled"]
     },
     "journey_id" => %{
       "type" => "id",
@@ -314,6 +501,12 @@ defmodule ChalkSync.Obs.Registry do
     "machine" => %{
       "type" => "string",
       "group" => "record",
+      "required" => false,
+      "values" => nil
+    },
+    "media_bundle_count" => %{
+      "type" => "int",
+      "group" => "event",
       "required" => false,
       "values" => nil
     },
@@ -359,6 +552,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => ["ok", "expected", "error"]
     },
+    "packet_count" => %{
+      "type" => "int",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "parent_op_id" => %{
       "type" => "id",
       "group" => "record",
@@ -398,6 +597,12 @@ defmodule ChalkSync.Obs.Registry do
     "release_sha" => %{
       "type" => "string",
       "group" => "build",
+      "required" => false,
+      "values" => nil
+    },
+    "renewal_count" => %{
+      "type" => "int",
+      "group" => "event",
       "required" => false,
       "values" => nil
     },
@@ -449,6 +654,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "stop_after_ms" => %{
+      "type" => "int",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "surface_state" => %{
       "type" => "enum",
       "group" => "record",
@@ -478,6 +689,18 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "trail",
       "required" => false,
       "values" => nil
+    },
+    "track_count" => %{
+      "type" => "int",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
+    "transcript_status" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["not_requested", "preparing", "transcribing", "verifying", "complete", "retryable_failure", "terminal_failure", "deleted"]
     },
     "trigger" => %{
       "type" => "string",

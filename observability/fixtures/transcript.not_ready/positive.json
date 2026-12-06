@@ -1,0 +1,77 @@
+{
+  "description": "The dispatcher's last attempt on a chunk got HTTP 429, so the API dead-lettered it and failed the Transcript.",
+  "asof_ms": 1795600060000,
+  "chain": ["observability/fixtures/transcript.not_ready/chain/positive.json"],
+  "declaration": {
+    "kind": "job",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "tenant": "00000000-0000-4000-8000-000000000002",
+    "episode": "00000000-0000-4000-8000-000000000003",
+    "job_kind": "transcription",
+    "window": {
+      "from_ms": 1795600000000,
+      "to_ms": 1795600000000
+    }
+  },
+  "rows": [
+    {
+      "attempt_count": 1,
+      "claimed": false,
+      "clock_state": "server",
+      "episode_id": "00000000-0000-4000-8000-000000000003",
+      "est_server_ms": 1795600000000,
+      "event_id": "00000000-0000-4000-8000-000000000004",
+      "job_id": "00000000-0000-4000-8000-000000000001",
+      "job_kind": "transcription",
+      "job_state": "succeeded",
+      "kind": "fact",
+      "name": "recording.db.job",
+      "recording_id": "00000000-0000-4000-8000-000000000005",
+      "renewal_count": 0,
+      "tenant_id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "clock_state": "server",
+      "episode_id": "00000000-0000-4000-8000-000000000003",
+      "error_code": "provider_rate_limited",
+      "est_server_ms": 1795600000000,
+      "event_id": "00000000-0000-4000-8000-000000000006",
+      "job_id": "00000000-0000-4000-8000-000000000001",
+      "kind": "fact",
+      "name": "transcript.db.transcript",
+      "recording_id": "00000000-0000-4000-8000-000000000005",
+      "tenant_id": "00000000-0000-4000-8000-000000000002",
+      "transcript_status": "terminal_failure"
+    },
+    {
+      "artifact_kind": "transcription_chunk",
+      "attempt_count": 4,
+      "chunk_state": "dead_letter",
+      "clock_state": "server",
+      "episode_id": "00000000-0000-4000-8000-000000000003",
+      "error_code": "provider_rate_limited",
+      "est_server_ms": 1795600000000,
+      "event_id": "00000000-0000-4000-8000-000000000007",
+      "job_id": "00000000-0000-4000-8000-000000000001",
+      "kind": "fact",
+      "name": "transcript.db.chunk_job",
+      "recording_id": "00000000-0000-4000-8000-000000000005",
+      "tenant_id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "artifact_kind": "transcription_chunk",
+      "attempt_count": 4,
+      "chunk_state": "cancelled",
+      "clock_state": "server",
+      "episode_id": "00000000-0000-4000-8000-000000000003",
+      "error_code": "transcript_terminal_failure",
+      "est_server_ms": 1795600000000,
+      "event_id": "00000000-0000-4000-8000-000000000008",
+      "job_id": "00000000-0000-4000-8000-000000000001",
+      "kind": "fact",
+      "name": "transcript.db.chunk_job",
+      "recording_id": "00000000-0000-4000-8000-000000000005",
+      "tenant_id": "00000000-0000-4000-8000-000000000002"
+    }
+  ]
+}

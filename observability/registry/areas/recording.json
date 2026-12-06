@@ -3,8 +3,88 @@
   "slice": 10,
   "title": "Recording and rendering",
   "prefixes": ["recording", "render", "playback"],
-  "fields": [],
-  "events": [],
+  "fields": [
+    { "name": "job_kind", "type": "enum", "values": ["capture", "render", "transcription"], "sensitivity": null, "doc": "Which step of a Recording's pipeline a recording job runs." },
+    { "name": "job_state", "type": "enum", "values": ["pending", "leased", "succeeded", "retryable_failure", "terminal_failure", "cancelled"], "sensitivity": null, "doc": "A recording job's state (recording_jobs.state)." },
+    {
+      "name": "error_code",
+      "type": "string",
+      "sensitivity": null,
+      "doc": "A pipeline failure code read from Postgres: a job's, an attempt's, a chunk job's or a Transcript's. The evidence reader keeps a code only when it is a lowercase token of at most 96 characters and writes unrecognized otherwise, so a worker's free text never reaches a row."
+    },
+    { "name": "renewal_count", "type": "int", "sensitivity": null, "doc": "How many times an operator re-armed the transcription job's expired source (recording_transcription_source_renewals)." },
+    { "name": "attempt_count", "type": "int", "sensitivity": null, "doc": "The attempt a job is on, or the attempt a failure row belongs to." },
+    { "name": "claimed", "type": "bool", "sensitivity": null, "doc": "Whether any worker ever claimed the job (an attempt authority row exists)." },
+    { "name": "stop_after_ms", "type": "int", "sensitivity": null, "doc": "How long after the capture job was created the Episode asked the Recording to stop." },
+    { "name": "media_bundle_count", "type": "int", "sensitivity": null, "doc": "Committed capture bundles that hold media." },
+    { "name": "gap_bundle_count", "type": "int", "sensitivity": null, "doc": "Committed capture bundles that cover time with no media." },
+    { "name": "track_count", "type": "int", "sensitivity": null, "doc": "Tracks the recorder accepted at least one packet on during its capture, as it reported on completion." },
+    { "name": "packet_count", "type": "int", "sensitivity": null, "doc": "Media packets the recorder's assembler accepted during its capture, as it reported on completion. Packets it dropped, such as those after a track rebind, are not counted." }
+  ],
+  "events": [
+    {
+      "name": "recording.db.job",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["api"],
+      "doc": "One recording job as Postgres holds it, read at check time by apps/api/cmd/recording-evidence. It never goes to the log store. The emit sites are the reader and the pipeline writes whose codes it carries.",
+      "fields": {
+        "job_id": { "required": true },
+        "recording_id": { "required": true },
+        "episode_id": { "required": true },
+        "job_kind": { "required": true },
+        "job_state": { "required": true },
+        "error_code": {},
+        "attempt_count": { "required": true },
+        "claimed": { "required": true },
+        "stop_after_ms": {},
+        "renewal_count": {}
+      },
+      "emit_sites": [
+        { "path": "apps/api/internal/adapters/postgres/recording_evidence.go", "literal": "'recording.db.job'" },
+        { "path": "apps/api/db/queries/recording_pipeline.sql", "literal": "'capture_stopped_before_completion'" },
+        { "path": "apps/api/db/queries/recording_pipeline.sql", "literal": "error_code = 'capture_reservation_expired'" },
+        { "path": "apps/api/internal/recordingpipeline/capture_facts.go", "literal": "ErrorCodeCaptureEmpty = \"capture_empty\"" }
+      ]
+    },
+    {
+      "name": "recording.db.attempt_failure",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["api"],
+      "doc": "One failed attempt of a recording job (recording_job_attempt_failures), read at check time by apps/api/cmd/recording-evidence.",
+      "fields": {
+        "job_id": { "required": true },
+        "recording_id": { "required": true },
+        "episode_id": { "required": true },
+        "attempt_count": { "required": true },
+        "error_code": { "required": true }
+      },
+      "emit_sites": [
+        { "path": "apps/api/internal/adapters/postgres/recording_evidence.go", "literal": "'recording.db.attempt_failure'" },
+        { "path": "apps/api/db/queries/recording_pipeline.sql", "literal": "insert into recording_job_attempt_failures" }
+      ]
+    },
+    {
+      "name": "recording.capture_empty",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["api"],
+      "doc": "The API failed a capture that committed no media bundle, with what the recorder reported seeing. A recorder that predates the report sends no track or packet count.",
+      "fields": {
+        "job_id": { "required": true },
+        "recording_id": { "required": true },
+        "media_bundle_count": { "required": true },
+        "gap_bundle_count": { "required": true },
+        "track_count": {},
+        "packet_count": {}
+      },
+      "emit_sites": [{ "path": "apps/api/internal/adapters/postgres/recording_pipeline_capture.go", "literal": "\"recording.capture_empty\"" }]
+    }
+  ],
   "reasons": [],
   "machines": [],
   "facts": [
@@ -12,8 +92,37 @@
       "name": "recording.job_state",
       "kind": "once",
       "per": "item",
-      "events": [],
-      "doc": "The terminal state of a post-call job, read from its Postgres row. Claim: succeeded or the failure state."
+      "doc": "A recording job's state, read from its Postgres row. Claim: the job state. A terminal failure is a failure some finding must explain.",
+      "events": [
+        {
+          "event": "recording.db.job",
+          "source": "db",
+          "claim": "job_state",
+          "failure_claims": ["terminal_failure"],
+          "fields": ["job_id", "job_kind", "job_state", "attempt_count", "claimed"]
+        }
+      ]
+    },
+    {
+      "name": "recording.attempt_failure",
+      "kind": "event",
+      "per": "item",
+      "doc": "One failed attempt of the job. Claim: its error code.",
+      "events": [{ "event": "recording.db.attempt_failure", "source": "db", "claim": "error_code", "fields": ["job_id", "attempt_count", "error_code"] }]
+    },
+    {
+      "name": "recording.capture_seen",
+      "kind": "once",
+      "per": "item",
+      "doc": "What the recorder saw in a capture the API failed as empty. Claim: the media bundle count.",
+      "events": [
+        {
+          "event": "recording.capture_empty",
+          "source": "api",
+          "claim": "media_bundle_count",
+          "fields": ["job_id", "media_bundle_count", "gap_bundle_count", "track_count", "packet_count"]
+        }
+      ]
     }
   ],
   "symptoms": [
@@ -21,18 +130,32 @@
       "code": "recording.not_ready",
       "item": "job",
       "per": "item",
-      "doc": "An ended Episode's recording never became ready to watch.",
-      "user_words": ["the recording isn't there"],
+      "doc": "A capture or render job ended without a recording a person can watch. The finding names the hop: no recorder claimed the capture, the capture got no media, the capture failed, or the render failed.",
+      "user_words": ["the recording isn't there", "the recording failed"],
       "witnesses": [
         {
           "fact": "recording.job_state",
           "from": ["db"],
           "required": true,
-          "query": "postgres: select state, updated_at from recording_jobs where id = '{job}'",
+          "query": "postgres: select kind, state, error_code, attempt_count from recording_jobs where id = '{job}'",
           "doc": "Whether and how the job ended."
+        },
+        {
+          "fact": "recording.attempt_failure",
+          "from": ["db"],
+          "required": false,
+          "query": "postgres: select attempt_count, error_code from recording_job_attempt_failures where job_id = '{job}'",
+          "doc": "Each attempt that failed before the end."
+        },
+        {
+          "fact": "recording.capture_seen",
+          "from": ["api"],
+          "required": false,
+          "query": "axiom <api-log-dataset> | where job_id == '{job}' and name == 'recording.capture_empty'",
+          "doc": "For a capture failed as empty, the tracks and packets the recorder saw."
         }
       ],
-      "fault_scenario": null
+      "fault_scenario": "apps/api/internal/adapters/postgres/recording_evidence_integration_test.go"
     }
   ]
 }

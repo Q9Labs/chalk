@@ -3,18 +3,23 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "2637fcfa1f33"
+const SchemaVer = "99c298502f52"
 
 // Event names.
 const (
-	EventClientCallEnded  = "client.call_ended"
-	EventObsClockJump     = "obs.clock_jump"
-	EventObsFlagsSnapshot = "obs.flags_snapshot"
-	EventSelftestAdmit    = "selftest.admit"
-	EventSelftestBanner   = "selftest.banner"
-	EventSelftestNote     = "selftest.note"
-	EventSelftestWork     = "selftest.work"
-	EventSyncEpisodeEnded = "sync.episode.ended"
+	EventClientCallEnded           = "client.call_ended"
+	EventObsClockJump              = "obs.clock_jump"
+	EventObsFlagsSnapshot          = "obs.flags_snapshot"
+	EventRecordingCaptureEmpty     = "recording.capture_empty"
+	EventRecordingDbAttemptFailure = "recording.db.attempt_failure"
+	EventRecordingDbJob            = "recording.db.job"
+	EventSelftestAdmit             = "selftest.admit"
+	EventSelftestBanner            = "selftest.banner"
+	EventSelftestNote              = "selftest.note"
+	EventSelftestWork              = "selftest.work"
+	EventSyncEpisodeEnded          = "sync.episode.ended"
+	EventTranscriptDbChunkJob      = "transcript.db.chunk_job"
+	EventTranscriptDbTranscript    = "transcript.db.transcript"
 )
 
 // Machine names.
@@ -39,9 +44,13 @@ const (
 	FieldAgentID            = "agent_id"
 	FieldAppBuild           = "app_build"
 	FieldAppVersion         = "app_version"
+	FieldArtifactKind       = "artifact_kind"
 	FieldAttempt            = "attempt"
+	FieldAttemptCount       = "attempt_count"
 	FieldBannerKind         = "banner_kind"
 	FieldBatchID            = "batch_id"
+	FieldChunkState         = "chunk_state"
+	FieldClaimed            = "claimed"
 	FieldClientMonoMs       = "client_mono_ms"
 	FieldClientSessionID    = "client_session_id"
 	FieldClientWallMs       = "client_wall_ms"
@@ -59,18 +68,23 @@ const (
 	FieldEndReason          = "end_reason"
 	FieldEnv                = "env"
 	FieldEpisodeID          = "episode_id"
+	FieldErrorCode          = "error_code"
 	FieldEstServerMs        = "est_server_ms"
 	FieldEventID            = "event_id"
 	FieldFlags              = "flags"
 	FieldFlagsHash          = "flags_hash"
 	FieldFromState          = "from_state"
+	FieldGapBundleCount     = "gap_bundle_count"
 	FieldGeneration         = "generation"
 	FieldItemCount          = "item_count"
 	FieldJobID              = "job_id"
+	FieldJobKind            = "job_kind"
+	FieldJobState           = "job_state"
 	FieldJourneyID          = "journey_id"
 	FieldJumpMs             = "jump_ms"
 	FieldKind               = "kind"
 	FieldMachine            = "machine"
+	FieldMediaBundleCount   = "media_bundle_count"
 	FieldMediaConnectionID  = "media_connection_id"
 	FieldModule             = "module"
 	FieldName               = "name"
@@ -78,6 +92,7 @@ const (
 	FieldNoteKind           = "note_kind"
 	FieldOpID               = "op_id"
 	FieldOutcome            = "outcome"
+	FieldPacketCount        = "packet_count"
 	FieldParentOpID         = "parent_op_id"
 	FieldParticipantID      = "participant_id"
 	FieldPlatform           = "platform"
@@ -85,6 +100,7 @@ const (
 	FieldReasonCode         = "reason_code"
 	FieldRecordingID        = "recording_id"
 	FieldReleaseSHA         = "release_sha"
+	FieldRenewalCount       = "renewal_count"
 	FieldRequestID          = "request_id"
 	FieldSchemaVer          = "schema_ver"
 	FieldSDKVersion         = "sdk_version"
@@ -93,11 +109,14 @@ const (
 	FieldSourceID           = "source_id"
 	FieldSpaceID            = "space_id"
 	FieldSpanID             = "span_id"
+	FieldStopAfterMs        = "stop_after_ms"
 	FieldSurfaceState       = "surface_state"
 	FieldSyncConnectionID   = "sync_connection_id"
 	FieldTenantID           = "tenant_id"
 	FieldToState            = "to_state"
 	FieldTraceID            = "trace_id"
+	FieldTrackCount         = "track_count"
+	FieldTranscriptStatus   = "transcript_status"
 	FieldTrigger            = "trigger"
 	FieldUserID             = "user_id"
 	FieldWebhookDeliveryID  = "webhook_delivery_id"
@@ -108,9 +127,13 @@ var registryFields = map[string]fieldSpec{
 	"agent_id":             {typ: "id", group: "trail", required: false},
 	"app_build":            {typ: "string", group: "build", required: false},
 	"app_version":          {typ: "string", group: "build", required: false},
+	"artifact_kind":        {typ: "enum", group: "event", required: false, values: []string{"transcription_chunk", "transcription_finalize"}},
 	"attempt":              {typ: "int", group: "trail", required: false},
+	"attempt_count":        {typ: "int", group: "event", required: false},
 	"banner_kind":          {typ: "enum", group: "event", required: false, values: []string{"info", "warning"}},
 	"batch_id":             {typ: "id", group: "delivery", required: false},
+	"chunk_state":          {typ: "enum", group: "event", required: false, values: []string{"pending", "leased", "retryable", "completed", "dead_letter", "cancelled"}},
+	"claimed":              {typ: "bool", group: "event", required: false},
 	"client_mono_ms":       {typ: "number", group: "clock", required: false},
 	"client_session_id":    {typ: "id", group: "trail", required: false},
 	"client_wall_ms":       {typ: "int", group: "clock", required: false},
@@ -128,18 +151,23 @@ var registryFields = map[string]fieldSpec{
 	"end_reason":           {typ: "enum", group: "event", required: false, values: []string{"ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration", "left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"}},
 	"env":                  {typ: "enum", group: "build", required: true, values: []string{"local", "test", "nightly", "staging", "production"}},
 	"episode_id":           {typ: "id", group: "trail", required: false},
+	"error_code":           {typ: "string", group: "event", required: false},
 	"est_server_ms":        {typ: "int", group: "clock", required: false},
 	"event_id":             {typ: "id", group: "delivery", required: true},
 	"flags":                {typ: "map", group: "event", required: false},
 	"flags_hash":           {typ: "string", group: "flags", required: false},
 	"from_state":           {typ: "string", group: "record", required: false},
+	"gap_bundle_count":     {typ: "int", group: "event", required: false},
 	"generation":           {typ: "int", group: "trail", required: false},
 	"item_count":           {typ: "int", group: "event", required: false},
 	"job_id":               {typ: "id", group: "trail", required: false},
+	"job_kind":             {typ: "enum", group: "event", required: false, values: []string{"capture", "render", "transcription"}},
+	"job_state":            {typ: "enum", group: "event", required: false, values: []string{"pending", "leased", "succeeded", "retryable_failure", "terminal_failure", "cancelled"}},
 	"journey_id":           {typ: "id", group: "trail", required: false},
 	"jump_ms":              {typ: "int", group: "event", required: false},
 	"kind":                 {typ: "enum", group: "record", required: true, values: []string{"op", "transition", "decision", "surface", "fact"}},
 	"machine":              {typ: "string", group: "record", required: false},
+	"media_bundle_count":   {typ: "int", group: "event", required: false},
 	"media_connection_id":  {typ: "id", group: "trail", required: false},
 	"module":               {typ: "enum", group: "build", required: true, values: []string{"api", "sync", "sfu", "recorder_capture", "recorder_render", "transcription_dispatcher", "recording_renderer", "sdk", "web", "mobile", "checker"}},
 	"name":                 {typ: "string", group: "record", required: true},
@@ -147,6 +175,7 @@ var registryFields = map[string]fieldSpec{
 	"note_kind":            {typ: "enum", group: "event", required: false, values: []string{"a", "b"}},
 	"op_id":                {typ: "id", group: "record", required: false},
 	"outcome":              {typ: "enum", group: "record", required: false, values: []string{"ok", "expected", "error"}},
+	"packet_count":         {typ: "int", group: "event", required: false},
 	"parent_op_id":         {typ: "id", group: "record", required: false},
 	"participant_id":       {typ: "id", group: "trail", required: false},
 	"platform":             {typ: "enum", group: "build", required: false, values: []string{"web", "ios", "android", "server", "lambda", "node"}},
@@ -154,6 +183,7 @@ var registryFields = map[string]fieldSpec{
 	"reason_code":          {typ: "string", group: "record", required: false},
 	"recording_id":         {typ: "id", group: "trail", required: false},
 	"release_sha":          {typ: "string", group: "build", required: false},
+	"renewal_count":        {typ: "int", group: "event", required: false},
 	"request_id":           {typ: "id", group: "trail", required: false},
 	"schema_ver":           {typ: "string", group: "build", required: true},
 	"sdk_version":          {typ: "string", group: "build", required: false},
@@ -162,25 +192,33 @@ var registryFields = map[string]fieldSpec{
 	"source_id":            {typ: "string", group: "delivery", required: true},
 	"space_id":             {typ: "id", group: "trail", required: false},
 	"span_id":              {typ: "id", group: "trail", required: false},
+	"stop_after_ms":        {typ: "int", group: "event", required: false},
 	"surface_state":        {typ: "enum", group: "record", required: false, values: []string{"shown", "dismissed"}},
 	"sync_connection_id":   {typ: "id", group: "trail", required: false},
 	"tenant_id":            {typ: "id", group: "trail", required: false},
 	"to_state":             {typ: "string", group: "record", required: false},
 	"trace_id":             {typ: "id", group: "trail", required: false},
+	"track_count":          {typ: "int", group: "event", required: false},
+	"transcript_status":    {typ: "enum", group: "event", required: false, values: []string{"not_requested", "preparing", "transcribing", "verifying", "complete", "retryable_failure", "terminal_failure", "deleted"}},
 	"trigger":              {typ: "string", group: "record", required: false},
 	"user_id":              {typ: "id", group: "trail", required: false},
 	"webhook_delivery_id":  {typ: "id", group: "trail", required: false},
 }
 
 var registryEvents = map[string]eventSpec{
-	"client.call_ended":  {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"client_session_id": {required: true}, "end_reason": {required: true, values: []string{"left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"}}}},
-	"obs.clock_jump":     {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"jump_ms": {required: true}}},
-	"obs.flags_snapshot": {kind: "fact", dataset: "infra", side: "any", testOnly: false, fields: map[string]fieldRule{"flags": {required: true}}},
-	"selftest.admit":     {kind: "decision", dataset: "lifecycle", side: "server", testOnly: true, decisions: []string{"admitted", "refused"}, fields: map[string]fieldRule{}},
-	"selftest.banner":    {kind: "surface", dataset: "lifecycle", side: "client", testOnly: true, fields: map[string]fieldRule{"banner_kind": {required: true}}},
-	"selftest.note":      {kind: "fact", dataset: "lifecycle", side: "any", testOnly: true, fields: map[string]fieldRule{"note_kind": {required: true, values: []string{"a"}}}},
-	"selftest.work":      {kind: "op", dataset: "lifecycle", side: "any", testOnly: true, fields: map[string]fieldRule{"item_count": {required: false}}},
-	"sync.episode.ended": {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "end_reason": {required: true, values: []string{"ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration"}}}},
+	"client.call_ended":            {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"client_session_id": {required: true}, "end_reason": {required: true, values: []string{"left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"}}}},
+	"obs.clock_jump":               {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"jump_ms": {required: true}}},
+	"obs.flags_snapshot":           {kind: "fact", dataset: "infra", side: "any", testOnly: false, fields: map[string]fieldRule{"flags": {required: true}}},
+	"recording.capture_empty":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "media_bundle_count": {required: true}, "gap_bundle_count": {required: true}, "track_count": {required: false}, "packet_count": {required: false}}},
+	"recording.db.attempt_failure": {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "attempt_count": {required: true}, "error_code": {required: true}}},
+	"recording.db.job":             {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "job_kind": {required: true}, "job_state": {required: true}, "error_code": {required: false}, "attempt_count": {required: true}, "claimed": {required: true}, "stop_after_ms": {required: false}, "renewal_count": {required: false}}},
+	"selftest.admit":               {kind: "decision", dataset: "lifecycle", side: "server", testOnly: true, decisions: []string{"admitted", "refused"}, fields: map[string]fieldRule{}},
+	"selftest.banner":              {kind: "surface", dataset: "lifecycle", side: "client", testOnly: true, fields: map[string]fieldRule{"banner_kind": {required: true}}},
+	"selftest.note":                {kind: "fact", dataset: "lifecycle", side: "any", testOnly: true, fields: map[string]fieldRule{"note_kind": {required: true, values: []string{"a"}}}},
+	"selftest.work":                {kind: "op", dataset: "lifecycle", side: "any", testOnly: true, fields: map[string]fieldRule{"item_count": {required: false}}},
+	"sync.episode.ended":           {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "end_reason": {required: true, values: []string{"ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration"}}}},
+	"transcript.db.chunk_job":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "artifact_kind": {required: true}, "chunk_state": {required: true}, "attempt_count": {required: true}, "error_code": {required: true}}},
+	"transcript.db.transcript":     {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "transcript_status": {required: true}, "error_code": {required: false}}},
 }
 
 var registryMachines = map[string]machineSpec{
