@@ -157,6 +157,7 @@ with authorized_job as (
     join authorized_job on authorized_job.recording_id = recordings.id
     where recordings.id = sqlc.arg(recording_id)
       and recordings.tenant_id = sqlc.arg(tenant_id)
+      and recordings.status <> 'deleted'
     for update of recordings
 ), next_values as (
     select

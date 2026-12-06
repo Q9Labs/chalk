@@ -67,6 +67,9 @@ export const webhookEventSchemaV1 = {
       $ref: "#/$defs/recordingFailed",
     },
     {
+      $ref: "#/$defs/recordingDeleted",
+    },
+    {
       $ref: "#/$defs/transcriptStarted",
     },
     {
@@ -238,7 +241,7 @@ export const webhookEventSchemaV1 = {
           $ref: "#/$defs/uuid",
         },
         status: {
-          enum: ["started", "completed", "failed"],
+          enum: ["started", "completed", "failed", "deleted"],
         },
         started_at: {
           $ref: "#/$defs/timestamp",
@@ -247,6 +250,9 @@ export const webhookEventSchemaV1 = {
           $ref: "#/$defs/nullableTimestamp",
         },
         failed_at: {
+          $ref: "#/$defs/nullableTimestamp",
+        },
+        deleted_at: {
           $ref: "#/$defs/nullableTimestamp",
         },
         failure: {
@@ -294,6 +300,9 @@ export const webhookEventSchemaV1 = {
           $ref: "#/$defs/nullableTimestamp",
         },
         failed_at: {
+          $ref: "#/$defs/nullableTimestamp",
+        },
+        deleted_at: {
           $ref: "#/$defs/nullableTimestamp",
         },
         failure: {
@@ -715,6 +724,44 @@ export const webhookEventSchemaV1 = {
         },
       },
     },
+    recordingDeleted: {
+      properties: {
+        event: {
+          const: "recording.deleted",
+        },
+        data: {
+          allOf: [
+            {
+              $ref: "#/$defs/recordingData",
+            },
+            {
+              properties: {
+                object: {
+                  required: ["deleted_at"],
+                  properties: {
+                    status: {
+                      const: "deleted",
+                    },
+                    completed_at: {
+                      type: "null",
+                    },
+                    failed_at: {
+                      type: "null",
+                    },
+                    deleted_at: {
+                      $ref: "#/$defs/timestamp",
+                    },
+                    failure: {
+                      type: "null",
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    },
     transcriptStarted: {
       properties: {
         event: {
@@ -736,6 +783,9 @@ export const webhookEventSchemaV1 = {
                       type: "null",
                     },
                     failed_at: {
+                      type: "null",
+                    },
+                    deleted_at: {
                       type: "null",
                     },
                     failure: {
@@ -772,6 +822,9 @@ export const webhookEventSchemaV1 = {
                     failed_at: {
                       type: "null",
                     },
+                    deleted_at: {
+                      type: "null",
+                    },
                     failure: {
                       type: "null",
                     },
@@ -805,6 +858,9 @@ export const webhookEventSchemaV1 = {
                     },
                     failed_at: {
                       $ref: "#/$defs/timestamp",
+                    },
+                    deleted_at: {
+                      type: "null",
                     },
                     failure: {
                       type: "object",
@@ -858,6 +914,7 @@ export const knownWebhookEventNamesV1 = [
   "recording.started",
   "recording.completed",
   "recording.failed",
+  "recording.deleted",
   "transcript.started",
   "transcript.completed",
   "transcript.failed",

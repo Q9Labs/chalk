@@ -187,6 +187,9 @@
         "apps/api/internal/httpapi/recording_preparation.go",
         "apps/api/internal/httpapi/recordings.go",
         "apps/api/internal/httpapi/artifact_download_urls.go",
+        "apps/api/internal/httpapi/recording_errors.go",
+        "apps/api/internal/httpapi/recording_delete.go",
+        "apps/api/internal/httpapi/recordings_test.go",
         "apps/api/internal/httpapi/recordings_preparation.go",
         "apps/api/internal/mtls",
         "apps/api/internal/providerbridge",
@@ -1101,7 +1104,7 @@
       "name": "agents",
       "summary": "Lets an Agent participant show versioned declarative cards in an Episode, receive targeted responses, and exchange private messages with a person through Sync; the web and React Native call UIs render them and the SDK exposes them as tools for a managed voice agent.",
       "paths": [
-        "apps/api/db/migrations/20261206140000_sync_agent_cards.sql",
+        "apps/api/db/migrations/20261206160000_sync_agent_cards.sql",
         "apps/api/internal/httpapi/sync_token_agent_seat_test.go",
         "apps/sync/lib/chalk_sync/agent_cards",
         "apps/sync/lib/chalk_sync/agent_cards.ex",

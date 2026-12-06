@@ -22,6 +22,10 @@ var (
 	ErrProviderFailed       = errors.New("object storage provider failed")
 )
 
+type ObjectKeyLister interface {
+	ListObjectKeys(ctx context.Context, prefix string) ([]string, error)
+}
+
 type Store interface {
 	PutObject(ctx context.Context, input PutObjectInput) (Object, error)
 	GetObject(ctx context.Context, key string) (ObjectReader, error)

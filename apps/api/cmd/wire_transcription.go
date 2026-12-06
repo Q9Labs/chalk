@@ -18,10 +18,10 @@ import (
 func (w *apiWiring) wireTranscription() error {
 	var transcriptService transcripts.Service
 	var transcriptionAuthority *transcriptionObjectAuthority
-	// The durable cleanup queue also owns Recording source expiry. Construct it
-	// for Recording-only deployments so turning ASR off cannot strand capture
-	// inputs past their immutable retention deadline.
-	if w.cfg.Capabilities.Recording || w.cfg.Capabilities.Transcription {
+	// The durable cleanup queue also owns Recording source expiry and deferred
+	// permanent deletion. Construct it whenever recording object storage exists so
+	// disabling capture or ASR cannot strand bytes already present in the bucket.
+	if w.cfg.Capabilities.Recording || w.cfg.Capabilities.Transcription || w.recordingStorage != nil {
 		transcriptRepository := postgres.NewTranscriptRepositoryWithPool(w.queries, w.pool)
 		transcriptService = transcripts.NewService(transcriptRepository)
 	}
@@ -51,10 +51,7 @@ func (w *apiWiring) wireTranscription() error {
 		w.options.TranscriptWorker = transcriptService
 		w.options.WorkloadAuthorizer = authorizer
 	}
-	if w.cfg.Capabilities.Recording && !w.cfg.Capabilities.Transcription {
-		if w.recordingStorage == nil {
-			return errors.New("recording source cleanup requires configured R2 object storage")
-		}
+	if w.recordingStorage != nil {
 		worker := transcripts.NewLocalCleanupWorker(transcriptService, *w.recordingStorage)
 		w.recordingSourceCleanupScheduler = transcripts.NewLocalCleanupScheduler(worker, 0, w.logger)
 	}

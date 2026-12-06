@@ -122,6 +122,7 @@ export function createChalkServerClient(options: ChalkServerClientOptions): Chal
       get: (recordingId) => send<Recording>("GET", recordingPath(recordingId), 200),
       requestExport: (recordingId) => send<RecordingExportRequestAcceptedResponse>("POST", `${recordingPath(recordingId)}/export`, 202, {}),
       createDownloadURL: (recordingId, input) => send<RecordingDownloadURL>("POST", `${recordingPath(recordingId)}/download-url`, 200, { expires_in_seconds: input.expiresInSeconds, download: input.download }),
+      delete: (recordingId) => send<void>("DELETE", recordingPath(recordingId), 204),
     },
     transcripts: {
       list: (input) => send("GET", `${tenantPath}/transcripts${query({ cursor: input?.cursor, page_size: input?.pageSize, recording_id: input?.recordingId })}`, 200),

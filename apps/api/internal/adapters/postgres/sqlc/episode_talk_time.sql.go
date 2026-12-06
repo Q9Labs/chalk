@@ -37,6 +37,7 @@ left join recording_presentation_sources sources
 where recordings.tenant_id = $1
   and recordings.space_id = $2
   and recordings.episode_id = $3
+  and recordings.status <> 'deleted'
 order by started_at, recordings.id
 limit $4::integer
 `

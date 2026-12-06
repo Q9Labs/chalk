@@ -914,6 +914,7 @@ with authorized_job as (
     join authorized_job on authorized_job.recording_id = recordings.id
     where recordings.id = $4
       and recordings.tenant_id = $2
+      and recordings.status <> 'deleted'
     for update of recordings
 ), next_values as (
     select

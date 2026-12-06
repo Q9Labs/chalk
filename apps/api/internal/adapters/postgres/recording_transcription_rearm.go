@@ -87,7 +87,10 @@ func (r RecordingPipelineRepository) rearmTranscriptionLocked(ctx context.Contex
 		}
 		return recordingpipeline.TranscriptionRearmResult{}, err
 	}
-	if _, err := queries.LockRecordingTranscriptionRearmPipeline(ctx, uuid(input.RecordingID)); err != nil {
+	if _, err := lockRecordingLifecycle(ctx, queries, utilities.ID{}, input.RecordingID); err != nil {
+		if errors.Is(err, errRecordingLifecycleDeleted) {
+			return recordingpipeline.TranscriptionRearmResult{}, recordingpipeline.ErrTranscriptionRearmUnavailable
+		}
 		return recordingpipeline.TranscriptionRearmResult{}, err
 	}
 	row, err := queries.LockRecordingTranscriptionRearmJob(ctx, uuid(input.RecordingID))

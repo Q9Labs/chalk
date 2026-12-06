@@ -14,9 +14,11 @@ import (
 )
 
 var (
-	ErrInvalidRecordingID = errors.New("invalid recording id")
-	ErrInvalidTenantID    = errors.New("invalid tenant id")
-	ErrRecordingNotFound  = errors.New("recording not found")
+	ErrInvalidRecordingID      = errors.New("invalid recording id")
+	ErrInvalidTenantID         = errors.New("invalid tenant id")
+	ErrRecordingNotFound       = errors.New("recording not found")
+	ErrRecordingDeleteConflict = errors.New("recording is still in progress or exporting")
+	ErrRecordingDeleteActor    = errors.New("recording delete actor is required")
 )
 
 const (
@@ -24,6 +26,7 @@ const (
 	StatusProcessing = "processing"
 	StatusCompleted  = "completed"
 	StatusFailed     = "failed"
+	StatusDeleted    = "deleted"
 
 	StorageProviderR2 = "r2"
 )
@@ -47,9 +50,16 @@ type Recording struct {
 	CreatedAt          time.Time
 }
 
+type DeleteInput struct {
+	TenantID    utilities.ID
+	RecordingID utilities.ID
+	DeletedBy   string
+}
+
 type Repository interface {
 	Get(ctx context.Context, tenantID utilities.ID, recordingID utilities.ID) (Recording, error)
 	List(ctx context.Context, tenantID utilities.ID, spaceID utilities.ID, episodeID utilities.ID, page pagination.PageRequest) (RecordingList, error)
+	Delete(ctx context.Context, input DeleteInput) error
 }
 
 type Service struct {
@@ -82,6 +92,19 @@ func (s Service) List(ctx context.Context, tenantID utilities.ID, spaceID utilit
 	}
 
 	return s.repository.List(ctx, tenantID, spaceID, episodeID, page)
+}
+
+func (s Service) Delete(ctx context.Context, tenantID utilities.ID, recordingID utilities.ID, deletedBy string) error {
+	if tenantID.IsZero() {
+		return ErrInvalidTenantID
+	}
+	if recordingID.IsZero() {
+		return ErrInvalidRecordingID
+	}
+	if strings.TrimSpace(deletedBy) == "" {
+		return ErrRecordingDeleteActor
+	}
+	return s.repository.Delete(ctx, DeleteInput{TenantID: tenantID, RecordingID: recordingID, DeletedBy: deletedBy})
 }
 
 func TenantStorageKeyPrefix(tenantID utilities.ID) string {
