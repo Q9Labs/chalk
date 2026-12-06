@@ -70,7 +70,12 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.RecordingOut
         _event_id = Products.persist_event(connection, episode, external, event, next_state)
         Products.finalize_recording_product(connection, episode, external, "failed", failure_code)
         Control.notify_head(connection, episode, event.revision)
-        Obs.decision("recording.status_failed", "failed", %{"recording_id" => external.recording_id, "recording_error_code" => failure_code})
+
+        Obs.decision("recording.status_failed", "failed", %{
+          "recording_id" => external.recording_id,
+          "recording_error_code" => failure_code
+        })
+
         next_state
 
       _ ->

@@ -55,8 +55,33 @@ const BY_EVENT = (() => {
 })();
 
 const registry = JSON.parse(readFileSync(new URL("../../../observability/generated/registry.json", import.meta.url), "utf8"));
+const REGISTRY_EVENTS = new Map(registry.events.map((/** @type {{ name: string, fields?: Record<string, unknown> }} */ event) => [event.name, event]));
+const REGISTRY_FIELDS = new Map(registry.fields.map((/** @type {{ name: string, legacy_names?: string[] }} */ field) => [field.name, field]));
 /** Registry events an older emitter still writes under another shape, with the fields and values that pick its rows out. */
 const LEGACY = registry.events.flatMap((/** @type {{ name: string, legacy?: { match?: Record<string, string> } }} */ event) => (event.legacy?.match ? [{ name: event.name, match: Object.entries(event.legacy.match) }] : []));
+
+/**
+ * A legacy row with each declared field copied to its registry name when the emitter still uses the field's legacy name.
+ * The copy is scoped to the row's event, so one legacy word such as outcome can mean different things on different events.
+ * @param {Row} row @param {string} event
+ * @returns {Row}
+ */
+function canonicalRow(row, event) {
+  const spec = REGISTRY_EVENTS.get(event);
+  if (!spec?.fields) return row;
+  /** @type {Record<string, unknown>} */
+  const copy = { ...row };
+  for (const name of Object.keys(spec.fields)) {
+    if (copy[name] !== undefined) continue;
+    for (const legacy of REGISTRY_FIELDS.get(name)?.legacy_names ?? []) {
+      if (copy[legacy] !== undefined) {
+        copy[name] = copy[legacy];
+        break;
+      }
+    }
+  }
+  return copy;
+}
 
 /**
  * The registry event a row records: `name` on a kernel row of a registry record kind, else the event whose legacy match the row
@@ -98,8 +123,9 @@ export function observationsFromRows(rows) {
     if (!witnessed) return;
     const unplaced = unplacedWhy(row);
     if (unplaced !== null) return void dropped.push({ index, event, why: unplaced });
+    const canonical = canonicalRow(row, event);
     for (const entry of witnessed) {
-      const placed = observationOf(row, entry);
+      const placed = observationOf(canonical, entry);
       if (typeof placed === "string") dropped.push({ index, event, why: placed });
       else observations.push(placed);
     }

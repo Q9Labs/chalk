@@ -1,5 +1,5 @@
 {
-  "schema_ver": "6aa557f7da96",
+  "schema_ver": "34834834f0ba",
   "kinds": ["op", "transition", "decision", "surface", "fact"],
   "outcomes": ["ok", "expected", "error"],
   "surface_states": ["shown", "dismissed"],
@@ -615,6 +615,7 @@
     {
       "name": "capture_packet_count",
       "type": "int",
+      "legacy_names": ["packet_count"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -623,6 +624,7 @@
     {
       "name": "capture_track_count",
       "type": "int",
+      "legacy_names": ["track_count"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1063,6 +1065,7 @@
     {
       "name": "recording_attempt_count",
       "type": "int",
+      "legacy_names": ["attempt_count"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1071,6 +1074,7 @@
     {
       "name": "recording_attempt_limit",
       "type": "int",
+      "legacy_names": ["attempt_limit"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1113,6 +1117,7 @@
       "name": "recording_capture_outcome",
       "type": "enum",
       "values": ["stopped", "stopped_without_media", "failed", "stopped_before_claim", "canceled"],
+      "legacy_names": ["outcome", "capture_outcome"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1169,6 +1174,7 @@
     {
       "name": "recording_error_code",
       "type": "string",
+      "legacy_names": ["error_code", "reason"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1177,6 +1183,7 @@
     {
       "name": "recording_error_detail",
       "type": "string",
+      "legacy_names": ["error_detail"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1209,6 +1216,7 @@
     {
       "name": "recording_final",
       "type": "bool",
+      "legacy_names": ["final"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1252,6 +1260,7 @@
       "name": "recording_job_kind",
       "type": "enum",
       "values": ["capture", "render", "transcription"],
+      "legacy_names": ["kind"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1261,6 +1270,7 @@
       "name": "recording_job_state",
       "type": "enum",
       "values": ["pending", "leased", "succeeded", "retryable_failure", "terminal_failure", "cancelled"],
+      "legacy_names": ["state"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1295,6 +1305,7 @@
       "name": "recording_media_kind",
       "type": "enum",
       "values": ["audio", "video"],
+      "legacy_names": ["media_kind"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1320,6 +1331,7 @@
     {
       "name": "recording_media_source",
       "type": "string",
+      "legacy_names": ["source"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1328,6 +1340,7 @@
     {
       "name": "recording_packets",
       "type": "int",
+      "legacy_names": ["packets"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1396,6 +1409,7 @@
     {
       "name": "recording_sent_audio",
       "type": "int",
+      "legacy_names": ["sent_audio"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1404,6 +1418,7 @@
     {
       "name": "recording_sent_video",
       "type": "int",
+      "legacy_names": ["sent_video"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1412,6 +1427,7 @@
     {
       "name": "recording_session_cause",
       "type": "string",
+      "legacy_names": ["cause"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1421,6 +1437,7 @@
       "name": "recording_session_outcome",
       "type": "enum",
       "values": ["connected", "completed", "dropped", "failed", "never_connected", "closed"],
+      "legacy_names": ["outcome"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -1453,6 +1470,7 @@
     {
       "name": "recording_stage",
       "type": "string",
+      "legacy_names": ["stage"],
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
@@ -2718,7 +2736,7 @@
       },
       "emit_sites": [
         {
-          "path": "docs/observability.md",
+          "path": "sdks/typescript/client/src/telemetry/operation.ts",
           "literal": "media_result"
         }
       ],

@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "6aa557f7da96"
+  @schema_ver "34834834f0ba"
 
   @events %{
     "client.call_ended" => %{
