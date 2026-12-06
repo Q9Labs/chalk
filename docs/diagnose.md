@@ -9,7 +9,28 @@ For a live incident, start in Axiom with the trace or request ID ([Follow an inc
 Every command except `call` reads one world:
 
 - `--fixture nov18` (or a path to a world module) reads a fixture world, which is plain data. Every command works on a fixture.
-- `--live --tenant <uuid> --episode <uuid>` reads one Episode from the real stores, read-only. It needs `CHALK_DATABASE_URL` for the declaration and seats, `AXIOM_TOKEN`, `AXIOM_ORG_ID` and `CHALK_LOG_DATASET` for the rows, and reads each seat's client watermark from the telemetry ledger. Live mode can't yet discover attempts, jobs or anything across Episodes, so `attempt`, `job`, `day`, `space`, `tenant`, `platform`, `pattern` and `window` need a fixture.
+- `--live --tenant <uuid> --episode <uuid>` reads one Episode from the real stores, read-only. It needs `CHALK_DATABASE_URL` for the declaration and seats, `AXIOM_TOKEN`, `AXIOM_ORG_ID` and `CHALK_LOG_DATASET` for the rows, and reads each seat's client watermark from the telemetry ledger. Live mode can't yet discover attempts or anything across Episodes, so `attempt`, `day`, `space`, `tenant`, `platform`, `pattern` and `window` need a fixture.
+- `--live --tenant <uuid> --recording <uuid>` reads one Recording's pipeline jobs (capture, render and transcription) from Postgres through `apps/api/cmd/recording-evidence`, and their log rows from the log store by `recording_id`. It needs `CHALK_DATABASE_URL` and the Axiom variables above, and answers `job`, `check`, `evidence` and `resolve`. Postgres is read as complete at the time of the read, so a job's verdict can be healthy; the log rows stay partial.
+- `CHALK_LOG_FILE=<path>` replaces Axiom with a file of JSON log lines (one kernel row per line), for a local stack or a test.
+
+### Why did a recording or transcript fail?
+
+```sh
+CHALK_DATABASE_URL=<read-only url> pnpm diagnose check --live --tenant <tenant uuid> --recording <recording uuid>
+```
+
+`check` judges every job of the Recording and prints one line per finding; `diagnose job <job uuid>` with the same flags opens one job, and `diagnose evidence <finding>` shows what proves it. `recording.not_ready` covers the capture and render jobs and `transcript.not_ready` the transcription job and its Transcript. Each finding names the hop that failed:
+
+| hop                      | what the evidence shows                                                                                                                                                                                                                         |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claim`                  | No recorder claimed the capture: the Episode stopped the Recording first (`capture_stopped_before_completion`, with how long after the job was created), or the reservation expired 10 minutes after its start (`capture_reservation_expired`). |
+| `media_to_recorder`      | The capture committed no media and the recorder's report (`recording.capture_empty`) says it saw no track, or tracks but no packet. Nothing here says whether anyone spoke.                                                                     |
+| `capture_commit`         | The recorder received packets but committed no media bundle.                                                                                                                                                                                    |
+| `capture`, `render`      | The job failed with the code shown, after the attempts listed.                                                                                                                                                                                  |
+| `transcription_source`   | The transcription source expired before the job ran; the finding says whether anyone re-armed it (`docs/operators/recording-transcription-rearm.md`).                                                                                           |
+| `provider`, `transcribe` | The Transcript failed with the dispatcher's code: `provider_rate_limited` (HTTP 429), `provider_payment_required` (HTTP 402, credit or in-flight budget), `provider_schema_invalid` and so on.                                                  |
+
+A job still pending or running is open, so it gets no verdict yet.
 
 A client row counts as evidence only when the telemetry ledger stored it; anything else is ignored and counted on stderr ([Watermarks and gaps](telemetry-delivery.md#watermarks-and-gaps)). Server sources have no complete watermark yet, so a live verdict stays `partial` until they do. Pass `--store <file>` to keep verdicts across runs; without it a live read is `read=fresh`.
 

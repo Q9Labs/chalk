@@ -5,7 +5,8 @@
 //   witnesses -> facts -> events and fields -> emit sites in code -> rule -> positive and healthy fixtures -> fault scenario
 //
 // The fixtures must be the chain's output, not rows written by hand: each one names, in `chain`, the hand-off files under
-// observability/fixtures/<code>/chain/ its rows came from, and its rows must be exactly theirs. The chain's `hops.json` declares
+// observability/fixtures/<code>/chain/ its rows came from, and its rows must be exactly theirs. A fixture the fault scenario writes
+// itself (its rows read from the production stores the scenario drove, as the recording pipeline's are) needs no hand-off files. The chain's `hops.json` declares
 // each hop's test, its command and the files it writes; the first hop is the fault scenario, and every file in the chain and both
 // fixtures must be written by a hop. scripts/gates/obs-chain-replay.mjs runs the hops in write mode and fails on any difference,
 // which proves the files are current (observability/fixtures/end.wrong_screen/README.md).
@@ -65,10 +66,11 @@ function fixtureLinks(kind, path, fixture, check, code) {
   return dropped;
 }
 
-/** Whether a fixture's rows are exactly the rows of the chain's hand-off files it names. */
-function chainLinks(root, kind, fixture, code) {
+/** Whether a fixture's rows are exactly the rows of the chain's hand-off files it names, or the fault scenario writes it directly. */
+function chainLinks(root, kind, path, fixture, code) {
   const dir = `observability/fixtures/${code}/chain/`;
   const chain = Array.isArray(fixture.chain) ? fixture.chain : [];
+  if (chain.length === 0 && chainHops(root, code)?.[0]?.writes.includes(path)) return [];
   if (chain.length === 0) return [`${kind} fixture names no chain hand-off files, so its rows are not the fault scenario's`];
   const outside = chain.filter((path) => typeof path !== "string" || !path.startsWith(dir) || !existsSync(join(root, path)));
   if (outside.length > 0) return [`${kind} fixture chain file ${outside.join(", ")} is not a hand-off file in ${dir}`];
@@ -138,7 +140,7 @@ async function ruleLinks(root, symptom, events, fields, declared) {
       continue;
     }
     missing.push(...fixtureLinks(kind, path, fixture, check, symptom.code));
-    missing.push(...chainLinks(root, kind, fixture, symptom.code));
+    missing.push(...chainLinks(root, kind, path, fixture, symptom.code));
     if (kind === "positive") {
       for (const witness of symptom.witnesses) {
         for (const event of witness.events) {

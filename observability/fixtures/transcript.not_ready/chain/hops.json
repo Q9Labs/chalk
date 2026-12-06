@@ -1,0 +1,10 @@
+{
+  "hops": [
+    {
+      "hop": "a",
+      "test": "apps/api/internal/adapters/postgres/recording_evidence_integration_test.go",
+      "command": "scripts/gates/with-postgres.sh -- go -C apps/api test ./internal/adapters/postgres -run 'TestRecordingEvidenceFaults/transcript.not_ready' -count=1",
+      "writes": ["../positive.json", "../healthy.json", "../payment-required.json", "../source-expired.json"]
+    }
+  ]
+}

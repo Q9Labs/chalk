@@ -2,27 +2,35 @@
 // fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * The live stores behind `diagnose --live`: Postgres for the declaration, the telemetry ledger (through `telemetry-watermarks`) for
- * client watermarks, and Axiom for rows and server watermarks. Every read is read-only. world.mjs turns what they return into a World.
+ * client watermarks, Postgres again (through `recording-evidence`) for a Recording's jobs, and Axiom for rows and server watermarks.
+ * Every read is read-only. world.mjs turns what they return into a World.
  *
  * Environment: CHALK_DATABASE_URL (read-only), AXIOM_TOKEN, AXIOM_ORG_ID (personal tokens), CHALK_LOG_DATASET. The registry's
  * datasets (lifecycle, requests, media-stats, infra, logs) all land in the environment's one log dataset today, so that is the one
- * read. Values never go on a command line: psql reads PG* variables and the Go command reads its environment.
+ * read. CHALK_LOG_FILE replaces Axiom with a file of JSON log lines, the way a local stack or a test writes them. Values never go on
+ * a command line: psql reads PG* variables and the Go commands read their environment.
  */
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { axiom, quote } from "../axiom.mjs";
 import { connectionEnv } from "../database.mjs";
-import { liveWorld } from "./world.mjs";
+import { liveWorld, recordingWorld } from "./world.mjs";
 
 /** @typedef {import("./world.mjs").DbEpisode} DbEpisode */
 /** @typedef {import("./world.mjs").Ledger} Ledger */
-/** @typedef {{ tenant: string, episode: string }} Target */
+/** @typedef {import("./world.mjs").RecordingEvidence} RecordingEvidence */
+/** @typedef {{ tenant: string, episode: string }} EpisodeTarget */
+/** @typedef {{ tenant: string, recording: string }} RecordingTarget */
+/** @typedef {EpisodeTarget | RecordingTarget} Target */
 /**
  * @typedef {{
- *   declaration(target: Target): Promise<DbEpisode | null>,
- *   ledger(target: Target): Promise<Ledger>,
+ *   declaration(target: EpisodeTarget): Promise<DbEpisode | null>,
+ *   ledger(target: EpisodeTarget): Promise<Ledger>,
  *   rows(episode: string, window: { from_ms: number, to_ms: number }): Promise<Readonly<Record<string, any>>[]>,
+ *   recording(target: RecordingTarget): Promise<RecordingEvidence | null>,
+ *   recordingRows(recording: string, window: { from_ms: number, to_ms: number }): Promise<Readonly<Record<string, any>>[]>,
  * }} Stores
  */
 
@@ -34,13 +42,19 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 export class StoreError extends Error {}
 
 /**
- * Opens the World of one Episode.
+ * Opens the World of one Episode, or of one Recording's jobs.
  * @param {Target} target
  * @param {Stores} stores
  * @param {{ now?: number }} options
  */
 export async function openLive(target, stores, { now = Date.now() }) {
   for (const [name, id] of Object.entries(target)) if (!UUID.test(id)) throw new StoreError(`--live needs --${name} <uuid>, got ${JSON.stringify(id.slice(0, 40))}`);
+  if ("recording" in target) {
+    const evidence = await stores.recording(target);
+    if (evidence === null) throw new StoreError(`no Recording ${target.recording} in tenant ${target.tenant}`);
+    const from_ms = Math.min(now, ...evidence.items.map((item) => item.declaration.window.from_ms));
+    return recordingWorld({ evidence, rows: await stores.recordingRows(target.recording, { from_ms, to_ms: now }), asof_ms: now });
+  }
   const db = await stores.declaration(target);
   if (db === null) throw new StoreError(`no Episode ${target.episode} in tenant ${target.tenant}`);
   // Query by ingest time through now, so late uploads can fill seqs. The
@@ -106,9 +120,42 @@ export function realStores(env, fetchImpl = fetch) {
       }
     },
     async rows(episode, window) {
+      if (env.CHALK_LOG_FILE) return fileRows(env.CHALK_LOG_FILE, "episode_id", episode);
       return readAll((part) => ask(`where ['attributes.episode_id'] == ${quote(episode)}`, part), window);
     },
+    async recording({ tenant, recording }) {
+      try {
+        const { stdout } = await run("go", ["-C", API_DIR, "run", "./cmd/recording-evidence", "--tenant", tenant, "--recording", recording], { env: { ...env, CHALK_DATABASE_URL: databaseUrl() }, maxBuffer: 64 << 20 });
+        return JSON.parse(stdout);
+      } catch (error) {
+        const stderr = String(/** @type {{ stderr?: string }} */ (error).stderr ?? "");
+        if (stderr.includes("recording not found")) return null;
+        throw new StoreError(`Postgres refused the recording read: ${stderr.split("\n").findLast((line) => line.startsWith("recording-evidence:")) ?? "recording-evidence failed"}`);
+      }
+    },
+    async recordingRows(recording, window) {
+      if (env.CHALK_LOG_FILE) return fileRows(env.CHALK_LOG_FILE, "recording_id", recording);
+      return readAll((part) => ask(`where ['attributes.recording_id'] == ${quote(recording)}`, part), window);
+    },
   };
+}
+
+/**
+ * The rows of a JSON-lines log file that name one id, for a local stack or a test in place of Axiom.
+ * @param {string} path
+ * @param {string} field
+ * @param {string} id
+ * @returns {Promise<Record<string, any>[]>}
+ */
+async function fileRows(path, field, id) {
+  const text = await readFile(path, "utf8").catch(() => {
+    throw new StoreError(`CHALK_LOG_FILE ${path} cannot be read`);
+  });
+  return text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line))
+    .filter((row) => (row.attributes ?? row)[field] === id);
 }
 
 /**

@@ -3,9 +3,109 @@
   "slice": 11,
   "title": "Transcription",
   "prefixes": ["transcript"],
-  "fields": [],
-  "events": [],
+  "fields": [
+    {
+      "name": "transcript_status",
+      "type": "enum",
+      "values": ["not_requested", "preparing", "transcribing", "verifying", "complete", "retryable_failure", "terminal_failure", "deleted"],
+      "sensitivity": null,
+      "doc": "A Transcript's status (transcriptions.status)."
+    },
+    { "name": "artifact_kind", "type": "enum", "values": ["transcription_chunk", "transcription_finalize"], "sensitivity": null, "doc": "Which Transcript job the dispatcher ran: one chunk, or the finalizer." },
+    { "name": "chunk_state", "type": "enum", "values": ["pending", "leased", "retryable", "completed", "dead_letter", "cancelled"], "sensitivity": null, "doc": "A Transcript job's state (artifact_jobs.state)." }
+  ],
+  "events": [
+    {
+      "name": "transcript.db.transcript",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["api"],
+      "doc": "The Transcript a transcription job prepared, as Postgres holds it, read at check time by apps/api/cmd/recording-evidence. The failure code is the one the database copies from the dispatcher's terminal report.",
+      "fields": {
+        "job_id": { "required": true },
+        "recording_id": { "required": true },
+        "episode_id": { "required": true },
+        "transcript_status": { "required": true },
+        "error_code": {}
+      },
+      "emit_sites": [
+        { "path": "apps/api/internal/adapters/postgres/recording_evidence.go", "literal": "'transcript.db.transcript'" },
+        { "path": "apps/api/db/schema.sql", "literal": "create function transcription_sync_failure_code()" }
+      ]
+    },
+    {
+      "name": "transcript.db.chunk_job",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["api"],
+      "doc": "A Transcript job that the dispatcher reported a failure on (artifact_jobs), read at check time by apps/api/cmd/recording-evidence. The code is the dispatcher's own (apps/transcription-dispatcher/src/errors.ts).",
+      "fields": {
+        "job_id": { "required": true },
+        "recording_id": { "required": true },
+        "episode_id": { "required": true },
+        "artifact_kind": { "required": true },
+        "chunk_state": { "required": true },
+        "attempt_count": { "required": true },
+        "error_code": { "required": true }
+      },
+      "emit_sites": [
+        { "path": "apps/api/internal/adapters/postgres/recording_evidence.go", "literal": "'transcript.db.chunk_job'" },
+        { "path": "apps/api/db/queries/artifact_jobs.sql", "literal": "-- name: RetryArtifactJob" },
+        { "path": "apps/transcription-dispatcher/src/errors.ts", "literal": "\"provider_payment_required\"" }
+      ]
+    }
+  ],
   "reasons": [],
   "machines": [],
-  "symptoms": []
+  "facts": [
+    {
+      "name": "transcript.state",
+      "kind": "once",
+      "per": "item",
+      "doc": "The Transcript's status and, when it failed, its code. Claim: the status.",
+      "events": [{ "event": "transcript.db.transcript", "source": "db", "claim": "transcript_status", "failure_claims": ["terminal_failure"], "fields": ["job_id", "transcript_status", "error_code"] }]
+    },
+    {
+      "name": "transcript.chunk_failure",
+      "kind": "event",
+      "per": "item",
+      "doc": "A Transcript job's last reported failure. Claim: its error code.",
+      "events": [{ "event": "transcript.db.chunk_job", "source": "db", "claim": "error_code", "fields": ["job_id", "artifact_kind", "chunk_state", "attempt_count", "error_code"] }]
+    }
+  ],
+  "symptoms": [
+    {
+      "code": "transcript.not_ready",
+      "item": "job",
+      "per": "item",
+      "doc": "A Recording's transcription job, or the Transcript it prepared, ended without a transcript. The finding names the hop: the source expired before it ran, the job failed, or the provider refused a chunk.",
+      "user_words": ["the transcript never came", "the transcript failed"],
+      "witnesses": [
+        {
+          "fact": "recording.job_state",
+          "from": ["db"],
+          "required": true,
+          "query": "postgres: select state, error_code, attempt_count from recording_jobs where id = '{job}'",
+          "doc": "Whether and how the transcription job ended."
+        },
+        {
+          "fact": "transcript.state",
+          "from": ["db"],
+          "required": false,
+          "query": "postgres: select status, failure_code from transcriptions where recording_id = (select recording_id from recording_jobs where id = '{job}')",
+          "doc": "The Transcript the job prepared, when it got that far."
+        },
+        {
+          "fact": "transcript.chunk_failure",
+          "from": ["db"],
+          "required": false,
+          "query": "postgres: select artifact_kind, state, attempt_count, error_code from artifact_jobs where transcript_id in (select id from transcriptions where recording_id = (select recording_id from recording_jobs where id = '{job}')) and error_code is not null",
+          "doc": "The Transcript jobs the dispatcher reported failures on."
+        }
+      ],
+      "fault_scenario": "apps/api/internal/adapters/postgres/recording_evidence_integration_test.go"
+    }
+  ]
 }

@@ -1,0 +1,35 @@
+{
+  "description": "The Episode stopped the Recording 150 s after its capture job was created, and no recorder had claimed it.",
+  "asof_ms": 1795600060000,
+  "declaration": {
+    "kind": "job",
+    "id": "00000000-0000-4000-8000-000000000002",
+    "tenant": "00000000-0000-4000-8000-000000000003",
+    "episode": "00000000-0000-4000-8000-000000000001",
+    "job_kind": "capture",
+    "window": {
+      "from_ms": 1795600000000,
+      "to_ms": 1795600000000
+    }
+  },
+  "rows": [
+    {
+      "attempt_count": 0,
+      "claimed": false,
+      "clock_state": "server",
+      "episode_id": "00000000-0000-4000-8000-000000000001",
+      "error_code": "capture_stopped_before_completion",
+      "est_server_ms": 1795600000000,
+      "event_id": "00000000-0000-4000-8000-000000000004",
+      "job_id": "00000000-0000-4000-8000-000000000002",
+      "job_kind": "capture",
+      "job_state": "terminal_failure",
+      "kind": "fact",
+      "name": "recording.db.job",
+      "recording_id": "00000000-0000-4000-8000-000000000005",
+      "reservation_state": "released",
+      "stop_after_ms": 150000,
+      "tenant_id": "00000000-0000-4000-8000-000000000003"
+    }
+  ]
+}

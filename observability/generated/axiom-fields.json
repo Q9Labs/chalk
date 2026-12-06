@@ -1,11 +1,11 @@
 {
   "doc": "Generated: the Axiom field schema per dataset and its budget. Envelope fields are in every dataset.",
-  "schema_ver": "2637fcfa1f33",
+  "schema_ver": "ef14a3a9eb3d",
   "datasets": [
     {
       "dataset": "lifecycle",
       "budget": 256,
-      "used": 62,
+      "used": 77,
       "fields": [
         {
           "name": "admission_request_id",
@@ -24,12 +24,28 @@
           "type": "string"
         },
         {
+          "name": "artifact_kind",
+          "type": "string"
+        },
+        {
           "name": "attempt",
+          "type": "integer"
+        },
+        {
+          "name": "attempt_count",
           "type": "integer"
         },
         {
           "name": "batch_id",
           "type": "string"
+        },
+        {
+          "name": "chunk_state",
+          "type": "string"
+        },
+        {
+          "name": "claimed",
+          "type": "boolean"
         },
         {
           "name": "client_mono_ms",
@@ -100,6 +116,10 @@
           "type": "string"
         },
         {
+          "name": "error_code",
+          "type": "string"
+        },
+        {
           "name": "est_server_ms",
           "type": "integer"
         },
@@ -116,11 +136,23 @@
           "type": "string"
         },
         {
+          "name": "gap_bundle_count",
+          "type": "integer"
+        },
+        {
           "name": "generation",
           "type": "integer"
         },
         {
           "name": "job_id",
+          "type": "string"
+        },
+        {
+          "name": "job_kind",
+          "type": "string"
+        },
+        {
+          "name": "job_state",
           "type": "string"
         },
         {
@@ -138,6 +170,10 @@
         {
           "name": "machine",
           "type": "string"
+        },
+        {
+          "name": "media_bundle_count",
+          "type": "integer"
         },
         {
           "name": "media_connection_id",
@@ -162,6 +198,10 @@
         {
           "name": "outcome",
           "type": "string"
+        },
+        {
+          "name": "packet_count",
+          "type": "integer"
         },
         {
           "name": "parent_op_id",
@@ -192,7 +232,15 @@
           "type": "string"
         },
         {
+          "name": "renewal_count",
+          "type": "integer"
+        },
+        {
           "name": "request_id",
+          "type": "string"
+        },
+        {
+          "name": "reservation_state",
           "type": "string"
         },
         {
@@ -224,6 +272,10 @@
           "type": "string"
         },
         {
+          "name": "stop_after_ms",
+          "type": "integer"
+        },
+        {
           "name": "surface_state",
           "type": "string"
         },
@@ -241,6 +293,14 @@
         },
         {
           "name": "trace_id",
+          "type": "string"
+        },
+        {
+          "name": "track_count",
+          "type": "integer"
+        },
+        {
+          "name": "transcript_status",
           "type": "string"
         },
         {
