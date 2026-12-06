@@ -88,8 +88,8 @@ describe("review fixes", () => {
   });
 
   it("takes a filtered day's outcome from the findings it shows", async () => {
-    const out = (await diagnose(["day", "TH", "2026-11-18", "--symptom", "recording.not_ready"])).out;
-    assert.match(out.split("\n")[0], / outcome=degraded /u);
+    const out = (await diagnose(["day", "TH", "2026-11-18", "--symptom", "end.time_limit"])).out;
+    assert.match(out.split("\n")[0], / outcome=expected /u);
   });
 
   it("escapes control characters from telemetry, so a value cannot forge a line", () => {

@@ -1,0 +1,34 @@
+{
+  "description": "No recorder claimed the capture within 10 minutes of its reservation's start, so the reservation expired.",
+  "asof_ms": 1795600060000,
+  "chain": ["observability/fixtures/recording.not_ready/chain/reservation-expired.json"],
+  "declaration": {
+    "kind": "job",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "tenant": "00000000-0000-4000-8000-000000000002",
+    "episode": "00000000-0000-4000-8000-000000000003",
+    "job_kind": "capture",
+    "window": {
+      "from_ms": 1795600000000,
+      "to_ms": 1795600000000
+    }
+  },
+  "rows": [
+    {
+      "attempt_count": 0,
+      "claimed": false,
+      "clock_state": "server",
+      "episode_id": "00000000-0000-4000-8000-000000000003",
+      "error_code": "capture_reservation_expired",
+      "est_server_ms": 1795600000000,
+      "event_id": "00000000-0000-4000-8000-000000000004",
+      "job_id": "00000000-0000-4000-8000-000000000001",
+      "job_kind": "capture",
+      "job_state": "terminal_failure",
+      "kind": "fact",
+      "name": "recording.db.job",
+      "recording_id": "00000000-0000-4000-8000-000000000005",
+      "tenant_id": "00000000-0000-4000-8000-000000000002"
+    }
+  ]
+}

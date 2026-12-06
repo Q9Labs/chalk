@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "2637fcfa1f33",
+  "schema_ver": "99c298502f52",
   "symptoms": [
     {
       "code": "access.connection_lost",
@@ -253,7 +253,7 @@
       "code": "recording.not_ready",
       "area": "recording",
       "slice": 10,
-      "allowlisted": true,
+      "allowlisted": false,
       "item": "job",
       "per": "item",
       "witnesses": [
@@ -261,16 +261,93 @@
           "fact": "recording.job_state",
           "from": ["db"],
           "required": true,
-          "events": []
+          "events": [
+            {
+              "event": "recording.db.job",
+              "source": "db",
+              "fields": ["job_id", "job_kind", "job_state", "attempt_count", "claimed"]
+            }
+          ]
+        },
+        {
+          "fact": "recording.attempt_failure",
+          "from": ["db"],
+          "required": false,
+          "events": [
+            {
+              "event": "recording.db.attempt_failure",
+              "source": "db",
+              "fields": ["job_id", "attempt_count", "error_code"]
+            }
+          ]
+        },
+        {
+          "fact": "recording.capture_seen",
+          "from": ["api"],
+          "required": false,
+          "events": [
+            {
+              "event": "recording.capture_empty",
+              "source": "api",
+              "fields": ["job_id", "media_bundle_count", "gap_bundle_count", "track_count", "packet_count"]
+            }
+          ]
         }
       ],
-      "events": [],
+      "events": [
+        {
+          "name": "recording.db.job",
+          "fields": ["job_id", "recording_id", "episode_id", "job_kind", "job_state", "error_code", "attempt_count", "claimed", "stop_after_ms", "renewal_count"],
+          "emit_sites": [
+            {
+              "path": "apps/api/internal/adapters/postgres/recording_evidence.go",
+              "literal": "'recording.db.job'"
+            },
+            {
+              "path": "apps/api/db/queries/recording_pipeline.sql",
+              "literal": "'capture_stopped_before_completion'"
+            },
+            {
+              "path": "apps/api/db/queries/recording_pipeline.sql",
+              "literal": "error_code = 'capture_reservation_expired'"
+            },
+            {
+              "path": "apps/api/internal/recordingpipeline/capture_facts.go",
+              "literal": "ErrorCodeCaptureEmpty = \"capture_empty\""
+            }
+          ]
+        },
+        {
+          "name": "recording.db.attempt_failure",
+          "fields": ["job_id", "recording_id", "episode_id", "attempt_count", "error_code"],
+          "emit_sites": [
+            {
+              "path": "apps/api/internal/adapters/postgres/recording_evidence.go",
+              "literal": "'recording.db.attempt_failure'"
+            },
+            {
+              "path": "apps/api/db/queries/recording_pipeline.sql",
+              "literal": "insert into recording_job_attempt_failures"
+            }
+          ]
+        },
+        {
+          "name": "recording.capture_empty",
+          "fields": ["job_id", "recording_id", "media_bundle_count", "gap_bundle_count", "track_count", "packet_count"],
+          "emit_sites": [
+            {
+              "path": "apps/api/internal/adapters/postgres/recording_pipeline_capture.go",
+              "literal": "\"recording.capture_empty\""
+            }
+          ]
+        }
+      ],
       "rule": "observability/rules/recording.not_ready.mjs",
       "fixtures": {
         "positive": "observability/fixtures/recording.not_ready/positive.json",
         "healthy": "observability/fixtures/recording.not_ready/healthy.json"
       },
-      "fault_scenario": null
+      "fault_scenario": "apps/api/internal/adapters/postgres/recording_evidence_integration_test.go"
     },
     {
       "code": "rejoin.refused",
@@ -303,6 +380,114 @@
         "healthy": "observability/fixtures/share.wont_stop/healthy.json"
       },
       "fault_scenario": null
+    },
+    {
+      "code": "transcript.not_ready",
+      "area": "transcription",
+      "slice": 11,
+      "allowlisted": false,
+      "item": "job",
+      "per": "item",
+      "witnesses": [
+        {
+          "fact": "recording.job_state",
+          "from": ["db"],
+          "required": true,
+          "events": [
+            {
+              "event": "recording.db.job",
+              "source": "db",
+              "fields": ["job_id", "job_kind", "job_state", "attempt_count", "claimed"]
+            }
+          ]
+        },
+        {
+          "fact": "transcript.state",
+          "from": ["db"],
+          "required": false,
+          "events": [
+            {
+              "event": "transcript.db.transcript",
+              "source": "db",
+              "fields": ["job_id", "transcript_status", "error_code"]
+            }
+          ]
+        },
+        {
+          "fact": "transcript.chunk_failure",
+          "from": ["db"],
+          "required": false,
+          "events": [
+            {
+              "event": "transcript.db.chunk_job",
+              "source": "db",
+              "fields": ["job_id", "artifact_kind", "chunk_state", "attempt_count", "error_code"]
+            }
+          ]
+        }
+      ],
+      "events": [
+        {
+          "name": "recording.db.job",
+          "fields": ["job_id", "recording_id", "episode_id", "job_kind", "job_state", "error_code", "attempt_count", "claimed", "stop_after_ms", "renewal_count"],
+          "emit_sites": [
+            {
+              "path": "apps/api/internal/adapters/postgres/recording_evidence.go",
+              "literal": "'recording.db.job'"
+            },
+            {
+              "path": "apps/api/db/queries/recording_pipeline.sql",
+              "literal": "'capture_stopped_before_completion'"
+            },
+            {
+              "path": "apps/api/db/queries/recording_pipeline.sql",
+              "literal": "error_code = 'capture_reservation_expired'"
+            },
+            {
+              "path": "apps/api/internal/recordingpipeline/capture_facts.go",
+              "literal": "ErrorCodeCaptureEmpty = \"capture_empty\""
+            }
+          ]
+        },
+        {
+          "name": "transcript.db.transcript",
+          "fields": ["job_id", "recording_id", "episode_id", "transcript_status", "error_code"],
+          "emit_sites": [
+            {
+              "path": "apps/api/internal/adapters/postgres/recording_evidence.go",
+              "literal": "'transcript.db.transcript'"
+            },
+            {
+              "path": "apps/api/db/schema.sql",
+              "literal": "create function transcription_sync_failure_code()"
+            }
+          ]
+        },
+        {
+          "name": "transcript.db.chunk_job",
+          "fields": ["job_id", "recording_id", "episode_id", "artifact_kind", "chunk_state", "attempt_count", "error_code"],
+          "emit_sites": [
+            {
+              "path": "apps/api/internal/adapters/postgres/recording_evidence.go",
+              "literal": "'transcript.db.chunk_job'"
+            },
+            {
+              "path": "apps/api/db/queries/artifact_jobs.sql",
+              "literal": "-- name: RetryArtifactJob"
+            },
+            {
+              "path": "apps/transcription-dispatcher/src/errors.ts",
+              "literal": "\"provider_payment_required\""
+            }
+          ]
+        }
+      ],
+      "rule": "observability/rules/transcript.not_ready.mjs",
+      "fixtures": {
+        "positive": "observability/fixtures/transcript.not_ready/positive.json",
+        "healthy": "observability/fixtures/transcript.not_ready/healthy.json"
+      },
+      "fault_scenario": "apps/api/internal/adapters/postgres/recording_evidence_integration_test.go"
     },
     {
       "code": "video.frozen",

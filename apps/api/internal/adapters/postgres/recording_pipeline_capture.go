@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/obs"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpresentation"
@@ -66,13 +68,27 @@ func (r RecordingPipelineRepository) captureBundleCounts(ctx context.Context, jo
 }
 
 // failEmptyCapture ends a capture that committed no media. The recorder sees a finished call: the
-// Recording, not the worker, is what failed, and the job row carries the reason.
+// Recording, not the worker, is what failed, and the job row carries the reason. The fact says what the
+// recorder saw, which is what tells a capture nobody fed from one that lost its media.
 func (r RecordingPipelineRepository) failEmptyCapture(ctx context.Context, input recordingpipeline.LeaseInput, counts recordingpipeline.CaptureBundleCounts) (recordingpipeline.Job, error) {
-	return r.Fail(ctx, recordingpipeline.FailureInput{
+	job, err := r.Fail(ctx, recordingpipeline.FailureInput{
 		LeaseInput: input, AvailableAt: time.Now().UTC(), Terminal: true,
 		ErrorCode:   recordingpipeline.ErrorCodeCaptureEmpty,
 		ErrorDetail: fmt.Sprintf("stage=capture_complete outcome=no_media media_bundles=%d gap_bundles=%d", counts.MediaBundles, counts.GapBundles),
 	})
+	if err != nil {
+		return job, err
+	}
+	attrs := []slog.Attr{
+		obs.F(obs.FieldTenantID, job.TenantID.String()), obs.F(obs.FieldEpisodeID, job.EpisodeID.String()),
+		obs.F(obs.FieldRecordingID, job.RecordingID.String()), obs.F(obs.FieldJobID, job.ID.String()),
+		obs.F(obs.FieldMediaBundleCount, counts.MediaBundles), obs.F(obs.FieldGapBundleCount, counts.GapBundles),
+	}
+	if observed := input.Observed; observed != nil {
+		attrs = append(attrs, obs.F(obs.FieldTrackCount, observed.Tracks), obs.F(obs.FieldPacketCount, observed.Packets))
+	}
+	obs.Fact(ctx, "recording.capture_empty", attrs...)
+	return job, nil
 }
 
 func (r RecordingPipelineRepository) completeCapture(ctx context.Context, input recordingpipeline.LeaseInput, renderJobID utilities.ID, counts recordingpipeline.CaptureBundleCounts) (recordingpipeline.Job, error) {

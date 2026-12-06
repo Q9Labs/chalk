@@ -1,7 +1,7 @@
 // @ts-check
 // fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
- * The live World: one Episode as the real stores hold it, in the same shape as a fixture world, so `check` and every view read it
+ * The live World: one Episode, or one Recording's jobs, as the real stores hold it, in the same shape as a fixture world, so `check` and every view read it
  * through the reference adapters in proof/fixture-world.mjs. This file is pure: stores.mjs reads Postgres, Axiom and the telemetry
  * ledger and hands the results here.
  *
@@ -14,6 +14,7 @@
  * - A watermark emits only the facts its rows show at every build they came from, because no build registry says what a build can
  *   emit. A fact never seen at a build reads as not emitted, so its absence is unknown, never proven.
  */
+import { FACTS } from "../proof/facts.mjs";
 import { ITEM } from "../proof/profile.mjs";
 import { observationsFromRows } from "../proof/rows.mjs";
 import { deliveredRows, observedEmits } from "./delivery.mjs";
@@ -21,6 +22,7 @@ import { clientWatermark } from "./watermarks.mjs";
 
 /** @typedef {import("../proof/fixture-world.mjs").World} World */
 /** @typedef {import("../proof/profile.mjs").EpisodeDeclaration} EpisodeDeclaration */
+/** @typedef {import("../proof/profile.mjs").JobDeclaration} JobDeclaration */
 /** @typedef {import("../proof/profile.mjs").Seat} Seat */
 /** @typedef {import("../proof/evidence.mjs").Watermark} Watermark */
 /** @typedef {import("../proof/evidence.mjs").EvidenceGap} EvidenceGap */
@@ -187,5 +189,47 @@ export function liveWorld({ db, ledger: report, rows, asof_ms }) {
       history: [{ item: declaration.id, asof_ms, evidence }],
     },
     notes,
+  };
+}
+
+/**
+ * What `recording-evidence` prints for one Recording: one item per job, with its declaration and its Postgres rows.
+ * @typedef {{ tenant: string, items: readonly { declaration: JobDeclaration, rows: readonly Row[] }[] }} RecordingEvidence
+ */
+
+/** The facts Postgres witnesses, so a Postgres watermark emits each of them. */
+const DB_FACTS = Object.freeze(Object.keys(FACTS).filter((fact) => FACTS[fact].events.some((event) => event.source === "db")));
+
+/**
+ * The World for one Recording's jobs. Postgres is the authority and was read at `asof_ms`, so its source is complete to then. Log rows
+ * join a job by its id and, like an Episode's server rows, have no delivery ledger, so the API source never reads as complete.
+ * @param {{ evidence: RecordingEvidence, rows: readonly Readonly<Record<string, any>>[], asof_ms: number }} input `rows` are log rows
+ *   as Axiom (or a local log file) returns them.
+ * @returns {{ world: World, notes: string[] }}
+ */
+export function recordingWorld({ evidence, rows, asof_ms }) {
+  const logs = rows.map(unwrapRow);
+  const why = new Map();
+  let read = 0;
+  const items = evidence.items.map(({ declaration, rows: stored }) => {
+    const own = logs.filter((row) => row.job_id === declaration.id && row.tenant_id === declaration.tenant);
+    read += own.length;
+    const { observations, dropped } = observationsFromRows([...stored, ...own]);
+    for (const drop of dropped) why.set(`${drop.event}: ${drop.why}`, (why.get(`${drop.event}: ${drop.why}`) ?? 0) + 1);
+    /** @type {Watermark[]} */
+    const watermarks = [{ source: "db", subject: ITEM, complete_to_ms: asof_ms, evidence_gaps: [], emits: [...DB_FACTS], build: "postgres" }, serverWatermark("api", own)];
+    return { declaration, evidence: { observations: [...observations], watermarks } };
+  });
+  return {
+    world: {
+      asof_ms,
+      tenants: [{ id: evidence.tenant, name: evidence.tenant, tz: "UTC" }],
+      people: [],
+      declarations: items.map((item) => item.declaration),
+      sessions: [],
+      evidence: Object.fromEntries(items.map((item) => [item.declaration.id, item.evidence])),
+      history: items.map((item) => ({ item: item.declaration.id, asof_ms, evidence: item.evidence })),
+    },
+    notes: [`read ${evidence.items.length} jobs from Postgres and ${read} of their log rows`, ...[...why].map(([reason, count]) => `dropped ${count} rows (${reason})`), "the API's log rows have no complete delivery ledger, so a missing one is unknown, never proven absent"],
   };
 }

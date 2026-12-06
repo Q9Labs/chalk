@@ -24,7 +24,7 @@ describe("check", () => {
     assert.equal(byId[IDS.ep31aa].was, "healthy");
     assert.equal(byId[IDS.ep31aa].verdict.findings[0]?.backstop, "BLIND_SPOT");
     assert.equal(byId[IDS.attempt].verdict.findings[0]?.code, "admission.unresolved");
-    assert.equal(byId[IDS.job].verdict.findings[0]?.code, "recording.not_ready");
+    assert.deepEqual(byId[IDS.job].verdict.findings, [], "a job that has not ended has not failed");
     assert.ok(
       byId[IDS.job].verdict.coverage.gaps.some((gap) => gap.kind === "open"),
       "a pending job is open, so never healthy",

@@ -14,15 +14,16 @@ import { EMPTY, aggregate, coverageOf, finish, itemGaps, itemRef, pad, quoteArg,
 /** @typedef {import("./views.mjs").ViewContext} ViewContext */
 
 /**
- * What one `check` run did: each item it checked, rechecked or found current.
- * @param {{ scope: Record<string, unknown>, tz: string, results: readonly { item: Item, action: string, was: Outcome | null, verdict: Verdict }[], ctx: ViewContext, again: readonly string[] }} input
+ * What one `check` run did: each item it checked, rechecked or found current, plus any `detail` records keyed under their item
+ * (checkItemKey), such as each finding in full.
+ * @param {{ scope: Record<string, unknown>, tz: string, results: readonly { item: Item, action: string, was: Outcome | null, verdict: Verdict }[], ctx: ViewContext, again: readonly string[], detail: readonly { key: string }[] }} input
  * @returns {View}
  */
-export function checkView({ scope, tz, results, ctx, again }) {
+export function checkView({ scope, tz, results, ctx, again, detail }) {
   const entries = results.map(({ item, verdict }) => ({ item, status: /** @type {Status} */ ({ state: "current", stored: { item, declaration: "", fingerprint: "", verdict } }) }));
-  const records = results
-    .map(({ item, action, was, verdict }) => ({
-      key: `${pad(item.declaration.window.from_ms)}|${short(item.id)}`,
+  const records = [
+    ...results.map(({ item, action, was, verdict }) => ({
+      key: checkItemKey(item),
       t: "item",
       state: action,
       item: itemRef(item),
@@ -31,8 +32,9 @@ export function checkView({ scope, tz, results, ctx, again }) {
       coverage: coverageOf(verdict, { state: "current", stored: { item, declaration: "", fingerprint: "", verdict } }),
       codes: [...new Set(verdict.findings.map((finding) => finding.code))],
       was: action === "rechecked" ? was : null,
-    }))
-    .sort((a, b) => (a.key < b.key ? -1 : 1));
+    })),
+    ...detail,
+  ].sort((a, b) => (a.key < b.key ? -1 : 1));
   const paged = page(records, `check:${JSON.stringify(scope)}`, ctx.paging, ctx.measure);
   const gaps = itemGaps(entries, (ms) => localWhen(ms, tz, true));
   if (entries.length === 0) gaps.push(EMPTY);
@@ -43,6 +45,9 @@ export function checkView({ scope, tz, results, ctx, again }) {
   if (paged.page.cursor) next.push([...again, "--cursor", paged.page.cursor]);
   return finish({ view: "check", head, anchor: { utc: isoMinute(ctx.asof_ms), local: localAnchor(ctx.asof_ms, tz, true), tz }, via: null, records: paged.records, gaps, page: paged.page, next });
 }
+
+/** Where an item's line sorts in a check view; its detail records sort right after it. @param {Item} item */
+export const checkItemKey = (item) => `${pad(item.declaration.window.from_ms)}|${short(item.id)}`;
 
 /**
  * The candidates for an ambiguous lookup. Never a silent pick: each candidate is a line, and the agent chooses.

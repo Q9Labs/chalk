@@ -5,8 +5,9 @@
  * `pnpm diagnose`: the agent's front door to verdicts. It reads stored verdicts and their status, looks things up, and runs `check`
  * on demand; nothing schedules it. `diagnose call <uuid>` is the existing single-call report over today's rows (index.mjs).
  *
- * The verdict layer reads through check.mjs's four ports over a World: a fixture world (`--fixture`), or one Episode read from the
- * real stores (`--live --tenant <uuid> --episode <uuid>`, live/stores.mjs). Every command except `call` needs one. See docs/diagnose.md.
+ * The verdict layer reads through check.mjs's four ports over a World: a fixture world (`--fixture`), or one Episode or one Recording's
+ * jobs read from the real stores (`--live --tenant <uuid> --episode <uuid>` or `--recording <uuid>`, live/stores.mjs). Every command
+ * except `call` needs one. See docs/diagnose.md.
  */
 import { existsSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
@@ -22,7 +23,7 @@ import { handleKind, indexWorld, resolve } from "./output/resolve.mjs";
 import { measureRecord, renderText } from "./output/text.mjs";
 import { quoteArg, rangeView } from "./output/views.mjs";
 import { candidates, itemsIn, tenantNamed, rangeOf, rangeArgs, dateArg, need, personKey, describe } from "./scope.mjs";
-import { symptomCode, openItem, openEntry, runCheck, day, openDay } from "./commands.mjs";
+import { symptomCode, openItem, openEntry, runCheck, runRecordingCheck, day, openDay } from "./commands.mjs";
 
 /** @typedef {import("./output/views.mjs").View} View */
 /** @typedef {import("./output/views.mjs").ViewContext} ViewContext */
@@ -34,7 +35,10 @@ import { symptomCode, openItem, openEntry, runCheck, day, openDay } from "./comm
 /** @typedef {import("./proof/fixture-world.mjs").World} World */
 /** @typedef {{ catalogue: readonly import("./proof/profile.mjs").CheckDef[], rules: string }} Checks */
 
+/** @typedef {import("./live/stores.mjs").Target} LiveTarget */
+
 const DISCOVERY_COMMANDS = new Set(["attempt", "job", "day", "space", "tenant", "platform", "pattern", "window"]);
+const RECORDING_COMMANDS = new Set(["job", "check", "evidence", "resolve"]);
 const FIXTURES = { nov18: new URL("./fixtures/nov18.mjs", import.meta.url).href };
 /**
  * Runs one command and returns its output instead of printing it, so tests call it directly.
@@ -50,21 +54,7 @@ export async function run(argv, { cwd = process.cwd(), stores, now, checks = { c
     return { code: await main([...argv.slice(1)]), out: "", err: "" };
   }
   try {
-    const { live, rest } = liveTarget(argv);
-    const query = parseQuery(rest);
-    if (live !== null) validateLiveQuery(query);
-    if (live === null && query.options.fixture === null) {
-      return { code: 69, out: "", err: "diagnose: the verdict commands need a world; pass --fixture nov18, --live --tenant <uuid> --episode <uuid>, or run `diagnose call <episode uuid>` for the single-call report\n" };
-    }
-    const opened = live === null ? { world: await fixtureWorld(query, cwd), notes: [] } : await openLive(live, stores ?? realStores(process.env), { now });
-    const session = await open(query, cwd, opened.world, checks);
-    const dispatched = await dispatch(query, session);
-    // A live read without --store keeps nothing, so its head says so and no line claims a verdict retained from an earlier run.
-    const fresh = live !== null && query.options.store === null;
-    const selector = worldSelector(live, query.options);
-    const view = { ...dispatched, head: fresh ? { ...dispatched.head, read: /** @type {const} */ ("fresh") } : dispatched.head, next: dispatched.next.map((command) => `${command} ${selector}`) };
-    const notes = [...opened.notes, ...(fresh ? ["fresh read: without --store nothing is retained across runs, so no verdict here rests on history"] : [])];
-    return { code: exitCode(view, query), out: query.options.json ? renderJson(view) : renderText(view), err: notes.map((note) => `diagnose: live: ${note}\n`).join("") };
+    return await answer(argv, { cwd, stores, now, checks });
   } catch (error) {
     if (error instanceof UsageError) return { code: 64, out: "", err: `diagnose: ${error.message}\n${USAGE}\n` };
     if (error instanceof SourceError || error instanceof StoreError) return { code: 69, out: "", err: `diagnose: ${error.message}\n` };
@@ -72,17 +62,52 @@ export async function run(argv, { cwd = process.cwd(), stores, now, checks = { c
   }
 }
 
-/** @param {Query} query */
-function validateLiveQuery(query) {
-  if (query.options.fixture !== null) throw new UsageError("pass --live or --fixture, not both");
-  if (DISCOVERY_COMMANDS.has(query.command)) throw new UsageError("--live reads one Episode; use --fixture <world> for attempts, jobs or population views");
+/**
+ * One verdict command against its world.
+ * @param {readonly string[]} argv
+ * @param {{ cwd: string, stores: import("./live/stores.mjs").Stores | undefined, now: number | undefined, checks: Checks }} options
+ */
+async function answer(argv, { cwd, stores, now, checks }) {
+  const { live, rest } = liveTarget(argv);
+  const query = parseQuery(rest);
+  if (live !== null) validateLiveQuery(query, live);
+  if (live === null && query.options.fixture === null) {
+    return { code: 69, out: "", err: "diagnose: the verdict commands need a world; pass --fixture nov18, --live --tenant <uuid> --episode <uuid> (or --recording <uuid>), or run `diagnose call <episode uuid>` for the single-call report\n" };
+  }
+  const opened = live === null ? { world: await fixtureWorld(query, cwd), notes: [] } : await openLive(live, stores ?? realStores(process.env), { now });
+  const session = await open(query, cwd, opened.world, checks);
+  const recording = recordingCheck(live, query);
+  const dispatched = recording === null ? await dispatch(query, session) : await runRecordingCheck(session, recording);
+  // A live read without --store keeps nothing, so its head says so and no line claims a verdict retained from an earlier run.
+  const fresh = live !== null && query.options.store === null;
+  const selector = worldSelector(live, query.options);
+  const view = { ...dispatched, head: fresh ? { ...dispatched.head, read: /** @type {const} */ ("fresh") } : dispatched.head, next: dispatched.next.map((command) => `${command} ${selector}`) };
+  const notes = [...opened.notes, ...(fresh ? ["fresh read: without --store nothing is retained across runs, so no verdict here rests on history"] : [])];
+  return { code: exitCode(view, query), out: query.options.json ? renderJson(view) : renderText(view), err: notes.map((note) => `diagnose: live: ${note}\n`).join("") };
 }
 
 /**
- * Takes `--live`, and with it `--tenant <uuid>` and `--episode <uuid>`, out of argv: in live mode the tenant names the store to read,
- * not a lookup scope. The query parser sees the rest.
+ * The Recording a bare live `check` covers: all its jobs, however long ago they ended, each finding shown in full. Null otherwise.
+ * @param {LiveTarget | null} live
+ * @param {Query} query
+ */
+function recordingCheck(live, query) {
+  if (live === null || !("recording" in live)) return null;
+  return query.command === "check" && query.args.length === 0 ? live.recording : null;
+}
+
+/** @param {Query} query @param {LiveTarget} live */
+function validateLiveQuery(query, live) {
+  if (query.options.fixture !== null) throw new UsageError("pass --live or --fixture, not both");
+  if ("recording" in live ? !RECORDING_COMMANDS.has(query.command) : DISCOVERY_COMMANDS.has(query.command))
+    throw new UsageError("recording" in live ? "--live --recording reads one Recording's jobs; use job, check, evidence or resolve" : "--live --episode reads one Episode; use --recording <uuid> for its jobs, or --fixture <world> for attempts or population views");
+}
+
+/**
+ * Takes `--live`, and with it `--tenant <uuid>` and `--episode <uuid>` or `--recording <uuid>`, out of argv: in live mode the tenant
+ * names the store to read, not a lookup scope. The query parser sees the rest.
  * @param {readonly string[]} argv
- * @returns {{ live: { tenant: string, episode: string } | null, rest: string[] }}
+ * @returns {{ live: LiveTarget | null, rest: string[] }}
  */
 function liveTarget(argv) {
   if (!argv.includes("--live")) return { live: null, rest: [...argv] };
@@ -93,23 +118,24 @@ function liveTarget(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const [name, inline] = argv[index].split(/=(.*)/su);
     if (name === "--live") continue;
-    if (name === "--tenant" || name === "--episode") {
+    if (name === "--tenant" || name === "--episode" || name === "--recording") {
       const value = inline ?? argv[(index += 1)];
       if (value === undefined || value === "") throw new UsageError(`${name} needs a value`);
       target[name.slice(2)] = value;
     } else rest.push(argv[index]);
   }
-  if (target.tenant === undefined || target.episode === undefined) throw new UsageError("--live needs --tenant <uuid> and --episode <uuid>");
-  return { live: { tenant: target.tenant, episode: target.episode }, rest };
+  const { tenant, episode, recording } = target;
+  if (tenant === undefined || (episode === undefined) === (recording === undefined)) throw new UsageError("--live needs --tenant <uuid> and one of --episode <uuid> or --recording <uuid>");
+  return { live: episode === undefined ? { tenant, recording } : { tenant, episode }, rest };
 }
 
 /**
  * The flags that name the world a view came from, so every printed `next:` command runs as printed against the same world.
- * @param {{ tenant: string, episode: string } | null} live
+ * @param {LiveTarget | null} live
  * @param {Query["options"]} options
  */
 function worldSelector(live, options) {
-  const world = live === null ? ["--fixture", quoteArg(String(options.fixture))] : ["--live", "--tenant", live.tenant, "--episode", live.episode];
+  const world = live === null ? ["--fixture", quoteArg(String(options.fixture))] : ["--live", "--tenant", live.tenant, ...("recording" in live ? ["--recording", live.recording] : ["--episode", live.episode])];
   for (const [flag, value] of /** @type {const} */ ([
     ["--store", options.store],
     ["--asof", options.asof],
