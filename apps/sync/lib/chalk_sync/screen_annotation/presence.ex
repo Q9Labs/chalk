@@ -1,5 +1,10 @@
 defmodule ChalkSync.ScreenAnnotation.Presence do
-  @moduledoc "Bounded latest values, authorized by the socket's committed layer witness."
+  @moduledoc """
+  Bounded latest values, authorized by the socket's committed layer witness.
+
+  Screen and Document annotation each run their own instance: a socket holds one
+  witness per instance, and each instance wakes sockets with its own messages.
+  """
 
   use GenServer
 
@@ -8,41 +13,48 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
   @interval 34
   @relay_batch_size 128
 
-  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+  def child_spec(opts),
+    do: %{id: Keyword.get(opts, :name, __MODULE__), start: {__MODULE__, :start_link, [opts]}}
 
-  def watch_listener, do: GenServer.call(__MODULE__, :watch_listener)
-  def listener_status(status), do: GenServer.call(__MODULE__, {:listener_status, status})
+  def start_link(opts),
+    do: GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
 
-  def join(episode, participant_id),
-    do: GenServer.call(__MODULE__, {:join, episode, participant_id, self()})
+  def watch_listener(server \\ __MODULE__), do: GenServer.call(server, :watch_listener)
 
-  def leave, do: GenServer.cast(__MODULE__, {:leave, self()})
+  def listener_status(status, server \\ __MODULE__),
+    do: GenServer.call(server, {:listener_status, status})
 
-  def begin_refresh(identity),
-    do:
-      GenServer.call(
-        __MODULE__,
-        {:begin_refresh, identity.episode, identity.participant_id, self()}
-      )
+  def join(episode, participant_id, server \\ __MODULE__),
+    do: GenServer.call(server, {:join, episode, participant_id, self()})
 
-  def confirm(epoch, witness), do: GenServer.call(__MODULE__, {:confirm, self(), epoch, witness})
+  def leave(server \\ __MODULE__), do: GenServer.cast(server, {:leave, self()})
 
-  def publish(frame), do: GenServer.call(__MODULE__, {:publish, self(), frame})
+  def begin_refresh(identity, server \\ __MODULE__),
+    do: GenServer.call(server, {:begin_refresh, identity, self()})
 
-  def take, do: GenServer.call(__MODULE__, {:take, self()})
+  def confirm(epoch, witness, server \\ __MODULE__),
+    do: GenServer.call(server, {:confirm, self(), epoch, witness})
 
-  def take_relay, do: GenServer.call(__MODULE__, :take_relay)
+  def publish(frame, server \\ __MODULE__), do: GenServer.call(server, {:publish, self(), frame})
 
-  def change(episode, invalidates?),
-    do: GenServer.cast(__MODULE__, {:change, episode, invalidates?})
+  def take(server \\ __MODULE__), do: GenServer.call(server, {:take, self()})
 
-  def relay(episode, frame), do: GenServer.cast(__MODULE__, {:relay, episode, frame})
+  def take_relay(server \\ __MODULE__), do: GenServer.call(server, :take_relay)
+
+  def change(episode, invalidates?, server \\ __MODULE__),
+    do: GenServer.cast(server, {:change, episode, invalidates?})
+
+  def relay(episode, frame, server \\ __MODULE__),
+    do: GenServer.cast(server, {:relay, episode, frame})
 
   @impl true
   def init(opts) do
     Process.send_after(self(), :sweep, 1_000)
 
     state = %{
+      name: Keyword.get(opts, :name, __MODULE__),
+      changed_message: Keyword.get(opts, :changed_message, :annotation_changed),
+      ready_message: Keyword.get(opts, :ready_message, :annotation_presence_ready),
       sockets: %{},
       rates: %{},
       relays: %{},
@@ -68,8 +80,8 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
     {:reply, :ok, register(state, episode, participant_id, pid)}
   end
 
-  def handle_call({:begin_refresh, episode, participant_id, pid}, _from, state) do
-    state = register(state, episode, participant_id, pid)
+  def handle_call({:begin_refresh, identity, pid}, _from, state) do
+    state = register(state, identity.episode, identity.participant_id, pid)
     socket = state.sockets[pid]
     {:reply, socket.epoch, put_in(state.sockets[pid].dirty, false)}
   end
@@ -111,13 +123,13 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
   @impl true
   def handle_cast({:change, episode, invalidates?}, state) do
     state =
-      Enum.reduce(:pg.get_local_members(group(episode)), state, fn pid, state ->
+      Enum.reduce(:pg.get_local_members(group(state, episode)), state, fn pid, state ->
         case state.sockets[pid] do
           nil ->
             state
 
           socket ->
-            put_in(state.sockets[pid], invalidate_socket(socket, pid, invalidates?))
+            put_in(state.sockets[pid], invalidate_socket(state, socket, pid, invalidates?))
         end
       end)
 
@@ -163,13 +175,15 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
 
   defp reset_witnesses(state) do
     sockets =
-      Map.new(state.sockets, fn {pid, socket} -> {pid, invalidate_socket(socket, pid, true)} end)
+      Map.new(state.sockets, fn {pid, socket} ->
+        {pid, invalidate_socket(state, socket, pid, true)}
+      end)
 
     %{state | sockets: sockets, relays: %{}}
   end
 
-  defp invalidate_socket(socket, pid, invalidates?) do
-    if not socket.dirty, do: send(pid, :annotation_changed)
+  defp invalidate_socket(state, socket, pid, invalidates?) do
+    if not socket.dirty, do: send(pid, state.changed_message)
     next = %{socket | dirty: true}
 
     if invalidates?,
@@ -201,7 +215,8 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
     do: state
 
   defp register(state, episode, participant_id, pid) do
-    unless pid in :pg.get_local_members(group(episode)), do: :pg.join(group(episode), pid)
+    group = group(state, episode)
+    unless pid in :pg.get_local_members(group), do: :pg.join(group, pid)
     ref = Process.monitor(pid)
 
     socket = %{
@@ -225,7 +240,7 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
 
       {sender, sockets} ->
         Process.demonitor(sender.ref, [:flush])
-        :pg.leave(group(sender.episode), pid)
+        :pg.leave(group(state, sender.episode), pid)
         state = %{state | sockets: sockets}
 
         previous = state.rates[{scope(sender.episode), sender.actor}]
@@ -248,7 +263,7 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
   defp deliver_local(state, episode, frame, except) do
     author = frame["author"]["participant_id"]
 
-    Enum.reduce(:pg.get_local_members(group(episode)), state, fn pid, state ->
+    Enum.reduce(:pg.get_local_members(group(state, episode)), state, fn pid, state ->
       deliver_to_socket(state, pid, except, author, frame)
     end)
   end
@@ -258,7 +273,7 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
          %{witness: witness, pending: pending} <- state.sockets[pid],
          true <- matching?(witness, frame),
          true <- newer?(pending[author], frame) do
-      if map_size(pending) == 0, do: send(pid, :annotation_presence_ready)
+      if map_size(pending) == 0, do: send(pid, state.ready_message)
       put_in(state.sockets[pid].pending[author], frame)
     else
       _ -> state
@@ -280,6 +295,6 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
   defp throttled?(nil, _now), do: false
 
   defp removal?(frame), do: is_nil(frame["draft"]) and is_nil(frame["cursor"])
-  defp group(episode), do: {__MODULE__, scope(episode)}
+  defp group(state, episode), do: {state.name, scope(episode)}
   defp scope(episode), do: EpisodeKey.authority_key(episode)
 end

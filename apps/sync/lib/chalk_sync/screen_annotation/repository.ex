@@ -1,16 +1,11 @@
 defmodule ChalkSync.ScreenAnnotation.Repository do
   @moduledoc "Transactional publication, generation, draw-policy and fence authority for screen annotations."
 
-  alias ChalkSync.Contract.GeneratedScreenAnnotationV1, as: Schema
   alias ChalkSync.Database
   alias ChalkSync.Observability
-  alias ChalkSync.ScreenAnnotation.{Attachment, Authority, Layer, Protocol, SQL}
+  alias ChalkSync.ScreenAnnotation.{Attachment, Authority, Layer, Mutation, Protocol, SQL}
   alias ChalkSync.UUID
-  alias ChalkSync.WhiteboardV1.PostgresRepository.{Mutations, Store}
-  alias ChalkSync.WhiteboardV1.SQL, as: WhiteboardSQL
-
-  @limits Schema.limits()
-  @max_actor_receipts 240
+  alias ChalkSync.WhiteboardV1.PostgresRepository.Store
 
   def read(identity) do
     case Authority.read(Database.connection(identity.episode), identity) do
@@ -64,8 +59,8 @@ defmodule ChalkSync.ScreenAnnotation.Repository do
             bind
           )
 
-        command ->
-          mutate(connection, identity, layer, actor, frame, command, now, expires)
+        _command ->
+          mutate(connection, identity, layer, actor, frame, now, expires)
       end
     end
   end
@@ -125,146 +120,47 @@ defmodule ChalkSync.ScreenAnnotation.Repository do
          %{binding: %{"layer_id" => id}} = layer,
          actor,
          %{"layer_id" => id} = frame,
-         command,
          now,
          expires
        ) do
-    {:ok, operation_bytes} = Protocol.operation_bytes(frame["operation_id"])
-    key = [Store.uuid(id), Store.uuid(actor.id), actor.generation, operation_bytes]
-    fingerprint = Store.fingerprint(Map.take(frame, ["layer_id", "fence", "command"]))
+    surface = %{
+      sql: SQL,
+      update: &update_layer(&1, identity, &2),
+      reread: &after_access_write(&1, identity)
+    }
 
-    case Postgrex.query!(connection, SQL.receipt(), key, log: nil).rows do
-      [[^fingerprint, revision]] ->
-        {:ok, %{"kind" => "accepted", "layer_id" => id, "revision" => revision}}
-
-      [[_different, _revision]] ->
-        {:error, "operation_id_conflict"}
-
-      [] ->
-        write_command(connection, identity, layer, actor, command, %{
-          key: key,
-          fingerprint: fingerprint,
-          fence: frame["fence"],
-          now: now,
-          expires: expires
-        })
-    end
+    Mutation.run(
+      connection,
+      identity,
+      layer,
+      actor,
+      frame,
+      %{now: now, expires: expires},
+      surface
+    )
   end
 
-  defp mutate(_connection, _identity, _layer, _actor, _frame, _command, _now, _expires),
+  defp mutate(_connection, _identity, _layer, _actor, _frame, _now, _expires),
     do: {:error, "stale_layer"}
 
-  defp write_command(connection, identity, layer, actor, command, op) do
-    with true <- op.fence == layer.fence,
-         :ok <- receipt_capacity(connection, op.key, command, actor, layer, op.now),
-         {:ok, next} <- transition(connection, identity, layer, command, actor, op.now) do
-      Postgrex.query!(
-        connection,
-        SQL.store_receipt(),
-        op.key ++ [op.fingerprint, next.revision, op.expires],
-        log: nil
-      )
-
-      {:ok, accepted(next)}
-    else
-      false -> {:error, "stale_fence"}
-      failure -> failure
-    end
-  end
-
-  defp receipt_capacity(
-         connection,
-         [layer_id, actor_id, generation, _operation],
-         command,
-         actor,
-         layer,
-         now
-       ) do
-    Postgrex.query!(connection, SQL.purge_receipts(), [layer_id, now], log: nil)
-
-    [[total, from_actor]] =
-      Postgrex.query!(connection, SQL.receipt_count(), [layer_id, actor_id, generation], log: nil).rows
-
-    max = @limits["operationReceiptsPerLayer"]
-
-    moderation =
-      (actor.manager or actor.id == layer.binding["sharer_id"]) and
-        command["kind"] in ~w(clear pause erase set_policy set_draw_permission decide_draw)
-
-    cond do
-      total >= max -> {:error, "capacity"}
-      moderation -> :ok
-      from_actor >= @max_actor_receipts -> {:error, "rate_limited"}
-      total >= max - @limits["moderationReceiptReserve"] -> {:error, "rate_limited"}
-      true -> :ok
-    end
-  end
-
-  defp transition(connection, identity, layer, command, actor, now) do
-    case Layer.apply(layer, command, actor, now) do
-      {:ok, ^layer} ->
-        {:ok, layer}
-
-      {:ok, next} ->
-        if fits?(next, actor) do
-          Postgrex.query!(
-            connection,
-            SQL.update_layer(),
-            Store.context(identity) ++
-              [
-                next.revision,
-                next.fence,
-                next.paused,
-                next.marks,
-                next.requests,
-                next.history,
-                next.last_change,
-                Layer.next_expiry(next)
-              ],
-            log: nil
-          )
-
-          {:ok, next}
-        else
-          {:error, "capacity"}
-        end
-
-      {:grant, participant_id, allow} ->
-        with :ok <- validate_grant(actor.draw_policy),
-             :ok <-
-               Mutations.store_permission(connection, identity, actor.draw_policy, %{
-                 participant_id: participant_id,
-                 can_draw: allow
-               }),
-             :ok <- Store.notify_access(connection, identity) do
-          after_access_write(connection, identity)
-        end
-
-      {:policy, policy} ->
-        store_policy(connection, identity, layer, actor, policy)
-
-      failure ->
-        failure
-    end
-  end
-
-  defp store_policy(_connection, _identity, layer, %{draw_policy: policy}, policy),
-    do: {:ok, layer}
-
-  defp store_policy(connection, identity, _layer, actor, policy) do
+  defp update_layer(connection, identity, next) do
     Postgrex.query!(
       connection,
-      WhiteboardSQL.upsert_draw_policy(),
-      Store.context(identity) ++ [policy, Store.uuid(actor.id)],
+      SQL.update_layer(),
+      Store.context(identity) ++
+        [
+          next.revision,
+          next.fence,
+          next.paused,
+          next.marks,
+          next.requests,
+          next.history,
+          next.last_change,
+          Layer.next_expiry(next)
+        ],
       log: nil
     )
-
-    with :ok <- Store.notify_access(connection, identity),
-         do: after_access_write(connection, identity)
   end
-
-  defp validate_grant("hosts"), do: {:error, "forbidden"}
-  defp validate_grant(_policy), do: :ok
 
   defp after_access_write(connection, identity) do
     with {:ok, _actor, share, layer, now} <- Authority.read(connection, identity),
@@ -273,18 +169,5 @@ defmodule ChalkSync.ScreenAnnotation.Repository do
          else: (_ -> {:error, "stale_layer"})
   end
 
-  defp fits?(layer, actor) do
-    # Leave room for recipient-specific access, timestamps and correlation.
-    state = Layer.snapshot(layer, %{actor | manager: true})
-
-    byte_size(JSON.encode!(state)) <= @limits["stateBytes"] - 2048 and
-      byte_size(JSON.encode!(layer.history)) <= @limits["stateBytes"]
-  end
-
-  defp accepted(layer),
-    do: %{
-      "kind" => "accepted",
-      "layer_id" => layer.binding["layer_id"],
-      "revision" => layer.revision
-    }
+  defp accepted(layer), do: Mutation.accepted(layer)
 end

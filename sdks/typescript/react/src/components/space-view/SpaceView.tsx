@@ -492,7 +492,7 @@ export function SpaceView({
                 overlays={
                   <>
                     <LiveConnectionStatus phase={connectionPhase} onRejoin={onRejoin} onLeave={leaveCall} onReportProblem={onReportProblem && !reportUnavailableReason ? onOpenReportProblem : undefined} />
-                    <FocusNotice focus={selfFocus} space={spaceName} />
+                    <FocusNotice focus={selfFocus} />
                     {feature("admission") && canManageAdmission && participantsSlice.admissionQueue.length > 0 && activePanel !== "participants" ? (
                       <Suspense fallback={null}>
                         <KnockNotice hiddenIds={hiddenKnocks} onReview={() => setActivePanel(feature("participants") ? "participants" : "admission")} onHide={(ids) => setHiddenKnocks((current) => new Set([...current, ...ids]))} />

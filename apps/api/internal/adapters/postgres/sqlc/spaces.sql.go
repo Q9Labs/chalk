@@ -310,7 +310,7 @@ select
     coalesce($10::text, 'automatic'),
     coalesce($11::text, tenant_facts.transcription_default_mode),
     $12::text,
-    coalesce($13::jsonb, '{"enabled":false}'::jsonb),
+    coalesce($13::jsonb, '{"enabled":true}'::jsonb),
     $14,
     $15,
     $16,

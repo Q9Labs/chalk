@@ -13,24 +13,29 @@ export type ScreenAnnotationState = Wire["State"];
 export type ScreenAnnotationCommand = Wire["Command"];
 export type ScreenAnnotationCursor = Wire["Cursor"];
 export type ScreenAnnotationPresence = Wire["ServerPresence"];
+export type DocumentAnnotationTarget = Wire["DocumentTarget"];
+export type DocumentAnnotationLayer = Wire["DocumentLayer"];
+export type DocumentAnnotationState = Wire["DocumentState"];
+/** A layer the shared drawing surface can show: a screen share's, or one Document page's. */
+export type AnnotationLayerState = ScreenAnnotationState | DocumentAnnotationState;
 
 export type ScreenAnnotationTarget = {
   readonly layerId: string;
   readonly fence: number;
 };
 
-export type ScreenAnnotationSnapshot =
+export type ScreenAnnotationSnapshot<State extends AnnotationLayerState = ScreenAnnotationState> =
   | { readonly status: "unavailable" | "connecting" }
   | {
       readonly status: "ready";
-      readonly state: ScreenAnnotationState | null;
+      readonly state: State | null;
       readonly presence: readonly ScreenAnnotationPresence[];
     };
 
 export type ScreenAnnotationResult = Wire["ServerReceipt"]["result"] | { readonly kind: "unavailable" } | { readonly kind: "delivery_unknown" };
 
-export interface ScreenAnnotationClient {
-  getSnapshot(): ScreenAnnotationSnapshot;
+export interface ScreenAnnotationClient<State extends AnnotationLayerState = ScreenAnnotationState> {
+  getSnapshot(): ScreenAnnotationSnapshot<State>;
   subscribe(listener: () => void): () => void;
   /** True only after this connection negotiated the baked-video extension. */
   supportsBurnIn?(): boolean;
@@ -51,14 +56,35 @@ const unavailableClient: ScreenAnnotationClient = {
   setPresence: () => undefined,
 };
 
-const sessions = new WeakMap<SpaceClient, ScreenAnnotationClient>();
+/** Marks on presented Documents. One page is watched at a time per connection. */
+export interface DocumentAnnotationClient extends ScreenAnnotationClient<DocumentAnnotationState> {
+  /** Show the marks of one page for a Document view. The most recently opened view that is still open decides the page. */
+  watch(target: DocumentAnnotationTarget): DocumentAnnotationWatch;
+}
 
-/** @internal Registers the controller of a constructed SpaceClient. */
-export function registerAnnotationSession(client: SpaceClient, session: ScreenAnnotationClient): void {
+/** One Document view's page watch. Turning that view's page keeps its place among open views. */
+export interface DocumentAnnotationWatch {
+  show(target: DocumentAnnotationTarget): void;
+  release(): void;
+}
+
+const unavailableDocumentClient: DocumentAnnotationClient = { ...unavailableClient, getSnapshot: () => unavailable, watch: () => ({ show: () => undefined, release: () => undefined }) };
+
+const sessions = new WeakMap<SpaceClient, ScreenAnnotationClient>();
+const documentSessions = new WeakMap<SpaceClient, DocumentAnnotationClient>();
+
+/** @internal Registers the controllers of a constructed SpaceClient. */
+export function registerAnnotationSession(client: SpaceClient, session: ScreenAnnotationClient, documents?: DocumentAnnotationClient): void {
   sessions.set(client, session);
+  if (documents) documentSessions.set(client, documents);
 }
 
 /** Returns a stable annotation controller; older Sync servers remain unavailable. */
 export function screenAnnotationFor(client: SpaceClient): ScreenAnnotationClient {
   return sessions.get(client) ?? unavailableClient;
+}
+
+/** Returns a stable Document annotation controller; it stays unavailable when Sync does not offer it. */
+export function documentAnnotationFor(client: SpaceClient): DocumentAnnotationClient {
+  return documentSessions.get(client) ?? unavailableDocumentClient;
 }

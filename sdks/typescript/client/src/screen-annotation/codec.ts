@@ -1,4 +1,5 @@
 import { screenAnnotationDefinitions, screenAnnotationV1, type components } from "../generated/screen-annotation-v1";
+import type { AnnotationLayerState } from "./index";
 
 type Wire = components["schemas"];
 type Definition = {
@@ -30,6 +31,12 @@ const frameDefinitions = new Map<string, Definition>([
   ["annotation_receipt", screenAnnotationDefinitions.ServerReceipt],
   ["annotation_presence", screenAnnotationDefinitions.ServerPresence],
 ]);
+const documentFrameDefinitions = new Map<string, Definition>([
+  ["document_annotation_state", screenAnnotationDefinitions.DocumentServerState],
+  ["document_annotation_changed", screenAnnotationDefinitions.DocumentServerChange],
+  ["document_annotation_receipt", screenAnnotationDefinitions.DocumentServerReceipt],
+  ["document_annotation_presence", screenAnnotationDefinitions.DocumentServerPresence],
+]);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const patterns = new Map<string, RegExp>([[screenAnnotationDefinitions.Color.pattern, new RegExp(screenAnnotationDefinitions.Color.pattern)]]);
 
@@ -42,6 +49,23 @@ export function annotationServerFrame(value: unknown, wireBytes: number): Wire["
   if (wireBytes > limit || !matches(frame, schema)) throw new Error("invalid screen annotation frame");
   // The structural schema and this type are generated from the same definitions.
   return frame as Wire["ServerFrame"];
+}
+
+export function documentAnnotationServerFrame(value: unknown, wireBytes: number): Wire["DocumentServerFrame"] | null {
+  if (!isRecord(value) || typeof value.type !== "string") return null;
+  const schema = documentFrameDefinitions.get(value.type);
+  if (!schema) return null;
+  const frame = Object.fromEntries(Object.entries(value).filter(([key]) => !correlation.has(key)));
+  const limit = value.type === "document_annotation_state" ? screenAnnotationV1.limits.stateBytes : screenAnnotationV1.limits.commandBytes;
+  if (wireBytes > limit || !matches(frame, schema)) throw new Error("invalid document annotation frame");
+  // The structural schema and this type are generated from the same definitions.
+  return frame as Wire["DocumentServerFrame"];
+}
+
+export function encodeDocumentAnnotationFrame(frame: Wire["DocumentClientFrame"]): string | null {
+  const wire = JSON.stringify(frame);
+  const limit = frame.type === "document_annotation_presence" ? screenAnnotationV1.limits.presenceBytes : screenAnnotationV1.limits.commandBytes;
+  return bytes.encode(wire).byteLength <= limit && matches(frame, screenAnnotationDefinitions.DocumentClientFrame) ? wire : null;
 }
 
 export function encodeAnnotationFrame(frame: Wire["ClientFrame"]): string | null {
@@ -99,4 +123,19 @@ function matchesString(value: unknown, schema: Definition): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The server frames a replica applies. A Document replica translates its frames into these. */
+export type AnnotationReplicaFrame<State extends AnnotationLayerState> = { readonly type: "annotation_state"; readonly server_at_ms: number; readonly enabled?: false; readonly state: State | null } | Wire["ServerChange"] | Wire["ServerClosed"] | Wire["ServerReceipt"] | Wire["ServerPresence"];
+/** How a replica writes its frames on the wire. */
+export type AnnotationReplicaWire = {
+  readonly encode: (frame: Wire["ClientFrame"]) => string | null;
+  readonly stateRequest: () => string | null;
+};
+export const screenWire: AnnotationReplicaWire = { encode: encodeAnnotationFrame, stateRequest: () => JSON.stringify({ type: "annotation_state_request" }) };
+
+export function uuidV7(timeMs: number): string {
+  const nonce = crypto.randomUUID();
+  const timestamp = timeMs.toString(16).padStart(12, "0");
+  return `${timestamp.slice(0, 8)}-${timestamp.slice(8)}-7${nonce.slice(15)}`;
 }
