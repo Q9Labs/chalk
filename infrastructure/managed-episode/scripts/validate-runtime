@@ -159,8 +159,8 @@ else
   [[ "$budget_count" -le 1 ]] || fail "CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must occur at most once"
   if [[ "$budget_count" == 1 ]]; then
     budget_hours="$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_BUDGET_NODE_HOURS)" || fail "CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be non-empty"
-    if [[ ! "$budget_hours" =~ ^[0-9]+$ ]] || ((10#$budget_hours < 1 || 10#$budget_hours > 930)); then
-      fail "CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to 930"
+    if [[ ! "$budget_hours" =~ ^[0-9]+$ ]] || ((10#$budget_hours < 1 || 10#$budget_hours > 14880)); then
+      fail "CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to 14880"
     fi
   fi
 fi
