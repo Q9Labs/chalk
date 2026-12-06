@@ -53,11 +53,11 @@ func authorizeParticipantDetails(ctx context.Context, kind episodes.IdentityKind
 	if _, ok := authentication.PrincipalFromContext(ctx); !ok {
 		return apiErrorUnauthenticated
 	}
+	if err := episodes.AuthorizeAgentSeat(kind == episodes.IdentityKindAgent, backendCaller(ctx)); err != nil {
+		return err
+	}
 	if backendCaller(ctx) {
 		return nil
-	}
-	if kind == episodes.IdentityKindAgent {
-		return apiErrorIdentityKindForbidden
 	}
 	return apiErrorParticipantDescriptionForbidden
 }

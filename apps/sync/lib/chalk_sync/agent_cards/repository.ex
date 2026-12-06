@@ -94,6 +94,24 @@ defmodule ChalkSync.AgentCards.Repository do
     )
   end
 
+  @doc "The Episode's admitted participants: live delivery reaches only these, and a failed read delivers to none."
+  def active_participants(episode) do
+    Database.guard(
+      fn ->
+        case Postgrex.query(
+               Database.connection(episode, 1),
+               "select id from participants where tenant_id = $1 and episode_id = $2 and status in ('joining', 'active')",
+               [UUID.dump!(episode.tenant_id), UUID.dump!(episode.episode_id)],
+               timeout: 1_000
+             ) do
+          {:ok, %{rows: rows}} -> {:ok, MapSet.new(rows, fn [id] -> UUID.load!(id) end)}
+          _ -> {:retryable, :dependency_unavailable}
+        end
+      end,
+      {:retryable, :dependency_unavailable}
+    )
+  end
+
   def send_card(%Identity{} = identity, input) do
     transact(identity, &Send.run(&1, identity, input), "chalk sync agent card send")
   end
@@ -210,22 +228,17 @@ defmodule ChalkSync.AgentCards.Repository do
     "select payload,card_id,revision,sender_participant_id from sync_agent_cards where tenant_id=$1 and episode_id=$2 order by updated_at, card_id"
   end
 
-  # Each person's latest answer to every card they may see, across the card's revisions: closing a poll or adding its
-  # totals is a new revision, and the answers given before it still count. The Agent gets every answer; anyone else
-  # only their own. Visibility reads the card's payload, the one authority for its audience.
+  # The answers to every card the participant may see. Only the answers to a card's last open revision are stored, so
+  # they survive its close and never cross an open replacement. The Agent gets every answer; anyone else only their own.
+  # Visibility reads the card's payload, the one authority for its audience.
   defp snapshot_responses_sql do
     """
-    select payload from (
-      select distinct on (r.card_id, r.responder_participant_id)
-        jsonb_build_object('card_id',r.card_id,'revision',r.revision,'responder_participant_id',r.responder_participant_id,'action_id',r.action_id,'values',r.values,'created_at',to_char(r.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) as payload,
-        r.created_at
-      from sync_agent_cards c
-      join sync_agent_card_responses r on r.tenant_id=c.tenant_id and r.episode_id=c.episode_id and r.card_id=c.card_id
-      where c.tenant_id=$1 and c.episode_id=$2
-        and (c.sender_participant_id=$3 or (r.responder_participant_id=$3 and (jsonb_typeof(c.payload->'audience') is distinct from 'array' or c.payload->'audience' ? $4::text)))
-      order by r.card_id, r.responder_participant_id, r.created_at desc, r.revision desc
-    ) latest
-    order by created_at, payload->>'card_id', payload->>'responder_participant_id'
+    select jsonb_build_object('card_id',r.card_id,'revision',r.revision,'responder_participant_id',r.responder_participant_id,'action_id',r.action_id,'values',r.values,'created_at',to_char(r.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+    from sync_agent_cards c
+    join sync_agent_card_responses r on r.tenant_id=c.tenant_id and r.episode_id=c.episode_id and r.card_id=c.card_id
+    where c.tenant_id=$1 and c.episode_id=$2
+      and (c.sender_participant_id=$3 or (r.responder_participant_id=$3 and (jsonb_typeof(c.payload->'audience') is distinct from 'array' or c.payload->'audience' ? $4::text)))
+    order by r.created_at, r.card_id, r.responder_participant_id
     """
   end
 

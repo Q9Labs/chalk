@@ -67,12 +67,8 @@ func (f *goneSessionPlane) ResumeJoin(_ context.Context, input mediaplane.Resume
 	return mediaplane.Join{Provider: mediaplane.ProviderChalkSFU, ClientPayload: map[string]any{"connectionId": input.ConnectionRef}}, nil
 }
 
-func (*goneSessionPlane) IssueForParticipant(context.Context, synctokens.SubjectKey) (synctokens.Token, error) {
+func (*goneSessionPlane) IssueForParticipant(context.Context, synctokens.SubjectKey, bool) (synctokens.Token, error) {
 	return synctokens.Token{Value: "sync", ExpiresAt: time.Now().Add(5 * time.Minute)}, nil
-}
-
-func (p *goneSessionPlane) IssueForSeat(ctx context.Context, key synctokens.SubjectKey, _ bool) (synctokens.Token, error) {
-	return p.IssueForParticipant(ctx, key)
 }
 
 // goneSessionRepository holds the one connection bound to the participant and the sealed

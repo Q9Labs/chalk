@@ -5890,6 +5890,10 @@ create table sync_agent_cards (
     check (revision_count > 0),
     check (jsonb_typeof(payload) = 'object')
 );
+create index sync_episode_control_retention_cleaned_agents_idx
+    on sync_episode_control(retention_cleaned_at, tenant_id, episode_id)
+    where retention_cleaned_at is not null;
+
 create index sync_agent_cards_episode_idx
     on sync_agent_cards(tenant_id, episode_id, updated_at, card_id);
 
@@ -5941,8 +5945,7 @@ create table sync_agent_private_messages (
     foreign key (tenant_id, space_id, episode_id, to_participant_id)
         references participants(tenant_id, space_id, episode_id, id)
         on delete cascade,
-    check (length(text) between 1 and 4000),
-    check (octet_length(text) <= 16384)
+    check (octet_length(text) between 1 and 16384)
 );
 create index sync_agent_private_messages_from_idx
     on sync_agent_private_messages(tenant_id, episode_id, from_participant_id, created_at, message_id);

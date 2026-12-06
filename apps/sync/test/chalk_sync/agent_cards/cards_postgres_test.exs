@@ -148,6 +148,18 @@ defmodule ChalkSync.AgentCards.CardsPostgresTest do
               "error_code" => "card_stale"
             }, first_client} = recv_agent_frame(first_client)
 
+    # Revision 3 asks afresh: the answer to revision 2 no longer counts, so the same person answers again.
+    first_client = send_frame(first_client, %{response | "request_id" => "answer-3", "revision" => 3})
+
+    assert {:json, %{"type" => "agent_card_respond_result", "outcome" => "accepted"},
+            first_client} = recv_agent_type(first_client, "agent_card_respond_result")
+
+    assert {:json, %{"type" => "agent_card_response", "response" => %{"revision" => 3}},
+            agent_client} = recv_agent_frame(agent_client)
+
+    assert {:json, %{"type" => "agent_card_response"}, first_client} =
+             recv_agent_type(first_client, "agent_card_response")
+
     closed = %{revision3 | "revision" => 4, "state" => "closed"}
 
     agent_client =
@@ -207,7 +219,7 @@ defmodule ChalkSync.AgentCards.CardsPostgresTest do
     Client.close_tcp(first_client)
     {reconnected, snapshot} = session(port, "/v1/sync?agents=1", first)
     assert [%{"card_id" => "card-1", "revision" => 4, "state" => "closed"}] = snapshot["cards"]
-    assert [%{"revision" => 2, "responder_participant_id" => responder}] = snapshot["responses"]
+    assert [%{"revision" => 3, "responder_participant_id" => responder}] = snapshot["responses"]
     assert responder == first.participant_id
     Client.close_tcp(reconnected)
     Client.close_tcp(second_client)

@@ -10,7 +10,7 @@ function host() {
     const frame = outbound.shift();
     if (frame?.type !== "agent_card_send") return;
     receive({ type: "agent_card", card: { ...frame.card, sender_participant_id: AGENT, created_at: "2026-12-06T10:00:00.000Z", updated_at: `2026-12-06T10:00:0${++tick}.000Z` } });
-    receive({ type: "agent_card_send_result", request_id: frame.request_id, outcome: "accepted", card_id: frame.card.card_id, revision: frame.card.revision, unsupported_participant_ids: [] });
+    receive({ type: "agent_card_send_result", request_id: frame.request_id, outcome: "accepted", card_id: frame.card.card_id, revision: frame.card.revision });
   };
   const toolsHost: AgentToolsHost = {
     snapshot: replica.getSnapshot,
@@ -85,6 +85,8 @@ it("returns invalid model arguments and Chalk refusals as results the model can 
   expect(await tools.call("show_card", { card_id: "no spaces allowed", title: "x" })).toMatchObject({ ok: false });
   expect(await tools.call("close_card", { card_id: "missing" })).toEqual({ ok: false, error: "No card missing" });
   expect(await tools.call("explode", {})).toEqual({ ok: false, error: "Unknown tool explode" });
+  expect(await tools.call("show_card", { card_id: "lunch", title: "Lunch", participant_ids: [] })).toEqual({ ok: false, error: "participant_ids is empty: name at least one participant, or leave it out to show the card to everyone" });
+  expect(outbound).toEqual([]);
 
   const sent = tools.call("send_private_message", { participant_id: NORA, text: "Your link: https://example.test" });
   const frame = outbound[0];
@@ -116,4 +118,13 @@ it("keeps every vote after the poll closes and the Agent reconnects, including a
       totals: ["Pizza: 1", "Sushi: 1"],
     },
   });
+});
+
+it("counts only the answers to the poll that closed, not to a revision it replaced", async () => {
+  const { tools, receive } = host();
+  await tools.call("show_card", { card_id: "lunch", title: "Lunch", ask: { kind: "choice", label: "Where?", options: ["Pizza", "Sushi"] } });
+  receive({ type: "agent_card_response", response: wireResponse(NORA, { answer: ["option-1"] }) });
+  await tools.call("show_card", { card_id: "lunch", title: "Dinner", ask: { kind: "choice", label: "Where?", options: ["Tacos", "Ramen"] } });
+  expect(await tools.call("close_card", { card_id: "lunch" })).toMatchObject({ ok: true, result: { kind: "accepted", revision: 3 } });
+  expect(await tools.call("card_answers", { card_id: "lunch" })).toEqual({ ok: true, result: { state: "closed", answers: [], totals: ["Tacos: 0", "Ramen: 0"] } });
 });

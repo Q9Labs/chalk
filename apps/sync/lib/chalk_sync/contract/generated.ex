@@ -777,14 +777,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         "response" => %{"type" => "agent_card_response", "exactFields" => ["type", "response"]},
         "sendResult" => %{
           "type" => "agent_card_send_result",
-          "acceptedFields" => [
-            "type",
-            "request_id",
-            "outcome",
-            "card_id",
-            "revision",
-            "unsupported_participant_ids"
-          ],
+          "acceptedFields" => ["type", "request_id", "outcome", "card_id", "revision"],
           "rejectedFields" => [
             "type",
             "request_id",
@@ -807,13 +800,7 @@ defmodule ChalkSync.Contract.GeneratedV1 do
         },
         "privateSendResult" => %{
           "type" => "agent_private_send_result",
-          "acceptedFields" => [
-            "type",
-            "request_id",
-            "outcome",
-            "message",
-            "recipient_unsupported"
-          ],
+          "acceptedFields" => ["type", "request_id", "outcome", "message"],
           "rejectedFields" => ["type", "request_id", "outcome", "error_code"],
           "outcomes" => ["accepted", "rejected"]
         }

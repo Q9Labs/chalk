@@ -48,8 +48,7 @@ type SyncTokenIssuer interface {
 }
 
 type SyncTokenRefreshIssuer interface {
-	IssueForParticipant(context.Context, synctokens.SubjectKey) (synctokens.Token, error)
-	IssueForSeat(ctx context.Context, key synctokens.SubjectKey, backend bool) (synctokens.Token, error)
+	IssueForParticipant(ctx context.Context, key synctokens.SubjectKey, backend bool) (synctokens.Token, error)
 }
 
 // MediaPlaneResolver finds the media plane an Episode is bound to. It reads the
@@ -276,14 +275,14 @@ func getEpisodeEndpoint(service EpisodeLifecycleService, authorizer TenantAuthor
 
 func issueSyncTokenEndpoint(service SyncTokenRefreshIssuer, authorizer TenantAuthorizer) Endpoint[issueSyncTokenEndpointRequest, syncTokenResponse] {
 	return Post("/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/participants/{participant_id}/sync-token", "issueEpisodeParticipantSyncToken", decodeIssueSyncTokenRequest, func(ctx context.Context, request issueSyncTokenEndpointRequest) (syncTokenResponse, error) {
-		token, err := service.IssueForSeat(ctx, synctokens.SubjectKey{TenantID: request.TenantID, SpaceID: request.SpaceID, EpisodeID: request.EpisodeID, ParticipantID: request.ParticipantID}, backendCaller(ctx))
+		token, err := service.IssueForParticipant(ctx, synctokens.SubjectKey{TenantID: request.TenantID, SpaceID: request.SpaceID, EpisodeID: request.EpisodeID, ParticipantID: request.ParticipantID}, backendCaller(ctx))
 		if err != nil {
 			return syncTokenResponse{}, err
 		}
 		return syncTokenResponse{SyncToken: token.Value, ExpiresAt: token.ExpiresAt.UTC().Format(time.RFC3339)}, nil
 	}).Permission(authorizer, writeEpisodesPermission).Needs(service).Auth(APIAuthSessionOrBearer).RateLimit(authenticatedReadRateLimit).
 		Parameters(tenantIDParameter(), spaceIDParameter(), episodeIDParameter(), participantIDParameter()).Responds(http.StatusCreated, "SyncToken", syncTokenResponse{}).
-		Errors(lifecycleWriteErrors(apiErrorInvalidSpaceID, apiErrorInvalidEpisodeID, apiErrorInvalidParticipantID, apiErrorParticipantNotFound, apiErrorAgentSeatForbidden, apiErrorRateLimited)...).ErrorRules(episodeLifecycleRules)
+		Errors(lifecycleWriteErrors(apiErrorInvalidSpaceID, apiErrorInvalidEpisodeID, apiErrorInvalidParticipantID, apiErrorParticipantNotFound, apiErrorIdentityKindForbidden, apiErrorRateLimited)...).ErrorRules(episodeLifecycleRules)
 }
 
 func admitParticipantEndpoint(service EpisodeLifecycleService, tokens SyncTokenIssuer, refresh SyncTokenRefreshIssuer, mediaTokens ParticipantMediaIssuer, generations ParticipantGenerationAuthorizer, spacesService SpaceService, tenantsService TenantService, media MediaPlaneResolver, authorizer TenantAuthorizer) Endpoint[admitParticipantEndpointRequest, participantLifecycleResponse] {
@@ -291,7 +290,7 @@ func admitParticipantEndpoint(service EpisodeLifecycleService, tokens SyncTokenI
 		if err := checkAdmissionPreconditions(ctx, request, media, spacesService, tenantsService); err != nil {
 			return participantLifecycleResponse{}, err
 		}
-		admission, err := service.AdmitParticipant(ctx, episodes.AdmitParticipantInput{Admission: request.Body.Admission, TenantID: request.TenantID, SpaceID: request.SpaceID, EpisodeID: request.EpisodeID, ParticipantID: request.ParticipantID, Name: request.Body.Name, Description: request.Body.Description, Metadata: request.Body.Metadata.Value, Role: request.Body.Role, IdentityID: request.IdentityID, IdentityExternalID: request.Body.IdentityExternalID, IdentityKind: request.Body.IdentityKind, Request: episodes.Request{Key: request.RequestKey}})
+		admission, err := service.AdmitParticipant(ctx, episodes.AdmitParticipantInput{Admission: request.Body.Admission, TenantID: request.TenantID, SpaceID: request.SpaceID, EpisodeID: request.EpisodeID, ParticipantID: request.ParticipantID, Name: request.Body.Name, Description: request.Body.Description, Metadata: request.Body.Metadata.Value, Role: request.Body.Role, IdentityID: request.IdentityID, IdentityExternalID: request.Body.IdentityExternalID, IdentityKind: request.Body.IdentityKind, Backend: backendCaller(ctx), Request: episodes.Request{Key: request.RequestKey}})
 		if err != nil {
 			return participantLifecycleResponse{}, err
 		}
@@ -309,7 +308,7 @@ func admitParticipantEndpoint(service EpisodeLifecycleService, tokens SyncTokenI
 			syncCredential = token
 			response.SyncToken, response.ExpiresAt = token.Value, token.ExpiresAt.UTC().Format(time.RFC3339)
 		} else if refresh != nil {
-			token, err := refresh.IssueForParticipant(ctx, synctokens.SubjectKey{TenantID: admission.Participant.TenantID, SpaceID: admission.Participant.SpaceID, EpisodeID: admission.Participant.EpisodeID, ParticipantID: admission.Participant.ID})
+			token, err := refresh.IssueForParticipant(ctx, synctokens.SubjectKey{TenantID: admission.Participant.TenantID, SpaceID: admission.Participant.SpaceID, EpisodeID: admission.Participant.EpisodeID, ParticipantID: admission.Participant.ID}, backendCaller(ctx))
 			if err != nil {
 				return participantLifecycleResponse{}, err
 			}
@@ -524,7 +523,7 @@ var episodeLifecycleRules = errorRules{
 	ruleFor(apiErrorEpisodeNotFound, episodes.ErrEpisodeNotFound),
 	ruleFor(apiErrorEpisodeNotActive, episodes.ErrEpisodeNotActive),
 	ruleFor(apiErrorParticipantNotFound, episodes.ErrParticipantNotFound, synctokens.ErrSubjectNotFound),
-	ruleFor(apiErrorAgentSeatForbidden, synctokens.ErrAgentSeat),
+	ruleFor(apiErrorIdentityKindForbidden, episodes.ErrAgentSeatForbidden),
 	ruleFor(apiErrorParticipantNotActive, episodes.ErrParticipantNotActive),
 	ruleFor(apiErrorParticipantGenerationMismatch, episodes.ErrParticipantGenerationMismatch),
 	ruleFor(apiErrorInvalidRequestKey, episodes.ErrInvalidRequestKey),

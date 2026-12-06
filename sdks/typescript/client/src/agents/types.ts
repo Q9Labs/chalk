@@ -66,13 +66,13 @@ export type AgentsSnapshot = {
   readonly status: "connecting" | "ready" | "unavailable";
   /** Cards this participant may see, oldest first. */
   readonly cards: readonly AgentCard[];
-  /** Responses this participant may see: their own, or all of them on the cards they sent. */
+  /** Responses this participant may see (their own, or all of them on the cards they sent) to each card's last open revision. */
   readonly responses: readonly AgentCardResponse[];
   readonly privateMessages: readonly AgentPrivateMessage[];
 };
 
 type NotDelivered = { readonly kind: "rejected"; readonly reason: AgentErrorCode } | { readonly kind: "delivery_unknown" } | { readonly kind: "unavailable" };
-export type AgentCardSendResult = { readonly kind: "accepted"; readonly cardId: string; readonly revision: number; readonly unsupportedParticipantIds: readonly string[] } | NotDelivered;
+export type AgentCardSendResult = { readonly kind: "accepted"; readonly cardId: string; readonly revision: number } | NotDelivered;
 export type AgentCardRespondResult = { readonly kind: "accepted" } | NotDelivered;
-export type AgentPrivateSendResult = { readonly kind: "accepted"; readonly message: AgentPrivateMessage; readonly recipientUnsupported: boolean } | NotDelivered;
+export type AgentPrivateSendResult = { readonly kind: "accepted"; readonly message: AgentPrivateMessage } | NotDelivered;
 export type AgentCommandResult = AgentCardSendResult | AgentCardRespondResult | AgentPrivateSendResult;

@@ -6,7 +6,7 @@ defmodule ChalkSync.AgentCards.SnapshotBoundsPostgresTest do
   alias ChalkSync.TestWSClient, as: Client
   alias ChalkSync.UUID
 
-  test "every answer survives closing the poll and the Agent reconnecting", %{
+  test "every answer survives closing the poll and the Agent and voter reconnecting", %{
     port: port,
     agent: agent,
     first: first
@@ -29,7 +29,39 @@ defmodule ChalkSync.AgentCards.SnapshotBoundsPostgresTest do
     assert [%{"revision" => 1, "values" => %{"score" => 4}} = response] = snapshot["responses"]
     assert response["responder_participant_id"] == first.participant_id
     assert [%{"card_id" => "vote", "revision" => 2, "state" => "closed"}] = snapshot["cards"]
+
+    {voter_client, voter_snapshot} = session(port, "/v1/sync?agents=1", first)
+    assert [%{"revision" => 1, "values" => %{"score" => 4}}] = voter_snapshot["responses"]
     Client.close_tcp(agent_client)
+    Client.close_tcp(voter_client)
+  end
+
+  test "answers to a replaced revision are not counted once the card closes", %{
+    port: port,
+    agent: agent,
+    first: first
+  } do
+    assert {:ok, %{"outcome" => "accepted"}} = AgentCards.send_card(agent, poll("vote", 1))
+
+    assert {:ok, %{"outcome" => "accepted"}} =
+             AgentCards.respond(first, %{
+               "card_id" => "vote",
+               "revision" => 1,
+               "action_id" => "submit",
+               "values" => %{"score" => 4}
+             })
+
+    assert {:ok, %{"outcome" => "accepted"}} = AgentCards.send_card(agent, poll("vote", 2))
+
+    assert {:ok, %{"outcome" => "accepted"}} =
+             AgentCards.send_card(agent, Map.put(poll("vote", 3), "state", "closed"))
+
+    {agent_client, agent_snapshot} = session(port, "/v1/sync?agents=1", agent)
+    {first_client, first_snapshot} = session(port, "/v1/sync?agents=1", first)
+    assert agent_snapshot["responses"] == []
+    assert first_snapshot["responses"] == []
+    Client.close_tcp(agent_client)
+    Client.close_tcp(first_client)
   end
 
   test "a 300-respondent poll keeps every vote after it closes", %{

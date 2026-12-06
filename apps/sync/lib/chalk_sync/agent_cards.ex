@@ -1,7 +1,7 @@
 defmodule ChalkSync.AgentCards do
   @moduledoc "Agent card boundary: validation, durable writes and committed-notification fan-out."
 
-  alias ChalkSync.AgentCards.{Fanout, RateLimit, Repository, Validation}
+  alias ChalkSync.AgentCards.{RateLimit, Repository, Validation}
   alias ChalkSync.Chat.Postgres.Input, as: ChatInput
   alias ChalkSync.Stateholder.Identity
   alias ChalkSync.UUID
@@ -10,16 +10,12 @@ defmodule ChalkSync.AgentCards do
     with {:ok, card} <- Validation.validate_card(input),
          :ok <- RateLimit.admit_send(identity),
          {:ok, result} <- Repository.send_card(identity, card) do
-      unsupported =
-        result.addressed_participant_ids -- Fanout.connected_participants(identity.episode)
-
       {:ok,
        %{
          "type" => "agent_card_send_result",
          "outcome" => "accepted",
          "card_id" => result.card["card_id"],
-         "revision" => result.card["revision"],
-         "unsupported_participant_ids" => unsupported
+         "revision" => result.card["revision"]
        }}
     else
       {:error, reason} -> rejected(:send, "agent_card_send_result", input, reason)
@@ -41,13 +37,7 @@ defmodule ChalkSync.AgentCards do
          :ok <- RateLimit.admit_private(identity),
          {:ok, result} <- Repository.send_private(identity, input) do
       {:ok,
-       %{
-         "type" => "agent_private_send_result",
-         "outcome" => "accepted",
-         "message" => result.message,
-         "recipient_unsupported" =>
-           input["to_participant_id"] not in Fanout.connected_participants(identity.episode)
-       }}
+       %{"type" => "agent_private_send_result", "outcome" => "accepted", "message" => result.message}}
     else
       {:error, reason} ->
         {:ok,

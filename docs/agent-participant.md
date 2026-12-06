@@ -12,11 +12,12 @@ domain nouns.
 
 Admission accepts `identity_kind` as `user` or `agent`, defaulting to `user`.
 Only a trusted backend credential can set it to `agent`: a service principal or
-a Tenant API key. A browser/session credential that sends `agent` is rejected
-with `identity.kind_forbidden`. Display names and client media or Sync
-connections cannot change it. An agent admission must use an external identity
-(`identity_external_id`) so the person or service represented by the Agent
-remains tenant-scoped and idempotent.
+a Tenant API key. Admission reads the stored kind of an identity it names, so a
+browser/session credential that sends `agent`, or names an existing Agent's
+`identity_id`, is rejected with `identity.kind_forbidden`. Display names and
+client media or Sync connections cannot change it. An agent admission with
+`identity_kind` must use an external identity (`identity_external_id`) so the
+person or service represented by the Agent remains tenant-scoped and idempotent.
 
 Re-admitting the same external identity with the same kind keeps the normal
 idempotent admission semantics. Re-admitting it with a different kind is
@@ -78,16 +79,18 @@ cards never cover tiles, names or controls.
   gets the open cards in the snapshot Sync sends after its welcome.
 - **Answers.** A response goes only to the card's sender and the person who
   answered. Nobody else sees an individual answer; to show totals the Agent
-  sends a new revision, which is what `close_card` does for a poll. Answers
-  outlive revisions: after a reconnect the Agent gets each person's latest
-  answer to every card, with any that don't fit the snapshot frame following it
-  as response frames.
+  sends a new revision, which is what `close_card` does for a poll. A card's
+  answers are the answers to its last open revision: an open replacement asks
+  afresh and drops the earlier answers, and a close keeps them as the result.
+  After a reconnect the Agent gets every answer to every card, with any that
+  don't fit the snapshot frame following it as response frames.
 - **Entry.** Cards never gate joining the call. Sync sends the cards snapshot
   after the welcome, and if it can't read the cards it keeps the person in the
   call and retries every two seconds.
 - **The Agent's seat.** Only a backend credential (a Tenant API key or a
-  service) can issue an Agent participant's Sync token, the same rule as
-  admitting one, so nobody with Episode access can post cards as the Agent.
+  service) can admit an Agent or get any credential for its seat (a Sync token
+  or an access grant), so nobody with Episode access can post cards as the
+  Agent or read its private messages.
 - **Private messages.** A message between one person and one Agent reaches only
   those two participants. It is not shared chat, so the host, chat exports, the
   chat API and webhooks never see it, and it is deleted with the Episode's

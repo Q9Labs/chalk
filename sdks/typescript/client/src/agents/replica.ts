@@ -26,7 +26,8 @@ export type AgentsReplicaPorts = {
 /**
  * One connection's view of the agents extension. Sync sends a replacing snapshot after every welcome, then folds cards by id
  * and revision, responses by card, revision and responder, and private messages by id, so a reconnect converges without
- * client bookkeeping.
+ * client bookkeeping. A card keeps the answers to its last open revision: an open replacement drops earlier answers, as
+ * Sync does, and a close keeps them.
  */
 export class AgentsReplica {
   readonly #ports: AgentsReplicaPorts;
@@ -64,36 +65,31 @@ export class AgentsReplica {
   }
 
   receive(frame: AgentsServerFrame): void {
+    if (!("request_id" in frame)) {
+      this.#fold(frame);
+      this.#publish(frame.type === "agents_snapshot" ? "ready" : this.#status);
+      return;
+    }
+    this.#settle(frame.request_id, frame);
+  }
+
+  #fold(frame: Exclude<AgentsServerFrame, ResultFrame>): void {
     switch (frame.type) {
       case "agents_snapshot":
-        this.#clear();
-        for (const card of frame.cards) this.#cards.set(card.card_id, cardFromWire(card));
-        for (const response of frame.responses) this.#putResponse(responseFromWire(response));
-        for (const message of frame.private_messages) this.#privateMessages.set(message.message_id, privateMessageFromWire(message));
-        this.#publish("ready");
+        this.#replace(frame);
         return;
-      case "agent_card": {
-        const known = this.#cards.get(frame.card.card_id);
-        if (known && known.revision > frame.card.revision) return;
-        this.#cards.set(frame.card.card_id, cardFromWire(frame.card));
-        this.#publish();
+      case "agent_card":
+        if ((this.#cards.get(frame.card.card_id)?.revision ?? 0) <= frame.card.revision) this.#putCard(cardFromWire(frame.card));
         return;
-      }
       case "agent_card_revoked":
         this.#cards.delete(frame.card_id);
-        for (const [key, response] of this.#responses) if (response.cardId === frame.card_id) this.#responses.delete(key);
-        this.#publish();
+        this.#dropAnswers(frame.card_id, Number.POSITIVE_INFINITY);
         return;
       case "agent_card_response":
         this.#putResponse(responseFromWire(frame.response));
-        this.#publish();
         return;
       case "agent_private_message":
         this.#privateMessages.set(frame.message.message_id, privateMessageFromWire(frame.message));
-        this.#publish();
-        return;
-      default:
-        this.#settle(frame.request_id, frame);
     }
   }
 
@@ -103,7 +99,7 @@ export class AgentsReplica {
       (requestId) => ({ type: "agent_card_send", request_id: requestId, card: cardInputToWire(card) }),
       (frame): AgentCardSendResult | null => {
         if (frame.type !== "agent_card_send_result") return null;
-        return frame.outcome === "accepted" ? { kind: "accepted", cardId: frame.card_id, revision: frame.revision, unsupportedParticipantIds: frame.unsupported_participant_ids } : { kind: "rejected", reason: frame.error_code };
+        return frame.outcome === "accepted" ? { kind: "accepted", cardId: frame.card_id, revision: frame.revision } : { kind: "rejected", reason: frame.error_code };
       },
     );
   }
@@ -130,7 +126,7 @@ export class AgentsReplica {
         const message = privateMessageFromWire(frame.message);
         this.#privateMessages.set(message.messageId, message);
         this.#publish();
-        return { kind: "accepted", message, recipientUnsupported: frame.recipient_unsupported };
+        return { kind: "accepted", message };
       },
     );
   }
@@ -160,7 +156,26 @@ export class AgentsReplica {
     pending.settle(frame);
   }
 
+  #replace(snapshot: Extract<AgentsServerFrame, { readonly type: "agents_snapshot" }>): void {
+    this.#clear();
+    for (const card of snapshot.cards) this.#cards.set(card.card_id, cardFromWire(card));
+    for (const response of snapshot.responses) this.#putResponse(responseFromWire(response));
+    for (const message of snapshot.private_messages) this.#privateMessages.set(message.message_id, privateMessageFromWire(message));
+  }
+
+  /** An open revision asks afresh, so the answers to earlier revisions stop counting; a close keeps them. */
+  #putCard(card: AgentCard): void {
+    this.#cards.set(card.cardId, card);
+    if (card.state === "open") this.#dropAnswers(card.cardId, card.revision);
+  }
+
+  #dropAnswers(cardId: string, beforeRevision: number): void {
+    for (const [key, response] of this.#responses) if (response.cardId === cardId && response.revision < beforeRevision) this.#responses.delete(key);
+  }
+
   #putResponse(response: AgentCardResponse): void {
+    const card = this.#cards.get(response.cardId);
+    if (card?.state === "open" && response.revision < card.revision) return;
     this.#responses.set(`${response.cardId}\u0000${response.revision}\u0000${response.responderParticipantId}`, response);
   }
 

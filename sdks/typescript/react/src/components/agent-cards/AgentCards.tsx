@@ -1,6 +1,6 @@
 import { agentCardAnswerComplete, agentCardAnswerText, agentCardsHaveTimer, AgentCardsUi, type AgentCardBlock, type AgentCardView, type AgentConversationView } from "@q9labsai/chalk-client";
 import React, { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useAgents } from "../../bindings/hooks";
+import type { UseAgentsResult } from "../../bindings/hooks";
 import { cn } from "../../utils/cn";
 import { AIBadge } from "../atomic/AIBadge";
 import { ChalkButton } from "../chalk-ui/ChalkButton";
@@ -8,8 +8,8 @@ import { ChalkInput } from "../chalk-ui/ChalkInput";
 import { ChalkPanel } from "../chalk-ui/ChalkPanel";
 
 /** Cards and private messages from Agents in the call, in their own column (wide) or band above the dock (narrow), so the Stage shrinks around them instead of being covered. */
-export function AgentCards(): React.JSX.Element | null {
-  const { cards, conversations, respond, sendPrivate } = useAgents();
+export function AgentCards({ agents }: { readonly agents: UseAgentsResult }): React.JSX.Element | null {
+  const { cards, conversations, respond, sendPrivate } = agents;
   const ui = useMemo(() => new AgentCardsUi({ respond, sendPrivate }), [respond, sendPrivate]);
   useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot);
   const visible = ui.visible(cards);

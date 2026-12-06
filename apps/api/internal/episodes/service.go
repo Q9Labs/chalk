@@ -247,7 +247,9 @@ type AdmitParticipantInput struct {
 	IdentityID         utilities.ID
 	IdentityExternalID string
 	IdentityKind       IdentityKind
-	Request            Request
+	// Backend reports that a Tenant API key or service, not a person's session, made the request.
+	Backend bool
+	Request Request
 }
 
 type RequestParticipantRemovalInput struct {

@@ -8,7 +8,7 @@ export type AgentCardView = {
   readonly agentName: string;
   /** The card is addressed to this person alone rather than to the room. */
   readonly onlyYou: boolean;
-  /** This person's latest answer to the card, across its revisions. */
+  /** This person's answer to the card's last open revision. */
   readonly answer: AgentCardResponse | null;
   readonly canAnswer: boolean;
 };
@@ -21,16 +21,25 @@ export function agentCardViews(agents: AgentsSnapshot, selfParticipantId: string
   return agents.cards
     .filter((card) => card.senderParticipantId !== selfParticipantId)
     .map((card) => {
-      const answer = agents.responses.findLast((response) => response.cardId === card.cardId && response.responderParticipantId === selfParticipantId) ?? null;
-      const responder = selfParticipantId !== null && (card.responders ?? card.audience ?? [selfParticipantId]).includes(selfParticipantId);
+      const answer = agentCardAnswers(agents, card).find((response) => response.responderParticipantId === selfParticipantId) ?? null;
       return {
         card,
         agentName: names.get(card.senderParticipantId) ?? "Agent",
         onlyYou: card.audience?.length === 1 && card.audience[0] === selfParticipantId,
         answer,
-        canAnswer: card.state === "open" && responder && answer === null && card.actions.length > 0,
+        canAnswer: answer === null && mayAnswer(card, selfParticipantId),
       };
     });
+}
+
+function mayAnswer(card: AgentCard, selfParticipantId: string | null): boolean {
+  if (selfParticipantId === null || card.state !== "open" || card.actions.length === 0) return false;
+  return (card.responders ?? card.audience ?? [selfParticipantId]).includes(selfParticipantId);
+}
+
+/** A card's answers are the answers to its last open revision: the current one while it is open, the one it closed. */
+export function agentCardAnswers(agents: AgentsSnapshot, card: AgentCard): readonly AgentCardResponse[] {
+  return agents.responses.filter((response) => response.cardId === card.cardId && (card.state === "closed" || response.revision === card.revision));
 }
 
 export function agentConversations(agents: AgentsSnapshot, selfParticipantId: string | null, roster: readonly Person[]): readonly AgentConversationView[] {

@@ -156,11 +156,11 @@ const LazyAgentCards = lazy(() => import("../agent-cards/AgentCards").then((modu
 
 /** Loads the card UI only once an Agent has shown this person something, so calls without Agents don't pay for it. */
 export function AgentCardsSlot(): React.JSX.Element | null {
-  const { cards, conversations } = useAgents();
-  if (cards.length === 0 && conversations.length === 0) return null;
+  const agents = useAgents();
+  if (agents.cards.length === 0 && agents.conversations.length === 0) return null;
   return (
     <Suspense fallback={null}>
-      <LazyAgentCards />
+      <LazyAgentCards agents={agents} />
     </Suspense>
   );
 }

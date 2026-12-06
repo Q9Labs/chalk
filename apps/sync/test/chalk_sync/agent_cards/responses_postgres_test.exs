@@ -3,9 +3,8 @@ defmodule ChalkSync.AgentCards.ResponsesPostgresTest do
 
   alias ChalkSync.TestWSClient, as: Client
 
-  test "unsupported participants and responders outside the responder list", %{
+  test "responders outside the responder list are refused", %{
     port: port,
-    owner: owner,
     agent: agent,
     first: first,
     second: second
@@ -42,14 +41,8 @@ defmodule ChalkSync.AgentCards.ResponsesPostgresTest do
         "card" => addressed
       })
 
-    assert {:json,
-            %{
-              "type" => "agent_card_send_result",
-              "outcome" => "accepted",
-              "unsupported_participant_ids" => unsupported
-            }, agent_client} = recv_agent_frame(agent_client)
-
-    assert Enum.sort(unsupported) == Enum.sort([owner.participant_id, second.participant_id])
+    assert {:json, %{"type" => "agent_card_send_result", "outcome" => "accepted"}, agent_client} =
+             recv_agent_frame(agent_client)
 
     first_client =
       send_frame(first_client, %{

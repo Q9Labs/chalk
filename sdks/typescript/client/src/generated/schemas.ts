@@ -5888,25 +5888,6 @@ export const PaginationInvalidPageSizeErrorSchema = PaginationInvalidPageSizeErr
   }),
 );
 
-export class ParticipantAgentSeatForbiddenError extends Schema.TaggedErrorClass<ParticipantAgentSeatForbiddenError>()("ParticipantAgentSeatForbiddenError", {
-  error: Schema.Struct({
-    code: Schema.Literal("participant.agent_seat_forbidden"),
-    message: Schema.String,
-  }),
-}) {}
-export const ParticipantAgentSeatForbiddenErrorWireSchema = Schema.Struct({
-  error: Schema.Struct({
-    code: Schema.Literal("participant.agent_seat_forbidden"),
-    message: Schema.String,
-  }),
-});
-export const ParticipantAgentSeatForbiddenErrorSchema = ParticipantAgentSeatForbiddenErrorWireSchema.pipe(
-  Schema.decodeTo(ParticipantAgentSeatForbiddenError, {
-    decode: SchemaGetter.transform((wire) => ({ _tag: "ParticipantAgentSeatForbiddenError", ...wire })),
-    encode: SchemaGetter.transform((error) => ({ error: error.error })),
-  }),
-);
-
 export class ParticipantConnectionSupersededError extends Schema.TaggedErrorClass<ParticipantConnectionSupersededError>()("ParticipantConnectionSupersededError", {
   error: Schema.Struct({
     code: Schema.Literal("participant.connection_superseded"),
@@ -8645,7 +8626,7 @@ export const IssueEpisodeParticipantSyncTokenErrorSchema = Schema.Union([
   AccessForbiddenErrorSchema,
   AccessUnauthenticatedErrorSchema,
   EpisodeInvalidIdErrorSchema,
-  ParticipantAgentSeatForbiddenErrorSchema,
+  IdentityKindForbiddenErrorSchema,
   ParticipantInvalidIdErrorSchema,
   ParticipantNotFoundErrorSchema,
   RequestRateLimitedErrorSchema,

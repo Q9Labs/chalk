@@ -11,12 +11,11 @@ defmodule ChalkSync.AgentCards.Repository.Send do
     with :ok <- Shared.lock_active_episode(connection, identity),
          :ok <- authorize_agent(connection, identity),
          :ok <- known_participants(connection, identity, input),
-         {:ok, addressed} <- addressed_participants(connection, identity, input["audience"]),
          {:ok, outcome, card, previous} <- write_card(connection, identity, input) do
       if outcome == :committed,
         do: Fanout.notify_card(connection, identity.episode, card, previous)
 
-      %{outcome: outcome, card: card, addressed_participant_ids: addressed}
+      %{outcome: outcome, card: card}
     else
       {:error, reason} -> Shared.rollback_error(connection, reason)
     end
@@ -142,6 +141,7 @@ defmodule ChalkSync.AgentCards.Repository.Send do
           Shared.episode_params(identity) ++ [input["card_id"], input["revision"], card, now]
         )
 
+        drop_superseded_answers(connection, identity, input)
         {:ok, :committed, card}
 
       {:error, :invalid_payload} ->
@@ -166,18 +166,17 @@ defmodule ChalkSync.AgentCards.Repository.Send do
     end
   end
 
-  defp addressed_participants(connection, identity, nil) do
-    rows =
-      Postgrex.query!(
-        connection,
-        "select id from participants where tenant_id=$1 and episode_id=$2 and status in ('joining','active')",
-        Shared.episode_params(identity)
-      ).rows
-
-    {:ok, Enum.map(rows, fn [id] -> UUID.load!(id) end)}
+  # A card's answers are the answers to its last open revision. An open replacement asks afresh, so the answers to
+  # earlier revisions stop counting; a close keeps them as the card's result.
+  defp drop_superseded_answers(connection, identity, %{"state" => "open"} = input) do
+    Postgrex.query!(
+      connection,
+      "delete from sync_agent_card_responses where tenant_id=$1 and episode_id=$2 and card_id=$3 and revision<$4",
+      Shared.episode_params(identity) ++ [input["card_id"], input["revision"]]
+    )
   end
 
-  defp addressed_participants(_connection, _identity, audience), do: {:ok, audience}
+  defp drop_superseded_answers(_connection, _identity, _closed), do: :ok
 
   defp stamp_card(input, sender, created_at, updated_at) do
     input

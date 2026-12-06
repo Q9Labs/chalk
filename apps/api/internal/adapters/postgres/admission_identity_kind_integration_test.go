@@ -11,6 +11,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
+	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 func TestAdmissionIdentityKindIsStableForAnExternalIdentity(t *testing.T) {
@@ -70,7 +71,7 @@ func TestAdmissionIdentityKindIsStableForAnExternalIdentity(t *testing.T) {
 		input := episodes.AdmitParticipantInput{
 			Admission: episodes.AdmissionDirect, TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID,
 			ParticipantID: accountTenantIntegrationID(t), Name: "Participant", Role: "collaborator",
-			IdentityExternalID: "stable-external", IdentityKind: kind,
+			IdentityExternalID: "stable-external", IdentityKind: kind, Backend: true,
 			Request: episodes.Request{Key: accountTenantIntegrationID(t).String()},
 		}
 		if len(descriptions) > 0 {
@@ -88,6 +89,26 @@ func TestAdmissionIdentityKindIsStableForAnExternalIdentity(t *testing.T) {
 	}
 	if err := admit(episodes.IdentityKindUser); !errors.Is(err, episodes.ErrIdentityKindConflict) {
 		t.Fatalf("re-admit changed kind = %v, want identity kind conflict", err)
+	}
+
+	var agentID []byte
+	if err := pool.QueryRow(ctx, `select id from identities where tenant_id = $1 and external_id = 'stable-external'`, tenantID.Bytes()).Scan(&agentID); err != nil {
+		t.Fatal(err)
+	}
+	byID := func(backend bool) error {
+		_, err := service.AdmitParticipant(ctx, episodes.AdmitParticipantInput{
+			Admission: episodes.AdmissionDirect, TenantID: tenantID, SpaceID: spaceID, EpisodeID: episodeID,
+			ParticipantID: accountTenantIntegrationID(t), Name: "Impostor", Role: "collaborator",
+			IdentityID: utilities.IDFromBytes([16]byte(agentID)), Backend: backend,
+			Request: episodes.Request{Key: accountTenantIntegrationID(t).String()},
+		})
+		return err
+	}
+	if err := byID(false); !errors.Is(err, episodes.ErrAgentSeatForbidden) {
+		t.Fatalf("session admission naming an agent's identity_id = %v, want agent seat forbidden", err)
+	}
+	if err := byID(true); err != nil {
+		t.Fatalf("backend admission by agent identity_id: %v", err)
 	}
 
 	var kind string

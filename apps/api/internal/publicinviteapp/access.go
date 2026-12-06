@@ -42,7 +42,7 @@ type MediaResolver interface {
 }
 
 type SyncIssuer interface {
-	IssueForParticipant(context.Context, synctokens.SubjectKey) (synctokens.Token, error)
+	IssueForParticipant(ctx context.Context, key synctokens.SubjectKey, backend bool) (synctokens.Token, error)
 }
 
 type MediaProofVerifier interface {
@@ -336,7 +336,7 @@ func (a accessPort) issue(ctx context.Context, arrival publicinvites.Arrival, re
 	if refresh && !replaceMediaConnection && providerSubject != arrival.ProviderSubject {
 		return publicinvites.PublicAccessGrant{}, ErrAccessUnavailable
 	}
-	syncToken, err := a.syncTokens.IssueForParticipant(ctx, synctokens.SubjectKey{TenantID: arrival.TenantID, SpaceID: arrival.SpaceID, EpisodeID: result.Episode.ID, ParticipantID: result.Participant.ID})
+	syncToken, err := a.syncTokens.IssueForParticipant(ctx, synctokens.SubjectKey{TenantID: arrival.TenantID, SpaceID: arrival.SpaceID, EpisodeID: result.Episode.ID, ParticipantID: result.Participant.ID}, false)
 	if err != nil {
 		return publicinvites.PublicAccessGrant{}, err
 	}

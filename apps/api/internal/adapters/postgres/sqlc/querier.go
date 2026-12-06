@@ -178,6 +178,7 @@ type Querier interface {
 	GetAPIKeyMutation(ctx context.Context, arg GetAPIKeyMutationParams) (ApiKeyMutationRequest, error)
 	GetActiveAPIKeyByPrefix(ctx context.Context, keyPrefix string) (GetActiveAPIKeyByPrefixRow, error)
 	GetAdmissionDecisionOperationName(ctx context.Context, arg GetAdmissionDecisionOperationNameParams) (string, error)
+	GetAdmissionIdentityKind(ctx context.Context, arg GetAdmissionIdentityKindParams) (string, error)
 	GetArtifactJob(ctx context.Context, id pgtype.UUID) (ArtifactJob, error)
 	GetArtifactJobByIdempotency(ctx context.Context, arg GetArtifactJobByIdempotencyParams) (ArtifactJob, error)
 	GetAuthorizedChatAttachmentDownload(ctx context.Context, arg GetAuthorizedChatAttachmentDownloadParams) (GetAuthorizedChatAttachmentDownloadRow, error)

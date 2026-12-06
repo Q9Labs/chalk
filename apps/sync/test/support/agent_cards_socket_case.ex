@@ -20,7 +20,7 @@ defmodule ChalkSync.AgentCards.SocketCase do
       System.get_env("CHALK_DATABASE_URL")
   end
 
-  setup_all do
+  setup_all context do
     connections = SyncPostgres.start_connections(database_url(), 4)
 
     previous =
@@ -35,6 +35,7 @@ defmodule ChalkSync.AgentCards.SocketCase do
       PostgresNotifications.start_link(
         url: database_url(),
         sync_connect: true,
+        reader: Map.get(context, :notifications_reader, ChalkSync.AgentCards.Repository),
         name: String.to_atom("agents_notifications_#{System.unique_integer([:positive])}")
       )
 

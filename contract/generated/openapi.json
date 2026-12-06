@@ -11252,7 +11252,7 @@
               }
             },
             "description": "Forbidden",
-            "x-chalk-error-codes": ["access.forbidden", "participant.agent_seat_forbidden"]
+            "x-chalk-error-codes": ["access.forbidden", "identity.kind_forbidden"]
           },
           "404": {
             "content": {

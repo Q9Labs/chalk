@@ -20,6 +20,23 @@ it("lets a person answer once, then shows their answer across revisions", () => 
   expect(view && view.answer ? agentCardAnswerText(view.card, view.answer) : null).toBe("Sushi");
 });
 
+it("asks again after the Agent replaces an answered card, and keeps the answer through a close and a reconnect", () => {
+  const { replica, receive } = agentsReplica();
+  receive({ type: "agent_card", card: wireCard() });
+  receive({ type: "agent_card_response", response: wireResponse(NORA, { answer: ["option-2"] }) });
+  receive({ type: "agent_card", card: wireCard({ revision: 2 }) });
+  expect(agentCardViews(replica.getSnapshot(), NORA, roster)).toMatchObject([{ answer: null, canAnswer: true }]);
+
+  receive({ type: "agent_card_response", response: wireResponse(NORA, { answer: ["option-1"] }, 2) });
+  receive({ type: "agent_card", card: wireCard({ revision: 3, state: "closed" }) });
+  expect(agentCardViews(replica.getSnapshot(), NORA, roster)).toMatchObject([{ answer: { revision: 2 }, canAnswer: false }]);
+
+  replica.disconnected(false);
+  replica.welcomed(true);
+  receive({ type: "agents_snapshot", cards: [wireCard({ revision: 3, state: "closed" })], responses: [wireResponse(NORA, { answer: ["option-1"] }, 2)], private_messages: [] });
+  expect(agentCardViews(replica.getSnapshot(), NORA, roster)).toMatchObject([{ answer: { revision: 2 }, canAnswer: false }]);
+});
+
 it("marks a card addressed to one person and keeps non-responders from answering", () => {
   const { replica, receive } = agentsReplica();
   receive({ type: "agent_card", card: wireCard({ audience: [NORA, MALIK], responders: [MALIK] }) });

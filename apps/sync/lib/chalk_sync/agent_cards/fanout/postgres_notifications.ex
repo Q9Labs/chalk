@@ -14,7 +14,7 @@ defmodule ChalkSync.AgentCards.Fanout.PostgresNotifications do
 
     SimpleConnection.start_link(
       __MODULE__,
-      opts,
+      Keyword.get(options, :reader, Repository),
       Keyword.merge(opts,
         name: Keyword.get(options, :name, __MODULE__),
         auto_reconnect: true,
@@ -24,25 +24,25 @@ defmodule ChalkSync.AgentCards.Fanout.PostgresNotifications do
   end
 
   @impl true
-  def init(opts), do: {:ok, opts}
+  def init(reader), do: {:ok, reader}
   @impl true
-  def handle_connect(opts), do: {:query, "LISTEN #{Fanout.channel()}", opts}
+  def handle_connect(reader), do: {:query, "LISTEN #{Fanout.channel()}", reader}
   @impl true
-  def handle_result([%{command: :listen}], opts) do
+  def handle_result([%{command: :listen}], reader) do
     Fanout.resync_all()
-    {:noreply, opts}
+    {:noreply, reader}
   end
 
-  def handle_result(%Postgrex.Error{} = error, _opts), do: raise(error)
+  def handle_result(%Postgrex.Error{} = error, _reader), do: raise(error)
   @impl true
-  def handle_disconnect(opts), do: {:noreply, opts}
+  def handle_disconnect(reader), do: {:noreply, reader}
 
   @impl true
-  def notify(channel, payload, _opts) do
+  def notify(channel, payload, reader) do
     if channel == Fanout.channel() do
       payload
       |> decode()
-      |> deliver()
+      |> deliver(reader)
     end
 
     :ok
@@ -61,40 +61,51 @@ defmodule ChalkSync.AgentCards.Fanout.PostgresNotifications do
     end
   end
 
-  defp deliver(nil), do: :ok
+  defp deliver(nil, _reader), do: :ok
 
-  defp deliver({episode, %{"kind" => "card"} = decoded}) do
-    with {:ok, card} <- Repository.read_card(episode, decoded["card_id"]),
-         true <- card["revision"] == decoded["revision"] do
-      Fanout.deliver_card(Fanout, episode, card, decoded)
+  # The notification names a committed row; when reading it or the audience fails, the Episode's subscribers rebuild
+  # from a fresh snapshot instead of losing the frame.
+  defp deliver({episode, decoded}, reader) do
+    with {:ok, record} <- read(reader, episode, decoded),
+         {:ok, active} <- reader.active_participants(episode) do
+      fan_out(episode, decoded, record, active)
+    else
+      {:retryable, _reason} -> Fanout.resync_episode(episode)
+      _stale_or_gone -> :ok
     end
-
-    :ok
   end
 
-  defp deliver({episode, %{"kind" => "private"} = decoded}) do
-    case Repository.read_private_message(episode, decoded["message_id"]) do
-      {:ok, message} -> Fanout.deliver_private(episode, message)
-      _ -> :ok
+  defp read(reader, episode, %{"kind" => "card"} = decoded) do
+    with {:ok, card} <- reader.read_card(episode, decoded["card_id"]) do
+      if card["revision"] == decoded["revision"], do: {:ok, card}, else: :superseded
     end
-
-    :ok
   end
 
-  defp deliver({episode, %{"kind" => "response"} = decoded}) do
-    case Repository.read_response(
-           episode,
-           decoded["card_id"],
-           decoded["revision"],
-           decoded["responder_participant_id"]
-         ) do
-      {:ok, found} ->
-        Fanout.deliver_response(episode, found.response, found.sender_participant_id)
+  defp read(reader, episode, %{"kind" => "private"} = decoded),
+    do: reader.read_private_message(episode, decoded["message_id"])
 
-      _ ->
-        :ok
-    end
+  defp read(reader, episode, %{"kind" => "response"} = decoded),
+    do:
+      reader.read_response(
+        episode,
+        decoded["card_id"],
+        decoded["revision"],
+        decoded["responder_participant_id"]
+      )
 
-    :ok
-  end
+  defp fan_out(episode, %{"kind" => "card"} = decoded, card, active),
+    do: Fanout.deliver_card(Fanout, episode, card, decoded, active)
+
+  defp fan_out(episode, %{"kind" => "private"}, message, active),
+    do: Fanout.deliver_private(Fanout, episode, message, active)
+
+  defp fan_out(episode, %{"kind" => "response"}, found, active),
+    do:
+      Fanout.deliver_response(
+        Fanout,
+        episode,
+        found.response,
+        found.sender_participant_id,
+        active
+      )
 end

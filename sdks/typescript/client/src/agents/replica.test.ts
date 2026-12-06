@@ -7,7 +7,7 @@ afterEach(() => {
 
 it("replaces its state with each snapshot and folds cards by revision", () => {
   const { replica, receive } = agentsReplica();
-  receive({ type: "agents_snapshot", cards: [wireCard({ revision: 2 })], responses: [wireResponse(NORA, { answer: ["option-1"] })], private_messages: [] });
+  receive({ type: "agents_snapshot", cards: [wireCard({ revision: 2 })], responses: [wireResponse(NORA, { answer: ["option-1"] }, 2)], private_messages: [] });
   expect(replica.getSnapshot()).toMatchObject({ status: "ready", cards: [{ cardId: "lunch", revision: 2, senderParticipantId: AGENT }], responses: [{ responderParticipantId: NORA, values: { answer: ["option-1"] } }] });
 
   receive({ type: "agent_card", card: wireCard({ revision: 1, title: "Older" }) });
@@ -43,8 +43,8 @@ it("converts the wire's snake_case blocks to the SDK's camelCase and back", asyn
     actions: [{ id: "submit", label: "Send", style: "primary" }],
   });
   expect(outbound[0]).toMatchObject({ type: "agent_card_send", card: { card_id: "standup", blocks: [{ ends_at: "2026-12-06T10:05:00.000Z" }, { max_length: 200 }, { low_label: "Low" }] } });
-  receive({ type: "agent_card_send_result", request_id: requestId(outbound[0]), outcome: "accepted", card_id: "standup", revision: 1, unsupported_participant_ids: [MALIK] });
-  await expect(sent).resolves.toEqual({ kind: "accepted", cardId: "standup", revision: 1, unsupportedParticipantIds: [MALIK] });
+  receive({ type: "agent_card_send_result", request_id: requestId(outbound[0]), outcome: "accepted", card_id: "standup", revision: 1 });
+  await expect(sent).resolves.toEqual({ kind: "accepted", cardId: "standup", revision: 1 });
 });
 
 it("answers a card and reports Sync's rejection with its code", async () => {
@@ -61,9 +61,9 @@ it("keeps an accepted private message and folds the echo of it", async () => {
   const frame = outbound[0];
   if (frame?.type !== "agent_private_send") throw new Error("expected a private send");
   const message = { message_id: "018f2f65-2a77-7a44-8e9a-5b0b6f8d4c99", client_message_id: frame.client_message_id, from_participant_id: NORA, to_participant_id: AGENT, display_name: "Nora", text: frame.text, created_at: "2026-12-06T10:00:00.000Z" };
-  receive({ type: "agent_private_send_result", request_id: frame.request_id, outcome: "accepted", message, recipient_unsupported: false });
+  receive({ type: "agent_private_send_result", request_id: frame.request_id, outcome: "accepted", message });
   receive({ type: "agent_private_message", message });
-  await expect(sent).resolves.toMatchObject({ kind: "accepted", recipientUnsupported: false, message: { text: "Can you resend the link?" } });
+  await expect(sent).resolves.toMatchObject({ kind: "accepted", message: { text: "Can you resend the link?" } });
   expect(replica.getSnapshot().privateMessages).toHaveLength(1);
 });
 

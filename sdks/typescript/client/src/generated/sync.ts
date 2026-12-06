@@ -636,7 +636,7 @@ export const SyncProtocolMetadata = {
       },
       sendResult: {
         type: "agent_card_send_result",
-        acceptedFields: ["type", "request_id", "outcome", "card_id", "revision", "unsupported_participant_ids"],
+        acceptedFields: ["type", "request_id", "outcome", "card_id", "revision"],
         rejectedFields: ["type", "request_id", "outcome", "card_id", "revision", "error_code"],
         outcomes: ["accepted", "rejected"],
       },
@@ -652,7 +652,7 @@ export const SyncProtocolMetadata = {
       },
       privateSendResult: {
         type: "agent_private_send_result",
-        acceptedFields: ["type", "request_id", "outcome", "message", "recipient_unsupported"],
+        acceptedFields: ["type", "request_id", "outcome", "message"],
         rejectedFields: ["type", "request_id", "outcome", "error_code"],
         outcomes: ["accepted", "rejected"],
       },
@@ -1132,15 +1132,13 @@ function strictAgentsServerFrame(value: Record<string, unknown>): boolean {
     case "agent_card_response":
       return exactObjectWithCorrelation(value, ["type", "response"]);
     case "agent_card_send_result":
-      return value.outcome === "accepted"
-        ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision", "unsupported_participant_ids"])
-        : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision", "error_code"]);
+      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "card_id", "revision", "error_code"]);
     case "agent_card_respond_result":
       return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
     case "agent_private_message":
       return exactObjectWithCorrelation(value, ["type", "message"]);
     case "agent_private_send_result":
-      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "message", "recipient_unsupported"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
+      return value.outcome === "accepted" ? exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "message"]) : value.outcome === "rejected" && exactObjectWithCorrelation(value, ["type", "request_id", "outcome", "error_code"]);
     default:
       return false;
   }
@@ -2140,7 +2138,7 @@ export const AgentPrivateMessageSchema = Schema.Struct({ message_id: UuidSchema,
 export const AgentPrivateSendFrameSchema = Schema.Struct({ type: Schema.Literal("agent_private_send"), request_id: RequestIdSchema, client_message_id: UuidSchema, to_participant_id: UuidSchema, text: Schema.String });
 export const AgentPrivateMessageFrameSchema = Schema.Struct({ type: Schema.Literal("agent_private_message"), message: AgentPrivateMessageSchema, ...ServerCorrelationFields });
 export const AgentPrivateSendResultFrameSchema = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("agent_private_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), message: AgentPrivateMessageSchema, recipient_unsupported: Schema.Boolean, ...ServerCorrelationFields }),
+  Schema.Struct({ type: Schema.Literal("agent_private_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), message: AgentPrivateMessageSchema, ...ServerCorrelationFields }),
   Schema.Struct({ type: Schema.Literal("agent_private_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("rejected"), error_code: AgentErrorCodeSchema, ...ServerCorrelationFields }),
 ]);
 export const AgentCardsSnapshotFrameSchema = Schema.Struct({ type: Schema.Literal("agents_snapshot"), cards: Schema.Array(AgentCardSchema), responses: Schema.Array(AgentCardResponseSchema), private_messages: Schema.Array(AgentPrivateMessageSchema), ...ServerCorrelationFields });
@@ -2148,7 +2146,7 @@ export const AgentCardFrameSchema = Schema.Struct({ type: Schema.Literal("agent_
 export const AgentCardResponseFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_response"), response: AgentCardResponseSchema, ...ServerCorrelationFields });
 export const AgentCardRevokedFrameSchema = Schema.Struct({ type: Schema.Literal("agent_card_revoked"), card_id: AgentIdSchema, ...ServerCorrelationFields });
 export const AgentCardSendResultFrameSchema = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("agent_card_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), card_id: AgentIdSchema, revision: PositiveIntegerSchema, unsupported_participant_ids: Schema.Array(UuidSchema), ...ServerCorrelationFields }),
+  Schema.Struct({ type: Schema.Literal("agent_card_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("accepted"), card_id: AgentIdSchema, revision: PositiveIntegerSchema, ...ServerCorrelationFields }),
   Schema.Struct({ type: Schema.Literal("agent_card_send_result"), request_id: RequestIdSchema, outcome: Schema.Literal("rejected"), card_id: Schema.NullOr(AgentIdSchema), revision: Schema.NullOr(PositiveIntegerSchema), error_code: AgentErrorCodeSchema, ...ServerCorrelationFields }),
 ]);
 export const AgentCardRespondResultFrameSchema = Schema.Union([

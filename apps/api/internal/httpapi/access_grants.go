@@ -125,6 +125,11 @@ func issueAccessGrantEndpoint(
 			if !isActive {
 				return accessGrantResponse{}, apiErrorForbidden
 			}
+			stage = "sync_credential"
+			syncCredential, err := refresh.IssueForParticipant(ctx, key, backendCaller(ctx))
+			if err != nil {
+				return accessGrantResponse{}, err
+			}
 			previous := subject
 			if conditionalReplacement {
 				expected := strings.TrimSpace(*request.Body.ExpectedMediaConnectionID)
@@ -198,11 +203,6 @@ func issueAccessGrantEndpoint(
 				return accessGrantResponse{}, err
 			}
 
-			stage = "sync_credential"
-			syncCredential, err := refresh.IssueForParticipant(ctx, key)
-			if err != nil {
-				return accessGrantResponse{}, err
-			}
 			mediaCredential, telemetryCredential, failedStage, err := issueGrantCredentials(ctx, mediaIssuer, request.MediaClients, subject)
 			if err != nil {
 				stage = failedStage

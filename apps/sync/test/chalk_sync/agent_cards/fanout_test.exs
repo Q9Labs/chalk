@@ -20,7 +20,9 @@ defmodule ChalkSync.AgentCards.FanoutTest do
       end)
 
     for _ <- 1..128, do: send(blocked, :occupied)
-    assert :ok = Fanout.subscribe(Fanout, episode, UUID.generate(), blocked)
+    participant = UUID.generate()
+    assert :ok = Fanout.subscribe(Fanout, episode, participant, blocked)
+    active = MapSet.new([participant])
 
     card = %{
       "card_id" => "card-1",
@@ -29,9 +31,9 @@ defmodule ChalkSync.AgentCards.FanoutTest do
       "audience" => nil
     }
 
-    Fanout.deliver_card(Fanout, episode, card, %{}, :unknown)
-    Fanout.deliver_card(Fanout, episode, %{card | "revision" => 2}, %{}, :unknown)
-    _connected = Fanout.connected_participants(episode)
+    Fanout.deliver_card(Fanout, episode, card, %{}, active)
+    Fanout.deliver_card(Fanout, episode, %{card | "revision" => 2}, %{}, active)
+    :sys.get_state(Fanout)
 
     {:messages, messages} = Process.info(blocked, :messages)
     resyncs = Enum.filter(messages, &match?({:agents_resync, _generation}, &1))

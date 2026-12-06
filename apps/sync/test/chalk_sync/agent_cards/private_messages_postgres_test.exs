@@ -42,11 +42,7 @@ defmodule ChalkSync.AgentCards.PrivateMessagesPostgresTest do
     assert {:json, second_private_frame, first_client} = recv_agent_frame(first_client)
     private_frames = [first_private_frame, second_private_frame]
 
-    assert %{
-             "type" => "agent_private_send_result",
-             "outcome" => "accepted",
-             "recipient_unsupported" => false
-           } = Enum.find(private_frames, &(&1["type"] == "agent_private_send_result"))
+    assert %{"type" => "agent_private_send_result", "outcome" => "accepted"} = Enum.find(private_frames, &(&1["type"] == "agent_private_send_result"))
 
     assert %{"type" => "agent_private_message", "message" => message} =
              Enum.find(private_frames, &(&1["type"] == "agent_private_message"))
@@ -199,12 +195,8 @@ defmodule ChalkSync.AgentCards.PrivateMessagesPostgresTest do
         "text" => "offline"
       })
 
-    assert {:json,
-            %{
-              "type" => "agent_private_send_result",
-              "outcome" => "accepted",
-              "recipient_unsupported" => true
-            }, agent_again} = recv_agent_frame(agent_again)
+    assert {:json, %{"type" => "agent_private_send_result", "outcome" => "accepted"}, agent_again} =
+             recv_agent_frame(agent_again)
 
     for _ <- 1..20 do
       assert {:ok, %{"outcome" => "accepted"}} =

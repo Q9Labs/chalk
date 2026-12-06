@@ -2,6 +2,7 @@ import { type JsonSchema, Schema } from "effect";
 import type { SpaceClient } from "../space-client/types";
 import type { V1SyncClient } from "../sync/v1-client";
 import type { AgentCard, AgentCardBlock, AgentCardInput, AgentCardResponse, AgentCardSendResult, AgentPrivateSendResult, AgentsSnapshot } from "./types";
+import { agentCardAnswers } from "./view";
 
 /**
  * The surface a managed voice agent (Ultravox, Cartesia and the like) drives as tools. The worker that holds the Chalk
@@ -71,7 +72,7 @@ const TOOLS = {
     input: CloseCard,
     run: (host, input) => {
       const card = currentCard(host, input.card_id);
-      const closed = closeCard(card, input.show_results === false ? [] : totals(card, currentAnswers(host, card)));
+      const closed = closeCard(card, input.show_results === false ? [] : totals(card, agentCardAnswers(host.snapshot(), card)));
       return host.sendCard(closed);
     },
   }),
@@ -81,7 +82,7 @@ const TOOLS = {
     run: (host, input) => {
       const card = currentCard(host, input.card_id);
       const names = new Map(host.participants().map((participant) => [participant.participantId, participant.displayName]));
-      const answers = currentAnswers(host, card);
+      const answers = agentCardAnswers(host.snapshot(), card);
       return {
         state: card.state,
         answers: answers.map((response) => ({ participant_id: response.responderParticipantId, name: names.get(response.responderParticipantId) ?? null, answer: answerText(card, response) })),
@@ -145,13 +146,6 @@ function currentCard(host: AgentToolsHost, cardId: string): AgentCard {
   return card;
 }
 
-/** Each person's latest answer to the card, across its revisions: a revision that only adds totals keeps earlier answers. */
-function currentAnswers(host: AgentToolsHost, card: AgentCard): readonly AgentCardResponse[] {
-  const latest = new Map<string, AgentCardResponse>();
-  for (const response of host.snapshot().responses) if (response.cardId === card.cardId) latest.set(response.responderParticipantId, response);
-  return [...latest.values()];
-}
-
 function cardFromTool(input: (typeof ShowCard)["Type"], revision: number): AgentCardInput {
   const blocks: AgentCardBlock[] = [];
   if (input.text) blocks.push({ type: "text", text: input.text });
@@ -159,7 +153,13 @@ function cardFromTool(input: (typeof ShowCard)["Type"], revision: number): Agent
   const ask = input.ask ? askBlock(input.ask) : null;
   if (ask) blocks.push(ask);
   if (blocks.length === 0) blocks.push({ type: "text", text: input.title, tone: "heading" });
-  return { cardId: input.card_id, revision, state: "open", audience: input.participant_ids?.length ? input.participant_ids : null, responders: null, title: input.title, blocks, actions: ask ? [SUBMIT] : [] };
+  return { cardId: input.card_id, revision, state: "open", audience: audienceFromTool(input.participant_ids), responders: null, title: input.title, blocks, actions: ask ? [SUBMIT] : [] };
+}
+
+function audienceFromTool(participantIds: readonly string[] | undefined): readonly string[] | null {
+  if (participantIds === undefined) return null;
+  if (participantIds.length === 0) throw new Error("participant_ids is empty: name at least one participant, or leave it out to show the card to everyone");
+  return participantIds;
 }
 
 function askBlock(ask: NonNullable<(typeof ShowCard)["Type"]["ask"]>): AgentCardBlock {
