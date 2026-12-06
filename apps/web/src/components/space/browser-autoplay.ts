@@ -9,6 +9,7 @@ export async function browserAllowsAutomaticEntry(): Promise<boolean> {
   if (!globalThis.document) return true;
   const audio = globalThis.document.createElement("audio");
   audio.src = probeSource;
+  audio.volume = 0.01;
   let attempt: unknown;
   try {
     attempt = audio.play();
@@ -20,10 +21,14 @@ export async function browserAllowsAutomaticEntry(): Promise<boolean> {
     () => true,
     (cause: unknown) => !autoplayRefusal(cause),
   );
-  const timeout = new Promise<boolean>((resolve) => globalThis.setTimeout(() => resolve(false), probeTimeoutMs));
+  let timeoutId: ReturnType<typeof globalThis.setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timeoutId = globalThis.setTimeout(() => resolve(false), probeTimeoutMs);
+  });
   try {
     return await Promise.race([playback, timeout]);
   } finally {
+    if (timeoutId !== undefined) globalThis.clearTimeout(timeoutId);
     audio.pause();
     audio.removeAttribute("src");
   }
