@@ -29,3 +29,9 @@ function autoplayPolicy(): string | undefined {
     return undefined;
   }
 }
+
+/** Whether a returning entrance may resume or arrive without the lobby gesture. */
+export function automaticEntryDecision(reloadMarker: boolean, automaticName: string, rememberedDevices: boolean): { readonly resume: boolean; readonly arrive: boolean } {
+  const automaticEntry = Boolean(reloadMarker || (automaticName && rememberedDevices)) && browserAllowsAutomaticEntry();
+  return { resume: automaticEntry && reloadMarker, arrive: automaticEntry && !reloadMarker };
+}

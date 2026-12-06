@@ -1,7 +1,7 @@
 import { PrivacyNotice } from "../privacy/PrivacyNotice";
-import { browserAllowsAutomaticEntry } from "./browser-autoplay";
+import { automaticEntryDecision } from "./browser-autoplay";
 import { useTheme } from "../../lib/theme-context";
-import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, consumeReloadRejoin, readReloadRejoin, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
+import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readReloadRejoin, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
 import { CallLimbo, listedRememberedDevices, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
@@ -12,9 +12,9 @@ import { PreJoin } from "./pre-join/PreJoin";
 import { useEntrance } from "./useEntrance";
 import { useLobbyParticipants } from "./useLobbyParticipants";
 import { reportCredentialExpiredReason, useProblemReports, useReportCredentialExpired, type ReportProblem } from "../../lib/problem-reports";
-import { arriveAtSpace, arrivalEvent, leaveArrival, resumedAdmissionOutcome } from "./arrival";
+import { arriveAtSpace, arrivalEvent, leaveArrival, resumeReloadAdmission } from "./arrival";
 import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
-import { entryFailure, neutralSpaceError, resumeFailure } from "./entry-failure";
+import { entryFailure, neutralSpaceError } from "./entry-failure";
 import { FailedEntry } from "./FailedEntry";
 import { HomeCountdown } from "./HomeCountdown";
 type WebJoinSettings = Required<Pick<JoinOptions, "displayName" | "microphone" | "camera">> & Pick<JoinOptions, "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
@@ -86,9 +86,9 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   });
   // A visitor who already chose devices in this browser skips the device step and joins with that choice.
   const [rememberedDevices] = useState(() => readRememberedDevices());
-  const [automaticEntry] = useState(() => Boolean(reloadMarker || (automaticName && rememberedDevices)) && browserAllowsAutomaticEntry());
-  const resumeAutomatically = automaticEntry && Boolean(reloadMarker);
-  const rememberedAutoArrival = automaticEntry && !reloadMarker;
+  const [autoplayEntry] = useState(() => automaticEntryDecision(Boolean(reloadMarker), automaticName, Boolean(rememberedDevices)));
+  const resumeAutomatically = autoplayEntry.resume;
+  const rememberedAutoArrival = autoplayEntry.arrive;
   const { entrance, send, latest } = useEntrance(() => initialEntrance({ resuming: resumeAutomatically, stepOpen: !resumeAutomatically && !rememberedAutoArrival }));
   const [displayName, setDisplayName] = useState(reloadMarker?.displayName ?? automaticName);
   const [entranceSettings, setEntranceSettings] = useState<WebJoinSettings | null>(reloadMarker ? { displayName: reloadMarker.displayName, microphone: reloadMarker.microphone, camera: reloadMarker.camera } : null);
@@ -142,19 +142,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   useEffect(() => {
     if (warmAfterCall) warmCall();
   }, [warmAfterCall]);
-  const resumeReload = useCallback(
-    (attempt: number) => {
-      if (resumeAttempted.current || !reloadMarker) return false;
-      if (!consumeReloadRejoin(globalThis.sessionStorage, reloadMarker.space)) return false;
-      resumeAttempted.current = true;
-      resumedAdmissionOutcome(client, reloadMarker, slug).then(
-        (outcome) => settle(attempt, outcome),
-        (cause: unknown) => settle(attempt, { type: "failed", failure: resumeFailure(cause) }),
-      );
-      return true;
-    },
-    [client, reloadMarker, settle, slug],
-  );
+  const resumeReload = useCallback((attempt: number) => resumeReloadAdmission({ storage: globalThis.sessionStorage, client, marker: reloadMarker, expectedSlug: slug, attempted: resumeAttempted, attempt, settle }), [client, reloadMarker, settle, slug]);
   useEffect(() => {
     if (resumeAutomatically) resumeReload(latest.current.attempt);
   }, [latest, resumeAutomatically, resumeReload]);
