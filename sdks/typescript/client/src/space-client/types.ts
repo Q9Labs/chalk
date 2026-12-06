@@ -16,8 +16,7 @@ import type { RecordingControllerEffects } from "./recording-controller";
 import type { WhiteboardControllerEffects } from "./whiteboard-controller";
 import type { PresentingControllerEffects } from "./presenting-controller";
 import type { PresentingSlice } from "../presenting/types";
-import type { AgentsControllerEffects } from "./agents-controller";
-export type AgentsSlice = import("../agents/types").AgentsSnapshot;
+import type { AgentsController, AgentsSlice } from "./agents-controller";
 import type { PromiseController } from "./promise-facade";
 import type { AccessContext, AccessReason } from "../access/context";
 import type { AppTelemetry } from "../telemetry/app";
@@ -246,7 +245,6 @@ export type ReactionsController = PromiseController<Omit<ReactionsControllerEffe
 export type RecordingController = PromiseController<Omit<RecordingControllerEffects, "dispose">>;
 export type WhiteboardController = PromiseController<Omit<WhiteboardControllerEffects, "dispose">>;
 export type PresentingController = PromiseController<Omit<PresentingControllerEffects, "dispose">>;
-export type AgentsController = PromiseController<Omit<AgentsControllerEffects, "dispose">>;
 export type ClientEventMap = {
   readonly participantJoined: {
     readonly participant: Participant;
