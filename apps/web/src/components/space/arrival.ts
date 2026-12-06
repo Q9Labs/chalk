@@ -1,7 +1,7 @@
-import { canonicalSpaceInviteLink, DEFAULT_INVITE_ORIGIN, entranceStep, verifiedSpaceInviteLink, type ChalkPublicClient, type PublicSpaceArrival, type ReloadRejoinMarker } from "@q9labsai/chalk-client";
+import { canonicalSpaceInviteLink, consumeReloadRejoin, DEFAULT_INVITE_ORIGIN, entranceStep, verifiedSpaceInviteLink, type ChalkPublicClient, type PublicSpaceArrival, type ReloadRejoinMarker } from "@q9labsai/chalk-client";
 import { admitPublicSpace, resumePublicSpace } from "../../lib/chalk-access";
 import type { ArrivalOutcome, WaitingArrival } from "./entrance-machine";
-import { declinedFailure, neutralSpaceError } from "./entry-failure";
+import { declinedFailure, neutralSpaceError, resumeFailure } from "./entry-failure";
 
 /** What asking to enter a Space returned: the server's answer and the link that now names the Space. */
 export type ArrivedSpace = {
@@ -33,7 +33,7 @@ export async function arriveAtSpace(client: ChalkPublicClient, options: { readon
 }
 
 /** Resumes the admission a reload marker belongs to. */
-export async function resumedAdmissionOutcome(client: ChalkPublicClient, marker: ReloadRejoinMarker, expectedSlug: string | undefined): Promise<ArrivalOutcome> {
+async function resumedAdmissionOutcome(client: ChalkPublicClient, marker: ReloadRejoinMarker, expectedSlug: string | undefined): Promise<ArrivalOutcome> {
   const admission = await resumePublicSpace(client, marker, expectedSlug);
   return { type: "admitted", joined: { ...admission, spaceName: admission.arrival.space?.name } };
 }
@@ -59,4 +59,24 @@ export async function arrivalEvent(client: ChalkPublicClient, arrival: PublicSpa
       return { type: "admitted", joined: { ...admitPublicSpace(client, await again(arrival.arrival_handle)), ...link } };
     }
   }
+}
+
+/** Starts the admission resume a reload marker allows at most once. */
+export function resumeReloadAdmission(options: {
+  readonly storage: Pick<Storage, "getItem" | "removeItem">;
+  readonly client: ChalkPublicClient;
+  readonly marker: ReloadRejoinMarker | null;
+  readonly expectedSlug: string | undefined;
+  readonly attempted: { current: boolean };
+  readonly attempt: number;
+  readonly settle: (attempt: number, outcome: ArrivalOutcome) => void;
+}): boolean {
+  if (options.attempted.current || !options.marker) return false;
+  if (!consumeReloadRejoin(options.storage, options.marker.space)) return false;
+  options.attempted.current = true;
+  resumedAdmissionOutcome(options.client, options.marker, options.expectedSlug).then(
+    (outcome) => options.settle(options.attempt, outcome),
+    (cause: unknown) => options.settle(options.attempt, { type: "failed", failure: resumeFailure(cause) }),
+  );
+  return true;
 }

@@ -28,7 +28,7 @@ export function unlockAudioOutput(): void {
     element.style.width = "0";
     element.style.height = "0";
     element.setAttribute("aria-hidden", "true");
-    document.body.append(element);
+    document.body.appendChild(element);
     active = { context, element };
   }
   try {
