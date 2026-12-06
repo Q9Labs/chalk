@@ -34,16 +34,15 @@ export function FocusOwnStatus({ focus }: { readonly focus: TileFocus }) {
 const STORAGE_KEY = "chalk.focus.notice.v1";
 
 /** The one-time plain-language disclosure shown the first time Focus reporting reaches a person. */
-export function FocusNotice({ focus, space }: { readonly focus?: TileFocus; readonly space: string }) {
+export function FocusNotice({ focus }: { readonly focus?: TileFocus }) {
   const [open, setOpen] = useState(false);
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Persist the one-time disclosure only after the state first appears.
   useEffect(() => {
     if (!focus || typeof localStorage === "undefined") return;
-    const flag = `${STORAGE_KEY}:${space}`;
-    if (localStorage.getItem(flag) === "seen") return;
+    if (localStorage.getItem(STORAGE_KEY) === "seen") return;
     setOpen(true);
-    localStorage.setItem(flag, "seen");
-  }, [focus, space]);
+    localStorage.setItem(STORAGE_KEY, "seen");
+  }, [focus]);
   if (!focus || !open) return null;
   return (
     <div className="absolute inset-0 z-50 grid place-items-center bg-[var(--chalk-scrim)] p-4" role="presentation">
