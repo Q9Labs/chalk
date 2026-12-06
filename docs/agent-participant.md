@@ -61,6 +61,51 @@ model inference, synthesis, and voice-activity handling; Chalk does not build a
 cascaded speech pipeline. A future agent package can build on the platform
 without reaching into SDK internals.
 
+## Cards and private messages
+
+The Agent is a managed voice agent (Ultravox, Cartesia or similar), not a
+speech pipeline Chalk runs. Besides speaking, it can put structured cards in
+the call and message one person privately. Sync's `agents` extension carries
+both; the TypeScript SDK exposes them as `client.agents` and the `agents`
+snapshot slice, and the web and React Native call UIs render them.
+
+- **Cards.** A card is a title, blocks (text, a list, code, a countdown) and at
+  most one set of inputs (choices, a short text field or a rating) with up to
+  three actions. A null audience shows it to everyone; a list of participant
+  ids shows it only to them. Each change is a new revision, so a late joiner
+  gets the open cards in the snapshot Sync sends after its welcome.
+- **Answers.** A response goes only to the card's sender and the person who
+  answered. Nobody else sees an individual answer; to show totals the Agent
+  sends a new revision, which is what `close_card` does for a poll.
+- **Private messages.** A message between one person and one Agent reaches only
+  those two participants. It is not shared chat, so the host, chat exports, the
+  chat API and webhooks never see it, and it is deleted with the Episode's
+  history.
+
+The model drives this through narrow tools, never a Chalk credential. The SDK
+ships them: `agentTools`, with `spaceClientAgentTools(client)` for a worker that
+joined with `@q9labsai/chalk-client/node`, or `syncClientAgentTools(sync)` for a
+worker that holds only a Sync connection (cards need no media). Each tool has a
+name, a description and a JSON Schema for its arguments, and `call(name, args)`
+validates model output before it reaches Sync:
+
+| Tool                   | What it does                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| `list_participants`    | Names and participant ids, to address a card or message.                       |
+| `show_card`            | Shows or replaces a card: text, a list, and a choice, text or rating question. |
+| `card_answers`         | Each person's answer and, for a choice question, the totals.                   |
+| `close_card`           | Closes a card and, by default, adds the totals for everyone.                   |
+| `send_private_message` | A message only one person sees.                                                |
+| `private_messages`     | The private conversation so far, including replies.                            |
+
+The worker serves them over HTTP (`POST /tools/<name>` with the JSON arguments)
+and registers each definition with the managed agent: an Ultravox temporary tool
+with an `http` implementation and body parameters, or a Cartesia agent tool that
+calls the same URL. `tests/agent-cards.e2e.ts` runs this whole path against a
+real local stack: an Agent admitted with `identityKind: "agent"`, a Sync-only
+connection from `participants.issueSyncToken`, and the tools called over HTTP
+while three browsers watch.
+
 ## Risks and the limits that answer them
 
 1. **Credentials in the model's context.** The worker, not the model, calls the
