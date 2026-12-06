@@ -2,7 +2,8 @@
 // The views of a check run on demand and of a lookup that matched more than one thing.
 import { isoMinute, localAnchor, localWhen, ref } from "./format.mjs";
 import { page } from "./page.mjs";
-import { EMPTY, aggregate, coverageOf, finish, itemGaps, itemRef, pad, quoteArg, short } from "./views.mjs";
+import { findingRecords } from "./item-views.mjs";
+import { EMPTY, aggregate, coverageOf, finish, itemClock, itemGaps, itemRef, pad, quoteArg, short } from "./views.mjs";
 
 /** @typedef {import("./views.mjs").Candidate} Candidate */
 /** @typedef {import("./views.mjs").Head} Head */
@@ -14,15 +15,17 @@ import { EMPTY, aggregate, coverageOf, finish, itemGaps, itemRef, pad, quoteArg,
 /** @typedef {import("./views.mjs").ViewContext} ViewContext */
 
 /**
- * What one `check` run did: each item it checked, rechecked or found current.
- * @param {{ scope: Record<string, unknown>, tz: string, results: readonly { item: Item, action: string, was: Outcome | null, verdict: Verdict }[], ctx: ViewContext, again: readonly string[] }} input
+ * What one `check` run did: each item it checked, rechecked or found current, and with `findings` each item's findings in full.
+ * @param {{ scope: Record<string, unknown>, tz: string, results: readonly { item: Item, action: string, was: Outcome | null, verdict: Verdict }[], ctx: ViewContext, again: readonly string[], findings?: boolean }} input
  * @returns {View}
  */
-export function checkView({ scope, tz, results, ctx, again }) {
+export function checkView({ scope, tz, results, ctx, again, findings = false }) {
   const entries = results.map(({ item, verdict }) => ({ item, status: /** @type {Status} */ ({ state: "current", stored: { item, declaration: "", fingerprint: "", verdict } }) }));
-  const records = results
-    .map(({ item, action, was, verdict }) => ({
-      key: `${pad(item.declaration.window.from_ms)}|${short(item.id)}`,
+  const itemKey = (/** @type {Item} */ item) => `${pad(item.declaration.window.from_ms)}|${short(item.id)}`;
+  const detail = findings ? results.flatMap(({ item, verdict }) => findingRecords(verdict, item.declaration, itemClock(item.declaration)).map((record) => ({ ...record, key: `${itemKey(item)}|${record.key}` }))) : [];
+  const records = [
+    ...results.map(({ item, action, was, verdict }) => ({
+      key: itemKey(item),
       t: "item",
       state: action,
       item: itemRef(item),
@@ -31,8 +34,9 @@ export function checkView({ scope, tz, results, ctx, again }) {
       coverage: coverageOf(verdict, { state: "current", stored: { item, declaration: "", fingerprint: "", verdict } }),
       codes: [...new Set(verdict.findings.map((finding) => finding.code))],
       was: action === "rechecked" ? was : null,
-    }))
-    .sort((a, b) => (a.key < b.key ? -1 : 1));
+    })),
+    ...detail,
+  ].sort((a, b) => (a.key < b.key ? -1 : 1));
   const paged = page(records, `check:${JSON.stringify(scope)}`, ctx.paging, ctx.measure);
   const gaps = itemGaps(entries, (ms) => localWhen(ms, tz, true));
   if (entries.length === 0) gaps.push(EMPTY);

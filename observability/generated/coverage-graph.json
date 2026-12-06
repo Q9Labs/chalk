@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "ef14a3a9eb3d",
+  "schema_ver": "99c298502f52",
   "symptoms": [
     {
       "code": "access.connection_lost",
@@ -297,7 +297,7 @@
       "events": [
         {
           "name": "recording.db.job",
-          "fields": ["job_id", "recording_id", "episode_id", "job_kind", "job_state", "error_code", "attempt_count", "claimed", "reservation_state", "stop_after_ms", "renewal_count"],
+          "fields": ["job_id", "recording_id", "episode_id", "job_kind", "job_state", "error_code", "attempt_count", "claimed", "stop_after_ms", "renewal_count"],
           "emit_sites": [
             {
               "path": "apps/api/internal/adapters/postgres/recording_evidence.go",
@@ -429,7 +429,7 @@
       "events": [
         {
           "name": "recording.db.job",
-          "fields": ["job_id", "recording_id", "episode_id", "job_kind", "job_state", "error_code", "attempt_count", "claimed", "reservation_state", "stop_after_ms", "renewal_count"],
+          "fields": ["job_id", "recording_id", "episode_id", "job_kind", "job_state", "error_code", "attempt_count", "claimed", "stop_after_ms", "renewal_count"],
           "emit_sites": [
             {
               "path": "apps/api/internal/adapters/postgres/recording_evidence.go",

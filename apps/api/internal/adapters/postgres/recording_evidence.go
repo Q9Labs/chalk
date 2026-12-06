@@ -18,17 +18,27 @@ var ErrRecordingNotFound = errors.New("recording not found")
 // recording.json and transcription.json declare them). Error codes are workers' and providers' words, so the
 // query keeps a code only when it is a short lowercase token and says "unrecognized" otherwise.
 type RecordingEvidence struct {
-	Tenant struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-	} `json:"tenant"`
-	Items []RecordingEvidenceItem `json:"items"`
+	Tenant string                  `json:"tenant"`
+	Items  []RecordingEvidenceItem `json:"items"`
 }
 
-// RecordingEvidenceItem is one job: its declaration and its rows, in the registry's row shape.
+// RecordingEvidenceItem is one job: its declaration, and its rows as registry rows, which diagnose parses.
 type RecordingEvidenceItem struct {
-	Declaration map[string]any   `json:"declaration"`
-	Rows        []map[string]any `json:"rows"`
+	Declaration RecordingJobDeclaration `json:"declaration"`
+	Rows        json.RawMessage         `json:"rows"`
+}
+
+// RecordingJobDeclaration declares one recording job as a diagnose item. ToMs is null while the job runs.
+type RecordingJobDeclaration struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id"`
+	Tenant  string `json:"tenant"`
+	Episode string `json:"episode"`
+	JobKind string `json:"job_kind"`
+	Window  struct {
+		FromMs int64  `json:"from_ms"`
+		ToMs   *int64 `json:"to_ms"`
+	} `json:"window"`
 }
 
 // ReadRecordingEvidence reads one Recording's jobs and what each left behind. It only reads.
@@ -51,11 +61,9 @@ func ReadRecordingEvidence(ctx context.Context, db interface {
 
 const recordingEvidenceSQL = `
 with recording as (
-    select r.id, r.tenant_id, t.name as tenant_name
-    from recordings r join tenants t on t.id = r.tenant_id
-    where r.tenant_id = $1 and r.id = $2
+    select r.id, r.tenant_id from recordings r where r.tenant_id = $1 and r.id = $2
 ), jobs as (
-    select j.*, p.stop_requested_at, res.state as reservation_state,
+    select j.*, p.stop_requested_at,
         exists (select 1 from recording_job_attempt_authorities a where a.job_id = j.id) as claimed,
         tr.id as transcript_id, tr.status as transcript_status, tr.failure_code as transcript_failure_code,
         case when tr.status in ('complete', 'terminal_failure') then coalesce(tr.completed_at, tr.updated_at) end as transcript_ended_at,
@@ -63,19 +71,14 @@ with recording as (
     from recording_jobs j
     join recording on recording.id = j.recording_id and recording.tenant_id = j.tenant_id
     left join recording_pipelines p on p.recording_id = j.recording_id
-    left join recording_reservations res on res.recording_id = j.recording_id
-    left join lateral (
-        select * from transcriptions tr
-        where j.kind = 'transcription' and tr.recording_id = j.recording_id and tr.tenant_id = j.tenant_id and tr.deleted_at is null
-        order by tr.created_at desc limit 1
-    ) tr on true
+    left join transcriptions tr on j.kind = 'transcription' and tr.recording_id = j.recording_id and tr.tenant_id = j.tenant_id and tr.deleted_at is null
 ), evidence_rows as (
     select j.id as job_id, 0 as at, json_strip_nulls(json_build_object(
         'kind', 'fact', 'name', 'recording.db.job', 'event_id', md5('recording.db.job:' || j.id)::uuid, 'clock_state', 'server',
         'est_server_ms', (extract(epoch from coalesce(j.terminal_at, j.updated_at)) * 1000)::bigint,
         'tenant_id', j.tenant_id, 'episode_id', j.episode_id, 'recording_id', j.recording_id, 'job_id', j.id,
         'job_kind', j.kind, 'job_state', j.state, 'error_code', (case when j.error_code ~ '^[a-z][a-z0-9_.]{0,95}$' then j.error_code when j.error_code is not null then 'unrecognized' end),
-        'attempt_count', j.attempt_count, 'claimed', j.claimed, 'reservation_state', case when j.kind = 'capture' then j.reservation_state end,
+        'attempt_count', j.attempt_count, 'claimed', j.claimed,
         'renewal_count', case when j.kind = 'transcription' then j.renewal_count end,
         'stop_after_ms', case when j.kind = 'capture' then (extract(epoch from j.stop_requested_at) * 1000)::bigint - (extract(epoch from j.created_at) * 1000)::bigint end
     )) as body from jobs j
@@ -103,7 +106,7 @@ with recording as (
     where a.artifact_kind in ('transcription_chunk', 'transcription_finalize') and a.error_code is not null
 )
 select json_build_object(
-    'tenant', json_build_object('id', recording.tenant_id, 'name', recording.tenant_name),
+    'tenant', recording.tenant_id,
     'items', coalesce((select json_agg(json_build_object(
         'declaration', json_build_object('kind', 'job', 'id', j.id, 'tenant', j.tenant_id, 'episode', j.episode_id, 'job_kind', j.kind,
             'window', json_build_object('from_ms', (extract(epoch from j.created_at) * 1000)::bigint, 'to_ms', (extract(epoch from case

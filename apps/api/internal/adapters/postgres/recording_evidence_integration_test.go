@@ -23,8 +23,9 @@ import (
 
 // The fault scenarios behind recording.not_ready and transcript.not_ready. Each case drives the production pipeline to one end, reads
 // the Recording back through ReadRecordingEvidence (what `diagnose --live --recording` runs), adds the rows the obs kernel logged for
-// the job, and compares the result with its fixture under observability/fixtures. scripts/diagnose-call/proof/recording-cases.test.mjs
-// judges every fixture with the rules. CHALK_CHAIN_WRITE=1 rewrites the fixtures; ids and times are pinned so they stay stable.
+// the job, and compares the result with its fixture under observability/fixtures and the fixture's rows with its chain hand-off file.
+// scripts/diagnose-call/proof/recording-cases.test.mjs judges every fixture with the rules. CHALK_CHAIN_WRITE=1 rewrites both; ids
+// and times are pinned so they stay stable.
 
 type evidenceRun struct {
 	tx                     pgx.Tx
@@ -52,7 +53,15 @@ var evidenceCases = []struct {
 	{"transcript.not_ready", "payment-required.json", func(t *testing.T) evidenceRun {
 		return failedTranscript(t, "provider_payment_required", "The dispatcher's last attempt on a chunk got HTTP 402, so the API dead-lettered it and failed the Transcript.")
 	}},
-	{"transcript.not_ready", "source-expired.json", sourceExpired},
+	{"transcript.not_ready", "provider-rejected.json", func(t *testing.T) evidenceRun {
+		return failedTranscript(t, "provider_rejected", "The dispatcher's last attempt on a chunk got an HTTP 4xx stored as provider_rejected, so the API dead-lettered it and failed the Transcript.")
+	}},
+	{"transcript.not_ready", "source-expired.json", func(t *testing.T) evidenceRun {
+		return sourceExpired(t, `'pending', 0, 0, null, null, null`, "The transcription source's window closed before any worker claimed the job, and nobody re-armed it.")
+	}},
+	{"transcript.not_ready", "source-expired-leased.json", func(t *testing.T) evidenceRun {
+		return sourceExpired(t, `'leased', 1, 1, 'evidence-lease', 'evidence-worker', now() + interval '1 hour'`, "The transcription source's window closed while a worker held the job's first attempt, and nobody re-armed it.")
+	}},
 	{"transcript.not_ready", "healthy.json", completedTranscript},
 }
 
@@ -61,7 +70,12 @@ func TestRecordingEvidenceFaults(t *testing.T) {
 		t.Run(c.symptom+"/"+c.file, func(t *testing.T) {
 			logged := captureKernelRows(t)
 			run := c.run(t)
-			compareFixture(t, filepath.Join("..", "..", "..", "..", "..", "observability", "fixtures", c.symptom, c.file), pinFixture(t, readEvidenceFixture(t, run, logged)))
+			fixture := pinFixture(t, readEvidenceFixture(t, run, logged))
+			dir := filepath.Join("observability", "fixtures", c.symptom)
+			fixture.Chain = []string{filepath.ToSlash(filepath.Join(dir, "chain", c.file))}
+			root := filepath.Join("..", "..", "..", "..", "..")
+			writeOrCompare(t, filepath.Join(root, dir, "chain", c.file), fixture.Rows)
+			writeOrCompare(t, filepath.Join(root, dir, c.file), fixture)
 		})
 	}
 }
@@ -77,7 +91,7 @@ func TestRecordingEvidenceKeepsOnlyCodes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rows := evidenceItem(t, tx, f.recordingID, f.jobID).Rows
+	rows := evidenceRows(t, evidenceItem(t, tx, f.recordingID, f.jobID))
 	for _, row := range rows {
 		if code, ok := row["error_code"]; ok && code != "unrecognized" {
 			t.Fatalf("%s carries error_code %q", row["name"], code)
@@ -207,7 +221,8 @@ func completedTranscript(t *testing.T) evidenceRun {
 	return run
 }
 
-func sourceExpired(t *testing.T) evidenceRun {
+// sourceExpired lets a transcription job's source window close with the job in the given state, then runs lease recovery.
+func sourceExpired(t *testing.T, state, description string) evidenceRun {
 	tx, f := newAllocationCleanupFixtureWithMode(t, false, "capture", "automatic", true)
 	rollBackOnCleanup(t, tx)
 	execCleanupFixture(t, tx, `update recording_jobs set state = 'succeeded', lease_token = null, lease_owner = null, lease_expires_at = null, terminal_at = now() where id = $1`, f.jobID.Bytes())
@@ -217,13 +232,13 @@ func sourceExpired(t *testing.T) evidenceRun {
 		t.Fatal(err)
 	}
 	execCleanupFixture(t, tx, `insert into recording_jobs (id, tenant_id, episode_id, recording_id, kind, idempotency_key, payload_schema_version,
-		state, available_at, attempt_count, attempt_limit, fencing_generation, created_at)
-		select $1, tenant_id, episode_id, recording_id, 'transcription', $2, 1, 'pending', now() - interval '2 hours', 0, 3, 0, now() - interval '2 hours'
+		state, attempt_count, fencing_generation, lease_token, lease_owner, lease_expires_at, available_at, attempt_limit, created_at)
+		select $1, tenant_id, episode_id, recording_id, 'transcription', $2, 1, `+state+`, now() - interval '2 hours', 3, now() - interval '2 hours'
 		from recording_jobs where id = $3`, job.Bytes(), "evidence-transcription-"+job.String(), f.jobID.Bytes())
 	if _, err := transactionalPipelineRepository(tx).RecoverExpired(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	return evidenceRun{tx: tx, recording: f.recordingID, job: job, description: "The transcription source's window closed before any worker ran the job, and nobody re-armed it."}
+	return evidenceRun{tx: tx, recording: f.recordingID, job: job, description: description}
 }
 
 // rollBackOnCleanup ends the fixture's transaction before its pool closes, even when a later seed step fails the test.
@@ -261,7 +276,7 @@ func evidenceItem(t *testing.T, tx pgx.Tx, recording, job utilities.ID) postgres
 		t.Fatal(err)
 	}
 	for _, item := range evidence.Items {
-		if item.Declaration["id"] == job.String() {
+		if item.Declaration.ID == job.String() {
 			return item
 		}
 	}
@@ -272,25 +287,24 @@ func evidenceItem(t *testing.T, tx pgx.Tx, recording, job utilities.ID) postgres
 // evidenceFixture is a fixture file of observability/fixtures: the job's declaration and rows as diagnose reads them live, its
 // Postgres rows and then the kernel rows naming it.
 type evidenceFixture struct {
-	Description string `json:"description"`
-	AsofMs      int64  `json:"asof_ms"`
-	Declaration struct {
-		Kind    string `json:"kind"`
-		ID      string `json:"id"`
-		Tenant  string `json:"tenant"`
-		Episode string `json:"episode"`
-		JobKind string `json:"job_kind"`
-		Window  struct {
-			FromMs int64  `json:"from_ms"`
-			ToMs   *int64 `json:"to_ms"`
-		} `json:"window"`
-	} `json:"declaration"`
-	Rows []map[string]any `json:"rows"`
+	Description string                           `json:"description"`
+	AsofMs      int64                            `json:"asof_ms"`
+	Chain       []string                         `json:"chain"`
+	Declaration postgres.RecordingJobDeclaration `json:"declaration"`
+	Rows        []map[string]any                 `json:"rows"`
+}
+
+func evidenceRows(t *testing.T, item postgres.RecordingEvidenceItem) []map[string]any {
+	var rows []map[string]any
+	if err := json.Unmarshal(item.Rows, &rows); err != nil {
+		t.Fatal(err)
+	}
+	return rows
 }
 
 func readEvidenceFixture(t *testing.T, run evidenceRun, logged *bytes.Buffer) map[string]any {
 	item := evidenceItem(t, run.tx, run.recording, run.job)
-	rows := item.Rows
+	rows := evidenceRows(t, item)
 	decoder := json.NewDecoder(logged)
 	for decoder.More() {
 		var row map[string]any
@@ -351,9 +365,9 @@ func leftPad(n int) string {
 	return string(digits)
 }
 
-// compareFixture compares parsed JSON, so the file's formatting (pnpm exec oxfmt) never matters.
-func compareFixture(t *testing.T, path string, fixture evidenceFixture) {
-	encoded, err := json.MarshalIndent(fixture, "", "  ")
+// writeOrCompare compares parsed JSON, so the file's formatting (pnpm exec oxfmt) never matters.
+func writeOrCompare(t *testing.T, path string, value any) {
+	encoded, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}

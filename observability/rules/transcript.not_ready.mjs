@@ -22,7 +22,7 @@ const PROVIDER_ANSWERS = new Map([
   ["provider_rate_limited", "the provider rate-limited the request (HTTP 429)"],
   ["provider_payment_required", "the provider refused for credit or its in-flight budget (HTTP 402)"],
   ["provider_schema_invalid", "the provider's reply failed the dispatcher's schema check"],
-  ["provider_rejected", "the provider rejected the request (an HTTP 4xx other than 402 and 429)"],
+  ["provider_rejected", "the provider rejected the request with an HTTP 4xx; a 402 credit refusal was stored under this code until 6 Dec 2026, and the API's transcription.dispatcher_assignment_failed log line for the chunk job carries the status"],
   ["provider_unavailable", "the provider answered HTTP 5xx"],
   ["provider_timeout", "the provider did not answer in time"],
 ]);
@@ -73,7 +73,11 @@ export function decide({ readings }) {
     hop: answer === null ? "transcribe" : "provider",
     module: answer === null ? "dispatcher.transcribe" : "dispatcher.provider",
     observed: `the Transcript failed with ${code}${answer === null ? "" : `: ${answer}`}${ended === undefined ? "" : `, on a ${ended.value.artifact_kind} job's attempt ${ended.value.attempt_count}`}`,
-    facts: [fact(job, "the transcription job prepared the source"), fact(transcript, `the Transcript ended terminal_failure with ${code}`), ...reported.map((o) => fact(o, `a ${o.value.artifact_kind} job ended ${o.value.chunk_state} with ${o.claim} on attempt ${o.value.attempt_count}`))],
+    facts: [
+      fact(job, "the transcription job prepared the source"),
+      fact(transcript, `the Transcript ended terminal_failure with ${code}${answer === null ? "" : `: ${answer}`}`),
+      ...reported.map((o) => fact(o, `a ${o.value.artifact_kind} job ended ${o.value.chunk_state} with ${o.claim} on attempt ${o.value.attempt_count}`)),
+    ],
     attribution: "a Transcript job that completed after the failure",
   });
 }
@@ -84,11 +88,13 @@ function failedJob(job) {
   const facts = [fact(job, `the transcription job ended terminal_failure with ${code} after ${job.value.attempt_count} attempt(s)`)];
   if (code === "recording_source_expired") {
     const renewals = Number(job.value.renewal_count ?? 0);
+    const when = job.value.attempt_count === 0 ? "before any worker claimed the job" : `during or after attempt ${job.value.attempt_count}`;
+    const observed = renewals === 0 ? `the transcription source expired ${when}, and nobody re-armed it` : `the transcription source expired ${when}, after ${renewals} re-arm(s)`;
     return finding(job, {
       hop: "transcription_source",
       module: "api.transcription_source",
-      observed: renewals === 0 ? "the transcription source expired before the job ran, and nobody re-armed it" : `the transcription source expired again after ${renewals} re-arm(s)`,
-      facts,
+      observed,
+      facts: [...facts, fact(job, observed)],
       attribution: "a renewal of the job's source after this failure (recording_transcription_source_renewals)",
     });
   }

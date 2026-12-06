@@ -108,6 +108,16 @@ export async function runCheck(session, query, tenantScope) {
 }
 
 /**
+ * Checks every job of a live Recording's world and shows each finding with its hop and facts, as `job` does.
+ * @param {Session} session
+ * @param {string} recording
+ */
+export async function runRecordingCheck(session, recording) {
+  const results = await check({ tenant: null, from_ms: -Infinity, to_ms: Infinity }, session.ports, { catalogue: session.ctx.catalogue, rules: session.ctx.rules, asof_ms: session.ctx.asof_ms });
+  return checkView({ scope: { recording }, tz: "UTC", results, ctx: session.ctx, again: ["check"], findings: true });
+}
+
+/**
  * What `check` covers: one item named by any handle, a tenant's day, or a range. An item lookup that is not exactly one item returns candidates.
  * @param {Session} session
  * @param {Query} query

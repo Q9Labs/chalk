@@ -194,7 +194,7 @@ export function liveWorld({ db, ledger: report, rows, asof_ms }) {
 
 /**
  * What `recording-evidence` prints for one Recording: one item per job, with its declaration and its Postgres rows.
- * @typedef {{ tenant: { id: string, name: string }, items: readonly { declaration: JobDeclaration, rows: readonly Row[] }[] }} RecordingEvidence
+ * @typedef {{ tenant: string, items: readonly { declaration: JobDeclaration, rows: readonly Row[] }[] }} RecordingEvidence
  */
 
 /** The facts Postgres witnesses, so a Postgres watermark emits each of them. */
@@ -223,7 +223,7 @@ export function recordingWorld({ evidence, rows, asof_ms }) {
   return {
     world: {
       asof_ms,
-      tenants: [{ id: evidence.tenant.id, name: evidence.tenant.name, tz: "UTC" }],
+      tenants: [{ id: evidence.tenant, name: evidence.tenant, tz: "UTC" }],
       people: [],
       declarations: items.map((item) => item.declaration),
       sessions: [],

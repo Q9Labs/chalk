@@ -15,12 +15,11 @@
     { "name": "renewal_count", "type": "int", "sensitivity": null, "doc": "How many times an operator re-armed the transcription job's expired source (recording_transcription_source_renewals)." },
     { "name": "attempt_count", "type": "int", "sensitivity": null, "doc": "The attempt a job is on, or the attempt a failure row belongs to." },
     { "name": "claimed", "type": "bool", "sensitivity": null, "doc": "Whether any worker ever claimed the job (an attempt authority row exists)." },
-    { "name": "reservation_state", "type": "enum", "values": ["reserved", "released", "expired"], "sensitivity": null, "doc": "The capture reservation's state. A reservation no recorder claimed within 10 minutes of its start expires." },
     { "name": "stop_after_ms", "type": "int", "sensitivity": null, "doc": "How long after the capture job was created the Episode asked the Recording to stop." },
     { "name": "media_bundle_count", "type": "int", "sensitivity": null, "doc": "Committed capture bundles that hold media." },
     { "name": "gap_bundle_count", "type": "int", "sensitivity": null, "doc": "Committed capture bundles that cover time with no media." },
-    { "name": "track_count", "type": "int", "sensitivity": null, "doc": "Tracks the recorder subscribed to during its capture, as it reported on completion." },
-    { "name": "packet_count", "type": "int", "sensitivity": null, "doc": "Media packets the recorder received during its capture, as it reported on completion." }
+    { "name": "track_count", "type": "int", "sensitivity": null, "doc": "Tracks the recorder accepted at least one packet on during its capture, as it reported on completion." },
+    { "name": "packet_count", "type": "int", "sensitivity": null, "doc": "Media packets the recorder's assembler accepted during its capture, as it reported on completion. Packets it dropped, such as those after a track rebind, are not counted." }
   ],
   "events": [
     {
@@ -39,7 +38,6 @@
         "error_code": {},
         "attempt_count": { "required": true },
         "claimed": { "required": true },
-        "reservation_state": {},
         "stop_after_ms": {},
         "renewal_count": {}
       },

@@ -23,7 +23,7 @@ import { handleKind, indexWorld, resolve } from "./output/resolve.mjs";
 import { measureRecord, renderText } from "./output/text.mjs";
 import { quoteArg, rangeView } from "./output/views.mjs";
 import { candidates, itemsIn, tenantNamed, rangeOf, rangeArgs, dateArg, need, personKey, describe } from "./scope.mjs";
-import { symptomCode, openItem, openEntry, runCheck, day, openDay } from "./commands.mjs";
+import { symptomCode, openItem, openEntry, runCheck, runRecordingCheck, day, openDay } from "./commands.mjs";
 
 /** @typedef {import("./output/views.mjs").View} View */
 /** @typedef {import("./output/views.mjs").ViewContext} ViewContext */
@@ -62,7 +62,8 @@ export async function run(argv, { cwd = process.cwd(), stores, now, checks = { c
     }
     const opened = live === null ? { world: await fixtureWorld(query, cwd), notes: [] } : await openLive(live, stores ?? realStores(process.env), { now });
     const session = await open(query, cwd, opened.world, checks);
-    const dispatched = await dispatch(query, session);
+    // A Recording's own check covers every job it has, however long ago it ended, and shows each finding in full.
+    const dispatched = live !== null && "recording" in live && query.command === "check" && query.args.length === 0 ? await runRecordingCheck(session, live.recording) : await dispatch(query, session);
     // A live read without --store keeps nothing, so its head says so and no line claims a verdict retained from an earlier run.
     const fresh = live !== null && query.options.store === null;
     const selector = worldSelector(live, query.options);

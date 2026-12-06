@@ -3,7 +3,7 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "ef14a3a9eb3d"
+const SchemaVer = "99c298502f52"
 
 // Event names.
 const (
@@ -102,7 +102,6 @@ const (
 	FieldReleaseSHA         = "release_sha"
 	FieldRenewalCount       = "renewal_count"
 	FieldRequestID          = "request_id"
-	FieldReservationState   = "reservation_state"
 	FieldSchemaVer          = "schema_ver"
 	FieldSDKVersion         = "sdk_version"
 	FieldSeq                = "seq"
@@ -186,7 +185,6 @@ var registryFields = map[string]fieldSpec{
 	"release_sha":          {typ: "string", group: "build", required: false},
 	"renewal_count":        {typ: "int", group: "event", required: false},
 	"request_id":           {typ: "id", group: "trail", required: false},
-	"reservation_state":    {typ: "enum", group: "event", required: false, values: []string{"reserved", "released", "expired"}},
 	"schema_ver":           {typ: "string", group: "build", required: true},
 	"sdk_version":          {typ: "string", group: "build", required: false},
 	"seq":                  {typ: "int", group: "delivery", required: true},
@@ -213,7 +211,7 @@ var registryEvents = map[string]eventSpec{
 	"obs.flags_snapshot":           {kind: "fact", dataset: "infra", side: "any", testOnly: false, fields: map[string]fieldRule{"flags": {required: true}}},
 	"recording.capture_empty":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "media_bundle_count": {required: true}, "gap_bundle_count": {required: true}, "track_count": {required: false}, "packet_count": {required: false}}},
 	"recording.db.attempt_failure": {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "attempt_count": {required: true}, "error_code": {required: true}}},
-	"recording.db.job":             {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "job_kind": {required: true}, "job_state": {required: true}, "error_code": {required: false}, "attempt_count": {required: true}, "claimed": {required: true}, "reservation_state": {required: false}, "stop_after_ms": {required: false}, "renewal_count": {required: false}}},
+	"recording.db.job":             {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "job_kind": {required: true}, "job_state": {required: true}, "error_code": {required: false}, "attempt_count": {required: true}, "claimed": {required: true}, "stop_after_ms": {required: false}, "renewal_count": {required: false}}},
 	"selftest.admit":               {kind: "decision", dataset: "lifecycle", side: "server", testOnly: true, decisions: []string{"admitted", "refused"}, fields: map[string]fieldRule{}},
 	"selftest.banner":              {kind: "surface", dataset: "lifecycle", side: "client", testOnly: true, fields: map[string]fieldRule{"banner_kind": {required: true}}},
 	"selftest.note":                {kind: "fact", dataset: "lifecycle", side: "any", testOnly: true, fields: map[string]fieldRule{"note_kind": {required: true, values: []string{"a"}}}},

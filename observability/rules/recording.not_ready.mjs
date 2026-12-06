@@ -1,8 +1,9 @@
 // @ts-check
 /**
  * recording.not_ready: a capture or render job that ended without a recording. Postgres says how the job ended; for a capture the API
- * failed as empty, the recorder's own report says whether any media reached it. The finding names the first hop the evidence shows
- * failing and says nothing past it: a capture that saw no track is not proven to have had no speaker.
+ * failed as empty, the recorder's own report says whether it accepted packets and committed none. The recorder counts only packets
+ * its assembler accepted (apps/api/internal/recorderworker/capture_summary.go), so zero accepted packets leaves open whether media
+ * reached it: packets dropped after a track rebind are not counted.
  */
 
 /** @typedef {import("../../scripts/diagnose-call/proof/profile.mjs").Declaration} Declaration */
@@ -102,23 +103,23 @@ function empty(job, seen) {
     });
   }
   const { track_count: tracks, packet_count: packets } = report.value;
-  const seenFact = fact(report, `the recorder saw ${tracks} track(s) and ${packets} packet(s), and committed ${report.value.media_bundle_count} media bundles`);
+  const seenFact = fact(report, `the recorder accepted ${packets} packet(s) on ${tracks} track(s), and committed ${report.value.media_bundle_count} media bundles`);
   if (typeof packets === "number" && packets > 0) {
     return finding(job, {
       hop: "capture_commit",
       module: "recorder.capture",
       upstream: "witnessed",
-      observed: `the recorder received ${packets} packets on ${tracks} track(s) but committed no media bundle`,
+      observed: `the recorder accepted ${packets} packets on ${tracks} track(s) but committed no media bundle`,
       facts: [seenFact],
       attribution: "a committed media bundle for the capture",
     });
   }
   return finding(job, {
-    hop: "media_to_recorder",
+    hop: "capture",
     module: "unknown",
     upstream: "unknown",
-    observed: tracks === 0 ? "the recorder subscribed to no track, so no participant media reached it" : `the recorder subscribed to ${tracks} track(s) but received no packet`,
+    observed: "the recorder accepted no packet; it does not count packets it dropped, such as those after a track rebind, so whether media reached it is unknown",
     facts: [seenFact],
-    attribution: "a packet the recorder received during the capture",
+    attribution: "a packet the recorder accepted during the capture",
   });
 }

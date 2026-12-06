@@ -118,7 +118,7 @@ function itemAnchor(declaration, tenant) {
  * @param {At} at
  * @returns {Keyed[]}
  */
-function findingRecords(verdict, declaration, at) {
+export function findingRecords(verdict, declaration, at) {
   return verdict.findings.map((finding) => {
     const primary = primaryEvidence(finding);
     const sameWindow = (/** @type {{ from_ms: number, to_ms: number }} */ window) => window.from_ms === finding.window.from_ms && window.to_ms === finding.window.to_ms;

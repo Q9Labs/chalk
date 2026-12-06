@@ -2594,6 +2594,7 @@ create table artifact_jobs (
 create index artifact_jobs_claim_idx on artifact_jobs(priority desc, available_at asc, created_at asc, id asc) where state in ('pending', 'retryable');
 create index artifact_jobs_lease_expiry_idx on artifact_jobs(lease_expires_at) where state = 'leased';
 create index artifact_jobs_tenant_created_idx on artifact_jobs(tenant_id, created_at desc, id desc);
+create index artifact_jobs_transcript_idx on artifact_jobs(transcript_id) where transcript_id is not null;
 
 create function transcription_sync_failure_code() returns trigger language plpgsql as $$
 begin

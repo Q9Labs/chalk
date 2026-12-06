@@ -1,11 +1,12 @@
 {
   "description": "The recorder captured media and the capture job succeeded.",
   "asof_ms": 1795600060000,
+  "chain": ["observability/fixtures/recording.not_ready/chain/healthy.json"],
   "declaration": {
     "kind": "job",
-    "id": "00000000-0000-4000-8000-000000000002",
-    "tenant": "00000000-0000-4000-8000-000000000003",
-    "episode": "00000000-0000-4000-8000-000000000001",
+    "id": "00000000-0000-4000-8000-000000000001",
+    "tenant": "00000000-0000-4000-8000-000000000002",
+    "episode": "00000000-0000-4000-8000-000000000003",
     "job_kind": "capture",
     "window": {
       "from_ms": 1795600000000,
@@ -17,31 +18,30 @@
       "attempt_count": 2,
       "claimed": true,
       "clock_state": "server",
-      "episode_id": "00000000-0000-4000-8000-000000000001",
+      "episode_id": "00000000-0000-4000-8000-000000000003",
       "est_server_ms": 1795600000000,
       "event_id": "00000000-0000-4000-8000-000000000004",
-      "job_id": "00000000-0000-4000-8000-000000000002",
+      "job_id": "00000000-0000-4000-8000-000000000001",
       "job_kind": "capture",
       "job_state": "succeeded",
       "kind": "fact",
       "name": "recording.db.job",
       "recording_id": "00000000-0000-4000-8000-000000000005",
-      "reservation_state": "released",
       "stop_after_ms": 0,
-      "tenant_id": "00000000-0000-4000-8000-000000000003"
+      "tenant_id": "00000000-0000-4000-8000-000000000002"
     },
     {
       "attempt_count": 1,
       "clock_state": "server",
-      "episode_id": "00000000-0000-4000-8000-000000000001",
+      "episode_id": "00000000-0000-4000-8000-000000000003",
       "error_code": "capture_attempt_failed",
       "est_server_ms": 1795600000000,
       "event_id": "00000000-0000-4000-8000-000000000006",
-      "job_id": "00000000-0000-4000-8000-000000000002",
+      "job_id": "00000000-0000-4000-8000-000000000001",
       "kind": "fact",
       "name": "recording.db.attempt_failure",
       "recording_id": "00000000-0000-4000-8000-000000000005",
-      "tenant_id": "00000000-0000-4000-8000-000000000003"
+      "tenant_id": "00000000-0000-4000-8000-000000000002"
     }
   ]
 }

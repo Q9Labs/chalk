@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "ef14a3a9eb3d"
+  @schema_ver "99c298502f52"
 
   @events %{
     "client.call_ended" => %{
@@ -120,9 +120,6 @@ defmodule ChalkSync.Obs.Registry do
         },
         "claimed" => %{
           "required" => true
-        },
-        "reservation_state" => %{
-          "required" => false
         },
         "stop_after_ms" => %{
           "required" => false
@@ -614,12 +611,6 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "trail",
       "required" => false,
       "values" => nil
-    },
-    "reservation_state" => %{
-      "type" => "enum",
-      "group" => "event",
-      "required" => false,
-      "values" => ["reserved", "released", "expired"]
     },
     "schema_ver" => %{
       "type" => "string",

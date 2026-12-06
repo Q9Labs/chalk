@@ -14,15 +14,17 @@ import { run } from "../diagnose.mjs";
 
 const CASES = [
   { code: "recording.not_ready", file: "healthy.json", finding: null },
-  { code: "recording.not_ready", file: "positive.json", finding: { hop: "media_to_recorder", module: "unknown", fact: /the recorder saw 0 track\(s\) and 0 packet\(s\)/u } },
-  { code: "recording.not_ready", file: "media-lost.json", finding: { hop: "capture_commit", module: "recorder.capture", fact: /the recorder saw 2 track\(s\) and 900 packet\(s\), and committed 0 media bundles/u } },
+  { code: "recording.not_ready", file: "positive.json", finding: { hop: "capture", module: "unknown", fact: /the recorder accepted 0 packet\(s\) on 0 track\(s\)/u } },
+  { code: "recording.not_ready", file: "media-lost.json", finding: { hop: "capture_commit", module: "recorder.capture", fact: /the recorder accepted 900 packet\(s\) on 2 track\(s\), and committed 0 media bundles/u } },
   { code: "recording.not_ready", file: "stopped-before-claim.json", finding: { hop: "claim", module: "recorder.claim", fact: /ended terminal_failure with capture_stopped_before_completion after 0 attempt/u } },
   { code: "recording.not_ready", file: "reservation-expired.json", finding: { hop: "claim", module: "recorder.claim", fact: /ended terminal_failure with capture_reservation_expired after 0 attempt/u } },
   { code: "recording.not_ready", file: "render-failed.json", finding: { hop: "render", module: "recorder.render", fact: /attempt 1 failed with render_source_preparation_failed/u } },
   { code: "transcript.not_ready", file: "healthy.json", finding: null },
   { code: "transcript.not_ready", file: "positive.json", finding: { hop: "provider", module: "dispatcher.provider", fact: /transcription_chunk job ended dead_letter with provider_rate_limited on attempt 4/u } },
   { code: "transcript.not_ready", file: "payment-required.json", finding: { hop: "provider", module: "dispatcher.provider", fact: /dead_letter with provider_payment_required/u } },
-  { code: "transcript.not_ready", file: "source-expired.json", finding: { hop: "transcription_source", module: "api.transcription_source", fact: /ended terminal_failure with recording_source_expired/u } },
+  { code: "transcript.not_ready", file: "provider-rejected.json", finding: { hop: "provider", module: "dispatcher.provider", fact: /a 402 credit refusal was stored under this code until 6 Dec 2026/u } },
+  { code: "transcript.not_ready", file: "source-expired.json", finding: { hop: "transcription_source", module: "api.transcription_source", fact: /expired before any worker claimed the job, and nobody re-armed it/u } },
+  { code: "transcript.not_ready", file: "source-expired-leased.json", finding: { hop: "transcription_source", module: "api.transcription_source", fact: /expired during or after attempt 1, and nobody re-armed it/u } },
 ];
 
 /**
@@ -38,7 +40,7 @@ function fixtureStores(fixture) {
     declaration: unused,
     ledger: unused,
     rows: unused,
-    recording: async () => ({ tenant: { id: fixture.declaration.tenant, name: "Fixture" }, items: [{ declaration: fixture.declaration, rows: stored }] }),
+    recording: async () => ({ tenant: fixture.declaration.tenant, items: [{ declaration: fixture.declaration, rows: stored }] }),
     recordingRows: async () => logged,
   };
 }
@@ -66,3 +68,15 @@ for (const { code, file, finding } of CASES) {
     );
   });
 }
+
+test("check on a Recording whose job ended days ago still judges it and shows the finding's hop and facts", async () => {
+  /** @type {Fixture} */
+  const fixture = JSON.parse(readFileSync(new URL("../../../observability/fixtures/recording.not_ready/media-lost.json", import.meta.url), "utf8"));
+  const recording = String(fixture.rows[0].recording_id);
+  const now = fixture.asof_ms + 3 * 86_400_000;
+  const result = await run(["check", "--live", "--tenant", fixture.declaration.tenant, "--recording", recording], { stores: fixtureStores(fixture), now });
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, /^check recording=\S+ outcome=broken /u);
+  assert.match(result.out, /^f_\w+ broken recording\.not_ready .* hop=capture_commit module=recorder\.capture /mu);
+  assert.match(result.out, /^fact: the recorder accepted 900 packet\(s\) on 2 track\(s\), and committed 0 media bundles/mu);
+});

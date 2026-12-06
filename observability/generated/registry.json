@@ -1,5 +1,5 @@
 {
-  "schema_ver": "ef14a3a9eb3d",
+  "schema_ver": "99c298502f52",
   "kinds": ["op", "transition", "decision", "surface", "fact"],
   "outcomes": ["ok", "expected", "error"],
   "surface_states": ["shown", "dismissed"],
@@ -992,7 +992,7 @@
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
-      "doc": "Media packets the recorder received during its capture, as it reported on completion."
+      "doc": "Media packets the recorder's assembler accepted during its capture, as it reported on completion. Packets it dropped, such as those after a track rebind, are not counted."
     },
     {
       "name": "parent_op_id",
@@ -1072,15 +1072,6 @@
       "sensitivity": null,
       "owner": "envelope.trail",
       "doc": "The request attempt."
-    },
-    {
-      "name": "reservation_state",
-      "type": "enum",
-      "values": ["reserved", "released", "expired"],
-      "required": false,
-      "sensitivity": null,
-      "owner": "areas/recording",
-      "doc": "The capture reservation's state. A reservation no recorder claimed within 10 minutes of its start expires."
     },
     {
       "name": "schema_ver",
@@ -1198,7 +1189,7 @@
       "required": false,
       "sensitivity": null,
       "owner": "areas/recording",
-      "doc": "Tracks the recorder subscribed to during its capture, as it reported on completion."
+      "doc": "Tracks the recorder accepted at least one packet on during its capture, as it reported on completion."
     },
     {
       "name": "transcript_status",
@@ -1442,9 +1433,6 @@
         },
         "claimed": {
           "required": true
-        },
-        "reservation_state": {
-          "required": false
         },
         "stop_after_ms": {
           "required": false
