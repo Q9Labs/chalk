@@ -112,7 +112,7 @@ export function realStores(env, fetchImpl = fetch) {
     async rows(episode, window) {
       if (env.CHALK_DIAGNOSE_LOCAL_LOGS) {
         const service = { "api.log": "chalk-api", "sfu.log": "chalk-sfu", "recorder.log": "chalk-recorder", "web.log": "chalk-web" };
-        return ["api.log", "sfu.log", "recorder.log", "web.log", "client.log", "r2.log"].flatMap((name) => (logRows(name) ?? []).map((row) => ({ service: service[name], ...row })));
+        return ["api.log", "sfu.log", "recorder.log", "web.log", "client.log", "r2.log"].flatMap((name) => (logRows(name) ?? []).map((row) => ({ service: service[name], schema_ver: "local", ...row })));
       }
       return readAll((part) => ask(`where ['attributes.episode_id'] == ${quote(episode)}`, part), window);
     },

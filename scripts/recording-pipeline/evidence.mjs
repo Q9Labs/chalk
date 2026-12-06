@@ -7,6 +7,7 @@
  * keys, signed URLs and credentials stay out of every row.
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -168,7 +169,7 @@ export function dbRowsForJob(jobId, asOf = Date.now()) {
     return {
       kind: "fact",
       name: r.event,
-      event_id: `db.${jobId}.${index}`,
+      event_id: uuidFromText(`${jobId}.${index}`),
       tenant_id: job.tenant_id,
       episode_id: job.episode_id,
       space_id: rec?.space_id,
@@ -177,6 +178,12 @@ export function dbRowsForJob(jobId, asOf = Date.now()) {
       ...r,
     };
   });
+}
+
+/** A deterministic envelope id in UUID shape for a db row synthesized at the read edge. */
+function uuidFromText(text) {
+  const hex = createHash("sha256").update(text).digest("hex").slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /** The bundle object keys for r2 bundle-head reads (keys themselves are never emitted). */
