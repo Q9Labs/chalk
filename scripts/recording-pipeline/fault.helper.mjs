@@ -133,7 +133,7 @@ export function world({ logs = {}, objects = {} } = {}) {
     const path = join(r2Dir, key);
     mkdirSync(join(path, ".."), { recursive: true });
     if (spec?.mp4) {
-      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=duration=${spec.mp4.seconds ?? 2}:size=320x240:rate=15`, "-pix_fmt", "yuv420p", "-f", "mp4", path]);
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=duration=${spec.mp4.seconds ?? 2}:size=320x240:rate=15`, "-pix_fmt", "yuv420p", "-c:v", "libx264", "-f", "mp4", path]);
     } else {
       writeFileSync(path, spec?.bytes ?? Buffer.from("object-bytes"));
     }
