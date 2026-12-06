@@ -6,8 +6,8 @@ defmodule ChalkSync.ScreenAnnotation.PresenceRelay do
 
   @batch_ms 34
 
-  def start_link(publisher, source, channel),
-    do: GenServer.start_link(__MODULE__, {publisher, source, channel})
+  def start_link(publisher, source, channel, presence \\ Presence),
+    do: GenServer.start_link(__MODULE__, {publisher, source, channel, presence})
 
   @impl true
   def init(state) do
@@ -16,11 +16,11 @@ defmodule ChalkSync.ScreenAnnotation.PresenceRelay do
   end
 
   @impl true
-  def handle_info(:flush, {publisher, source, channel} = state) do
+  def handle_info(:flush, {publisher, source, channel, presence} = state) do
     now = System.system_time(:millisecond)
 
     payloads =
-      for {episode, sample} <- Presence.take_relay(),
+      for {episode, sample} <- Presence.take_relay(presence),
           sample["expires_at_ms"] > now,
           payload = JSON.encode!([source, key_parts(episode), sample]),
           byte_size(payload) < 8_000,
