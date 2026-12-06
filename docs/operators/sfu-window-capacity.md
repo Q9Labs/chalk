@@ -13,7 +13,8 @@ estimate includes the SFU's screen-share reservation, but it is not a claim
 about measured video or colocated capture performance.
 
 A 2 vCPU window node is planned for four class slots. A booked window or live
-overflow keeps one node's worth of spare capacity. Ordinary off-window load
+overflow keeps one node's worth of spare capacity. The controller runs at most 20 window
+nodes at once; the node-hour budget below is what bounds spend. Ordinary off-window load
 within the standing capacity does not provision nodes. A controller budget or
 provider failure may leave a scheduled window short of capacity; look for
 `required_nodes > target_nodes`, `budget_limited=true`, and a persistent gap
@@ -77,7 +78,7 @@ owner password. The Chalk API has no DigitalOcean credentials.
 | `CHALK_SFU_WINDOW_REGION`, `CHALK_SFU_WINDOW_VPC_UUID`                                                  | Window pool region and VPC                                                                                              |
 | `CHALK_SFU_WINDOW_FIREWALL_ID`                                                                          | ID of the pre-created firewall targeting the environment's window firewall tag                                          |
 | `CHALK_SFU_WINDOW_STANDING_SLOTS`                                                                       | Verified standing capacity, accounting for the API's standby packet ceiling                                             |
-| `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 900 node-hours                                                                    |
+| `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 3,000 node-hours, at most 14,880 (20 nodes for 31 days)                           |
 
 The journal records the firewall ID with each launch. Retire all nodes using
 the old firewall before changing that ID. A replacement snapshot must support
@@ -132,6 +133,6 @@ Controller replacement is deliberately independent of API/Sync rollback because 
 At the supplied $0.0268 per 2 vCPU node-hour, four extra nodes for four hours
 plus 25 minutes each day for 31 days cost about $14.68. This excludes standing
 nodes, image storage, transfer, and time waiting for a live Episode to finish.
-The default budget stops new creates before approximately $24.12 of tracked node-hours. At the
+The default budget stops new creates before approximately $80.40 of tracked node-hours. At the
 budget it retires excess capacity after the last bound Episode ends; it does
 not interrupt an Episode to cap the bill.

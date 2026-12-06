@@ -17,6 +17,11 @@ const (
 	bootstrapLimit = 20 * time.Minute
 	// Keep enough budget to run a newly created node through the lookahead.
 	minimumNodeTime = Lookahead
+	// MaxWindowNodes bounds a runaway plan, not normal demand; the rolling
+	// node-hour budget is what bounds spend.
+	MaxWindowNodes = 20
+	// MaxBudgetNodeHours lets the budget cover every window node for 31 days.
+	MaxBudgetNodeHours = MaxWindowNodes * 31 * 24
 )
 
 type Policy struct {
@@ -39,8 +44,8 @@ func NewReconciler(policy Policy, store Store, provider Provider, control Contro
 	if policy.Application == "" || capacity.SlotsPerNode < 2 || capacity.SlotsPerNode > 5 ||
 		capacity.StandingSlots < 0 || capacity.StandingSlots > 40 ||
 		capacity.SpareSlots < 1 || capacity.SpareSlots > capacity.SlotsPerNode ||
-		capacity.MaxNodes < 1 || capacity.MaxNodes > 6 ||
-		policy.MonthlyNodeTime < minimumNodeTime || policy.MonthlyNodeTime > 930*time.Hour ||
+		capacity.MaxNodes < 1 || capacity.MaxNodes > MaxWindowNodes ||
+		policy.MonthlyNodeTime < minimumNodeTime || policy.MonthlyNodeTime > MaxBudgetNodeHours*time.Hour ||
 		store == nil || provider == nil || control == nil {
 		return nil, errors.New("invalid SFU window policy")
 	}
