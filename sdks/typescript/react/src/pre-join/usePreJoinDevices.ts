@@ -64,8 +64,8 @@ const NOTHING_CAPTURED: Capture = { microphone: null, camera: null, missing: new
  * Owns the one preview stream shown before joining: it opens the camera and microphone the visitor wants, follows device changes,
  * remembers the choice per browser, and stops every track when the component unmounts, so the camera light goes off.
  */
-export function usePreJoinDevices(): PreJoinDevices {
-  const [choice, setChoice] = useState<RememberedDevices>(() => readRememberedDevices() ?? { microphone: true, camera: true });
+export function usePreJoinDevices(options: { readonly initialDevices?: Pick<RememberedDevices, "microphone" | "camera"> } = {}): PreJoinDevices {
+  const [choice, setChoice] = useState<RememberedDevices>(() => ({ ...(readRememberedDevices() ?? { microphone: true, camera: true }), ...options.initialDevices }));
   const [access, setAccess] = useState<PreJoinAccess>("checking");
   const [devices, setDevices] = useState<DetectedMediaDevices | null>(null);
   const [capture, setCapture] = useState<Capture>(NOTHING_CAPTURED);

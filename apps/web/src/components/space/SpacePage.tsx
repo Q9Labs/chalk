@@ -1,4 +1,6 @@
 import { PrivacyNotice } from "../privacy/PrivacyNotice";
+import { browserAllowsAutomaticEntry } from "./browser-autoplay";
+import { entranceAutoplayDecision } from "./entrance-autoplay";
 import { useTheme } from "../../lib/theme-context";
 import { AccessMediaProofRejectedError, arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, MediaUnavailableError, preconnect, readReloadRejoin, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
 import { CallLimbo, listedRememberedDevices, readRememberedDevices, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
@@ -85,9 +87,13 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   });
   // A visitor who already chose devices in this browser skips the device step and joins with that choice.
   const [rememberedDevices] = useState(() => readRememberedDevices());
-  const { entrance, send, latest } = useEntrance(() => initialEntrance({ resuming: Boolean(reloadMarker), stepOpen: !reloadMarker && !(automaticName && rememberedDevices) }));
+  const [automaticEntry] = useState(browserAllowsAutomaticEntry);
+  const autoplayEntry = entranceAutoplayDecision({ automaticEntry, reloadMarker: Boolean(reloadMarker), automaticName, rememberedDevices: Boolean(rememberedDevices) });
+  const resumeAutomatically = autoplayEntry === "resume";
+  const rememberedAutoArrival = autoplayEntry === "arrive";
+  const { entrance, send, latest } = useEntrance(() => initialEntrance({ resuming: resumeAutomatically, stepOpen: autoplayEntry === "lobby" }));
   const [displayName, setDisplayName] = useState(reloadMarker?.displayName ?? automaticName);
-  const [entranceSettings, setEntranceSettings] = useState<WebJoinSettings | null>(reloadMarker ? { displayName: reloadMarker.displayName, ...devicesOff } : null);
+  const [entranceSettings, setEntranceSettings] = useState<WebJoinSettings | null>(reloadMarker ? { displayName: reloadMarker.displayName, microphone: reloadMarker.microphone, camera: reloadMarker.camera } : null);
   const [callName, setCallName] = useState<string>();
   const autoArrivalAttempted = useRef(false);
   const resumeAttempted = useRef(false);
@@ -130,17 +136,17 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     if (warmAfterCall) warmCall();
   }, [warmAfterCall]);
   useEffect(() => {
-    if (resumeAttempted.current || !reloadMarker) return;
+    if (resumeAttempted.current || !reloadMarker || !resumeAutomatically) return;
     resumeAttempted.current = true;
     const { attempt } = latest.current;
     setDisplayName(reloadMarker.displayName);
-    setEntranceSettings({ displayName: reloadMarker.displayName, ...devicesOff });
+    setEntranceSettings({ displayName: reloadMarker.displayName, microphone: reloadMarker.microphone, camera: reloadMarker.camera });
     void loadCallSurface().catch(() => undefined);
     resumePublicSpace(client, reloadMarker, slug).then(
       (admission) => settle(attempt, { type: "admitted", joined: { ...admission, spaceName: admission.arrival.space?.name } }),
       (cause: unknown) => settle(attempt, { type: "failed", failure: resumeFailure(cause) }),
     );
-  }, [client, latest, reloadMarker, settle, slug]);
+  }, [client, latest, reloadMarker, resumeAutomatically, settle, slug]);
   const start = useCallback(
     (settings: WebJoinSettings = defaultJoinOptions, fromStep = false) => {
       const normalizedDisplayName = settings.displayName.trim();
@@ -158,6 +164,8 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
         send({ type: "failed", attempt: previous.attempt, failure: { message: neutralSpaceError, retryable: false } });
         return;
       }
+      const reloadResumeMarker = reloadMarker && !resumeAttempted.current ? reloadMarker : undefined;
+      if (reloadResumeMarker) resumeAttempted.current = true;
       send({ type: "started", fromStep });
       let { attempt } = latest.current;
       warmCall();
@@ -168,6 +176,11 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
           await release();
           if (!active.current || !send({ type: "rejoinReleased", attempt })) return;
           attempt = latest.current.attempt;
+        }
+        if (reloadResumeMarker) {
+          const admission = await resumePublicSpace(client, reloadResumeMarker, slug);
+          settle(attempt, { type: "admitted", joined: { ...admission, spaceName: admission.arrival.space?.name } });
+          return;
         }
         const arrived = await arriveAtSpace(client, { displayName: normalizedDisplayName, slug, inviteToken });
         try {
@@ -183,10 +196,10 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
         setCallName(arrived.spaceName);
         settle(attempt, await arrivalEvent(client, arrived.arrival, arrived, (arrivalHandle) => reArrive(client, arrivalHandle, normalizedDisplayName, inviteToken)));
       })().catch((cause: unknown) => {
-        if (active.current) send({ type: "failed", attempt, failure: entryFailure(cause) });
+        if (active.current) send({ type: "failed", attempt, failure: reloadResumeMarker ? resumeFailure(cause) : entryFailure(cause) });
       });
     },
-    [client, defaultJoinOptions, inviteCode, latest, navigatePublicSpace, send, settle, slug],
+    [client, defaultJoinOptions, inviteCode, latest, navigatePublicSpace, reloadMarker, send, settle, slug],
   );
   useEffect(() => {
     if (automaticName || reloadMarker) return;
@@ -204,10 +217,10 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     };
   }, [automaticName, reloadMarker]);
   useEffect(() => {
-    if (!automaticName || !rememberedDevices || reloadMarker || autoArrivalAttempted.current) return;
+    if (!rememberedAutoArrival || !rememberedDevices || autoArrivalAttempted.current) return;
     autoArrivalAttempted.current = true;
     void listedRememberedDevices(rememberedDevices).then((devices) => start({ ...devices, displayName: automaticName }));
-  }, [automaticName, reloadMarker, rememberedDevices, start]);
+  }, [automaticName, rememberedAutoArrival, rememberedDevices, start]);
   const waiting = entrance.phase === "waiting" && !entrance.cancelling ? entrance.waiting : undefined;
   const waitingAttempt = entrance.attempt;
   useEffect(() => {
@@ -370,6 +383,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
               warmCall();
             }}
             joining={current.phase !== "idle"}
+            initialDevices={reloadMarker ? { microphone: reloadMarker.microphone, camera: reloadMarker.camera } : undefined}
             participants={lobbyParticipants}
             onJoin={(devices: PreJoinJoinOptions) => start({ ...devices, displayName }, true)}
           />

@@ -309,6 +309,18 @@ export function SpaceView({
   };
   const mediaNotice = useMediaNotice(failedMediaNotice(media.local, deviceAccessSnapshot.issues), (device) => void runCommand(() => (device === "microphone" ? client.media.setMicrophoneEnabled(true) : client.media.setCameraEnabled(true)), device, "start"));
   const limitToast: Toast[] = limitWarning ? [{ id: limitWarning.id, type: limitWarning.minutes === 1 ? "error" : "warning", duration: Infinity, message: `${callLimitMessage(limitWarning.minutes)} ${timeLimit?.message ?? "This call is reaching its time limit."}`, action: timeLimit?.action }] : [];
+  const audioPlaybackToasts: Toast[] = media.audioPlayback.blocked
+    ? [
+        {
+          id: "audio-playback-blocked",
+          type: "warning",
+          duration: Infinity,
+          dismissible: false,
+          message: "Sound is off",
+          action: { label: "Turn sound on", onClick: () => void client.media.resumeAudioPlayback().catch(() => undefined) },
+        },
+      ]
+    : [];
   const toasts: Toast[] = [
     ...limitToast,
     ...callToasts.toasts.filter((toast) => !(typeof displayedCommandError === "object" && displayedCommandError && toast.failureCode === displayedCommandError.code)),
@@ -318,6 +330,7 @@ export function SpaceView({
     ...(connectionPhase.kind === "reconnected" ? [reconnectedToast(connectionPhase.awayMs)] : []),
     ...(offlineNotice ? [{ id: "offline-notice", message: offlineNotice }] : []),
     ...microphoneNotice.toasts,
+    ...audioPlaybackToasts,
   ];
   const dismissToast = (id: string) => {
     if (id.startsWith("time-limit-")) dismissLimitWarning();

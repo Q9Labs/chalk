@@ -1,0 +1,27 @@
+/** Whether entry may start without another gesture, based on the browser's own autoplay evidence. */
+export function browserAllowsAutomaticEntry(): boolean {
+  const policy = autoplayPolicy();
+  if (policy !== undefined) return policy === "allowed";
+  const Context = globalThis.AudioContext;
+  if (!Context) return false;
+  try {
+    const context = new Context();
+    const allowed = context.state === "running";
+    void context.close().catch(() => undefined);
+    return allowed;
+  } catch {
+    return false;
+  }
+}
+
+function autoplayPolicy(): string | undefined {
+  if (!("getAutoplayPolicy" in globalThis.navigator)) return undefined;
+  const probe = globalThis.navigator.getAutoplayPolicy;
+  if (typeof probe !== "function") return undefined;
+  try {
+    const policy: unknown = probe.call(globalThis.navigator, "mediaelement");
+    return typeof policy === "string" ? policy : undefined;
+  } catch {
+    return undefined;
+  }
+}
