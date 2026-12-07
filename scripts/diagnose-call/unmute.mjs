@@ -2,6 +2,7 @@
 import { clock, short } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
 import { attr, flag, number, participantHash } from "./rows.mjs";
+import { percentile } from "../../features/scorecard/stats.mjs";
 
 /**
  * The client's legs of an unmute, which the client telemetry lane writes with an unmute id that joins the node's rows. Each names the
@@ -11,13 +12,6 @@ const CLIENT_LEGS = [
   { name: "click to the node's acknowledgement", event: undefined },
   { name: "receiver playout", event: undefined },
 ];
-
-/** The nearest-rank percentile of a list of milliseconds, or undefined for an empty list. */
-export function percentile(values, share) {
-  if (values.length === 0) return undefined;
-  const sorted = values.toSorted((a, b) => a - b);
-  return sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)];
-}
 
 const cache = new WeakMap();
 const SUBSCRIPTION_EVENTS = ["sfu.subscription.started", "sfu.subscription.resumed", "sfu.subscription.paused", "sfu.subscription.stopped"];
@@ -69,7 +63,7 @@ export function unmutesOf(call) {
     unmutes,
     mutes,
     legs,
-    p95: Object.fromEntries(Object.entries(legs).map(([name, values]) => [name, percentile(values, 0.95)])),
+    p95: Object.fromEntries(Object.entries(legs).map(([name, values]) => [name, percentile(values, 0.95) ?? undefined])),
     missingClientLegs: CLIENT_LEGS.filter((leg) => !leg.event || !call.rows.some((row) => row.event === leg.event)).map((leg) => leg.name),
   };
   cache.set(call, report);

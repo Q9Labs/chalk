@@ -215,7 +215,7 @@
     "copy.pnpm_version": 5,
     "copy.excalidraw_pin": 5,
     "copy.mathjax_pin": 8,
-    "copy.percentile_impls": 3,
+    "copy.percentile_impls": 2,
     "copy.entrypoint_checks": 4,
     "copy.spiffe_parsers": 3,
     "copy.media_providers_header": 3,
