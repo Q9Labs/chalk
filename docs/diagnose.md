@@ -23,7 +23,7 @@ AXIOM_TOKEN=op://<vault>/<Axiom query token item>/credential
 CHALK_LOG_DATASET=<production log dataset>
 ```
 
-Every database read runs in a read-only transaction. A URL with `sslmode=verify-full` and no `sslrootcert` verifies the server against the system's roots, since libpq has none of its own; set `PGSSLROOTCERT` to use another file. `AXIOM_ORG_ID` is needed only with a personal Axiom token. Without the file, the wrapper prints the lines to write and exits 69.
+Every database read runs in a read-only transaction. A URL with `sslmode=verify-full` and no `sslrootcert` verifies the server against the system's roots when `~/.postgresql/root.crt` doesn't exist, since libpq has no roots of its own; set `PGSSLROOTCERT` to use another file. `AXIOM_ORG_ID` is needed only with a personal Axiom token. Without the file, the wrapper prints the lines to write and exits 69. The `next:` lines a view prints name `diagnose`; run them through `pnpm run diagnose:prod` too, since the credentials live only in the wrapped process.
 
 ```sh
 pnpm run diagnose:prod --live --tenant <tenant uuid> --episode <episode uuid>

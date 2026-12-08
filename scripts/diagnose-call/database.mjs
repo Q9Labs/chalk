@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { quote } from "./axiom.mjs";
 
@@ -10,7 +13,7 @@ const run = promisify(execFile);
  *
  * libpq has no default roots to verify a server against: `sslmode=verify-full` with no `sslrootcert` looks for
  * ~/.postgresql/root.crt and fails without it. So verify-full uses the system's roots unless the URL or the caller names a
- * file. libpq refuses `sslrootcert=system` with any weaker mode (verify-ca and require included), so those are left alone.
+ * file, or that default file exists. libpq refuses `sslrootcert=system` with any weaker mode (verify-ca and require included), so those are left alone.
  */
 export function connectionEnv(url, base = process.env) {
   const parsed = new URL(url);
@@ -27,7 +30,8 @@ export function connectionEnv(url, base = process.env) {
     PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=20000",
     ...Object.fromEntries(named),
   };
-  return env.PGSSLMODE === "verify-full" && !env.PGSSLROOTCERT ? { ...env, PGSSLROOTCERT: "system" } : env;
+  const defaultRoots = join(base.HOME ?? homedir(), ".postgresql", "root.crt");
+  return env.PGSSLMODE === "verify-full" && !env.PGSSLROOTCERT && !existsSync(defaultRoots) ? { ...env, PGSSLROOTCERT: "system" } : env;
 }
 
 const INHERITED = new Set(["PATH", "HOME", "LANG"]);
