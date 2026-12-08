@@ -50,7 +50,11 @@ function stuckAudio(_call, report, events) {
   return events
     .filter((event) => event.event === "audio_receive_stuck" && ["microphone", "screen_audio"].includes(event.source))
     .map((stuck) => {
-      const [stop, side] = RECEIVE_STOPS[stuck.receive_state] ?? [`the furthest receive state was ${stuck.receive_state ?? "not logged"}`, "unknown"];
+      // play() refused with NotAllowedError is the browser's autoplay policy: the track plays after the viewer's next click on the page.
+      const autoplay = stuck.play_result === "NotAllowedError";
+      const [stop, side] = autoplay
+        ? [`the browser blocked playback until the viewer clicks the page (play() refused with NotAllowedError, receive state ${stuck.receive_state ?? "not logged"})`, "client"]
+        : (RECEIVE_STOPS[stuck.receive_state] ?? [`the furthest receive state was ${stuck.receive_state ?? "not logged"}`, "unknown"]);
       const detail = [stuck.media_error_kind && stuck.media_error_kind !== "unknown" ? `error ${stuck.media_error_kind}` : undefined, stuck.media_error_step ? `at ${stuck.media_error_step}` : undefined].filter(Boolean).join(" ");
       return finding("audio_stuck", report.participant, report.time, report.time, `could not hear the ${stuck.source.replace("_", " ")} for ${seconds(stuck.duration_ms ?? 0)} s`, cause(`${stop}${detail ? ` (${detail})` : ""}`, "receiving", side), [report]);
     });
@@ -87,7 +91,7 @@ function connectionReports(call) {
     });
 }
 
-const EVENT_FIELDS = ["outcome", "step", "code", "state", "source", "receive_state", "duration_ms", "media_error_kind", "media_error_step"];
+const EVENT_FIELDS = ["outcome", "step", "code", "state", "source", "receive_state", "play_result", "duration_ms", "media_error_kind", "media_error_step"];
 const eventOf = (row) => ({ event: attr(row, "type"), ...Object.fromEntries(EVENT_FIELDS.map((name) => [name, attr(row, name)]).filter(([, value]) => value !== undefined)) });
 
 /** The failed join steps of the client session before a terminal failure, latest first: the latest one names the cause. */

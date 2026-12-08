@@ -52,7 +52,8 @@ test("the sweep lists the Episodes with a finding, with their ids and next: line
   const lines = result.out.split("\n");
   assert.match(lines[0], /^sweep window=2026-12-07T14:30Z\.\.2026-12-07T15:00Z tenant=5e000000\S+ episodes=3 broken=2 degraded=0 clean=1 /u);
   assert.match(result.out, new RegExp(`^episode ${STUCK} outcome=broken `, "mu"));
-  assert.match(result.out, /^ {2}broken audio_receive_stuck "Admin" 14:40Z\.\.14:41Z x2 source=microphone receive_state=announced play_result=NotAllowedError \(reported, not ledger-checked\)$/mu);
+  assert.match(result.out, /^ {2}broken autoplay_blocked "Admin" 14:40Z\.\.14:41Z the browser blocked playback until the viewer clicks the page; x2 source=microphone receive_state=announced play_result=NotAllowedError \(reported, not ledger-checked\)$/mu);
+  assert.match(result.out, /^ {2}degraded tcp_fallback "Admin" 4 of 30 stats samples over TCP/mu);
   assert.match(result.out, /^ {2}person Admin role=admin\/owner seats=1 device=windows browser=chrome country=PK rtt=92ms max=310ms tcp=4$/mu);
   assert.match(result.out, new RegExp(`^  next: diagnose --live --tenant ${TENANT} --episode ${STUCK}$`, "mu"));
   assert.match(result.out, new RegExp(`^episode ${RECORDED} outcome=broken `, "mu"));
@@ -167,6 +168,29 @@ test("a partial Axiom answer is a store error, never a short read", async () => 
   await assert.rejects(live.rows(HEALTHY, { from_ms: NOW - 60_000, to_ms: NOW }), /Axiom returned a partial result/u);
 });
 
+test("a seat's own telemetry flags unclean socket closes and a slow round trip, and notes refused uploads", async () => {
+  const row = { episode_id: STUCK, participant: participantHash(TEACHER), rows: 9, os: [], family: [], country: [], rtt_p50: 420, rtt_max: 900, stats: 5, tcp: 0, recoveries: 2, abnormal_closes: ["1006", "1006", "1008"], rejected: ["participant_gone"] };
+  const result = await run(["sweep", "--live"], { stores: stores({ ...READ, reports: [], telemetry: [row] }), now: NOW });
+  assert.match(result.out, /^ {2}degraded reconnect "Teacher" 2 reconnect attempts/mu);
+  assert.match(result.out, /^ {2}degraded sync_socket_closed "Teacher" close codes 1006x2 1008x1/mu);
+  assert.match(result.out, /^ {2}degraded high_rtt "Teacher" median round trip 420 ms, above the healthy 300 ms/mu);
+  assert.match(result.out, /^ {2}note telemetry_refused "Teacher" the API refused its uploads: participant_gonex1$/mu);
+});
+
+test("a close or refusal count past the 20 Axiom lists says how many it saw in all", async () => {
+  const row = { episode_id: STUCK, participant: participantHash(TEACHER), rows: 40, os: [], family: [], country: [], rtt_p50: null, rtt_max: null, stats: 0, tcp: 0, recoveries: 0, abnormal_closes: Array(20).fill("1006"), abnormal_close_count: 27, rejected: ["participant_gone"], rejected_count: 1 };
+  const result = await run(["sweep", "--live"], { stores: stores({ ...READ, reports: [], telemetry: [row] }), now: NOW });
+  assert.match(result.out, /close codes 1006x20 \(20 of 27 listed\)/u);
+  assert.match(result.out, /participant_gonex1$/mu);
+});
+
+test("TCP samples include a TURN relay reached over TCP or TLS, and gap markers and refused rows are not samples", () => {
+  const apl = telemetryApl(null);
+  assert.match(apl, /tcp=countif\(accepted and type == 'call_stats' and isempty\(gap\) and \(connection == 'tcp' or relay in \('tcp', 'tls'\)\)\)/u);
+  assert.match(apl, /stats=countif\(accepted and type == 'call_stats' and isempty\(gap\)\)/u);
+  assert.match(apl, /attempt=accepted and type == 'recovery_attempt' and outcome != 'failed', failed=accepted and /u, "a refused row is no reconnect attempt");
+});
+
 test("two public-link guests who share a name stay two people; a guest the Tenant keyed rejoining stays one", async () => {
   const keyed = { metadata: { principal: "student:s1" } };
   const read = { episodes: [episode(HEALTHY, [seat(id("c1"), "Guest"), seat(id("c2"), "Guest"), seat(id("c3"), "Student", keyed), seat(id("c4"), "Student", keyed)])], reports: [], telemetry: [] };
@@ -213,4 +237,17 @@ test("a name with a newline, an ANSI escape or a C1 code prints escaped, so it c
   assert.doesNotMatch(out, /^ {2}broken fake_finding/mu);
   assert.doesNotMatch(out, /[\u001b\u009b]/u);
   assert.match(out, /Eve\\u000a {2}broken fake_finding \\u001b\[2J\\u009b/u);
+});
+
+test("every kind of late client telemetry keeps its Episode: stats over TCP, an unclean socket close, a refused upload", async () => {
+  const base = { tenant: TENANT, participant: "p", rows: 3, os: [], family: [], country: [], rtt_p50: null, rtt_max: null, stats: 0, tcp: 0, recoveries: 0 };
+  const telemetry = [
+    { ...base, episode_id: id("f1"), stats: 10, tcp: 10, rtt_p50: 900, rtt_max: 900 },
+    { ...base, episode_id: id("f2"), abnormal_closes: ["1006"], abnormal_close_count: 1 },
+    { ...base, episode_id: id("f3"), rejected: ["participant_gone"], rejected_count: 1 },
+  ];
+  const out = (await run(["sweep", "--live"], { stores: stores({ episodes: [], reports: [], telemetry }), now: NOW })).out;
+  for (const episode of ["f1", "f2", "f3"]) assert.match(out, new RegExp(`^episode ${id(episode)} `, "mu"), out);
+  assert.match(out, /^ {2}degraded sync_socket_closed /mu);
+  assert.match(out, /^ {2}note telemetry_refused /mu);
 });

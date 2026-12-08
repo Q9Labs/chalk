@@ -4,12 +4,13 @@
  * and two Axiom queries over the window. The client failure reports come from the production connection-report alert's own query
  * text (infrastructure/observability/production-alerts/connection-reports.apl, up to where it groups for the alert), so the sweep and
  * the alert classify the same rows the same way. The second query sums each seat's telemetry: client OS, browser, country, round
- * trip from call_stats, TCP samples and reconnect attempts. sweep.mjs turns the three answers into findings.
+ * trip from call_stats, samples over TCP (direct, or to a TURN relay over TCP or TLS; gap markers are not samples), reconnect attempts,
+ * Sync socket closes that were not clean, and telemetry the API refused for the seat. sweep.mjs turns the three answers into findings.
  *
- * A reconnect attempt is counted once. The SDK reports an ICE restart when it starts, and the same attempt
- * again with outcome=failed when it fails. It runs one attempt at a time, so a failure pairs with the start before it, and
- * the only failure whose start can be missing from the window is one that comes before every ICE restart start there: that one
- * still counts, so a window that holds only the failure still shows the attempt.
+ * A reconnect attempt is counted once. The SDK reports an ICE restart when it starts, and the same attempt again with outcome=failed
+ * when it fails. It runs one attempt at a time, so a failure pairs with the start before it, and the only failure whose start can be
+ * missing from the window is one that comes before every ICE restart start there: that one still counts, so a window that holds only
+ * the failure still shows the attempt.
  */
 import { readFileSync } from "node:fs";
 import { quote } from "../axiom.mjs";
@@ -23,8 +24,8 @@ import { quote } from "../axiom.mjs";
  *   seats: SweepSeat[], recordings: SweepRecording[] }} SweepEpisode
  * @typedef {{ _time: string, tenant?: string, episode_id: string, participant: string, failure: string, source?: string, receive_state?: string, play_result?: string,
  *   media_error_kind?: string, media_error_step?: string, duration_ms?: string }} SweepReport
- * @typedef {{ tenant?: string, episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
- *   rtt_max: number | null, last?: string, stats: number, tcp: number, recoveries: number }} SweepSeatTelemetry
+ * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
+ *   rtt_max: number | null, last?: string, stats: number, tcp: number, recoveries: number, abnormal_closes?: string[], abnormal_close_count?: number, rejected?: string[], rejected_count?: number }} SweepSeatTelemetry
  * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
  */
 
@@ -66,14 +67,19 @@ const REPORTS_FAILURE = ["ice_restart"];
 /** @param {string | null} tenant */
 export function telemetryApl(tenant) {
   const field = (/** @type {string} */ name) => `coalesce(tostring(evidence.${name}), tostring(column_ifexists('attributes.${name}', '')))`;
-  return `where ['attributes.event'] == 'sdk.telemetry'${tenantClause(tenant)}
+  return `where ['attributes.event'] in ('sdk.telemetry', 'sdk.telemetry.rejected')${tenantClause(tenant)}
 | extend evidence=parse_json(iff(body startswith 'chalk-evidence-v2:', substring(body, 18), '{}'))
 | extend episode_id=tostring(['attributes.episode_id']), participant=${field("participant_id_hash")}, type=${field("type")}
 | where isnotempty(episode_id) and isnotempty(participant)
-| extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}, mechanism=${field("mechanism")}, outcome=${field("outcome")},
-    attempt=type == 'recovery_attempt' and outcome != 'failed', failed=type == 'recovery_attempt' and outcome == 'failed'
+| extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}, relay=${field("relay_protocol")}, gap=${field("gap")},
+    mechanism=${field("mechanism")}, outcome=${field("outcome")}, accepted=['attributes.event'] == 'sdk.telemetry',
+    attempt=accepted and type == 'recovery_attempt' and outcome != 'failed', failed=accepted and type == 'recovery_attempt' and outcome == 'failed',
+    close_code=${field("close_code")}, rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
 | summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
-    last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(type == 'call_stats'), tcp=countif(connection == 'tcp'), starts=countif(attempt),
+    last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(accepted and type == 'call_stats' and isempty(gap)),
+    tcp=countif(accepted and type == 'call_stats' and isempty(gap) and (connection == 'tcp' or relay in ('tcp', 'tls'))), starts=countif(attempt),
+    abnormal_close_count=countif(accepted and type == 'sync_socket_close' and close_code !in ('1000', '1001')), abnormal_closes=make_list_if(close_code, accepted and type == 'sync_socket_close' and close_code !in ('1000', '1001'), 20),
+    rejected_count=countif(isnotempty(rejected)), rejected=make_list_if(rejected, isnotempty(rejected), 20),
     ${REPORTS_FAILURE.map((m) => `${m}_start=minif(_time, attempt and mechanism == '${m}'), ${m}_fail=minif(_time, failed and mechanism == '${m}')`).join(", ")}
     by tenant=tostring(['attributes.tenant_id']), episode_id, participant
 | extend recoveries=starts${REPORTS_FAILURE.map((m) => ` + iff(isnotnull(${m}_fail) and (isnull(${m}_start) or ${m}_fail < ${m}_start), 1, 0)`).join("")}
