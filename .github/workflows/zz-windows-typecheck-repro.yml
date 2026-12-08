@@ -1,0 +1,36 @@
+name: Windows check-types repro (temporary)
+on:
+  push:
+    branches: [lane1/windows-typecheck-repro]
+permissions:
+  contents: read
+jobs:
+  repro:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-js
+      - name: Repeat check-types and record how turbo exits
+        env:
+          CI: "true"
+        run: |
+          $failures = 0
+          for ($i = 1; $i -le 20; $i++) {
+            pnpm exec turbo check-types --force -vv *> "turbo-$i.log"
+            $code = $LASTEXITCODE
+            Write-Output "attempt $i exit $code"
+            if ($code -ne 0) {
+              $failures++
+              Get-Content "turbo-$i.log" | Select-String -Pattern "signal|interrupt|ctrl|shutdown|ERROR|error TS|exited|killed|panic" | Select-Object -Last 60
+            }
+          }
+          Write-Output "failures: $failures"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: turbo-logs
+          path: turbo-*.log
