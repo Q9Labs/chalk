@@ -56,8 +56,10 @@ function fixture(options: { readonly grantLifetimeMs?: number; readonly refresh?
   const advance = async (milliseconds: number) => {
     const target = manual.now() + milliseconds;
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    // Jump from one due timer to the next and let the work it starts settle before the next jump. Stepping in fixed
+    // slices instead paid a real setTimeout per slice, which the Windows runner rounds up to its ~15 ms timer tick.
     while (manual.now() < target) {
-      manual.advance(Math.min(100, target - manual.now()));
+      manual.advance(Math.min(Math.max(manual.nextDueAt() ?? target, manual.now()), target) - manual.now());
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
