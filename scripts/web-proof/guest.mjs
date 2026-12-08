@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createRun } from "../prod-proof/runtime.mjs";
 import { launchGuests, stats } from "../prod-proof/media.mjs";
 import { save } from "../prod-proof/runtime.mjs";
-import { playIncomingAudio } from "./media.mjs";
+import { focusNoticeSeen, playIncomingAudio } from "./media.mjs";
 import { assertAgreement, playProofMedia } from "./agreement.mjs";
 import { boardDraw, boardElements, boardOpen, boardView } from "./board.mjs";
 import { guestConfig } from "./environment.mjs";
@@ -148,4 +148,14 @@ async function prepareGuest(directory) {
       throwErrors(errors, "SDK guest cleanup failed");
     },
   };
+}
+
+/** One page per context, for a proof that builds its own contexts without webMediaFixture. */
+export async function proofPages(contexts) {
+  return Promise.all(
+    contexts.map(async (context) => {
+      await context.addInitScript(focusNoticeSeen);
+      return context.newPage();
+    }),
+  );
 }
