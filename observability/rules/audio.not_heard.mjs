@@ -39,8 +39,14 @@ export const applies = (declaration, seat) => declaration.kind === "episode" && 
 
 /** @param {Readonly<Observation>} o */
 const microphone = (o) => o.value.source === "microphone";
+/**
+ * The media connection a line is about: the subject's, or the SFU's own `connection_id` while that is still a value. A replaced
+ * connection keeps the generation but restarts `unmute_seq` and the counters, so lines of two connections are never paired.
+ * @param {Readonly<Observation>} o
+ */
+const connection = (o) => o.subject.connection ?? o.value.connection_id ?? null;
 /** @param {Readonly<Observation>} a @param {Readonly<Observation>} b */
-const sameJoin = (a, b) => a.subject.generation === b.subject.generation;
+const sameJoin = (a, b) => a.subject.generation === b.subject.generation && connection(a) === connection(b);
 /** @param {Readonly<Observation>} a @param {Readonly<Observation>} b */
 const byTime = (a, b) => a.window.from_ms - b.window.from_ms;
 /** @param {number} ms */
@@ -48,12 +54,11 @@ const seconds = (ms) => `${Math.round(ms / 1000)} s`;
 
 /**
  * Each unmute of the microphone, to the next mute of the same join or the end of the window.
- * @param {readonly Readonly<Observation>[]} held the node's mute (claim true) and unmute (claim false) lines
+ * @param {readonly Readonly<Observation>[]} lines the node's mute (claim true) and unmute (claim false) lines of the microphone, by time
  * @param {Window} window
  * @returns {Span[]}
  */
-function unmutes(held, window) {
-  const lines = held.filter(microphone).toSorted(byTime);
+function unmutes(lines, window) {
   return lines.flatMap((unmute, index) => {
     if (unmute.claim !== "false") return [];
     const mute = lines.slice(index + 1).find((later) => later.claim === "true" && sameJoin(later, unmute)) ?? null;
@@ -99,13 +104,16 @@ function undecided(quiet, complete) {
  */
 export function decide({ readings, window }) {
   const mic = readings["audio.mic_state"];
-  if (mic.kind !== "present") return { status: "unknown", reason: "the node's mute and unmute of the microphone were not read" };
-  const quiet = unmutes(mic.observations, window).filter((span) => span.window.to_ms - span.window.from_ms >= SILENT_MIN_MS && !heard(readings["audio.voiced"], span));
-  if (quiet.length === 0) return { status: "pass" };
-  // A mute that was not read could sit inside a span and explain a stall, so a stall counts only when every mute line was read.
-  const stalls = mic.complete ? quiet.flatMap((span) => stalled(readings["audio.ingress"], span) ?? []) : [];
-  if (stalls.length === 0) return { status: "unknown", reason: undecided(quiet, mic.complete) };
-  return finding(stalls);
+  // A camera's mute lines witness the same fact, so only the microphone's own lines count as its state being read.
+  const lines = mic.kind === "present" ? mic.observations.filter(microphone).toSorted(byTime) : [];
+  if (lines.length === 0) return { status: "unknown", reason: "the node's mute and unmute of the microphone were not read" };
+  const spans = unmutes(lines, window).filter((span) => span.window.to_ms - span.window.from_ms >= SILENT_MIN_MS);
+  // A stall is judged over the whole unmute, voiced or not, since a microphone can speak and then stop sending without a mute. A mute
+  // that was not read could sit inside a span and explain a stall, so a stall counts only when every mute line was read.
+  const stalls = mic.complete ? spans.flatMap((span) => stalled(readings["audio.ingress"], span) ?? []) : [];
+  if (stalls.length > 0) return finding(stalls);
+  const quiet = spans.filter((span) => !heard(readings["audio.voiced"], span));
+  return quiet.length === 0 ? { status: "pass" } : { status: "unknown", reason: undecided(quiet, mic.complete) };
 }
 
 /**
@@ -117,12 +125,14 @@ function finding(stalls) {
     { text: `microphone ingress stuck at ${from.value.packets} packets`, evidence: [from.id, to.id], window: { from_ms: from.window.from_ms, to_ms: to.window.to_ms }, absent: null },
     { text: "microphone unmuted", evidence: [span.unmute.id, ...(span.mute ? [span.mute.id] : [])], window: span.window, absent: null },
   ]);
+  // Packets may have arrived between two stalls, so the window bounds them and the observed line names each one, never one outage.
   const window = { from_ms: stalls[0].from.window.from_ms, to_ms: /** @type {Stall} */ (stalls.at(-1)).to.window.to_ms };
+  const lengths = stalls.map(({ from, to }) => seconds(to.window.to_ms - from.window.from_ms));
   return {
     status: "finding",
     outcome: "broken",
     window,
-    observed: `unmuted, and no microphone packet reached SFU ingress for ${seconds(window.to_ms - window.from_ms)}`,
+    observed: stalls.length === 1 ? `unmuted, and no microphone packet reached SFU ingress for ${lengths[0]}` : `unmuted, and no microphone packet reached SFU ingress in ${stalls.length} separate stalls of ${lengths.join(", ")}`,
     hop: "sfu_ingress",
     module: "unknown",
     reason: null,
@@ -130,7 +140,7 @@ function finding(stalls) {
     facts,
     hypothesis: null,
     falsify: {
-      absence: "a microphone ingress snapshot inside the window with a higher packet count",
+      absence: "a microphone ingress snapshot inside a stalled interval with a higher packet count",
       attribution: "nothing before SFU ingress is witnessed (the client's capture level and outbound RTP), so which hop dropped the packets is unproved",
     },
   };
