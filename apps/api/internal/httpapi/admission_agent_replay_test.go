@@ -67,7 +67,7 @@ func TestAdmissionReplayKeepsTheAgentSeatPolicy(t *testing.T) {
 	}{
 		{`insert into tenants(id, name) values($1, 'Agent replay')`, []any{tenantID.Bytes()}},
 		{`insert into spaces(id, name, tenant_id, slug, media_plane) values($1, 'Agent replay', $2, $3, $4)`, []any{spaceID.Bytes(), tenantID.Bytes(), "agent-replay-" + spaceID.String(), string(mediaplane.ProviderChalkSFU)}},
-		{`insert into episodes(id, status, space_id, tenant_id, config_snapshot) values($1, 'active', $2, $3, '{"roles":{"collaborator":["publishAudio"]},"admission_policy":{"mode":"open"}}'::jsonb)`, []any{episodeID.Bytes(), spaceID.Bytes(), tenantID.Bytes()}},
+		{`insert into episodes(id, status, space_id, tenant_id, config_snapshot) values($1, 'active', $2, $3, '{"roles":{"collaborator":["publishAudio"]},"admission_policy":{"mode":"open"}}'::jsonb || jsonb_build_object('media_plane_binding', jsonb_build_object('provider', $4::text)))`, []any{episodeID.Bytes(), spaceID.Bytes(), tenantID.Bytes(), mediaplane.ProviderChalkSFU.SettingName()}},
 		{`insert into sync_episode_control(tenant_id, space_id, episode_id, folded_state, state_schema_version, state_digest, snapshot_bytes) values($1, $2, $3, '{}'::jsonb, 1, $4, 2)`, []any{tenantID.Bytes(), spaceID.Bytes(), episodeID.Bytes(), make([]byte, 32)}},
 	} {
 		if _, err := pool.Exec(ctx, seed.query, seed.args...); err != nil {

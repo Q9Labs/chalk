@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/q9labs/chalk/apps/api/db/migrations"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
@@ -36,6 +37,7 @@ func TestRetirementMigratesSpaceSettingsWithoutChangingEpisodeHistory(t *testing
 				t.Fatal(err)
 			}
 			defer tx.Rollback(t.Context())
+			isolateEpisodes(t, tx)
 			mustExec(t, tx, `insert into episodes (id,status,space_id,tenant_id,config_snapshot)
 				values ($1,$2,$3,$4,$5::jsonb)`, episode.Bytes(), live.status, space.Bytes(), tenant.Bytes(), live.snapshot)
 			_, err = tx.Exec(t.Context(), up)
@@ -48,13 +50,14 @@ func TestRetirementMigratesSpaceSettingsWithoutChangingEpisodeHistory(t *testing
 			}
 		})
 	}
-	mustExec(t, pool, `insert into episodes (id,status,space_id,tenant_id,config_snapshot)
-		values ($1,'ended',$2,$3,$4::jsonb)`, episode.Bytes(), space.Bytes(), tenant.Bytes(), snapshot)
 	tx, err := pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(t.Context())
+	isolateEpisodes(t, tx)
+	mustExec(t, tx, `insert into episodes (id,status,space_id,tenant_id,config_snapshot)
+		values ($1,'ended',$2,$3,$4::jsonb)`, episode.Bytes(), space.Bytes(), tenant.Bytes(), snapshot)
 	mustExec(t, tx, up)
 	var stored, setting, defaultPlane string
 	var historyUnchanged bool
@@ -70,4 +73,12 @@ func TestRetirementMigratesSpaceSettingsWithoutChangingEpisodeHistory(t *testing
 	if stored != "chalk_sfu" || setting != "chalk_sfu" || defaultPlane != "chalk_sfu" || !historyUnchanged {
 		t.Fatalf("stored=%q setting=%q default=%q historyUnchanged=%t", stored, setting, defaultPlane, historyUnchanged)
 	}
+}
+
+// isolateEpisodes gives the transaction its own empty episodes table. The migration refuses while any Episode in the
+// whole table is live on Cloudflare, and tests in this and other packages share the database, so without it the
+// guard would judge their Episodes too.
+func isolateEpisodes(t *testing.T, tx pgx.Tx) {
+	t.Helper()
+	mustExec(t, tx, `create temp table episodes (like public.episodes including all) on commit drop`)
 }
