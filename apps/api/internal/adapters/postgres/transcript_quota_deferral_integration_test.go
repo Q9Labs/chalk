@@ -18,11 +18,15 @@ func TestAProviderQuotaRefusalWaitsInsteadOfFailingTheTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	job, err := sqlc.New(f.tx).RetryArtifactJob(t.Context(), sqlc.RetryArtifactJobParams{
+	if _, err := sqlc.New(f.tx).RetryArtifactJob(t.Context(), sqlc.RetryArtifactJobParams{
 		Deferred: true, AvailableAt: pgtype.Timestamptz{Time: now.Add(20 * time.Second), Valid: true}, ErrorCode: pgtype.Text{String: "provider_payment_required", Valid: true},
 		ErrorDetail: pgtype.Text{String: "dispatcher retry", Valid: true}, ID: pgtype.UUID{Bytes: f.jobs[0].Bytes(), Valid: true}, Attempt: 4,
 		LeaseOwner: pgtype.Text{String: failingTranscriptOwner, Valid: true}, LeaseTokenHash: leaseTokenHash(), Now: pgtype.Timestamptz{Time: now, Valid: true},
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The statement returns the row as it was before its own update, so read the job back as callers do.
+	job, err := sqlc.New(f.tx).GetArtifactJob(t.Context(), pgtype.UUID{Bytes: f.jobs[0].Bytes(), Valid: true})
 	if err != nil {
 		t.Fatal(err)
 	}
