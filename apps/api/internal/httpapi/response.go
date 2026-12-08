@@ -16,6 +16,9 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 
 func writeError(w http.ResponseWriter, status int, code string, message string) {
 	observability.RecordErrorCode(w, code)
+	if code == apiErrorForbidden.Code {
+		observability.RecordForbiddenReason(w, string(forbiddenOther))
+	}
 	writeJSON(w, status, map[string]any{
 		"error": map[string]string{
 			"code":    code,

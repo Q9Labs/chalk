@@ -89,7 +89,7 @@ func requireActiveParticipant(authorizer ActiveParticipantAuthorizer) func(http.
 			}
 			active, err := authorizer.AuthorizeActiveParticipant(r.Context(), subject)
 			if errors.Is(err, accessgrants.ErrGenerationMismatch) {
-				writeAPIError(w, apiErrorForbidden)
+				writeForbidden(w, forbiddenGenerationSuperseded)
 				return
 			}
 			if err != nil {
@@ -97,7 +97,7 @@ func requireActiveParticipant(authorizer ActiveParticipantAuthorizer) func(http.
 				return
 			}
 			if !active {
-				writeAPIError(w, apiErrorForbidden)
+				writeForbidden(w, forbiddenParticipantInactive)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -166,7 +166,7 @@ func requireParticipantMediaRoute(
 		ConnectionID:          connectionID,
 	})
 	if err != nil {
-		return apiErrorForbidden
+		return forbidden(forbiddenRouteMismatch)
 	}
 	return nil
 }

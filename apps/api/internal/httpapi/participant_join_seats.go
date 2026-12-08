@@ -38,7 +38,7 @@ func cancelParticipantJoinEndpoint(service ParticipantJoinService, verifier Part
 			}
 			route := request.Route
 			if subject.TenantID != route.TenantID || subject.SpaceID != route.SpaceID || subject.EpisodeID != route.EpisodeID || subject.ParticipantID != route.ParticipantID {
-				return cancelParticipantJoinResponse{}, apiErrorForbidden
+				return cancelParticipantJoinResponse{}, forbidden(forbiddenRouteMismatch)
 			}
 			cancelled, err := service.CancelParticipantJoin(ctx, episodes.CancelParticipantJoinInput{
 				TenantID: subject.TenantID, SpaceID: subject.SpaceID, EpisodeID: subject.EpisodeID,

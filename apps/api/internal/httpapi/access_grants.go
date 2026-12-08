@@ -123,7 +123,7 @@ func issueAccessGrantEndpoint(
 				return accessGrantResponse{}, accessGrantRefreshError(err)
 			}
 			if !isActive {
-				return accessGrantResponse{}, apiErrorForbidden
+				return accessGrantResponse{}, forbidden(forbiddenParticipantInactive)
 			}
 			stage = "sync_credential"
 			syncCredential, err := refresh.IssueForParticipant(ctx, key, backendCaller(ctx))
