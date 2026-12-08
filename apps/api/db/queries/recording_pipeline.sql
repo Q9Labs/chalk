@@ -793,9 +793,9 @@ with completion_eligibility as materialized (
             exists (
                 select 1 from recording_job_attempt_authorities authority
                 where authority.job_id = jobs.id and authority.kind = jobs.kind
-                  and authority.attempt_count = sqlc.arg(attempt_count)
-                  and authority.fencing_generation = sqlc.arg(fencing_generation)
-                  and authority.lease_token = sqlc.arg(lease_token)
+                  and authority.attempt_count = jobs.attempt_count
+                  and authority.fencing_generation = jobs.fencing_generation
+                  and authority.lease_token = jobs.lease_token
                   and (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is not true
             )
             and exists (

@@ -481,9 +481,9 @@ with completion_eligibility as materialized (
             exists (
                 select 1 from recording_job_attempt_authorities authority
                 where authority.job_id = jobs.id and authority.kind = jobs.kind
-                  and authority.attempt_count = $3
-                  and authority.fencing_generation = $4
-                  and authority.lease_token = $5
+                  and authority.attempt_count = jobs.attempt_count
+                  and authority.fencing_generation = jobs.fencing_generation
+                  and authority.lease_token = jobs.lease_token
                   and (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is not true
             )
             and exists (
@@ -497,7 +497,7 @@ with completion_eligibility as materialized (
             )
         )) as stop_confirmed
     from recording_jobs jobs
-    where jobs.id = $6 and jobs.kind = 'capture'
+    where jobs.id = $3 and jobs.kind = 'capture'
 ), completed as (
     update recording_jobs
     set state = 'succeeded', lease_token = null, lease_owner = null, lease_expires_at = null,
@@ -506,9 +506,9 @@ with completion_eligibility as materialized (
     where recording_jobs.id = eligibility.id
       and kind = 'capture'
       and state = 'leased'
-      and recording_jobs.attempt_count = $3
-      and recording_jobs.fencing_generation = $4
-      and recording_jobs.lease_token = $5
+      and recording_jobs.attempt_count = $4
+      and recording_jobs.fencing_generation = $5
+      and recording_jobs.lease_token = $6
       and recording_jobs.lease_owner = $7
       and recording_jobs.lease_expires_at > now()
       and exists (
@@ -517,11 +517,11 @@ with completion_eligibility as materialized (
             and authority.kind = recording_jobs.kind
             and ((convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is not true
                  or eligibility.completion_available)
-            and authority.attempt_count = $3
-            and authority.fencing_generation = $4
+            and authority.attempt_count = $4
+            and authority.fencing_generation = $5
             and authority.capture_epoch = $8
             and authority.envelope_digest = $9
-            and authority.lease_token = $5
+            and authority.lease_token = $6
             and authority.lease_owner = $7
       )
     returning recording_jobs.id, recording_jobs.tenant_id, recording_jobs.episode_id, recording_jobs.recording_id, recording_jobs.kind, recording_jobs.idempotency_key, recording_jobs.payload_schema_version, recording_jobs.state, recording_jobs.priority, recording_jobs.available_at, recording_jobs.attempt_count, recording_jobs.attempt_limit, recording_jobs.lease_token, recording_jobs.lease_owner, recording_jobs.lease_expires_at, recording_jobs.fencing_generation, recording_jobs.error_code, recording_jobs.error_detail, recording_jobs.terminal_at, recording_jobs.updated_at, recording_jobs.created_at, recording_jobs.result_metadata
@@ -667,10 +667,10 @@ where recording_publish_completed_capture_stop(pipeline.recording_id, $1::text, 
 type CompleteCaptureRecordingJobParams struct {
 	TraceID              pgtype.Text `json:"trace_id"`
 	SpanID               pgtype.Text `json:"span_id"`
+	ID                   pgtype.UUID `json:"id"`
 	AttemptCount         int32       `json:"attempt_count"`
 	FencingGeneration    int64       `json:"fencing_generation"`
-	LeaseToken           string      `json:"lease_token"`
-	ID                   pgtype.UUID `json:"id"`
+	LeaseToken           pgtype.Text `json:"lease_token"`
 	LeaseOwner           pgtype.Text `json:"lease_owner"`
 	CaptureEpoch         int64       `json:"capture_epoch"`
 	EnvelopeDigest       []byte      `json:"envelope_digest"`
@@ -721,10 +721,10 @@ func (q *Queries) CompleteCaptureRecordingJob(ctx context.Context, arg CompleteC
 	row := q.db.QueryRow(ctx, completeCaptureRecordingJob,
 		arg.TraceID,
 		arg.SpanID,
+		arg.ID,
 		arg.AttemptCount,
 		arg.FencingGeneration,
 		arg.LeaseToken,
-		arg.ID,
 		arg.LeaseOwner,
 		arg.CaptureEpoch,
 		arg.EnvelopeDigest,
