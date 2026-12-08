@@ -18,15 +18,23 @@ environment, never in arguments or logs.
 
 The default is a dry run on a read-only session. It refuses a Transcript that
 isn't `terminal_failure`, or whose source is deleted, expired or no longer
-`cleanup_pending`. It HEADs the audio of every chunk it would revive and refuses
-if any is missing, has a different size, or can't be checked. The JSON report
-lists each chunk with its state, last error code and audio check.
+`cleanup_pending`. It also refuses while a source deletion is in flight: a
+source cleanup job that is leased, or was claimed in the last ten minutes, may
+hold a signed DELETE URL that nothing can revoke. It HEADs the source manifest
+and the audio of every chunk it would revive and refuses if any is missing, has
+a different size, or can't be checked. The JSON report lists the manifest check
+and each chunk with its state, attempts, last error code and audio check.
 
-Apply runs one statement: it leases the source back to the Transcript until two
-hours past the source's expiry, the same as a first lease, moves the Transcript
-to `transcribing`, and resets the unfinished chunk jobs to `retryable` with zero
-attempts. If the Transcript or source changed after the checks, it reports
-`changed_underneath`; rerun the dry run.
+Apply runs one statement. It locks the source's cleanup jobs and rechecks that
+none is in flight, leases the source back to the Transcript until two hours past
+the source's expiry (the same as a first lease), withdraws the source deletions
+that were queued but not claimed, moves the Transcript to `transcribing`, and
+gives each unfinished chunk job four more attempts. Attempt counts are kept and
+the limit raised, because chunk result objects are keyed by attempt number;
+restarting the count would collide with results earlier attempts uploaded and
+hide them from cleanup. A chunk already within four attempts of the limit of 32
+is refused as `attempts_exhausted`. If the Transcript or source changed after
+the checks, it reports `changed_underneath`; rerun the dry run.
 
 Check the result with:
 

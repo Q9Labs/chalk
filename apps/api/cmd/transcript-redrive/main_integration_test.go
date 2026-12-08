@@ -5,9 +5,12 @@ import (
 	"crypto/sha256"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
@@ -27,6 +30,7 @@ type failedTranscript struct {
 	tx           pgx.Tx
 	transcriptID utilities.ID
 	recordingID  utilities.ID
+	tenantID     utilities.ID
 	keys         map[string]int64
 }
 
@@ -60,7 +64,7 @@ func seedFailedTranscript(t *testing.T) failedTranscript {
 		return value
 	}
 	tenant, space, episode := id(), id(), id()
-	f := failedTranscript{tx: tx, transcriptID: id(), recordingID: id(), keys: map[string]int64{}}
+	f := failedTranscript{tx: tx, transcriptID: id(), recordingID: id(), keys: map[string]int64{"manifest.json": 1}, tenantID: tenant}
 	digest := sha256.Sum256([]byte("redrive"))
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -95,7 +99,7 @@ func (f failedTranscript) states(t *testing.T) (transcript, source string, jobs 
 	if err := f.tx.QueryRow(ctx, `select t.status, s.status from transcriptions t join recording_transcription_sources s on s.recording_id = t.recording_id where t.id = $1`, f.transcriptID.Bytes()).Scan(&transcript, &source); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := f.tx.Query(ctx, `select state || ':' || attempt_count from artifact_jobs where transcript_id = $1`, f.transcriptID.Bytes())
+	rows, err := f.tx.Query(ctx, `select state || ':' || attempt_count || '/' || attempt_limit from artifact_jobs where transcript_id = $1`, f.transcriptID.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +129,8 @@ func TestRedriveReopensAFailedTranscriptAndKeepsItsCompletedChunks(t *testing.T)
 		t.Fatalf("apply = %+v, %v; want 2 chunks redriven with a source deadline", applied, err)
 	}
 	transcript, source, jobs := f.states(t)
-	if transcript != "transcribing" || source != "leased" || jobs["completed:4"] != 1 || jobs["retryable:0"] != 2 {
-		t.Fatalf("after redrive: transcript %s, source %s, jobs %v; want transcribing, leased, 1 completed kept and 2 fresh", transcript, source, jobs)
+	if transcript != "transcribing" || source != "leased" || jobs["completed:4/4"] != 1 || jobs["retryable:4/8"] != 2 {
+		t.Fatalf("after redrive: transcript %s, source %s, jobs %v; want transcribing, leased, 1 completed kept and 2 with four more attempts", transcript, source, jobs)
 	}
 	if again, err := redrive(t.Context(), f.tx, fakeStore(f.keys), f.transcriptID, true); err == nil || again.Outcome != "not_terminal_failure" {
 		t.Fatalf("second redrive = %+v, %v; want it refused", again, err)
@@ -142,5 +146,77 @@ func TestRedriveRefusesWhenChunkAudioIsGone(t *testing.T) {
 	}
 	if transcript, source, _ := f.states(t); transcript != "terminal_failure" || source != "cleanup_pending" {
 		t.Fatalf("a refused redrive changed state: transcript %s, source %s", transcript, source)
+	}
+}
+
+// queueSourceCleanup queues the source's manifest and chunk deletions through the cleanup queue's own insert, due
+// long ago so the queue's claim picks them first.
+func (f failedTranscript) queueSourceCleanup(t *testing.T) {
+	t.Helper()
+	queries := sqlc.New(f.tx)
+	for key, kind := range map[string]string{"manifest.json": "source_manifest", "chunk-cancelled.flac": "source_chunk"} {
+		id, err := utilities.NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := queries.CreateTranscriptionCleanupJob(t.Context(), sqlc.CreateTranscriptionCleanupJobParams{
+			ID: pgtype.UUID{Bytes: id.Bytes(), Valid: true}, TenantID: pgtype.UUID{Bytes: f.tenantID.Bytes(), Valid: true},
+			RecordingID: pgtype.UUID{Bytes: f.recordingID.Bytes(), Valid: true}, ObjectKey: key, ObjectKind: kind,
+			DueAt: pgtype.Timestamptz{Time: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Valid: true},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (f failedTranscript) sourceCleanupJobs(t *testing.T) int {
+	t.Helper()
+	var count int
+	if err := f.tx.QueryRow(t.Context(), `select count(*) from transcription_cleanup_jobs where recording_id = $1`, f.recordingID.Bytes()).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
+// Cleanup claims jobs without looking at the source, so a redrive that only re-leased the source left queued
+// deletions free to remove the audio the revived chunks need. It now withdraws them in the same statement.
+func TestRedriveWithdrawsQueuedSourceDeletions(t *testing.T) {
+	f := seedFailedTranscript(t)
+	f.queueSourceCleanup(t)
+	result, err := redrive(t.Context(), f.tx, fakeStore(f.keys), f.transcriptID, true)
+	if err != nil || result.Outcome != "redriven" || result.WithdrawnJobs != 2 {
+		t.Fatalf("redrive with queued deletions = %+v, %v; want redriven with 2 withdrawn", result, err)
+	}
+	if left := f.sourceCleanupJobs(t); left != 0 {
+		t.Fatalf("%d source deletions still queued after the redrive", left)
+	}
+}
+
+// A claimed deletion may already hold a signed DELETE URL that nothing can revoke, so the redrive refuses.
+func TestRedriveRefusesWhileASourceDeletionIsClaimed(t *testing.T) {
+	f := seedFailedTranscript(t)
+	f.queueSourceCleanup(t)
+	now, leaseHash := time.Now(), sha256.Sum256([]byte("redrive-test-lease"))
+	claimed, err := sqlc.New(f.tx).ClaimTranscriptionCleanupJob(t.Context(), sqlc.ClaimTranscriptionCleanupJobParams{
+		LeaseTokenHash: leaseHash[:], LeaseOwner: pgtype.Text{String: "transcription-cleanup", Valid: true},
+		LeaseExpiresAt: pgtype.Timestamptz{Time: now.Add(2 * time.Minute), Valid: true}, Now: pgtype.Timestamptz{Time: now, Valid: true},
+	})
+	if err != nil || claimed.RecordingID.Bytes != f.recordingID.Bytes() {
+		t.Fatalf("claim = %v, %v; want one of this source's deletions", claimed.RecordingID, err)
+	}
+	result, err := redrive(t.Context(), f.tx, fakeStore(f.keys), f.transcriptID, true)
+	if err == nil || result.Outcome != "source_cleanup_in_flight" {
+		t.Fatalf("redrive during a claimed deletion = %+v, %v; want source_cleanup_in_flight", result, err)
+	}
+	if transcript, source, _ := f.states(t); transcript != "terminal_failure" || source != "cleanup_pending" || f.sourceCleanupJobs(t) != 2 {
+		t.Fatalf("a refused redrive changed state: transcript %s, source %s", transcript, source)
+	}
+}
+
+func TestRedriveRefusesWhenTheManifestIsGone(t *testing.T) {
+	f := seedFailedTranscript(t)
+	delete(f.keys, "manifest.json")
+	if result, err := redrive(t.Context(), f.tx, fakeStore(f.keys), f.transcriptID, false); err == nil || result.Outcome != "missing_audio" || result.ManifestAudio != "missing" {
+		t.Fatalf("redrive without the manifest = %+v, %v; want missing_audio", result, err)
 	}
 }

@@ -529,8 +529,15 @@ type Querier interface {
 	RecoverExpiredRecordingJobs(ctx context.Context, maximumRenderSeconds int32) ([]RecoverExpiredRecordingJobsRow, error)
 	RecoverExpiredTranscriptionCleanupJobs(ctx context.Context, arg RecoverExpiredTranscriptionCleanupJobsParams) ([]TranscriptionCleanupJob, error)
 	// Reopens a terminal_failure Transcript whose source audio is still retained: the source is leased back to it
-	// until two hours past its expiry (as a first lease would be), and its dead-lettered and cancelled chunk jobs get
-	// fresh attempts. Completed chunks are kept, and the finalizer runs as usual once the last chunk completes.
+	// until two hours past its expiry (as a first lease would be), its queued source deletions are withdrawn, and its
+	// dead-lettered and cancelled chunk jobs get four more attempts. Completed chunks are kept, and the finalizer runs
+	// as usual once the last chunk completes.
+	//
+	// Source cleanup jobs are locked first. If one is leased, or was claimed in the last ten minutes (a dispatcher's
+	// signed DELETE URL lives five), a deletion may be in flight, so the statement changes nothing.
+	//
+	// Attempt counts are kept and the limit raised instead, because a chunk's result object is keyed by its attempt
+	// number: restarting the count would collide with results earlier attempts uploaded and hide them from cleanup.
 	RedriveTranscript(ctx context.Context, transcriptID pgtype.UUID) (RedriveTranscriptRow, error)
 	RegisterHelperDevice(ctx context.Context, arg RegisterHelperDeviceParams) error
 	// Hands back a lease the worker never used. The claim's attempt is refunded

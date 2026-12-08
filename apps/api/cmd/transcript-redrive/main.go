@@ -24,6 +24,10 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
+// A redrive grants each unfinished chunk this many more attempts, within artifact_jobs' limit of 32. The counts
+// are not reset, because result objects are keyed by attempt number.
+const attemptGrant, maxAttempts = 4, 32
+
 type objectInspector interface {
 	InspectObject(context.Context, string) (objectstorage.ObjectFacts, error)
 }
@@ -31,6 +35,7 @@ type objectInspector interface {
 type chunkReport struct {
 	Index     int32  `json:"index"`
 	State     string `json:"state"`
+	Attempts  int32  `json:"attempts"`
 	ErrorCode string `json:"error_code,omitempty"`
 	Audio     string `json:"audio"`
 }
@@ -40,10 +45,12 @@ type report struct {
 	DryRun         bool          `json:"dry_run"`
 	Status         string        `json:"status"`
 	SourceStatus   string        `json:"source_status"`
+	ManifestAudio  string        `json:"manifest"`
 	Chunks         []chunkReport `json:"chunks"`
 	Outcome        string        `json:"outcome"`
 	SourceDeadline string        `json:"source_deadline,omitempty"`
 	RevivedJobs    int64         `json:"revived_jobs,omitempty"`
+	WithdrawnJobs  int64         `json:"withdrawn_cleanup_jobs,omitempty"`
 }
 
 func main() {
@@ -132,11 +139,13 @@ func redrive(ctx context.Context, db sqlc.DBTX, store objectInspector, transcrip
 	if err != nil {
 		return result, fmt.Errorf("list chunks: %w", err)
 	}
-	missing := false
+	result.ManifestAudio = audioState(ctx, store, transcript.SourceManifestKey.String, transcript.SourceManifestSize.Int64)
+	missing, spent := result.ManifestAudio != "present", false
 	for _, chunk := range chunks {
+		spent = spent || chunk.AttemptCount+attemptGrant > maxAttempts
 		audio := audioState(ctx, store, chunk.StorageKey, chunk.Size)
 		missing = missing || audio != "present"
-		result.Chunks = append(result.Chunks, chunkReport{Index: chunk.ChunkIndex, State: chunk.State, ErrorCode: chunk.ErrorCode.String, Audio: audio})
+		result.Chunks = append(result.Chunks, chunkReport{Index: chunk.ChunkIndex, State: chunk.State, Attempts: chunk.AttemptCount, ErrorCode: chunk.ErrorCode.String, Audio: audio})
 	}
 	switch {
 	case len(chunks) == 0:
@@ -144,7 +153,10 @@ func redrive(ctx context.Context, db sqlc.DBTX, store objectInspector, transcrip
 		return result, errors.New("transcript has no dead-lettered or cancelled chunks")
 	case missing:
 		result.Outcome = "missing_audio"
-		return result, errors.New("some chunk audio is missing or unverifiable; nothing changed")
+		return result, errors.New("the source manifest or some chunk audio is missing or unverifiable; nothing changed")
+	case spent:
+		result.Outcome = "attempts_exhausted"
+		return result, fmt.Errorf("a chunk has no room for %d more attempts under the limit of %d", attemptGrant, maxAttempts)
 	case !apply:
 		result.Outcome = "would_redrive"
 		return result, nil
@@ -157,7 +169,7 @@ func redrive(ctx context.Context, db sqlc.DBTX, store objectInspector, transcrip
 		result.Outcome = "changed_underneath"
 		return result, errors.New("transcript or source changed during the redrive; rerun the dry run")
 	}
-	result.Outcome, result.RevivedJobs = "redriven", row.RevivedJobs
+	result.Outcome, result.RevivedJobs, result.WithdrawnJobs = "redriven", row.RevivedJobs, row.WithdrawnCleanupJobs
 	result.SourceDeadline = row.SourceDeadline.Time.UTC().Format(time.RFC3339)
 	return result, nil
 }
@@ -170,6 +182,8 @@ func ineligible(transcript sqlc.GetTranscriptForRedriveRow) string {
 		return "source_deleted"
 	case transcript.SourceStatus.String != "cleanup_pending":
 		return "source_" + transcript.SourceStatus.String
+	case transcript.SourceCleanupInFlight > 0:
+		return "source_cleanup_in_flight"
 	case !transcript.SourceExpiresAt.Time.After(time.Now()):
 		return "source_expired"
 	}
