@@ -12,7 +12,7 @@ defmodule ChalkSync.Database.TransactionSettings do
   # The Postgrex timeout of the connection pool is 2 s and stays below this transaction timeout.
   @transaction_timeout_ms 3_000
 
-  @type profile :: :default | :entry | :retention
+  @type profile :: :default | :entry | :entry_enforced | :retention
 
   @spec transaction_timeout_ms() :: pos_integer()
   def transaction_timeout_ms, do: @transaction_timeout_ms
@@ -28,6 +28,12 @@ defmodule ChalkSync.Database.TransactionSettings do
       "2s",
       ["(select enforced from sync_entry_rollout where singleton for share)"]
     )
+  end
+
+  # Entry ownership enforcement is permanent, so once a transaction has read it as enforced the row
+  # never needs reading again: the entry writer marker and timeouts are all that is left.
+  def sql(:entry_enforced) do
+    build(["set_config('chalk.entry_writer', '1', true)"], "750ms", "2s", [])
   end
 
   defp build(leading, lock_timeout, statement_timeout, trailing) do

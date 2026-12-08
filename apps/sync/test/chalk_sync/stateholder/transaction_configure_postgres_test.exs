@@ -18,6 +18,11 @@ defmodule ChalkSync.Stateholder.TransactionConfigurePostgresTest do
     end
   end
 
+  setup do
+    Transaction.forget_enforcement()
+    on_exit(&Transaction.forget_enforcement/0)
+  end
+
   @tag skip: is_nil(@database_url) && "needs CHALK_SYNC_TEST_DATABASE_URL"
   test "one query applies the settings and returns the rollout state", %{reader: reader} do
     %{rows: [[stored]]} =
@@ -67,6 +72,50 @@ defmodule ChalkSync.Stateholder.TransactionConfigurePostgresTest do
 
     assert %{postgres: %{pg_code: "55P03"}} = error
     assert System.monotonic_time(:millisecond) - started < 1_500
+    Task.await(holder, 5_000)
+  end
+
+  # Enforcement is permanent, so a node that has read it stops taking the share lock. An enforcing
+  # writer holding the row no longer blocks the settings query at all.
+  @tag skip: is_nil(@database_url) && "needs CHALK_SYNC_TEST_DATABASE_URL"
+  test "after reading enforcement a node no longer reads the rollout row", %{
+    writer: writer,
+    reader: reader
+  } do
+    %{rows: [[true]]} =
+      Postgrex.query!(reader, "select enforced from sync_entry_rollout where singleton", [])
+
+    assert {:ok, true} = Postgrex.transaction(reader, &Transaction.configure/1)
+
+    holder =
+      Task.async(fn ->
+        Postgrex.transaction(writer, fn transaction ->
+          Postgrex.query!(
+            transaction,
+            "select 1 from sync_entry_rollout where singleton for update",
+            []
+          )
+
+          Process.sleep(1_500)
+        end)
+      end)
+
+    Process.sleep(300)
+
+    assert {:ok, {true, "1", "750ms"}} =
+             Postgrex.transaction(reader, fn transaction ->
+               enforced = Transaction.configure(transaction)
+
+               %{rows: [[writer_marker, lock_timeout]]} =
+                 Postgrex.query!(
+                   transaction,
+                   "select current_setting('chalk.entry_writer'), current_setting('lock_timeout')",
+                   []
+                 )
+
+               {enforced, writer_marker, lock_timeout}
+             end)
+
     Task.await(holder, 5_000)
   end
 end
