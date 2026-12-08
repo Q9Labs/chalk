@@ -26,6 +26,8 @@ Roll out lease or recovery changes additive-first, replace the whole fleet befor
 
 SIGTERM starts bounded drain: stop accepting new work, finish or deliberately fail in-flight work, and close sockets with the restart close code. A shutdown that waits forever is a correctness incident because it blocks deploys; a shutdown that drops durable work is worse. Bound both sides.
 
+Every WebSocket upgrade the router refuses (draining, an invalid upgrade, a direct-path limit) leaves one `sync.http.upgrade_rejected` row with its status and reason, and every upgrade it accepts leaves `sync.websocket.handshake`. Both go to the trace dataset with the rest of Sync's socket rows. So a client's failed dial with neither row never reached Sync's router: look at the edge or the network, not at Sync.
+
 ## Admission and transport security
 
 Admission verifies API-issued Ed25519 credentials locally. Sync does not call back into the API to decide whether a presented token is valid on the hot path.
