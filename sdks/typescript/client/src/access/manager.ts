@@ -17,6 +17,8 @@ export type ConnectionAccessEffectService = {
   readonly ensureFresh: (reason?: ConnectionAccessReason) => Effect.Effect<ParsedAccessGrant, ConnectionAccessFailure>;
   readonly refresh: (reason: Exclude<ConnectionAccessReason, "join">, replaceMediaConnection: boolean) => Effect.Effect<ParsedAccessGrant, ConnectionAccessFailure>;
   readonly refreshAfterRejection: () => Effect.Effect<ParsedAccessGrant, ConnectionAccessFailure>;
+  /** A join's own retry after its access was rejected; like `initialize`, it may open closed access. */
+  readonly initializeAfterRejection: () => Effect.Effect<ParsedAccessGrant, ConnectionAccessFailure>;
   /**
    * Replaces the media binding the caller runs on: `observedConnectionId`, or the binding in place when it is left out.
    * When another caller already replaced it, the binding in place is returned with `created: false`, and the caller
@@ -111,7 +113,8 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
         initialize,
         ensureFresh,
         refresh: (reason, replaceMediaConnection) => fetch(reason, replaceMediaConnection, true),
-        refreshAfterRejection: () => fetch("access_retry", true, true, true),
+        refreshAfterRejection: () => fetch("access_retry", true, true),
+        initializeAfterRejection: () => fetch("access_retry", true, true, true),
         replaceMedia: (observedConnectionId) => Effect.suspend(() => fetchResult("media_recovery", true, true, observedConnectionId ?? SynchronizedRef.getUnsafe(state).access?.media.clientPayload.connectionId)).pipe(Effect.map(({ access, created }) => ({ access, created }))),
         getSyncToken: (reason = "sync_recovery") => ensureFresh(reason).pipe(Effect.map((access) => access.sync.token)),
         getMediaToken: () => ensureFresh("scheduled_refresh").pipe(Effect.map((access) => access.media.token)),
