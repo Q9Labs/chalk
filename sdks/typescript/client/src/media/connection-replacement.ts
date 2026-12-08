@@ -96,6 +96,12 @@ export class MediaConnectionReplacer {
   // instead of waiting for the browser to give up on the path and for the ICE restart on the dead session to fail.
   // An SDP operation in flight talks to the same dropped session and replaces the connection itself when it fails, and a read
   // that finds the session still gone repeats within seconds. Replacing under it would clear the state that operation reads.
+  // A page back from a long hide has new evidence that its session is gone, so each long hide may spend one replacement
+  // even when this generation spent its own on an earlier hide. HiddenPageResume asks at most once per hide.
+  replaceExpired(): void {
+    this.attemptedGeneration = null;
+    this.replaceGone("hidden_page_resume");
+  }
   replaceGone(cause: MediaConnectionReplacementCause = "remote_signaling_failure"): void {
     if (this.#ops.sdpPending() > 0) return;
     const generation = this.#ops.generation();

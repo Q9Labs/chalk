@@ -123,7 +123,7 @@ export class SFUClient implements ClientMediaPlane {
   });
   readonly #hiddenPage = new HiddenPageResume(
     () => this.#started && !this.#stopped && Boolean(this.#replaceMediaConnection) && !connectionIsLive(this.#connection),
-    () => this.#replacer.replaceGone("hidden_page_resume"),
+    () => this.#replacer.replaceExpired(),
   );
   readonly #ice = new IceRestartController({
     restartsInPlace: () => this.#restartsIceInPlace(),
@@ -2027,8 +2027,8 @@ export class SFUClient implements ClientMediaPlane {
     capture();
   }
   #restartsIceInPlace(): boolean {
-    // After a long hide the session is gone, so the fresh session replaces it instead of an ICE restart against it.
-    return this.#started && this.#capabilities().iceRestart && !this.#hiddenPage.presumedExpired(Date.now()) && this.#replacer.pending === null;
+    // After a long hide the session is gone, so a fresh session replaces it. Without a way to open one, the ICE restart is the only recovery left.
+    return this.#started && this.#capabilities().iceRestart && !(this.#replaceMediaConnection && this.#hiddenPage.presumedExpired(Date.now())) && this.#replacer.pending === null;
   }
   #addTracks(input: Omit<Parameters<SFUSignalingTransport["addTracks"]>[0], "replacementCause">): Promise<SFUTracksResponse> {
     // The first signaling attempt on the new binding reports its origin, even if
