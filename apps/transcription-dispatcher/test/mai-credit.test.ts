@@ -48,7 +48,7 @@ describe("MAI language hints", () => {
       requests.push(new URL(request.url));
       const body: unknown = await request.json();
       expect(body).toMatchObject({
-        model: "microsoft/mai-transcribe-2",
+        model: "microsoft/mai-transcribe-2.5",
         input_audio: { format: "wav" },
         provider: { zdr: true, data_collection: "deny" },
         ...(hint ? { language: hint } : {}),
@@ -64,6 +64,6 @@ describe("MAI language hints", () => {
     const provider = new MaiTranscribeProvider({ fetch: fetchImpl, token: "token", policy });
     const result = await provider.transcribe({ audio, contentType: "audio/flac", chunkId: "test", ...(transcriptLanguage ? { transcriptLanguage } : {}) });
     expect(requests.map((url) => url.href)).toEqual(["https://openrouter.ai/api/v1/audio/transcriptions"]);
-    expect(result).toMatchObject({ text, provider: "openrouter", model: "microsoft/mai-transcribe-2", providerReportedCostUsd: 0.0001 });
+    expect(result).toMatchObject({ text, provider: "openrouter", model: "microsoft/mai-transcribe-2.5", providerReportedCostUsd: 0.0001 });
   });
 });

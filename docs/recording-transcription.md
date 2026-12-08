@@ -78,7 +78,7 @@ At admission an explicit request `language` wins over the Space, then the tenant
 The resolved mode is stored on the transcript and every chunk job, so retries and
 claims never re-read current settings.
 
-Fixed and Auto modes both use `microsoft/mai-transcribe-2` through OpenRouter.
+Fixed and Auto modes both use `microsoft/mai-transcribe-2.5` through OpenRouter.
 A fixed language is sent as a hint when Microsoft documents that code for MAI.
 Other accepted Chalk codes, such as Amharic (`am`) and Welsh (`cy`), use MAI's
 automatic detection with no guarantee of language coverage. Urdu (`ur`) is

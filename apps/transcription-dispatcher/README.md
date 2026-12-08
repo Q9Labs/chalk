@@ -19,7 +19,7 @@ Check it with `pnpm --dir apps/transcription-dispatcher run check-types` and `ru
 ## Language routing
 
 Claims carry `transcript_language` (older assignments default to Auto).
-All claims use OpenRouter's `microsoft/mai-transcribe-2`; there is no fallback.
+All claims use OpenRouter's `microsoft/mai-transcribe-2.5`; there is no fallback.
 Fixed claims send a `language` hint for [codes documented by Microsoft](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe#supported-languages).
 Other codes still use MAI without a hint; those languages are not guaranteed.
 
