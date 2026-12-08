@@ -18,6 +18,7 @@ const (
 	ReadinessRefreshInterval   = 10 * time.Second
 	ReadinessRequestTimeout    = 5 * time.Second
 	ReadinessShutdownGrace     = 22 * time.Second
+	readinessOutageRefreshes   = int(DefaultCaptureLease / ReadinessRefreshInterval)
 	ReadinessReasonReady       = "worker_ready"
 	ReadinessReasonDraining    = "worker_draining"
 	maximumReadinessReasonSize = 256
@@ -159,6 +160,7 @@ func (r *ReadinessReporter) Run(ctx context.Context, daemon DrainableWorkerDaemo
 
 	refresh := r.after(r.refreshInterval)
 	authorityDraining := false
+	failedRefreshes := 0
 	for {
 		select {
 		case daemonErr := <-daemonResult:
@@ -180,6 +182,13 @@ func (r *ReadinessReporter) Run(ctx context.Context, daemon DrainableWorkerDaemo
 				r.capacity = capacity.ReadyCapacity()
 			}
 			receipt, err := r.publish(ctx, r.capacity > 0)
+			// An API restart fails a few refreshes. The worker keeps capturing on its leases meanwhile and
+			// stops only once the outage has outlasted a capture lease.
+			if err != nil && ctx.Err() == nil && errors.Is(err, ErrControlPlaneRetryable) && failedRefreshes < readinessOutageRefreshes {
+				failedRefreshes++
+				refresh = r.after(r.refreshInterval)
+				continue
+			}
 			if err != nil {
 				var failure error
 				if ctx.Err() == nil || !errors.Is(err, ctx.Err()) {
@@ -187,6 +196,7 @@ func (r *ReadinessReporter) Run(ctx context.Context, daemon DrainableWorkerDaemo
 				}
 				return r.shutdown(ctx, daemon, cancelRun, daemonResult, failure)
 			}
+			failedRefreshes = 0
 			if !receipt.AdmissionOpen {
 				if graceful, ok := daemon.(interface{ CloseAdmission() }); ok {
 					graceful.CloseAdmission()

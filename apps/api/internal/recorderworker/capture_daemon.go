@@ -18,10 +18,7 @@ import (
 )
 
 const (
-	// An active capture must ride through an API restart. A heartbeat retries until its lease would run out, so
-	// with a renewal every 10 s the worker tolerates an API outage of at least Lease minus HeartbeatInterval (80 s).
-	// The cost is that a capture worker that dies outright is replaced up to 90 s later instead of 30 s.
-	DefaultCaptureLease             = 90 * time.Second
+	DefaultCaptureLease             = 90 * time.Second // long enough to ride through an API restart; see capture_plan_outage.go
 	DefaultHeartbeatInterval        = 10 * time.Second
 	DefaultAttemptShutdown          = 3 * defaultCaptureCloseTimeout
 	DefaultHandoffShutdown          = 16 * time.Second
