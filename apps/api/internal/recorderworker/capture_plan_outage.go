@@ -34,6 +34,11 @@ func (a *PionCaptureAttempt) waitForPlanThroughOutage(ctx context.Context) (capt
 		if err == nil || !errors.Is(err, ErrControlPlaneRetryable) || errors.Is(err, ErrControlPlaneFenced) || errors.Is(err, ErrControlPlaneTerminal) {
 			return plan, err
 		}
+		// A stop or the recording's deadline cancelled the wait. That, not the outage, is why the attempt ends, so the
+		// cancellation goes back alone and the attempt finishes as the stop it is.
+		if ctx.Err() != nil {
+			return captureplan.Plan{}, ctx.Err()
+		}
 		if !a.config.Now().UTC().Add(capturePlanOutageRetry).Before(a.currentLease().ExpiresAt) {
 			return plan, err
 		}
@@ -42,7 +47,7 @@ func (a *PionCaptureAttempt) waitForPlanThroughOutage(ctx context.Context) (capt
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
-			return captureplan.Plan{}, errors.Join(err, ctx.Err())
+			return captureplan.Plan{}, ctx.Err()
 		}
 	}
 }

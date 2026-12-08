@@ -9,6 +9,7 @@ import (
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/capturesignaling"
+	"github.com/q9labs/chalk/apps/api/internal/recordercapture"
 )
 
 // outagePlans fails every plan request while the API is down, then answers.
@@ -78,6 +79,55 @@ func TestPacketAuthorizationNeverRetriesAFencedOrTerminalAnswer(t *testing.T) {
 			t.Fatalf("%v: err = %v after %d requests; want it at once", answer, err, len(plans.tokens))
 		}
 	}
+}
+
+// rootCause follows one causal chain, as finishByCause does to tell a normal stop from a failure.
+func rootCause(err error) error {
+	for errors.Unwrap(err) != nil {
+		err = errors.Unwrap(err)
+	}
+	return err
+}
+
+func TestADeadlineDuringAnOutageEndsPacketAuthorizationAsAStop(t *testing.T) {
+	outage := TransportError{Err: errors.New("connection refused")}
+	t.Run("during the retry delay", func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		plans := &outagePlans{down: 1 << 30, err: outage}
+		time.AfterFunc(capturePlanOutageRetry/2, func() { cancel(recordercapture.ErrDeadlineExpired) })
+		_, err := outageAttempt(plans, time.Minute).packetAuthority(ctx)
+		if rootCause(err) != context.Canceled {
+			t.Fatalf("err = %v; want the cancellation alone, so the deadline finishes the capture as a stop", err)
+		}
+	})
+	t.Run("during the request", func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		plans := &cancellingPlans{cancel: func() { cancel(recordercapture.ErrDeadlineExpired) }, err: TransportError{Err: context.Canceled}}
+		_, err := (&PionCaptureAttempt{plans: plans, lease: capturesignaling.WorkerLease{ExpiresAt: time.Now().Add(time.Minute)}, config: CaptureAttemptConfig{Now: time.Now}}).packetAuthority(ctx)
+		if rootCause(err) != context.Canceled {
+			t.Fatalf("err = %v; want the cancellation alone", err)
+		}
+	})
+	t.Run("a fenced answer stays fenced", func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		fenced := HTTPError{Status: 409, Retryable: true, Fenced: true}
+		plans := &cancellingPlans{cancel: func() { cancel(recordercapture.ErrDeadlineExpired) }, err: fenced}
+		_, err := (&PionCaptureAttempt{plans: plans, lease: capturesignaling.WorkerLease{ExpiresAt: time.Now().Add(time.Minute)}, config: CaptureAttemptConfig{Now: time.Now}}).packetAuthority(ctx)
+		if !errors.Is(err, ErrControlPlaneFenced) {
+			t.Fatalf("err = %v; want the fenced answer", err)
+		}
+	})
+}
+
+// cancellingPlans cancels the attempt while its plan request is in flight.
+type cancellingPlans struct {
+	cancel func()
+	err    error
+}
+
+func (p *cancellingPlans) WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Plan, error) {
+	p.cancel()
+	return captureplan.Plan{}, p.err
 }
 
 // readinessOutageControl fails the refreshes in failing, by call number, and answers every other report.
