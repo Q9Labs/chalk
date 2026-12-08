@@ -4,6 +4,7 @@ import { assertAgreement, installAgreementProbe, sampleAgreement, truthIssues } 
 import { recoveryBudgets } from "../../../scripts/web-proof/recovery-budgets.mjs";
 
 const recoveryTimeoutMs = recoveryBudgets().timeoutMs;
+const wakeLockPermissions = (browser) => (browser.browserType().name() === "chromium" ? ["screen-wake-lock"] : []); // Headless Chromium grants a wake lock only with it; other engines go unchecked.
 const mediaControls = [
   { source: "microphone", title: "Microphone", action: "setMicrophoneEnabled", command: "set_microphone_enabled", onLabel: "Unmute microphone", shortcut: "Control+d" },
   { source: "camera", title: "Camera", action: "setCameraEnabled", command: "set_camera_enabled", onLabel: "Turn on camera", shortcut: "Control+e" },
@@ -66,10 +67,10 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
     }
   }
   await scenario("join and every microphone/camera toggle", async (pages) => {
-    for (const page of pages) assert.equal(await page.evaluate(() => window.__wakeLocks ?? 1), 1, "A live call keeps the screen awake");
+    if (wakeLockPermissions(browser).length) for (const page of pages) assert.equal(await page.evaluate(() => window.__wakeLocks), 1, "A live call keeps the screen awake");
     for (const owner of pages) for (const control of mediaControls) await toggleSource(pages, owner, control);
     await invoke(pages[0], "leave");
-    assert.equal(await pages[0].evaluate(() => window.__wakeLocks ?? 0), 0, "Leaving releases the screen wake lock");
+    if (wakeLockPermissions(browser).length) assert.equal(await pages[0].evaluate(() => window.__wakeLocks), 0, "Leaving releases the screen wake lock");
   });
   if (fast && failures.length) throw new AggregateError(failures, "Fast media agreement failed");
   if (fast) return;
@@ -250,7 +251,7 @@ function captureCommands(page, commands) {
 
 async function openParticipant(participant, options, contexts, evidence) {
   const { browser, device, baseURL, invoke, waitForState } = options;
-  const context = await browser.newContext({ ...device, permissions: ["camera", "microphone"] });
+  const context = await browser.newContext({ ...device, permissions: ["camera", "microphone", ...wakeLockPermissions(browser)] });
   contexts.push(context);
   const reports = [];
   await context.route("**/telemetry", async (route) => {
