@@ -73,3 +73,14 @@ test("denials split by a working seat, or by a long gap before the person came b
   assert.ok(await noLoop([quick("a1", 28), quick("a2", 26), quick("a3", 24), quick("a4", 22)], [1, 0, 1, 1]), "the working seat a2 splits the denials; a4 has no seat after it");
   assert.ok(await noLoop([quick("a1", 28), quick("a2", 18), quick("a3", 8)], [1, 1, 1]), "each return came 9 min after the last seat left");
 });
+
+test("seats of one person open at once on several devices or tabs are not a mic_denied_loop: none replaced an ended seat", async () => {
+  const overlapping = [28, 27, 26].map((made, index) => seat(id(`b${index}`), { created_at: at(made), joined_at: at(made), left_at: at(24) }));
+  const judged = await sweep(
+    read(
+      overlapping,
+      overlapping.map((one) => sent(one.participant, 1)),
+    ),
+  );
+  assert.ok(!judged.findings.some((/** @type {{ code: string }} */ f) => f.code === "mic_denied_loop"), JSON.stringify(judged.findings));
+});

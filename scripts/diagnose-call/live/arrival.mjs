@@ -79,8 +79,15 @@ function longestRun(seats, linked) {
   return best;
 }
 
-/** The next seat came within LOOP_SEAT_MS of this one's end (its leave, or its creation if it never left). @param {SweepSeat} seat @param {SweepSeat} next */
-const replaced = (seat, next) => Date.parse(next.created_at) - Date.parse(seat.left_at ?? seat.created_at) <= LOOP_SEAT_MS;
+/**
+ * The next seat came after this one ended (its leave, or its creation if it never left) and within LOOP_SEAT_MS of it. A seat made
+ * while this one was still open is the person on another device or tab, not a replacement.
+ * @param {SweepSeat} seat @param {SweepSeat} next
+ */
+const replaced = (seat, next) => {
+  const delay = Date.parse(next.created_at) - Date.parse(seat.left_at ?? seat.created_at);
+  return delay >= 0 && delay <= LOOP_SEAT_MS;
+};
 
 /** A seat that never joined, or left soon after it was made. @param {SweepSeat} seat */
 const gaveUp = (seat) => seat.joined_at === null || (seat.left_at !== null && Date.parse(seat.left_at) - Date.parse(seat.created_at) <= LOOP_SEAT_MS);
