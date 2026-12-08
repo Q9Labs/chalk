@@ -2,9 +2,12 @@ defmodule ChalkSync.Operations.Readiness do
   @moduledoc """
   Cached dependency readiness with explicit failure and recovery hysteresis.
 
-  Probes run once per second by default. Two consecutive failures make a ready
-  node unready; recovery needs at least three successful probes spanning five
-  seconds. HTTP requests only read this bounded, identifier-free snapshot.
+  A ready node probes every five seconds; any other node, and a ready node whose
+  last probe failed, probes every second. Each probe runs four Postgres queries,
+  so the slower ready cadence keeps a healthy fleet off the database while a
+  failure is still confirmed one second later. Two consecutive failures make a
+  ready node unready; recovery needs at least three successful probes spanning
+  five seconds. HTTP requests only read this bounded, identifier-free snapshot.
   """
 
   use GenServer
@@ -17,6 +20,7 @@ defmodule ChalkSync.Operations.Readiness do
   require Logger
 
   @default_interval_ms 1_000
+  @default_ready_interval_ms 5_000
   @default_success_span_ms 5_000
 
   def start_link(options \\ []) do
@@ -52,6 +56,7 @@ defmodule ChalkSync.Operations.Readiness do
       last_checked_at_ms: nil,
       details: %{},
       interval_ms: Keyword.get(options, :interval_ms, @default_interval_ms),
+      ready_interval_ms: Keyword.get(options, :ready_interval_ms, @default_ready_interval_ms),
       success_span_ms: Keyword.get(options, :success_span_ms, @default_success_span_ms),
       probe_fun: Keyword.get(options, :probe_fun, &Probe.run/0),
       clock: Keyword.get(options, :clock, fn -> System.monotonic_time(:millisecond) end),
@@ -142,9 +147,14 @@ defmodule ChalkSync.Operations.Readiness do
     Enum.each(next.probe_waiters, &GenServer.reply(&1, public_health(next)))
     next = %{next | probe_waiters: []}
 
-    if next.auto_probe?, do: Process.send_after(self(), :probe, next.interval_ms)
+    if next.auto_probe?, do: Process.send_after(self(), :probe, next_probe_delay_ms(next))
     next
   end
+
+  defp next_probe_delay_ms(%{status: :ready, consecutive_failures: 0} = state),
+    do: state.ready_interval_ms
+
+  defp next_probe_delay_ms(state), do: state.interval_ms
 
   defp record_status_transition(%{status: status}, %{status: status} = next, _now), do: next
 
