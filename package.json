@@ -75,6 +75,7 @@
     "check:tracker": "node scripts/generate-tracker.mjs --check",
     "diagnose": "node scripts/diagnose-call/diagnose.mjs",
     "diagnose:call": "node scripts/diagnose-call/index.mjs",
+    "diagnose:prod": "sh scripts/diagnose-call/prod-env.sh node scripts/diagnose-call/diagnose.mjs",
     "prod:proof": "node scripts/prod-proof/index.mjs",
     "prod:canary": "node scripts/prod-proof/sfu-canary.mjs",
     "prod:latency": "node scripts/prod-proof/latency.mjs",

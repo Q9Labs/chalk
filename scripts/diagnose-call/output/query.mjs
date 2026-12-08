@@ -32,9 +32,10 @@ const VALUES = new Set(["limit", "cursor", "budget", "fixture", "store", "asof",
 
 /**
  * @param {readonly string[]} argv
+ * @param {readonly string[]} [fallback] the command when argv names none: `--live --episode E` already says what to diagnose
  * @returns {Query}
  */
-export function parseQuery(argv) {
+export function parseQuery(argv, fallback = []) {
   /** @type {string[]} */
   const positional = [];
   /** @type {Record<string, string | boolean>} */
@@ -53,6 +54,7 @@ export function parseQuery(argv) {
       raw[name] = value;
     } else throw new UsageError(`unknown option --${name}`);
   }
+  if (positional.length === 0) positional.push(...fallback);
   if (positional.length === 0) throw new UsageError("say what to diagnose");
   const command = COMMANDS.has(positional[0]) ? positional[0] : "resolve";
   const args = command === "resolve" && positional[0] !== "resolve" ? positional : positional.slice(1);

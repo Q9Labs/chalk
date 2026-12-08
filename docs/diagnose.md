@@ -9,9 +9,26 @@ For a live incident, start in Axiom with the trace or request ID ([Follow an inc
 Every command except `call` reads one world:
 
 - `--fixture nov18` (or a path to a world module) reads a fixture world, which is plain data. Every command works on a fixture.
-- `--live --tenant <uuid> --episode <uuid>` reads one Episode from the real stores, read-only. It needs `CHALK_DATABASE_URL` for the declaration and seats, `AXIOM_TOKEN`, `AXIOM_ORG_ID` and `CHALK_LOG_DATASET` for the rows, and reads each seat's client watermark from the telemetry ledger. Live mode can't yet discover attempts or anything across Episodes, so `attempt`, `day`, `space`, `tenant`, `platform`, `pattern` and `window` need a fixture.
+- `--live --tenant <uuid> --episode <uuid>` reads one Episode from the real stores, read-only, and opens its `episode` view unless you name another command. It needs `CHALK_DATABASE_URL` for the declaration and seats, `AXIOM_TOKEN`, `AXIOM_ORG_ID` and `CHALK_LOG_DATASET` for the rows, and reads each seat's client watermark from the telemetry ledger. Live mode can't yet discover attempts or anything across Episodes, so `attempt`, `day`, `space`, `tenant`, `platform`, `pattern` and `window` need a fixture.
 - `--live --tenant <uuid> --recording <uuid>` reads one Recording's pipeline jobs (capture, render and transcription) from Postgres through `apps/api/cmd/recording-evidence`, and their log rows from the log store by `recording_id`. It needs `CHALK_DATABASE_URL` and the Axiom variables above, and answers `job`, `check`, `evidence` and `resolve`. Postgres is read as complete at the time of the read, so a job's verdict can be healthy; the log rows stay partial.
 - `CHALK_LOG_FILE=<path>` replaces Axiom with a file of JSON log lines (one kernel row per line), for a local stack or a test.
+
+### Credentials for production
+
+`pnpm run diagnose:prod <args>` runs `diagnose` with production read credentials that the 1Password CLI (`op`) injects, so no value is printed or typed. It reads `~/.config/chalk/diagnose-prod.env` (or the file `CHALK_DIAGNOSE_ENV` names), which holds 1Password references, never values, and stays out of the repo so every checkout and worktree shares it:
+
+```sh
+CHALK_DATABASE_URL=op://<vault>/<production database item>/credential
+AXIOM_TOKEN=op://<vault>/<Axiom query token item>/credential
+CHALK_LOG_DATASET=<production log dataset>
+```
+
+Every database read runs in a read-only transaction. A URL with `sslmode=verify-full` and no `sslrootcert` verifies the server against the system's roots when `~/.postgresql/root.crt` doesn't exist, since libpq has no roots of its own; set `PGSSLROOTCERT` to use another file. `AXIOM_ORG_ID` is needed only with a personal Axiom token. Without the file, the wrapper prints the lines to write and exits 69. The `next:` lines a view prints name `diagnose`; run them through `pnpm run diagnose:prod` too, since the credentials live only in the wrapped process.
+
+```sh
+pnpm run diagnose:prod --live --tenant <tenant uuid> --episode <episode uuid>
+pnpm run diagnose:prod call <episode uuid>
+```
 
 ### Why did a recording or transcript fail?
 

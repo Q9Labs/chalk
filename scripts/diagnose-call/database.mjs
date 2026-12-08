@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { quote } from "./axiom.mjs";
 
@@ -7,18 +10,33 @@ const run = promisify(execFile);
 /**
  * psql reads the connection from PG* variables, so the URL, which holds the password, is never an argument that
  * `ps` shows. Only the settings the URL names are passed on, and the transaction is read-only.
+ *
+ * libpq has no default roots to verify a server against: `sslmode=verify-full` with no `sslrootcert` looks for
+ * ~/.postgresql/root.crt and fails without it. So verify-full uses the system's roots unless the URL or the caller names a
+ * file, or that default file exists. libpq refuses `sslrootcert=system` with any weaker mode (verify-ca and require included), so those are left alone.
  */
 export function connectionEnv(url, base = process.env) {
   const parsed = new URL(url);
-  const inherited = Object.fromEntries(Object.entries(base).filter(([name]) => name === "PATH" || name === "HOME" || name === "LANG" || name.startsWith("PG")));
+  const inherited = Object.fromEntries(Object.entries(base).filter(([name]) => INHERITED.has(name) || name.startsWith("PG")));
   const settings = { sslmode: "PGSSLMODE", sslrootcert: "PGSSLROOTCERT", connect_timeout: "PGCONNECT_TIMEOUT" };
-  const env = { ...inherited, PGHOST: parsed.hostname, PGPORT: parsed.port || "5432", PGUSER: decodeURIComponent(parsed.username), PGPASSWORD: decodeURIComponent(parsed.password), PGDATABASE: parsed.pathname.slice(1), PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=20000" };
-  for (const [name, variable] of Object.entries(settings)) {
-    const value = parsed.searchParams.get(name);
-    if (value) env[variable] = value;
-  }
-  return env;
+  const named = Object.entries(settings).flatMap(([name, variable]) => (parsed.searchParams.get(name) ? [[variable, parsed.searchParams.get(name)]] : []));
+  const env = {
+    ...inherited,
+    PGHOST: parsed.hostname,
+    PGPORT: parsed.port || "5432",
+    PGUSER: decodeURIComponent(parsed.username),
+    PGPASSWORD: decodeURIComponent(parsed.password),
+    PGDATABASE: parsed.pathname.slice(1),
+    PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=20000",
+    ...Object.fromEntries(named),
+  };
+  return needsSystemRoots(env, base.HOME ?? homedir()) ? { ...env, PGSSLROOTCERT: "system" } : env;
 }
+
+/** verify-full with no root file named and no ~/.postgresql/root.crt for libpq to fall back on. @param {Record<string, string | undefined>} env @param {string} home */
+const needsSystemRoots = (env, home) => env.PGSSLMODE === "verify-full" && !env.PGSSLROOTCERT && !existsSync(join(home, ".postgresql", "root.crt"));
+
+const INHERITED = new Set(["PATH", "HOME", "LANG"]);
 
 /** The Episode the queries read, and the helper that writes one durable row as the JSON object the other sources use. */
 function scoped(episodeId, since) {
@@ -32,7 +50,7 @@ function scoped(episodeId, since) {
  * `last_left_reason`), presence leases, the participant lifecycle ledger (`participant.connection_expired`), SFU retirement
  * debts, Sync media pauses and stops, media refreshes and recordings. `since` is the read window: an Episode older than it is not read.
  */
-export function episodeSql(episodeId, since) {
+function episodeSql(episodeId, since) {
   const { row, join } = scoped(episodeId, since);
   return join([
     row(
