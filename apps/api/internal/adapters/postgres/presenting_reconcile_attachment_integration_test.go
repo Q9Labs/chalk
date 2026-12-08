@@ -9,7 +9,10 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/presenting"
 )
 
-func TestPresentingReconcileWaitsForSourceAttachmentCommitIntegration(t *testing.T) {
+// An expired source attachment that another transaction is attaching right now must not fail its render job as
+// expired. The sweep skips the held attachment instead of waiting on it, so the reconcile returns at once and judges
+// the attachment on a later pass, after the commit.
+func TestPresentingReconcileSkipsSourceAttachmentMidCommitIntegration(t *testing.T) {
 	pool := accountTenantIntegrationPool(t)
 	repository := NewPresentingRepository(pool)
 	fixture := newPresentingFixture(t, pool, "{publishScreen}")
@@ -39,21 +42,21 @@ func TestPresentingReconcileWaitsForSourceAttachmentCommitIntegration(t *testing
 	}
 	scopedRepository := tenantScopedReconcileRepository{Repository: repository, tenantID: fixture.tenant, spaceID: fixture.space}
 	service := presenting.NewService(scopedRepository, nil, invoker).WithCapabilitySigner(signer).WithAvailability(func(context.Context) bool { return true })
-	reconcileDone := make(chan error, 1)
-	go func() {
-		_, _, err := service.ReconcileRenderJobs(ctx, presenting.ReconcileBatchLimit)
-		reconcileDone <- err
-	}()
-	blocked := false
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		var waiting int
-		if err := pool.QueryRow(ctx, `select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%with attachment_keys%'`).Scan(&waiting); err == nil && waiting > 0 {
-			blocked = true
-			break
+	jobState := func() (string, string) {
+		t.Helper()
+		var status, code string
+		if err := pool.QueryRow(ctx, `select status,coalesce(error_code,'') from presenting_render_jobs where tenant_id=$1 and space_id=$2 and document_id=$3 and job_id=$4`, uuid(fixture.tenant), uuid(fixture.space), uuid(documentID), uuid(jobID)).Scan(&status, &code); err != nil {
+			t.Fatal(err)
 		}
+		return status, code
 	}
-	if !blocked {
-		t.Fatal("reconcile did not wait on the source attachment lock")
+	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if _, _, err := service.ReconcileRenderJobs(bounded, presenting.ReconcileBatchLimit); err != nil {
+		t.Fatalf("reconcile while the source attachment is held: %v", err)
+	}
+	if status, code := jobState(); status != "queued" || code != "" {
+		t.Fatalf("job while its source attachment is held status=%q code=%q; want queued", status, code)
 	}
 	if _, err := attachmentTx.Exec(ctx, `insert into sync_chat_messages(tenant_id,space_id,episode_id,sequence,message_id,participant_id,participant_generation,client_message_id,request_fingerprint,display_name,message_text,encoded_bytes,created_at)
 		values($1,$2,$3,999999,gen_random_uuid(),$4,1,'commit-race-message',repeat('c',32)::bytea,'Presenter','',1,now())`, uuid(fixture.tenant), uuid(fixture.space), uuid(fixture.episode), uuid(fixture.participant)); err != nil {
@@ -65,14 +68,10 @@ func TestPresentingReconcileWaitsForSourceAttachmentCommitIntegration(t *testing
 	if err := attachmentTx.Commit(ctx); err != nil {
 		t.Fatalf("commit source attachment: %v", err)
 	}
-	if err := <-reconcileDone; err != nil {
+	if _, _, err := service.ReconcileRenderJobs(ctx, presenting.ReconcileBatchLimit); err != nil {
 		t.Fatalf("reconcile after source attachment commit: %v", err)
 	}
-	var status, code string
-	if err := pool.QueryRow(ctx, `select status,coalesce(error_code,'') from presenting_render_jobs where tenant_id=$1 and space_id=$2 and document_id=$3 and job_id=$4`, uuid(fixture.tenant), uuid(fixture.space), uuid(documentID), uuid(jobID)).Scan(&status, &code); err != nil {
-		t.Fatal(err)
-	}
-	if status != "queued" || code != "" {
+	if status, code := jobState(); status != "queued" || code != "" {
 		t.Fatalf("job after attachment commit status=%q code=%q; want queued without source_expired", status, code)
 	}
 }

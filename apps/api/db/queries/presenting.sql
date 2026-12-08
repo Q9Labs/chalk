@@ -206,13 +206,29 @@ insert into presenting_render_jobs (
 on conflict do nothing
 returning tenant_id, space_id, document_id, job_id, kind, page_start, page_end, status, attempt_count, attempt_limit, lease_token, lease_owner, lease_expires_at, available_at, error_code, error_message, completed_at, created_at, updated_at;
 
+-- The sweep runs inside every render claim and reconcile, so none of its statements waits on a row another
+-- transaction holds: a held job, document or source attachment is skipped and swept on a later pass.
+
 -- name: ExpirePresentingRenderJobs :exec
-with expired as (
-    update presenting_render_jobs job
-    set status = 'failed', error_code = 'timeout', error_message = 'Render worker lease expired at the attempt limit', completed_at = now(), updated_at = now()
+with candidates as (
+    select job.tenant_id, job.space_id, job.document_id, job.job_id
+    from presenting_render_jobs job
+    join presenting_documents document
+        on document.tenant_id = job.tenant_id
+        and document.space_id = job.space_id
+        and document.document_id = job.document_id
     where job.status = 'leased'
         and job.lease_expires_at <= now()
         and job.attempt_count >= job.attempt_limit
+    for update of job, document skip locked
+), expired as (
+    update presenting_render_jobs job
+    set status = 'failed', error_code = 'timeout', error_message = 'Render worker lease expired at the attempt limit', completed_at = now(), updated_at = now()
+    from candidates
+    where job.tenant_id = candidates.tenant_id
+        and job.space_id = candidates.space_id
+        and job.document_id = candidates.document_id
+        and job.job_id = candidates.job_id
     returning job.tenant_id, job.space_id, job.document_id, job.kind
 )
 update presenting_documents document
@@ -247,7 +263,7 @@ join attachment_keys keys
     and keys.space_id = attachment.space_id
     and keys.attachment_id = attachment.attachment_id
 order by attachment.tenant_id, attachment.space_id, attachment.attachment_id
-for update of attachment;
+for update of attachment skip locked;
 
 -- name: LockPresentingRenderSweepDocuments :many
 with document_keys as (
@@ -283,7 +299,7 @@ join document_keys keys
     and keys.space_id = document.space_id
     and keys.document_id = document.document_id
 order by document.tenant_id, document.space_id, document.document_id
-for update of document;
+for update of document skip locked;
 
 -- name: TerminalizePresentingRenderJobs :exec
 with candidates as (
@@ -309,9 +325,22 @@ with candidates as (
         and (
             document.status = 'failed'
             or (document.status = 'ready' and job.kind = 'pages')
-            or (attachment.status <> 'attached' and attachment.expires_at <= now())
+            or (
+                attachment.status <> 'attached'
+                and attachment.expires_at <= now()
+                -- The sweep locked the expired attachment above unless another transaction holds it, and a held
+                -- attachment may be changing, so its jobs wait for a later pass.
+                and exists (
+                    select 1
+                    from sync_chat_attachments held
+                    where held.tenant_id = attachment.tenant_id
+                        and held.space_id = attachment.space_id
+                        and held.attachment_id = attachment.attachment_id
+                    for update skip locked
+                )
+            )
         )
-    for update of job skip locked
+    for update of job, document skip locked
 )
 update presenting_render_jobs job
 set status = 'failed', error_code = candidates.failure_code, error_message = candidates.failure_message, completed_at = now(), updated_at = now()
