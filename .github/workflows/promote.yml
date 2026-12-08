@@ -422,8 +422,10 @@ jobs:
     secrets: inherit
   rollback-npm:
     needs: [select, approve, release, proof, rollback]
+    # A refusal for live calls left production on the release it had, so the npm tags already match it.
     if: >-
       always() && needs.approve.result == 'success' && needs.release.result != 'skipped' &&
+      needs.release.outputs.live_calls_refused != 'true' &&
       (needs.release.result != 'success' || needs.proof.result != 'success')
     runs-on: ubuntu-24.04
     env:

@@ -126,7 +126,7 @@ class RunTest(unittest.TestCase):
         self.readyz = self.script('readyz', f'#!/bin/sh\nf={self.state}/"$2"\n[ -f "$f" ] || {{ echo "tunnel closed" >&2; exit 1; }}\ncat "$f"\n')
         self.deploy = self.script(
             'deploy',
-            f'#!/bin/sh\necho "$@" >> {self.calls}\n[ -f {self.state}/fail-deploy ] && exit 7\n[ -f {self.state}/stuck ] && exit 0\n'
+            f'#!/bin/sh\necho "$@" >> {self.calls}\n[ -f {self.state}/refuse-deploy ] && exit 75\n[ -f {self.state}/fail-deploy ] && exit 7\n[ -f {self.state}/stuck ] && exit 0\n'
             f'printf \'{{"revision":"{self.head}","protocol":2}}\' > {self.state}/"$2"\n',
         )
 
@@ -194,6 +194,15 @@ class RunTest(unittest.TestCase):
         with self.assertRaisesRegex(NodeError, r'node 1: deploy failed \(7\)'):
             self.run_command('deploy')
         self.assertEqual(self.deployed(), ['production 10.0.0.1'])
+
+    def test_a_node_that_refuses_before_its_drain_stops_the_run_as_a_refusal(self):
+        self.nodes('10.0.0.1\n10.0.0.2\n')
+        self.node('10.0.0.1', self.old)
+        self.node('10.0.0.2', self.old)
+        (self.state / 'refuse-deploy').write_text('')
+        with self.assertRaisesRegex(sfu_nodes.NodeRefused, r'node 1: classes are live'):
+            self.run_command('deploy')
+        self.assertEqual(self.deployed(), ['production 10.0.0.1'], 'the next node is not touched')
 
     def test_a_node_that_is_still_behind_after_its_deploy_fails_the_run(self):
         self.nodes('10.0.0.1\n')

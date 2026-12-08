@@ -322,6 +322,12 @@ if remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-sfu; then
   if [[ "$mode" == --force ]]; then
     echo "==> restarting without waiting for live calls"
   else
+    # A release reads the live calls once more right before this drain (SFU_BEFORE_DRAIN, after the build and load above). A
+    # refusal exits 75 before anything drains, so the release can tell it from a failed deploy and roll nothing back.
+    if [[ -n "${SFU_BEFORE_DRAIN:-}" ]] && ! bash -c "$SFU_BEFORE_DRAIN"; then
+      echo "==> refused before draining: classes are live" >&2
+      exit 75
+    fi
     echo "==> draining: no new Episodes; waiting up to ${drain_timeout}s for zero allocations and cleanup debt"
     open_tunnel
     deadline=$((SECONDS + drain_timeout))
