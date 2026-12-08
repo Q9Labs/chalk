@@ -39,4 +39,9 @@ describe("a positional tenant", () => {
     const { out } = await withTenant("th", ["check", "TH", "2026-11-18"]);
     assert.match(out, /^resolve "TH" matched=2 /u, out);
   });
+
+  it("checks the one --tenant names when two tenants share the name", async () => {
+    const { out } = await withTenant("th", ["check", "TH", "2026-11-18", "--tenant", "ten_1f0c"]);
+    assert.match(out, /^check tenant=TH date=2026-11-18 /u, out);
+  });
 });
