@@ -27,15 +27,51 @@ export function longestGaps(ticks, guest) {
   return worst;
 }
 
-/** A call survived when every guest stayed in it for the whole hold (status live and reachable in every sample, no error) and every other guest's audio was still arriving in the last five seconds. The messages name guests by position, never by participant ID, because they are printed to workflow logs. */
+/** What a deploy may cost a live call: Sync answers again within 10 s, and no guest's audio from another guest stops for more than 2 s. */
+export const holdBounds = { syncGapMs: 10_000, mediaGapMs: 2_000 };
+
+/**
+ * The longest stretch in which a guest was not fully connected to Sync, from its samples in time order: its call was not live,
+ * or Sync stopped answering its health probes (degraded or recovering). A deploy restarts Sync, so this is the Sync gap the guest saw.
+ */
+export function longestSyncGap(ticks, guest) {
+  let worst = { ms: 0, fromMs: null, toMs: null };
+  let since = null;
+  for (const { t, guests } of ticks) {
+    const sample = guests[guest];
+    const connected = sample.reachable && sample.status === "live" && (sample.syncHealth ?? "healthy") === "healthy";
+    if (!connected && since === null) since = t;
+    if (connected && since !== null) {
+      if (t - since > worst.ms) worst = { ms: t - since, fromMs: since, toMs: t };
+      since = null;
+    }
+  }
+  const end = ticks.at(-1).t;
+  if (since !== null && end - since > worst.ms) worst = { ms: end - since, fromMs: since, toMs: end };
+  return worst;
+}
+
+/**
+ * A call survived the deploy when every guest stayed in it (reachable and never failed or left), its Sync gap stayed within
+ * holdBounds.syncGapMs, no other guest's audio stopped reaching it for more than holdBounds.mediaGapMs, and it was live and
+ * hearing every other guest in the last five seconds. The messages name guests by position, never by participant ID, because
+ * they are printed to workflow logs.
+ */
 export function judgeCall(ticks, guestCount) {
   const failures = [];
-  const lastSamples = ticks.at(-1).guests;
   const lastWindow = ticks.filter((tick) => tick.t >= ticks.at(-1).t - 5000);
+  const at = (t) => `+${Math.round((t - ticks[0].t) / 1000)}s`;
   for (let guest = 0; guest < guestCount; guest++) {
     const label = `guest ${guest + 1}`;
-    const lost = ticks.find((tick) => !tick.guests[guest].reachable || tick.guests[guest].status !== "live" || tick.guests[guest].errorCode);
-    if (lost) failures.push(`${label} was ${lost.guests[guest].reachable ? lost.guests[guest].status : "unreachable"} ${lost.guests[guest].errorCode ?? ""} at +${Math.round((lost.t - ticks[0].t) / 1000)}s`.replace("  ", " "));
+    const lost = ticks.find((tick) => !tick.guests[guest].reachable || ["failed", "left", "leaving", "idle"].includes(tick.guests[guest].status));
+    if (lost) failures.push(`${label} was ${lost.guests[guest].reachable ? lost.guests[guest].status : "unreachable"} at ${at(lost.t)}`);
+    const sync = longestSyncGap(ticks, guest);
+    if (sync.ms > holdBounds.syncGapMs) failures.push(`${label} lost Sync for ${sync.ms} ms (${at(sync.fromMs)} to ${at(sync.toMs)}), over ${holdBounds.syncGapMs} ms`);
+    const media = longestGaps(ticks, guest);
+    if (media.ms > holdBounds.mediaGapMs) failures.push(`${label} heard nothing from one guest for ${media.ms} ms, over ${holdBounds.mediaGapMs} ms`);
+    const end = lastWindow.at(-1).guests[guest];
+    if (end.reachable && end.status !== "live") failures.push(`${label} was ${end.status} at the end`);
+    if (end.errorCode) failures.push(`${label} ended with error ${end.errorCode}`);
     const mic = (tick) => tick.guests[guest].remotes.filter((remote) => remote.source === "microphone");
     const lastMic = mic(lastWindow.at(-1));
     if (lastMic.length < guestCount - 1) failures.push(`${label} hears ${lastMic.length} of ${guestCount - 1} other guests at the end`);
@@ -49,5 +85,18 @@ export function judgeCall(ticks, guestCount) {
       if (!growing) failures.push(`${label} receives no audio from one of the other guests in the last 5s`);
     }
   }
+  return failures;
+}
+
+/** The Recording survived when every sample of the recording guest saw the same Recording, it never failed or stopped, and it was still recording at the end. */
+export function judgeRecording(ticks, recordingId) {
+  const seen = ticks.map((tick) => ({ t: tick.t, recording: tick.guests[0].recording })).filter((entry) => entry.recording);
+  if (seen.length === 0) return ["the recording guest never saw the Recording"];
+  const failures = [];
+  const other = seen.find((entry) => entry.recording.id !== recordingId);
+  if (other) failures.push("the recording guest saw a different Recording during the hold");
+  const broken = seen.find((entry) => ["failed", "stopped", "stopping"].includes(entry.recording.status));
+  if (broken) failures.push(`the Recording was ${broken.recording.status} at +${Math.round((broken.t - ticks[0].t) / 1000)}s`);
+  if (seen.at(-1).recording.status !== "recording") failures.push(`the Recording was ${seen.at(-1).recording.status} at the end`);
   return failures;
 }

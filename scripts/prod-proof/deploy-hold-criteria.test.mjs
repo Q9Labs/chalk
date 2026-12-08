@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { judgeCall, longestGaps } from "./deploy-hold-criteria.mjs";
+import { holdBounds, judgeCall, judgeRecording, longestGaps, longestSyncGap } from "./deploy-hold-criteria.mjs";
 
 const sample = (status, bytesByPeer) => ({ reachable: true, status, errorCode: null, remotes: Object.entries(bytesByPeer).map(([participantId, bytes]) => ({ participantId, source: "microphone", bytes })) });
 const steady = (t, bytes) => ({ t, guests: [sample("live", { b: bytes, c: bytes }), sample("live", { a: bytes, c: bytes }), sample("live", { a: bytes, b: bytes })] });
@@ -20,10 +20,10 @@ test("a call survives when every guest stays live and hears the others to the en
   assert.deepEqual(judgeCall(ticks, 3), []);
 });
 
-test("a guest that leaves the live status fails the call", () => {
+test("a guest still reconnecting at the end fails the call", () => {
   const ticks = Array.from({ length: 20 }, (_, i) => steady(i * 500, 100 * (i + 1)));
   ticks.at(-1).guests[1] = sample("reconnecting", { a: 2000, c: 2000 });
-  assert.match(judgeCall(ticks, 3).join(";"), /guest 2 was reconnecting/);
+  assert.match(judgeCall(ticks, 3).join(";"), /guest 2 was reconnecting at the end/);
 });
 
 test("a guest that stops receiving another guest's audio fails the call", () => {
@@ -35,10 +35,35 @@ test("a guest that stops receiving another guest's audio fails the call", () => 
   assert.match(judgeCall(frozen, 3).join(";"), /guest 1 receives no audio from one of the other guests/);
 });
 
-test("a guest that reconnects in the middle of the hold fails the call even when it recovers", () => {
+// A deploy restarts Sync, so a short reconnect is expected; the call fails only when Sync stays away past the bound.
+test("a guest that reconnects to Sync within the bound keeps the call", () => {
+  const ticks = Array.from({ length: 40 }, (_, i) => steady(i * 500, 100 * (i + 1)));
+  for (let i = 5; i < 15; i++) ticks[i].guests[2] = sample("reconnecting", { a: 100 * (i + 1), b: 100 * (i + 1) });
+  assert.deepEqual(judgeCall(ticks, 3), []);
+  assert.equal(longestSyncGap(ticks, 2).ms, 5000);
+});
+
+test("a guest away from Sync for longer than the bound fails the call", () => {
+  const ticks = Array.from({ length: 60 }, (_, i) => steady(i * 500, 100 * (i + 1)));
+  for (let i = 5; i < 27; i++) ticks[i].guests[2].syncHealth = "recovering";
+  assert.ok(longestSyncGap(ticks, 2).ms > holdBounds.syncGapMs);
+  assert.match(judgeCall(ticks, 3).join(";"), /guest 3 lost Sync for 11000 ms \(\+3s to \+14s\)/);
+});
+
+test("a guest whose call failed fails it even after a rejoin", () => {
   const ticks = Array.from({ length: 20 }, (_, i) => steady(i * 500, 100 * (i + 1)));
-  ticks[5].guests[2] = sample("reconnecting", { a: 600, b: 600 });
-  assert.match(judgeCall(ticks, 3).join(";"), /guest 3 was reconnecting/);
+  ticks[5].guests[2] = sample("failed", { a: 600, b: 600 });
+  assert.match(judgeCall(ticks, 3).join(";"), /guest 3 was failed at \+3s/);
+});
+
+test("audio from another guest that stops for longer than the media bound fails the call", () => {
+  const ticks = Array.from({ length: 20 }, (_, i) => {
+    const tick = steady(i * 500, 100 * (i + 1));
+    if (i >= 4 && i < 10) tick.guests[0] = sample("live", { b: 500, c: 100 * (i + 1) });
+    return tick;
+  });
+  assert.equal(longestGaps(ticks, 0).ms, 3000);
+  assert.match(judgeCall(ticks, 3).join(";"), /guest 1 heard nothing from one guest for 3000 ms/);
 });
 
 test("an unreachable sample fails the call", () => {
@@ -56,4 +81,21 @@ test("a counter that restarts on a new peer connection counts as audio once it g
 test("a counter that restarts and then stays still still fails the call", () => {
   const ticks = Array.from({ length: 20 }, (_, i) => steady(i * 500, i < 5 ? 100000 + i * 100 : 100));
   assert.match(judgeCall(ticks, 3).join(";"), /receives no audio/);
+});
+
+const recordingTicks = (statuses, id = "rec") => statuses.map((status, i) => ({ t: i * 500, guests: [{ ...sample("live", {}), recording: status ? { id, status } : null }] }));
+
+test("a Recording that keeps recording through the hold survives", () => {
+  assert.deepEqual(judgeRecording(recordingTicks(["recording", "recording", "recording"]), "rec"), []);
+});
+
+test("a Recording that fails during the hold fails even when a new one starts", () => {
+  const ticks = recordingTicks(["recording", "failed", "recording"]);
+  assert.match(judgeRecording(ticks, "rec").join(";"), /the Recording was failed at \+1s/);
+  ticks[2].guests[0].recording.id = "other";
+  assert.match(judgeRecording(ticks, "rec").join(";"), /a different Recording/);
+});
+
+test("a Recording the guest never saw fails", () => {
+  assert.deepEqual(judgeRecording(recordingTicks([null, null]), "rec"), ["the recording guest never saw the Recording"]);
 });
