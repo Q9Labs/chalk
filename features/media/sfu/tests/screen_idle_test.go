@@ -182,14 +182,25 @@ func TestHeldPublicationRestartsOnAKeyFrame(t *testing.T) {
 
 			asked := share.keyframeRequests.Load()
 			hold(false)
-			eventually(t, "a key frame request on resume", 5*time.Second, func() bool { return share.keyframeRequests.Load() > asked })
+			// A resumed camera's layer counts as active again only once its packets return, so the
+			// publisher keeps sending until the node asks for a key frame.
+			for deadline := time.Now().Add(5 * time.Second); share.keyframeRequests.Load() == asked; {
+				if time.Now().After(deadline) {
+					t.Fatal("timed out waiting for a key frame request on resume")
+				}
+				share.send()
+				time.Sleep(100 * time.Millisecond)
+			}
 			for range 3 { // the key frame the request asked for, then delta frames
 				share.send()
 				time.Sleep(100 * time.Millisecond)
 			}
 			eventually(t, "the resumed frames reaching the subscriber", 5*time.Second, func() bool {
-				return share.received.count(webrtc.RTPCodecTypeVideo)-before == 3
+				return share.received.count(webrtc.RTPCodecTypeVideo)-before >= 3
 			})
+			if first := share.received.snapshot(webrtc.RTPCodecTypeVideo)[before]; first.Payload[1] != 0x00 {
+				t.Errorf("the first frame after the resume was a delta frame, want the key frame")
+			}
 			time.Sleep(time.Second)
 			if more := share.keyframeRequests.Load() - asked; more != 1 {
 				t.Errorf("the node asked for %d key frames after the resume, want 1", more)
