@@ -37,7 +37,7 @@ func TestSFULiveDemandReadsTheBoundNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close) // registered first so it runs after the fixture cleanup below
 	if err := pool.Ping(ctx); err != nil {
 		t.Skipf("postgres unavailable: %v", err)
 	}
