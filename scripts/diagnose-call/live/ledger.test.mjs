@@ -156,3 +156,12 @@ test("a guest is found by any whole word of their name, and the seats the Tenant
   assert.match(twins.out, /^resolve "Public" matched=2 /u, "two public-link guests with one name are two candidates");
   assert.match((await ask("Huss")).out, /matched=0/u, "a name matches whole words, not a prefix of one");
 });
+
+test("a guest name pasted with no-break spaces is found by any whole word, typed with ordinary or no-break spaces", async () => {
+  const db = { ...DB, seats: [{ ...DB.seats[0], name: "Syed\u00a0Hussain\u00a0Shoaib", account: null, metadata: null }] };
+  const live = { ...stores(), declaration: async () => db };
+  for (const query of ["Hussain", "Syed Hussain", "Hussain\u00a0Shoaib"]) {
+    const found = await run(["--live", "--tenant", TENANT, "--episode", EPISODE, query], { stores: live, now: NOW });
+    assert.match(found.out, /^participant pt_\w+\(/u, `${query}: ${found.out}`);
+  }
+});

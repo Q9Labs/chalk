@@ -129,6 +129,8 @@ function checkTarget(session, query, tenantScope) {
   const { args, options } = query;
   const tenantArg = args.length > 0 ? resolve(session.entries, args[0], { kinds: ["tenant"] }) : [];
   if (args.length > 0 && tenantArg.length === 0) return checkItem(session, args.join(" "), tenantScope);
+  // Two tenants of one name: never widen to both, list them instead.
+  if (tenantArg.length > 1) return { view: candidates(session, args[0], tenantArg) };
   const tenant = tenantArg.length === 1 ? tenantOf(session, tenantArg[0].id) : tenantScope;
   const tz = tenant?.tz ?? "UTC";
   if (args[1] !== undefined && tenant) {

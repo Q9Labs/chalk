@@ -119,6 +119,8 @@ export const isHandle = (text) => {
   return parsed.ok && parsed.handle.form !== "bare";
 };
 const HEX = /^[0-9a-f-]{4,}$/iu;
+/** Lowercase, with every run of whitespace one space. @param {string} text */
+const words = (text) => text.toLowerCase().replace(/\s+/gu, " ").trim();
 
 /**
  * Every entry the query can mean. `kinds` narrows the lookup for a typed command (`episode ep_9f` looks at Episodes only).
@@ -143,10 +145,13 @@ export function resolve(entries, query, { tenant = null, kinds = null } = {}) {
     found = targets.filter((entry) => hits.some((hit) => hit.kind === entry.kind && compact(hit.id) === compact(entry.id)));
   } else if (HEX.test(text) && compact(text).length >= 4) found = inScope.filter((entry) => entry.kind !== "tenant" && compact(entry.id).startsWith(compact(text)));
   else {
-    const name = text.toLowerCase();
+    // A person matches any whole word or run of words of their name; a tenant only its whole name, so "North" never widens to
+    // "Global North". Any whitespace (a pasted no-break space included) counts as one space.
+    const name = words(text);
     found = inScope.filter((entry) => {
-      const candidate = entry.name?.toLowerCase();
-      return candidate !== undefined && ` ${candidate} `.includes(` ${name} `);
+      if (entry.name === undefined || entry.name === null) return false;
+      const candidate = words(entry.name);
+      return entry.kind === "tenant" ? candidate === name : ` ${candidate} `.includes(` ${name} `);
     });
   }
   const seen = new Set();
