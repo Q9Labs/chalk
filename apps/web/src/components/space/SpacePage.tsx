@@ -7,7 +7,7 @@ import { listedRememberedDevices, readRememberedDevices, unlockAudioOutput, type
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
-import { reloadAfterChunkLoadFailure } from "../../lib/chunkReload";
+import { reloadAfterChunkLoadFailure, takeAfterCallReload } from "../../lib/chunkReload";
 import type * as CallSurface from "./SpaceCall";
 import { PreJoin } from "./pre-join/PreJoin";
 import { useEntrance } from "./useEntrance";
@@ -78,7 +78,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   // A visitor who already chose devices in this browser skips the device step and joins with that choice.
   const [rememberedDevices] = useState(() => readRememberedDevices());
   const [autoplayEntry] = useState(() => {
-    const decision = automaticEntryDecision(Boolean(reloadMarker), automaticName, Boolean(rememberedDevices));
+    const decision = automaticEntryDecision(Boolean(reloadMarker), automaticName, Boolean(rememberedDevices), takeAfterCallReload());
     if (decision.resume || decision.arrive) warmLimbo();
     return decision;
   });

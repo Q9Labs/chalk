@@ -31,7 +31,8 @@ function autoplayPolicy(): string | undefined {
 }
 
 /** Whether a returning entrance may resume or arrive without the lobby gesture. */
-export function automaticEntryDecision(reloadMarker: boolean, automaticName: string, rememberedDevices: boolean): { readonly resume: boolean; readonly arrive: boolean } {
-  const automaticEntry = Boolean(reloadMarker || (automaticName && rememberedDevices)) && browserAllowsAutomaticEntry();
+/** `afterCall` is the reload that followed a person leaving a call: they asked to leave, so nothing joins them again until they press Join. */
+export function automaticEntryDecision(reloadMarker: boolean, automaticName: string, rememberedDevices: boolean, afterCall = false): { readonly resume: boolean; readonly arrive: boolean } {
+  const automaticEntry = !afterCall && Boolean(reloadMarker || (automaticName && rememberedDevices)) && browserAllowsAutomaticEntry();
   return { resume: automaticEntry && reloadMarker, arrive: automaticEntry && !reloadMarker };
 }

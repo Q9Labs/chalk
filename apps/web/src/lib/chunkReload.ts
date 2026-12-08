@@ -18,7 +18,7 @@ export function markCallActive(): () => void {
     activeCalls--;
     if (activeCalls === 0 && reloadDeferred) {
       reloadDeferred = false;
-      reloadOnce();
+      reloadOnce(true);
     }
   };
 }
@@ -45,10 +45,25 @@ function reasonMessage(reason: unknown): string {
   return typeof reason === "string" ? reason : "";
 }
 
-function reloadLatest(): void {
+// The reload that waited for a call to end lands on the invite page the person just left. This marks it, so the page
+// does not join them again on its own with their saved name and devices.
+const AFTER_CALL_PARAM = "__after_call";
+
+function reloadLatest(afterCall = false): void {
   const url = new URL(window.location.href);
   url.searchParams.set("__reload", Date.now().toString());
+  if (afterCall) url.searchParams.set(AFTER_CALL_PARAM, "1");
   window.location.replace(url.toString());
+}
+
+/** Whether this page load is the reload that waited for a call to end. Reads the mark once and removes it from the URL. */
+export function takeAfterCallReload(): boolean {
+  if (typeof window === "undefined") return false;
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(AFTER_CALL_PARAM)) return false;
+  url.searchParams.delete(AFTER_CALL_PARAM);
+  window.history.replaceState(window.history.state, "", url.toString());
+  return true;
 }
 
 export type PageFailure = "chunk_reload" | "unhandled_error" | "unhandled_rejection";
@@ -74,10 +89,10 @@ export function reloadAfterChunkLoadFailure(reason: unknown): boolean {
   return reloadOnce();
 }
 
-function reloadOnce(): boolean {
+function reloadOnce(afterCall = false): boolean {
   if (!shouldReloadOnce()) return false;
   announce("chunk_reload");
-  reloadLatest();
+  reloadLatest(afterCall);
   return true;
 }
 
