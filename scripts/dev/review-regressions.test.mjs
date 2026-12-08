@@ -123,7 +123,7 @@ test("adb CRLF listings forward the API, Metro and media ports for every authori
 });
 
 test("container artifact reads stay internal without changing browser download URLs", () => {
-  const bindings = dashboardArtifactBindings(config);
+  const bindings = dashboardArtifactBindings(config, "test-stack-artifact-secret");
   const env = containerEnvironment(config, "api", bindings);
   assert.equal(env.CHALK_R2_ENDPOINT, bindings.CHALK_R2_ENDPOINT);
   const internal = new URL(env.CHALK_R2_INTERNAL_ENDPOINT);

@@ -1,4 +1,4 @@
-import { LOCAL_ARTIFACT_ACCESS_KEY_ID, LOCAL_ARTIFACT_SECRET_ACCESS_KEY, writeDashboardArtifacts } from "./dashboard-artifacts.mjs";
+import { LOCAL_ARTIFACT_ACCESS_KEY_ID, writeDashboardArtifacts } from "./dashboard-artifacts.mjs";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { writeJsonAtomic } from "./json-file.mjs";
@@ -9,14 +9,15 @@ export const dashboardServiceScopes =
   "tenants:read,tenants:write,spaces:read,spaces:write,episodes:read,episodes:write,recordings:read,recordings:write,transcriptions:read,transcriptions:write,transcriptions:delete,focus:read,api_keys:read,api_keys:write,api_keys:delete,webhooks:read,webhooks:write,webhooks:delete";
 
 // Only the local supervisor imports this module; neither deployment entrypoint does.
-export function dashboardArtifactBindings(config) {
+export function dashboardArtifactBindings(config, artifactSecret) {
+  if (!artifactSecret) throw new Error("dashboard artifact bindings need the stack's artifact secret");
   return {
     CHALK_RECORDING_ENABLED: "true",
     CHALK_TRANSCRIPTION_ENABLED: "true",
     CHALK_R2_BUCKET: "local-dashboard",
     CHALK_R2_ENDPOINT: `${config.publicOrigin || config.urls.web}/__local-dashboard-artifacts`,
     CHALK_R2_ACCESS_KEY_ID: LOCAL_ARTIFACT_ACCESS_KEY_ID,
-    CHALK_R2_SECRET_ACCESS_KEY: LOCAL_ARTIFACT_SECRET_ACCESS_KEY,
+    CHALK_R2_SECRET_ACCESS_KEY: artifactSecret,
     CHALK_RECORDING_KMS_KEY_ID: "alias/local-dashboard",
     CHALK_RECORDING_KMS_REGION: "us-east-1",
     CHALK_TRANSCRIPTION_WORKLOAD_AUTH_SECRET: "local-dashboard-transcription-not-a-production-secret",

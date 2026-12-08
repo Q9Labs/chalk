@@ -1,10 +1,14 @@
-import { LOCAL_ARTIFACT_ACCESS_KEY_ID, LOCAL_ARTIFACT_SECRET_ACCESS_KEY, previewAudio } from "../../../scripts/dev/dashboard-artifacts.mjs";
+import { LOCAL_ARTIFACT_ACCESS_KEY_ID, LOCAL_ARTIFACT_SECRET_ENV, previewAudio } from "../../../scripts/dev/dashboard-artifacts.mjs";
 import { isLocalArtifactRequestSigned } from "./local-artifact-signature.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 
-const LOCAL_ARTIFACT_CREDENTIALS = { accessKeyId: LOCAL_ARTIFACT_ACCESS_KEY_ID, secretAccessKey: LOCAL_ARTIFACT_SECRET_ACCESS_KEY };
+// Without the stack's secret no write or delete verifies; there is no built-in fallback secret.
+function signedByStack(incoming) {
+  const secretAccessKey = process.env[LOCAL_ARTIFACT_SECRET_ENV];
+  return Boolean(secretAccessKey) && isLocalArtifactRequestSigned(incoming, { accessKeyId: LOCAL_ARTIFACT_ACCESS_KEY_ID, secretAccessKey });
+}
 
 const ARTIFACT_PREFIX = "/__local-dashboard-artifacts";
 
@@ -96,7 +100,7 @@ export function artifactObjectHeaders(path, file, stored) {
 export async function artifactResponse(url, incoming) {
   const path = artifactPath(url.pathname);
   if (incoming.method === "PUT") {
-    if (!isLocalArtifactRequestSigned(incoming, LOCAL_ARTIFACT_CREDENTIALS)) return new Response("Forbidden", { status: 403 });
+    if (!signedByStack(incoming)) return new Response("Forbidden", { status: 403 });
     if (incoming.headers["if-none-match"] === "*") {
       const exists = await stat(path).then(
         () => true,
@@ -117,7 +121,7 @@ export async function artifactResponse(url, incoming) {
     return new Response(null, { headers: { ETag: stored.etag } });
   }
   if (incoming.method === "DELETE") {
-    if (!isLocalArtifactRequestSigned(incoming, LOCAL_ARTIFACT_CREDENTIALS)) return new Response("Forbidden", { status: 403 });
+    if (!signedByStack(incoming)) return new Response("Forbidden", { status: 403 });
     await rm(path, { force: true });
     await rm(artifactMetadataPath(path), { force: true });
     return new Response(null, { status: 204 });

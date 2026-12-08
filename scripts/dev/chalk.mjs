@@ -13,6 +13,7 @@ import { chalkSfuPlane } from "./config.mjs";
 import { bootstrapLocalSpace, retireLocalFixture } from "./chalk-bootstrap.mjs";
 import { enableSeedInvite, proveSeededSignIn } from "./chalk-signin.mjs";
 import { writeJsonAtomic } from "./json-file.mjs";
+import { LOCAL_ARTIFACT_SECRET_ENV } from "./dashboard-artifacts.mjs";
 import { seedDashboard, dashboardServiceScopes, dashboardArtifactBindings, dashboardOAuthBindings } from "./dashboard-seed.mjs";
 
 export function createChalkSupervisor(inputConfig, { adapters = {}, output = console.log, serviceSpecs, hooks = {} } = {}) {
@@ -29,6 +30,7 @@ export function createChalkSupervisor(inputConfig, { adapters = {}, output = con
   let syncDependencyFingerprint;
   const dashboardToken = randomBytes(32).toString("base64url");
   const dashboardSessionSecret = randomBytes(32).toString("base64url");
+  const artifactSecret = randomBytes(32).toString("base64url");
 
   const mergedHooks = {
     ...hooks,
@@ -139,7 +141,7 @@ export function createChalkSupervisor(inputConfig, { adapters = {}, output = con
         CHALK_API_SERVICE_ID: "local-dashboard",
         CHALK_API_SERVICE_SECRETS: dashboardToken,
         CHALK_API_SERVICE_SCOPES: dashboardServiceScopes,
-        ...dashboardArtifactBindings(config),
+        ...dashboardArtifactBindings(config, artifactSecret),
         CHALK_API_REQUEST_LOGS: "all",
         // The API builds public invite links from the first origin, so it is the one a browser uses (the public origin when there is one).
         CHALK_API_CORS_ALLOWED_ORIGINS: [...new Set([config.urls.public, config.urls.web])].join(","),
@@ -192,6 +194,7 @@ export function createChalkSupervisor(inputConfig, { adapters = {}, output = con
         CHALK_DEV_SYNC_ORIGIN: config.urls.sync,
         CHALK_DEV_DASHBOARD_SERVICE_TOKEN: dashboardToken,
         CHALK_DEV_DASHBOARD_SESSION_SECRET: dashboardSessionSecret,
+        [LOCAL_ARTIFACT_SECRET_ENV]: artifactSecret,
         CHALK_DEV_DASHBOARD_ARTIFACTS: join(config.runtimeRoot, "dashboard-artifacts.json"),
         VITE_API_URL: config.publicOrigin ?? config.urls.api,
         VITE_CHALK_SYNC_URL: browserSync,
