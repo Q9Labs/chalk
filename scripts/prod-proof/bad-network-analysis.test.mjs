@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MIN_SCORED_MS, directionCard, joinTimes, windowStats } from "./bad-network-analysis.mjs";
 import { summarize } from "./bad-network-summary.mjs";
-import { SCENARIOS, pickScenarios } from "./bad-network-scenarios.mjs";
+import { MIXES, SCENARIOS, pickScenarios } from "./bad-network-scenarios.mjs";
 
 // A receiver sampled every 100 ms from t=0 to t=60000. A sample reports the 100 ms that end at its t, and each plays 4800 samples
 // (48 kHz). `concealed` lists (from, to] ranges where every sample is made up, `silent` and `quiet` ranges with no audio packet or
@@ -84,11 +84,20 @@ test("the summary takes the median over repetitions, keeps the spread, and count
 test("every scenario is well formed, and an unknown name is refused", () => {
   for (const [name, scenario] of Object.entries(SCENARIOS)) {
     assert.ok(["steady", "event"].includes(scenario.kind), name);
-    assert.ok(scenario.profile !== undefined && scenario.about, name);
-    if (scenario.kind === "event") assert.ok(scenario.settleS > 0, name);
+    assert.ok(scenario.about, name);
+    if (scenario.kind === "steady") assert.ok(scenario.profile !== undefined, name);
+    if (scenario.kind === "event") {
+      assert.ok(scenario.settleS > 0 && scenario.steps.length, name);
+      assert.ok(
+        scenario.steps.every(([atS, step], index) => atS <= scenario.holdS && (step.profile || step.switch) && (index === 0 || atS >= scenario.steps[index - 1][0])),
+        `${name}: steps run in order inside the fault window`,
+      );
+    }
   }
   const burst = SCENARIOS.burst.profile.down.burst;
   assert.ok(Math.abs(burst.p / (burst.p + burst.r) - 0.05) < 1e-9, "bursty loss averages 5%");
-  assert.deepEqual(pickScenarios("all"), Object.keys(SCENARIOS));
+  assert.deepEqual(pickScenarios("mix"), MIXES);
+  assert.ok(MIXES.length >= 4 && MIXES.every((name) => SCENARIOS[name].holdS <= 25), "the short suite uses windows of at most 25 s");
+  assert.deepEqual([...pickScenarios("all"), ...MIXES], Object.keys(SCENARIOS));
   assert.throws(() => pickScenarios("loss-50"), /Unknown scenario loss-50/);
 });
