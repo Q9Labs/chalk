@@ -30,7 +30,11 @@ export function createChalkSupervisor(inputConfig, { adapters = {}, output = con
   let syncDependencyFingerprint;
   const dashboardToken = randomBytes(32).toString("base64url");
   const dashboardSessionSecret = randomBytes(32).toString("base64url");
-  const artifactSecret = randomBytes(32).toString("base64url");
+  const stackSecrets = {
+    artifact: randomBytes(32).toString("base64url"),
+    transcriptionWorkload: randomBytes(32).toString("base64url"),
+    presentingCapability: randomBytes(32).toString("base64url"),
+  };
 
   const mergedHooks = {
     ...hooks,
@@ -141,7 +145,7 @@ export function createChalkSupervisor(inputConfig, { adapters = {}, output = con
         CHALK_API_SERVICE_ID: "local-dashboard",
         CHALK_API_SERVICE_SECRETS: dashboardToken,
         CHALK_API_SERVICE_SCOPES: dashboardServiceScopes,
-        ...dashboardArtifactBindings(config, artifactSecret),
+        ...dashboardArtifactBindings(config, stackSecrets),
         CHALK_API_REQUEST_LOGS: "all",
         // The API builds public invite links from the first origin, so it is the one a browser uses (the public origin when there is one).
         CHALK_API_CORS_ALLOWED_ORIGINS: [...new Set([config.urls.public, config.urls.web])].join(","),
@@ -194,7 +198,7 @@ export function createChalkSupervisor(inputConfig, { adapters = {}, output = con
         CHALK_DEV_SYNC_ORIGIN: config.urls.sync,
         CHALK_DEV_DASHBOARD_SERVICE_TOKEN: dashboardToken,
         CHALK_DEV_DASHBOARD_SESSION_SECRET: dashboardSessionSecret,
-        [LOCAL_ARTIFACT_SECRET_ENV]: artifactSecret,
+        [LOCAL_ARTIFACT_SECRET_ENV]: stackSecrets.artifact,
         CHALK_DEV_DASHBOARD_ARTIFACTS: join(config.runtimeRoot, "dashboard-artifacts.json"),
         VITE_API_URL: config.publicOrigin ?? config.urls.api,
         VITE_CHALK_SYNC_URL: browserSync,

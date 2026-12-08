@@ -123,7 +123,9 @@ test("adb CRLF listings forward the API, Metro and media ports for every authori
 });
 
 test("container artifact reads stay internal without changing browser download URLs", () => {
-  const bindings = dashboardArtifactBindings(config, "test-stack-artifact-secret");
+  const bindings = dashboardArtifactBindings(config, { artifact: "a".repeat(43), transcriptionWorkload: "t".repeat(43), presentingCapability: "p".repeat(43) });
+  for (const name of ["CHALK_R2_SECRET_ACCESS_KEY", "CHALK_TRANSCRIPTION_WORKLOAD_AUTH_SECRET", "CHALK_PRESENTING_CAPABILITY_SECRET"]) assert.match(bindings[name], /^(a|t|p){43}$/);
+  assert.throws(() => dashboardArtifactBindings(config, { artifact: "a".repeat(43) }), /transcriptionWorkload/);
   const env = containerEnvironment(config, "api", bindings);
   assert.equal(env.CHALK_R2_ENDPOINT, bindings.CHALK_R2_ENDPOINT);
   const internal = new URL(env.CHALK_R2_INTERNAL_ENDPOINT);
