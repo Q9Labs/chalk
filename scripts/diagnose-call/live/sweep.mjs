@@ -161,8 +161,8 @@ function reportFindings(rows, who) {
   });
 }
 
-/** @param {string[]} values @returns {string} */
-const tally = (values) => [...Map.groupBy(values, (value) => value)].map(([value, all]) => `${value}x${all.length}`).join(" ");
+/** Each value with its count; Axiom lists at most 20, so the exact total says how many went unlisted. @param {string[]} values @param {number} [total] @returns {string} */
+const tally = (values, total = values.length) => [...Map.groupBy(values, (value) => value)].map(([value, all]) => `${value}x${all.length}`).join(" ") + (total > values.length ? ` (${values.length} of ${total} listed)` : "");
 
 /**
  * What a seat's own telemetry says about its connection: reconnects, Sync sockets that did not close cleanly, media over TCP, a
@@ -176,10 +176,10 @@ function signalFindings(row, who) {
   const refused = row.rejected ?? [];
   return [
     ...(row.recoveries > 0 ? [finding("degraded", "reconnect", who, Infinity, `${row.recoveries} reconnect attempts ${REPORTED}`)] : []),
-    ...(closes.length > 0 ? [finding("degraded", "sync_socket_closed", who, Infinity, `close codes ${tally(closes)} ${REPORTED}`)] : []),
+    ...(closes.length > 0 ? [finding("degraded", "sync_socket_closed", who, Infinity, `close codes ${tally(closes, row.abnormal_close_count)} ${REPORTED}`)] : []),
     ...(row.tcp > 0 ? [finding("degraded", "tcp_fallback", who, Infinity, `${row.tcp} of ${row.stats} stats samples over TCP, so loss turns into delay ${REPORTED}`)] : []),
     ...(row.rtt_p50 !== null && row.rtt_p50 > HEALTHY_RTT_MS ? [finding("degraded", "high_rtt", who, Infinity, `median round trip ${Math.round(row.rtt_p50)} ms, above the healthy ${HEALTHY_RTT_MS} ms ${REPORTED}`)] : []),
-    ...(refused.length > 0 ? [finding("note", "telemetry_refused", who, Infinity, `the API refused its uploads: ${tally(refused)}`)] : []),
+    ...(refused.length > 0 ? [finding("note", "telemetry_refused", who, Infinity, `the API refused its uploads: ${tally(refused, row.rejected_count)}`)] : []),
   ];
 }
 
@@ -242,9 +242,9 @@ function personOf(seats, telemetry) {
  */
 export function judgeSweep(read, window, now) {
   const known = new Set(read.episodes.map((episode) => episode.id));
-  // A failure report or reconnect telemetry can arrive after its Episode closed, so the Episode is not in the window's rows; the late
+  // A failure report, reconnect or unclean socket close can arrive after its Episode closed, so the Episode is not in the window's rows; the late
   // row is the news, and its own Tenant still opens the Episode.
-  const named = [...read.reports, ...read.telemetry.filter((row) => row.recoveries > 0)];
+  const named = [...read.reports, ...read.telemetry.filter((row) => row.recoveries > 0 || (row.abnormal_close_count ?? 0) > 0)];
   const tenantOf = new Map(named.map((row) => [row.episode_id, row.tenant || window.tenant || "unknown"]));
   const strays = [...new Set(named.map((row) => row.episode_id).filter((id) => id && !known.has(id)))].map((id) => /** @type {SweepEpisode} */ ({
     id,

@@ -176,3 +176,65 @@ test("a seat's own telemetry flags unclean socket closes and a slow round trip, 
   assert.match(result.out, /^ {2}degraded high_rtt "Teacher" median round trip 420 ms, above the healthy 300 ms/mu);
   assert.match(result.out, /^ {2}note telemetry_refused "Teacher" the API refused its uploads: participant_gonex1$/mu);
 });
+
+test("a close or refusal count past the 20 Axiom lists says how many it saw in all", async () => {
+  const row = { episode_id: STUCK, participant: participantHash(TEACHER), rows: 40, os: [], family: [], country: [], rtt_p50: null, rtt_max: null, stats: 0, tcp: 0, recoveries: 0, abnormal_closes: Array(20).fill("1006"), abnormal_close_count: 27, rejected: ["participant_gone"], rejected_count: 1 };
+  const result = await run(["sweep", "--live"], { stores: stores({ ...READ, reports: [], telemetry: [row] }), now: NOW });
+  assert.match(result.out, /close codes 1006x20 \(20 of 27 listed\)/u);
+  assert.match(result.out, /participant_gonex1$/mu);
+});
+
+test("TCP samples include a TURN relay reached over TCP or TLS, and gap markers and refused rows are not samples", () => {
+  const apl = telemetryApl(null);
+  assert.match(apl, /tcp=countif\(accepted and type == 'call_stats' and isempty\(gap\) and \(connection == 'tcp' or relay in \('tcp', 'tls'\)\)\)/u);
+  assert.match(apl, /stats=countif\(accepted and type == 'call_stats' and isempty\(gap\)\)/u);
+  assert.match(apl, /attempt=accepted and type == 'recovery_attempt' and outcome != 'failed', failed=accepted and /u, "a refused row is no reconnect attempt");
+});
+
+test("two public-link guests who share a name stay two people; a guest the Tenant keyed rejoining stays one", async () => {
+  const keyed = { metadata: { principal: "student:s1" } };
+  const read = { episodes: [episode(HEALTHY, [seat(id("c1"), "Guest"), seat(id("c2"), "Guest"), seat(id("c3"), "Student", keyed), seat(id("c4"), "Student", keyed)])], reports: [], telemetry: [] };
+  const [judged] = JSON.parse((await run(["sweep", "--live", "--json"], { stores: stores(read), now: NOW })).out).episodes;
+  assert.deepEqual(
+    judged.people.map((/** @type {{ name: string, seats: number }} */ person) => `${person.name}x${person.seats}`),
+    ["Guestx1", "Guestx1", "Studentx2"],
+  );
+});
+
+test("a failed reconnect is one attempt, and a failure whose start is before the window still counts", () => {
+  const apl = telemetryApl(null);
+  assert.match(apl, /starts=countif\(attempt\)/u, "every start is one attempt");
+  assert.doesNotMatch(apl, /sync_digest_fail/u, "a Sync digest refusal during the cooldown starts no attempt, so it never adds one");
+  for (const mechanism of ["ice_restart"]) {
+    assert.ok(apl.includes(`iff(isnotnull(${mechanism}_fail) and (isnull(${mechanism}_start) or ${mechanism}_fail < ${mechanism}_start), 1, 0)`), `${mechanism}: only a failure before every start adds an attempt`);
+  }
+  assert.match(apl, /by tenant=tostring\(\['attributes\.tenant_id'\]\), episode_id, participant/u);
+});
+
+test("reconnect telemetry that arrives after its Episode ended keeps the Episode in the sweep, opened with the row's Tenant", async () => {
+  const late = id("e7");
+  const row = { tenant: TENANT, episode_id: late, participant: "p", rows: 3, os: [], family: [], country: [], rtt_p50: null, rtt_max: null, stats: 0, tcp: 0, recoveries: 1 };
+  const result = await run(["sweep", "--live", "--strict"], { stores: stores({ episodes: [], reports: [], telemetry: [row] }), now: NOW });
+  assert.equal(result.code, 3, result.out);
+  assert.match(result.out, /^ {2}degraded reconnect seat p {1,2}1 reconnect attempts/mu);
+  assert.match(result.out, new RegExp(`^  next: diagnose --live --tenant ${TENANT} --episode ${late}$`, "mu"));
+});
+
+test("a late report for an Episode outside the window opens it with the report's own Tenant, and an unknown Tenant prints no live command", async () => {
+  const late = id("e9");
+  const lost = id("e8");
+  const report = (/** @type {string} */ episode_id, /** @type {string} */ tenant) => ({ _time: at(3), tenant, episode_id, participant: "p", failure: "join_failed" });
+  const read = { episodes: [], reports: [report(late, TENANT), report(lost, "")], telemetry: [] };
+  const out = (await run(["sweep", "--live"], { stores: stores(read), now: NOW })).out;
+  assert.match(out, new RegExp(`^  next: diagnose --live --tenant ${TENANT} --episode ${late}$`, "mu"));
+  assert.doesNotMatch(out, new RegExp(`--episode ${lost}`, "u"));
+  assert.match(out, new RegExp(`^  next: diagnose call ${lost}$`, "mu"));
+});
+
+test("a name with a newline, an ANSI escape or a C1 code prints escaped, so it can't fake a line", async () => {
+  const read = { episodes: [episode(STUCK, [seat(ADMIN, "Eve\n  broken fake_finding \u001b[2J\u009b")])], reports: [READ.reports[0]], telemetry: [] };
+  const out = (await run(["sweep", "--live", "--tenant", TENANT], { stores: stores(read), now: NOW })).out;
+  assert.doesNotMatch(out, /^ {2}broken fake_finding/mu);
+  assert.doesNotMatch(out, /[\u001b\u009b]/u);
+  assert.match(out, /Eve\\u000a {2}broken fake_finding \\u001b\[2J\\u009b/u);
+});
