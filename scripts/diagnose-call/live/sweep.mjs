@@ -16,14 +16,17 @@
  * - degraded: a seat whose client tried to reconnect, whose Sync socket closed with a code other than 1000 or 1001, whose media ran
  *   over TCP, or whose median round trip is above the call verdict's healthy one.
  * - note: telemetry the API refused for a seat (`participant_gone` is a seat that had already left).
- * - note: a rejoin (a second seat of the same person that joined). The seat's leave reason is `left` whether the person meant to leave,
- *   reloaded the page or gave up on a broken call, so a rejoin alone does not mark the call; the findings beside it say why.
+ * - note: `seat`, one line per seat of a person who had more than one seat or whose seat failed to join (seat-story.mjs): how long
+ *   they were away, why each failed join failed and how each seat ended. A leave reason is `left` whether the person meant to leave,
+ *   reloaded the page or gave up on a broken call, so a rejoin alone does not mark the call; the client failures beside it do.
  * - note: a ghost seat, one the same person got right after leaving that never joined and expired.
  */
 import { readFileSync } from "node:fs";
 import { participantHash } from "../rows.mjs";
 import { UsageError } from "../output/page.mjs";
 import { instant } from "../output/query.mjs";
+import { seatStories } from "./seat-story.mjs";
+import { timeMs } from "./sweep-read.mjs";
 
 /** @typedef {import("./sweep-read.mjs").SweepRead} SweepRead */
 /** @typedef {import("./sweep-read.mjs").SweepEpisode} SweepEpisode */
@@ -97,7 +100,7 @@ export function parseSweep(argv, now) {
   return { window: { ...spanOf(raw, now), tenant }, json: raw.json === true, strict: raw.strict === true };
 }
 
-const ms = (/** @type {string | null | undefined} */ at) => (at ? Date.parse(at) : NaN);
+const ms = timeMs;
 export const clock = (/** @type {number} */ at) => (Number.isFinite(at) ? `${new Date(at).toISOString().slice(11, 16)}Z` : "?");
 
 /**
@@ -130,7 +133,7 @@ function judgeEpisode(episode, read, now) {
   const who = (/** @type {string} */ hash) => nameOf.get(hash) ?? `seat ${hash.slice(0, 8)}`;
   const telemetry = read.telemetry.filter((row) => row.episode_id === episode.id);
   const findings = [
-    ...[...people.values()].flatMap(seatFindings),
+    ...[...people.values()].flatMap((seats) => [...ghostSeats(seats), ...seatStories(seats, telemetry, finding)]),
     ...reportFindings(
       read.reports.filter((row) => row.episode_id === episode.id),
       who,
@@ -183,8 +186,8 @@ function signalFindings(row, who) {
   ];
 }
 
-/** Rejoins and ghost seats of one person, in seat order. @param {SweepSeat[]} seats */
-function seatFindings(seats) {
+/** Ghost seats of one person, in seat order. @param {SweepSeat[]} seats */
+function ghostSeats(seats) {
   /** @type {SweepFinding[]} */
   const findings = [];
   const who = `"${seats[0].name ?? "unnamed"}"`;
@@ -192,8 +195,7 @@ function seatFindings(seats) {
     const before = seats.slice(0, index).findLast((earlier) => earlier.left_at !== null);
     if (index === 0 || before === undefined) return;
     const gap = ms(seat.created_at) - ms(before.left_at);
-    if (seat.joined_at === null && gap <= GHOST_GAP_MS) findings.push(finding("note", "ghost_seat", who, ms(seat.created_at), `seat made ${Math.round(gap / 1000)} s after a leave (${before.left_reason ?? "no reason"}), never joined, gone at ${clock(ms(seat.left_at))}`));
-    else if (seat.joined_at !== null) findings.push(finding("note", "rejoin", who, ms(seat.joined_at), `joined again ${Math.round((ms(seat.joined_at) - ms(before.left_at)) / 1000)} s after leaving (${before.left_reason ?? "no reason"})`));
+    if (seat.joined_at === null && gap >= 0 && gap <= GHOST_GAP_MS) findings.push(finding("note", "ghost_seat", who, ms(seat.created_at), `seat made ${Math.round(gap / 1000)} s after a leave (${before.left_reason ?? "no reason"}), never joined, gone at ${clock(ms(seat.left_at))}`));
   });
   return findings;
 }

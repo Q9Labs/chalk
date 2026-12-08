@@ -5,7 +5,8 @@
  * text (infrastructure/observability/production-alerts/connection-reports.apl, up to where it groups for the alert), so the sweep and
  * the alert classify the same rows the same way. The second query sums each seat's telemetry: client OS, browser, country, round
  * trip from call_stats, samples over TCP (direct, or to a TURN relay over TCP or TLS; gap markers are not samples), reconnect attempts,
- * Sync socket closes that were not clean, and telemetry the API refused for the seat. sweep.mjs turns the three answers into findings.
+ * Sync socket closes that were not clean, telemetry the API refused for the seat, and how its join went (failed Sync connects, dial
+ * timeouts, the code it gave up with, when it went live or left, when its page was last hidden, media HTTP errors). sweep.mjs turns the three answers into findings.
  *
  * A reconnect attempt is counted once. The SDK reports an ICE restart when it starts, and the same attempt again with outcome=failed
  * when it fails. It runs one attempt at a time, so a failure pairs with the start before it, and the only failure whose start can be
@@ -16,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { quote } from "../axiom.mjs";
 
 /** @typedef {{ from_ms: number, to_ms: number, tenant: string | null }} SweepWindow */
+/** @typedef {string | number | null} Time an ISO time, or Axiom's epoch nanoseconds for an aggregated `_time` (see timeMs) */
 /**
  * @typedef {{ participant: string, name: string | null, role: string | null, metadata: Record<string, unknown> | null, identity: string | null,
  *   account: string | null, created_at: string, joined_at: string | null, left_at: string | null, left_reason: string | null }} SweepSeat
@@ -25,7 +27,9 @@ import { quote } from "../axiom.mjs";
  * @typedef {{ _time: string, tenant?: string, episode_id: string, participant: string, failure: string, source?: string, receive_state?: string, play_result?: string,
  *   media_error_kind?: string, media_error_step?: string, duration_ms?: string }} SweepReport
  * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
- *   rtt_max: number | null, last?: string, stats: number, tcp: number, recoveries: number, abnormal_closes?: string[], abnormal_close_count?: number, rejected?: string[], rejected_count?: number }} SweepSeatTelemetry
+ *   rtt_max: number | null, last?: Time, stats: number, tcp: number, recoveries: number, abnormal_closes?: string[], abnormal_close_count?: number, rejected?: string[], rejected_count?: number,
+ *   first?: Time, connect_failed?: number, dial_timeouts?: number, failed_at?: Time, failed_codes?: string[], live_at?: Time, leaving_at?: Time, hidden_at?: Time,
+ *   media_http?: string[] }} SweepSeatTelemetry
  * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
  */
 
@@ -45,6 +49,13 @@ export function alertRowSteps(text = readFileSync(ALERT, "utf8")) {
     .join("\n")
     .replace(/^\| /u, "");
 }
+
+/**
+ * A time from the sweep's reads in epoch milliseconds. Postgres writes ISO text; Axiom's tabular answer gives an aggregated `_time`
+ * (max, min, minif) as a float of epoch nanoseconds.
+ * @param {string | number | null | undefined} time
+ */
+export const timeMs = (time) => (typeof time === "number" ? time / 1e6 : time ? Date.parse(time) : NaN);
 
 /** @param {string | null} tenant */
 const tenantClause = (tenant) => (tenant === null ? "" : ` and ['attributes.tenant_id'] == ${quote(tenant)}`);
@@ -74,12 +85,17 @@ export function telemetryApl(tenant) {
 | extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}, relay=${field("relay_protocol")}, gap=${field("gap")},
     mechanism=${field("mechanism")}, outcome=${field("outcome")}, accepted=['attributes.event'] == 'sdk.telemetry',
     attempt=accepted and type == 'recovery_attempt' and outcome != 'failed', failed=accepted and type == 'recovery_attempt' and outcome == 'failed',
-    close_code=${field("close_code")}, rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
+    close_code=${field("close_code")}, code=${field("code")}, state=${field("state")}, http_status=${field("http_status")}, platform=${field("platform_state")}, rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
 | summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
     last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(accepted and type == 'call_stats' and isempty(gap)),
     tcp=countif(accepted and type == 'call_stats' and isempty(gap) and (connection == 'tcp' or relay in ('tcp', 'tls'))), starts=countif(attempt),
     abnormal_close_count=countif(accepted and type == 'sync_socket_close' and close_code !in ('1000', '1001')), abnormal_closes=make_list_if(close_code, accepted and type == 'sync_socket_close' and close_code !in ('1000', '1001'), 20),
     rejected_count=countif(isnotempty(rejected)), rejected=make_list_if(rejected, isnotempty(rejected), 20),
+    first=min(_time), connect_failed=countif(accepted and type == 'sync_connect_failed'), dial_timeouts=countif(accepted and type == 'sync_dial_timeout'),
+    failed_at=minif(_time, accepted and type == 'connection_failed'), failed_codes=make_set_if(code, accepted and type == 'connection_failed' and isnotempty(code), 3),
+    live_at=minif(_time, accepted and type == 'state_changed' and state == 'live'), leaving_at=minif(_time, accepted and type == 'state_changed' and state == 'leaving'),
+    hidden_at=maxif(_time, accepted and type == 'platform_changed' and platform == 'hidden'),
+    media_http=make_list_if(http_status, accepted and type == 'media_http_error' and isnotempty(http_status), 10),
     ${REPORTS_FAILURE.map((m) => `${m}_start=minif(_time, attempt and mechanism == '${m}'), ${m}_fail=minif(_time, failed and mechanism == '${m}')`).join(", ")}
     by tenant=tostring(['attributes.tenant_id']), episode_id, participant
 | extend recoveries=starts${REPORTS_FAILURE.map((m) => ` + iff(isnotnull(${m}_fail) and (isnull(${m}_start) or ${m}_fail < ${m}_start), 1, 0)`).join("")}
