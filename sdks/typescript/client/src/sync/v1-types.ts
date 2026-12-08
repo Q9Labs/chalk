@@ -133,9 +133,7 @@ export type V1EpisodeSnapshot = {
     readonly connectAttempt?: import("./connect-diagnostics").SyncConnectDiagnostic;
     readonly connectFailure?: import("./connect-diagnostics").SyncConnectDiagnostic;
     readonly recoveryDiagnostic?: import("./connect-diagnostics").SyncRecoveryDiagnostic;
-    /** The outage began when Sync closed the live socket to restart or drain (1012), not with a network failure. */
-    readonly serverDrain?: boolean;
-  };
+  } & import("./v1-server-drain").V1ServerDrain;
   readonly participantId: string | null;
   readonly participantGeneration: number | null;
   /** Verified own-seat identity, available before admission confirmation on negotiated servers. */
