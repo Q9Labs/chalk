@@ -113,7 +113,7 @@ func newAllocationCleanupFixtureWithMode(t *testing.T, expiredLease bool, jobKin
 	}
 	leaseToken := "transcription-allocation-cleanup-lease"
 	leaseOwner := "transcription-allocation-cleanup-worker"
-	envelopeBytes := "fixture-envelope"
+	envelopeBytes := `{}` // the capture completion query reads every authority row's envelope as JSON
 	if jobKind == "capture" {
 		envelopeBytes = `{"completion_only":false}`
 	}
