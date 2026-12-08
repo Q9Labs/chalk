@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -28,6 +29,9 @@ type CORSOptions struct {
 	AllowedOrigins   []string
 	TenantOrigins    TenantOriginAuthorizer
 	ChatParticipants ChatParticipantVerifier
+	// participantRoutes are the tenant-free routes that take a participant sync
+	// credential. NewRouter derives them from the route contracts.
+	participantRoutes *chi.Mux
 }
 
 func allowCORS(options CORSOptions, rateLimits RateLimitOptions) func(http.Handler) http.Handler {
@@ -84,6 +88,7 @@ func allowCORS(options CORSOptions, rateLimits RateLimitOptions) func(http.Handl
 						"cors_origin", observableOrigin,
 						"cors_policy", policy,
 						"http_method", r.Method,
+						"http_path", r.URL.Path,
 					)
 				}
 			}
@@ -141,7 +146,7 @@ func requiresTenantOriginLookup(r *http.Request, origin string, allowed map[stri
 	if origin == "" || options.TenantOrigins == nil {
 		return false
 	}
-	if (!tenantScoped || tenantID.IsZero()) && !(isChatParticipantPath(r.URL.Path) && options.ChatParticipants != nil && r.Method != http.MethodOptions) {
+	if (!tenantScoped || tenantID.IsZero()) && !(isParticipantCORSRoute(options.participantRoutes, r) && options.ChatParticipants != nil && r.Method != http.MethodOptions) {
 		return false
 	}
 	_, deploymentOrigin := allowedCORSOrigin(origin, allowed, false)
@@ -149,9 +154,15 @@ func requiresTenantOriginLookup(r *http.Request, origin string, allowed map[stri
 }
 
 func requestAllowedCORSOrigin(r *http.Request, origin string, allowed map[string]struct{}, allowAnyOrigin bool, options CORSOptions) (string, string, error) {
+	if isCredentialFreeCORSRoute(r) {
+		if origin == "" {
+			return "", "public", nil
+		}
+		return "*", "public", nil
+	}
 	tenantOrigins := options.TenantOrigins
-	if isChatParticipantPath(r.URL.Path) && options.ChatParticipants != nil && tenantOrigins != nil {
-		return chatParticipantCORSOrigin(r, origin, allowed, options)
+	if isParticipantCORSRoute(options.participantRoutes, r) && options.ChatParticipants != nil && tenantOrigins != nil {
+		return participantCORSOrigin(r, origin, allowed, options)
 	}
 	tenantID, tenantScoped := tenantIDFromCORSPath(r.URL.Path)
 	if !tenantScoped {
@@ -214,15 +225,7 @@ func allowedCORSOrigin(origin string, allowed map[string]struct{}, allowAnyOrigi
 	return "", false
 }
 
-func isChatParticipantPath(path string) bool {
-	if path == "/v1/chat/attachments/uploads" || strings.HasPrefix(path, "/v1/chat/attachments/uploads/") || (strings.HasPrefix(path, "/v1/chat/attachments/") && strings.HasSuffix(path, "/download")) {
-		return true
-	}
-	segments := strings.Split(strings.Trim(path, "/"), "/")
-	return len(segments) >= 3 && segments[0] == "v1" && segments[1] == "presenting" && segments[2] == "documents"
-}
-
-func chatParticipantCORSOrigin(r *http.Request, origin string, allowed map[string]struct{}, options CORSOptions) (string, string, error) {
+func participantCORSOrigin(r *http.Request, origin string, allowed map[string]struct{}, options CORSOptions) (string, string, error) {
 	if deploymentOrigin, ok := allowedCORSOrigin(origin, allowed, false); ok {
 		return deploymentOrigin, "deployment", nil
 	}

@@ -70,11 +70,7 @@ type APIRouteContract struct {
 // PreviewRouteContracts lists the contract of every public route by building the
 // router's route groups without services.
 func PreviewRouteContracts() []APIRouteContract {
-	var endpoints []RouteEndpoint
-	for _, group := range v1RouteGroups(Options{}) {
-		endpoints = append(endpoints, group.endpoints...)
-	}
-	return routeContracts(endpoints)
+	return routeContracts(routeGroupEndpoints(v1RouteGroups(Options{})))
 }
 
 func routeContracts(endpoints []RouteEndpoint) []APIRouteContract {
