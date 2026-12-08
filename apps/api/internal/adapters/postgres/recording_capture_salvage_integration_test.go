@@ -24,7 +24,7 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 		confirmedStop bool
 		episodeEnded  bool
 		recovered     bool
-		envelope      string
+		strayEnvelope bool
 	}{
 		{name: "expired lease preserves committed source", wantPending: true},
 		{name: "Episode stop still pending", wantPending: true, stopPending: true},
@@ -32,7 +32,7 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 		{name: "confirmed stop is not salvage", wantPending: true, confirmedStop: true},
 		{name: "an ended Episode is a confirmed stop for the worker that captured to its end", wantPending: true, episodeEnded: true},
 		{name: "a recovery after the Episode ended is still salvage", wantPending: true, episodeEnded: true, recovered: true},
-		{name: "an envelope that is not JSON does not fail completion", wantPending: true, episodeEnded: true, envelope: "fixture-envelope"},
+		{name: "another attempt's envelope that is not JSON does not fail completion", wantPending: true, episodeEnded: true, strayEnvelope: true},
 		{name: "missing key", remove: "key"},
 		{name: "missing committed bundle", remove: "bundle"},
 		{name: "expired source", remove: "expired"},
@@ -119,8 +119,11 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 			if scenario.episodeEnded && !scenario.recovered {
 				envelope = `{}`
 			}
-			if scenario.envelope != "" {
-				envelope = scenario.envelope
+			if scenario.strayEnvelope {
+				// Fixtures write envelopes that are not JSON; the completion query must not parse them whatever its plan.
+				execCleanupFixture(t, tx, `insert into recording_job_attempt_authorities(job_id,attempt_count,fencing_generation,capture_epoch,claim_request_id,kind,lease_owner,lease_token,lease_expires_at,envelope_bytes,envelope_digest)
+					select id,attempt_count+5,fencing_generation,$2,gen_random_uuid(),kind,lease_owner,'stray',lease_expires_at,'fixture-envelope',$3 from recording_jobs where id=$1`, f.jobID.Bytes(), f.captureEpoch, f.digest)
+				execCleanupFixture(t, tx, `set local enable_indexscan = off; set local enable_bitmapscan = off`)
 			}
 			execCleanupFixture(t, tx, `insert into recording_job_attempt_authorities(job_id,attempt_count,fencing_generation,capture_epoch,claim_request_id,kind,lease_owner,lease_token,lease_expires_at,envelope_bytes,envelope_digest)
 				select id,attempt_count,fencing_generation,$2,gen_random_uuid(),kind,lease_owner,lease_token,lease_expires_at,$4::text::bytea,$3 from recording_jobs where id=$1`, f.jobID.Bytes(), f.captureEpoch, f.digest, envelope)
