@@ -27,7 +27,7 @@ import { readFileSync } from "node:fs";
 import { participantHash } from "../rows.mjs";
 import { UsageError } from "../output/page.mjs";
 import { instant } from "../output/query.mjs";
-import { arrivalFindings } from "./arrival.mjs";
+import { arrivalFindings, covered } from "./arrival.mjs";
 import { seatStories } from "./seat-story.mjs";
 import { timeMs } from "./sweep-read.mjs";
 
@@ -127,16 +127,17 @@ const personKey = (seat) => seat.identity ?? seat.account ?? (seat.metadata && O
 /**
  * @param {SweepEpisode} episode
  * @param {SweepRead} read
+ * @param {SweepWindow} window
  * @param {number} now
  */
-function judgeEpisode(episode, read, now) {
+function judgeEpisode(episode, read, window, now) {
   const people = new Map(/** @type {[string, SweepSeat[]][]} */ ([]));
   for (const seat of episode.seats) people.set(personKey(seat), [...(people.get(personKey(seat)) ?? []), seat]);
   const nameOf = new Map(episode.seats.map((seat) => [participantHash(seat.participant), `"${seat.name ?? "unnamed"}"`]));
   const who = (/** @type {string} */ hash) => nameOf.get(hash) ?? `seat ${hash.slice(0, 8)}`;
   const telemetry = read.telemetry.filter((row) => row.episode_id === episode.id);
   const findings = [
-    ...[...people.values()].flatMap((seats) => [...ghostSeats(seats), ...seatStories(seats, telemetry, finding), ...arrivalFindings(seats, telemetry, finding, now)]),
+    ...[...people.values()].flatMap((seats) => [...ghostSeats(seats), ...seatStories(seats, telemetry, finding), ...arrivalFindings(seats, telemetry, finding, covered(episode, window, now))]),
     ...reportFindings(
       read.reports.filter((row) => row.episode_id === episode.id),
       who,
@@ -263,6 +264,6 @@ export function judgeSweep(read, window, now) {
     recordings: [],
   }));
   const rank = (/** @type {string} */ outcome) => (LEVELS.includes(outcome) ? LEVELS.indexOf(outcome) : LEVELS.length);
-  const episodes = [...read.episodes, ...strays].map((episode) => judgeEpisode(episode, read, now)).sort((a, b) => rank(a.outcome) - rank(b.outcome) || ms(a.created_at) - ms(b.created_at));
+  const episodes = [...read.episodes, ...strays].map((episode) => judgeEpisode(episode, read, window, now)).sort((a, b) => rank(a.outcome) - rank(b.outcome) || ms(a.created_at) - ms(b.created_at));
   return { window, asof: new Date(now).toISOString(), episodes };
 }
