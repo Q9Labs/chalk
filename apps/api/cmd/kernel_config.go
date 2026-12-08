@@ -1,4 +1,4 @@
-package observability
+package main
 
 import (
 	"regexp"
@@ -10,9 +10,9 @@ import (
 // managed image names carry (managed-episode-20261205T144747Z-1030545b-6c015d28 is commit 1030545b).
 var releaseSHA = regexp.MustCompile(`(?:^|-)([0-9a-f]{7,40})(?:-|$)`)
 
-// KernelConfig is the API process's envelope for the obs kernel. Without it every kernel record leaves with an
+// kernelConfig is the API process's envelope for the obs kernel. Without it every kernel record leaves with an
 // empty module and env, which the registry refuses, so open mode counts a violation on each one.
-func KernelConfig(environment, version string) obs.Config {
+func kernelConfig(environment, version string) obs.Config {
 	config := obs.Config{Module: "api", Env: environment, Platform: "server"}
 	if match := releaseSHA.FindStringSubmatch(version); match != nil {
 		config.ReleaseSHA = match[1]

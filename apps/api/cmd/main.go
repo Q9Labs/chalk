@@ -30,7 +30,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("configure CHALK_PROBLEM_REPORTS_DISCORD_WEBHOOK_URL: %w", err)
 	}
-	obs.Configure(observability.KernelConfig(cfg.Observability.Environment, cfg.Observability.Version))
+	obs.Configure(kernelConfig(cfg.Observability.Environment, cfg.Observability.Version))
 	evidenceSink, shutdownTelemetry, err := startTelemetry(cfg.Observability)
 	if err != nil {
 		return err

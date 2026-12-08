@@ -1,4 +1,4 @@
-package observability
+package main
 
 import (
 	"bytes"
@@ -16,16 +16,16 @@ func TestKernelConfigNamesTheAPIAndItsRelease(t *testing.T) {
 		"3494ac6e59": "3494ac6e59",
 		"dev":        "",
 	} {
-		config := KernelConfig("production", version)
+		config := kernelConfig("production", version)
 		if config.Module != "api" || config.Env != "production" || config.Platform != "server" || config.ReleaseSHA != want {
-			t.Fatalf("KernelConfig(production, %q) = %+v, want module api, env production, platform server, release %q", version, config, want)
+			t.Fatalf("kernelConfig(production, %q) = %+v, want module api, env production, platform server, release %q", version, config, want)
 		}
 	}
 }
 
 func TestKernelConfigPutsTheEnvelopeOnEveryRecord(t *testing.T) {
 	var out bytes.Buffer
-	config := KernelConfig("production", "managed-episode-20261205T144747Z-1030545b-6c015d28")
+	config := kernelConfig("production", "managed-episode-20261205T144747Z-1030545b-6c015d28")
 	config.Logger = slog.New(slog.NewJSONHandler(&out, nil))
 	obs.Configure(config)
 	t.Cleanup(func() { obs.Configure(obs.Config{}) })
