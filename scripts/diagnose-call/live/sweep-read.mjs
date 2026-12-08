@@ -19,15 +19,15 @@ import { quote } from "../axiom.mjs";
  * @typedef {{ _time: string, episode_id: string, participant: string, failure: string, source?: string, receive_state?: string, play_result?: string,
  *   media_error_kind?: string, media_error_step?: string, duration_ms?: string }} SweepReport
  * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
- *   rtt_max: number | null, stats: number, tcp: number, recoveries: number }} SweepSeatTelemetry
+ *   rtt_max: number | null, last?: string, stats: number, tcp: number, recoveries: number }} SweepSeatTelemetry
  * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
  */
 
 const ALERT = new URL("../../../infrastructure/observability/production-alerts/connection-reports.apl", import.meta.url);
 /** The alert's last per-row step; everything after it groups rows for the alert message. */
 const ALERT_ROW_STEP = "| where isempty(coalesce(tostring(evidence.legacy_route)";
-/** A call running longer than this before the window opens is not looked for. */
-const LOOKBACK_MS = 12 * 3_600_000;
+/** An Episode may last seven days (calllength.go's maximum), so one opened up to this long before the window can still be open in it. */
+const LOOKBACK_MS = 8 * 86_400_000;
 
 /** The connection-report alert's query up to its last per-row step, without its dataset line, which the Axiom client adds. */
 export function alertRowSteps(text = readFileSync(ALERT, "utf8")) {
@@ -60,7 +60,7 @@ export function telemetryApl(tenant) {
 | where isnotempty(episode_id) and isnotempty(participant)
 | extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}
 | summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
-    rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(type == 'call_stats'), tcp=countif(connection == 'tcp'), recoveries=countif(type == 'recovery_attempt') by episode_id, participant`;
+    last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(type == 'call_stats'), tcp=countif(connection == 'tcp'), recoveries=countif(type == 'recovery_attempt') by episode_id, participant`;
 }
 
 /**

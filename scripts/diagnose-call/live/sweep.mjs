@@ -99,8 +99,8 @@ export function roleOf(seat) {
   return [kind, seat.role].filter(Boolean).join("/") || "unknown";
 }
 
-/** One person across their seats: the identity or account, else the Tenant's metadata, else the name. @param {SweepSeat} seat */
-const personKey = (seat) => seat.identity ?? seat.account ?? (seat.metadata && Object.keys(seat.metadata).length > 0 ? JSON.stringify(seat.metadata) : `name:${seat.name}`);
+/** One person across their seats: the identity or account, else the name with the Tenant's metadata, since two people can share metadata like a role. @param {SweepSeat} seat */
+const personKey = (seat) => seat.identity ?? seat.account ?? `${seat.name}|${JSON.stringify(seat.metadata ?? {})}`;
 
 /**
  * @param {SweepEpisode} episode
@@ -165,7 +165,7 @@ function recordingFindings(episode, now) {
     const who = `recording ${recording.id}`;
     if (recording.status === "failed") return [finding("broken", "recording_failed", who, Infinity, `${recording.failure_code ?? "no failure code"}; jobs ${jobs || "none"}`)];
     const ended = ms(episode.ended_at);
-    if (recording.status === "completed" || !Number.isFinite(ended) || now - ended < RECORDING_DUE_MS) return [];
+    if (recording.status === "completed" || recording.status === "deleted" || !Number.isFinite(ended) || now - ended < RECORDING_DUE_MS) return [];
     return [finding("degraded", "recording_not_completed", who, Infinity, `${recording.status} ${Math.round((now - ended) / 3_600_000)} h after the Episode ended; jobs ${jobs || "none"}`)];
   });
 }
@@ -176,7 +176,8 @@ function personOf(seats, telemetry) {
   const rows = telemetry.filter((row) => hashes.has(row.participant));
   const set = (/** @type {"os" | "family" | "country"} */ name) => [...new Set(rows.flatMap((row) => row[name] ?? []))].join(",") || "unknown";
   const measured = rows.filter((row) => row.stats > 0 && row.rtt_p50 !== null);
-  const latest = measured.at(-1);
+  // The seat that sent stats last speaks for the person now; Axiom returns groups in no order.
+  const latest = measured.toSorted((a, b) => ms(a.last) - ms(b.last)).at(-1);
   return {
     name: seats[0].name ?? "unnamed",
     role: roleOf(seats[0]),

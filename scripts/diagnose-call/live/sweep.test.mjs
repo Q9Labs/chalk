@@ -113,3 +113,26 @@ test("a role comes from the seat's metadata when the Tenant set one", () => {
   assert.equal(roleOf(seat(TEACHER, "T", { metadata: { key: "student:abc" } })), "student/collaborator");
   assert.equal(roleOf(seat(TEACHER, "T", { metadata: { note: "free text here" } })), "collaborator");
 });
+
+test("a deleted Recording is not overdue, two people who share metadata stay two, and a person's round trip is their latest seat's", async () => {
+  const shared = { metadata: { role: "student" } };
+  const first = seat(id("c1"), "Alice", { ...shared, left_at: at(20) });
+  const back = seat(id("c2"), "Alice", { ...shared, created_at: at(19), joined_at: at(19), left_at: at(5) });
+  const read = {
+    episodes: [episode(HEALTHY, [first, back, seat(id("c3"), "Bob", shared)], [{ id: id("r2"), status: "deleted", failure_code: null, jobs: [] }])],
+    reports: [],
+    telemetry: [
+      { episode_id: HEALTHY, participant: participantHash(id("c2")), rows: 5, os: [], family: [], country: [], rtt_p50: 50, rtt_max: 60, last: at(5), stats: 5, tcp: 0, recoveries: 0 },
+      { episode_id: HEALTHY, participant: participantHash(id("c1")), rows: 5, os: [], family: [], country: [], rtt_p50: 900, rtt_max: 950, last: at(20), stats: 5, tcp: 0, recoveries: 0 },
+    ],
+  };
+  const [judged] = JSON.parse((await run(["sweep", "--live", "--json"], { stores: stores(read), now: NOW })).out).episodes;
+  assert.ok(!judged.findings.some((/** @type {{ code: string }} */ finding) => finding.code.startsWith("recording_")), "a deleted Recording is done");
+  assert.deepEqual(
+    judged.people.map((/** @type {{ name: string, rtt_p50_ms: number | null }} */ person) => [person.name, person.rtt_p50_ms]),
+    [
+      ["Alice", 50],
+      ["Bob", null],
+    ],
+  );
+});
