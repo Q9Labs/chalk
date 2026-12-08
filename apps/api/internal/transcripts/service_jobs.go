@@ -85,7 +85,14 @@ type RetryInput struct {
 	ErrorCode   string
 	ErrorDetail string
 	Terminal    bool
+	// Deferred is set by Service.Retry for a provider quota refusal: the attempt is given back and the
+	// job waits longer instead of dead-lettering and failing the whole Transcript.
+	Deferred bool
 }
+
+// providerQuotaCodes are refusals for the account's credit, in-flight budget or rate limit. They say
+// nothing about the chunk, and an evening burst can hold them for longer than four quick attempts.
+var providerQuotaCodes = map[string]bool{"provider_payment_required": true, "provider_rate_limited": true}
 
 type CancelInput struct {
 	LeaseInput

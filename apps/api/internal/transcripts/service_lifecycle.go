@@ -48,6 +48,7 @@ func (s Service) Retry(ctx context.Context, input RetryInput) (Job, error) {
 	if err := prepareLeaseInput(&input.LeaseInput); err != nil {
 		return Job{}, err
 	}
+	input.Deferred = !input.Terminal && providerQuotaCodes[input.ErrorCode]
 	return s.artifacts.Retry(ctx, input)
 }
 
