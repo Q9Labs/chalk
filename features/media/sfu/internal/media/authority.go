@@ -232,8 +232,6 @@ func (n *Node) applySourceControls(request protocol.SourceControlRequest, result
 			authority.allocation = max(authority.allocation, allocation)
 			result.Applied = true
 			changed[index] = authority
-			// Sync revokes every source when a Participant leaves or a host stops one, so a revoke is the
-			// control plane doing its job, not a fault. A lease overtaken by a newer allocation stays a warning.
 			n.trail(slog.LevelInfo, EventSourceLeaseLost, protocol.Scope{TenantID: request.TenantID, EpisodeID: request.EpisodeID, ParticipantID: control.ParticipantID}, "source", control.Source, "cause", "revoked", "revision", control.Revision)
 		default:
 			current := authority.window.Load()
