@@ -47,6 +47,12 @@ if config_env() != :test do
     end
 
   config :chalk_sync, direct_limits: direct_limits
+
+  # Ceiling on live sockets of every kind on this node; unset keeps the default in
+  # ChalkSync.Transport.NodeSockets.
+  if value = System.get_env("CHALK_SYNC_MAX_NODE_SOCKETS") do
+    config :chalk_sync, max_node_sockets: String.to_integer(value)
+  end
 end
 
 if config_env() == :prod do

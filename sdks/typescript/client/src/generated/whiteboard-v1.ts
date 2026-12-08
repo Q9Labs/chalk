@@ -79,7 +79,7 @@ export const WhiteboardV1ProtocolMetadata = {
     multipartUpdateMaxBytes: 16777216,
     multipartUpdateTimeoutMs: 10000,
     sceneElementMaxItems: 10000,
-    sceneJsonMaxBytes: 67108864,
+    sceneJsonMaxBytes: 8388608,
     sceneObjectMaxBytes: 268435456,
     drawAccessMaxGrants: 1024,
   },

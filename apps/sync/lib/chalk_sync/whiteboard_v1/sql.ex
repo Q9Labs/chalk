@@ -98,8 +98,8 @@ defmodule ChalkSync.WhiteboardV1.SQL do
       and scene.space_id = $2
       and $3::uuid is not null
       and scene.scene_id = $4
-      and aggregate.element_count <= 10000
-      and aggregate.encoded_bytes <= 67108864
+      and aggregate.element_count <= $5
+      and aggregate.encoded_bytes <= $6
     returning scene.revision, aggregate.element_count, aggregate.encoded_bytes
     """
   end

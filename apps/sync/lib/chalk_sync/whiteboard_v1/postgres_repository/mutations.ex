@@ -3,12 +3,18 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository.Mutations do
   Row writes for scenes, elements, presentation, draw permissions and draw policy.
   """
 
+  alias ChalkSync.Contract.GeneratedWhiteboardV1
   alias ChalkSync.WhiteboardV1.FileSQL
   alias ChalkSync.WhiteboardV1.PostgresRepository.Store
   alias ChalkSync.WhiteboardV1.SQL
 
   # Policy changes allowed in one Episode; far above what a real call needs.
   @max_draw_policy_receipts 1024
+
+  # A scene stays small enough that one snapshot carries all of it and Sync can hold it in memory.
+  @limits GeneratedWhiteboardV1.limits()
+  @scene_max_elements @limits["sceneElementMaxItems"]
+  @scene_max_bytes @limits["sceneJsonMaxBytes"]
 
   def upsert_elements(connection, identity, scene_id, elements) do
     result =
@@ -74,12 +80,14 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository.Mutations do
     end
   end
 
+  # The caller holds the scene lock, so no row back means the update would push the scene past a limit.
   def advance_scene(connection, identity, scene_id) do
-    params = Store.context(identity) ++ [Store.uuid(scene_id)]
+    params =
+      Store.context(identity) ++ [Store.uuid(scene_id), @scene_max_elements, @scene_max_bytes]
 
     case Postgrex.query(connection, SQL.update_scene_head(), params) do
       {:ok, %Postgrex.Result{rows: [[revision, _count, _bytes]]}} -> {:ok, revision}
-      {:ok, %Postgrex.Result{rows: []}} -> {:error, :invalid_payload}
+      {:ok, %Postgrex.Result{rows: []}} -> {:error, :scene_full}
       {:error, _error} -> {:retryable, :storage_unavailable}
     end
   end
