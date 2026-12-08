@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -153,19 +155,76 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 		}
 	}
 	w.pendingObject.uploadAttempted = true
-	if uploadErr := w.attempt.objects.Upload(ctx, CaptureObjectUpload{Upload: w.pendingObject.upload, Body: encoded, ContentType: contentType, Checksum: checksum}); uploadErr != nil {
-		commitErr := commit()
-		if commitErr == nil {
-			return w.finishPendingObject(&sealed)
-		}
+	if uploadErr := w.uploadPendingObject(ctx, CaptureObjectUpload{Upload: w.pendingObject.upload, Body: encoded, ContentType: contentType, Checksum: checksum}); uploadErr != nil {
+		// The object never reached storage, so there is nothing to commit. The sealed bytes stay pending for
+		// a later attempt to resume.
 		recordingbundle.ClearSealedBundle(&sealed)
-		return fmt.Errorf("upload recording bundle: %w", errors.Join(uploadErr, commitErr))
+		return fmt.Errorf("upload recording bundle: %w", uploadErr)
 	}
 	if err := commit(); err != nil {
 		recordingbundle.ClearSealedBundle(&sealed)
 		return fmt.Errorf("commit recording bundle: %w", err)
 	}
 	return w.finishPendingObject(&sealed)
+}
+
+// uploadRetryWait waits between upload attempts; a test replaces it to run without real time.
+var uploadRetryWait = func(ctx context.Context, wait time.Duration) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+const (
+	firstUploadRetryWait = 500 * time.Millisecond
+	maxUploadRetryWait   = 10 * time.Second
+	// uploadURLMargin leaves the last retry time to reach storage before the signed URL expires.
+	uploadURLMargin = 5 * time.Second
+)
+
+// uploadPendingObject puts the sealed object in storage, retrying a transport failure or a retryable status
+// (429 or 5xx) until the signed URL is about to expire. Storage writes the same key with the same bytes, so a
+// retry after a lost response is safe. Each failure is logged with its status class, never the URL.
+func (w *captureBundleWriter) uploadPendingObject(ctx context.Context, upload CaptureObjectUpload) error {
+	deadline := upload.Upload.SignedURL.ExpiresAt.Add(-uploadURLMargin)
+	wait := firstUploadRetryWait
+	for attempt := 1; ; attempt++ {
+		err := w.attempt.objects.Upload(ctx, upload)
+		if err == nil {
+			return nil
+		}
+		retryable := errors.Is(err, ErrControlPlaneRetryable)
+		slog.WarnContext(ctx, "recording bundle upload failed", "event", "recording.bundle.upload_failed",
+			"sequence", upload.Upload.Reservation.Sequence, "attempt", attempt, "status_class", uploadStatusClass(err), "retrying", retryable && time.Now().Add(wait).Before(deadline))
+		if !retryable || !time.Now().Add(wait).Before(deadline) {
+			return err
+		}
+		if waitErr := uploadRetryWait(ctx, wait); waitErr != nil {
+			return errors.Join(err, waitErr)
+		}
+		wait = min(2*wait, maxUploadRetryWait)
+	}
+}
+
+// uploadStatusClass names how an upload failed without any provider text: 4xx, 5xx, timeout or transport.
+func uploadStatusClass(err error) string {
+	var status HTTPError
+	var timeout interface{ Timeout() bool }
+	switch {
+	case errors.As(err, &status) && status.Status >= 500:
+		return "5xx"
+	case errors.As(err, &status):
+		return "4xx"
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout():
+		return "timeout"
+	default:
+		return "transport"
+	}
 }
 
 func (w *captureBundleWriter) finishPendingObject(sealed *recordingbundle.SealedBundle) error {
