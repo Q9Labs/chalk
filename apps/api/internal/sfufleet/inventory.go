@@ -61,13 +61,27 @@ type Provider interface {
 	Destroy(context.Context, string, int64) error
 }
 
+// Why the controller drains a serving node. The first three come from the node's own answer; DrainExcess means
+// the plan needs fewer nodes than are serving.
+const (
+	DrainProtocol     = "protocol"
+	DrainRevision     = "revision"
+	DrainPacketBudget = "packet_budget"
+	DrainExcess       = "excess"
+)
+
 type Health struct {
-	Incarnation  string
-	Admission    bool
-	Incompatible bool // revision, protocol, or configured packet budget does not match
-	Draining     bool
-	Allocations  int
-	CleanupDebt  int
+	Incarnation string
+	Admission   bool
+	// Incompatible is empty when the node can serve, or DrainProtocol, DrainRevision or DrainPacketBudget.
+	Incompatible string
+	// Revision is the build the node runs and ControllerRevision the build this controller makes nodes at, as
+	// commit ids, so a drain line can say which side is stale.
+	Revision           string
+	ControllerRevision string
+	Draining           bool
+	Allocations        int
+	CleanupDebt        int
 }
 
 type Control interface {

@@ -131,6 +131,30 @@ class SyncMemoryFixtures(unittest.TestCase):
         self.assertEqual(self.evaluate([(120, "node", 1.75 * self.GiB)]), [])
 
 
+class WindowRevisionRule(unittest.TestCase):
+    query = Path(provision.__file__).with_name("sfu-window-revision.apl").read_text()
+
+    def test_the_rule_is_part_of_the_first_monitor_with_its_threshold(self):
+        monitor = provision.monitor_definitions({"LOG_DATASET": "logs", "TRACE_DATASET": "traces"})[0]["aplQuery"]
+        self.assertIn("sfu-window-revision", monitor)
+        self.assertIn("where value >= " + provision.THRESHOLDS["SFU_REVISION_SKEW_MINUTES_IN_10M"], monitor)
+
+    def test_it_counts_minutes_where_sfu_nodes_report_more_than_one_build(self):
+        # The SFU's own log rows carry the build as service.version; a window node runs its snapshot's build.
+        self.assertIn("['service.name'] == 'chalk-sfu'", self.query)
+        self.assertIn("dcount(tostring(['service.version'])) by skew_minute=bin(_time, 1m)", self.query)
+        self.assertIn("where builds > 1", self.query)
+
+    def test_the_runbook_has_the_steps_the_alert_names(self):
+        runbook = Path(provision.__file__).with_name("sfu-runbook.md").read_text()
+        self.assertIn("Window build skew steps", self.query)
+        self.assertIn("### Window build skew", runbook)
+
+    def test_the_alert_text_is_fixed_and_reads_no_column(self):
+        text = self.query[self.query.index("strcat(") :]
+        self.assertNotIn("['", text)
+
+
 def live(monitors, notifier_ids):
     return [{**monitor, "notifierIds": notifier_ids} for monitor in monitors]
 

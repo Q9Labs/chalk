@@ -12,7 +12,11 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 )
 
-const windowControlPort = 8443
+const (
+	windowControlPort = 8443
+	// windowPacketBudget is the packets/s a window node must be configured for to serve its four class slots.
+	windowPacketBudget = 36000
+)
 
 type WindowDirectory struct {
 	List func(context.Context) ([]sfufleet.Route, error)
