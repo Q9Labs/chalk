@@ -19,6 +19,7 @@ import { RemotePullScheduler } from "./remote-pull-scheduler";
 import { PollScheduler } from "./poll-scheduler";
 import { MediaConnectionReplacer, rejectedOnDeadConnection, retryableConnectionFailure } from "./connection-replacement";
 import { IceRestartController } from "./ice-restart";
+import { HiddenPageResume } from "./hidden-page-resume";
 import {
   CAPTURE_REUSE_WINDOW_MS,
   CONNECTION_TIMEOUT_MS,
@@ -87,9 +88,7 @@ export class SFUClient implements ClientMediaPlane {
     serialize: (operation, retirement) => this.#serializeSDP(operation, retirement),
     closePublication: (publication) => this.#closeOwnedPublication(publication),
     stopped: () => this.#stopped,
-    drained: () => {
-      this.#transport = undefined;
-    },
+    drained: () => void (this.#transport = undefined),
   });
   readonly #recovery = new LocalRecoveryScheduler({
     stopped: () => this.#stopped,
@@ -122,12 +121,14 @@ export class SFUClient implements ClientMediaPlane {
     republish: (generation) => this.#republishPreparedTracksAfterRecovery(generation),
     reportError: (error) => this.#reportError(error),
   });
+  readonly #hiddenPage = new HiddenPageResume(
+    () => this.#started && !this.#stopped && Boolean(this.#replaceMediaConnection) && !connectionIsLive(this.#connection),
+    () => this.#replacer.replaceExpired(),
+  );
   readonly #ice = new IceRestartController({
     restartsInPlace: () => this.#restartsIceInPlace(),
     needsReceiveTransport: (generation) => this.#capabilities().iceRestart && this.#negotiatedGeneration !== generation,
-    markNegotiated: (generation) => {
-      this.#negotiatedGeneration = generation;
-    },
+    markNegotiated: (generation) => void (this.#negotiatedGeneration = generation),
     currentFailure: () => this.#snapshot.failure,
     generation: () => this.#generation,
     connectionEpoch: () => this.#connectionEpoch,
@@ -225,9 +226,7 @@ export class SFUClient implements ClientMediaPlane {
   }
   subscribe(listener: () => void): () => void {
     this.#snapshotListeners.add(listener);
-    return () => {
-      this.#snapshotListeners.delete(listener);
-    };
+    return () => void this.#snapshotListeners.delete(listener);
   }
   remotePublicationResumed(publicationId: string): void {
     this.#pulls.forget(publicationId);
@@ -1905,9 +1904,7 @@ export class SFUClient implements ClientMediaPlane {
         if (error instanceof SFUError && error.code === "signaling_timeout" && generation === this.#generation && !this.#stopped) this.#expireNegotiation(error);
         throw error;
       })
-      .finally(() => {
-        this.#sdpPending -= 1;
-      });
+      .finally(() => void (this.#sdpPending -= 1));
     this.#sdpTail = result.then(
       () => undefined,
       () => undefined,
@@ -2000,6 +1997,7 @@ export class SFUClient implements ClientMediaPlane {
       const observation = this.#ice.observe(connection, connectionEpoch, observeConnectionState(connection.connectionState, connection.iceConnectionState, this.#started));
       if (observation) this.#publishSnapshot(observation.phase, observation.failure);
       else this.#publishSnapshot();
+      this.#hiddenPage.check(Date.now());
       watchDisconnected();
     };
     // A disconnected path often never reaches "failed" quickly, so restart ICE after a short wait.
@@ -2029,7 +2027,8 @@ export class SFUClient implements ClientMediaPlane {
     capture();
   }
   #restartsIceInPlace(): boolean {
-    return this.#started && this.#capabilities().iceRestart;
+    // After a long hide the session is gone, so a fresh session replaces it. Without a way to open one, the ICE restart is the only recovery left.
+    return this.#started && this.#capabilities().iceRestart && !(this.#replaceMediaConnection && this.#hiddenPage.presumedExpired(Date.now())) && this.#replacer.pending === null;
   }
   #addTracks(input: Omit<Parameters<SFUSignalingTransport["addTracks"]>[0], "replacementCause">): Promise<SFUTracksResponse> {
     // The first signaling attempt on the new binding reports its origin, even if
@@ -2117,6 +2116,7 @@ export class SFUClient implements ClientMediaPlane {
     if (typeof document === "undefined") return stopReports;
     const onPage = () => {
       this.#videoTiles.page(pageIsHidden(), Date.now());
+      this.#hiddenPage.page(pageIsHidden(), Date.now());
       this.#reconcileVideoTiles();
     };
     // Capture, so the picture-in-picture events reach the document even where a browser does not bubble them.

@@ -1860,7 +1860,8 @@ export interface components {
         | "dormant_connection"
         | "access_refresh"
         | "receive_stalled"
-        | "section_budget";
+        | "section_budget"
+        | "hidden_page_resume";
       session_description?: {
         sdp: string;
         type: string;

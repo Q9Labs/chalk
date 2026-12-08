@@ -250,6 +250,7 @@ export const ChalkSFUSignalRequestSchema = /* @__PURE__ */ (() =>
         "access_refresh",
         "receive_stalled",
         "section_budget",
+        "hidden_page_resume",
       ]),
     ),
     session_description: Schema.optional(

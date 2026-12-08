@@ -86,6 +86,8 @@ Drops are handled at three timescales.
 | ICE restart fails, signalling fails, or a track receives nothing for 7 s | Re-pull the track (backoff 750 ms to 15 s, up to 6 tries), then replace the whole media session with a new generation and PeerConnection         | [connection-replacement.ts](../sdks/typescript/client/src/media/connection-replacement.ts), [receive-stall.ts](../sdks/typescript/client/src/media/receive-stall.ts) |
 | Sync socket dies                                                         | Reconnect with jittered backoff (250 ms doubling to 5 s), then resume by replaying missed events (up to 2048 events / 2 MiB) or a fresh snapshot | [v1-client.ts](../sdks/typescript/client/src/sync/v1-client.ts), [recovery_reader.ex](../apps/sync/lib/chalk_sync/stateholder/postgres/recovery_reader.ex)           |
 
+A phone or tablet that locks stops answering ICE, and the SFU closes its media session about 20 s later (ICE timeouts of 5 s and 15 s, [peerfactory.go](../features/media/sfu/internal/media/peerfactory.go)). So a page that comes back after at least 15 s hidden, with its connection not up, skips the in-place ICE restart and replaces its media session at once on the seat it still holds ([hidden-page-resume.ts](../sdks/typescript/client/src/media/hidden-page-resume.ts)).
+
 Two clocks decide when a drop becomes a departure, and they are deliberately different:
 
 - **The client's recovery clock is 60 s** (`MEDIA_RECOVERY_TIMEOUT_MS`, [lifecycle.ts](../sdks/typescript/client/src/connection/lifecycle.ts)). After that it stops retrying and shows "Connection lost" with a Rejoin button.
