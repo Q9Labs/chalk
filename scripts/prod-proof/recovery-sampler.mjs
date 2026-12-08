@@ -15,41 +15,37 @@ export function installRecoverySampler() {
     previous.set(key, value ?? 0);
     return Math.max(0, (value ?? 0) - before);
   };
+  // Adds one inbound-rtp row's changes since the previous tick to this tick's sample.
+  function addVideo(sample, key, row) {
+    if (delta(`${key}:frames`, row.framesDecoded) > 0) {
+      sample.fv = true;
+      sample.h = Math.max(sample.h, row.frameHeight ?? 0);
+    }
+    sample.v[0] += delta(`${key}:freezes`, row.freezeCount);
+    sample.v[1] += delta(`${key}:freezeMs`, (row.totalFreezesDuration ?? 0) * 1000);
+  }
+  function addAudio(sample, key, row) {
+    if (delta(`${key}:packets`, row.packetsReceived) > 0) sample.fa = true;
+    sample.a[0] += delta(`${key}:concealed`, row.concealedSamples);
+    sample.a[1] += delta(`${key}:samples`, row.totalSamplesReceived);
+    sample.a[2] += delta(`${key}:playoutMs`, (row.totalSamplesDuration ?? 0) * 1000);
+    sample.a[3] += delta(`${key}:events`, row.concealmentEvents);
+  }
+  async function readPeer(sample, index, peer) {
+    const rows = [...(await peer.getStats()).values()];
+    if (!["connected", "completed"].includes(peer.iceConnectionState) && window.proofIcePairs) window.proofIceUnconnected = window.proofIcePairs(peer, rows);
+    for (const row of rows) if (row.type === "inbound-rtp") (row.kind === "video" ? addVideo : addAudio)(sample, `${index}:${row.id}`, row);
+  }
   async function tick() {
-    let fa = false;
-    let fv = false;
-    let h = 0;
-    const a = [0, 0, 0, 0];
-    const v = [0, 0];
+    const peers = window.proofConnections ?? [];
+    const sample = { t: 0, fa: false, fv: false, status: null, a: [0, 0, 0, 0], v: [0, 0], h: 0, pcs: peers.length, ir: window.proofIceRestarts ?? 0 };
     try {
-      for (const [index, peer] of (window.proofConnections ?? []).entries()) {
-        if (peer.connectionState === "closed") continue;
-        const rows = [...(await peer.getStats()).values()];
-        if (!["connected", "completed"].includes(peer.iceConnectionState) && window.proofIcePairs) window.proofIceUnconnected = window.proofIcePairs(peer, rows);
-        for (const row of rows) {
-          if (row.type !== "inbound-rtp") continue;
-          const key = `${index}:${row.id}`;
-          if (row.kind === "video") {
-            if (delta(`${key}:frames`, row.framesDecoded) > 0) {
-              fv = true;
-              h = Math.max(h, row.frameHeight ?? 0);
-            }
-            v[0] += delta(`${key}:freezes`, row.freezeCount);
-            v[1] += delta(`${key}:freezeMs`, (row.totalFreezesDuration ?? 0) * 1000);
-          } else {
-            if (delta(`${key}:packets`, row.packetsReceived) > 0) fa = true;
-            a[0] += delta(`${key}:concealed`, row.concealedSamples);
-            a[1] += delta(`${key}:samples`, row.totalSamplesReceived);
-            a[2] += delta(`${key}:playoutMs`, (row.totalSamplesDuration ?? 0) * 1000);
-            a[3] += delta(`${key}:events`, row.concealmentEvents);
-          }
-        }
-      }
+      for (const [index, peer] of peers.entries()) if (peer.connectionState !== "closed") await readPeer(sample, index, peer);
     } catch {
       // A peer that closes mid-read gives no sample for this tick.
     }
     const status = window.proofClient?.getSnapshot()?.connection.status ?? null;
-    samples.push({ t: now(), fa, fv, status: typeof status === "string" ? status : null, a, v, h, pcs: (window.proofConnections ?? []).length, ir: window.proofIceRestarts ?? 0 });
+    samples.push({ ...sample, t: now(), status: typeof status === "string" ? status : null });
   }
   const loop = async () => {
     await tick();

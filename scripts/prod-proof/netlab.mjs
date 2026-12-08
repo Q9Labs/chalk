@@ -1,6 +1,7 @@
 // Drives netlab.py (a shaped network namespace for one browser) from a proof run. startNetlab starts it under sudo and returns its
 // Chromium launcher, and the run's cleanup stops it, which removes the namespace.
 import { spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -20,7 +21,7 @@ export async function startNetlab(run, { hostIp, seed }) {
   const exited = new Promise((resolve) => child.once("exit", resolve));
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const reply = async () => {
-    const next = await Promise.race([lines.next(), exited.then(() => ({ done: true })), new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), replyTimeoutMs))]);
+    const next = await Promise.race([lines.next(), exited.then(() => ({ done: true })), sleep(replyTimeoutMs, { timeout: true }, { ref: false })]);
     check(!next.timeout && !next.done, next.timeout ? "netlab did not answer" : "netlab exited", "netlab");
     const message = JSON.parse(next.value);
     check(message.ok !== false, `netlab: ${message.error}`, "netlab");
@@ -32,7 +33,7 @@ export async function startNetlab(run, { hostIp, seed }) {
   };
   const close = async () => {
     child.stdin.end();
-    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 10_000))]);
+    await Promise.race([exited, sleep(10_000, undefined, { ref: false })]);
   };
   run.resources.push({ kind: "netlab", dispose: close });
   const { launcher } = await reply();

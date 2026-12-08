@@ -16,6 +16,7 @@ export const SCENARIOS = {
   "cap-700": { kind: "steady", holdS: 30, watchS: 30, profile: both({ rate_kbps: 700, queue_ms: 250 }), about: "700 kbps each way with a 250 ms drop-tail queue." },
   "cap-300": { kind: "steady", holdS: 30, watchS: 30, profile: both({ rate_kbps: 300, queue_ms: 250 }), about: "300 kbps each way with a 250 ms drop-tail queue." },
   "rtt-300": { kind: "steady", holdS: 30, watchS: 15, profile: both({ delay_ms: 150, jitter_ms: 30 }), about: "300 ms round trip with 30 ms of jitter each way." },
+  "far-sfu": { kind: "steady", holdS: 20, watchS: 5, profile: both({ delay_ms: 100, media_only: true }), about: "200 ms round trip to the SFU's media port only, with signalling local: the Nightly latency topology (SFU in sgp1)." },
   "udp-blocked": { kind: "steady", holdS: 30, watchS: 10, profile: both({ block_udp: true }), about: "Every UDP packet dropped, so media must take ICE-TCP." },
   "blackout-2s": { kind: "event", settleS: 10, holdS: 2, watchS: 30, profile: both({ drop_all: true }), about: "Every packet dropped for 2 s, then a clean link again." },
   switch: { kind: "event", settleS: 10, holdS: 0, watchS: 30, profile: null, switch: true, about: "The browser's Wi-Fi goes away and it takes a new address on another uplink." },

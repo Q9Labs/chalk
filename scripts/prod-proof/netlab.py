@@ -12,7 +12,8 @@ It makes network namespace chalk-netlab with two uplinks, "wifi" and "cell", and
 
 A direction takes rate_kbps and queue_ms (a drop-tail queue drained at that rate), delay_ms and jitter_ms (jitter never reorders),
 loss (random, 0 to 1), burst {"p", "r"} (Gilbert-Elliott: p enters a burst, r leaves it, every packet in a burst is lost, so the mean
-burst is 1/r packets and the mean loss p/(p+r)), block_udp and drop_all. Loss uses a seeded generator per direction, so the same seed
+burst is 1/r packets and the mean loss p/(p+r)), block_udp and drop_all. With media_only the shape applies only to the SFU's ICE
+port, as when the SFU is far away and the API near. Loss uses a seeded generator per direction, so the same seed
 drops the same packet positions on every run.
 
 Each uplink is a pair of TUN devices that this process joins: the browser's packets leave the namespace through one, this process
@@ -37,7 +38,7 @@ NS = "chalk-netlab"
 TUNSETIFF = 0x400454CA
 IFF_TUN, IFF_NO_PI = 0x0001, 0x1000
 UPLINKS = {"wifi": 1, "cell": 2}
-SHAPE_FIELDS = {"rate_kbps", "queue_ms", "delay_ms", "jitter_ms", "loss", "burst", "block_udp", "drop_all"}
+SHAPE_FIELDS = {"rate_kbps", "queue_ms", "delay_ms", "jitter_ms", "loss", "burst", "block_udp", "drop_all", "media_only"}
 MEDIA_PORT = 50000  # The SFU's ICE port, on TCP as well: never moved to the host's loopback.
 
 
@@ -47,6 +48,15 @@ def sh(*args, check=True):
 
 def in_ns(*args, check=True):
     return sh("ip", "netns", "exec", NS, *args, check=check)
+
+
+def is_media(packet):
+    """An IPv4 UDP or TCP packet to or from the SFU's ICE port."""
+    if len(packet) < 20 or packet[0] >> 4 != 4 or packet[9] not in (6, 17):
+        return False
+    header = (packet[0] & 0x0F) * 4
+    source, destination = struct.unpack_from("!HH", packet, header) if len(packet) >= header + 4 else (0, 0)
+    return MEDIA_PORT in (source, destination)
 
 
 def open_tun(name):
@@ -90,6 +100,9 @@ class Direction:
     def push(self, packet):
         now = self.loop.time()
         self.stats["packets"] += 1
+        if self.shape.get("media_only") and not is_media(packet):
+            self.write(packet)
+            return
         reason = self.drop_reason(packet)
         if reason:
             self.stats[f"dropped_{reason}"] += 1
@@ -119,12 +132,14 @@ class Direction:
     def flush(self):
         now = self.loop.time()
         while self.pending and self.pending[0][0] <= now:
-            _, packet = self.pending.popleft()
-            try:
-                os.write(self.out_fd, packet)
-            except OSError:
-                self.stats["dropped_link_down"] += 1  # The interface on the far side is down.
+            self.write(self.pending.popleft()[1])
         self.arm()
+
+    def write(self, packet):
+        try:
+            os.write(self.out_fd, packet)
+        except OSError:
+            self.stats["dropped_link_down"] += 1  # The interface on the far side is down.
 
 
 class Netlab:
