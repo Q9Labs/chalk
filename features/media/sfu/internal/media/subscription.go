@@ -187,10 +187,12 @@ func (s *subscription) reselect(views []layerView) int {
 	s.target = target
 	current := s.translator.layer()
 	switch {
-	case target < 0 && reason == protocol.PauseSourceInactive && current >= 0 && !views[current].active:
+	case target < 0 && reason == protocol.PauseSourceInactive && current >= 0 && !views[current].active && !s.pub.held.Load() && !s.pub.closed.Load():
 		// The forwarded layer went quiet and nothing replaces it. Its next packet
 		// continues the same stream, so keep reading it: dropping that delta frame
-		// and asking for a keyframe would turn every quiet gap into a freeze.
+		// and asking for a keyframe would turn every quiet gap into a freeze. A
+		// held or closed publication is a real pause and falls through to end the
+		// segment, so a resume restarts on a keyframe.
 		s.interest.Store(1 << current)
 		return -1
 	case current >= 0 && !views[current].active:
