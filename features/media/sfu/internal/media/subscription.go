@@ -186,9 +186,16 @@ func (s *subscription) reselect(views []layerView) int {
 	}
 	s.target = target
 	current := s.translator.layer()
-	// An idle layer may resume mid-GOP, so its segment ends here and any
-	// layer, that one included, restarts on a keyframe.
-	if current >= 0 && !views[current].active {
+	switch {
+	case target < 0 && reason == protocol.PauseSourceInactive && current >= 0 && !views[current].active:
+		// The forwarded layer went quiet and nothing replaces it. Its next packet
+		// continues the same stream, so keep reading it: dropping that delta frame
+		// and asking for a keyframe would turn every quiet gap into a freeze.
+		s.interest.Store(1 << current)
+		return -1
+	case current >= 0 && !views[current].active:
+		// Switching away from an idle layer: it may resume mid-GOP, so its segment
+		// ends here and any layer, that one included, restarts on a keyframe.
 		s.translator.stop()
 		current = -1
 	}
