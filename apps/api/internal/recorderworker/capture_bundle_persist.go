@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -129,9 +130,8 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 		contentType = legacyCaptureBundleContentType
 	}
 	codec, layer := captureBundleCodecAndLayer(bundle)
-	authority := w.bundleAuthority()
 	if !w.pendingObject.finalized {
-		upload, err := w.attempt.bundles.Finalize(ctx, CaptureBundleFinalize{Authority: authority, Reservation: w.reservation, Bundle: bundle, ObjectSize: int64(len(encoded)), ObjectSHA256: checksum, ContentType: contentType, Codec: codec, Layer: layer})
+		upload, err := w.attempt.bundles.Finalize(ctx, CaptureBundleFinalize{Authority: w.bundleAuthority(), Reservation: w.reservation, Bundle: bundle, ObjectSize: int64(len(encoded)), ObjectSHA256: checksum, ContentType: contentType, Codec: codec, Layer: layer})
 		if err != nil {
 			recordingbundle.ClearSealedBundle(&sealed)
 			return fmt.Errorf("finalize recording bundle: %w", err)
@@ -143,13 +143,14 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 		w.pendingObject.upload = upload
 		w.pendingObject.finalized = true
 	}
+	// commit reads the lease when it runs, because upload retries can outlast the lease seen at finalize.
 	commit := func() error {
-		return w.attempt.bundles.Commit(ctx, CaptureBundleCommit{Authority: authority, Reservation: w.reservation, UploadToken: w.pendingObject.upload.UploadToken, Bundle: bundle, ObjectSize: int64(len(encoded)), ObjectSHA256: checksum, ContentType: contentType})
+		return w.attempt.bundles.Commit(ctx, CaptureBundleCommit{Authority: w.bundleAuthority(), Reservation: w.reservation, UploadToken: w.pendingObject.upload.UploadToken, Bundle: bundle, ObjectSize: int64(len(encoded)), ObjectSHA256: checksum, ContentType: contentType})
 	}
 	if w.pendingObject.uploadAttempted {
 		if err := commit(); err == nil {
 			return w.finishPendingObject(&sealed)
-		} else if !errors.Is(err, ErrControlPlaneRetryable) {
+		} else if !errors.Is(err, ErrControlPlaneRetryable) && !bundleObjectMissing(err) {
 			recordingbundle.ClearSealedBundle(&sealed)
 			return fmt.Errorf("resume recording bundle commit: %w", err)
 		}
@@ -183,19 +184,29 @@ var uploadRetryWait = func(ctx context.Context, wait time.Duration) error {
 const (
 	firstUploadRetryWait = 500 * time.Millisecond
 	maxUploadRetryWait   = 10 * time.Second
-	// uploadURLMargin leaves the last retry time to reach storage before the signed URL expires.
-	uploadURLMargin = 5 * time.Second
+	// The signed URL expires with the bundle's allocation, and the commit must land before that too. The
+	// object client gives an upload 30 s, so no retry starts in the last minute, leaving 30 s to commit.
+	uploadRetryMargin = time.Minute
 )
 
+// bundleObjectMissing reports the API's answer to a commit whose object never reached storage, so the
+// writer uploads it again.
+func bundleObjectMissing(err error) bool {
+	var status HTTPError
+	return errors.As(err, &status) && status.Code == "bundle.object_missing"
+}
+
 // uploadPendingObject puts the sealed object in storage, retrying a transport failure or a retryable status
-// (429 or 5xx) until the signed URL is about to expire. Storage writes the same key with the same bytes, so a
-// retry after a lost response is safe. Each failure is logged with its status class, never the URL.
+// (429 or 5xx) while the allocation leaves time to commit. The URL only creates the object, so a retry after
+// a lost response gets 412: the object is already stored, and the commit that follows checks its bytes. Each
+// failure is logged with its status class, never the URL.
 func (w *captureBundleWriter) uploadPendingObject(ctx context.Context, upload CaptureObjectUpload) error {
-	deadline := upload.Upload.SignedURL.ExpiresAt.Add(-uploadURLMargin)
+	deadline := upload.Upload.SignedURL.ExpiresAt.Add(-uploadRetryMargin)
 	wait := firstUploadRetryWait
 	for attempt := 1; ; attempt++ {
 		err := w.attempt.objects.Upload(ctx, upload)
-		if err == nil {
+		var status HTTPError
+		if err == nil || errors.As(err, &status) && status.Status == http.StatusPreconditionFailed {
 			return nil
 		}
 		retryable := errors.Is(err, ErrControlPlaneRetryable)
