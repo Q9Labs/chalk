@@ -243,12 +243,20 @@ where id = sqlc.arg(id) and state = 'leased' and attempt_count = sqlc.arg(attemp
 returning *;
 
 -- name: RetryArtifactJob :one
+-- A deferred retry is the provider refusing for quota (credit, in-flight budget or rate limit), not this
+-- chunk failing, so it gives the attempt back and waits a quarter of the job's age, between one minute and
+-- one hour. It never dead-letters; the transcription source's hard deadline still bounds how long it waits.
 with updated as (
     update artifact_jobs
-    set state = case when sqlc.arg(terminal)::boolean or attempt_count >= attempt_limit then 'dead_letter' else 'retryable' end,
-        available_at = sqlc.arg(available_at), error_code = sqlc.arg(error_code),
+    set state = case when sqlc.arg(deferred)::boolean then 'retryable' when sqlc.arg(terminal)::boolean or attempt_count >= attempt_limit then 'dead_letter' else 'retryable' end,
+        attempt_count = case when sqlc.arg(deferred)::boolean then attempt_count - 1 else attempt_count end,
+        available_at = case when sqlc.arg(deferred)::boolean then greatest(
+            sqlc.arg(available_at)::timestamptz,
+            sqlc.arg(now)::timestamptz + least(interval '1 hour', greatest(interval '1 minute', (sqlc.arg(now)::timestamptz - created_at) / 4))
+        ) else sqlc.arg(available_at)::timestamptz end,
+        error_code = sqlc.arg(error_code),
         error_detail = sqlc.narg(error_detail), lease_token_hash = null, lease_owner = null,
-        lease_expires_at = null, terminal_at = case when sqlc.arg(terminal)::boolean or attempt_count >= attempt_limit then now() else null end,
+        lease_expires_at = null, terminal_at = case when not sqlc.arg(deferred)::boolean and (sqlc.arg(terminal)::boolean or attempt_count >= attempt_limit) then now() end,
         updated_at = now()
     where artifact_jobs.id = sqlc.arg(id) and artifact_jobs.state = 'leased' and artifact_jobs.attempt_count = sqlc.arg(attempt)
       and artifact_jobs.lease_owner = sqlc.arg(lease_owner) and artifact_jobs.lease_token_hash = sqlc.arg(lease_token_hash)

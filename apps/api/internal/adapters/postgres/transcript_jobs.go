@@ -104,7 +104,7 @@ func (r TranscriptRepository) Retry(ctx context.Context, input transcripts.Retry
 	q := sqlc.New(tx)
 	transactionRepository := NewTranscriptRepository(q)
 	_, err = transactionRepository.mutateLease(ctx, input.LeaseInput, func(q transcriptArtifactQuerier, hash []byte) (sqlc.ArtifactJob, error) {
-		return q.RetryArtifactJob(ctx, sqlc.RetryArtifactJobParams{ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: hash, AvailableAt: pgtype.Timestamptz{Time: input.AvailableAt, Valid: true}, ErrorCode: text(&input.ErrorCode), ErrorDetail: text(&input.ErrorDetail), Terminal: input.Terminal, Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
+		return q.RetryArtifactJob(ctx, sqlc.RetryArtifactJobParams{ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: hash, AvailableAt: pgtype.Timestamptz{Time: input.AvailableAt, Valid: true}, ErrorCode: text(&input.ErrorCode), ErrorDetail: text(&input.ErrorDetail), Terminal: input.Terminal, Deferred: input.Deferred, Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
 	})
 	if err != nil {
 		return transcripts.Job{}, err

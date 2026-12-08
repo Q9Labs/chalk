@@ -1044,14 +1044,19 @@ func (q *Queries) RequeueArtifactJob(ctx context.Context, arg RequeueArtifactJob
 const retryArtifactJob = `-- name: RetryArtifactJob :one
 with updated as (
     update artifact_jobs
-    set state = case when $1::boolean or attempt_count >= attempt_limit then 'dead_letter' else 'retryable' end,
-        available_at = $2, error_code = $3,
-        error_detail = $4, lease_token_hash = null, lease_owner = null,
-        lease_expires_at = null, terminal_at = case when $1::boolean or attempt_count >= attempt_limit then now() else null end,
+    set state = case when $1::boolean then 'retryable' when $2::boolean or attempt_count >= attempt_limit then 'dead_letter' else 'retryable' end,
+        attempt_count = case when $1::boolean then attempt_count - 1 else attempt_count end,
+        available_at = case when $1::boolean then greatest(
+            $3::timestamptz,
+            $4::timestamptz + least(interval '1 hour', greatest(interval '1 minute', ($4::timestamptz - created_at) / 4))
+        ) else $3::timestamptz end,
+        error_code = $5,
+        error_detail = $6, lease_token_hash = null, lease_owner = null,
+        lease_expires_at = null, terminal_at = case when not $1::boolean and ($2::boolean or attempt_count >= attempt_limit) then now() end,
         updated_at = now()
-    where artifact_jobs.id = $5 and artifact_jobs.state = 'leased' and artifact_jobs.attempt_count = $6
-      and artifact_jobs.lease_owner = $7 and artifact_jobs.lease_token_hash = $8
-      and artifact_jobs.lease_expires_at > $9::timestamptz
+    where artifact_jobs.id = $7 and artifact_jobs.state = 'leased' and artifact_jobs.attempt_count = $8
+      and artifact_jobs.lease_owner = $9 and artifact_jobs.lease_token_hash = $10
+      and artifact_jobs.lease_expires_at > $4::timestamptz
     returning transcript_language, id, idempotency_key, tenant_id, episode_id, recording_id, transcript_id, chunk_id, artifact_kind, payload_schema_version, state, priority, available_at, attempt_count, attempt_limit, lease_token_hash, lease_owner, lease_expires_at, error_code, error_detail, journey_id, traceparent, tracestate, terminal_at, updated_at, created_at
 ), failed as (
     select id, transcript_id from updated
@@ -1085,28 +1090,33 @@ where artifact_jobs.id in (select id from updated)
 `
 
 type RetryArtifactJobParams struct {
+	Deferred       bool               `json:"deferred"`
 	Terminal       bool               `json:"terminal"`
 	AvailableAt    pgtype.Timestamptz `json:"available_at"`
+	Now            pgtype.Timestamptz `json:"now"`
 	ErrorCode      pgtype.Text        `json:"error_code"`
 	ErrorDetail    pgtype.Text        `json:"error_detail"`
 	ID             pgtype.UUID        `json:"id"`
 	Attempt        int32              `json:"attempt"`
 	LeaseOwner     pgtype.Text        `json:"lease_owner"`
 	LeaseTokenHash []byte             `json:"lease_token_hash"`
-	Now            pgtype.Timestamptz `json:"now"`
 }
 
+// A deferred retry is the provider refusing for quota (credit, in-flight budget or rate limit), not this
+// chunk failing, so it gives the attempt back and waits a quarter of the job's age, between one minute and
+// one hour. It never dead-letters; the transcription source's hard deadline still bounds how long it waits.
 func (q *Queries) RetryArtifactJob(ctx context.Context, arg RetryArtifactJobParams) (ArtifactJob, error) {
 	row := q.db.QueryRow(ctx, retryArtifactJob,
+		arg.Deferred,
 		arg.Terminal,
 		arg.AvailableAt,
+		arg.Now,
 		arg.ErrorCode,
 		arg.ErrorDetail,
 		arg.ID,
 		arg.Attempt,
 		arg.LeaseOwner,
 		arg.LeaseTokenHash,
-		arg.Now,
 	)
 	var i ArtifactJob
 	err := row.Scan(
