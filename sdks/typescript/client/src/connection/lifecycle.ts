@@ -15,7 +15,7 @@ import { streamFromTracks } from "./media-devices";
 import { classifyMediaFailure, grantedMediaFromStream, type GrantedMedia } from "../media/failure-diagnostics";
 import { episodeNoLongerActive, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
 import { createMediaStateReporter } from "./media-state-report";
-import { SeatRejoinBudget, seatReplaced } from "./seat-rejoin";
+import { appRefusesSeat, SeatRejoinBudget, seatReplaced } from "./seat-rejoin";
 import { createDefaultConnectionDependencies } from "./production";
 import { callEndReason, createOutageClock, telemetryCredential } from "./telemetry";
 import type { TelemetrySink } from "../telemetry/types";
@@ -1102,7 +1102,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           // run while the authoritative read (or the local End) is in flight.
           yield* Effect.forkIn(
             resolveMediaRejection(failure).pipe(
-              Effect.flatMap((resolved) =>
+              Effect.flatMap((resolved) => (resolved === failure && failure.code === "invalid_access" ? appRefusesSeat(access.refresh("scheduled_refresh", false)) : Effect.succeed(false)).pipe(Effect.map((lost) => ({ resolved, lost })))),
+              Effect.flatMap(({ resolved, lost }) =>
                 enqueue(
                   Effect.suspend(() => {
                     if (model.epoch !== epoch || !active(model)) return Effect.void;
@@ -1111,7 +1112,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
                       rejectionCheck = null;
                       return recover("media");
                     }
-                    return commitSnapshotFailure(finalFailure);
+                    return lost && !model.removedByHost ? rejoinLostSeat().pipe(Effect.flatMap((rejoined) => (rejoined ? Effect.void : commitSnapshotFailure(finalFailure)))) : commitSnapshotFailure(finalFailure);
                   }),
                 ),
               ),
