@@ -1,8 +1,7 @@
 # Chalk — theory
 
 Correct, fast, flexible real-time collaboration. This file owns the product
-model and intended behavior. [design.md](design.md) owns presentation, and
-[tracker.yaml](tracker.yaml) lists remaining work.
+model and intended behavior. [design.md](design.md) owns presentation.
 
 ## What Chalk is
 

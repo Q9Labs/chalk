@@ -1,6 +1,6 @@
 # Chalk web
 
-A Vite, React 19 and TanStack Router app that serves the landing page, docs and legal pages at `/`, and the public-SDK consumer Space at `/space`, including guest admission by public Space link. Implementation status lives in the root [human tracker](../../tracker-human.md); route names and this guide are not release-readiness evidence.
+A Vite, React 19 and TanStack Router app that serves the landing page, docs and legal pages at `/`, and the public-SDK consumer Space at `/space`, including guest admission by public Space link. Route names and this guide are not release-readiness evidence.
 
 Shared product behavior belongs in the SDK packages. This app stays a thin first-party integration and verification surface, and the `/space` route uses `createChalkPublicClient` from the TypeScript SDK. The pathless Space layout keeps `SpacePage` mounted when the index route replaces the URL with the verified `invite_link`. The dashboard server is described in [`server/README.md`](server/README.md).
 

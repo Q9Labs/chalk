@@ -32,7 +32,6 @@ const sharedTargetRoots = [
   "checklist.md",
   "design.md",
   "theory.md",
-  "tracker-human.md",
 ];
 const explicitFiles = process.env.GATE_FILES !== undefined || process.argv.some((argument) => argument === "--files" || argument.startsWith("--files="));
 

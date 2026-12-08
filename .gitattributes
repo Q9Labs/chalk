@@ -1,4 +1,4 @@
-# Every text file is LF in the index and in every checkout, on Windows too: oxfmt, the tracker check and the
+# Every text file is LF in the index and in every checkout, on Windows too: oxfmt and the
 # generated-file checks compare bytes. Git detects binaries; the extensions below are listed so detection never decides.
 # SDP fixtures and Windows batch files keep the CRLF they were committed with.
 * text=auto eol=lf
@@ -34,5 +34,3 @@ features/media/sfu/internal/obs/** linguist-generated merge=generated
 observability/generated/** linguist-generated merge=generated
 sdks/typescript/client/src/generated/** linguist-generated merge=generated
 sdks/typescript/client/src/obs/registry.ts linguist-generated merge=generated
-tracker-human.html linguist-generated merge=generated
-tracker-human.md linguist-generated merge=generated

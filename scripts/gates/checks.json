@@ -3,7 +3,7 @@
     {
       "id": "hook:pre-commit/fast-gate",
       "owner": "Developer workflow",
-      "catches": "Unformatted code, lint violations, hygiene breaks, leaked secrets, broken document links and tracker drift reach a commit.",
+      "catches": "Unformatted code, lint violations, hygiene breaks, leaked secrets and broken document links reach a commit.",
       "runs": ["commit"],
       "blocks": "commit",
       "minutes": 0.2,
@@ -113,7 +113,7 @@
     {
       "id": "gate:generated",
       "owner": "Contracts",
-      "catches": "Generated output (API contract, SDK types, tracker views) that is stale against its source.",
+      "catches": "Generated output (API contract, SDK types) that is stale against its source.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
       "minutes": null,

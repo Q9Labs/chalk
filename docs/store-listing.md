@@ -1,7 +1,7 @@
 # Chalk mobile store listing
 
 Copy for the Android and iOS listings. Check each claim against
-[tracker.yaml](../tracker.yaml) and the final native build before submission.
+the final native build before submission.
 The words match the app: a person starts a call and joins with a link.
 
 ## Pre-submission checklist
