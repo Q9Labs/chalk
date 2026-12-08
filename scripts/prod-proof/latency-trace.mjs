@@ -129,6 +129,8 @@ export function installLatencyTrace() {
         ["setLocalDescription", "sdp_local", "localDescription"],
         ["setRemoteDescription", "sdp_remote", "remoteDescription"],
       ]) {
+        // The trace never breaks a page: a connection without the method keeps it as it is.
+        if (typeof peer[method] !== "function") continue;
         const native = peer[method].bind(peer);
         peer[method] = (...args) => native(...args).then((result) => (log(kind, peer[side]?.type, { peer: token }), result));
       }
