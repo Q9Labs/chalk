@@ -177,8 +177,22 @@ test("two public-link guests who share a name stay two people; a guest the Tenan
   );
 });
 
-test("a failed reconnect is one attempt: its outcome=failed report is not counted again", () => {
-  assert.match(telemetryApl(null), /recoveries=countif\(type == 'recovery_attempt' and outcome != 'failed'\)/u);
+test("a failed reconnect is one attempt, and a failure whose start is before the window still counts", () => {
+  const apl = telemetryApl(null);
+  assert.match(apl, /starts=countif\(attempt\)/u, "every start is one attempt");
+  for (const mechanism of ["ice_restart", "sync_digest"]) {
+    assert.ok(apl.includes(`iff(isnotnull(${mechanism}_fail) and (isnull(${mechanism}_start) or ${mechanism}_fail < ${mechanism}_start), 1, 0)`), `${mechanism}: only a failure before every start adds an attempt`);
+  }
+  assert.match(apl, /by tenant=tostring\(\['attributes\.tenant_id'\]\), episode_id, participant/u);
+});
+
+test("reconnect telemetry that arrives after its Episode ended keeps the Episode in the sweep, opened with the row's Tenant", async () => {
+  const late = id("e7");
+  const row = { tenant: TENANT, episode_id: late, participant: "p", rows: 3, os: [], family: [], country: [], rtt_p50: null, rtt_max: null, stats: 0, tcp: 0, recoveries: 1 };
+  const result = await run(["sweep", "--live", "--strict"], { stores: stores({ episodes: [], reports: [], telemetry: [row] }), now: NOW });
+  assert.equal(result.code, 3, result.out);
+  assert.match(result.out, /^ {2}degraded reconnect seat p {1,2}1 reconnect attempts/mu);
+  assert.match(result.out, new RegExp(`^  next: diagnose --live --tenant ${TENANT} --episode ${late}$`, "mu"));
 });
 
 test("a late report for an Episode outside the window opens it with the report's own Tenant, and an unknown Tenant prints no live command", async () => {

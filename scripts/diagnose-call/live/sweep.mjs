@@ -208,9 +208,11 @@ function personOf(seats, telemetry) {
  */
 export function judgeSweep(read, window, now) {
   const known = new Set(read.episodes.map((episode) => episode.id));
-  // A report can arrive after its Episode closed, so its Episode is not in the window's rows; the report's own Tenant still opens it.
-  const tenantOf = new Map(read.reports.map((report) => [report.episode_id, report.tenant || window.tenant || "unknown"]));
-  const strays = [...new Set(read.reports.map((report) => report.episode_id).filter((id) => id && !known.has(id)))].map((id) => /** @type {SweepEpisode} */ ({
+  // A failure report or reconnect telemetry can arrive after its Episode closed, so the Episode is not in the window's rows; the late
+  // row is the news, and its own Tenant still opens the Episode.
+  const named = [...read.reports, ...read.telemetry.filter((row) => row.recoveries > 0)];
+  const tenantOf = new Map(named.map((row) => [row.episode_id, row.tenant || window.tenant || "unknown"]));
+  const strays = [...new Set(named.map((row) => row.episode_id).filter((id) => id && !known.has(id)))].map((id) => /** @type {SweepEpisode} */ ({
     id,
     tenant: tenantOf.get(id) ?? "unknown",
     tenant_name: null,
