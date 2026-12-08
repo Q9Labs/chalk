@@ -116,7 +116,8 @@ export class V1SyncClient implements V1CollaborationClient {
     return this.#phase.phase === "connecting" || this.#phase.phase === "recovering";
   }
   #connectDiagnostic(): SyncConnectDiagnostic {
-    return { stage: this.#opened ? "hello" : "upgrade", opened: this.#opened, closeCode: null, closeReason: null, durationMs: Math.max(0, this.#clock().now() - (this.#connectStartedAt ?? this.#clock().now())), attempt: this.#connectAttemptCount, host: syncDialHost(this.#options.url) };
+    const now = this.#clock().now();
+    return { stage: this.#opened ? "hello" : "upgrade", opened: this.#opened, closeCode: null, closeReason: null, durationMs: Math.max(0, now - (this.#connectStartedAt ?? now)), attempt: this.#connectAttemptCount, host: syncDialHost(this.#socket?.url ?? this.#options.url) };
   }
   #reconnectAttempt = 0;
   /** The socket whose hello carried baggage and has not been answered by a welcome yet. */
@@ -451,7 +452,7 @@ export class V1SyncClient implements V1CollaborationClient {
   #connect(): void {
     if (!this.#started || !this.#transportAvailable || this.#socket || this.#phase.phase === "terminal") return;
     this.#phase = { phase: "connecting" };
-    this.#connectAttemptCount += 1;
+    const attempt = ++this.#connectAttemptCount;
     this.#connectStartedAt = this.#clock().now();
     const socketStartedAt = this.#connectStartedAt;
     this.#opened = false;
@@ -492,7 +493,7 @@ export class V1SyncClient implements V1CollaborationClient {
     socket.onmessage = (event) => {
       this.#inbound = this.#inbound.then(() => this.#receive(socket, event.data));
     };
-    socket.onclose = (event) => this.#socketClosed(socket, event, connectionGeneration, socketStartedAt);
+    socket.onclose = (event) => this.#socketClosed(socket, event, connectionGeneration, socketStartedAt, attempt);
     socket.onerror = () => {
       if (socket === this.#socket && this.#dialing) {
         this.#connectFailure ??= this.#connectDiagnostic();
@@ -501,12 +502,12 @@ export class V1SyncClient implements V1CollaborationClient {
       socket.close(CLIENT_RESTART_CLOSE_CODE, "transport error");
     };
   }
-  #socketClosed(socket: V1Socket, event: SocketCloseEvent, connectionGeneration: number, socketStartedAt: number): void {
+  #socketClosed(socket: V1Socket, event: SocketCloseEvent, connectionGeneration: number, socketStartedAt: number, attempt: number): void {
     this.#diagnostic({
       event: "sync_socket_close",
       close_code: event.code,
-      attempt: this.#connectAttemptCount,
-      sync_host: syncDialHost(this.#options.url),
+      attempt,
+      sync_host: syncDialHost(socket.url ?? this.#options.url),
       duration_ms: this.#clock().now() - socketStartedAt,
       ...(this.#lastHeartbeatReplyAt === null ? {} : { heartbeat_gap_ms: this.#now() - this.#lastHeartbeatReplyAt }),
     });

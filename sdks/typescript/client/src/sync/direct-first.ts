@@ -77,6 +77,7 @@ class DirectFirstSocket implements SyncSocket {
   #state: "trying_direct" | "direct" | "tunnel" | "closed" = "trying_direct";
   #frames = false;
   #timer: unknown;
+  #url: string;
 
   constructor(
     private readonly inner: SyncWebSocketFactory,
@@ -87,6 +88,7 @@ class DirectFirstSocket implements SyncSocket {
     private readonly markFailed: () => void,
     private readonly onPath?: (path: TransportPath) => void,
   ) {
+    this.#url = directUrl;
     try {
       this.#active = inner.connect(directUrl);
     } catch {
@@ -97,6 +99,10 @@ class DirectFirstSocket implements SyncSocket {
     }
     this.#attach(this.#active, "direct");
     this.#timer = clock.setTimeout(() => this.#fallBack(), attemptTimeoutMs);
+  }
+
+  get url(): string {
+    return this.#url;
   }
 
   send(data: string): void {
@@ -164,6 +170,7 @@ class DirectFirstSocket implements SyncSocket {
     this.onPath?.({ plane: "sync", path: "tunnel", fellBack: true });
     this.#state = "tunnel";
     this.#active = undefined;
+    this.#url = this.tunnelUrl;
     this.#active = this.inner.connect(this.tunnelUrl);
     this.#attach(this.#active, "tunnel");
   }

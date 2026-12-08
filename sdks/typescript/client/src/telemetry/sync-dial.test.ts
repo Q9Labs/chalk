@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { recordingClient, settle } from "../../tests/helpers/sync-v1";
+import { ManualClock } from "../../tests/helpers/manual-clock";
+import { recordingClient, settle, syncClient } from "../../tests/helpers/sync-v1";
+import { syncDialHost } from "../sync/connect-diagnostics";
+import { createDirectFirstWebSocketFactory } from "../sync/direct-first";
+import type { SyncSocket } from "../sync/types";
 import type { TransportDiagnostic } from "../transport-diagnostics";
 import { diagnosticEvent, transportEvent } from "./events";
 
@@ -50,4 +54,68 @@ describe("a failed Sync dial", () => {
     expect(diagnosticEvent({ event: "state_changed", state: "live", epoch: 1, timestamp: 0 })).not.toHaveProperty("online");
     expect(transportEvent({ event: "media_state", phase: "connected" })).not.toHaveProperty("effective_type");
   });
+
+  it("names the attempt a late close belongs to, not the one dialling now", async () => {
+    const diagnostics: TransportDiagnostic[] = [];
+    const sockets: HeldSocket[] = [];
+    const clock = new ManualClock();
+    const client = syncClient({ clock, reconnectDelayMs: 1, onDiagnostic: (event) => diagnostics.push(event), webSocket: held(sockets) });
+    const started = client.start().catch(() => undefined);
+    await settle();
+    // The dial deadline is ten seconds; the client gives up on the first socket without waiting for its close.
+    clock.advance(10_000);
+    await tick(clock);
+    expect(sockets).toHaveLength(2);
+    sockets[0]!.onclose?.({ code: 1006 });
+    const late = diagnostics.find((event) => event.event === "sync_socket_close" && event.close_code === 1006);
+    expect(late).toMatchObject({ attempt: 1 });
+    client.stop();
+    await started;
+  });
+
+  it("names the host the direct-first socket is on", async () => {
+    const diagnostics: TransportDiagnostic[] = [];
+    const sockets: HeldSocket[] = [];
+    const clock = new ManualClock();
+    const webSocket = createDirectFirstWebSocketFactory({ directUrl: "wss://direct.chalk.example", inner: held(sockets), clock, memory: new Map() });
+    const client = syncClient({ clock, url: "wss://tunnel.chalk.example/v1/sync", reconnectDelayMs: 1, onDiagnostic: (event) => diagnostics.push(event), webSocket });
+    const started = client.start().catch(() => undefined);
+    await settle();
+    sockets[0]!.onopen?.();
+    sockets[0]!.onclose?.({ code: 1006 });
+    await tick(clock);
+    expect(sockets).toHaveLength(2);
+    // The direct path failed before a frame, so the next dial goes through the Tunnel.
+    sockets.at(-1)!.onclose?.({ code: 1006 });
+    const hosts = diagnostics.filter((event) => event.event === "sync_socket_close" && event.close_code === 1006).map((event) => event.sync_host);
+    expect(hosts).toEqual(["direct.chalk.example", "tunnel.chalk.example"]);
+    client.stop();
+    await started;
+  });
+
+  it("drops the trailing dot of a fully qualified host", () => {
+    expect(syncDialHost("wss://sync.chalk.example./v1/sync")).toBe("sync.chalk.example");
+    expect(syncDialHost("wss://sync.chalk.example.:8443/v1/sync")).toBe("sync.chalk.example:8443");
+    expect(syncDialHost("wss://[::1]:443/v1/sync")).toBe("[::1]");
+  });
 });
+
+async function tick(clock: ManualClock) {
+  await settle();
+  clock.advance(0);
+  await settle();
+  clock.advance(1_000);
+  await settle();
+}
+
+/** A socket whose close event comes only when the test sends it, as a browser's can arrive after the client has moved on. */
+type HeldSocket = SyncSocket & { readonly url: string };
+function held(sockets: HeldSocket[]) {
+  return {
+    connect(url: string): HeldSocket {
+      const socket: HeldSocket = { url, onopen: null, onmessage: null, onclose: null, onerror: null, send: () => undefined, close: () => undefined };
+      sockets.push(socket);
+      return socket;
+    },
+  };
+}

@@ -55,7 +55,8 @@ export function safeSyncCloseReason(reason: string | undefined): string | null {
 /** The host of a Sync URL, lower-cased, or undefined when the URL does not parse. Only the host leaves the client. */
 export function syncDialHost(url: string): string | undefined {
   try {
-    return new URL(url).host.toLowerCase() || undefined;
+    // A fully qualified name may end in a dot; the host is the same without it.
+    return new URL(url).host.toLowerCase().replace(/\.(?=:\d+$|$)/, "") || undefined;
   } catch {
     return undefined;
   }
