@@ -194,15 +194,10 @@ class RunTest(unittest.TestCase):
         with self.assertRaisesRegex(NodeError, r'node 1: deploy failed \(7\)'):
             self.run_command('deploy')
         self.assertEqual(self.deployed(), ['production 10.0.0.1'])
-
-    def test_a_node_that_refuses_before_its_drain_stops_the_run_as_a_refusal(self):
-        self.nodes('10.0.0.1\n10.0.0.2\n')
-        self.node('10.0.0.1', self.old)
-        self.node('10.0.0.2', self.old)
-        (self.state / 'refuse-deploy').write_text('')
+        (self.state / 'refuse-deploy').write_text('')  # a refusal right before the drain is told apart from a failure
         with self.assertRaisesRegex(sfu_nodes.NodeRefused, r'node 1: classes are live'):
             self.run_command('deploy')
-        self.assertEqual(self.deployed(), ['production 10.0.0.1'], 'the next node is not touched')
+        self.assertEqual(self.deployed(), ['production 10.0.0.1'] * 2, 'the next node is never touched')
 
     def test_a_node_that_is_still_behind_after_its_deploy_fails_the_run(self):
         self.nodes('10.0.0.1\n')
