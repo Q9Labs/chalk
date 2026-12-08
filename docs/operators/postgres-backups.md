@@ -26,7 +26,7 @@ select name, setting from pg_settings where name in ('archive_mode', 'archive_ti
 select archived_count, last_archived_time, failed_count, last_failed_time from pg_stat_archiver;
 ```
 
-A `last_archived_time` older than about ten minutes, or any recent `last_failed_time`, means point-in-time recovery is quietly shrinking; raise it with PlanetScale support.
+Postgres only switches to a new WAL segment when something was written, so an idle database can show an old `last_archived_time` and still be fully recoverable. A recent `last_failed_time`, or a `last_archived_time` more than ten minutes old while production is taking writes, means point-in-time recovery is quietly shrinking; raise it with PlanetScale support.
 
 ## What a restore cannot bring back
 
@@ -78,5 +78,5 @@ A drill that fails at any step means the recovery window above is not real. Trea
 1. Stop the damage first: roll back the release or turn off the feature as [incident.md](incident.md) describes, so nothing keeps writing bad rows.
 2. Restore to a branch at a moment just before the damage, as in drill steps 2 to 4, and check that the branch holds the good data.
 3. Prefer copying only the damaged rows back into `main`. Export them from the restored branch with `\copy` or `pg_dump --data-only --table`, review the rows, and apply them to `main` in one transaction. Everything written since the restore point stays.
-4. Point production at the restored branch only when `main` itself is unusable. That means new API, Sync and migrator credentials in the runtime environment and a release, and it drops every write after the restore point, so it is the owner's decision.
-5. Delete the restored branch once the data is back, and record the incident as the [postmortem](incident.md#postmortem) asks.
+4. Point production at the restored branch only when `main` itself is unusable. Every service holding a production database credential has to move together: the API, Sync and migrator through the runtime environment and a release, the SFU window controller through its own runtime configuration ([sfu-window-capacity.md](sfu-window-capacity.md)), and the alert-state collector, which reads the API's environment. It drops every write after the restore point, so it is the owner's decision.
+5. After a row copy, delete the restored branch once the data is back in `main`. After a cutover the restored branch is production: keep it, confirm its backup policy as above, and only retire `main` once nothing points at it. Either way, record the incident as the [postmortem](incident.md#postmortem) asks.
