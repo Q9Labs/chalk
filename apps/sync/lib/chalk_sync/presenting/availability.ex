@@ -10,6 +10,7 @@ defmodule ChalkSync.Presenting.Availability do
   use GenServer
 
   alias ChalkSync.Database
+  alias ChalkSync.Presenting.Fanout
 
   @poll_ms 1_000
   @query_timeout_ms 250
@@ -35,24 +36,28 @@ defmodule ChalkSync.Presenting.Availability do
   @impl true
   def init(_opts) do
     :ets.new(__MODULE__, [:named_table, :protected, read_concurrency: true])
-    {:ok, default_enabled?(), {:continue, :poll}}
+    {:ok, {default_enabled?(), nil}, {:continue, :poll}}
   end
 
   @impl true
-  def handle_continue(:poll, default), do: refresh(default)
+  def handle_continue(:poll, state), do: refresh(state)
 
   @impl true
-  def handle_info(:poll, default), do: refresh(default)
+  def handle_info(:poll, state), do: refresh(state)
 
-  defp refresh(default) do
-    if read_enabled(default) do
+  # Presenting sockets poll slowly, so a change of the switch is pushed to them at once.
+  defp refresh({default, previous}) do
+    enabled = read_enabled(default)
+
+    if enabled do
       :ets.insert(__MODULE__, {:enabled_until, System.monotonic_time(:millisecond) + @max_age_ms})
     else
       :ets.delete(__MODULE__, :enabled_until)
     end
 
+    if previous != nil and enabled != previous, do: Fanout.invalidate_all()
     Process.send_after(self(), :poll, @poll_ms)
-    {:noreply, default}
+    {:noreply, {default, enabled}}
   end
 
   # Once the API has published, it alone decides what is servable and the override only narrows it, exactly as the

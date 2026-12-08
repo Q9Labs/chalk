@@ -5,7 +5,10 @@ defmodule ChalkSync.Transport.Socket.Presenting do
   alias ChalkSync.Presenting.{Availability, Fanout, Protocol, Repository}
   alias ChalkSync.Transport.Socket.Frames
 
-  @poll_ms 1_000
+  # Changes arrive by NOTIFY (Fanout), which also re-reads every socket whenever LISTEN reconnects, and
+  # Availability flips invalidate every socket too. The poll only backstops a lost wakeup, so it is slow:
+  # at 1 s it ran two queries per second for every socket, even in Episodes with no Documents.
+  @poll_ms 30_000
 
   def enter(%{presenting: true, identity: identity} = state) do
     if Availability.enabled?() do

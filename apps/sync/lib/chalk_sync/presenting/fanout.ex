@@ -1,5 +1,10 @@
 defmodule ChalkSync.Presenting.Fanout do
-  @moduledoc "Committed presenting invalidations."
+  @moduledoc """
+  Committed presenting invalidations.
+
+  A notification sent while LISTEN is down is lost, so every time LISTEN is (re)established each
+  presenting socket on this node re-reads once. Sockets therefore only poll as a slow safety net.
+  """
 
   @behaviour Postgrex.SimpleConnection
 
@@ -30,6 +35,15 @@ defmodule ChalkSync.Presenting.Fanout do
   def join(episode), do: :pg.join(group(episode), self())
   def leave(episode), do: :pg.leave(group(episode), self())
 
+  @doc "Asks every presenting socket on this node to re-read its Episode's state."
+  def invalidate_all do
+    for {__MODULE__, _key} = group <- :pg.which_groups(),
+        pid <- :pg.get_local_members(group),
+        do: send(pid, :presenting_changed)
+
+    :ok
+  end
+
   @impl true
   def init(opts), do: {:ok, opts}
 
@@ -37,7 +51,11 @@ defmodule ChalkSync.Presenting.Fanout do
   def handle_connect(opts), do: {:query, "LISTEN #{@channel}", opts}
 
   @impl true
-  def handle_result([%{command: :listen}], opts), do: {:noreply, opts}
+  def handle_result([%{command: :listen}], opts) do
+    invalidate_all()
+    {:noreply, opts}
+  end
+
   def handle_result(%Postgrex.Error{} = error, _opts), do: raise(error)
 
   @impl true
