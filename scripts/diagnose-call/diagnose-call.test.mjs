@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { diagnoseRows } from "./index.mjs";
-import { EPISODE, hashOf, neverConnectedCall, scenarios } from "./scenarios.mjs";
-import { normalizeRow } from "./rows.mjs";
+import { EPISODE, at, fixture, hashOf, neverConnectedCall, scenarios } from "./scenarios.mjs";
+import { normalizeRow, participantHash } from "./rows.mjs";
 
 const normalized = (rows) => rows.map((row) => normalizeRow(row));
 const diagnose = (rows, gaps = []) => diagnoseRows(EPISODE, normalized(rows), gaps);
@@ -36,4 +36,28 @@ test("a call with every source and flowing media is a clean call, and a lease re
     [],
   );
   assert.match(result.verdict, /^No bad call found by the rules in the rows of every source/u);
+});
+
+test("a seat that opened right after a Leave and never joined is a ghost seat, not a session that never connected", () => {
+  const f = fixture();
+  const ghost = "participant-ghost";
+  const closed = f.node(362, "sfu.session.closed", "viewer", "conn-ghost", { cause: "never_connected", lifetime_ms: 60_000, publications: 0, subscriptions: 0 });
+  closed.attributes.participant_id = ghost;
+  const result = diagnose([
+    ...f.cast(),
+    ...f.flow(),
+    ...f.healthyViewing(),
+    ...f.nodeStart(),
+    f.db(302, "db.participant", "participants:ghost001", { participant_id: ghost, role: "viewer", status: "left", generation: 1, joined_at: null, left_at: at(422), last_left_reason: "expired", connection_id: "conn-ghost" }),
+    closed,
+    f.db(422, "db.journey_event", "journey:ghost001", { journey_name: "participant.connection_expired", journey_id: "journey-ghost", trace_id: "trace-ghost", participant_id_hash: participantHash(ghost), expiry_path: "lease_sweep", last_seen_age_ms: 120_000 }),
+  ]);
+  const found = result.findings.filter((candidate) => candidate.participant === participantHash(ghost));
+  assert.deepEqual(
+    found.map((candidate) => candidate.kind),
+    ["ghost_seat"],
+  );
+  assert.match(found[0].experience, /opened 2 s after .* left and never joined/u);
+  assert.equal(found[0].side, "client");
+  assert.equal(found[0].proof.ids.length, 2);
 });
