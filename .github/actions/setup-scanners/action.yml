@@ -1,5 +1,5 @@
 name: Set up security scanners
-description: Install the Gitleaks and OSV-Scanner releases that .tool-versions pins, verified against checksums recorded here, and the headers OSV's Go call analysis needs.
+description: Install the Gitleaks and OSV-Scanner releases that .tool-versions pins, verified against checksums recorded here, and the headers OSV's Go call analysis needs (libwebp and PDFium).
 
 runs:
   using: composite
@@ -8,6 +8,22 @@ runs:
     - uses: ./.github/actions/apt-install
       with:
         packages: libwebp-dev
+
+    # Its cgo PDFium binding needs PDFium's headers too. Take the release and checksum the dev renderer pins, and put the
+    # headers where the compiler looks by default, since the scan runs on a copy without the renderer's native/ directory.
+    - name: Install PDFium headers
+      shell: bash
+      run: |
+        set -euo pipefail
+        script=scripts/dev/start-document-renderer.sh
+        version="$(sed -n 's/^PDFIUM_VERSION="\(.*\)"$/\1/p' "${script}")"
+        sha256="$(sed -n 's/.*PDFIUM_ARCH=x64; PDFIUM_SHA256=\([0-9a-f]\{64\}\).*/\1/p' "${script}")"
+        [[ -n "${version}" && -n "${sha256}" ]] || { echo "Could not read the PDFium pin from ${script}" >&2; exit 1; }
+        work="$(mktemp -d "${RUNNER_TEMP}/pdfium.XXXXXX")"
+        curl --fail --silent --show-error --location --retry 3 --retry-all-errors "https://github.com/bblanchon/pdfium-binaries/releases/download/${version}/pdfium-linux-x64.tgz" --output "${work}/pdfium.tgz"
+        echo "${sha256}  ${work}/pdfium.tgz" | sha256sum --check --quiet
+        tar -xzf "${work}/pdfium.tgz" -C "${work}" include
+        sudo cp -R "${work}/include/." /usr/local/include/
 
     # cache-warm.yml saves the downloads on master, so a github.com outage only fails a run on a cache miss.
     - name: Restore scanner downloads
