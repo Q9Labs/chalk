@@ -1,6 +1,7 @@
 // fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 import { hiddenByViewer, runsOf, seconds, short } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
+import { withGhostSeats } from "./ghost-seats.mjs";
 import { qualityFindings, senderUplinkCause, viewerLinkClean, viewerLinkCause } from "./quality.mjs";
 import { clientReports } from "./reports.mjs";
 import { attr, number, participantHash } from "./rows.mjs";
@@ -274,13 +275,14 @@ const KINDS = [
   "congested_viewer",
   "unmute_slow",
   "early_replacement",
+  "ghost_seat",
   "connection_expired",
   "recovered_drop",
   "viewer_hid_video",
 ];
 
 export function findingsOf(call, thresholds) {
-  const found = [
+  const found = withGhostSeats(call, [
     ...clientReports(call),
     ...sessions(call),
     ...mediaSilence(call, thresholds),
@@ -291,6 +293,6 @@ export function findingsOf(call, thresholds) {
     ...replacements(call, thresholds),
     ...hiddenVideo(call, thresholds),
     ...expiries(call),
-  ];
+  ]);
   return found.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.from - b.from);
 }

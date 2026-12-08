@@ -64,7 +64,7 @@ function episodeSql(episodeId, since) {
       "'db:participants:' || left(p.id::text, 8)",
       "coalesce(p.joined_at, p.created_at)",
       "db.participant",
-      "'participant_id', p.id, 'role', p.role, 'status', p.status, 'generation', p.generation, 'joined_at', p.joined_at, 'left_at', p.left_at, 'last_left_reason', p.last_left_reason, 'connection_id', p.media_connection_id",
+      "'participant_id', p.id, 'role', p.role, 'status', p.status, 'generation', p.generation, 'joined_at', p.joined_at, 'left_at', p.left_at, 'last_left_reason', p.last_left_reason, 'connection_id', p.media_connection_id, 'admission', (select a.status from sync_admission_requests a where a.tenant_id = p.tenant_id and a.episode_id = p.episode_id and a.participant_id = p.id)",
       "ep join participants p on p.episode_id = ep.id",
     ),
     row("'db:presence_lease:' || left(l.participant_id::text, 8)", "l.expires_at", "db.presence_lease", "'participant_id', l.participant_id, 'generation', l.generation", "ep join participant_presence_leases l on l.episode_id = ep.id"),
