@@ -52,8 +52,7 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
     await clickControl(page, onLabel);
   }
   async function recoverPausedCapture(pages) {
-    // Transport recovery may preserve capture or revoke stale consent. Before
-    // any new tap, the person's controls and the class must already agree.
+    // Transport recovery may preserve capture or revoke stale consent. Before any new tap, the person's controls and the class must already agree.
     await agree(pages, { timeoutMs: recoveryTimeoutMs });
     for (const page of pages) for (const control of mediaControls) await recoverPausedSource(page, control);
     await enabledCapture(pages);
