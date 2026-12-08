@@ -1,9 +1,11 @@
-import { seconds, short } from "./call.mjs";
+import { clock, seconds, short } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
 import { attr } from "./rows.mjs";
 
 /** How soon after a Leave a seat that never joined counts as that Leave's ghost. */
 const GHOST_WINDOW_MS = 10_000;
+/** How long after a ghost seat ended its own media close and presence expiry may still arrive. */
+const SETTLE_MS = 5_000;
 
 const leftAt = (seat) => Date.parse(attr(seat, "left_at") ?? "");
 
@@ -13,33 +15,38 @@ function leaveBefore(seats, seat) {
 }
 
 /**
- * A seat that never joined, opened seconds after another seat's Leave in the same Episode. The leaving client asked its app for access
+ * A seat that ended without ever joining, opened seconds after another seat's Leave in the same Episode. The leaving client asked its app for access
  * after Leave, and the app answered by seating the person again, so the seat's media session closes never_connected and its presence
- * expires: both are this finding, not a network fault.
+ * expires: both are this finding, not a network fault. A seat still joining has no left_at yet, so it is never a ghost. Timing is the
+ * only link to the Leave, so the finding says likely and shows the Leave and the gap.
  */
 function ghostSeats(call) {
   const seats = call.rows.filter((row) => row.event === "db.participant");
   return seats.flatMap((seat) => {
-    if (attr(seat, "joined_at")) return [];
+    if (attr(seat, "joined_at") || !leftAt(seat)) return [];
     const leave = leaveBefore(seats, seat);
     if (!leave) return [];
-    return [
-      finding(
-        "ghost_seat",
-        seat.participant,
-        seat.time,
-        leftAt(seat) || seat.time,
-        `a seat opened ${seconds(seat.time - leftAt(leave))} s after a Leave in this Episode (the latest was ${short(leave.participant)}'s) and never joined`,
-        cause("the leaving client asked its app for access after Leave and the app seated the person again (Chalk SDKs before access stayed closed after Leave did this on every final Leave)", "leaving", "client"),
-        [leave, seat],
-      ),
-    ];
+    const ghost = finding(
+      "ghost_seat",
+      seat.participant,
+      seat.time,
+      leftAt(seat),
+      `likely a ghost seat after a Leave: it opened ${seconds(seat.time - leftAt(leave))} s after ${short(leave.participant)}'s Leave at ${clock(leftAt(leave))} (the latest in this Episode) and never joined`,
+      cause("the leaving client asked its app for access after Leave and the app seated the person again (Chalk SDKs before access stayed closed after Leave did this on every final Leave)", "leaving", "client"),
+      [leave, seat],
+    );
+    return [{ ghost, retried: Number(attr(seat, "generation") ?? 1) > 1 }];
   });
 }
 
-/** Adds the ghost seats to `found` and drops what they explain: a ghost's session that never connected and its presence that expired. */
+/** Whether `candidate` is the ghost's own session that never connected or its own presence that expired, inside the ghost's lifetime. */
+const explainedBy = ({ ghost, retried }, candidate) => !retried && candidate.participant === ghost.participant && (candidate.kind === "never_connected" || candidate.kind === "connection_expired") && candidate.from >= ghost.from && candidate.from <= ghost.to + SETTLE_MS;
+
+/**
+ * Adds the ghost seats to `found` and drops what they explain. An admission retry reopens a seat under the same participant ID with a
+ * higher generation, and the row cannot tell its failures from the ghost's, so a retried seat keeps every failure.
+ */
 export function withGhostSeats(call, found) {
   const ghosts = ghostSeats(call);
-  const ghostly = new Set(ghosts.map((ghost) => ghost.participant));
-  return [...ghosts, ...found.filter((candidate) => !(ghostly.has(candidate.participant) && (candidate.kind === "never_connected" || candidate.kind === "connection_expired")))];
+  return [...ghosts.map(({ ghost }) => ghost), ...found.filter((candidate) => !ghosts.some((ghost) => explainedBy(ghost, candidate)))];
 }

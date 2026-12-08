@@ -38,26 +38,41 @@ test("a call with every source and flowing media is a clean call, and a lease re
   assert.match(result.verdict, /^No bad call found by the rules in the rows of every source/u);
 });
 
-test("a seat that opened right after a Leave and never joined is a ghost seat, not a session that never connected", () => {
-  const f = fixture();
-  const ghost = "participant-ghost";
+const ghost = "participant-ghost";
+const ghostRows = (f, seat = {}) => {
   const closed = f.node(362, "sfu.session.closed", "viewer", "conn-ghost", { cause: "never_connected", lifetime_ms: 60_000, publications: 0, subscriptions: 0 });
   closed.attributes.participant_id = ghost;
-  const result = diagnose([
+  return [
     ...f.cast(),
     ...f.flow(),
     ...f.healthyViewing(),
     ...f.nodeStart(),
-    f.db(302, "db.participant", "participants:ghost001", { participant_id: ghost, role: "viewer", status: "left", generation: 1, joined_at: null, left_at: at(422), last_left_reason: "expired", connection_id: "conn-ghost" }),
+    f.db(302, "db.participant", "participants:ghost001", { participant_id: ghost, role: "viewer", status: "left", generation: 1, joined_at: null, left_at: at(422), last_left_reason: "expired", connection_id: "conn-ghost", ...seat }),
     closed,
     f.db(422, "db.journey_event", "journey:ghost001", { journey_name: "participant.connection_expired", journey_id: "journey-ghost", trace_id: "trace-ghost", participant_id_hash: participantHash(ghost), expiry_path: "lease_sweep", last_seen_age_ms: 120_000 }),
-  ]);
+  ];
+};
+const kindsOf = (result) => result.findings.filter((candidate) => candidate.participant === participantHash(ghost)).map((candidate) => candidate.kind);
+
+test("a seat that opened right after a Leave and never joined is a likely ghost seat, not a session that never connected", () => {
+  const result = diagnose(ghostRows(fixture()));
   const found = result.findings.filter((candidate) => candidate.participant === participantHash(ghost));
   assert.deepEqual(
     found.map((candidate) => candidate.kind),
     ["ghost_seat"],
   );
-  assert.match(found[0].experience, /opened 2 s after a Leave in this Episode .* and never joined/u);
+  assert.match(found[0].experience, /^likely a ghost seat after a Leave: it opened 2 s after \w+'s Leave at \d\d:\d\d:\d\d .* and never joined/u);
   assert.equal(found[0].side, "client");
   assert.equal(found[0].proof.ids.length, 2);
+});
+
+test("a seat still joining right after a Leave is not a ghost seat", () => {
+  const f = fixture();
+  const result = diagnose([...f.cast(), ...f.flow(), ...f.healthyViewing(), ...f.nodeStart(), f.db(302, "db.participant", "participants:ghost001", { participant_id: ghost, role: "viewer", status: "joining", generation: 1, joined_at: null, left_at: null })]);
+  assert.deepEqual(kindsOf(result), []);
+});
+
+test("a ghost seat that an admission retry reopened keeps its connection failures, which the row cannot tell apart", () => {
+  const result = diagnose(ghostRows(fixture(), { generation: 2 }));
+  assert.deepEqual(kindsOf(result).sort(), ["connection_expired", "ghost_seat", "never_connected"]);
 });
