@@ -25,6 +25,14 @@ export function installAgreementProbe() {
   };
 }
 
+// Headless Chromium grants a screen wake lock only with this permission; other engines go unchecked.
+export const wakeLockPermissions = (browser) => (browser.browserType().name() === "chromium" ? ["screen-wake-lock"] : []);
+
+export async function expectWakeLocks(browser, pages, held, message) {
+  if (!wakeLockPermissions(browser).length) return;
+  for (const page of pages) assert.equal(await page.evaluate(() => window.__wakeLocks), held, message);
+}
+
 // Self-contained for serialization by both Playwright and the e2e runner.
 export async function sampleAgreement() {
   await window.proofPlayMedia?.();

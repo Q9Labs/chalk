@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
-import { assertAgreement, installAgreementProbe, sampleAgreement, truthIssues } from "../../../scripts/web-proof/agreement.mjs";
+import { assertAgreement, expectWakeLocks, installAgreementProbe, sampleAgreement, truthIssues, wakeLockPermissions } from "../../../scripts/web-proof/agreement.mjs";
 import { recoveryBudgets } from "../../../scripts/web-proof/recovery-budgets.mjs";
 
 const recoveryTimeoutMs = recoveryBudgets().timeoutMs;
-const wakeLockPermissions = (browser) => (browser.browserType().name() === "chromium" ? ["screen-wake-lock"] : []); // Headless Chromium grants a wake lock only with it; other engines go unchecked.
 const mediaControls = [
   { source: "microphone", title: "Microphone", action: "setMicrophoneEnabled", command: "set_microphone_enabled", onLabel: "Unmute microphone", shortcut: "Control+d" },
   { source: "camera", title: "Camera", action: "setCameraEnabled", command: "set_camera_enabled", onLabel: "Turn on camera", shortcut: "Control+e" },
@@ -67,13 +66,15 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
     }
   }
   await scenario("join and every microphone/camera toggle", async (pages) => {
-    if (wakeLockPermissions(browser).length) for (const page of pages) assert.equal(await page.evaluate(() => window.__wakeLocks), 1, "A live call keeps the screen awake");
+    await expectWakeLocks(browser, pages, 1, "A live call keeps the screen awake");
     for (const owner of pages) for (const control of mediaControls) await toggleSource(pages, owner, control);
     await invoke(pages[0], "leave");
-    if (wakeLockPermissions(browser).length) assert.equal(await pages[0].evaluate(() => window.__wakeLocks), 0, "Leaving releases the screen wake lock");
+    await expectWakeLocks(browser, [pages[0]], 0, "Leaving releases the screen wake lock");
   });
-  if (fast && failures.length) throw new AggregateError(failures, "Fast media agreement failed");
-  if (fast) return;
+  if (fast) {
+    if (failures.length) throw new AggregateError(failures, "Fast media agreement failed");
+    return;
+  }
   await projectionCases();
   await pendingCases();
   await interruptionCases();
@@ -268,8 +269,7 @@ async function openParticipant(participant, options, contexts, evidence) {
   await page.goto(`${baseURL}/?fixtureUser=${participant}`);
   await page.waitForFunction(() => Boolean(window.__chalk));
   await page.mouse.click(5, 5);
-  // WebKit needs capture permission before exposing host ICE candidates. The
-  // SDK still publishes our deterministic tone/canvas tracks.
+  // WebKit needs capture permission before exposing host ICE candidates. The SDK still publishes our deterministic tone/canvas tracks.
   if (device)
     await page.evaluate(async () => {
       const capture = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
