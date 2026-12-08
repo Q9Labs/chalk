@@ -146,6 +146,75 @@ func (q *Queries) ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandPa
 	return items, nil
 }
 
+const listSFUPlacementPromises = `-- name: ListSFUPlacementPromises :many
+select episode.id as episode_id,
+    (episode.config_snapshot -> 'media_plane_binding' ->> 'node')::text as node,
+    booking.expected::integer as expected,
+    (select count(*) from participants participant
+     where participant.tenant_id = episode.tenant_id and participant.space_id = episode.space_id
+       and participant.episode_id = episode.id
+       and participant.status in ('joining', 'active', 'leaving'))::integer as live
+from episodes episode
+cross join lateral (
+    select max(jsonb_array_length(candidate.expected_participants)) as expected, max(candidate.starts_at) as starts_at
+    from scheduled_episodes candidate
+    where candidate.tenant_id = episode.tenant_id and candidate.space_id = episode.space_id
+      and candidate.cancelled_at is null
+      and candidate.starts_at - make_interval(secs => $1::double precision) <= coalesce(episode.started_at, episode.created_at)
+      and candidate.expected_ends_at > coalesce(episode.started_at, episode.created_at)
+) booking
+where episode.status in ('active', 'ending')
+  and episode.config_snapshot -> 'media_plane_binding' ->> 'provider' = $2::text
+  and episode.config_snapshot -> 'media_plane_binding' ->> 'node' is not null
+  and booking.expected is not null
+  and greatest(coalesce(episode.started_at, episode.created_at), booking.starts_at)
+      + make_interval(secs => $3::double precision) > $4::timestamptz
+`
+
+type ListSFUPlacementPromisesParams struct {
+	LookaheadSeconds float64            `json:"lookahead_seconds"`
+	Provider         string             `json:"provider"`
+	HoldSeconds      float64            `json:"hold_seconds"`
+	ObservedAt       pgtype.Timestamptz `json:"observed_at"`
+}
+
+type ListSFUPlacementPromisesRow struct {
+	EpisodeID pgtype.UUID `json:"episode_id"`
+	Node      string      `json:"node"`
+	Expected  int32       `json:"expected"`
+	Live      int32       `json:"live"`
+}
+
+func (q *Queries) ListSFUPlacementPromises(ctx context.Context, arg ListSFUPlacementPromisesParams) ([]ListSFUPlacementPromisesRow, error) {
+	rows, err := q.db.Query(ctx, listSFUPlacementPromises,
+		arg.LookaheadSeconds,
+		arg.Provider,
+		arg.HoldSeconds,
+		arg.ObservedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSFUPlacementPromisesRow
+	for rows.Next() {
+		var i ListSFUPlacementPromisesRow
+		if err := rows.Scan(
+			&i.EpisodeID,
+			&i.Node,
+			&i.Expected,
+			&i.Live,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSFUWindowNodes = `-- name: ListSFUWindowNodes :many
 select id, application_id, provider_firewall_id, provider_id, control_address, phase, empty_since, empty_incarnation, created_at, deleted_at
 from sfu_window_nodes
@@ -182,6 +251,51 @@ func (q *Queries) ListSFUWindowNodes(ctx context.Context, applicationID string) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const readSFUPlacementDemand = `-- name: ReadSFUPlacementDemand :one
+select
+    coalesce((
+        select max(jsonb_array_length(booking.expected_participants))
+        from scheduled_episodes booking
+        where booking.tenant_id = $1 and booking.space_id = $2
+          and booking.cancelled_at is null
+          and booking.starts_at - make_interval(secs => $3::double precision) <= $4::timestamptz
+          and booking.expected_ends_at > $4::timestamptz
+    ), 0)::integer as expected,
+    (select count(*)
+     from sfu_window_nodes node
+     where node.application_id = $5 and node.phase = 'starting' and node.deleted_at is null
+       and node.created_at > $4::timestamptz - make_interval(secs => $6::double precision)
+    )::integer as starting_window_nodes
+`
+
+type ReadSFUPlacementDemandParams struct {
+	TenantID         pgtype.UUID        `json:"tenant_id"`
+	SpaceID          pgtype.UUID        `json:"space_id"`
+	LookaheadSeconds float64            `json:"lookahead_seconds"`
+	ObservedAt       pgtype.Timestamptz `json:"observed_at"`
+	ApplicationID    string             `json:"application_id"`
+	StartingSeconds  float64            `json:"starting_seconds"`
+}
+
+type ReadSFUPlacementDemandRow struct {
+	Expected            int32 `json:"expected"`
+	StartingWindowNodes int32 `json:"starting_window_nodes"`
+}
+
+func (q *Queries) ReadSFUPlacementDemand(ctx context.Context, arg ReadSFUPlacementDemandParams) (ReadSFUPlacementDemandRow, error) {
+	row := q.db.QueryRow(ctx, readSFUPlacementDemand,
+		arg.TenantID,
+		arg.SpaceID,
+		arg.LookaheadSeconds,
+		arg.ObservedAt,
+		arg.ApplicationID,
+		arg.StartingSeconds,
+	)
+	var i ReadSFUPlacementDemandRow
+	err := row.Scan(&i.Expected, &i.StartingWindowNodes)
+	return i, err
 }
 
 const readSFUWindowNodeSeconds = `-- name: ReadSFUWindowNodeSeconds :one

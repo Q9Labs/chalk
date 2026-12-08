@@ -109,6 +109,11 @@ type Placement struct {
 	Node        string
 	Incarnation string
 	Reason      PlacementReason
+	// Short means no node had room for the Episode's booked roster, so it went where its first
+	// join fits. It is not stored: the resolver logs it.
+	Short bool
+	// Expected is the booked roster the placement planned for, zero without a booking.
+	Expected int
 }
 
 func NewBinding(provider Provider, source, applicationID string) (Binding, error) {

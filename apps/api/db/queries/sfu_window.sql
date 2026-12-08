@@ -63,3 +63,43 @@ where episode.status in ('active', 'ending')
 -- name: ForgetSFUWindowIntent :execrows
 delete from sfu_window_nodes
 where id = $1 and phase = 'starting' and provider_id is null;
+
+-- name: ReadSFUPlacementDemand :one
+select
+    coalesce((
+        select max(jsonb_array_length(booking.expected_participants))
+        from scheduled_episodes booking
+        where booking.tenant_id = sqlc.arg(tenant_id) and booking.space_id = sqlc.arg(space_id)
+          and booking.cancelled_at is null
+          and booking.starts_at - make_interval(secs => sqlc.arg(lookahead_seconds)::double precision) <= sqlc.arg(observed_at)::timestamptz
+          and booking.expected_ends_at > sqlc.arg(observed_at)::timestamptz
+    ), 0)::integer as expected,
+    (select count(*)
+     from sfu_window_nodes node
+     where node.application_id = sqlc.arg(application_id) and node.phase = 'starting' and node.deleted_at is null
+       and node.created_at > sqlc.arg(observed_at)::timestamptz - make_interval(secs => sqlc.arg(starting_seconds)::double precision)
+    )::integer as starting_window_nodes;
+
+-- name: ListSFUPlacementPromises :many
+select episode.id as episode_id,
+    (episode.config_snapshot -> 'media_plane_binding' ->> 'node')::text as node,
+    booking.expected::integer as expected,
+    (select count(*) from participants participant
+     where participant.tenant_id = episode.tenant_id and participant.space_id = episode.space_id
+       and participant.episode_id = episode.id
+       and participant.status in ('joining', 'active', 'leaving'))::integer as live
+from episodes episode
+cross join lateral (
+    select max(jsonb_array_length(candidate.expected_participants)) as expected, max(candidate.starts_at) as starts_at
+    from scheduled_episodes candidate
+    where candidate.tenant_id = episode.tenant_id and candidate.space_id = episode.space_id
+      and candidate.cancelled_at is null
+      and candidate.starts_at - make_interval(secs => sqlc.arg(lookahead_seconds)::double precision) <= coalesce(episode.started_at, episode.created_at)
+      and candidate.expected_ends_at > coalesce(episode.started_at, episode.created_at)
+) booking
+where episode.status in ('active', 'ending')
+  and episode.config_snapshot -> 'media_plane_binding' ->> 'provider' = sqlc.arg(provider)::text
+  and episode.config_snapshot -> 'media_plane_binding' ->> 'node' is not null
+  and booking.expected is not null
+  and greatest(coalesce(episode.started_at, episode.created_at), booking.starts_at)
+      + make_interval(secs => sqlc.arg(hold_seconds)::double precision) > sqlc.arg(observed_at)::timestamptz;

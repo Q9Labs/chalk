@@ -320,7 +320,7 @@ func (r EpisodeLifecycleRepository) ensurePublicLiveEpisode(ctx context.Context,
 	if err != nil {
 		return sqlc.Episode{}, false, webhookCommitMetric{}, fmt.Errorf("resolve public Episode Artifact policy: %w", err)
 	}
-	mediaBinding, err := r.resolveEpisodeMediaBinding(ctx, queries, tenantID, space, clients)
+	mediaBinding, err := r.resolveEpisodeMediaBinding(ctx, queries, tenantID, id, space, clients)
 	if err != nil {
 		return sqlc.Episode{}, false, webhookCommitMetric{}, fmt.Errorf("resolve public Episode media binding: %w", err)
 	}

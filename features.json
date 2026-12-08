@@ -101,6 +101,7 @@
       "paths": [
         ".github/workflows/cloudflare-egress-check.yml",
         ".github/workflows/listener-audio-check.yml",
+        ".github/workflows/media-refusal-check.yml",
         ".github/workflows/sfu-bench-reaper.yml",
         ".github/workflows/nightly-latency.yml",
         "apps/api/cmd/sfu-window-controller",
@@ -514,7 +515,9 @@
         "docs/telemetry-delivery.md",
         "features/media/sfu/internal/obs",
         "infrastructure/cloudflare-egress-alert",
+        "infrastructure/axiom-tabular.mjs",
         "infrastructure/listener-audio-alert",
+        "infrastructure/media-refusal-alert",
         "infrastructure/oncall-alert.mjs",
         "infrastructure/oncall-alert.test.mjs",
         "infrastructure/observability",
