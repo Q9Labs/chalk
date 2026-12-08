@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { recordDeviceFailure } from "../media/capture-error";
-import { createBrowserMediaDevices, displayMediaConstraints } from "./media-devices";
+import { createBrowserMediaDevices, displayMediaConstraints, requireDisplayVideoTrack } from "./media-devices";
 
 function fakeBrowser() {
   const denied = () => new DOMException("Permission denied", "NotAllowedError");
@@ -77,5 +77,17 @@ describe("screen share picker hints", () => {
     expect(hints.video).toEqual({ displaySurface: "browser" });
     expect(hints.audio).toEqual({ suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false });
     expect(hints.surfaceSwitching).toBe("include");
+  });
+});
+
+describe("display capture track", () => {
+  const stream = (video: { contentHint: string }) => ({ getVideoTracks: () => [video], getTracks: () => [video] }) as unknown as MediaStream;
+
+  it("keeps a shared screen's text sharp on a thin link", () => {
+    expect(requireDisplayVideoTrack(stream({ contentHint: "" })).contentHint).toBe("detail");
+  });
+
+  it("keeps a hint the capture source already chose", () => {
+    expect(requireDisplayVideoTrack(stream({ contentHint: "motion" })).contentHint).toBe("motion");
   });
 });

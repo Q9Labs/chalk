@@ -65,6 +65,10 @@ export function requireDisplayVideoTrack(stream: MediaStream): MediaStreamTrack 
   for (const track of stream.getTracks()) {
     if (track !== video && track.kind !== "audio") track.stop();
   }
+  // Shared screens are mostly slides, documents and code. "detail" tells the
+  // encoder to drop frame rate before resolution on a thin link, so text stays
+  // readable instead of blurring to keep motion smooth.
+  if (!video.contentHint) video.contentHint = "detail";
   return video;
 }
 
