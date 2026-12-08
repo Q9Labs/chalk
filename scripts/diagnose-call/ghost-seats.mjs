@@ -15,6 +15,9 @@ const leftAt = (seat) => Date.parse(attr(seat, "left_at") ?? "");
  */
 const leftForReal = (seat, expiries) => Boolean(attr(seat, "joined_at")) && attr(seat, "last_left_reason") === "left" && !expiries.some((expiry) => expiry.participant === seat.participant && Math.abs(expiry.time - leftAt(seat)) <= SETTLE_MS);
 
+/** A host who denied a waiting-room request, or a request that timed out, also ends a seat that never joined: that is no ghost. */
+const refused = (seat) => ["denied", "expired"].includes(attr(seat, "admission"));
+
 /** The latest real Leave of another seat in the window before `seat` opened. */
 function leaveBefore(leaves, seat) {
   return leaves.filter((other) => other !== seat && leftAt(other) <= seat.time && seat.time - leftAt(other) <= GHOST_WINDOW_MS).sort((a, b) => leftAt(b) - leftAt(a))[0];
@@ -31,7 +34,7 @@ function ghostSeats(call) {
   const expiries = call.rows.filter((row) => row.event === "db.journey_event" && attr(row, "journey_name") === "participant.connection_expired");
   const leaves = seats.filter((seat) => leftForReal(seat, expiries));
   return seats.flatMap((seat) => {
-    if (attr(seat, "joined_at") || !leftAt(seat)) return [];
+    if (attr(seat, "joined_at") || !leftAt(seat) || refused(seat)) return [];
     const leave = leaveBefore(leaves, seat);
     if (!leave) return [];
     const ghost = finding(

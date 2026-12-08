@@ -104,3 +104,10 @@ test("a seat whose presence expired did not Leave, so a seat opened right after 
     [],
   );
 });
+
+test("a guest the host denied or whose admission request expired right after a Leave is not a ghost seat", () => {
+  for (const admission of ["denied", "expired"]) {
+    const result = diagnose(ghostRows(fixture(), { admission }));
+    assert.equal(kindsOf(result).includes("ghost_seat"), false, admission);
+  }
+});
