@@ -127,9 +127,8 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 		contentType = legacyCaptureBundleContentType
 	}
 	codec, layer := captureBundleCodecAndLayer(bundle)
-	authority := w.bundleAuthority()
 	if !w.pendingObject.finalized {
-		upload, err := w.attempt.bundles.Finalize(ctx, CaptureBundleFinalize{Authority: authority, Reservation: w.reservation, Bundle: bundle, ObjectSize: int64(len(encoded)), ObjectSHA256: checksum, ContentType: contentType, Codec: codec, Layer: layer})
+		upload, err := w.attempt.bundles.Finalize(ctx, CaptureBundleFinalize{Authority: w.bundleAuthority(), Reservation: w.reservation, Bundle: bundle, ObjectSize: int64(len(encoded)), ObjectSHA256: checksum, ContentType: contentType, Codec: codec, Layer: layer})
 		if err != nil {
 			recordingbundle.ClearSealedBundle(&sealed)
 			return fmt.Errorf("finalize recording bundle: %w", err)
@@ -141,25 +140,24 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 		w.pendingObject.upload = upload
 		w.pendingObject.finalized = true
 	}
+	// commit reads the lease when it runs, because upload retries can outlast the lease seen at finalize.
 	commit := func() error {
-		return w.attempt.bundles.Commit(ctx, CaptureBundleCommit{Authority: authority, Reservation: w.reservation, UploadToken: w.pendingObject.upload.UploadToken, Bundle: bundle, ObjectSize: int64(len(encoded)), ObjectSHA256: checksum, ContentType: contentType})
+		return w.attempt.bundles.Commit(ctx, CaptureBundleCommit{Authority: w.bundleAuthority(), Reservation: w.reservation, UploadToken: w.pendingObject.upload.UploadToken, Bundle: bundle, ObjectSize: int64(len(encoded)), ObjectSHA256: checksum, ContentType: contentType})
 	}
 	if w.pendingObject.uploadAttempted {
 		if err := commit(); err == nil {
 			return w.finishPendingObject(&sealed)
-		} else if !errors.Is(err, ErrControlPlaneRetryable) {
+		} else if !errors.Is(err, ErrControlPlaneRetryable) && !bundleObjectMissing(err) {
 			recordingbundle.ClearSealedBundle(&sealed)
 			return fmt.Errorf("resume recording bundle commit: %w", err)
 		}
 	}
 	w.pendingObject.uploadAttempted = true
-	if uploadErr := w.attempt.objects.Upload(ctx, CaptureObjectUpload{Upload: w.pendingObject.upload, Body: encoded, ContentType: contentType, Checksum: checksum}); uploadErr != nil {
-		commitErr := commit()
-		if commitErr == nil {
-			return w.finishPendingObject(&sealed)
-		}
+	if uploadErr := w.uploadPendingObject(ctx, CaptureObjectUpload{Upload: w.pendingObject.upload, Body: encoded, ContentType: contentType, Checksum: checksum}); uploadErr != nil {
+		// The object never reached storage, so there is nothing to commit. The sealed bytes stay pending for
+		// a later attempt to resume.
 		recordingbundle.ClearSealedBundle(&sealed)
-		return fmt.Errorf("upload recording bundle: %w", errors.Join(uploadErr, commitErr))
+		return fmt.Errorf("upload recording bundle: %w", uploadErr)
 	}
 	if err := commit(); err != nil {
 		recordingbundle.ClearSealedBundle(&sealed)
