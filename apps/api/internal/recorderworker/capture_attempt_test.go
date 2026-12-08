@@ -262,39 +262,6 @@ func captureTestReadPackets(t *testing.T, peer *captureTestPeer, track *captureT
 	}
 }
 
-func TestCaptureBundleWriterUploadsAgainWhenTheCommitFindsNoObject(t *testing.T) {
-	now := time.Unix(100, 0).UTC()
-	storage := newCaptureFinalizeReplayStorage(t, now)
-	storage.answerMissingObject = true
-	writer := newCaptureFinalizeReplayWriter(t, now, storage)
-
-	uploadCtx, cancelUpload := context.WithCancel(context.Background())
-	first := make(chan error, 1)
-	go func() { first <- writer.persist(uploadCtx) }()
-	select {
-	case <-storage.firstUploadStarted:
-	case <-time.After(time.Second):
-		t.Fatal("first upload did not start")
-	}
-	cancelUpload()
-	if err := <-first; !errors.Is(err, context.Canceled) {
-		t.Fatalf("lost upload error = %v", err)
-	}
-	// A heartbeat renews the lease while the bundle waits; the commit must carry the renewed lease.
-	writer.attempt.mu.Lock()
-	writer.attempt.lease.Token = "renewed"
-	writer.attempt.mu.Unlock()
-	if err := writer.persist(context.Background()); err != nil {
-		t.Fatalf("resume after a missing object: %v", err)
-	}
-	if storage.uploadCalls != 2 || storage.commitCalls != 2 || !storage.objectCommitted {
-		t.Fatalf("upload/commit calls = %d/%d committed=%v, want the resume to upload again and commit", storage.uploadCalls, storage.commitCalls, storage.objectCommitted)
-	}
-	if got := storage.commitLeaseTokens; got[len(got)-1] != "renewed" {
-		t.Fatalf("commit lease tokens = %v, want the renewed lease", got)
-	}
-}
-
 func TestCaptureBundleWriterCommitsUploadAcceptedBeforeCanceledResponse(t *testing.T) {
 	now := time.Unix(100, 0).UTC()
 	storage := newCaptureFinalizeReplayStorage(t, now)
@@ -316,8 +283,6 @@ func TestCaptureBundleWriterCommitsUploadAcceptedBeforeCanceledResponse(t *testi
 	if err := writer.persist(context.Background()); err != nil {
 		t.Fatalf("commit accepted upload: %v", err)
 	}
-	// The failed call does not commit an upload it cannot vouch for; the resume commits the stored object
-	// without sending it again.
 	if storage.uploadCalls != 1 || storage.commitCalls != 1 || storage.repository.finalizeCalls != 1 {
 		t.Fatalf("upload/commit/finalize calls = %d/%d/%d, want 1/1/1", storage.uploadCalls, storage.commitCalls, storage.repository.finalizeCalls)
 	}
@@ -767,9 +732,6 @@ type captureFinalizeReplayStorage struct {
 	blockFirstUpload   bool
 	acceptFirstUpload  bool
 	cancelFirstCommit  bool
-	// answerMissingObject answers a commit without a stored object the way the API does, instead of a retryable error.
-	answerMissingObject bool
-	commitLeaseTokens   []string
 }
 
 func newCaptureFinalizeReplayStorage(t *testing.T, now time.Time) *captureFinalizeReplayStorage {
@@ -836,17 +798,13 @@ func (s *captureFinalizeReplayStorage) Upload(ctx context.Context, input Capture
 	return nil
 }
 
-func (s *captureFinalizeReplayStorage) Commit(ctx context.Context, input CaptureBundleCommit) error {
+func (s *captureFinalizeReplayStorage) Commit(ctx context.Context, _ CaptureBundleCommit) error {
 	s.commitCalls++
-	s.commitLeaseTokens = append(s.commitLeaseTokens, input.Authority.LeaseToken)
 	if s.objectCommitted {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
 		return err
-	}
-	if !s.objectPresent && s.answerMissingObject {
-		return HTTPError{Status: http.StatusNotFound, Code: "bundle.object_missing", Terminal: true}
 	}
 	if !s.objectPresent {
 		return ErrControlPlaneRetryable

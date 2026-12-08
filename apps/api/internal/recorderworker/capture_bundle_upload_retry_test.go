@@ -104,3 +104,53 @@ func TestABundleUploadRetryAnsweredWith412IsTreatedAsStored(t *testing.T) {
 		t.Fatalf("err=%v uploads=%d, want the 412 to hand over to the commit", err, objects.uploads)
 	}
 }
+
+// missingObjectCommits answers a commit without a stored object the way the API does, and records each
+// commit's lease token.
+type missingObjectCommits struct {
+	*captureFinalizeReplayStorage
+	leaseTokens []string
+}
+
+func (s *missingObjectCommits) Commit(ctx context.Context, input CaptureBundleCommit) error {
+	s.leaseTokens = append(s.leaseTokens, input.Authority.LeaseToken)
+	if !s.objectPresent {
+		s.commitCalls++
+		return HTTPError{Status: http.StatusNotFound, Code: "bundle.object_missing", Terminal: true}
+	}
+	return s.captureFinalizeReplayStorage.Commit(ctx, input)
+}
+
+func TestCaptureBundleWriterUploadsAgainWhenTheCommitFindsNoObject(t *testing.T) {
+	now := time.Unix(100, 0).UTC()
+	storage := newCaptureFinalizeReplayStorage(t, now)
+	writer := newCaptureFinalizeReplayWriter(t, now, storage)
+	commits := &missingObjectCommits{captureFinalizeReplayStorage: storage}
+	writer.attempt.bundles = commits
+
+	uploadCtx, cancelUpload := context.WithCancel(context.Background())
+	first := make(chan error, 1)
+	go func() { first <- writer.persist(uploadCtx) }()
+	select {
+	case <-storage.firstUploadStarted:
+	case <-time.After(time.Second):
+		t.Fatal("first upload did not start")
+	}
+	cancelUpload()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatalf("lost upload error = %v", err)
+	}
+	// A heartbeat renews the lease while the bundle waits; the commit must carry the renewed lease.
+	writer.attempt.mu.Lock()
+	writer.attempt.lease.Token = "renewed"
+	writer.attempt.mu.Unlock()
+	if err := writer.persist(context.Background()); err != nil {
+		t.Fatalf("resume after a missing object: %v", err)
+	}
+	if storage.uploadCalls != 2 || storage.commitCalls != 2 || !storage.objectCommitted {
+		t.Fatalf("upload/commit calls = %d/%d committed=%v, want the resume to upload again and commit", storage.uploadCalls, storage.commitCalls, storage.objectCommitted)
+	}
+	if got := commits.leaseTokens; got[len(got)-1] != "renewed" {
+		t.Fatalf("commit lease tokens = %v, want the renewed lease", got)
+	}
+}
