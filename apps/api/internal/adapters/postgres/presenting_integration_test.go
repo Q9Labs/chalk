@@ -35,6 +35,10 @@ func newPresentingFixture(t *testing.T, pool *pgxpool.Pool, capabilities string)
 		values($1,$2,$3,$4,$5,1,'client-attachment-1',repeat('a',32)::bytea,$6,$7,'deck.pdf','application/pdf',1024,repeat('b',32)::bytea,'object-version','ready',now()+interval '1 day',now())`,
 		uuid(tenant), uuid(space), uuid(episode), uuid(attachment), uuid(participant), uuid(upload), "chat-attachments-v1/tenants/"+tenant.String()+"/episodes/"+episode.String()+"/uploads/"+upload.String())
 	_ = ctx
+	// An active Episode left behind reads as a live class to every later test that checks the whole table.
+	t.Cleanup(func() {
+		mustExec(t, pool, `update episodes set status='ended',ended_at=now() where tenant_id=$1 and id=$2`, uuid(tenant), uuid(episode))
+	})
 	return presentingTestFixture{tenant: tenant, space: space, episode: episode, participant: participant, attachment: attachment, subject: presenting.Subject{TenantID: tenant, SpaceID: space, EpisodeID: episode, ParticipantID: participant, ParticipantGeneration: 1}}
 }
 

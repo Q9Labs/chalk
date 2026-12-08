@@ -42,6 +42,11 @@ func cutoverTx(t *testing.T) *sql.Tx {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { tx.Rollback() })
+	// The check counts live Episodes and unfinished captures across the whole database, which other packages' tests
+	// share, so each case gets its own empty tables for them.
+	for _, table := range []string{"episodes", "recordings", "recording_jobs"} {
+		execute(t, tx, `create temp table `+table+` (like public.`+table+` including all) on commit drop`)
+	}
 	return tx
 }
 
