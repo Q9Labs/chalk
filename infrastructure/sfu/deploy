@@ -179,6 +179,15 @@ image_id="$(as_sfu podman image inspect --format '{{.Id}}' "chalk-sfu:${revision
 loaded="$(as_sfu podman image inspect --format "'{{index .Labels \"org.opencontainers.image.revision\"}}'" "$image_id")"
 [[ "$loaded" == "$revision" ]] || { echo "node image ${image_id} is revision ${loaded}, want ${revision}" >&2; exit 1; }
 
+# A release reads the live calls once more after the slow build and load and before it changes anything the running node
+# uses (SFU_BEFORE_DRAIN). Its secrets, settings and unit are still the old ones, so a restart after a refusal still runs
+# the old image. A refusal exits 75, so the release can tell it from a failed deploy and roll nothing back.
+if [[ "$mode" != --force && -n "${SFU_BEFORE_DRAIN:-}" ]] && remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-sfu &&
+  ! bash -c "$SFU_BEFORE_DRAIN"; then
+  echo "==> refused before changing the node: classes are live" >&2
+  exit 75
+fi
+
 echo "==> installing certificates, settings and unit"
 # put_secret <name> <file> creates the node's Podman secret, or replaces it. Podman 4.9 refuses
 # --replace for a secret that does not exist yet.
@@ -322,12 +331,6 @@ if remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-sfu; then
   if [[ "$mode" == --force ]]; then
     echo "==> restarting without waiting for live calls"
   else
-    # A release reads the live calls once more right before this drain (SFU_BEFORE_DRAIN, after the build and load above). A
-    # refusal exits 75 before anything drains, so the release can tell it from a failed deploy and roll nothing back.
-    if [[ -n "${SFU_BEFORE_DRAIN:-}" ]] && ! bash -c "$SFU_BEFORE_DRAIN"; then
-      echo "==> refused before draining: classes are live" >&2
-      exit 75
-    fi
     echo "==> draining: no new Episodes; waiting up to ${drain_timeout}s for zero allocations and cleanup debt"
     open_tunnel
     deadline=$((SECONDS + drain_timeout))

@@ -160,7 +160,7 @@ test("a Promote reads the live calls again right before each drain, and a refusa
   // Each node reads the calls again after its image is built and loaded, right before its own drain, and reports a refusal apart from a failure.
   assert.equal(steps[nodes].env.SFU_BEFORE_DRAIN, "${{ inputs.live_calls_recheck && format('python3 {0}/scripts/releases/live_calls.py', github.workspace) || '' }}");
   assert.match(steps[nodes].run, /"\$status" == 75 \]\]; then echo "refused=true"/);
-  assert.match(readFileSync(resolve(root, "infrastructure/sfu/deploy"), "utf8"), /SFU_BEFORE_DRAIN[\s\S]*exit 75[\s\S]*==> draining/);
+  assert.match(readFileSync(resolve(root, "infrastructure/sfu/deploy"), "utf8"), /SFU_BEFORE_DRAIN[\s\S]*exit 75[\s\S]*==> installing certificates[\s\S]*==> draining/);
   assert.equal(steps[recheck].env.NODES_REFUSED, "${{ steps.sfu-nodes.outputs.refused }}");
   assert.match(steps[recheck].if, /inputs\.live_calls_recheck/);
   assert.match(steps[recheck].run, /live_calls\.py/);
