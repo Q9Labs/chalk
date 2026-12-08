@@ -29,7 +29,7 @@ function ghostSeats(call) {
         seat.participant,
         seat.time,
         leftAt(seat) || seat.time,
-        `a seat opened ${seconds(seat.time - leftAt(leave))} s after ${short(leave.participant)} left and never joined`,
+        `a seat opened ${seconds(seat.time - leftAt(leave))} s after a Leave in this Episode (the latest was ${short(leave.participant)}'s) and never joined`,
         cause("the leaving client asked its app for access after Leave and the app seated the person again (Chalk SDKs before access stayed closed after Leave did this on every final Leave)", "leaving", "client"),
         [leave, seat],
       ),

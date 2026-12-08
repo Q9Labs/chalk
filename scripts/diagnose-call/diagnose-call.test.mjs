@@ -57,7 +57,7 @@ test("a seat that opened right after a Leave and never joined is a ghost seat, n
     found.map((candidate) => candidate.kind),
     ["ghost_seat"],
   );
-  assert.match(found[0].experience, /opened 2 s after .* left and never joined/u);
+  assert.match(found[0].experience, /opened 2 s after a Leave in this Episode .* and never joined/u);
   assert.equal(found[0].side, "client");
   assert.equal(found[0].proof.ids.length, 2);
 });
