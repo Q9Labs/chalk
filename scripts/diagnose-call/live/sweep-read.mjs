@@ -6,9 +6,9 @@
  * the alert classify the same rows the same way. The second query sums each seat's telemetry: client OS, browser, country, round
  * trip from call_stats, TCP samples and reconnect attempts. sweep.mjs turns the three answers into findings.
  *
- * A reconnect attempt is counted once. The SDK reports an ICE restart or a Sync digest recovery when it starts, and the same attempt
- * again with outcome=failed when it fails. Each mechanism runs one attempt at a time, so a failure pairs with the start before it, and
- * the only failure whose start can be missing from the window is one that comes before every start of its mechanism there: that one
+ * A reconnect attempt is counted once. The SDK reports an ICE restart when it starts, and the same attempt
+ * again with outcome=failed when it fails. It runs one attempt at a time, so a failure pairs with the start before it, and
+ * the only failure whose start can be missing from the window is one that comes before every ICE restart start there: that one
  * still counts, so a window that holds only the failure still shows the attempt.
  */
 import { readFileSync } from "node:fs";
@@ -57,8 +57,11 @@ export function reportsApl(tenant) {
 | project _time, tenant, episode_id, participant, failure, source, receive_state, play_result, media_error_kind, media_error_step, duration_ms`;
 }
 
-/** The mechanisms that report a failed attempt a second time (sdks/typescript/client/src/media/ice-restart.ts, sync/v1-client.ts). */
-const REPORTS_FAILURE = ["ice_restart", "sync_digest"];
+/**
+ * The mechanisms whose failed report always ends an attempt they started (sdks/typescript/client/src/media/ice-restart.ts). A Sync digest
+ * failure is not one: the client also sends it when it refuses to recover during the cooldown, without starting anything.
+ */
+const REPORTS_FAILURE = ["ice_restart"];
 
 /** @param {string | null} tenant */
 export function telemetryApl(tenant) {

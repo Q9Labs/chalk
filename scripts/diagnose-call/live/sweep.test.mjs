@@ -180,7 +180,8 @@ test("two public-link guests who share a name stay two people; a guest the Tenan
 test("a failed reconnect is one attempt, and a failure whose start is before the window still counts", () => {
   const apl = telemetryApl(null);
   assert.match(apl, /starts=countif\(attempt\)/u, "every start is one attempt");
-  for (const mechanism of ["ice_restart", "sync_digest"]) {
+  assert.doesNotMatch(apl, /sync_digest_fail/u, "a Sync digest refusal during the cooldown starts no attempt, so it never adds one");
+  for (const mechanism of ["ice_restart"]) {
     assert.ok(apl.includes(`iff(isnotnull(${mechanism}_fail) and (isnull(${mechanism}_start) or ${mechanism}_fail < ${mechanism}_start), 1, 0)`), `${mechanism}: only a failure before every start adds an attempt`);
   }
   assert.match(apl, /by tenant=tostring\(\['attributes\.tenant_id'\]\), episode_id, participant/u);
