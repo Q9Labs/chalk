@@ -3,9 +3,12 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/presenting"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
@@ -124,5 +127,89 @@ func TestPresentingSweepSkipsRowsHeldByAnotherTransactionIntegration(t *testing.
 				t.Fatalf("held job after release status=%q code=%q; want %s %s", status, code, wantStatus, wantCode)
 			}
 		})
+	}
+}
+
+// An attachment the chat send attaches after the sweep's statement took its snapshot is locked in its new, attached
+// version. The sweep must judge the row it locked, not the snapshot, or it fails a job whose PDF is attached.
+func TestPresentingSweepRechecksAnAttachmentAttachedAfterItsSnapshotIntegration(t *testing.T) {
+	pool := accountTenantIntegrationPool(t)
+	fixture := newPresentingFixture(t, pool, "{publishScreen}")
+	ctx := context.Background()
+	cleanupPresentingRenderJobsForFixture(t, pool, fixture)
+	attachmentID := insertAdditionalPresentingAttachment(t, pool, fixture)
+	mustExec(t, pool, `update sync_chat_attachments set expires_at=now()-interval '1 minute' where tenant_id=$1 and space_id=$2 and attachment_id=$3`,
+		uuid(fixture.tenant), uuid(fixture.space), uuid(attachmentID))
+	documentID, jobID := newTestID(t), newTestID(t)
+	mustExec(t, pool, `insert into presenting_documents(tenant_id,space_id,episode_id,document_id,attachment_id,created_by_participant_id,created_by_participant_generation,file_name,mime_type,byte_length,source_object_key,source_sha256,status,page_count)
+		values($1,$2,$3,$4,$5,$6,1,'deck.pdf','application/pdf',1024,'race-attachment-source',repeat('e',32)::bytea,'preparing',10)`,
+		uuid(fixture.tenant), uuid(fixture.space), uuid(fixture.episode), uuid(documentID), uuid(attachmentID), uuid(fixture.participant))
+	mustExec(t, pool, `insert into presenting_render_jobs(tenant_id,space_id,document_id,job_id,kind,page_start,page_end,status,available_at)
+		values($1,$2,$3,$4,'pages',1,1,'queued',now()-interval '1 minute')`, uuid(fixture.tenant), uuid(fixture.space), uuid(documentID), uuid(jobID))
+
+	// The sweep's connection resolves now() to a function that first waits on an advisory lock the attaching
+	// transaction holds, so the sweep takes its snapshot, then stops before it locks the attachment until the
+	// attach has committed.
+	schema := pgx.Identifier{"sweep_race_" + strings.ReplaceAll(newTestID(t).String(), "-", "")}.Sanitize()
+	mustExec(t, pool, `create schema `+schema)
+	t.Cleanup(func() { mustExec(t, pool, `drop schema `+schema+` cascade`) })
+	mustExec(t, pool, `create function `+schema+`.now() returns timestamptz language plpgsql volatile cost 1 as
+		$$ begin perform pg_advisory_xact_lock_shared(7318); return pg_catalog.now(); end $$`)
+	pooled, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("acquire sweeper: %v", err)
+	}
+	// The shadowing search path must not outlive this test on a pooled connection.
+	sweeper := pooled.Hijack()
+	defer sweeper.Close(ctx)
+	if _, err := sweeper.Exec(ctx, `select set_config('search_path', $1 || ', pg_catalog, ' || current_setting('search_path'), false)`, schema); err != nil {
+		t.Fatalf("shadow now(): %v", err)
+	}
+
+	attach, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin attach: %v", err)
+	}
+	defer attach.Rollback(ctx)
+	if _, err := attach.Exec(ctx, `select pg_advisory_xact_lock(7318)`); err != nil {
+		t.Fatalf("hold advisory lock: %v", err)
+	}
+	if _, err := attach.Exec(ctx, `insert into sync_chat_messages(tenant_id,space_id,episode_id,sequence,message_id,participant_id,participant_generation,client_message_id,request_fingerprint,display_name,message_text,encoded_bytes,created_at)
+		values($1,$2,$3,999999,gen_random_uuid(),$4,1,'snapshot-race-message',repeat('c',32)::bytea,'Presenter','',1,now())`, uuid(fixture.tenant), uuid(fixture.space), uuid(fixture.episode), uuid(fixture.participant)); err != nil {
+		t.Fatalf("send chat message: %v", err)
+	}
+	if _, err := attach.Exec(ctx, `update sync_chat_attachments set status='attached',message_sequence=999999,message_ordinal=4,attached_at=now() where tenant_id=$1 and space_id=$2 and attachment_id=$3`,
+		uuid(fixture.tenant), uuid(fixture.space), uuid(attachmentID)); err != nil {
+		t.Fatalf("attach: %v", err)
+	}
+
+	var sweeperPID uint32
+	if err := sweeper.QueryRow(ctx, `select pg_backend_pid()`).Scan(&sweeperPID); err != nil {
+		t.Fatalf("read sweeper pid: %v", err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	swept := make(chan error, 1)
+	go func() { swept <- sqlc.New(sweeper).TerminalizePresentingRenderJobs(bounded) }()
+	for waiting := false; !waiting; {
+		if err := pool.QueryRow(bounded, `select exists(select 1 from pg_locks where locktype='advisory' and not granted and pid=$1)`, sweeperPID).Scan(&waiting); err != nil {
+			t.Fatalf("watch the sweep: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := attach.Commit(ctx); err != nil {
+		t.Fatalf("commit attach: %v", err)
+	}
+	if err := <-swept; err != nil {
+		t.Fatalf("sweep: %v", err)
+	}
+
+	var status, code string
+	if err := pool.QueryRow(ctx, `select status,coalesce(error_code,'') from presenting_render_jobs where tenant_id=$1 and space_id=$2 and document_id=$3 and job_id=$4`,
+		uuid(fixture.tenant), uuid(fixture.space), uuid(documentID), uuid(jobID)).Scan(&status, &code); err != nil {
+		t.Fatalf("read render job: %v", err)
+	}
+	if status != "queued" {
+		t.Fatalf("job status=%q code=%q after its attachment was attached mid-sweep; want queued", status, code)
 	}
 }
