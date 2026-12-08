@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,8 @@ try {
   // Sequential even if two entries share a state store; never use drift repair.
   for (const { stack, stage } of cutoverStages()) {
     const { env, missing } = driftChildEnv(stack, stage, process.env, directory);
+    const summary = join(directory, `${stack}-${stage}.summary`);
+    env.CHALK_DRIFT_SUMMARY = summary;
     const log = openSync(join(directory, `${stack}-${stage}.log`), "wx", 0o600);
     let result;
     try {
@@ -24,6 +26,8 @@ try {
     if (missing) console.log(`${stack}/${stage}: missing the ${missing} secret`);
     const status = result.status === 0 ? "clean" : result.status === 2 ? "drift" : "check-failed";
     console.log(`${stack}/${stage}: ${status}`);
+    // The child's summary holds only statuses, resource types, logical ids and failure class names (drift.ts).
+    if (status !== "clean" && existsSync(summary)) for (const line of readFileSync(summary, "utf8").split("\n").filter(Boolean)) console.log(`  ${line}`);
     if (status !== "clean") incidents.push({ id: `infra-drift-${stack}-${stage}`, title: `Infrastructure ${status}: ${stack}/${stage}`, severity: "high", url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` });
   }
   if (incidents.length) {
