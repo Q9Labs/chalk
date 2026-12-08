@@ -299,6 +299,7 @@ type Querier interface {
 	GetTenantTranscriptionForReplay(ctx context.Context, arg GetTenantTranscriptionForReplayParams) (Transcription, error)
 	GetTranscriptChunk(ctx context.Context, id pgtype.UUID) (TranscriptChunk, error)
 	GetTranscriptChunkResult(ctx context.Context, arg GetTranscriptChunkResultParams) (TranscriptionChunkResult, error)
+	GetTranscriptForRedrive(ctx context.Context, transcriptID pgtype.UUID) (GetTranscriptForRedriveRow, error)
 	GetTranscriptTextMetadata(ctx context.Context, arg GetTranscriptTextMetadataParams) (GetTranscriptTextMetadataRow, error)
 	GetTranscriptionChunkJob(ctx context.Context, transcriptID pgtype.UUID) (ArtifactJob, error)
 	GetTranscriptionCleanupJob(ctx context.Context, id pgtype.UUID) (TranscriptionCleanupJob, error)
@@ -400,6 +401,8 @@ type Querier interface {
 	ListTenantTranscriptions(ctx context.Context, arg ListTenantTranscriptionsParams) ([]Transcription, error)
 	ListTenants(ctx context.Context, arg ListTenantsParams) ([]ListTenantsRow, error)
 	ListTranscriptChunks(ctx context.Context, arg ListTranscriptChunksParams) ([]TranscriptChunk, error)
+	// The chunk jobs a redrive revives: everything that neither completed nor is still running.
+	ListTranscriptRedriveChunks(ctx context.Context, transcriptID pgtype.UUID) ([]ListTranscriptRedriveChunksRow, error)
 	ListTranscriptionChunkJobs(ctx context.Context, transcriptID pgtype.UUID) ([]ArtifactJob, error)
 	ListTranscriptionCleanupAttempts(ctx context.Context, arg ListTranscriptionCleanupAttemptsParams) ([]ListTranscriptionCleanupAttemptsRow, error)
 	ListUpcomingScheduledEpisodes(ctx context.Context, arg ListUpcomingScheduledEpisodesParams) ([]ListUpcomingScheduledEpisodesRow, error)
@@ -525,6 +528,10 @@ type Querier interface {
 	RecoverExpiredArtifactJobs(ctx context.Context, arg RecoverExpiredArtifactJobsParams) ([]ArtifactJob, error)
 	RecoverExpiredRecordingJobs(ctx context.Context, maximumRenderSeconds int32) ([]RecoverExpiredRecordingJobsRow, error)
 	RecoverExpiredTranscriptionCleanupJobs(ctx context.Context, arg RecoverExpiredTranscriptionCleanupJobsParams) ([]TranscriptionCleanupJob, error)
+	// Reopens a terminal_failure Transcript whose source audio is still retained: the source is leased back to it
+	// until two hours past its expiry (as a first lease would be), and its dead-lettered and cancelled chunk jobs get
+	// fresh attempts. Completed chunks are kept, and the finalizer runs as usual once the last chunk completes.
+	RedriveTranscript(ctx context.Context, transcriptID pgtype.UUID) (RedriveTranscriptRow, error)
 	RegisterHelperDevice(ctx context.Context, arg RegisterHelperDeviceParams) error
 	// Hands back a lease the worker never used. The claim's attempt is refunded
 	// because no work ran. The job waits 30 seconds so a chunk the API can never
