@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { classifyDrift, driftChildEnv } from "./drift.ts";
+import { classifyDrift, driftChildEnv, driftSummary } from "./drift.ts";
 
 const withDirectory = (run: (directory: string) => void) => {
   const directory = mkdtempSync(join(tmpdir(), "drift-env-"));
@@ -28,6 +28,12 @@ test("only records that were all compared and matched are clean", () => {
 test("a changed or missing resource is drift even when another record was skipped", () => {
   assert.equal(classifyDrift([record("drifted")]), "drift");
   assert.equal(classifyDrift([record("skipped"), record("missing")]), "drift");
+});
+
+test("the summary names each resource out of sync by type and logical id, never the provider's view", () => {
+  const drifted = { ...record("drifted"), actual: { secret: "s" }, reason: "private" };
+  const odd = { ...record("skipped"), logicalId: "has spaces; and more" };
+  assert.deepEqual(driftSummary([record("in-sync"), drifted, odd]), ["drifted AWS.SQS.Queue Queue", "skipped AWS.SQS.Queue unnamed"]);
 });
 
 test("each private-input stack gets only its own inputs file, readable by the owner alone", () => {

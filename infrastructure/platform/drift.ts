@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as Alchemist from "alchemy/Alchemist";
 import * as Effect from "effect/Effect";
-import { reportFailure } from "../releases/failure.ts";
+import { failureReasons, reportFailure } from "../releases/failure.ts";
 
 export type DriftOutcome = "clean" | "drift" | "check-failed";
 const driftExitCode = { clean: 0, drift: 2, "check-failed": 1 } as const satisfies Record<DriftOutcome, number>;
@@ -13,6 +13,12 @@ export const classifyDrift = (resources: readonly Alchemist.Drift.DriftedResourc
   if (resources.some(({ status }) => status === "drifted" || status === "missing")) return "drift";
   return resources.some(({ status }) => status === "skipped") ? "check-failed" : "clean";
 };
+
+// The resources that were not in sync, named by the type and logical id our stack code gives them, so the public CI log can say
+// what drifted. The provider's view of a resource (`actual`, `reason`) can carry private state, so it never appears here.
+const plain = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/;
+const named = (value: string) => (plain.test(value) ? value : "unnamed");
+export const driftSummary = (resources: readonly Alchemist.Drift.DriftedResource[]): string[] => resources.filter(({ status }) => status !== "in-sync").map(({ status, resourceType, logicalId }) => `${status} ${named(resourceType)} ${named(logicalId)}`);
 
 // These stacks evaluate their program from a private inputs JSON (no credentials), which the workflow passes as a secret.
 const inputSecrets = { sfu: "CHALK_SFU_INPUTS", "sfu-standby": "CHALK_SFU_STANDBY_INPUTS", recorder: "CHALK_RECORDER_INPUTS" } as const;
@@ -37,6 +43,8 @@ if (import.meta.main) {
   const program = Alchemist.importStack(main).pipe(Effect.flatMap((stack) => Alchemist.Drift.scan({ stack, stage })));
   const result = await Effect.runPromiseExit(program.pipe(Effect.provide(Alchemist.layer()), Effect.scoped));
   reportFailure(result, "drift check");
+  const summary = process.env.CHALK_DRIFT_SUMMARY;
+  if (summary) writeFileSync(summary, `${(result._tag === "Success" ? driftSummary(result.value.resources) : [`failed: ${failureReasons(result.cause).join("; ")}`]).join("\n")}\n`, { mode: 0o600 });
   if (result._tag === "Success") {
     const outcome = classifyDrift(result.value.resources);
     process.stderr.write(`Drift check ${outcome}\n`);
