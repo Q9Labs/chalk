@@ -421,12 +421,26 @@ func (q *Queries) DeletePresentingDocument(ctx context.Context, arg DeletePresen
 }
 
 const expirePresentingRenderJobs = `-- name: ExpirePresentingRenderJobs :exec
-with expired as (
-    update presenting_render_jobs job
-    set status = 'failed', error_code = 'timeout', error_message = 'Render worker lease expired at the attempt limit', completed_at = now(), updated_at = now()
+
+with candidates as (
+    select job.tenant_id, job.space_id, job.document_id, job.job_id
+    from presenting_render_jobs job
+    join presenting_documents document
+        on document.tenant_id = job.tenant_id
+        and document.space_id = job.space_id
+        and document.document_id = job.document_id
     where job.status = 'leased'
         and job.lease_expires_at <= now()
         and job.attempt_count >= job.attempt_limit
+    for update of job, document skip locked
+), expired as (
+    update presenting_render_jobs job
+    set status = 'failed', error_code = 'timeout', error_message = 'Render worker lease expired at the attempt limit', completed_at = now(), updated_at = now()
+    from candidates
+    where job.tenant_id = candidates.tenant_id
+        and job.space_id = candidates.space_id
+        and job.document_id = candidates.document_id
+        and job.job_id = candidates.job_id
     returning job.tenant_id, job.space_id, job.document_id, job.kind
 )
 update presenting_documents document
@@ -439,6 +453,8 @@ where document.tenant_id = expired.tenant_id
     and document.status = 'preparing'
 `
 
+// The sweep runs inside every render claim and reconcile, so none of its statements waits on a row another
+// transaction holds: a held job, document or source attachment is skipped and swept on a later pass.
 func (q *Queries) ExpirePresentingRenderJobs(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, expirePresentingRenderJobs)
 	return err
@@ -1298,7 +1314,7 @@ join attachment_keys keys
     and keys.space_id = attachment.space_id
     and keys.attachment_id = attachment.attachment_id
 order by attachment.tenant_id, attachment.space_id, attachment.attachment_id
-for update of attachment
+for update of attachment skip locked
 `
 
 type LockPresentingRenderSweepAttachmentsRow struct {
@@ -1361,7 +1377,7 @@ join document_keys keys
     and keys.space_id = document.space_id
     and keys.document_id = document.document_id
 order by document.tenant_id, document.space_id, document.document_id
-for update of document
+for update of document skip locked
 `
 
 type LockPresentingRenderSweepDocumentsRow struct {
@@ -1620,9 +1636,26 @@ with candidates as (
         and (
             document.status = 'failed'
             or (document.status = 'ready' and job.kind = 'pages')
-            or (attachment.status <> 'attached' and attachment.expires_at <= now())
+            or (
+                attachment.status <> 'attached'
+                and attachment.expires_at <= now()
+                -- The sweep locked the expired attachment above unless another transaction holds it, and a held
+                -- attachment may be changing, so its jobs wait for a later pass. A chat send that attached it after
+                -- this statement's snapshot is locked in its newest version, and Postgres rechecks only this
+                -- sub-select's conditions on that version, so the expiry is judged here again.
+                and exists (
+                    select 1
+                    from sync_chat_attachments held
+                    where held.tenant_id = attachment.tenant_id
+                        and held.space_id = attachment.space_id
+                        and held.attachment_id = attachment.attachment_id
+                        and held.status <> 'attached'
+                        and held.expires_at <= now()
+                    for update skip locked
+                )
+            )
         )
-    for update of job skip locked
+    for update of job, document skip locked
 )
 update presenting_render_jobs job
 set status = 'failed', error_code = candidates.failure_code, error_message = candidates.failure_message, completed_at = now(), updated_at = now()

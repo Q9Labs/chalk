@@ -171,6 +171,8 @@ type Querier interface {
 	EpisodeLingerStillDue(ctx context.Context, arg EpisodeLingerStillDueParams) (EpisodeLingerStillDueRow, error)
 	EraseWebhookEventsForUser(ctx context.Context, userID pgtype.UUID) (int64, error)
 	ExpireHelperDeviceRequests(ctx context.Context) error
+	// The sweep runs inside every render claim and reconcile, so none of its statements waits on a row another
+	// transaction holds: a held job, document or source attachment is skipped and swept on a later pass.
 	ExpirePresentingRenderJobs(ctx context.Context) error
 	ExpireRecordingReservations(ctx context.Context, now pgtype.Timestamptz) ([]ExpireRecordingReservationsRow, error)
 	ExpireUncollectedPublicArrival(ctx context.Context, arg ExpireUncollectedPublicArrivalParams) error
