@@ -114,11 +114,37 @@ Intent survives drops too. A mute is an "owed off" that is retried (1 s to 30 s 
 
 The SFU's [constrained_link_test.go](../features/media/sfu/tests/constrained_link_test.go) runs real Pion peers through a user-space netem link and asserts: bandwidth cut to 700 kbps moves the camera to `l` within 2.5 s with no audio gap over 250 ms; 2% loss changes nothing; 10% loss keeps media flowing; a 2 s blackout costs no more than the blackout itself; and the best layer comes back within 12 s. [no_twcc_test.go](../features/media/sfu/tests/no_twcc_test.go) covers clients that only send REMB, and [icetcp_test.go](../features/media/sfu/tests/icetcp_test.go) covers UDP-blocked networks. Live soaks on staging run classes on a real node.
 
-Above the SFU, the evidence is thinner: there is no browser-level end-to-end test under packet loss or throttled bandwidth, only an online/offline toggle in [board.e2e.ts](../tests/board.e2e.ts).
+Above the SFU, the [bad-network harness](../scripts/prod-proof/bad-network.mjs) measures the whole stack from real browsers. Two SDK clients in Chromium join a call through the real API, Sync and Chalk SFU (the throwaway Nightly stack, built from the checkout). The second browser runs in its own network namespace behind [netlab.py](../scripts/prod-proof/netlab.py), a user-space netem: its two uplinks ("wifi" and "cell") are TUN pairs that the script shapes with seeded loss, Gilbert-Elliott bursts, a rate cap with a drop-tail queue, delay and jitter, a blackout, blocked UDP, or a switch to the other uplink with a new address. User space, because the Linux hosts we run on (Instabox) have no `sch_netem`, and seeded, so two builds measured at the same `--repeat` see the same loss pattern. Both pages sample `getStats` every 100 ms, and each scenario writes a JSON scorecard per direction: audio concealment, longest audio gap, video freezes, time on and back to the top layer, ICE restarts, new peer connections, join to first audio, the join's stage split, and the packets the link really dropped.
+
+```sh
+box run --size 4x8 -- 'scripts/prod-proof/bad-network-host --scenarios all --repeat 3'
+```
+
+`bad-network-host` builds and boots the stack on a fresh Linux machine with sudo (Instabox or a CI runner) and reuses it while the API, Sync and SFU sources are unchanged; the SDK is bundled from source on every run. `--scenarios` takes any of `clean`, `loss-2`, `loss-10`, `burst`, `cap-700`, `cap-300`, `rtt-300`, `far-sfu`, `udp-blocked`, `blackout-2s` and `switch` ([bad-network-scenarios.mjs](../scripts/prod-proof/bad-network-scenarios.mjs) says what each does). A steady scenario holds its shape from before the join for 30 s, then clears it; an event hits a call that settled for 10 s on a clean link, and is scored over at least 10 s.
+
+Master at b2ead77, three repetitions each on an Instabox 4x8, "down" being what the shaped browser receives (medians, worst of three in brackets):
+
+| Scenario                  | Join to first audio | Audio concealed          | Longest audio gap | Video on top layer | Top layer back after |
+| ------------------------- | ------------------- | ------------------------ | ----------------- | ------------------ | -------------------- |
+| clean                     | 253 ms              | 0%                       | 103 ms            | 94%                | 0 s                  |
+| loss-2                    | 455 ms              | 1.8% (2.9)               | 104 ms            | 83%                | 0.1 s                |
+| loss-10                   | 465 ms (659)        | 9.3% (10.0)              | 103 ms            | 3%                 | 5.3 s (12)           |
+| burst (5% in bursts of 4) | 755 ms (1273)       | 5.2% (5.5)               | 201 ms            | 43%                | 0 s (12.2)           |
+| cap-700                   | 556 ms              | 8.7% (10.2)              | 201 ms            | 0%, paused         | 5.5 s                |
+| cap-300                   | 1854 ms             | 20.9% (24.9)             | 204 ms (302)      | 0%, paused         | 4.4 s (6.4)          |
+| rtt-300                   | 5344 ms (5411)      | 0%                       | 201 ms            | 97%                | 0 s                  |
+| udp-blocked (ICE-TCP)     | 448 ms              | 0%                       | 109 ms            | 90%                | 0.1 s                |
+| blackout-2s               | 251 ms              | 20% of the 10 s window   | 2012 ms           | 63%                | 0.2 s                |
+| switch                    | 169 ms              | 72.6% of the 10 s window | 7252 ms           | 26%                | 7.5 s                |
+
+Run to run, the audio numbers repeat within about a point of concealment and one 100 ms sample of gap; freezes and top-layer share vary more. A scenario takes 1 to 3 minutes and the stack about 2 minutes to build and boot, so the harness runs on demand and is not a PR check.
 
 ## Known gaps
 
-- **No mobile network-change handling.** Wi-Fi to cellular is caught only indirectly, by ICE going `disconnected` and a restart 2 s later. No `NWPathMonitor` or `ConnectivityManager` hook.
+- **No mobile network-change handling.** Wi-Fi to cellular is caught only indirectly, by ICE going `disconnected` and a restart 2 s later. No `NWPathMonitor` or `ConnectivityManager` hook. The harness's `switch` scenario loses audio for 7.3 s in a web browser, with one ICE restart and no new peer connection.
+- **A capped downlink still hurts audio.** At 700 kbps the SFU pauses the camera for the whole cap, yet the link drops about 38% of the packets sent toward the browser and 8.7% of the audio is concealed; at 300 kbps it is 67% and 21%. Something offers far more than the link carries while video is paused; which traffic it is (probes, repairs) is not yet measured.
+- **Join cost grows with round trips.** At 300 ms round trip a join takes 5.3 s to first audio. With only the SFU far away (`far-sfu`, 200 ms round trip to the media port, like the Nightly latency host in sgp1) it takes 2.1 s, and 1.7 s of that is DTLS waiting: the SFU is ICE-lite and lets DTLS start only once Chrome nominates the pair, which Chrome does about a second after the first check succeeds.
+- **ICE-TCP answers only on the first interface's address.** Pion's TCP mux files each connection under the local address it arrived on, but registers the agent under the first interface address it gathered, so a node that announces any other address silently never answers ICE-TCP. Production announces the Droplet's primary public address, which is the first; the harness announces the machine's primary address for the same reason.
 - **Opus runs FEC only.** No DTX (silence suppression) and no RED (redundant audio), both of which help most on lossy mobile links.
 - **The 60 s / 120 s gap.** A user whose client gave up at 60 s still holds a seat for another minute but needs to press Rejoin.
 - **The direct Sync path** (skipping the Cloudflare Tunnel, roughly 800 ms to 90 ms in one trial) is off by default and nightly-only ([direct-sync-path.md](operators/direct-sync-path.md)).

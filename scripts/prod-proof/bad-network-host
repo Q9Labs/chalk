@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Runs the bad-network harness (bad-network.mjs) on a fresh Linux machine where the user can sudo: an Instabox machine or a CI
+# runner. It installs what the proof kit needs, builds the API, Sync and Chalk SFU images from this checkout, boots the throwaway
+# stack (scripts/nightly-stack/boot) with the SFU announcing a host address the shaped browser can reach, and runs the scenarios.
+#
+#   scripts/prod-proof/bad-network-host [bad-network.mjs flags]        # e.g. --scenarios loss-10,burst --repeat 3
+#   box run --size 4x8 -- 'scripts/prod-proof/bad-network-host --scenarios all'
+#
+# A stack that is already up from an earlier call on the same machine and the same sources is reused, so a second call only runs the
+# scenarios; change the API, Sync or SFU sources and the next call rebuilds it.
+# Scorecards land in .private/prod-proof/<run>/ and the summary is printed; CHALK_BAD_NETWORK_OUT copies them to that directory.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$root"
+stack=/tmp/chalk-bad-network-stack
+# The SFU announces the machine's primary address, as a production node announces its public one: the shaped namespace reaches it
+# over either uplink. It must be the first interface's address: the SFU's ICE-TCP answers only on the address it gathered first.
+host_ip=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+test -n "$host_ip" || { echo "bad-network-host: no primary IPv4 address" >&2; exit 1; }
+
+# The stack is reused only while its address and the sources of its images are unchanged; the SDK is bundled from source every run.
+stamp="$host_ip $(find apps/api apps/sync features/media/sfu infrastructure/managed-episode infrastructure/sfu -type f -not -path '*/node_modules/*' -not -path '*/_build/*' -not -path '*/deps/*' -print0 | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-12)"
+if [ "$(cat "$stack/stamp" 2> /dev/null)" != "$stamp" ] || ! curl -fsS -o /dev/null http://127.0.0.1:8080/readyz; then
+  start=$(date +%s)
+  docker build -q -f infrastructure/sfu/Dockerfile -t stack-sfu features/media/sfu > /dev/null &
+  docker build -q --build-context api_source=apps/api --build-context protocol_source=features/media/sfu/protocol \
+    -f infrastructure/managed-episode/images/api.Dockerfile -t stack-api infrastructure/managed-episode > /dev/null &
+  docker build -q --build-context sync_source=apps/sync -f infrastructure/managed-episode/images/sync.Dockerfile \
+    -t stack-sync infrastructure/managed-episode > /dev/null &
+  pnpm install --frozen-lockfile --filter @q9labsai/chalk-client... > /dev/null
+  pnpm --filter @q9labsai/chalk-client exec playwright install --with-deps chromium > /dev/null
+  for job in $(jobs -p); do wait "$job"; done
+  # A stack of other sources, or one that stopped answering, is replaced: boot expects an empty state directory.
+  scripts/nightly-stack/boot down
+  sudo rm -rf "$stack"
+  scripts/nightly-stack/boot --api-image stack-api --sync-image stack-sync --sfu-image stack-sfu --announce-ip "$host_ip" \
+    --migration-target "$(grep -o '[0-9]\{14\}' apps/api/db/migrations/embed.go | head -1)" --dir "$stack"
+  echo "$stamp" > "$stack/stamp"
+  echo "bad-network-host: stack ready after $(($(date +%s) - start)) s"
+fi
+
+set -a
+# shellcheck disable=SC1091
+. "$stack/proof.env"
+set +a
+export CHALK_PROOF_RUN_ID="${CHALK_PROOF_RUN_ID:-bad-network-$(date +%s)}"
+status=0
+node scripts/prod-proof/bad-network.mjs --host-ip "$host_ip" "$@" || status=$?
+if [ -n "${CHALK_BAD_NETWORK_OUT:-}" ]; then
+  mkdir -p "$CHALK_BAD_NETWORK_OUT"
+  find .private/prod-proof -name 'bad-network-*.json' -newer "$stack/proof.env" -exec cp {} "$CHALK_BAD_NETWORK_OUT/" \;
+fi
+exit "$status"
