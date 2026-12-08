@@ -1,7 +1,8 @@
 [Unit]
 Description=Chalk render fleet controller
 After=network-online.target chalk-api.service chalk-recorder-issuer.service
-Requires=chalk-api.service chalk-recorder-issuer.service
+Wants=chalk-api.service
+Requires=chalk-recorder-issuer.service
 
 [Container]
 Image=__RECORDER_CONTROL_IMAGE_REFERENCE__
