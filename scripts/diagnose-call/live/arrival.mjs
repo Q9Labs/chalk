@@ -33,13 +33,23 @@ const LOOP_SEAT_MS = 300_000;
 export function arrivalFindings(seats, telemetry, finding, covers) {
   const who = `"${seats[0].name ?? "unnamed"}"`;
   const rows = seats.flatMap((seat) => telemetry.filter((row) => row.participant === participantHash(seat.participant)));
+  const arrival = arrivalFinding(seats, rows, finding, who, covers);
+  return arrival.length > 0 ? arrival : loopFinding(seats, rows, finding, who);
+}
+
+/** @param {readonly SweepSeat[]} seats @param {readonly SweepSeatTelemetry[]} rows @param {MakeFinding} finding @param {string} who @param {(made: number) => boolean} covers */
+function arrivalFinding(seats, rows, finding, who, covers) {
   const made = Date.parse(seats[0].created_at);
-  if (neverArrived(seats, rows) && covers(made)) return [finding("degraded", "never_arrived", who, made, `the Tenant's server made ${count(seats.length)}, and no browser ever sent telemetry for any: the link was never opened, or the page failed before the SDK loaded`)];
-  const denied = new Set(rows.filter((row) => (row.mic_denied ?? 0) > 0).map((row) => row.participant));
+  if (!neverArrived(seats, rows) || !covers(made)) return [];
+  return [finding("degraded", "never_arrived", who, made, `the Tenant's server made ${count(seats.length)}, and no browser ever sent telemetry for any: the link was never opened, or the page failed before the SDK loaded`)];
+}
+
+/** @param {readonly SweepSeat[]} seats @param {readonly SweepSeatTelemetry[]} rows @param {MakeFinding} finding @param {string} who */
+function loopFinding(seats, rows, finding, who) {
+  const denied = new Set(rows.filter((row) => Number(row.mic_denied) > 0).map((row) => row.participant));
   const looped = longestRun(seats, (seat, next) => denied.has(participantHash(seat.participant)) && gaveUp(seat) && replaced(seat, next));
-  return looped.length < 2
-    ? []
-    : [finding("broken", "mic_denied_loop", who, Date.parse(looped[0].created_at), `${looped.length} seats in a row reported the microphone permission denied and were replaced within ${LOOP_SEAT_MS / 60_000} min; rejoining cannot fix it until they allow the microphone in the browser`)];
+  if (looped.length < 2) return [];
+  return [finding("broken", "mic_denied_loop", who, Date.parse(looped[0].created_at), `${looped.length} seats in a row reported the microphone permission denied and were replaced within ${LOOP_SEAT_MS / 60_000} min; rejoining cannot fix it until they allow the microphone in the browser`)];
 }
 
 /** @param {readonly SweepSeat[]} seats @param {readonly SweepSeatTelemetry[]} rows */
