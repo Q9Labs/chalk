@@ -56,10 +56,12 @@ function fixture(options: { readonly grantLifetimeMs?: number; readonly refresh?
   const advance = async (milliseconds: number) => {
     const target = manual.now() + milliseconds;
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
-    // Jump from one due timer to the next and let the work it starts settle before the next jump. Stepping in fixed
-    // slices instead paid a real setTimeout per slice, which the Windows runner rounds up to its ~15 ms timer tick.
+    // Jump to the next due timer, but never more than a second at a time, and let the work each jump starts settle
+    // before the next. A loaded runner can still be scheduling the timer a jump starts when the next jump is chosen,
+    // so jumping straight to the target would skip it; 100 ms slices instead paid a real setTimeout per slice, which
+    // the Windows runner rounds up to its ~15 ms timer tick.
     while (manual.now() < target) {
-      manual.advance(Math.min(Math.max(manual.nextDueAt() ?? target, manual.now()), target) - manual.now());
+      manual.advance(Math.min(Math.max(manual.nextDueAt() ?? target, manual.now()), target, manual.now() + 1000) - manual.now());
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
