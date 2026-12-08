@@ -152,15 +152,33 @@ const boundLedger = (ledger, declaration) => {
 };
 
 /**
+ * Every media connection the API created for each seat. Postgres keeps only a seat's current connection and clears it when the seat
+ * leaves or rejoins, so a replaced connection's rows would name a connection the seat never held. The SFU registers each session the
+ * API creates under the API's own scope (tenant, Episode, Participant), so its `sfu.session.registered` line is the API's word that
+ * the connection is that seat's. A line under another name is not: no other row adds a connection.
+ * @param {EpisodeDeclaration} declaration
+ * @param {readonly Row[]} read the Episode's rows
+ * @returns {EpisodeDeclaration}
+ */
+function withRegisteredConnections(declaration, read) {
+  const registered = read.filter((row) => row.service === SERVICES.sfu && row.event === "sfu.session.registered" && typeof row.participant_id === "string" && typeof row.connection_id === "string");
+  const seats = declaration.seats.map((seat) => {
+    const more = registered.filter((row) => row.participant_id === seat.participant).map((row) => /** @type {string} */ (row.connection_id));
+    return more.length === 0 ? seat : { ...seat, connections: [...new Set([...seat.connections, ...more])] };
+  });
+  return { ...declaration, seats };
+}
+
+/**
  * The World for one Episode. The check runs once on open (as `history`), so a view shows the verdict the evidence just read gives.
  * @param {{ db: DbEpisode, ledger: Ledger, rows: readonly Readonly<Record<string, any>>[], asof_ms: number }} input `rows` are Axiom rows
  *   as the API returns them.
  * @returns {{ world: World, notes: string[] }}
  */
 export function liveWorld({ db, ledger: report, rows, asof_ms }) {
-  const declaration = declarationOf(db);
+  const read = rows.map(unwrapRow).filter((row) => row.episode_id === db.episode.id && row.tenant_id === db.episode.tenant);
+  const declaration = withRegisteredConnections(declarationOf(db), read);
   const ledger = boundLedger(report, declaration);
-  const read = rows.map(unwrapRow).filter((row) => row.episode_id === declaration.id && row.tenant_id === declaration.tenant);
   const { usable: flat, ignored } = deliveredRows(read, "unavailable" in ledger ? [] : ledger.sources);
   const { observations, dropped } = observationsFromRows(flat);
   const at = { asof_ms, start_ms: declaration.window.from_ms };
