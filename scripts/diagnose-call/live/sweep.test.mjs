@@ -238,3 +238,16 @@ test("a name with a newline, an ANSI escape or a C1 code prints escaped, so it c
   assert.doesNotMatch(out, /[\u001b\u009b]/u);
   assert.match(out, /Eve\\u000a {2}broken fake_finding \\u001b\[2J\\u009b/u);
 });
+
+test("every kind of late client telemetry keeps its Episode: stats over TCP, an unclean socket close, a refused upload", async () => {
+  const base = { tenant: TENANT, participant: "p", rows: 3, os: [], family: [], country: [], rtt_p50: null, rtt_max: null, stats: 0, tcp: 0, recoveries: 0 };
+  const telemetry = [
+    { ...base, episode_id: id("f1"), stats: 10, tcp: 10, rtt_p50: 900, rtt_max: 900 },
+    { ...base, episode_id: id("f2"), abnormal_closes: ["1006"], abnormal_close_count: 1 },
+    { ...base, episode_id: id("f3"), rejected: ["participant_gone"], rejected_count: 1 },
+  ];
+  const out = (await run(["sweep", "--live"], { stores: stores({ episodes: [], reports: [], telemetry }), now: NOW })).out;
+  for (const episode of ["f1", "f2", "f3"]) assert.match(out, new RegExp(`^episode ${id(episode)} `, "mu"), out);
+  assert.match(out, /^ {2}degraded sync_socket_closed /mu);
+  assert.match(out, /^ {2}note telemetry_refused /mu);
+});

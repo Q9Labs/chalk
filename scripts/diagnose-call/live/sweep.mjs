@@ -242,9 +242,9 @@ function personOf(seats, telemetry) {
  */
 export function judgeSweep(read, window, now) {
   const known = new Set(read.episodes.map((episode) => episode.id));
-  // A failure report, reconnect or unclean socket close can arrive after its Episode closed, so the Episode is not in the window's rows; the late
-  // row is the news, and its own Tenant still opens the Episode.
-  const named = [...read.reports, ...read.telemetry.filter((row) => row.recoveries > 0 || (row.abnormal_close_count ?? 0) > 0)];
+  // Any client row (a failure report, stats, a socket close, a refused upload) can arrive after its Episode closed, so the Episode is
+  // not in the window's rows; the late row is the news, and its own Tenant still opens the Episode.
+  const named = [...read.reports, ...read.telemetry];
   const tenantOf = new Map(named.map((row) => [row.episode_id, row.tenant || window.tenant || "unknown"]));
   const strays = [...new Set(named.map((row) => row.episode_id).filter((id) => id && !known.has(id)))].map((id) => /** @type {SweepEpisode} */ ({
     id,
