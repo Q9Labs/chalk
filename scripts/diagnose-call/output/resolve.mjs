@@ -21,9 +21,11 @@ import { refKind } from "./views.mjs";
  * What a candidate opens.
  * @typedef {{ kind: "item", item: Item }
  *   | { kind: "finding", item: Item, finding: string }
- *   | { kind: "person", person: { kind: "user" | "agent", id: string } | { kind: "seat", item: Item, participant: string }, tenant: string }
+ *   | { kind: "person", person: { kind: "user" | "agent", id: string } | { kind: "seat", item: Item, participants: string[] }, tenant: string }
  *   | { kind: "tenant", tenant: string }} Target
- * `name` is what a name query matches: a tenant's, a person's or a guest seat's name.
+ * `name` is what a name query matches: a tenant's, a person's or a guest seat's name. A guest has no User or Agent, so a guest is their
+ * seats in one Episode that share a name and the Tenant's key (profile.mjs): a guest who rejoins gets a new seat each time, and every
+ * one of them targets all of them. A name matches as whole words anywhere in it, so "Hussain" finds "Syed Hussain Shoaib".
  * @typedef {Candidate & { target: Target, tenant_id: string, name: string | null }} Entry
  */
 
@@ -70,7 +72,7 @@ export function indexWorld(world, items, verdicts) {
 }
 
 /**
- * The item itself and, for an Episode, each seat: a guest's seat is the only handle a guest has, so it targets the seat.
+ * The item itself and, for an Episode, each seat: a guest's seats are the only handle a guest has, so each targets the guest's seats.
  * @param {Item} item
  * @param {string} tenant the tenant's name
  * @param {string} tz
@@ -83,11 +85,16 @@ function itemEntries(item, tenant, tz, episodes) {
   /** @type {Entry[]} */
   const entries = [{ kind: refKind(item.kind), id: item.id, label: localWhen(when_ms, tz, true), tenant, meaning: item.kind === "episode" ? "episode" : null, when_ms, target: { kind: "item", item }, tenant_id: item.tenant, name: null }];
   if (declaration.kind !== "episode") return entries;
+  const guestSeats = (/** @type {typeof declaration.seats[number]} */ seat) => {
+    const key = seat.person.kind === "guest" ? seat.person.key : null;
+    if (!key) return [seat.participant];
+    return declaration.seats.filter((other) => other.person.kind === "guest" && other.person.key === key && other.name === seat.name).map((other) => other.participant);
+  };
   for (const seat of declaration.seats) {
     const person = seat.person;
     const guest = person.kind === "guest";
     /** @type {Target} */
-    const target = { kind: "person", person: person.kind === "guest" ? { kind: "seat", item, participant: seat.participant } : { kind: person.kind, id: person.id }, tenant: item.tenant };
+    const target = { kind: "person", person: person.kind === "guest" ? { kind: "seat", item, participants: guestSeats(seat) } : { kind: person.kind, id: person.id }, tenant: item.tenant };
     entries.push({ kind: "participant", id: seat.participant, label: `${seat.name ?? "unnamed"} ${seat.role} in ${formatHandle("episode", item.id, { scope: episodes })}`, tenant, meaning: guest ? "guest" : null, when_ms, target, tenant_id: item.tenant, name: guest ? seat.name : null });
   }
   return entries;
@@ -112,6 +119,8 @@ export const isHandle = (text) => {
   return parsed.ok && parsed.handle.form !== "bare";
 };
 const HEX = /^[0-9a-f-]{4,}$/iu;
+/** Lowercase, with every run of whitespace one space. @param {string} text */
+const words = (text) => text.toLowerCase().replace(/\s+/gu, " ").trim();
 
 /**
  * Every entry the query can mean. `kinds` narrows the lookup for a typed command (`episode ep_9f` looks at Episodes only).
@@ -136,10 +145,13 @@ export function resolve(entries, query, { tenant = null, kinds = null } = {}) {
     found = targets.filter((entry) => hits.some((hit) => hit.kind === entry.kind && compact(hit.id) === compact(entry.id)));
   } else if (HEX.test(text) && compact(text).length >= 4) found = inScope.filter((entry) => entry.kind !== "tenant" && compact(entry.id).startsWith(compact(text)));
   else {
-    const name = text.toLowerCase();
+    // A person matches any whole word or run of words of their name; a tenant only its whole name, so "North" never widens to
+    // "Global North". Any whitespace (a pasted no-break space included) counts as one space.
+    const name = words(text);
     found = inScope.filter((entry) => {
-      const candidate = entry.name?.toLowerCase();
-      return candidate !== undefined && (candidate === name || candidate.startsWith(`${name} `));
+      if (entry.name === undefined || entry.name === null) return false;
+      const candidate = words(entry.name);
+      return entry.kind === "tenant" ? candidate === name : ` ${candidate} `.includes(` ${name} `);
     });
   }
   const seen = new Set();

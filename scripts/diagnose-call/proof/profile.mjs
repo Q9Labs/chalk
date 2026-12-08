@@ -18,7 +18,9 @@
  * A Space, Tenant or platform item is one UTC `day` of that subject, so its checks are aggregate and item-wide.
  *
  * @typedef {{ from_ms: number, to_ms: number | null }} OpenWindow
- * @typedef {{ kind: "user" | "agent", id: string, name: string | null } | { kind: "guest", device: string | null, name: string | null }} Person
+ * @typedef {{ kind: "user" | "agent", id: string, name: string | null } | { kind: "guest", device: string | null, name: string | null, key?: string | null }} Person
+ * A guest's `key` is the Tenant's own handle for them (the seat metadata it set), so seats with one key and one name are one guest who
+ * rejoined. A guest with no key, like a public-link guest, is only their seat, since two of them can share a name.
  * @typedef {{ participant: string, name: string | null, role: string, can_publish: boolean, generations: readonly number[], connections: readonly string[], window: OpenWindow, person: Person }} Seat
  * @typedef {{ kind: "episode", id: string, tenant: string, features: readonly string[], window: OpenWindow, seats: readonly Seat[] }} EpisodeDeclaration
  * @typedef {{ kind: "attempt", id: string, tenant: string, window: OpenWindow }} AttemptDeclaration

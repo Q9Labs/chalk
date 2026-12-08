@@ -181,7 +181,7 @@ select json_build_object(
   'tenant', (select json_build_object('id', t.id, 'name', t.name) from tenants t join ep on ep.tenant_id = t.id),
   'seats', coalesce((select json_agg(json_build_object(
       'participant', p.id, 'name', p.name, 'role', p.role, 'capabilities', p.capabilities, 'generation', p.generation, 'connection', p.media_connection_id,
-      'created_at', p.created_at, 'joined_at', p.joined_at, 'left_at', p.left_at, 'account', p.account_id,
+      'created_at', p.created_at, 'joined_at', p.joined_at, 'left_at', p.left_at, 'account', p.account_id, 'metadata', p.metadata,
       'identity', case when i.id is null then null else json_build_object('id', i.id, 'kind', i.kind, 'name', i.display_name) end
     ) order by p.created_at, p.id)
     from ep join participants p on p.episode_id = ep.id and p.tenant_id = ep.tenant_id

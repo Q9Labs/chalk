@@ -76,11 +76,11 @@ export function openEntry(session, entry, query, via) {
   const seatsOf = (item) => {
     const declaration = item.declaration;
     if (declaration.kind !== "episode") return [];
-    if (person.kind === "seat") return person.item.id === item.id ? [person.participant] : [];
+    if (person.kind === "seat") return person.item.id === item.id ? person.participants : [];
     return declaration.seats.filter((seat) => seat.person.kind === person.kind && seat.person.id === person.id).map((seat) => seat.participant);
   };
   const entries = itemsIn(session, tenant.id, range).filter(({ item }) => seatsOf(item).length > 0);
-  const who = person.kind === "seat" ? { ref: ref("participant", person.participant), name: entry.name } : { ref: ref(person.kind, person.id), name: session.world.people.find((candidate) => candidate.kind === person.kind && candidate.id === person.id)?.name ?? null };
+  const who = person.kind === "seat" ? { ref: ref("participant", person.participants[0]), name: entry.name } : { ref: ref(person.kind, person.id), name: session.world.people.find((candidate) => candidate.kind === person.kind && candidate.id === person.id)?.name ?? null };
   const scopeArgs = ["--tenant", tenant.name, ...rangeArgs(query.options, range)];
   return rangeView({
     title: { view: "participant", scope: { who, tenant: tenant.name } },
@@ -129,7 +129,10 @@ function checkTarget(session, query, tenantScope) {
   const { args, options } = query;
   const tenantArg = args.length > 0 ? resolve(session.entries, args[0], { kinds: ["tenant"] }) : [];
   if (args.length > 0 && tenantArg.length === 0) return checkItem(session, args.join(" "), tenantScope);
-  const tenant = tenantArg.length === 1 ? tenantOf(session, tenantArg[0].id) : tenantScope;
+  // Two tenants of one name: --tenant picks one; otherwise never widen to both, list them instead.
+  const named = tenantArg.length > 1 && tenantScope ? tenantArg.filter((entry) => entry.id === tenantScope.id) : tenantArg;
+  if (named.length > 1) return { view: candidates(session, args[0], tenantArg) };
+  const tenant = named.length === 1 ? tenantOf(session, named[0].id) : tenantScope;
   const tz = tenant?.tz ?? "UTC";
   if (args[1] !== undefined && tenant) {
     const date = dateArg(session, tenant, args[1]);

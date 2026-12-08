@@ -102,11 +102,11 @@ export function need(args, what) {
   return args;
 }
 
-/** One person behind a lookup match, so a user named on two seats is one candidate. @param {Entry} entry */
+/** One person behind a lookup match, so a user named on two seats, or a guest who rejoined, is one candidate. @param {Entry} entry */
 export function personKey(entry) {
   const target = entry.target;
   if (target.kind !== "person") return `${entry.kind}:${entry.id}`;
-  return target.person.kind === "seat" ? `seat:${target.person.participant}` : `${target.person.kind}:${target.person.id}`;
+  return target.person.kind === "seat" ? `seat:${target.person.item.id}:${target.person.participants[0]}` : `${target.person.kind}:${target.person.id}`;
 }
 
 /** @param {Entry} entry */
