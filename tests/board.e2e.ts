@@ -1,6 +1,7 @@
 import { expect } from "e2e";
 import { test } from "@e2e-dev/web";
 import { withProofCall } from "../scripts/web-proof/guest.mjs";
+import { focusNoticeSeen } from "../scripts/web-proof/media.mjs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { mkdir } from "node:fs/promises";
 import ports from "../scripts/dev/ports.json";
@@ -182,6 +183,7 @@ test("the live board keeps its canvas and drawing coordinates after person → b
   const browser = await chromium.launch();
   try {
     const contexts = await Promise.all([0, 1].map(() => browser.newContext({ viewport: { width: 1440, height: 960 }, reducedMotion: "no-preference", recordVideo: { dir: `${directory}/video`, size: { width: 1440, height: 960 } } })));
+    for (const context of contexts) await context.addInitScript(focusNoticeSeen);
     await Promise.all(contexts.map(trackStageMotion));
     const [a, b] = await joinBoardParticipants(contexts);
     await prepareCornerStrokes(a, b);
@@ -377,6 +379,7 @@ test("whiteboard keeps local zoom with desktop teacher and phone follower", asyn
   try {
     const teacher = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const follower = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["camera", "microphone"] });
+    for (const context of [teacher, follower]) await context.addInitScript(focusNoticeSeen);
     const [a, b] = await joinBoardParticipants([teacher, follower]);
     pages = [a, b];
     await a.getByRole("button", { name: "Board", exact: true }).click();

@@ -5,9 +5,19 @@ import { installAgreementProbe } from "./agreement.mjs";
 // The camera and microphone permission behaves like a browser's: it starts as "prompt" and becomes "granted" once capture succeeds,
 // so the pre-join access sheet appears on a tablet or phone. A proof that is not about that step starts with permission: "granted"
 // and joins with mic and camera off.
+// Every new call is its own Space with Focus on, and the one-time Focus notice covers the stage until it is dismissed.
+// Proof browsers act as returning people who have already seen it, so the notice never intercepts a proof's clicks.
+// An opaque origin such as about:blank has no storage, and that page never shows the notice.
+export function focusNoticeSeen() {
+  try {
+    localStorage.setItem("chalk.focus.notice.v1", "seen");
+  } catch {}
+}
+
 export function webMediaFixture(guest, { permission = "prompt", camera = { width: 1280, height: 720 }, encodings = "fixture" } = {}) {
   return `(() => {
     (${installAgreementProbe.toString()})();
+    (${focusNoticeSeen.toString()})();
     if (!navigator.mediaDevices) return;
     // Entrance requests preview audio before a gesture. Resume every generated
     // context on the user's click, including one whose first resume is pending.
