@@ -51,3 +51,22 @@ func (a *PionCaptureAttempt) waitForPlanThroughOutage(ctx context.Context) (capt
 		}
 	}
 }
+
+// refreshReadiness republishes the worker's capacity and reports whether admission stays open. An API restart fails a
+// few refreshes; the worker keeps capturing on its leases meanwhile, so those count as open until the outage has
+// outlasted a capture lease.
+func (r *ReadinessReporter) refreshReadiness(ctx context.Context, daemon DrainableWorkerDaemon, failedRefreshes *int) (bool, error) {
+	if capacity, ok := daemon.(interface{ ReadyCapacity() int }); ok {
+		r.capacity = capacity.ReadyCapacity()
+	}
+	receipt, err := r.publish(ctx, r.capacity > 0)
+	if err != nil && ctx.Err() == nil && errors.Is(err, ErrControlPlaneRetryable) && *failedRefreshes < readinessOutageRefreshes {
+		*failedRefreshes++
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	*failedRefreshes = 0
+	return receipt.AdmissionOpen, nil
+}
