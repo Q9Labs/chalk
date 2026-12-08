@@ -107,6 +107,13 @@ describe("audio.not_heard from the SFU's log lines", () => {
     assert.equal(check?.observed, "unmuted, and no microphone packet reached SFU ingress for 90 s");
   });
 
+  it("never lets a republished microphone's voiced line answer an earlier unmute of the same number", () => {
+    // Unmute 1 had packets and no voiced one and was muted; the microphone was closed and republished on the same connection, which
+    // restarted unmute_seq, and its own unmute 1 was voiced.
+    const { result } = judged([heldLine(60, false, 1), ingressLine(70, 40), ingressLine(110, 90), heldLine(120, true, 1), heldLine(200, false, 1), voicedLine(201, 1), heldLine(260, true, 1)]);
+    assert.deepEqual(result, { findings: 0, checked: 0, eligible: 1 }, "the first unmute stays unknown");
+  });
+
   it("does not judge an unmute shorter than 5 s", () => {
     const { result } = judged([heldLine(60, false, 1), ingressLine(61, 10), ingressLine(63, 10), heldLine(64, true, 1)]);
     assert.equal(result.findings, 0);

@@ -61,13 +61,19 @@ const seconds = (ms) => `${Math.round(ms / 1000)} s`;
 function unmutes(lines, window) {
   return lines.flatMap((unmute, index) => {
     if (unmute.claim !== "false") return [];
-    const mute = lines.slice(index + 1).find((later) => later.claim === "true" && sameJoin(later, unmute)) ?? null;
-    return [{ unmute, mute, seq: Number(unmute.value.unmute_seq), window: { from_ms: unmute.window.from_ms, to_ms: mute ? mute.window.from_ms : window.to_ms } }];
+    // The span ends at the join's next line, a mute or (when a mute was not written) the next unmute.
+    const next = lines.slice(index + 1).find((later) => sameJoin(later, unmute)) ?? null;
+    const mute = next?.claim === "true" ? next : null;
+    return [{ unmute, mute, seq: Number(unmute.value.unmute_seq), window: { from_ms: unmute.window.from_ms, to_ms: next ? next.window.from_ms : window.to_ms } }];
   });
 }
 
-/** @param {Reading} voiced @param {Span} span */
-const heard = (voiced, span) => voiced.kind === "present" && voiced.observations.some((o) => microphone(o) && sameJoin(o, span.unmute) && Number(o.claim) === span.seq && o.window.to_ms >= span.window.from_ms);
+/**
+ * A voiced line answers an unmute only inside its span: a microphone closed and republished on the same connection restarts
+ * `unmute_seq`, so a later publication's voiced line of the same number must not answer an earlier unmute.
+ * @param {Reading} voiced @param {Span} span
+ */
+const heard = (voiced, span) => voiced.kind === "present" && voiced.observations.some((o) => microphone(o) && sameJoin(o, span.unmute) && Number(o.claim) === span.seq && o.window.to_ms >= span.window.from_ms && o.window.from_ms <= span.window.to_ms);
 
 /**
  * Two snapshots of the unparked microphone inside the span, of one transceiver, at least SILENT_MIN_MS apart with equal packet
