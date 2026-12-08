@@ -134,6 +134,9 @@ type Querier interface {
 	CreateTranscriptChunk(ctx context.Context, arg CreateTranscriptChunkParams) (TranscriptChunk, error)
 	CreateTranscription(ctx context.Context, arg CreateTranscriptionParams) (Transcription, error)
 	CreateTranscriptionAttempt(ctx context.Context, arg CreateTranscriptionAttemptParams) (TranscriptionAttempt, error)
+	// Re-enqueueing a job that is already due as soon or sooner changes nothing, so it leaves updated_at alone. Only
+	// claims, retries, completions and lease recovery move it, which transcript-redrive relies on to tell a recent
+	// claim (whose signed DELETE URL may still be live) from routine enqueue polling.
 	CreateTranscriptionCleanupJob(ctx context.Context, arg CreateTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error)
 	CreateTranscriptionCleanupJobs(ctx context.Context, arg CreateTranscriptionCleanupJobsParams) error
 	CreateTranscriptionFinalizerJobIfReady(ctx context.Context, arg CreateTranscriptionFinalizerJobIfReadyParams) (ArtifactJob, error)
