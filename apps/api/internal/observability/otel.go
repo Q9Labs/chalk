@@ -2,6 +2,7 @@ package observability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -61,7 +62,11 @@ func Start(ctx context.Context, config Config) (Runtime, error) {
 	traceOptions := []trace.TracerProviderOption{trace.WithResource(resource), trace.WithSampler(trace.ParentBased(trace.AlwaysSample())), trace.WithSpanProcessor(sessionSpanProcessor{})}
 	meterOptions := []sdkmetric.Option{sdkmetric.WithResource(resource)}
 	logOptions := []sdklog.LoggerProviderOption{sdklog.WithResource(resource)}
-	traceOptionsHTTP, metricOptionsHTTP, logOptionsHTTP := otlpHTTPOptions(endpoint, config.OTLPInsecure), otlpMetricHTTPOptions(endpoint, config.OTLPInsecure), otlpLogHTTPOptions(endpoint, config.OTLPInsecure)
+	collector, err := parseOTLPEndpoint(endpoint)
+	if err != nil {
+		return Runtime{}, err
+	}
+	traceOptionsHTTP, metricOptionsHTTP, logOptionsHTTP := otlpHTTPOptions(collector, config.OTLPInsecure), otlpMetricHTTPOptions(collector, config.OTLPInsecure), otlpLogHTTPOptions(collector, config.OTLPInsecure)
 	// Headers handed over in memory replace the OTEL_EXPORTER_OTLP_*_HEADERS variables, so an ingest
 	// token a worker received from the control plane never enters the environment its children inherit.
 	if config.OTLPHeaders.Traces != nil {
@@ -115,7 +120,7 @@ func Start(ctx context.Context, config Config) (Runtime, error) {
 	}}, nil
 }
 
-func otlpLogHTTPOptions(endpoint string, insecure bool) []otlploghttp.Option {
+func otlpLogHTTPOptions(endpoint *url.URL, insecure bool) []otlploghttp.Option {
 	options := []otlploghttp.Option{otlploghttp.WithEndpointURL(otlpEndpointURL(endpoint, "/v1/logs"))}
 	if insecure {
 		options = append(options, otlploghttp.WithInsecure())
@@ -136,7 +141,7 @@ func OTelHTTPMiddleware() func(http.Handler) http.Handler {
 	}
 }
 
-func otlpHTTPOptions(endpoint string, insecure bool) []otlptracehttp.Option {
+func otlpHTTPOptions(endpoint *url.URL, insecure bool) []otlptracehttp.Option {
 	options := []otlptracehttp.Option{otlptracehttp.WithEndpointURL(otlpEndpointURL(endpoint, "/v1/traces"))}
 	if insecure {
 		options = append(options, otlptracehttp.WithInsecure())
@@ -144,7 +149,7 @@ func otlpHTTPOptions(endpoint string, insecure bool) []otlptracehttp.Option {
 	return options
 }
 
-func otlpMetricHTTPOptions(endpoint string, insecure bool) []otlpmetrichttp.Option {
+func otlpMetricHTTPOptions(endpoint *url.URL, insecure bool) []otlpmetrichttp.Option {
 	options := []otlpmetrichttp.Option{otlpmetrichttp.WithEndpointURL(otlpEndpointURL(endpoint, "/v1/metrics"))}
 	if insecure {
 		options = append(options, otlpmetrichttp.WithInsecure())
@@ -152,13 +157,28 @@ func otlpMetricHTTPOptions(endpoint string, insecure bool) []otlpmetrichttp.Opti
 	return options
 }
 
-func otlpEndpointURL(endpoint string, path string) string {
+// parseOTLPEndpoint checks the collector URL before any exporter sees it: the exporters log a value they cannot
+// parse verbatim, and the error here never repeats the value, so a URL carrying credentials stays out of stderr.
+// Credentials belong in the OTLP headers, never in the URL.
+func parseOTLPEndpoint(endpoint string) (*url.URL, error) {
 	parsed, err := url.Parse(endpoint)
-	if err != nil {
-		return endpoint
+	switch {
+	case err != nil:
+		return nil, errors.New("invalid OTLP endpoint: not a URL")
+	case parsed.Scheme != "http" && parsed.Scheme != "https":
+		return nil, errors.New("invalid OTLP endpoint: scheme must be http or https")
+	case parsed.Host == "":
+		return nil, errors.New("invalid OTLP endpoint: missing host")
+	case parsed.User != nil:
+		return nil, errors.New("invalid OTLP endpoint: credentials belong in OTLP headers, not the URL")
 	}
-	parsed.Path = path
-	return parsed.String()
+	return parsed, nil
+}
+
+func otlpEndpointURL(endpoint *url.URL, path string) string {
+	withPath := *endpoint
+	withPath.Path = path
+	return withPath.String()
 }
 
 func TelemetryShutdownContext() (context.Context, context.CancelFunc) {
