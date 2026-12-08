@@ -2,6 +2,7 @@ defmodule ChalkSync.RollingEntryPostgresTest do
   use ExUnit.Case, async: false
   alias ChalkSync.Episodes.Reducer
   alias ChalkSync.Stateholder.Postgres
+  alias ChalkSync.Stateholder.Postgres.Transaction
   alias ChalkSync.SyncPostgres
   alias ChalkSync.TestProcess
   alias ChalkSync.UUID
@@ -199,13 +200,16 @@ defmodule ChalkSync.RollingEntryPostgresTest do
         [UUID.dump!(ctx.identity.participant_id)]
       ).rows
 
-  defp policy(connection, enabled),
-    do:
-      Postgrex.query!(
-        connection,
-        "update sync_entry_rollout set enforced=$1,enforced_at=case when $1 then now() end,release_id=case when $1 then 'test' end",
-        [enabled]
-      )
+  # Production never turns enforcement off; a node that saw it on must forget it when a test does.
+  defp policy(connection, enabled) do
+    Postgrex.query!(
+      connection,
+      "update sync_entry_rollout set enforced=$1,enforced_at=case when $1 then now() end,release_id=case when $1 then 'test' end",
+      [enabled]
+    )
+
+    Transaction.forget_enforcement()
+  end
 
   defp enforce(connection),
     do: Postgrex.query!(connection, "select enforce_sync_entry_ownership('rolling-test')", [])

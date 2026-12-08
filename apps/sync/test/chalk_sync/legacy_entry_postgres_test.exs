@@ -4,6 +4,7 @@ defmodule ChalkSync.LegacyEntryPostgresTest do
   alias ChalkSync.Auth.DevTokenVerifier
   alias ChalkSync.Stateholder.Postgres
   alias ChalkSync.Stateholder.Postgres.Scope
+  alias ChalkSync.Stateholder.Postgres.Transaction
   alias ChalkSync.SyncPostgres
   alias ChalkSync.TestProcess
   alias ChalkSync.TestWSClient, as: Client
@@ -73,6 +74,8 @@ defmodule ChalkSync.LegacyEntryPostgresTest do
       "update sync_entry_rollout set enforced=false,enforced_at=null,release_id=null",
       []
     )
+
+    Transaction.forget_enforcement()
 
     try do
       capture = JSON.decode!(File.read!(@hello_fixture)) |> hd()
