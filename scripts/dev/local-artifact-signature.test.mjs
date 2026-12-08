@@ -7,7 +7,11 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { artifactResponse } from "../../apps/web/scripts/local-dashboard.mjs";
 import { isLocalArtifactRequestSigned, rfc3986 } from "../../apps/web/scripts/local-artifact-signature.mjs";
-import { LOCAL_ARTIFACT_ACCESS_KEY_ID, LOCAL_ARTIFACT_SECRET_ACCESS_KEY } from "./dashboard-artifacts.mjs";
+import { LOCAL_ARTIFACT_ACCESS_KEY_ID, LOCAL_ARTIFACT_SECRET_ENV } from "./dashboard-artifacts.mjs";
+
+// Each stack signs with its own random secret; the test plays a stack that was handed this one.
+const LOCAL_ARTIFACT_SECRET_ACCESS_KEY = "test-stack-artifact-secret";
+process.env[LOCAL_ARTIFACT_SECRET_ENV] = LOCAL_ARTIFACT_SECRET_ACCESS_KEY;
 
 const host = "127.0.0.1:3070";
 // Requests are signed "now", because the shim reads the real clock for the skew check.
@@ -119,4 +123,37 @@ test("a signature does not carry over to another method or object", () => {
   const signed = headerSigned("PUT", path, {});
   assert.equal(isLocalArtifactRequestSigned({ ...signed, method: "DELETE" }, credentials), false);
   assert.equal(isLocalArtifactRequestSigned({ ...signed, url: "/__local-dashboard-artifacts/local-dashboard/other.pdf" }, credentials), false);
+});
+
+// #1713: the store once verified against a secret committed to the repository, so anyone who could reach a
+// shared preview could sign writes and deletes. Only the stack's own secret verifies now.
+// A refused request never touches the store, so the store path only has to resolve.
+function refusedArtifactResponse(request) {
+  const previous = process.env.CHALK_DEV_DASHBOARD_ARTIFACTS;
+  process.env.CHALK_DEV_DASHBOARD_ARTIFACTS = join(tmpdir(), "chalk-artifact-refusal", "dashboard-artifacts.json");
+  return artifactResponse(new URL(path, "http://localhost"), request).finally(() => {
+    if (previous === undefined) delete process.env.CHALK_DEV_DASHBOARD_ARTIFACTS;
+    else process.env.CHALK_DEV_DASHBOARD_ARTIFACTS = previous;
+  });
+}
+
+test("a write signed with the formerly committed secret is refused", async () => {
+  const committed = "local-dashboard-storage-not-a-production-secret";
+  for (const method of ["PUT", "DELETE"]) {
+    const signed = headerSigned(method, path, {}, committed);
+    const request = Object.assign(Readable.from([Buffer.from("x")]), { method, url: signed.url, headers: signed.headers });
+    assert.equal((await refusedArtifactResponse(request)).status, 403);
+  }
+});
+
+test("without the stack's secret no write verifies", async () => {
+  const stackSecret = process.env[LOCAL_ARTIFACT_SECRET_ENV];
+  delete process.env[LOCAL_ARTIFACT_SECRET_ENV];
+  try {
+    const signed = headerSigned("PUT", path, {});
+    const request = Object.assign(Readable.from([Buffer.from("x")]), { method: "PUT", url: signed.url, headers: signed.headers });
+    assert.equal((await refusedArtifactResponse(request)).status, 403);
+  } finally {
+    process.env[LOCAL_ARTIFACT_SECRET_ENV] = stackSecret;
+  }
 });

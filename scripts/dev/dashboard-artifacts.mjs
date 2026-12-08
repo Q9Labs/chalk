@@ -1,9 +1,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 
-// The local artifact store is S3-compatible and only accepts signed writes from these credentials.
+// The local artifact store is S3-compatible and only accepts writes signed with this key id and the stack's own
+// secret. The supervisor makes a fresh secret for every run and hands it to the API and the web server, so a shared
+// preview never verifies against a value anyone can read in the repository.
 export const LOCAL_ARTIFACT_ACCESS_KEY_ID = "local-dashboard";
-export const LOCAL_ARTIFACT_SECRET_ACCESS_KEY = "local-dashboard-storage-not-a-production-secret";
+export const LOCAL_ARTIFACT_SECRET_ENV = "CHALK_DEV_ARTIFACT_SECRET";
 
 export async function writeDashboardArtifacts(runtimeRoot, artifacts) {
   const root = resolve(runtimeRoot, "dashboard-artifacts", "__local-dashboard-artifacts");
