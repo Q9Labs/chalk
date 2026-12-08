@@ -5,7 +5,6 @@ import (
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
@@ -14,8 +13,10 @@ const poolInstrumentationScope = "github.com/q9labs/chalk/apps/api/internal/adap
 
 // registerPoolMetrics reports how full the pool is and how long requests waited for a connection. A request
 // waits only when every connection is busy, so a rising wait time means the pool, not Postgres, is the bottleneck.
-func registerPoolMetrics(pool *pgxpool.Pool) {
-	meter := otel.Meter(poolInstrumentationScope)
+// It takes the provider rather than reading the global one at each call, so a test can read these metrics without
+// replacing the process-wide provider that other packages' instruments are bound to.
+func registerPoolMetrics(pool *pgxpool.Pool, provider metric.MeterProvider) {
+	meter := provider.Meter(poolInstrumentationScope)
 	connections, errConnections := meter.Int64ObservableGauge("chalk.api.postgres.pool.connections",
 		metric.WithDescription("Pool connections by state"), metric.WithUnit("{connection}"))
 	maxConnections, errMax := meter.Int64ObservableGauge("chalk.api.postgres.pool.max_connections",

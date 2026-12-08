@@ -37,9 +37,8 @@ func TestPoolConfigEndsIdleTransactionsAndNamesTheApplication(t *testing.T) {
 func TestPoolMetricsReportSizeAndWaits(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	previous := otel.GetMeterProvider()
-	otel.SetMeterProvider(provider)
-	t.Cleanup(func() { otel.SetMeterProvider(previous); _ = provider.Shutdown(context.Background()) })
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	global := otel.GetMeterProvider()
 
 	poolConfig, err := PoolConfig(config.DatabaseConfig{URL: "postgres://chalk@127.0.0.1:1/chalk", MaxConns: 7})
 	if err != nil {
@@ -50,7 +49,12 @@ func TestPoolMetricsReportSizeAndWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	registerPoolMetrics(pool)
+	registerPoolMetrics(pool, provider)
+	// Setting the global provider binds every instrument made through it for the rest of the process, which broke
+	// the admission outcome proof in this package. The pool must report through the provider it is given.
+	if otel.GetMeterProvider() != global {
+		t.Fatal("registering pool metrics replaced the global meter provider")
+	}
 
 	var collected metricdata.ResourceMetrics
 	if err := reader.Collect(context.Background(), &collected); err != nil {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/config"
+	"go.opentelemetry.io/otel"
 )
 
 const (
@@ -40,7 +41,7 @@ func Open(ctx context.Context, cfg config.DatabaseConfig) (*pgxpool.Pool, error)
 		err := pool.Ping(pingCtx)
 		cancel()
 		if err == nil {
-			registerPoolMetrics(pool)
+			registerPoolMetrics(pool, otel.GetMeterProvider())
 			return pool, nil
 		}
 		if ctx.Err() != nil {
