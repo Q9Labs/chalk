@@ -76,14 +76,9 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("load SFU window demand and inventory: %w", err)
 	}
-	capacity, unavailable := r.policy.Capacity, 0
-	if r.policy.Standing != nil {
-		var total int
-		unavailable, total = r.policy.Standing.StandingAvailability(ctx)
-		capacity = availableStanding(capacity, unavailable, total)
-	}
+	capacity, demand, unavailable := observeStanding(ctx, r.policy.Standing, r.policy.Capacity, state.Demand)
 	result := Result{
-		Plan:                PlanWindow(state.Demand, capacity, state.ObservedAt, Lookahead),
+		Plan:                PlanWindow(demand, capacity, state.ObservedAt, Lookahead),
 		LiveSlots:           state.Demand.LiveSlots,
 		StandingSlots:       capacity.StandingSlots,
 		StandingUnavailable: unavailable,

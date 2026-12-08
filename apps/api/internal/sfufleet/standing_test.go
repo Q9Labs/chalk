@@ -5,9 +5,11 @@ import (
 	"testing"
 )
 
-type standingStub struct{ unavailable, total int }
+type standingStub StandingObservation
 
-func (s standingStub) StandingAvailability(context.Context) (int, int) { return s.unavailable, s.total }
+func (s standingStub) StandingAvailability(context.Context) StandingObservation {
+	return StandingObservation(s)
+}
 
 // A standing node in a deploy drain takes no new class. With live load that the standing fleet covered before the
 // drain, the planner must now open a window node instead of leaving new classes with nowhere to go.
@@ -20,13 +22,48 @@ func TestWindowPlanOpensCapacityWhileAStandingNodeDrains(t *testing.T) {
 		t.Fatalf("all standing nodes healthy: result=%+v err=%v", result, err)
 	}
 
-	f.reconciler.policy.Standing = standingStub{unavailable: 1, total: 1}
+	f.reconciler.policy.Standing = standingStub{Unavailable: 1, Total: 1}
 	result, err = f.reconciler.Reconcile(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.StandingSlots != 0 || result.StandingUnavailable != 1 || result.TargetNodes < 1 || f.creates != 1 {
 		t.Fatalf("the only standing node is draining: result=%+v creates=%d", result, f.creates)
+	}
+}
+
+// The fixture's standing fleet is two nodes of 4 slots, window nodes hold 4 slots, and the planner keeps 4 spare.
+func TestWindowPlanDuringAStandingOutage(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		standing StandingObservation
+		live     map[string]int
+		want     int
+	}{
+		// Before, 4 live slots against the 4 the healthy node has planned nothing, and new classes had no room.
+		{"the remaining node is exactly full", StandingObservation{Total: 2, Unavailable: 1, Serving: []string{"a"}}, map[string]int{"b": 4}, 1},
+		{"the only standing node drains with no class", StandingObservation{Total: 1, Unavailable: 1, Serving: []string{"a"}}, nil, 1},
+		// The draining node keeps its 4 slots of classes, so only b's class needs room: 1 + 4 spare - 4 standing.
+		// Before, all 5 were charged against b and the planner opened two nodes.
+		{"an occupied node drains", StandingObservation{Total: 2, Unavailable: 1, Serving: []string{"a"}}, map[string]int{"a": 4, "b": 1}, 1},
+		// Silence does not prove a's classes are still served, so they still need room.
+		{"an occupied node goes silent", StandingObservation{Total: 2, Unavailable: 1}, map[string]int{"a": 4, "b": 1}, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newWindowFixture(t)
+			for _, slots := range test.live {
+				f.state.Demand.LiveSlots += slots
+			}
+			f.state.Demand.LiveSlotsByNode = test.live
+			f.reconciler.policy.Standing = standingStub(test.standing)
+			result, err := f.reconciler.Reconcile(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.TargetNodes != test.want {
+				t.Fatalf("target %d window nodes, want %d: %+v", result.TargetNodes, test.want, result)
+			}
+		})
 	}
 }
 

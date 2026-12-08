@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/q9labs/chalk/apps/api/internal/config"
+	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 )
 
 // WithStanding has the window controller watch the always-on nodes too, so their drains count against standing
@@ -22,16 +23,27 @@ func (c WindowControl) WithStanding(sfu config.ChalkSFUConfig, nodes []config.Ch
 	return c, nil
 }
 
-// StandingAvailability counts standing nodes that would refuse a new class: draining, not ready, or not answering.
-func (c WindowControl) StandingAvailability(ctx context.Context) (unavailable, total int) {
+// StandingAvailability counts standing nodes that would refuse a new class: draining, guarded by their host, not ready,
+// or not answering. A draining or guarded node that answered still serves the classes bound to it.
+func (c WindowControl) StandingAvailability(ctx context.Context) sfufleet.StandingObservation {
+	observation := sfufleet.StandingObservation{Total: len(c.standing)}
 	for _, node := range c.standing {
 		var ready struct {
 			Draining *bool `json:"draining"`
+			Host     struct {
+				AdmissionReason string `json:"admissionReason"`
+			} `json:"host"`
 		}
 		status, err := node.readReady(ctx, &ready)
-		if err != nil || status != http.StatusOK || ready.Draining == nil || *ready.Draining {
-			unavailable++
+		answered := err == nil && ready.Draining != nil
+		if answered && status == http.StatusOK && !*ready.Draining && ready.Host.AdmissionReason == "" {
+			continue
+		}
+		observation.Unavailable++
+		// A draining or guarded node says so and keeps its classes; a node that is not ready or silent proves neither.
+		if answered && (*ready.Draining || ready.Host.AdmissionReason != "") {
+			observation.Serving = append(observation.Serving, node.node)
 		}
 	}
-	return unavailable, len(c.standing)
+	return observation
 }

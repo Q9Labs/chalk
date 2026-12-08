@@ -99,6 +99,7 @@ func (q *Queries) ListRoutableSFUWindowNodes(ctx context.Context, applicationID 
 
 const listSFULiveDemand = `-- name: ListSFULiveDemand :many
 select episode.tenant_id, episode.space_id, episode.started_at,
+    coalesce(episode.config_snapshot -> 'media_plane_binding' ->> 'node', '')::text as node,
     (select count(*) from participants participant
      where participant.tenant_id = episode.tenant_id and participant.space_id = episode.space_id
        and participant.episode_id = episode.id
@@ -118,6 +119,7 @@ type ListSFULiveDemandRow struct {
 	TenantID     pgtype.UUID        `json:"tenant_id"`
 	SpaceID      pgtype.UUID        `json:"space_id"`
 	StartedAt    pgtype.Timestamptz `json:"started_at"`
+	Node         string             `json:"node"`
 	Participants int32              `json:"participants"`
 }
 
@@ -134,6 +136,7 @@ func (q *Queries) ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandPa
 			&i.TenantID,
 			&i.SpaceID,
 			&i.StartedAt,
+			&i.Node,
 			&i.Participants,
 		); err != nil {
 			return nil, err
