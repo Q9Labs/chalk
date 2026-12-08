@@ -111,3 +111,14 @@ test("a guest the host denied or whose admission request expired right after a L
     assert.equal(kindsOf(result).includes("ghost_seat"), false, admission);
   }
 });
+
+test("a stuck receive whose play() the browser refused is named as an autoplay block on the client, not an unknown stop", async () => {
+  const { fixture } = await import("./scenarios.mjs");
+  const f = fixture();
+  const row = (/** @type {string | undefined} */ play_result) => f.api(60, "sdk.telemetry", "viewer", { connection_id: "conn-view", type: "audio_receive_stuck", source: "microphone", receive_state: "announced", duration_ms: 11_000, ...(play_result ? { play_result } : {}) });
+  const [blocked] = diagnose([...f.cast(), ...f.flow(), row("NotAllowedError")]).findings.filter((finding) => finding.kind === "audio_stuck");
+  assert.equal(blocked.side, "client");
+  assert.match(blocked.cause, /^the browser blocked playback until the viewer clicks the page \(play\(\) refused with NotAllowedError, receive state announced\)/u);
+  const [plain] = diagnose([...f.cast(), ...f.flow(), row(undefined)]).findings.filter((finding) => finding.kind === "audio_stuck");
+  assert.match(plain.cause, /^the track was announced but the client never asked for it/u);
+});

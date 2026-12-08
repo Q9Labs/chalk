@@ -11,11 +11,16 @@
  *   holds every row, so a quiet Episode is "clean", which says no report arrived, never that the call was healthy.
  * - broken: a Recording that failed. degraded: a Recording still not completed an hour after its Episode ended, unless it is an
  *   on-demand Tenant's capture waiting in `capture_complete` for someone to ask for its render.
- * - degraded: a person whose client tried to reconnect.
+ * - broken: `autoplay_blocked`, a stuck-audio report whose play() the browser refused (NotAllowedError): the viewer hears nothing until
+ *   they click the page.
+ * - degraded: a seat whose client tried to reconnect, whose Sync socket closed with a code other than 1000 or 1001, whose media ran
+ *   over TCP, or whose median round trip is above the call verdict's healthy one.
+ * - note: telemetry the API refused for a seat (`participant_gone` is a seat that had already left).
  * - note: a rejoin (a second seat of the same person that joined). The seat's leave reason is `left` whether the person meant to leave,
  *   reloaded the page or gave up on a broken call, so a rejoin alone does not mark the call; the findings beside it say why.
  * - note: a ghost seat, one the same person got right after leaving that never joined and expired.
  */
+import { readFileSync } from "node:fs";
 import { participantHash } from "../rows.mjs";
 import { UsageError } from "../output/page.mjs";
 import { instant } from "../output/query.mjs";
@@ -31,6 +36,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 /** A Recording still not completed this long after its Episode ended is reported. */
 const RECORDING_DUE_MS = 3_600_000;
+/** The round trip a call stays healthy under, shared with the call report and the post-call verdict. */
+const { healthy_rtt_ms: HEALTHY_RTT_MS } = JSON.parse(readFileSync(new URL("../../../infrastructure/observability/production-alerts/call-verdict.json", import.meta.url), "utf8"));
+/** A stuck receive whose play() the browser refused with this error is an autoplay block: it plays after the viewer's next click. */
+const AUTOPLAY_REFUSED = "NotAllowedError";
+const REPORTED = "(reported, not ledger-checked)";
 /** A seat created this soon after the same person's seat left, which never joins, is a ghost seat. */
 const GHOST_GAP_MS = 10_000;
 const LEVELS = ["broken", "degraded"];
@@ -125,7 +135,7 @@ function judgeEpisode(episode, read, now) {
       read.reports.filter((row) => row.episode_id === episode.id),
       who,
     ),
-    ...telemetry.filter((row) => row.recoveries > 0).map((row) => finding("degraded", "reconnect", who(row.participant), Infinity, `${row.recoveries} reconnect attempts (reported, not ledger-checked)`)),
+    ...telemetry.flatMap((row) => signalFindings(row, who(row.participant))),
     ...recordingFindings(episode, now),
   ].sort((a, b) => RANK.indexOf(a.level) - RANK.indexOf(b.level) || a.at_ms - b.at_ms);
   const outcome = RANK.find((level) => level !== "note" && findings.some((one) => one.level === level)) ?? "clean";
@@ -145,8 +155,32 @@ function reportFindings(rows, who) {
   }
   return [...kinds.values()].map(({ report, facts, times }) => {
     const [first, last] = [Math.min(...times), Math.max(...times)];
-    return finding("broken", report.failure, who(report.participant), first, [`x${times.length}`, ...facts, "(reported, not ledger-checked)"].join(" "), first === last ? clock(first) : `${clock(first)}..${clock(last)}`);
+    const autoplay = report.failure === "audio_receive_stuck" && report.play_result === AUTOPLAY_REFUSED;
+    const cause = autoplay ? ["the browser blocked playback until the viewer clicks the page;"] : [];
+    return finding("broken", autoplay ? "autoplay_blocked" : report.failure, who(report.participant), first, [...cause, `x${times.length}`, ...facts, REPORTED].join(" "), first === last ? clock(first) : `${clock(first)}..${clock(last)}`);
   });
+}
+
+/** @param {string[]} values @returns {string} */
+const tally = (values) => [...Map.groupBy(values, (value) => value)].map(([value, all]) => `${value}x${all.length}`).join(" ");
+
+/**
+ * What a seat's own telemetry says about its connection: reconnects, Sync sockets that did not close cleanly, media over TCP, a
+ * median round trip above the healthy one, and telemetry the API refused for it (a ghost seat's uploads come back `participant_gone`).
+ * @param {import("./sweep-read.mjs").SweepSeatTelemetry} row
+ * @param {string} who
+ * @returns {SweepFinding[]}
+ */
+function signalFindings(row, who) {
+  const closes = row.abnormal_closes ?? [];
+  const refused = row.rejected ?? [];
+  return [
+    ...(row.recoveries > 0 ? [finding("degraded", "reconnect", who, Infinity, `${row.recoveries} reconnect attempts ${REPORTED}`)] : []),
+    ...(closes.length > 0 ? [finding("degraded", "sync_socket_closed", who, Infinity, `close codes ${tally(closes)} ${REPORTED}`)] : []),
+    ...(row.tcp > 0 ? [finding("degraded", "tcp_fallback", who, Infinity, `${row.tcp} of ${row.stats} stats samples over TCP, so loss turns into delay ${REPORTED}`)] : []),
+    ...(row.rtt_p50 !== null && row.rtt_p50 > HEALTHY_RTT_MS ? [finding("degraded", "high_rtt", who, Infinity, `median round trip ${Math.round(row.rtt_p50)} ms, above the healthy ${HEALTHY_RTT_MS} ms ${REPORTED}`)] : []),
+    ...(refused.length > 0 ? [finding("note", "telemetry_refused", who, Infinity, `the API refused its uploads: ${tally(refused)}`)] : []),
+  ];
 }
 
 /** Rejoins and ghost seats of one person, in seat order. @param {SweepSeat[]} seats */
