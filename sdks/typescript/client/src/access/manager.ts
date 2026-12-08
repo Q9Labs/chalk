@@ -82,7 +82,7 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
         });
       const automaticMediaReplacementListeners = new Set<AutomaticMediaReplacementListener>();
       const fetchResult = (reason: ConnectionAccessReason, replaceMediaConnection: boolean, force: boolean, observedBinding?: string, opens = false): Effect.Effect<FetchResult, ConnectionAccessFailure> =>
-        SynchronizedRef.modifyEffect(state, (current) => fetchAccessGrant(provider, { current, reason, replaceMediaConnection, force, opens, refreshWindowMs, observedBinding, replacementGate })).pipe(
+        SynchronizedRef.modifyEffect(state, (current) => fetchOpenAccessGrant(provider, { current, reason, replaceMediaConnection, force, opens, refreshWindowMs, observedBinding, replacementGate })).pipe(
           Effect.catchTag("MediaReplacementPending", ({ done }) =>
             Deferred.await(done).pipe(
               Effect.flatMap(() => fetchResult(reason, replaceMediaConnection, force, observedBinding, opens)),
@@ -133,11 +133,15 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
     }),
   );
 export const makeFakeConnectionAccessLayer = makeConnectionAccessLayer;
+/** Only a join opens access: the host seats the person on every request, so closed access never asks it. */
+function fetchOpenAccessGrant(provider: ConnectionAccessEffectProvider, input: FetchInput) {
+  if (input.current.open || input.opens) return fetchAccessGrant(provider, input);
+  return Effect.fail(new ConnectionAccessFailure({ code: "access.unavailable", cause: new Error("Access is closed until the next join") }));
+}
 function fetchAccessGrant(provider: ConnectionAccessEffectProvider, input: FetchInput) {
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const currentAccess = input.current.access;
-    if (!input.current.open && !input.opens) return yield* Effect.fail(new ConnectionAccessFailure({ code: "access.unavailable", cause: new Error("Access is closed until the next join") }));
     if (canReuseAccess(input, now) && currentAccess) {
       return [unchanged(currentAccess), input.current] as const;
     }
