@@ -265,9 +265,9 @@ test("each seat of a guest who rejoined says why its join failed, how long they 
   const live = seat(id("d3"), "Guest", { ...keyed, created_at: iso("14:14:10"), joined_at: iso("14:17:24"), left_at: null, left_reason: null });
   const base = { tenant: TENANT, episode_id: HEALTHY, rows: 10, os: ["linux"], family: ["firefox"], country: ["PK"], rtt_p50: null, rtt_max: null, stats: 0, tcp: 0, recoveries: 0 };
   const telemetry = [
-    { ...base, participant: participantHash(id("d1")), hidden_at: Date.parse(iso("14:13:30")) * 1e6, hidden_elapsed: 4_397_000, leaving_at: Date.parse(iso("14:13:30")) * 1e6, leaving_elapsed: 4_400_000 },
+    { ...base, participant: participantHash(id("d1")), hidden_at: Date.parse(iso("14:13:30")) * 1e6, hiddens: ["s1:4397000"], leaving_at: Date.parse(iso("14:13:30")) * 1e6, leavings: ["s1:4400000"] },
     { ...base, participant: participantHash(id("d2")), connect_failed: 11, join_closes: Array(11).fill("1006"), failed_at: iso("14:14:08"), failed_codes: ["sync_start_failed"] },
-    { ...base, participant: participantHash(id("d3")), connect_failed: 5, dial_timeouts: 2, live_at: iso("14:17:24"), live_elapsed: 190_000, media_http: ["20000:503", "900000:502"], abnormal_closes: ["1006"], abnormal_close_count: 1 },
+    { ...base, participant: participantHash(id("d3")), connect_failed: 5, dial_timeouts: 2, live_at: iso("14:17:24"), lives: ["s3:190000"], media_http: ["s3:20000:503", "s3:900000:502"], abnormal_closes: ["1006"], abnormal_close_count: 1 },
   ];
   const out = (await run(["sweep", "--live"], { stores: stores({ episodes: [episode(HEALTHY, [first, failed, live])], reports: [], telemetry }), now: NOW })).out;
   const seats = out.split("\n").filter((line) => line.startsWith("  note seat "));

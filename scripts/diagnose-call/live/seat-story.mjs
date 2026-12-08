@@ -38,13 +38,28 @@ function closes(codes) {
   return counted.map(([code, all]) => `close ${code} x${all.length}${code in CLOSE_MEANING ? ` (${CLOSE_MEANING[/** @type {keyof typeof CLOSE_MEANING} */ (code)]})` : ""}`).join(", ");
 }
 
-/** The media HTTP statuses the client hit before it went live (all of them if it never did), from `<elapsed_ms>:<status>`. @param {SweepSeatTelemetry} row */
-function joinHttp(row) {
-  const live = row.live_elapsed ?? Infinity;
-  return (row.media_http ?? []).flatMap((entry) => {
-    const [elapsed, status] = entry.split(":");
-    return elapsed === "" || Number(elapsed) < live ? [status] : [];
+/** `<source_id>:<elapsed_ms>[:<status>]` entries as one page load's clock readings. @param {string[] | undefined} entries */
+const readings = (entries) =>
+  (entries ?? []).map((entry) => {
+    const [source, elapsed, status] = entry.split(":");
+    return { source, elapsed: elapsed === "" ? NaN : Number(elapsed), status };
   });
+
+/** The media HTTP statuses the client hit before its own page load went live (all of them if it never did). @param {SweepSeatTelemetry} row */
+function joinHttp(row) {
+  const lives = readings(row.lives);
+  return readings(row.media_http).flatMap(({ source, elapsed, status }) => {
+    const live = Math.min(...lives.filter((one) => one.source === source).map((one) => one.elapsed));
+    return Number.isNaN(elapsed) || elapsed < live ? [status] : [];
+  });
+}
+
+/** How long before the client left its page went hidden, on the leaving page load's own clock; NaN if no one clock has both. @param {SweepSeatTelemetry} row */
+function hiddenLead(row) {
+  const [leaving, ...more] = readings(row.leavings);
+  if (!leaving || more.length > 0) return NaN;
+  const hidden = readings(row.hiddens).filter((one) => one.source === leaving.source && one.elapsed <= leaving.elapsed);
+  return hidden.length > 0 ? leaving.elapsed - Math.max(...hidden.map((one) => one.elapsed)) : NaN;
 }
 
 /** How the join went, from what the seat's client sent while joining. @param {SweepSeatTelemetry} row */
@@ -63,8 +78,8 @@ function joinTrouble(row) {
  * @param {SweepSeatTelemetry} row
  */
 function leaving(row) {
-  const lead = (row.leaving_elapsed ?? NaN) - (row.hidden_elapsed ?? NaN);
-  const clue = Number.isFinite(lead) && lead >= 0 ? `, ${seconds(lead)} after its page went hidden` : "";
+  const lead = hiddenLead(row);
+  const clue = Number.isFinite(lead) ? `, ${seconds(lead)} after its page went hidden` : "";
   return `the client chose to leave by ${at(row.leaving_at)}${clue} and did not say why`;
 }
 
