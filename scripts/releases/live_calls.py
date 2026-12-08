@@ -141,7 +141,9 @@ def require_quiet_window():
 def main():
     try:
         deploy_before = os.environ.get('DEPLOY_BEFORE')
-        await_quiet(read_configured, time.sleep, allow_live_calls=os.environ.get('ALLOW_LIVE_CALLS') == 'true',
+        # The deploy job's recheck right before the destructive steps waits less: Promote already waited once.
+        wait_minutes = int(os.environ.get('LIVE_CALLS_WAIT_MINUTES') or LIVE_CALL_WAIT_MINUTES)
+        await_quiet(read_configured, time.sleep, wait_minutes=wait_minutes, allow_live_calls=os.environ.get('ALLOW_LIVE_CALLS') == 'true',
                     deadline=last_start(datetime.fromisoformat(deploy_before)) if deploy_before else None)
     except ValueError as error:
         sys.exit(f'Release refused: {error}')

@@ -109,6 +109,25 @@ def readiness(answer):
 QUIET, BUSY = b'{"live_participants": 0}', b'{"live_participants": 2}'
 
 
+class GuardEntryTests(unittest.TestCase):
+    def run_main(self, env):
+        seen = {}
+
+        def capture(read, sleep, **options):
+            seen.update(options)
+
+        with patch.dict(os.environ, env, clear=True), patch.object(live_calls, 'await_quiet', capture):
+            live_calls.main()
+        return seen
+
+    def test_promote_waits_twenty_minutes_and_the_deploy_recheck_waits_only_its_own(self):
+        self.assertEqual(self.run_main({})['wait_minutes'], live_calls.LIVE_CALL_WAIT_MINUTES)
+        recheck = self.run_main({'LIVE_CALLS_WAIT_MINUTES': '5'})
+        self.assertEqual(recheck['wait_minutes'], 5)
+        self.assertFalse(recheck['allow_live_calls'])
+        self.assertIsNone(recheck['deadline'])
+
+
 class AutoPromoteWindowTests(unittest.TestCase):
     """Automatic promotion names a SHA only inside the quiet window and only while no call runs."""
 

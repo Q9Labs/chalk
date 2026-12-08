@@ -196,6 +196,7 @@ jobs:
       deploy_web: true
       orchestrated: true
       sfu_force_restart: ${{ inputs.allow_live_calls }}
+      live_calls_recheck: ${{ !inputs.allow_live_calls }}
       manifest_run_id: ${{ fromJSON(needs.select.outputs.selection).selection.run_id }}
       manifest_artifact_id: ${{ fromJSON(needs.select.outputs.selection).selection.manifest_artifact_id }}
       manifest_sha256: ${{ fromJSON(needs.select.outputs.selection).selection.manifest_sha256 }}
@@ -393,8 +394,10 @@ jobs:
       packages: write # Release publishes the application images to GHCR.
       attestations: write
     needs: [select, approve, release, proof]
+    # A release the live-call recheck refused deployed nothing, so there is nothing to roll back.
     if: >-
       always() && needs.approve.result == 'success' && needs.release.result != 'skipped' &&
+      needs.release.outputs.live_calls_refused != 'true' &&
       (needs.release.result != 'success' || needs.proof.result != 'success')
     uses: ./.github/workflows/ci.yml
     with:
@@ -404,7 +407,10 @@ jobs:
       managed_environment: production
       deploy_web: true
       orchestrated: true
-      sfu_force_restart: true
+      # A rollback after a failed proof restores the API and Sync, which restart quickly without dropping SFU media. A node the release did
+      # not change is already a no-op, and a node it did change drains its calls first; sfu_best_effort keeps a slow drain from blocking the
+      # restore. Forcing a restart here once cut live evening classes twice (5 Dec, 18:51 and 19:45 PKT).
+      sfu_force_restart: false
       sfu_best_effort: true
       manifest_run_id: ${{ fromJSON(needs.select.outputs.selection).previous.run_id }}
       manifest_artifact_id: ${{ fromJSON(needs.select.outputs.selection).previous.manifest_artifact_id }}
