@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessGrant } from "../access/grant";
+import { SFUError } from "../media";
+import type { ConnectionMediaFactoryInput } from "./dependencies";
 import { createCoreTestPlatform, opaqueAccessGrant } from "../space-client/core.test.helpers";
 import { createSpaceClientForPlatform } from "../space-client/space-client";
 import { SEAT_REJOIN_SPACING_MS, SeatRejoinBudget } from "./seat-rejoin";
@@ -21,8 +23,14 @@ const grantFor = (participantId: string, suffix: string): AccessGrant => {
   return { ...grant, subject: { ...grant.subject, participant_id: participantId } } as unknown as AccessGrant;
 };
 
-function call(grants: (request: Request) => AccessGrant) {
-  const platform = createCoreTestPlatform();
+function call(grants: (request: Request) => AccessGrant | Response) {
+  const base = createCoreTestPlatform();
+  let onMediaFailure: ConnectionMediaFactoryInput["onFailure"] = () => {};
+  const createMediaClient = (input: ConnectionMediaFactoryInput) => {
+    onMediaFailure = input.onFailure;
+    return base.dependencies.createMediaClient(input);
+  };
+  const platform = { ...base, dependencies: { ...base.dependencies, createMediaClient } };
   const requests: Request[] = [];
   const getAccess = async (request: Request) => {
     requests.push(request);
@@ -30,7 +38,8 @@ function call(grants: (request: Request) => AccessGrant) {
   };
   const client = createSpaceClientForPlatform({ space: "test", getAccess }, platform);
   const inactive = () => platform.emitSync({ ...platform.sync.getSnapshot(), connection: { ...platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "participant_inactive" } });
-  return { platform, client, requests, inactive, status: () => client.getSnapshot().connection.status };
+  const mediaRefused = () => onMediaFailure(new SFUError("Signal rejected", "signaling_failed", { status: 403 }));
+  return { platform, client, requests, inactive, mediaRefused, status: () => client.getSnapshot().connection.status };
 }
 
 describe("a live call whose seat the server let go", () => {
@@ -87,6 +96,36 @@ describe("a live call whose seat the server let go", () => {
       await vi.waitFor(() => expect(test.requests.map((request) => request.reason)).toEqual(["join", "refresh", "join"]));
       await vi.waitFor(() => expect(test.status()).toBe("live"));
       expect(test.client.getSnapshot().connection.lastError).toBeNull();
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  // A signed-in app renews the same seat: back from the freeze, the media API refuses it and the app answers that the seat is gone.
+  it("rejoins when the media API refuses the seat and the app will not renew it, while the call goes on", async () => {
+    let gone = false;
+    const test = call((request) => (gone && request.reason !== "join" ? Response.json({ error: { code: "participant_not_active" } }, { status: 404 }) : opaqueAccessGrant(1)));
+    try {
+      await test.client.join({ microphone: false, camera: false });
+      gone = true;
+      test.mediaRefused();
+      await vi.waitFor(() => expect(test.requests.map((request) => request.reason)).toEqual(["join", "refresh", "join"]));
+      await vi.waitFor(() => expect(test.status()).toBe("live"));
+      expect(test.client.getSnapshot().connection).toMatchObject({ timedOut: false, lastError: null });
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  it("does not take back a seat another tab took over", async () => {
+    let taken = false;
+    const test = call(() => (taken ? Response.json({ error: { code: "participant.connection_superseded" } }, { status: 409 }) : opaqueAccessGrant(1)));
+    try {
+      await test.client.join({ microphone: false, camera: false });
+      taken = true;
+      test.mediaRefused();
+      await vi.waitFor(() => expect(test.status()).toBe("failed"));
+      expect(test.requests.map((request) => request.reason)).toEqual(["join", "refresh"]);
     } finally {
       test.client.dispose();
     }
