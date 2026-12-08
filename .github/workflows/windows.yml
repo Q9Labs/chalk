@@ -61,9 +61,12 @@ jobs:
       - name: Test native Windows dev orchestration
         run: node --test scripts/dev/*.test.mjs
 
+      # One task at a time, like Build below: starting all 18 packages' type checks at once (each pnpm.CMD, cmd, node and tsc-rs with
+      # its own console) exhausts the runner service's desktop heap. Then a task dies at start with 0xC0000142 and every later step
+      # fails the same way. The same burst is the likeliest cause of turbo stopping with exit 1, no task error and no summary.
       - name: Check types
         if: ${{ !cancelled() }}
-        run: pnpm run check-types
+        run: pnpm run check-types --concurrency=1
 
       # Lint type-checks each package against its dependencies' built output, so the build comes first.
       # One task at a time: the web, whiteboard and React Native builds each run `tsc --build` over the client's declarations, so together they race on its build info, and parallel Metro and tsup runs can exhaust a Windows runner's desktop heap (exit 0xC0000142).
