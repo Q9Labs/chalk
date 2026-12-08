@@ -76,3 +76,31 @@ test("a ghost seat that an admission retry reopened keeps its connection failure
   const result = diagnose(ghostRows(fixture(), { generation: 2 }));
   assert.deepEqual(kindsOf(result).sort(), ["connection_expired", "ghost_seat", "never_connected"]);
 });
+
+test("a denied or expired admission is no Leave, so a seat opened right after it is not a ghost seat", () => {
+  const f = fixture();
+  const denied = (time, id) => f.db(time, "db.participant", `participants:${id}`, { participant_id: `participant-${id}`, role: "viewer", status: "left", generation: 1, joined_at: null, left_at: at(time + 1), last_left_reason: "left" });
+  const result = diagnose([...f.cast(), ...f.flow(), ...f.healthyViewing(), ...f.nodeStart(), denied(100, "denied01"), denied(103, "denied02")]);
+  assert.deepEqual(
+    result.findings.filter((candidate) => candidate.kind === "ghost_seat"),
+    [],
+  );
+});
+
+test("a seat whose presence expired did not Leave, so a seat opened right after it is not a ghost seat", () => {
+  const f = fixture();
+  const dropped = "participant-dropped";
+  const result = diagnose([
+    ...f.cast(),
+    ...f.flow(),
+    ...f.healthyViewing(),
+    ...f.nodeStart(),
+    f.db(-1, "db.participant", "participants:drop0001", { participant_id: dropped, role: "viewer", status: "left", generation: 1, joined_at: at(0), left_at: at(200), last_left_reason: "left" }),
+    f.db(200, "db.journey_event", "journey:drop0001", { journey_name: "participant.connection_expired", journey_id: "journey-drop", trace_id: "trace-drop", participant_id_hash: participantHash(dropped), expiry_path: "lease_sweep", last_seen_age_ms: 60_000 }),
+    f.db(202, "db.participant", "participants:late0001", { participant_id: "participant-late", role: "viewer", status: "left", generation: 1, joined_at: null, left_at: at(320), last_left_reason: "left" }),
+  ]);
+  assert.deepEqual(
+    result.findings.filter((candidate) => candidate.kind === "ghost_seat"),
+    [],
+  );
+});
