@@ -2,6 +2,7 @@
 // How a call holds up on a bad network, measured from two real SDK clients in Chromium through the real Chalk SFU.
 //
 //   scripts/prod-proof/bad-network-host --scenarios all            # on a fresh Linux machine: boots the stack, then runs this
+//   scripts/prod-proof/bad-network-host --scenarios mix --parallel 4   # the short suite: four 20 s mixes side by side
 //   node scripts/prod-proof/bad-network.mjs --scenarios loss-10,burst --repeat 3 --host-ip <the address the SFU announces>
 //
 // Each run of a scenario is one Episode with two guests that publish a tone and the SDK's own camera layers. Guest 1 is on the
