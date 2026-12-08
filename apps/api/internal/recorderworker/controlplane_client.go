@@ -232,7 +232,7 @@ func (c *ControlPlaneClient) RelinquishCapture(ctx context.Context, input record
 		return recordingpipeline.Job{}, err
 	}
 	if job.ID != input.JobID || job.Kind != recordingpipeline.JobKindCapture || job.State != recordingpipeline.JobStatePending || job.AttemptCount != input.AttemptCount-1 || job.FencingGeneration != input.FencingGeneration || job.CaptureEpoch != input.CaptureEpoch || job.LeaseToken != nil || job.LeaseOwner != nil || job.LeaseExpiresAt != nil {
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("capture relinquish response authority mismatch")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("capture relinquish response authority mismatch")}
 	}
 	return job, nil
 }
@@ -429,11 +429,11 @@ func leaseRequest(input recordingpipeline.LeaseInput) (recorderprotocol.LeaseReq
 func decodeClaimResult(requestID utilities.ID, response recorderprotocol.ClaimResponse) (ClaimResult, error) {
 	claimID, err := utilities.ParseID(response.ClaimRequestID)
 	if err != nil || claimID != requestID || strings.TrimSpace(response.LeaseToken) == "" || strings.TrimSpace(response.LeaseOwner) == "" {
-		return ClaimResult{}, ProtocolError{Err: errors.New("claim response identity")}
+		return ClaimResult{}, ProtocolError{Err: protocolCheck("claim response identity")}
 	}
 	digest, err := decodeHex(response.EnvelopeDigest, 32)
 	if err != nil {
-		return ClaimResult{}, ProtocolError{Err: errors.New("claim response digest")}
+		return ClaimResult{}, ProtocolError{Err: protocolCheck("claim response digest")}
 	}
 	envelopeBytes, err := json.Marshal(response.Envelope)
 	if err != nil {
@@ -450,7 +450,7 @@ func decodeClaimResult(requestID utilities.ID, response recorderprotocol.ClaimRe
 	var journeyID utilities.ID
 	if response.JourneyID != "" {
 		if journeyID, err = utilities.ParseID(response.JourneyID); err != nil {
-			return ClaimResult{}, ProtocolError{Err: errors.New("claim response journey")}
+			return ClaimResult{}, ProtocolError{Err: protocolCheck("claim response journey")}
 		}
 	}
 	return ClaimResult{ClaimRequestID: claimID, Envelope: envelope, EnvelopeDigest: digest, LeaseToken: response.LeaseToken, LeaseOwner: response.LeaseOwner, LeaseExpiresAt: leaseExpiresAt, JourneyID: journeyID, TraceID: response.TraceID}, nil
@@ -459,45 +459,45 @@ func decodeClaimResult(requestID utilities.ID, response recorderprotocol.ClaimRe
 func decodeJob(response recorderprotocol.JobResponse) (recordingpipeline.Job, error) {
 	jobID, err := utilities.ParseID(response.JobID)
 	if err != nil {
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response identity")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response identity")}
 	}
 	tenantID, err := utilities.ParseID(response.TenantID)
 	if err != nil {
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response tenant")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response tenant")}
 	}
 	episodeID, err := utilities.ParseID(response.EpisodeID)
 	if err != nil {
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response episode")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response episode")}
 	}
 	recordingID, err := utilities.ParseID(response.RecordingID)
 	if err != nil {
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response recording")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response recording")}
 	}
 	if response.Kind != string(recordingpipeline.JobKindCapture) && !isRenderWorkerJobKind(recordingpipeline.JobKind(response.Kind)) {
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response kind")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response kind")}
 	}
 	switch recordingpipeline.JobState(response.State) {
 	case recordingpipeline.JobStatePending, recordingpipeline.JobStateLeased, recordingpipeline.JobStateSucceeded,
 		recordingpipeline.JobStateRetryableFailure, recordingpipeline.JobStateTerminalFailure, recordingpipeline.JobStateCancelled:
 	default:
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response state")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response state")}
 	}
 	if response.EnvelopeDigest != "" {
 		if _, err := decodeHex(response.EnvelopeDigest, 32); err != nil {
-			return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response digest")}
+			return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response digest")}
 		}
 	}
 	availableAt, err := parseRequiredTime(response.AvailableAt)
 	if err != nil {
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response available time")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response available time")}
 	}
 	updatedAt, err := parseRequiredTime(response.UpdatedAt)
 	if err != nil {
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response update time")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response update time")}
 	}
 	createdAt, err := parseRequiredTime(response.CreatedAt)
 	if err != nil {
-		return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response create time")}
+		return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response create time")}
 	}
 	job := recordingpipeline.Job{ID: jobID, TenantID: tenantID, EpisodeID: episodeID, RecordingID: recordingID, Kind: recordingpipeline.JobKind(response.Kind), State: recordingpipeline.JobState(response.State), AttemptCount: response.AttemptCount, AttemptLimit: response.AttemptLimit, FencingGeneration: response.FencingGeneration, CaptureEpoch: response.CaptureEpoch, AvailableAt: availableAt, UpdatedAt: updatedAt, CreatedAt: createdAt}
 	if response.LeaseToken != "" {
@@ -509,7 +509,7 @@ func decodeJob(response recorderprotocol.JobResponse) (recordingpipeline.Job, er
 	if response.LeaseExpiresAt != nil {
 		value, err := parseRequiredTime(*response.LeaseExpiresAt)
 		if err != nil {
-			return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response lease expiry")}
+			return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response lease expiry")}
 		}
 		job.LeaseExpiresAt = &value
 	}
@@ -522,7 +522,7 @@ func decodeJob(response recorderprotocol.JobResponse) (recordingpipeline.Job, er
 	if response.TerminalAt != nil {
 		value, err := parseRequiredTime(*response.TerminalAt)
 		if err != nil {
-			return recordingpipeline.Job{}, ProtocolError{Err: errors.New("job response terminal time")}
+			return recordingpipeline.Job{}, ProtocolError{Err: protocolCheck("job response terminal time")}
 		}
 		job.TerminalAt = &value
 	}
@@ -531,7 +531,7 @@ func decodeJob(response recorderprotocol.JobResponse) (recordingpipeline.Job, er
 
 func verifyJobAuthority(job recordingpipeline.Job, input recordingpipeline.LeaseInput) error {
 	if job.ID != input.JobID || job.AttemptCount != input.AttemptCount || job.FencingGeneration != input.FencingGeneration || job.CaptureEpoch != input.CaptureEpoch {
-		return ProtocolError{Err: errors.New("job response authority mismatch")}
+		return ProtocolError{Err: protocolCheck("job response authority mismatch")}
 	}
 	return nil
 }
@@ -540,7 +540,7 @@ func verifyPlanAuthority(plan captureplan.Plan, input captureplan.WaitInput) err
 	actual := plan.Authority()
 	expected := input.Authority()
 	if actual.PlanHandle != expected.PlanHandle || actual.TenantID != expected.TenantID || actual.SpaceID != expected.SpaceID || actual.EpisodeID != expected.EpisodeID || actual.RecordingID != expected.RecordingID || actual.JobID != expected.JobID || actual.AttemptCount != expected.AttemptCount || actual.FencingGeneration != expected.FencingGeneration || actual.CaptureEpoch != expected.CaptureEpoch || !bytes.Equal(actual.EnvelopeDigest, expected.EnvelopeDigest) {
-		return ProtocolError{Err: errors.New("plan response authority mismatch")}
+		return ProtocolError{Err: protocolCheck("plan response authority mismatch")}
 	}
 	return nil
 }
@@ -560,11 +560,11 @@ func (c *ControlPlaneClient) doRequest(ctx context.Context, method, path string,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return nil, 0, ProtocolError{Err: err}
+		return nil, 0, ProtocolError{Err: errors.Join(errRequestNotEncodable, err)}
 	}
 	if len(body) > ControlPlaneRequestLimit {
 		clear(body)
-		return nil, 0, ErrControlPlaneProtocol
+		return nil, 0, ProtocolError{Err: errRequestNotEncodable}
 	}
 	defer clear(body)
 	endpoint := *c.baseURL
@@ -572,7 +572,7 @@ func (c *ControlPlaneClient) doRequest(ctx context.Context, method, path string,
 	endpoint.RawPath = ""
 	request, err := http.NewRequestWithContext(ctx, method, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return nil, 0, ProtocolError{Err: err}
+		return nil, 0, ProtocolError{Err: errors.Join(errRequestNotEncodable, err)}
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/json")
@@ -599,7 +599,7 @@ func (c *ControlPlaneClient) doRequest(ctx context.Context, method, path string,
 		if retryResponseRead && !errors.Is(readErr, errResponseTooLarge) {
 			return nil, response.StatusCode, TransportError{Err: readErr}
 		}
-		return nil, response.StatusCode, ProtocolError{Err: readErr}
+		return nil, response.StatusCode, ProtocolError{Err: errors.Join(errMalformedResponse, readErr)}
 	}
 	return data, response.StatusCode, nil
 }
@@ -636,20 +636,17 @@ func withAPIErrorCode(err error, body []byte) error {
 
 func decodeBoundedJSON(data []byte, destination any, limit int) error {
 	if len(data) > limit {
-		return errors.New("response payload is too large")
+		return errors.Join(errMalformedResponse, errResponseTooLarge)
 	}
 	// Unknown fields are ignored: a newer API may add fields, and a worker that rejects them
 	// would lease a job it can never start.
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if err := decoder.Decode(destination); err != nil {
-		return err
+		return errors.Join(errMalformedResponse, err)
 	}
 	var trailing json.RawMessage
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return errors.New("trailing JSON")
-		}
-		return err
+		return errors.Join(errMalformedResponse, err, errors.New("trailing JSON"))
 	}
 	return nil
 }

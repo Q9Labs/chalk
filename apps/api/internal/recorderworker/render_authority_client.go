@@ -56,7 +56,7 @@ func (c *ControlPlaneClient) AccessRenderKey(ctx context.Context, input recordin
 	plaintext, keyErr := base64.StdEncoding.DecodeString(response.Plaintext)
 	if idErr != nil || keyErr != nil || keyID.IsZero() || response.CaptureEpoch != input.CaptureEpoch || len(plaintext) != 32 {
 		clear(plaintext)
-		return recordingrender.DataKey{}, ProtocolError{Err: errors.New("recording render key response authority mismatch")}
+		return recordingrender.DataKey{}, ProtocolError{Err: protocolCheck("recording render key response authority mismatch")}
 	}
 	return recordingrender.DataKey{KeyHandle: keyID, Plaintext: plaintext, CaptureEpoch: response.CaptureEpoch}, nil
 }
@@ -80,7 +80,7 @@ func (c *ControlPlaneClient) ReserveRenderObject(ctx context.Context, input reco
 	}
 	allocationID, parseErr := utilities.ParseID(response.AllocationID)
 	if parseErr != nil || response.Purpose != string(input.Purpose) || response.AllocationVersion <= 0 || strings.TrimSpace(response.ObjectKey) == "" {
-		return recordingrender.ReservedObject{}, ProtocolError{Err: errors.New("recording render reservation response")}
+		return recordingrender.ReservedObject{}, ProtocolError{Err: protocolCheck("recording render reservation response")}
 	}
 	return recordingrender.ReservedObject{AllocationID: allocationID, ObjectKey: response.ObjectKey, Purpose: input.Purpose, AllocationVersion: response.AllocationVersion}, nil
 }
@@ -308,7 +308,7 @@ func applySignedObjectHeaders(request *http.Request, headers map[string][]string
 
 func decodeResolvedRenderInput(authority recordingrender.Authority, response recorderprotocol.RenderInputResponse) (recordingrender.ResolvedInput, error) {
 	if response.TranscriptionMode.Validate() != nil {
-		return recordingrender.ResolvedInput{}, ProtocolError{Err: errors.New("recording render transcription policy is missing or invalid")}
+		return recordingrender.ResolvedInput{}, ProtocolError{Err: protocolCheck("recording render transcription policy is missing or invalid")}
 	}
 	tenantID, e1 := utilities.ParseID(response.TenantID)
 	spaceID, e2 := utilities.ParseID(response.SpaceID)
@@ -318,14 +318,14 @@ func decodeResolvedRenderInput(authority recordingrender.Authority, response rec
 	captureReadyAt, e6 := parseRequiredTime(response.CaptureReadyAt)
 	presentationSHA256, e7 := decodeExactLowerHex(response.Presentation.SHA256)
 	if errors.Join(e1, e2, e3, e4, e5, e6, e7) != nil || response.SchemaVersion != recordingrender.InputSchemaVersion || tenantID != authority.TenantID || spaceID != authority.SpaceID || episodeID != authority.EpisodeID || recordingID != authority.RecordingID || response.CaptureEpoch != authority.CaptureEpoch || response.DurationMillis <= 0 || response.Presentation.DurationMillis != response.DurationMillis || response.Presentation.SchemaVersion != recordingrender.PresentationSchemaVersion || strings.TrimSpace(response.Presentation.ProfileVersion) == "" {
-		return recordingrender.ResolvedInput{}, ProtocolError{Err: errors.New("recording render input authority mismatch")}
+		return recordingrender.ResolvedInput{}, ProtocolError{Err: protocolCheck("recording render input authority mismatch")}
 	}
 	presentation, err := decodeDownloadableRenderObject(response.Presentation.Object)
 	if err != nil {
 		return recordingrender.ResolvedInput{}, err
 	}
 	if !bytes.Equal(presentation.SHA256, presentationSHA256) {
-		return recordingrender.ResolvedInput{}, ProtocolError{Err: errors.New("recording presentation digest mismatch")}
+		return recordingrender.ResolvedInput{}, ProtocolError{Err: protocolCheck("recording presentation digest mismatch")}
 	}
 	assetManifest, err := decodeDownloadableRenderObject(response.AssetManifest)
 	if err != nil {
@@ -341,7 +341,7 @@ func decodeResolvedRenderInput(authority recordingrender.Authority, response rec
 		keyHandle, keyErr := utilities.ParseID(capture.KeyHandle)
 		envelopeDigest, digestErr := decodeExactLowerHex(capture.EnvelopeDigest)
 		if jobErr != nil || keyErr != nil || digestErr != nil || capture.CaptureEpoch <= 0 || capture.CaptureEpoch > response.CaptureEpoch {
-			return recordingrender.ResolvedInput{}, ProtocolError{Err: errors.New("recording render capture authority mismatch")}
+			return recordingrender.ResolvedInput{}, ProtocolError{Err: protocolCheck("recording render capture authority mismatch")}
 		}
 		result.Capture = append(result.Capture, recordingrender.DownloadableCaptureObject{CaptureObject: recordingrender.CaptureObject{ObjectFacts: object.ObjectFacts, CaptureEpoch: capture.CaptureEpoch, CaptureJobID: captureJobID, KeyHandle: keyHandle, EnvelopeDigest: envelopeDigest, BundleSchema: capture.BundleSchema, SequenceNumber: capture.SequenceNumber, MonotonicStartMillis: capture.MonotonicStartMillis, MonotonicEndMillis: capture.MonotonicEndMillis, MediaStartMillis: capture.MediaStartMillis, MediaEndMillis: capture.MediaEndMillis, Codec: capture.Codec, Layer: capture.Layer}, Download: object.Download})
 	}
@@ -361,7 +361,7 @@ func decodeDownloadableRenderObject(response recorderprotocol.RenderObject) (rec
 	endpoint, urlErr := validateRecordingUploadURL(response.Download.URL)
 	if errors.Join(checksumErr, expiryErr, urlErr, objectstorage.ValidateKey(response.ObjectKey)) != nil || response.Download.Method != http.MethodGet ||
 		strings.TrimSpace(response.ObjectETag) == "" || strings.TrimSpace(response.ContentType) == "" || response.ByteSize <= 0 || !expiresAt.After(time.Now().UTC()) {
-		return recordingrender.DownloadableObject{}, ProtocolError{Err: errors.New("recording render download response")}
+		return recordingrender.DownloadableObject{}, ProtocolError{Err: protocolCheck("recording render download response")}
 	}
 	return recordingrender.DownloadableObject{ObjectFacts: recordingrender.ObjectFacts{ObjectKey: response.ObjectKey, ObjectVersion: response.ObjectVersion, ObjectETag: response.ObjectETag, ContentType: response.ContentType, ByteSize: response.ByteSize, SHA256: checksum}, Download: recordingrender.DownloadGrant{Method: response.Download.Method, URL: endpoint.String(), ExpiresAt: expiresAt, SignedHeaders: cloneUploadHeaders(response.Download.SignedHeaders)}}, nil
 }
@@ -372,7 +372,7 @@ func decodeFinalizedRenderObject(input recordingrender.FinalizeObjectInput, resp
 	uploadExpiresAt, uploadExpiryErr := parseRequiredTime(response.Upload.ExpiresAt)
 	endpoint, urlErr := validateRecordingUploadURL(response.Upload.URL)
 	if errors.Join(idErr, expiryErr, uploadExpiryErr, urlErr) != nil || allocationID != input.AllocationID || response.Purpose != string(input.Purpose) || response.AllocationVersion <= 0 || response.Upload.Method != http.MethodPut || strings.TrimSpace(response.UploadToken) == "" || !uploadExpiresAt.After(time.Now().UTC()) || !expiresAt.After(time.Now().UTC()) {
-		return recordingrender.FinalizedObject{}, ProtocolError{Err: errors.New("recording render finalization response")}
+		return recordingrender.FinalizedObject{}, ProtocolError{Err: protocolCheck("recording render finalization response")}
 	}
 	// Allocation and storage grants have independent signing clocks. Uploads
 	// must stop at whichever deadline arrives first.
@@ -387,7 +387,7 @@ func decodeCommittedRenderObject(allocationID utilities.ID, response recorderpro
 	checksum, checksumErr := decodeExactLowerHex(response.SHA256)
 	committedAt, timeErr := parseRequiredTime(response.CommittedAt)
 	if errors.Join(idErr, checksumErr, timeErr) != nil || responseID != allocationID || response.AllocationVersion <= 0 || response.ByteSize <= 0 || strings.TrimSpace(response.ObjectKey) == "" || strings.TrimSpace(response.ObjectETag) == "" {
-		return recordingrender.CommittedObject{}, ProtocolError{Err: errors.New("recording render committed object response")}
+		return recordingrender.CommittedObject{}, ProtocolError{Err: protocolCheck("recording render committed object response")}
 	}
 	return recordingrender.CommittedObject{ReservedObject: recordingrender.ReservedObject{AllocationID: responseID, ObjectKey: response.ObjectKey, Purpose: recordingrender.ObjectPurpose(response.Purpose), AllocationVersion: response.AllocationVersion}, Object: recordingrender.ObjectFacts{ObjectKey: response.ObjectKey, ObjectVersion: response.ObjectVersion, ObjectETag: response.ObjectETag, ContentType: response.ContentType, ByteSize: response.ByteSize, SHA256: checksum}, DurationMillis: response.DurationMillis, CommittedAt: committedAt}, nil
 }
@@ -395,22 +395,22 @@ func decodeCommittedRenderObject(allocationID utilities.ID, response recorderpro
 func decodeTranscriptionPreparationCommit(input recordingrender.TranscriptionPreparationInput, response recorderprotocol.TranscriptionCommitResponse) (*recordingrender.TranscriptionResult, error) {
 	if input.TranscriptionSource == nil {
 		if response.TranscriptionSourceID != nil || len(response.TranscriptionJobIDs) != 0 {
-			return nil, ProtocolError{Err: errors.New("unexpected recording transcription preparation response")}
+			return nil, ProtocolError{Err: protocolCheck("unexpected recording transcription preparation response")}
 		}
 		return nil, nil
 	}
 	if response.TranscriptionSourceID == nil {
-		return nil, ProtocolError{Err: errors.New("missing recording transcription preparation response")}
+		return nil, ProtocolError{Err: protocolCheck("missing recording transcription preparation response")}
 	}
 	sourceID, err := utilities.ParseID(*response.TranscriptionSourceID)
 	if err != nil || sourceID != input.Authority.RecordingID {
-		return nil, ProtocolError{Err: errors.New("invalid recording transcription preparation response")}
+		return nil, ProtocolError{Err: protocolCheck("invalid recording transcription preparation response")}
 	}
 	jobIDs := make([]utilities.ID, 0, len(response.TranscriptionJobIDs))
 	for _, value := range response.TranscriptionJobIDs {
 		jobID, parseErr := utilities.ParseID(value)
 		if parseErr != nil || jobID.IsZero() {
-			return nil, ProtocolError{Err: errors.New("invalid recording transcription preparation job response")}
+			return nil, ProtocolError{Err: protocolCheck("invalid recording transcription preparation job response")}
 		}
 		jobIDs = append(jobIDs, jobID)
 	}
@@ -429,7 +429,7 @@ func decodeRenderCommit(input recordingrender.CommitInput, response recorderprot
 		response.Artifact.ObjectKey != input.Video.Object.ObjectKey || response.Artifact.ContentType != input.Video.Object.ContentType ||
 		response.Artifact.ByteSize != input.Video.Object.ByteSize || !bytes.Equal(checksum, input.Video.Object.SHA256) || response.Artifact.DurationMillis != input.DurationMillis ||
 		committedAt.Before(createdAt) {
-		return recordingrender.CommitResult{}, ProtocolError{Err: errors.New("recording render commit response mismatch")}
+		return recordingrender.CommitResult{}, ProtocolError{Err: protocolCheck("recording render commit response mismatch")}
 	}
 	result := recordingrender.CommitResult{Artifact: recordingpipeline.Artifact{
 		RecordingID: recordingID, TenantID: tenantID, RenderJobID: jobID, ObjectKey: response.Artifact.ObjectKey,
@@ -438,22 +438,22 @@ func decodeRenderCommit(input recordingrender.CommitInput, response recorderprot
 	}}
 	if input.TranscriptionSource == nil {
 		if response.TranscriptionSourceID != nil || len(response.TranscriptionJobIDs) != 0 {
-			return recordingrender.CommitResult{}, ProtocolError{Err: errors.New("unexpected recording transcription commit response")}
+			return recordingrender.CommitResult{}, ProtocolError{Err: protocolCheck("unexpected recording transcription commit response")}
 		}
 		return result, nil
 	}
 	if response.TranscriptionSourceID == nil {
-		return recordingrender.CommitResult{}, ProtocolError{Err: errors.New("missing recording transcription commit response")}
+		return recordingrender.CommitResult{}, ProtocolError{Err: protocolCheck("missing recording transcription commit response")}
 	}
 	sourceID, err := utilities.ParseID(*response.TranscriptionSourceID)
 	if err != nil || sourceID != input.Authority.RecordingID {
-		return recordingrender.CommitResult{}, ProtocolError{Err: errors.New("invalid recording transcription commit response")}
+		return recordingrender.CommitResult{}, ProtocolError{Err: protocolCheck("invalid recording transcription commit response")}
 	}
 	jobIDs := make([]utilities.ID, 0, len(response.TranscriptionJobIDs))
 	for _, value := range response.TranscriptionJobIDs {
 		transcriptionJobID, parseErr := utilities.ParseID(value)
 		if parseErr != nil || transcriptionJobID.IsZero() {
-			return recordingrender.CommitResult{}, ProtocolError{Err: errors.New("invalid recording transcription job response")}
+			return recordingrender.CommitResult{}, ProtocolError{Err: protocolCheck("invalid recording transcription job response")}
 		}
 		jobIDs = append(jobIDs, transcriptionJobID)
 	}

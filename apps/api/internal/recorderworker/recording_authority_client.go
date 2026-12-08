@@ -43,7 +43,7 @@ func (c *ControlPlaneClient) AccessRecordingKey(ctx context.Context, authority r
 	plaintext, plaintextErr := base64.StdEncoding.DecodeString(response.Plaintext)
 	if cipherErr != nil || contextErr != nil || plaintextErr != nil || response.KeyHandle != authority.KeyHandle || response.CaptureEpoch != authority.CaptureEpoch || len(plaintext) != 32 {
 		clear(plaintext)
-		return recordingkeys.DataKey{}, ProtocolError{Err: errors.New("recording key response authority mismatch")}
+		return recordingkeys.DataKey{}, ProtocolError{Err: protocolCheck("recording key response authority mismatch")}
 	}
 	return recordingkeys.DataKey{KeyHandle: response.KeyHandle, Plaintext: plaintext, CiphertextDigest: ciphertextDigest, ContextDigest: contextDigest, CaptureEpoch: response.CaptureEpoch}, nil
 }
@@ -62,7 +62,7 @@ func (c *ControlPlaneClient) ReserveRecordingObject(ctx context.Context, input r
 		return recordingobjects.Allocation{}, ProtocolError{Err: err}
 	}
 	if response.SequenceNumber < 0 || response.AllocationVersion <= 0 || response.AllocationID == "" || objectstorage.ValidateKey(response.ObjectKey) != nil {
-		return recordingobjects.Allocation{}, ProtocolError{Err: errors.New("recording object reservation response")}
+		return recordingobjects.Allocation{}, ProtocolError{Err: protocolCheck("recording object reservation response")}
 	}
 	return recordingobjects.Allocation{ID: response.AllocationID, ReservationRequestID: input.ReservationRequestID, AllocationVersion: response.AllocationVersion, Authority: input.Authority, SequenceNumber: response.SequenceNumber, ObjectKey: response.ObjectKey, EncryptionContextDigest: append([]byte(nil), input.EncryptionContextDigest...), State: "reserved"}, nil
 }
@@ -86,7 +86,7 @@ func (c *ControlPlaneClient) FinalizeRecordingObject(ctx context.Context, input 
 	uploadExpiresAt, uploadExpiryErr := parseRequiredTime(response.Upload.ExpiresAt)
 	uploadURL, urlErr := validateRecordingUploadURL(response.Upload.URL)
 	if expiryErr != nil || uploadExpiryErr != nil || urlErr != nil || response.AllocationID != input.AllocationID || strings.TrimSpace(response.UploadToken) == "" || response.Upload.Method != http.MethodPut || !uploadExpiresAt.After(time.Now().UTC()) || !expiresAt.After(time.Now().UTC()) {
-		return recordingobjects.AllocationResult{}, ProtocolError{Err: errors.New("recording object finalization response")}
+		return recordingobjects.AllocationResult{}, ProtocolError{Err: protocolCheck("recording object finalization response")}
 	}
 	// Allocation and storage grants have independent signing clocks. Uploads
 	// must stop at whichever deadline arrives first.
@@ -145,19 +145,19 @@ func (c *ControlPlaneClient) CommitRecordingObject(ctx context.Context, input re
 	manifestDigest, digestErr := decodeExactLowerHex(response.ManifestDigest)
 	committedAt, timeErr := parseRequiredTime(response.CommittedAt)
 	if checksumErr != nil {
-		return recordingobjects.Bundle{}, ProtocolError{Err: errors.New("recording object commit checksum")}
+		return recordingobjects.Bundle{}, ProtocolError{Err: protocolCheck("recording object commit checksum")}
 	}
 	if digestErr != nil || !bytes.Equal(manifestDigest, input.ManifestDigest) {
-		return recordingobjects.Bundle{}, ProtocolError{Err: errors.New("recording object commit manifest digest")}
+		return recordingobjects.Bundle{}, ProtocolError{Err: protocolCheck("recording object commit manifest digest")}
 	}
 	if timeErr != nil {
-		return recordingobjects.Bundle{}, ProtocolError{Err: errors.New("recording object commit time")}
+		return recordingobjects.Bundle{}, ProtocolError{Err: protocolCheck("recording object commit time")}
 	}
 	if response.AllocationID != input.AllocationID || response.SequenceNumber < 0 || response.AllocationVersion <= 0 {
-		return recordingobjects.Bundle{}, ProtocolError{Err: errors.New("recording object commit allocation authority")}
+		return recordingobjects.Bundle{}, ProtocolError{Err: protocolCheck("recording object commit allocation authority")}
 	}
 	if response.ObjectETag == "" || objectstorage.ValidateKey(response.ObjectKey) != nil {
-		return recordingobjects.Bundle{}, ProtocolError{Err: errors.New("recording object commit provider facts")}
+		return recordingobjects.Bundle{}, ProtocolError{Err: protocolCheck("recording object commit provider facts")}
 	}
 	allocation := recordingobjects.Allocation{ID: response.AllocationID, AllocationVersion: response.AllocationVersion, Authority: input.Authority, SequenceNumber: response.SequenceNumber, ObjectKey: response.ObjectKey, ObjectVersion: response.ObjectVersion, ObjectETag: response.ObjectETag, ObjectChecksumSHA256: objectChecksum, ManifestDigest: manifestDigest, CommittedAt: &committedAt, State: "committed"}
 	return recordingobjects.Bundle{Allocation: allocation, ManifestDigest: manifestDigest, ObjectVersion: response.ObjectVersion, ObjectETag: response.ObjectETag, ObjectChecksumSHA256: objectChecksum, CommittedAt: committedAt}, nil

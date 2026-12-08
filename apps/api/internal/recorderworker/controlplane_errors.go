@@ -47,9 +47,36 @@ func (e TransportError) Unwrap() error { return e.Err }
 
 func (e TransportError) Is(target error) bool { return target == ErrControlPlaneRetryable }
 
+// ProtocolError means the worker and the API disagree on the wire contract. Its text names a
+// bounded class and, when the worker's own check failed, which check. It never includes the
+// wrapped error's text, which can quote response bytes; errors.Is and errors.As still see it.
 type ProtocolError struct{ Err error }
 
-func (e ProtocolError) Error() string { return ErrControlPlaneProtocol.Error() }
+// protocolCheck names one fixed check the worker makes on a control-plane response. Only
+// literal sentences become checks, so its text is safe to put in a failure detail.
+type protocolCheck string
+
+func (c protocolCheck) Error() string { return string(c) }
+
+var (
+	errMalformedResponse   = errors.New("response body malformed")
+	errRequestNotEncodable = errors.New("request not encodable")
+	errResponseRejected    = errors.New("response content rejected")
+)
+
+func (e ProtocolError) Error() string {
+	var check protocolCheck
+	switch {
+	case errors.Is(e.Err, errMalformedResponse):
+		return ErrControlPlaneProtocol.Error() + ": " + errMalformedResponse.Error()
+	case errors.Is(e.Err, errRequestNotEncodable):
+		return ErrControlPlaneProtocol.Error() + ": " + errRequestNotEncodable.Error()
+	case errors.As(e.Err, &check):
+		return ErrControlPlaneProtocol.Error() + ": " + errResponseRejected.Error() + ": " + string(check)
+	default:
+		return ErrControlPlaneProtocol.Error() + ": " + errResponseRejected.Error()
+	}
+}
 
 func (e ProtocolError) Unwrap() error { return errors.Join(ErrControlPlaneProtocol, e.Err) }
 
