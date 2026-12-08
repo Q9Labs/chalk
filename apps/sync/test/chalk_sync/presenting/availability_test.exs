@@ -2,6 +2,9 @@ defmodule ChalkSync.Presenting.AvailabilityTest do
   use ChalkSync.WhiteboardV1.PostgresRepositoryCase, async: false
 
   alias ChalkSync.Presenting.Availability
+  alias ChalkSync.Presenting.Fanout
+  alias ChalkSync.Stateholder.EpisodeKey
+  alias ChalkSync.UUID
 
   setup %{connection: db} do
     clear(db)
@@ -53,6 +56,52 @@ defmodule ChalkSync.Presenting.AvailabilityTest do
 
     set_override(db, false)
     wait_for(false)
+  end
+
+  # Sockets poll slowly, so a flip of the switch must reach them at once.
+  test "a change of the switch wakes every presenting socket", %{connection: db} do
+    wait_for(true)
+
+    key = %EpisodeKey{
+      tenant_id: UUID.generate(),
+      space_id: UUID.generate(),
+      episode_id: UUID.generate()
+    }
+
+    Fanout.join(key)
+    on_exit(fn -> Fanout.leave(key) end)
+    flush_changed()
+
+    publish_servable(db, false)
+    assert_receive :presenting_changed, 3_000
+    wait_for(false)
+
+    publish_servable(db, true)
+    assert_receive :presenting_changed, 3_000
+  end
+
+  test "an unchanged switch leaves sockets alone" do
+    wait_for(true)
+
+    key = %EpisodeKey{
+      tenant_id: UUID.generate(),
+      space_id: UUID.generate(),
+      episode_id: UUID.generate()
+    }
+
+    Fanout.join(key)
+    on_exit(fn -> Fanout.leave(key) end)
+    flush_changed()
+
+    refute_receive :presenting_changed, 2_500
+  end
+
+  defp flush_changed do
+    receive do
+      :presenting_changed -> flush_changed()
+    after
+      0 -> :ok
+    end
   end
 
   defp start_availability(default) do
