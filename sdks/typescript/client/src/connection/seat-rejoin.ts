@@ -12,12 +12,22 @@ export const SEAT_REJOIN_SPACING_MS = 60_000;
 /** Whether an access refresh failed because the integrator admitted a new seat for this person. */
 export const seatReplaced = (cause: unknown): boolean => cause instanceof AccessSubjectChanged;
 
-/** Spaces a call's lost-seat rejoins: `take` allows one and starts the spacing, or refuses inside it. */
+/**
+ * Spaces a call's lost-seat rejoins: `take` allows one and starts the spacing, or refuses inside it. `settle` tells the join
+ * that follows whether it is that rejoin, once: a rejoin that fails ends where a lost seat ended before, on "disconnected".
+ */
 export class SeatRejoinBudget {
   #lastAt: number | null = null;
+  #pending = false;
   take(now: number): boolean {
     if (this.#lastAt !== null && now - this.#lastAt < SEAT_REJOIN_SPACING_MS) return false;
     this.#lastAt = now;
+    this.#pending = true;
     return true;
+  }
+  settle(): boolean {
+    const pending = this.#pending;
+    this.#pending = false;
+    return pending;
   }
 }

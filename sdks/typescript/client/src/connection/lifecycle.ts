@@ -522,7 +522,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             Effect.andThen(trace("wait_for_sync_live", waitForSyncLive(sync, boundedInteger(options.syncStartupTimeoutMs, START_TIMEOUT_MS, 1, 60000)))),
           ),
         );
-      const failJoin = (cause: unknown, stream: MediaStream | null, span: ReturnType<typeof diagnostics.startSpan>, retried: boolean): Effect.Effect<void, ConnectionLifecycleFailure> =>
+      const failJoin = (cause: unknown, stream: MediaStream | null, span: ReturnType<typeof diagnostics.startSpan>, retried: boolean, lostSeat: boolean): Effect.Effect<void, ConnectionLifecycleFailure> =>
         Effect.gen(function* () {
           yield* releaseLocalTracks(platform.mediaDevices, liveTracks(stream));
           const originalFailure = failureFromCause(cause, "internal_error", "The Connection could not start");
@@ -542,11 +542,12 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           if (!retry) yield* recordFailure(failure);
           model.admissionCleanupConfirmed = yield* cancelPendingAdmission();
           yield* stopPorts();
-          if (retry) return yield* performJoin(model.admissionCleanupConfirmed ? "join" : "access_retry", true);
-          yield* transition("failed");
+          if (retry) return yield* performJoin(model.admissionCleanupConfirmed ? "join" : "access_retry", true, lostSeat);
+          if (lostSeat) Object.assign(model, { failure: null, timedOut: true });
+          yield* transition(lostSeat ? "left" : "failed");
           return yield* Effect.fail(failure);
         });
-      const performJoin = (reason: "join" | "access_retry" = "join", retried = false): Effect.Effect<void, ConnectionLifecycleFailure> =>
+      const performJoin = (reason: "join" | "access_retry" = "join", retried = false, lostSeat = seatRejoins.settle()): Effect.Effect<void, ConnectionLifecycleFailure> =>
         Effect.gen(function* () {
           if (model.state === "live") return;
           if (model.state === "leaving" || model.closed) return yield* Effect.fail(lifecycleFailure("invalid_state", false, "Cannot join an inactive Connection"));
@@ -587,7 +588,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             yield* confirmSyncEntry(sync);
           }).pipe(
             Effect.matchEffect({
-              onFailure: (cause) => failJoin(cause, stream, span, retried),
+              onFailure: (cause) => failJoin(cause, stream, span, retried, lostSeat),
               onSuccess: () =>
                 Effect.gen(function* () {
                   readSnapshots();
@@ -997,13 +998,11 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       const syncSubjectMismatched = (subject: NonNullable<ReturnType<typeof access.currentUnsafe>>["subject"] | null, snapshot: V1EpisodeSnapshot): boolean =>
         subject !== null && snapshot.participantId !== null && (subject.participantId !== snapshot.participantId || subject.participantGeneration !== snapshot.participantGeneration);
       const episodeEnded = (snapshot: V1EpisodeSnapshot): boolean => snapshot.control?.status === "ended" || snapshot.connection.terminalReason === "episode_ended";
-      /** Sends a live call whose seat the server let go back through a fresh join, at most once per spacing (seat-rejoin.ts). */
       const rejoinLostSeat = (): Effect.Effect<boolean> =>
         Effect.gen(function* () {
           if (!active(model) || joinDeferred || !seatRejoins.take(platform.clock.now())) return false;
           diagnostics.record({ event: "access_retry", state: model.state, epoch: model.epoch, code: "invalid_access" });
-          yield* stopPorts().pipe(Effect.andThen(transition("reconnecting")), Effect.andThen(offerJoin));
-          return true;
+          return yield* stopPorts().pipe(Effect.andThen(transition("reconnecting")), Effect.andThen(offerJoin), Effect.as(true));
         });
       const finishTerminalSnapshot = (): Effect.Effect<void> =>
         Effect.gen(function* () {
