@@ -185,28 +185,7 @@ func (s *subscription) reselect(views []layerView) int {
 		s.owner.traceSubscriptionLayer(s, target)
 	}
 	s.target = target
-	current := s.translator.layer()
-	// An idle layer may resume mid-GOP, so its segment ends here and any
-	// layer, that one included, restarts on a keyframe.
-	if current >= 0 && !views[current].active {
-		s.translator.stop()
-		current = -1
-	}
-	switch {
-	case target < 0:
-		s.translator.stop()
-		s.interest.Store(0)
-		return -1
-	case target == current:
-		s.interest.Store(1 << target)
-		return -1
-	}
-	interest := uint32(1) << target
-	if current >= 0 {
-		interest |= 1 << current
-	}
-	s.interest.Store(interest)
-	return target
+	return s.follow(target, reason, views)
 }
 
 // setServerLimit applies the node's limit and switches layers if it changed.

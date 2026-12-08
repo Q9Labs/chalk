@@ -18,6 +18,10 @@ const (
 	// treats it as paused and falls back. A camera sends many packets a second,
 	// so a second of silence means its encoder stopped the layer.
 	layerIdleAfter = time.Second
+	// screenIdleAfter is the same for a screen share's only layer. A browser
+	// sends a frame of a still screen only every second or two, and with nothing
+	// to fall back to, calling that quiet layer paused only flaps the subscription.
+	screenIdleAfter = 10 * time.Second
 	// maxPayloadBytes bounds one RTP payload, the most a UDP read can return.
 	maxPayloadBytes = 1500
 )
@@ -53,8 +57,9 @@ type ingressLayer struct {
 	remote  *webrtc.TrackRemote
 	history atomic.Pointer[history] // nil for audio and after the publication closes
 
-	lastRTP   atomic.Int64 // monotonic; 0 before the first packet
-	lastAsked atomic.Int64 // monotonic time of the last keyframe request
+	idleAfter time.Duration // how long the layer may go without RTP and still be active
+	lastRTP   atomic.Int64  // monotonic; 0 before the first packet
+	lastAsked atomic.Int64  // monotonic time of the last keyframe request
 
 	meter    rateMeter     // every packet the publisher sent on the layer, repairs included
 	repaired atomic.Uint64 // packets that arrived as RTX repairs
@@ -81,7 +86,10 @@ type ingressLayer struct {
 }
 
 func newIngressLayer(index int, remote *webrtc.TrackRemote, source string, memory config.Memory) *ingressLayer {
-	layer := &ingressLayer{index: index, rid: remote.RID(), ssrc: uint32(remote.SSRC()), remote: remote, clockRate: float64(remote.Codec().ClockRate)}
+	layer := &ingressLayer{index: index, rid: remote.RID(), ssrc: uint32(remote.SSRC()), remote: remote, clockRate: float64(remote.Codec().ClockRate), idleAfter: layerIdleAfter}
+	if source == sourceScreen && layer.rid == "" {
+		layer.idleAfter = screenIdleAfter
+	}
 	if bytes := historyBytes(memory, remote.Kind(), source, layer.rid); bytes > 0 {
 		layer.history.Store(newHistory(bytes, historySlots))
 	}
@@ -116,7 +124,7 @@ func (l *ingressLayer) extend(seq uint16) uint64 {
 
 func (l *ingressLayer) active(now int64) bool {
 	last := l.lastRTP.Load()
-	return last != 0 && now-last < int64(layerIdleAfter)
+	return last != 0 && now-last < int64(l.idleAfter)
 }
 
 // layerView is one layer as the selection policy sees it.
