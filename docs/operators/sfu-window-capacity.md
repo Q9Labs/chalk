@@ -79,6 +79,7 @@ owner password. The Chalk API has no DigitalOcean credentials.
 | `CHALK_SFU_WINDOW_FIREWALL_ID`                                                                          | ID of the pre-created firewall targeting the environment's window firewall tag                                          |
 | `CHALK_SFU_WINDOW_STANDING_SLOTS`                                                                       | Verified standing capacity, accounting for the API's standby packet ceiling                                             |
 | `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 3,000 node-hours, at most 14,880 (20 nodes for 31 days)                           |
+| `CHALK_SFU_NODES` (optional)                                                                            | The standing nodes, exactly as the API lists them; a draining or silent one stops counting toward standing capacity     |
 
 The journal records the firewall ID with each launch. Retire all nodes using
 the old firewall before changing that ID. A replacement snapshot must support
@@ -89,6 +90,13 @@ Use `chalk-sfu-window-<environment>` and
 the pre-created firewall only to the latter tag. Allow the API/controller's
 source addresses to TCP 8443 and the SFU's public media ports (UDP 50000, TCP 50000
 and TCP 443) to clients. The controller does not open SSH.
+
+With `CHALK_SFU_NODES` set, the controller reads each standing node's `/readyz`
+every pass. A node that is draining, not ready or silent gives up an even share
+of `CHALK_SFU_WINDOW_STANDING_SLOTS` (rounded up), so a deploy or operator drain
+opens window capacity instead of refusing new classes until it ends. Each plan
+log line reports `standing_unavailable`. Without the variable the controller
+counts standing capacity as always available.
 
 Keep standing nodes in the release bundle and in
 `CHALK_ALERT_SFU_READY_URLS`. Do not put window nodes in either or in

@@ -30,6 +30,8 @@ type Policy struct {
 	MonthlyNodeTime time.Duration
 	// Retire stops provisioning but leaves routing and drain checks enabled.
 	Retire bool
+	// Standing, when set, discounts standing nodes that are draining or unreachable from StandingSlots.
+	Standing StandingObserver
 }
 
 type Reconciler struct {
@@ -56,12 +58,14 @@ type Result struct {
 	Plan
 	LiveSlots     int
 	StandingSlots int
-	Serving       int
-	Starting      int
-	Draining      int
-	Deleting      int
-	Online        int
-	BudgetLimited bool
+	// StandingUnavailable counts standing nodes left out of StandingSlots this round.
+	StandingUnavailable int
+	Serving             int
+	Starting            int
+	Draining            int
+	Deleting            int
+	Online              int
+	BudgetLimited       bool
 }
 
 // Reconcile follows the recorder controller's shape: observe, reconcile the
@@ -72,10 +76,17 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("load SFU window demand and inventory: %w", err)
 	}
+	capacity, unavailable := r.policy.Capacity, 0
+	if r.policy.Standing != nil {
+		var total int
+		unavailable, total = r.policy.Standing.StandingAvailability(ctx)
+		capacity = availableStanding(capacity, unavailable, total)
+	}
 	result := Result{
-		Plan:          PlanWindow(state.Demand, r.policy.Capacity, state.ObservedAt, Lookahead),
-		LiveSlots:     state.Demand.LiveSlots,
-		StandingSlots: r.policy.Capacity.StandingSlots,
+		Plan:                PlanWindow(state.Demand, capacity, state.ObservedAt, Lookahead),
+		LiveSlots:           state.Demand.LiveSlots,
+		StandingSlots:       capacity.StandingSlots,
+		StandingUnavailable: unavailable,
 	}
 	result.BudgetLimited = state.NodeTime >= r.policy.MonthlyNodeTime
 	if r.policy.Retire || result.BudgetLimited {

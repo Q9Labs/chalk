@@ -122,7 +122,7 @@ func reconcileContinuously(ctx context.Context, conn *pgx.Conn, reconciler *sfuf
 		cancel()
 		if err == nil {
 			slog.Info("SFU window plan", "booked_slots", result.PeakBookedSlots,
-				"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
+				"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "standing_unavailable", result.StandingUnavailable, "required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
 				"serving", result.Serving, "online", result.Online, "starting", result.Starting,
 				"draining", result.Draining, "deleting", result.Deleting, "budget_limited", result.BudgetLimited)
 			if !notified {
@@ -134,7 +134,7 @@ func reconcileContinuously(ctx context.Context, conn *pgx.Conn, reconciler *sfuf
 			}
 		} else if ctx.Err() == nil {
 			slog.Warn("SFU window reconcile incomplete", "reason", err, "booked_slots", result.PeakBookedSlots,
-				"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
+				"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "standing_unavailable", result.StandingUnavailable, "required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
 				"serving", result.Serving, "online", result.Online, "starting", result.Starting,
 				"draining", result.Draining, "deleting", result.Deleting, "budget_limited", result.BudgetLimited)
 		}
@@ -203,15 +203,29 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 	if err != nil {
 		return provider, control, policy, fmt.Errorf("configure SFU window provider: %w", err)
 	}
-	control, err = chalksfu.NewWindowControl(config.ChalkSFUConfig{
+	sfu := config.ChalkSFUConfig{
 		ApplicationID:  policy.Application,
 		ServerName:     os.Getenv(config.ChalkSFUServerName),
 		CAFile:         os.Getenv(config.ChalkSFUCAFile),
 		ClientCertFile: os.Getenv(config.ChalkSFUClientCertFile),
 		ClientKeyFile:  os.Getenv(config.ChalkSFUClientKeyFile),
 		RequestTimeout: 4 * time.Second,
-	}, os.Getenv("CHALK_SFU_WINDOW_REVISION"))
-	return windowProvider{do}, control, policy, err
+	}
+	if control, err = chalksfu.NewWindowControl(sfu, os.Getenv("CHALK_SFU_WINDOW_REVISION")); err != nil {
+		return provider, control, policy, err
+	}
+	// With the standing nodes listed, a drained or unreachable standing node stops counting as capacity.
+	if raw := os.Getenv(config.ChalkSFUNodes); raw != "" {
+		nodes, err := config.ParseChalkSFUNodes(raw)
+		if err == nil {
+			control, err = control.WithStanding(sfu, nodes)
+		}
+		if err != nil {
+			return provider, control, policy, fmt.Errorf("configure standing SFU nodes: %w", err)
+		}
+		policy.Standing = control
+	}
+	return windowProvider{do}, control, policy, nil
 }
 
 // logWindowTelemetry says once, at start, whether the window nodes this controller creates export their logs
