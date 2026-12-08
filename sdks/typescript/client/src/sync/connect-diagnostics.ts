@@ -17,6 +17,8 @@ export type SyncConnectDiagnostic = {
   readonly attempt?: number;
   /** Total sockets started when the join failed, including a pending replacement. */
   readonly attempts?: number;
+  /** The host the socket dialled: no scheme, path, query or credentials. */
+  readonly host?: string;
 };
 
 // Peer text is untrusted and can echo credentials. Retain only protocol-owned reasons.
@@ -49,6 +51,14 @@ const SAFE_REASONS = new Set([
 ]);
 export function safeSyncCloseReason(reason: string | undefined): string | null {
   return reason ? (SAFE_REASONS.has(reason) ? reason : "redacted") : null;
+}
+/** The host of a Sync URL, lower-cased, or undefined when the URL does not parse. Only the host leaves the client. */
+export function syncDialHost(url: string): string | undefined {
+  try {
+    return new URL(url).host.toLowerCase() || undefined;
+  } catch {
+    return undefined;
+  }
 }
 /** Keep published error codes stable while separating upgrade from hello failures. */
 export function syncConnectFailureCode(diagnostic: SyncConnectDiagnostic | undefined): "sync_start_failed" | "sync_hello_timeout" {

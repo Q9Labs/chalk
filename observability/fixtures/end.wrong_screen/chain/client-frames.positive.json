@@ -216,6 +216,8 @@
         "type": "connection_failed",
         "state": "live",
         "code": "invalid_access",
+        "network_type": "absent",
+        "effective_type": "absent",
         "seq": 22,
         "event_id": "00000000-0000-4000-8000-000000000028",
         "elapsed_ms": 80

@@ -2,7 +2,7 @@ import { observeWebFocus } from "./focus-web";
 import { v1NegotiatedExtensions } from "./v1-negotiated-extensions";
 import { sameHead, sameRawHead } from "./v1-frame-head";
 import type { TransportDiagnostic } from "../transport-diagnostics";
-import { safeSyncCloseReason, type SyncConnectDiagnostic, type SyncRecoveryDiagnostic } from "./connect-diagnostics";
+import { safeSyncCloseReason, syncDialHost, type SyncConnectDiagnostic, type SyncRecoveryDiagnostic } from "./connect-diagnostics";
 import { SYNC_HEALTH_BUDGET, V1SyncHealth } from "./v1-health";
 import { scheduleSyncDialDeadline } from "./dial-deadline";
 import { LinkWatch, type LinkJudge } from "./link-watch";
@@ -116,7 +116,7 @@ export class V1SyncClient implements V1CollaborationClient {
     return this.#phase.phase === "connecting" || this.#phase.phase === "recovering";
   }
   #connectDiagnostic(): SyncConnectDiagnostic {
-    return { stage: this.#opened ? "hello" : "upgrade", opened: this.#opened, closeCode: null, closeReason: null, durationMs: Math.max(0, this.#clock().now() - (this.#connectStartedAt ?? this.#clock().now())), attempt: this.#connectAttemptCount };
+    return { stage: this.#opened ? "hello" : "upgrade", opened: this.#opened, closeCode: null, closeReason: null, durationMs: Math.max(0, this.#clock().now() - (this.#connectStartedAt ?? this.#clock().now())), attempt: this.#connectAttemptCount, host: syncDialHost(this.#options.url) };
   }
   #reconnectAttempt = 0;
   /** The socket whose hello carried baggage and has not been answered by a welcome yet. */
@@ -502,7 +502,14 @@ export class V1SyncClient implements V1CollaborationClient {
     };
   }
   #socketClosed(socket: V1Socket, event: SocketCloseEvent, connectionGeneration: number, socketStartedAt: number): void {
-    this.#diagnostic({ event: "sync_socket_close", close_code: event.code, duration_ms: this.#clock().now() - socketStartedAt, ...(this.#lastHeartbeatReplyAt === null ? {} : { heartbeat_gap_ms: this.#now() - this.#lastHeartbeatReplyAt }) });
+    this.#diagnostic({
+      event: "sync_socket_close",
+      close_code: event.code,
+      attempt: this.#connectAttemptCount,
+      sync_host: syncDialHost(this.#options.url),
+      duration_ms: this.#clock().now() - socketStartedAt,
+      ...(this.#lastHeartbeatReplyAt === null ? {} : { heartbeat_gap_ms: this.#now() - this.#lastHeartbeatReplyAt }),
+    });
     if (this.#started) {
       this.#socketCloses.push({ code: event.code, wasClean: event.wasClean ?? null });
       if (this.#socketCloses.length > 50) {

@@ -14,6 +14,10 @@ import (
 // MIDPattern is the shape of a media id, which the SFU also logs for the same subscription.
 const MIDPattern = `^[0-9A-Za-z_-]{1,16}$`
 
+// HostPattern is the shape of a dialled host: a lower-case DNS name or address and an optional
+// port, never a path, query or credential.
+const HostPattern = `^(\[[0-9a-f:.]{2,45}\]|[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)(:[0-9]{1,5})?$`
+
 const (
 	// Version is the legacy wire version: batches name a client session and get no acknowledgment.
 	// The call-stats route and the connection report translate into it as well.
@@ -44,6 +48,7 @@ const (
 var (
 	uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 	midPattern  = regexp.MustCompile(MIDPattern)
+	hostPattern = regexp.MustCompile(HostPattern)
 )
 
 // Event is one thing a client saw. A version 2 batch carries kernel records, which name their
@@ -100,6 +105,12 @@ type Event struct {
 	PlatformState    string         `json:"platform_state,omitempty"`
 	EndReason        string         `json:"end_reason,omitempty"`
 	Stats            *StatsWindow   `json:"stats,omitempty"`
+	// EffectiveType is the browser's effective connection type, or absent where it exposes none.
+	EffectiveType string `json:"effective_type,omitempty"`
+	// Online is navigator.onLine when a Sync dial failed or closed.
+	Online *bool `json:"online,omitempty"`
+	// SyncHost is the host a Sync socket dialled, so a failure names the door it knocked on.
+	SyncHost string `json:"sync_host,omitempty"`
 	// Dropped is how many events the client's outbox lost to its byte bound.
 	Dropped *int64 `json:"dropped,omitempty"`
 	// DroppedSeqs names the seqs the outbox gave up on, as half-open ranges. Version 2 requires it
