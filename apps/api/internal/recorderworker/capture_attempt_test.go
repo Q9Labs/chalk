@@ -283,8 +283,10 @@ func TestCaptureBundleWriterCommitsUploadAcceptedBeforeCanceledResponse(t *testi
 	if err := writer.persist(context.Background()); err != nil {
 		t.Fatalf("commit accepted upload: %v", err)
 	}
-	if storage.uploadCalls != 1 || storage.commitCalls != 2 || storage.repository.finalizeCalls != 1 {
-		t.Fatalf("upload/commit/finalize calls = %d/%d/%d, want 1/2/1", storage.uploadCalls, storage.commitCalls, storage.repository.finalizeCalls)
+	// The failed call does not commit an upload it cannot vouch for; the resume commits the stored object
+	// without sending it again.
+	if storage.uploadCalls != 1 || storage.commitCalls != 1 || storage.repository.finalizeCalls != 1 {
+		t.Fatalf("upload/commit/finalize calls = %d/%d/%d, want 1/1/1", storage.uploadCalls, storage.commitCalls, storage.repository.finalizeCalls)
 	}
 }
 
