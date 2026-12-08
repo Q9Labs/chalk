@@ -75,7 +75,7 @@ export function buildModel(source) {
     kinds,
     outcomes,
     surface_states: core.surface_states,
-    datasets: core.datasets.map(({ name, budget }) => ({ name, budget })),
+    datasets: core.datasets.map(({ name }) => ({ name })),
     modules: core.modules,
     platforms: core.platforms,
     environments: core.environments,

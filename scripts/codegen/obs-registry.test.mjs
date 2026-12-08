@@ -84,8 +84,8 @@ test("a symptom's witnesses must name known facts, a fact known events, and the 
   assert.match(errors, /ghost\.unlisted is not a catalogued symptom/u);
 });
 
-test("a dataset over its field budget fails", () => {
+test("registry fields over the log dataset's field limit fail", () => {
   const broken = clone();
-  for (const dataset of broken.core.datasets) dataset.budget = 1;
-  assert.match(errorsOf(broken), /over its budget of 1/u);
+  broken.core.axiom.field_limit = 1;
+  assert.match(errorsOf(broken), /dataset chalk-api-prod: the registry alone names \d+ fields, over the 1 field limit/u);
 });

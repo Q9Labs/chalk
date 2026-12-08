@@ -39,7 +39,7 @@ export function emitJson(model, axiom) {
   };
   return {
     [`${GENERATED_DIR}/registry.json`]: model,
-    [`${GENERATED_DIR}/axiom-fields.json`]: { doc: "Generated: the Axiom field schema per dataset and its budget. Envelope fields are in every dataset.", schema_ver: model.schema_ver, datasets: axiom },
+    [`${GENERATED_DIR}/axiom-fields.json`]: { doc: "Generated: the Axiom datasets, the log dataset's field limit and evidence columns, and the field schema of each event family. Envelope fields are in every family.", schema_ver: model.schema_ver, ...axiom },
     [`${GENERATED_DIR}/coverage-graph.json`]: coverage,
   };
 }

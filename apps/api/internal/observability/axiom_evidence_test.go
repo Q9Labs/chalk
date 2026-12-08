@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,7 +51,7 @@ func TestAxiomEvidenceDoesNotAllocateColumnsForRecordFields(t *testing.T) {
 }
 
 func TestAxiomEvidenceIndexesTheDiagnosisFieldsAndKeepsTheWholeRowInTheBody(t *testing.T) {
-	row := json.RawMessage(`{"service":{"name":"chalk-api"},"attributes":{"episode_id":"e","type":"media_state","phase":"connected","ice_state":"checking","network_type":"wifi","http_status":400,"media_error_kind":"SFUError","relay_protocol":"udp"}}`)
+	row := json.RawMessage(`{"service":{"name":"chalk-api"},"attributes":{"episode_id":"e","type":"media_state","phase":"connected","ice_state":"checking","network_type":"wifi","http_status":400,"media_error_kind":"SFUError","media_connection_id":"mc","connection_id":"mc","relay_protocol":"udp"}}`)
 	payload, err := axiomEvidencePayload([]json.RawMessage{row})
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +63,7 @@ func TestAxiomEvidenceIndexesTheDiagnosisFieldsAndKeepsTheWholeRowInTheBody(t *t
 	if err := json.Unmarshal(payload, &wire); err != nil || len(wire) != 1 {
 		t.Fatalf("payload %s: %v", payload, err)
 	}
-	for key, want := range map[string]string{"type": `"media_state"`, "phase": `"connected"`, "ice_state": `"checking"`, "network_type": `"wifi"`, "http_status": `400`, "media_error_kind": `"SFUError"`} {
+	for key, want := range map[string]string{"type": `"media_state"`, "phase": `"connected"`, "ice_state": `"checking"`, "network_type": `"wifi"`, "http_status": `400`, "media_error_kind": `"SFUError"`, "media_connection_id": `"mc"`, "connection_id": `"mc"`} {
 		if got := string(wire[0].Attributes[key]); got != want {
 			t.Errorf("column %s = %s, want %s", key, got, want)
 		}
@@ -71,5 +73,21 @@ func TestAxiomEvidenceIndexesTheDiagnosisFieldsAndKeepsTheWholeRowInTheBody(t *t
 	}
 	if !strings.Contains(wire[0].Body, `"relay_protocol":"udp"`) {
 		t.Error("the body no longer carries the whole row")
+	}
+}
+
+func TestEvidenceColumnsAreTheRegistrys(t *testing.T) {
+	raw, err := os.ReadFile("../../../../observability/generated/axiom-fields.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var generated struct {
+		EvidenceColumns []string `json:"evidence_columns"`
+	}
+	if err := json.Unmarshal(raw, &generated); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(evidenceColumns, generated.EvidenceColumns) {
+		t.Fatalf("relay columns %v, registry axiom.evidence_columns %v", evidenceColumns, generated.EvidenceColumns)
 	}
 }

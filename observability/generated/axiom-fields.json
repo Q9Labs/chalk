@@ -1,11 +1,14 @@
 {
-  "doc": "Generated: the Axiom field schema per dataset and its budget. Envelope fields are in every dataset.",
-  "schema_ver": "c4c630812b90",
-  "datasets": [
+  "doc": "Generated: the Axiom datasets, the log dataset's field limit and evidence columns, and the field schema of each event family. Envelope fields are in every family.",
+  "schema_ver": "d07442bf8f88",
+  "log_dataset": "chalk-api-prod",
+  "trace_dataset": "chalk-prod-traces",
+  "field_limit": 1024,
+  "registry_fields": 85,
+  "evidence_columns": ["episode_id", "tenant_id", "event", "provider_session_id", "journey_id", "trace_id", "type", "phase", "ice_state", "network_type", "http_status", "media_error_kind", "media_connection_id", "connection_id"],
+  "families": [
     {
-      "dataset": "lifecycle",
-      "budget": 256,
-      "used": 81,
+      "family": "lifecycle",
       "fields": [
         {
           "name": "admission_request_id",
@@ -334,9 +337,7 @@
       ]
     },
     {
-      "dataset": "requests",
-      "budget": 256,
-      "used": 60,
+      "family": "requests",
       "fields": [
         {
           "name": "admission_request_id",
@@ -581,9 +582,7 @@
       ]
     },
     {
-      "dataset": "media-stats",
-      "budget": 256,
-      "used": 66,
+      "family": "media-stats",
       "fields": [
         {
           "name": "admission_request_id",
@@ -852,9 +851,7 @@
       ]
     },
     {
-      "dataset": "infra",
-      "budget": 256,
-      "used": 61,
+      "family": "infra",
       "fields": [
         {
           "name": "admission_request_id",
@@ -1103,9 +1100,7 @@
       ]
     },
     {
-      "dataset": "logs",
-      "budget": 256,
-      "used": 60,
+      "family": "logs",
       "fields": [
         {
           "name": "admission_request_id",

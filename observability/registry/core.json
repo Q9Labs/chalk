@@ -19,12 +19,19 @@
   ],
   "sensitivity_levels": [],
   "datasets": [
-    { "name": "lifecycle", "budget": 256, "doc": "Envelope, transitions, ops, decisions and surfaces." },
-    { "name": "requests", "budget": 256, "doc": "HTTP including 2xx, Sync frames and SFU signaling." },
-    { "name": "media-stats", "budget": 256, "doc": "Media rollups." },
-    { "name": "infra", "budget": 256, "doc": "Database health, releases, flags and the canary." },
-    { "name": "logs", "budget": 256, "doc": "Free-form logs, with their extra fields in map fields." }
+    { "name": "lifecycle", "doc": "Envelope, transitions, ops, decisions and surfaces." },
+    { "name": "requests", "doc": "HTTP including 2xx, Sync frames and SFU signaling." },
+    { "name": "media-stats", "doc": "Media rollups." },
+    { "name": "infra", "doc": "Database health, releases, flags and the canary." },
+    { "name": "logs", "doc": "Free-form logs, with their extra fields in map fields." }
   ],
+  "axiom": {
+    "doc": "Where rows land. Every family above lands in the one log dataset; traces go to the trace dataset. A server row's attributes each become a column. A row the API relays for a client keeps its fields in its body and makes only evidence_columns into columns, so a reader can filter on them without parsing the body. The field limit is the Axiom Cloud plan's per-dataset limit; scripts/observability/axiom-columns.mjs measures the real columns against it.",
+    "log_dataset": "chalk-api-prod",
+    "trace_dataset": "chalk-prod-traces",
+    "field_limit": 1024,
+    "evidence_columns": ["episode_id", "tenant_id", "event", "provider_session_id", "journey_id", "trace_id", "type", "phase", "ice_state", "network_type", "http_status", "media_error_kind", "media_connection_id", "connection_id"]
+  },
   "modules": ["api", "sync", "sfu", "recorder_capture", "recorder_render", "transcription_dispatcher", "recording_renderer", "sdk", "web", "mobile", "checker"],
   "platforms": ["web", "ios", "android", "server", "lambda", "node"],
   "environments": ["local", "test", "nightly", "staging", "production"],
