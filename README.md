@@ -5,8 +5,6 @@ Chalk is an open-source monorepo for low-latency real-time collaboration and com
 ## Project documents
 
 - [Theory](theory.md) — intent, product model and boundaries.
-- [Tracker](tracker-human.md) — outcomes and remaining work.
-- [tracker.yaml](tracker.yaml) — the only editable outcome inventory.
 - [Design](design.md) — visual system and Google Stitch generation guidance.
 
 ## Development
@@ -42,11 +40,3 @@ Batch related changes into one pull request and open it as a draft while iterati
 ## License
 
 Apache-2.0. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
-
-## Tracker workflow
-
-Edit `tracker.yaml`, then run `pnpm generate:tracker`. `pnpm check:tracker`
-validates states, priorities, sizes, source references and generated-view freshness
-as part of the canonical gate.
-
-Do not edit the generated Markdown view.

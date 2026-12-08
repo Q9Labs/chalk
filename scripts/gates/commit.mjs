@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The commit gate: install check, doc lint, tracker check, then q9gate.
+// The commit gate: install check, doc lint, then q9gate.
 //
 //   node scripts/gates/commit.mjs [--local] [--fast] [--] [q9gate run arguments...]
 //
@@ -38,7 +38,4 @@ if (args[0] === "--") args.shift();
 const lanes = args[0] === "--fast" ? ["--lane", "scope", "--lane", "format", "--lane", "hygiene", "--lane", "secrets", "--lane", "oxlint"] : [];
 if (lanes.length > 0) args.shift();
 
-// check:tracker stays a root package script, so hygiene.mjs can verify that every script this file runs exists.
-const tracker = runCommand("pnpm", ["run", "check:tracker"], options);
-if (tracker !== 0) process.exit(tracker);
 process.exit(runCommand("q9gate", ["run", ...lanes, ...args], options));
