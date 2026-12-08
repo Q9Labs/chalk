@@ -6,6 +6,10 @@
  * the story says why each seat failed (the code the client gave up with, the failed Sync connects and their close codes, Sync dial
  * timeouts, media HTTP errors) and how long the person was away. Telemetry is reported, not ledger-checked, so a seat with no rows
  * says so instead of reading as healthy.
+ *
+ * The join trouble is what the client sent while it was still joining (sweep-read.mjs), so a call that dropped after it went live
+ * is not told as a failed join. A time from telemetry is when the API received the upload, so the story says `by` it; spans between
+ * the client's own events come from its own clock.
  */
 import { participantHash } from "../rows.mjs";
 import { timeMs as ms } from "./sweep-read.mjs";
@@ -34,12 +38,22 @@ function closes(codes) {
   return counted.map(([code, all]) => `close ${code} x${all.length}${code in CLOSE_MEANING ? ` (${CLOSE_MEANING[/** @type {keyof typeof CLOSE_MEANING} */ (code)]})` : ""}`).join(", ");
 }
 
-/** How the join went, from the seat's telemetry. @param {SweepSeatTelemetry} row */
+/** The media HTTP statuses the client hit before it went live (all of them if it never did), from `<elapsed_ms>:<status>`. @param {SweepSeatTelemetry} row */
+function joinHttp(row) {
+  const live = row.live_elapsed ?? Infinity;
+  return (row.media_http ?? []).flatMap((entry) => {
+    const [elapsed, status] = entry.split(":");
+    return elapsed === "" || Number(elapsed) < live ? [status] : [];
+  });
+}
+
+/** How the join went, from what the seat's client sent while joining. @param {SweepSeatTelemetry} row */
 function joinTrouble(row) {
+  const http = joinHttp(row);
   return [
-    ...(row.connect_failed ? [`${count(row.connect_failed, "failed Sync connect")}${(row.abnormal_closes ?? []).length > 0 ? `, ${closes(row.abnormal_closes ?? [])}` : ""}`] : []),
+    ...(row.connect_failed ? [`${count(row.connect_failed, "failed Sync connect")}${(row.join_closes ?? []).length > 0 ? `, ${closes(row.join_closes ?? [])}` : ""}`] : []),
     ...(row.dial_timeouts ? [`${count(row.dial_timeouts, "Sync dial timeout")} (the Sync socket did not open in time)`] : []),
-    ...((row.media_http ?? []).length > 0 ? [`media HTTP ${(row.media_http ?? []).map((status) => status).join(",")}`] : []),
+    ...(http.length > 0 ? [`media HTTP ${http.join(",")}`] : []),
   ];
 }
 
@@ -49,10 +63,9 @@ function joinTrouble(row) {
  * @param {SweepSeatTelemetry} row
  */
 function leaving(row) {
-  const hidden = ms(row.hidden_at);
-  const lead = ms(row.leaving_at) - hidden;
-  const clue = Number.isFinite(lead) && lead >= 0 ? `, ${seconds(lead)} after its page went hidden at ${at(row.hidden_at)}` : "";
-  return `the client chose to leave at ${at(row.leaving_at)}${clue} and did not say why`;
+  const lead = (row.leaving_elapsed ?? NaN) - (row.hidden_elapsed ?? NaN);
+  const clue = Number.isFinite(lead) && lead >= 0 ? `, ${seconds(lead)} after its page went hidden` : "";
+  return `the client chose to leave by ${at(row.leaving_at)}${clue} and did not say why`;
 }
 
 /** How long the person was away before this seat, or that the seat before it was still open. @param {SweepSeat} seat @param {SweepSeat | undefined} previous */
@@ -66,8 +79,8 @@ function away(seat, previous) {
 function joining(seat, row) {
   const trouble = row ? joinTrouble(row) : [];
   const after = trouble.length > 0 ? ` after ${trouble.join("; ")}` : "";
-  if (row?.failed_at) return `failed to join at ${at(row.failed_at)} with ${(row.failed_codes ?? []).join(",") || "no code"}${after || ", and it reported no Sync trouble"}`;
-  if (row?.live_at) return `live ${at(row.live_at)}${after}`;
+  if (row?.failed_at) return `failed to join by ${at(row.failed_at)} with ${(row.failed_codes ?? []).join(",") || "no code"}${after || ", and it reported no Sync trouble"}`;
+  if (row?.live_at) return `live by ${at(row.live_at)}${after}`;
   return seat.joined_at ? `joined ${at(seat.joined_at)}${after}` : `never joined${after}`;
 }
 
