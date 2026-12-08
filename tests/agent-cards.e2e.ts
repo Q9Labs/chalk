@@ -31,12 +31,14 @@ async function systemToken(): Promise<string> {
   return seed.systemToken;
 }
 
-async function join(context: BrowserContext, url: string, name: string): Promise<Page> {
+async function join(context: BrowserContext, url: string, name: string, { alone = false } = {}): Promise<Page> {
   const page = await context.newPage();
   await page.goto(url);
   await page.getByLabel("Your name", { exact: true }).fill(name);
   await page.getByRole("button", { name: "Join call", exact: true }).click();
   await page.getByRole("button", { name: `Video tile for ${name}`, exact: true }).waitFor();
+  // A host alone at go-live always gets the Call details menu opened for them, and it can open after the own tile does.
+  if (alone) await page.getByRole("dialog", { name: "Call details", exact: true }).waitFor();
   await closeDetails(page);
   return page;
 }
@@ -141,7 +143,7 @@ test("an Agent shows cards, reads answers and messages one person privately", as
   await mkdir(screenshots, { recursive: true });
   let agent: Awaited<ReturnType<typeof startAgentWorker>> | undefined;
   try {
-    const host = await join(await person(), new URL("/space/", webUrl).href, names.host);
+    const host = await join(await person(), new URL("/space/", webUrl).href, names.host, { alone: true });
     const guest = await join(await person(), host.url(), names.guest);
     const worker = await startAgentWorker(names.host);
     agent = worker;
