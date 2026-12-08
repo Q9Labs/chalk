@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
+	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/recorderprotocol"
 	"github.com/q9labs/chalk/apps/api/internal/recordingkeys"
 	"github.com/q9labs/chalk/apps/api/internal/recordingobjects"
@@ -64,7 +65,7 @@ func recorderRecordingKeyAccessHandler(service RecorderRecordingKeyService) http
 		}
 		key, err := service.GetOrCreate(request.Context(), authority)
 		if err != nil {
-			writeRecorderRecordingAuthorityError(w, err)
+			writeRecorderRecordingAuthorityError(w, request, err)
 			return
 		}
 		defer recordingkeys.ClearPlaintext(key.Plaintext)
@@ -93,7 +94,7 @@ func recorderRecordingObjectReserveHandler(service RecorderRecordingObjectServic
 		}
 		allocation, err := service.Reserve(request.Context(), recordingobjects.ReserveInput{Authority: authority, ReservationRequestID: body.ReservationRequestID, EncryptionContextDigest: digest})
 		if err != nil {
-			writeRecorderRecordingAuthorityError(w, err)
+			writeRecorderRecordingAuthorityError(w, request, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, recorderprotocol.RecordingObjectReserveResponse{AllocationID: allocation.ID, ObjectKey: allocation.ObjectKey, SequenceNumber: allocation.SequenceNumber, AllocationVersion: allocation.AllocationVersion})
@@ -122,7 +123,7 @@ func recorderRecordingObjectFinalizeHandler(service RecorderRecordingObjectServi
 			MonotonicEndMillis: body.MonotonicEndMillis, MediaStartMillis: body.MediaStartMillis, MediaEndMillis: body.MediaEndMillis,
 		})
 		if err != nil {
-			writeRecorderRecordingAuthorityError(w, err)
+			writeRecorderRecordingAuthorityError(w, request, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, recorderprotocol.RecordingObjectFinalizeResponse{
@@ -154,7 +155,7 @@ func recorderRecordingObjectCommitHandler(service RecorderRecordingObjectService
 			MediaStartMillis: body.MediaStartMillis, MediaEndMillis: body.MediaEndMillis,
 		})
 		if err != nil {
-			writeRecorderRecordingAuthorityError(w, err)
+			writeRecorderRecordingAuthorityError(w, request, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, recorderprotocol.RecordingObjectCommitResponse{
@@ -226,24 +227,37 @@ func decodeSHA256Hex(value string) ([]byte, error) {
 	return decoded, nil
 }
 
-func writeRecorderRecordingAuthorityError(w http.ResponseWriter, err error) {
+// writeRecorderRecordingAuthorityError answers a recorder with a typed error. A server-side failure also logs its
+// cause, bounded and stripped of provider text, so a 5xx on this route says what broke.
+func writeRecorderRecordingAuthorityError(w http.ResponseWriter, request *http.Request, err error) {
+	status, code, message := recorderRecordingAuthorityError(err)
+	if status >= http.StatusInternalServerError {
+		observability.LogHTTPError(request.Context(), request.Method, request.URL.Path, code, err)
+	}
+	writeError(w, status, code, message)
+}
+
+func recorderRecordingAuthorityError(err error) (int, string, string) {
 	switch {
 	case errors.Is(err, recordingkeys.ErrInvalidRequest), errors.Is(err, recordingobjects.ErrInvalidRequest):
-		writeError(w, http.StatusBadRequest, "request.invalid", "Invalid recording authority request")
+		return http.StatusBadRequest, "request.invalid", "Invalid recording authority request"
 	case errors.Is(err, recordingkeys.ErrAuthorityMismatch), errors.Is(err, recordingobjects.ErrAuthorityMismatch), errors.Is(err, recordingobjects.ErrAllocationExpired):
-		writeError(w, http.StatusConflict, "lease.stale", "Recording authority is stale or unavailable")
+		return http.StatusConflict, "lease.stale", "Recording authority is stale or unavailable"
 	case errors.Is(err, recordingobjects.ErrAllocationConflict):
-		writeError(w, http.StatusConflict, "bundle.conflict", "Recording bundle allocation conflicts with an existing request")
+		return http.StatusConflict, "bundle.conflict", "Recording bundle allocation conflicts with an existing request"
 	case errors.Is(err, recordingkeys.ErrKeyNotFound), errors.Is(err, recordingobjects.ErrAllocationNotFound):
-		writeError(w, http.StatusNotFound, "recording.not_found", "Recording authority resource was not found")
+		return http.StatusNotFound, "recording.not_found", "Recording authority resource was not found"
+	case errors.Is(err, objectstorage.ErrObjectNotFound):
+		// A commit before storage holds the object: the recorder's upload never landed.
+		return http.StatusNotFound, "bundle.object_missing", "Recording bundle object has not been uploaded"
 	case errors.Is(err, recordingobjects.ErrObjectFactsMismatch):
-		writeError(w, http.StatusPreconditionFailed, "bundle.object_mismatch", "Uploaded recording bundle does not match its allocation")
+		return http.StatusPreconditionFailed, "bundle.object_mismatch", "Uploaded recording bundle does not match its allocation"
 	case errors.Is(err, recordingkeys.ErrKMSUnavailable), errors.Is(err, recordingkeys.ErrRepositoryUnavailable), errors.Is(err, recordingobjects.ErrRepositoryUnavailable), errors.Is(err, recordingobjects.ErrStorageUnavailable), errors.Is(err, objectstorage.ErrStoreUnavailable):
-		writeError(w, http.StatusServiceUnavailable, "service.unavailable", "Recording authority service is unavailable")
+		return http.StatusServiceUnavailable, "service.unavailable", "Recording authority service is unavailable"
 	case errors.Is(err, recordingkeys.ErrKMSFailed), errors.Is(err, objectstorage.ErrProviderFailed):
-		writeError(w, http.StatusBadGateway, "provider.failed", "Recording authority provider failed")
+		return http.StatusBadGateway, "provider.failed", "Recording authority provider failed"
 	default:
-		writeError(w, http.StatusInternalServerError, "internal.error", "Recording authority operation failed")
+		return http.StatusInternalServerError, "internal.error", "Recording authority operation failed"
 	}
 }
 
