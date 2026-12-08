@@ -1341,6 +1341,7 @@ function snapshotFor(model: Model, access: ParsedAccessGrant | null): Connection
       syncHealth: model.syncSnapshot?.connection.health,
       sync: model.syncSnapshot?.connection.phase === "live" && model.syncNoticeUnresponsive ? "unresponsive" : transportPhase(model.syncSnapshot?.connection.phase),
       media: transportPhase(model.mediaSnapshot?.connection.phase),
+      ...(model.syncSnapshot?.connection.serverDrain && transportPhase(model.mediaSnapshot?.connection.phase) === "healthy" ? { serverDrain: true } : {}),
     }),
     failure: model.failure ? Object.freeze({ ...model.failure }) : null,
     episodeEnded: model.episodeEndConfirmed,

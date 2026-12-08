@@ -133,6 +133,8 @@ export type V1EpisodeSnapshot = {
     readonly connectAttempt?: import("./connect-diagnostics").SyncConnectDiagnostic;
     readonly connectFailure?: import("./connect-diagnostics").SyncConnectDiagnostic;
     readonly recoveryDiagnostic?: import("./connect-diagnostics").SyncRecoveryDiagnostic;
+    /** The outage began when Sync closed the live socket to restart or drain (1012), not with a network failure. */
+    readonly serverDrain?: boolean;
   };
   readonly participantId: string | null;
   readonly participantGeneration: number | null;

@@ -15,6 +15,8 @@ export type ConnectionLifecycleSnapshot = {
     readonly sync: ConnectionConnectionPhase;
     readonly syncHealth?: import("../sync/v1-health").SyncHealth;
     readonly media: ConnectionConnectionPhase;
+    /** Sync is reconnecting after a server restart or drain while media still flows, so the call itself is fine. */
+    readonly serverDrain?: boolean;
   };
   readonly failure: ConnectionFailure | null;
   readonly episodeEnded?: boolean;

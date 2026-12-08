@@ -55,6 +55,8 @@ const MAX_REPLAY_EVENTS = SyncProtocolLimits.completeReplayMaxEvents;
 const MAX_REPLAY_BYTES = SyncProtocolLimits.completeReplayEncodedBytes;
 const MAX_PROJECTION_EVENT_EVIDENCE = 256;
 const CLIENT_RESTART_CLOSE_CODE = 4000;
+/** Sync closes with this when it restarts or drains for a deploy. */
+const SERVER_RESTART_CLOSE_CODE = 1012;
 /** Sync servers that rejected a hello carrying `baggage` because they predate the session ID. Kept for the page or app run only. */
 const baggageRejectingServers = new Set<string>();
 const DEFAULT_RECONNECT_DELAY_MS = 250;
@@ -100,6 +102,8 @@ export class V1SyncClient implements V1CollaborationClient {
   #socketCloses: SyncRecoveryDiagnostic["socketCloses"][number][] = [];
   #omittedSocketCloses = 0;
   #lastHeartbeatReplyAt: number | null = null;
+  /** The live socket was closed by a Sync restart or drain, and Sync has not been live since. */
+  #serverDrain = false;
   #extensions = v1NegotiatedExtensions();
   #focusCleanup: (() => void) | null = null;
   readonly #replicas = createV1ExtensionReplicas(() => ({ socket: this.#socket, phase: this.#phase.phase, extensions: this.#extensions }), { requestId: () => this.#nextRequestId(), recover: () => this.#recover("invalid_frame") });
@@ -190,6 +194,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#socketCloses = [];
     this.#omittedSocketCloses = 0;
     this.#lastHeartbeatReplyAt = null;
+    this.#serverDrain = false;
     this.#connectFailure = undefined;
     const startupGeneration = ++this.#startupGeneration;
     let stored: readonly V1PendingTarget[];
@@ -266,6 +271,7 @@ export class V1SyncClient implements V1CollaborationClient {
         ...(this.#connectFailure && this.#dialing ? { connectFailure: this.#connectFailure } : {}),
         ...(this.#phase.phase === "live" ? { noticeUnresponsive: this.#health.health === "recovering", health: this.#health.health } : {}),
         ...(this.#dialTimeoutCount ? { dialTimeoutCount: this.#dialTimeoutCount } : {}),
+        ...(this.#serverDrain ? { serverDrain: true } : {}),
       },
       participantId: this.#participantId,
       participantGeneration: this.#participantGeneration,
@@ -503,6 +509,7 @@ export class V1SyncClient implements V1CollaborationClient {
     };
   }
   #socketClosed(socket: V1Socket, event: SocketCloseEvent, connectionGeneration: number, socketStartedAt: number, attempt: number): void {
+    if (socket === this.#socket && this.#phase.phase === "live") this.#serverDrain = event.code === SERVER_RESTART_CLOSE_CODE;
     this.#diagnostic({
       event: "sync_socket_close",
       close_code: event.code,
@@ -829,6 +836,7 @@ export class V1SyncClient implements V1CollaborationClient {
     if (!this.#recovery?.controlComplete || !this.#media || !this.#presence) return;
     this.#recovery = null;
     this.#phase = { phase: "live" };
+    this.#serverDrain = false;
     this.#startFocusReporting();
     this.#connectStartedAt = null;
     this.#connectFailure = undefined;
