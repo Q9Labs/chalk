@@ -92,6 +92,24 @@ describe("a live call whose seat the server let go", () => {
     }
   });
 
+  // A ChalkMeet guest's invite arrival goes with the seat, so the fresh join is refused: end where a lost seat ended before.
+  it("ends as timed out, not failed, when the rejoin cannot get access", async () => {
+    let calls = 0;
+    const test = call(() => {
+      if (calls++ === 0) return opaqueAccessGrant(1);
+      throw { status: 404, error: { code: "public_invite.arrival_not_found", message: "Arrival not found" } };
+    });
+    try {
+      await test.client.join({ microphone: false, camera: false });
+      test.inactive();
+      await vi.waitFor(() => expect(test.requests).toHaveLength(2));
+      await vi.waitFor(() => expect(test.status()).toBe("left"));
+      expect(test.client.getSnapshot().connection).toMatchObject({ timedOut: true, lastError: null });
+    } finally {
+      test.client.dispose();
+    }
+  });
+
   it("does not rejoin a seat the host removed", async () => {
     const test = call(() => opaqueAccessGrant(1));
     try {
