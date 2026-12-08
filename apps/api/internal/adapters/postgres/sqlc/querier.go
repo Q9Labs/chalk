@@ -488,6 +488,8 @@ type Querier interface {
 	LookupHelperDeviceRequest(ctx context.Context, arg LookupHelperDeviceRequestParams) (LookupHelperDeviceRequestRow, error)
 	MarkAutoSpaceLifecycleArchived(ctx context.Context, arg MarkAutoSpaceLifecycleArchivedParams) (AutoSpaceLifecycle, error)
 	MarkAutoSpaceLifecycleArchiving(ctx context.Context, arg MarkAutoSpaceLifecycleArchivingParams) (AutoSpaceLifecycle, error)
+	// A source whose Transcript failed keeps its audio until the source expires, as promised when it was committed,
+	// so an operator can still redrive the Transcript. Every other due source is cleaned up now.
 	MarkDueRecordingTranscriptionSourcesForCleanup(ctx context.Context, now pgtype.Timestamptz) ([]MarkDueRecordingTranscriptionSourcesForCleanupRow, error)
 	MarkLifecycleEpisodeEnding(ctx context.Context, arg MarkLifecycleEpisodeEndingParams) (Episode, error)
 	MarkLifecycleParticipantLeaving(ctx context.Context, arg MarkLifecycleParticipantLeavingParams) (Participant, error)
@@ -496,6 +498,9 @@ type Querier interface {
 	MarkPresentingZoomReady(ctx context.Context, arg MarkPresentingZoomReadyParams) (int64, error)
 	MarkRecordingCaptureCommandAmbiguous(ctx context.Context, commandID int64) (RecordingCaptureCommand, error)
 	MarkRecordingPipelineDeleted(ctx context.Context, arg MarkRecordingPipelineDeletedParams) error
+	// Its cleanup jobs exist now, so the claim loop stops listing it. Without this
+	// step every cleanup claim re-upserted every chunk of every waiting source.
+	MarkRecordingTranscriptionSourceCleanupQueued(ctx context.Context, arg MarkRecordingTranscriptionSourceCleanupQueuedParams) error
 	MarkRecordingTranscriptionSourceDeleted(ctx context.Context, arg MarkRecordingTranscriptionSourceDeletedParams) error
 	MarkRecordingTranscriptionSourceDeletedIfClean(ctx context.Context, arg MarkRecordingTranscriptionSourceDeletedIfCleanParams) (RecordingTranscriptionSource, error)
 	MarkRecordingTranscriptionSourceExpired(ctx context.Context, arg MarkRecordingTranscriptionSourceExpiredParams) (RecordingTranscriptionSource, error)

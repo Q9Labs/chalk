@@ -193,7 +193,7 @@ func enqueueRecordingTranscriptionSourceCleanupTx(ctx context.Context, queries s
 			return err
 		}
 	}
-	return nil
+	return queries.MarkRecordingTranscriptionSourceCleanupQueued(ctx, sqlc.MarkRecordingTranscriptionSourceCleanupQueuedParams{RecordingID: source.RecordingID, TenantID: source.TenantID})
 }
 
 func createSourceCleanupJob(ctx context.Context, queries sqlc.Querier, source sqlc.RecordingTranscriptionSource, objectKey, objectKind string, dueAt time.Time) error {
