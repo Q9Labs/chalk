@@ -13,11 +13,12 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-var operationTracer = otel.Tracer("github.com/q9labs/chalk/apps/api/internal/observability/operations")
+// The tracer is read from the global provider on each call, so a provider set after the first call is still used.
+const operationTracerName = "github.com/q9labs/chalk/apps/api/internal/observability/operations"
 
 func LogOperation(ctx context.Context, logger *slog.Logger, event string, name string, startedAt time.Time, err error) {
 	finishedAt := time.Now()
-	_, span := operationTracer.Start(ctx, event+" "+name,
+	_, span := otel.GetTracerProvider().Tracer(operationTracerName).Start(ctx, event+" "+name,
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithTimestamp(startedAt),
 	)

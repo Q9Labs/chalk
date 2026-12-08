@@ -80,7 +80,6 @@ require (
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/go-faster/city v1.0.1 // indirect
 	github.com/go-faster/errors v0.7.1 // indirect
-	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-sql-driver/mysql v1.9.3 // indirect
 	github.com/golang-jwt/jwt/v4 v4.5.2 // indirect
@@ -178,6 +177,7 @@ require (
 
 require (
 	github.com/aws/aws-sdk-go-v2/feature/cloudfront/sign v1.11.0
+	github.com/go-logr/logr v1.4.4
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/q9labs/chalk/features/media/sfu/protocol v0.0.0
 	golang.org/x/image v0.47.0
