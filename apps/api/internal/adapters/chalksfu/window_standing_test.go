@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/config"
+	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
@@ -27,9 +28,10 @@ func TestStandingAvailabilityCountsDrainingAndSilentNodes(t *testing.T) {
 		return server
 	}
 	ready := serve(http.StatusOK, `{"draining":false}`)
-	draining := serve(http.StatusOK, `{"draining":true}`)
-	drainingUnavailable := serve(http.StatusServiceUnavailable, `{"draining":true}`)
-	guarded := serve(http.StatusOK, `{"draining":false,"host":{"admissionReason":"cpu_busy"}}`)
+	draining := serve(http.StatusOK, `{"draining":true,"nodeIncarnation":"boot-1"}`)
+	drainingUnavailable := serve(http.StatusServiceUnavailable, `{"draining":true,"nodeIncarnation":"boot-2"}`)
+	guarded := serve(http.StatusOK, `{"draining":false,"nodeIncarnation":"boot-3","host":{"admissionReason":"cpu_busy"}}`)
+	drainingNoBoot := serve(http.StatusOK, `{"draining":true}`)
 	notReady := serve(http.StatusServiceUnavailable, `{"draining":false}`)
 	silent := serve(http.StatusOK, `{}`)
 	gone := httptest.NewTLSServer(http.NotFoundHandler())
@@ -40,17 +42,18 @@ func TestStandingAvailabilityCountsDrainingAndSilentNodes(t *testing.T) {
 	control := WindowControl{client: ready.Client()}
 	control, err := control.WithStanding(sfu, []config.ChalkSFUNode{
 		{ID: "ready", ControlURL: ready.URL}, {ID: "draining", ControlURL: draining.URL}, {ID: "draining-503", ControlURL: drainingUnavailable.URL},
-		{ID: "guarded", ControlURL: guarded.URL}, {ID: "not-ready", ControlURL: notReady.URL}, {ID: "silent", ControlURL: silent.URL}, {ID: "gone", ControlURL: goneURL},
+		{ID: "guarded", ControlURL: guarded.URL}, {ID: "draining-no-boot", ControlURL: drainingNoBoot.URL}, {ID: "not-ready", ControlURL: notReady.URL}, {ID: "silent", ControlURL: silent.URL}, {ID: "gone", ControlURL: goneURL},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	observation := control.StandingAvailability(t.Context())
-	if observation.Unavailable != 6 || observation.Total != 7 {
-		t.Fatalf("unavailable=%d total=%d, want 6 of 7", observation.Unavailable, observation.Total)
+	if observation.Unavailable != 7 || observation.Total != 8 {
+		t.Fatalf("unavailable=%d total=%d, want 7 of 8", observation.Unavailable, observation.Total)
 	}
-	// Only a node that says it is draining or guarded is known to keep serving its classes.
-	if !slices.Equal(observation.Serving, []string{"draining", "draining-503", "guarded"}) {
+	// Only a node that says it is draining or guarded, and from which boot, is known to keep serving that boot's classes.
+	want := []sfufleet.NodeBoot{{Node: "draining", Incarnation: "boot-1"}, {Node: "draining-503", Incarnation: "boot-2"}, {Node: "guarded", Incarnation: "boot-3"}}
+	if !slices.Equal(observation.Serving, want) {
 		t.Fatalf("serving = %v, want the draining and guarded nodes", observation.Serving)
 	}
 }

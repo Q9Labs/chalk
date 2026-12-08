@@ -124,15 +124,15 @@ func buildSFUWindowDemand(now time.Time, lookahead time.Duration, slotsPerNode i
 	}
 }
 
-func indexSFUWindowLiveDemand(live []sqlc.ListSFULiveDemandRow, slotsPerNode int) (map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, int, map[string]int) {
+func indexSFUWindowLiveDemand(live []sqlc.ListSFULiveDemandRow, slotsPerNode int) (map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, int, map[sfufleet.NodeBoot]int) {
 	liveSpaces := make(map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, len(live))
-	byNode := make(map[string]int)
+	byNode := make(map[sfufleet.NodeBoot]int)
 	liveSlots := 0
 	for _, episode := range live {
 		liveSpaces[sfuWindowSpaceKey{episode.TenantID.Bytes, episode.SpaceID.Bytes}] = episode
 		slots := sfufleet.ClassSlots(int(episode.Participants), slotsPerNode)
 		liveSlots += slots
-		byNode[episode.Node] += slots
+		byNode[sfufleet.NodeBoot{Node: episode.Node, Incarnation: episode.NodeIncarnation}] += slots
 	}
 	return liveSpaces, liveSlots, byNode
 }

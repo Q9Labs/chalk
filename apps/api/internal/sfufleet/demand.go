@@ -17,8 +17,8 @@ type Booking struct {
 type Demand struct {
 	Bookings  []Booking
 	LiveSlots int
-	// LiveSlotsByNode splits LiveSlots by the node each class is bound to.
-	LiveSlotsByNode map[string]int
+	// LiveSlotsByNode splits LiveSlots by the node boot each class is bound to.
+	LiveSlotsByNode map[NodeBoot]int
 }
 
 type Capacity struct {

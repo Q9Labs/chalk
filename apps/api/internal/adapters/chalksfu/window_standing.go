@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/q9labs/chalk/apps/api/internal/config"
+	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 )
 
@@ -24,13 +25,14 @@ func (c WindowControl) WithStanding(sfu config.ChalkSFUConfig, nodes []config.Ch
 }
 
 // StandingAvailability counts standing nodes that would refuse a new class: draining, guarded by their host, not ready,
-// or not answering. A draining or guarded node that answered still serves the classes bound to it.
+// or not answering. A draining or guarded node that answered still serves the classes bound to the boot it answered from.
 func (c WindowControl) StandingAvailability(ctx context.Context) sfufleet.StandingObservation {
 	observation := sfufleet.StandingObservation{Total: len(c.standing)}
 	for _, node := range c.standing {
 		var ready struct {
-			Draining *bool `json:"draining"`
-			Host     struct {
+			Draining        *bool  `json:"draining"`
+			NodeIncarnation string `json:"nodeIncarnation"`
+			Host            struct {
 				AdmissionReason string `json:"admissionReason"`
 			} `json:"host"`
 		}
@@ -41,8 +43,8 @@ func (c WindowControl) StandingAvailability(ctx context.Context) sfufleet.Standi
 		}
 		observation.Unavailable++
 		// A draining or guarded node says so and keeps its classes; a node that is not ready or silent proves neither.
-		if answered && (*ready.Draining || ready.Host.AdmissionReason != "") {
-			observation.Serving = append(observation.Serving, node.node)
+		if answered && (*ready.Draining || ready.Host.AdmissionReason != "") && mediaplane.ValidIncarnation(ready.NodeIncarnation) {
+			observation.Serving = append(observation.Serving, sfufleet.NodeBoot{Node: node.node, Incarnation: ready.NodeIncarnation})
 		}
 	}
 	return observation

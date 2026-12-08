@@ -34,20 +34,27 @@ func TestWindowPlanOpensCapacityWhileAStandingNodeDrains(t *testing.T) {
 
 // The fixture's standing fleet is two nodes of 4 slots, window nodes hold 4 slots, and the planner keeps 4 spare.
 func TestWindowPlanDuringAStandingOutage(t *testing.T) {
+	a1, b1 := NodeBoot{Node: "a", Incarnation: "boot-1"}, NodeBoot{Node: "b", Incarnation: "boot-1"}
 	for _, test := range []struct {
 		name     string
 		standing StandingObservation
-		live     map[string]int
+		live     map[NodeBoot]int
 		want     int
 	}{
 		// Before, 4 live slots against the 4 the healthy node has planned nothing, and new classes had no room.
-		{"the remaining node is exactly full", StandingObservation{Total: 2, Unavailable: 1, Serving: []string{"a"}}, map[string]int{"b": 4}, 1},
-		{"the only standing node drains with no class", StandingObservation{Total: 1, Unavailable: 1, Serving: []string{"a"}}, nil, 1},
+		{"the remaining node is exactly full", StandingObservation{Total: 2, Unavailable: 1, Serving: []NodeBoot{a1}}, map[NodeBoot]int{b1: 4}, 1},
+		{"the only standing node drains with no class", StandingObservation{Total: 1, Unavailable: 1, Serving: []NodeBoot{a1}}, nil, 1},
 		// The draining node keeps its 4 slots of classes, so only b's class needs room: 1 + 4 spare - 4 standing.
 		// Before, all 5 were charged against b and the planner opened two nodes.
-		{"an occupied node drains", StandingObservation{Total: 2, Unavailable: 1, Serving: []string{"a"}}, map[string]int{"a": 4, "b": 1}, 1},
+		{"an occupied node drains", StandingObservation{Total: 2, Unavailable: 1, Serving: []NodeBoot{a1}}, map[NodeBoot]int{a1: 4, b1: 1}, 1},
 		// Silence does not prove a's classes are still served, so they still need room.
-		{"an occupied node goes silent", StandingObservation{Total: 2, Unavailable: 1}, map[string]int{"a": 4, "b": 1}, 2},
+		{"an occupied node goes silent", StandingObservation{Total: 2, Unavailable: 1}, map[NodeBoot]int{a1: 4, b1: 1}, 2},
+		// a restarted and came back guarded: its classes from the earlier boot lost their allocations and need room, while
+		// a class placed on the new boot is still served there.
+		{"a restarted node comes back guarded", StandingObservation{Total: 2, Unavailable: 1, Serving: []NodeBoot{{Node: "a", Incarnation: "boot-2"}}},
+			map[NodeBoot]int{a1: 4, {Node: "a", Incarnation: "boot-2"}: 2, b1: 1}, 2},
+		// A binding written before incarnations were recorded cannot be matched to a boot, so it stays in the load.
+		{"a class bound without a boot", StandingObservation{Total: 2, Unavailable: 1, Serving: []NodeBoot{a1}}, map[NodeBoot]int{{Node: "a"}: 4, b1: 1}, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newWindowFixture(t)

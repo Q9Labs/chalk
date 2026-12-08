@@ -96,9 +96,10 @@ every pass. A node that is draining, guarded by its host (`host.admissionReason`
 not ready or silent gives up an even share of `CHALK_SFU_WINDOW_STANDING_SLOTS`
 (rounded up), so a deploy or operator drain opens window capacity instead of
 refusing new classes until it ends. A draining or guarded node keeps serving the
-classes bound to it, so those classes leave the load the planner provisions for;
-a silent node's classes stay in it, because silence does not prove they are still
-served. While any standing node is out, the planner keeps its spare headroom even
+classes bound to the boot it reports (`nodeIncarnation`), so those classes leave
+the load the planner provisions for. Classes on a silent node, or bound to an
+earlier boot of a node that restarted and lost their allocations, stay in it,
+because nothing proves they are still served. While any standing node is out, the planner keeps its spare headroom even
 when the remaining nodes are exactly full or there are none. Each plan log line
 reports `standing_unavailable`. Without the variable the controller counts
 standing capacity as always available.
