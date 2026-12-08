@@ -496,6 +496,9 @@ type Querier interface {
 	MarkPresentingZoomReady(ctx context.Context, arg MarkPresentingZoomReadyParams) (int64, error)
 	MarkRecordingCaptureCommandAmbiguous(ctx context.Context, commandID int64) (RecordingCaptureCommand, error)
 	MarkRecordingPipelineDeleted(ctx context.Context, arg MarkRecordingPipelineDeletedParams) error
+	// Its cleanup jobs exist now, so the claim loop stops listing it. Without this
+	// step every cleanup claim re-upserted every chunk of every waiting source.
+	MarkRecordingTranscriptionSourceCleanupQueued(ctx context.Context, arg MarkRecordingTranscriptionSourceCleanupQueuedParams) error
 	MarkRecordingTranscriptionSourceDeleted(ctx context.Context, arg MarkRecordingTranscriptionSourceDeletedParams) error
 	MarkRecordingTranscriptionSourceDeletedIfClean(ctx context.Context, arg MarkRecordingTranscriptionSourceDeletedIfCleanParams) (RecordingTranscriptionSource, error)
 	MarkRecordingTranscriptionSourceExpired(ctx context.Context, arg MarkRecordingTranscriptionSourceExpiredParams) (RecordingTranscriptionSource, error)

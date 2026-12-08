@@ -644,6 +644,25 @@ func (q *Queries) MarkDueRecordingTranscriptionSourcesForCleanup(ctx context.Con
 	return items, nil
 }
 
+const markRecordingTranscriptionSourceCleanupQueued = `-- name: MarkRecordingTranscriptionSourceCleanupQueued :exec
+update recording_transcription_sources
+set status = 'deleting', updated_at = now()
+where recording_id = $1 and tenant_id = $2
+  and status = 'cleanup_pending'
+`
+
+type MarkRecordingTranscriptionSourceCleanupQueuedParams struct {
+	RecordingID pgtype.UUID `json:"recording_id"`
+	TenantID    pgtype.UUID `json:"tenant_id"`
+}
+
+// Its cleanup jobs exist now, so the claim loop stops listing it. Without this
+// step every cleanup claim re-upserted every chunk of every waiting source.
+func (q *Queries) MarkRecordingTranscriptionSourceCleanupQueued(ctx context.Context, arg MarkRecordingTranscriptionSourceCleanupQueuedParams) error {
+	_, err := q.db.Exec(ctx, markRecordingTranscriptionSourceCleanupQueued, arg.RecordingID, arg.TenantID)
+	return err
+}
+
 const markRecordingTranscriptionSourceDeletedIfClean = `-- name: MarkRecordingTranscriptionSourceDeletedIfClean :one
 update recording_transcription_sources source
 set status = 'deleted', deleted_at = $1, updated_at = now()

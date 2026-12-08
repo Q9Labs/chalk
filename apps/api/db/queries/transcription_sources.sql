@@ -160,6 +160,14 @@ order by cleanup_due_at, recording_id
 for update skip locked
 limit sqlc.arg(page_size)::integer;
 
+-- name: MarkRecordingTranscriptionSourceCleanupQueued :exec
+-- Its cleanup jobs exist now, so the claim loop stops listing it. Without this
+-- step every cleanup claim re-upserted every chunk of every waiting source.
+update recording_transcription_sources
+set status = 'deleting', updated_at = now()
+where recording_id = sqlc.arg(recording_id) and tenant_id = sqlc.arg(tenant_id)
+  and status = 'cleanup_pending';
+
 -- name: MarkRecordingTranscriptionSourceDeletedIfClean :one
 update recording_transcription_sources source
 set status = 'deleted', deleted_at = sqlc.arg(now), updated_at = now()
