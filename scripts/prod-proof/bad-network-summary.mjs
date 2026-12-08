@@ -2,7 +2,7 @@
 // spread (min and max) when there was more than one. Pure; bad-network-analysis.test.mjs covers it.
 
 /** The headline numbers, as [label, path into one repetition's card]. */
-export const HEADLINES = [
+const HEADLINES = [
   ["join_first_audio_ms", "join.first_audio_ms"],
   ["join_ready_ms", "join.ready_ms"],
   ["down_concealed_pct", "down.during.audio.concealed_pct"],

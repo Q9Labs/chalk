@@ -6,7 +6,7 @@ import { INTERRUPTION_MS, flowGap, recoveryOf } from "./recovery-analysis.mjs";
 export const MIN_SCORED_MS = 10_000;
 
 /** The camera fixture is 720 p and the SDK's low layer is half size, so a decoded frame taller than 360 is the top layer. */
-export const TOP_LAYER_MIN_HEIGHT = 361;
+const TOP_LAYER_MIN_HEIGHT = 361;
 
 const round = (value, places = 0) => (value === null ? null : Math.round(value * 10 ** places) / 10 ** places);
 const inWindow = (samples, from, until) => samples.filter((sample) => sample.t > from && sample.t <= until);
