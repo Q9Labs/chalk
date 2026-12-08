@@ -13,7 +13,7 @@ import { quote } from "../axiom.mjs";
 /**
  * @typedef {{ participant: string, name: string | null, role: string | null, metadata: Record<string, unknown> | null, identity: string | null,
  *   account: string | null, created_at: string, joined_at: string | null, left_at: string | null, left_reason: string | null }} SweepSeat
- * @typedef {{ id: string, status: string, failure_code: string | null, jobs: { kind: string, state: string, error_code: string | null }[] | null }} SweepRecording
+ * @typedef {{ id: string, status: string, failure_code: string | null, render_mode?: string, pipeline_state?: string | null, jobs: { kind: string, state: string, error_code: string | null }[] | null }} SweepRecording
  * @typedef {{ id: string, tenant: string, tenant_name: string | null, space: string, created_at: string, ended_at: string | null, end_reason: string | null,
  *   seats: SweepSeat[], recordings: SweepRecording[] }} SweepEpisode
  * @typedef {{ _time: string, episode_id: string, participant: string, failure: string, source?: string, receive_state?: string, play_result?: string,
@@ -76,7 +76,8 @@ select coalesce(json_agg(json_build_object(
   'seats', coalesce((select json_agg(json_build_object('participant', p.id, 'name', p.name, 'role', p.role, 'metadata', p.metadata, 'identity', p.identity_id,
       'account', p.account_id, 'created_at', p.created_at, 'joined_at', coalesce(p.first_joined_at, p.joined_at), 'left_at', p.left_at, 'left_reason', p.last_left_reason)
       order by p.created_at, p.id) from participants p where p.episode_id = ep.id and p.tenant_id = ep.tenant_id), '[]'::json),
-  'recordings', coalesce((select json_agg(json_build_object('id', r.id, 'status', r.status, 'failure_code', r.failure_code,
+  'recordings', coalesce((select json_agg(json_build_object('id', r.id, 'status', r.status, 'failure_code', r.failure_code, 'render_mode', t.recording_render_mode,
+      'pipeline_state', (select rp.state from recording_pipelines rp where rp.recording_id = r.id),
       'jobs', (select json_agg(json_build_object('kind', j.kind, 'state', j.state, 'error_code', j.error_code) order by j.created_at) from recording_jobs j where j.recording_id = r.id))
       order by r.created_at) from recordings r where r.episode_id = ep.id and r.tenant_id = ep.tenant_id), '[]'::json)
 ) order by ep.created_at), '[]'::json)

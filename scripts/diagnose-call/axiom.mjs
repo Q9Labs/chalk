@@ -25,7 +25,10 @@ async function post(format, { token, org, dataset, apl, start, end, signal }, fe
     body: JSON.stringify({ apl: `['${dataset}'] | ${apl} | take ${ROW_CAP}`, startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString() }),
   });
   if (!response.ok) throw new Error(`Axiom answered HTTP ${response.status}`);
-  return response.json();
+  const body = await response.json();
+  // A 200 can still be partial (a timed-out shard, an estimate): reading it as the whole answer would undercount silently.
+  if (body?.status?.isPartial || body?.status?.isEstimate) throw new Error("Axiom returned a partial result");
+  return body;
 }
 
 export async function axiom(query, fetchImpl) {

@@ -136,3 +136,33 @@ test("a deleted Recording is not overdue, two people who share metadata stay two
     ],
   );
 });
+
+test("an on-demand Tenant's capture waiting for a render is not overdue; an automatic one still pending is", async () => {
+  const waiting = { id: id("r3"), status: "pending", failure_code: null, render_mode: "on_demand", pipeline_state: "capture_complete", jobs: [{ kind: "capture", state: "succeeded", error_code: null }] };
+  const stalled = { ...waiting, id: id("r4"), render_mode: "automatic", pipeline_state: "render_queued" };
+  const ended = { ...episode(HEALTHY, [seat(id("d1"), "Quiet")], [waiting, stalled]), ended_at: at(180) };
+  const [judged] = JSON.parse((await run(["sweep", "--live", "--json"], { stores: stores({ episodes: [ended], reports: [], telemetry: [] }), now: NOW })).out).episodes;
+  assert.deepEqual(
+    judged.findings.map((/** @type {{ code: string, who: string }} */ finding) => `${finding.code} ${finding.who}`),
+    [`recording_not_completed recording ${id("r4")}`],
+  );
+});
+
+test("a --tenant uuid in capitals reads as the lowercase id the stores hold", async () => {
+  /** @type {import("./sweep-read.mjs").SweepWindow[]} */
+  const asked = [];
+  const spy = /** @type {import("./stores.mjs").Stores} */ (
+    /** @type {unknown} */ ({
+      sweep: async (/** @type {any} */ window) =>
+        (asked.push(window), { episodes: [], reports: [], telemetry: [] }),
+    })
+  );
+  await run(["sweep", "--live", "--tenant", TENANT.toUpperCase()], { stores: spy, now: NOW });
+  assert.equal(asked[0].tenant, TENANT);
+});
+
+test("a partial Axiom answer is a store error, never a short read", async () => {
+  const partial = async () => new Response(JSON.stringify({ status: { isPartial: true }, matches: [], tables: [{ fields: [], columns: [] }] }), { status: 200 });
+  const live = realStores({ AXIOM_TOKEN: "t", CHALK_LOG_DATASET: "d" }, /** @type {typeof fetch} */ (partial));
+  await assert.rejects(live.rows(HEALTHY, { from_ms: NOW - 60_000, to_ms: NOW }), /Axiom returned a partial result/u);
+});

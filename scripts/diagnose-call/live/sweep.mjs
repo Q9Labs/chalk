@@ -9,7 +9,8 @@
  * - broken: a client failure report the connection-report alert classifies (join, media start, recovery exhausted, stuck audio,
  *   projection mismatch). Client reports are reported, not ledger-checked: the sweep does not ask the telemetry ledger whether it
  *   holds every row, so a quiet Episode is "clean", which says no report arrived, never that the call was healthy.
- * - broken: a Recording that failed. degraded: a Recording still not completed an hour after its Episode ended.
+ * - broken: a Recording that failed. degraded: a Recording still not completed an hour after its Episode ended, unless it is an
+ *   on-demand Tenant's capture waiting in `capture_complete` for someone to ask for its render.
  * - degraded: a person whose client tried to reconnect.
  * - note: a rejoin (a second seat of the same person that joined). The seat's leave reason is `left` whether the person meant to leave,
  *   reloaded the page or gave up on a broken call, so a rejoin alone does not mark the call; the findings beside it say why.
@@ -80,7 +81,8 @@ function spanOf(raw, now) {
 export function parseSweep(argv, now) {
   const raw = flagsOf(argv);
   if (raw.live !== true) throw new UsageError("sweep reads the live stores; pass --live");
-  const tenant = raw.tenant === undefined ? null : String(raw.tenant);
+  // Postgres compares uuids by value, Axiom compares strings, and ids are logged lowercase.
+  const tenant = raw.tenant === undefined ? null : String(raw.tenant).toLowerCase();
   if (tenant !== null && !UUID.test(tenant)) throw new UsageError("sweep --tenant takes a tenant uuid");
   return { window: { ...spanOf(raw, now), tenant }, json: raw.json === true, strict: raw.strict === true };
 }
@@ -165,7 +167,9 @@ function recordingFindings(episode, now) {
     const who = `recording ${recording.id}`;
     if (recording.status === "failed") return [finding("broken", "recording_failed", who, Infinity, `${recording.failure_code ?? "no failure code"}; jobs ${jobs || "none"}`)];
     const ended = ms(episode.ended_at);
-    if (recording.status === "completed" || recording.status === "deleted" || !Number.isFinite(ended) || now - ended < RECORDING_DUE_MS) return [];
+    // An on-demand Tenant's capture waits in capture_complete until someone asks for a render: that is the design, not a stall.
+    const awaitingRender = recording.pipeline_state === "capture_complete" && recording.render_mode !== "automatic";
+    if (recording.status === "completed" || recording.status === "deleted" || awaitingRender || !Number.isFinite(ended) || now - ended < RECORDING_DUE_MS) return [];
     return [finding("degraded", "recording_not_completed", who, Infinity, `${recording.status} ${Math.round((now - ended) / 3_600_000)} h after the Episode ended; jobs ${jobs || "none"}`)];
   });
 }

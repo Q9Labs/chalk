@@ -100,7 +100,8 @@ export function realStores(env, fetchImpl = fetch) {
       .catch((error) => {
         if (error instanceof StoreError) throw error;
         const status = error instanceof Error ? /^Axiom answered HTTP (\d{3})\b/u.exec(error.message)?.[1] : null;
-        throw new StoreError(status ? `Axiom refused the read (HTTP ${status})` : "Axiom log read failed");
+        const partial = error instanceof Error && error.message === "Axiom returned a partial result";
+        throw new StoreError(status ? `Axiom refused the read (HTTP ${status})` : partial ? "Axiom returned a partial result; ask again or narrow the window" : "Axiom log read failed");
       });
   return {
     async declaration({ tenant, episode }) {
