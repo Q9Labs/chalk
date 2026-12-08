@@ -17,6 +17,7 @@ const SAMSUNG_Z_FOLD = "Mozilla/5.0 (Linux; Android 14; SM-F946B) AppleWebKit/53
 const SAMSUNG_Z_FLIP = "Mozilla/5.0 (Linux; Android 14; SM-F741B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36";
 const WINDOWS_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const LINUX_FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0";
+const ANDROID_CHROME_DESKTOP_MODE = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 const CHROMEOS = "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 describe("detectWebDeviceKind", () => {
@@ -37,6 +38,11 @@ describe("detectWebDeviceKind", () => {
     ["Windows Chrome", { userAgent: WINDOWS_CHROME, maxTouchPoints: 0 }, "windows"],
     ["a touch-screen Windows laptop", { userAgent: WINDOWS_CHROME, maxTouchPoints: 10 }, "windows"],
     ["Linux Firefox", { userAgent: LINUX_FIREFOX }, "linux"],
+    ["a Linux desktop with no touch screen", { userAgent: ANDROID_CHROME_DESKTOP_MODE, maxTouchPoints: 0, screenShortSide: 1080 }, "linux"],
+    ["an Android phone asking for desktop sites", { userAgent: ANDROID_CHROME_DESKTOP_MODE, maxTouchPoints: 5, screenShortSide: 412, userAgentData: { platform: "Linux", mobile: false } }, "android_phone"],
+    ["an Android tablet in Chrome's default desktop mode", { userAgent: ANDROID_CHROME_DESKTOP_MODE, maxTouchPoints: 5, screenShortSide: 800, userAgentData: { platform: "Linux", mobile: false } }, "android_tablet"],
+    ["Firefox for Android asking for desktop sites", { userAgent: LINUX_FIREFOX, maxTouchPoints: 5, screenShortSide: 393 }, "android_phone"],
+    ["a touch Linux browser whose screen size is unknown", { userAgent: LINUX_FIREFOX, maxTouchPoints: 5 }, "linux"],
     ["a Chromebook", { userAgent: CHROMEOS }, "chromeos"],
     ["a browser that says nothing", { userAgent: "" }, undefined],
   ];

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A participant on Android who asks for desktop sites, or a premium Android tablet whose Chrome does so by default, is now an Android phone or tablet in the device kind, read from the touch screen and the screen size, instead of a Linux computer.
+
 ## 6.4.0
 
 - The server client can list and read Episodes, list live Episodes across Spaces, read attendance, talk time and Focus, and change an Episode deadline with an idempotency key (#1798).
