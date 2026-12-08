@@ -22,8 +22,9 @@ THRESHOLDS = {
     # A healthy fleet pays a retirement debt within seconds, so one older than 15 minutes means a
     # silent node. The branch reads four of five minute samples, like the readiness rules.
     "SFU_RETIREMENT_DEBT_MAX_AGE_SECONDS": "900",
-    # Failed TURN mints leave clients on UDP-blocked networks without media. One failed mint is a
-    # blip, so page on three failed mints (either provider) in five minutes.
+    # A failed TURN mint leaves a join with STUN and ICE-TCP only, so a client on a network that
+    # blocks both UDP and direct TCP has no relay. One failed mint is a blip, so page on three in
+    # five minutes.
     "TURN_MINT_FAILURES_IN_5M": "3",
     # A sustained refusal means live calls cannot leave a lost node. Callers retry, so sustained
     # means refusals in three distinct minutes of the last five.

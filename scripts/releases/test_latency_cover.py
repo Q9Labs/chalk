@@ -16,6 +16,11 @@ class LatencyCoverTests(unittest.TestCase):
     github = Promotion.github
     promoted_sha = Promotion.promoted_sha
 
+    def test_a_media_guide_is_not_a_latency_input(self):
+        paths = proof_cover.latency_paths()
+        for guide in ('docs/network-resilience.md', 'docs/operators/sfu-window-capacity.md'):
+            self.assertFalse(any(guide == prefix or guide.startswith(prefix + '/') for prefix in paths), guide)
+
     def test_promote_needs_no_latency_record_when_production_differs_in_no_latency_path(self):
         self.changed.side_effect = None
         self.changed.return_value = False

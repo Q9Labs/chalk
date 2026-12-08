@@ -10,4 +10,6 @@ LATENCY_EXTRA_PATHS = ('features/scorecard', 'perf/budgets.json', 'scripts/night
 
 def latency_paths():
     features = json.loads((ROOT / 'features.json').read_text())['features']
-    return tuple(next(item for item in features if item['name'] == 'media')['paths']) + LATENCY_EXTRA_PATHS
+    # Guides the media feature owns, such as docs/network-resilience.md, cannot change a measurement.
+    media = next(item for item in features if item['name'] == 'media')['paths']
+    return tuple(path for path in media if not path.startswith('docs/')) + LATENCY_EXTRA_PATHS
