@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { PublicSpaceAdmission } from "../../lib/chalk-access";
 import { accountWouldAllowLonger, signUpOffer } from "../../lib/call-policy";
 import { createLocalSpaceClient } from "../../lib/local-space-client";
-import { onPageFailure } from "../../lib/chunkReload";
+import { markCallActive, onPageFailure } from "../../lib/chunkReload";
 import { CallErrorBoundary } from "./CallErrorBoundary";
 import { problemReporter, type ReportProblem } from "../../lib/send-problem-report";
 import { useTheme } from "../../lib/theme-context";
@@ -118,6 +118,8 @@ export function LocalSpace({
     return () => globalThis.removeEventListener("pagehide", releaseOnPageHide);
   }, [client, credential.space, displayName, session]);
   useEffect(() => onPageFailure((cause) => client.telemetry.renderCrashed(cause)), [client]);
+  // While the call is on screen a new deploy's chunk failure must not reload the page and cut the media.
+  useEffect(() => markCallActive(), []);
   return (
     <main className="h-full min-h-0 w-full overflow-hidden">
       <CallErrorBoundary
