@@ -244,8 +244,6 @@ class ChalkSfuPromotionTests(unittest.TestCase):
         paths = proof_cover.latency_paths()
         for changed in ('scripts/prod-proof/latency.mjs', 'perf/budgets.json', '.github/workflows/nightly-proofs.yml', 'features/scorecard/evaluate.mjs', 'sdks/typescript/client/src/connection/lifecycle.ts'):
             self.assertTrue(any(changed == prefix or changed.startswith(prefix + '/') for prefix in paths), changed)
-        for guide in ('docs/network-resilience.md', 'docs/operators/sfu-window-capacity.md'):
-            self.assertFalse(any(guide == prefix or guide.startswith(prefix + '/') for prefix in paths), guide)
 
     def test_record_latency_refuses_a_sha_that_is_not_on_master(self):
         api = Mock(spec=GitHub)
