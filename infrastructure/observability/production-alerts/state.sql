@@ -35,8 +35,8 @@ WITH failures AS (
   -- means the fleet is not creating nodes or they cannot claim.
   SELECT 'unclaimed-work', jobs.tenant_id, jobs.id::text,
     CASE jobs.kind
-      WHEN 'transcription' THEN (SELECT min(source_expires_at) FROM transcriptions
-        WHERE transcriptions.tenant_id = jobs.tenant_id AND transcriptions.recording_id = jobs.recording_id)
+      -- No transcript row exists until a worker prepares the source, so the deadline comes from the capture and its renewals.
+      WHEN 'transcription' THEN recording_transcription_source_expires_at(jobs.recording_id, pipelines.capture_completed_at, episodes.config_snapshot)
       ELSE pipelines.capture_completed_at + recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second'
     END
   FROM recording_jobs jobs
