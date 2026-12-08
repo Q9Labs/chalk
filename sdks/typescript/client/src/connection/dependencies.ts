@@ -141,6 +141,8 @@ export type ConnectionDependencies = {
   readonly createChatFileTransport?: (input: ConnectionChatFileFactoryInput) => ChalkChatFileTransport | null;
   readonly createWhiteboardClient?: (input: ConnectionWhiteboardFactoryInput) => ChalkWhiteboardV1Transport | null;
   readonly subscribeForeground?: (listener: () => void) => () => void;
+  /** Keeps the screen on until the returned release runs. Absent where the platform has no wake lock. */
+  readonly holdScreenAwake?: () => () => void;
   /**
    * Browser-only identifier creation lives in the platform adapter. Lifecycle
    * and feature code consume this seam so Effect tests can be deterministic.
