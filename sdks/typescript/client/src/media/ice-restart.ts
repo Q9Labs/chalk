@@ -9,7 +9,8 @@ import { ICE_RESTART_BUDGET_MS, ICE_RESTART_FAILURE } from "./sfu-limits";
 import { SFUError } from "./types";
 import type { SFUFailureCode, SFUSessionDescription, SFUSnapshot, SFUTrackRequest, SFUTracksResponse } from "./types";
 
-export type IceRestart = { readonly connection: RTCPeerConnection; readonly connectionEpoch: number; state: "running" | "succeeded" | "failed" };
+// A restart for a new network settles only when its exchange does: the old path still looks live until its consent runs out.
+export type IceRestart = { readonly connection: RTCPeerConnection; readonly connectionEpoch: number; readonly onNewNetwork: boolean; state: "running" | "succeeded" | "failed" };
 export type ConnectionObservation = ReturnType<typeof observeConnectionState>;
 export type IceRestartOwner = { readonly generation: number; readonly connectionId: string };
 type TransportOffer = "ice_restart" | "receive_transport";
@@ -75,7 +76,7 @@ export class IceRestartController {
     if (restart.state === "failed") return { phase: "failed", failure: this.#ops.currentFailure() ?? ICE_RESTART_FAILURE };
     if (connectionIsLive(connection)) {
       // A path that reconnects on its own settles the restart, so its budget cannot fail it later.
-      if (restart.state === "running") restart.state = "succeeded";
+      if (restart.state === "running" && !restart.onNewNetwork) restart.state = "succeeded";
       return observation;
     }
     return restart.state === "running" ? { phase: "recovering", failure: null } : observation;
@@ -84,7 +85,7 @@ export class IceRestartController {
   begin(connection: RTCPeerConnection, generation: number, connectionEpoch: number, onNewNetwork = false): void {
     const previous = this.of(connection, connectionEpoch);
     if (!this.#ops.restartsInPlace() || (previous && previous.state !== "succeeded")) return;
-    const restart: IceRestart = { connection, connectionEpoch, state: "running" };
+    const restart: IceRestart = { connection, connectionEpoch, onNewNetwork, state: "running" };
     this.#restart = restart;
     const current = () => this.#restart === restart && connection === this.#ops.connection() && connectionEpoch === this.#ops.connectionEpoch() && generation === this.#ops.generation() && !this.#ops.stopped();
     // Once the budget fails the attempt, every later step drops its result. A path that recovered on

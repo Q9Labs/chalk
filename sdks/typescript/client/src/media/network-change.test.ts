@@ -3,6 +3,7 @@ import { FakePeerConnection } from "./fake-peer-connection.test.helpers";
 import { watchBrowserNetwork } from "./network-change";
 import { bootstrap, createSfuHarness, fakeStream } from "./sfu.test.helpers";
 import { NETWORK_CHANGE_SETTLE_MS, NO_CAPABILITIES } from "./sfu-limits";
+import { SFUError } from "./types";
 
 function browser(type?: string) {
   const page = new EventTarget();
@@ -72,6 +73,15 @@ it("restarts ICE at once when the device moves to another network, though the ol
   h.changeNetwork();
   await vi.waitFor(() => expect(iceRestarts(h.peers[0])).toBe(1));
   expect(h.peers).toHaveLength(1);
+});
+
+it("fails the restart when the new network's exchange fails, though the old path still looks connected", async () => {
+  const h = await client();
+  vi.spyOn(h.transport, "addTracks").mockRejectedValueOnce(new SFUError("The restart answer was lost", "signaling_failed"));
+  h.changeNetwork();
+  // Setting the restart offer changes the signaling state while the old path still reports connected.
+  h.peers[0].dispatchEvent(new Event("signalingstatechange"));
+  await vi.waitFor(() => expect(h.client.getSnapshot()).toMatchObject({ connection: { phase: "failed" }, failure: { code: "signaling_failed" } }));
 });
 
 it("leaves a connection that never connected to its own recovery", async () => {
