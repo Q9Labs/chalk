@@ -6,11 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
+	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 // A waiting transcription source gets its cleanup jobs once. Before this, every
@@ -80,5 +82,33 @@ func TestCleanupClaimQueuesWaitingSourceOnce(t *testing.T) {
 		if previous, ok := before[id]; ok && !previous.Equal(updatedAt) {
 			t.Fatalf("cleanup claim rewrote unchanged source cleanup job %s (%s -> %s)", id, previous, updatedAt)
 		}
+	}
+}
+
+// The Tuition Highway rescue on 2026-12-08 worked only because cleanup was too slow to have deleted the failed
+// Transcripts' audio. A failed Transcript's source now waits for its own expiry, so a redrive stays possible.
+func TestAFailedTranscriptKeepsItsSourceAudioUntilTheSourceExpires(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	defer func() { _ = tx.Rollback(ctx) }()
+	transcriptID, err := utilities.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	execCleanupFixture(t, tx, `insert into transcriptions (id, tenant_id, recording_id, space_id, episode_id, status, languages)
+		select $1, tenant_id, id, space_id, episode_id, 'terminal_failure', '{en}' from recordings where id = $2`, transcriptID.Bytes(), fixture.recordingID.Bytes())
+	execCleanupFixture(t, tx, `update recording_transcription_sources set committed_at = now() - interval '1 hour', expires_at = now() + interval '3 hours',
+		status = 'leased', lease_transcript_id = $2, lease_expires_at = now() + interval '5 hours', cleanup_due_at = null where recording_id = $1`, fixture.recordingID.Bytes(), transcriptID.Bytes())
+	now := time.Now()
+	if _, err := sqlc.New(tx).MarkDueRecordingTranscriptionSourcesForCleanup(ctx, pgtype.Timestamptz{Time: now, Valid: true}); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var dueAt, expiresAt time.Time
+	if err := tx.QueryRow(ctx, `select status, cleanup_due_at, expires_at from recording_transcription_sources where recording_id = $1`, fixture.recordingID.Bytes()).Scan(&status, &dueAt, &expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	if status != "cleanup_pending" || !dueAt.Equal(expiresAt) {
+		t.Fatalf("failed Transcript's source = %s due %s, want cleanup_pending due at its expiry %s", status, dueAt, expiresAt)
 	}
 }

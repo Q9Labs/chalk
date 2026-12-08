@@ -116,10 +116,18 @@ where recording_id = sqlc.arg(recording_id) and tenant_id = sqlc.arg(tenant_id)
 returning *;
 
 -- name: MarkDueRecordingTranscriptionSourcesForCleanup :many
+-- A source whose Transcript failed keeps its audio until the source expires, as promised when it was committed,
+-- so an operator can still redrive the Transcript. Every other due source is cleaned up now.
 with due_sources as (
     update recording_transcription_sources source
     set status = 'cleanup_pending', lease_transcript_id = null,
-        lease_expires_at = null, cleanup_due_at = coalesce(source.cleanup_due_at, sqlc.arg(now)),
+        lease_expires_at = null, cleanup_due_at = coalesce(source.cleanup_due_at, case
+            when source.status = 'leased' and exists (
+                select 1 from transcriptions failed
+                where failed.id = source.lease_transcript_id and failed.status = 'terminal_failure'
+            ) then greatest(sqlc.arg(now)::timestamptz, source.expires_at)
+            else sqlc.arg(now)::timestamptz
+        end),
         updated_at = now()
     where (source.status = 'ready' and source.expires_at <= sqlc.arg(now)::timestamptz)
        or (

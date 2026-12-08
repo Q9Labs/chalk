@@ -543,7 +543,13 @@ const markDueRecordingTranscriptionSourcesForCleanup = `-- name: MarkDueRecordin
 with due_sources as (
     update recording_transcription_sources source
     set status = 'cleanup_pending', lease_transcript_id = null,
-        lease_expires_at = null, cleanup_due_at = coalesce(source.cleanup_due_at, $1),
+        lease_expires_at = null, cleanup_due_at = coalesce(source.cleanup_due_at, case
+            when source.status = 'leased' and exists (
+                select 1 from transcriptions failed
+                where failed.id = source.lease_transcript_id and failed.status = 'terminal_failure'
+            ) then greatest($1::timestamptz, source.expires_at)
+            else $1::timestamptz
+        end),
         updated_at = now()
     where (source.status = 'ready' and source.expires_at <= $1::timestamptz)
        or (
@@ -602,6 +608,8 @@ type MarkDueRecordingTranscriptionSourcesForCleanupRow struct {
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 }
 
+// A source whose Transcript failed keeps its audio until the source expires, as promised when it was committed,
+// so an operator can still redrive the Transcript. Every other due source is cleaned up now.
 func (q *Queries) MarkDueRecordingTranscriptionSourcesForCleanup(ctx context.Context, now pgtype.Timestamptz) ([]MarkDueRecordingTranscriptionSourcesForCleanupRow, error) {
 	rows, err := q.db.Query(ctx, markDueRecordingTranscriptionSourcesForCleanup, now)
 	if err != nil {
