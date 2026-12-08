@@ -31,6 +31,20 @@ WITH failures AS (
     OR (status IN ('preparing', 'transcribing', 'verifying', 'retryable_failure')
       AND created_at < now() - interval '30 minutes')
   UNION ALL
+  -- Work no worker has picked up: the render fleet scales from zero on this demand, so a job that waits this long
+  -- means the fleet is not creating nodes or they cannot claim.
+  SELECT 'unclaimed-work', jobs.tenant_id, jobs.id::text,
+    CASE jobs.kind
+      WHEN 'transcription' THEN (SELECT min(source_expires_at) FROM transcriptions
+        WHERE transcriptions.tenant_id = jobs.tenant_id AND transcriptions.recording_id = jobs.recording_id)
+      ELSE pipelines.capture_completed_at + recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second'
+    END
+  FROM recording_jobs jobs
+  LEFT JOIN recording_pipelines pipelines ON pipelines.recording_id = jobs.recording_id
+  LEFT JOIN episodes ON episodes.id = jobs.episode_id
+  WHERE jobs.kind IN ('render', 'transcription') AND jobs.state IN ('pending', 'retryable_failure')
+    AND jobs.available_at < now() - interval '30 minutes'
+  UNION ALL
   SELECT 'webhook', tenant_id, id::text, NULL::timestamptz
   FROM webhook_deliveries
   WHERE state = 'exhausted' AND terminal_at >= now() - interval '15 minutes'
@@ -38,7 +52,7 @@ WITH failures AS (
   SELECT id::text AS tenant, name FROM tenants
   UNION ALL SELECT '', ''
 ), rules AS (
-  SELECT unnest(ARRAY['recording', 'recording-stop', 'export', 'transcript', 'webhook']) AS rule
+  SELECT unnest(ARRAY['recording', 'recording-stop', 'export', 'transcript', 'unclaimed-work', 'webhook']) AS rule
 )
 SELECT rules.rule, subjects.tenant, subjects.name, count(DISTINCT failures.item),
   min(failures.expires_at), count(*) FILTER (WHERE failures.item IS NOT NULL AND failures.expires_at IS NULL)

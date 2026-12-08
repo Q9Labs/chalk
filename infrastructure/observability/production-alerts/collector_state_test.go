@@ -34,7 +34,7 @@ func TestAnEmptyCaptureOnlyAlertsWhenAParticipantConnectedMedia(t *testing.T) {
 		CREATE TABLE recording_pipelines(recording_id uuid PRIMARY KEY, tenant_id uuid NOT NULL, capture_completed_at timestamptz);
 		CREATE TABLE recording_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL, state text NOT NULL,
 			tenant_id uuid NOT NULL, recording_id uuid NOT NULL, episode_id uuid NOT NULL, error_code text,
-			terminal_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+			terminal_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), available_at timestamptz NOT NULL DEFAULT now());
 		CREATE TABLE sync_recordings(tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL);
 		CREATE TABLE transcriptions(tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL,
 			updated_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now(), source_expires_at timestamptz);

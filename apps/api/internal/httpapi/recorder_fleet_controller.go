@@ -49,7 +49,7 @@ func NewRecorderFleetControllerRouter(service RecorderFleetControllerService, ve
 		router.Post("/nodes/{providerID}/bootstrap/abandon", recorderFleetBootstrapAbandonHandler(service, environment, logger))
 		router.Post("/nodes/{providerID}/admission/close", recorderFleetCommandHandler(service, environment, false, logger))
 		router.Post("/nodes/{providerID}/identity/revoke", recorderFleetCommandHandler(service, environment, true, logger))
-		router.Put("/pool", recorderFleetPoolHandler(service, environment, logger))
+		router.Put("/pool", recorderFleetPoolHandler(newRecorderFleetPoolHistory(service, logger), environment, logger))
 	})
 	return router
 }

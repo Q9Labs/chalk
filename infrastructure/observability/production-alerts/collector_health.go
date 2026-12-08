@@ -16,6 +16,9 @@ const (
 	ruleRuntimeHealth = "runtime-health"
 )
 
+// ruleUnclaimedWork counts render and transcription jobs that no worker has claimed for 30 minutes.
+const ruleUnclaimedWork = "unclaimed-work"
+
 // unreachableError marks a failure to reach or read the database, as opposed to a bad configuration or a malformed snapshot.
 type unreachableError string
 
@@ -27,7 +30,7 @@ func snapshotError(rowsErr error, rules int) error {
 	if rowsErr != nil {
 		return unreachableError("alert state rows could not be read")
 	}
-	if rules != 5 {
+	if rules != 6 {
 		return errors.New("alert state snapshot incomplete")
 	}
 	return nil
@@ -115,6 +118,8 @@ func healthMessage(rule string) (headline, impact, next string) {
 	switch rule {
 	case ruleDatabase:
 		return "The Chalk database cannot be reached", "The collector could not read the database in at least three of the last four minutes. Chalk cannot start classes or accept joins while this lasts, and Sync stays unready until the database returns.", "An engineer must check the database provider and the host's path to it now. Sync and the API wait for the database and recover by themselves; do not restart them."
+	case ruleUnclaimedWork:
+		return "Class videos or transcripts are waiting with no worker", "A video or transcript job has waited more than 30 minutes without any worker picking it up, so the render fleet may not be creating nodes. If it keeps waiting, its source expires and the work is lost.", "An engineer must check the recorder fleet controller's demand and node creation now, before the earliest source expires."
 	case ruleRuntimeHealth:
 		return "A Chalk runtime check is failing", "The API or the public tunnel on the production host failed its local readiness check in at least three of the last four minutes. People may be unable to join or load classes.", "An engineer must check the host and the API now."
 	default:
@@ -129,6 +134,8 @@ func healthEngineers(item *snapshot) {
 		item.Engineers = "For engineers: sync-readiness; inspect /readyz and sync.readiness.failed events, then systemctl status chalk-alert-state.timer chalk-alert-state.service."
 	case ruleDatabase:
 		item.Engineers = "For engineers: database-unreachable; check the database provider status, then journalctl -u chalk-alert-state for the failed read and the Sync and API /readyz bodies."
+	case ruleUnclaimedWork:
+		item.Engineers = "For engineers: unclaimed-work; read the recorder fleet controller's journal on the host and the recording_pool_health row for the render role, then the API's recorder fleet pool log lines."
 	case ruleRuntimeHealth:
 		item.Engineers = "For engineers: runtime-health; run /usr/local/libexec/chalk-runtime-health on the host and read journalctl -u chalk-runtime-watchdog."
 	}
