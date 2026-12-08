@@ -13,7 +13,8 @@
  * live is not a failed join. A legacy row's `_time` is when the API received its upload, not when it happened, so each time is a
  * latest bound; the client's own `elapsed_ms` orders and spaces its events (media HTTP errors before going live, page hidden to leaving).
  * Each page load is its own client with its own telemetry source and its own clock, and a reload can resume the same seat, so those
- * events come as `<source_id>:<elapsed_ms>[:<status>]` and seat-story.mjs compares only times from one source.
+ * events come as `<source_id>:<elapsed_ms>[:<status>]` and seat-story.mjs compares only times from one source. A capped list keeps
+ * arbitrary rows, so `hidden_count` says whether `hiddens` holds every hide.
  *
  * A reconnect attempt is counted once. The SDK reports an ICE restart when it starts, and the same attempt again with outcome=failed
  * when it fails. It runs one attempt at a time, so a failure pairs with the start before it, and the only failure whose start can be
@@ -36,7 +37,7 @@ import { quote } from "../axiom.mjs";
  * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
  *   rtt_max: number | null, last?: Time, stats: number, tcp: number, recoveries: number, abnormal_closes?: string[], abnormal_close_count?: number, rejected?: string[], rejected_count?: number,
  *   first?: Time, connect_failed?: number, dial_timeouts?: number, join_closes?: string[], failed_at?: Time, failed_codes?: string[], live_at?: Time, leaving_at?: Time, hidden_at?: Time,
- *   lives?: string[], leavings?: string[], hiddens?: string[], media_http?: string[] }} SweepSeatTelemetry
+ *   lives?: string[], leavings?: string[], hiddens?: string[], hidden_count?: number, media_http?: string[] }} SweepSeatTelemetry
  * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
  */
 
@@ -104,7 +105,8 @@ export function telemetryApl(tenant) {
     failed_at=minif(_time, joining and type == 'connection_failed'), failed_codes=make_set_if(code, joining and type == 'connection_failed' and isnotempty(code), 3),
     live_at=minif(_time, accepted and type == 'state_changed' and state == 'live'), lives=make_list_if(clock, accepted and type == 'state_changed' and state == 'live', 20),
     leaving_at=minif(_time, accepted and type == 'state_changed' and state == 'leaving'), leavings=make_list_if(clock, accepted and type == 'state_changed' and state == 'leaving', 20),
-    hidden_at=maxif(_time, accepted and type == 'platform_changed' and platform == 'hidden'), hiddens=make_list_if(clock, accepted and type == 'platform_changed' and platform == 'hidden', 20),
+    hidden_at=maxif(_time, accepted and type == 'platform_changed' and platform == 'hidden'), hiddens=make_list_if(clock, accepted and type == 'platform_changed' and platform == 'hidden', 100),
+    hidden_count=countif(accepted and type == 'platform_changed' and platform == 'hidden'),
     media_http=make_list_if(strcat(clock, ':', http_status), accepted and type == 'media_http_error' and isnotempty(http_status), 10),
     ${REPORTS_FAILURE.map((m) => `${m}_start=minif(_time, attempt and mechanism == '${m}'), ${m}_fail=minif(_time, failed and mechanism == '${m}')`).join(", ")}
     by tenant=tostring(['attributes.tenant_id']), episode_id, participant

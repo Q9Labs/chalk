@@ -54,10 +54,11 @@ function joinHttp(row) {
   });
 }
 
-/** How long before the client left its page went hidden, on the leaving page load's own clock; NaN if no one clock has both. @param {SweepSeatTelemetry} row */
+/** How long before the client left its page went hidden, on the leaving page load's own clock; NaN if no one clock has both,
+ * or if the query dropped some hides (the one just before the leave may be among them). @param {SweepSeatTelemetry} row */
 function hiddenLead(row) {
   const [leaving, ...more] = readings(row.leavings);
-  if (!leaving || more.length > 0) return NaN;
+  if (!leaving || more.length > 0 || (row.hidden_count ?? 0) > (row.hiddens ?? []).length) return NaN;
   const hidden = readings(row.hiddens).filter((one) => one.source === leaving.source && one.elapsed <= leaving.elapsed);
   return hidden.length > 0 ? leaving.elapsed - Math.max(...hidden.map((one) => one.elapsed)) : NaN;
 }

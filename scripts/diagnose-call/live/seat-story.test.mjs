@@ -23,3 +23,13 @@ test("a reloaded seat compares each client's elapsed times only with its own clo
   assert.doesNotMatch(one.detail, /502/u, "the 502 came after A went live");
   assert.match(one.detail, /3 s after its page went hidden/u, "B's own hidden and leaving give the gap");
 });
+
+test("a seat that hid its page more often than the query keeps gives no hidden-to-leaving gap, since the last hide may be missing", () => {
+  const first = seat("c1", { created_at: iso("14:00:00"), joined_at: iso("14:00:01"), left_at: iso("14:30:00") });
+  const second = seat("c2", { created_at: iso("14:30:02"), joined_at: iso("14:30:03"), left_at: iso("15:00:00") });
+  const row = { participant: participantHash(second.participant), live_at: iso("14:30:03"), leaving_at: iso("15:00:00"), lives: ["s:1000"], leavings: ["s:1800000"], hiddens: ["s:5000", "s:9000"], hidden_count: 25 };
+  const [, story] = seatStories(/** @type {any} */ ([first, second]), /** @type {any} */ ([row]), /** @type {any} */ (finding));
+  assert.doesNotMatch(story.detail, /after its page went hidden/u, "23 hides are not in the list, and the last one before leaving may be among them");
+  const [, all] = seatStories(/** @type {any} */ ([first, second]), /** @type {any} */ ([{ ...row, hidden_count: 2 }]), /** @type {any} */ (finding));
+  assert.match(all.detail, /1791 s after its page went hidden/u);
+});
