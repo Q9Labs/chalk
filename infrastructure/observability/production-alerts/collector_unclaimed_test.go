@@ -40,7 +40,7 @@ func TestUnclaimedRenderAndTranscriptionWorkAlertsAfterThirtyMinutes(t *testing.
 			updated_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now(), source_expires_at timestamptz);
 		CREATE TABLE webhook_deliveries(tenant_id uuid NOT NULL, id uuid NOT NULL, state text NOT NULL, terminal_at timestamptz);
 		CREATE TABLE participant_media_sessions(tenant_id uuid NOT NULL, episode_id uuid NOT NULL, connection_id text NOT NULL, connected boolean NOT NULL);
-		CREATE FUNCTION recording_deferred_retention_seconds(config jsonb) RETURNS integer LANGUAGE sql AS 'SELECT 0';
+		CREATE FUNCTION recording_deferred_retention_seconds(config jsonb) RETURNS integer LANGUAGE sql AS 'SELECT 86400'; CREATE FUNCTION recording_transcription_source_expires_at(recording uuid, captured timestamptz, config jsonb) RETURNS timestamptz LANGUAGE sql STRICT AS 'SELECT captured + interval ''6 hours''';
 		INSERT INTO tenants VALUES ('` + tenant + `', 'Fixture tenant');`
 	if _, err := conn.Exec(ctx, setup); err != nil {
 		t.Fatal(err)
@@ -54,14 +54,16 @@ func TestUnclaimedRenderAndTranscriptionWorkAlertsAfterThirtyMinutes(t *testing.
 		}
 		return items, expires
 	}
-	job := func(kind, state, availableAgo string) string {
+	// Every capture finished at the same moment: the stubs give a transcription source 6 hours and a video 1 day.
+	captured := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	job := func(kind, state, availableAgo string) {
 		t.Helper()
-		var recording string
-		if err := conn.QueryRow(ctx, `INSERT INTO recording_jobs(kind, state, tenant_id, recording_id, episode_id, available_at)
-			VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid(), now() - $4::interval) RETURNING recording_id::text`, kind, state, tenant, availableAgo).Scan(&recording); err != nil {
+		if _, err := conn.Exec(ctx, `WITH job AS (INSERT INTO recording_jobs(kind, state, tenant_id, recording_id, episode_id, available_at)
+			VALUES ($1, $2, $3, gen_random_uuid(), gen_random_uuid(), now() - $4::interval) RETURNING recording_id, episode_id),
+			episode AS (INSERT INTO episodes(id) SELECT episode_id FROM job)
+			INSERT INTO recording_pipelines(recording_id, tenant_id, capture_completed_at) SELECT recording_id, $3, $5 FROM job`, kind, state, tenant, availableAgo, captured); err != nil {
 			t.Fatal(err)
 		}
-		return recording
 	}
 
 	job("transcription", "pending", "29 minutes")
@@ -71,17 +73,18 @@ func TestUnclaimedRenderAndTranscriptionWorkAlertsAfterThirtyMinutes(t *testing.
 	if items, _ := unclaimed(); items != 0 {
 		t.Fatalf("fresh, claimed, capture and finished jobs must not count as unclaimed work: %d", items)
 	}
-	transcription := job("transcription", "pending", "31 minutes")
-	sourceExpiry := time.Now().Add(6 * time.Hour).UTC().Truncate(time.Second)
-	if _, err := conn.Exec(ctx, "INSERT INTO transcriptions(tenant_id, recording_id, status, source_expires_at) VALUES ($1, $2, 'preparing', $3)", tenant, transcription, sourceExpiry); err != nil {
-		t.Fatal(err)
-	}
 	job("render", "retryable_failure", "2 hours")
+	if _, expires := unclaimed(); expires == nil || !expires.Equal(captured.Add(24*time.Hour)) {
+		t.Fatalf("a waiting render job must carry its video deadline %s, got %v", captured.Add(24*time.Hour), expires)
+	}
+	// Nobody has prepared this transcription, so it has no transcript row; its source deadline still comes first.
+	job("transcription", "pending", "31 minutes")
+	sourceExpiry := captured.Add(6 * time.Hour)
 	items, expires := unclaimed()
 	if items != 2 {
 		t.Fatalf("a transcription and a render job waiting past 30 minutes must both count: %d", items)
 	}
 	if expires == nil || !expires.Equal(sourceExpiry) {
-		t.Fatalf("unclaimed work must carry the earliest known source expiry %s, got %v", sourceExpiry, expires)
+		t.Fatalf("an unprepared transcription's source deadline %s must win over the later video deadline, got %v", sourceExpiry, expires)
 	}
 }
