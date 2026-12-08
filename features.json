@@ -272,6 +272,7 @@
       "name": "chat",
       "summary": "Stores the Space chat stream and its attached files, and lets a Tenant's server read an Episode's chat.",
       "paths": [
+        "apps/api/db/migrations/20261208100000_drop_sync_chat_messages_space_created_at_idx.sql",
         "apps/api/internal/adapters/postgres/chat_attachments.go",
         "apps/api/internal/adapters/postgres/episode_chat.go",
         "apps/api/internal/adapters/postgres/episode_chat_harness_test.go",
