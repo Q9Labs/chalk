@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { WebSocketServer } from "ws";
+import { createAccess } from "./access.mjs";
 import { createChatFileRoutes } from "./chat-files.mjs";
 
 const tenantAPIKey = process.env.CHALK_API_KEY;
@@ -17,11 +18,12 @@ const publications = new Map();
 const projectedPublications = new Map();
 const faults = new Map();
 const chatMessages = [];
-const connectionIds = new Map();
 const metrics = { accessRequests: 0, syncConnections: 0, mediaConnections: 0, accessReasons: [], mediaReplacements: 0 };
+const access = createAccess(metrics);
 const socketServers = new Map([
-  ["/sync", { audience: "chalk-sync", server: syncServer }],
-  ["/media", { audience: "chalk-media", server: mediaServer }],
+  ["/sync", { audience: "chalk-sync", server: syncServer, admits: () => true }],
+  // The SFU only accepts the participant's current connection; a superseded tab cannot take media back.
+  ["/media", { audience: "chalk-media", server: mediaServer, admits: (url, token) => url.searchParams.get("connection") === access.currentConnection(token.sub) }],
 ]);
 const mediaMessageHandlers = new Map([
   ["signal", relaySignal],
@@ -145,11 +147,14 @@ function handleUpgrade(request, socket, head) {
   const url = new URL(request.url ?? "/", "http://localhost");
   const selected = socketServers.get(url.pathname);
   if (!selected) return socket.destroy();
-  const token = tokenForAudience(url.searchParams.get("token"), selected.audience);
+  const token = admittedToken(url, selected);
   if (!token) return socket.destroy();
-  // The SFU only accepts the participant's current connection; a superseded tab cannot take media back.
-  if (selected.server === mediaServer && url.searchParams.get("connection") !== connectionIds.get(token.sub)) return socket.destroy();
   selected.server.handleUpgrade(request, socket, head, (webSocket) => selected.server.emit("connection", webSocket, request, token));
+}
+
+function admittedToken(url, selected) {
+  const token = tokenForAudience(url.searchParams.get("token"), selected.audience);
+  return token && selected.admits(url, token) ? token : null;
 }
 
 function tokenForAudience(value, audience) {
@@ -195,61 +200,14 @@ server.listen(0, "127.0.0.1", () => {
 
 async function issueAccess(request, response, url) {
   metrics.accessRequests += 1;
-  const user = accessUser(request, url);
-  if (!canIssueAccess(user)) return sendJSON(response, 403, { error: "access_denied" });
-  const body = await readJSON(request);
-  // Like the API, a conditional media replacement from a tab whose connection was taken over is terminal.
-  if (body.replaceMediaConnection && typeof body.expectedMediaConnectionId === "string" && body.expectedMediaConnectionId !== connectionIds.get(user))
-    return sendJSON(response, 409, { error: { code: "participant.connection_superseded", message: "Participant media connection has been superseded" } });
-  return sendJSON(response, 200, accessGrant(user, body));
-}
-
-function accessGrant(user, body) {
-  const { connectionId, expiresAt } = recordAccessRequest(user, body);
-  return {
-    subject: { tenant_id: "fixture-tenant", space_id: "fixture-space", episode_id: "fixture-episode", participant_id: user, participant_generation: 1 },
-    sync: { token: token("chalk-sync", user), expires_at: expiresAt },
-    media: { token: token("chalk-media", user), expires_at: expiresAt, provider: "chalk_sfu", client_payload: { connectionId, iceServers: [], episodeRef: "episode-1", capabilities: {} } },
-  };
+  const { status, body } = access.issue(accessUser(request, url), await readJSON(request));
+  return sendJSON(response, status, body);
 }
 
 function accessUser(request, url) {
   const fixtureUser = url.searchParams.get("fixtureUser");
   if (fixtureUser !== null) return fixtureUser;
   return cookie(request.headers.cookie ?? "", "chalk_fixture_user");
-}
-
-function recordAccessRequest(user, body) {
-  const reason = accessReason(body);
-  const connectionId = mediaConnectionId(user, reason);
-  metrics.accessReasons.push(reason);
-  metrics.mediaReplacements += Number(reason === "retry");
-  connectionIds.set(user, connectionId);
-  return { connectionId, expiresAt: accessExpiration(reason) };
-}
-
-function canIssueAccess(user) {
-  return Boolean(user) && user !== "denied";
-}
-
-function accessReason(body) {
-  return typeof body.reason === "string" ? body.reason : "join";
-}
-
-function mediaConnectionId(user, reason) {
-  // An explicit join takes the seat over, so it supersedes any earlier tab's media connection.
-  return (reason === "refresh" && connectionIds.get(user)) || newConnectionId(user);
-}
-
-function newConnectionId(user) {
-  return `${user}-connection-${crypto.randomUUID()}`;
-}
-
-function accessExpiration(reason) {
-  // The SDK refreshes 60 seconds before expiry. Start just outside that
-  // window so join can finish before a genuine scheduled refresh is due.
-  const lifetime = reason === "join" ? 61_300 : 300_000;
-  return new Date(Date.now() + lifetime).toISOString();
 }
 
 function handleSyncCommand(socket, actor, message) {
@@ -517,18 +475,20 @@ function clearPublications(participantId, { projected = true } = {}) {
   if (projected) deleteParticipantPublications(projectedPublications, participantId);
 }
 
-function token(audience, subject) {
-  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${encode({ alg: "none", typ: "JWT" })}.${encode({ aud: audience, sub: subject })}.fixture`;
-}
-
 function tokenPayload(value) {
   try {
     const payload = JSON.parse(Buffer.from(String(value).split(".")[1] ?? "", "base64url").toString("utf8"));
-    return typeof payload?.aud === "string" && typeof payload.sub === "string" ? payload : null;
+    return validTokenPayload(payload);
   } catch {
     return null;
   }
+}
+
+function validTokenPayload(payload) {
+  if (!isObject(payload)) return null;
+  if (typeof payload.aud !== "string") return null;
+  if (typeof payload.sub !== "string") return null;
+  return payload;
 }
 
 function isObject(value) {
