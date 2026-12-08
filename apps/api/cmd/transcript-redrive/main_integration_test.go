@@ -220,3 +220,27 @@ func TestRedriveRefusesWhenTheManifestIsGone(t *testing.T) {
 		t.Fatalf("redrive without the manifest = %+v, %v; want missing_audio", result, err)
 	}
 }
+
+// Cleanup polling re-enqueues a dead-lettered source deletion on every visit. That used to refresh updated_at and
+// read as a fresh claim, so the redrive refused for as long as polling went on. Once the claim's signed URL has
+// expired, the redrive proceeds no matter how often the deletion is re-enqueued.
+func TestRedriveProceedsPastAStaleDeadLetteredDeletionThatPollingReenqueues(t *testing.T) {
+	f := seedFailedTranscript(t)
+	f.queueSourceCleanup(t)
+	if _, err := f.tx.Exec(t.Context(), `update transcription_cleanup_jobs set state = 'dead_letter', attempt_count = 4, updated_at = now() - interval '20 minutes'
+		where recording_id = $1 and object_kind = 'source_chunk'`, f.recordingID.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	f.queueSourceCleanup(t)
+	var ageSeconds int64
+	if err := f.tx.QueryRow(t.Context(), `select extract(epoch from now() - updated_at)::bigint from transcription_cleanup_jobs where recording_id = $1 and object_kind = 'source_chunk'`, f.recordingID.Bytes()).Scan(&ageSeconds); err != nil {
+		t.Fatal(err)
+	}
+	if age := time.Duration(ageSeconds) * time.Second; age < 19*time.Minute {
+		t.Fatalf("re-enqueueing the dead-lettered deletion moved its updated_at to %s ago", age)
+	}
+	result, err := redrive(t.Context(), f.tx, fakeStore(f.keys), f.transcriptID, true)
+	if err != nil || result.Outcome != "redriven" || result.WithdrawnJobs != 2 {
+		t.Fatalf("redrive past a stale dead-lettered deletion = %+v, %v; want redriven with 2 withdrawn", result, err)
+	}
+}
