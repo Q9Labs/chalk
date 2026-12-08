@@ -10,8 +10,8 @@
 // status. The harness never touches the call after the fault, so any recovery is the product's own.
 //
 // Result in .private/prod-proof/<run>/recovery.json, per direction: "down" is what guest 2 receives from guest 1 and "up" what guest 1
-// receives from guest 2. Run client-side faults against guest 2 only by giving --guest2-chromium a launcher that starts Chromium in
-// its own network namespace (recovery-rig).
+// receives from guest 2. This run is for faults on the server side; faults on a client's own network (loss, a blackout, a network
+// change) are bad-network.mjs scenarios.
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { exec } from "node:child_process";
@@ -39,7 +39,6 @@ function options() {
       "hold-s": { type: "string", default: "0" },
       "settle-s": { type: "string", default: "10" },
       "watch-s": { type: "string", default: "90" },
-      "guest2-chromium": { type: "string" },
     },
   });
   check(values.environment, "--environment must name where the API runs", "configuration");
@@ -58,7 +57,6 @@ function options() {
     holdS: number("hold-s", 600),
     settleS: number("settle-s", 120),
     watchS: number("watch-s", 600),
-    guest2Chromium: values["guest2-chromium"],
   };
 }
 
@@ -78,9 +76,8 @@ async function callUnderFault(run, origin, settings) {
   const space = await createSpace(run);
   const { path, episode } = await startTrackedEpisode(run, space);
   const ending = episodeEnd(run, `${path}/${episode.id}`);
-  const executablePaths = settings.guest2Chromium ? { 1: settings.guest2Chromium } : undefined;
   try {
-    const guests = await launchGuests(run, space, episode, null, origin, true, 2, { deferJoin: true, observeLeave: true, executablePaths });
+    const guests = await launchGuests(run, space, episode, null, origin, true, 2, { deferJoin: true, observeLeave: true });
     const { pages } = guests;
     for (const page of pages) await page.evaluate(installLatencyProbe);
     const join = (guest) => ({ slug: space.slug, api: run.config.api_url, name: `Proof guest ${guest + 1}` });

@@ -72,6 +72,7 @@
     "tools/sdk-web-consumer-e2e/consumer/styles.css",
     "scripts/gates/*.mjs",
     "scripts/ensure-playwright-browsers.mjs",
+    "scripts/prod-proof/bad-network.mjs",
     "scripts/prod-proof/integrator.mjs",
     "scripts/prod-proof/integrator-browser.mjs",
     "scripts/deploy/deploy-web-release.mjs",
