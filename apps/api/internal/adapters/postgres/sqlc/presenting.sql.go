@@ -1640,13 +1640,17 @@ with candidates as (
                 attachment.status <> 'attached'
                 and attachment.expires_at <= now()
                 -- The sweep locked the expired attachment above unless another transaction holds it, and a held
-                -- attachment may be changing, so its jobs wait for a later pass.
+                -- attachment may be changing, so its jobs wait for a later pass. A chat send that attached it after
+                -- this statement's snapshot is locked in its newest version, and Postgres rechecks only this
+                -- sub-select's conditions on that version, so the expiry is judged here again.
                 and exists (
                     select 1
                     from sync_chat_attachments held
                     where held.tenant_id = attachment.tenant_id
                         and held.space_id = attachment.space_id
                         and held.attachment_id = attachment.attachment_id
+                        and held.status <> 'attached'
+                        and held.expires_at <= now()
                     for update skip locked
                 )
             )
