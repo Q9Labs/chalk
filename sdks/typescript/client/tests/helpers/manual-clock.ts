@@ -22,6 +22,13 @@ export class ManualClock {
     if (typeof handle === "number") this.#timers.delete(handle);
   }
 
+  /** When the earliest pending timer is due, or undefined when none is pending. */
+  nextDueAt(): number | undefined {
+    let earliest: number | undefined;
+    for (const timer of this.#timers.values()) if (earliest === undefined || timer.at < earliest) earliest = timer.at;
+    return earliest;
+  }
+
   advance(milliseconds: number): void {
     const target = this.#now + milliseconds;
     while (true) {
