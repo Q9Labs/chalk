@@ -79,6 +79,30 @@ export function toggleStages(group, { t0, sender, receiver, command, visibleAt, 
 }
 
 /**
+ * mediaHops splits the join's media path on the first peer connection to connect: its remote description applied, ICE checking,
+ * ICE connected, and connected (ICE and DTLS). Each counts from the call, so the gaps between them are the hops' own cost.
+ */
+function mediaHops(events, t0) {
+  const connected = events.find((event) => event.t >= t0 && event.k === "ice_connected");
+  const onPeer = (match) => find(events, t0, (event) => (connected === undefined || event.peer === connected.peer) && match(event));
+  return {
+    "join.sdp_remote": sinceCall(
+      t0,
+      onPeer((event) => event.k === "sdp_remote"),
+    ),
+    "join.ice_checking": sinceCall(
+      t0,
+      onPeer((event) => event.k === "ice_state" && event.d === "checking"),
+    ),
+    "join.ice_ready": sinceCall(
+      t0,
+      onPeer((event) => event.k === "ice_state" && (event.d === "connected" || event.d === "completed")),
+    ),
+    "join.ice_connected": sinceCall(t0, connected?.t ?? null),
+  };
+}
+
+/**
  * joinStages splits join() on the joining guest's own page.
  * @param {{ t0: number, events: any[] }} trace
  */
@@ -101,10 +125,7 @@ export function joinStages({ t0, events }) {
     "join.sfu_publications": events.some((event) => event.k === "pull_published" && event.t >= t0) ? null : sinceCall(t0, httpEnd(events, t0, "publications")),
     "join.sfu_tracks": sinceCall(t0, httpEnd(events, t0, "tracks")),
     "join.sfu_renegotiate": sinceCall(t0, httpEnd(events, t0, "renegotiate")),
-    "join.ice_connected": sinceCall(
-      t0,
-      find(events, t0, (event) => event.k === "ice_connected"),
-    ),
+    ...mediaHops(events, t0),
     "join.credential_publications": credentialMs(events, t0, "publications"),
     "join.credential_tracks": credentialMs(events, t0, "tracks"),
     "join.credential_renegotiate": credentialMs(events, t0, "renegotiate"),

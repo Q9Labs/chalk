@@ -124,6 +124,17 @@ export function installLatencyTrace() {
     construct(target, args, newTarget) {
       const peer = Reflect.construct(target, args, newTarget);
       const token = ++peerCount;
+      // The hops between signalling and media: each description applied, ICE checking and connected, then DTLS (the connection connected).
+      for (const [method, kind, side] of [
+        ["setLocalDescription", "sdp_local", "localDescription"],
+        ["setRemoteDescription", "sdp_remote", "remoteDescription"],
+      ]) {
+        const native = peer[method].bind(peer);
+        peer[method] = (...args) => native(...args).then((result) => (log(kind, peer[side]?.type, { peer: token }), result));
+      }
+      peer.addEventListener("iceconnectionstatechange", () => {
+        if (["checking", "connected", "completed"].includes(peer.iceConnectionState)) log("ice_state", peer.iceConnectionState, { peer: token });
+      });
       peer.addEventListener("connectionstatechange", () => {
         if (peer.connectionState !== "connected") return;
         // Only a marker with this page's unique token for the connection: browser timestamps are not unique, so the token is what ties a reading to it.

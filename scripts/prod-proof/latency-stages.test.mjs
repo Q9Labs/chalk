@@ -119,11 +119,24 @@ test("join splits the Sync connect and notes the SFU steps from the call", () =>
     "join.sfu_publications": 400,
     "join.sfu_tracks": 800,
     "join.sfu_renegotiate": 900,
+    "join.sdp_remote": null,
+    "join.ice_checking": null,
+    "join.ice_ready": null,
     "join.ice_connected": 700,
     "join.credential_publications": null,
     "join.credential_tracks": null,
     "join.credential_renegotiate": null,
   });
+});
+
+test("join splits the media path on the connection that connected first: description, ICE checking, ICE connected, DTLS", () => {
+  const on = (t, k, d, peer) => ({ ...at(t, k, d), peer });
+  const events = [on(1200, "sdp_remote", "answer", 1), on(1250, "sdp_remote", "answer", 2), on(1260, "ice_state", "checking", 2), on(1300, "ice_state", "checking", 1), on(1500, "ice_state", "connected", 1), on(1900, "ice_connected", undefined, 1)];
+  const stages = joinStages({ t0: 1000, events });
+  assert.equal(stages["join.sdp_remote"], 200);
+  assert.equal(stages["join.ice_checking"], 300, "peer 2 checked first but never connected, so it is not the join's path");
+  assert.equal(stages["join.ice_ready"], 500);
+  assert.equal(stages["join.ice_connected"], 900, "the DTLS handshake is the 400 ms from ICE connected to connected");
 });
 
 test("a join that lists and pulls in one request leaves sfu_publications empty, and sfu_tracks carries the cost", () => {
@@ -205,6 +218,12 @@ test("the page trace records wire events, sends no frame of its own and leaves t
   }
   class FakePeer extends EventTarget {
     connectionState = "new";
+    iceConnectionState = "new";
+    remoteDescription = null;
+    async setLocalDescription() {}
+    async setRemoteDescription(description) {
+      this.remoteDescription = description;
+    }
     async getStats() {
       const rows = new Map([
         ["transport", { type: "transport", selectedCandidatePairId: "pair" }],
@@ -237,6 +256,11 @@ test("the page trace records wire events, sends no frame of its own and leaves t
     await globalThis.fetch("https://api.invalid/v1/tenants/t/media/sfu/signal", { method: "POST", body: JSON.stringify({ op: "tracks_close" }) });
     await globalThis.fetch("https://api.invalid/v1/other");
     const peer = new globalThis.RTCPeerConnection();
+    await peer.setRemoteDescription({ type: "answer", sdp: "" });
+    for (const state of ["checking", "disconnected", "connected"]) {
+      peer.iceConnectionState = state;
+      peer.dispatchEvent(new Event("iceconnectionstatechange"));
+    }
     peer.connectionState = "connected";
     peer.dispatchEvent(new Event("connectionstatechange"));
     globalThis.proofConnections = [peer];
@@ -255,6 +279,9 @@ test("the page trace records wire events, sends no frame of its own and leaves t
       "http_end GET publications",
       "http_start POST tracks/close",
       "http_end POST tracks/close",
+      "sdp_remote answer",
+      "ice_state checking",
+      "ice_state connected",
       "ice_connected",
     ]);
     assert.equal(fetched.length, 4);

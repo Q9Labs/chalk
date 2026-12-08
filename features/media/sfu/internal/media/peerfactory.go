@@ -3,12 +3,14 @@ package media
 import (
 	"fmt"
 	"io"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
 	"github.com/pion/sdp/v3"
+	"github.com/pion/stun/v4"
 	"github.com/pion/transport/v5/packetio"
 	"github.com/pion/webrtc/v4"
 
@@ -36,8 +38,23 @@ func (f *peerFactory) newPeer(feedback *transport) (*webrtc.PeerConnection, erro
 		}
 		return feedbackBuffer{packetBuffer: buffer, transport: feedback}
 	}
+	settings.SetICEBindingRequestHandler(selectFirstCheckedPair())
 	api := webrtc.NewAPI(webrtc.WithMediaEngine(f.engine), webrtc.WithInterceptorRegistry(f.registry), webrtc.WithSettingEngine(settings))
 	return api.NewPeerConnection(webrtc.Configuration{})
+}
+
+// selectFirstCheckedPair returns a binding request handler that selects the
+// pair of the peer's first authenticated connectivity check. The node is ICE-lite,
+// so on its own it waits for the browser's USE-CANDIDATE, which Chrome sends on a
+// later check about a second after the first one, and only then answers the DTLS
+// handshake the browser already started. Selecting the first checked pair lets
+// DTLS run as soon as the browser can reach the node; the browser's nomination
+// still switches the pair, because a lite agent accepts every nomination.
+func selectFirstCheckedPair() func(*stun.Message, ice.Candidate, ice.Candidate, *ice.CandidatePair) bool {
+	var selected atomic.Bool
+	return func(*stun.Message, ice.Candidate, ice.Candidate, *ice.CandidatePair) bool {
+		return selected.CompareAndSwap(false, true)
+	}
 }
 
 // newPeerFactory negotiates only the codecs the node forwards: Opus and VP8.
