@@ -36,6 +36,8 @@ The Oncall agent may roll production back to the previous release without asking
 
 A rollback that cannot find its baseline fails closed and prints the manual inputs. Use those inputs; do not rebuild.
 
+These actions restore code, never data. When rows were lost or damaged, restore the database to a new branch and copy the good rows back as [postgres-backups.md](postgres-backups.md) describes; its recovery window is about two days.
+
 Nobody restarts or stops the production node by hand during the day. The deploy path and the rollback path above are the only ways: they drain the services in order and leave a deploy record, while a hand restart cuts live calls and leaves no record. An alert pages Oncall when the node is stopped, started or rebooted, and when the API starts without a deploy record.
 
 ## Hotfix path
