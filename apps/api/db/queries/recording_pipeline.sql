@@ -796,7 +796,11 @@ with completion_eligibility as materialized (
                   and authority.attempt_count = jobs.attempt_count
                   and authority.fencing_generation = jobs.fencing_generation
                   and authority.lease_token = jobs.lease_token
-                  and (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is not true
+                  -- The planner may test this on every authority row, so an envelope that is not a JSON object
+                  -- counts as not completion-only instead of failing the whole statement.
+                  and case when convert_from(authority.envelope_bytes, 'UTF8') is json object
+                      then (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is not true
+                      else true end
             )
             and exists (
                 select 1 from recording_pipelines pipeline
