@@ -572,7 +572,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             captureWarning = captured.failure;
             if (model.joinCancelled) return yield* Effect.fail(joinCancelledFailure());
             if (retried) recordAccessRetry();
-            const grant = yield* trace("access_initialize", reason === "access_retry" ? access.refreshAfterRejection() : access.initialize(reason));
+            const grant = yield* trace("access_initialize", reason === "access_retry" ? access.initializeAfterRejection() : access.initialize(reason));
             model.admissionCleanupConfirmed = false;
             const media = yield* trace("create_media_client", Effect.try({ try: () => makeMediaClient(grant), catch: startFailure("media_start_failed", "The media layer could not start") }));
             model.media = media;

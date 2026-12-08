@@ -17,6 +17,8 @@ export type ConnectionAccessEffectService = {
   readonly ensureFresh: (reason?: ConnectionAccessReason) => Effect.Effect<ParsedAccessGrant, ConnectionAccessFailure>;
   readonly refresh: (reason: Exclude<ConnectionAccessReason, "join">, replaceMediaConnection: boolean) => Effect.Effect<ParsedAccessGrant, ConnectionAccessFailure>;
   readonly refreshAfterRejection: () => Effect.Effect<ParsedAccessGrant, ConnectionAccessFailure>;
+  /** A join's own retry after its access was rejected; like `initialize`, it may open closed access. */
+  readonly initializeAfterRejection: () => Effect.Effect<ParsedAccessGrant, ConnectionAccessFailure>;
   /**
    * Replaces the media binding the caller runs on: `observedConnectionId`, or the binding in place when it is left out.
    * When another caller already replaced it, the binding in place is returned with `created: false`, and the caller
@@ -35,6 +37,8 @@ export type ConnectionAccessEffectService = {
 export class ConnectionAccessService extends Context.Service<ConnectionAccessService, ConnectionAccessEffectService>()("@chalk/client/ConnectionAccess") {}
 type AccessState = {
   readonly access: ParsedAccessGrant | null;
+  /** Only a join opens access. The host seats the person on every request, so a closed manager never asks it. */
+  readonly open: boolean;
 };
 type FetchResult = {
   readonly access: ParsedAccessGrant;
@@ -46,6 +50,8 @@ type FetchInput = {
   readonly reason: ConnectionAccessReason;
   readonly replaceMediaConnection: boolean;
   readonly force: boolean;
+  /** This request is a join's, which may open closed access. */
+  readonly opens: boolean;
   readonly refreshWindowMs: number;
   /** The media binding the caller saw when it asked for a replacement. A binding that has changed since is already replaced. */
   readonly observedBinding: string | undefined;
@@ -59,7 +65,7 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
   Layer.effect(
     ConnectionAccessService,
     Effect.gen(function* () {
-      const state = yield* SynchronizedRef.make<AccessState>({ access: null });
+      const state = yield* SynchronizedRef.make<AccessState>({ access: null, open: false });
       const holds = new Map<string, { count: number; done: Deferred.Deferred<void, ConnectionAccessFailure> }>();
       const replacementGate = () => {
         const binding = SynchronizedRef.getUnsafe(state).access?.media.clientPayload.connectionId;
@@ -77,19 +83,19 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
           });
         });
       const automaticMediaReplacementListeners = new Set<AutomaticMediaReplacementListener>();
-      const fetchResult = (reason: ConnectionAccessReason, replaceMediaConnection: boolean, force: boolean, observedBinding?: string): Effect.Effect<FetchResult, ConnectionAccessFailure> =>
-        SynchronizedRef.modifyEffect(state, (current) => fetchAccessGrant(provider, { current, reason, replaceMediaConnection, force, refreshWindowMs, observedBinding, replacementGate })).pipe(
+      const fetchResult = (reason: ConnectionAccessReason, replaceMediaConnection: boolean, force: boolean, observedBinding?: string, opens = false): Effect.Effect<FetchResult, ConnectionAccessFailure> =>
+        SynchronizedRef.modifyEffect(state, (current) => fetchOpenAccessGrant(provider, { current, reason, replaceMediaConnection, force, opens, refreshWindowMs, observedBinding, replacementGate })).pipe(
           Effect.catchTag("MediaReplacementPending", ({ done }) =>
             Deferred.await(done).pipe(
-              Effect.flatMap(() => fetchResult(reason, replaceMediaConnection, force, observedBinding)),
+              Effect.flatMap(() => fetchResult(reason, replaceMediaConnection, force, observedBinding, opens)),
               Effect.map((result) => ({ ...result, automaticMediaReplacement: false })),
             ),
           ),
           Effect.tap((result: FetchResult) => Effect.sync(() => notifyAutomaticMediaReplacement(automaticMediaReplacementListeners, result))),
         );
-      const fetch = (reason: ConnectionAccessReason, replaceMediaConnection: boolean, force: boolean) => fetchResult(reason, replaceMediaConnection, force).pipe(Effect.map((result) => result.access));
+      const fetch = (reason: ConnectionAccessReason, replaceMediaConnection: boolean, force: boolean, opens = false) => fetchResult(reason, replaceMediaConnection, force, undefined, opens).pipe(Effect.map((result) => result.access));
       const initialize = (reason: "join" | "access_retry" = "join") =>
-        fetch(reason, false, false).pipe(Effect.catchTag("ConnectionAccessFailure", (failure) => (failure.code === "access.invalid" && SynchronizedRef.getUnsafe(state).access === null ? fetch(reason, false, true) : Effect.fail(failure))));
+        fetch(reason, false, false, true).pipe(Effect.catchTag("ConnectionAccessFailure", (failure) => (failure.code === "access.invalid" && SynchronizedRef.getUnsafe(state).access === null ? fetch(reason, false, true, true) : Effect.fail(failure))));
       const millisecondsUntilRefresh = Effect.gen(function* () {
         const access = yield* SynchronizedRef.get(state);
         if (!access.access) return null;
@@ -108,6 +114,7 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
         ensureFresh,
         refresh: (reason, replaceMediaConnection) => fetch(reason, replaceMediaConnection, true),
         refreshAfterRejection: () => fetch("access_retry", true, true),
+        initializeAfterRejection: () => fetch("access_retry", true, true, true),
         replaceMedia: (observedConnectionId) => Effect.suspend(() => fetchResult("media_recovery", true, true, observedConnectionId ?? SynchronizedRef.getUnsafe(state).access?.media.clientPayload.connectionId)).pipe(Effect.map(({ access, created }) => ({ access, created }))),
         getSyncToken: (reason = "sync_recovery") => ensureFresh(reason).pipe(Effect.map((access) => access.sync.token)),
         getMediaToken: () => ensureFresh("scheduled_refresh").pipe(Effect.map((access) => access.media.token)),
@@ -121,7 +128,7 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
         millisecondsUntilExpiry,
         holdMediaBinding,
         clear: Effect.gen(function* () {
-          yield* SynchronizedRef.set(state, { access: null });
+          yield* SynchronizedRef.set(state, { access: null, open: false });
           for (const hold of holds.values()) yield* Deferred.fail(hold.done, new ConnectionAccessFailure({ code: "access.unavailable", cause: "Connection closed during media rejection classification" }));
           holds.clear();
         }),
@@ -129,6 +136,11 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
     }),
   );
 export const makeFakeConnectionAccessLayer = makeConnectionAccessLayer;
+/** Only a join opens access: the host seats the person on every request, so closed access never asks it. */
+function fetchOpenAccessGrant(provider: ConnectionAccessEffectProvider, input: FetchInput) {
+  if (input.current.open || input.opens) return fetchAccessGrant(provider, input);
+  return Effect.fail(new ConnectionAccessFailure({ code: "access.unavailable", cause: new Error("Access is closed until the next join") }));
+}
 function fetchAccessGrant(provider: ConnectionAccessEffectProvider, input: FetchInput) {
   return Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -151,7 +163,10 @@ function fetchAccessGrant(provider: ConnectionAccessEffectProvider, input: Fetch
       },
       catch: (cause) => new ConnectionAccessFailure({ code: "access.invalid", cause }),
     });
-    return [{ access: next, automaticMediaReplacement: currentAccess !== null && !input.replaceMediaConnection && !hasSameMediaConnection(currentAccess, next), created: true }, { access: next }] as const;
+    return [
+      { access: next, automaticMediaReplacement: currentAccess !== null && !input.replaceMediaConnection && !hasSameMediaConnection(currentAccess, next), created: true },
+      { access: next, open: true },
+    ] as const;
   });
 }
 // Callers queue on the state, so one that asked to replace a binding another has since replaced would replace the new one.
