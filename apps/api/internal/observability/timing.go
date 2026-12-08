@@ -2,6 +2,8 @@ package observability
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -24,7 +26,9 @@ func LogOperation(ctx context.Context, logger *slog.Logger, event string, name s
 		attribute.String("db.operation.name", name),
 		attribute.Float64("chalk.operation.duration_ms", milliseconds(finishedAt.Sub(startedAt))),
 	)
-	if err != nil {
+	outcome := operationOutcome(err)
+	span.SetAttributes(attribute.String("chalk.operation.outcome", outcome))
+	if outcome == "error" {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "operation failed")
 	}
@@ -39,13 +43,25 @@ func LogOperation(ctx context.Context, logger *slog.Logger, event string, name s
 		"name", name,
 		"duration_ms", milliseconds(finishedAt.Sub(startedAt)),
 	}
-	if err != nil {
-		attrs = append(attrs, "outcome", "error", "error", err.Error())
-	} else {
-		attrs = append(attrs, "outcome", "ok")
+	attrs = append(attrs, "outcome", outcome)
+	if outcome == "error" {
+		attrs = append(attrs, "error", err.Error())
 	}
 
 	logger.InfoContext(ctx, "operation", attrs...)
+}
+
+// operationOutcome names how an operation ended. A query that found no row answered the question it was asked (a poll with
+// nothing to claim, a lookup that misses), so it is not_found, not an error span; pgx's ErrNoRows wraps sql.ErrNoRows.
+func operationOutcome(err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, sql.ErrNoRows):
+		return "not_found"
+	default:
+		return "error"
+	}
 }
 
 func milliseconds(duration time.Duration) float64 {
