@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { checkCaptureSlotFree, slotBlockage, waitForCapture } from "./capture-pool.mjs";
+import { publicFailure } from "./runtime.mjs";
 
 const ours = "recording-ours";
 // Shape observed on nightly 2026-11-08: a healthy Capture for a 1 h Episode kept renewing its lease until
@@ -144,6 +145,13 @@ test("call-artifacts preflight fails before the call when another job holds the 
     assert.match(error.message, /^capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z \(recording 00000000-0000-4000-8000-000000000002, Episode 00000000-0000-4000-8000-000000000003,/);
     return true;
   });
+});
+
+test("the public CI log names the job holding the slot, and only ids and times from the pool", async () => {
+  const lines = [];
+  const odd = { ...nightlyHold, recording_id: "free text", lease_expires_at: "soon" };
+  await checkCaptureSlotFree(apiRun(pool({ held: [odd] }))).catch((error) => publicFailure("setup-or-capture", error, (line) => lines.push(line)));
+  assert.deepEqual(lines, ["PROOF setup-or-capture: failed (capture-slot-held): capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z (recording (not an id), Episode 00000000-0000-4000-8000-000000000003, lease expires (not a time))"]);
 });
 
 test("call-artifacts preflight passes with a free slot or an unreadable pool", async () => {

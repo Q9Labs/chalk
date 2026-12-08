@@ -26,14 +26,25 @@ export function slotBlockage(pool, recordingId) {
     return scaledToZero ? `capture pool reports no slots but ${heldByOthers} held by other Tenants' jobs` : `capture pool full: ${pool.slots_used} of ${pool.slots_total} slots held by other Tenants' jobs`;
   }
   const more = pool.held.length > 1 ? ` (+${pool.held.length - 1} more)` : "";
-  return `capture slot held by job ${oldest.job_id} since ${oldest.claimed_at} (recording ${oldest.recording_id}, Episode ${oldest.episode_id}, lease expires ${oldest.lease_expires_at})${more}`;
+  return `capture slot held by job ${id(oldest.job_id)} since ${instant(oldest.claimed_at)} (recording ${id(oldest.recording_id)}, Episode ${id(oldest.episode_id)}, lease expires ${instant(oldest.lease_expires_at)})${more}`;
+}
+
+// The blockage is printed in the public CI log so the holder can be looked up, so a value from the pool appears only when it is an id or a time.
+const id = (value) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value) ? value : "(not an id)");
+const instant = (value) => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/u.test(value) ? value : "(not a time)");
+
+/** A capture-slot-held failure whose reason publicFailure prints, like a measured check's. */
+function slotHeld(reason) {
+  const error = new ProofError("capture-slot-held", reason);
+  error.measured = true;
+  return error;
 }
 
 /** Fails before a call starts when another job already holds the last free slot. */
 export async function checkCaptureSlotFree(run) {
   const { pool } = await readCapturePool(run);
   const reason = pool && slotBlockage(pool);
-  if (reason) throw new ProofError("capture-slot-held", reason);
+  if (reason) throw slotHeld(reason);
 }
 
 function describeCapturePool(outcome) {
@@ -64,11 +75,11 @@ export async function waitForCapture({ recordingId, ready, readPool, signal, tim
     if (!checked && time.now() - started >= checkAfterMs) {
       checked = true;
       const { reason } = await blockage();
-      if (reason) throw new ProofError("capture-slot-held", reason);
+      if (reason) throw slotHeld(reason);
     }
     await time.sleep(intervalMs, signal);
   }
   const { outcome, reason } = await blockage();
-  if (reason) throw new ProofError("capture-slot-held", reason);
+  if (reason) throw slotHeld(reason);
   throw new ProofError("timeout", `Capture ready timed out after ${timeoutMs / 1000}s; ${describeCapturePool(outcome)}`);
 }
