@@ -80,7 +80,8 @@ export class IceRestartController {
     }
     return restart.state === "running" ? { phase: "recovering", failure: null } : observation;
   }
-  begin(connection: RTCPeerConnection, generation: number, connectionEpoch: number): void {
+  /** onNewNetwork: the device moved to another network, so the path that still looks live runs on an address that is gone. */
+  begin(connection: RTCPeerConnection, generation: number, connectionEpoch: number, onNewNetwork = false): void {
     const previous = this.of(connection, connectionEpoch);
     if (!this.#ops.restartsInPlace() || (previous && previous.state !== "succeeded")) return;
     const restart: IceRestart = { connection, connectionEpoch, state: "running" };
@@ -91,7 +92,7 @@ export class IceRestartController {
     const pending = () => current() && restart.state !== "failed";
     const startedAt = Date.now();
     this.#ops.reportHealth({ event: "recovery_attempt", mechanism: "ice_restart" });
-    void this.#restartWithinBudget(connection, generation, pending).then(
+    void this.#restartWithinBudget(connection, generation, pending, onNewNetwork).then(
       () => {
         restart.state = "succeeded";
         this.#ops.reportHealth({ event: "recovery_succeeded", mechanism: "ice_restart", outage_ms: Date.now() - startedAt });
@@ -104,16 +105,17 @@ export class IceRestartController {
       },
     );
   }
-  async #restartWithinBudget(connection: RTCPeerConnection, generation: number, current: () => boolean): Promise<void> {
-    await withDeadline(this.#restartIce(connection, generation, current), ICE_RESTART_BUDGET_MS, () => new SFUError("The ICE restart did not reconnect in time", "ice_connection_failed"));
+  async #restartWithinBudget(connection: RTCPeerConnection, generation: number, current: () => boolean, onNewNetwork: boolean): Promise<void> {
+    await withDeadline(this.#restartIce(connection, generation, current, onNewNetwork), ICE_RESTART_BUDGET_MS, () => new SFUError("The ICE restart did not reconnect in time", "ice_connection_failed"));
   }
   // The restart offer keeps every media section, so the SFU keeps the session's publications and subscriptions.
-  async #restartIce(connection: RTCPeerConnection, generation: number, current: () => boolean): Promise<void> {
+  async #restartIce(connection: RTCPeerConnection, generation: number, current: () => boolean, onNewNetwork: boolean): Promise<void> {
     const connectionId = this.#ops.bootstrapConnectionId();
     await this.#ops.serializeSDP(async () => {
       if (!current()) throw staleConnection();
-      // The path reconnected while earlier SDP work held the queue, so it needs no new credentials.
-      if (connectionIsLive(connection)) return;
+      // The path reconnected while earlier SDP work held the queue, so it needs no new credentials. After a network change the
+      // path still looks live until consent runs out, but it needs candidates on the new network all the same.
+      if (connectionIsLive(connection) && !onNewNetwork) return;
       await this.#exchangeOffer(connection, { generation, connectionId }, "ice_restart", current);
     });
     await waitFor(

@@ -208,7 +208,7 @@ export class FakeTrack extends EventTarget {
   }
 }
 
-export interface HarnessOptions extends Pick<ConstructorParameters<typeof SFUClient>[0], "telemetry" | "cameraSimulcast"> {
+export interface HarnessOptions extends Pick<ConstructorParameters<typeof SFUClient>[0], "telemetry" | "cameraSimulcast" | "watchNetwork"> {
   readonly autoConnect?: boolean;
   /** Decides per peer, by creation index, whether it ever connects. */
   readonly connectsPeer?: (index: number) => boolean;
@@ -256,6 +256,7 @@ export function createSfuHarness<Peer extends TransportPeer>(options: HarnessOpt
     onReceiveHealth: options.onReceiveHealth,
     telemetry: options.telemetry,
     onRemoteTrack: options.onRemoteTrack,
+    watchNetwork: options.watchNetwork,
     peerConnectionFactory,
   });
   startedClients.push(client);

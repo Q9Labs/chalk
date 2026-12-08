@@ -78,10 +78,11 @@ The **pacer** sends each subscriber's packets in strict class order: audio, then
 
 ## Level 4: recover from drops
 
-Drops are handled at three timescales.
+Drops are handled at three timescales, and a network change does not wait for any of them.
 
 | Gap                                                                      | What happens                                                                                                                                     | Where                                                                                                                                                                |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The device moves to another network                                      | In-place ICE restart once the browser's `online` or connection-type events settle for 300 ms, even while the old path still looks connected      | [network-change.ts](../sdks/typescript/client/src/media/network-change.ts), [ice-restart.ts](../sdks/typescript/client/src/media/ice-restart.ts)                     |
 | ICE `disconnected` for 2 s                                               | In-place ICE restart on the same session, 8 s budget                                                                                             | [client.ts](../sdks/typescript/client/src/media/client.ts), [sfu-limits.ts](../sdks/typescript/client/src/media/sfu-limits.ts)                                       |
 | ICE restart fails, signalling fails, or a track receives nothing for 7 s | Re-pull the track (backoff 750 ms to 15 s, up to 6 tries), then replace the whole media session with a new generation and PeerConnection         | [connection-replacement.ts](../sdks/typescript/client/src/media/connection-replacement.ts), [receive-stall.ts](../sdks/typescript/client/src/media/receive-stall.ts) |
 | Sync socket dies                                                         | Reconnect with jittered backoff (250 ms doubling to 5 s), then resume by replaying missed events (up to 2048 events / 2 MiB) or a fresh snapshot | [v1-client.ts](../sdks/typescript/client/src/sync/v1-client.ts), [recovery_reader.ex](../apps/sync/lib/chalk_sync/stateholder/postgres/recovery_reader.ex)           |
@@ -124,26 +125,26 @@ box run --size 4x8 -- 'scripts/prod-proof/bad-network-host --scenarios all --rep
 
 `bad-network-host` builds and boots the stack on a fresh Linux machine with sudo (Instabox or a CI runner) and reuses it while the API, Sync and SFU sources are unchanged; the SDK is bundled from source on every run. `--scenarios` takes any of `clean`, `loss-2`, `loss-10`, `burst`, `cap-700`, `cap-300`, `rtt-300`, `far-sfu`, `udp-blocked`, `blackout-2s` and `switch` ([bad-network-scenarios.mjs](../scripts/prod-proof/bad-network-scenarios.mjs) says what each does). A steady scenario holds its shape from before the join for 30 s, then clears it; an event hits a call that settled for 10 s on a clean link, and is scored over at least 10 s.
 
-Master at b2ead77, three repetitions each on an Instabox 4x8, "down" being what the shaped browser receives (medians, worst of three in brackets):
+Master at b2ead77 (the `switch` row with the network-change restart at e0116a77), three repetitions each on an Instabox 4x8, "down" being what the shaped browser receives (medians, worst of three in brackets):
 
-| Scenario                  | Join to first audio | Audio concealed          | Longest audio gap | Video on top layer | Top layer back after |
-| ------------------------- | ------------------- | ------------------------ | ----------------- | ------------------ | -------------------- |
-| clean                     | 253 ms              | 0%                       | 103 ms            | 94%                | 0 s                  |
-| loss-2                    | 455 ms              | 1.8% (2.9)               | 104 ms            | 83%                | 0.1 s                |
-| loss-10                   | 465 ms (659)        | 9.3% (10.0)              | 103 ms            | 3%                 | 5.3 s (12)           |
-| burst (5% in bursts of 4) | 755 ms (1273)       | 5.2% (5.5)               | 201 ms            | 43%                | 0 s (12.2)           |
-| cap-700                   | 556 ms              | 8.7% (10.2)              | 201 ms            | 0%, paused         | 5.5 s                |
-| cap-300                   | 1854 ms             | 20.9% (24.9)             | 204 ms (302)      | 0%, paused         | 4.4 s (6.4)          |
-| rtt-300                   | 5344 ms (5411)      | 0%                       | 201 ms            | 97%                | 0 s                  |
-| udp-blocked (ICE-TCP)     | 448 ms              | 0%                       | 109 ms            | 90%                | 0.1 s                |
-| blackout-2s               | 251 ms              | 20% of the 10 s window   | 2012 ms           | 63%                | 0.2 s                |
-| switch                    | 169 ms              | 72.6% of the 10 s window | 7252 ms           | 26%                | 7.5 s                |
+| Scenario                  | Join to first audio | Audio concealed                 | Longest audio gap | Video on top layer | Top layer back after |
+| ------------------------- | ------------------- | ------------------------------- | ----------------- | ------------------ | -------------------- |
+| clean                     | 253 ms              | 0%                              | 103 ms            | 94%                | 0 s                  |
+| loss-2                    | 455 ms              | 1.8% (2.9)                      | 104 ms            | 83%                | 0.1 s                |
+| loss-10                   | 465 ms (659)        | 9.3% (10.0)                     | 103 ms            | 3%                 | 5.3 s (12)           |
+| burst (5% in bursts of 4) | 755 ms (1273)       | 5.2% (5.5)                      | 201 ms            | 43%                | 0 s (12.2)           |
+| cap-700                   | 556 ms              | 8.7% (10.2)                     | 201 ms            | 0%, paused         | 5.5 s                |
+| cap-300                   | 1854 ms             | 20.9% (24.9)                    | 204 ms (302)      | 0%, paused         | 4.4 s (6.4)          |
+| rtt-300                   | 5344 ms (5411)      | 0%                              | 201 ms            | 97%                | 0 s                  |
+| udp-blocked (ICE-TCP)     | 448 ms              | 0%                              | 109 ms            | 90%                | 0.1 s                |
+| blackout-2s               | 251 ms              | 20% of the 10 s window          | 2012 ms           | 63%                | 0.2 s                |
+| switch                    | 250 ms              | 17.4% of the 10 s window (23.4) | 1714 ms (2319)    | 75%                | 2 s (2.6)            |
 
 Run to run, the audio numbers repeat within about a point of concealment and one 100 ms sample of gap; freezes and top-layer share vary more. A scenario takes 1 to 3 minutes and the stack about 2 minutes to build and boot, so the harness runs on demand and is not a PR check.
 
 ## Known gaps
 
-- **No mobile network-change handling.** Wi-Fi to cellular is caught only indirectly, by ICE going `disconnected` and a restart 2 s later. No `NWPathMonitor` or `ConnectivityManager` hook. The harness's `switch` scenario loses audio for 7.3 s in a web browser, with one ICE restart and no new peer connection.
+- **No network-change hook in the React Native SDK.** A web browser restarts ICE about 0.3 s after its `online` event, so the harness's `switch` scenario loses 1.7 s of audio, down from 7.3 s when it waited for ICE to notice. Most of what remains is the nomination delay under "Join cost" below. The native SDK has no `NWPathMonitor` or `ConnectivityManager` signal yet, so on a phone Wi-Fi to cellular is still caught only by ICE going `disconnected` and a restart 2 s later.
 - **A capped downlink still hurts audio.** At 700 kbps the SFU pauses the camera for the whole cap, yet the link drops about 38% of the packets sent toward the browser and 8.7% of the audio is concealed; at 300 kbps it is 67% and 21%. Something offers far more than the link carries while video is paused; which traffic it is (probes, repairs) is not yet measured.
 - **Join cost grows with round trips.** At 300 ms round trip a join takes 5.3 s to first audio. With only the SFU far away (`far-sfu`, 200 ms round trip to the media port, like the Nightly latency host in sgp1) it takes 2.1 s, and 1.7 s of that is DTLS waiting: the SFU is ICE-lite and lets DTLS start only once Chrome nominates the pair, which Chrome does about a second after the first check succeeds.
 - **ICE-TCP answers only on the first interface's address.** Pion's TCP mux files each connection under the local address it arrived on, but registers the agent under the first interface address it gathered, so a node that announces any other address silently never answers ICE-TCP. Production announces the Droplet's primary public address, which is the first; the harness announces the machine's primary address for the same reason.
