@@ -768,8 +768,6 @@ create table sync_chat_messages (
     ),
     check (encoded_bytes between 1 and 32768)
 );
-create index sync_chat_messages_space_created_at_idx
-    on sync_chat_messages(tenant_id, space_id, created_at, sequence);
 create index sync_chat_messages_episode_sequence_idx
     on sync_chat_messages(tenant_id, space_id, episode_id, sequence);
 create index sync_chat_messages_participant_usage_idx
