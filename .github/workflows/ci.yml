@@ -570,7 +570,12 @@ jobs:
               --tag "${registry}/${repository}:${tag}" \
               "${registry}/${repository}@${arm64}" \
               "${registry}/${repository}@${amd64}"
-            index_digest="$(docker buildx imagetools inspect "${registry}/${repository}:${tag}" --format '{{json .Manifest}}' | jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))')"
+            # GHCR can answer "not found" for a tag for a few seconds after the push that created it (cut 48014814151), so the read retries.
+            for attempt in 1 2 3 4 5 6; do
+              index_digest="$(docker buildx imagetools inspect "${registry}/${repository}:${tag}" --format '{{json .Manifest}}' | jq -er '.digest | select(test("^sha256:[0-9a-f]{64}$"))')" && break
+              [[ "$attempt" -lt 6 ]] || { echo "ghcr did not serve ${name} index ${tag} within 30 s of its push" >&2; exit 1; }
+              sleep 5
+            done
             platforms="$(docker buildx imagetools inspect "${registry}/${repository}@${index_digest}" --format '{{json .Manifest}}' \
               | jq -c '[.manifests[] | select(.platform.os != "unknown") | "\(.platform.os)/\(.platform.architecture)"] | sort')"
             if [[ "$platforms" != '["linux/amd64","linux/arm64"]' ]]; then
