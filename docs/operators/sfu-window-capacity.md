@@ -84,6 +84,19 @@ The journal records the firewall ID with each launch. Retire all nodes using
 the old firewall before changing that ID. A replacement snapshot must support
 the drain incarnation precondition reported by `/readyz`.
 
+No release rebuilds the snapshot. A window node runs the build its snapshot was
+made at, so when a release moves the standing nodes on, the window nodes stay
+behind until an operator runs `infrastructure/sfu/window-image build` at the
+release commit and updates `CHALK_SFU_WINDOW_SNAPSHOT_ID` and
+`CHALK_SFU_WINDOW_REVISION` together. The `sfu-window-revision` alert fires
+when SFU nodes report more than one build for most of ten minutes. The
+controller drains a node whose build differs from `CHALK_SFU_WINDOW_REVISION`,
+and every drain writes one `SFU window node draining` line
+(`event=sfu_window.drain`) with the node, `reason` (`excess`, `revision`,
+`protocol` or `packet_budget`), `node_revision`, `controller_revision` and the
+node's live `allocations`; a drained node that the plan needs again writes
+`SFU window node reopened`.
+
 Use `chalk-sfu-window-<environment>` and
 `chalk-sfu-window-<environment>-firewall` only for the controller's nodes. Attach
 the pre-created firewall only to the latter tag. Allow the API/controller's

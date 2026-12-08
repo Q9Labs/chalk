@@ -3,6 +3,7 @@ package sfufleet
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 )
 
@@ -27,6 +28,10 @@ func (r *Reconciler) advanceStart(ctx context.Context, node Node, now time.Time)
 		return err
 	}
 	return r.transition(ctx, node, Serving)
+}
+
+func (h Health) online() bool {
+	return h.Admission && !h.Draining
 }
 
 func (h Health) readyForFirstBinding() bool {
@@ -95,8 +100,12 @@ func (r *Reconciler) advanceDrain(ctx context.Context, node Node, now time.Time,
 				return false, err
 			}
 		}
-		err := r.transition(ctx, node, Serving)
-		return err == nil, err
+		if err := r.transition(ctx, node, Serving); err != nil {
+			return false, err
+		}
+		r.log.InfoContext(ctx, "SFU window node reopened", "event", "sfu_window.reopen", "node", node.ID,
+			"node_revision", health.Revision, "controller_revision", health.ControllerRevision, "allocations", health.Allocations)
+		return true, nil
 	}
 	return false, r.finishDrain(ctx, node, health, now)
 }
@@ -132,6 +141,22 @@ func (r *Reconciler) clearEmpty(ctx context.Context, node Node) error {
 	}
 	node.EmptySince, node.EmptyIncarnation = time.Time{}, ""
 	return r.store.Save(ctx, node.ID, Draining, node)
+}
+
+// drain closes a serving node to new Episodes and says why in one line: the node, the build it runs, the build
+// this controller makes nodes at, and the reason. Its live Episodes stay until they end. An incompatible node is a
+// warning, because the fleet is running a build the controller did not ask for; a node the plan no longer needs is not.
+func (r *Reconciler) drain(ctx context.Context, node Node, reason string, health Health) error {
+	if err := r.transition(ctx, node, Draining); err != nil {
+		return err
+	}
+	level := slog.LevelWarn
+	if reason == DrainExcess {
+		level = slog.LevelInfo
+	}
+	r.log.Log(ctx, level, "SFU window node draining", "event", "sfu_window.drain", "node", node.ID, "reason", reason,
+		"node_revision", health.Revision, "controller_revision", health.ControllerRevision, "allocations", health.Allocations)
+	return nil
 }
 
 func (r *Reconciler) transition(ctx context.Context, node Node, next Phase) error {

@@ -29,6 +29,9 @@ THRESHOLDS = {
     # A sustained refusal means live calls cannot leave a lost node. Callers retry, so sustained
     # means refusals in three distinct minutes of the last five.
     "RECOVERY_REFUSED_MINUTES_IN_5M": "3",
+    # A window node boots from a snapshot built at one commit, so it keeps that build after the standing fleet moves
+    # on. A rolling deploy mixes builds for a minute or two per node, so page only when most of ten minutes do.
+    "SFU_REVISION_SKEW_MINUTES_IN_10M": "8",
 }
 
 
@@ -63,6 +66,7 @@ RULE_BRANCHES = (
     ("recovery-refused.apl", ()),
     ("sfu-overflow.apl", ()),
     ("sfu-node-too-old.apl", ()),
+    ("sfu-window-revision.apl", ()),
     ("deadline-scheduler.apl", ()),
     ("fleet-controller.apl", ()),
 )

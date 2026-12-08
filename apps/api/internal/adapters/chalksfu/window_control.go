@@ -46,13 +46,27 @@ func (c WindowControl) Observe(ctx context.Context, address netip.Addr) (sfuflee
 		status == http.StatusServiceUnavailable && !*ready.Draining {
 		return sfufleet.Health{}, fmt.Errorf("invalid SFU window health")
 	}
-	compatible := ready.Protocol >= minNodeProtocol && ready.Revision == c.revision && ready.PacketBudget >= 36000
+	incompatible := windowIncompatibility(ready.Protocol, ready.Revision, c.revision, ready.PacketBudget)
 	return sfufleet.Health{
 		Incarnation:  ready.NodeIncarnation,
-		Admission:    compatible && ready.Host.AdmissionReason == "",
-		Incompatible: !compatible,
-		Draining:     *ready.Draining, Allocations: *ready.Allocations, CleanupDebt: *ready.CleanupDebt,
+		Admission:    incompatible == "" && ready.Host.AdmissionReason == "",
+		Incompatible: incompatible,
+		Revision:     boundedRevision(ready.Revision), ControllerRevision: c.revision,
+		Draining: *ready.Draining, Allocations: *ready.Allocations, CleanupDebt: *ready.CleanupDebt,
 	}, nil
+}
+
+// windowIncompatibility names the first reason a window node cannot serve this controller, or "" when it can.
+func windowIncompatibility(protocol int, revision, want string, packetBudget int) string {
+	switch {
+	case protocol < minNodeProtocol:
+		return sfufleet.DrainProtocol
+	case revision != want:
+		return sfufleet.DrainRevision
+	case packetBudget < windowPacketBudget:
+		return sfufleet.DrainPacketBudget
+	}
+	return ""
 }
 
 func (c WindowControl) SetDrain(ctx context.Context, address netip.Addr, incarnation string, draining bool) error {
