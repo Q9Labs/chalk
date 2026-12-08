@@ -9,7 +9,7 @@ For a live incident, start in Axiom with the trace or request ID ([Follow an inc
 Every command except `call` reads one world:
 
 - `--fixture nov18` (or a path to a world module) reads a fixture world, which is plain data. Every command works on a fixture.
-- `--live --tenant <uuid> --episode <uuid>` reads one Episode from the real stores, read-only, and opens its `episode` view unless you name another command. It needs `CHALK_DATABASE_URL` for the declaration and seats, `AXIOM_TOKEN`, `AXIOM_ORG_ID` and `CHALK_LOG_DATASET` for the rows, and reads each seat's client watermark from the telemetry ledger. Live mode can't yet discover attempts or anything across Episodes, so `attempt`, `day`, `space`, `tenant`, `platform`, `pattern` and `window` need a fixture.
+- `--live --tenant <uuid> --episode <uuid>` reads one Episode from the real stores, read-only, and opens its `episode` view unless you name another command. It needs `CHALK_DATABASE_URL` for the declaration and seats, `AXIOM_TOKEN`, `AXIOM_ORG_ID` and `CHALK_LOG_DATASET` for the rows, and reads each seat's client watermark from the telemetry ledger. Across Episodes, live mode has `sweep` (below); `attempt`, `day`, `space`, `tenant`, `platform`, `pattern` and `window` still need a fixture.
 - `--live --tenant <uuid> --recording <uuid>` reads one Recording's pipeline jobs (capture, render and transcription) from Postgres through `apps/api/cmd/recording-evidence`, and their log rows from the log store by `recording_id`. It needs `CHALK_DATABASE_URL` and the Axiom variables above, and answers `job`, `check`, `evidence` and `resolve`. Postgres is read as complete at the time of the read, so a job's verdict can be healthy; the log rows stay partial.
 - `CHALK_LOG_FILE=<path>` replaces Axiom with a file of JSON log lines (one kernel row per line), for a local stack or a test.
 
@@ -29,6 +29,25 @@ Every database read runs in a read-only transaction. A URL with `sslmode=verify-
 pnpm run diagnose:prod --live --tenant <tenant uuid> --episode <episode uuid>
 pnpm run diagnose:prod call <episode uuid>
 ```
+
+### What is broken in production right now?
+
+```sh
+pnpm run diagnose:prod sweep --live --since 30m
+pnpm run diagnose:prod sweep --live --tenant <tenant uuid> --from 2026-12-07T13:00Z --to 2026-12-07T15:00Z
+```
+
+`sweep` lists every Episode open in the window (all Tenants unless `--tenant` narrows it), the flagged ones first. A flagged Episode shows each person with their role (the Tenant's role from the seat's metadata, then Chalk's), client OS, browser, country, median and worst round trip from `call_stats`, and how many samples went over TCP, then its findings and the `next:` commands that open it:
+
+| level      | finding                   | from                                                                                                                                                                                     |
+| ---------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `broken`   | the alert's failure name  | a client report the connection-report alert classifies (`connection-reports.apl`, the same query text): stuck audio, failed join or media start, exhausted recovery, projection mismatch |
+| `broken`   | `recording_failed`        | a Recording whose status is `failed`, with its jobs                                                                                                                                      |
+| `degraded` | `recording_not_completed` | a Recording not completed an hour after its Episode ended                                                                                                                                |
+| `degraded` | `reconnect`               | reconnect attempts the client reported                                                                                                                                                   |
+| `note`     | `rejoin`, `ghost_seat`    | a second seat of the same person that joined, or one made seconds after a leave that never joined and expired                                                                            |
+
+Client reports are reported, not ledger-checked, so `clean` means no report arrived, never that the call was healthy. Open a flagged Episode with `diagnose call <episode uuid>` for the full report, or its live verdict. `--json` prints the same judgement, and `--strict` exits 3 when anything is flagged.
 
 ### Why did a recording or transcript fail?
 

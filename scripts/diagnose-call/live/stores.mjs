@@ -14,8 +14,9 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { axiom, quote } from "../axiom.mjs";
+import { axiom, axiomTable, quote } from "../axiom.mjs";
 import { connectionEnv } from "../database.mjs";
+import { reportsApl, sweepSql, telemetryApl } from "./sweep-read.mjs";
 import { liveWorld, recordingWorld } from "./world.mjs";
 
 /** @typedef {import("./world.mjs").DbEpisode} DbEpisode */
@@ -31,6 +32,7 @@ import { liveWorld, recordingWorld } from "./world.mjs";
  *   rows(episode: string, window: { from_ms: number, to_ms: number }): Promise<Readonly<Record<string, any>>[]>,
  *   recording(target: RecordingTarget): Promise<RecordingEvidence | null>,
  *   recordingRows(recording: string, window: { from_ms: number, to_ms: number }): Promise<Readonly<Record<string, any>>[]>,
+ *   sweep(window: import("./sweep-read.mjs").SweepWindow): Promise<import("./sweep-read.mjs").SweepRead>,
  * }} Stores
  */
 
@@ -89,12 +91,17 @@ export function realStores(env, fetchImpl = fetch) {
     return value;
   };
   const databaseUrl = () => need("CHALK_DATABASE_URL");
-  const ask = (/** @type {string} */ apl, /** @type {{ from_ms: number, to_ms: number }} */ window) =>
-    axiom({ token: need("AXIOM_TOKEN"), org: env.AXIOM_ORG_ID, dataset: need("CHALK_LOG_DATASET"), apl, start: window.from_ms, end: window.to_ms, signal: AbortSignal.timeout(60_000) }, fetchImpl).catch((error) => {
-      if (error instanceof StoreError) throw error;
-      const status = error instanceof Error ? /^Axiom answered HTTP (\d{3})\b/u.exec(error.message)?.[1] : null;
-      throw new StoreError(status ? `Axiom refused the read (HTTP ${status})` : "Axiom log read failed");
-    });
+  const once = (/** @type {string} */ apl, /** @type {{ from_ms: number, to_ms: number }} */ window, read = axiom) =>
+    read({ token: need("AXIOM_TOKEN"), org: env.AXIOM_ORG_ID, dataset: need("CHALK_LOG_DATASET"), apl, start: window.from_ms, end: window.to_ms, signal: AbortSignal.timeout(60_000) }, fetchImpl);
+  // Axiom answers a sound query with a passing 5xx now and then, so a 5xx is asked once more before it fails the read.
+  const ask = (/** @type {string} */ apl, /** @type {{ from_ms: number, to_ms: number }} */ window, read = axiom) =>
+    once(apl, window, read)
+      .catch((error) => (/^Axiom answered HTTP 5\d\d\b/u.test(String(error?.message)) ? once(apl, window, read) : Promise.reject(error)))
+      .catch((error) => {
+        if (error instanceof StoreError) throw error;
+        const status = error instanceof Error ? /^Axiom answered HTTP (\d{3})\b/u.exec(error.message)?.[1] : null;
+        throw new StoreError(status ? `Axiom refused the read (HTTP ${status})` : "Axiom log read failed");
+      });
   return {
     async declaration({ tenant, episode }) {
       const { stdout } = await run("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", declarationSql(tenant, episode)], { env: connectionEnv(databaseUrl(), env), maxBuffer: 16 << 20 }).catch((error) => {
@@ -131,6 +138,18 @@ export function realStores(env, fetchImpl = fetch) {
     async recordingRows(recording, window) {
       if (env.CHALK_LOG_FILE) return fileRows(env.CHALK_LOG_FILE, "recording_id", recording);
       return readAll((part) => ask(`where ['attributes.recording_id'] == ${quote(recording)}`, part), window);
+    },
+    async sweep(window) {
+      if (env.CHALK_LOG_FILE) throw new StoreError("sweep reads Axiom with the connection-report alert's query; CHALK_LOG_FILE cannot answer it");
+      const psql = run("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", sweepSql(window)], { env: connectionEnv(databaseUrl(), env), maxBuffer: 64 << 20 }).catch((error) => {
+        throw new StoreError(`Postgres refused the sweep read: ${psqlFailure(error)}`);
+      });
+      const telemetry = ask(telemetryApl(window.tenant), window, axiomTable).then(({ rows, truncated }) => {
+        if (truncated) throw new StoreError("more seats sent telemetry in the window than Axiom returns in one answer; pass --tenant or a shorter --since");
+        return rows;
+      });
+      const [{ stdout }, reports, seats] = await Promise.all([psql, readAll((part) => ask(reportsApl(window.tenant), part), window), telemetry]);
+      return { episodes: JSON.parse(stdout.trim() || "[]"), reports: /** @type {any} */ (reports), telemetry: /** @type {any} */ (seats) };
     },
   };
 }

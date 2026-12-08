@@ -1,0 +1,84 @@
+// @ts-check
+/**
+ * What `diagnose sweep` reads, all read-only: Postgres for every Episode that overlaps the window (its Tenant, seats and Recordings),
+ * and two Axiom queries over the window. The client failure reports come from the production connection-report alert's own query
+ * text (infrastructure/observability/production-alerts/connection-reports.apl, up to where it groups for the alert), so the sweep and
+ * the alert classify the same rows the same way. The second query sums each seat's telemetry: client OS, browser, country, round
+ * trip from call_stats, TCP samples and reconnect attempts. sweep.mjs turns the three answers into findings.
+ */
+import { readFileSync } from "node:fs";
+import { quote } from "../axiom.mjs";
+
+/** @typedef {{ from_ms: number, to_ms: number, tenant: string | null }} SweepWindow */
+/**
+ * @typedef {{ participant: string, name: string | null, role: string | null, metadata: Record<string, unknown> | null, identity: string | null,
+ *   account: string | null, created_at: string, joined_at: string | null, left_at: string | null, left_reason: string | null }} SweepSeat
+ * @typedef {{ id: string, status: string, failure_code: string | null, jobs: { kind: string, state: string, error_code: string | null }[] | null }} SweepRecording
+ * @typedef {{ id: string, tenant: string, tenant_name: string | null, space: string, created_at: string, ended_at: string | null, end_reason: string | null,
+ *   seats: SweepSeat[], recordings: SweepRecording[] }} SweepEpisode
+ * @typedef {{ _time: string, episode_id: string, participant: string, failure: string, source?: string, receive_state?: string, play_result?: string,
+ *   media_error_kind?: string, media_error_step?: string, duration_ms?: string }} SweepReport
+ * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
+ *   rtt_max: number | null, stats: number, tcp: number, recoveries: number }} SweepSeatTelemetry
+ * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
+ */
+
+const ALERT = new URL("../../../infrastructure/observability/production-alerts/connection-reports.apl", import.meta.url);
+/** The alert's last per-row step; everything after it groups rows for the alert message. */
+const ALERT_ROW_STEP = "| where isempty(coalesce(tostring(evidence.legacy_route)";
+/** A call running longer than this before the window opens is not looked for. */
+const LOOKBACK_MS = 12 * 3_600_000;
+
+/** The connection-report alert's query up to its last per-row step, without its dataset line, which the Axiom client adds. */
+export function alertRowSteps(text = readFileSync(ALERT, "utf8")) {
+  const lines = text.split("\n");
+  const last = lines.findIndex((line) => line.startsWith(ALERT_ROW_STEP));
+  if (!/^\['\$\{LOG_DATASET\}'\]$/u.test(lines[0]) || last < 0) throw new Error("connection-reports.apl changed shape; the sweep reads it up to its legacy_route step");
+  return lines
+    .slice(1, last + 1)
+    .join("\n")
+    .replace(/^\| /u, "");
+}
+
+/** @param {string | null} tenant */
+const tenantClause = (tenant) => (tenant === null ? "" : ` and ['attributes.tenant_id'] == ${quote(tenant)}`);
+
+/** @param {string | null} tenant */
+export function reportsApl(tenant) {
+  const steps = alertRowSteps().replace("where ['service.name'] == 'chalk-api'", `where ['service.name'] == 'chalk-api'${tenantClause(tenant)}`);
+  return `${steps}
+| extend play_result=coalesce(tostring(evidence.play_result), tostring(column_ifexists('attributes.play_result', '')))
+| project _time, episode_id, participant, failure, source, receive_state, play_result, media_error_kind, media_error_step, duration_ms`;
+}
+
+/** @param {string | null} tenant */
+export function telemetryApl(tenant) {
+  const field = (/** @type {string} */ name) => `coalesce(tostring(evidence.${name}), tostring(column_ifexists('attributes.${name}', '')))`;
+  return `where ['attributes.event'] == 'sdk.telemetry'${tenantClause(tenant)}
+| extend evidence=parse_json(iff(body startswith 'chalk-evidence-v2:', substring(body, 18), '{}'))
+| extend episode_id=tostring(['attributes.episode_id']), participant=${field("participant_id_hash")}, type=${field("type")}
+| where isnotempty(episode_id) and isnotempty(participant)
+| extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}
+| summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
+    rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(type == 'call_stats'), tcp=countif(connection == 'tcp'), recoveries=countif(type == 'recovery_attempt') by episode_id, participant`;
+}
+
+/**
+ * Every Episode that was open at some point of the window, with its Tenant, seats and Recordings, as one JSON object.
+ * @param {SweepWindow} window
+ */
+export function sweepSql({ from_ms, to_ms, tenant }) {
+  const at = (/** @type {number} */ ms) => `'${new Date(ms).toISOString()}'::timestamptz`;
+  return `with ep as (select e.* from episodes e where e.created_at < ${at(to_ms)} and e.created_at >= ${at(from_ms - LOOKBACK_MS)}
+    and coalesce(e.ended_at, now()) >= ${at(from_ms)}${tenant === null ? "" : ` and e.tenant_id = ${quote(tenant)}::uuid`})
+select coalesce(json_agg(json_build_object(
+  'id', ep.id, 'tenant', ep.tenant_id, 'tenant_name', t.name, 'space', ep.space_id, 'created_at', ep.created_at, 'ended_at', ep.ended_at, 'end_reason', ep.end_reason,
+  'seats', coalesce((select json_agg(json_build_object('participant', p.id, 'name', p.name, 'role', p.role, 'metadata', p.metadata, 'identity', p.identity_id,
+      'account', p.account_id, 'created_at', p.created_at, 'joined_at', coalesce(p.first_joined_at, p.joined_at), 'left_at', p.left_at, 'left_reason', p.last_left_reason)
+      order by p.created_at, p.id) from participants p where p.episode_id = ep.id and p.tenant_id = ep.tenant_id), '[]'::json),
+  'recordings', coalesce((select json_agg(json_build_object('id', r.id, 'status', r.status, 'failure_code', r.failure_code,
+      'jobs', (select json_agg(json_build_object('kind', j.kind, 'state', j.state, 'error_code', j.error_code) order by j.created_at) from recording_jobs j where j.recording_id = r.id))
+      order by r.created_at) from recordings r where r.episode_id = ep.id and r.tenant_id = ep.tenant_id), '[]'::json)
+) order by ep.created_at), '[]'::json)
+from ep join tenants t on t.id = ep.tenant_id`;
+}
