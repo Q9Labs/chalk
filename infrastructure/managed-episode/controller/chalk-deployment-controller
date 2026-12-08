@@ -1512,14 +1512,35 @@ runtime_fingerprint_dir() {
 # PartOf the API, and the API Requires Redis.
 stop_changed_runtime() {
   local unit recorded current failed=false
+  local -a active=()
+  local -A restart=()
   restarted_units=()
   kept_units=()
   for unit in "${RUNTIME_UNITS[@]}"; do
     run_user_systemctl is-active --quiet "${unit}.service" || continue
+    active+=("$unit")
     current="$(runtime_unit_fingerprint "$unit")"
     recorded="$(cat "$(runtime_fingerprint_dir)/${unit}" 2>/dev/null || true)"
     # A unit still running after its Quadlet was removed (a tunnel connector whose token is now excluded) always stops.
-    if [[ "$current" != absent && -n "$recorded" && "$recorded" == "$current" ]]; then
+    if [[ "$current" == absent || -z "$recorded" || "$recorded" != "$current" ]]; then
+      restart[$unit]=1
+    fi
+  done
+  # Stopping a unit stops what depends on it, so those restart too: the API Requires Redis, Sync is PartOf the API, and
+  # the Capture and Render controllers Require the issuer. Stopping them explicitly keeps the order and the log true.
+  local changed=true
+  while [[ "$changed" == true ]]; do
+    changed=false
+    for unit in "${!restart[@]}"; do
+      for dependant in $(runtime_unit_dependants "$unit"); do
+        [[ -n "${restart[$dependant]:-}" ]] && continue
+        restart[$dependant]=1
+        changed=true
+      done
+    done
+  done
+  for unit in "${active[@]}"; do
+    if [[ -z "${restart[$unit]:-}" ]]; then
       kept_units+=("$unit")
       continue
     fi
@@ -1527,6 +1548,15 @@ stop_changed_runtime() {
     stop_runtime_unit "${unit}.service" || failed=true
   done
   [[ "$failed" == false ]]
+}
+
+# The runtime units systemd stops when this one stops, from the Quadlets' Requires= and PartOf= lines.
+runtime_unit_dependants() {
+  case "$1" in
+    chalk-redis) printf 'chalk-api\n' ;;
+    chalk-api) printf 'chalk-sync\n' ;;
+    chalk-recorder-issuer) printf 'chalk-recorder-capture\nchalk-recorder-render\n' ;;
+  esac
 }
 
 # Records what each unit now runs with, once the runtime target has started it from the installed files.
@@ -2022,7 +2052,7 @@ run_candidate() {
 }
 
 rollback_to_stable() {
-  local stable_pointer="$1"
+  local stable_pointer="$1" cutover_started="${2:-true}"
   local stable_release_root stable_runtime stable_manifest
   stable_release_root="$(jq -er '.release_root' "$stable_pointer")"
   stable_runtime="${stable_release_root}/runtime"
@@ -2034,6 +2064,17 @@ rollback_to_stable() {
   input_records_json='[]'
   restore_inputs_from_pointer "$stable_pointer"
   manifest_path="$stable_manifest"
+  if [[ "$cutover_started" != true ]]; then
+    # The candidate failed before its cutover (a refused cutover check or a failed migration), so the stable release
+    # never stopped. Put its files and secrets back and leave the running units alone: migrating again could fail the
+    # same way, and a unit without a fingerprint record would restart for nothing.
+    ensure_runtime_user_manager
+    inject_runtime_identity
+    install_runtime_files "$stable_runtime"
+    reconcile_secrets
+    remove_migrator_secret
+    return 0
+  fi
   if ! run_candidate "$stable_runtime"; then
     return 1
   fi
@@ -2220,8 +2261,10 @@ deploy() {
     candidate_failure="${candidate_failure}; unpublished release cleanup failed"
   fi
   # A candidate that failed before its cutover (a refused cutover check or migration) never stopped the running release,
-  # so the rollback below only reinstalls its files and leaves the live runtime serving.
-  if [[ -e "${stage_root}/cutover-started" ]] && ! fence_runtime; then
+  # so the rollback below only reinstalls its files and nothing here fences the live runtime.
+  local cutover_started=false
+  [[ ! -e "${stage_root}/cutover-started" ]] || cutover_started=true
+  if [[ "$cutover_started" == true ]] && ! fence_runtime; then
     candidate_failure="${candidate_failure}; runtime fencing reported errors"
   fi
   if [[ "$stable_exists" != true ]]; then
@@ -2232,7 +2275,7 @@ deploy() {
   set +e
   (
     set -e
-    rollback_to_stable "$stable_pointer_copy" || exit 1
+    rollback_to_stable "$stable_pointer_copy" "$cutover_started" || exit 1
     if [[ "$stable_was_adopted" == true ]]; then
       install_controller_runtime "$managed_root"
       install_restore_unit "${managed_root}/systemd/chalk-runtime-restore.service"
@@ -2247,6 +2290,11 @@ deploy() {
   local rollback_failure="rollback health failed"
   if ((rollback_status == 0)); then
     rollback_failure="installed controller rollback failed"
+  fi
+  if [[ "$cutover_started" != true ]]; then
+    # The live release never stopped, so a failed file restore must not take it down either.
+    emit_result failed failed false "${candidate_failure}; ${rollback_failure}; the running release was not stopped"
+    exit 1
   fi
   if ! fence_runtime; then
     rollback_failure="${rollback_failure}; runtime fencing reported errors"
