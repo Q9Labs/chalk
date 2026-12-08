@@ -144,7 +144,7 @@ insert into transcription_cleanup_jobs (
 )
 on conflict (recording_id, object_key) do update set
     due_at = least(transcription_cleanup_jobs.due_at, excluded.due_at),
-    updated_at = now()
+    updated_at = case when excluded.due_at < transcription_cleanup_jobs.due_at then now() else transcription_cleanup_jobs.updated_at end
 returning id, tenant_id, transcript_id, object_key, object_kind, due_at, state, attempt_count, attempt_limit, lease_token_hash, lease_owner, lease_expires_at, error_code, error_detail, verified_at, provider_copy_status, updated_at, created_at, recording_id
 `
 
@@ -158,6 +158,9 @@ type CreateTranscriptionCleanupJobParams struct {
 	DueAt        pgtype.Timestamptz `json:"due_at"`
 }
 
+// Re-enqueueing a job that is already due as soon or sooner changes nothing, so it leaves updated_at alone. Only
+// claims, retries, completions and lease recovery move it, which transcript-redrive relies on to tell a recent
+// claim (whose signed DELETE URL may still be live) from routine enqueue polling.
 func (q *Queries) CreateTranscriptionCleanupJob(ctx context.Context, arg CreateTranscriptionCleanupJobParams) (TranscriptionCleanupJob, error) {
 	row := q.db.QueryRow(ctx, createTranscriptionCleanupJob,
 		arg.ID,
