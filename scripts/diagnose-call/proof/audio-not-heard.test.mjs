@@ -22,7 +22,7 @@ const declaration = {
   tenant: TENANT,
   features: ["media"],
   window: { from_ms: START, to_ms: END },
-  seats: [{ participant: SEAT, name: "Seat 1", role: "participant", can_publish: true, generations: [1], connections: [], window: { from_ms: START, to_ms: END }, person: { kind: "guest", device: null, name: "Seat 1" } }],
+  seats: [{ participant: SEAT, name: "Seat 1", role: "participant", can_publish: true, generations: [1], connections: ["mc-1", "mc-2"], window: { from_ms: START, to_ms: END }, person: { kind: "guest", device: null, name: "Seat 1" } }],
 };
 
 let next = 0;
