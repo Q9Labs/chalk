@@ -85,7 +85,7 @@ func TestCleanupClaimQueuesWaitingSourceOnce(t *testing.T) {
 	}
 }
 
-// The Tuition Highway rescue on 2026-12-08 worked only because cleanup was too slow to have deleted the failed
+// The rescue of two failed transcripts on 2026-12-08 worked only because cleanup was too slow to have deleted the failed
 // Transcripts' audio. A failed Transcript's source now waits for its own expiry, so a redrive stays possible.
 func TestAFailedTranscriptKeepsItsSourceAudioUntilTheSourceExpires(t *testing.T) {
 	ctx := t.Context()
