@@ -141,7 +141,7 @@ describe("day item times", () => {
       const finding = verdict.findings.find((candidate) => candidate.code === "audio.not_heard");
       assert.ok(finding);
       const evidence = renderText(evidenceView({ item: day, status, finding, tenant, ctx }));
-      assert.match(evidence, /^fact: SFU ingress 10480 packets, 0 voiced 09:52\.\.09:55 \[ev_a1f3\]$/mu);
+      assert.match(evidence, /^fact: microphone ingress stuck at 10480 packets 09:52\.\.09:55 \[ev_a1f3,ev_d2e4\]$/mu);
       assert.match(evidence, /^watermark: sfu all complete_to=11-19 01:00 /mu);
       const timed = [view, evidence].flatMap((text) => text.split("\n")).filter((line) => !/^(anchor=|query:)/u.test(line));
       assert.deepEqual(

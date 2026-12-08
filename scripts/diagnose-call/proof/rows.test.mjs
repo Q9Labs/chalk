@@ -28,6 +28,22 @@ describe("the row adapter", () => {
     assert.deepEqual(observationsFromRows([{ ...kernelRow, kind: "log" }]).observations, []);
   });
 
+  it("cites a server's legacy log line by its Axiom row and times it by the server's own clock, but never a client's legacy row", () => {
+    const line = unwrapRow({ _time: "2026-11-20T10:00:00.123456789Z", _rowId: "0abc:1", service: { name: "chalk-sfu" }, attributes: { event: "sfu.publication.held", episode_id: EPISODE, participant_id: "pt-1", source: "microphone", media_kind: "audio", held: false, unmute_seq: 1 } });
+    const { observations, dropped } = observationsFromRows([line]);
+    assert.deepEqual(dropped, []);
+    assert.equal(observations[0].id, "0abc:1");
+    assert.deepEqual(observations[0].window, { from_ms: Date.parse("2026-11-20T10:00:00.123Z"), to_ms: Date.parse("2026-11-20T10:00:00.123Z") });
+    assert.equal(observations[0].query, 'axiom <api-log-dataset> | where _rowId == "0abc:1"');
+    assert.equal("_time" in observations[0].value || "_rowId" in observations[0].value, false);
+    // A client's legacy row reached Axiom when the API received it, so its _time is not when it happened.
+    const client = unwrapRow({ _time: "2026-11-20T10:00:00Z", _rowId: "0abc:2", attributes: { event: "sdk.telemetry", type: "call_ended", end_reason: "left", episode_id: EPISODE, event_id: "5d0c2a52-6f1e-4f7a-9c1b-2f4c8e7a00a2" } });
+    assert.deepEqual(
+      observationsFromRows([client]).dropped.map((d) => d.why),
+      ["no est_server_ms, so its time is unknown"],
+    );
+  });
+
   it("reads a row an older SDK still writes through its event's legacy match in the registry", () => {
     assert.equal(eventOf({ event: "sdk.telemetry", type: "call_ended", end_reason: "left" }), "client.call_ended");
     assert.equal(eventOf({ event: "sdk.telemetry", type: "call_stats" }), undefined);

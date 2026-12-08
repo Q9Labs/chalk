@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "b7ea61943b2b"
+  @schema_ver "c4c630812b90"
 
   @events %{
     "client.call_ended" => %{
@@ -167,6 +167,69 @@ defmodule ChalkSync.Obs.Registry do
       "fields" => %{
         "item_count" => %{
           "required" => false
+        }
+      }
+    },
+    "sfu.media.ingress" => %{
+      "kind" => "fact",
+      "dataset" => "media-stats",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "source" => %{
+          "required" => true
+        },
+        "media_kind" => %{
+          "required" => true
+        },
+        "mid" => %{
+          "required" => true
+        },
+        "packets" => %{
+          "required" => true
+        },
+        "held" => %{
+          "required" => true
+        },
+        "final" => %{
+          "required" => true
+        }
+      }
+    },
+    "sfu.publication.held" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "source" => %{
+          "required" => true
+        },
+        "media_kind" => %{
+          "required" => true
+        },
+        "held" => %{
+          "required" => true
+        },
+        "unmute_seq" => %{
+          "required" => true
+        }
+      }
+    },
+    "sfu.unmute.first_voiced" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "source" => %{
+          "required" => true
+        },
+        "unmute_seq" => %{
+          "required" => true
+        },
+        "since_unmute_ms" => %{
+          "required" => true
         }
       }
     },
@@ -426,6 +489,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => true,
       "values" => nil
     },
+    "final" => %{
+      "type" => "bool",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "flags" => %{
       "type" => "map",
       "group" => "event",
@@ -459,6 +528,12 @@ defmodule ChalkSync.Obs.Registry do
     "generation" => %{
       "type" => "int",
       "group" => "trail",
+      "required" => false,
+      "values" => nil
+    },
+    "held" => %{
+      "type" => "bool",
+      "group" => "event",
       "required" => false,
       "values" => nil
     },
@@ -522,6 +597,18 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "media_kind" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["audio", "video"]
+    },
+    "mid" => %{
+      "type" => "string",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "module" => %{
       "type" => "enum",
       "group" => "build",
@@ -559,6 +646,12 @@ defmodule ChalkSync.Obs.Registry do
       "values" => ["ok", "expected", "error"]
     },
     "packet_count" => %{
+      "type" => "int",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
+    "packets" => %{
       "type" => "int",
       "group" => "event",
       "required" => false,
@@ -642,6 +735,18 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "since_unmute_ms" => %{
+      "type" => "int",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
+    "source" => %{
+      "type" => "string",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "source_id" => %{
       "type" => "string",
       "group" => "delivery",
@@ -711,6 +816,12 @@ defmodule ChalkSync.Obs.Registry do
     "trigger" => %{
       "type" => "string",
       "group" => "record",
+      "required" => false,
+      "values" => nil
+    },
+    "unmute_seq" => %{
+      "type" => "int",
+      "group" => "event",
       "required" => false,
       "values" => nil
     },

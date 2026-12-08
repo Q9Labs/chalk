@@ -176,7 +176,7 @@ describe("swap identity", () => {
 
 describe("contradict", () => {
   /** @param {Observation} o */
-  const flipped = (o) => ({ "audio.mic_state": o.claim === "unmuted" ? "muted" : "unmuted", "audio.ingress": o.claim === "voiced" ? "silent" : "voiced" })[o.fact] ?? `not_${o.claim}`;
+  const flipped = (o) => `not_${o.claim}`;
   for (const id of [...HEALTHY, IDS.ep9feb]) {
     it(`never leaves ${id.slice(0, 4)} healthy and lists the disagreement`, () => {
       const { declaration, evidence } = base(id);
@@ -197,9 +197,16 @@ describe("contradict", () => {
 
   it("compares aggregates only over identical windows, so two rollups of different spans never disagree", () => {
     const { declaration, evidence } = base(IDS.ep5c0d);
-    const rollup = /** @type {Observation} */ (evidence.observations.find((o) => o.fact === "audio.ingress"));
-    evidence.observations.push({ ...rollup, id: `${rollup.id.slice(0, -4)}eeee`, window: { from_ms: rollup.window.from_ms, to_ms: rollup.window.from_ms + 60_000 }, claim: "silent", value: { packets: 10, voiced: 0 } });
-    const verdict = verdictOf(declaration, evidence);
-    assert.equal(verdict.disagreement.length, 0);
+    const from_ms = declaration.window.from_ms;
+    const voice = /** @type {Observation} */ (evidence.observations.find((o) => o.fact === "audio.voiced"));
+    /** @param {string} suffix @param {number} to_ms @param {string} claim @returns {Observation} */
+    const rollup = (suffix, to_ms, claim) => ({ ...voice, id: `${voice.id.slice(0, -4)}${suffix}`, origin: `${voice.origin}:${suffix}`, fact: "selftest.rollup", window: { from_ms, to_ms }, claim, value: {} });
+    evidence.observations.push(rollup("eee1", from_ms + 120_000, "loud"), rollup("eee2", from_ms + 60_000, "quiet"));
+    assert.equal(verdictOf(declaration, evidence).disagreement.length, 0);
+    evidence.observations.push(rollup("eee3", from_ms + 60_000, "loud"));
+    assert.ok(
+      verdictOf(declaration, evidence).disagreement.some((d) => d.kind === "witness" && d.fact === "selftest.rollup"),
+      "two rollups of one span with different claims disagree",
+    );
   });
 });

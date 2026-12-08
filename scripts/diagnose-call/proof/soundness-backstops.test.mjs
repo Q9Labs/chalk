@@ -46,9 +46,10 @@ describe("retention: deleting evidence never erases a proven broken finding", ()
 
   it("keeps it and lists a disagreement when a complete re-read now passes", () => {
     const changed = /** @type {Evidence} */ (structuredClone(evidence));
-    const rollup = /** @type {Observation} */ (changed.observations.find((o) => o.id === IDS.evIngress));
-    rollup.claim = "voiced";
-    rollup.value = { packets: 10_480, voiced: 4_200 };
+    const after = /** @type {Observation} */ (changed.observations.find((o) => o.id === IDS.evIngressAfter));
+    after.value = { ...after.value, packets: 20_980 };
+    const unmute = /** @type {Observation} */ (changed.observations.find((o) => o.id === IDS.evMic));
+    changed.observations.push({ ...unmute, id: "f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4a5b", fact: "audio.voiced", claim: "1", value: { source: "microphone", unmute_seq: 1, since_unmute_ms: 400 } });
     const verdict = verdictOf(declaration, changed, { prior });
     assert.equal(verdict.outcome, "broken");
     assert.ok(verdict.disagreement.some((d) => d.kind === "finding" && d.finding === silent.id));

@@ -1,11 +1,11 @@
 {
   "doc": "Generated: the Axiom field schema per dataset and its budget. Envelope fields are in every dataset.",
-  "schema_ver": "b7ea61943b2b",
+  "schema_ver": "c4c630812b90",
   "datasets": [
     {
       "dataset": "lifecycle",
       "budget": 256,
-      "used": 76,
+      "used": 81,
       "fields": [
         {
           "name": "admission_request_id",
@@ -144,6 +144,10 @@
           "type": "integer"
         },
         {
+          "name": "held",
+          "type": "boolean"
+        },
+        {
           "name": "job_id",
           "type": "string"
         },
@@ -177,6 +181,10 @@
         },
         {
           "name": "media_connection_id",
+          "type": "string"
+        },
+        {
+          "name": "media_kind",
           "type": "string"
         },
         {
@@ -256,6 +264,14 @@
           "type": "integer"
         },
         {
+          "name": "since_unmute_ms",
+          "type": "integer"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        },
+        {
           "name": "source_id",
           "type": "string"
         },
@@ -302,6 +318,10 @@
         {
           "name": "trigger",
           "type": "string"
+        },
+        {
+          "name": "unmute_seq",
+          "type": "integer"
         },
         {
           "name": "user_id",
@@ -563,7 +583,7 @@
     {
       "dataset": "media-stats",
       "budget": 256,
-      "used": 60,
+      "used": 66,
       "fields": [
         {
           "name": "admission_request_id",
@@ -662,6 +682,10 @@
           "type": "string"
         },
         {
+          "name": "final",
+          "type": "boolean"
+        },
+        {
           "name": "flags_hash",
           "type": "string"
         },
@@ -672,6 +696,10 @@
         {
           "name": "generation",
           "type": "integer"
+        },
+        {
+          "name": "held",
+          "type": "boolean"
         },
         {
           "name": "job_id",
@@ -694,6 +722,14 @@
           "type": "string"
         },
         {
+          "name": "media_kind",
+          "type": "string"
+        },
+        {
+          "name": "mid",
+          "type": "string"
+        },
+        {
           "name": "module",
           "type": "string"
         },
@@ -712,6 +748,10 @@
         {
           "name": "outcome",
           "type": "string"
+        },
+        {
+          "name": "packets",
+          "type": "integer"
         },
         {
           "name": "parent_op_id",
@@ -760,6 +800,10 @@
         {
           "name": "shown_ms",
           "type": "integer"
+        },
+        {
+          "name": "source",
+          "type": "string"
         },
         {
           "name": "source_id",
