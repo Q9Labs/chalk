@@ -418,6 +418,8 @@
         "apps/api/internal/httpapi/access_grants.go",
         "apps/api/internal/httpapi/access_grants_gone_session_test.go",
         "apps/api/internal/httpapi/api_keys.go",
+        "apps/api/internal/httpapi/forbidden_reason.go",
+        "apps/api/internal/httpapi/forbidden_reason_test.go",
         "apps/api/internal/httpapi/authorization.go",
         "apps/api/internal/httpapi/memberships.go",
         "apps/api/internal/httpapi/request_credentials.go",

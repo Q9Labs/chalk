@@ -89,6 +89,7 @@ var upstreamCodePattern = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
 type failureRecorder interface {
 	recordErrorCode(code string)
 	recordUpstream(attrs []any)
+	recordForbiddenReason(reason string)
 }
 
 // RecordErrorCode tells the request log which API error code the response
@@ -129,6 +130,7 @@ type responseRecorder struct {
 	bytes     int
 	errorCode string
 	upstream  []any
+	forbidden string
 }
 
 func (r *responseRecorder) recordErrorCode(code string) { r.errorCode = code }
@@ -188,6 +190,9 @@ func RequestMiddleware(logger *slog.Logger, configs ...RequestLogConfig) func(ht
 			}
 			if recorder.errorCode != "" {
 				attrs = append(attrs, "error_code", recorder.errorCode)
+			}
+			if recorder.forbidden != "" {
+				attrs = append(attrs, "forbidden_reason", recorder.forbidden)
 			}
 			attrs = append(attrs, recorder.upstream...)
 			switch {

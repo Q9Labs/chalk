@@ -96,7 +96,7 @@ func telemetryEndpoint(telemetry TelemetryVerifier, media ParticipantMediaVerifi
 				return sdktelemetry.Response{}, apiErrorUnauthenticated
 			}
 			if subject.TenantID != request.TenantID {
-				return sdktelemetry.Response{}, apiErrorForbidden
+				return sdktelemetry.Response{}, forbidden(forbiddenRouteMismatch)
 			}
 			if request.Frame != "" {
 				return sdktelemetry.Response{}, rejectTelemetry(ctx, subject, request.Frame)
@@ -214,7 +214,7 @@ func rejectTelemetry(ctx context.Context, subject accessgrants.Subject, reason s
 	case "body_too_large":
 		return apiErrorPayloadTooLarge
 	case telemetrydelivery.ReasonParticipantGone:
-		return apiErrorForbidden
+		return forbidden(forbiddenParticipantInactive)
 	}
 	return apiErrorTelemetryRefused
 }

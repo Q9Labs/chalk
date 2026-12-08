@@ -23,7 +23,7 @@ func participantEpisodeStatusEndpoint(service EpisodeLookup, verifier Participan
 				return participantEpisodeStatusResponse{}, apiErrorUnauthenticated
 			}
 			if subject.TenantID != route.TenantID || subject.SpaceID != route.SpaceID || subject.EpisodeID != route.EpisodeID || subject.ParticipantID != route.ParticipantID {
-				return participantEpisodeStatusResponse{}, apiErrorForbidden
+				return participantEpisodeStatusResponse{}, forbidden(forbiddenRouteMismatch)
 			}
 			episode, err := service.GetEpisode(ctx, subject.TenantID, subject.SpaceID, subject.EpisodeID)
 			if err != nil {
