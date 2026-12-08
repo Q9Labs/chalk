@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"crypto/sha256"
 	"errors"
 	"os"
 	"testing"
@@ -110,5 +111,84 @@ func TestAFailedTranscriptKeepsItsSourceAudioUntilTheSourceExpires(t *testing.T)
 	}
 	if status != "cleanup_pending" || !dueAt.Equal(expiresAt) {
 		t.Fatalf("failed Transcript's source = %s due %s, want cleanup_pending due at its expiry %s", status, dueAt, expiresAt)
+	}
+}
+
+// The last two deletions of a source completing at once each saw the other still leased, so neither marked the
+// source deleted and it waited forever. A held source lock lines both completions up behind it, which is when the
+// race bit; once it is released, the source must end deleted.
+func TestTheLastTwoSourceDeletionsCompletingTogetherDeleteTheSource(t *testing.T) {
+	ctx := t.Context()
+	tx, fixture := newAllocationCleanupFixture(t, false, "render")
+	execCleanupFixture(t, tx, `update recording_transcription_sources set status = 'deleting', cleanup_due_at = now() - interval '1 minute' where recording_id = $1`, fixture.recordingID.Bytes())
+	const owner, token = "transcription-cleanup", "concurrent-completion-lease"
+	hash := sha256.Sum256([]byte(token))
+	jobs := []utilities.ID{}
+	for _, kind := range []string{"source_manifest", "source_chunk"} {
+		id, err := utilities.NewID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs = append(jobs, id)
+		execCleanupFixture(t, tx, `insert into transcription_cleanup_jobs (id, tenant_id, recording_id, object_key, object_kind, due_at, state, attempt_count, lease_token_hash, lease_owner, lease_expires_at)
+			select $1, tenant_id, id, $2, $3, now(), 'leased', 1, $4, $5, now() + interval '5 minutes' from recordings where id = $6`,
+			id.Bytes(), "concurrent/"+id.String(), kind, hash[:], owner, fixture.recordingID.Bytes())
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit concurrent completion fixture: %v", err)
+	}
+	databaseURL := os.Getenv(config.DatabaseURL)
+	if databaseURL == "" {
+		databaseURL = config.DefaultDatabaseURL
+	}
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("open concurrent completion database: %v", err)
+	}
+	defer pool.Close()
+	blocker, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = blocker.Rollback(ctx) }()
+	if _, err := blocker.Exec(ctx, `select 1 from recording_transcription_sources where recording_id = $1 for update`, fixture.recordingID.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	repository := postgres.NewTranscriptRepositoryWithPool(sqlc.New(pool), pool)
+	results := make(chan error, len(jobs))
+	for _, job := range jobs {
+		go func() {
+			_, err := repository.CompleteCleanup(ctx, transcripts.CleanupLeaseInput{JobID: job, Attempt: 1, LeaseOwner: owner, LeaseToken: token, Now: time.Now()})
+			results <- err
+		}()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var waiting int
+		if err := pool.QueryRow(ctx, `select count(*) from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%recording_transcription_sources%'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting >= len(jobs) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d completions reached the source lock", waiting)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := blocker.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range jobs {
+		if err := <-results; err != nil {
+			t.Fatalf("complete source deletion: %v", err)
+		}
+	}
+	var status string
+	if err := pool.QueryRow(ctx, `select status from recording_transcription_sources where recording_id = $1`, fixture.recordingID.Bytes()).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "deleted" {
+		t.Fatalf("source after its last two deletions completed together = %s, want deleted", status)
 	}
 }
