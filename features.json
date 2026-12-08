@@ -177,6 +177,7 @@
         "apps/api/internal/capturesignaling",
         "apps/api/internal/httpapi/recorder_export_quality.go",
         "apps/api/internal/httpapi/recorder_fleet_controller.go",
+        "apps/api/internal/httpapi/recorder_fleet_demand_wait.go",
         "apps/api/internal/httpapi/imports_test.go",
         "apps/api/internal/httpapi/recorder_worker.go",
         "apps/api/internal/httpapi/recorder_worker_auth.go",
