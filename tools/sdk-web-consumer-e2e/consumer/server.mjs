@@ -147,6 +147,8 @@ function handleUpgrade(request, socket, head) {
   if (!selected) return socket.destroy();
   const token = tokenForAudience(url.searchParams.get("token"), selected.audience);
   if (!token) return socket.destroy();
+  // The SFU only accepts the participant's current connection; a superseded tab cannot take media back.
+  if (selected.server === mediaServer && url.searchParams.get("connection") !== connectionIds.get(token.sub)) return socket.destroy();
   selected.server.handleUpgrade(request, socket, head, (webSocket) => selected.server.emit("connection", webSocket, request, token));
 }
 
@@ -172,7 +174,8 @@ syncServer.on("connection", (socket, _request, token) => {
 
 mediaServer.on("connection", (socket, _request, token) => {
   metrics.mediaConnections += 1;
-  replaceSocket(mediaSockets, token.sub, socket);
+  // A replaced connection leaves before the new one joins, so observers never reuse its PeerConnection.
+  if (replaceSocket(mediaSockets, token.sub, socket)) broadcastPeers([token.sub]);
   broadcastPeers();
   socket.on("message", (data) => handleMediaMessage(token.sub, JSON.parse(String(data))));
   socket.on("close", () => {
@@ -195,6 +198,9 @@ async function issueAccess(request, response, url) {
   const user = accessUser(request, url);
   if (!canIssueAccess(user)) return sendJSON(response, 403, { error: "access_denied" });
   const body = await readJSON(request);
+  // Like the API, a conditional media replacement from a tab whose connection was taken over is terminal.
+  if (body.replaceMediaConnection && typeof body.expectedMediaConnectionId === "string" && body.expectedMediaConnectionId !== connectionIds.get(user))
+    return sendJSON(response, 409, { error: { code: "participant.connection_superseded", message: "Participant media connection has been superseded" } });
   return sendJSON(response, 200, accessGrant(user, body));
 }
 
@@ -215,26 +221,24 @@ function accessUser(request, url) {
 
 function recordAccessRequest(user, body) {
   const reason = accessReason(body);
-  const replaceMedia = reason === "retry";
-  const connectionId = mediaConnectionId(user, replaceMedia);
+  const connectionId = mediaConnectionId(user, reason);
   metrics.accessReasons.push(reason);
-  metrics.mediaReplacements += Number(replaceMedia);
+  metrics.mediaReplacements += Number(reason === "retry");
   connectionIds.set(user, connectionId);
   return { connectionId, expiresAt: accessExpiration(reason) };
 }
 
 function canIssueAccess(user) {
-  if (!user) return false;
-  return user !== "denied";
+  return Boolean(user) && user !== "denied";
 }
 
 function accessReason(body) {
   return typeof body.reason === "string" ? body.reason : "join";
 }
 
-function mediaConnectionId(user, replaceMedia) {
-  if (replaceMedia) return newConnectionId(user);
-  return connectionIds.get(user) ?? newConnectionId(user);
+function mediaConnectionId(user, reason) {
+  // An explicit join takes the seat over, so it supersedes any earlier tab's media connection.
+  return (reason === "refresh" && connectionIds.get(user)) || newConnectionId(user);
 }
 
 function newConnectionId(user) {
@@ -465,8 +469,8 @@ function broadcastSync(message) {
   for (const socket of syncSockets.values()) if (socket.readyState === socket.OPEN) socket.send(encoded);
 }
 
-function broadcastPeers() {
-  const message = JSON.stringify({ type: "peers", participants: [...mediaSockets.keys()].sort() });
+function broadcastPeers(leaving = []) {
+  const message = JSON.stringify({ type: "peers", participants: [...mediaSockets.keys()].filter((id) => !leaving.includes(id)).sort() });
   for (const socket of mediaSockets.values()) if (socket.readyState === socket.OPEN) socket.send(message);
 }
 
@@ -498,8 +502,10 @@ function forceSocket(response, collection, participantId, operation) {
 }
 
 function replaceSocket(collection, participantId, socket) {
-  collection.get(participantId)?.close(4000, "fixture_replaced");
+  const previous = collection.get(participantId);
+  previous?.close(4000, "fixture_replaced");
   collection.set(participantId, socket);
+  return Boolean(previous);
 }
 
 function deleteParticipantPublications(items, participantId) {
@@ -519,17 +525,10 @@ function token(audience, subject) {
 function tokenPayload(value) {
   try {
     const payload = JSON.parse(Buffer.from(String(value).split(".")[1] ?? "", "base64url").toString("utf8"));
-    return validTokenPayload(payload);
+    return typeof payload?.aud === "string" && typeof payload.sub === "string" ? payload : null;
   } catch {
     return null;
   }
-}
-
-function validTokenPayload(payload) {
-  if (!isObject(payload)) return null;
-  if (typeof payload.aud !== "string") return null;
-  if (typeof payload.sub !== "string") return null;
-  return payload;
 }
 
 function isObject(value) {

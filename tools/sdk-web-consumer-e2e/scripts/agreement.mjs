@@ -23,8 +23,7 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
     assert.equal(response.ok, true, `Fault injection HTTP ${response.status}`);
   }
   async function dropMedia() {
-    const response = await fetch(`${baseURL}/test/force-media?participant=agreementalice`, { method: "POST" });
-    assert.equal(response.status, 202);
+    assert.equal((await fetch(`${baseURL}/test/force-media?participant=agreementalice`, { method: "POST" })).status, 202);
   }
   async function truth(pages) {
     assert.deepEqual(truthIssues(await Promise.all(pages.map((page) => page.evaluate(sampleAgreement)))), []);
@@ -233,6 +232,7 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
       // The superseded tab must not regain publication authority in the background.
       await waitForState(pages[0], "failed", recoveryTimeoutMs);
       assert.deepEqual(await pages[0].evaluate(() => window.__chalk.resources()), { tracks: 0, sockets: 0, peers: 0, timers: 0 });
+      assert.deepEqual(await replacement.evaluate(() => window.__chalk.connectionHistory()), ["idle", "joining", "live"], "The superseded tab took the seat back from the replacement");
       await agree([replacement, pages[1]]);
     });
   }
