@@ -68,7 +68,7 @@ A `fact:` is something rows say, with their `ev_` handles in brackets. `upstream
 | Bring verdicts up to date                      | `diagnose check TH 2026-11-18`, `diagnose check ep_9feb`, `diagnose check --tenant TH --since 7d`                      |
 | I only have a name, an id or a diagnostic code | `diagnose Haris`, `diagnose 3e4f5a6b-...`, `diagnose CHK-7K2Q`, any handle or raw hex prefix                           |
 
-Every `next:` line runs as printed. A lookup that matches several things prints `cand` lines; narrow it with `--tenant` or a handle. `--limit N` and `--budget TOKENS` page long views, and gaps print on every page.
+Every `next:` line runs as printed. A name matches as whole words anywhere in it, so `diagnose Hussain` finds "Syed Hussain Shoaib". A guest has no User, so a guest is their seats in one Episode that share a name and the metadata the Tenant set on the seat: a guest who rejoined three times is one match, while two public-link guests who share a name stay two. A lookup that matches several things prints `cand` lines; narrow it with `--tenant` or a handle. `--limit N` and `--budget TOKENS` page long views, and gaps print on every page.
 
 Exit codes: `0` printed a view, `64` usage mistake, `69` no data source. With `--strict`, `3` when the outcome is broken or degraded, `0` only when it is healthy or expected over complete coverage, and `2` otherwise.
 

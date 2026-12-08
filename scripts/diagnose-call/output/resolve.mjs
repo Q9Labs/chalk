@@ -21,9 +21,11 @@ import { refKind } from "./views.mjs";
  * What a candidate opens.
  * @typedef {{ kind: "item", item: Item }
  *   | { kind: "finding", item: Item, finding: string }
- *   | { kind: "person", person: { kind: "user" | "agent", id: string } | { kind: "seat", item: Item, participant: string }, tenant: string }
+ *   | { kind: "person", person: { kind: "user" | "agent", id: string } | { kind: "seat", item: Item, participants: string[] }, tenant: string }
  *   | { kind: "tenant", tenant: string }} Target
- * `name` is what a name query matches: a tenant's, a person's or a guest seat's name.
+ * `name` is what a name query matches: a tenant's, a person's or a guest seat's name. A guest has no User or Agent, so a guest is their
+ * seats in one Episode that share a name and the Tenant's key (profile.mjs): a guest who rejoins gets a new seat each time, and every
+ * one of them targets all of them. A name matches as whole words anywhere in it, so "Hussain" finds "Syed Hussain Shoaib".
  * @typedef {Candidate & { target: Target, tenant_id: string, name: string | null }} Entry
  */
 
@@ -70,7 +72,7 @@ export function indexWorld(world, items, verdicts) {
 }
 
 /**
- * The item itself and, for an Episode, each seat: a guest's seat is the only handle a guest has, so it targets the seat.
+ * The item itself and, for an Episode, each seat: a guest's seats are the only handle a guest has, so each targets the guest's seats.
  * @param {Item} item
  * @param {string} tenant the tenant's name
  * @param {string} tz
@@ -83,11 +85,16 @@ function itemEntries(item, tenant, tz, episodes) {
   /** @type {Entry[]} */
   const entries = [{ kind: refKind(item.kind), id: item.id, label: localWhen(when_ms, tz, true), tenant, meaning: item.kind === "episode" ? "episode" : null, when_ms, target: { kind: "item", item }, tenant_id: item.tenant, name: null }];
   if (declaration.kind !== "episode") return entries;
+  const guestSeats = (/** @type {typeof declaration.seats[number]} */ seat) => {
+    const key = seat.person.kind === "guest" ? seat.person.key : null;
+    if (!key) return [seat.participant];
+    return declaration.seats.filter((other) => other.person.kind === "guest" && other.person.key === key && other.name === seat.name).map((other) => other.participant);
+  };
   for (const seat of declaration.seats) {
     const person = seat.person;
     const guest = person.kind === "guest";
     /** @type {Target} */
-    const target = { kind: "person", person: person.kind === "guest" ? { kind: "seat", item, participant: seat.participant } : { kind: person.kind, id: person.id }, tenant: item.tenant };
+    const target = { kind: "person", person: person.kind === "guest" ? { kind: "seat", item, participants: guestSeats(seat) } : { kind: person.kind, id: person.id }, tenant: item.tenant };
     entries.push({ kind: "participant", id: seat.participant, label: `${seat.name ?? "unnamed"} ${seat.role} in ${formatHandle("episode", item.id, { scope: episodes })}`, tenant, meaning: guest ? "guest" : null, when_ms, target, tenant_id: item.tenant, name: guest ? seat.name : null });
   }
   return entries;
@@ -139,7 +146,7 @@ export function resolve(entries, query, { tenant = null, kinds = null } = {}) {
     const name = text.toLowerCase();
     found = inScope.filter((entry) => {
       const candidate = entry.name?.toLowerCase();
-      return candidate !== undefined && (candidate === name || candidate.startsWith(`${name} `));
+      return candidate !== undefined && ` ${candidate} `.includes(` ${name} `);
     });
   }
   const seen = new Set();

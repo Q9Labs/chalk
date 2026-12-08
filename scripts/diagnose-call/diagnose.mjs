@@ -224,7 +224,7 @@ async function dispatch(query, session) {
 const COMMANDS = {
   resolve: (query, session, tenantScope) => {
     const text = need(query.args, "what to look up").join(" ");
-    const found = resolve(session.entries, text, { tenant: tenantScope?.id ?? null });
+    const found = [...new Map(resolve(session.entries, text, { tenant: tenantScope?.id ?? null }).map((entry) => [personKey(entry), entry])).values()];
     if (found.length !== 1) return candidates(session, text, found);
     const direct = handleKind(text) === found[0].kind && found[0].target.kind !== "person";
     return openEntry(session, found[0], query, direct ? null : { query: text, as: describe(found[0]) });

@@ -142,3 +142,17 @@ test("a recognized SDK diagnostic fills its seq without changing the kernel buil
   assert.deepEqual(mark?.evidence_gaps, []);
   assert.ok(mark?.emits.includes("end.client_screen"));
 });
+
+test("a guest is found by any whole word of their name, and the seats the Tenant keyed to them are one person; public-link guests who share a name stay apart", async () => {
+  const guest = (/** @type {string} */ tail, /** @type {string} */ name, /** @type {Record<string, unknown> | null} */ metadata) => ({ ...DB.seats[0], participant: `0e100000-0000-4000-8000-0000000000${tail}`, name, account: null, metadata });
+  const keyed = { principal: "student:s1" };
+  const db = { ...DB, seats: [guest("c1", "Syed Hussain Shoaib", keyed), guest("c2", "Syed Hussain Shoaib", keyed), guest("c3", "Public Guest", null), guest("c4", "Public Guest", null)] };
+  const live = { ...stores(), declaration: async () => db };
+  const ask = (/** @type {string} */ query) => run(["--live", "--tenant", TENANT, "--episode", EPISODE, query], { stores: live, now: NOW });
+  const found = await ask("Hussain");
+  assert.match(found.out, /^participant pt_\w+\("Syed Hussain Shoaib"\) /u, found.out);
+  assert.match(found.out, /^via: "Hussain" as participant\(guest\) /mu);
+  const twins = await ask("Public");
+  assert.match(twins.out, /^resolve "Public" matched=2 /u, "two public-link guests with one name are two candidates");
+  assert.match((await ask("Huss")).out, /matched=0/u, "a name matches whole words, not a prefix of one");
+});

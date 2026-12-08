@@ -32,7 +32,7 @@ import { clientWatermark } from "./watermarks.mjs";
  * What Postgres declares about one Episode. Times are what `json_build_object` writes for a timestamptz.
  * @typedef {{
  *   participant: string, name: string | null, role: string, capabilities: readonly string[], generation: number, connection: string | null,
- *   created_at: string, joined_at: string | null, left_at: string | null, account: string | null,
+ *   created_at: string, joined_at: string | null, left_at: string | null, account: string | null, metadata?: Readonly<Record<string, unknown>> | null,
  *   identity: { id: string, kind: "user" | "agent", name: string } | null,
  * }} DbSeat
  * @typedef {{
@@ -88,7 +88,7 @@ function declarationOf(db) {
   const features = ["media", ...(capable((c) => c === "drawWhiteboard" || c === "manageWhiteboard") ? ["board"] : []), ...(db.episode.end_reason === "maximum_duration" ? ["time_limit"] : [])];
   const seats = db.seats.map((seat) => {
     /** @type {Seat["person"]} */
-    const person = seat.identity ? { kind: seat.identity.kind, id: seat.identity.id, name: seat.identity.name } : seat.account ? { kind: "user", id: seat.account, name: seat.name } : { kind: "guest", device: null, name: seat.name };
+    const person = seat.identity ? { kind: seat.identity.kind, id: seat.identity.id, name: seat.identity.name } : seat.account ? { kind: "user", id: seat.account, name: seat.name } : { kind: "guest", device: null, name: seat.name, key: guestKey(seat.metadata) };
     return {
       participant: seat.participant,
       name: seat.name,
@@ -135,6 +135,9 @@ function certifiedEnd(episode, rows) {
   if (!matching || witnesses.some((row) => row.end_reason !== episode.end_reason)) return {};
   return { certified_once: { "end.episode": /** @type {string} */ (matching.event_id) } };
 }
+
+/** The Tenant's handle for a guest: the metadata it set on the seat, or null when it set none. @param {DbSeat["metadata"]} metadata */
+const guestKey = (metadata) => (metadata && Object.keys(metadata).length > 0 ? JSON.stringify(Object.fromEntries(Object.entries(metadata).toSorted(([a], [b]) => a.localeCompare(b)))) : null);
 
 /**
  * The ledger sources of this Tenant and Episode. A report or source for another one is not read, so it can't cover a seat here.

@@ -76,11 +76,11 @@ export function openEntry(session, entry, query, via) {
   const seatsOf = (item) => {
     const declaration = item.declaration;
     if (declaration.kind !== "episode") return [];
-    if (person.kind === "seat") return person.item.id === item.id ? [person.participant] : [];
+    if (person.kind === "seat") return person.item.id === item.id ? person.participants : [];
     return declaration.seats.filter((seat) => seat.person.kind === person.kind && seat.person.id === person.id).map((seat) => seat.participant);
   };
   const entries = itemsIn(session, tenant.id, range).filter(({ item }) => seatsOf(item).length > 0);
-  const who = person.kind === "seat" ? { ref: ref("participant", person.participant), name: entry.name } : { ref: ref(person.kind, person.id), name: session.world.people.find((candidate) => candidate.kind === person.kind && candidate.id === person.id)?.name ?? null };
+  const who = person.kind === "seat" ? { ref: ref("participant", person.participants[0]), name: entry.name } : { ref: ref(person.kind, person.id), name: session.world.people.find((candidate) => candidate.kind === person.kind && candidate.id === person.id)?.name ?? null };
   const scopeArgs = ["--tenant", tenant.name, ...rangeArgs(query.options, range)];
   return rangeView({
     title: { view: "participant", scope: { who, tenant: tenant.name } },
