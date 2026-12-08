@@ -95,7 +95,7 @@ describe("a failed Sync dial", () => {
 
   it("drops the trailing dot of a fully qualified host", () => {
     expect(syncDialHost("wss://sync.chalk.example./v1/sync")).toBe("sync.chalk.example");
-    expect(syncDialHost("wss://sync.chalk.example.:8443/v1/sync")).toBe("sync.chalk.example:8443");
+    expect(syncDialHost("wss://sync.chalk.example.:9443/v1/sync")).toBe("sync.chalk.example:9443");
     expect(syncDialHost("wss://[::1]:443/v1/sync")).toBe("[::1]");
   });
 });
