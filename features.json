@@ -771,6 +771,7 @@
         "apps/api/internal/episodes",
         "apps/api/internal/httpapi/contracts.go",
         "apps/api/internal/httpapi/cors.go",
+        "apps/api/internal/httpapi/cors_routes.go",
         "apps/api/internal/httpapi/diagnostics.go",
         "apps/api/internal/httpapi/endpoint.go",
         "apps/api/internal/httpapi/errors.go",
@@ -1100,7 +1101,8 @@
         "sdks/typescript/react/vitest.config.ts",
         "tests",
         "tools",
-        "apps/api/internal/httpapi/cors_test.go"
+        "apps/api/internal/httpapi/cors_test.go",
+        "apps/api/internal/httpapi/cors_routes_test.go"
       ]
     },
     {

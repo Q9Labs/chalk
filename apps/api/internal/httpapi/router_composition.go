@@ -67,13 +67,21 @@ func v1RouteGroups(options Options) []routeGroup {
 	}
 }
 
-func mountV1Routes(r chi.Router, options Options) {
+func routeGroupEndpoints(groups []routeGroup) []RouteEndpoint {
+	var endpoints []RouteEndpoint
+	for _, group := range groups {
+		endpoints = append(endpoints, group.endpoints...)
+	}
+	return endpoints
+}
+
+func mountV1Routes(r chi.Router, groups []routeGroup, limits RateLimitOptions) {
 	r.Route(apiPrefix, func(r chi.Router) {
-		for _, group := range v1RouteGroups(options) {
+		for _, group := range groups {
 			r.Group(func(r chi.Router) {
 				r.Use(group.middleware...)
 				for _, endpoint := range group.endpoints {
-					endpoint.Mount(r, options.RateLimit)
+					endpoint.Mount(r, limits)
 				}
 			})
 		}

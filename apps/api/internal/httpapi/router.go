@@ -140,8 +140,10 @@ func NewRouter(options Options) http.Handler {
 		r.Use(options.Middleware...)
 	}
 	r.Use(admitDirectIngress(options.RateLimit))
+	v1Groups := v1RouteGroups(options)
 	cors := options.CORS
 	cors.ChatParticipants = options.ChatParticipants
+	cors.participantRoutes = corsParticipantRoutes(routeContracts(routeGroupEndpoints(v1Groups)))
 	r.Use(allowCORS(cors, options.RateLimit))
 	if options.LocalSystemToken != "" {
 		r.Use(acceptLocalSystemToken(options.LocalSystemToken))
@@ -160,7 +162,7 @@ func NewRouter(options Options) http.Handler {
 
 	mountWorkerRoutes(r, options)
 
-	mountV1Routes(r, options)
+	mountV1Routes(r, v1Groups, options.RateLimit)
 	if options.MCP != nil {
 		r.Handle("/mcp", options.MCP)
 	}
