@@ -44,12 +44,13 @@ overrides:
   "@tanstack/start-server-core": 1.169.39
   "@xmldom/xmldom": ^0.8.15
   compression: 1.8.2
+  cross-spawn@>=7.0.0 <7.1.2: ^7.1.2
   seroval: 1.6.12
   source-map-js: 1.2.2
   tinypool: 2.1.2
   browserslist: ^4.28.7
   defu: ^6.1.7
-  dompurify: ^3.4.17
+  dompurify: ^3.5.1
   esbuild@<0.28.1: ^0.28.1
   fast-uri: ^3.1.9
   happy-dom@>=17.0.0 <21.0.4: 21.0.4
@@ -61,17 +62,17 @@ overrides:
   lodash-es: ^4.18.1
   mermaid: ^11.16.1
   "@excalidraw/excalidraw>@radix-ui/react-tabs": 1.1.3
-  "@react-native/codegen>glob": 14.0.2
-  react-native>glob: 14.0.2
+  "@react-native/codegen>glob": 14.0.8
+  react-native>glob: 14.0.8
   "@react-native/dev-middleware>chromium-edge-launcher": 2.0.1
-  glob@13: 14.0.2
-  "@expo/fingerprint>minimatch": 11.0.2
+  glob@13: 14.0.8
+  "@expo/fingerprint>minimatch": 11.0.11
   # The patch below adapts Redocly's legacy callable import to the named export.
-  "@redocly/openapi-core>minimatch": 11.0.2
+  "@redocly/openapi-core>minimatch": 11.0.11
   babel-plugin-istanbul>test-exclude: 8.0.0
-  test-exclude>glob: 14.0.2
-  test-exclude>minimatch: 11.0.2
-  node-forge: 1.4.2
+  test-exclude>glob: 14.0.8
+  test-exclude>minimatch: 11.0.11
+  node-forge: 1.4.4
   nanoid@<3.3.8: ^3.3.11
   nanoid@<4: ^3.3.17
   nanoid@>=4.0.0 <5.0.9: ^5.1.16
@@ -82,12 +83,13 @@ overrides:
   sharp: 0.35.5
   shell-quote: 1.11.0
   toml: ^5.0.1
+  terser@>=5.0.0 <5.51.4: ^5.51.4
   turbo: ^2.9.14
   undici: ^7.30.1
   uuid: ^14.0.0
   vite: 8.1.6
-  ws@>=7.0.0 <7.5.11: ^7.5.11
-  ws@>=8.0.0 <8.21.0: ^8.21.0
+  ws@>=7.0.0 <7.5.14: ^7.5.14
+  ws@>=8.0.0 <8.23.1: ^8.23.1
   zod@>=4.0.0 <4.6.6: 4.6.7
   # Expo SDK 55 still declares Zod 3. Its CLI's DevTools schemas work with Zod 4.
   "@expo/cli@55.0.19>zod": 4.6.7
@@ -117,3 +119,4 @@ allowUnusedPatches: true
 # New package from our own q9stack release; remove once it is a day old.
 minimumReleaseAgeExclude:
   - "@q9labsai/gates@0.4.1"
+  - minimatch@11.0.11

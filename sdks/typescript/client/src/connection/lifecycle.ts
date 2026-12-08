@@ -149,6 +149,9 @@ export const makeConnectionLifecycleLayer = (options: ConnectionOptions) => {
     currentTimeMillis: Effect.sync(platform.clock.now),
     currentTimeNanosUnsafe: () => BigInt(platform.clock.now()) * 1000000n,
     currentTimeNanos: Effect.sync(() => BigInt(platform.clock.now()) * 1000000n),
+    // The injected clock is the only time source, so elapsed time follows it too (and a test clock drives both).
+    monotonicTimeNanosUnsafe: () => BigInt(platform.clock.now()) * 1000000n,
+    monotonicTimeNanos: Effect.sync(() => BigInt(platform.clock.now()) * 1000000n),
     sleep: (duration) =>
       Effect.callback((resume) => {
         const handle = platform.clock.setTimeout(() => resume(Effect.void), Duration.toMillis(duration));
