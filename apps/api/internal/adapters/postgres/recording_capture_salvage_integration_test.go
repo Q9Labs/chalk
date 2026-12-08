@@ -22,11 +22,13 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 		stopPending   bool
 		reportFailure bool
 		confirmedStop bool
+		episodeEnded  bool
 	}{
 		{name: "expired lease preserves committed source", wantPending: true},
 		{name: "Episode stop still pending", wantPending: true, stopPending: true},
 		{name: "last media attempt failure preserves source", wantPending: true, reportFailure: true},
 		{name: "confirmed stop is not salvage", wantPending: true, confirmedStop: true},
+		{name: "an ended Episode is a confirmed stop", wantPending: true, episodeEnded: true},
 		{name: "missing key", remove: "key"},
 		{name: "missing committed bundle", remove: "bundle"},
 		{name: "expired source", remove: "expired"},
@@ -51,6 +53,13 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 				execCleanupFixture(t, tx, `update sync_recordings set stop_external_operation_id=$2 where recording_id=$1`, f.recordingID.Bytes(), f.jobID.Bytes())
 				execCleanupFixture(t, tx, `insert into sync_external_operations(tenant_id,space_id,episode_id,external_operation_id,request_key,request_fingerprint,operation_name,recording_id,payload,status,completed_at)
 					select tenant_id,space_id,episode_id,gen_random_uuid(),'salvage-stopped-'||id::text,$2,'recording_capture_stopped',id,jsonb_build_object('stopOperationId',$3::uuid::text,'captureEpoch',1),'applied',now() from recordings where id=$1`, f.recordingID.Bytes(), f.digest, f.jobID.Bytes())
+			}
+			if scenario.episodeEnded {
+				// The Episode's end stopped the recording, as every class that ends while recording does.
+				execCleanupFixture(t, tx, `insert into sync_external_operations(tenant_id,space_id,episode_id,external_operation_id,request_key,request_fingerprint,operation_name,recording_id,payload,status,completed_at)
+					select recordings.tenant_id,recordings.space_id,recordings.episode_id,pipelines.stop_operation_id,'salvage-end-'||recordings.id::text,$2,'end_episode',recordings.id,'{}','applied',now()
+					from recordings join recording_pipelines pipelines on pipelines.recording_id=recordings.id where recordings.id=$1`, f.recordingID.Bytes(), f.digest)
+				execCleanupFixture(t, tx, `update episodes set status='ended' where id=(select episode_id from recordings where id=$1)`, f.recordingID.Bytes())
 			}
 			if scenario.stopPending {
 				execCleanupFixture(t, tx, `update sync_recordings set status='stopping',completed_at=null where recording_id=$1`, f.recordingID.Bytes())
@@ -118,7 +127,7 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 			}
 			var salvageEvents int
 			wantSalvageEvents := 1
-			if scenario.confirmedStop {
+			if scenario.confirmedStop || scenario.episodeEnded {
 				wantSalvageEvents = 0
 			}
 			if err := tx.QueryRow(ctx, `select count(*) from observability_journey_events where journey_id=$1 and parent_event_id=$2
@@ -127,7 +136,7 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 				t.Fatalf("salvaged completion must leave bounded journey evidence: count=%d err=%v", salvageEvents, err)
 			}
 			wantCompleteness := "partial"
-			if scenario.confirmedStop {
+			if scenario.confirmedStop || scenario.episodeEnded {
 				wantCompleteness = "complete"
 			}
 			var completeness string
@@ -139,7 +148,7 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 			if completeness != wantCompleteness || tracks != 2 || packets != 41 {
 				t.Fatalf("completion must store completeness %q and what the recorder saw: completeness=%q tracks=%d packets=%d", wantCompleteness, completeness, tracks, packets)
 			}
-			if !scenario.confirmedStop {
+			if !scenario.confirmedStop && !scenario.episodeEnded {
 				var traceID, spanID pgtype.Text
 				if err := tx.QueryRow(ctx, `select trace_id,span_id from observability_journey_events where journey_id=$1 and name='recording.capture.salvaged'`, f.jobID.Bytes()).Scan(&traceID, &spanID); err != nil {
 					t.Fatal(err)
