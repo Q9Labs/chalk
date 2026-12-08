@@ -44,14 +44,14 @@ defmodule ChalkSync.Transport.Router do
         {:error, _reason} -> send_upgrade_error(conn)
       end
     else
-      send_json(conn, 503, %{"error" => "server_draining"})
+      refuse_upgrade(conn, 503, "server_draining")
     end
   end
 
   get("/v1/screen-annotation/helper") do
     cond do
       not Operations.accepting_connections?() ->
-        send_json(conn, 503, %{"error" => "server_draining"})
+        refuse_upgrade(conn, 503, "server_draining")
 
       WebSockAdapter.UpgradeValidation.validate_upgrade(conn) != :ok ->
         send_upgrade_error(conn)
@@ -76,7 +76,7 @@ defmodule ChalkSync.Transport.Router do
       )
       |> halt()
     else
-      send_json(conn, 503, %{"error" => "server_draining"})
+      refuse_upgrade(conn, 503, "server_draining")
     end
   end
 
@@ -172,11 +172,10 @@ defmodule ChalkSync.Transport.Router do
   defp direct_upgrade_options(nil), do: []
   defp direct_upgrade_options(%{}), do: [max_frame_size: DirectLimits.max_frame_bytes()]
 
-  defp send_direct_denied(conn, :overloaded),
-    do: send_json(conn, 503, %{"error" => "direct_overloaded"})
+  defp send_direct_denied(conn, :overloaded), do: refuse_upgrade(conn, 503, "direct_overloaded")
 
   defp send_direct_denied(conn, _denial) do
-    conn |> put_resp_header("retry-after", "10") |> send_json(429, %{"error" => "rate_limited"})
+    conn |> put_resp_header("retry-after", "10") |> refuse_upgrade(429, "rate_limited")
   end
 
   # TRIPWIRE(owner=sync, by=2027-02-13): a connect without entry_generation is a pre-entry-generation
@@ -202,18 +201,25 @@ defmodule ChalkSync.Transport.Router do
         {426, "upgrade_required"}
       end
 
+    conn |> maybe_put_upgrade_header(status) |> refuse_upgrade(status, error)
+  end
+
+  # Every refused WebSocket upgrade leaves one row, so a client's failed dial that left no row
+  # never reached Sync's router.
+  defp refuse_upgrade(conn, status, error) do
     context =
       conn.req_headers
       |> ChalkSync.Observability.context()
       |> ChalkSync.Observability.root("sync.http.upgrade_rejected", %{
         protocol: "websocket",
+        route: conn.request_path,
+        ingress: if(DirectLimits.direct?(conn), do: "direct", else: "tunnel"),
         status: status,
         error: error
       })
 
     conn
     |> maybe_put_context_headers(context)
-    |> maybe_put_upgrade_header(status)
     |> send_json(status, %{"error" => error})
   end
 
