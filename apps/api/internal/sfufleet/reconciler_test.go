@@ -136,7 +136,7 @@ func TestWindowReconcilerFencesAnIncompatibleNodeWithoutDrainingLiveMedia(t *tes
 	f.state.Demand.LiveSlots = 9
 	f.state.Nodes = []Node{{ID: "window-node", ProviderID: 123, Address: netip.MustParseAddr("192.0.2.9"), Phase: Serving, CreatedAt: f.state.ObservedAt}}
 	f.bound = true
-	f.health = Health{Incompatible: true, Incarnation: "old-image"}
+	f.health = Health{Incompatible: DrainRevision, Incarnation: "old-image"}
 	f.reconciler.policy.Capacity.MaxNodes = 1
 	f.reconcile(t, Draining, Draining)
 	if f.health.Draining {
@@ -148,7 +148,7 @@ func TestWindowReconcilerDoesNotDrainARecycledControlAddress(t *testing.T) {
 	f := newWindowFixture(t)
 	f.state.Nodes = []Node{{ID: "window-node", ProviderID: 123, Address: netip.MustParseAddr("192.0.2.9"), Phase: Draining}}
 	f.droplet = Droplet{ID: 123, Active: true, Address: netip.MustParseAddr("192.0.2.11")}
-	f.health = Health{Incompatible: true, Incarnation: "another-node"}
+	f.health = Health{Incompatible: DrainRevision, Incarnation: "another-node"}
 	if _, err := f.reconciler.Reconcile(t.Context()); err == nil || f.health.Draining || f.destroyed != 0 {
 		t.Fatalf("err=%v draining=%v delete=%v; expected address mismatch only", err, f.health.Draining, f.destroyed)
 	}
