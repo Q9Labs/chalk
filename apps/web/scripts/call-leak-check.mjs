@@ -229,8 +229,9 @@ async function observerProbe(browser, settleMs) {
       delete window.__leakProbe;
     });
     const after = await sample(page, cdp, settleMs);
-    const expected = { listeners: 1, videos: 1, audios: 1, liveTracks: 2, audioContexts: 1, intervals: 1, animationFrames: 1, rosterCacheKeys: 1 };
-    return { before, after, detected: Object.entries(expected).every(([metric, value]) => before[metric] === value && after[metric] === 0) };
+    const expected = { videos: 1, audios: 1, liveTracks: 2, audioContexts: 1, intervals: 1, animationFrames: 1, rosterCacheKeys: 1 };
+    // Playwright's own wait helpers keep listeners on the page, so the probe's listener shows as a difference.
+    return { before, after, detected: before.listeners - after.listeners === 1 && Object.entries(expected).every(([metric, value]) => before[metric] === value && after[metric] === 0) };
   } finally {
     await context.close();
   }
