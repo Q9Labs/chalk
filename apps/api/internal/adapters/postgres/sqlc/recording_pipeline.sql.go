@@ -477,7 +477,25 @@ const completeCaptureRecordingJob = `-- name: CompleteCaptureRecordingJob :one
 with completion_eligibility as materialized (
     select jobs.id,
         recording_capture_completion_available(jobs.recording_id) as completion_available,
-        recording_capture_stop_confirmed(jobs.recording_id) as stop_confirmed
+        (recording_capture_stop_confirmed(jobs.recording_id) or (
+            exists (
+                select 1 from recording_job_attempt_authorities authority
+                where authority.job_id = jobs.id and authority.kind = jobs.kind
+                  and authority.attempt_count = jobs.attempt_count
+                  and authority.fencing_generation = jobs.fencing_generation
+                  and authority.lease_token = jobs.lease_token
+                  and (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is not true
+            )
+            and exists (
+                select 1 from recording_pipelines pipeline
+                join sync_external_operations operation on operation.external_operation_id = pipeline.stop_operation_id
+                    and operation.tenant_id = jobs.tenant_id and operation.episode_id = jobs.episode_id
+                join episodes episode on episode.id = operation.episode_id and episode.tenant_id = operation.tenant_id
+                where pipeline.recording_id = jobs.recording_id
+                  and operation.operation_name in ('end_episode', 'tenant_end_episode', 'maximum_episode_duration_expired')
+                  and operation.status = 'applied' and episode.status = 'ended'
+            )
+        )) as stop_confirmed
     from recording_jobs jobs
     where jobs.id = $3 and jobs.kind = 'capture'
 ), completed as (
@@ -693,6 +711,10 @@ type CompleteCaptureRecordingJobRow struct {
 	ResultMetadata       []byte             `json:"result_metadata"`
 }
 
+// A stop is confirmed by the capture-stopped operation of a manual stop, or by the end of the Episode that
+// requested it when the completing attempt is the worker that captured to that end: an ending Episode stops its
+// recordings with no capture-stopped operation of their own. A completion-only recovery after a lost worker is
+// still salvage, because nobody flushed the tail.
 // Read pipeline's RETURNING row so publication follows its completion update.
 // The obligation commits with media and lease release, even if its immediate outbox insert fails.
 func (q *Queries) CompleteCaptureRecordingJob(ctx context.Context, arg CompleteCaptureRecordingJobParams) (CompleteCaptureRecordingJobRow, error) {
