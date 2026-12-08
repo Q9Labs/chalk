@@ -779,9 +779,9 @@ remove_absent_runtime_files() {
     target="${destination_directory}/${name}"
     [[ ! -e "$target" && ! -L "$target" ]] && continue
     require_regular_file "$target"
-    if [[ "$name" == chalk-recorder-*.container ]]; then
-      run_user_systemctl stop "${name%.container}.service" >/dev/null 2>"${stage_root}/stop-obsolete-recorder.log" || fail "obsolete recorder control process could not be stopped"
-    fi
+    # A recorder whose Quadlet goes away keeps running until the cutover: stop_changed_runtime stops a running unit that
+    # has no Quadlet, and stop_runtime fences it. Stopping it here would leave it down after a failed migration, because
+    # a rollback before the cutover only reinstalls files.
     rm -- "$target" || fail "obsolete managed runtime file could not be removed: ${name}"
   done
 }
@@ -1587,7 +1587,9 @@ stop_runtime() {
   local failed=false
   rm -rf -- "$(runtime_fingerprint_dir)"
   for unit in chalk-recorder-capture.service chalk-recorder-render.service chalk-recorder-issuer.service; do
-    if [[ -f "${runtime_quadlet_dir}/${unit%.service}.container" ]] && ! stop_runtime_unit "$unit"; then
+    # A recorder from an earlier release keeps running after its Quadlet is removed, and the target no longer reaches it.
+    [[ -f "${runtime_quadlet_dir}/${unit%.service}.container" ]] || run_user_systemctl is-active --quiet "$unit" || continue
+    if ! stop_runtime_unit "$unit"; then
       failed=true
     fi
   done
@@ -2075,9 +2077,7 @@ rollback_to_stable() {
     remove_migrator_secret
     return 0
   fi
-  if ! run_candidate "$stable_runtime"; then
-    return 1
-  fi
+  run_candidate "$stable_runtime"
 }
 
 # A job re-run repeats a deploy this host already promoted. With its exact input versions unchanged it does not cut
@@ -2275,7 +2275,9 @@ deploy() {
   set +e
   (
     set -e
-    rollback_to_stable "$stable_pointer_copy" "$cutover_started" || exit 1
+    # Called as a plain command so set -e holds inside it: under `|| exit 1` a failed reload of the stable units would be
+    # ignored and the deploy would report the previous release restored.
+    rollback_to_stable "$stable_pointer_copy" "$cutover_started"
     if [[ "$stable_was_adopted" == true ]]; then
       install_controller_runtime "$managed_root"
       install_restore_unit "${managed_root}/systemd/chalk-runtime-restore.service"
@@ -2357,15 +2359,11 @@ with_lock() {
   mkdir "$lock_directory" 2>/dev/null || fail "another deployment is in progress"
   fallback_lock_directory="$lock_directory"
   trap cleanup_stage EXIT
-  local command_status=0
-  if "$@"; then
-    command_status=0
-  else
-    command_status=$?
-  fi
+  # A plain call, as with flock: running the command as an `if` condition would switch set -e off for all of it. A
+  # failure exits through the EXIT trap, which removes the lock directory.
+  "$@"
   rmdir "$lock_directory" 2>/dev/null || true
   fallback_lock_directory=""
-  return "$command_status"
 }
 
 validate_state_paths() {

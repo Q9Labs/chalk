@@ -392,6 +392,18 @@ if [[ -n "${FAKE_SYSTEMCTL_FAIL_ALWAYS:-}" && "$*" == *"${FAKE_SYSTEMCTL_FAIL_AL
   printf 'Job for %s failed.\n' "${*: -1}" >&2
   exit 1
 fi
+# PATTERN:N fails only the Nth matching call, as a reload that breaks on the rollback after the candidate's succeeded.
+if [[ -n "${FAKE_SYSTEMCTL_FAIL_NTH:-}" && "$*" == *"${FAKE_SYSTEMCTL_FAIL_NTH%:*}"* ]]; then
+  nth_state="${FAKE_SYSTEMCTL_FAILURE_STATE:?}.nth"
+  calls=0
+  [[ ! -e "$nth_state" ]] || calls="$(<"$nth_state")"
+  calls=$((calls + 1))
+  printf '%s\n' "$calls" >"$nth_state"
+  if ((calls == ${FAKE_SYSTEMCTL_FAIL_NTH##*:})); then
+    printf 'Failed to reload daemon.\n' >&2
+    exit 1
+  fi
+fi
 if [[ -n "${FAKE_SYSTEMCTL_FAIL_ONCE:-}" && "$*" == *"${FAKE_SYSTEMCTL_FAIL_ONCE}"* && ! -e "${FAKE_SYSTEMCTL_FAILURE_STATE:?}" ]]; then
   : >"${FAKE_SYSTEMCTL_FAILURE_STATE}"
   if [[ "${FAKE_SYSTEMCTL_OVERSIZED_STDERR:-false}" == true ]]; then
@@ -449,11 +461,34 @@ if [[ "$*" == '--user is-active --quiet chalk-cloudflared.service' ]]; then
   [[ -e "${FAKE_CONNECTOR_ACTIVE:-${FAKE_COMMAND_LOG}.no-active-connector}" ]]
   exit
 fi
-# Other runtime units run when their Quadlet is installed, as after a start of the runtime target.
+# Runtime units run from a start (the target starts every installed container) until a stop. As in systemd, stopping
+# the target misses a unit whose Quadlet is gone, because a unit without its file loses its PartOf= link.
+running_units="${FAKE_COMMAND_LOG}.running-units"
 if [[ "$*" == '--user is-active --quiet chalk-'*'.service' ]]; then
-  unit="${*: -1}"
-  [[ -e "${CHALK_RUNTIME_QUADLET_DIR:?}/${unit%.service}.container" ]]
+  [[ -e "${running_units}/${*: -1}" ]]
   exit
+fi
+if [[ "${1:-}" == --user ]]; then
+  mkdir -p "$running_units"
+  last="${*: -1}"
+  case "$*" in
+    *' start chalk-runtime.target')
+      for quadlet in "${CHALK_RUNTIME_QUADLET_DIR:?}"/chalk-*.container; do
+        if [[ -e "$quadlet" && "$(basename "$quadlet")" != chalk-api-migrate.container ]]; then
+          : >"${running_units}/$(basename "$quadlet" .container).service"
+        fi
+      done
+      ;;
+    *' start chalk-'*'.service')
+      if [[ "$last" != chalk-api-migrate.service ]]; then : >"${running_units}/${last}"; fi
+      ;;
+    *' stop chalk-runtime.target')
+      for running in "$running_units"/*; do
+        if [[ -e "${CHALK_RUNTIME_QUADLET_DIR:?}/$(basename "$running" .service).container" ]]; then rm -f "$running"; fi
+      done
+      ;;
+    *' stop chalk-'*'.service') rm -f "${running_units}/${last}" ;;
+  esac
 fi
 case "${1:-}" in
   is-enabled) [[ -e "${FAKE_RESTORE_ENABLED_STATE:?}" ]] ;;
@@ -1720,6 +1755,19 @@ done
 ! grep -Fxq 'chalk-managed-migrator-database-url' "${fixture_root}/secret-state" || fail "the migration credential survived a pre-cutover rollback"
 jq -e '.release_id == "stable"' "${stable_state}/active-release.json" >/dev/null || fail "stable pointer changed after a persistent migration failure"
 grep -Fq '"rolled_back":true' "${fixture_root}/migration-outage.log" || fail "a pre-cutover failure did not report the stable release restored"
+# A rollback whose reload of the stable units fails must not report the previous release restored.
+printf '0' >"${fixture_root}/health-index"
+rm -f "${fixture_root}/systemctl-failed" "${fixture_root}/systemctl-failed.nth"
+: >"${fixture_root}/commands.log"
+if FAKE_SYSTEMCTL_FAIL_NTH='--user daemon-reload:2' run_controller "$stable_state" "${fixture_root}/candidate-request.json" "${fixture_root}/candidate-manifest.json" 'fail,ok' >"${fixture_root}/rollback-reload.log" 2>&1; then
+  fail "a candidate with a failed health check was accepted"
+fi
+[[ "$(grep -c 'systemctl --user daemon-reload' "${fixture_root}/commands.log")" -ge 2 ]] || fail "the rollback never reloaded the stable units"
+! grep -Fq '"rolled_back":true' "${fixture_root}/rollback-reload.log" || fail "a rollback whose stable reload failed reported the previous release restored"
+grep -Fq 'rollback health failed' "${fixture_root}/rollback-reload.log" || fail "a failed rollback reload was not reported"
+rm -f "${fixture_root}/systemctl-failed.nth"
+printf '0' >"${fixture_root}/health-index"
+run_restore "$stable_state" ok >/dev/null || fail "the stable release did not restore after a failed rollback reload"
 # Restarting the API also restarts Sync (PartOf= the API), so the cutover line names both even when only the API changed.
 printf '0' >"${fixture_root}/health-index"
 run_restore "$stable_state" ok >/dev/null || fail "the stable release did not restore before the dependency check"
@@ -1912,6 +1960,9 @@ MOVE
   cp "${managed_root}/contracts/environments.json" "${fixture_root}/install/environments.json"
 )
 test_interrupted_controller_upgrade
+# The upgrade test ends on a refused restore, so bring the recording release up before removing its recorders.
+printf '0' >"${fixture_root}/health-index"
+run_restore "$recording_state" ok >/dev/null || fail "the recording release did not restore"
 make_request recording-disabled "${fixture_root}/recording-disabled-request.json"
 make_manifest recording-disabled >"${fixture_root}/recording-disabled-manifest.json"
 : >"${fixture_root}/commands.log"
@@ -1921,9 +1972,24 @@ if run_controller "$recording_state" "${fixture_root}/recording-disabled-request
 fi
 jq -e '.release_id == "recording"' "${recording_state}/active-release.json" >/dev/null || fail "recording stable pointer was replaced"
 for role in capture render issuer; do
-  grep -Fq "systemctl --user stop chalk-recorder-${role}.service" "${fixture_root}/commands.log" || fail "obsolete recorder role was not stopped"
+  # The cutover stops a recorder whose Quadlet the release removed.
+  grep -Eq "^systemctl --user (--job-mode=replace-irreversibly )?stop chalk-recorder-${role}\.service$" "${fixture_root}/commands.log" || fail "obsolete recorder role was not stopped"
 done
 grep -Fqx 'CHALK_RECORDER_FLEET_ROLE=capture' "${fixture_root}/run/env/recorder-capture.env" || fail "rollback lost recorder configuration"
+# The same release failing its migration never reaches the cutover, so the stable recorders must keep running.
+: >"${fixture_root}/commands.log"
+rm -f "${fixture_root}/systemctl-failed"
+printf '0' >"${fixture_root}/health-index"
+if FAKE_SYSTEMCTL_FAIL_ALWAYS='start chalk-api-migrate.service' run_controller "$recording_state" "${fixture_root}/recording-disabled-request.json" "${fixture_root}/recording-disabled-manifest.json" ok >"${fixture_root}/recording-migration-failure.log" 2>&1; then
+  fail "a recorder-removing release with a failed migration was accepted"
+fi
+grep -Fq 'start chalk-api-migrate.service' "${fixture_root}/commands.log" || fail "the recorder-removing release did not reach its migration"
+grep -Fq '"rolled_back":true' "${fixture_root}/recording-migration-failure.log" || fail "a recorder-removing migration failure did not restore the stable release"
+for role in capture render issuer; do
+  ! grep -Fq "stop chalk-recorder-${role}.service" "${fixture_root}/commands.log" || fail "the ${role} recorder stopped before a cutover that never came"
+  [[ -e "${fixture_root}/commands.log.running-units/chalk-recorder-${role}.service" ]] || fail "the stable ${role} recorder is not running after the failed migration"
+  [[ -f "${fixture_root}/user-quadlet/chalk-recorder-${role}.container" ]] || fail "the stable ${role} recorder Quadlet was not reinstalled"
+done
 nightly_recording_state="${fixture_root}/nightly-recording-state"
 mkdir -p "$nightly_recording_state"
 make_request nightly-recording "${fixture_root}/nightly-recording-request.json" '[]' nightly
