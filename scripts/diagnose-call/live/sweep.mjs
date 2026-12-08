@@ -101,8 +101,12 @@ export function roleOf(seat) {
   return [kind, seat.role].filter(Boolean).join("/") || "unknown";
 }
 
-/** One person across their seats: the identity or account, else the name with the Tenant's metadata, since two people can share metadata like a role. @param {SweepSeat} seat */
-const personKey = (seat) => seat.identity ?? seat.account ?? `${seat.name}|${JSON.stringify(seat.metadata ?? {})}`;
+/**
+ * One person across their seats: the identity or account, else the name with the metadata the Tenant gave the seat (Tuition Highway
+ * puts its own principal key there). A guest with neither, like a public-link guest, is only their seat: two such guests can share a name.
+ * @param {SweepSeat} seat
+ */
+const personKey = (seat) => seat.identity ?? seat.account ?? (seat.metadata && Object.keys(seat.metadata).length > 0 ? `${seat.name}|${JSON.stringify(seat.metadata)}` : `seat:${seat.participant}`);
 
 /**
  * @param {SweepEpisode} episode
@@ -204,9 +208,11 @@ function personOf(seats, telemetry) {
  */
 export function judgeSweep(read, window, now) {
   const known = new Set(read.episodes.map((episode) => episode.id));
+  // A report can arrive after its Episode closed, so its Episode is not in the window's rows; the report's own Tenant still opens it.
+  const tenantOf = new Map(read.reports.map((report) => [report.episode_id, report.tenant || window.tenant || "unknown"]));
   const strays = [...new Set(read.reports.map((report) => report.episode_id).filter((id) => id && !known.has(id)))].map((id) => /** @type {SweepEpisode} */ ({
     id,
-    tenant: window.tenant ?? "unknown",
+    tenant: tenantOf.get(id) ?? "unknown",
     tenant_name: null,
     space: "unknown",
     created_at: "",

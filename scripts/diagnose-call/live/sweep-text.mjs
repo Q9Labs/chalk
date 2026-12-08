@@ -3,12 +3,19 @@
 /**
  * Runs `diagnose sweep` and prints it: one head line, then every flagged Episode with its people, findings and the commands that open
  * it, then one line per clean Episode. `--json` prints the same judgement as one object. Every line starts with a keyword.
+ *
+ * Names and roles are whatever a guest or a Tenant typed, so every control character (a newline, an ANSI escape, a C1 code) prints
+ * as a visible `\u` escape: a name can't add a line, fake a finding or move the terminal's cursor.
  */
 import { clock, judgeSweep, parseSweep } from "./sweep.mjs";
 
 /** @typedef {ReturnType<typeof judgeSweep>} Sweep */
 /** @typedef {Sweep["episodes"][number]} JudgedEpisode */
 
+// oxlint-disable-next-line no-control-regex -- matching control characters is the point
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/gu;
+const visible = (/** @type {string} */ line) => line.replace(CONTROL, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const quoted = (/** @type {string | null} */ text) => (text === null ? "unknown" : /^[\w.-]+$/u.test(text) ? text : JSON.stringify(text));
 
 /**
@@ -21,7 +28,7 @@ export async function runSweep(argv, { stores, now = Date.now() }) {
   const flagged = sweep.episodes.filter((episode) => episode.outcome !== "clean");
   const code = strict && flagged.length > 0 ? 3 : 0;
   if (json) return { code, out: `${JSON.stringify({ version: 1, ...sweep })}\n`, err: "" };
-  return { code, out: `${renderSweep(sweep).join("\n")}\n`, err: "" };
+  return { code, out: `${renderSweep(sweep).map(visible).join("\n")}\n`, err: "" };
 }
 
 /** @param {Sweep} sweep */
@@ -52,7 +59,7 @@ function episodeBlock(episode) {
       (person) => `  person ${quoted(person.name)} role=${person.role} seats=${person.seats} device=${person.os} browser=${person.browser} country=${person.country} rtt=${person.rtt_p50_ms ?? "?"}ms max=${person.rtt_max_ms ?? "?"}ms${person.tcp_samples > 0 ? ` tcp=${person.tcp_samples}` : ""}`,
     ),
     ...episode.findings.map((finding) => `  ${finding.level} ${finding.code} ${finding.who}${finding.at ? ` ${finding.at}` : ""} ${finding.detail}`),
-    `  next: diagnose ${selector}`,
+    ...(UUID.test(episode.tenant) ? [`  next: diagnose ${selector}`] : []),
     `  next: diagnose call ${episode.id}`,
     ...episode.findings.filter((finding) => finding.code.startsWith("recording_")).map((finding) => `  next: diagnose check --live --tenant ${episode.tenant} --recording ${finding.who.slice("recording ".length)}`),
   ];

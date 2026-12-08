@@ -4,7 +4,7 @@
  * and two Axiom queries over the window. The client failure reports come from the production connection-report alert's own query
  * text (infrastructure/observability/production-alerts/connection-reports.apl, up to where it groups for the alert), so the sweep and
  * the alert classify the same rows the same way. The second query sums each seat's telemetry: client OS, browser, country, round
- * trip from call_stats, TCP samples and reconnect attempts. sweep.mjs turns the three answers into findings.
+ * trip from call_stats, TCP samples and reconnect attempts (a failed attempt reports again with outcome=failed, which is the same attempt). sweep.mjs turns the three answers into findings.
  */
 import { readFileSync } from "node:fs";
 import { quote } from "../axiom.mjs";
@@ -16,7 +16,7 @@ import { quote } from "../axiom.mjs";
  * @typedef {{ id: string, status: string, failure_code: string | null, render_mode?: string, pipeline_state?: string | null, jobs: { kind: string, state: string, error_code: string | null }[] | null }} SweepRecording
  * @typedef {{ id: string, tenant: string, tenant_name: string | null, space: string, created_at: string, ended_at: string | null, end_reason: string | null,
  *   seats: SweepSeat[], recordings: SweepRecording[] }} SweepEpisode
- * @typedef {{ _time: string, episode_id: string, participant: string, failure: string, source?: string, receive_state?: string, play_result?: string,
+ * @typedef {{ _time: string, tenant?: string, episode_id: string, participant: string, failure: string, source?: string, receive_state?: string, play_result?: string,
  *   media_error_kind?: string, media_error_step?: string, duration_ms?: string }} SweepReport
  * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
  *   rtt_max: number | null, last?: string, stats: number, tcp: number, recoveries: number }} SweepSeatTelemetry
@@ -48,7 +48,8 @@ export function reportsApl(tenant) {
   const steps = alertRowSteps().replace("where ['service.name'] == 'chalk-api'", `where ['service.name'] == 'chalk-api'${tenantClause(tenant)}`);
   return `${steps}
 | extend play_result=coalesce(tostring(evidence.play_result), tostring(column_ifexists('attributes.play_result', '')))
-| project _time, episode_id, participant, failure, source, receive_state, play_result, media_error_kind, media_error_step, duration_ms`;
+| extend tenant=tostring(['attributes.tenant_id'])
+| project _time, tenant, episode_id, participant, failure, source, receive_state, play_result, media_error_kind, media_error_step, duration_ms`;
 }
 
 /** @param {string | null} tenant */
@@ -58,9 +59,9 @@ export function telemetryApl(tenant) {
 | extend evidence=parse_json(iff(body startswith 'chalk-evidence-v2:', substring(body, 18), '{}'))
 | extend episode_id=tostring(['attributes.episode_id']), participant=${field("participant_id_hash")}, type=${field("type")}
 | where isnotempty(episode_id) and isnotempty(participant)
-| extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}
+| extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}, outcome=${field("outcome")}
 | summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
-    last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(type == 'call_stats'), tcp=countif(connection == 'tcp'), recoveries=countif(type == 'recovery_attempt') by episode_id, participant`;
+    last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(type == 'call_stats'), tcp=countif(connection == 'tcp'), recoveries=countif(type == 'recovery_attempt' and outcome != 'failed') by episode_id, participant`;
 }
 
 /**

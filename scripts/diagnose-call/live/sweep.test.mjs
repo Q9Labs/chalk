@@ -6,7 +6,7 @@ import test from "node:test";
 import { run } from "../diagnose.mjs";
 import { participantHash } from "../rows.mjs";
 import { realStores } from "./stores.mjs";
-import { alertRowSteps, reportsApl } from "./sweep-read.mjs";
+import { alertRowSteps, reportsApl, telemetryApl } from "./sweep-read.mjs";
 import { roleOf } from "./sweep.mjs";
 
 /** @typedef {import("./sweep-read.mjs").SweepRead} SweepRead */
@@ -165,4 +165,37 @@ test("a partial Axiom answer is a store error, never a short read", async () => 
   const partial = async () => new Response(JSON.stringify({ status: { isPartial: true }, matches: [], tables: [{ fields: [], columns: [] }] }), { status: 200 });
   const live = realStores({ AXIOM_TOKEN: "t", CHALK_LOG_DATASET: "d" }, /** @type {typeof fetch} */ (partial));
   await assert.rejects(live.rows(HEALTHY, { from_ms: NOW - 60_000, to_ms: NOW }), /Axiom returned a partial result/u);
+});
+
+test("two public-link guests who share a name stay two people; a guest the Tenant keyed rejoining stays one", async () => {
+  const keyed = { metadata: { principal: "student:s1" } };
+  const read = { episodes: [episode(HEALTHY, [seat(id("c1"), "Guest"), seat(id("c2"), "Guest"), seat(id("c3"), "Student", keyed), seat(id("c4"), "Student", keyed)])], reports: [], telemetry: [] };
+  const [judged] = JSON.parse((await run(["sweep", "--live", "--json"], { stores: stores(read), now: NOW })).out).episodes;
+  assert.deepEqual(
+    judged.people.map((/** @type {{ name: string, seats: number }} */ person) => `${person.name}x${person.seats}`),
+    ["Guestx1", "Guestx1", "Studentx2"],
+  );
+});
+
+test("a failed reconnect is one attempt: its outcome=failed report is not counted again", () => {
+  assert.match(telemetryApl(null), /recoveries=countif\(type == 'recovery_attempt' and outcome != 'failed'\)/u);
+});
+
+test("a late report for an Episode outside the window opens it with the report's own Tenant, and an unknown Tenant prints no live command", async () => {
+  const late = id("e9");
+  const lost = id("e8");
+  const report = (/** @type {string} */ episode_id, /** @type {string} */ tenant) => ({ _time: at(3), tenant, episode_id, participant: "p", failure: "join_failed" });
+  const read = { episodes: [], reports: [report(late, TENANT), report(lost, "")], telemetry: [] };
+  const out = (await run(["sweep", "--live"], { stores: stores(read), now: NOW })).out;
+  assert.match(out, new RegExp(`^  next: diagnose --live --tenant ${TENANT} --episode ${late}$`, "mu"));
+  assert.doesNotMatch(out, new RegExp(`--episode ${lost}`, "u"));
+  assert.match(out, new RegExp(`^  next: diagnose call ${lost}$`, "mu"));
+});
+
+test("a name with a newline, an ANSI escape or a C1 code prints escaped, so it can't fake a line", async () => {
+  const read = { episodes: [episode(STUCK, [seat(ADMIN, "Eve\n  broken fake_finding \u001b[2J\u009b")])], reports: [READ.reports[0]], telemetry: [] };
+  const out = (await run(["sweep", "--live", "--tenant", TENANT], { stores: stores(read), now: NOW })).out;
+  assert.doesNotMatch(out, /^ {2}broken fake_finding/mu);
+  assert.doesNotMatch(out, /[\u001b\u009b]/u);
+  assert.match(out, /Eve\\u000a {2}broken fake_finding \\u001b\[2J\\u009b/u);
 });
