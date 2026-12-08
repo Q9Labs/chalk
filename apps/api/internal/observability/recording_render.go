@@ -56,6 +56,7 @@ func renderFailureDetail(detail string) string {
 		"read recording presentation", "decode recording presentation", "verify encoded recording",
 		"compose recording video", "commit recording Artifact", "commit recording transcription preparation",
 		"render attempt failed without a cause", "write H264 RTP", "parse H264 access unit", "mux H264 access unit",
+		"invalid recorder control-plane response", "response body malformed", "response content rejected", "request not encodable",
 	}
 	var result []string
 	for _, part := range strings.Split(detail, ": ") {

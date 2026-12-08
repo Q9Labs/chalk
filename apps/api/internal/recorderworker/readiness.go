@@ -70,15 +70,15 @@ func (c *ControlPlaneClient) ReportReadiness(ctx context.Context, readiness Work
 	if role != workeridentity.RoleCapture && role != workeridentity.RoleRender || response.Reason != readiness.Reason ||
 		response.AdmissionOpen && (!readiness.AdmissionOpen || response.ReadyCapacity != readiness.ReadyCapacity) ||
 		!response.AdmissionOpen && response.ReadyCapacity != 0 {
-		return WorkerReadinessReceipt{}, ProtocolError{Err: errors.New("readiness response mismatch")}
+		return WorkerReadinessReceipt{}, ProtocolError{Err: protocolCheck("readiness response mismatch")}
 	}
 	observedAt, err := time.Parse(time.RFC3339Nano, response.ObservedAt)
 	if err != nil || observedAt.IsZero() {
-		return WorkerReadinessReceipt{}, ProtocolError{Err: errors.New("readiness response observation time")}
+		return WorkerReadinessReceipt{}, ProtocolError{Err: protocolCheck("readiness response observation time")}
 	}
 	updatedAt, err := time.Parse(time.RFC3339Nano, response.UpdatedAt)
 	if err != nil || updatedAt.IsZero() {
-		return WorkerReadinessReceipt{}, ProtocolError{Err: errors.New("readiness response update time")}
+		return WorkerReadinessReceipt{}, ProtocolError{Err: protocolCheck("readiness response update time")}
 	}
 	return WorkerReadinessReceipt{
 		Role: role,
