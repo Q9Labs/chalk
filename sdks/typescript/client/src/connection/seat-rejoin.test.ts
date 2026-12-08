@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AccessGrant } from "../access/grant";
+import { createCoreTestPlatform, opaqueAccessGrant } from "../space-client/core.test.helpers";
+import { createSpaceClientForPlatform } from "../space-client/space-client";
+import { SEAT_REJOIN_SPACING_MS, SeatRejoinBudget } from "./seat-rejoin";
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+type Request = { readonly reason?: string };
+
+/** A grant for another seat of the same person, as an integrator admits after the server let the first one go. */
+const grantFor = (participantId: string, suffix: string): AccessGrant => {
+  const grant = opaqueAccessGrant(suffix) as unknown as { subject: Record<string, unknown> };
+  return { ...grant, subject: { ...grant.subject, participant_id: participantId } } as unknown as AccessGrant;
+};
+
+function call(grants: (request: Request) => AccessGrant) {
+  const platform = createCoreTestPlatform();
+  const requests: Request[] = [];
+  const getAccess = async (request: Request) => {
+    requests.push(request);
+    return grants(request);
+  };
+  const client = createSpaceClientForPlatform({ space: "test", getAccess }, platform);
+  const inactive = () => platform.emitSync({ ...platform.sync.getSnapshot(), connection: { ...platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "participant_inactive" } });
+  return { platform, client, requests, inactive, status: () => client.getSnapshot().connection.status };
+}
+
+describe("a live call whose seat the server let go", () => {
+  // A hidden Safari tab froze for five minutes; the presence lease ran out and Sync ended the seat as participant_inactive on return.
+  it("rejoins when Sync says the seat went inactive, instead of ending as timed out", async () => {
+    const test = call(() => opaqueAccessGrant(1));
+    try {
+      await test.client.join({ microphone: false, camera: false });
+      test.inactive();
+      await vi.waitFor(() => expect(test.requests).toHaveLength(2));
+      await vi.waitFor(() => expect(test.status()).toBe("live"));
+      expect(test.requests.map((request) => request.reason)).toEqual(["join", "join"]);
+      expect(test.client.getSnapshot().connection).toMatchObject({ timedOut: false, lastError: null });
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  it("ends as timed out when the seat is lost again inside the spacing", async () => {
+    const test = call(() => opaqueAccessGrant(1));
+    try {
+      await test.client.join({ microphone: false, camera: false });
+      test.inactive();
+      await vi.waitFor(() => expect(test.requests).toHaveLength(2));
+      await vi.waitFor(() => expect(test.status()).toBe("live"));
+      test.inactive();
+      await vi.waitFor(() => expect(test.status()).toBe("left"));
+      expect(test.client.getSnapshot().connection.timedOut).toBe(true);
+      expect(test.requests).toHaveLength(2);
+
+      await test.client.join({ microphone: false, camera: false });
+      await vi.advanceTimersByTimeAsync(SEAT_REJOIN_SPACING_MS);
+      test.inactive();
+      await vi.waitFor(() => expect(test.requests).toHaveLength(4));
+      await vi.waitFor(() => expect(test.status()).toBe("live"));
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  // The other way back: the scheduled refresh reaches the integrator first, and it admits a new seat for the person.
+  it("rejoins when an access refresh answers with a new seat, instead of failing", async () => {
+    let seat = "participant-1";
+    const test = call(() => grantFor(seat, seat));
+    const start = test.platform.sync.start;
+    test.platform.sync.start = async () => {
+      await start();
+      test.platform.emitSync({ ...test.platform.sync.getSnapshot(), participantId: seat });
+    };
+    try {
+      await test.client.join({ microphone: false, camera: false });
+      seat = "participant-2";
+      await vi.advanceTimersByTimeAsync(250_000);
+      await vi.waitFor(() => expect(test.requests.map((request) => request.reason)).toEqual(["join", "refresh", "join"]));
+      await vi.waitFor(() => expect(test.status()).toBe("live"));
+      expect(test.client.getSnapshot().connection.lastError).toBeNull();
+    } finally {
+      test.client.dispose();
+    }
+  });
+
+  it("does not rejoin a seat the host removed", async () => {
+    const test = call(() => opaqueAccessGrant(1));
+    try {
+      await test.client.join({ microphone: false, camera: false });
+      test.platform.emitSync({ ...test.platform.sync.getSnapshot(), connection: { ...test.platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "participant_removed" } });
+      await vi.waitFor(() => expect(test.status()).toBe("left"));
+      expect(test.client.getSnapshot().connection.removedByHost).toBe(true);
+      expect(test.requests).toHaveLength(1);
+    } finally {
+      test.client.dispose();
+    }
+  });
+});
+
+describe("SeatRejoinBudget", () => {
+  it("allows one rejoin per spacing", () => {
+    const budget = new SeatRejoinBudget();
+    expect(budget.take(1_000)).toBe(true);
+    expect(budget.take(1_000 + SEAT_REJOIN_SPACING_MS - 1)).toBe(false);
+    expect(budget.take(1_000 + SEAT_REJOIN_SPACING_MS)).toBe(true);
+  });
+});

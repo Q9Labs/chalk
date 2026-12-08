@@ -7,6 +7,8 @@ export class ConnectionAccessFailure extends Data.TaggedError("ConnectionAccessF
   readonly code: "access.invalid" | "access.unavailable";
   readonly cause: unknown;
 }> {}
+/** A refresh answered with another Participant's access: the server let the old seat go, and the integrator admitted a new one. */
+export class AccessSubjectChanged extends TypeError {}
 class MediaReplacementPending extends Data.TaggedError("MediaReplacementPending")<{ readonly done: Deferred.Deferred<void, ConnectionAccessFailure> }> {}
 export type ConnectionAccessEffectProvider = (request: ConnectionAccessRequest) => Effect.Effect<ParsedAccessGrant, ConnectionAccessFailure>;
 export type AutomaticMediaReplacementListener = (access: ParsedAccessGrant) => void;
@@ -210,7 +212,7 @@ function validateExpiration(access: ParsedAccessGrant, now: number): void {
   if (expiresAt(access.sync.expiresAt) <= now || expiresAt(access.media.expiresAt) <= now) throw new TypeError("Access grant is expired");
 }
 function validateRefresh(previous: ParsedAccessGrant, next: ParsedAccessGrant, replaceMediaConnection: boolean): void {
-  if (!hasSameSubject(previous, next)) throw new TypeError("Access grant refresh changed its subject");
+  if (!hasSameSubject(previous, next)) throw new AccessSubjectChanged("Access grant refresh changed its subject");
   if (replaceMediaConnection && hasSameMediaConnection(previous, next)) throw new TypeError("Access grant replacement did not change its media binding");
 }
 function hasSameMediaConnection(previous: ParsedAccessGrant, next: ParsedAccessGrant): boolean {
