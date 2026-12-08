@@ -88,6 +88,23 @@ it("joins fresh when window.open inherits a copy of the reload marker", async ()
   expect(requests).toEqual(["fresh"]);
 });
 
+it("waits for Join after the reload that followed leaving a call, even with a saved name and devices", async () => {
+  localStorage.setItem("chalk.display-name", "Ada");
+  localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: false, camera: false }));
+  window.history.replaceState({}, "", "/space/design-lab?__reload=1&__after_call=1#spaceInviteToken=cspi1.fixture"); // gitleaks:allow - inert invite fixture, not a credential
+  await entry("access.media_proof_rejected");
+  const button = (label: string) => [...document.querySelectorAll("button")].find((candidate) => candidate.textContent === label);
+  await vi.waitFor(async () => {
+    await act(async () => undefined);
+    expect(button("Join call")).toBeDefined();
+  });
+  expect(requests).toEqual([]);
+  expect(window.location.search).not.toContain("__after_call");
+  await act(async () => button("Join call")?.click());
+  await expectMessage("Asking to join Design Lab");
+  expect(requests).toEqual(["fresh"]);
+});
+
 async function expectMessage(message: string) {
   await vi.waitFor(async () => {
     await act(async () => undefined);

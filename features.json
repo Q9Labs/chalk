@@ -911,6 +911,7 @@
         "apps/web/src/docs",
         "apps/web/src/lib/chalk-mark.ts",
         "apps/web/src/lib/chunkReload.ts",
+        "apps/web/src/lib/chunkReload.test.ts",
         "apps/web/src/lib/dialog-focus.ts",
         "apps/web/src/lib/privacy-policy.ts",
         "apps/web/src/lib/signed-in-hint.ts",
