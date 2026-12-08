@@ -59,11 +59,14 @@ export async function main(argv, env = process.env) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
+  // exitCode, not exit(): exit() drops whatever stdout has not flushed yet, which cuts the report short behind a pipe (op run is one).
   main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
+    (code) => {
+      process.exitCode = code;
+    },
     (error) => {
       console.error(error.message);
-      process.exit(1);
+      process.exitCode = 1;
     },
   );
 }

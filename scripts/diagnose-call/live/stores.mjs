@@ -97,12 +97,7 @@ export function realStores(env, fetchImpl = fetch) {
     });
   return {
     async declaration({ tenant, episode }) {
-      const url = databaseUrl();
-      // libpq has no default roots to verify a server against; use the system's unless the URL or the caller names a file.
-      const params = new URL(url).searchParams;
-      const roots = String(params.get("sslmode")).startsWith("verify-") && !params.has("sslrootcert") && !env.PGSSLROOTCERT ? { PGSSLROOTCERT: "system" } : {};
-      const pg = { ...connectionEnv(url, env), ...roots };
-      const { stdout } = await run("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", declarationSql(tenant, episode)], { env: pg, maxBuffer: 16 << 20 }).catch((error) => {
+      const { stdout } = await run("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", declarationSql(tenant, episode)], { env: connectionEnv(databaseUrl(), env), maxBuffer: 16 << 20 }).catch((error) => {
         throw new StoreError(`Postgres refused the declaration read: ${psqlFailure(error)}`);
       });
       const parsed = JSON.parse(stdout.trim());

@@ -110,6 +110,21 @@ test("a live read without --store prints a fresh read, never a retained history"
   assert.match(result.err, /fresh read/u);
 });
 
+test("--live --episode with no command opens that Episode, the same view as naming it", async () => {
+  const bare = await run(["--live", "--tenant", TENANT, "--episode", EPISODE], { stores: stores(), now: NOW });
+  const named = await run(["--live", "--tenant", TENANT, "--episode", EPISODE, "episode", EPISODE], { stores: stores(), now: NOW });
+  assert.equal(bare.code, 0, bare.err);
+  assert.equal(bare.out, named.out);
+});
+
+test("a query that names nothing to diagnose exits 64 before any store is read", async () => {
+  const untouchable = /** @type {Stores} */ (new Proxy({}, { get: () => assert.fail("a usage mistake read a store") }));
+  for (const argv of [["--json"], ["--live", "--tenant", TENANT], ["--live", "--tenant", TENANT, "--json"]]) {
+    const result = await run(argv, { stores: untouchable, now: NOW });
+    assert.equal(result.code, 64, `${argv.join(" ")}: ${result.err}`);
+  }
+});
+
 test("every printed next: command carries the live world it came from, and runs as printed", async () => {
   const selector = `--live --tenant ${TENANT} --episode ${EPISODE}`;
   const lost = stores([clientRow(0, START + 1_000), clientRow(1, START + 60_000), ended(2, "connection_lost"), SYNC_END]);

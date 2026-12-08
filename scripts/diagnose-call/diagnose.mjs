@@ -69,7 +69,7 @@ export async function run(argv, { cwd = process.cwd(), stores, now, checks = { c
  */
 async function answer(argv, { cwd, stores, now, checks }) {
   const { live, rest } = liveTarget(argv);
-  const query = parseQuery(rest);
+  const query = parseQuery(rest, live === null ? [] : "recording" in live ? ["check"] : ["episode", live.episode]);
   if (live !== null) validateLiveQuery(query, live);
   if (live === null && query.options.fixture === null) {
     return { code: 69, out: "", err: "diagnose: the verdict commands need a world; pass --fixture nov18, --live --tenant <uuid> --episode <uuid> (or --recording <uuid>), or run `diagnose call <episode uuid>` for the single-call report\n" };

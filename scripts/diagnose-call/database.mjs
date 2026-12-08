@@ -7,18 +7,30 @@ const run = promisify(execFile);
 /**
  * psql reads the connection from PG* variables, so the URL, which holds the password, is never an argument that
  * `ps` shows. Only the settings the URL names are passed on, and the transaction is read-only.
+ *
+ * libpq has no default roots to verify a server against: `sslmode=verify-full` with no `sslrootcert` looks for
+ * ~/.postgresql/root.crt and fails without it. So verify-full uses the system's roots unless the URL or the caller names a
+ * file. libpq refuses `sslrootcert=system` with any weaker mode (verify-ca and require included), so those are left alone.
  */
 export function connectionEnv(url, base = process.env) {
   const parsed = new URL(url);
-  const inherited = Object.fromEntries(Object.entries(base).filter(([name]) => name === "PATH" || name === "HOME" || name === "LANG" || name.startsWith("PG")));
+  const inherited = Object.fromEntries(Object.entries(base).filter(([name]) => INHERITED.has(name) || name.startsWith("PG")));
   const settings = { sslmode: "PGSSLMODE", sslrootcert: "PGSSLROOTCERT", connect_timeout: "PGCONNECT_TIMEOUT" };
-  const env = { ...inherited, PGHOST: parsed.hostname, PGPORT: parsed.port || "5432", PGUSER: decodeURIComponent(parsed.username), PGPASSWORD: decodeURIComponent(parsed.password), PGDATABASE: parsed.pathname.slice(1), PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=20000" };
-  for (const [name, variable] of Object.entries(settings)) {
-    const value = parsed.searchParams.get(name);
-    if (value) env[variable] = value;
-  }
-  return env;
+  const named = Object.entries(settings).flatMap(([name, variable]) => (parsed.searchParams.get(name) ? [[variable, parsed.searchParams.get(name)]] : []));
+  const env = {
+    ...inherited,
+    PGHOST: parsed.hostname,
+    PGPORT: parsed.port || "5432",
+    PGUSER: decodeURIComponent(parsed.username),
+    PGPASSWORD: decodeURIComponent(parsed.password),
+    PGDATABASE: parsed.pathname.slice(1),
+    PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=20000",
+    ...Object.fromEntries(named),
+  };
+  return env.PGSSLMODE === "verify-full" && !env.PGSSLROOTCERT ? { ...env, PGSSLROOTCERT: "system" } : env;
 }
+
+const INHERITED = new Set(["PATH", "HOME", "LANG"]);
 
 /** The Episode the queries read, and the helper that writes one durable row as the JSON object the other sources use. */
 function scoped(episodeId, since) {
@@ -32,7 +44,7 @@ function scoped(episodeId, since) {
  * `last_left_reason`), presence leases, the participant lifecycle ledger (`participant.connection_expired`), SFU retirement
  * debts, Sync media pauses and stops, media refreshes and recordings. `since` is the read window: an Episode older than it is not read.
  */
-export function episodeSql(episodeId, since) {
+function episodeSql(episodeId, since) {
   const { row, join } = scoped(episodeId, since);
   return join([
     row(
