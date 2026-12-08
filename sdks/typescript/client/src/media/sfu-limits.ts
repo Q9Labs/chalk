@@ -46,6 +46,11 @@ export const DEAD_SESSION_STATUSES: ReadonlySet<number | undefined> = new Set([4
 export const ICE_RESTART_BUDGET_MS = 8000;
 // A path that stays disconnected this long restarts ICE before the browser declares it failed.
 export const ICE_DISCONNECTED_RESTART_MS = 2000;
+// The SFU closes a session 5 s + 15 s after ICE consent stops (peerfactory.go). A page hidden at least this long is
+// presumed to have lost its session; the margin covers a page that stopped sending a little before it hid.
+export const HIDDEN_PAGE_SESSION_EXPIRY_MS = 15_000;
+// After such a page returns, a connection that drops within this window is the expired session, not a new fault.
+export const HIDDEN_PAGE_RESUME_WINDOW_MS = 5000;
 export const ICE_RESTART_FAILURE = Object.freeze({ code: "ice_connection_failed", recoverable: true } as const);
 export const VIEWER_LAYER_BATCH_SIZE = 16;
 // Adaptation uses at most 12 of the participant's 60 call-control writes/minute.

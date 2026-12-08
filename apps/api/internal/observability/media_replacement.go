@@ -12,6 +12,7 @@ func MediaReplacementCauses() []string {
 		"user_pause", "moderation_pause", "sync_recovery_loss", "discovery_absent",
 		"capture_cleanup", "consent_revoked", "publish_failure", "enable_failure", "projection_mismatch",
 		"forced_pause", "local_signaling_failure", "remote_signaling_failure", "dormant_connection", "access_refresh", "receive_stalled", "section_budget",
+		"hidden_page_resume",
 	}
 }
 

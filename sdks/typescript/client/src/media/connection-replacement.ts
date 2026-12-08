@@ -96,14 +96,14 @@ export class MediaConnectionReplacer {
   // instead of waiting for the browser to give up on the path and for the ICE restart on the dead session to fail.
   // An SDP operation in flight talks to the same dropped session and replaces the connection itself when it fails, and a read
   // that finds the session still gone repeats within seconds. Replacing under it would clear the state that operation reads.
-  replaceGone(): void {
+  replaceGone(cause: MediaConnectionReplacementCause = "remote_signaling_failure"): void {
     if (this.#ops.sdpPending() > 0) return;
     const generation = this.#ops.generation();
     const connection = this.#ops.connection();
     void this.#ops
       .serializeSDP(async () => {
         if (generation !== this.#ops.generation() || this.#ops.stopped() || connection !== this.#ops.connection() || this.attemptedGeneration === generation) return false;
-        await this.replace(generation, "remote_signaling_failure");
+        await this.replace(generation, cause);
         return true;
       })
       .then((replaced) => (replaced ? this.#ops.republish(generation) : undefined))

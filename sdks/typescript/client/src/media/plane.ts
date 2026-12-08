@@ -1,7 +1,7 @@
 import type { components } from "../generated/openapi-types";
 
 export type MediaConnectionReplacementCause = NonNullable<components["schemas"]["ChalkSFUSignalRequest"]["replacement_cause"]>;
-export type LocalPublicationRetirementCause = Exclude<MediaConnectionReplacementCause, "local_signaling_failure" | "remote_signaling_failure" | "dormant_connection" | "access_refresh" | "receive_stalled" | "section_budget">;
+export type LocalPublicationRetirementCause = Exclude<MediaConnectionReplacementCause, "local_signaling_failure" | "remote_signaling_failure" | "dormant_connection" | "access_refresh" | "receive_stalled" | "section_budget" | "hidden_page_resume">;
 
 export type ScreenShareSurface = "monitor" | "window" | "browser";
 export type ScreenShareOptions = {

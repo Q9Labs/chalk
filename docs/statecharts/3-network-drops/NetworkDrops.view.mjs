@@ -10,7 +10,7 @@ export const state = (v) => {
     case "live":
       return `In the call${mute(v)}`;
     case "reconnecting":
-      return `Reconnecting${mute(v)}`;
+      return v.session === "gone" ? `Reconnecting, media session closed${mute(v)}` : `Reconnecting${mute(v)}`;
     case "frozen":
       return v.seat === "held" ? "Device asleep, seat still held" : "Device asleep, seat given up";
     case "lost":
@@ -43,6 +43,8 @@ const labels = {
   ConnectionReturns: "the connection comes back",
   PageFreezes: "the device goes to sleep",
   SeatExpires: "2 minutes pass and the server gives up your seat",
+  SessionCloses: "20 seconds pass and the SFU closes the media session",
+  FreshSession: "a fresh media session opens on your seat",
   PageWakes: "the device wakes up",
   PressLeave: "you press Leave",
   PressMicOff: "you turn your microphone off",
