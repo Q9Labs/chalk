@@ -230,7 +230,7 @@ jobs:
           HOST_IP: ${{ steps.host.outputs.ip }}
         run: |
           web=()
-          if [ "$PROOF" = web-call ]; then web=(--web-root "$GITHUB_WORKSPACE/apps/web/dist/client" --document-renderer); fi
+          if [ "$PROOF" = web-call ]; then web=(--web-root "$GITHUB_WORKSPACE/apps/web/dist/client"); fi
           if [ "$PROOF" = latency ]; then
             web=(--announce-ip "$HOST_IP" --sfu-ssh "root@$HOST_IP" --sfu-ssh-key "$RUNNER_TEMP/host-key")
           fi

@@ -3,15 +3,15 @@
 # host network of the runner, with every key, certificate and token generated here and thrown away with the machine.
 #
 #   boot --api-image <ref> --sync-image <ref> --sfu-image <ref> --migration-target <version> [--dir <state dir>] [--announce-ip <ip>]
-#        [--web-root <built web app>] [--web-https] [--document-renderer] [--sfu-ssh <user@host> --sfu-ssh-key <file>]
+#        [--web-root <built web app>] [--web-https] [--sfu-ssh <user@host> --sfu-ssh-key <file>]
 #
 # With --sfu-ssh the Chalk SFU runs on that host instead (--announce-ip is its public address): boot copies the image and the SFU's
 # identity there over SSH, starts it, and the API reaches it over mutual TLS. The latency run measures on such a host.
 #
 # It writes <dir>/proof.env (the CHALK_PROOF_* values a proof run reads) and prints how long each phase took. The images
 # come from the caller: Nightly passes the digests that the release build just published. `down` removes the containers.
-# With --web-https, use <dir>/web-ca.crt to trust the local web server. With --document-renderer the document renderer is built from
-# this checkout and renders presented PDFs (not Office files), so a browser proof sees and draws on a Document's pages.
+# With --web-https, use <dir>/web-ca.crt to trust the local web server. With --web-root the document renderer is also built from this
+# checkout and renders presented PDFs (not Office files), so a browser proof sees and draws on a Document's pages.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,9 +39,8 @@ while [ "$#" -gt 0 ]; do
     --migration-target) migration_target=$2 ;;
     --dir) dir=$2 ;;
     --announce-ip) announce_ip=$2 ;;
-    --web-root) web_root=$2 ;;
+    --web-root) web_root=$2; document_renderer=true ;;
     --web-https) web_https=true; shift; continue ;;
-    --document-renderer) document_renderer=true; shift; continue ;;
     --sfu-ssh) sfu_ssh=$2 ;;
     --sfu-ssh-key) sfu_ssh_key=$2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;

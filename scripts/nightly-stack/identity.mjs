@@ -113,7 +113,7 @@ env("api.env", {
   CHALK_SFU_CLIENT_CERT_FILE: "/run/chalk/provider-bridge/server.crt",
   CHALK_SFU_CLIENT_KEY_FILE: "/run/chalk/provider-bridge/server.key",
   // The API turns Presenting off when its config is incomplete while Sync still offers it, so the stack sets it whole. The
-  // renderer runs only when boot gets --document-renderer (the browser proof); without it a Document stays "Preparing your file".
+  // renderer runs only when boot gets --web-root (the browser proof); without it a Document stays "Preparing your file".
   CHALK_PRESENTING_ENABLED: "true",
   CHALK_PRESENTING_CAPABILITY_SECRET: randomBytes(48).toString("base64"),
   CHALK_PRESENTING_RENDERER_ENDPOINT: "http://127.0.0.1:8093/invoke",
