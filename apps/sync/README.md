@@ -34,6 +34,8 @@ Admission verifies API-issued Ed25519 credentials locally. Sync does not call ba
 
 Trace context may travel inside client frames, with the session identifier in baggage, because that is how one user's evidence joins the server journey. Never put trace or session context onto server frames where it would become ambient cross-user correlation.
 
+Every live socket, whether it came through the Tunnel or the direct proxy, holds a slot under one node-wide ceiling (`CHALK_SYNC_MAX_NODE_SOCKETS`, default in `ChalkSync.Transport.NodeSockets`). A full node refuses new upgrades with 503 `server_full` and `retry-after`, so clients back off instead of pushing the BEAM past the container's memory limit and dropping every class on the node. The direct proxy's per-IP and per-Tenant bounds sit inside that ceiling.
+
 ## Operational judgment
 
 Prefer small, explicit transactions over clever cross-process locking. Use database rows for work ownership and make every lane's claim bounded and skippable by other workers.

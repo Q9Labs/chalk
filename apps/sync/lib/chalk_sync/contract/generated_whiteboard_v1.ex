@@ -87,7 +87,7 @@ defmodule ChalkSync.Contract.GeneratedWhiteboardV1 do
       "multipartUpdateMaxBytes" => 16_777_216,
       "multipartUpdateTimeoutMs" => 10_000,
       "sceneElementMaxItems" => 10_000,
-      "sceneJsonMaxBytes" => 67_108_864,
+      "sceneJsonMaxBytes" => 8_388_608,
       "sceneObjectMaxBytes" => 268_435_456,
       "drawAccessMaxGrants" => 1024
     },
@@ -342,7 +342,7 @@ defmodule ChalkSync.Contract.GeneratedWhiteboardV1 do
     "multipartUpdateMaxBytes" => 16_777_216,
     "multipartUpdateTimeoutMs" => 10_000,
     "sceneElementMaxItems" => 10_000,
-    "sceneJsonMaxBytes" => 67_108_864,
+    "sceneJsonMaxBytes" => 8_388_608,
     "sceneObjectMaxBytes" => 268_435_456,
     "drawAccessMaxGrants" => 1024
   }

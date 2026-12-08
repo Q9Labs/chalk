@@ -12,7 +12,7 @@ defmodule ChalkSync.Transport.SocketV1 do
   alias ChalkSync.ScreenAnnotation.Presence, as: AnnotationPresence
   alias ChalkSync.Stateholder
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
-  alias ChalkSync.Transport.DirectLimits
+  alias ChalkSync.Transport.NodeSockets
   alias ChalkSync.Transport.Socket.Acknowledgements
   alias ChalkSync.Transport.Socket.Agents
   alias ChalkSync.Transport.Socket.Annotation
@@ -38,10 +38,8 @@ defmodule ChalkSync.Transport.SocketV1 do
     opts = Map.new(opts)
     direct = Map.get(opts, :direct)
 
-    # The router checked the IP before the upgrade; this reserves the slot and closes on a lost race.
-    with %{ip: ip} <- direct, {:error, _denial} <- DirectLimits.register(ip) do
-      send(self(), :direct_denied)
-    end
+    # The router checked these bounds before the upgrade; a socket that lost a race closes.
+    with {:error, reason} <- NodeSockets.reserve(direct), do: send(self(), {:refused, reason})
 
     {:ok, State.awaiting_hello(opts, direct)}
   end
@@ -63,8 +61,8 @@ defmodule ChalkSync.Transport.SocketV1 do
 
   def handle_info(:hello_timeout, state), do: {:ok, state}
 
-  def handle_info(:direct_denied, state),
-    do: Lifecycle.stop(state, 1013, "try again later", :direct_limit)
+  def handle_info({:refused, reason}, state),
+    do: Lifecycle.stop(state, 1013, "try again later", reason)
 
   def handle_info(:entry_timeout, %{phase: :live, entry_timer: timer, identity: identity} = state)
       when not is_nil(timer) do

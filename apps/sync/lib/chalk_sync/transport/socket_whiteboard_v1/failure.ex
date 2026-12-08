@@ -16,7 +16,9 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Failure do
 
     code = normalize_error(reason)
 
-    state = Lifecycle.observe_operation(state, operation, Atom.to_string(code))
+    # The trace keeps a full board apart from a malformed payload; the peer sees only the code.
+    outcome = if reason == :scene_full, do: "scene_full", else: Atom.to_string(code)
+    state = Lifecycle.observe_operation(state, operation, outcome)
 
     {:push,
      {:text,
@@ -46,12 +48,21 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Failure do
     :rate_limited
   end
 
+  # Every client already treats invalid_payload as final, so a full board needs no new code.
+  defp normalize_error(:scene_full) do
+    :invalid_payload
+  end
+
   defp normalize_error(_code) do
     :unavailable
   end
 
   defp error_message(:draw_policy_limit, _code) do
     "This Episode has reached its limit of drawing policy changes"
+  end
+
+  defp error_message(:scene_full, _code) do
+    "This whiteboard is full; clear it to keep drawing"
   end
 
   defp error_message(_reason, code) do

@@ -29,6 +29,11 @@ THRESHOLDS = {
     # A sustained refusal means live calls cannot leave a lost node. Callers retry, so sustained
     # means refusals in three distinct minutes of the last five.
     "RECOVERY_REFUSED_MINUTES_IN_5M": "3",
+    # Sync runs under a 2 GiB container limit (chalk-sync.container.in) and BEAM memory is only part
+    # of what the container uses, so warn when it stays above 75% for three of four minute samples and
+    # page at once at 85%, before the kernel kills Sync and every class on it reconnects together.
+    "SYNC_MEMORY_WARN_BYTES": "1610612736",
+    "SYNC_MEMORY_CRITICAL_BYTES": "1825361101",
 }
 
 
@@ -65,6 +70,7 @@ RULE_BRANCHES = (
     ("sfu-node-too-old.apl", ()),
     ("deadline-scheduler.apl", ()),
     ("fleet-controller.apl", ()),
+    ("sync-memory.apl", ()),
 )
 
 # What a monitor is compared on by --check.

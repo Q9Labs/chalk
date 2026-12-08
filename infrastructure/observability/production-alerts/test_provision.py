@@ -1,9 +1,12 @@
 from contextlib import redirect_stdout
 import io
+import json
+import os
 import re
 import unittest
 from pathlib import Path
 from unittest.mock import call, patch
+from urllib.request import Request, urlopen
 
 import provision
 
@@ -50,6 +53,82 @@ class NodeTooOldRule(unittest.TestCase):
     def test_the_alert_names_no_node_or_address(self):
         message = self.query[self.query.index("alert_message"):]
         self.assertNotIn("['attributes.node']", message)
+
+
+class SyncMemoryRule(unittest.TestCase):
+    query = Path(provision.__file__).with_name("sync-memory.apl").read_text()
+    root = Path(__file__).parents[3]
+
+    def test_the_rule_is_part_of_the_first_monitor(self):
+        monitor = provision.monitor_definitions({"LOG_DATASET": "logs", "TRACE_DATASET": "traces"})[0]["aplQuery"]
+        self.assertIn("sync-memory", monitor)
+        self.assertIn("['traces']", monitor)
+
+    def test_it_reads_the_span_and_field_sync_emits(self):
+        observability = (self.root / "apps/sync/lib/chalk_sync/observability.ex").read_text()
+        self.assertIn('"sync.runtime.health"', observability)
+        self.assertIn("memory_total_bytes: measurements.memory_total_bytes", observability)
+        self.assertIn("name == 'sync.runtime.health'", self.query)
+        self.assertIn("['attributes.custom']['memory_total_bytes']", self.query)
+
+    def test_both_thresholds_sit_below_the_container_limit(self):
+        container = (self.root / "infrastructure/managed-episode/quadlet/chalk-sync.container.in").read_text()
+        limit = int(re.search(r"--memory=(\d+)g", container).group(1)) << 30
+        warn = int(provision.THRESHOLDS["SYNC_MEMORY_WARN_BYTES"])
+        critical = int(provision.THRESHOLDS["SYNC_MEMORY_CRITICAL_BYTES"])
+        self.assertEqual(warn, limit * 3 // 4)
+        self.assertLess(warn, critical)
+        self.assertLess(critical, limit * 9 // 10)
+
+    def test_the_alert_names_no_node(self):
+        message = self.query[self.query.index("alert_message"):]
+        self.assertNotIn("instance", message)
+
+
+@unittest.skipUnless(os.environ.get("AXIOM_TOKEN"), "needs an Axiom query token to evaluate APL")
+class SyncMemoryFixtures(unittest.TestCase):
+    """Runs the real rule in Axiom over fixture spans that stand in for the trace dataset."""
+
+    GiB = 1 << 30
+
+    def evaluate(self, samples):
+        rows = ", ".join(f"{age},'{instance}',{int(memory)}.0" for age, instance, memory in samples)
+        fixture = (
+            f"(datatable(age_s:int, instance_id:string, memory:real)[{rows}]"
+            " | extend _time=now() - age_s * 1s, ['service.name']='chalk-sync', name='sync.runtime.health',"
+            " ['attributes.custom']=bag_pack('memory_total_bytes', memory), ['service.instance.id']=instance_id)"
+        )
+        query = Path(provision.__file__).with_name("sync-memory.apl").read_text().replace("['${TRACE_DATASET}']", fixture)
+        for key, value in provision.THRESHOLDS.items():
+            query = query.replace("${" + key + "}", value)
+        request = Request(
+            "https://api.axiom.co/v1/datasets/_apl?format=tabular",
+            data=json.dumps({"apl": query, "startTime": "now-1h", "endTime": "now"}).encode(),
+            method="POST",
+            headers={"Authorization": "Bearer " + os.environ["AXIOM_TOKEN"], "Content-Type": "application/json"},
+        )
+        with urlopen(request, timeout=60) as response:
+            table = json.load(response)["tables"][0]
+        names = [field["name"] for field in table["fields"]]
+        rows = [dict(zip(names, values)) for values in zip(*table["columns"])]
+        return [(row["alert_message"].split("\n")[3], row["value"]) for row in rows]
+
+    def minutes(self, *memory):
+        return [(20 + 60 * index, "node", value * self.GiB) for index, value in enumerate(memory)]
+
+    def test_stays_quiet_below_the_warning(self):
+        self.assertEqual(self.evaluate(self.minutes(1.45, 1.45, 1.45, 1.45)), [])
+
+    def test_warns_when_memory_stays_high_for_three_minutes(self):
+        self.assertEqual(self.evaluate(self.minutes(1.6, 1.6, 1.6, 1.4)), [("Sync memory is high", 1)])
+
+    def test_a_short_spike_or_a_recovery_does_not_warn(self):
+        self.assertEqual(self.evaluate(self.minutes(1.6, 1.4, 1.4)), [])
+        self.assertEqual(self.evaluate(self.minutes(1.4, 1.6, 1.6, 1.6)), [])
+
+    def test_pages_at_once_near_the_limit_but_not_on_a_stale_sample(self):
+        self.assertEqual(self.evaluate(self.minutes(1.75)), [("Sync is about to run out of memory", 1)])
+        self.assertEqual(self.evaluate([(120, "node", 1.75 * self.GiB)]), [])
 
 
 def live(monitors, notifier_ids):

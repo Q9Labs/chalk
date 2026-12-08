@@ -133,10 +133,24 @@ function validateWhiteboardContract(contract) {
     throw new Error("Invalid whiteboard contract: merge, clear, and receipt persistence semantics are required");
   }
   validateFileTransport(contract.fileTransport);
+  validateSceneFitsSnapshot(contract.limits);
 
   const frameEntries = Object.values(contract.frames ?? {});
   if (frameEntries.length !== 21 || frameEntries.some((entry) => typeof entry !== "object" || entry === null)) {
     throw new Error("Invalid whiteboard contract: all strict frame definitions are required");
+  }
+}
+
+// A scene at its limits must still fit one snapshot, or no one could load the board. Sync fills pages in
+// order and closes one at snapshotPageMaxItems elements or when the next element would not fit, so a page
+// closed by bytes holds at least its usable bytes minus the largest element. The page envelope and an
+// element's fields besides its payload each stay within the 1 KiB Sync reserves for the envelope.
+function validateSceneFitsSnapshot(limits) {
+  const reserve = 1024;
+  const fullPage = limits.snapshotPageEncodedBytes - reserve - (limits.elementPayloadEncodedBytes + reserve);
+  const pages = Math.floor(limits.sceneJsonMaxBytes / fullPage) + Math.floor(limits.sceneElementMaxItems / limits.snapshotPageMaxItems) + 1;
+  if (pages > limits.snapshotMaxPages) {
+    throw new Error(`Invalid whiteboard contract: a full scene can need ${pages} snapshot pages, more than snapshotMaxPages`);
   }
 }
 

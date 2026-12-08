@@ -4,6 +4,7 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1 do
   alias ChalkSync.Auth.TokenVerifier
   alias ChalkSync.Observability
   alias ChalkSync.Stateholder.Identity
+  alias ChalkSync.Transport.NodeSockets
   alias ChalkSync.Transport.SocketContext
   alias ChalkSync.Transport.SocketWhiteboardV1.Access
   alias ChalkSync.Transport.SocketWhiteboardV1.Delivery
@@ -32,6 +33,8 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1 do
   @impl true
   def init(options) do
     timer = Process.send_after(self(), :hello_timeout, @hello_timeout_ms)
+    # The router checked the node's room before the upgrade; a socket that lost a race closes.
+    with {:error, reason} <- NodeSockets.reserve(nil), do: send(self(), {:refused, reason})
 
     connection_attributes =
       options |> Map.new() |> Map.get(:connection_attributes, %{close_code: nil})
@@ -135,6 +138,10 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1 do
   defp handle_message(:whiteboard_authority_tick, state) do
     Process.send_after(self(), :whiteboard_authority_tick, Reads.poll_ms())
     {:ok, state}
+  end
+
+  defp handle_message({:refused, reason}, state) do
+    Lifecycle.stop(state, 1013, "try again later", reason)
   end
 
   defp handle_message(:hello_timeout, %{phase: :awaiting_hello} = state) do

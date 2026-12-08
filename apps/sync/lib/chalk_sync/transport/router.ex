@@ -8,6 +8,7 @@ defmodule ChalkSync.Transport.Router do
   alias ChalkSync.Operations.Metrics
   alias ChalkSync.Operations.Readiness
   alias ChalkSync.Transport.DirectLimits
+  alias ChalkSync.Transport.NodeSockets
   alias ChalkSync.Transport.SocketContext
 
   # Longer than the 80 to 100 second heartbeat tolerance, so the idle timer never races a throttled
@@ -38,31 +39,25 @@ defmodule ChalkSync.Transport.Router do
   end
 
   get("/v1/sync") do
-    if Operations.accepting_connections?() do
-      case WebSockAdapter.UpgradeValidation.validate_upgrade(conn) do
-        :ok -> upgrade_sync(conn)
-        {:error, _reason} -> send_upgrade_error(conn)
-      end
-    else
-      refuse_upgrade(conn, 503, "server_draining")
+    cond do
+      refused = refuse_socket(conn) -> refused
+      WebSockAdapter.UpgradeValidation.validate_upgrade(conn) != :ok -> send_upgrade_error(conn)
+      true -> upgrade_sync(conn)
     end
   end
 
   get("/v1/screen-annotation/helper") do
     cond do
-      not Operations.accepting_connections?() ->
-        refuse_upgrade(conn, 503, "server_draining")
-
-      WebSockAdapter.UpgradeValidation.validate_upgrade(conn) != :ok ->
-        send_upgrade_error(conn)
-
-      true ->
-        upgrade_annotation_helper(conn)
+      refused = refuse_socket(conn) -> refused
+      WebSockAdapter.UpgradeValidation.validate_upgrade(conn) != :ok -> send_upgrade_error(conn)
+      true -> upgrade_annotation_helper(conn)
     end
   end
 
   get("/v1/whiteboard") do
-    if Operations.accepting_connections?() do
+    if refused = refuse_socket(conn) do
+      refused
+    else
       observability = ChalkSync.Observability.context(conn.req_headers)
 
       conn
@@ -75,13 +70,26 @@ defmodule ChalkSync.Transport.Router do
         timeout: @idle_timeout_ms
       )
       |> halt()
-    else
-      refuse_upgrade(conn, 503, "server_draining")
     end
   end
 
   match(_) do
     not_found(conn)
+  end
+
+  # A draining or full node refuses a new socket before the upgrade, and the client backs off and
+  # retries.
+  defp refuse_socket(conn) do
+    cond do
+      not Operations.accepting_connections?() ->
+        refuse_upgrade(conn, 503, "server_draining")
+
+      NodeSockets.admit() != :ok ->
+        conn |> put_resp_header("retry-after", "10") |> refuse_upgrade(503, "server_full")
+
+      true ->
+        nil
+    end
   end
 
   defp not_found(conn) do

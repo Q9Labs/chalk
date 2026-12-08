@@ -6,6 +6,7 @@ defmodule ChalkSync.Transport.SocketAnnotationHelper do
   alias ChalkSync.ProtocolV1
   alias ChalkSync.ScreenAnnotation.{Attachment, Availability, Presence, Repository}
   alias ChalkSync.Transport.DirectLimits
+  alias ChalkSync.Transport.NodeSockets
   alias ChalkSync.Transport.Socket.Annotation
 
   @attach_timeout_ms 5_000
@@ -16,7 +17,7 @@ defmodule ChalkSync.Transport.SocketAnnotationHelper do
     state = %{phase: :awaiting_attachment, observability: observability}
 
     if Availability.enabled?() do
-      case DirectLimits.register(ip) do
+      case NodeSockets.reserve(%{ip: ip}) do
         :ok -> challenge(state)
         {:error, _denial} -> stop(state)
       end
