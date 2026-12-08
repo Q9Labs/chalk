@@ -13,24 +13,32 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
-stack=/tmp/chalk-bad-network-stack
+# The stack state lives in this user's home, not a shared /tmp, because the script sources its proof.env as code.
+stack="$HOME/.cache/chalk-bad-network-stack"
 # The SFU announces the machine's primary address, as a production node announces its public one: the shaped namespace reaches it
 # over either uplink. It must be the first interface's address: the SFU's ICE-TCP answers only on the address it gathered first.
 host_ip=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 test -n "$host_ip" || { echo "bad-network-host: no primary IPv4 address" >&2; exit 1; }
 
+# The checkout's own packages and browser are installed every call: a reused stack says nothing about this worktree.
+pnpm install --frozen-lockfile --filter @q9labsai/chalk-client... > /dev/null
+pnpm --filter @q9labsai/chalk-client exec playwright install --with-deps chromium > /dev/null
+
 # The stack is reused only while its address and the sources of its images are unchanged; the SDK is bundled from source every run.
 stamp="$host_ip $(find apps/api apps/sync features/media/sfu infrastructure/managed-episode infrastructure/sfu -type f -not -path '*/node_modules/*' -not -path '*/_build/*' -not -path '*/deps/*' -print0 | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-12)"
 if [ "$(cat "$stack/stamp" 2> /dev/null)" != "$stamp" ] || ! curl -fsS -o /dev/null http://127.0.0.1:8080/readyz; then
   start=$(date +%s)
+  # Each build's PID is kept and waited on, so a failed build stops the script before an older image of the same tag boots.
+  builds=()
   docker build -q -f infrastructure/sfu/Dockerfile -t stack-sfu features/media/sfu > /dev/null &
+  builds+=($!)
   docker build -q --build-context api_source=apps/api --build-context protocol_source=features/media/sfu/protocol \
     -f infrastructure/managed-episode/images/api.Dockerfile -t stack-api infrastructure/managed-episode > /dev/null &
+  builds+=($!)
   docker build -q --build-context sync_source=apps/sync -f infrastructure/managed-episode/images/sync.Dockerfile \
     -t stack-sync infrastructure/managed-episode > /dev/null &
-  pnpm install --frozen-lockfile --filter @q9labsai/chalk-client... > /dev/null
-  pnpm --filter @q9labsai/chalk-client exec playwright install --with-deps chromium > /dev/null
-  for job in $(jobs -p); do wait "$job"; done
+  builds+=($!)
+  for build in "${builds[@]}"; do wait "$build"; done
   # A stack of other sources, or one that stopped answering, is replaced: boot expects an empty state directory.
   scripts/nightly-stack/boot down
   sudo rm -rf "$stack"
@@ -40,6 +48,7 @@ if [ "$(cat "$stack/stamp" 2> /dev/null)" != "$stamp" ] || ! curl -fsS -o /dev/n
   echo "bad-network-host: stack ready after $(($(date +%s) - start)) s"
 fi
 
+test -O "$stack/proof.env" || { echo "bad-network-host: $stack/proof.env is not this user's" >&2; exit 1; }
 set -a
 # shellcheck disable=SC1091
 . "$stack/proof.env"
@@ -49,6 +58,7 @@ status=0
 node scripts/prod-proof/bad-network.mjs --host-ip "$host_ip" "$@" || status=$?
 if [ -n "${CHALK_BAD_NETWORK_OUT:-}" ]; then
   mkdir -p "$CHALK_BAD_NETWORK_OUT"
-  find .private/prod-proof -name 'bad-network-*.json' -newer "$stack/proof.env" -exec cp {} "$CHALK_BAD_NETWORK_OUT/" \;
+  # Only this run's scorecards: the run directory is named for CHALK_PROOF_RUN_ID.
+  cp .private/prod-proof/"$CHALK_PROOF_RUN_ID"/bad-network-*.json "$CHALK_BAD_NETWORK_OUT/"
 fi
 exit "$status"

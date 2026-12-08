@@ -36,7 +36,8 @@ function link(during) {
 function spread(values) {
   const known = values.filter((value) => typeof value === "number").toSorted((left, right) => left - right);
   if (!known.length) return null;
-  const median = known[Math.floor((known.length - 1) / 2)];
+  const middle = Math.floor(known.length / 2);
+  const median = known.length % 2 ? known[middle] : (known[middle - 1] + known[middle]) / 2;
   return values.length === 1 ? median : { median, min: known[0], max: known.at(-1), n: known.length };
 }
 

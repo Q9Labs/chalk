@@ -77,6 +77,8 @@ test("the summary takes the median over repetitions, keeps the spread, and count
   assert.equal(summary["loss-10"].failed, 1);
   assert.deepEqual(summary["loss-10"].down_concealed_pct, { median: 10, min: 9, max: 11, n: 3 });
   assert.deepEqual(summary["loss-10"].link_down_loss_pct, { median: 10, min: 9, max: 11, n: 3 });
+  const even = summarize([{ scenario: "clean", runs: [run(2), run(8)] }]);
+  assert.equal(even.clean.down_concealed_pct.median, 5, "an even count averages the two middle readings");
 });
 
 test("every scenario is well formed, and an unknown name is refused", () => {

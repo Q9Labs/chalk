@@ -72,11 +72,12 @@ async function scenarioRun(run, origin, settings, name, seed) {
   const scenario = SCENARIOS[name];
   // This repetition's browsers and namespace go away with it, so the next one starts on a fresh network.
   const mark = run.resources.length;
-  const lab = await startNetlab(run, { hostIp: settings.hostIp, seed });
-  const space = await createSpace(run);
-  const { path, episode } = await startTrackedEpisode(run, space);
-  const ending = episodeEnd(run, `${path}/${episode.id}`);
+  let ending;
   try {
+    const lab = await startNetlab(run, { hostIp: settings.hostIp, seed });
+    const space = await createSpace(run);
+    const { path, episode } = await startTrackedEpisode(run, space);
+    ending = episodeEnd(run, `${path}/${episode.id}`);
     const guests = await launchGuests(run, space, episode, null, origin, true, 2, { deferJoin: true, encodings: "product", trace: true, pageProbe: installIceProbe, executablePaths: { 1: lab.launcher } });
     const { pages } = guests;
     for (const page of pages) {
@@ -124,7 +125,7 @@ async function scenarioRun(run, origin, settings, name, seed) {
       netlab,
     };
   } finally {
-    await ending.end().catch((error) => console.warn(`end Episode: ${error instanceof Error ? error.message : String(error)}`));
+    await ending?.end().catch((error) => console.warn(`end Episode: ${error instanceof Error ? error.message : String(error)}`));
     const failures = [];
     for (const resource of run.resources.splice(mark).reverse()) failures.push(...(await disposeResource(run, resource, 15_000)));
     if (failures.length) throw new AggregateError(failures, `cleanup after ${name} failed`);
