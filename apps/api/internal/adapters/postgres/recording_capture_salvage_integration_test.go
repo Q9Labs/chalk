@@ -23,12 +23,14 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 		reportFailure bool
 		confirmedStop bool
 		episodeEnded  bool
+		recovered     bool
 	}{
 		{name: "expired lease preserves committed source", wantPending: true},
 		{name: "Episode stop still pending", wantPending: true, stopPending: true},
 		{name: "last media attempt failure preserves source", wantPending: true, reportFailure: true},
 		{name: "confirmed stop is not salvage", wantPending: true, confirmedStop: true},
-		{name: "an ended Episode is a confirmed stop", wantPending: true, episodeEnded: true},
+		{name: "an ended Episode is a confirmed stop for the worker that captured to its end", wantPending: true, episodeEnded: true},
+		{name: "a recovery after the Episode ended is still salvage", wantPending: true, episodeEnded: true, recovered: true},
 		{name: "missing key", remove: "key"},
 		{name: "missing committed bundle", remove: "bundle"},
 		{name: "expired source", remove: "expired"},
@@ -109,8 +111,14 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 			if err != nil || !claimed.CompletionOnly || claimed.CaptureEpoch != f.captureEpoch {
 				t.Fatalf("must complete source without a new media epoch: claim=%+v err=%v", claimed, err)
 			}
+			// A recovery claim completes what the lost worker committed. Only the Episode-end case stands in for
+			// the worker that captured to the end, whose authority is an ordinary one.
+			envelope := `{"completion_only":true}`
+			if scenario.episodeEnded && !scenario.recovered {
+				envelope = `{}`
+			}
 			execCleanupFixture(t, tx, `insert into recording_job_attempt_authorities(job_id,attempt_count,fencing_generation,capture_epoch,claim_request_id,kind,lease_owner,lease_token,lease_expires_at,envelope_bytes,envelope_digest)
-				select id,attempt_count,fencing_generation,$2,gen_random_uuid(),kind,lease_owner,lease_token,lease_expires_at,'{"completion_only":true}',$3 from recording_jobs where id=$1`, f.jobID.Bytes(), f.captureEpoch, f.digest)
+				select id,attempt_count,fencing_generation,$2,gen_random_uuid(),kind,lease_owner,lease_token,lease_expires_at,$4::text::bytea,$3 from recording_jobs where id=$1`, f.jobID.Bytes(), f.captureEpoch, f.digest, envelope)
 			completionSpans := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(completionSpans))
 			previousProvider := otel.GetTracerProvider()
@@ -127,7 +135,8 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 			}
 			var salvageEvents int
 			wantSalvageEvents := 1
-			if scenario.confirmedStop || scenario.episodeEnded {
+			confirmed := scenario.confirmedStop || scenario.episodeEnded && !scenario.recovered
+			if confirmed {
 				wantSalvageEvents = 0
 			}
 			if err := tx.QueryRow(ctx, `select count(*) from observability_journey_events where journey_id=$1 and parent_event_id=$2
@@ -136,7 +145,7 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 				t.Fatalf("salvaged completion must leave bounded journey evidence: count=%d err=%v", salvageEvents, err)
 			}
 			wantCompleteness := "partial"
-			if scenario.confirmedStop || scenario.episodeEnded {
+			if confirmed {
 				wantCompleteness = "complete"
 			}
 			var completeness string
@@ -148,7 +157,7 @@ func TestStoppedCaptureCompletesCommittedSourceWithoutStopCallback(t *testing.T)
 			if completeness != wantCompleteness || tracks != 2 || packets != 41 {
 				t.Fatalf("completion must store completeness %q and what the recorder saw: completeness=%q tracks=%d packets=%d", wantCompleteness, completeness, tracks, packets)
 			}
-			if !scenario.confirmedStop && !scenario.episodeEnded {
+			if !confirmed {
 				var traceID, spanID pgtype.Text
 				if err := tx.QueryRow(ctx, `select trace_id,span_id from observability_journey_events where journey_id=$1 and name='recording.capture.salvaged'`, f.jobID.Bytes()).Scan(&traceID, &spanID); err != nil {
 					t.Fatal(err)

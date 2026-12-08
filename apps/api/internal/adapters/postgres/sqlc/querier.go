@@ -73,7 +73,9 @@ type Querier interface {
 	CommitRecordingRenderObject(ctx context.Context, arg CommitRecordingRenderObjectParams) (RecordingRenderObjectAllocation, error)
 	CompleteArtifactJob(ctx context.Context, arg CompleteArtifactJobParams) (ArtifactJob, error)
 	// A stop is confirmed by the capture-stopped operation of a manual stop, or by the end of the Episode that
-	// requested it: an ending Episode stops its recordings with no capture-stopped operation of their own.
+	// requested it when the completing attempt is the worker that captured to that end: an ending Episode stops its
+	// recordings with no capture-stopped operation of their own. A completion-only recovery after a lost worker is
+	// still salvage, because nobody flushed the tail.
 	// Read pipeline's RETURNING row so publication follows its completion update.
 	// The obligation commits with media and lease release, even if its immediate outbox insert fails.
 	CompleteCaptureRecordingJob(ctx context.Context, arg CompleteCaptureRecordingJobParams) (CompleteCaptureRecordingJobRow, error)

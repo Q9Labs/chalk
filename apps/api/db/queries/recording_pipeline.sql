@@ -783,18 +783,30 @@ where jobs.id = sqlc.arg(job_id);
 
 -- name: CompleteCaptureRecordingJob :one
 -- A stop is confirmed by the capture-stopped operation of a manual stop, or by the end of the Episode that
--- requested it: an ending Episode stops its recordings with no capture-stopped operation of their own.
+-- requested it when the completing attempt is the worker that captured to that end: an ending Episode stops its
+-- recordings with no capture-stopped operation of their own. A completion-only recovery after a lost worker is
+-- still salvage, because nobody flushed the tail.
 with completion_eligibility as materialized (
     select jobs.id,
         recording_capture_completion_available(jobs.recording_id) as completion_available,
-        (recording_capture_stop_confirmed(jobs.recording_id) or exists (
-            select 1 from recording_pipelines pipeline
-            join sync_external_operations operation on operation.external_operation_id = pipeline.stop_operation_id
-                and operation.tenant_id = jobs.tenant_id and operation.episode_id = jobs.episode_id
-            join episodes episode on episode.id = operation.episode_id and episode.tenant_id = operation.tenant_id
-            where pipeline.recording_id = jobs.recording_id
-              and operation.operation_name in ('end_episode', 'tenant_end_episode', 'maximum_episode_duration_expired')
-              and operation.status = 'applied' and episode.status = 'ended'
+        (recording_capture_stop_confirmed(jobs.recording_id) or (
+            exists (
+                select 1 from recording_job_attempt_authorities authority
+                where authority.job_id = jobs.id and authority.kind = jobs.kind
+                  and authority.attempt_count = sqlc.arg(attempt_count)
+                  and authority.fencing_generation = sqlc.arg(fencing_generation)
+                  and authority.lease_token = sqlc.arg(lease_token)
+                  and (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean is not true
+            )
+            and exists (
+                select 1 from recording_pipelines pipeline
+                join sync_external_operations operation on operation.external_operation_id = pipeline.stop_operation_id
+                    and operation.tenant_id = jobs.tenant_id and operation.episode_id = jobs.episode_id
+                join episodes episode on episode.id = operation.episode_id and episode.tenant_id = operation.tenant_id
+                where pipeline.recording_id = jobs.recording_id
+                  and operation.operation_name in ('end_episode', 'tenant_end_episode', 'maximum_episode_duration_expired')
+                  and operation.status = 'applied' and episode.status = 'ended'
+            )
         )) as stop_confirmed
     from recording_jobs jobs
     where jobs.id = sqlc.arg(id) and jobs.kind = 'capture'
