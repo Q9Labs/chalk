@@ -32,7 +32,7 @@ function scoped(episodeId, since) {
  * `last_left_reason`), presence leases, the participant lifecycle ledger (`participant.connection_expired`), SFU retirement
  * debts, Sync media pauses and stops, media refreshes and recordings. `since` is the read window: an Episode older than it is not read.
  */
-export function episodeSql(episodeId, since) {
+function episodeSql(episodeId, since) {
   const { row, join } = scoped(episodeId, since);
   return join([
     row(

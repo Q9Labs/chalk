@@ -34,24 +34,32 @@ function ghostSeats(call) {
   const expiries = call.rows.filter((row) => row.event === "db.journey_event" && attr(row, "journey_name") === "participant.connection_expired");
   const leaves = seats.filter((seat) => leftForReal(seat, expiries));
   return seats.flatMap((seat) => {
-    if (attr(seat, "joined_at") || !leftAt(seat) || refused(seat)) return [];
-    const leave = leaveBefore(leaves, seat);
-    if (!leave) return [];
-    const ghost = finding(
-      "ghost_seat",
-      seat.participant,
-      seat.time,
-      leftAt(seat),
-      `likely a ghost seat after a Leave: it opened ${seconds(seat.time - leftAt(leave))} s after ${short(leave.participant)}'s Leave at ${clock(leftAt(leave))} (the latest in this Episode) and never joined`,
-      cause("the leaving client asked its app for access after Leave and the app seated the person again (Chalk SDKs before access stayed closed after Leave did this on every final Leave)", "leaving", "client"),
-      [leave, seat],
-    );
-    return [{ ghost, retried: Number(attr(seat, "generation") ?? 1) > 1 }];
+    const leave = mayBeGhost(seat) ? leaveBefore(leaves, seat) : undefined;
+    return leave ? [ghostOf(seat, leave)] : [];
   });
 }
 
+/** A seat that ended without joining and was no refused admission. */
+const mayBeGhost = (seat) => !attr(seat, "joined_at") && Boolean(leftAt(seat)) && !refused(seat);
+
+function ghostOf(seat, leave) {
+  const ghost = finding(
+    "ghost_seat",
+    seat.participant,
+    seat.time,
+    leftAt(seat),
+    `likely a ghost seat after a Leave: it opened ${seconds(seat.time - leftAt(leave))} s after ${short(leave.participant)}'s Leave at ${clock(leftAt(leave))} (the latest in this Episode) and never joined`,
+    cause("the leaving client asked its app for access after Leave and the app seated the person again (Chalk SDKs before access stayed closed after Leave did this on every final Leave)", "leaving", "client"),
+    [leave, seat],
+  );
+  return { ghost, retried: Number(attr(seat, "generation") ?? 1) > 1 };
+}
+
+const explainable = (kind) => kind === "never_connected" || kind === "connection_expired";
+const during = (ghost, time) => time >= ghost.from && time <= ghost.to + SETTLE_MS;
+
 /** Whether `candidate` is the ghost's own session that never connected or its own presence that expired, inside the ghost's lifetime. */
-const explainedBy = ({ ghost, retried }, candidate) => !retried && candidate.participant === ghost.participant && (candidate.kind === "never_connected" || candidate.kind === "connection_expired") && candidate.from >= ghost.from && candidate.from <= ghost.to + SETTLE_MS;
+const explainedBy = ({ ghost, retried }, candidate) => !retried && candidate.participant === ghost.participant && explainable(candidate.kind) && during(ghost, candidate.from);
 
 /**
  * Adds the ghost seats to `found` and drops what they explain. An admission retry reopens a seat under the same participant ID with a
