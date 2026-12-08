@@ -15,9 +15,9 @@ import { changedPaths, ratchetBase } from "./ratchet-scope.mjs";
 const baselineFile = join(repositoryRoot, "scripts/gates/ratchets.json");
 const maxLines = 300;
 const sourceFile = /\.(go|ex|exs|ts|tsx|mjs|cjs|js|py|sh)$/;
-const generatedFile = /(^|\/)(?:(?:generated|sqlc)\/|generated[^/]*\.ex$)|\.gen\.ts$|\.generated\.|(^|\/)pnpm-lock\.yaml$|\/node_modules\//;
+const generatedFile = /(^|\/)(?:(?:generated|sqlc)\/|generated[^/]*\.ex$)|\.gen\.ts$|_gen\.go$|\.generated\.|(^|\/)pnpm-lock\.yaml$|\/node_modules\//;
 
-const generatedExclusions = [":!scripts/gates/ratchets.*", ":!**/generated/**", ":!**/*.gen.ts", ":!**/*.generated.*", ":!pnpm-lock.yaml", ":!**/sqlc/**", ":!**/routeTree.gen.ts"];
+const generatedExclusions = [":!scripts/gates/ratchets.*", ":!**/generated/**", ":!**/*.gen.ts", ":!**/*_gen.go", ":!**/*.generated.*", ":!pnpm-lock.yaml", ":!**/sqlc/**", ":!**/routeTree.gen.ts"];
 
 // Each entry counts the lines that match `regex` in the files that `paths` select. Lower is better.
 const copies = {

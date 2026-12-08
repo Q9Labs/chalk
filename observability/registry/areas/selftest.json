@@ -109,5 +109,14 @@
     }
   ],
   "symptoms": [],
-  "test_only": true
+  "test_only": true,
+  "facts": [
+    {
+      "name": "selftest.rollup",
+      "kind": "aggregate",
+      "per": "seat",
+      "events": [],
+      "doc": "A self-test rollup over exactly its window, so the kernel's aggregate comparison has a fact to run on. Nothing emits it."
+    }
+  ]
 }

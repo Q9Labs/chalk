@@ -1,5 +1,5 @@
 {
-  "schema_ver": "b7ea61943b2b",
+  "schema_ver": "c4c630812b90",
   "kinds": ["op", "transition", "decision", "surface", "fact"],
   "outcomes": ["ok", "expected", "error"],
   "surface_states": ["shown", "dismissed"],
@@ -808,6 +808,14 @@
       "doc": "One record. Minted by the kernel when the record is made."
     },
     {
+      "name": "final",
+      "type": "bool",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/audio",
+      "doc": "Whether this is the last snapshot, written as the session closes."
+    },
+    {
       "name": "flags",
       "type": "map",
       "required": false,
@@ -855,6 +863,14 @@
       "sensitivity": null,
       "owner": "envelope.trail",
       "doc": "Which join of the Participant seat this is."
+    },
+    {
+      "name": "held",
+      "type": "bool",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/audio",
+      "doc": "Whether the node had parked the publication, because its owner muted it."
     },
     {
       "name": "item_count",
@@ -944,6 +960,23 @@
       "doc": "Chalk's media connection."
     },
     {
+      "name": "media_kind",
+      "type": "enum",
+      "values": ["audio", "video"],
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/audio",
+      "doc": "Whether an SFU row is about audio or video."
+    },
+    {
+      "name": "mid",
+      "type": "string",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/audio",
+      "doc": "The SDP media id of the publication's transceiver."
+    },
+    {
       "name": "module",
       "type": "enum",
       "values": ["api", "sync", "sfu", "recorder_capture", "recorder_render", "transcription_dispatcher", "recording_renderer", "sdk", "web", "mobile", "checker"],
@@ -1002,6 +1035,14 @@
       "sensitivity": null,
       "owner": "areas/recording",
       "doc": "Media packets the recorder's assembler accepted during its capture, as it reported on completion. Packets it dropped, such as those after a track rebind, are not counted."
+    },
+    {
+      "name": "packets",
+      "type": "int",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/audio",
+      "doc": "Cumulative RTP packets the node received for the publication."
     },
     {
       "name": "parent_op_id",
@@ -1115,6 +1156,22 @@
       "doc": "How long a dismissed surface was on screen."
     },
     {
+      "name": "since_unmute_ms",
+      "type": "int",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/audio",
+      "doc": "Milliseconds from the node applying the unmute to this milestone."
+    },
+    {
+      "name": "source",
+      "type": "string",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/audio",
+      "doc": "Which of a seat's media sources an SFU row is about (microphone, camera, screen)."
+    },
+    {
       "name": "source_id",
       "type": "string",
       "required": true,
@@ -1216,6 +1273,14 @@
       "sensitivity": null,
       "owner": "envelope.record",
       "doc": "What caused a transition, from the machine's trigger list."
+    },
+    {
+      "name": "unmute_seq",
+      "type": "int",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/audio",
+      "doc": "Which unmute of the publication this is, counted from 1; 0 before the first."
     },
     {
       "name": "user_id",
@@ -1533,6 +1598,117 @@
       "doc": "A self-test op."
     },
     {
+      "name": "sfu.media.ingress",
+      "kind": "fact",
+      "dataset": "media-stats",
+      "side": "server",
+      "modules": ["sfu"],
+      "area": "audio",
+      "test_only": false,
+      "fields": {
+        "source": {
+          "required": true
+        },
+        "media_kind": {
+          "required": true
+        },
+        "mid": {
+          "required": true
+        },
+        "packets": {
+          "required": true
+        },
+        "held": {
+          "required": true
+        },
+        "final": {
+          "required": true
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "features/media/sfu/internal/media/events.go",
+          "literal": "\"sfu.media.ingress\""
+        }
+      ],
+      "legacy": {
+        "match": {
+          "event": "sfu.media.ingress"
+        },
+        "log_line": true
+      },
+      "doc": "A publication's cumulative ingress counters (packets, bytes, loss) and whether the node held it, written every 10 s while packets grow, once when they stop, and once as the session closes (final). A log line, cited and timed like sfu.publication.held."
+    },
+    {
+      "name": "sfu.publication.held",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["sfu"],
+      "area": "audio",
+      "test_only": false,
+      "fields": {
+        "source": {
+          "required": true
+        },
+        "media_kind": {
+          "required": true
+        },
+        "held": {
+          "required": true
+        },
+        "unmute_seq": {
+          "required": true
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "features/media/sfu/internal/media/events.go",
+          "literal": "\"sfu.publication.held\""
+        }
+      ],
+      "legacy": {
+        "match": {
+          "event": "sfu.publication.held"
+        },
+        "log_line": true
+      },
+      "doc": "The node parked (held=true) or resumed (held=false) a publication because its owner muted or unmuted it. A resume counts the publication's unmutes in unmute_seq, from 1. The node writes it as a log line with no event_id or est_server_ms, so the kernel cites its Axiom row and times it on the node's clock."
+    },
+    {
+      "name": "sfu.unmute.first_voiced",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["sfu"],
+      "area": "audio",
+      "test_only": false,
+      "fields": {
+        "source": {
+          "required": true
+        },
+        "unmute_seq": {
+          "required": true
+        },
+        "since_unmute_ms": {
+          "required": true
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "features/media/sfu/internal/media/events.go",
+          "literal": "\"sfu.unmute.first_voiced\""
+        }
+      ],
+      "legacy": {
+        "match": {
+          "event": "sfu.unmute.first_voiced"
+        },
+        "log_line": true
+      },
+      "doc": "The first packet after an unmute whose RFC 6464 audio level, set by the sender from the captured signal, is speech (louder than -50 dBov). unmute_seq joins it to its sfu.publication.held. A log line, cited and timed like sfu.publication.held."
+    },
+    {
       "name": "sync.episode.ended",
       "kind": "fact",
       "dataset": "lifecycle",
@@ -1708,28 +1884,52 @@
       "doc": "The API's admission decision for a join attempt. Claim: admitted, or the refusal reason."
     },
     {
-      "name": "audio.capture",
-      "area": "audio",
-      "kind": "aggregate",
-      "per": "seat",
-      "events": [],
-      "doc": "A rollup of a seat's microphone level before WebRTC over exactly its window. Values: rms_max_dbfs."
-    },
-    {
       "name": "audio.ingress",
       "area": "audio",
-      "kind": "aggregate",
+      "kind": "event",
       "per": "seat",
-      "events": [],
-      "doc": "A rollup of a seat's audio packets at SFU ingress over exactly its window. Values: packets, voiced."
+      "events": [
+        {
+          "event": "sfu.media.ingress",
+          "source": "sfu",
+          "claim": "media_kind",
+          "failure_claims": [],
+          "fields": ["episode_id", "participant_id", "generation", "tenant_id", "source", "media_kind", "mid", "packets", "held", "final"]
+        }
+      ],
+      "doc": "A snapshot of a publication's cumulative ingress counters. Claim: media_kind. Two snapshots of one publication with equal packets prove nothing arrived between them."
     },
     {
       "name": "audio.mic_state",
       "area": "audio",
-      "kind": "state",
+      "kind": "event",
       "per": "seat",
-      "events": [],
-      "doc": "Whether a seat's microphone was muted or unmuted, held over a window. Claim: muted or unmuted."
+      "events": [
+        {
+          "event": "sfu.publication.held",
+          "source": "sfu",
+          "claim": "held",
+          "failure_claims": [],
+          "fields": ["episode_id", "participant_id", "generation", "tenant_id", "source", "media_kind", "held", "unmute_seq"]
+        }
+      ],
+      "doc": "The node applying a mute or an unmute of a seat's publication. Claim: held, true for a mute and false for an unmute; the rule reads the microphone's rows (source microphone) and pairs each unmute with the next mute."
+    },
+    {
+      "name": "audio.voiced",
+      "area": "audio",
+      "kind": "event",
+      "per": "seat",
+      "events": [
+        {
+          "event": "sfu.unmute.first_voiced",
+          "source": "sfu",
+          "claim": "unmute_seq",
+          "failure_claims": [],
+          "fields": ["episode_id", "participant_id", "generation", "tenant_id", "source", "unmute_seq", "since_unmute_ms"]
+        }
+      ],
+      "doc": "The first voiced packet after an unmute reaching the node. Claim: the unmute_seq it answers."
     },
     {
       "name": "board.camera",
@@ -1836,6 +2036,14 @@
       "doc": "A problem report a person filed, from a seat or from outside the call. Claim: the report kind."
     },
     {
+      "name": "selftest.rollup",
+      "area": "selftest",
+      "kind": "aggregate",
+      "per": "seat",
+      "events": [],
+      "doc": "A self-test rollup over exactly its window, so the kernel's aggregate comparison has a fact to run on. Nothing emits it."
+    },
+    {
       "name": "transcript.chunk_failure",
       "area": "transcription",
       "kind": "event",
@@ -1937,27 +2145,27 @@
       "witnesses": [
         {
           "fact": "audio.mic_state",
-          "from": ["client"],
+          "from": ["sfu"],
           "required": true,
           "independent": 1,
-          "query": "axiom <api-log-dataset> | where episode_id == '{episode}' and participant_id == '{participant}' and event == 'sdk.mic_state' | where _time between (datetime({from}) .. datetime({to}))",
-          "doc": "When the seat's microphone was unmuted."
+          "query": "axiom <api-log-dataset> | where episode_id == '{episode}' and participant_id == '{participant}' and event == 'sfu.publication.held' and source == 'microphone' | where _time between (datetime({from}) .. datetime({to}))",
+          "doc": "When the node unmuted and muted the seat's microphone."
+        },
+        {
+          "fact": "audio.voiced",
+          "from": ["sfu"],
+          "required": false,
+          "independent": 1,
+          "query": "axiom <api-log-dataset> | where episode_id == '{episode}' and participant_id == '{participant}' and event == 'sfu.unmute.first_voiced' | where _time between (datetime({from}) .. datetime({to}))",
+          "doc": "Which unmutes were followed by a voiced packet."
         },
         {
           "fact": "audio.ingress",
           "from": ["sfu"],
           "required": true,
           "independent": 1,
-          "query": "axiom <api-log-dataset> | where episode_id == '{episode}' and participant_id == '{participant}' and event == 'sfu.media.ingress' and media_kind == 'audio' | where _time between (datetime({from}) .. datetime({to}))",
-          "doc": "Whether voiced packets reached the SFU while it was unmuted."
-        },
-        {
-          "fact": "audio.capture",
-          "from": ["client"],
-          "required": false,
-          "independent": 1,
-          "query": "r2 flight-recorder/{episode}/{participant} mic_rms {from}..{to}",
-          "doc": "The capture level, which attributes a silent ingress to a client hop."
+          "query": "axiom <api-log-dataset> | where episode_id == '{episode}' and participant_id == '{participant}' and event == 'sfu.media.ingress' and source == 'microphone' | where _time between (datetime({from}) .. datetime({to}))",
+          "doc": "Whether the microphone's packets kept arriving while it was unmuted."
         }
       ],
       "rule": "observability/rules/audio.not_heard.mjs",

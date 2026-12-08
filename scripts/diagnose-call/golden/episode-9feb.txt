@@ -1,8 +1,8 @@
-episode ep_9feb tenant=TH outcome=broken coverage=partial(board) checked=9/13 asof=2026-11-19T01:00Z rules=0d4fd355
+episode ep_9feb tenant=TH outcome=broken coverage=partial(board) checked=9/13 asof=2026-11-19T01:00Z rules=129ad494
 anchor=2026-11-18T09:45Z local=14:45+05:00 dur=60m seats=4
 f_5b55 broken audio.not_heard pt_4c1e(Haris) +07:10..+10:40 hop=sfu_ingress module=unknown upstream=unknown ev=ev_a1f3
-fact: SFU ingress 10480 packets, 0 voiced [ev_a1f3]
-fact: microphone unmuted [ev_c9d0]
+fact: microphone ingress stuck at 10480 packets [ev_a1f3,ev_d2e4]
+fact: microphone unmuted [ev_c9d0,ev_e7f8]
 f_d2a1 expected end.time_limit all +60:00 reason=end.time_limit ev=ev_0b9e
 report ev_2b3c pt_b2d4(Sana) +11:30 "Haris's audio not audible" explained_by=f_5b55
 gap: board.view_jumped all 4 seats: board.camera not emitted by client 3.1.0

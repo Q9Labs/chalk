@@ -12,7 +12,9 @@
  *
  * A row becomes one observation per fact whose events list it. A row that can't be placed is dropped and returned with the reason,
  * never guessed: no `event_id` means it can't be cited, and no `est_server_ms` means its time is unknown, so the subject it would
- * have witnessed stays unchecked.
+ * have witnessed stays unchecked. One kind of legacy row places itself another way: a server's log line (`legacy.log_line`, such
+ * as the SFU's `sfu.publication.held`) carries neither, so it is cited by its Axiom `_rowId` and timed by its `_time`, which is the
+ * server's own clock when it wrote the line. A client's legacy row never is, because its `_time` is when the API received it.
  */
 import { readFileSync } from "node:fs";
 import { FACTS, RECORD_KINDS, SOURCE_TABLE } from "./facts.mjs";
@@ -42,7 +44,7 @@ const SUBJECT_FIELDS = /** @type {const} */ ([
   ["env", "environment"],
 ]);
 /** Fields that place or name a row rather than describe what it measured. */
-const NOT_VALUES = new Set([...SUBJECT_FIELDS.map(([field]) => field), "event", "kind", "name", "event_id", "est_server_ms", "clock_err_ms", "clock_state", "duration_ms", "decision_id"]);
+const NOT_VALUES = new Set([...SUBJECT_FIELDS.map(([field]) => field), "event", "kind", "name", "event_id", "est_server_ms", "clock_err_ms", "clock_state", "duration_ms", "decision_id", "_rowId", "_time", "_sysTime", "service"]);
 
 /** @type {ReadonlyMap<string, readonly { fact: string, source: string, claim: string, failure_claims: readonly string[] }[]>} */
 const BY_EVENT = (() => {
@@ -57,6 +59,8 @@ const BY_EVENT = (() => {
 const registry = JSON.parse(readFileSync(new URL("../../../observability/generated/registry.json", import.meta.url), "utf8"));
 /** Registry events an older emitter still writes under another shape, with the fields and values that pick its rows out. */
 const LEGACY = registry.events.flatMap((/** @type {{ name: string, legacy?: { match?: Record<string, string> } }} */ event) => (event.legacy?.match ? [{ name: event.name, match: Object.entries(event.legacy.match) }] : []));
+/** Registry events whose legacy rows are a server's log lines, placed by their Axiom row. */
+const LOG_LINES = new Set(registry.events.filter((/** @type {{ side: string, legacy?: { log_line?: boolean } }} */ event) => event.side === "server" && event.legacy?.log_line === true).map((/** @type {{ name: string }} */ event) => event.name));
 
 /**
  * The registry event a row records: `name` on a kernel row of a registry record kind, else the event whose legacy match the row
@@ -71,6 +75,21 @@ export function eventOf(row) {
 
 /** @param {string} eventId */
 const rowQuery = (eventId) => `axiom <api-log-dataset> | search ${JSON.stringify(eventId)}`;
+/** @param {string} rowId */
+const lineQuery = (rowId) => `axiom <api-log-dataset> | where _rowId == ${JSON.stringify(rowId)}`;
+
+/**
+ * A server log line of a `log_line` event, placed by its Axiom row: cited by `_rowId`, timed by `_time`. Any other row is returned
+ * as it is. A line that already carries `event_id` and `est_server_ms` (a kernel row) keeps them.
+ * @param {Row} row
+ * @param {string} event
+ * @returns {{ row: Row, query: (id: string) => string }}
+ */
+function placeLine(row, event) {
+  if (!LOG_LINES.has(event) || typeof row.event_id === "string") return { row, query: rowQuery };
+  const at = typeof row._time === "string" ? Date.parse(row._time) : Number.NaN;
+  return { row: { ...row, ...(typeof row._rowId === "string" ? { event_id: row._rowId } : {}), ...(Number.isFinite(at) && typeof row.est_server_ms !== "number" ? { est_server_ms: at } : {}) }, query: lineQuery };
+}
 
 /**
  * The sources a row witnesses for, from the registry: an empty list means no fact reads it.
@@ -92,14 +111,15 @@ export function observationsFromRows(rows) {
   const observations = [];
   /** @type {{ index: number, event: unknown, why: string }[]} */
   const dropped = [];
-  rows.forEach((row, index) => {
-    const event = eventOf(row);
+  rows.forEach((raw, index) => {
+    const event = eventOf(raw);
     const witnessed = event === undefined ? undefined : BY_EVENT.get(event);
     if (!witnessed) return;
+    const { row, query } = placeLine(raw, /** @type {string} */ (event));
     const unplaced = unplacedWhy(row);
     if (unplaced !== null) return void dropped.push({ index, event, why: unplaced });
     for (const entry of witnessed) {
-      const placed = observationOf(row, entry);
+      const placed = observationOf(row, entry, query);
       if (typeof placed === "string") dropped.push({ index, event, why: placed });
       else observations.push(placed);
     }
@@ -118,9 +138,10 @@ const unplacedWhy = (row) => {
  * One row's observation of one fact, or why the row says nothing about it.
  * @param {Row} row a row `unplacedWhy` accepted
  * @param {{ fact: string, source: string, claim: string, failure_claims: readonly string[] }} entry
+ * @param {(id: string) => string} query how a reader reruns the row
  * @returns {Readonly<Observation> | string}
  */
-function observationOf(row, { fact, source, claim, failure_claims }) {
+function observationOf(row, { fact, source, claim, failure_claims }, query) {
   const claimed = row[claim];
   if (claimed === undefined || claimed === null) return `no ${claim}, the field ${fact} compares`;
   const at = /** @type {number} */ (row.est_server_ms);
@@ -143,7 +164,7 @@ function observationOf(row, { fact, source, claim, failure_claims }) {
     claim: String(claimed),
     value,
     failure: failure_claims.includes(String(claimed)),
-    query: rowQuery(id),
+    query: query(id),
   });
 }
 

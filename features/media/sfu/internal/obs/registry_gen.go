@@ -3,7 +3,7 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "b7ea61943b2b"
+const SchemaVer = "c4c630812b90"
 
 // Event names.
 const (
@@ -17,6 +17,9 @@ const (
 	EventSelftestBanner            = "selftest.banner"
 	EventSelftestNote              = "selftest.note"
 	EventSelftestWork              = "selftest.work"
+	EventSfuMediaIngress           = "sfu.media.ingress"
+	EventSfuPublicationHeld        = "sfu.publication.held"
+	EventSfuUnmuteFirstVoiced      = "sfu.unmute.first_voiced"
 	EventSyncEpisodeEnded          = "sync.episode.ended"
 	EventTranscriptDbChunkJob      = "transcript.db.chunk_job"
 	EventTranscriptDbTranscript    = "transcript.db.transcript"
@@ -71,12 +74,14 @@ const (
 	FieldErrorCode          = "error_code"
 	FieldEstServerMs        = "est_server_ms"
 	FieldEventID            = "event_id"
+	FieldFinal              = "final"
 	FieldFlags              = "flags"
 	FieldFlagsHash          = "flags_hash"
 	FieldForbiddenReason    = "forbidden_reason"
 	FieldFromState          = "from_state"
 	FieldGapBundleCount     = "gap_bundle_count"
 	FieldGeneration         = "generation"
+	FieldHeld               = "held"
 	FieldItemCount          = "item_count"
 	FieldJobID              = "job_id"
 	FieldJobKind            = "job_kind"
@@ -87,6 +92,8 @@ const (
 	FieldMachine            = "machine"
 	FieldMediaBundleCount   = "media_bundle_count"
 	FieldMediaConnectionID  = "media_connection_id"
+	FieldMediaKind          = "media_kind"
+	FieldMid                = "mid"
 	FieldModule             = "module"
 	FieldName               = "name"
 	FieldNextSeq            = "next_seq"
@@ -94,6 +101,7 @@ const (
 	FieldOpID               = "op_id"
 	FieldOutcome            = "outcome"
 	FieldPacketCount        = "packet_count"
+	FieldPackets            = "packets"
 	FieldParentOpID         = "parent_op_id"
 	FieldParticipantID      = "participant_id"
 	FieldPlatform           = "platform"
@@ -107,6 +115,8 @@ const (
 	FieldSDKVersion         = "sdk_version"
 	FieldSeq                = "seq"
 	FieldShownMs            = "shown_ms"
+	FieldSinceUnmuteMs      = "since_unmute_ms"
+	FieldSource             = "source"
 	FieldSourceID           = "source_id"
 	FieldSpaceID            = "space_id"
 	FieldSpanID             = "span_id"
@@ -119,6 +129,7 @@ const (
 	FieldTrackCount         = "track_count"
 	FieldTranscriptStatus   = "transcript_status"
 	FieldTrigger            = "trigger"
+	FieldUnmuteSeq          = "unmute_seq"
 	FieldUserID             = "user_id"
 	FieldWebhookDeliveryID  = "webhook_delivery_id"
 )
@@ -155,12 +166,14 @@ var registryFields = map[string]fieldSpec{
 	"error_code":           {typ: "string", group: "event", required: false},
 	"est_server_ms":        {typ: "int", group: "clock", required: false},
 	"event_id":             {typ: "id", group: "delivery", required: true},
+	"final":                {typ: "bool", group: "event", required: false},
 	"flags":                {typ: "map", group: "event", required: false},
 	"flags_hash":           {typ: "string", group: "flags", required: false},
 	"forbidden_reason":     {typ: "enum", group: "event", required: false, values: []string{"participant_inactive", "generation_superseded", "route_mismatch", "tenant_permission", "other"}},
 	"from_state":           {typ: "string", group: "record", required: false},
 	"gap_bundle_count":     {typ: "int", group: "event", required: false},
 	"generation":           {typ: "int", group: "trail", required: false},
+	"held":                 {typ: "bool", group: "event", required: false},
 	"item_count":           {typ: "int", group: "event", required: false},
 	"job_id":               {typ: "id", group: "trail", required: false},
 	"job_kind":             {typ: "enum", group: "event", required: false, values: []string{"capture", "render", "transcription"}},
@@ -171,6 +184,8 @@ var registryFields = map[string]fieldSpec{
 	"machine":              {typ: "string", group: "record", required: false},
 	"media_bundle_count":   {typ: "int", group: "event", required: false},
 	"media_connection_id":  {typ: "id", group: "trail", required: false},
+	"media_kind":           {typ: "enum", group: "event", required: false, values: []string{"audio", "video"}},
+	"mid":                  {typ: "string", group: "event", required: false},
 	"module":               {typ: "enum", group: "build", required: true, values: []string{"api", "sync", "sfu", "recorder_capture", "recorder_render", "transcription_dispatcher", "recording_renderer", "sdk", "web", "mobile", "checker"}},
 	"name":                 {typ: "string", group: "record", required: true},
 	"next_seq":             {typ: "int", group: "delivery", required: false},
@@ -178,6 +193,7 @@ var registryFields = map[string]fieldSpec{
 	"op_id":                {typ: "id", group: "record", required: false},
 	"outcome":              {typ: "enum", group: "record", required: false, values: []string{"ok", "expected", "error"}},
 	"packet_count":         {typ: "int", group: "event", required: false},
+	"packets":              {typ: "int", group: "event", required: false},
 	"parent_op_id":         {typ: "id", group: "record", required: false},
 	"participant_id":       {typ: "id", group: "trail", required: false},
 	"platform":             {typ: "enum", group: "build", required: false, values: []string{"web", "ios", "android", "server", "lambda", "node"}},
@@ -191,6 +207,8 @@ var registryFields = map[string]fieldSpec{
 	"sdk_version":          {typ: "string", group: "build", required: false},
 	"seq":                  {typ: "int", group: "delivery", required: true},
 	"shown_ms":             {typ: "int", group: "record", required: false},
+	"since_unmute_ms":      {typ: "int", group: "event", required: false},
+	"source":               {typ: "string", group: "event", required: false},
 	"source_id":            {typ: "string", group: "delivery", required: true},
 	"space_id":             {typ: "id", group: "trail", required: false},
 	"span_id":              {typ: "id", group: "trail", required: false},
@@ -203,6 +221,7 @@ var registryFields = map[string]fieldSpec{
 	"track_count":          {typ: "int", group: "event", required: false},
 	"transcript_status":    {typ: "enum", group: "event", required: false, values: []string{"not_requested", "preparing", "transcribing", "verifying", "complete", "retryable_failure", "terminal_failure", "deleted"}},
 	"trigger":              {typ: "string", group: "record", required: false},
+	"unmute_seq":           {typ: "int", group: "event", required: false},
 	"user_id":              {typ: "id", group: "trail", required: false},
 	"webhook_delivery_id":  {typ: "id", group: "trail", required: false},
 }
@@ -218,6 +237,9 @@ var registryEvents = map[string]eventSpec{
 	"selftest.banner":              {kind: "surface", dataset: "lifecycle", side: "client", testOnly: true, fields: map[string]fieldRule{"banner_kind": {required: true}}},
 	"selftest.note":                {kind: "fact", dataset: "lifecycle", side: "any", testOnly: true, fields: map[string]fieldRule{"note_kind": {required: true, values: []string{"a"}}}},
 	"selftest.work":                {kind: "op", dataset: "lifecycle", side: "any", testOnly: true, fields: map[string]fieldRule{"item_count": {required: false}}},
+	"sfu.media.ingress":            {kind: "fact", dataset: "media-stats", side: "server", testOnly: false, fields: map[string]fieldRule{"source": {required: true}, "media_kind": {required: true}, "mid": {required: true}, "packets": {required: true}, "held": {required: true}, "final": {required: true}}},
+	"sfu.publication.held":         {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"source": {required: true}, "media_kind": {required: true}, "held": {required: true}, "unmute_seq": {required: true}}},
+	"sfu.unmute.first_voiced":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"source": {required: true}, "unmute_seq": {required: true}, "since_unmute_ms": {required: true}}},
 	"sync.episode.ended":           {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "end_reason": {required: true, values: []string{"ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration"}}}},
 	"transcript.db.chunk_job":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "artifact_kind": {required: true}, "chunk_state": {required: true}, "attempt_count": {required: true}, "error_code": {required: true}}},
 	"transcript.db.transcript":     {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "transcript_status": {required: true}, "error_code": {required: false}}},

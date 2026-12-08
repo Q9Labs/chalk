@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "b7ea61943b2b",
+  "schema_ver": "c4c630812b90",
   "symptoms": [
     {
       "code": "access.connection_lost",
@@ -67,24 +67,73 @@
       "witnesses": [
         {
           "fact": "audio.mic_state",
-          "from": ["client"],
+          "from": ["sfu"],
           "required": true,
-          "events": []
+          "events": [
+            {
+              "event": "sfu.publication.held",
+              "source": "sfu",
+              "fields": ["episode_id", "participant_id", "generation", "tenant_id", "source", "media_kind", "held", "unmute_seq"]
+            }
+          ]
+        },
+        {
+          "fact": "audio.voiced",
+          "from": ["sfu"],
+          "required": false,
+          "events": [
+            {
+              "event": "sfu.unmute.first_voiced",
+              "source": "sfu",
+              "fields": ["episode_id", "participant_id", "generation", "tenant_id", "source", "unmute_seq", "since_unmute_ms"]
+            }
+          ]
         },
         {
           "fact": "audio.ingress",
           "from": ["sfu"],
           "required": true,
-          "events": []
-        },
-        {
-          "fact": "audio.capture",
-          "from": ["client"],
-          "required": false,
-          "events": []
+          "events": [
+            {
+              "event": "sfu.media.ingress",
+              "source": "sfu",
+              "fields": ["episode_id", "participant_id", "generation", "tenant_id", "source", "media_kind", "mid", "packets", "held", "final"]
+            }
+          ]
         }
       ],
-      "events": [],
+      "events": [
+        {
+          "name": "sfu.publication.held",
+          "fields": ["source", "media_kind", "held", "unmute_seq"],
+          "emit_sites": [
+            {
+              "path": "features/media/sfu/internal/media/events.go",
+              "literal": "\"sfu.publication.held\""
+            }
+          ]
+        },
+        {
+          "name": "sfu.unmute.first_voiced",
+          "fields": ["source", "unmute_seq", "since_unmute_ms"],
+          "emit_sites": [
+            {
+              "path": "features/media/sfu/internal/media/events.go",
+              "literal": "\"sfu.unmute.first_voiced\""
+            }
+          ]
+        },
+        {
+          "name": "sfu.media.ingress",
+          "fields": ["source", "media_kind", "mid", "packets", "held", "final"],
+          "emit_sites": [
+            {
+              "path": "features/media/sfu/internal/media/events.go",
+              "literal": "\"sfu.media.ingress\""
+            }
+          ]
+        }
+      ],
       "rule": "observability/rules/audio.not_heard.mjs",
       "fixtures": {
         "positive": "observability/fixtures/audio.not_heard/positive.json",

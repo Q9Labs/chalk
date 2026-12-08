@@ -3,8 +3,7 @@
  * The 18 Nov world: the worked example from the hyper-observability review, and the
  * items around it that `day`, `check`, `participant` and lookup need. Every name, id and number is invented.
  *
- * - ep_9feb (TH, 14:45 local, 60 min, 4 seats): Haris unmuted at +07:10 for 3.5 min while SFU ingress counted 10480 packets and
- *   0 voiced; Sana reported "Haris's audio not audible" at +11:30; the time limit ended the Episode and Zara's leave failed 2 s later;
+ * - ep_9feb (TH, 14:45 local, 60 min, 4 seats): Haris unmuted at +07:10 for 3.5 min while SFU ingress stayed at 10480 packets; Sana reported "Haris's audio not audible" at +11:30; the time limit ended the Episode and Zara's leave failed 2 s later;
  *   the clients (3.1.0) cannot emit board camera evidence. Checked, current, broken, coverage partial(board).
  * - ep_7a21: never checked. Healthy once someone checks it.
  * - ep_31aa: checked healthy in the morning; a problem report arrived later, so it is stale, and a recheck finds a BLIND_SPOT.
@@ -15,6 +14,7 @@
  * - a second Haris in tenant AB, so the name alone is ambiguous.
  */
 import { origin } from "../proof/evidence.mjs";
+import { connectionOf, heldLine, ingress, row, unmuted, voiced } from "./sfu-audio.mjs";
 
 /** @typedef {import("../proof/fixture-world.mjs").World} World */
 /** @typedef {import("../proof/evidence.mjs").Observation} Observation */
@@ -57,6 +57,7 @@ export const IDS = Object.freeze({
   mediaHaris: "8f2c1a0b9e8d7c6b5a4f3e2d1c0b9a8f",
   evMic: "c9d0b1a2-3c4d-4e5f-9a6b-7c8d9e0f1a2b",
   evIngress: "a1f3e0c2-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+  evIngressAfter: "d2e4f6a8-1b3c-4d5e-8f7a-9b0c1d2e3f4a",
   evEnd: "0b9e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a",
   evLeave: "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
   evReport: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
@@ -64,7 +65,7 @@ export const IDS = Object.freeze({
 });
 
 const CLIENT_BUILD = "client 3.1.0";
-const CLIENT_EMITS = Object.freeze(["audio.mic_state", "join.leave", "end.client_screen"]);
+const CLIENT_EMITS = Object.freeze(["join.leave", "end.client_screen"]);
 
 /**
  * @param {string} participant
@@ -78,26 +79,8 @@ function seat(participant, name, person, window, { role = "participant", can_pub
   return { participant, name, role, can_publish, generations: [1], connections: [connectionOf(participant)], window, person };
 }
 
-/** Each seat's one media connection. */
-const connectionOf = (/** @type {string} */ participant) => `mc-${participant}`;
-
 /** @param {{ kind: "user" | "agent", id: string, name: string }} p @returns {import("../proof/profile.mjs").Person} */
 const user = (p) => ({ kind: p.kind, id: p.id, name: p.name });
-
-/**
- * @param {string} id
- * @param {Omit<Observation, "id" | "query">} rest
- * @returns {Observation}
- */
-const row = (id, rest) => ({ id, ...rest, query: `axiom <api-log-dataset> | where event_id == '${id}'` });
-
-/** @param {string} episode @param {string} participant @param {string} id @param {number} from @param {number} to @param {"unmuted" | "muted"} claim */
-const mic = (episode, participant, id, from, to, claim) =>
-  row(id, { fact: "audio.mic_state", source: "client", origin: origin.measured("client", participant), subject: { episode, participant, generation: 1, connection: connectionOf(participant) }, window: { from_ms: from, to_ms: to }, claim, value: {}, failure: false });
-
-/** @param {string} episode @param {string} participant @param {string} id @param {number} from @param {number} to @param {number} packets @param {number} voiced */
-const ingress = (episode, participant, id, from, to, packets, voiced) =>
-  row(id, { fact: "audio.ingress", source: "sfu", origin: origin.measured("sfu"), subject: { episode, participant, connection: connectionOf(participant) }, window: { from_ms: from, to_ms: to }, claim: voiced > 0 ? "voiced" : "silent", value: { packets, voiced }, failure: false });
 
 /** @param {string} episode @param {string} id @param {number} when @param {string} claim */
 const ended = (episode, id, when, claim) => row(id, { fact: "end.episode", source: "sync", origin: origin.measured("sync"), subject: { episode }, window: { from_ms: when, to_ms: when }, claim, value: {}, failure: false });
@@ -114,14 +97,14 @@ const endScreen = (episode, participant, id, when, claim) =>
  */
 const episodeWatermarks = (participants, complete_to_ms) => [
   { source: "api", subject: "*", complete_to_ms: ASOF, evidence_gaps: [], emits: ["admission.decision"], build: "api 2026.11.18" },
-  { source: "sfu", subject: "*", complete_to_ms: ASOF, evidence_gaps: [], emits: ["audio.ingress"], build: "sfu 2026.11.12" },
+  { source: "sfu", subject: "*", complete_to_ms: ASOF, evidence_gaps: [], emits: ["audio.mic_state", "audio.voiced", "audio.ingress"], build: "sfu 2026.11.12" },
   { source: "sync", subject: "*", complete_to_ms: ASOF, evidence_gaps: [], emits: ["end.episode"], build: "sync 2026.11.18" },
   { source: "report", subject: "*", complete_to_ms: ASOF, evidence_gaps: [], emits: ["report.problem"], build: "api 2026.11.18" },
   ...participants.map((participant) => ({ source: "client", subject: `pt:${participant}`, complete_to_ms, evidence_gaps: [], emits: [...CLIENT_EMITS], build: CLIENT_BUILD })),
 ];
 
 /**
- * A healthy two-seat media Episode: both seats unmuted and voiced, Sync saw it end, and both clients showed the end screen. `extra` adds rows to the current evidence only.
+ * A healthy two-seat media Episode: both seats unmuted, voiced and sending, Sync saw it end, and both clients showed the end screen. `extra` adds rows to the current evidence only.
  * @param {string} id
  * @param {string} tenant
  * @param {number} from
@@ -132,8 +115,9 @@ function quietEpisode(id, tenant, from, minutes, people) {
   const to = from + minutes * 60_000;
   const seats = people.map((person, index) => seat(`${id.replaceAll("-", "").slice(0, 8)}${String(index).repeat(24)}`, person.name, user(person), { from_ms: from, to_ms: to }));
   const observations = seats.flatMap((s, index) => [
-    mic(id, s.participant, `${id.slice(0, 8)}-0000-4000-8000-00000000000${index * 2 + 1}`, from + 30_000, to - 30_000, "unmuted"),
-    ingress(id, s.participant, `${id.slice(0, 8)}-0000-4000-8000-00000000000${index * 2 + 2}`, from + 30_000, to - 30_000, 24_000, 9_000),
+    ...unmuted(id, s.participant, [`${id.slice(0, 8)}-0000-4000-8000-00000000000${index * 2 + 1}`, `${id.slice(0, 8)}-0000-4000-8000-0000000000b${index + 1}`], from + 30_000, to - 30_000, 1),
+    voiced(id, s.participant, `${id.slice(0, 8)}-0000-4000-8000-0000000000a${index + 1}`, from + 30_400, 1),
+    ingress(id, s.participant, `${id.slice(0, 8)}-0000-4000-8000-00000000000${index * 2 + 2}`, to - 30_000, 24_000),
     endScreen(id, s.participant, `${id.slice(0, 8)}-0000-4000-8000-0000000000e${index + 1}`, to + 1_500, "episode_ended"),
   ]);
   observations.push(ended(id, `${id.slice(0, 8)}-0000-4000-8000-0000000000e0`, to, "ended_by_participant"));
@@ -174,11 +158,13 @@ export function nov18() {
   ];
   /** @type {Observation[]} */
   const observations = [
-    mic(ep, IDS.ptHaris, IDS.evMic, at("2026-11-18T09:52:10Z"), at("2026-11-18T09:55:40Z"), "unmuted"),
-    ingress(ep, IDS.ptHaris, IDS.evIngress, at("2026-11-18T09:52:10Z"), at("2026-11-18T09:55:40Z"), 10_480, 0),
-    mic(ep, IDS.ptSana, "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b", at("2026-11-18T09:45:30Z"), at("2026-11-18T10:44:50Z"), "unmuted"),
-    ingress(ep, IDS.ptSana, "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c", at("2026-11-18T09:45:30Z"), at("2026-11-18T10:44:50Z"), 176_000, 61_500),
-    mic(ep, IDS.ptBilal, "8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e", at("2026-11-18T09:46:00Z"), at("2026-11-18T10:44:00Z"), "muted"),
+    ...unmuted(ep, IDS.ptHaris, [IDS.evMic, "e7f8a9b0-1c2d-4e3f-8a4b-5c6d7e8f9a0b"], at("2026-11-18T09:52:10Z"), at("2026-11-18T09:55:40Z"), 1),
+    ingress(ep, IDS.ptHaris, IDS.evIngress, at("2026-11-18T09:52:10Z"), 10_480),
+    ingress(ep, IDS.ptHaris, IDS.evIngressAfter, at("2026-11-18T09:55:40Z"), 10_480),
+    ...unmuted(ep, IDS.ptSana, ["5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b", "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a"], at("2026-11-18T09:45:30Z"), at("2026-11-18T10:44:50Z"), 1),
+    voiced(ep, IDS.ptSana, "5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c", at("2026-11-18T09:45:31Z"), 1),
+    ingress(ep, IDS.ptSana, "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c", at("2026-11-18T10:44:50Z"), 176_000),
+    heldLine(ep, IDS.ptBilal, "8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e", at("2026-11-18T09:46:00Z"), true, 0),
     ended(ep, IDS.evEnd, end, "maximum_duration"),
     ...[IDS.ptHaris, IDS.ptSana, IDS.ptBilal, IDS.ptZara].map((participant, index) => endScreen(ep, participant, `9feb0e00-0000-4000-8000-00000000000${index + 1}`, end + 1_000, "time_limit")),
     row(IDS.evLeave, {
@@ -235,8 +221,9 @@ export function nov18() {
   const harisSeat = ep2d4e.declaration.seats[0].participant;
   ep2d4e.evidence.observations = ep2d4e.evidence.observations.filter((o) => o.subject.participant !== harisSeat || !o.fact.startsWith("audio."));
   ep2d4e.evidence.observations.push(
-    mic(IDS.ep2d4e, harisSeat, "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e", at("2026-11-11T10:05:00Z"), at("2026-11-11T10:06:30Z"), "unmuted"),
-    ingress(IDS.ep2d4e, harisSeat, "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6f", at("2026-11-11T10:05:00Z"), at("2026-11-11T10:06:30Z"), 4_500, 0),
+    ...unmuted(IDS.ep2d4e, harisSeat, ["1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e", "3b4c5d6e-7f8a-4b9c-8d0e-1f2a3b4c5d6e"], at("2026-11-11T10:05:00Z"), at("2026-11-11T10:06:30Z"), 1),
+    ingress(IDS.ep2d4e, harisSeat, "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6f", at("2026-11-11T10:05:00Z"), 4_500),
+    ingress(IDS.ep2d4e, harisSeat, "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c7a", at("2026-11-11T10:06:30Z"), 4_500),
   );
   const epe0f1 = quietEpisode(IDS.epe0f1, AB, at("2026-11-17T08:00:00Z"), 30, [PEOPLE.harisAB, PEOPLE.lina]);
 

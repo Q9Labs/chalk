@@ -56,13 +56,13 @@ describe("goldens", () => {
     }
   });
 
-  it("renders the reviewer's corrected 18 Nov example: partial coverage that names the board, no cause from zero voiced packets", async () => {
+  it("renders the reviewer's corrected 18 Nov example: partial coverage that names the board, no cause from a stalled ingress alone", async () => {
     const text = (await diagnose(["ep_9feb"])).out;
     const [first, anchor, finding, fact] = text.split("\n");
     assert.match(first, /^episode ep_9feb tenant=TH outcome=broken coverage=partial\(board\) checked=9\/13 asof=2026-11-19T01:00Z rules=[0-9a-f]{8}$/u);
     assert.equal(anchor, "anchor=2026-11-18T09:45Z local=14:45+05:00 dur=60m seats=4");
     assert.match(finding, /^f_5b55 broken audio\.not_heard pt_4c1e\(Haris\) \+07:10\.\.\+10:40 hop=sfu_ingress module=unknown upstream=unknown ev=ev_a1f3$/u);
-    assert.equal(fact, "fact: SFU ingress 10480 packets, 0 voiced [ev_a1f3]");
+    assert.equal(fact, "fact: microphone ingress stuck at 10480 packets [ev_a1f3,ev_d2e4]");
     assert.ok(!text.includes("hypothesis:"), "no hypothesis without an upstream witness");
     assert.ok(text.includes("gap: board.view_jumped all 4 seats: board.camera not emitted by client 3.1.0"));
     assert.ok(text.includes("next: diagnose evidence f_5b55"));
@@ -211,7 +211,7 @@ describe("contract", () => {
     assert.equal((await diagnose(["ep_9feb", "--strict"])).code, 3);
     assert.equal((await diagnose(["ep_31aa", "--strict"])).code, 2);
     assert.equal((await diagnose(["ep_5c0d", "--strict"])).code, 0);
-    // A world where an independent witness contradicts one seat's microphone state: coverage stays complete, the outcome unknown.
+    // A world where an independent witness contradicts the Episode's end reason: coverage stays complete, the outcome unknown.
     const dir = mkdtempSync(join(tmpdir(), "diagnose-strict-"));
     const world = join(dir, "disagree.mjs");
     writeFileSync(
@@ -220,8 +220,8 @@ describe("contract", () => {
 export default function world() {
   const w = nov18();
   const evidence = structuredClone(w.evidence[IDS.ep5c0d]);
-  const o = evidence.observations.find((x) => x.fact === "audio.mic_state");
-  evidence.observations.push({ ...o, id: o.id.slice(0, -4) + "ffff", origin: o.origin + ":other", claim: o.claim === "unmuted" ? "muted" : "unmuted" });
+  const o = evidence.observations.find((x) => x.fact === "end.episode");
+  evidence.observations.push({ ...o, id: o.id.slice(0, -4) + "ffff", origin: o.origin + ":other", claim: "tenant_recovery" });
   w.evidence[IDS.ep5c0d] = evidence;
   w.history = w.history.map((h) => (h.item === IDS.ep5c0d ? { ...h, evidence } : h));
   return w;

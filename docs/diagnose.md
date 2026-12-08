@@ -48,7 +48,9 @@ CHALK_DATABASE_URL=<read-only url> pnpm diagnose check --live --tenant <tenant u
 
 A job still pending or running is open, so it gets no verdict yet.
 
-A client row counts as evidence only when the telemetry ledger stored it; anything else is ignored and counted on stderr ([Watermarks and gaps](telemetry-delivery.md#watermarks-and-gaps)). Server sources have no complete watermark yet, so a live verdict stays `partial` until they do. Pass `--store <file>` to keep verdicts across runs; without it a live read is `read=fresh`.
+A client row counts as evidence only when the telemetry ledger stored it; anything else is ignored and counted on stderr ([Watermarks and gaps](telemetry-delivery.md#watermarks-and-gaps)). Server sources have no complete watermark yet, so a live verdict stays `partial` until they do. A server's log line that predates the kernel (the SFU's `sfu.publication.held`, `sfu.unmute.first_voiced` and `sfu.media.ingress`) has no `event_id` or `est_server_ms`, so it is cited by its Axiom `_rowId` and timed by its `_time`, the server's own clock; a client's legacy row never is, because its `_time` is when the API received it.
+
+`audio.not_heard` reads only those SFU lines. It is broken when two snapshots of the unmuted microphone show the same packet count at least 5 s apart, and a pass needs a voiced packet after each unmute. An unmute with packets but no voiced one stays unknown: a silent speaker, Opus DTX and a dead microphone all send unvoiced packets, and no client capture level tells them apart. Without an SFU watermark a mute line may be missing, so a live read can pass a seat or leave it unknown but never calls it broken. Pass `--store <file>` to keep verdicts across runs; without it a live read is `read=fresh`.
 
 ## Read a verdict
 
@@ -56,8 +58,8 @@ A client row counts as evidence only when the telemetry ledger stored it; anythi
 episode ep_9feb tenant=TH outcome=broken coverage=partial(board) checked=9/13 asof=2026-11-19T01:00Z rules=e679be28
 anchor=2026-11-18T09:45Z local=14:45+05:00 dur=60m seats=4
 f_5b55 broken audio.not_heard pt_4c1e(Haris) +07:10..+10:40 hop=sfu_ingress module=unknown upstream=unknown ev=ev_a1f3
-fact: SFU ingress 10480 packets, 0 voiced [ev_a1f3]
-fact: microphone unmuted [ev_c9d0]
+fact: microphone ingress stuck at 10480 packets [ev_a1f3,ev_d2e4]
+fact: microphone unmuted [ev_c9d0,ev_e7f8]
 f_d2a1 expected end.time_limit all +60:00 reason=end.time_limit ev=ev_0b9e
 gap: board.view_jumped all 4 seats: board.camera not emitted by client 3.1.0
 next: diagnose evidence f_5b55 --fixture nov18
