@@ -145,8 +145,9 @@ where recording_fleet_nodes.node_name = excluded.node_name
 returning provider_id;
 
 -- name: ListRecordingFleetNodeObservations :many
--- The list keeps every revoked identity, so a per-row lease count ran one recording_jobs probe per node
--- ever created. Live leases are few: count them once and join.
+-- Revoked identities are kept forever (thousands of rows), so the list leaves them out unless they still hold a
+-- live lease. The controller observes any revoked node it still manages one identity at a time. Live leases are
+-- few: count them once and join.
 with active_leases as (
     select job.lease_owner, job.kind, count(*)::integer as leases
     from recording_jobs job
@@ -174,8 +175,13 @@ select
 from recording_fleet_nodes node
 where node.environment = sqlc.arg(environment)
   and node.role = sqlc.arg(role)
-  and node.state in ('active', 'draining', 'revoked')
   and node.worker_id is not null
+  and (
+      node.state in ('active', 'draining')
+      or (node.state = 'revoked' and exists (
+          select 1 from active_leases where active_leases.lease_owner = node.worker_id::text
+      ))
+  )
 order by node.provider_id;
 
 -- name: ObserveRecordingFleetIdentityLeases :one

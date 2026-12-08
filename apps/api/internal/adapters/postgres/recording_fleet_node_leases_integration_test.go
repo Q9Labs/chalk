@@ -9,9 +9,10 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 )
 
-// The node list counts each worker's live leases once for the whole list. A node only sees leases it owns,
-// expired leases stop counting, and revoked identities stay listed with their own count.
-func TestRecordingFleetNodeObservationsCountLiveLeasesPerWorker(t *testing.T) {
+// The node list counts each worker's live leases once for the whole list. It shows every active and draining
+// node, and a revoked node only while it still holds a live lease: revoked identities are kept forever, and the
+// controller observes a revoked node it still manages one identity at a time.
+func TestRecordingFleetNodeObservationsListLiveNodesAndLeases(t *testing.T) {
 	tx, fixture := newAllocationCleanupFixture(t, false, "capture")
 	t.Cleanup(func() { _ = tx.Rollback(t.Context()) })
 	suffix := make([]byte, 4)
@@ -28,16 +29,18 @@ func TestRecordingFleetNodeObservationsCountLiveLeasesPerWorker(t *testing.T) {
 	for _, node := range []struct {
 		provider, state string
 		worker          string
-	}{{"node-a", "active", leasing}, {"node-b", "active", idle}, {"node-c", "revoked", revoked}} {
+	}{{"node-a", "active", leasing}, {"node-b", "draining", idle}, {"node-c", "revoked", revoked}} {
 		execCleanupFixture(t, tx, `insert into recording_fleet_nodes(environment, role, provider_id, node_name, region, release_id,
 			image_digest, boot_generation, inventory_digest, worker_id, state, revoked_at)
 			values ($1, 'capture', $2, $2, 'nyc3', 'release', 'sha256:'||$3, 1, $3, $4::uuid, $5, case when $5 = 'revoked' then now() end)`,
 			environment, node.provider, digest, node.worker, node.state)
 	}
-	execCleanupFixture(t, tx, `update recording_jobs set state='leased', lease_owner=$2, lease_token='lease-token',
-		lease_expires_at=now()+interval '1 minute' where id=$1`, fixture.jobID.Bytes(), leasing)
-
-	leases := func() map[string]int32 {
+	lease := func(owner string, expiresIn string) {
+		t.Helper()
+		execCleanupFixture(t, tx, `update recording_jobs set state='leased', lease_owner=$2, lease_token='lease-token',
+			lease_expires_at=now()+$3::interval where id=$1`, fixture.jobID.Bytes(), owner, expiresIn)
+	}
+	listed := func() map[string]int32 {
 		t.Helper()
 		rows, err := sqlc.New(tx).ListRecordingFleetNodeObservations(t.Context(), sqlc.ListRecordingFleetNodeObservationsParams{
 			Environment: environment, Role: "capture",
@@ -54,12 +57,27 @@ func TestRecordingFleetNodeObservationsCountLiveLeasesPerWorker(t *testing.T) {
 		}
 		return counts
 	}
-	if got := leases(); len(got) != 3 || got["node-a"] != 1 || got["node-b"] != 0 || got["node-c"] != 0 {
-		t.Fatalf("live lease counts = %v, want node-a:1 node-b:0 node-c:0", got)
+	expect := func(want map[string]int32) {
+		t.Helper()
+		got := listed()
+		if len(got) != len(want) {
+			t.Fatalf("listed %v, want %v", got, want)
+		}
+		for provider, leases := range want {
+			if count, ok := got[provider]; !ok || count != leases {
+				t.Fatalf("listed %v, want %v", got, want)
+			}
+		}
 	}
 
-	execCleanupFixture(t, tx, `update recording_jobs set lease_expires_at=now()-interval '1 second' where id=$1`, fixture.jobID.Bytes())
-	if got := leases(); got["node-a"] != 0 {
-		t.Fatalf("an expired lease still counted: %v", got)
-	}
+	lease(leasing, "1 minute")
+	expect(map[string]int32{"node-a": 1, "node-b": 0})
+
+	// A revoked node still holding a live lease stays visible with its count.
+	lease(revoked, "1 minute")
+	expect(map[string]int32{"node-a": 0, "node-b": 0, "node-c": 1})
+
+	// Once that lease expires the revoked node drops out, and expired leases never count.
+	lease(revoked, "-1 second")
+	expect(map[string]int32{"node-a": 0, "node-b": 0})
 }
