@@ -113,29 +113,6 @@ async function presentingEnabled(enabled: boolean): Promise<void> {
   await execFileAsync("psql", [database, "-v", "ON_ERROR_STOP=1", "-q", "-c", `insert into presenting_settings (singleton, enabled) values (true, ${enabled}) on conflict (singleton) do update set enabled = excluded.enabled`]);
 }
 
-test("Present a file is hidden from the Share menu when Sync does not offer Presenting", async () => {
-  await presentingEnabled(false);
-  let browser: Browser | undefined;
-  try {
-    browser = await chromium.launch();
-    const context = await browser.newContext();
-    await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
-    const page = await context.newPage();
-    await page.goto(new URL("/space/", process.env.CHALK_PROOF_WEB_URL ?? `http://localhost:${ports.web}`).href);
-    await page.getByLabel("Your name", { exact: true }).fill("Nora");
-    await page.getByRole("button", { name: "Join call", exact: true }).click();
-    await page.getByRole("button", { name: "Video tile for Nora", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Share options", exact: true }).click();
-    await page.getByRole("menu").waitFor();
-    await expect.poll(async () => page.getByRole("menuitem", { name: /^(A|Another) file/ }).count(), { timeout: 5_000 }).toBe(0);
-  } finally {
-    await browser?.close();
-    await presentingEnabled(true);
-    // Sync reads the switch once a second and trusts it for 1.5 s (Presenting.Availability), so the next call is offered Presenting again only after that.
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-  }
-});
-
 /** Painted pixels on the ink canvas over the Document page this person sees. */
 async function inkPixels(page: Page): Promise<number> {
   return page.locator('[data-part="document-annotation-ink"] canvas').evaluate((canvas: HTMLCanvasElement) => {
@@ -213,5 +190,28 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
     await late.screenshot({ path: new URL("late-joiner.png", shots).pathname });
   } finally {
     await browser.close();
+  }
+});
+
+// Last in the file: Sync reads the switch once a second and trusts it for 1.5 s (Presenting.Availability), so a call
+// joined right after this test could still be refused Presenting.
+test("Present a file is hidden from the Share menu when Sync does not offer Presenting", async () => {
+  await presentingEnabled(false);
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch();
+    const context = await browser.newContext();
+    await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
+    const page = await context.newPage();
+    await page.goto(new URL("/space/", process.env.CHALK_PROOF_WEB_URL ?? `http://localhost:${ports.web}`).href);
+    await page.getByLabel("Your name", { exact: true }).fill("Nora");
+    await page.getByRole("button", { name: "Join call", exact: true }).click();
+    await page.getByRole("button", { name: "Video tile for Nora", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Share options", exact: true }).click();
+    await page.getByRole("menu").waitFor();
+    await expect.poll(async () => page.getByRole("menuitem", { name: /^(A|Another) file/ }).count(), { timeout: 5_000 }).toBe(0);
+  } finally {
+    await browser?.close();
+    await presentingEnabled(true);
   }
 });
