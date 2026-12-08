@@ -78,7 +78,8 @@ async function scenarioRun(parent, origin, settings, name, seed, slot) {
   let ending;
   try {
     const lab = await startNetlab(run, { hostIp: settings.hostIp, seed, lab: slot });
-    const space = await createSpace(run);
+    // Its own Space, never the stack's pinned one: a Space runs one Episode at a time, and runs side by side each need one.
+    const space = await createSpace(run, undefined, { reuse: false });
     const { path, episode } = await startTrackedEpisode(run, space);
     ending = episodeEnd(run, `${path}/${episode.id}`);
     const guests = await launchGuests(run, space, episode, null, origin, true, 2, { deferJoin: true, encodings: "product", trace: true, pageProbe: installIceProbe, executablePaths: { 1: lab.launcher } });
