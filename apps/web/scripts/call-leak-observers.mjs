@@ -150,7 +150,11 @@ export function installLeakObservers() {
     return eventTargetAdd.call(this, type, listener, options);
   };
   EventTarget.prototype.removeEventListener = function (type, listener, options) {
-    if (listener) registrations.get(this)?.get(`${captures(options)}:${type}`)?.delete(listener);
+    if (listener)
+      registrations
+        .get(this)
+        ?.get(`${captures(options)}:${type}`)
+        ?.delete(listener);
     return eventTargetRemove.call(this, type, listener, options);
   };
   const liveListeners = () => {
