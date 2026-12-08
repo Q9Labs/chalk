@@ -78,7 +78,7 @@ function statsSteps(call, participant) {
     const unmeasured = samples.every((sample) => number(sample.row, "available_incoming_kbps") === undefined);
     const parts = [
       `${samples.length} stats samples on connection ${shortConnection(connection)}`,
-      [attr(samples[0].row, "client_family"), attr(samples[0].row, "client_os")].filter(Boolean).join(" ") || undefined,
+      [attr(samples[0].row, "client_family"), attr(samples[0].row, "client_os"), attr(samples[0].row, "client_device")].filter(Boolean).join(" ") || undefined,
       attr(samples[0].row, "connection_type") ? `connection type ${attr(samples[0].row, "connection_type")}` : undefined,
       median("recv_bitrate_kbps") === undefined && median("send_bitrate_kbps") === undefined ? "no bitrate in any sample" : undefined,
       median("recv_bitrate_kbps") === undefined ? undefined : `receives ${median("recv_bitrate_kbps")} kbps at median`,

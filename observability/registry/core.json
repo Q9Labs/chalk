@@ -34,6 +34,7 @@
   },
   "modules": ["api", "sync", "sfu", "recorder_capture", "recorder_render", "transcription_dispatcher", "recording_renderer", "sdk", "web", "mobile", "checker"],
   "platforms": ["web", "ios", "android", "server", "lambda", "node"],
+  "device_kinds": ["iphone", "ipad", "android_phone", "android_tablet", "android_foldable", "mac", "windows", "linux", "chromeos"],
   "environments": ["local", "test", "nightly", "staging", "production"],
   "clock_states": [
     { "state": "server", "doc": "Stamped by a server on its own clock. est_server_ms is that clock; clock_err_ms is absent." },

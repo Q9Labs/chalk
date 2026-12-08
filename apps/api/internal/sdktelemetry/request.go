@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"slices"
 	"time"
+
+	"github.com/q9labs/chalk/apps/api/internal/obs"
 )
 
 // Request is one batch. Version 1 is the legacy wire: a client session is one run of an
@@ -30,6 +32,8 @@ type Request struct {
 	// End says the source has stopped sending: closed when it ended cleanly, abandoned when its
 	// owner went away without saying. Version 2 only, optional.
 	End string `json:"end,omitempty"`
+	// Device is the device the client runs on, from the registry's device kinds (client_device). Optional.
+	Device string `json:"device,omitempty"`
 	// Events holds 1 to 100 events in version 1. In version 2 it holds 0 to 100, and empty only when End is set.
 	Events []Event `json:"events"`
 }
@@ -73,6 +77,16 @@ type Stamp struct {
 	Record []any
 }
 
+// Stamp is the stamp of this batch's rows: the credential's legacy and record fields, and the device the batch
+// declared, which goes on every row of the batch under the same name.
+func (r Request) Stamp(legacy, record []any) Stamp {
+	if r.Device != "" {
+		legacy = append(slices.Clip(legacy), obs.FieldClientDevice, r.Device)
+		record = append(slices.Clip(record), obs.FieldClientDevice, r.Device)
+	}
+	return Stamp{Legacy: legacy, Record: record}
+}
+
 // DecodeStrict reads exactly one JSON value, refusing unknown fields and trailing data. The
 // reason is a fixed label, never decoder text or input.
 func DecodeStrict(body io.Reader, into any) string {
@@ -98,6 +112,9 @@ func Decode(body io.Reader) (Request, string) {
 	var request Request
 	if reason := DecodeStrict(body, &request); reason != "" {
 		return request, reason
+	}
+	if request.Device != "" && !slices.Contains(fieldEnums["device"], request.Device) {
+		return request, "device"
 	}
 	switch request.Version {
 	case Version:

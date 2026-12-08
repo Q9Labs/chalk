@@ -1,4 +1,5 @@
 import { postTelemetry, withRequestContext, type PlatformChange, type TelemetryPlatform } from "@q9labsai/chalk-client";
+import { nativeDeviceKind } from "../platform/device-kind";
 
 type NativeAppState = {
   readonly currentState: string;
@@ -25,6 +26,7 @@ export function createNativeTelemetryPlatform(environment: { readonly appState: 
       return () => subscription.remove();
     },
     send: (request) => postTelemetry(send, request),
+    device: nativeDeviceKind(),
   };
 }
 

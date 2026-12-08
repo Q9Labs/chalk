@@ -15,7 +15,7 @@ import (
 // carries one is rejected, so a client can neither name another seat nor reach into the delivery ledger's fields.
 var RecordOwned = []string{
 	"tenant_id", "space_id", "episode_id", "participant_id", "generation", "user_id", "agent_id", "provider_media_id",
-	"source_id", "batch_id", "next_seq", "end", "dropped_seqs", "drop_reason",
+	"source_id", "batch_id", "next_seq", "end", "dropped_seqs", "drop_reason", obs.FieldClientDevice,
 }
 
 // record is a kernel record of a ledger batch: the registry event it names and its other fields as they were sent. The

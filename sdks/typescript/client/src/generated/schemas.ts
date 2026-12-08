@@ -1695,6 +1695,7 @@ export const TelemetryRequestSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     batch_id: Schema.optional(UUIDSchema),
     client_session_id: Schema.optional(UUIDSchema),
+    device: Schema.optional(Schema.Literals(["iphone", "ipad", "android_phone", "android_tablet", "android_foldable", "mac", "windows", "linux", "chromeos"])),
     end: Schema.optional(Schema.Literals(["closed", "abandoned"])),
     events: Schema.Array(
       Schema.Struct({

@@ -118,7 +118,7 @@ func telemetryEndpoint(telemetry TelemetryVerifier, media ParticipantMediaVerifi
 // admitTelemetry acknowledges only once the ledger has committed both the ranges and the new payload.
 func admitTelemetry(ctx context.Context, ledger TelemetryLedger, subject accessgrants.Subject, request telemetryRequest) (sdktelemetry.Response, error) {
 	received := time.Now()
-	stamp := sdktelemetry.Stamp{Legacy: telemetryStamp(subject, request.Origin), Record: recordStamp(subject)}
+	stamp := request.Batch.Stamp(telemetryStamp(subject, request.Origin), recordStamp(subject))
 	if span := trace.SpanContextFromContext(ctx); span.IsValid() {
 		stamp.Legacy = append(stamp.Legacy, "trace_id", span.TraceID().String(), "span_id", span.SpanID().String())
 	}
@@ -180,7 +180,7 @@ func refuseTelemetry(ctx context.Context, subject accessgrants.Subject, batch sd
 // participant and provider; the client names nothing of that. provider and provider_session_id
 // join a row to the media plane's own logs for the same connection.
 func logTelemetry(ctx context.Context, subject accessgrants.Subject, batch sdktelemetry.Request, origin []any) sdktelemetry.Response {
-	stamp := sdktelemetry.Stamp{Legacy: telemetryStamp(subject, origin), Record: recordStamp(subject)}
+	stamp := batch.Stamp(telemetryStamp(subject, origin), recordStamp(subject))
 	return sdktelemetry.Log(ctx, observability.RequestLogger(ctx), batch, time.Now(), stamp)
 }
 

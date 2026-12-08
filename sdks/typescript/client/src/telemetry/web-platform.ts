@@ -1,4 +1,5 @@
 import { withRequestContext } from "../session";
+import { browserDeviceKind } from "../sync/device-kind";
 import { postTelemetry } from "./send";
 import type { PlatformChange, TelemetryJournal, TelemetryPlatform } from "./types";
 
@@ -22,6 +23,7 @@ export function createWebTelemetryPlatform(fetch?: typeof globalThis.fetch): Tel
     subscribe: subscribeBrowser,
     send: (request) => postTelemetry(send, request),
     journal: createSessionJournal(),
+    device: browserDeviceKind(),
   };
 }
 
