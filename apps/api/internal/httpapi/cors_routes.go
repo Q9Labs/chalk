@@ -20,7 +20,12 @@ func corsParticipantRoutes(contracts []APIRouteContract) *chi.Mux {
 }
 
 func isParticipantCORSRoute(routes *chi.Mux, r *http.Request) bool {
-	return routes != nil && routes.Match(chi.NewRouteContext(), corsRequestMethod(r), r.URL.Path)
+	// Match on the escaped path, as chi routes the request: a file ID may hold an escaped slash.
+	path := r.URL.RawPath
+	if path == "" {
+		path = r.URL.Path
+	}
+	return routes != nil && routes.Match(chi.NewRouteContext(), corsRequestMethod(r), path)
 }
 
 // credentialFreeCORSRoutes answer any origin, without credentials. They return no

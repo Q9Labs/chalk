@@ -53,6 +53,7 @@ func TestTenantOriginOnTenantFreeParticipantRoutes(t *testing.T) {
 		{"formats request without a credential", http.MethodGet, "/v1/presenting/formats", "https://tenant.example", "", "", 0, ""},
 		{"whiteboard file preflight", http.MethodOptions, "/v1/whiteboard/scenes/s1/files/f1/finalize", "https://tenant.example", http.MethodPost, "", http.StatusNoContent, "https://tenant.example"},
 		{"whiteboard file request", http.MethodGet, "/v1/whiteboard/files/f1/download", "https://tenant.example", "", "sync", 0, "https://tenant.example"},
+		{"whiteboard file with an escaped slash", http.MethodGet, "/v1/whiteboard/files/a%2Fb/download", "https://tenant.example", "", "sync", 0, "https://tenant.example"},
 		{"preflight for a method the route lacks", http.MethodOptions, "/v1/presenting/formats", "https://tenant.example", http.MethodDelete, "", http.StatusForbidden, ""},
 		{"other tenant-free route stays deployment-only", http.MethodOptions, "/v1/public/space-invite-arrival", "https://tenant.example", http.MethodPost, "", http.StatusForbidden, ""},
 		{"deployment origin", http.MethodOptions, "/v1/presenting/formats", "https://deployment.example", http.MethodGet, "", http.StatusNoContent, "https://deployment.example"},
