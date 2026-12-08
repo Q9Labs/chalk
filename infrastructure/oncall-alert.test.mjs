@@ -19,3 +19,7 @@ test("a refusal reports its status without reading the body", async () => {
 test("an accepted delivery returns", async () => {
   await post(reply(202, JSON.stringify({ deliveryId: "d" })));
 });
+
+test("a drill fails when the disabled Oncall task delivered nothing", async () => {
+  await assert.rejects(postToOncall({ fetchImpl: async () => reply(409, ""), url: "https://example.invalid/secret", incidents: [], drill: true }), { message: "Oncall webhook answered HTTP 409 (the Oncall task is disabled)" });
+});
