@@ -1,7 +1,7 @@
 [Unit]
 Description=Chalk direct-TLS recorder identity issuer
 After=network-online.target chalk-api.service
-Requires=chalk-api.service
+Wants=chalk-api.service
 
 [Container]
 Image=__RECORDER_CONTROL_IMAGE_REFERENCE__
