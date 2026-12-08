@@ -56,6 +56,20 @@ it("shows a network drop at once, so the card keeps its 2 s notice", () => {
   expect(phase().kind).toBe("reconnecting");
 });
 
+it("never hides an outage again once it shows, so a returning drain flag cannot raise a false return toast", () => {
+  const { show, wait, phase } = mount();
+  show("live");
+  show("reconnecting", true);
+  show("reconnecting", false);
+  expect(phase().kind).toBe("reconnecting");
+  // Media recovers, so the drain flag comes back, while Sync is still reconnecting well past the notice delay.
+  show("reconnecting", true);
+  wait(RECONNECT_NOTICE_MS + SERVER_DRAIN_GRACE_MS);
+  expect(phase().kind).toBe("reconnecting");
+  show("live");
+  expect(phase().kind).toBe("reconnected");
+});
+
 it("stops hiding the moment media drops too", () => {
   const { show, phase } = mount();
   show("live");

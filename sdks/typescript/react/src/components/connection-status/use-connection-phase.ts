@@ -28,10 +28,13 @@ export function nextPhase(current: ConnectionPhase, status: Status, now: number)
 }
 
 export function useConnectionPhase(status: Status, serverDrain = false): ConnectionPhase {
+  const [phase, setPhase] = useState<ConnectionPhase>({ kind: "live" });
   const draining = status === "reconnecting" && serverDrain;
   const drainOverdue = useTrueFor(draining, SERVER_DRAIN_GRACE_MS);
-  const shown = draining && !drainOverdue ? "live" : status;
-  const [phase, setPhase] = useState<ConnectionPhase>({ kind: "live" });
+  // The grace only hides the start of an outage. Once the outage shows as reconnecting (the grace ran out, or media
+  // dropped too), a drain flag that comes back must not hide it again: that would read as live and raise "Back in the
+  // call" while Sync is still reconnecting. Only the real status going live ends a shown outage.
+  const shown = draining && !drainOverdue && phase.kind !== "reconnecting" ? "live" : status;
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [transition] Follow the committed connection status with a page-clock timestamp; the phase only changes when the status does.
   useEffect(() => {
     setPhase((current) => nextPhase(current, shown, Date.now()));
