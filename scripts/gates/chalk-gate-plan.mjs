@@ -2,6 +2,7 @@
 import { commandBatches } from "./command-batches.mjs";
 import { collaborationProofPaths } from "./collaboration-proof-paths.mjs";
 import { releaseContractRoots } from "./release-contract-paths.mjs";
+import { workflowGraphRoots } from "./workflow-graph-roots.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -26,8 +27,7 @@ const gateDefinitionDirectories = [".github/workflows/", "scripts/gates/"];
 const gateDataFiles = new Set([".fallowrc.json", ".oxlintrc.json", "scripts/gates/design-tokens-baseline.json"]);
 // A pull request treats only these workflows as gate behavior: the Gate itself and the cache warm-up it starts from. The release, proof and publish workflows change no lane's inputs; the graph tests and the release contracts check them.
 const gateWorkflowFiles = new Set([".github/workflows/gate.yml", ".github/workflows/cache-warm.yml"]);
-// The workflow-graph lane selects on these paths, and every test it runs reads only paths under them (chalk-gate-plan.test.mjs checks that).
-export const workflowGraphRoots = [".github/workflows", ".github/actions", "features/scorecard", "scripts/deploy", "scripts/prod-proof", "apps/mobile/scripts/release", "scripts/gates/chalk-gate-plan.mjs"];
+export { workflowGraphRoots };
 export const workflowGraphNodeTests = [
   "features/scorecard/promote-graph.test.mjs",
   "features/scorecard/nightly-graph.test.mjs",

@@ -141,8 +141,40 @@ test("a Promote reads the nodes before it waits for calls, and restarts a node w
   for (const name of ["live-calls", "release"]) assert.ok(needsOf(promote.jobs[name]).includes("sfu-nodes"), `${name} waits for the node preflight`);
   assert.equal(promote.jobs.release.with.sfu_force_restart, "${{ inputs.allow_live_calls }}");
   assert.equal(promote.jobs.release.with.sfu_best_effort, undefined, "a forward release stops when a node cannot be brought forward");
-  assert.equal(promote.jobs.rollback.with.sfu_force_restart, true);
+  assert.equal(promote.jobs.rollback.with.sfu_force_restart, false, "a rollback after a failed proof never force-cuts live SFU calls");
   assert.equal(promote.jobs.rollback.with.sfu_best_effort, true);
+});
+
+test("a Promote reads the live calls again right before each drain, and a refusal there rolls nothing back", () => {
+  assert.equal(promote.jobs.release.with.live_calls_recheck, "${{ !inputs.allow_live_calls }}");
+  assert.equal(promote.jobs.rollback.with.live_calls_recheck, undefined, "a rollback restores service and never waits for calls");
+  for (const name of ["rollback", "rollback-npm"]) {
+    assert.match(promote.jobs[name].if, /needs\.release\.outputs\.live_calls_refused != 'true'/, `${name} leaves a refused release alone`);
+  }
+  assert.equal(release.on.workflow_call.inputs.live_calls_recheck.default, false);
+  const steps = release.jobs["deploy-managed"].steps;
+  const nodes = steps.findIndex((step) => step.id === "sfu-nodes");
+  const recheck = steps.findIndex((step) => step.id === "live-calls-recheck");
+  const backend = steps.findIndex((step) => step.name === "Deploy, health-check, and prove release");
+  assert.ok(nodes >= 0 && nodes < recheck && recheck === backend - 1, "the backend recheck sits right before the backend deploy, after the nodes");
+  // Each node reads the calls again after its image is built and loaded, right before its own drain, and reports a refusal apart from a failure.
+  assert.equal(steps[nodes].env.SFU_BEFORE_DRAIN, "${{ inputs.live_calls_recheck && format('python3 {0}/scripts/releases/live_calls.py', github.workspace) || '' }}");
+  assert.match(steps[nodes].run, /"\$status" == 75 \]\]; then echo "refused=true"/);
+  assert.match(readFileSync(resolve(root, "infrastructure/sfu/deploy"), "utf8"), /SFU_BEFORE_DRAIN[\s\S]*exit 75[\s\S]*==> installing certificates[\s\S]*==> draining/);
+  assert.equal(steps[recheck].env.NODES_REFUSED, "${{ steps.sfu-nodes.outputs.refused }}");
+  assert.match(steps[recheck].if, /inputs\.live_calls_recheck/);
+  assert.match(steps[recheck].run, /live_calls\.py/);
+  assert.match(steps[recheck].run, /refused=true/);
+  assert.equal(release.jobs["deploy-managed"].outputs.live_calls_refused, "${{ steps.live-calls-recheck.outputs.refused }}");
+  assert.equal(release.on.workflow_call.outputs.live_calls_refused.value, "${{ jobs.deploy-managed.outputs.live_calls_refused }}");
+  // Auto-promote counts attempts and pages through the same classifier, which knows a refusal by this step's name.
+  const classifier = readFileSync(resolve(root, "scripts/releases/promote_refusal.py"), "utf8");
+  assert.ok(classifier.includes(`RECHECK_STEP = '${steps[recheck].name}'`), "promote_refusal.py names the recheck step");
+  const auto = load(readFileSync(resolve(root, ".github/workflows/auto-promote.yml"), "utf8"));
+  const autoSteps = auto.jobs.promote.steps;
+  for (const id of ["tried", "promote"]) {
+    assert.match(autoSteps.find((step) => step.id === id).run, /scripts\/releases\/promote_refusal\.py/, `${id} uses the shared classifier`);
+  }
 });
 
 test("a Hotfix and its rollback bring the nodes forward without waiting for calls", () => {

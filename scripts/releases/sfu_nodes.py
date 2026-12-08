@@ -38,6 +38,15 @@ class NodeError(Exception):
     """A node could not be read or brought to the release; the message names the node."""
 
 
+class NodeRefused(NodeError):
+    """A node deploy refused right before its drain because classes are live (SFU_BEFORE_DRAIN): that node drained
+    nothing, and the run stops before the next node."""
+
+
+# The exit status infrastructure/sfu/deploy gives when SFU_BEFORE_DRAIN refused, and the one main returns for it.
+REFUSED_STATUS = 75
+
+
 def git(repository, *args, check=True):
     return subprocess.run(['git', '-C', str(repository), *args], capture_output=True, text=True, check=check)
 
@@ -157,6 +166,8 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
             continue
         lines.append(f'{label}: deploying {source[:12]}')
         result = subprocess.run([deploy, environment, address, *(['--force'] if force else [])])
+        if result.returncode == REFUSED_STATUS:
+            raise NodeRefused(f'{label}: classes are live, so the node was not drained; the API was not deployed')
         if result.returncode != 0:
             raise NodeError(f'{label}: deploy failed ({result.returncode}); the API was not deployed')
         verdict = assess(repository, source, minimum, read_ready(readyz, environment, address, label))
@@ -182,7 +193,7 @@ def main(argv=None):
             print(line, flush=True)
     except NodeError as error:
         print(f'::error::{error}' if os.environ.get('GITHUB_ACTIONS') else f'error: {error}', file=sys.stderr)
-        return 1
+        return REFUSED_STATUS if isinstance(error, NodeRefused) else 1
     return 0
 
 

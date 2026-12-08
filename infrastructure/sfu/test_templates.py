@@ -172,6 +172,17 @@ class DeployBranchesTest(DeployHarness):
         self.assertIn('# Trace export is off', installed['.config/containers/systemd/chalk-recorder-capture.container'])
         self.assertIn('the capture worker exports no telemetry', result.stderr)
 
+    def test_a_live_call_refusal_leaves_the_running_node_on_its_old_image_settings_and_secrets(self):
+        self.operator_files('staging', 'otlp-headers', 'otlp-log-headers')
+        result = self.run_deploy('staging', SFU_FROM_CI='1', SFU_BEFORE_DRAIN='exit 1')
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertEqual(len(self.builds()), 1, 'the image is built and loaded before the read')
+        calls = self.read('ssh-calls')
+        self.assertIn('podman load', calls)
+        for change in ('secret create', 'cat > .config', 'daemon-reload', 'restart', 'drain'):
+            self.assertNotIn(change, calls, 'a refused node keeps what it runs')
+        self.assertEqual(self.installed(), {})
+
     def test_firewall_only_stops_before_any_build(self):
         self.operator_files('staging')
         result = self.run_deploy('staging', '--firewall-only')

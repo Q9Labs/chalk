@@ -71,12 +71,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.decide.outputs.sha }}
         run: |
-          # A run that the live-call guard refused deployed nothing, so it does not use up the attempt.
+          # A run refused for live calls (by the guard job or the deploy's recheck) deployed nothing, so it does not use up the attempt.
           ids="$(gh run list --workflow promote.yml --limit 100 --json databaseId,displayTitle --jq ".[] | select(.displayTitle | endswith(\"${SHA}\")) | .databaseId")"
           tried=0
           for id in ${ids}; do
-            refused="$(gh run view "${id}" --json jobs --jq '[.jobs[] | select(.name == "live-calls" and .conclusion == "failure")] | length')"
-            [[ "${refused}" == 0 ]] && tried=$((tried + 1))
+            [[ "$(python3 scripts/releases/promote_refusal.py "${id}")" == refused ]] || tried=$((tried + 1))
           done
           echo "tried=${tried}" >> "$GITHUB_OUTPUT"
           if [[ "${tried}" != 0 ]]; then
@@ -105,9 +104,8 @@ jobs:
           status=0
           gh run watch "${run_id}" --exit-status --compact --interval 30 || status=$?
           if [[ "${status}" != 0 ]]; then
-            # A guard refusal (calls started, or the window is too short) deployed nothing, so nobody is paged; the next tick tries again.
-            refused="$(gh run view "${run_id}" --json jobs --jq '[.jobs[] | select(.name == "live-calls" and .conclusion == "failure")] | length')"
-            [[ "${refused}" == 0 ]] || echo "refused=true" >> "$GITHUB_OUTPUT"
+            # A refusal for live calls (calls started, or the window is too short) deployed nothing, so nobody is paged; the next tick tries again.
+            [[ "$(python3 scripts/releases/promote_refusal.py "${run_id}")" != refused ]] || echo "refused=true" >> "$GITHUB_OUTPUT"
           fi
           exit "${status}"
   page:
