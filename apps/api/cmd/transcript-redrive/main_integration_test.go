@@ -73,10 +73,14 @@ func seedFailedTranscript(t *testing.T) failedTranscript {
 	exec(`insert into episodes(id,status,space_id,tenant_id,config_snapshot) values($1,'ended',$2,$3,'{}')`, episode.Bytes(), space.Bytes(), tenant.Bytes())
 	exec(`insert into recordings(id,tenant_id,space_id,episode_id,status,storage_provider,metadata) values($1,$2,$3,$4,'completed','r2','{}')`, f.recordingID.Bytes(), tenant.Bytes(), space.Bytes(), episode.Bytes())
 	exec(`insert into transcriptions(id,tenant_id,recording_id,space_id,episode_id,status,languages) values($1,$2,$3,$4,$5,'terminal_failure','{en}')`, f.transcriptID.Bytes(), tenant.Bytes(), f.recordingID.Bytes(), space.Bytes(), episode.Bytes())
+	// A committed source points at a render allocation, which needs a whole render job behind it. The redrive
+	// never reads the allocation, so this seed skips foreign keys for the one insert instead of building one.
+	exec(`set local session_replication_role = replica`)
 	exec(`insert into recording_transcription_sources (recording_id, tenant_id, generation, commit_digest, presentation_sha256, manifest_key, manifest_allocation_id,
 			manifest_sha256, manifest_size, manifest_content_type, schema_version, status, committed_at, expires_at, cleanup_due_at)
 		values ($1, $2, 1, $3, $3, 'manifest.json', gen_random_uuid(), $3, 1, 'application/json', 1, 'cleanup_pending', now() - interval '1 hour', now() + interval '4 hours', now() - interval '1 minute')`,
 		f.recordingID.Bytes(), tenant.Bytes(), digest[:])
+	exec(`set local session_replication_role = origin`)
 	for index, state := range []string{"completed", "dead_letter", "cancelled"} {
 		chunk, key := id(), "chunk-"+state+".flac"
 		f.keys[key] = 100
