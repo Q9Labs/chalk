@@ -232,7 +232,7 @@ func (n *Node) applySourceControls(request protocol.SourceControlRequest, result
 			authority.allocation = max(authority.allocation, allocation)
 			result.Applied = true
 			changed[index] = authority
-			n.trail(slog.LevelWarn, EventSourceLeaseLost, protocol.Scope{TenantID: request.TenantID, EpisodeID: request.EpisodeID, ParticipantID: control.ParticipantID}, "source", control.Source, "cause", "revoked", "revision", control.Revision)
+			n.trail(slog.LevelInfo, EventSourceLeaseLost, protocol.Scope{TenantID: request.TenantID, EpisodeID: request.EpisodeID, ParticipantID: control.ParticipantID}, "source", control.Source, "cause", "revoked", "revision", control.Revision)
 		default:
 			current := authority.window.Load()
 			window := &leaseWindow{since: current.since, until: now + int64(lease), opens: current.opens}
