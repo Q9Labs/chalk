@@ -25,8 +25,9 @@ type screenShare struct {
 	received         *receiver
 }
 
-// shareScreen publishes a screen, subscribes to it, and returns once the subscriber receives it.
-func shareScreen(t *testing.T) *screenShare {
+// shareScreen publishes a VP8 track from source, subscribes to it, and returns once the subscriber
+// receives it.
+func shareScreen(t *testing.T, source string) *screenShare {
 	t.Helper()
 	svc := startService(t, newAuthority(t, "chalk test CA"))
 	svc.grantSources(t, scopeA, scopeB)
@@ -66,7 +67,7 @@ func shareScreen(t *testing.T) *screenShare {
 	publisherConn := svc.createSession(t, "create-screen-publisher", scopeA)
 	var pushed protocol.TracksResponse
 	svc.mustCall(t, "/v1/sessions/"+publisherConn+"/tracks", protocol.TracksRequest{OperationID: op(), Scope: scopeA, SessionDescription: &pushOffer,
-		Tracks: []protocol.Track{{Location: protocol.LocationLocal, Mid: mid, TrackName: slowScreenName, Source: "screen"}},
+		Tracks: []protocol.Track{{Location: protocol.LocationLocal, Mid: mid, TrackName: slowScreenName, Source: source}},
 	}, &pushed)
 	if pushed.SessionDescription == nil || len(pushed.Tracks) != 1 || len(pushed.TrackErrors) != 0 {
 		t.Fatalf("push response: %+v", pushed)
@@ -134,7 +135,7 @@ func shareScreen(t *testing.T) *screenShare {
 // pause the subscription, drop the next delta frame or ask the publisher for a key frame.
 func TestSlowScreenShareForwardsEveryFrameWithoutKeyframeRequests(t *testing.T) {
 	const frameEvery, frames = 2 * time.Second, 5
-	share := shareScreen(t)
+	share := shareScreen(t, "screen")
 	svc, received, keyframeRequests, send := share.svc, share.received, share.keyframeRequests, share.send
 
 	// The slide stops changing: one delta frame every two seconds.
@@ -155,32 +156,44 @@ func TestSlowScreenShareForwardsEveryFrameWithoutKeyframeRequests(t *testing.T) 
 	}
 }
 
-// Pausing the share is a real pause, unlike a quiet gap: the subscriber sees it, nothing from the
-// hold reaches it, and resuming restarts the stream on a key frame.
-func TestPausedScreenShareRestartsOnAKeyFrame(t *testing.T) {
-	share := shareScreen(t)
-	hold := func(paused bool) {
-		share.svc.mustCall(t, "/v1/sessions/"+share.conn+"/tracks/update", protocol.UpdateTracksRequest{OperationID: op(), Scope: scopeA,
-			Tracks: []protocol.Track{{Location: protocol.LocationLocal, Mid: share.mid, TrackName: slowScreenName, Paused: paused}},
-		}, nil)
-	}
-	logged := len(share.svc.logs.String())
-	hold(true)
-	eventually(t, "the subscription pausing for the held screen", 5*time.Second, func() bool {
-		return strings.Contains(share.svc.logs.String()[logged:], "sfu.subscription.paused")
-	})
-	before := share.received.count(webrtc.RTPCodecTypeVideo)
-	share.send()
-	time.Sleep(500 * time.Millisecond)
-	if got := share.received.count(webrtc.RTPCodecTypeVideo) - before; got != 0 {
-		t.Fatalf("the subscriber received %d frames while the screen was held", got)
-	}
+// Muting a camera or pausing a screen share holds the publication, which is a real pause, unlike a
+// quiet gap: the subscriber sees it, nothing from the hold reaches it, and resuming asks the
+// publisher for one key frame and restarts the stream on it.
+func TestHeldPublicationRestartsOnAKeyFrame(t *testing.T) {
+	for _, source := range []string{"camera", "screen"} {
+		t.Run(source, func(t *testing.T) {
+			share := shareScreen(t, source)
+			hold := func(paused bool) {
+				share.svc.mustCall(t, "/v1/sessions/"+share.conn+"/tracks/update", protocol.UpdateTracksRequest{OperationID: op(), Scope: scopeA,
+					Tracks: []protocol.Track{{Location: protocol.LocationLocal, Mid: share.mid, TrackName: slowScreenName, Paused: paused}},
+				}, nil)
+			}
+			logged := len(share.svc.logs.String())
+			hold(true)
+			eventually(t, "the subscription pausing for the hold", 5*time.Second, func() bool {
+				return strings.Contains(share.svc.logs.String()[logged:], "sfu.subscription.paused")
+			})
+			before := share.received.count(webrtc.RTPCodecTypeVideo)
+			share.send()
+			time.Sleep(time.Second)
+			if got := share.received.count(webrtc.RTPCodecTypeVideo) - before; got != 0 {
+				t.Fatalf("the subscriber received %d frames during the hold", got)
+			}
 
-	asked := share.keyframeRequests.Load()
-	hold(false)
-	eventually(t, "a key frame request when the screen resumes", 5*time.Second, func() bool { return share.keyframeRequests.Load() > asked })
-	share.send() // the key frame the request asked for
-	eventually(t, "the resumed screen reaching the subscriber", 5*time.Second, func() bool {
-		return share.received.count(webrtc.RTPCodecTypeVideo) > before
-	})
+			asked := share.keyframeRequests.Load()
+			hold(false)
+			eventually(t, "a key frame request on resume", 5*time.Second, func() bool { return share.keyframeRequests.Load() > asked })
+			for range 3 { // the key frame the request asked for, then delta frames
+				share.send()
+				time.Sleep(100 * time.Millisecond)
+			}
+			eventually(t, "the resumed frames reaching the subscriber", 5*time.Second, func() bool {
+				return share.received.count(webrtc.RTPCodecTypeVideo)-before == 3
+			})
+			time.Sleep(time.Second)
+			if more := share.keyframeRequests.Load() - asked; more != 1 {
+				t.Errorf("the node asked for %d key frames after the resume, want 1", more)
+			}
+		})
+	}
 }
