@@ -12,6 +12,17 @@ export function installAgreementProbe() {
       window.__agreementAudio.push(this);
     }
   };
+  // Count the screen wake locks the page holds, so a proof can see a call keep a tablet from sleeping.
+  const wakeLock = navigator.wakeLock;
+  if (!wakeLock) return;
+  const request = wakeLock.request.bind(wakeLock);
+  window.__wakeLocks = 0;
+  wakeLock.request = async (type) => {
+    const sentinel = await request(type);
+    window.__wakeLocks += 1;
+    sentinel.addEventListener("release", () => (window.__wakeLocks -= 1), { once: true });
+    return sentinel;
+  };
 }
 
 // Self-contained for serialization by both Playwright and the e2e runner.

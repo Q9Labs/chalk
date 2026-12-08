@@ -61,18 +61,18 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
   async function toggleSource(pages, owner, { action, source }) {
     for (const enabled of [false, true]) {
       await invoke(owner, action, enabled);
-      const state = await owner.evaluate(() => window.__chalk.snapshot().localMedia);
-      assert.equal(state[source].state, enabled ? "enabled" : "disabled");
+      assert.equal((await owner.evaluate(() => window.__chalk.snapshot().localMedia))[source].state, enabled ? "enabled" : "disabled");
       await agree(pages);
     }
   }
   await scenario("join and every microphone/camera toggle", async (pages) => {
+    for (const page of pages) assert.equal(await page.evaluate(() => window.__wakeLocks ?? 1), 1, "A live call keeps the screen awake");
     for (const owner of pages) for (const control of mediaControls) await toggleSource(pages, owner, control);
+    await invoke(pages[0], "leave");
+    assert.equal(await pages[0].evaluate(() => window.__wakeLocks ?? 0), 0, "Leaving releases the screen wake lock");
   });
-  if (fast) {
-    if (failures.length) throw new AggregateError(failures, "Fast media agreement failed");
-    return;
-  }
+  if (fast && failures.length) throw new AggregateError(failures, "Fast media agreement failed");
+  if (fast) return;
   await projectionCases();
   await pendingCases();
   await interruptionCases();

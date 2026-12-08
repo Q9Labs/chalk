@@ -17,8 +17,10 @@ export function holdScreenAwake(environment: ScreenWakeLockEnvironment | null = 
   let sentinel: WakeLockSentinelLike | null = null;
   let requesting = false;
   let released = false;
+  const held = () => sentinel !== null && !sentinel.released;
+  const canRequest = () => !released && !requesting && document.visibilityState === "visible";
   const acquire = () => {
-    if (released || requesting || document.visibilityState !== "visible" || (sentinel && !sentinel.released)) return;
+    if (!canRequest() || held()) return;
     requesting = true;
     wakeLock.request("screen").then(
       (next) => {
@@ -53,7 +55,7 @@ export function screenAwakeWhileInCall(hold: (() => () => void) | undefined): { 
   return {
     follow: (state) => {
       if (!AWAKE_STATES.includes(state)) dispose();
-      else release ??= hold?.() ?? null;
+      else if (!release && hold) release = hold();
     },
     dispose,
   };
