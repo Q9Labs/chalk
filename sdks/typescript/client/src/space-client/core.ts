@@ -253,6 +253,9 @@ function liveClock(dependencies: ConnectionDependencies) {
     currentTimeMillis: Effect.sync(dependencies.clock.now),
     currentTimeNanosUnsafe: () => BigInt(dependencies.clock.now()) * 1000000n,
     currentTimeNanos: Effect.sync(() => BigInt(dependencies.clock.now()) * 1000000n),
+    // The injected clock is the only time source, so elapsed time follows it too (and a test clock drives both).
+    monotonicTimeNanosUnsafe: () => BigInt(dependencies.clock.now()) * 1000000n,
+    monotonicTimeNanos: Effect.sync(() => BigInt(dependencies.clock.now()) * 1000000n),
     sleep: (duration: Duration.Duration) =>
       Effect.callback((resume) => {
         const handle = dependencies.clock.setTimeout(() => resume(Effect.void), Duration.toMillis(duration));

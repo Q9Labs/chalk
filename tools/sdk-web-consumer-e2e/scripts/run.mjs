@@ -16,6 +16,7 @@ import { pnpmVersion } from "../../../scripts/lib/repository.mjs";
 const fixtureDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryDirectory = resolve(fixtureDirectory, "../..");
 const requireFromClient = createRequire(join(repositoryDirectory, "sdks/typescript/client/package.json"));
+const effect = `effect@${requireFromClient("./package.json").dependencies.effect}`;
 const { chromium, firefox, webkit, devices } = requireFromClient("playwright");
 const arguments_ = new Set(process.argv.slice(2));
 const browsersArgument = [...arguments_].find((argument) => argument.startsWith("--browsers="));
@@ -53,7 +54,7 @@ try {
       "esbuild@0.28.1",
       "typescript@5.9.3",
       "@types/node@22.19.15",
-      "effect@4.0.0-beta.102",
+      effect,
       "express@5",
       "@types/express@5",
       "hono@4",
@@ -421,8 +422,7 @@ function workspacePolicy(archiveDirectory_, archives) {
     "  msw: false",
     "  workerd: false",
     "# This exact beta is pinned by the packed SDK; the exclusion only accommodates pnpm's machine-local no-downgrade trust policy.",
-    "trustPolicyExclude:",
-    '  - "effect@4.0.0-beta.102"',
+    `trustPolicyExclude: ["${effect}"]`,
     "",
   ].join("\n");
 }

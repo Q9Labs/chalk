@@ -190,12 +190,13 @@ overrides:
   '@tanstack/start-server-core': 1.169.39
   '@xmldom/xmldom': ^0.8.15
   compression: 1.8.2
+  cross-spawn@>=7.0.0 <7.1.2: ^7.1.2
   seroval: 1.6.12
   source-map-js: 1.2.2
   tinypool: 2.1.2
   browserslist: ^4.28.7
   defu: ^6.1.7
-  dompurify: ^3.4.17
+  dompurify: ^3.5.1
   esbuild@<0.28.1: ^0.28.1
   fast-uri: ^3.1.9
   happy-dom@>=17.0.0 <21.0.4: 21.0.4
@@ -207,16 +208,16 @@ overrides:
   lodash-es: ^4.18.1
   mermaid: ^11.16.1
   '@excalidraw/excalidraw>@radix-ui/react-tabs': 1.1.3
-  '@react-native/codegen>glob': 14.0.2
-  react-native>glob: 14.0.2
+  '@react-native/codegen>glob': 14.0.8
+  react-native>glob: 14.0.8
   '@react-native/dev-middleware>chromium-edge-launcher': 2.0.1
-  glob@13: 14.0.2
-  '@expo/fingerprint>minimatch': 11.0.2
-  '@redocly/openapi-core>minimatch': 11.0.2
+  glob@13: 14.0.8
+  '@expo/fingerprint>minimatch': 11.0.11
+  '@redocly/openapi-core>minimatch': 11.0.11
   babel-plugin-istanbul>test-exclude: 8.0.0
-  test-exclude>glob: 14.0.2
-  test-exclude>minimatch: 11.0.2
-  node-forge: 1.4.2
+  test-exclude>glob: 14.0.8
+  test-exclude>minimatch: 11.0.11
+  node-forge: 1.4.4
   nanoid@<3.3.8: ^3.3.11
   nanoid@<4: ^3.3.17
   nanoid@>=4.0.0 <5.0.9: ^5.1.16
@@ -227,12 +228,13 @@ overrides:
   sharp: 0.35.5
   shell-quote: 1.11.0
   toml: ^5.0.1
+  terser@>=5.0.0 <5.51.4: ^5.51.4
   turbo: ^2.9.14
   undici: ^7.30.1
   uuid: ^14.0.0
   vite: 8.1.6
-  ws@>=7.0.0 <7.5.11: ^7.5.11
-  ws@>=8.0.0 <8.21.0: ^8.21.0
+  ws@>=7.0.0 <7.5.14: ^7.5.14
+  ws@>=8.0.0 <8.23.1: ^8.23.1
   zod@>=4.0.0 <4.6.6: 4.6.7
   '@expo/cli@55.0.19>zod': 4.6.7
 
@@ -323,7 +325,7 @@ importers:
         version: typescript@7.0.1-rc
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       wrangler:
         specifier: ^4.107.0
         version: 4.107.0(@cloudflare/workers-types@4.20260702.1)(@types/node@24.12.0)
@@ -484,7 +486,7 @@ importers:
         version: 7.0.2
       vite:
         specifier: 8.1.6
-        version: 8.1.6(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+        version: 8.1.6(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
 
   apps/transcription-dispatcher:
     dependencies:
@@ -509,7 +511,7 @@ importers:
         version: 6.0.3
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
 
   apps/web:
     dependencies:
@@ -518,7 +520,7 @@ importers:
         version: link:../../packages/transcript-language
       '@cloudflare/vite-plugin':
         specifier: ^1.43.0
-        version: 1.43.0(@types/node@22.19.15)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(workerd@1.20260903.1)(wrangler@4.107.0(@cloudflare/workers-types@4.20260702.1)(@types/node@22.19.15))
+        version: 1.43.0(@types/node@22.19.15)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(workerd@1.20260903.1)(wrangler@4.107.0(@cloudflare/workers-types@4.20260702.1)(@types/node@22.19.15))
       '@q9labsai/chalk-client':
         specifier: workspace:^
         version: link:../../sdks/typescript/client
@@ -539,13 +541,13 @@ importers:
         version: 1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@tanstack/react-start':
         specifier: 1.168.60
-        version: 1.168.60(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+        version: 1.168.60(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@tanstack/router-plugin':
         specifier: 1.168.18
-        version: 1.168.18(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+        version: 1.168.18(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       effect:
-        specifier: 4.0.0-beta.102
-        version: 4.0.0-beta.102
+        specifier: 4.0.0-beta.103
+        version: 4.0.0-beta.103
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
@@ -576,7 +578,7 @@ importers:
         version: 4.4.3
       '@tailwindcss/vite':
         specifier: ^4.3.2
-        version: 4.3.2(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+        version: 4.3.2(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@types/mdx':
         specifier: 2.0.13
         version: 2.0.13
@@ -591,7 +593,7 @@ importers:
         version: 19.2.4(@types/react@19.2.18)
       '@vitejs/plugin-react':
         specifier: ^6.0.3
-        version: 6.0.3(babel-plugin-react-compiler@1.0.0)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+        version: 6.0.3(babel-plugin-react-compiler@1.0.0)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       aws4fetch:
         specifier: 1.0.20
         version: 1.0.20
@@ -618,22 +620,22 @@ importers:
         version: 6.0.3
       vite:
         specifier: 8.1.6
-        version: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+        version: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.15)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@29.1.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@22.19.15)(typescript@6.0.3))(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.15)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@29.1.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@22.19.15)(typescript@6.0.3))(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
 
   infrastructure:
     dependencies:
       '@alchemy.run/aws':
         specifier: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-aws-2.0.0-beta.87.tgz
-        version: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-aws-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+        version: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-aws-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@alchemy.run/cloudflare':
         specifier: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-2.0.0-beta.87.tgz
-        version: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+        version: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@alchemy.run/digitalocean':
         specifier: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-digitalocean-2.0.0-beta.87.tgz
-        version: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-digitalocean-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
+        version: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-digitalocean-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
       '@distilled.cloud/aws':
         specifier: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-aws-1.0.0-rc.20.tgz
         version: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-aws-1.0.0-rc.20.tgz(effect@4.1.4)
@@ -648,7 +650,7 @@ importers:
         version: 4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1))
       alchemy:
         specifier: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
-        version: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0)
+        version: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1)
       effect:
         specifier: 4.1.4
         version: 4.1.4
@@ -832,8 +834,8 @@ importers:
         specifier: 2.3.0
         version: 2.3.0
       effect:
-        specifier: 4.0.0-beta.102
-        version: 4.0.0-beta.102
+        specifier: 4.0.0-beta.103
+        version: 4.0.0-beta.103
     devDependencies:
       esbuild:
         specifier: 0.28.2
@@ -1017,8 +1019,8 @@ importers:
         specifier: 19.2.7
         version: 19.2.7(react@19.2.7)
       ws:
-        specifier: 8.21.0
-        version: 8.21.0
+        specifier: ^8.23.1
+        version: 8.23.1
 
 packages:
 
@@ -1030,7 +1032,7 @@ packages:
     resolution: {integrity: sha512-FuhnRfooxu5i5psvqPNYdvhAMcPXHdz7q4thZh3zLglOrVt2Gzz/kTfInEvgImJpp3Lzrcd7Nuu4yg3GbC4ekg==, tarball: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-acme-2.0.0-beta.87.tgz}
     version: 2.0.0-beta.87
     peerDependencies:
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
 
   '@alchemy.run/aws@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-aws-2.0.0-beta.87.tgz':
@@ -1039,7 +1041,7 @@ packages:
     peerDependencies:
       '@effect/platform-bun': ^4.1.4
       '@effect/platform-node': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
       mongodb: ^6.10.0
       pg: ^8.22.0
@@ -1057,7 +1059,7 @@ packages:
     resolution: {integrity: sha512-In8+1YGpWawzbyH9dCfPLR2ndatoqbC1CftEHJyr4cL3N7hQXPgQZbrMDZ+A9xihsxW71VviYqFNFtKBWdJtbQ==, tarball: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-runtime-2.0.0-beta.87.tgz}
     version: 2.0.0-beta.87
     peerDependencies:
-      '@distilled.cloud/cloudflare': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-cloudflare-1.0.0-rc.20.tgz
+      '@distilled.cloud/cloudflare': https://pkg.alchemy.run/@distilled.cloud/cloudflare/-/370bac4b59419be26db7b46d7a15e7cd575b964388c39ac4416984aa4c950adf.tgz
       '@effect/platform-bun': ^4.1.4
       '@effect/platform-node': ^4.1.4
       effect: 4.1.4
@@ -1079,7 +1081,7 @@ packages:
     peerDependencies:
       '@effect/platform-bun': ^4.1.4
       '@effect/platform-node': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
       vite: 8.1.6
     peerDependenciesMeta:
@@ -1095,7 +1097,7 @@ packages:
     version: 2.0.0-beta.87
     peerDependencies:
       '@effect/platform-node': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
       mysql2: ^3.24.2
       pg: ^8.22.0
@@ -1112,7 +1114,7 @@ packages:
     version: 2.0.0-beta.87
     peerDependencies:
       '@effect/platform-bun': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
     peerDependenciesMeta:
       '@effect/platform-bun':
@@ -1169,7 +1171,7 @@ packages:
     version: 2.0.0-beta.87
     peerDependencies:
       '@effect/platform-bun': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
     peerDependenciesMeta:
       '@effect/platform-bun':
@@ -1207,7 +1209,7 @@ packages:
       '@effect/sql-mysql2': ^4.1.4
       '@effect/sql-pg': ^4.1.4
       '@types/pg': ^8.20.0
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
       mysql2: ^3.24.2
       pg: ^8.22.0
@@ -3015,8 +3017,8 @@ packages:
       '@types/node':
         optional: true
 
-  '@isaacs/nonrecursive-glob-match@1.0.2':
-    resolution: {integrity: sha512-GJPHIgPPtFl+nLhFHyF0zZoFcOFLsZWbHFFzo+Zr+PWDXJbl9hHxb2w+9SiF2fHmLgKaXIpUzQo3SbBBZ9WObw==}
+  '@isaacs/nonrecursive-glob-match@1.1.0':
+    resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
 
   '@isaacs/ttlcache@1.4.1':
     resolution: {integrity: sha512-RQgQ4uQ+pLbqXfOmieB91ejmLwvSgv9nLx6sT6sD83s7umBypgg+OIBOBbEUiJXrfpnp9j0mRhYYdzp9uqq3lA==}
@@ -5828,7 +5830,7 @@ packages:
       '@effect/platform-node': ^4.1.4
       effect: 4.1.4
       vite: 8.1.6
-      ws: ^8.21.0
+      ws: ^8.23.1
     peerDependenciesMeta:
       '@effect/platform-bun':
         optional: true
@@ -6345,8 +6347,8 @@ packages:
     engines: {node: '>=10.14', npm: '>=6', yarn: '>=1'}
     hasBin: true
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crossws@0.4.17:
@@ -6639,8 +6641,8 @@ packages:
     resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
     engines: {node: '>= 4'}
 
-  dompurify@3.4.17:
-    resolution: {integrity: sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w==}
+  dompurify@3.5.1:
+    resolution: {integrity: sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==}
 
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
@@ -6673,8 +6675,8 @@ packages:
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
 
-  effect@4.0.0-beta.102:
-    resolution: {integrity: sha512-z8Y+Q76Hh/kjLFZrXu8tGn6e+tDsg45R+UHhxd190pXxD53OGwf/G/zDxXTkse4HJ5mobNZfitLfUCp4fMvu6w==}
+  effect@4.0.0-beta.103:
+    resolution: {integrity: sha512-pE8TxF4m2tQzVI+77dIlm3s+81TACV1AiX1JEkvY+zVuxgQQ8aGSkqXNJF6b/ST+coCSk5cUdbULpQ7sm4oHyw==}
 
   effect@4.1.4:
     resolution: {integrity: sha512-Tgrv/9FN+TZYyOn8XSli+fVqAfwDrDAkiX5Uu9vztINb675VTQdhD0gWI5Kzvhlh9QqzjZvw72iugqw5pwoghQ==}
@@ -7137,8 +7139,8 @@ packages:
     resolution: {integrity: sha512-AOIgSQCepiJYwP3ARnGx+5VnTu2HBYdzbGP45eLw1vr3zB3vZLeyed1sC9hnbcOc9/SrMyM5RPQrkGz4aS9Zow==}
     engines: {node: '>= 6'}
 
-  glob@14.0.2:
-    resolution: {integrity: sha512-vfMgTR2djMHPUchsJMLpZlYQvtjVL+mHpEr5wPpoCbQs2vr/FBNK+3Gnl9Ara1DSs4Aeg4eG9HiADb5/rkY/ZA==}
+  glob@14.0.8:
+    resolution: {integrity: sha512-w68coPgTFGTQL94gtdcEn5pStLRCySYfa4ixIAjvGPBt5mAsLGc4idY61sWUiy8SO3EfZ10UPzAgcnSikzYh7g==}
     engines: {node: 18 || 20 || >=22}
 
   global-directory@4.0.1:
@@ -8211,9 +8213,13 @@ packages:
     engines: {node: '>=22.0.0'}
     hasBin: true
 
-  minimatch@11.0.2:
-    resolution: {integrity: sha512-pWTgz5CN3tjqyZNSK2tePlSmu9IwM41q8yn8Usdqqwe9TIHh+9dEpLLjF4uApsfPEAZY71qtSiA2B2APEr+1Yw==}
-    engines: {node: 18 || 20 || >=22}
+  minimatch@11.0.10:
+    resolution: {integrity: sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==}
+    engines: {node: 20 || >=22}
+
+  minimatch@11.0.11:
+    resolution: {integrity: sha512-GGZfWn3zoRfFgA8C/jQuw2NYC9NRF8T9NpQARab2t1QDZg5zTnfOMtq/1RzIVv0/L5AAdtEZOguGVfQYCws6bQ==}
+    engines: {node: 20 || >=22}
 
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
@@ -8312,8 +8318,8 @@ packages:
   node-fetch-native@1.6.7:
     resolution: {integrity: sha512-g9yhqoedzIUm0nTnTqAQvueMPVOuIY16bqgAJJC8XOOubYFNwz6IER9qs0Gq2Xd0+CecCKFjtdDTMA4u4xG06Q==}
 
-  node-forge@1.4.2:
-    resolution: {integrity: sha512-rRtAR5XLJ8gCKd9du4qrKAsgCG1ObGP4gLeNJMa4vYSeq4bmBMOJk5IHkrviBV0q7uoAJlVd8HEQYQSVUb4FGQ==}
+  node-forge@1.4.4:
+    resolution: {integrity: sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==}
     engines: {node: '>= 6.13.0'}
 
   node-gyp-build-optional-packages@5.2.2:
@@ -9332,8 +9338,8 @@ packages:
     resolution: {integrity: sha512-un0FmiRUQNr5PJqy9kP7c40F5BOfpGlYTrxonDChEZB7pzZxRNp/bt+ymiy9/npwXya9KH99nJ/GXFIiUkYGFQ==}
     engines: {node: '>=8'}
 
-  terser@5.46.1:
-    resolution: {integrity: sha512-vzCjQO/rgUuK9sf8VJZvjqiqiHFaZLnOiimmUuOKODxWL8mm/xua7viT7aqX7dgPY60otQjUotzFMmCB4VdmqQ==}
+  terser@5.51.4:
+    resolution: {integrity: sha512-VPi1CkDvCWLGUVIToctNBG+NdHbSXwOPjHJnQ3pdB0XknaldnI76wSkAFOGxV2ZdkzOP5d6gpQ5c58XvDghRvw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -9711,7 +9717,7 @@ packages:
       sass-embedded: ^1.70.0
       stylus: '>=0.54.8'
       sugarss: ^5.0.0
-      terser: ^5.16.0
+      terser: ^5.51.4
       tsx: ^4.8.1
       yaml: ^2.4.2
     peerDependenciesMeta:
@@ -9915,8 +9921,8 @@ packages:
     resolution: {integrity: sha512-7KxauUdBmSdWnmpaGFg+ppNjKF8uNLry8LyzjauQDOVONfFLNKrKvQOxZ/VuTIcS/gge/YNahf5RIIQWTSarlg==}
     engines: {node: ^12.13.0 || ^14.15.0 || >=16.0.0}
 
-  ws@7.5.11:
-    resolution: {integrity: sha512-zS54Oen9bITtp7kp2XM3AydrCIq1D+HwJOuH+c+e4LfpL/lotP5osijd+UoMnxwAam1GN8R4KtLAyIrIcBNpiA==}
+  ws@7.5.14:
+    resolution: {integrity: sha512-u9Oi2nQ8SZnTUAf6spLLKF5TyqoG3Nbbrd4ai6Sjo4P24bycDewhQqtNMIg4bFpnpH/TD4qk4IuAVhT0HIIqug==}
     engines: {node: '>=8.3.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -9927,32 +9933,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
-  ws@8.21.1:
-    resolution: {integrity: sha512-+0NTnW77fFN/DjQi6k/Sq/Yvk4Sgajw7urW8V+asjXnRgDs9gyGkdb7EzgfhA4goXsRIZKE28fzIXBHEzhuiWw==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -10082,22 +10064,22 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@alchemy.run/acme@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-acme-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)':
+  '@alchemy.run/acme@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-acme-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)':
     dependencies:
       '@distilled.cloud/acme': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-acme-1.0.0-rc.20.tgz(effect@4.1.4)
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0)
+      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1)
       effect: 4.1.4
 
-  '@alchemy.run/aws@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-aws-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@alchemy.run/aws@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-aws-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
-      '@alchemy.run/docker': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
-      '@alchemy.run/frontend-frameworks': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-frontend-frameworks-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
-      '@alchemy.run/kubernetes': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-kubernetes-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
-      '@alchemy.run/sql': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-sql-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
+      '@alchemy.run/docker': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
+      '@alchemy.run/frontend-frameworks': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-frontend-frameworks-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
+      '@alchemy.run/kubernetes': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-kubernetes-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
+      '@alchemy.run/sql': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-sql-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
       '@distilled.cloud/aws': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-aws-1.0.0-rc.20.tgz(effect@4.1.4)
       '@distilled.cloud/s3': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-s3-1.0.0-rc.20.tgz(effect@4.1.4)
       '@types/aws-lambda': 8.10.164
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0)
+      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1)
       effect: 4.1.4
       rolldown: 1.2.16
     optionalDependencies:
@@ -10123,7 +10105,7 @@ snapshots:
       - vocs
       - waku
 
-  '@alchemy.run/cloudflare-runtime@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-runtime-2.0.0-beta.87.tgz(@distilled.cloud/cloudflare@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-cloudflare-1.0.0-rc.20.tgz(effect@4.1.4))(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(rolldown@1.2.16)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@alchemy.run/cloudflare-runtime@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-runtime-2.0.0-beta.87.tgz(@distilled.cloud/cloudflare@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-cloudflare-1.0.0-rc.20.tgz(effect@4.1.4))(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(rolldown@1.2.16)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@alchemy.run/node-utils': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-node-utils-2.0.0-beta.87.tgz(effect@4.1.4)
       '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261117.1)
@@ -10140,26 +10122,26 @@ snapshots:
     optionalDependencies:
       '@effect/platform-node': 4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1))
       rolldown: 1.2.16
-      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - '@types/node'
       - proxy-agent
       - typescript
 
-  '@alchemy.run/cloudflare@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@alchemy.run/cloudflare@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
-      '@alchemy.run/acme': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-acme-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
-      '@alchemy.run/cloudflare-runtime': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-runtime-2.0.0-beta.87.tgz(@distilled.cloud/cloudflare@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-cloudflare-1.0.0-rc.20.tgz(effect@4.1.4))(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(rolldown@1.2.16)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
-      '@alchemy.run/docker': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
-      '@alchemy.run/frontend-frameworks': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-frontend-frameworks-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
-      '@alchemy.run/sql': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-sql-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
+      '@alchemy.run/acme': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-acme-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
+      '@alchemy.run/cloudflare-runtime': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-runtime-2.0.0-beta.87.tgz(@distilled.cloud/cloudflare@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-cloudflare-1.0.0-rc.20.tgz(effect@4.1.4))(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(rolldown@1.2.16)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
+      '@alchemy.run/docker': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
+      '@alchemy.run/frontend-frameworks': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-frontend-frameworks-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
+      '@alchemy.run/sql': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-sql-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
       '@distilled.cloud/aws': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-aws-1.0.0-rc.20.tgz(effect@4.1.4)
       '@distilled.cloud/aws4signer': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-aws4signer-1.0.0-rc.20.tgz(effect@4.1.4)
       '@distilled.cloud/cloudflare': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-cloudflare-1.0.0-rc.20.tgz(effect@4.1.4)
       '@distilled.cloud/core': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-core-1.0.0-rc.20.tgz(effect@4.1.4)
       '@distilled.cloud/iceberg': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-iceberg-1.0.0-rc.20.tgz(effect@4.1.4)
       '@effect/sql-d1': 4.1.4(effect@4.1.4)
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0)
+      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1)
       effect: 4.1.4
       pathe: 2.0.3
       picomatch: 4.0.7
@@ -10167,7 +10149,7 @@ snapshots:
       tinyglobby: 0.2.17
     optionalDependencies:
       '@effect/platform-node': 4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1))
-      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - '@effect/sql-libsql'
       - '@effect/sql-mysql2'
@@ -10189,15 +10171,15 @@ snapshots:
       - vocs
       - waku
 
-  '@alchemy.run/digitalocean@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-digitalocean-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)':
+  '@alchemy.run/digitalocean@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-digitalocean-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)':
     dependencies:
-      '@alchemy.run/docker': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
-      '@alchemy.run/kubernetes': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-kubernetes-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
-      '@alchemy.run/sql': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-sql-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
+      '@alchemy.run/docker': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
+      '@alchemy.run/kubernetes': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-kubernetes-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
+      '@alchemy.run/sql': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-sql-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
       '@distilled.cloud/core': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-core-1.0.0-rc.20.tgz(effect@4.1.4)
       '@distilled.cloud/digitalocean': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-digitalocean-1.0.0-rc.20.tgz(effect@4.1.4)
       '@distilled.cloud/s3': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-s3-1.0.0-rc.20.tgz(effect@4.1.4)
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0)
+      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1)
       effect: 4.1.4
       rolldown: 1.2.16
     optionalDependencies:
@@ -10209,15 +10191,15 @@ snapshots:
       - '@effect/sql-pg'
       - '@types/pg'
 
-  '@alchemy.run/docker@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)':
+  '@alchemy.run/docker@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)':
     dependencies:
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0)
+      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1)
       effect: 4.1.4
       rolldown: 1.2.16
 
-  '@alchemy.run/frontend-frameworks@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-frontend-frameworks-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@alchemy.run/frontend-frameworks@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-frontend-frameworks-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
-      '@alchemy.run/cloudflare-runtime': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-runtime-2.0.0-beta.87.tgz(@distilled.cloud/cloudflare@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-cloudflare-1.0.0-rc.20.tgz(effect@4.1.4))(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(rolldown@1.2.16)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      '@alchemy.run/cloudflare-runtime': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-runtime-2.0.0-beta.87.tgz(@distilled.cloud/cloudflare@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-cloudflare-1.0.0-rc.20.tgz(effect@4.1.4))(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(rolldown@1.2.16)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@alchemy.run/node-utils': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-node-utils-2.0.0-beta.87.tgz(effect@4.1.4)
       '@alchemy.run/redis': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-redis-2.0.0-beta.87.tgz(effect@4.1.4)
       '@distilled.cloud/aws': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-aws-1.0.0-rc.20.tgz(effect@4.1.4)
@@ -10229,16 +10211,16 @@ snapshots:
       tinyglobby: 0.2.17
     optionalDependencies:
       '@effect/platform-node': 4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1))
-      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - '@types/node'
       - proxy-agent
       - typescript
 
-  '@alchemy.run/kubernetes@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-kubernetes-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)':
+  '@alchemy.run/kubernetes@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-kubernetes-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)':
     dependencies:
-      '@alchemy.run/docker': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0)
+      '@alchemy.run/docker': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-docker-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)
+      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1)
       effect: 4.1.4
       yaml: 2.9.1
 
@@ -10257,9 +10239,9 @@ snapshots:
       '@types/react': 19.2.18
       react-devtools-core: 6.1.5
 
-  '@alchemy.run/sql@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-sql-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0))(effect@4.1.4)':
+  '@alchemy.run/sql@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-sql-2.0.0-beta.87.tgz(alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1))(effect@4.1.4)':
     dependencies:
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0)
+      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1)
       effect: 4.1.4
 
   '@andrewbranch/untar.js@1.0.3': {}
@@ -11275,14 +11257,14 @@ snapshots:
     optionalDependencies:
       workerd: 1.20261117.1
 
-  '@cloudflare/vite-plugin@1.43.0(@types/node@22.19.15)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(workerd@1.20260903.1)(wrangler@4.107.0(@cloudflare/workers-types@4.20260702.1)(@types/node@22.19.15))':
+  '@cloudflare/vite-plugin@1.43.0(@types/node@22.19.15)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(workerd@1.20260903.1)(wrangler@4.107.0(@cloudflare/workers-types@4.20260702.1)(@types/node@22.19.15))':
     dependencies:
       '@cloudflare/unenv-preset': 2.16.1(unenv@2.0.0-rc.24)(workerd@1.20260903.1)
       miniflare: 4.20260701.0(@types/node@22.19.15)
       unenv: 2.0.0-rc.24
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
       wrangler: 4.107.0(@cloudflare/workers-types@4.20260702.1)(@types/node@22.19.15)
-      ws: 8.21.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -11421,7 +11403,7 @@ snapshots:
     dependencies:
       '@types/ws': 8.18.2
       effect: 4.1.4
-      ws: 8.23.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -11719,10 +11701,10 @@ snapshots:
       expo-server: 55.0.6
       fetch-nodeshim: 0.4.10
       getenv: 2.0.0
-      glob: 14.0.2
+      glob: 14.0.8
       lan-network: 0.2.0
       multitars: 0.2.4
-      node-forge: 1.4.2
+      node-forge: 1.4.4
       npm-package-arg: 11.0.3
       ora: 3.4.0
       picomatch: 4.0.5
@@ -11739,7 +11721,7 @@ snapshots:
       terminal-link: 2.1.1
       toqr: 0.1.1
       wrap-ansi: 7.0.0
-      ws: 8.21.1
+      ws: 8.23.1
       zod: 4.6.7
     optionalDependencies:
       react-native: 0.83.2(@babel/core@7.29.7(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.7)(supports-color@10.2.2)
@@ -11794,10 +11776,10 @@ snapshots:
       expo-server: 55.0.6
       fetch-nodeshim: 0.4.10
       getenv: 2.0.0
-      glob: 14.0.2
+      glob: 14.0.8
       lan-network: 0.2.0
       multitars: 0.2.4
-      node-forge: 1.4.2
+      node-forge: 1.4.4
       npm-package-arg: 11.0.3
       ora: 3.4.0
       picomatch: 4.0.5
@@ -11814,7 +11796,7 @@ snapshots:
       terminal-link: 2.1.1
       toqr: 0.1.1
       wrap-ansi: 7.0.0
-      ws: 8.21.1
+      ws: 8.23.1
       zod: 4.6.7
     optionalDependencies:
       react-native: 0.83.2(@babel/core@7.29.7(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.7)(supports-color@10.2.2)
@@ -11833,7 +11815,7 @@ snapshots:
 
   '@expo/code-signing-certificates@0.0.6':
     dependencies:
-      node-forge: 1.4.2
+      node-forge: 1.4.4
 
   '@expo/config-plugins@55.0.7(supports-color@10.2.2)':
     dependencies:
@@ -11844,7 +11826,7 @@ snapshots:
       chalk: 4.1.2
       debug: 4.4.3(supports-color@10.2.2)
       getenv: 2.0.0
-      glob: 14.0.2
+      glob: 14.0.8
       resolve-from: 5.0.0
       semver: 7.8.5
       slugify: 1.6.8
@@ -11863,7 +11845,7 @@ snapshots:
       '@expo/require-utils': 55.0.3(supports-color@10.2.2)(typescript@5.9.3)
       deepmerge: 4.3.1
       getenv: 2.0.0
-      glob: 14.0.2
+      glob: 14.0.8
       resolve-from: 5.0.0
       resolve-workspace-root: 2.0.1
       semver: 7.8.5
@@ -11880,7 +11862,7 @@ snapshots:
       '@expo/require-utils': 55.0.3(supports-color@10.2.2)(typescript@6.0.3)
       deepmerge: 4.3.1
       getenv: 2.0.0
-      glob: 14.0.2
+      glob: 14.0.8
       resolve-from: 5.0.0
       resolve-workspace-root: 2.0.1
       semver: 7.8.5
@@ -11925,9 +11907,9 @@ snapshots:
       chalk: 4.1.2
       debug: 4.4.3(supports-color@10.2.2)
       getenv: 2.0.0
-      glob: 14.0.2
+      glob: 14.0.8
       ignore: 5.3.2
-      minimatch: 11.0.2
+      minimatch: 11.0.11
       resolve-from: 5.0.0
       semver: 7.8.5
     transitivePeerDependencies:
@@ -11987,7 +11969,7 @@ snapshots:
       chalk: 4.1.2
       debug: 4.4.3(supports-color@10.2.2)
       getenv: 2.0.0
-      glob: 14.0.2
+      glob: 14.0.8
       hermes-parser: 0.32.1
       jsc-safe-url: 0.2.4
       lightningcss: 1.32.0
@@ -12016,7 +11998,7 @@ snapshots:
       chalk: 4.1.2
       debug: 4.4.3(supports-color@10.2.2)
       getenv: 2.0.0
-      glob: 14.0.2
+      glob: 14.0.8
       hermes-parser: 0.32.1
       jsc-safe-url: 0.2.4
       lightningcss: 1.32.0
@@ -12157,7 +12139,7 @@ snapshots:
 
   '@expo/spawn-async@1.7.2':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
 
   '@expo/sudo-prompt@9.3.2': {}
 
@@ -12396,7 +12378,7 @@ snapshots:
       '@types/node': 24.12.0
     optional: true
 
-  '@isaacs/nonrecursive-glob-match@1.0.2': {}
+  '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
   '@isaacs/ttlcache@1.4.1': {}
 
@@ -13319,7 +13301,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
       '@babel/parser': 7.29.7
-      glob: 14.0.2
+      glob: 14.0.8
       hermes-parser: 0.32.0
       invariant: 2.2.4
       nullthrows: 1.1.1
@@ -13329,7 +13311,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
       '@babel/parser': 7.29.8
-      glob: 14.0.2
+      glob: 14.0.8
       hermes-parser: 0.32.0
       invariant: 2.2.4
       nullthrows: 1.1.1
@@ -13355,12 +13337,12 @@ snapshots:
 
   '@react-native/debugger-shell@0.83.2':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       fb-dotslash: 0.5.8
 
   '@react-native/debugger-shell@0.83.4':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       fb-dotslash: 0.5.8
 
   '@react-native/dev-middleware@0.83.2(supports-color@10.2.2)':
@@ -13376,7 +13358,7 @@ snapshots:
       nullthrows: 1.1.1
       open: 7.4.2
       serve-static: 1.16.3(supports-color@10.2.2)
-      ws: 7.5.11
+      ws: 7.5.14
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -13395,7 +13377,7 @@ snapshots:
       nullthrows: 1.1.1
       open: 7.4.2
       serve-static: 1.16.3(supports-color@10.2.2)
-      ws: 7.5.11
+      ws: 7.5.14
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -13455,7 +13437,7 @@ snapshots:
       https-proxy-agent: 7.0.6(supports-color@10.2.2)
       js-levenshtein: 1.1.6
       js-yaml: 4.3.2
-      minimatch: 11.0.2
+      minimatch: 11.0.11
       pluralize: 8.0.0
       yaml-ast-parser: 0.0.43
     transitivePeerDependencies:
@@ -13921,12 +13903,12 @@ snapshots:
       '@tailwindcss/oxide-win32-arm64-msvc': 4.3.2
       '@tailwindcss/oxide-win32-x64-msvc': 4.3.2
 
-  '@tailwindcss/vite@4.3.2(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@tailwindcss/vite@4.3.2(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@tailwindcss/node': 4.3.2
       '@tailwindcss/oxide': 4.3.2
       tailwindcss: 4.3.2
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
 
   '@tanstack/history@1.162.0': {}
 
@@ -13949,14 +13931,14 @@ snapshots:
       react: 19.2.7
       react-dom: 19.2.7(react@19.2.7)
 
-  '@tanstack/react-start-rsc@0.1.59(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@tanstack/react-start-rsc@0.1.59(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@tanstack/react-router': 1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@tanstack/router-core': 1.171.34
       '@tanstack/router-utils': 1.162.3(supports-color@10.2.2)
       '@tanstack/start-client-core': 1.170.34
       '@tanstack/start-fn-stubs': 1.162.0
-      '@tanstack/start-plugin-core': 1.171.49(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      '@tanstack/start-plugin-core': 1.171.49(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@tanstack/start-storage-context': 1.167.36
       pathe: 2.0.3
       react: 19.2.7
@@ -13987,21 +13969,21 @@ snapshots:
       - crossws
       - ocache
 
-  '@tanstack/react-start@1.168.60(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@tanstack/react-start@1.168.60(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@tanstack/react-router': 1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@tanstack/react-start-client': 1.168.39(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      '@tanstack/react-start-rsc': 0.1.59(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      '@tanstack/react-start-rsc': 0.1.59(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@tanstack/react-start-server': 1.167.46(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       '@tanstack/router-utils': 1.162.3(supports-color@10.2.2)
       '@tanstack/start-client-core': 1.170.34
-      '@tanstack/start-plugin-core': 1.171.49(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      '@tanstack/start-plugin-core': 1.171.49(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@tanstack/start-server-core': 1.169.39(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.1)
       pathe: 2.0.3
       react: 19.2.7
       react-dom: 19.2.7(react@19.2.7)
     optionalDependencies:
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@rspack/core'
@@ -14064,7 +14046,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@tanstack/router-plugin@1.168.18(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@tanstack/router-plugin@1.168.18(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
       '@babel/template': 7.29.7
@@ -14077,11 +14059,11 @@ snapshots:
       zod: 4.6.7
     optionalDependencies:
       '@tanstack/react-router': 1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - supports-color
 
-  '@tanstack/router-plugin@1.168.42(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@tanstack/router-plugin@1.168.42(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
       '@babel/template': 7.29.7
@@ -14090,11 +14072,11 @@ snapshots:
       '@tanstack/router-generator': 1.167.40(supports-color@10.2.2)
       '@tanstack/router-utils': 1.162.3(supports-color@10.2.2)
       chokidar: 5.0.0
-      unplugin: 3.4.0(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.60.1)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      unplugin: 3.4.0(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.60.1)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       zod: 4.6.7
     optionalDependencies:
       '@tanstack/react-router': 1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@rspack/core'
@@ -14140,7 +14122,7 @@ snapshots:
 
   '@tanstack/start-fn-stubs@1.162.0': {}
 
-  '@tanstack/start-plugin-core@1.171.49(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@tanstack/start-plugin-core@1.171.49(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(ocache@0.3.1)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@babel/code-frame': 7.29.7
       '@babel/core': 7.29.7(supports-color@10.2.2)
@@ -14148,7 +14130,7 @@ snapshots:
       '@jridgewell/remapping': 2.3.5
       '@tanstack/router-core': 1.171.34
       '@tanstack/router-generator': 1.167.40(supports-color@10.2.2)
-      '@tanstack/router-plugin': 1.168.42(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      '@tanstack/router-plugin': 1.168.42(@tanstack/react-router@1.170.41(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.60.1)(supports-color@10.2.2)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@tanstack/router-utils': 1.162.3(supports-color@10.2.2)
       '@tanstack/start-server-core': 1.169.39(crossws@0.4.17(srvx@1.0.8))(ocache@0.3.1)
       exsolve: 1.1.1
@@ -14160,11 +14142,11 @@ snapshots:
       srvx: 0.11.22
       tinyglobby: 0.2.17
       ufo: 1.6.4
-      vitefu: 1.1.3(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      vitefu: 1.1.3(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       xmlbuilder2: 4.0.3
       zod: 4.6.7
     optionalDependencies:
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@rspack/core'
@@ -14614,10 +14596,10 @@ snapshots:
       d3-selection: 3.0.0
       d3-transition: 3.0.1(d3-selection@3.0.0)
 
-  '@vitejs/plugin-react@6.0.3(babel-plugin-react-compiler@1.0.0)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@vitejs/plugin-react@6.0.3(babel-plugin-react-compiler@1.0.0)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
     optionalDependencies:
       babel-plugin-react-compiler: 1.0.0
 
@@ -14633,7 +14615,7 @@ snapshots:
       obug: 2.1.4
       std-env: 4.2.0
       tinyrainbow: 3.1.1
-      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      vitest: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
     optional: true
 
   '@vitest/expect@4.1.12':
@@ -14654,32 +14636,32 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.1
 
-  '@vitest/mocker@4.1.12(msw@2.12.14(@types/node@22.19.15)(typescript@6.0.3))(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@vitest/mocker@4.1.12(msw@2.12.14(@types/node@22.19.15)(typescript@6.0.3))(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
       msw: 2.12.14(@types/node@22.19.15)(typescript@6.0.3)
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
 
-  '@vitest/mocker@4.1.12(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@vitest/mocker@4.1.12(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
       msw: 2.12.14(@types/node@24.12.0)(typescript@6.0.3)
-      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
 
-  '@vitest/mocker@4.1.12(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))':
+  '@vitest/mocker@4.1.12(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
       msw: 2.12.14(@types/node@24.12.0)(typescript@6.0.3)
-      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -14774,9 +14756,9 @@ snapshots:
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
-  alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.0):
+  alchemy@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(@types/react@19.2.18)(effect@4.1.4)(react-devtools-core@6.1.5)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(ws@8.23.1):
     dependencies:
-      '@alchemy.run/frontend-frameworks': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-frontend-frameworks-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      '@alchemy.run/frontend-frameworks': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-frontend-frameworks-2.0.0-beta.87.tgz(@effect/platform-node@4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1)))(@types/node@24.12.0)(effect@4.1.4)(typescript@6.0.3)(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@alchemy.run/node-utils': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-node-utils-2.0.0-beta.87.tgz(effect@4.1.4)
       '@alchemy.run/sigil': 0.1.0-alpha.4(@types/react@19.2.18)(react-devtools-core@6.1.5)
       capnweb: 0.12.0
@@ -14789,8 +14771,8 @@ snapshots:
       yaml: 2.9.1
     optionalDependencies:
       '@effect/platform-node': 4.1.4(effect@4.1.4)(redis@6.3.1(@opentelemetry/api@1.9.1))
-      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
-      ws: 8.23.0
+      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
+      ws: 8.23.1
     transitivePeerDependencies:
       - '@octanejs/vite-plugin'
       - '@opennextjs/cloudflare'
@@ -15364,9 +15346,9 @@ snapshots:
 
   cross-env@7.0.3:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -15686,7 +15668,7 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
 
-  dompurify@3.4.17:
+  dompurify@3.5.1:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
@@ -15715,7 +15697,7 @@ snapshots:
 
   ee-first@1.1.1: {}
 
-  effect@4.0.0-beta.102:
+  effect@4.0.0-beta.103:
     dependencies:
       '@standard-schema/spec': 1.1.0
       fast-check: 4.9.0
@@ -15726,7 +15708,7 @@ snapshots:
       multipasta: 0.2.8
       toml: 5.0.1
       uuid: 14.0.0
-      yaml: 2.9.0
+      yaml: 2.9.1
 
   effect@4.1.4: {}
 
@@ -16340,9 +16322,9 @@ snapshots:
     dependencies:
       is-glob: 4.0.3
 
-  glob@14.0.2:
+  glob@14.0.8:
     dependencies:
-      minimatch: 11.0.2
+      minimatch: 11.0.10
       minipass: 7.1.3
       path-scurry: 3.0.0
 
@@ -16375,7 +16357,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.21.1
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -17261,7 +17243,7 @@ snapshots:
       d3-sankey: 0.12.3
       dagre-d3-es: 7.0.14
       dayjs: 1.11.20
-      dompurify: 3.4.17
+      dompurify: 3.5.1
       es-toolkit: 1.47.1
       katex: 0.16.47
       khroma: 2.1.0
@@ -17388,12 +17370,12 @@ snapshots:
   metro-minify-terser@0.83.3:
     dependencies:
       flow-enums-runtime: 0.0.6
-      terser: 5.46.1
+      terser: 5.51.4
 
   metro-minify-terser@0.83.5:
     dependencies:
       flow-enums-runtime: 0.0.6
-      terser: 5.46.1
+      terser: 5.51.4
 
   metro-resolver@0.83.3:
     dependencies:
@@ -17562,7 +17544,7 @@ snapshots:
       serialize-error: 2.1.0
       source-map: 0.5.7
       throat: 5.0.0
-      ws: 7.5.11
+      ws: 7.5.14
       yargs: 17.7.3
     transitivePeerDependencies:
       - bufferutil
@@ -17609,7 +17591,7 @@ snapshots:
       serialize-error: 2.1.0
       source-map: 0.5.7
       throat: 5.0.0
-      ws: 7.5.11
+      ws: 7.5.14
       yargs: 17.7.3
     transitivePeerDependencies:
       - bufferutil
@@ -17911,7 +17893,7 @@ snapshots:
       sharp: 0.35.5(@types/node@22.19.15)
       undici: 7.30.1
       workerd: 1.20260701.1
-      ws: 8.21.0
+      ws: 8.23.1
       youch: 4.1.0-beta.10
     transitivePeerDependencies:
       - '@types/node'
@@ -17924,16 +17906,21 @@ snapshots:
       sharp: 0.35.5(@types/node@24.12.0)
       undici: 7.30.1
       workerd: 1.20260701.1
-      ws: 8.21.0
+      ws: 8.23.1
       youch: 4.1.0-beta.10
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
       - utf-8-validate
 
-  minimatch@11.0.2:
+  minimatch@11.0.10:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.0.2
+      '@isaacs/nonrecursive-glob-match': 1.1.0
+      brace-expansion: 5.0.12
+
+  minimatch@11.0.11:
+    dependencies:
+      '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.0.12
 
   minimist@1.2.8: {}
@@ -18073,7 +18060,7 @@ snapshots:
 
   node-fetch-native@1.6.7: {}
 
-  node-forge@1.4.2: {}
+  node-forge@1.4.4: {}
 
   node-gyp-build-optional-packages@5.2.2:
     dependencies:
@@ -18476,7 +18463,7 @@ snapshots:
   react-devtools-core@6.1.5:
     dependencies:
       shell-quote: 1.11.0
-      ws: 7.5.11
+      ws: 7.5.14
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -18574,7 +18561,7 @@ snapshots:
       base64-js: 1.5.1
       commander: 12.1.0
       flow-enums-runtime: 0.0.6
-      glob: 14.0.2
+      glob: 14.0.8
       hermes-compiler: 0.14.1
       invariant: 2.2.4
       jest-environment-node: 29.7.0
@@ -18592,7 +18579,7 @@ snapshots:
       semver: 7.8.5
       stacktrace-parser: 0.1.11
       whatwg-fetch: 3.6.20
-      ws: 7.5.11
+      ws: 7.5.14
       yargs: 17.7.3
     optionalDependencies:
       '@types/react': 19.2.18
@@ -19314,18 +19301,18 @@ snapshots:
       ansi-escapes: 4.3.2
       supports-hyperlinks: 2.3.0
 
-  terser@5.46.1:
+  terser@5.51.4:
     dependencies:
       '@jridgewell/source-map': 0.3.11
-      acorn: 8.16.0
+      acorn: 8.18.0
       commander: 2.20.3
       source-map-support: 0.5.21
 
   test-exclude@8.0.0:
     dependencies:
       '@istanbuljs/schema': 0.1.3
-      glob: 14.0.2
-      minimatch: 11.0.2
+      glob: 14.0.8
+      minimatch: 11.0.11
 
   thenify-all@1.6.0:
     dependencies:
@@ -19617,7 +19604,7 @@ snapshots:
       picomatch: 4.0.5
       webpack-virtual-modules: 0.6.2
 
-  unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.60.1)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)):
+  unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.7)(rollup@4.60.1)(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)):
     dependencies:
       '@jridgewell/remapping': 2.3.5
       picomatch: 4.0.7
@@ -19626,7 +19613,7 @@ snapshots:
       esbuild: 0.28.2
       rolldown: 1.2.7
       rollup: 4.60.1
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
 
   until-async@3.0.2:
     optional: true
@@ -19678,7 +19665,7 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0):
+  vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0):
     dependencies:
       lightningcss: 1.32.0
       picomatch: 4.0.5
@@ -19690,11 +19677,11 @@ snapshots:
       esbuild: 0.28.2
       fsevents: 2.3.3
       jiti: 2.7.0
-      terser: 5.46.1
+      terser: 5.51.4
       tsx: 4.21.0
       yaml: 2.9.0
 
-  vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0):
+  vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0):
     dependencies:
       lightningcss: 1.32.0
       picomatch: 4.0.5
@@ -19706,11 +19693,11 @@ snapshots:
       esbuild: 0.28.1
       fsevents: 2.3.3
       jiti: 2.7.0
-      terser: 5.46.1
+      terser: 5.51.4
       tsx: 4.21.0
       yaml: 2.9.0
 
-  vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0):
+  vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0):
     dependencies:
       lightningcss: 1.32.0
       picomatch: 4.0.5
@@ -19722,11 +19709,11 @@ snapshots:
       esbuild: 0.28.2
       fsevents: 2.3.3
       jiti: 2.7.0
-      terser: 5.46.1
+      terser: 5.51.4
       tsx: 4.21.0
       yaml: 2.9.0
 
-  vite@8.1.6(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0):
+  vite@8.1.6(@types/node@26.2.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0):
     dependencies:
       lightningcss: 1.32.0
       picomatch: 4.0.5
@@ -19738,18 +19725,18 @@ snapshots:
       esbuild: 0.28.2
       fsevents: 2.3.3
       jiti: 2.7.0
-      terser: 5.46.1
+      terser: 5.51.4
       tsx: 4.21.0
       yaml: 2.9.0
 
-  vitefu@1.1.3(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)):
+  vitefu@1.1.3(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)):
     optionalDependencies:
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
 
-  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.15)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@29.1.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@22.19.15)(typescript@6.0.3))(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)):
+  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@22.19.15)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@29.1.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@22.19.15)(typescript@6.0.3))(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(msw@2.12.14(@types/node@22.19.15)(typescript@6.0.3))(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      '@vitest/mocker': 4.1.12(msw@2.12.14(@types/node@22.19.15)(typescript@6.0.3))(vite@8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -19766,7 +19753,7 @@ snapshots:
       tinyexec: 1.2.4
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
@@ -19777,10 +19764,10 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)):
+  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      '@vitest/mocker': 4.1.12(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -19797,7 +19784,7 @@ snapshots:
       tinyexec: 1.2.4
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
@@ -19808,10 +19795,10 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)):
+  vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@24.12.0)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.3.0))(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0))
+      '@vitest/mocker': 4.1.12(msw@2.12.14(@types/node@24.12.0)(typescript@6.0.3))(vite@8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -19828,7 +19815,7 @@ snapshots:
       tinyexec: 1.2.4
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.1)(tsx@4.21.0)(yaml@2.9.0)
+      vite: 8.1.6(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
@@ -19999,13 +19986,9 @@ snapshots:
       imurmurhash: 0.1.4
       signal-exit: 3.0.7
 
-  ws@7.5.11: {}
+  ws@7.5.14: {}
 
-  ws@8.21.0: {}
-
-  ws@8.21.1: {}
-
-  ws@8.23.0: {}
+  ws@8.23.1: {}
 
   xcode@3.0.1:
     dependencies:
