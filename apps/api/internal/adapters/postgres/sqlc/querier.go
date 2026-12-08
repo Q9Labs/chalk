@@ -361,6 +361,8 @@ type Querier interface {
 	ListRecordingCompletionRecoveryBundles(ctx context.Context, arg ListRecordingCompletionRecoveryBundlesParams) ([]ListRecordingCompletionRecoveryBundlesRow, error)
 	ListRecordingDeadLetters(ctx context.Context, arg ListRecordingDeadLettersParams) ([]RecordingJob, error)
 	ListRecordingDeferredArtifactStates(ctx context.Context, arg ListRecordingDeferredArtifactStatesParams) ([]ListRecordingDeferredArtifactStatesRow, error)
+	// The list keeps every revoked identity, so a per-row lease count ran one recording_jobs probe per node
+	// ever created. Live leases are few: count them once and join.
 	ListRecordingFleetNodeObservations(ctx context.Context, arg ListRecordingFleetNodeObservationsParams) ([]ListRecordingFleetNodeObservationsRow, error)
 	ListRecordingJobsForReconciliation(ctx context.Context, arg ListRecordingJobsForReconciliationParams) ([]RecordingJob, error)
 	ListRecordingPresentationAssetsForRender(ctx context.Context, arg ListRecordingPresentationAssetsForRenderParams) ([]ListRecordingPresentationAssetsForRenderRow, error)

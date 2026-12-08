@@ -98,7 +98,7 @@ func recorderFleetDemandHandler(service RecorderFleetControllerService, environm
 		}
 		// The private listener's 10 s WriteTimeout bounds the whole response.
 		if request.URL.Query().Get("wait") == "8" && demand.DesiredNodes == 0 {
-			demand, err = waitForRecorderFleetDemand(request.Context(), service, key, demand, 8*time.Second, 500*time.Millisecond)
+			demand, err = waitForRecorderFleetDemand(request.Context(), service, key, demand, 8*time.Second, recorderFleetDemandRecheck)
 			if err != nil {
 				if request.Context().Err() == nil {
 					writeRecorderFleetError(w, request, logger, "get_demand", err)
@@ -121,6 +121,11 @@ func recorderFleetDemandHandler(service RecorderFleetControllerService, environm
 
 // Rechecking the authoritative query also catches scheduled starts becoming
 // due, and works across API replicas without process-local notification state.
+// An idle controller holds this wait almost all the time, so the recheck sets the
+// demand query's steady rate. A new node takes far longer than 2 s to boot, so a
+// faster recheck bought no capacity sooner.
+const recorderFleetDemandRecheck = 2 * time.Second
+
 func waitForRecorderFleetDemand(ctx context.Context, service RecorderFleetControllerService, key recorderfleet.PoolKey, demand recorderfleet.Demand, timeout, interval time.Duration) (recorderfleet.Demand, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()

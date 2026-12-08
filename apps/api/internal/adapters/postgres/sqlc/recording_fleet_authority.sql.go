@@ -406,6 +406,14 @@ func (q *Queries) GetRecordingFleetDemand(ctx context.Context, arg GetRecordingF
 }
 
 const listRecordingFleetNodeObservations = `-- name: ListRecordingFleetNodeObservations :many
+with active_leases as (
+    select job.lease_owner, job.kind, count(*)::integer as leases
+    from recording_jobs job
+    where job.state = 'leased'
+      and job.lease_expires_at > clock_timestamp()
+      and (job.kind = $2 or ($2::text = 'render' and job.kind = 'transcription'))
+    group by job.lease_owner, job.kind
+)
 select
     node.provider_id,
     node.worker_id,
@@ -415,15 +423,9 @@ select
     node.admission_open,
     node.ready_capacity,
     coalesce((
-        select count(*)
-        from recording_jobs job
-        where (
-            job.kind = node.role
-            or (node.role = 'render' and job.kind = 'transcription')
-        )
-          and job.state = 'leased'
-          and job.lease_owner = node.worker_id::text
-          and job.lease_expires_at > clock_timestamp()
+        select sum(active_leases.leases)
+        from active_leases
+        where active_leases.lease_owner = node.worker_id::text
     ), 0)::integer as active_leases,
     -- Creation only anchors age for registered workers that never reported readiness.
     coalesce(node.observed_at, node.created_at) as observed_at,
@@ -454,6 +456,8 @@ type ListRecordingFleetNodeObservationsRow struct {
 	IdentityRevoked bool               `json:"identity_revoked"`
 }
 
+// The list keeps every revoked identity, so a per-row lease count ran one recording_jobs probe per node
+// ever created. Live leases are few: count them once and join.
 func (q *Queries) ListRecordingFleetNodeObservations(ctx context.Context, arg ListRecordingFleetNodeObservationsParams) ([]ListRecordingFleetNodeObservationsRow, error) {
 	rows, err := q.db.Query(ctx, listRecordingFleetNodeObservations, arg.Environment, arg.Role)
 	if err != nil {
