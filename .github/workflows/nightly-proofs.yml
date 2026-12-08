@@ -273,7 +273,7 @@ jobs:
         env:
           HOST_IP: ${{ steps.host.outputs.ip }}
         run: |
-          for name in api sync sfu; do echo "== $name"; docker logs --tail 60 "chalk-stack-$name" 2>&1 | grep -v '"/v1/sync"' | cut -c1-1500; done
+          for name in api sync sfu renderer; do echo "== $name"; docker logs --tail 60 "chalk-stack-$name" 2>&1 | grep -v '"/v1/sync"' | cut -c1-1500; done
           if [ "$PROOF" = latency ] && [ -f "$RUNNER_TEMP/host-key" ]; then
             echo "== sfu host"
             ssh -i "$RUNNER_TEMP/host-key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 "root@$HOST_IP" 'docker ps -a --format "{{.Names}} {{.Status}}"; docker logs --tail 60 chalk-stack-sfu 2>&1 | cut -c1-1500' || true
