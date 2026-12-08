@@ -13,6 +13,7 @@ import (
 // A malformed endpoint must never reach the exporter, which logs the raw value to stderr when it cannot
 // parse it. A URL with embedded credentials would otherwise print them.
 func TestStartNeverEchoesAMalformedEndpoint(t *testing.T) {
+	restoreOTelGlobals(t)
 	for _, endpoint := range []string{
 		"https://collector:hunter2-secret@[::1",
 		"https://collector:hunter2-secret@otel.example.com",
@@ -34,11 +35,24 @@ func TestStartNeverEchoesAMalformedEndpoint(t *testing.T) {
 }
 
 func TestStartAcceptsAPlainHTTPSEndpoint(t *testing.T) {
+	restoreOTelGlobals(t)
 	runtime, err := Start(context.Background(), Config{OTLPEndpoint: "https://otel.example.com:4318"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = runtime.Shutdown(context.Background())
+}
+
+// Start replaces OTel's global providers and propagator; other tests in this package install their own and must not see these.
+func restoreOTelGlobals(t *testing.T) {
+	t.Helper()
+	tracer, meter, logger, propagator := otel.GetTracerProvider(), otel.GetMeterProvider(), otel.GetLoggerProvider(), otel.GetTextMapPropagator()
+	t.Cleanup(func() {
+		otel.SetTracerProvider(tracer)
+		otel.SetMeterProvider(meter)
+		otel.SetLoggerProvider(logger)
+		otel.SetTextMapPropagator(propagator)
+	})
 }
 
 func redactForTest(endpoint string) string { return strings.ReplaceAll(endpoint, "hunter2", "***") }
