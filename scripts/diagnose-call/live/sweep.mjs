@@ -20,11 +20,14 @@
  *   they were away, why each failed join failed and how each seat ended. A leave reason is `left` whether the person meant to leave,
  *   reloaded the page or gave up on a broken call, so a rejoin alone does not mark the call; the client failures beside it do.
  * - note: a ghost seat, one the same person got right after leaving that never joined and expired.
+ * - degraded: `never_arrived`, a person whose seats no browser ever sent telemetry for; broken: `mic_denied_loop`, a person whose
+ *   seats kept reporting the microphone permission denied (arrival.mjs).
  */
 import { readFileSync } from "node:fs";
 import { participantHash } from "../rows.mjs";
 import { UsageError } from "../output/page.mjs";
 import { instant } from "../output/query.mjs";
+import { arrivalFindings } from "./arrival.mjs";
 import { seatStories } from "./seat-story.mjs";
 import { timeMs } from "./sweep-read.mjs";
 
@@ -133,7 +136,7 @@ function judgeEpisode(episode, read, now) {
   const who = (/** @type {string} */ hash) => nameOf.get(hash) ?? `seat ${hash.slice(0, 8)}`;
   const telemetry = read.telemetry.filter((row) => row.episode_id === episode.id);
   const findings = [
-    ...[...people.values()].flatMap((seats) => [...ghostSeats(seats), ...seatStories(seats, telemetry, finding)]),
+    ...[...people.values()].flatMap((seats) => [...ghostSeats(seats), ...seatStories(seats, telemetry, finding), ...arrivalFindings(seats, telemetry, finding, now)]),
     ...reportFindings(
       read.reports.filter((row) => row.episode_id === episode.id),
       who,

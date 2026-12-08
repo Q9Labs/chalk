@@ -37,7 +37,7 @@ import { quote } from "../axiom.mjs";
  * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
  *   rtt_max: number | null, last?: Time, stats: number, tcp: number, recoveries: number, abnormal_closes?: string[], abnormal_close_count?: number, rejected?: string[], rejected_count?: number,
  *   first?: Time, connect_failed?: number, dial_timeouts?: number, join_closes?: string[], failed_at?: Time, failed_codes?: string[], live_at?: Time, leaving_at?: Time, hidden_at?: Time,
- *   lives?: string[], leavings?: string[], hiddens?: string[], hidden_count?: number, media_http?: string[] }} SweepSeatTelemetry
+ *   lives?: string[], leavings?: string[], hiddens?: string[], hidden_count?: number, media_http?: string[], mic_denied?: number }} SweepSeatTelemetry
  * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
  */
 
@@ -93,7 +93,7 @@ export function telemetryApl(tenant) {
 | extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}, relay=${field("relay_protocol")}, gap=${field("gap")},
     mechanism=${field("mechanism")}, outcome=${field("outcome")}, accepted=['attributes.event'] == 'sdk.telemetry',
     attempt=accepted and type == 'recovery_attempt' and outcome != 'failed', failed=accepted and type == 'recovery_attempt' and outcome == 'failed',
-    clock=strcat(${field("source_id")}, ':', ${field("elapsed_ms")}), close_code=${field("close_code")}, code=${field("code")}, state=${field("state")}, http_status=${field("http_status")}, platform=${field("platform_state")}, rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
+    clock=strcat(${field("source_id")}, ':', ${field("elapsed_ms")}), close_code=${field("close_code")}, code=${field("code")}, state=${field("state")}, http_status=${field("http_status")}, platform=${field("platform_state")}, device=${field("device_kind")}, permission=${field("permission_state")}, rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
 | extend joining=accepted and state == 'joining'
 | summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
     last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(accepted and type == 'call_stats' and isempty(gap)),
@@ -108,6 +108,7 @@ export function telemetryApl(tenant) {
     hidden_at=maxif(_time, accepted and type == 'platform_changed' and platform == 'hidden'), hiddens=make_list_if(clock, accepted and type == 'platform_changed' and platform == 'hidden', 100),
     hidden_count=countif(accepted and type == 'platform_changed' and platform == 'hidden'),
     media_http=make_list_if(strcat(clock, ':', http_status), accepted and type == 'media_http_error' and isnotempty(http_status), 10),
+    mic_denied=countif(accepted and type == 'device_failed' and device == 'microphone' and permission == 'denied'),
     ${REPORTS_FAILURE.map((m) => `${m}_start=minif(_time, attempt and mechanism == '${m}'), ${m}_fail=minif(_time, failed and mechanism == '${m}')`).join(", ")}
     by tenant=tostring(['attributes.tenant_id']), episode_id, participant
 | extend recoveries=starts${REPORTS_FAILURE.map((m) => ` + iff(isnotnull(${m}_fail) and (isnull(${m}_start) or ${m}_fail < ${m}_start), 1, 0)`).join("")}
