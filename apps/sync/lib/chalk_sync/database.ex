@@ -88,7 +88,10 @@ defmodule ChalkSync.Database do
          username: username,
          password: password,
          database: database,
-         types: ChalkSync.PostgresTypes
+         types: ChalkSync.PostgresTypes,
+         # Postgres ends a session whose transaction sits idle this long, so a stuck process cannot keep
+         # holding row locks. Sync transactions time out after 3 s, far inside this bound.
+         parameters: [application_name: "chalk-sync", idle_in_transaction_session_timeout: "60s"]
        ] ++ ssl_options}
     else
       _ -> {:error, :invalid_database_url}

@@ -861,6 +861,7 @@
         "apps/sync/mix.lock",
         "apps/sync/size-baseline.txt",
         "apps/sync/scripts",
+        "apps/sync/test/chalk_sync/database_connection_options_test.exs",
         "apps/sync/test/chalk_sync/database_outage_boot_test.exs",
         "apps/sync/test/chalk_sync/readiness_cadence_test.exs",
         "apps/sync/test/chalk_sync/episode_lifecycle_replay_test.exs",

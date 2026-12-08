@@ -8,14 +8,18 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/config"
+	"go.opentelemetry.io/otel"
 )
 
 const (
 	defaultMaxConnIdleTime = 30 * time.Minute
 	defaultHealthCheck     = time.Minute
 	defaultPingTimeout     = 5 * time.Second
-	startRetryMin          = time.Second
-	startRetryMax          = 15 * time.Second
+	// A transaction left open by a stuck handler holds its locks and snapshot until Postgres ends it. No API
+	// transaction waits on anything outside the database for this long, so Postgres ends such a session instead.
+	idleInTransactionTimeout = "60s"
+	startRetryMin            = time.Second
+	startRetryMax            = 15 * time.Second
 )
 
 // Open returns a pool once Postgres answers. A database that is away at start (a sleeping or failing-over
@@ -37,6 +41,7 @@ func Open(ctx context.Context, cfg config.DatabaseConfig) (*pgxpool.Pool, error)
 		err := pool.Ping(pingCtx)
 		cancel()
 		if err == nil {
+			registerPoolMetrics(pool, otel.GetMeterProvider())
 			return pool, nil
 		}
 		if ctx.Err() != nil {
@@ -74,6 +79,13 @@ func PoolConfig(cfg config.DatabaseConfig) (*pgxpool.Config, error) {
 	poolConfig.MinConns = cfg.MinConns
 	poolConfig.MaxConnIdleTime = defaultMaxConnIdleTime
 	poolConfig.HealthCheckPeriod = defaultHealthCheck
+	runtimeParams := poolConfig.ConnConfig.RuntimeParams
+	if _, set := runtimeParams["idle_in_transaction_session_timeout"]; !set {
+		runtimeParams["idle_in_transaction_session_timeout"] = idleInTransactionTimeout
+	}
+	if _, set := runtimeParams["application_name"]; !set {
+		runtimeParams["application_name"] = "chalk-api"
+	}
 
 	return poolConfig, nil
 }
