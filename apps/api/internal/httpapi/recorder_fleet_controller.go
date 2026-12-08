@@ -98,7 +98,7 @@ func recorderFleetDemandHandler(service RecorderFleetControllerService, environm
 		}
 		// The private listener's 10 s WriteTimeout bounds the whole response.
 		if request.URL.Query().Get("wait") == "8" && demand.DesiredNodes == 0 {
-			demand, err = waitForRecorderFleetDemand(request.Context(), service, key, demand, 8*time.Second, 500*time.Millisecond)
+			demand, err = waitForRecorderFleetDemand(request.Context(), service, key, demand, 8*time.Second, recorderFleetDemandRecheck)
 			if err != nil {
 				if request.Context().Err() == nil {
 					writeRecorderFleetError(w, request, logger, "get_demand", err)
@@ -116,29 +116,6 @@ func recorderFleetDemandHandler(service RecorderFleetControllerService, environm
 			SchemaVersion: schema, Environment: environment,
 			Role: key.Role, Demand: demand,
 		})
-	}
-}
-
-// Rechecking the authoritative query also catches scheduled starts becoming
-// due, and works across API replicas without process-local notification state.
-func waitForRecorderFleetDemand(ctx context.Context, service RecorderFleetControllerService, key recorderfleet.PoolKey, demand recorderfleet.Demand, timeout, interval time.Duration) (recorderfleet.Demand, error) {
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return recorderfleet.Demand{}, ctx.Err()
-		case <-timer.C:
-			return demand, nil
-		case <-ticker.C:
-			var err error
-			demand, err = service.GetDemand(ctx, key)
-			if err != nil || demand.DesiredNodes > 0 {
-				return demand, err
-			}
-		}
 	}
 }
 
