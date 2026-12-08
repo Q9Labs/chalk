@@ -119,6 +119,9 @@ func (r TranscriptRepository) CompleteCleanup(ctx context.Context, input transcr
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := sqlc.New(tx)
+	if err := lockCleanupSourceTx(ctx, q, input.JobID); err != nil {
+		return transcripts.CleanupJob{}, err
+	}
 	row, err := q.CompleteTranscriptionCleanupJob(ctx, sqlc.CompleteTranscriptionCleanupJobParams{ID: uuid(input.JobID), Attempt: int32(input.Attempt), LeaseOwner: text(&input.LeaseOwner), LeaseTokenHash: leaseHash(input.LeaseToken), Now: pgtype.Timestamptz{Time: input.Now, Valid: true}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return transcripts.CleanupJob{}, transcripts.ErrStaleLease
@@ -143,6 +146,27 @@ func (r TranscriptRepository) CompleteCleanup(ctx context.Context, input transcr
 	}
 	metric.Record(ctx)
 	return mapCleanupJob(row), nil
+}
+
+// lockCleanupSourceTx locks the transcription source before a source deletion completes. Without it, the last two
+// deletions of a source completing at once each saw the other still leased, neither marked the source deleted, and
+// it stayed waiting forever. Claims lock the source before its jobs too, so the order is the same.
+func lockCleanupSourceTx(ctx context.Context, q *sqlc.Queries, jobID utilities.ID) error {
+	job, err := q.GetTranscriptionCleanupJob(ctx, uuid(jobID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return transcripts.ErrStaleLease
+	}
+	if err != nil {
+		return err
+	}
+	if job.ObjectKind != "source_manifest" && job.ObjectKind != "source_chunk" {
+		return nil
+	}
+	_, err = q.LockRecordingTranscriptionSource(ctx, sqlc.LockRecordingTranscriptionSourceParams{RecordingID: job.RecordingID, TenantID: job.TenantID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 func (r TranscriptRepository) RetryCleanup(ctx context.Context, input transcripts.CleanupRetryInput) (transcripts.CleanupJob, error) {
