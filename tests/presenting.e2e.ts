@@ -131,6 +131,8 @@ test("Present a file is hidden from the Share menu when Sync does not offer Pres
   } finally {
     await browser?.close();
     await presentingEnabled(true);
+    // Sync reads the switch once a second and trusts it for 1.5 s (Presenting.Availability), so the next call is offered Presenting again only after that.
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
 });
 
