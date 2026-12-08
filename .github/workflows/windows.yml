@@ -63,7 +63,7 @@ jobs:
 
       # One task at a time, like Build below: starting all 18 packages' type checks at once (each pnpm.CMD, cmd, node and tsc-rs with
       # its own console) exhausts the runner service's desktop heap. Then a task dies at start with 0xC0000142 and every later step
-      # fails the same way, or turbo itself is killed and exits 1 with no task error and no summary.
+      # fails the same way. The same burst is the likeliest cause of turbo stopping with exit 1, no task error and no summary.
       - name: Check types
         if: ${{ !cancelled() }}
         run: pnpm run check-types --concurrency=1
