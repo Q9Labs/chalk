@@ -50,10 +50,10 @@ export const SCENARIOS = {
 /** The short suite: every fault folded into a few 20 s windows, run side by side. */
 export const MIXES = Object.keys(SCENARIOS).filter((name) => name.startsWith("mix-"));
 
-/** @param {string} list comma-separated names, "all" (each single fault), or "mix" (the short suite) */
+/** @param {string} list comma-separated names, where "all" stands for each single fault and "mix" for the short suite */
 export function pickScenarios(list) {
-  const single = Object.keys(SCENARIOS).filter((name) => !MIXES.includes(name));
-  const names = list === "all" ? single : list === "mix" ? MIXES : list.split(",").map((name) => name.trim());
+  const groups = { all: Object.keys(SCENARIOS).filter((name) => !MIXES.includes(name)), mix: MIXES };
+  const names = [...new Set(list.split(",").flatMap((name) => groups[name.trim()] ?? [name.trim()]))];
   const unknown = names.filter((name) => !SCENARIOS[name]);
   if (unknown.length) throw new Error(`Unknown scenario ${unknown.join(", ")}; known: ${Object.keys(SCENARIOS).join(", ")}`);
   return names;

@@ -97,6 +97,7 @@ test("every scenario is well formed, and an unknown name is refused", () => {
   const burst = SCENARIOS.burst.profile.down.burst;
   assert.ok(Math.abs(burst.p / (burst.p + burst.r) - 0.05) < 1e-9, "bursty loss averages 5%");
   assert.deepEqual(pickScenarios("mix"), MIXES);
+  assert.deepEqual(pickScenarios("mix,clean,mix-2g"), [...MIXES, "clean"], "a group expands in a list, and a name is picked once");
   assert.ok(MIXES.length >= 4 && MIXES.every((name) => SCENARIOS[name].holdS <= 25), "the short suite uses windows of at most 25 s");
   assert.deepEqual([...pickScenarios("all"), ...MIXES], Object.keys(SCENARIOS));
   assert.throws(() => pickScenarios("loss-50"), /Unknown scenario loss-50/);
