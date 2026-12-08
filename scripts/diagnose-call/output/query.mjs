@@ -16,6 +16,7 @@ export const USAGE = `usage: diagnose <anything> | <command> [args] [options]
   window <tenant> --from <instant> --to <instant> [--symptom <code>]
   check [<ref> | <tenant> [date] | --tenant T] [--since 30d]
   call <episode uuid> [--fixture rows.json] [--strict]   the existing single-call report over today's rows
+  sweep --live [--tenant <uuid>] [--since 30m | --from <instant> --to <instant>]   every Episode open in the window, flagged first
 options: --json --strict --limit N (default ${DEFAULT_LIMIT}) --cursor C --budget TOKENS --fixture <world module> --store <file> --asof <instant>`;
 
 const COMMANDS = new Set(["day", "episode", "attempt", "job", "space", "tenant", "platform", "evidence", "participant", "pattern", "window", "check", "resolve", "call"]);

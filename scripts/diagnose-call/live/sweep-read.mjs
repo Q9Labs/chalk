@@ -1,0 +1,102 @@
+// @ts-check
+/**
+ * What `diagnose sweep` reads, all read-only: Postgres for every Episode that overlaps the window (its Tenant, seats and Recordings),
+ * and two Axiom queries over the window. The client failure reports come from the production connection-report alert's own query
+ * text (infrastructure/observability/production-alerts/connection-reports.apl, up to where it groups for the alert), so the sweep and
+ * the alert classify the same rows the same way. The second query sums each seat's telemetry: client OS, browser, country, round
+ * trip from call_stats, TCP samples and reconnect attempts. sweep.mjs turns the three answers into findings.
+ *
+ * A reconnect attempt is counted once. The SDK reports an ICE restart when it starts, and the same attempt
+ * again with outcome=failed when it fails. It runs one attempt at a time, so a failure pairs with the start before it, and
+ * the only failure whose start can be missing from the window is one that comes before every ICE restart start there: that one
+ * still counts, so a window that holds only the failure still shows the attempt.
+ */
+import { readFileSync } from "node:fs";
+import { quote } from "../axiom.mjs";
+
+/** @typedef {{ from_ms: number, to_ms: number, tenant: string | null }} SweepWindow */
+/**
+ * @typedef {{ participant: string, name: string | null, role: string | null, metadata: Record<string, unknown> | null, identity: string | null,
+ *   account: string | null, created_at: string, joined_at: string | null, left_at: string | null, left_reason: string | null }} SweepSeat
+ * @typedef {{ id: string, status: string, failure_code: string | null, render_mode?: string, pipeline_state?: string | null, jobs: { kind: string, state: string, error_code: string | null }[] | null }} SweepRecording
+ * @typedef {{ id: string, tenant: string, tenant_name: string | null, space: string, created_at: string, ended_at: string | null, end_reason: string | null,
+ *   seats: SweepSeat[], recordings: SweepRecording[] }} SweepEpisode
+ * @typedef {{ _time: string, tenant?: string, episode_id: string, participant: string, failure: string, source?: string, receive_state?: string, play_result?: string,
+ *   media_error_kind?: string, media_error_step?: string, duration_ms?: string }} SweepReport
+ * @typedef {{ tenant?: string, episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
+ *   rtt_max: number | null, last?: string, stats: number, tcp: number, recoveries: number }} SweepSeatTelemetry
+ * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
+ */
+
+const ALERT = new URL("../../../infrastructure/observability/production-alerts/connection-reports.apl", import.meta.url);
+/** The alert's last per-row step; everything after it groups rows for the alert message. */
+const ALERT_ROW_STEP = "| where isempty(coalesce(tostring(evidence.legacy_route)";
+/** An Episode may last seven days (calllength.go's maximum), so one opened up to this long before the window can still be open in it. */
+const LOOKBACK_MS = 8 * 86_400_000;
+
+/** The connection-report alert's query up to its last per-row step, without its dataset line, which the Axiom client adds. */
+export function alertRowSteps(text = readFileSync(ALERT, "utf8")) {
+  const lines = text.split("\n");
+  const last = lines.findIndex((line) => line.startsWith(ALERT_ROW_STEP));
+  if (!/^\['\$\{LOG_DATASET\}'\]$/u.test(lines[0]) || last < 0) throw new Error("connection-reports.apl changed shape; the sweep reads it up to its legacy_route step");
+  return lines
+    .slice(1, last + 1)
+    .join("\n")
+    .replace(/^\| /u, "");
+}
+
+/** @param {string | null} tenant */
+const tenantClause = (tenant) => (tenant === null ? "" : ` and ['attributes.tenant_id'] == ${quote(tenant)}`);
+
+/** @param {string | null} tenant */
+export function reportsApl(tenant) {
+  const steps = alertRowSteps().replace("where ['service.name'] == 'chalk-api'", `where ['service.name'] == 'chalk-api'${tenantClause(tenant)}`);
+  return `${steps}
+| extend play_result=coalesce(tostring(evidence.play_result), tostring(column_ifexists('attributes.play_result', '')))
+| extend tenant=tostring(['attributes.tenant_id'])
+| project _time, tenant, episode_id, participant, failure, source, receive_state, play_result, media_error_kind, media_error_step, duration_ms`;
+}
+
+/**
+ * The mechanisms whose failed report always ends an attempt they started (sdks/typescript/client/src/media/ice-restart.ts). A Sync digest
+ * failure is not one: the client also sends it when it refuses to recover during the cooldown, without starting anything.
+ */
+const REPORTS_FAILURE = ["ice_restart"];
+
+/** @param {string | null} tenant */
+export function telemetryApl(tenant) {
+  const field = (/** @type {string} */ name) => `coalesce(tostring(evidence.${name}), tostring(column_ifexists('attributes.${name}', '')))`;
+  return `where ['attributes.event'] == 'sdk.telemetry'${tenantClause(tenant)}
+| extend evidence=parse_json(iff(body startswith 'chalk-evidence-v2:', substring(body, 18), '{}'))
+| extend episode_id=tostring(['attributes.episode_id']), participant=${field("participant_id_hash")}, type=${field("type")}
+| where isnotempty(episode_id) and isnotempty(participant)
+| extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}, mechanism=${field("mechanism")}, outcome=${field("outcome")},
+    attempt=type == 'recovery_attempt' and outcome != 'failed', failed=type == 'recovery_attempt' and outcome == 'failed'
+| summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
+    last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(type == 'call_stats'), tcp=countif(connection == 'tcp'), starts=countif(attempt),
+    ${REPORTS_FAILURE.map((m) => `${m}_start=minif(_time, attempt and mechanism == '${m}'), ${m}_fail=minif(_time, failed and mechanism == '${m}')`).join(", ")}
+    by tenant=tostring(['attributes.tenant_id']), episode_id, participant
+| extend recoveries=starts${REPORTS_FAILURE.map((m) => ` + iff(isnotnull(${m}_fail) and (isnull(${m}_start) or ${m}_fail < ${m}_start), 1, 0)`).join("")}
+| project-away starts${REPORTS_FAILURE.map((m) => `, ${m}_start, ${m}_fail`).join("")}`;
+}
+
+/**
+ * Every Episode that was open at some point of the window, with its Tenant, seats and Recordings, as one JSON object.
+ * @param {SweepWindow} window
+ */
+export function sweepSql({ from_ms, to_ms, tenant }) {
+  const at = (/** @type {number} */ ms) => `'${new Date(ms).toISOString()}'::timestamptz`;
+  return `with ep as (select e.* from episodes e where e.created_at < ${at(to_ms)} and e.created_at >= ${at(from_ms - LOOKBACK_MS)}
+    and coalesce(e.ended_at, now()) >= ${at(from_ms)}${tenant === null ? "" : ` and e.tenant_id = ${quote(tenant)}::uuid`})
+select coalesce(json_agg(json_build_object(
+  'id', ep.id, 'tenant', ep.tenant_id, 'tenant_name', t.name, 'space', ep.space_id, 'created_at', ep.created_at, 'ended_at', ep.ended_at, 'end_reason', ep.end_reason,
+  'seats', coalesce((select json_agg(json_build_object('participant', p.id, 'name', p.name, 'role', p.role, 'metadata', p.metadata, 'identity', p.identity_id,
+      'account', p.account_id, 'created_at', p.created_at, 'joined_at', coalesce(p.first_joined_at, p.joined_at), 'left_at', p.left_at, 'left_reason', p.last_left_reason)
+      order by p.created_at, p.id) from participants p where p.episode_id = ep.id and p.tenant_id = ep.tenant_id), '[]'::json),
+  'recordings', coalesce((select json_agg(json_build_object('id', r.id, 'status', r.status, 'failure_code', r.failure_code, 'render_mode', t.recording_render_mode,
+      'pipeline_state', (select rp.state from recording_pipelines rp where rp.recording_id = r.id),
+      'jobs', (select json_agg(json_build_object('kind', j.kind, 'state', j.state, 'error_code', j.error_code) order by j.created_at) from recording_jobs j where j.recording_id = r.id))
+      order by r.created_at) from recordings r where r.episode_id = ep.id and r.tenant_id = ep.tenant_id), '[]'::json)
+) order by ep.created_at), '[]'::json)
+from ep join tenants t on t.id = ep.tenant_id`;
+}
