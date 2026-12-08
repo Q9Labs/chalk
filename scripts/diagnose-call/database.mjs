@@ -30,9 +30,11 @@ export function connectionEnv(url, base = process.env) {
     PGOPTIONS: "-c default_transaction_read_only=on -c statement_timeout=20000",
     ...Object.fromEntries(named),
   };
-  const defaultRoots = join(base.HOME ?? homedir(), ".postgresql", "root.crt");
-  return env.PGSSLMODE === "verify-full" && !env.PGSSLROOTCERT && !existsSync(defaultRoots) ? { ...env, PGSSLROOTCERT: "system" } : env;
+  return needsSystemRoots(env, base.HOME ?? homedir()) ? { ...env, PGSSLROOTCERT: "system" } : env;
 }
+
+/** verify-full with no root file named and no ~/.postgresql/root.crt for libpq to fall back on. @param {Record<string, string | undefined>} env @param {string} home */
+const needsSystemRoots = (env, home) => env.PGSSLMODE === "verify-full" && !env.PGSSLROOTCERT && !existsSync(join(home, ".postgresql", "root.crt"));
 
 const INHERITED = new Set(["PATH", "HOME", "LANG"]);
 
