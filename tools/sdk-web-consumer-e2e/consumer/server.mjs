@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { WebSocketServer } from "ws";
+import { createAccess } from "./access.mjs";
 import { createChatFileRoutes } from "./chat-files.mjs";
 
 const tenantAPIKey = process.env.CHALK_API_KEY;
@@ -17,11 +18,12 @@ const publications = new Map();
 const projectedPublications = new Map();
 const faults = new Map();
 const chatMessages = [];
-const connectionIds = new Map();
 const metrics = { accessRequests: 0, syncConnections: 0, mediaConnections: 0, accessReasons: [], mediaReplacements: 0 };
+const access = createAccess(metrics);
 const socketServers = new Map([
-  ["/sync", { audience: "chalk-sync", server: syncServer }],
-  ["/media", { audience: "chalk-media", server: mediaServer }],
+  ["/sync", { audience: "chalk-sync", server: syncServer, admits: () => true }],
+  // The SFU only accepts the participant's current connection; a superseded tab cannot take media back.
+  ["/media", { audience: "chalk-media", server: mediaServer, admits: (url, token) => url.searchParams.get("connection") === access.currentConnection(token.sub) }],
 ]);
 const mediaMessageHandlers = new Map([
   ["signal", relaySignal],
@@ -145,9 +147,14 @@ function handleUpgrade(request, socket, head) {
   const url = new URL(request.url ?? "/", "http://localhost");
   const selected = socketServers.get(url.pathname);
   if (!selected) return socket.destroy();
-  const token = tokenForAudience(url.searchParams.get("token"), selected.audience);
+  const token = admittedToken(url, selected);
   if (!token) return socket.destroy();
   selected.server.handleUpgrade(request, socket, head, (webSocket) => selected.server.emit("connection", webSocket, request, token));
+}
+
+function admittedToken(url, selected) {
+  const token = tokenForAudience(url.searchParams.get("token"), selected.audience);
+  return token && selected.admits(url, token) ? token : null;
 }
 
 function tokenForAudience(value, audience) {
@@ -172,7 +179,8 @@ syncServer.on("connection", (socket, _request, token) => {
 
 mediaServer.on("connection", (socket, _request, token) => {
   metrics.mediaConnections += 1;
-  replaceSocket(mediaSockets, token.sub, socket);
+  // A replaced connection leaves before the new one joins, so observers never reuse its PeerConnection.
+  if (replaceSocket(mediaSockets, token.sub, socket)) broadcastPeers([token.sub]);
   broadcastPeers();
   socket.on("message", (data) => handleMediaMessage(token.sub, JSON.parse(String(data))));
   socket.on("close", () => {
@@ -192,60 +200,14 @@ server.listen(0, "127.0.0.1", () => {
 
 async function issueAccess(request, response, url) {
   metrics.accessRequests += 1;
-  const user = accessUser(request, url);
-  if (!canIssueAccess(user)) return sendJSON(response, 403, { error: "access_denied" });
-  const body = await readJSON(request);
-  return sendJSON(response, 200, accessGrant(user, body));
-}
-
-function accessGrant(user, body) {
-  const { connectionId, expiresAt } = recordAccessRequest(user, body);
-  return {
-    subject: { tenant_id: "fixture-tenant", space_id: "fixture-space", episode_id: "fixture-episode", participant_id: user, participant_generation: 1 },
-    sync: { token: token("chalk-sync", user), expires_at: expiresAt },
-    media: { token: token("chalk-media", user), expires_at: expiresAt, provider: "chalk_sfu", client_payload: { connectionId, iceServers: [], episodeRef: "episode-1", capabilities: {} } },
-  };
+  const { status, body } = access.issue(accessUser(request, url), await readJSON(request));
+  return sendJSON(response, status, body);
 }
 
 function accessUser(request, url) {
   const fixtureUser = url.searchParams.get("fixtureUser");
   if (fixtureUser !== null) return fixtureUser;
   return cookie(request.headers.cookie ?? "", "chalk_fixture_user");
-}
-
-function recordAccessRequest(user, body) {
-  const reason = accessReason(body);
-  const replaceMedia = reason === "retry";
-  const connectionId = mediaConnectionId(user, replaceMedia);
-  metrics.accessReasons.push(reason);
-  metrics.mediaReplacements += Number(replaceMedia);
-  connectionIds.set(user, connectionId);
-  return { connectionId, expiresAt: accessExpiration(reason) };
-}
-
-function canIssueAccess(user) {
-  if (!user) return false;
-  return user !== "denied";
-}
-
-function accessReason(body) {
-  return typeof body.reason === "string" ? body.reason : "join";
-}
-
-function mediaConnectionId(user, replaceMedia) {
-  if (replaceMedia) return newConnectionId(user);
-  return connectionIds.get(user) ?? newConnectionId(user);
-}
-
-function newConnectionId(user) {
-  return `${user}-connection-${crypto.randomUUID()}`;
-}
-
-function accessExpiration(reason) {
-  // The SDK refreshes 60 seconds before expiry. Start just outside that
-  // window so join can finish before a genuine scheduled refresh is due.
-  const lifetime = reason === "join" ? 61_300 : 300_000;
-  return new Date(Date.now() + lifetime).toISOString();
 }
 
 function handleSyncCommand(socket, actor, message) {
@@ -465,8 +427,8 @@ function broadcastSync(message) {
   for (const socket of syncSockets.values()) if (socket.readyState === socket.OPEN) socket.send(encoded);
 }
 
-function broadcastPeers() {
-  const message = JSON.stringify({ type: "peers", participants: [...mediaSockets.keys()].sort() });
+function broadcastPeers(leaving = []) {
+  const message = JSON.stringify({ type: "peers", participants: [...mediaSockets.keys()].filter((id) => !leaving.includes(id)).sort() });
   for (const socket of mediaSockets.values()) if (socket.readyState === socket.OPEN) socket.send(message);
 }
 
@@ -498,8 +460,10 @@ function forceSocket(response, collection, participantId, operation) {
 }
 
 function replaceSocket(collection, participantId, socket) {
-  collection.get(participantId)?.close(4000, "fixture_replaced");
+  const previous = collection.get(participantId);
+  previous?.close(4000, "fixture_replaced");
   collection.set(participantId, socket);
+  return Boolean(previous);
 }
 
 function deleteParticipantPublications(items, participantId) {
@@ -509,11 +473,6 @@ function deleteParticipantPublications(items, participantId) {
 function clearPublications(participantId, { projected = true } = {}) {
   deleteParticipantPublications(publications, participantId);
   if (projected) deleteParticipantPublications(projectedPublications, participantId);
-}
-
-function token(audience, subject) {
-  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${encode({ alg: "none", typ: "JWT" })}.${encode({ aud: audience, sub: subject })}.fixture`;
 }
 
 function tokenPayload(value) {

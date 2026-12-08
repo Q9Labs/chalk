@@ -1,4 +1,4 @@
-import { createChalkChatFileHttpTransport, createSpaceClient, type AccessGrant, type SpaceClient, type SpaceSnapshot } from "@q9labsai/chalk-client";
+import { createChalkChatFileHttpTransport, createSpaceClient, type SpaceClient, type SpaceSnapshot } from "@q9labsai/chalk-client";
 import { createSpaceClientForPlatform } from "@q9labsai/chalk-client/effect";
 import { Chalk } from "@q9labsai/chalk-react";
 import type { PreviewClientCommand } from "@q9labsai/chalk-react/preview";
@@ -65,13 +65,12 @@ const client = createFixtureSpaceClient({
   getAccess: async (context) => {
     accessReasons.push(context.reason);
     const accessURL = fixtureUser ? `/api/chalk/access?fixtureUser=${encodeURIComponent(fixtureUser)}` : "/api/chalk/access";
-    const response = await fetch(accessURL, {
+    // Hand the SDK the Response itself, as the public contract allows, so it reads the API's error codes (409 superseded).
+    return fetch(accessURL, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(context),
     });
-    if (!response.ok) throw new TypeError(`Fixture access request failed with HTTP ${response.status}`);
-    return (await response.json()) as AccessGrant;
   },
 });
 
