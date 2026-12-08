@@ -121,7 +121,10 @@ export class SFUClient implements ClientMediaPlane {
     republish: (generation) => this.#republishPreparedTracksAfterRecovery(generation),
     reportError: (error) => this.#reportError(error),
   });
-  readonly #hiddenPage = new HiddenPageResume(() => this.#started && !this.#stopped && Boolean(this.#replaceMediaConnection) && !connectionIsLive(this.#connection), () => this.#replacer.replaceGone("hidden_page_resume"));
+  readonly #hiddenPage = new HiddenPageResume(
+    () => this.#started && !this.#stopped && Boolean(this.#replaceMediaConnection) && !connectionIsLive(this.#connection),
+    () => this.#replacer.replaceGone("hidden_page_resume"),
+  );
   readonly #ice = new IceRestartController({
     restartsInPlace: () => this.#restartsIceInPlace(),
     needsReceiveTransport: (generation) => this.#capabilities().iceRestart && this.#negotiatedGeneration !== generation,
