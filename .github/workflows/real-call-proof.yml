@@ -140,7 +140,9 @@ jobs:
     outputs:
       result: ${{ steps.result.outputs.result }}
       results: ${{ steps.prove.outputs.results }}
-    timeout-minutes: ${{ inputs.latency_only && 90 || 50 }}
+    # 70: the proof step's 60 plus setup. The step's 60 leaves room for call-artifacts to wait up to 20 minutes for a
+    # capture slot that never-connected public Spaces hold (issue #1910) on top of its 40-minute proof.
+    timeout-minutes: ${{ inputs.latency_only && 90 || 70 }}
     steps:
       - name: Refuse non-master invocation before checkout
         env:
@@ -228,7 +230,7 @@ jobs:
       - name: Prove a real call
         id: prove
         if: ${{ success() && !inputs.latency_only }}
-        timeout-minutes: 40
+        timeout-minutes: 60
         env:
           GH_TOKEN: ${{ github.token }}
           CHALK_PROOF_CONFIG_SOURCE: env

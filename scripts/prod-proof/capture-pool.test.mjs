@@ -41,29 +41,66 @@ function run(outcome, { ready = () => false, ...options } = {}) {
   return { result, reads, time };
 }
 
-test("a slot held by another job fails at the early check with that job's details", async () => {
+const heldMessage =
+  "No capture slot is free: job 00000000-0000-4000-8000-000000000001 has held one since 2026-11-08T16:25:26.431829Z for recording 00000000-0000-4000-8000-000000000002 in Episode 00000000-0000-4000-8000-000000000003. The job renews its lease while it runs, so the hold lasts until the job finishes; the lease now runs to 2026-11-08T17:00:00Z.";
+
+test("a slot held by another job for the whole 20-minute wait fails naming the job and when the wait ran", async () => {
   const { result, reads, time } = run({ pool: pool({ held: [nightlyHold] }) });
   await assert.rejects(result, (error) => {
     assert.equal(error.reason, "capture-slot-held");
-    assert.equal(
-      error.message,
-      "No capture slot is free: job 00000000-0000-4000-8000-000000000001 has held one since 2026-11-08T16:25:26.431829Z for recording 00000000-0000-4000-8000-000000000002 in Episode 00000000-0000-4000-8000-000000000003. The job renews its lease while it runs, so the hold lasts until the job finishes; the lease now runs to 2026-11-08T17:00:00Z.",
-    );
+    assert.equal(error.message, `${heldMessage} Every slot stayed held from 1970-01-01T00:00:27.000Z to 1970-01-01T00:20:27.000Z, the whole 20-minute wait, so this proof stopped.`);
     return true;
   });
-  assert.deepEqual(reads, [27_000]);
-  assert.equal(time.now(), 27_000);
+  assert.equal(reads[0], 27_000);
+  assert.equal(time.now(), 27_000 + 1_200_000);
 });
 
-test("a full pool held by other Tenants still fails early, without naming their jobs", async () => {
+// 9 Dec 2026 Promote of cafe4b3223: a burst of never-connected public Spaces (issue #1910) took both slots from
+// 20:04 to about 20:11 PKT, and the proof failed at its first pool read at 20:08 instead of waiting.
+test("a burst of other Tenants' holds is waited out, and Capture then starts", async () => {
+  const time = fakeTime();
+  const freeAt = 7 * 60_000;
+  const reads = [];
+  await waitForCapture({
+    recordingId: ours,
+    ready: () => time.now() >= freeAt + 30_000,
+    readPool: async () => {
+      reads.push(time.now());
+      return { pool: pool({ slots_total: 2, slots_used: time.now() < freeAt ? 2 : 1, held_by_other_tenants: time.now() < freeAt ? 2 : 0 }) };
+    },
+    time,
+  });
+  assert.ok(reads.length > 20, `read the pool ${reads.length} times`);
+});
+
+test("the Capture timeout pauses while other Tenants hold every slot", async () => {
+  const time = fakeTime();
+  const freeAt = 10 * 60_000;
+  await assert.rejects(
+    waitForCapture({
+      recordingId: ours,
+      ready: () => false,
+      readPool: async () => ({ pool: pool({ held_by_other_tenants: time.now() < freeAt ? 1 : 0, slots_used: time.now() < freeAt ? 1 : 0 }) }),
+      time,
+    }),
+    { reason: "timeout" },
+  );
+  assert.ok(time.now() >= freeAt + 150_000, `timed out at ${time.now()}`);
+});
+
+test("a full pool held by other Tenants for the whole wait fails without naming their jobs", async () => {
   const { result } = run({ pool: pool({ held_by_other_tenants: 1 }) });
-  await assert.rejects(result, { reason: "capture-slot-held", message: "No capture slot is free: 1 of 1 slots are held by jobs from other Tenants. Those holds end when their jobs finish or their leases expire, so this usually clears without action." });
+  await assert.rejects(result, {
+    reason: "capture-slot-held",
+    message: /^No capture slot is free: 1 of 1 slots are held by jobs from other Tenants\. Those holds end when their jobs finish or their leases expire, so this usually clears without action\. Every slot stayed held from .* the whole 20-minute wait, so this proof stopped\.$/u,
+  });
 });
 
 test("a slot held by this proof's own job keeps waiting until the timeout", async () => {
   const { result, reads } = run({ pool: pool({ held: [own] }) });
   await assert.rejects(result, { reason: "timeout", message: "Capture was not ready after 180s. The capture pool had 1 of 1 slots in use." });
-  assert.deepEqual(reads, [27_000, 180_000]);
+  assert.equal(reads[0], 27_000);
+  assert.equal(reads.at(-1), 180_000);
 });
 
 test("an unavailable readout keeps the timeout path and says why", async () => {
@@ -71,7 +108,7 @@ test("an unavailable readout keeps the timeout path and says why", async () => {
   await assert.rejects(result, { reason: "timeout", message: "Capture was not ready after 180s. The capture pool could not be read (API resource not found), so it is unknown whether a slot was busy." });
 });
 
-test("a job that appears after the early check fails at the timeout", async () => {
+test("a job that appears after the first read and holds for the whole wait still fails", async () => {
   let reads = 0;
   const time = fakeTime();
   await assert.rejects(
