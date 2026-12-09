@@ -325,8 +325,9 @@ with claimant as (
           end)
       -- A capture takes a recorder slot only once someone in the call publishes media through the media plane (#1910).
       -- Anonymous public Spaces join and never connect, and each used to hold a slot for its whole linger. Until the
-      -- first publication the job waits pending; a stop before then ends it in RecoverExpiredRecordingJobs.
-      and (recording_jobs.kind <> 'capture' or exists (
+      -- first publication the job waits pending; a stop before then ends it in RecoverExpiredRecordingJobs. A job that
+      -- already ran an attempt keeps its retries and completion-only finish regardless.
+      and (recording_jobs.kind <> 'capture' or recording_jobs.attempt_count > 0 or exists (
           select 1 from sync_publication_grant_reservations published
           where published.tenant_id = recording_jobs.tenant_id and published.episode_id = recording_jobs.episode_id
             and published.status = 'confirmed' and published.control_revision is not null))

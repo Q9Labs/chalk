@@ -142,3 +142,21 @@ func TestReservationWaitsForTheFirstPublicationWhileTheCallIsLive(t *testing.T) 
 		})
 	}
 }
+
+func TestCaptureRetryKeepsItsSlotAfterPublicationsEnd(t *testing.T) {
+	s := newColocatedScenario(t)
+	s.setBinding(t, `update episodes set config_snapshot = config_snapshot - 'media_plane_binding' where id = (select episode_id from recordings where id = $1)`, s.fixture.recordingID.Bytes())
+	withdrawPublications(t, s.tx, s.fixture.recordingID)
+	publishInRecordingEpisode(t, s.tx, s.fixture.recordingID)
+	if _, err := fleetClaim(t, s); err != nil {
+		t.Fatalf("first attempt: %v", err)
+	}
+	// The attempt fails back to pending after the last publisher left; the retry must not wait for new media.
+	withdrawPublications(t, s.tx, s.fixture.recordingID)
+	execCleanupFixture(t, s.tx, `update recording_jobs set state = 'pending', available_at = now() - interval '1 second',
+		lease_owner = null, lease_token = null, lease_expires_at = null where id = $1`, s.fixture.jobID.Bytes())
+	claimed, err := fleetClaim(t, s)
+	if err != nil || claimed.ID.Bytes != s.fixture.jobID.Bytes() || claimed.AttemptCount != 2 {
+		t.Fatalf("a retry of a capture that already ran waited for a new publication: claim=%+v err=%v", claimed, err)
+	}
+}
