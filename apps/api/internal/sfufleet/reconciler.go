@@ -22,6 +22,7 @@ const (
 	// DemandChannel is the Postgres channel a new Episode bound to the Chalk SFU notifies, so the controller plans
 	// within a second instead of at its next pass.
 	DemandChannel  = "chalk_sfu_window_demand"
+	journalTimeout = 5 * time.Second
 	minimumUptime  = 5 * time.Minute
 	bootstrapLimit = 20 * time.Minute
 	// Keep enough budget to run a newly created node through the lookahead.
@@ -216,11 +217,15 @@ func (r *Reconciler) create(ctx context.Context) error {
 	// provider ID is confirmed by Inspect before the node is used. An
 	// unresolved intent stays charged to the cap.
 	providerID, pending, err := r.provider.Create(ctx, id)
+	// Record the outcome even when the create used up the pass's deadline: a reservation left for a launch that was
+	// never sent would hold a slot under MaxNodes and charge node time until an operator removed it.
+	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), journalTimeout)
+	defer cancel()
 	if !pending {
-		return errors.Join(err, r.store.ForgetIntent(ctx, id))
+		return errors.Join(err, r.store.ForgetIntent(record, id))
 	}
 	if providerID > 0 {
-		return errors.Join(err, r.store.Save(ctx, id, Starting, Node{ID: id, ProviderID: providerID, Phase: Starting}))
+		return errors.Join(err, r.store.Save(record, id, Starting, Node{ID: id, ProviderID: providerID, Phase: Starting}))
 	}
 	return err
 }

@@ -1,6 +1,7 @@
 package sfufleet
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"testing"
@@ -73,5 +74,23 @@ func TestWindowReconcilerPacesPassesByBootingNodesAndFleetSize(t *testing.T) {
 		if next, spacing := tc.result.NextPass(), tc.result.Spacing(); next != tc.next || spacing != tc.spacing {
 			t.Errorf("%+v: next=%v spacing=%v, want %v and %v", tc.result, next, spacing, tc.next, tc.spacing)
 		}
+	}
+}
+
+// A create the provider refused before sending, as the pass's deadline ran out, still releases its reservation, so
+// the next pass can launch the node.
+func TestWindowReconcilerReleasesARefusedCreateAfterThePassDeadline(t *testing.T) {
+	f := newWindowFixture(t)
+	f.state.Demand.LiveSlots = 9
+	f.reconciler.policy.Capacity.MaxNodes = 1
+	f.createRefused, f.createErr = true, context.DeadlineExceeded
+	expired, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := f.reconciler.create(expired); !errors.Is(err, context.DeadlineExceeded) || len(f.state.Nodes) != 0 {
+		t.Fatalf("err=%v nodes=%+v, want the reservation released", err, f.state.Nodes)
+	}
+	f.createRefused, f.createErr = false, nil
+	if _, err := f.reconciler.Reconcile(t.Context()); err != nil || f.creates != 2 {
+		t.Fatalf("err=%v creates=%d, want the next pass to launch", err, f.creates)
 	}
 }
