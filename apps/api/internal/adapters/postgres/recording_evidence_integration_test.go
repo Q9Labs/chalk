@@ -152,6 +152,9 @@ func reservationExpired(t *testing.T) evidenceRun {
 	tx, f := unclaimedCapture(t)
 	holdCapacity(t, tx)
 	execCleanupFixture(t, tx, `update recording_reservations set starts_at = now() - interval '11 minutes' where recording_id = $1`, f.recordingID.Bytes())
+	publishInRecordingEpisode(t, tx, f.recordingID)
+	execCleanupFixture(t, tx, `update sync_publication_grant_reservations set completed_at = now() - interval '11 minutes', created_at = now() - interval '11 minutes'
+		where (tenant_id, episode_id) = (select tenant_id, episode_id from recordings where id = $1)`, f.recordingID.Bytes())
 	if _, err := transactionalPipelineRepository(tx).ExpireReservations(t.Context(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
