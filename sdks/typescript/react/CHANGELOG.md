@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.5.0
+
+- A call that has to wait for room to start shows a calm waiting state instead of a refusal (#1971). Presented Documents can be drawn on (#1818).
+
 ## 6.4.0
 
 - The package declares Apache-2.0 and ships the Chalk NOTICE file. There are no API changes (#1808).
