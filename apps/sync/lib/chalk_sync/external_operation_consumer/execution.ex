@@ -1,13 +1,15 @@
 defmodule ChalkSync.ExternalOperationConsumer.Execution do
   @moduledoc """
-  Runs one claimed external operation to a confirmed or terminal outcome.
+  Runs claimed external operations to a confirmed or terminal outcome.
   """
 
   require Logger
   alias ChalkSync.ExternalOperationConsumer.Dispatch
   alias ChalkSync.ProviderCall
+  alias ChalkSync.Stateholder
   alias ChalkSync.Stateholder.EpisodeKey
   alias ChalkSync.Stateholder.ExternalOperation
+  alias ChalkSync.Telemetry
 
   @max_attempts 100
 
@@ -100,5 +102,61 @@ defmodule ChalkSync.ExternalOperationConsumer.Execution do
     )
 
     :finalization_failure
+  end
+
+  @doc "Runs a claimed page with the lane's concurrency; returns counts by outcome and the finalization failures."
+  def execute_page(operations, state) do
+    operations
+    |> Task.async_stream(&execute_claimed(&1, state),
+      max_concurrency: state.concurrency,
+      ordered: false,
+      timeout: :infinity
+    )
+    |> Enum.reduce({%{confirmed: 0, terminal_failure: 0, pending: 0}, 0}, fn
+      {:ok, :confirmed}, {counts, failures} ->
+        {%{counts | confirmed: counts.confirmed + 1}, failures}
+
+      {:ok, :terminal_failure}, {counts, failures} ->
+        {%{counts | terminal_failure: counts.terminal_failure + 1}, failures}
+
+      {:ok, :pending}, {counts, failures} ->
+        {%{counts | pending: counts.pending + 1}, failures}
+
+      {:ok, :finalization_failure}, {counts, failures} ->
+        {counts, failures + 1}
+    end)
+  end
+
+  defp execute_claimed({episode, operation}, state) do
+    started_at = System.monotonic_time()
+
+    result =
+      execute_operation(
+        episode,
+        operation,
+        state.media_plane,
+        state.recording_plane,
+        &Stateholder.finalize_operation/3,
+        state.adapter_timeout_ms
+      )
+
+    report_result(operation.name, result, started_at)
+    result
+  end
+
+  defp report_result(operation, result, started_at) do
+    Telemetry.execute(
+      [:external_operation, :execution],
+      %{
+        count: 1,
+        duration_us:
+          System.convert_time_unit(
+            System.monotonic_time() - started_at,
+            :native,
+            :microsecond
+          )
+      },
+      %{operation: operation, outcome: result}
+    )
   end
 end

@@ -199,7 +199,7 @@ defmodule ChalkSync.ExternalOperationConsumer do
   defp poll(state) do
     case state.claim_operations.(state.page_size) do
       {:ok, operations} ->
-        {counts, failures} = execute_page(operations, state)
+        {counts, failures} = Execution.execute_page(operations, state)
 
         Telemetry.execute(
           [:external_operation, :poll],
@@ -227,61 +227,6 @@ defmodule ChalkSync.ExternalOperationConsumer do
         next = %{state | consecutive_failures: state.consecutive_failures + 1}
         {backoff(next), next}
     end
-  end
-
-  defp execute_page(operations, state) do
-    operations
-    |> Task.async_stream(&execute_claimed(&1, state),
-      max_concurrency: state.concurrency,
-      ordered: false,
-      timeout: :infinity
-    )
-    |> Enum.reduce({%{confirmed: 0, terminal_failure: 0, pending: 0}, 0}, fn
-      {:ok, :confirmed}, {counts, failures} ->
-        {%{counts | confirmed: counts.confirmed + 1}, failures}
-
-      {:ok, :terminal_failure}, {counts, failures} ->
-        {%{counts | terminal_failure: counts.terminal_failure + 1}, failures}
-
-      {:ok, :pending}, {counts, failures} ->
-        {%{counts | pending: counts.pending + 1}, failures}
-
-      {:ok, :finalization_failure}, {counts, failures} ->
-        {counts, failures + 1}
-    end)
-  end
-
-  defp execute_claimed({episode, operation}, state) do
-    started_at = System.monotonic_time()
-
-    result =
-      Execution.execute_operation(
-        episode,
-        operation,
-        state.media_plane,
-        state.recording_plane,
-        &Stateholder.finalize_operation/3,
-        state.adapter_timeout_ms
-      )
-
-    report_result(operation.name, result, started_at)
-    result
-  end
-
-  defp report_result(operation, result, started_at) do
-    Telemetry.execute(
-      [:external_operation, :execution],
-      %{
-        count: 1,
-        duration_us:
-          System.convert_time_unit(
-            System.monotonic_time() - started_at,
-            :native,
-            :microsecond
-          )
-      },
-      %{operation: operation, outcome: result}
-    )
   end
 
   defp increment_counts(state, counts) do
