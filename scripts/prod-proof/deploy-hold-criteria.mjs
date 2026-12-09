@@ -1,6 +1,9 @@
-/** The longest stretch in which a guest's received bytes for one remote track did not grow, from its samples in time order. */
-export function longestGaps(ticks, guest) {
-  const last = new Map();
+/**
+ * The longest stretch in which a guest's received bytes for one remote track did not grow, from its samples in time order. The
+ * microphones of the participants in `expected` are due from the first sample, so one that arrives late, or never, counts from there.
+ */
+export function longestGaps(ticks, guest, expected = []) {
+  const last = new Map(expected.map((participantId) => [`${participantId}:microphone`, { bytes: null, grewAt: ticks[0].t }]));
   let worst = { ms: 0, track: null, endedAtMs: null };
   for (const { t, guests } of ticks) {
     for (const remote of guests[guest].remotes) {
@@ -57,7 +60,7 @@ export function longestSyncGap(ticks, guest) {
  * hearing every other guest in the last five seconds. The messages name guests by position, never by participant ID, because
  * they are printed to workflow logs.
  */
-export function judgeCall(ticks, guestCount) {
+export function judgeCall(ticks, guestCount, expectedByGuest = []) {
   const failures = [];
   const lastWindow = ticks.filter((tick) => tick.t >= ticks.at(-1).t - 5000);
   const at = (t) => `+${Math.round((t - ticks[0].t) / 1000)}s`;
@@ -67,7 +70,7 @@ export function judgeCall(ticks, guestCount) {
     if (lost) failures.push(`${label} was ${lost.guests[guest].reachable ? lost.guests[guest].status : "unreachable"} at ${at(lost.t)}`);
     const sync = longestSyncGap(ticks, guest);
     if (sync.ms > holdBounds.syncGapMs) failures.push(`${label} lost Sync for ${sync.ms} ms (${at(sync.fromMs)} to ${at(sync.toMs)}), over ${holdBounds.syncGapMs} ms`);
-    const media = longestGaps(ticks, guest);
+    const media = longestGaps(ticks, guest, expectedByGuest[guest]);
     if (media.ms > holdBounds.mediaGapMs) failures.push(`${label} heard nothing from one guest for ${media.ms} ms, over ${holdBounds.mediaGapMs} ms`);
     const end = lastWindow.at(-1).guests[guest];
     if (end.reachable && end.status !== "live") failures.push(`${label} was ${end.status} at the end`);
@@ -88,7 +91,10 @@ export function judgeCall(ticks, guestCount) {
   return failures;
 }
 
-/** The Recording survived when every sample of the recording guest saw the same Recording, it never failed or stopped, and it was still recording at the end. */
+/**
+ * The Recording survived when the recording guest never saw another Recording or this one fail or stop, and its last sample shows this
+ * Recording still recording. A sample with no Recording is allowed in between (Sync recovering), never at the end.
+ */
 export function judgeRecording(ticks, recordingId) {
   const seen = ticks.map((tick) => ({ t: tick.t, recording: tick.guests[0].recording })).filter((entry) => entry.recording);
   if (seen.length === 0) return ["the recording guest never saw the Recording"];
@@ -97,6 +103,8 @@ export function judgeRecording(ticks, recordingId) {
   if (other) failures.push("the recording guest saw a different Recording during the hold");
   const broken = seen.find((entry) => ["failed", "stopped", "stopping"].includes(entry.recording.status));
   if (broken) failures.push(`the Recording was ${broken.recording.status} at +${Math.round((broken.t - ticks[0].t) / 1000)}s`);
-  if (seen.at(-1).recording.status !== "recording") failures.push(`the Recording was ${seen.at(-1).recording.status} at the end`);
+  const final = ticks.at(-1).guests[0].recording;
+  if (!final) failures.push("the recording guest saw no Recording at the end");
+  else if (final.status !== "recording") failures.push(`the Recording was ${final.status} at the end`);
   return failures;
 }

@@ -99,3 +99,26 @@ test("a Recording that fails during the hold fails even when a new one starts", 
 test("a Recording the guest never saw fails", () => {
   assert.deepEqual(judgeRecording(recordingTicks([null, null]), "rec"), ["the recording guest never saw the Recording"]);
 });
+
+test("a Recording that disappears after the deploy and never returns fails", () => {
+  assert.deepEqual(judgeRecording(recordingTicks(["recording", null, null]), "rec"), ["the recording guest saw no Recording at the end"]);
+  assert.deepEqual(judgeRecording(recordingTicks(["recording", null, "recording"]), "rec"), []);
+});
+
+test("an expected microphone that first arrives late counts its gap from the first sample", () => {
+  const ticks = Array.from({ length: 20 }, (_, i) => {
+    const tick = steady(i * 500, 100 * (i + 1));
+    if (i < 8) tick.guests[0].remotes = tick.guests[0].remotes.filter((remote) => remote.participantId !== "b");
+    return tick;
+  });
+  assert.equal(longestGaps(ticks, 0).ms, 500);
+  assert.equal(longestGaps(ticks, 0, ["b", "c"]).ms, 4000);
+  assert.match(
+    judgeCall(ticks, 3, [
+      ["b", "c"],
+      ["a", "c"],
+      ["a", "b"],
+    ]).join(";"),
+    /guest 1 heard nothing from one guest for 4000 ms/,
+  );
+});

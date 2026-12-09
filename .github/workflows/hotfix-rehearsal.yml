@@ -73,7 +73,8 @@ jobs:
       orchestrated: true
       stable_manifest_run_id: ${{ fromJSON(needs.plan.outputs.baseline).run_id }}
       stable_manifest_artifact_id: ${{ fromJSON(needs.plan.outputs.baseline).manifest_artifact_id }}
-      enable_recorder_control: false
+      # A held call records, so the hotfix must keep the recorder control the cut's host runs.
+      enable_recorder_control: ${{ inputs.hold_call }}
     secrets: inherit
   rehearse:
     name: Deliver the cut, the hotfix, then roll back, with a call after each

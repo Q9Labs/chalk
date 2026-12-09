@@ -34,6 +34,34 @@ const exists = (path) =>
 export async function deployHoldProof(run, receiver) {
   check(startedFile && doneFile, "DEPLOY_HOLD_STARTED_FILE and DEPLOY_HOLD_DONE_FILE are required");
   check(!(await exists(doneFile)), `${doneFile} exists from an earlier run: remove it before the proof starts`);
+  const joined = await joinCalls(run, receiver);
+  const hold = await holdThroughDeploy(run, joined);
+  const results = [];
+  for (const call of joined) results.push(await judgeHeldCall(run, call, hold.readyAtMs));
+  const evidence = {
+    deployStartedAtMs: hold.deployStartedAtMs,
+    deployDoneAtMs: hold.deployDoneAtMs,
+    holdMs: Date.now() - hold.startedAtMs,
+    callsLive: results.length,
+    longestAudioGapMs: Math.max(...results.map((result) => result.longestAudioGapMs)),
+    longestSyncGapMs: Math.max(...results.map((result) => result.longestSyncGapMs)),
+    results,
+  };
+  await save(`${run.directory}/deploy-hold.json`, { evidence, ticks: joined.map((call) => ({ plane: mediaPlane, ticks: call.ticks })) });
+  for (const call of joined) await call.web?.leave();
+  // Ending the Episode stops its Capture and finalizes the Recording, which must then become available.
+  for (const call of joined) await call.end();
+  for (const call of joined) for (const page of call.guests.pages) await page.context().close();
+  const recorded = joined.find((call) => call.recordingId);
+  if (recorded) evidence.recordingFinalized = await recordingFinalized(run, results[recorded.index]);
+  evidence.callsSurvived = results.filter((result) => result.survived).length;
+  console.log(`DEPLOY_HOLD_RESULT ${JSON.stringify(evidence)}`);
+  const failures = results.flatMap((result) => result.failures.map((failure) => `call ${result.call}: ${failure}`));
+  check(evidence.callsSurvived === evidence.callsLive, `${evidence.callsLive - evidence.callsSurvived} of ${evidence.callsLive} calls did not survive the deploy: ${failures.join("; ")}`);
+  return evidence;
+}
+
+async function joinCalls(run, receiver) {
   const joined = [];
   for (let index = 0; index < callCount; index++) {
     const space = await createSpace(run);
@@ -50,91 +78,80 @@ export async function deployHoldProof(run, receiver) {
     if (index === 0 && webTab) call.web = await joinWebTab(run, space);
     console.log(`Call ${index + 1}: ${guestsPerCall} guests on ${mediaPlane}${call.recordingId ? ", recording" : ""}${call.web ? ", web tab" : ""}`);
   }
-  const startedAtMs = Date.now();
-  let deployStartedAtMs = null;
-  let deployDoneAtMs = null;
-  let announced = false;
-  while (true) {
+  return joined;
+}
+
+// Samples every call until the tail after the deploy has passed, and says when the calls settled and when the deploy started and ended.
+async function holdThroughDeploy(run, joined) {
+  const hold = { startedAtMs: Date.now(), readyAtMs: null, deployStartedAtMs: null, deployDoneAtMs: null };
+  while (hold.deployDoneAtMs === null || Date.now() - hold.deployDoneAtMs < tailMs) {
     const t = Date.now();
     const sampled = await Promise.all(joined.map((call) => Promise.all(call.guests.pages.map(sampleGuest))));
     // Judge only the proof guests' audio: the web tab's own microphone is not part of the media this proof measures.
     joined.forEach((call, i) => call.ticks.push({ t, guests: sampled[i].map((sample) => ({ ...sample, remotes: sample.remotes.filter((remote) => call.ids.has(remote.participantId)) })) }));
-    if (!announced && t - startedAtMs >= settleMs) {
-      announced = true;
-      console.log(`DEPLOY_HOLD_READY ${t}`);
-    }
-    if (deployStartedAtMs === null && (await exists(startedFile))) {
-      deployStartedAtMs = t;
-      console.log(`DEPLOY_HOLD_STARTED ${t}`);
-    }
-    if (deployStartedAtMs !== null && deployDoneAtMs === null && (await exists(doneFile))) {
-      deployDoneAtMs = t;
-      console.log(`DEPLOY_HOLD_DONE ${t}`);
-    }
-    if (deployDoneAtMs !== null && t - deployDoneAtMs >= tailMs) break;
-    check(t - startedAtMs < maxHoldMs, `The deploy did not finish within ${maxHoldMs / 1000}s of the call start`);
+    await markHold(hold, t);
+    check(t - hold.startedAtMs < maxHoldMs, `The deploy did not finish within ${maxHoldMs / 1000}s of the call start`);
     await run.wait(Math.max(0, sampleIntervalMs - (Date.now() - t)));
   }
-  const results = [];
-  for (const call of joined) {
-    const live = await run.apiRequest("GET", `${run.tenantPath}/spaces/${call.space.id}/episodes/${call.episode.id}`).then(
-      (episode) => episode.status,
-      (error) => `unreadable: ${error.message}`,
-    );
-    const failures = judgeCall(call.ticks, guestsPerCall);
-    if (live !== "active") failures.push(`Episode status is ${live}`);
-    if (call.recordingId) failures.push(...judgeRecording(call.ticks, call.recordingId));
-    const web = call.web ? await call.web.judge() : null;
-    if (web) failures.push(...web.failures);
-    const gaps = Array.from({ length: guestsPerCall }, (_, guest) => longestGaps(call.ticks, guest));
-    const worst = gaps.reduce((a, b) => (b.ms > a.ms ? b : a));
-    const syncGaps = Array.from({ length: guestsPerCall }, (_, guest) => longestSyncGap(call.ticks, guest).ms);
-    const offLive = call.ticks.flatMap((tick) => tick.guests.map((sample, guest) => ({ t: tick.t, guest, live: sample.reachable && sample.status === "live" }))).filter((entry) => !entry.live);
-    results.push({
-      call: call.index + 1,
-      plane: mediaPlane,
-      survived: failures.length === 0,
-      failures,
-      longestAudioGapMs: worst.ms,
-      longestAudioGapEndedAtMs: worst.endedAtMs,
-      samplesNotLive: offLive.length,
-      gapsByGuestMs: gaps.map((gap) => gap.ms),
-      longestSyncGapMs: Math.max(...syncGaps),
-      syncGapsByGuestMs: syncGaps,
-      ...(call.recordingId ? { recording: true } : {}),
-      ...(web ? { webTab: web.evidence } : {}),
-    });
+  return hold;
+}
+
+async function markHold(hold, t) {
+  if (hold.readyAtMs === null && t - hold.startedAtMs >= settleMs) {
+    hold.readyAtMs = t;
+    console.log(`DEPLOY_HOLD_READY ${t}`);
   }
-  const evidence = {
-    deployStartedAtMs,
-    deployDoneAtMs,
-    holdMs: Date.now() - startedAtMs,
-    callsLive: results.length,
-    callsSurvived: results.filter((result) => result.survived).length,
-    longestAudioGapMs: Math.max(...results.map((result) => result.longestAudioGapMs)),
-    longestSyncGapMs: Math.max(...results.map((result) => result.longestSyncGapMs)),
-    results,
+  if (hold.readyAtMs !== null && hold.deployStartedAtMs === null && (await exists(startedFile))) {
+    hold.deployStartedAtMs = t;
+    console.log(`DEPLOY_HOLD_STARTED ${t}`);
+  }
+  if (hold.deployStartedAtMs !== null && hold.deployDoneAtMs === null && (await exists(doneFile))) {
+    hold.deployDoneAtMs = t;
+    console.log(`DEPLOY_HOLD_DONE ${t}`);
+  }
+}
+
+// Judges one call from the moment the calls settled: every other guest's microphone is due from there.
+async function judgeHeldCall(run, call, readyAtMs) {
+  const ticks = call.ticks.filter((tick) => tick.t >= readyAtMs);
+  const participants = call.guests.participants;
+  const expected = participants.map((own) => participants.filter((id) => id !== own));
+  const live = await run.apiRequest("GET", `${run.tenantPath}/spaces/${call.space.id}/episodes/${call.episode.id}`).then(
+    (episode) => episode.status,
+    (error) => `unreadable: ${error.message}`,
+  );
+  const failures = judgeCall(ticks, guestsPerCall, expected);
+  if (live !== "active") failures.push(`Episode status is ${live}`);
+  if (call.recordingId) failures.push(...judgeRecording(ticks, call.recordingId));
+  const web = call.web ? await call.web.judge() : null;
+  if (web) failures.push(...web.failures);
+  const gaps = expected.map((ids, guest) => longestGaps(ticks, guest, ids));
+  const worst = gaps.reduce((a, b) => (b.ms > a.ms ? b : a));
+  const syncGaps = expected.map((_, guest) => longestSyncGap(ticks, guest).ms);
+  return {
+    call: call.index + 1,
+    plane: mediaPlane,
+    survived: failures.length === 0,
+    failures,
+    longestAudioGapMs: worst.ms,
+    longestAudioGapEndedAtMs: worst.endedAtMs,
+    samplesNotLive: ticks.flatMap((tick) => tick.guests).filter((sample) => !sample.reachable || sample.status !== "live").length,
+    gapsByGuestMs: gaps.map((gap) => gap.ms),
+    longestSyncGapMs: Math.max(...syncGaps),
+    syncGapsByGuestMs: syncGaps,
+    ...(call.recordingId ? { recording: true } : {}),
+    ...(web ? { webTab: web.evidence } : {}),
   };
-  await save(`${run.directory}/deploy-hold.json`, { evidence, ticks: joined.map((call) => ({ plane: mediaPlane, ticks: call.ticks })) });
-  for (const call of joined) await call.web?.leave();
-  // Ending the Episode stops its Capture and finalizes the Recording, which must then become available.
-  for (const call of joined) await call.end();
-  for (const call of joined) for (const page of call.guests.pages) await page.context().close();
-  const recorded = joined.find((call) => call.recordingId);
-  if (recorded) {
-    const finalized = await availableSource(run).then(
-      () => null,
-      (error) => error.message,
-    );
-    evidence.recordingFinalized = finalized === null;
-    if (finalized) {
-      const result = evidence.results[recorded.index];
-      result.survived = false;
-      result.failures.push(`the Recording did not finalize after the deploy: ${finalized}`);
-      evidence.callsSurvived = evidence.results.filter((entry) => entry.survived).length;
-    }
-  }
-  console.log(`DEPLOY_HOLD_RESULT ${JSON.stringify(evidence)}`);
-  check(evidence.callsSurvived === evidence.callsLive, `${evidence.callsLive - evidence.callsSurvived} of ${evidence.callsLive} calls did not survive the deploy: ${evidence.results.flatMap((result) => result.failures.map((failure) => `call ${result.call}: ${failure}`)).join("; ")}`);
-  return evidence;
+}
+
+// The ended call's Recording must become available; a failure here fails the call that recorded.
+async function recordingFinalized(run, result) {
+  const failure = await availableSource(run).then(
+    () => null,
+    (error) => error.message,
+  );
+  if (failure === null) return true;
+  result.survived = false;
+  result.failures.push(`the Recording did not finalize after the deploy: ${failure}`);
+  return false;
 }
