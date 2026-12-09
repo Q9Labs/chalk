@@ -24,9 +24,11 @@ headroom:
   Episode instead.
 
 Classes that fit nowhere open window nodes of `packetBudget` 36,000, and then
-more nodes open until two unbooked classes (11,520 each) could still start,
-which covers a burst while a new node boots. Each class is priced with the table
-of the node it lands on, and a node never takes a class larger than its table
+more nodes open until two unbooked classes (four Participants, 7,000 each with
+one camera per Participant) could still start, which covers a burst while a new
+node boots. Each class is priced with the table of the node it lands on; a window
+node not yet open is priced with the table of a live node of its size, so the
+plan follows the SFU's cost model without a copy of it, and a node never takes a class larger than its table
 lists, so nodes of different sizes pack correctly. A class larger than any window
 node admits is planned at the largest class one holds (`oversized_classes` on the
 plan line), so it never keeps opening nodes it cannot use. A window node whose SFU stops

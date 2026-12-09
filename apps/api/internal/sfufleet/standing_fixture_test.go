@@ -20,8 +20,8 @@ func (s standingStub) StandingSupply(context.Context) []Supply { return slices.C
 // twoStanding is the production standing fleet: two idle 36,000 packets/s nodes, which hold six unbooked classes.
 func twoStanding() standingStub {
 	return standingStub{
-		{Boot: NodeBoot{Node: "standing-a", Incarnation: "boot-1"}, Budget: 36000, Admitting: true, Answered: true},
-		{Boot: NodeBoot{Node: "standing-b", Incarnation: "boot-1"}, Budget: 36000, Admitting: true, Answered: true},
+		{Boot: NodeBoot{Node: "standing-a", Incarnation: "boot-1"}, Budget: 36000, Sizes: nodeTable, Admitting: true, Answered: true},
+		{Boot: NodeBoot{Node: "standing-b", Incarnation: "boot-1"}, Budget: 36000, Sizes: nodeTable, Admitting: true, Answered: true},
 	}
 }
 

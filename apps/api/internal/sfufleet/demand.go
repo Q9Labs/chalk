@@ -8,7 +8,7 @@ import (
 )
 
 // DefaultExpectedParticipants sizes a class with no booking, as API placement does
-// (mediaplane.DefaultExpectedParticipants): four reserve as much as six.
+// (mediaplane.DefaultExpectedParticipants).
 const DefaultExpectedParticipants = 4
 
 // Booking is a scheduled class. Covered means a live Episode already is that class, so the live

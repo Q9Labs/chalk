@@ -21,7 +21,7 @@ func TestWindowReconcilerNeedsStandingNodesAndAWindowBudgetThatHoldsAClass(t *te
 		t.Fatal("accepted a plan without standing nodes")
 	}
 	tiny := policy
-	tiny.Capacity.NodeBudget = 10000
+	tiny.Capacity.NodeBudget = defaultSizes[DefaultExpectedParticipants-1] - 1
 	if _, err := NewReconciler(tiny, f, fakeWindowProvider{f}, f); err == nil {
 		t.Fatal("accepted a window node too small for one unbooked class")
 	}

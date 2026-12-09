@@ -10,9 +10,10 @@ import (
 // of DefaultExpectedParticipants, so room spread too thin across nodes does not count.
 const ReserveStarts = 2
 
-// defaultSizes is the SFU's default episodePackets table (1 to 16 Participants). The plan uses a
-// node's own table and falls back to this only while no node has answered with one.
-var defaultSizes = []int{3480, 3480, 7170, 11520, 11520, 11520, 20230, 24960, 30150, 35800, 36000, 36000, 36000, 36000, 36000, 36000}
+// defaultSizes is the episodePackets table a production SFU (one camera per Participant) publishes
+// on the 36,000 packets/s window node size, for 1 to 16 Participants. The plan prices classes with
+// the nodes' own tables and falls back to this only while no node of the window size has answered.
+var defaultSizes = []int{2100, 2100, 4200, 7000, 10500, 11520, 12250, 15120, 18270, 21700, 25410, 29400, 33670, 36000, 36000, 36000}
 
 // Supply is one node as the planner sees it. A standing or serving window node comes from its last
 // /readyz; a booting window node counts at the window node budget with nothing reserved. A node
@@ -58,11 +59,11 @@ type Plan struct {
 // silent or answered from another boot needs room anywhere. Booked classes are packed once per
 // overlap within the lookahead, and the overlap that needs the most nodes is the plan.
 func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, lookahead time.Duration) Plan {
-	fleet := packingFleet{window: windowTable(supply), nodeBudget: nodeBudget}
+	fleet := packingFleet{window: windowTable(supply, nodeBudget), nodeBudget: nodeBudget}
 	index := map[string]int{}
 	for i, node := range supply {
 		index[node.Boot.Node] = i
-		room := packingNode{table: tableOf(node)}
+		room := packingNode{table: tableOf(node, fleet.window)}
 		if node.Admitting {
 			room.free = node.Budget - node.Reserved
 		}
@@ -168,19 +169,25 @@ func (fleet packingFleet) pack(classes []int) packing {
 	return result
 }
 
-// tableOf is the node's own episodePackets table, or the default table while it sent none.
-func tableOf(node Supply) []int {
+// tableOf is the node's own episodePackets table, or the window node table while it sent none.
+func tableOf(node Supply, window []int) []int {
 	if len(node.Sizes) > 0 {
 		return node.Sizes
 	}
-	return defaultSizes
+	return window
 }
 
-// windowTable prices classes on window nodes not yet open: a window node's table when one sent it,
-// else the default table, which is the window node size's.
-func windowTable(supply []Supply) []int {
+// windowTable prices classes on window nodes not yet open: a window node's own table when one sent
+// it, else the table of a node of the window node size (the same build), else defaultSizes. So the
+// plan follows the fleet's live cost model rather than a copy of it.
+func windowTable(supply []Supply, nodeBudget int) []int {
 	for _, node := range supply {
 		if node.Window && len(node.Sizes) > 0 {
+			return node.Sizes
+		}
+	}
+	for _, node := range supply {
+		if node.Budget == nodeBudget && len(node.Sizes) > 0 {
 			return node.Sizes
 		}
 	}

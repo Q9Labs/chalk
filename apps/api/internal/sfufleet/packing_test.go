@@ -8,9 +8,14 @@ import (
 
 var planNow = time.Unix(1_800_000_000, 0)
 
+// nodeTable is the episodePackets table the test nodes publish: a 36,000 node's with two cameras per
+// Participant, the configuration of 8 December. The planner reads each node's table, so these scenarios
+// do not move when the SFU's cost model does.
+var nodeTable = []int{3480, 3480, 7170, 11520, 11520, 11520, 20230, 24960, 30150, 35800, 36000, 36000, 36000, 36000, 36000, 36000}
+
 // standingNode is a standing node that answered with that room; its classes started long ago.
 func standingNode(node string, budget, reserved int) Supply {
-	return Supply{Boot: NodeBoot{Node: node, Incarnation: "boot-1"}, Budget: budget, Reserved: reserved, Admitting: true, Answered: true}
+	return Supply{Boot: NodeBoot{Node: node, Incarnation: "boot-1"}, Budget: budget, Reserved: reserved, Sizes: nodeTable, Admitting: true, Answered: true}
 }
 
 func windowNode(node string, reserved int, age time.Duration) Supply {
@@ -39,7 +44,7 @@ func TestPlanPricesEachClassOnTheNodeItLandsOn(t *testing.T) {
 	small := standingNode("small", 22000, 22000)
 	small.Sizes = make([]int, 14)
 	for i := range small.Sizes {
-		small.Sizes[i] = min(defaultSizes[i], 22000)
+		small.Sizes[i] = min(nodeTable[i], 22000)
 	}
 	large := standingNode("large", 36000, 36000)
 	demand := Demand{Pending: []int{8, 8, 4, 4}}
@@ -51,7 +56,7 @@ func TestPlanPricesEachClassOnTheNodeItLandsOn(t *testing.T) {
 	// A 22,000 node with room never takes a class of 15, which it would refuse on mandatory media.
 	room := standingNode("small", 22000, 0)
 	room.Sizes = small.Sizes
-	if got := plan(Demand{Pending: []int{15}}, room); got.Shortfall != defaultSizes[14] {
+	if got := plan(Demand{Pending: []int{15}}, room); got.Shortfall != nodeTable[14] {
 		t.Fatalf("a class of 15: got %+v, want it on a window node", got)
 	}
 }
@@ -132,13 +137,21 @@ func TestPlanFindsRoomForAClassWhoseNodeLostIt(t *testing.T) {
 	}
 }
 
+// Classes are priced with the nodes' own tables, and a window node not yet open with the table of a node of the
+// window node size, so the plan follows the fleet's live cost model. Only without such a node does it fall back to
+// defaultSizes.
 func TestPlanUsesTheNodesOwnTable(t *testing.T) {
 	small := standingNode("a", 36000, 0)
 	small.Sizes = []int{1000, 1000, 2000, 3000}
-	// Eleven unbooked classes of 3,000 fill 33,000 and leave a single start, so one window node, priced with the
-	// default table since no window node sent one, opens for three more.
-	if got := plan(Demand{Pending: unbooked(11)}, small); got != (Plan{NewNodes: 1, SpareStarts: 4, Packed: 11}) {
+	// Eleven unbooked classes of 3,000 fill 33,000 and leave a single start, so one window node, priced like a, opens
+	// and holds twelve more.
+	if got := plan(Demand{Pending: unbooked(11)}, small); got != (Plan{NewNodes: 1, SpareStarts: 13, Packed: 11}) {
 		t.Fatalf("got %+v", got)
+	}
+	other := standingNode("a", 33000, 0)
+	other.Sizes = small.Sizes
+	if got := plan(Demand{Pending: unbooked(11)}, other); got != (Plan{NewNodes: 1, SpareStarts: 36000 / defaultSizes[3], Packed: 11}) {
+		t.Fatalf("no node of the window size: got %+v", got)
 	}
 }
 
