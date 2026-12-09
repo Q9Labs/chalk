@@ -81,27 +81,21 @@ func RecordMoved(ctx context.Context, reason LossReason) { RecordRecovery(ctx, r
 // errStaleIncarnation means a node answered for another boot than the binding's.
 var errStaleIncarnation = errors.New("chalk sfu answered for a replaced node incarnation")
 
-type candidate struct {
-	adapter *Adapter
-	standby bool
-}
-
 // recoveryCandidates lists the nodes that may take a recovering Episode, in the order Place
-// uses: every primary that answered within the freshness window, is not draining and speaks a wire protocol this API can send, then the
-// same standbys. It does not guess at capacity from the probe: the probe's totals do not show
-// what the Episode already holds on a node, and a standby's degraded budget is enforced by the
-// node's own reserve (see protocol.ReserveEpisodeRequest.PacketCeiling), so the node's answer decides. It
+// uses: every node that answered within the freshness window, is not draining and speaks a wire
+// protocol this API can send. It does not guess at capacity from the probe: the probe's totals do
+// not show what the Episode already holds on a node, so the node's own atomic reserve decides. It
 // does no I/O and, unlike Place, never offers another provider.
-func (f *Fleet) recoveryCandidates() []candidate {
+func (f *Fleet) recoveryCandidates() []*Adapter {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var candidates []candidate
+	var candidates []*Adapter
 	for _, node := range f.placementOrder {
 		load, probed := f.loads[node.node]
 		if !probed || !f.readyFor(node.node, load, time.Now()) {
 			continue
 		}
-		candidates = append(candidates, candidate{adapter: node, standby: f.standbys[node.node]})
+		candidates = append(candidates, node)
 	}
 	return candidates
 }
@@ -135,14 +129,10 @@ func (f *Fleet) Recover(ctx context.Context, reason LossReason, from mediaplane.
 	committed := from.Generation + 1
 	refusals, failures := 0, 0
 	for _, node := range candidates {
-		ceiling := 0
-		if node.standby && f.standbyBudget > 0 {
-			ceiling = f.standbyBudget
-		}
 		request := protocol.ReserveEpisodeRequest{
-			OperationID:   recoveryOperationID(episodeID, committed, node.adapter.node, participants, ceiling, window),
-			PacketCeiling: ceiling, AllocationGeneration: &committed,
-			TenantID: tenantID, EpisodeID: episodeID, Generation: reserveHoldGeneration,
+			OperationID:          recoveryOperationID(episodeID, committed, node.node, participants, window),
+			AllocationGeneration: &committed,
+			TenantID:             tenantID, EpisodeID: episodeID, Generation: reserveHoldGeneration,
 			// A recovered Episode may have a screen share live, and a share the node cannot carry
 			// would be refused after its Participants rejoined, so the reserve always holds room for
 			// one. A node that cannot carry the Episode with a share refuses, and that is the
@@ -150,23 +140,19 @@ func (f *Fleet) Recover(ctx context.Context, reason LossReason, from mediaplane.
 			Shape:      protocol.EpisodeShape{Participants: participants, CamerasPerParticipant: recoveryCameras, ScreenShare: true},
 			TTLSeconds: hold,
 		}
-		reply, err := node.adapter.reserve(ctx, request)
+		reply, err := node.reserve(ctx, request)
 		switch {
 		case err == nil && mediaplane.ValidIncarnation(reply.NodeIncarnation):
-			reason := mediaplane.PlacementPrimary
-			if node.standby {
-				reason = mediaplane.PlacementStandby
-			}
-			return mediaplane.Placement{Node: node.adapter.node, Incarnation: reply.NodeIncarnation, Reason: reason}, nil
+			return mediaplane.Placement{Node: node.node, Incarnation: reply.NodeIncarnation, Reason: mediaplane.PlacementPrimary}, nil
 		case err == nil:
 			failures++
-			f.logRecovery(ctx, "chalk sfu reserve answered without an incarnation", node.adapter.node, nil)
+			f.logRecovery(ctx, "chalk sfu reserve answered without an incarnation", node.node, nil)
 		case errors.Is(err, mediaplane.ErrProviderRateLimited):
 			refusals++
-			f.logRecovery(ctx, "chalk sfu node refused the recovering episode", node.adapter.node, err)
+			f.logRecovery(ctx, "chalk sfu node refused the recovering episode", node.node, err)
 		default:
 			failures++
-			f.logRecovery(ctx, "chalk sfu node could not reserve the recovering episode", node.adapter.node, err)
+			f.logRecovery(ctx, "chalk sfu node could not reserve the recovering episode", node.node, err)
 		}
 		if ctx.Err() != nil {
 			break
@@ -183,12 +169,11 @@ func (f *Fleet) Recover(ctx context.Context, reason LossReason, from mediaplane.
 }
 
 // recoveryOperationID names one reserve by the Episode, the generation the move would commit, the
-// node, the participant count, the packet ceiling and the hold window. The node compares a replayed
-// operation's whole body, so replicas that send another ceiling (a rolling change to the standby
-// budget) must not share an ID. The tuple is hashed, because a long node ID and an Episode
-// ID together exceed the 128 characters the SFU accepts.
-func recoveryOperationID(episodeID string, generation int64, node string, participants, packetCeiling int, window int64) string {
-	digest := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%d\x00%d\x00%d", episodeID, generation, node, participants, packetCeiling, window))
+// node, the participant count and the hold window. The tuple is hashed, because a long node ID and
+// an Episode ID together exceed the 128 characters the SFU accepts. The zero in the tuple is the
+// packet ceiling this API no longer sends; it stays so a rolling deploy keeps the same IDs.
+func recoveryOperationID(episodeID string, generation int64, node string, participants int, window int64) string {
+	digest := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%d\x00%d\x00%d", episodeID, generation, node, participants, 0, window))
 	return "recover-" + hex.EncodeToString(digest[:16])
 }
 

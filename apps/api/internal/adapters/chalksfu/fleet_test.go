@@ -43,7 +43,7 @@ func TestANodeEntersPlacementNamingWhetherItsLogsLeaveIt(t *testing.T) {
 		var lines bytes.Buffer
 		fleet := &Fleet{
 			log:   slog.New(slog.NewTextHandler(&lines, nil)),
-			loads: map[string]nodeLoad{}, seen: map[string]sighting{}, verdicts: map[string]verdict{}, standbys: map[string]bool{},
+			loads: map[string]nodeLoad{}, seen: map[string]sighting{}, verdicts: map[string]verdict{},
 		}
 		fleet.record(t.Context(), "sfu-a", protocol.ReadyResponse{
 			Protocol: protocol.WireProtocol, Revision: "abc123", NodeIncarnation: "0a1b2c3d", PacketBudget: 1000, LogsExport: tc.export,

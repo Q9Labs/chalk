@@ -118,20 +118,10 @@ func (f *Fleet) nodeLocked(id string) *Adapter {
 }
 
 func (f *Fleet) rebuildPlacement() {
-	f.placementOrder = f.placementOrder[:0]
-	for _, node := range f.nodes {
-		if !f.standbys[node.node] {
-			f.placementOrder = append(f.placementOrder, node)
-		}
-	}
+	f.placementOrder = append(f.placementOrder[:0], f.nodes...)
 	for _, window := range f.windows {
 		if window.Accepting {
 			f.placementOrder = append(f.placementOrder, window.adapter)
-		}
-	}
-	for _, node := range f.nodes {
-		if f.standbys[node.node] {
-			f.placementOrder = append(f.placementOrder, node)
 		}
 	}
 }
