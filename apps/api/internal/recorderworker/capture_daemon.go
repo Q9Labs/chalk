@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	DefaultCaptureLease             = 30 * time.Second
+	DefaultCaptureLease             = 90 * time.Second // long enough to ride through an API restart; see capture_plan_outage.go
 	DefaultHeartbeatInterval        = 10 * time.Second
 	DefaultAttemptShutdown          = 3 * defaultCaptureCloseTimeout
 	DefaultHandoffShutdown          = 16 * time.Second

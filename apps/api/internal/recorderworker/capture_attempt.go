@@ -825,15 +825,7 @@ func (a *PionCaptureAttempt) packetAuthority(ctx context.Context) (captureplan.P
 	if !a.authority.EndsAt().IsZero() && !a.config.Now().UTC().Before(a.authority.EndsAt()) {
 		return captureplan.Plan{}, recordercapture.ErrDeadlineExpired
 	}
-	lease := a.currentLease()
-	authority := captureplan.PlanAuthority{
-		PlanHandle: a.authority.PlanHandle, TenantID: a.authority.TenantID, SpaceID: a.authority.SpaceID,
-		EpisodeID: a.authority.EpisodeID, RecordingID: a.authority.RecordingID, JobID: a.authority.JobID,
-		AttemptCount: a.authority.AttemptCount, FencingGeneration: a.authority.FencingGeneration,
-		CaptureEpoch: a.authority.CaptureEpoch, EnvelopeDigest: a.authority.EnvelopeDigest,
-	}
-	input := captureplan.NewWaitInput(authority, captureplan.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt}, 0, captureplan.MinimumWait)
-	plan, err := a.plans.WaitForPlan(ctx, input)
+	plan, err := a.waitForPlanThroughOutage(ctx)
 	if err != nil {
 		return captureplan.Plan{}, fmt.Errorf("authorize capture packets: %w", err)
 	}
