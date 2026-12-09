@@ -71,6 +71,8 @@ export type TelemetryPlatform = {
   readonly hidden: () => boolean;
   readonly subscribe: (listener: (change: PlatformChange) => void) => () => void;
   readonly send: (request: TelemetrySend) => Promise<TelemetrySendResult>;
+  /** The device this client runs on, sent with every batch, so a row tells an iPad from a Mac. Absent when the runtime says nothing recognisable. */
+  readonly device?: TelemetryRequest["device"];
   /** Absent where an app kill leaves nothing behind (React Native today): the outbox then has no durability across a reload. */
   readonly journal?: TelemetryJournal;
 };

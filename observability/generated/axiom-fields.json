@@ -1,10 +1,10 @@
 {
   "doc": "Generated: the Axiom datasets, the log dataset's field limit and evidence columns, and the field schema of each event family. Envelope fields are in every family.",
-  "schema_ver": "d07442bf8f88",
+  "schema_ver": "c69b87f0ed48",
   "log_dataset": "chalk-api-prod",
   "trace_dataset": "chalk-prod-traces",
   "field_limit": 1024,
-  "registry_fields": 85,
+  "registry_fields": 86,
   "evidence_columns": ["episode_id", "tenant_id", "event", "provider_session_id", "journey_id", "trace_id", "type", "phase", "ice_state", "network_type", "http_status", "media_error_kind", "media_connection_id", "connection_id"],
   "families": [
     {
@@ -49,6 +49,10 @@
         {
           "name": "claimed",
           "type": "boolean"
+        },
+        {
+          "name": "client_device",
+          "type": "string"
         },
         {
           "name": "client_mono_ms",
@@ -364,6 +368,10 @@
           "type": "string"
         },
         {
+          "name": "client_device",
+          "type": "string"
+        },
+        {
           "name": "client_mono_ms",
           "type": "float"
         },
@@ -606,6 +614,10 @@
         },
         {
           "name": "batch_id",
+          "type": "string"
+        },
+        {
+          "name": "client_device",
           "type": "string"
         },
         {
@@ -878,6 +890,10 @@
           "type": "string"
         },
         {
+          "name": "client_device",
+          "type": "string"
+        },
+        {
           "name": "client_mono_ms",
           "type": "float"
         },
@@ -1124,6 +1140,10 @@
         },
         {
           "name": "batch_id",
+          "type": "string"
+        },
+        {
+          "name": "client_device",
           "type": "string"
         },
         {

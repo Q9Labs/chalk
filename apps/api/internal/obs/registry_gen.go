@@ -3,7 +3,7 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "d07442bf8f88"
+const SchemaVer = "c69b87f0ed48"
 
 // Event names.
 const (
@@ -54,6 +54,7 @@ const (
 	FieldBatchID            = "batch_id"
 	FieldChunkState         = "chunk_state"
 	FieldClaimed            = "claimed"
+	FieldClientDevice       = "client_device"
 	FieldClientMonoMs       = "client_mono_ms"
 	FieldClientSessionID    = "client_session_id"
 	FieldClientWallMs       = "client_wall_ms"
@@ -146,6 +147,7 @@ var registryFields = map[string]fieldSpec{
 	"batch_id":             {typ: "id", group: "delivery", required: false},
 	"chunk_state":          {typ: "enum", group: "event", required: false, values: []string{"pending", "leased", "retryable", "completed", "dead_letter", "cancelled"}},
 	"claimed":              {typ: "bool", group: "event", required: false},
+	"client_device":        {typ: "enum", group: "build", required: false, values: []string{"iphone", "ipad", "android_phone", "android_tablet", "android_foldable", "mac", "windows", "linux", "chromeos"}},
 	"client_mono_ms":       {typ: "number", group: "clock", required: false},
 	"client_session_id":    {typ: "id", group: "trail", required: false},
 	"client_wall_ms":       {typ: "int", group: "clock", required: false},

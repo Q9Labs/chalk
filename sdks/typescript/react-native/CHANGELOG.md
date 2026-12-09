@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Telemetry batches declare the device the app runs on (iPhone, iPad, Mac or the Android form factor), the same kind the app declares to Sync.
+
 ## 6.4.0
 
 - The package declares Apache-2.0 and ships the Chalk NOTICE file. There are no API changes (#1808).

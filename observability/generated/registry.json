@@ -1,5 +1,5 @@
 {
-  "schema_ver": "d07442bf8f88",
+  "schema_ver": "c69b87f0ed48",
   "kinds": ["op", "transition", "decision", "surface", "fact"],
   "outcomes": ["ok", "expected", "error"],
   "surface_states": ["shown", "dismissed"],
@@ -408,7 +408,7 @@
     },
     {
       "group": "build",
-      "fields": ["module", "env", "release_sha", "app_version", "app_build", "sdk_version", "platform", "schema_ver"]
+      "fields": ["module", "env", "release_sha", "app_version", "app_build", "sdk_version", "platform", "client_device", "schema_ver"]
     },
     {
       "group": "flags",
@@ -631,6 +631,15 @@
       "sensitivity": null,
       "owner": "areas/recording",
       "doc": "Whether any worker ever claimed the job (an attempt authority row exists)."
+    },
+    {
+      "name": "client_device",
+      "type": "enum",
+      "values": ["iphone", "ipad", "android_phone", "android_tablet", "android_foldable", "mac", "windows", "linux", "chromeos"],
+      "required": false,
+      "sensitivity": null,
+      "owner": "envelope.build",
+      "doc": "The device a client runs on, as the SDK detected it (sdks/typescript/client/src/sync/device-kind.ts): an iPad on iPadOS Safari sends a Mac User-Agent, so client_os alone cannot tell it apart. The API stamps it from the telemetry batch; a record never carries it."
     },
     {
       "name": "client_mono_ms",

@@ -57,6 +57,10 @@ func ClientRecordProblem(kind, name string, fields map[string]any, owned []strin
 	return ""
 }
 
+// FieldValues lists the values a registry enum field may take, or nil when the field is not an enum. An ingest that
+// takes such a value outside a record, such as a frame field, checks it against the same list.
+func FieldValues(field string) []string { return slices.Clone(registryFields[field].values) }
+
 func wireFieldProblem(spec eventSpec, field string, value any, owned []string) string {
 	fieldSpec, known := registryFields[field]
 	rule, declared := spec.fields[field]

@@ -20958,6 +20958,10 @@
           "client_session_id": {
             "$ref": "#/components/schemas/UUID"
           },
+          "device": {
+            "enum": ["iphone", "ipad", "android_phone", "android_tablet", "android_foldable", "mac", "windows", "linux", "chromeos"],
+            "type": "string"
+          },
           "end": {
             "enum": ["closed", "abandoned"],
             "type": "string"

@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "d07442bf8f88"
+  @schema_ver "c69b87f0ed48"
 
   @events %{
     "client.call_ended" => %{
@@ -368,6 +368,12 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "event",
       "required" => false,
       "values" => nil
+    },
+    "client_device" => %{
+      "type" => "enum",
+      "group" => "build",
+      "required" => false,
+      "values" => ["iphone", "ipad", "android_phone", "android_tablet", "android_foldable", "mac", "windows", "linux", "chromeos"]
     },
     "client_mono_ms" => %{
       "type" => "number",

@@ -137,7 +137,8 @@ export class StreamSender {
     const entries = stream.queue.take(MAX_BATCH_EVENTS, MAX_BATCH_BYTES);
     const end = stream.queue.length === 0 ? stream.end : null;
     const id = this.#host.platform.uuid();
-    const request: LedgerFrame = { version: 2, source_id: stream.id, batch_id: id, next_seq: stream.next, ...(end ? { end } : {}), events: entries.map((entry) => entry.event) };
+    const device = this.#host.platform.device;
+    const request: LedgerFrame = { version: 2, source_id: stream.id, batch_id: id, next_seq: stream.next, ...(end ? { end } : {}), ...(device ? { device } : {}), events: entries.map((entry) => entry.event) };
     const batch: Batch = { id, entries, subject, body: JSON.stringify(request), next: stream.next, end };
     stream.inflight = batch;
     return batch;
