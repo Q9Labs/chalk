@@ -61,7 +61,7 @@ func liveLoadFromEnv(t *testing.T) liveLoad {
 	t.Helper()
 	// The defaults are the staging soak in docs/plans/sfu-capacity-calibration.md: three classes of three
 	// Participants with two cameras each, held for five hours, sampled every ten seconds.
-	load := liveLoad{classes: 3, participants: 3, cameras: 2, cameraKbps: [2]int{2500, 650}, shareDuty: 0.65,
+	load := liveLoad{classes: 3, participants: 3, cameras: 1, cameraKbps: [2]int{2500, 650}, shareDuty: 0.65,
 		sharePeriod: 4 * time.Minute, hold: soakHold, every: 10 * time.Second, expectBudget: stagingBudget,
 		samples: os.Getenv("SFU_LIVE_SAMPLES"), result: os.Getenv("SFU_LIVE_RESULT"), nodeCPU: os.Getenv("SFU_LIVE_NODE_CPU")}
 	if os.Getenv("SFU_LIVE_SHORT") != "" {
@@ -197,7 +197,7 @@ func frameBytes(kbps int) int { return kbps * 1000 / 8 / 30 }
 //	SFU_LIVE_CLASSES       classes to hold (default 3)
 //	SFU_LIVE_CLASS_OFFSET  first class index for disjoint generator subsets (default 0)
 //	SFU_LIVE_PARTICIPANTS  Participants per class (default 3)
-//	SFU_LIVE_CAMERAS       cameras per Participant (default 2)
+//	SFU_LIVE_CAMERAS       cameras per Participant (default 1)
 //	SFU_LIVE_SMALL_TILES   in a class of more Participants than this, every viewer asks for the
 //	                       low layer of all cameras but the next Participant's, as the SDK does
 //	                       for tiles of 400 px or less (default 0, which asks for the top layer)

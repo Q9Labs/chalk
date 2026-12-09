@@ -23,13 +23,14 @@ test("plan constants match the SFU config defaults", async () => {
   assert.equal(defaults.largeCallParticipants, defaultFor("SFU_LARGE_CALL_PARTICIPANTS"));
 });
 
-test("a three-person class with cameras and a share reserves 7170 packets/s", () => {
+test("a three-person class with one camera each and a share reserves 4200 packets/s", () => {
+  assert.equal(classReservation({ participants: 3, screen: true, budget: 36000 }), 4200);
+  assert.equal(classReservation({ participants: 3, screen: false, budget: 36000 }), 3420);
   assert.equal(classReservation({ participants: 3, cameras: 2, screen: true, budget: 36000 }), 7170);
-  assert.equal(classReservation({ participants: 3, cameras: 2, screen: false, budget: 36000 }), 6390);
 });
 
 test("the Episode ceiling and the node budget cap a reservation", () => {
-  assert.equal(classReservation({ budget: 5000 }), 5000);
+  assert.equal(classReservation({ budget: 4000 }), 4000);
   assert.equal(classReservation({ cameras: 8, budget: 1_000_000 }), defaults.episodePacketCeiling);
 });
 
@@ -37,25 +38,25 @@ test("a large call is refused rather than modeled with the small-tile formula", 
   assert.throws(() => classReservation({ participants: 7, budget: 36000 }), /large call/);
 });
 
-test("node budgets admit three classes on one vCPU and five on two", () => {
-  const byNode = Object.fromEntries(nodeOptions({ classes: 20 }).map((option) => [option.size, option]));
-  assert.equal(byNode["s-1vcpu-1gb"].classesPerNode, 3);
-  assert.equal(byNode["s-2vcpu-2gb"].classesPerNode, 5);
-  assert.equal(byNode["s-2vcpu-2gb"].headroomPackets, 150);
+test("node budgets admit five classes on one vCPU and eight on two", () => {
+  const byNode = Object.fromEntries(nodeOptions({ classes: 24 }).map((option) => [option.size, option]));
+  assert.equal(byNode["s-1vcpu-1gb"].classesPerNode, 5);
+  assert.equal(byNode["s-2vcpu-2gb"].classesPerNode, 8);
+  assert.equal(byNode["s-2vcpu-2gb"].headroomPackets, 2400);
 });
 
-test("twenty classes fit exactly four s-2vcpu-2gb nodes, with a headroom warning", () => {
-  const plan = planClassWindow({ classes: 20, shards: 4 });
-  assert.equal(plan.nodesNeeded, 4);
-  assert.equal(plan.classesPerNode, 5);
-  assert.deepEqual(plan.droplets, { "s-2vcpu-2gb": 4, "s-4vcpu-8gb": 4 });
+test("twenty-four classes fit exactly three s-2vcpu-2gb nodes, with a headroom warning", () => {
+  const plan = planClassWindow({ classes: 24, shards: 4 });
+  assert.equal(plan.nodesNeeded, 3);
+  assert.equal(plan.classesPerNode, 8);
+  assert.deepEqual(plan.droplets, { "s-2vcpu-2gb": 3, "s-4vcpu-8gb": 4 });
   assert.equal(plan.warnings.length, 1);
-  assert.match(plan.warnings[0], /150 packets\/s of headroom/);
+  assert.match(plan.warnings[0], /2400 packets\/s of headroom/);
 });
 
 test("a class count that leaves slots empty is reported", () => {
-  const plan = planClassWindow({ classes: 19 });
-  assert.equal(plan.nodesNeeded, 4);
+  const plan = planClassWindow({ classes: 23 });
+  assert.equal(plan.nodesNeeded, 3);
   assert.match(plan.warnings.join("\n"), /1 class slots are unused/);
 });
 

@@ -4,7 +4,7 @@ import nodeTable from "../../features/media/sfu/internal/config/node.json" with 
 
 // Defaults from features/media/sfu/internal/config/config.go. class-window.test.mjs reads that file and fails when they drift.
 export const costs = { video: 300, cameraUplink: 390, audio: 50, screen: 210, smallTile: 90 };
-export const defaults = { cameras: 2, episodePacketCeiling: 11520, largeCallParticipants: 6 };
+export const defaults = { cameras: 1, episodePacketCeiling: 11520, largeCallParticipants: 6 };
 
 // DigitalOcean list prices per month for the sizes this proof uses. Hourly is the monthly price over 730 hours; check the
 // current price page before a run that will be billed.

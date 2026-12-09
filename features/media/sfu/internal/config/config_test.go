@@ -37,3 +37,22 @@ func TestLoadAcceptsDefaultRequestLimit(t *testing.T) {
 		t.Fatalf("MaxRequestBytes = %d, want %d", cfg.MaxRequestBytes, 384<<10)
 	}
 }
+
+// The node reserves one camera per Participant, but keeps the subscription room a 2-camera
+// reservation gave: a 16-Participant call needs 32 tracks per session, and a republished camera
+// can briefly hold a second subscription per other Participant.
+func TestLoadReservesOneCameraWithRepublishRoom(t *testing.T) {
+	cfg, err := Load(testLookup(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.CamerasPerParticipant != 1 || cfg.MaxSubscriptionsPerSession != 47 || cfg.MaxCaptureSubscriptions != 64 {
+		t.Fatalf("cameras %d, subscriptions %d, capture subscriptions %d; want 1, 47, 64", cfg.CamerasPerParticipant, cfg.MaxSubscriptionsPerSession, cfg.MaxCaptureSubscriptions)
+	}
+	if _, err := Load(testLookup(map[string]string{"SFU_MAX_SUBSCRIPTIONS_PER_SESSION": "32"})); err != nil {
+		t.Fatalf("Load with exactly a full call's 32 subscriptions: %v", err)
+	}
+	if _, err := Load(testLookup(map[string]string{"SFU_MAX_SUBSCRIPTIONS_PER_SESSION": "31"})); err == nil {
+		t.Fatal("Load accepted 31 subscriptions, one short of a full 16-Participant call")
+	}
+}
