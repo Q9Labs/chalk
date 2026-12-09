@@ -135,6 +135,10 @@ func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.Li
 	}
 	demand.Bookings = make([]sfufleet.Booking, 0, len(planned))
 	booked := make(map[sfuWindowSpaceKey]bool, len(planned))
+	refused := make(map[sfuWindowSpaceKey]bool, len(pending))
+	for _, class := range pending {
+		refused[sfuWindowSpaceKey{class.TenantID.Bytes, class.SpaceID.Bytes}] = true
+	}
 	for i := len(planned) - 1; i >= 0; i-- {
 		booking := planned[i]
 		if !mediaplane.TenantMediaEnabled(booking.MediaPlaneProviderConfig) {
@@ -151,12 +155,16 @@ func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.Li
 			}
 			delete(liveSpaces, key)
 		}
+		if refused[key] && start.After(now) {
+			// The class is trying to start now, so its booking's demand starts now too.
+			start = now
+		}
 		demand.Bookings = append(demand.Bookings, sfufleet.Booking{
 			StartsAt: start, EndsAt: end, Participants: int(booking.ParticipantCount), Covered: covered,
 		})
 		booked[key] = true
 	}
-	// A refused class whose Space has a booking ahead is already that booking's demand.
+	// A refused class whose Space has a booking ahead is that booking's demand, counted from now.
 	for _, class := range pending {
 		if !booked[sfuWindowSpaceKey{class.TenantID.Bytes, class.SpaceID.Bytes}] {
 			demand.Pending = append(demand.Pending, int(class.ExpectedSize))

@@ -14,7 +14,8 @@ headroom:
 - the remaining growth of each live class, on its own node, up to the size it was
   placed for (its booking, or four Participants when unbooked);
 - each class the API refused for room in the last two minutes (`sfu_pending_demand`),
-  unless its Space has a booking ahead, which already counts it;
+  unless its Space has a booking ahead: that booking then counts it, from now
+  instead of its scheduled start;
 - the booked classes running at each moment a booking starts within the next 25
   minutes, sized by their bookings (four when a booking names no one). Each such
   overlap is packed and the one that needs the most nodes is the plan. An

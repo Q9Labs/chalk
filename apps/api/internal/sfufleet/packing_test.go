@@ -216,3 +216,11 @@ func TestReleasableWindowNode(t *testing.T) {
 		t.Fatalf("two window nodes: got %q, want the one that holds least", got)
 	}
 }
+
+// An empty live class reserves nothing yet, so all of its placed size is still growth.
+func TestPlanGrowsAnEmptyClassByItsWholeSize(t *testing.T) {
+	demand := Demand{Live: []LiveClass{{Boot: NodeBoot{Node: "a", Incarnation: "boot-1"}, Expected: 4}}}
+	if got := plan(demand, standingNode("a", 36000, 0), standingNode("b", 36000, 0)); got.Growth != 11520 {
+		t.Fatalf("got %+v, want growth 11,520", got)
+	}
+}

@@ -83,7 +83,7 @@ func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, 
 		// count up to two minutes of growth twice. A short placement has no hold, and counting too
 		// little would let the plan spend room the class will take.
 		node := &fleet.nodes[i]
-		if growth := max(0, node.cost(expected)-node.cost(class.Participants)); supply[i].Admitting {
+		if growth := max(0, node.cost(expected)-node.reserved(class.Participants)); supply[i].Admitting {
 			node.free -= growth
 			plan.Growth += growth
 		}
@@ -112,6 +112,14 @@ type packingNode struct {
 
 // holds reports whether the node admits a class of that size; its table ends at the largest.
 func (node packingNode) holds(participants int) bool { return participants <= len(node.table) }
+
+// reserved is what a live class of that many Participants reserves now: nothing while it is empty.
+func (node packingNode) reserved(participants int) int {
+	if participants <= 0 {
+		return 0
+	}
+	return node.cost(participants)
+}
 
 // cost is what a class of that size reserves on the node.
 func (node packingNode) cost(participants int) int {
