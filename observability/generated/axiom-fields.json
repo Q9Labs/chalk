@@ -1,10 +1,10 @@
 {
   "doc": "Generated: the Axiom datasets, the log dataset's field limit and evidence columns, and the field schema of each event family. Envelope fields are in every family.",
-  "schema_ver": "54d3abd5f50b",
+  "schema_ver": "18e6c164ac0c",
   "log_dataset": "chalk-api-prod",
   "trace_dataset": "chalk-prod-traces",
   "field_limit": 1024,
-  "registry_fields": 91,
+  "registry_fields": 95,
   "evidence_columns": ["episode_id", "tenant_id", "event", "provider_session_id", "journey_id", "trace_id", "type", "phase", "ice_state", "network_type", "http_status", "media_error_kind", "media_connection_id", "connection_id"],
   "families": [
     {
@@ -159,6 +159,10 @@
           "type": "integer"
         },
         {
+          "name": "heartbeat_gap_ms",
+          "type": "integer"
+        },
+        {
           "name": "held",
           "type": "boolean"
         },
@@ -291,6 +295,14 @@
           "type": "integer"
         },
         {
+          "name": "socket_age_ms",
+          "type": "integer"
+        },
+        {
+          "name": "socket_phase",
+          "type": "string"
+        },
+        {
           "name": "source",
           "type": "string"
         },
@@ -312,6 +324,10 @@
         },
         {
           "name": "surface_state",
+          "type": "string"
+        },
+        {
+          "name": "sync_close_reason",
           "type": "string"
         },
         {
