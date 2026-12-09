@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { createChalkEffectClient, TenantIdSchema } from "@q9labsai/chalk-client/effect";
 import { configuration } from "./config";
 import { seal, writeCookie } from "./cookies";
+import { writeOwnerSeat } from "./owner-seats";
 import { ownerAccess } from "./owner-access";
 import type { Identity } from "./identity";
 import webhookEvent from "../../../contract/webhooks/v1/event.schema.json";
@@ -128,6 +129,7 @@ async function ownerJoin(admit: (participantId: string) => Response) {
   const tenantId = Schema.decodeUnknownSync(TenantIdSchema)(ids.tenantId);
   const identity: Identity = { provider: "google", userId: "owner", sessionId: "session", name: "Owner", email: "owner@example.test", avatarUrl: null, expiresAt: Date.now() + 60000 };
   const seats: string[] = [];
+  const names: string[] = [];
   const api = await Effect.runPromise(
     createChalkEffectClient({
       baseUrl: env.CHALK_API_ORIGIN,
@@ -150,15 +152,16 @@ async function ownerJoin(admit: (participantId: string) => Response) {
             deadline_at: "2026-10-22T15:00:00Z",
             deadline_generation: 1,
           });
-        const { participant_id } = (await request.json()) as { participant_id: string };
+        const { participant_id, name } = (await request.json()) as { participant_id: string; name: string };
         seats.push(participant_id);
+        names.push(name);
         return admit(participant_id);
       },
     }),
   );
   const engine = { api, tenantId, dashboardOrigin: env.DASHBOARD_ORIGIN, mcpUrl: "https://api.example.test/mcp" };
-  const join = (idempotencyKey: string) => ownerAccess(new Request(env.DASHBOARD_ORIGIN), env, engine, identity, { action: "join", spaceId: ids.spaceId, idempotencyKey });
-  return { seats, join };
+  const join = (idempotencyKey: string, request = new Request(env.DASHBOARD_ORIGIN)) => ownerAccess(request, env, engine, identity, { action: "join", spaceId: ids.spaceId, idempotencyKey });
+  return { seats, names, env, join };
 }
 
 it("gives a joining owner a seat id that participant webhooks can carry, the same one for a retried join", async () => {
@@ -191,4 +194,33 @@ it("sends a reload whose previous-release seat never joined back for a fresh joi
   // The dashboard rotates its join key on this code, and the fresh key gets a version 4 seat.
   await expect(join(reloadedKey)).rejects.toMatchObject({ status: 409, code: "participant_not_active" });
   expect(seats).toEqual([expect.stringMatching(new RegExp(webhookEvent.$defs.uuid.pattern)), previousSeat]);
+});
+
+it("joins an owner under the call name they chose in the dashboard, and their sign-in name otherwise", async () => {
+  const { names, env, join } = await ownerJoin(stopped);
+  const chosen = new Response();
+  writeCookie(chosen, env, "call_name", await seal({ owner: "google:owner", name: "Hasan" }, env.SESSION_SECRET, "call_name"));
+  const withChoice = new Request(env.DASHBOARD_ORIGIN, { headers: { Cookie: chosen.headers.getSetCookie()[0]!.split(";")[0]! } });
+  await expect(join(reloadedKey)).rejects.toMatchObject({ status: 502 });
+  await expect(join(reloadedKey, withChoice)).rejects.toMatchObject({ status: 502 });
+  expect(names).toEqual(["Owner", "Hasan"]);
+});
+
+it("replays a join key under the name it was admitted with, even after Settings changed the call name", async () => {
+  const { names, env, join } = await ownerJoin(stopped);
+  const owner: Identity = { provider: "google", userId: "owner", sessionId: "session", name: "Owner", email: "owner@example.test", avatarUrl: null, expiresAt: Date.now() + 60000 };
+  const cookies = new Response();
+  writeCookie(cookies, env, "call_name", await seal({ owner: "google:owner", name: "Hasan" }, env.SESSION_SECRET, "call_name"));
+  await writeOwnerSeat(new Request(env.DASHBOARD_ORIGIN), cookies, env, owner, { userId: "owner", sessionId: "session", spaceId: ids.spaceId, episodeId: ids.episodeId, participantId: previousSeat, generation: 1, expiresAt: Date.now() + 60000, joinKey: reloadedKey, name: "Ada" });
+  const request = new Request(env.DASHBOARD_ORIGIN, {
+    headers: {
+      Cookie: cookies.headers
+        .getSetCookie()
+        .map((value) => value.split(";")[0])
+        .join("; "),
+    },
+  });
+  await expect(join(reloadedKey, request)).rejects.toMatchObject({ status: 502 });
+  await expect(join("77777777-7777-4777-8777-777777777777", request)).rejects.toMatchObject({ status: 502 });
+  expect(names).toEqual(["Ada", "Hasan"]);
 });

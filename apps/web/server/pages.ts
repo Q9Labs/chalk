@@ -9,6 +9,8 @@ import { connectMutation, connectPage, connectionsMutation, connectionsPage } fr
 import { developerMutation, developerPage } from "./developer";
 import { TenantIdSchema } from "@q9labsai/chalk-client/effect";
 import { Schema } from "effect";
+import { accountMutation, accountPage } from "./account";
+import { accountAction, accountQuery } from "../src/lib/dashboard/account-contracts";
 import { acceptHandover, handoverPage } from "./handover";
 import { homeMutation, homePage, homeStatus } from "./home";
 import { ownerAccess } from "./owner-access";
@@ -71,6 +73,12 @@ function page<N extends PageName>() {
 
 /** The dashboard's pages, one entry each. `functions/dashboard-api/<name>.ts` exists for every name here. */
 export const pages: Record<PageName, Route> = {
+  account: page<"account">()({
+    query: accountQuery,
+    read: ({ engine, request, env, person }) => accountPage(engine, request, env, person),
+    action: accountAction,
+    act: ({ engine, request, env, person }, a) => accountMutation(engine, request, env, person, a),
+  }),
   home: page<"home">()({ query: pageQuery, read: ({ engine }, q) => homePage(engine, q.cursor), action: homeAction, act: ({ engine }, a) => homeMutation(engine, a) }),
   "home-status": page<"home-status">()({ query: homeStatusQuery, read: ({ engine }, q) => homeStatus(engine, q) }),
   call: page<"call">()({

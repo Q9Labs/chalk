@@ -4,7 +4,7 @@ import type { Identity } from "./identity";
 import { DashboardError } from "./http";
 import { SIGNED_IN_COOKIE } from "../src/lib/signed-in-hint";
 
-type CookiePurpose = "session" | "tenant" | "login_google" | "login_apple" | "binding" | "seats" | `seat_${string}`;
+type CookiePurpose = "session" | "tenant" | "call_name" | "login_google" | "login_apple" | "binding" | "seats" | `seat_${string}`;
 const encoder = new TextEncoder();
 function base64(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))

@@ -196,9 +196,9 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     let cancelled = false;
     void getAccount()
       .then((account) => {
-        if (!cancelled && !nameEdited.current && account.name.trim()) {
-          setDisplayName((current) => current || account.name);
-          setAutomaticName(account.name);
+        if (!cancelled && !nameEdited.current && account.callName.trim()) {
+          setDisplayName((current) => current || account.callName);
+          setAutomaticName(account.callName);
         }
       })
       .catch(() => undefined); // Anonymous visitors supply their own name.

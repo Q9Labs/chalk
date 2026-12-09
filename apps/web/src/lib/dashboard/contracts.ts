@@ -5,6 +5,7 @@ import { SITE_ORIGIN } from "../site-origin";
 import { ChalkCodePointLimits } from "@q9labsai/chalk-client/effect";
 import { CONSENT_HANDLE_PATTERN } from "./return-path";
 import type { VideoGroup, VideoState } from "./recording";
+import type { AccountAction, AccountActionResults, AccountDTO } from "./account-contracts";
 import type { FocusDTO } from "./focus-contracts";
 export type { FocusDTO };
 import type { TalkTimeDTO } from "./talk-time";
@@ -163,7 +164,8 @@ export type ConnectionsDTO = {
   /** The name of every connected app, on the first page only. */ connectedNames: string[];
   /** The grants could not be read. The address above is still good. */ listError: boolean;
 };
-export type ProfileDTO = { id: string; name: string; email: string; avatarUrl: string | null };
+/** `callName` is the name this person joins calls under: the one they chose in Settings, else `name`. */
+export type ProfileDTO = { id: string; name: string; callName: string; email: string; avatarUrl: string | null };
 export type SessionDTO = { profile: ProfileDTO; csrfToken: string };
 export type CallDTO = { transcriptLanguage?: TranscriptLanguage | null; id: string; name: string; archived: boolean; admission: "anyone" | "knock"; createdAt: string; slug: string };
 export type LiveDTO = { spaceId: string; episode: null | { id: string; count: number; participants: { id: string; name: string }[] } };
@@ -240,6 +242,7 @@ export type CallMetadataDTO = { kind: "recording"; recording: RecordingDTO } | {
 
 /** Each dashboard page: what a read takes and returns, and the actions a POST accepts. The server's route table and the browser client are both typed from this. */
 export type DashboardPages = {
+  account: { query: Record<string, never>; data: AccountDTO; action: AccountAction };
   "call-metadata": { query: CallMetadataQuery; data: CallMetadataDTO; action: never };
   "call-status": { query: { spaceId: string }; data: CallStatusDTO; action: never };
   "call-invite": { query: { spaceId: string }; data: Pick<CallPageDTO, "inviteUrl">; action: never };
@@ -260,7 +263,7 @@ type Ok = { ok: true };
 export type DeliveryDetailDTO = { id: string; state: string; eventType: string; attemptCount: number; attempts: { status: number | null; errorCode: string | null; finishedAt: string | null }[] };
 
 /** What each action returns. */
-export type ActionResults = {
+export type ActionResults = AccountActionResults & {
   "create-call": { call: CallDTO };
   "rename-call": { call: CallDTO };
   "set-admission": { call: CallDTO };

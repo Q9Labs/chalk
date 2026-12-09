@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 
 import type { ProfileDTO } from "../../lib/dashboard/contracts";
 import { DashboardRequestError, errorMessage, signOut } from "../../lib/dashboard/client";
@@ -8,6 +8,7 @@ import { Avatar } from "../site/Avatar";
 import { Icon } from "../site/Icon";
 import { Lockup } from "../site/Lockup";
 import { useSiteTheme } from "../site/theme";
+import { AccountDialog } from "./AccountDialog";
 import { ErrorPanel, Seg, useToast } from "./kit";
 import { Menu, MenuItem } from "./menu";
 import { useSession } from "./use-dashboard";
@@ -129,6 +130,8 @@ function AppearanceRow() {
 function AccountMenu({ profile }: { readonly profile: ProfileDTO }) {
   const navigate = useNavigate();
   const toast = useToast();
+  const [settings, setSettings] = useState(false);
+  const closeSettings = useCallback(() => setSettings(false), []);
   async function leave() {
     try {
       await signOut();
@@ -138,31 +141,43 @@ function AccountMenu({ profile }: { readonly profile: ProfileDTO }) {
     }
   }
   return (
-    <Menu
-      label={`Account: ${profile.name}`}
-      trigger={({ open, toggle }) => (
-        <button type="button" className="avb" aria-haspopup="menu" aria-expanded={open} aria-label={`Account: ${profile.name}`} onClick={toggle}>
-          <Avatar name={profile.name} size={32} />
-        </button>
-      )}
-    >
-      {(close) => (
-        <>
-          <AccountDetails profile={profile} />
-          <div className="msep" />
-          <AppearanceRow />
-          <div className="msep" />
-          <MenuItem
-            icon="logout"
-            onSelect={() => {
-              close();
-              void leave();
-            }}
-          >
-            Sign out
-          </MenuItem>
-        </>
-      )}
-    </Menu>
+    <>
+      <Menu
+        label={`Account: ${profile.name}`}
+        trigger={({ open, toggle }) => (
+          <button type="button" className="avb" aria-haspopup="menu" aria-expanded={open} aria-label={`Account: ${profile.name}`} onClick={toggle}>
+            <Avatar name={profile.name} size={32} />
+          </button>
+        )}
+      >
+        {(close) => (
+          <>
+            <AccountDetails profile={profile} />
+            <div className="msep" />
+            <AppearanceRow />
+            <div className="msep" />
+            <MenuItem
+              icon="sliders"
+              onSelect={() => {
+                close();
+                setSettings(true);
+              }}
+            >
+              Settings
+            </MenuItem>
+            <MenuItem
+              icon="logout"
+              onSelect={() => {
+                close();
+                void leave();
+              }}
+            >
+              Sign out
+            </MenuItem>
+          </>
+        )}
+      </Menu>
+      {settings ? <AccountDialog onClose={closeSettings} /> : null}
+    </>
   );
 }

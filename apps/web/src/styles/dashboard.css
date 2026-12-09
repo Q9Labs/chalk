@@ -49,7 +49,9 @@
   margin: 0 0 var(--space-1-5) var(--space-1);
 }
 
-.site .dash .help a {
+.site .dash .help a,
+.site .dash .help .lnk {
+  font: inherit;
   color: var(--chalk-text);
   text-decoration: underline;
   text-underline-offset: 2px;

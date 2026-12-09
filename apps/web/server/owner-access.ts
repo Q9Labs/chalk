@@ -6,7 +6,8 @@ import { episodeDeadlineCeiling } from "./call";
 import type { DashboardEnvironment } from "./config";
 import type { Identity } from "./identity";
 import { seal } from "./cookies";
-import { readOwnerSeat, writeOwnerSeat, type OwnerSeat } from "./owner-seats";
+import { callName } from "./account";
+import { admittedName, readOwnerSeat, writeOwnerSeat, type OwnerSeat } from "./owner-seats";
 import { DashboardError, json } from "./http";
 import type { CallAction, OwnerAccessDTO } from "../src/lib/dashboard/contracts";
 
@@ -74,12 +75,13 @@ export async function ownerAccess(request: Request, env: DashboardEnvironment, e
   await run(engine.api.spaces.prepareSpaceEntrance({ params }));
   const episodeId = await liveOrNewEpisode(engine, spaceId, action.idempotencyKey);
   const seat = (version: 4 | 5) => ownerParticipantId(engine.tenantId, person.userId, spaceId, episodeId, action.idempotencyKey, version);
-  const [seatId, previousSeatId] = await Promise.all([seat(4), seat(5)]);
+  const [seatId, previousSeatId, admitted] = await Promise.all([seat(4), seat(5), admittedName(request, env, person, spaceId, action.idempotencyKey)]);
+  const name = admitted ?? (await callName(request, env, person));
   const admit = (participantId: typeof seatId) =>
     engine.api.episodes.admitEpisodeParticipant({
       params: { ...params, episode_id: episodeId },
       headers: { "Idempotency-Key": action.idempotencyKey },
-      payload: { admission: "direct", participant_id: participantId, role: "owner", name: person.name || person.email },
+      payload: { admission: "direct", participant_id: participantId, role: "owner", name },
     });
   const { admission: result, previous } = await run(
     admit(seatId).pipe(
@@ -97,7 +99,7 @@ export async function ownerAccess(request: Request, env: DashboardEnvironment, e
   if (previous && result.participant.status === "joining") throw new DashboardError(409, "participant_not_active");
   if (!result.access) throw new DashboardError(409, "admission_pending");
   const episode = await run(engine.api.episodes.getEpisode({ params: { ...params, episode_id: episodeId } }));
-  return ownerResponse(request, env, person, { userId: person.userId, sessionId: person.sessionId, spaceId, episodeId, participantId: result.participant.id, generation: result.participant.generation, joinKey: action.idempotencyKey }, result.access, episode);
+  return ownerResponse(request, env, person, { userId: person.userId, sessionId: person.sessionId, spaceId, episodeId, participantId: result.participant.id, generation: result.participant.generation, joinKey: action.idempotencyKey, name }, result.access, episode);
 }
 async function ownerResponse(request: Request, env: DashboardEnvironment, person: Identity, binding: Omit<OwnerSeat, "expiresAt">, access: OwnerAccessDTO["access"], episode: Episode): Promise<Response> {
   const seat = { ...binding, expiresAt: Math.min(person.expiresAt, Date.parse(access.media.expires_at), Date.parse(access.sync.expires_at), episode.deadline_at ? Date.parse(episode.deadline_at) : Infinity) };

@@ -287,7 +287,7 @@ func decodeUpdateTenantRequest(r *http.Request) (updateTenantEndpointRequest, er
 	return updateTenantEndpointRequest{TenantID: tenantID, Body: body}, nil
 }
 
-// Service credentials can manage dashboard preferences, not other Tenant settings.
+// Service credentials can rename the Tenants they own and manage dashboard preferences, not other Tenant settings.
 // Check field presence before decoding, including nulls and future fields.
 func decodeUpdateTenantBody(r *http.Request) (updateTenantRequest, error) {
 	principal, _ := authentication.PrincipalFromContext(r.Context())
@@ -299,23 +299,19 @@ func decodeUpdateTenantBody(r *http.Request) (updateTenantRequest, error) {
 		return updateTenantRequest{}, err
 	}
 	var body updateTenantRequest
+	allowed := map[string]any{
+		"name":                  &body.Name,
+		"cors_allowed_origins":  &body.CORSAllowedOrigins,
+		"recording_render_mode": &body.RecordingRenderMode,
+		"transcript_language":   &body.TranscriptLanguage,
+	}
 	for field := range fields {
-		if field != "cors_allowed_origins" && field != "recording_render_mode" && field != "transcript_language" {
+		if _, ok := allowed[field]; !ok {
 			return updateTenantRequest{}, apiErrorForbidden
 		}
 	}
-	if value, ok := fields["cors_allowed_origins"]; ok {
-		if err := json.Unmarshal(value, &body.CORSAllowedOrigins); err != nil {
-			return updateTenantRequest{}, apiErrorInvalidRequest
-		}
-	}
-	if value, ok := fields["recording_render_mode"]; ok {
-		if err := json.Unmarshal(value, &body.RecordingRenderMode); err != nil {
-			return updateTenantRequest{}, apiErrorInvalidRequest
-		}
-	}
-	if value, ok := fields["transcript_language"]; ok {
-		if err := json.Unmarshal(value, &body.TranscriptLanguage); err != nil {
+	for field, value := range fields {
+		if err := json.Unmarshal(value, allowed[field]); err != nil {
 			return updateTenantRequest{}, apiErrorInvalidRequest
 		}
 	}

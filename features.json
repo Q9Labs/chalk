@@ -443,6 +443,7 @@
         "apps/api/internal/httpapi/tenant_limits.go",
         "apps/api/internal/httpapi/tenant_response.go",
         "apps/api/internal/httpapi/tenants.go",
+        "apps/api/internal/httpapi/tenants_service_update_test.go",
         "apps/api/internal/httpapi/tenant_handovers.go",
         "apps/api/internal/httpapi/tenant_handover_requests.go",
         "apps/api/internal/tenanthandovers",
