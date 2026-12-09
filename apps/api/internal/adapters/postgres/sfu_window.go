@@ -36,6 +36,17 @@ func ListSFUWindowRoutes(ctx context.Context, queries sfuWindowDirectoryQueries,
 	return routes, nil
 }
 
+// ReadSFUWindowGrowth reads the window controller's last word on adding room for the application, as of now.
+func ReadSFUWindowGrowth(ctx context.Context, queries sqlc.Querier, application string, now time.Time) (sfufleet.Growth, error) {
+	row, err := queries.ReadSFUWindowGrowth(ctx, sqlc.ReadSFUWindowGrowthParams{
+		ApplicationID: application, FreshAfter: timestamptzValue(now.Add(-sfufleet.GrowthFreshness)),
+	})
+	if err != nil {
+		return sfufleet.Growth{}, err
+	}
+	return sfufleet.Growth{CanGrow: row.CanGrow, NewestStart: row.NewestStart.Time}, nil
+}
+
 type SFUWindowStore struct {
 	db       sfuWindowDB
 	queries  *sqlc.Queries
@@ -250,6 +261,15 @@ func (s SFUWindowStore) Unbound(ctx context.Context, id string) (bool, error) {
 func (s SFUWindowStore) ForgetIntent(ctx context.Context, id string) error {
 	count, err := s.queries.ForgetSFUWindowIntent(ctx, id)
 	return checkSFUWindowWrite(count, err)
+}
+
+func (s SFUWindowStore) RecordGrowth(ctx context.Context, application string, observedAt time.Time, canGrow bool) error {
+	if err := s.queries.RecordSFUWindowGrowth(ctx, sqlc.RecordSFUWindowGrowthParams{
+		ApplicationID: application, ObservedAt: timestamptzValue(observedAt), CanGrow: canGrow,
+	}); err != nil {
+		return fmt.Errorf("write SFU window growth: %w", err)
+	}
+	return nil
 }
 
 func checkSFUWindowWrite(count int64, err error) error {

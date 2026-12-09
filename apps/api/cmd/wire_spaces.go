@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/accessgrants"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/chalksfu"
@@ -71,6 +72,9 @@ func (w *apiWiring) wireAccountsAndSpaces() error {
 			},
 			Gone: func(ctx context.Context, node string) (bool, error) {
 				return w.queries.IsSFUWindowNodeGone(ctx, sqlc.IsSFUWindowNodeGoneParams{ID: node, ApplicationID: application})
+			},
+			Growth: func(ctx context.Context) (sfufleet.Growth, error) {
+				return postgres.ReadSFUWindowGrowth(ctx, w.queries, application, time.Now())
 			},
 		})
 	}

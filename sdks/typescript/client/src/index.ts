@@ -30,6 +30,7 @@ export type {
   ScreenAnnotationTarget,
 } from "./screen-annotation";
 export * from "./public-invites";
+export { CAPACITY_WAIT_BUDGET_MS, CAPACITY_WAIT_CODE, capacityWaitDelayMs, capacityWaitOf, capacityWaitOfResponse, CapacityWaitError, fetchWaitingForCapacity, retryAfterHeaderMs, type CapacityWait, type CapacityWaitOptions } from "./access/capacity-wait";
 export type { AppTelemetry } from "./telemetry/app";
 export { TelemetryOutbox } from "./telemetry/outbox";
 export { postTelemetry } from "./telemetry/send";

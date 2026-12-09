@@ -2892,6 +2892,12 @@ export const ArriveBySpacePublicInvite429ResponseHeadersSchema = /* @__PURE__ */
   }))();
 export type ArriveBySpacePublicInvite429ResponseHeaders = typeof ArriveBySpacePublicInvite429ResponseHeadersSchema.Type;
 
+export const ArriveBySpacePublicInvite503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type ArriveBySpacePublicInvite503ResponseHeaders = typeof ArriveBySpacePublicInvite503ResponseHeadersSchema.Type;
+
 export const CancelEpisodeParticipantJoinPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     episode_id: EpisodeIdSchema,
@@ -3021,6 +3027,12 @@ export const CreateEpisode429ResponseHeadersSchema = /* @__PURE__ */ (() =>
   }))();
 export type CreateEpisode429ResponseHeaders = typeof CreateEpisode429ResponseHeadersSchema.Type;
 
+export const CreateEpisode503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type CreateEpisode503ResponseHeaders = typeof CreateEpisode503ResponseHeadersSchema.Type;
+
 export const CreateEpisodeChatAttachmentDownloadURLPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     attachment_id: UUIDSchema,
@@ -3098,6 +3110,12 @@ export const CreatePublicSpace429ResponseHeadersSchema = /* @__PURE__ */ (() =>
     "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
   }))();
 export type CreatePublicSpace429ResponseHeaders = typeof CreatePublicSpace429ResponseHeadersSchema.Type;
+
+export const CreatePublicSpace503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type CreatePublicSpace503ResponseHeaders = typeof CreatePublicSpace503ResponseHeadersSchema.Type;
 
 export const CreateRecordingDownloadURLPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
@@ -3674,6 +3692,12 @@ export const GetSpacePublicInviteArrival429ResponseHeadersSchema = /* @__PURE__ 
   }))();
 export type GetSpacePublicInviteArrival429ResponseHeaders = typeof GetSpacePublicInviteArrival429ResponseHeadersSchema.Type;
 
+export const GetSpacePublicInviteArrival503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type GetSpacePublicInviteArrival503ResponseHeaders = typeof GetSpacePublicInviteArrival503ResponseHeadersSchema.Type;
+
 export const GetSpaceRecordingPreparationPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
     space_id: SpaceIdSchema,
@@ -3954,6 +3978,12 @@ export const LeaveSpacePublicInviteArrival429ResponseHeadersSchema = /* @__PURE_
     "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
   }))();
 export type LeaveSpacePublicInviteArrival429ResponseHeaders = typeof LeaveSpacePublicInviteArrival429ResponseHeadersSchema.Type;
+
+export const LeaveSpacePublicInviteArrival503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type LeaveSpacePublicInviteArrival503ResponseHeaders = typeof LeaveSpacePublicInviteArrival503ResponseHeadersSchema.Type;
 
 export const ListAPIKeysPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
@@ -4440,6 +4470,12 @@ export const RefreshSpacePublicInviteAccess429ResponseHeadersSchema = /* @__PURE
     "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
   }))();
 export type RefreshSpacePublicInviteAccess429ResponseHeaders = typeof RefreshSpacePublicInviteAccess429ResponseHeadersSchema.Type;
+
+export const RefreshSpacePublicInviteAccess503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type RefreshSpacePublicInviteAccess503ResponseHeaders = typeof RefreshSpacePublicInviteAccess503ResponseHeadersSchema.Type;
 
 export const RememberScreenAnnotationHelperDevicePathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
@@ -5516,6 +5552,25 @@ export const McpOauthRequestNotFoundErrorWireSchema = Schema.Struct({
 export const McpOauthRequestNotFoundErrorSchema = McpOauthRequestNotFoundErrorWireSchema.pipe(
   Schema.decodeTo(McpOauthRequestNotFoundError, {
     decode: SchemaGetter.transform((wire) => ({ _tag: "McpOauthRequestNotFoundError", ...wire })),
+    encode: SchemaGetter.transform((error) => ({ error: error.error })),
+  }),
+);
+
+export class MediaCapacityWaitError extends Schema.TaggedErrorClass<MediaCapacityWaitError>()("MediaCapacityWaitError", {
+  error: Schema.Struct({
+    code: Schema.Literal("media.capacity_wait"),
+    message: Schema.String,
+  }),
+}) {}
+export const MediaCapacityWaitErrorWireSchema = Schema.Struct({
+  error: Schema.Struct({
+    code: Schema.Literal("media.capacity_wait"),
+    message: Schema.String,
+  }),
+});
+export const MediaCapacityWaitErrorSchema = MediaCapacityWaitErrorWireSchema.pipe(
+  Schema.decodeTo(MediaCapacityWaitError, {
+    decode: SchemaGetter.transform((wire) => ({ _tag: "MediaCapacityWaitError", ...wire })),
     encode: SchemaGetter.transform((error) => ({ error: error.error })),
   }),
 );
@@ -7904,6 +7959,7 @@ export const ArriveBySpacePublicInviteErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,
   MediaUnavailableErrorSchema,
@@ -8014,6 +8070,7 @@ export const CreateEpisodeErrorSchema = Schema.Union([
   AccessUnauthenticatedErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotFoundErrorSchema,
+  MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaUnavailableErrorSchema,
   RequestIdempotencyConflictErrorSchema,
@@ -8065,6 +8122,7 @@ export const CreatePublicSpaceErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,
   MediaUnavailableErrorSchema,
@@ -8500,6 +8558,7 @@ export const GetSpacePublicInviteArrivalErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,
   MediaUnavailableErrorSchema,
@@ -8727,6 +8786,7 @@ export const LeaveSpacePublicInviteArrivalErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,
   MediaUnavailableErrorSchema,
@@ -8981,6 +9041,7 @@ export const RefreshSpacePublicInviteAccessErrorSchema = Schema.Union([
   ArrivalUnavailableErrorSchema,
   EpisodeCapacityExceededErrorSchema,
   EpisodeNotActiveErrorSchema,
+  MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaConnectionNotFoundErrorSchema,
   MediaUnavailableErrorSchema,

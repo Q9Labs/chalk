@@ -7,6 +7,7 @@ import { SFUError, type ConnectionMediaSnapshot } from "../media";
 import { V1SyncError, type V1EpisodeSnapshot } from "../sync";
 import { ConnectionAccessFailure, ConnectionAccessService, makeConnectionAccessLayer } from "../access/manager";
 import { AccessGrantError, type ParsedAccessGrant } from "../access/grant";
+import { accessUnavailableMessage, waitingForRoom, type CapacityWait } from "./room-wait";
 import type { ConnectionLifecycleSnapshot, ConnectionOptions, ConnectionPorts } from "./index";
 import { ConnectionDiagnostics, isReportedDiagnostic, type ConnectionDiagnostic, type ConnectionJoinTraceEvent, type ConnectionJoinTraceStep } from "./diagnostics";
 import { ConnectionPlatformService, makeConnectionPlatformLayer, type ConnectionDependencies, type ConnectionMediaClient, type ConnectionSyncClient } from "./dependencies";
@@ -99,12 +100,7 @@ type Model = {
   failure: ConnectionFailure | null;
   initialMedia: InitialMedia;
   startInitialMedia: ((media: ConnectionMediaClient, stream: MediaStream) => Effect.Effect<void, unknown>) | null;
-  initialMediaIntent:
-    | (() => Readonly<{
-        microphone: boolean;
-        camera: boolean;
-      }>)
-    | null;
+  initialMediaIntent: (() => Readonly<{ microphone: boolean; camera: boolean }>) | null;
   intent: {
     microphone: boolean;
     camera: boolean;
@@ -113,6 +109,7 @@ type Model = {
   episodeEndReason: EpisodeControl["endReason"];
   removedByHost: boolean;
   timedOut: boolean;
+  capacityWait?: CapacityWait; // the join waits for room for the call to start
   activeScope: Scope.Closeable | null;
   syncBindingCleanup: (() => void) | null;
   mediaBindingCleanup: (() => void) | null;
@@ -577,7 +574,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             captureWarning = captured.failure;
             if (model.joinCancelled) return yield* Effect.fail(joinCancelledFailure());
             if (retried) recordAccessRetry();
-            const grant = yield* trace("access_initialize", reason === "access_retry" ? access.initializeAfterRejection() : access.initialize(reason));
+            const grant = yield* trace("access_initialize", waitingForRoom(reason === "access_retry" ? access.initializeAfterRejection() : access.initialize(reason), model, publish));
             model.admissionCleanupConfirmed = false;
             const media = yield* trace("create_media_client", Effect.try({ try: () => makeMediaClient(grant), catch: startFailure("media_start_failed", "The media layer could not start") }));
             model.media = media;
@@ -1353,6 +1350,7 @@ function snapshotFor(model: Model, access: ParsedAccessGrant | null): Connection
     episodeEndReason: model.episodeEndReason,
     removedByHost: model.removedByHost,
     timedOut: model.timedOut,
+    ...(model.capacityWait ? { capacityWait: model.capacityWait } : {}),
   });
 }
 function subjectFor(access: ParsedAccessGrant | null): ConnectionLifecycleSnapshot["subject"] {
@@ -1387,7 +1385,7 @@ function startFailure(code: LifecycleFailureCode, message: string): (cause: unkn
 }
 function accessFailure(value: ConnectionAccessFailure): ConnectionLifecycleFailure {
   const rejectedMessage = connectionSuperseded(value) ? "Access was rejected. Another tab or device may be using it. Rejoin explicitly to continue." : "Access was rejected";
-  return lifecycleFailure(value.code === "access.invalid" ? "invalid_access" : "access_unavailable", value.code === "access.unavailable", value.code === "access.invalid" ? rejectedMessage : "Could not reach the Space. Check your network and try again.", value.cause);
+  return lifecycleFailure(value.code === "access.invalid" ? "invalid_access" : "access_unavailable", value.code === "access.unavailable", value.code === "access.invalid" ? rejectedMessage : accessUnavailableMessage(value.cause), value.cause);
 }
 function connectionSuperseded(failure: unknown): boolean {
   const cause = failure instanceof ConnectionAccessFailure ? failure.cause : failure;

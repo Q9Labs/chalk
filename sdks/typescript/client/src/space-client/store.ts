@@ -66,6 +66,7 @@ export class SpaceStore {
       episodeEndReason: snapshot.episodeEndReason,
       removedByHost: snapshot.removedByHost ?? false,
       timedOut: snapshot.timedOut ?? false,
+      ...(snapshot.capacityWait ? { capacityWait: snapshot.capacityWait } : {}),
     };
     this.update("connection", empty(next));
   }

@@ -11,7 +11,7 @@ import { recordingDTO, transcriptDTO } from "./dto";
 import { DashboardError } from "./http";
 import { readCookie, seal, unseal, writeCookie } from "./cookies";
 
-function client(env: DashboardEnvironment) {
+function client(env: DashboardEnvironment, onRetryAfter?: (seconds: number) => void) {
   return Effect.runPromise(
     createChalkEffectClient({
       baseUrl: env.CHALK_API_ORIGIN,
@@ -24,6 +24,8 @@ function client(env: DashboardEnvironment) {
         headers.set("traceparent", `00-${traceId}-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}-01`);
         const response = await fetch(input, { ...init, headers, redirect: "manual", signal: AbortSignal.timeout(15000) });
         if (!response.ok) console.warn(JSON.stringify({ event: "dashboard.engine_response_failed", engine_status: response.status, trace_id: traceId }));
+        const retryAfter = Number(response.headers.get("Retry-After"));
+        if (response.status === 503 && retryAfter > 0) onRetryAfter?.(retryAfter);
         return response;
       },
     }),
@@ -39,7 +41,14 @@ export async function resolveTenant(env: DashboardEnvironment, person: Identity,
   if (!provision) throw new DashboardError(409, "account_not_provisioned");
   return (await run(api.tenants.createTenant({ payload: { name: person.name || "Personal", external_id: externalId, cors_allowed_origins: [...new Set([SITE_ORIGIN, env.DASHBOARD_ORIGIN])] } }))).id;
 }
-export type Engine = { api: Awaited<ReturnType<typeof client>>; tenantId: Awaited<ReturnType<typeof resolveTenant>>; dashboardOrigin: string; /** Where AI apps connect to this environment's MCP server. */ mcpUrl: string };
+export type Engine = {
+  api: Awaited<ReturnType<typeof client>>;
+  tenantId: Awaited<ReturnType<typeof resolveTenant>>;
+  dashboardOrigin: string;
+  /** Where AI apps connect to this environment's MCP server. */ mcpUrl: string;
+  /** The wait the engine last asked for with a 503, such as while room for a call starts. */
+  retryAfterSeconds?: () => number | undefined;
+};
 const tenantSession = z.object({ scope: z.string(), tenantId: z.uuid(), expiresAt: z.number() });
 /** Cache only engine-derived authority, sealed and bound to the authenticated session and engine environment. */
 export async function withSessionEngine(request: Request, env: DashboardEnvironment, person: Identity, respond: (engine: Engine) => Promise<Response>): Promise<Response> {
@@ -48,7 +57,8 @@ export async function withSessionEngine(request: Request, env: DashboardEnvironm
   const cached = value ? tenantSession.parse(await unseal(value, env.SESSION_SECRET, "tenant")) : null;
   const hit = cached !== null && cached.scope === scope && cached.expiresAt > Date.now();
   const tenantId = hit ? Schema.decodeUnknownSync(TenantIdSchema)(cached.tenantId) : await resolveTenant(env, person);
-  const engine = { api: await client(env), tenantId, dashboardOrigin: env.DASHBOARD_ORIGIN, mcpUrl: new URL("/mcp", env.CHALK_API_ORIGIN).href };
+  let retryAfterSeconds: number | undefined;
+  const engine = { api: await client(env, (seconds) => (retryAfterSeconds = seconds)), tenantId, dashboardOrigin: env.DASHBOARD_ORIGIN, mcpUrl: new URL("/mcp", env.CHALK_API_ORIGIN).href, retryAfterSeconds: () => retryAfterSeconds };
   const response = await respond(engine);
   if (!hit || engine.tenantId !== tenantId) writeCookie(response, env, "tenant", await seal({ scope, tenantId: engine.tenantId, expiresAt: person.expiresAt }, env.SESSION_SECRET, "tenant"), Math.max(0, Math.floor((person.expiresAt - Date.now()) / 1000)));
   return response;
@@ -85,6 +95,7 @@ function dashboardErrorFor(code: string, status: number | undefined): DashboardE
   if (code === "participant.connection_superseded" || code === "media_token.subject_mismatch" || CONFLICT_CODES.some((part) => code.includes(part))) return new DashboardError(409, "engine_conflict");
   if (code.includes("rate_limited")) return new DashboardError(429, "engine_rate_limited");
   if (code === "participant.not_active") return new DashboardError(409, "participant_not_active");
+  if (code === "media.capacity_wait") return new DashboardError(503, "capacity_wait");
   return new DashboardError(502, "engine_unavailable");
 }
 

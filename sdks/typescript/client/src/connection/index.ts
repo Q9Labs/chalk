@@ -23,6 +23,8 @@ export type ConnectionLifecycleSnapshot = {
   readonly episodeEndReason?: import("../sync/v1-types").V1ControlState["endReason"];
   readonly removedByHost?: boolean;
   readonly timedOut?: boolean;
+  /** The join is waiting for room for the call to start; the state stays joining. */
+  readonly capacityWait?: import("../access/capacity-wait").CapacityWait;
 };
 export type ConnectionPorts = {
   readonly sync: ConnectionSyncClient;

@@ -61,7 +61,14 @@ func (t MediaPlaneResolutionTelemetry) RecordPlacement(ctx context.Context, prov
 		attribute.String("chalk.media_plane.node_role", role),
 		attribute.String("chalk.media_plane.placement_reason", bounded),
 	))
-	if role == "overflow" {
+	switch role {
+	case "wait":
+		// A call that waits for a booting node is routine, not an overflow: it must never page.
+		t.logger.InfoContext(ctx, "Chalk SFU asked a new call to wait for room",
+			"event", "chalk_sfu.capacity_wait",
+			"provider", boundedMediaPlaneProvider(provider),
+		)
+	case "overflow":
 		// Keep the event name for the existing Axiom monitors.
 		t.logger.WarnContext(ctx, "Chalk SFU refused new Episode placement",
 			"event", "chalk_sfu.overflow",
@@ -79,6 +86,8 @@ func boundedPlacement(reason mediaplane.PlacementReason) (role, bounded string) 
 		return "primary", string(reason)
 	case mediaplane.PlacementOverflowNoRoom, mediaplane.PlacementOverflowHostGuard, mediaplane.PlacementOverflowDraining, mediaplane.PlacementOverflowNodeUnavailable, mediaplane.PlacementOverflowNodeProtocol:
 		return "overflow", string(reason)
+	case mediaplane.PlacementCapacityWait:
+		return "wait", string(reason)
 	default:
 		return "unknown", "unknown"
 	}

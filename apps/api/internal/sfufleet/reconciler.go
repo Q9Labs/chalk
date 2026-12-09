@@ -135,7 +135,11 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
 	}
 	result.BudgetLimited = state.NodeTime >= r.policy.MonthlyNodeTime
 	problems = errors.Join(problems, r.addCapacity(ctx, state, &result))
-	return result, errors.Join(problems, r.retireExcess(ctx, state, result, observed))
+	problems = errors.Join(problems, r.retireExcess(ctx, state, result, observed))
+	if err := r.store.RecordGrowth(ctx, r.policy.Application, state.ObservedAt, r.canGrow(state, result)); err != nil {
+		problems = errors.Join(problems, fmt.Errorf("record SFU window growth: %w", err))
+	}
+	return result, problems
 }
 
 // observeInventory probes every serving node and returns what each answered, and each window node as plan supply: a

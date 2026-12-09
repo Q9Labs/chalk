@@ -1,3 +1,4 @@
+import { capacityWaitOfResponse } from "./capacity-wait";
 import type { SFUIceServer } from "../media/types";
 import { directOrigin } from "../direct-path";
 import { decodeBase64Url } from "./base64-url";
@@ -88,6 +89,8 @@ class AccessUnavailableError extends Error {
 async function requireSuccessfulResponse(response: Response): Promise<void> {
   if (response.ok) return;
   const status = response.status;
+  const wait = await capacityWaitOfResponse(response);
+  if (wait) throw wait;
   if (status === 408 || status === 425 || status === 429 || status >= 500) throw new AccessUnavailableError(status);
   if (status === 409) {
     const body: unknown = await response.json().catch(() => null);

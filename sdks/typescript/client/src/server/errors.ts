@@ -29,14 +29,17 @@ export class ChalkAPIError extends Error {
   readonly requestId: string | undefined;
   readonly retryable: boolean;
   readonly status: number;
+  /** How long the API asked the caller to wait before trying again, from its Retry-After header. */
+  readonly retryAfterMs: number | undefined;
 
-  constructor(input: { code: ChalkAPIErrorCode; requestId?: string; retryable: boolean; status: number }) {
+  constructor(input: { code: ChalkAPIErrorCode; requestId?: string; retryable: boolean; status: number; retryAfterMs?: number }) {
     super(messageFor(input.code, input.status));
     this.name = "ChalkAPIError";
     this.code = input.code;
     this.status = input.status;
     this.retryable = input.retryable;
     this.requestId = input.requestId;
+    this.retryAfterMs = input.retryAfterMs;
   }
 }
 

@@ -13,7 +13,7 @@ import { PreJoin } from "./pre-join/PreJoin";
 import { useEntrance } from "./useEntrance";
 import { useLobbyParticipants } from "./useLobbyParticipants";
 import { reportCredentialExpiredReason, useProblemReports, useReportCredentialExpired, type ReportProblem } from "../../lib/problem-reports";
-import { arriveAtSpace, arrivalEvent, leaveArrival, readInitialReloadMarker, resumeReloadAdmission } from "./arrival";
+import { arriveAtSpace, arrivalEvent, arrivingCopy, leaveArrival, readInitialReloadMarker, resumeReloadAdmission } from "./arrival";
 import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
 import { entryFailure, neutralSpaceError } from "./entry-failure";
 import { HomeCountdown } from "./HomeCountdown";
@@ -63,6 +63,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   const client = useMemo(() => createPublicInviteClient(), []);
   const lobbyParticipants = useLobbyParticipants(client, inviteCode);
   const [reportOpen, setReportOpen] = useState(false);
+  const [waitingForRoom, setWaitingForRoom] = useState(false); // the arrival waits while room for the call starts
   const [reportDialog, setReportDialog] = useState<{ send: ReportProblem; diagnostics: string } | null>(null);
   const reportFocusScope = useRef<HTMLDivElement>(null);
   const [reloadMarker] = useState(() => readInitialReloadMarker(slug ?? inviteCode));
@@ -160,6 +161,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
         return;
       }
       send({ type: "started", fromStep });
+      setWaitingForRoom(false);
       let { attempt } = latest.current;
       warmCall();
       warmLimbo();
@@ -172,7 +174,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
           attempt = latest.current.attempt;
         }
         if (resumeReload(attempt)) return;
-        const arrived = await arriveAtSpace(client, { displayName: normalizedDisplayName, slug, inviteToken });
+        const arrived = await arriveAtSpace(client, { displayName: normalizedDisplayName, slug, inviteToken, onCapacityWait: () => active.current && setWaitingForRoom(true) });
         try {
           await navigatePublicSpace(arrived.canonicalSlug, arrived.inviteLink);
         } catch (cause) {
@@ -366,7 +368,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
       case "idle":
       case "arriving":
       case "admitted":
-        return current.stepOpen ? (
+        return current.stepOpen && !(waitingForRoom && current.phase === "arriving") ? (
           <PreJoin
             spaceName={callName}
             displayName={displayName}
@@ -381,7 +383,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
             onJoin={(devices: PreJoinJoinOptions) => start({ ...devices, displayName }, true)}
           />
         ) : (
-          <LazyCallLimbo theme={{ colorScheme: mode }} spaceName={callName} message={`Joining ${callName ?? "the call"}…`} />
+          <LazyCallLimbo theme={{ colorScheme: mode }} spaceName={callName} {...arrivingCopy(callName, waitingForRoom && current.phase === "arriving")} />
         );
       case "ended":
         return <LazyCallLimbo theme={{ colorScheme: mode }} spaceName={callName} message={`Joining ${callName ?? "the call"}…`} />;

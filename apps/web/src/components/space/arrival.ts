@@ -29,18 +29,26 @@ function startCallKey(displayName: string): string {
   return startCall.key;
 }
 
-/** Joins the Space an invite token names, or creates a new public Space when the visitor has no token. */
-export async function arriveAtSpace(client: ChalkPublicClient, options: { readonly displayName: string; readonly slug: string | undefined; readonly inviteToken: string | undefined }): Promise<ArrivedSpace> {
+/**
+ * Joins the Space an invite token names, or creates a new public Space when the visitor has no token. While room for
+ * the call starts, the SDK waits and asks again, and `onCapacityWait` hears each wait.
+ */
+export async function arriveAtSpace(client: ChalkPublicClient, options: { readonly displayName: string; readonly slug: string | undefined; readonly inviteToken: string | undefined; readonly onCapacityWait?: () => void }): Promise<ArrivedSpace> {
   const origin = globalThis.location?.origin ?? DEFAULT_INVITE_ORIGIN;
   if (options.inviteToken) {
-    const arrival = await client.arrive({ spaceInviteToken: options.inviteToken, displayName: options.displayName });
+    const arrival = await client.arrive({ spaceInviteToken: options.inviteToken, displayName: options.displayName }, { onCapacityWait: options.onCapacityWait });
     const canonicalSlug = arrival.space?.slug ?? options.slug;
     if (!canonicalSlug) throw new Error(neutralSpaceError);
     return { arrival, canonicalSlug, inviteLink: canonicalSpaceInviteLink(origin, canonicalSlug, options.inviteToken), spaceName: arrival.space?.name };
   }
-  const created = await client.create({ displayName: options.displayName }, { idempotencyKey: startCallKey(options.displayName) });
+  const created = await client.create({ displayName: options.displayName }, { idempotencyKey: startCallKey(options.displayName), onCapacityWait: options.onCapacityWait });
   startCall = undefined;
   return { arrival: created.arrival, canonicalSlug: created.space.slug, inviteLink: verifiedSpaceInviteLink(origin, created.space.slug, created.invite_link), spaceName: created.space.name };
+}
+
+/** What the page says while an arrival is on its way, and while it waits for room for the call to start. */
+export function arrivingCopy(callName: string | undefined, waitingForRoom: boolean): { readonly message: string; readonly detail?: string } {
+  return waitingForRoom ? { message: "Getting your call ready…", detail: "This usually takes under a minute." } : { message: `Joining ${callName ?? "the call"}…` };
 }
 
 /** Resumes the admission a reload marker belongs to. */

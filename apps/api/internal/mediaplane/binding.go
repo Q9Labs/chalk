@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -103,6 +104,10 @@ const (
 	PlacementOverflowNodeProtocol PlacementReason = "overflow_node_protocol_too_old"
 	// PlacementNoCapacity is a historical label for a placement on a full node.
 	PlacementNoCapacity PlacementReason = "no_capacity"
+	// PlacementCapacityWait refuses a call that found no room while the window controller is adding some: a
+	// window node is booting or the controller may create one. The call waits and asks again; a binding never
+	// stores it.
+	PlacementCapacityWait PlacementReason = "capacity_wait"
 )
 
 // ErrPlacementRefused means no Chalk SFU node could take a new Episode.
@@ -119,6 +124,8 @@ type Placement struct {
 	// back still reads the binding.
 	Expected int
 	Short    bool
+	// Wait is how long a call refused with PlacementCapacityWait should wait before it asks again.
+	Wait time.Duration
 }
 
 func NewBinding(provider Provider, source, applicationID string) (Binding, error) {

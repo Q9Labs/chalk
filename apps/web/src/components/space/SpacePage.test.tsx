@@ -45,7 +45,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
-async function entry(code: string, slug: string | undefined = "design-lab", status = 401) {
+async function entry(code: string, slug: string | undefined = "design-lab", status = 401, arrive = () => Response.json(freshArrival, { status: 201 })) {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
@@ -60,7 +60,7 @@ async function entry(code: string, slug: string | undefined = "design-lab", stat
     }
     if (path === "/v1/public/space-invite-arrivals") {
       requests.push("fresh");
-      return Response.json(freshArrival, { status: 201 });
+      return arrive();
     }
     return Response.json({ error: { code: "auth.unauthorized", message: "Sign in required" } }, { status: 401 });
   });
@@ -105,12 +105,27 @@ it("waits for Join after the reload that followed leaving a call, even with a sa
   expect(requests).toEqual(["fresh"]);
 });
 
-async function expectMessage(message: string) {
-  await vi.waitFor(async () => {
-    await act(async () => undefined);
-    expect(document.body.textContent).toContain(message);
-  });
+async function expectMessage(message: string, timeout = 1000) {
+  await vi.waitFor(
+    async () => {
+      await act(async () => undefined);
+      expect(document.body.textContent).toContain(message);
+    },
+    { timeout },
+  );
 }
+
+it("tells a guest their call is getting ready while room for it starts, then asks the host as usual", async () => {
+  localStorage.setItem("chalk.display-name", "Ada");
+  localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: false, camera: false }));
+  let refusals = 1;
+  const waitForRoom = () => Response.json({ error: { code: "media.capacity_wait", message: "Room for this call is starting" } }, { status: 503, headers: { "Retry-After": "1" } });
+  await entry("access.media_proof_rejected", "design-lab", 401, () => (refusals-- > 0 ? waitForRoom() : Response.json(freshArrival, { status: 201 })));
+  await expectMessage("Getting your call ready…");
+  expect(document.body.textContent).toContain("This usually takes under a minute.");
+  await expectMessage("Asking to join Design Lab", 3000);
+  expect(requests).toEqual(["fresh", "fresh"]);
+});
 
 function grantFixture() {
   const encode = (value: unknown) => btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");

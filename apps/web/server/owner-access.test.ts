@@ -224,3 +224,24 @@ it("replays a join key under the name it was admitted with, even after Settings 
   await expect(join("77777777-7777-4777-8777-777777777777", request)).rejects.toMatchObject({ status: 502 });
   expect(names).toEqual(["Ada", "Hasan"]);
 });
+
+it("asks the browser to wait as long as the engine asked while room for the call starts", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const env = testEnv();
+  const tenantId = Schema.decodeUnknownSync(TenantIdSchema)(ids.tenantId);
+  const identity: Identity = { provider: "google", userId: "owner", sessionId: "session", name: "Owner", email: "owner@example.test", avatarUrl: null, expiresAt: Date.now() + 60000 };
+  const api = await Effect.runPromise(
+    createChalkEffectClient({
+      baseUrl: env.CHALK_API_ORIGIN,
+      fetch: async (input, init) => {
+        const path = new URL(new Request(input, init).url).pathname;
+        if (path.endsWith("/entrance")) return Response.json({ prepared: true });
+        if (path.endsWith("/live-episodes")) return Response.json({ spaces: [{ space_id: ids.spaceId, live_episode: null }] });
+        return Response.json({ error: { code: "media.capacity_wait", message: "Room for this call is starting" } }, { status: 503, headers: { "Retry-After": "9" } });
+      },
+    }),
+  );
+  const engine = { api, tenantId, dashboardOrigin: env.DASHBOARD_ORIGIN, mcpUrl: "https://api.example.test/mcp", retryAfterSeconds: () => 9 };
+  const join = ownerAccess(new Request(env.DASHBOARD_ORIGIN), env, engine, identity, { action: "join", spaceId: ids.spaceId, idempotencyKey: reloadedKey });
+  await expect(join).rejects.toMatchObject({ status: 503, code: "capacity_wait", retryAfterSeconds: 9 });
+});

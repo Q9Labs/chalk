@@ -58,6 +58,7 @@ type Fleet struct {
 	windows         []windowAdapter
 	placementOrder  []*Adapter
 	directoryFailed bool
+	growth          growthReading // the window controller's last word on adding room, read with the directory
 	loads           map[string]nodeLoad
 	seen            map[string]sighting                                                   // when each node last answered a probe; a failed probe leaves it alone
 	verdicts        map[string]verdict                                                    // what each node's last answer said about its wire protocol; a failed probe leaves it alone

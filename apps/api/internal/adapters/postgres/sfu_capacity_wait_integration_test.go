@@ -1,0 +1,131 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/config"
+	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
+	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
+)
+
+func capacityWaitPool(t *testing.T) (context.Context, *pgxpool.Pool) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("postgres integration")
+	}
+	databaseURL := os.Getenv(config.DatabaseURL)
+	if databaseURL == "" {
+		databaseURL = config.DefaultDatabaseURL
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	t.Cleanup(cancel)
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := pool.Ping(ctx); err != nil {
+		t.Skipf("postgres unavailable: %v", err)
+	}
+	return ctx, pool
+}
+
+// The API reads the controller's last word on growth: nothing until the controller reports, what it
+// said while that is fresh, nothing once it goes quiet, and when the newest booting node started.
+func TestTheAPIReadsWhetherTheWindowControllerIsAddingRoom(t *testing.T) {
+	ctx, pool := capacityWaitPool(t)
+	application := "capacity-wait-" + newTestID(t).String()
+	node := mediaplane.WindowNodePrefix + newTestID(t).String()
+	t.Cleanup(func() {
+		for _, sql := range []string{"delete from sfu_window_controller_state where application_id = $1", "delete from sfu_window_nodes where application_id = $1"} {
+			if _, err := pool.Exec(context.Background(), sql, application); err != nil {
+				t.Errorf("remove fixture: %v", err)
+			}
+		}
+	})
+	queries := sqlc.New(pool)
+	read := func(now time.Time) sfufleet.Growth {
+		t.Helper()
+		growth, err := ReadSFUWindowGrowth(ctx, queries, application, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return growth
+	}
+	now := time.Now()
+	if got := read(now); got.CanGrow || !got.NewestStart.IsZero() {
+		t.Fatalf("before the controller reports the API read %+v, want nothing", got)
+	}
+	store := SFUWindowStore{queries: queries}
+	if err := store.RecordGrowth(ctx, application, now, true); err != nil {
+		t.Fatal(err)
+	}
+	started := now.Add(-20 * time.Second).Truncate(time.Microsecond)
+	if _, err := pool.Exec(ctx, `insert into sfu_window_nodes(id, application_id, provider_firewall_id, created_at)
+		values ($1, $2, gen_random_uuid(), $3)`, node, application, started); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(now); !got.CanGrow || !got.NewestStart.Equal(started) {
+		t.Fatalf("with a node booting the API read %+v, want growth from %s", got, started)
+	}
+	if got := read(now.Add(sfufleet.GrowthFreshness + time.Second)); got.CanGrow {
+		t.Fatal("a controller quiet for longer than GrowthFreshness still said room is coming")
+	}
+	if err := store.RecordGrowth(ctx, application, now, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(now); got.CanGrow {
+		t.Fatal("the controller's latest pass said it cannot grow, but the API read growth")
+	}
+}
+
+// Every Participant of one Space who joins while room starts is told to wait, and the Space becomes
+// one pending class, however many of them ask at once.
+func TestManyParticipantsWaitingForOneSpaceAreOnePendingClass(t *testing.T) {
+	ctx, pool := capacityWaitPool(t)
+	tenant, space := accountTenantIntegrationID(t), newTestID(t)
+	t.Cleanup(func() {
+		for _, sql := range []string{"delete from sfu_pending_demand where tenant_id = $1", "delete from spaces where tenant_id = $1", "delete from tenants where id = $1"} {
+			if _, err := pool.Exec(context.Background(), sql, tenant.Bytes()); err != nil {
+				t.Errorf("remove fixture: %v", err)
+			}
+		}
+	})
+	if _, err := pool.Exec(ctx, "insert into tenants(id, name) values ($1, 'Capacity wait fixture')", tenant.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "insert into spaces(id, name, tenant_id, slug, media_plane) values ($1, 'Capacity wait', $2, $3, $4)",
+		space.Bytes(), tenant.Bytes(), "capacity-wait-"+space.String(), string(mediaplane.ProviderChalkSFU)); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewEpisodeLifecycleRepositoryWithMediaBinding(pool, fixedBinding{})
+	wait := mediaplane.Placement{Reason: mediaplane.PlacementCapacityWait, Wait: 15 * time.Second}.Refusal()
+	var joins sync.WaitGroup
+	failures := make(chan error, 8)
+	for range 8 {
+		joins.Go(func() {
+			if err := repo.withRefusedSFUDemand(ctx, tenant, space, wait); !errors.Is(err, mediaplane.ErrCapacityWait) {
+				failures <- err
+			}
+		})
+	}
+	joins.Wait()
+	close(failures)
+	for err := range failures {
+		t.Fatalf("a waiting Participant got %v, want the capacity wait", err)
+	}
+	var rows int
+	if err := pool.QueryRow(ctx, "select count(*) from sfu_pending_demand where tenant_id = $1 and space_id = $2", tenant.Bytes(), space.Bytes()).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("eight waiting Participants left %d pending rows for their Space, want one", rows)
+	}
+}

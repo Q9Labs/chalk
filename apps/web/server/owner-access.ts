@@ -61,6 +61,8 @@ async function liveOrNewEpisode(engine: Engine, spaceId: SpaceId, idempotencyKey
   try {
     return (await run(engine.api.episodes.createEpisode({ params: { tenant_id: engine.tenantId, space_id: spaceId }, headers: { "Idempotency-Key": idempotencyKey }, payload: {} }))).id;
   } catch (error) {
+    // Room for the call is starting: the browser waits as long as the engine asked, then joins again.
+    if (error instanceof DashboardError && error.code === "capacity_wait") throw new DashboardError(503, "capacity_wait", engine.retryAfterSeconds?.() ?? 15);
     if (!(error instanceof DashboardError) || error.status !== 409) throw error;
     const raced = (await live(engine, [spaceId]))[0]?.episode?.id;
     if (!raced) throw error;
