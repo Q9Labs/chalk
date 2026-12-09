@@ -72,8 +72,7 @@ type Config struct {
 	CameraUplinkCost int
 	AudioStreamCost  int
 	// CamerasPerParticipant is the most cameras one Participant publishes. Admission reserves
-	// for that many, and a push of one more is refused. Nothing in Chalk publishes a second
-	// camera (a device switch replaces the track on the same section), so the default is one.
+	// for that many, and a push of one more is refused. A device switch keeps its section.
 	CamerasPerParticipant int
 	// MaxEpisodeParticipants caps live sessions in one Episode. It is a safety bound, not the
 	// admission rule: the packet budget refuses a large Episode first on today's node sizes.
@@ -268,10 +267,8 @@ func remoteTracksOf(n, cameras int) int { return n*(cameras+1) + 2 }
 
 // callShapeLimits sets the per-session subscription limits from the call shape the node admits
 // (SFU_MAX_EPISODE_PARTICIPANTS Participants with SFU_CAMERAS_PER_PARTICIPANT cameras each), and
-// refuses an explicit limit that would turn a call that admission accepted into silent
-// subscription failures. A 16-Participant call with 1 camera needs 32 tracks per session. The
-// SDK pulls a republished camera before a later poll closes its subscription to the old one, so
-// the default also leaves room for one stale camera subscription per other Participant: 47.
+// refuses a limit that would fail subscriptions of an admitted call: 32 for 16 Participants with 1
+// camera. The default adds a stale subscription per other camera, as a republish leaves one: 47.
 func (r *reader) callShapeLimits(cfg *Config) {
 	member := remoteTracksOf(cfg.MaxEpisodeParticipants-1, cfg.CamerasPerParticipant)
 	capture := remoteTracksOf(cfg.MaxEpisodeParticipants, cfg.CamerasPerParticipant)
