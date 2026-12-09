@@ -49,10 +49,13 @@ func freshCapture(t *testing.T, s colocatedScenario) {
 
 func setRecordingMode(t *testing.T, tx pgx.Tx, recordingID utilities.ID, mode string) {
 	t.Helper()
+	// Episode snapshots are immutable once written, so the fixture sets the mode with triggers off, as setBinding does.
+	execCleanupFixture(t, tx, `set local session_replication_role = replica`)
 	execCleanupFixture(t, tx, `update episodes set config_snapshot = config_snapshot || jsonb_build_object('artifact_policy',
 			coalesce(config_snapshot->'artifact_policy', '{}') || jsonb_build_object('recording',
 				coalesce(config_snapshot->'artifact_policy'->'recording', '{}') || jsonb_build_object('mode', $2::text)))
 		where id = (select episode_id from recordings where id = $1)`, recordingID.Bytes(), mode)
+	execCleanupFixture(t, tx, `set local session_replication_role = origin`)
 }
 
 func fleetClaim(t *testing.T, s colocatedScenario) (sqlc.ClaimRecordingJobRow, error) {
