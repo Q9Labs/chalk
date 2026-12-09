@@ -3,6 +3,7 @@ import contextlib
 import importlib.machinery
 import importlib.util
 import io
+import itertools
 import json
 import tempfile
 import unittest
@@ -27,14 +28,20 @@ class WindowBootTest(unittest.TestCase):
         self.boot = load_boot()
 
     def address(self, *answers):
-        replies = iter(answers)
+        """Asks with a clock that a quarter-second pause advances, and a budget that covers exactly the answers."""
+        replies, now = iter(answers), [0.0]
 
-        def fetch():
+        def fetch(timeout):
+            self.assertLessEqual(timeout, 3.0)
             reply = next(replies)
             if isinstance(reply, Exception):
                 raise reply
             return reply
-        return self.boot.public_ipv4(fetch, attempts=len(answers), pause=0, sleep=lambda _: None)
+
+        def sleep(seconds):
+            self.assertEqual(seconds, 0.25)
+            now[0] += seconds
+        return self.boot.public_ipv4(fetch, budget=0.25 * len(answers), sleep=sleep, clock=lambda: now[0])
 
     def test_a_public_address_is_taken_and_trimmed(self):
         self.assertEqual(self.address('159.89.10.20\n'), '159.89.10.20')
@@ -46,6 +53,31 @@ class WindowBootTest(unittest.TestCase):
 
     def test_a_slow_metadata_service_is_waited_for(self):
         self.assertEqual(self.address(OSError('refused'), '10.0.0.5', '159.89.10.20'), '159.89.10.20')
+
+    def test_the_address_is_asked_for_every_quarter_second_for_two_minutes(self):
+        now, asked = [0.0], []
+
+        def fetch(timeout):
+            asked.append(now[0])
+            raise OSError('not yet')
+
+        def sleep(seconds):
+            now[0] += seconds
+        with self.assertRaises(SystemExit):
+            self.boot.public_ipv4(fetch, sleep=sleep, clock=lambda: now[0])
+        self.assertEqual(asked[:3], [0.0, 0.25, 0.5])
+        self.assertGreaterEqual(asked[-1], 119.5)
+        self.assertLess(asked[-1], 120.0)
+
+    def test_a_hanging_metadata_service_cannot_stretch_the_budget(self):
+        now = [0.0]
+
+        def fetch(timeout):
+            now[0] += timeout
+            raise OSError('timed out')
+        with self.assertRaises(SystemExit):
+            self.boot.public_ipv4(fetch, sleep=lambda seconds: now.__setitem__(0, now[0] + seconds), clock=lambda: now[0])
+        self.assertLessEqual(now[0], 123.0)
 
     def test_the_node_size_follows_the_vcpu_count_in_the_node_table(self):
         name, size = self.boot.node_size(TABLE, 2)
@@ -96,6 +128,7 @@ class WindowBootTest(unittest.TestCase):
             (config / 'node.json').write_text(json.dumps(TABLE))
             with mock.patch.object(self.boot, 'CONFIG', config), mock.patch.object(self.boot.os, 'sched_getaffinity', create=True, return_value={0, 1}), \
                     mock.patch.object(self.boot, 'fetch_metadata', side_effect=OSError('unreachable')), mock.patch.object(self.boot.time, 'sleep'), \
+                    mock.patch.object(self.boot.time, 'monotonic', side_effect=itertools.count(0, 1.0)), \
                     mock.patch.object(self.boot.subprocess, 'run') as run:
                 with self.assertRaises(SystemExit):
                     self.boot.main()
