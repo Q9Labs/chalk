@@ -107,3 +107,30 @@ func TestAFleetThatDoesNotAnswerNeverAsksACallToWait(t *testing.T) {
 		t.Fatalf("a fleet with no answering node answered %s, want %s", got, mediaplane.PlacementOverflowNodeUnavailable)
 	}
 }
+
+// A call told to wait asks again after its jittered wait, by which time the controller's new node
+// answers ready, and lands on that node instead of waiting again.
+func TestACallThatWaitedLandsOnTheNewNodeWhenItAsksAgain(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000, reserved: 36000})
+	fleet.LoadWindowNodes(growthDirectory(func(context.Context) (sfufleet.Growth, error) {
+		return sfufleet.Growth{CanGrow: true, NewestStart: time.Now().Add(-40 * time.Second)}, nil
+	}))
+	fleet.refreshWindows(context.Background())
+	waited := refuse(t, fleet)
+	if waited.Reason != mediaplane.PlacementCapacityWait {
+		t.Fatalf("with a node booting a full fleet answered %+v, want capacity_wait", waited)
+	}
+	// A node 40 s into a 60 s boot should take calls in about 20 s, so the call comes back about then.
+	if waited.Wait < 19*time.Second || waited.Wait > 20*time.Second {
+		t.Fatalf("a call waited %s for a node due in about 20 s", waited.Wait)
+	}
+	node := testNode{id: mediaplane.WindowNodePrefix + "b", budget: 36000, window: true}
+	fleet.mu.Lock()
+	fleet.windows = append(fleet.windows, windowAdapter{Route: sfufleet.Route{ID: node.id, Accepting: true}, adapter: &Adapter{node: node.id}})
+	fleet.rebuildPlacement()
+	fleet.mu.Unlock()
+	fleet.probe(node, time.Now())
+	if landed := place(t, fleet, 4); landed.Node != node.id {
+		t.Fatalf("the call that waited landed on %q, want the new node %q", landed.Node, node.id)
+	}
+}
