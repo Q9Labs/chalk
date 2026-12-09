@@ -148,16 +148,16 @@ The short suite folds the faults into four 20 s mixes and runs them side by side
 box run --size 8x16 -- 'scripts/prod-proof/bad-network-host --scenarios mix --parallel 4'
 ```
 
-On an Instabox 8x16 the four mixes take 55 s side by side against 182 s one after another, and the numbers agree within the run-to-run spread. Eight at once (`--parallel 8`, 16 browsers) pushes the load to about 20 and skews them: the clean control fell from 94% to 43% on the top layer and joined in 778 ms, so keep to about one run per two cores. Three repetitions of the mixes at `--parallel 6`, medians with the range in brackets:
+On an Instabox 8x16 the four mixes take 55 s side by side against 182 s one after another, and the numbers agree within the run-to-run spread. Eight at once (`--parallel 8`, 16 browsers) pushes the load to about 20 and skews them: the clean control fell from 94% to 43% on the top layer and joined in 778 ms, so keep to about one run per two cores. Master at 5998afa, three repetitions of the mixes at `--parallel 4` (234 s), medians with the range in brackets:
 
-| Mix                                                            | Join to first audio | Audio concealed | Longest audio gap  | Link dropped down |
-| -------------------------------------------------------------- | ------------------- | --------------- | ------------------ | ----------------- |
-| mix-mobile (300 kbps up, 10 Mbps down, 300 ms RTT, 3% loss)    | 6504 ms (6054–7165) | 2.9% (1.8–3.0)  | 116 ms             | 2.9%              |
-| mix-2g (100 kbps, 10% loss in bursts of 4)                     | 6247 ms (5315–8618) | 22% (9–31)      | 604 ms (503–13076) | 59% (10–78)       |
-| mix-bloat (500 kbps behind a 600 ms queue)                     | 672 ms              | 9.7%            | 202 ms             | 28.5%             |
-| mix-roam (2 s blackout, then three Wi-Fi/cell flaps 4 s apart) | 237 ms              | 62% of the 16 s | 9583 ms            | 11.5%             |
+| Mix                                                            | Join to first audio | Audio concealed         | Longest audio gap | Link dropped down |
+| -------------------------------------------------------------- | ------------------- | ----------------------- | ----------------- | ----------------- |
+| mix-mobile (300 kbps up, 10 Mbps down, 300 ms RTT, 3% loss)    | 3394 ms (2954–4047) | 2.6% (2.1–3.0)          | 201 ms (102–249)  | 2.9%              |
+| mix-2g (100 kbps, 10% loss in bursts of 4)                     | 4425 ms (4193–4656) | 13.9% (13.2–14.6)       | 15.6 s            | 12.1%             |
+| mix-bloat (500 kbps behind a 600 ms queue)                     | 629 ms              | 12.3% (11.6–13.9)       | 202 ms            | 33.3%             |
+| mix-roam (2 s blackout, then three Wi-Fi/cell flaps 4 s apart) | 194 ms              | 50% of the 16 s (35–53) | 2318 ms           | 17%               |
 
-The harness is not a PR check yet: with the stack boot, the short suite is about 4 minutes of an 8x16, which fits media PRs and the Nightly rather than every PR.
+On 2G one run in three failed outright (not yet diagnosed), and the two that finished lost audio for 15.6 s at a stretch; each `mix-roam` flap costs an ICE restart (three per run) and about 2.3 s of audio. The harness is not a PR check yet: with the stack boot, the short suite is about 4 minutes of an 8x16, which fits media PRs and the Nightly rather than every PR.
 
 ## Known gaps
 
