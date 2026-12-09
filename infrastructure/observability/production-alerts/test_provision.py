@@ -55,6 +55,31 @@ class NodeTooOldRule(unittest.TestCase):
         self.assertNotIn("['attributes.node']", message)
 
 
+class NodeFullRule(unittest.TestCase):
+    query = Path(provision.__file__).with_name("sfu-node-full.apl").read_text()
+    media = Path(__file__).parents[3] / "features/media/sfu/internal/media"
+
+    def test_the_rule_is_part_of_the_first_monitor(self):
+        monitor = provision.monitor_definitions({"LOG_DATASET": "logs", "TRACE_DATASET": "traces"})[0]["aplQuery"]
+        self.assertIn("sfu-node-full", monitor)
+
+    def test_it_reads_the_event_and_reason_the_node_logs(self):
+        event = re.search(r"== '(sfu\.admission\.refused)'", self.query).group(1)
+        reason = re.search(r"== '(node_full)'", self.query).group(1)
+        self.assertIn(f'EventAdmissionRefused       = "{event}"', (self.media / "events.go").read_text())
+        self.assertIn(f'RefusedNodeFull         = "{reason}"', (self.media / "telemetry.go").read_text())
+
+    def test_only_a_refused_person_pages(self):
+        # A placement hold the node refuses carries no Participant; the API falls back and the controller adds room.
+        self.assertIn("attributes.participant_id", self.query)
+        self.assertIn('"participant_id"', (self.media / "trail.go").read_text())
+
+    def test_the_alert_names_no_node_tenant_or_episode(self):
+        message = self.query[self.query.index("alert_message"):]
+        for field in ("attributes.node", "attributes.tenant_id", "attributes.episode_id", "service.instance.id"):
+            self.assertNotIn(field, message)
+
+
 class SyncMemoryRule(unittest.TestCase):
     query = Path(provision.__file__).with_name("sync-memory.apl").read_text()
     root = Path(__file__).parents[3]
