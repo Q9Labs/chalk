@@ -105,6 +105,7 @@
         ".github/workflows/nightly-latency.yml",
         "apps/api/cmd/sfu-window-controller",
         "apps/api/db/migrations/20261209150000_episode_binding_carry_expected_size.sql",
+        "apps/api/db/migrations/20261209200000_sfu_pending_demand_and_booking_wake.sql",
         "apps/api/db/queries/sfu_window.sql",
         "apps/api/internal/adapters/chalksfu",
         "apps/api/internal/adapters/cloudflare/turn",

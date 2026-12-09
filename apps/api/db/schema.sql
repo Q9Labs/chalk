@@ -6424,3 +6424,30 @@ for each row execute function reject_recording_transcription_source_renewal_muta
 create trigger recording_transcription_source_renewals_no_truncate
 before truncate on recording_transcription_source_renewals
 for each statement execute function reject_recording_transcription_source_renewal_mutation();
+
+-- A class the Chalk SFU refused for room leaves no Episode behind, so the window controller could not see it. The API
+-- records it here, one row per Space, and the controller packs every row seen in the last two minutes.
+create table sfu_pending_demand (
+    tenant_id uuid not null,
+    space_id uuid not null,
+    expected_size integer not null check (expected_size between 1 and 64),
+    first_waiting_at timestamptz not null,
+    last_seen_at timestamptz not null,
+    primary key (tenant_id, space_id),
+    foreign key (tenant_id, space_id) references spaces(tenant_id, id) on delete cascade
+);
+
+-- A booking created, moved, resized or cancelled changes the window plan, so it wakes the controller at commit
+-- instead of at its next 15 s pass.
+create function notify_sfu_window_demand() returns trigger
+language plpgsql as $$
+begin
+    perform pg_notify('chalk_sfu_window_demand', '');
+    return null;
+end;
+$$;
+
+create trigger scheduled_episodes_wake_sfu_window
+after insert or update or delete on scheduled_episodes
+for each statement execute function notify_sfu_window_demand();
+

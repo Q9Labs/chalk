@@ -9,19 +9,21 @@ import (
 	"time"
 )
 
-func TestWindowReconcilerAcceptsProductionStandingCapacity(t *testing.T) {
+func TestWindowReconcilerNeedsStandingNodesAndAWindowBudgetThatHoldsAClass(t *testing.T) {
 	f := &windowFixture{state: Snapshot{ObservedAt: time.Now()}}
-	if _, err := NewReconciler(Policy{
-		Application: "test", Capacity: Capacity{StandingSlots: 26, SlotsPerNode: 4, SpareSlots: 4, MaxNodes: 6},
-		MonthlyNodeTime: 900 * time.Hour,
-	}, f, fakeWindowProvider{f}, f); err != nil {
+	policy := Policy{Application: "test", Capacity: Capacity{MaxNodes: 6, NodeBudget: 36000}, MonthlyNodeTime: 900 * time.Hour, Standing: twoStanding()}
+	if _, err := NewReconciler(policy, f, fakeWindowProvider{f}, f); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewReconciler(Policy{
-		Application: "test", Capacity: Capacity{StandingSlots: 41, SlotsPerNode: 4, SpareSlots: 4, MaxNodes: 6},
-		MonthlyNodeTime: 900 * time.Hour,
-	}, f, fakeWindowProvider{f}, f); err == nil {
-		t.Fatal("accepted standing capacity above the controller bound")
+	noStanding := policy
+	noStanding.Standing = nil
+	if _, err := NewReconciler(noStanding, f, fakeWindowProvider{f}, f); err == nil {
+		t.Fatal("accepted a plan without standing nodes")
+	}
+	tiny := policy
+	tiny.Capacity.NodeBudget = defaultSizes[DefaultExpectedParticipants-1] - 1
+	if _, err := NewReconciler(tiny, f, fakeWindowProvider{f}, f); err == nil {
+		t.Fatal("accepted a window node too small for one unbooked class")
 	}
 }
 
@@ -29,8 +31,8 @@ func TestWindowReconcilerAcceptsTwentyWindowNodes(t *testing.T) {
 	f := &windowFixture{state: Snapshot{ObservedAt: time.Now()}}
 	policy := func(nodes int, budget time.Duration) Policy {
 		return Policy{
-			Application: "test", Capacity: Capacity{StandingSlots: 8, SlotsPerNode: 4, SpareSlots: 4, MaxNodes: nodes},
-			MonthlyNodeTime: budget,
+			Application: "test", Capacity: Capacity{MaxNodes: nodes, NodeBudget: 36000},
+			MonthlyNodeTime: budget, Standing: twoStanding(),
 		}
 	}
 	if _, err := NewReconciler(policy(20, 20*31*24*time.Hour), f, fakeWindowProvider{f}, f); err != nil {
@@ -52,6 +54,7 @@ func TestWindowReconcilerKeepsLiveBindingsAndConfirmsDrain(t *testing.T) {
 	}}
 	f.health = Health{Incarnation: "first-boot", Admission: true, Allocations: 2}
 	f.bound = true
+	f.calm()
 	f.reconcile(t, Draining, Draining)
 	if f.health.Draining {
 		t.Fatal("the node no longer accepts media for its live Episode")
@@ -81,14 +84,14 @@ func TestWindowReconcilerKeepsLiveBindingsAndConfirmsDrain(t *testing.T) {
 
 func TestWindowReconcilerAdoptsAnAmbiguousCreate(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand = Demand{LiveSlots: 5, Bookings: []Booking{{StartsAt: f.state.ObservedAt.Add(time.Minute), EndsAt: f.state.ObservedAt.Add(time.Hour), Participants: 3}}}
+	f.state.Demand = Demand{Pending: unbooked(6), Bookings: []Booking{{StartsAt: f.state.ObservedAt.Add(time.Minute), EndsAt: f.state.ObservedAt.Add(time.Hour), Participants: 3}}}
 	f.createErr = errors.New("lost create reply")
 	if _, err := f.reconciler.Reconcile(t.Context()); !errors.Is(err, f.createErr) {
 		t.Fatalf("ambiguous create: %v", err)
 	}
 	f.reconcile(t, Starting)
 	f.droplet = Droplet{ID: 123, Address: netip.MustParseAddr("192.0.2.9"), Active: true}
-	f.health = Health{Incarnation: "first-boot", Admission: true}
+	f.health = Health{Incarnation: "first-boot", Admission: true, Budget: 36000}
 	// The pass that learns the address also probes it, so a booted node serves without waiting a pass.
 	f.reconcile(t, Serving, Serving)
 	if f.creates != 1 {
@@ -98,7 +101,7 @@ func TestWindowReconcilerAdoptsAnAmbiguousCreate(t *testing.T) {
 
 func TestWindowReconcilerStopsCreatingAtBudget(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand.LiveSlots = 20
+	f.state.Demand.Pending = unbooked(20)
 	f.state.NodeTime = 900 * time.Hour
 	result, err := f.reconciler.Reconcile(t.Context())
 	if err != nil || !result.BudgetLimited || len(f.state.Nodes) != 0 || f.creates != 0 {
@@ -111,7 +114,7 @@ func TestWindowReconcilerReplacesConfirmedMissingNodeAtCapacity(t *testing.T) {
 		t.Run(string(phase), func(t *testing.T) {
 			f := newWindowFixture(t)
 			f.reconciler.policy.Capacity.MaxNodes = 1
-			f.state.Demand.LiveSlots = 9
+			f.state.Demand.Pending = unbooked(9)
 			f.state.Nodes = []Node{{ID: "window-node", ProviderID: 123, Phase: phase, CreatedAt: f.state.ObservedAt.Add(-minimumUptime)}}
 			if phase != Starting {
 				f.state.Nodes[0].Address = netip.MustParseAddr("192.0.2.9")
@@ -134,7 +137,7 @@ func TestWindowReconcilerReplacesConfirmedMissingNodeAtCapacity(t *testing.T) {
 
 func TestWindowReconcilerFencesAnIncompatibleNodeWithoutDrainingLiveMedia(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand.LiveSlots = 9
+	f.state.Demand.Pending = unbooked(9)
 	f.state.Nodes = []Node{{ID: "window-node", ProviderID: 123, Address: netip.MustParseAddr("192.0.2.9"), Phase: Serving, CreatedAt: f.state.ObservedAt}}
 	f.bound = true
 	f.health = Health{Incompatible: DrainRevision, Incarnation: "old-image"}
@@ -157,7 +160,7 @@ func TestWindowReconcilerDoesNotDrainARecycledControlAddress(t *testing.T) {
 
 func TestWindowReconcilerRemembersAnAcceptedCreateBeforeFirstObservation(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand.LiveSlots = 9
+	f.state.Demand.Pending = unbooked(9)
 	f.createID = 123
 	f.reconciler.policy.Capacity.MaxNodes = 1
 	f.reconcile(t, Starting)
@@ -193,8 +196,8 @@ func newWindowFixture(t *testing.T) *windowFixture {
 	f := &windowFixture{state: Snapshot{ObservedAt: time.Now()}}
 	var err error
 	f.reconciler, err = NewReconciler(Policy{
-		Application: "test", Capacity: Capacity{StandingSlots: 8, SlotsPerNode: 4, SpareSlots: 4, MaxNodes: 6},
-		MonthlyNodeTime: 900 * time.Hour,
+		Application: "test", Capacity: Capacity{MaxNodes: 6, NodeBudget: 36000},
+		MonthlyNodeTime: 900 * time.Hour, Standing: twoStanding(),
 	}, f, fakeWindowProvider{f}, f)
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +222,7 @@ func (f *windowFixture) reconcile(t *testing.T, phases ...Phase) {
 	}
 }
 
-func (f *windowFixture) Load(context.Context, string, time.Duration, int) (Snapshot, error) {
+func (f *windowFixture) Load(context.Context, string, time.Duration) (Snapshot, error) {
 	state := f.state
 	state.Nodes = slices.DeleteFunc(slices.Clone(state.Nodes), func(node Node) bool { return node.Phase == Deleted })
 	return state, nil
@@ -261,40 +264,4 @@ func (f *windowFixture) SetDrain(_ context.Context, _ netip.Addr, incarnation st
 	}
 	f.health.Draining = drain
 	return nil
-}
-
-type fakeWindowProvider struct{ f *windowFixture }
-
-func (p fakeWindowProvider) Create(context.Context, string) (int64, bool, error) {
-	p.f.creates++
-	return p.f.createID, !p.f.createRefused, p.f.createErr
-}
-
-func (p fakeWindowProvider) Observe(context.Context, string) (Droplet, bool, error) {
-	p.f.observes++
-	return p.f.droplet, p.f.droplet.ID > 0, nil
-}
-
-func (p fakeWindowProvider) Destroy(_ context.Context, _ string, id int64) error {
-	p.f.destroyed = id
-	return nil
-}
-
-func (p fakeWindowProvider) Inspect(_ context.Context, name string, id int64) (Droplet, bool, error) {
-	p.f.inspects++
-	if id == p.f.destroyed || id == p.f.missing {
-		return Droplet{}, false, nil
-	}
-	if p.f.inspectDroplet != nil && p.f.inspectDroplet.ID == id {
-		return *p.f.inspectDroplet, true, nil
-	}
-	if p.f.droplet.ID == id {
-		return p.f.droplet, true, nil
-	}
-	for _, node := range p.f.state.Nodes {
-		if node.ID == name && node.ProviderID == id {
-			return Droplet{ID: id, Address: node.Address, Active: node.Address.IsValid()}, true, nil
-		}
-	}
-	return Droplet{}, false, errors.New("unrecognized provider ID")
 }

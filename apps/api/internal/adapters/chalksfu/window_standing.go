@@ -7,6 +7,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
+	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
 // WithStanding has the window controller watch the always-on nodes too, so their drains count against standing
@@ -24,28 +25,24 @@ func (c WindowControl) WithStanding(sfu config.ChalkSFUConfig, nodes []config.Ch
 	return c, nil
 }
 
-// StandingAvailability counts standing nodes that would refuse a new class: draining, guarded by their host, not ready,
-// or not answering. A draining or guarded node that answered still serves the classes bound to the boot it answered from.
-func (c WindowControl) StandingAvailability(ctx context.Context) sfufleet.StandingObservation {
-	observation := sfufleet.StandingObservation{Total: len(c.standing)}
+// StandingSupply reads each standing node's /readyz for the window plan. A node that answers ready, not draining and
+// with its host guard open admits new classes at its budget less what it reserves; one that answered otherwise
+// supplies no room but still serves the classes bound to the boot it answered from; a silent node supplies nothing.
+func (c WindowControl) StandingSupply(ctx context.Context) []sfufleet.Supply {
+	supply := make([]sfufleet.Supply, 0, len(c.standing))
 	for _, node := range c.standing {
 		var ready struct {
-			Draining        *bool  `json:"draining"`
-			NodeIncarnation string `json:"nodeIncarnation"`
-			Host            struct {
-				AdmissionReason string `json:"admissionReason"`
-			} `json:"host"`
+			protocol.ReadyResponse
+			Draining *bool `json:"draining"`
 		}
 		status, err := node.readReady(ctx, &ready)
-		answered := err == nil && ready.Draining != nil
-		if answered && status == http.StatusOK && !*ready.Draining && ready.Host.AdmissionReason == "" {
-			continue
+		answered := err == nil && ready.Draining != nil && mediaplane.ValidIncarnation(ready.NodeIncarnation)
+		entry := sfufleet.Supply{Boot: sfufleet.NodeBoot{Node: node.node}, Answered: answered}
+		if answered {
+			entry.Boot.Incarnation, entry.Budget, entry.Reserved, entry.Sizes = ready.NodeIncarnation, ready.PacketBudget, ready.ReservedPackets, ready.EpisodePackets
+			entry.Admitting = status == http.StatusOK && !*ready.Draining && ready.Host.AdmissionReason == "" && ready.Protocol >= minNodeProtocol
 		}
-		observation.Unavailable++
-		// A draining or guarded node says so and keeps its classes; a node that is not ready or silent proves neither.
-		if answered && (*ready.Draining || ready.Host.AdmissionReason != "") && mediaplane.ValidIncarnation(ready.NodeIncarnation) {
-			observation.Serving = append(observation.Serving, sfufleet.NodeBoot{Node: node.node, Incarnation: ready.NodeIncarnation})
-		}
+		supply = append(supply, entry)
 	}
-	return observation
+	return supply
 }

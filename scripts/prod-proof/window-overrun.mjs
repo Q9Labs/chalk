@@ -10,8 +10,8 @@
 //     node scripts/prod-proof/window-overrun.mjs --expect-api-host api.chalkmeet.com --fillers 6 --guests 2 \
 //       --booking-start-minutes 3 --booking-minutes 3 --overrun-minutes 5 --filler-minutes 5
 //
-// Times are minutes after the start the plan line prints. The controller's STANDING_SLOTS must be low (1) and no other Episode
-// or booking may be live. The output holds run identifiers, so keep it out of Git.
+// Times are minutes after the start the plan line prints. The fillers must fill the standing nodes' packet budget and no other
+// Episode or booking may be live. The output holds run identifiers, so keep it out of Git.
 import { mkdir, appendFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";

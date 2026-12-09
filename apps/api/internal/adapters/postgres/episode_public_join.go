@@ -191,7 +191,7 @@ func (r EpisodeLifecycleRepository) JoinPublic(ctx context.Context, input episod
 		return nil
 	})
 	if err != nil {
-		return episodes.PublicJoinResult{}, err
+		return episodes.PublicJoinResult{}, r.withRefusedSFUDemand(ctx, input.TenantID, input.SpaceID, err)
 	}
 	commitMetric.Record(ctx)
 	announceEpisodeBinding(ctx, result.Episode, episodeCreated)

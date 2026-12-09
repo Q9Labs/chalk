@@ -129,7 +129,7 @@ func (r EpisodeLifecycleRepository) CreateEpisode(ctx context.Context, input epi
 		return nil
 	})
 	if err != nil {
-		return episodes.Episode{}, err
+		return episodes.Episode{}, r.withRefusedSFUDemand(ctx, input.TenantID, input.SpaceID, err)
 	}
 	commitMetric.Record(ctx)
 	announceEpisodeBinding(ctx, result, created)

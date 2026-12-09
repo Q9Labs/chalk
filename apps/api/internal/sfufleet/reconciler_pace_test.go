@@ -17,8 +17,9 @@ func TestWindowReconcilerCreatesEveryNeededNodeInOnePass(t *testing.T) {
 		creates   int
 		limited   bool
 	}{
-		// 30 live slots against 8 standing need ceil((30+4-8)/4) = 7 nodes.
-		{name: "all needed", maxNodes: 20, creates: 7},
+		// 30 unbooked classes of 11,520: the two standing nodes hold 6, each window node 3, so 24 need 8 nodes, and
+		// the two spare starts a ninth.
+		{name: "all needed", maxNodes: 20, creates: 9},
 		{name: "node cap", maxNodes: 3, creates: 3},
 		// The budget keeps a Lookahead of node time per node, including the one being created.
 		{name: "budget", maxNodes: 20, nodeTime: 900*time.Hour - 2*minimumNodeTime, creates: 2, limited: true},
@@ -27,7 +28,7 @@ func TestWindowReconcilerCreatesEveryNeededNodeInOnePass(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newWindowFixture(t)
 			f.reconciler.policy.Capacity.MaxNodes = tc.maxNodes
-			f.state.Demand.LiveSlots = 30
+			f.state.Demand.Pending = unbooked(30)
 			f.state.NodeTime = tc.nodeTime
 			f.createErr = tc.createErr
 			result, err := f.reconciler.Reconcile(t.Context())
@@ -46,7 +47,7 @@ func TestWindowReconcilerCreatesEveryNeededNodeInOnePass(t *testing.T) {
 
 func TestWindowReconcilerWaitsForABootingNodeWithoutFailingThePass(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand.LiveSlots = 9
+	f.state.Demand.Pending = unbooked(9)
 	f.reconciler.policy.Capacity.MaxNodes = 1
 	f.state.Nodes = []Node{{ID: "window-node", ProviderID: 123, Address: netip.MustParseAddr("192.0.2.9"), Phase: Starting, CreatedAt: f.state.ObservedAt}}
 	f.health, f.healthErr = Health{}, errors.New("connection refused")
@@ -81,7 +82,7 @@ func TestWindowReconcilerPacesPassesByBootingNodesAndFleetSize(t *testing.T) {
 // the next pass can launch the node.
 func TestWindowReconcilerReleasesARefusedCreateAfterThePassDeadline(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand.LiveSlots = 9
+	f.state.Demand.Pending = unbooked(9)
 	f.reconciler.policy.Capacity.MaxNodes = 1
 	f.createRefused, f.createErr = true, context.DeadlineExceeded
 	expired, cancel := context.WithCancel(t.Context())

@@ -26,6 +26,7 @@ func drainLines(t *testing.T, health Health) []map[string]any {
 	}}
 	f.health = health
 	f.bound = true
+	f.calm()
 	f.reconcile(t, Draining)
 	var lines []map[string]any
 	for _, raw := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {

@@ -3,9 +3,12 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
@@ -54,6 +57,37 @@ func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Conte
 		}
 	}
 	return json.Marshal(binding)
+}
+
+// pendingDemandTimeout bounds recording a refused class, which runs after the request's own transaction failed.
+const pendingDemandTimeout = 2 * time.Second
+
+// withRefusedSFUDemand records a class the Chalk SFU refused for room, so the window controller packs it: a refusal
+// leaves no Episode, and without this row the controller never sees the class it should open a node for. It returns
+// err unchanged. Recording is best effort: a failure is logged and the caller still gets the refusal.
+func (r EpisodeLifecycleRepository) withRefusedSFUDemand(ctx context.Context, tenantID, spaceID utilities.ID, err error) error {
+	if !errors.Is(err, mediaplane.ErrPlacementRefused) {
+		return err
+	}
+	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), pendingDemandTimeout)
+	defer cancel()
+	recordErr := r.transaction(record, func(queries *sqlc.Queries, _ pgx.Tx) error {
+		booked, err := queries.ReadSFUPlacementBookedSize(record, sqlc.ReadSFUPlacementBookedSizeParams{
+			TenantID: uuid(tenantID), SpaceID: uuid(spaceID), ObservedAt: timestamptzValue(time.Now()), LookaheadSeconds: sfufleet.Lookahead.Seconds(),
+		})
+		if err != nil {
+			return err
+		}
+		size := mediaplane.PlacementRequest{Expected: int(booked)}.ExpectedSize()
+		if err := queries.RecordSFUPendingDemand(record, sqlc.RecordSFUPendingDemandParams{TenantID: uuid(tenantID), SpaceID: uuid(spaceID), ExpectedSize: int32(min(size, 64))}); err != nil {
+			return err
+		}
+		return queries.NotifySFUWindowDemand(record, sfufleet.DemandChannel)
+	})
+	if recordErr != nil {
+		slog.WarnContext(ctx, "chalk sfu refused class not recorded for the window controller", "event", "chalk_sfu.pending_demand_unrecorded", "error", recordErr.Error())
+	}
+	return err
 }
 
 // Compare an active Episode’s stored binding with the joining SDK’s capability.

@@ -104,7 +104,8 @@ select episode.tenant_id, episode.space_id, episode.started_at,
     (select count(*) from participants participant
      where participant.tenant_id = episode.tenant_id and participant.space_id = episode.space_id
        and participant.episode_id = episode.id
-       and participant.status in ('joining', 'active', 'leaving'))::integer as participants
+       and participant.status in ('joining', 'active', 'leaving'))::integer as participants,
+    coalesce((episode.config_snapshot -> 'media_plane_binding' ->> 'expected_participants')::integer, 0)::integer as expected
 from episodes episode
 where episode.status in ('active', 'ending')
   and episode.config_snapshot -> 'media_plane_binding' ->> 'provider' = $1::text
@@ -123,6 +124,7 @@ type ListSFULiveDemandRow struct {
 	Node            string             `json:"node"`
 	NodeIncarnation string             `json:"node_incarnation"`
 	Participants    int32              `json:"participants"`
+	Expected        int32              `json:"expected"`
 }
 
 func (q *Queries) ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandParams) ([]ListSFULiveDemandRow, error) {
@@ -141,7 +143,47 @@ func (q *Queries) ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandPa
 			&i.Node,
 			&i.NodeIncarnation,
 			&i.Participants,
+			&i.Expected,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSFUPendingDemand = `-- name: ListSFUPendingDemand :many
+select pending.tenant_id, pending.space_id, pending.expected_size
+from sfu_pending_demand pending
+where pending.last_seen_at > $1::timestamptz - interval '2 minutes'
+  and not exists (
+    select 1 from episodes episode
+    where episode.tenant_id = pending.tenant_id and episode.space_id = pending.space_id
+      and episode.status in ('active', 'ending'))
+order by pending.first_waiting_at
+`
+
+type ListSFUPendingDemandRow struct {
+	TenantID     pgtype.UUID `json:"tenant_id"`
+	SpaceID      pgtype.UUID `json:"space_id"`
+	ExpectedSize int32       `json:"expected_size"`
+}
+
+// Classes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
+// expected size.
+func (q *Queries) ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Timestamptz) ([]ListSFUPendingDemandRow, error) {
+	rows, err := q.db.Query(ctx, listSFUPendingDemand, observedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSFUPendingDemandRow
+	for rows.Next() {
+		var i ListSFUPendingDemandRow
+		if err := rows.Scan(&i.TenantID, &i.SpaceID, &i.ExpectedSize); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -247,6 +289,31 @@ func (q *Queries) ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindo
 	var node_seconds int64
 	err := row.Scan(&node_seconds)
 	return node_seconds, err
+}
+
+const recordSFUPendingDemand = `-- name: RecordSFUPendingDemand :exec
+with expired as (
+    delete from sfu_pending_demand
+    where last_seen_at < clock_timestamp() - interval '10 minutes'
+      and (tenant_id, space_id) <> ($1, $2)
+)
+insert into sfu_pending_demand (tenant_id, space_id, expected_size, first_waiting_at, last_seen_at)
+values ($1, $2, $3, clock_timestamp(), clock_timestamp())
+on conflict (tenant_id, space_id) do update
+set expected_size = excluded.expected_size, last_seen_at = excluded.last_seen_at
+`
+
+type RecordSFUPendingDemandParams struct {
+	TenantID     pgtype.UUID `json:"tenant_id"`
+	SpaceID      pgtype.UUID `json:"space_id"`
+	ExpectedSize int32       `json:"expected_size"`
+}
+
+// One row per Space: a refused class keeps its first wait and refreshes its size and last sighting. Rows past
+// their window are dropped in the same statement, so the table holds only Spaces that waited recently.
+func (q *Queries) RecordSFUPendingDemand(ctx context.Context, arg RecordSFUPendingDemandParams) error {
+	_, err := q.db.Exec(ctx, recordSFUPendingDemand, arg.TenantID, arg.SpaceID, arg.ExpectedSize)
+	return err
 }
 
 const reserveSFUWindowNode = `-- name: ReserveSFUWindowNode :execrows

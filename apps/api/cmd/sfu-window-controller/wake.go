@@ -24,7 +24,7 @@ func reconcileContinuously(ctx context.Context, conn *pgx.Conn, reconciler *sfuf
 		return err
 	}
 	notified := false
-	plans := observability.NewChangeGate[planState](planHeartbeat)
+	plans := observability.NewChangeGate[sfufleet.Result](planHeartbeat)
 	for {
 		started := time.Now()
 		pass, cancel := context.WithTimeout(ctx, time.Minute)
@@ -92,33 +92,22 @@ func waitForNotification(ctx context.Context, conn *pgx.Conn, deadline time.Time
 	return true, nil
 }
 
-// planState is what a "SFU window plan" line reports. A pass that reproduces the last state says nothing new.
-type planState struct {
-	bookedSlots, liveSlots, standingSlots, standingUnavailable, requiredNodes, targetNodes int
-	serving, online, starting, draining, deleting                                          int
-	budgetLimited                                                                          bool
-}
-
 // planHeartbeat is how often an unchanged plan is still logged at Info.
 const planHeartbeat = 5 * time.Minute
 
-// logPass reports a pass. The first pass of a process always logs at Info: the deployment controller waits for
-// a "SFU window plan" line from the new invocation before it accepts the release.
-func logPass(plans *observability.ChangeGate[planState], result sfufleet.Result, err error, stopping bool) {
-	attrs := []any{"booked_slots", result.PeakBookedSlots,
-		"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "standing_unavailable", result.StandingUnavailable,
-		"required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
+// logPass reports a pass. A pass that reproduces the last plan says nothing new, but the first pass of a process
+// always logs at Info: the deployment controller waits for a "SFU window plan" line from the new invocation before
+// it accepts the release.
+func logPass(plans *observability.ChangeGate[sfufleet.Result], result sfufleet.Result, err error, stopping bool) {
+	attrs := []any{"event", "sfu_window.plan", "new_nodes", result.NewNodes, "shortfall_packets", result.Shortfall,
+		"spare_starts", result.SpareStarts, "release", result.Release, "packed_classes", result.Packed,
+		"growth_packets", result.Growth, "oversized_classes", result.Oversized,
+		"standing", result.Standing, "standing_admitting", result.StandingAdmitting,
 		"serving", result.Serving, "online", result.Online, "starting", result.Starting,
 		"draining", result.Draining, "deleting", result.Deleting, "budget_limited", result.BudgetLimited}
 	switch {
 	case err == nil:
-		state := planState{
-			bookedSlots: result.PeakBookedSlots, liveSlots: result.LiveSlots, standingSlots: result.StandingSlots,
-			requiredNodes: result.RequiredNodes, targetNodes: result.TargetNodes, serving: result.Serving, online: result.Online,
-			starting: result.Starting, draining: result.Draining, deleting: result.Deleting,
-			standingUnavailable: result.StandingUnavailable, budgetLimited: result.BudgetLimited,
-		}
-		slog.Log(context.Background(), plans.Level(state), "SFU window plan", attrs...)
+		slog.Log(context.Background(), plans.Level(result), "SFU window plan", attrs...)
 	case !stopping:
 		slog.Warn("SFU window reconcile incomplete", append([]any{"reason", err}, attrs...)...)
 	}
