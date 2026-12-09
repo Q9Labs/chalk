@@ -63,12 +63,42 @@ function hiddenLead(row) {
   return hidden.length > 0 ? leaving.elapsed - Math.max(...hidden.map((one) => one.elapsed)) : NaN;
 }
 
+/** Where the failed Sync dials went and what network the browser said it had, from SDKs that report it. @param {SweepSeatTelemetry} row */
+function dialContext(row) {
+  return [
+    ...((row.sync_hosts ?? []).length > 0 ? [`dialled ${(row.sync_hosts ?? []).join(",")}`] : []),
+    ...(row.offline_dials ? [`${row.offline_dials} while the browser said it was offline`] : []),
+    ...((row.networks ?? []).length > 0 ? [`on ${(row.networks ?? []).map((net) => net.replace(/\/$/u, "")).join(",")}`] : []),
+  ];
+}
+
+/**
+ * What the failed page load's own media stats prove about its path to the SFU. A reload keeps the participant, so samples from an
+ * earlier page load that went live say nothing about this one: only the sums of the page load (source_id) that sent the failed join count. A sample with
+ * media bytes proves media flowed; a round trip on the selected candidate pair is a STUN answer, so the ICE path worked; either means
+ * the browser's network reached the SFU. It does not say why the join failed: Sync and media start together, so the failure code
+ * the story already gives names the cause. Stats sampled while ICE was still checking prove neither.
+ * @param {SweepSeatTelemetry} row
+ */
+function mediaPath(row) {
+  const failed = new Set(row.failed_sources ?? []);
+  const own = (row.media_loads ?? []).filter((load) => failed.has(load.source));
+  const sum = (/** @type {"samples" | "flowing"} */ what) => own.reduce((total, load) => total + load[what], 0);
+  const answered = own.find((load) => load.answered > 0 && load.rtt !== null);
+  const rtt = answered ? `round trip ${Math.round(Number(answered.rtt))} ms` : "";
+  const up = "so the browser's network reached the SFU";
+  if (sum("flowing")) return `; its media flowed with the SFU (${count(sum("flowing"), "stats sample")} with media bytes${rtt ? `, ${rtt}` : ""}), ${up}`;
+  if (rtt) return `; its ICE path to the SFU answered (${rtt}) though no media bytes flowed, ${up}`;
+  return sum("samples") > 0 ? `; its media stats show no answered path to the SFU (${count(sum("samples"), "sample")}), so they don't say whether the network reached the SFU` : "";
+}
+
 /** How the join went, from what the seat's client sent while joining. @param {SweepSeatTelemetry} row */
 function joinTrouble(row) {
   const http = joinHttp(row);
   return [
     ...(row.connect_failed ? [`${count(row.connect_failed, "failed Sync connect")}${(row.join_closes ?? []).length > 0 ? `, ${closes(row.join_closes ?? [])}` : ""}`] : []),
     ...(row.dial_timeouts ? [`${count(row.dial_timeouts, "Sync dial timeout")} (the Sync socket did not open in time)`] : []),
+    ...dialContext(row),
     ...(http.length > 0 ? [`media HTTP ${http.join(",")}`] : []),
   ];
 }
@@ -95,7 +125,7 @@ function away(seat, previous) {
 function joining(seat, row) {
   const trouble = row ? joinTrouble(row) : [];
   const after = trouble.length > 0 ? ` after ${trouble.join("; ")}` : "";
-  if (row?.failed_at) return `failed to join by ${at(row.failed_at)} with ${(row.failed_codes ?? []).join(",") || "no code"}${after || ", and it reported no Sync trouble"}`;
+  if (row?.failed_at) return `failed to join by ${at(row.failed_at)} with ${(row.failed_codes ?? []).join(",") || "no code"}${after || ", and it reported no Sync trouble"}${mediaPath(row)}`;
   if (row?.live_at) return `live by ${at(row.live_at)}${after}`;
   return seat.joined_at ? `joined ${at(seat.joined_at)}${after}` : `never joined${after}`;
 }
