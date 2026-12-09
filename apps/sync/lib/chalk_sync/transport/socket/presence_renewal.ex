@@ -13,7 +13,6 @@ defmodule ChalkSync.Transport.Socket.PresenceRenewal do
   require Logger
 
   alias ChalkSync.Stateholder
-  alias ChalkSync.Transport.Socket.Lifecycle
 
   @renew_after_ms 30_000
   @give_up_after_ms 90_000
@@ -26,13 +25,14 @@ defmodule ChalkSync.Transport.Socket.PresenceRenewal do
   def due?(%{presence_renewed_at_ms: renewed_at}, now_ms),
     do: now_ms - renewed_at >= @renew_after_ms
 
+  @doc "Renews the lease. `{:close, state}` means the socket should close with 1012."
   def renew(%{identity: identity} = state) do
     state = %{state | presence_retry_timer: nil}
 
     case Stateholder.renew_presence(identity) do
       :ok -> {:ok, %{state | presence_renewed_at_ms: now_ms()}}
       {:retryable, reason} -> retry_or_close(state, reason)
-      _error -> Lifecycle.stop(state, 1012, "service restart", :dependency_unavailable)
+      _error -> {:close, state}
     end
   end
 
@@ -40,7 +40,7 @@ defmodule ChalkSync.Transport.Socket.PresenceRenewal do
     since_ms = now_ms() - (state.presence_renewed_at_ms || state.opened_at_ms)
 
     if since_ms >= @give_up_after_ms do
-      Lifecycle.stop(state, 1012, "service restart", :dependency_unavailable)
+      {:close, state}
     else
       Logger.warning("presence renewal retried: reason=#{reason} since_renewal_ms=#{since_ms}")
       timer = Process.send_after(self(), :renew_presence, Enum.random(@retry_ms))
