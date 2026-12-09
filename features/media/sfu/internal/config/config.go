@@ -64,10 +64,10 @@ type Config struct {
 	// VideoStreamCost is the reserved packets/s of one camera sent to one subscriber, at its top
 	// layer. CameraUplinkCost is what the camera's publisher sends the node: every simulcast
 	// layer, because publishers keep sending all of them. AudioStreamCost is one microphone's
-	// packets/s per hop. The defaults come from the SDK's camera encodings (h 2.5 Mbit/s and
-	// l 650 kbit/s at 30 frames/s, 1,150-byte payloads): a frame takes ceil(bytes/1150) packets,
-	// so h sends 30·10 = 300 and l sends 30·3 = 90 packets/s, 390 on the uplink. Real SDK
-	// cameras measured about 300 and 90.
+	// packets/s per hop. The defaults come from the 2.5 Mbit/s h and 650 kbit/s l layers SDK builds
+	// sent before h was capped at 1.5 Mbit/s (30 frames/s, 1,150-byte payloads, ceil(bytes/1150)
+	// packets a frame): h sends 300 and l 90, 390 on the uplink. They stay until those builds age
+	// out; docs/plans/sfu-capacity-calibration.md has the measured 1.5 Mbit/s costs.
 	VideoStreamCost  int
 	CameraUplinkCost int
 	AudioStreamCost  int
