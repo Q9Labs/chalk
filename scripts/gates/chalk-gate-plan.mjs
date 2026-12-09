@@ -417,11 +417,10 @@ export function createGatePlan(files, options = {}) {
   const queue = mergeGroup && nonDocumentationFiles.length > 0;
   const shippedFiles = narrow ? nonDocumentationFiles.filter((file) => !isTestFile(file)) : nonDocumentationFiles;
   const dashboardEngine = queue || (narrow ? full || shippedFiles.some(isApiInput) || affectedWorkspaces(shippedFiles, workspaces, allJavaScript).some((workspace) => workspace.name === "web") : api || selectedWorkspaces.some((workspace) => workspace.name === "web"));
-  // The refresh proof waits out the real five-minute media-access lifetime. A pull request runs it only for the inputs
-  // it exercises; the queue runs it for every change, so master never receives a commit it skipped.
-  const dashboardRefresh = narrow
-    ? full || nonDocumentationFiles.some((file) => startsWithAny(file, ["apps/web/server", "apps/web/src/lib/dashboard", "apps/web/src/components/dashboard", "apps/web/tests/dashboard", "apps/api/internal/accessgrants", "scripts/gates/with-postgres.sh"]))
-    : dashboardEngine;
+  // The refresh proof waits out the real five-minute media-access lifetime, so it is the longest job of a queue run. The queue
+  // runs it for the inputs a pull request does: a merge group's diff holds every pull request ahead of it, so a commit that
+  // changes those inputs still reaches it before master does.
+  const dashboardRefresh = full || nonDocumentationFiles.some((file) => startsWithAny(file, ["apps/web/server", "apps/web/src/lib/dashboard", "apps/web/src/components/dashboard", "apps/web/tests/dashboard", "apps/api/internal/accessgrants", "scripts/gates/with-postgres.sh"]));
   // The board and annotation proofs drive the web build on the local stack. Include their test and engine inputs as well as shipped web inputs.
   const boardLocal = narrow ? full || affectedWorkspaces(shippedFiles, workspaces, allJavaScript).some((workspace) => workspace.name === "web") || nonDocumentationFiles.some((file) => startsWithAny(file, collaborationProofPaths)) : dashboardEngine;
   const sync = full || nonDocumentationFiles.some((file) => isSyncReliabilityInput(file) || startsWithAny(file, deploymentRoots));
