@@ -74,5 +74,7 @@ func newCaptureRetryFixture(t *testing.T) (pgx.Tx, postgres.RecordingPipelineRep
 	if err != nil {
 		t.Fatalf("reserve: %v", err)
 	}
+	// A capture is claimable once someone in the call publishes media (#1910).
+	publishInRecordingEpisode(t, tx, identity.RecordingID)
 	return tx, repository, identity
 }

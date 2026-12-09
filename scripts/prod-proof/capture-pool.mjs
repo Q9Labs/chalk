@@ -48,8 +48,9 @@ const clock = { now: Date.now, sleep: (ms, signal) => delay(ms, undefined, { sig
 
 /**
  * Before a call starts, waits up to `waitMs` for another job's hold on the last free slot to end, and fails naming the
- * hold when it outlasts the wait. A public Space that never connects holds a slot for its 150 s linger, and anonymous
- * visitors open them in bursts, so a hold that ends within minutes is traffic rather than a broken pool.
+ * hold when it outlasts the wait. A hold that ends within minutes is traffic rather than a broken pool. Since #1910 a
+ * capture claims a slot only after someone in its call publishes media, so anonymous public Spaces that join and never
+ * connect no longer hold slots for their linger; if they show up as holders again, that fix has regressed.
  */
 export async function checkCaptureSlotFree(run, { waitMs = 240_000, intervalMs = 10_000, time = clock } = {}) {
   const started = time.now();
