@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * `check`: the only writer of verdicts, run on demand by an agent or a person. Nothing schedules it, so detection time is not
  * guaranteed, and an item nobody checked stays `unchecked`, never healthy.

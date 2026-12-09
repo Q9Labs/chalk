@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * The reference adapters: `check`'s four ports and the lookup index, over one in-memory world. Tests and `diagnose --fixture` use
  * them, and they are the contract a slice's live adapters (Postgres, Axiom, R2) implement. A world is plain data, so a fixture file

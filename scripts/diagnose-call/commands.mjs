@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 // The verdict commands that open one thing: an item, a resolved entry, a day, or a check run on demand.
 import { BACKSTOPS } from "./proof/verdict.mjs";
 import { check, standing } from "./proof/check.mjs";

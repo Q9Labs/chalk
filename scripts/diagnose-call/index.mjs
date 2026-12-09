@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 // pnpm diagnose:call <episode id> [--fixture rows.json] [--strict]
 // Reads the database (including the durable media session and plane change tables, which outlive Axiom), Axiom (API, client, SFU node,
 // recorder) and the Sync traces for one Episode, joins every row by id, and prints what happened to each Participant, what went wrong,

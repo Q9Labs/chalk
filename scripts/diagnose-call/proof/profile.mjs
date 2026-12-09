@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * The profile: what one item (an Episode, an attempt that never became one, a post-call job, or one UTC day of a Space, a Tenant or
  * the platform) should have produced, given what

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { commandBatches } from "./command-batches.mjs";
+import { selfTestFiles } from "./self-test-files.mjs";
 import { collaborationProofPaths } from "./collaboration-proof-paths.mjs";
 import { releaseContractRoots } from "./release-contract-paths.mjs";
 import { workflowGraphRoots } from "./workflow-graph-roots.mjs";
@@ -483,16 +484,7 @@ export function createGatePlan(files, options = {}) {
   const reactTokens = full || dependencyChange || nonDocumentationFiles.some((file) => startsWithAny(file, ["sdks/typescript/react", "packages/ui/src/styles"]));
   const nativeQuality = full || dependencyChange || nonDocumentationFiles.some((file) => startsWithAny(file, ["sdks/typescript/react-native"]));
   const tasks = [
-    task("self-test", "Test network isolation and gate selection", true, "always required", [
-      "node",
-      "scripts/test/run.mjs",
-      "node",
-      "--test",
-      "scripts/test/no-network.test.mjs",
-      "scripts/lib/platform.test.mjs",
-      ...["chalk-gate-plan", "chalk-gate-plan-release", "feature-map", "references", "ratchets", "suppressions", "analysis", "ast-grep", "mock-calls", "pins", "ci-timings", "select-leak-shards"].map((name) => `scripts/gates/${name}.test.mjs`),
-      "features/scorecard/metric-registry.test.mjs",
-    ]),
+    task("self-test", "Test network isolation and gate selection", true, "always required", ["node", "scripts/test/run.mjs", "node", "--test", ...selfTestFiles]),
     task("feature-map", "Feature map coverage", true, "always required", ["node", "scripts/gates/feature-map.mjs"]),
     task("references", "Every script has a caller, every workflow path exists and every action is pinned", true, "always required", ["node", "scripts/gates/references.mjs"]),
     task("ratchets", "File size and copy counts do not rise", true, "always required", ["node", "scripts/gates/ratchets.mjs", ...ratchetArgs]),
