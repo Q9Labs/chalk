@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- decide branches once per kind of evidence; join-sync-unreachable.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * join.sync_unreachable: a seat's client showed the join-failed screen, gave up with a Sync failure code, and its Sync sockets had
  * kept failing before Sync startup completed. The SDK reports a socket failed while it was still connecting or recovering, which

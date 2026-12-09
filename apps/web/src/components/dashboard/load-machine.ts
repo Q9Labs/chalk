@@ -54,7 +54,7 @@ export class LoadMachine<T> {
   }
 
   /** The page wrote new data: older answers must not replace it. */
-  // fallow-ignore-next-line unused-class-member
+  // fallow-ignore-next-line unused-class-member -- use-dashboard.ts calls invalidate through the machine ref, which the class-member scan does not follow.
   invalidate(): void {
     if (!this.active) return;
     this.writes++;

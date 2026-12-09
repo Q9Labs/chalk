@@ -35,3 +35,12 @@ test("a change to the release scripts, the managed-host controller or the scorec
   assert.ok(!selected(["apps/api/internal/httpapi/router_test.go"], "pull_request").includes("release-contracts"));
   assert.equal(laneGroup("release-contracts"), "checks");
 });
+
+test("a file under a release-contract root is one the Gate already runs the plan checks for, and a workflow-only change is not", async () => {
+  const { gateRunsPlanChecksFor } = await import("./release-contract-paths.mjs");
+  assert.equal(gateRunsPlanChecksFor("infrastructure/managed-episode/scripts/test-deployment-controller"), true);
+  assert.equal(gateRunsPlanChecksFor("scripts/releases/check-contracts.sh"), true);
+  assert.equal(gateRunsPlanChecksFor(".github/workflows/release-contracts.yml"), false);
+  assert.equal(gateRunsPlanChecksFor("scripts/deploy/run.sh"), false);
+  assert.equal(gateRunsPlanChecksFor("scripts/releases-other/a.sh"), false);
+});

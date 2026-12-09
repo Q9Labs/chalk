@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rule branches on every kind of evidence; its fixtures and the diagnose-call tests cover each branch, which the CRAP estimate cannot see.
 /**
  * board.view_jumped: a viewer's board camera jumping. Its witness is one older builds cannot emit, so its absence is unknown,
  * never "board unused".

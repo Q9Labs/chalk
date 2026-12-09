@@ -1,7 +1,7 @@
 name: Release contracts
 
-# Release CI repeats the plan checks (check-contracts.sh --plan) before every deploy, so a change to the code those checks
-# inspect needs no run here. This run adds what release CI does not: the workflow lint, the dispatcher and recorder image
+# Release CI repeats the plan checks (check-contracts.sh --plan) before every deploy, and the Gate's Root checks run them for
+# a pull request that changes the files they read. This run adds what those do not: the workflow lint, the dispatcher and recorder image
 # checks, the infrastructure validation and the Podman cleanup contract. It runs when their inputs change.
 on:
   pull_request:
@@ -98,8 +98,17 @@ jobs:
             GOBIN="${bin_dir}" go install "github.com/rhysd/actionlint/cmd/actionlint@v$(scripts/lib/tool-version.sh actionlint)"
           fi
           echo "${bin_dir}" >> "$GITHUB_PATH"
+      # The Gate's Root checks already run the plan checks for a pull request that changes the files they read, so this run
+      # repeats only the checks the Gate does not. Anything else here runs them all.
       - name: Check every release contract without cloud credentials
-        run: scripts/releases/check-contracts.sh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "${BASE_SHA}" ]] && git diff --name-only "${BASE_SHA}...HEAD" | node scripts/gates/release-contract-paths.mjs; then
+            scripts/releases/check-contracts.sh --rest
+          else
+            scripts/releases/check-contracts.sh
+          fi
       - name: Keep complete contract logs
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
