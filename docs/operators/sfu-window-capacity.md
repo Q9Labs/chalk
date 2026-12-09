@@ -96,11 +96,51 @@ The journal records the firewall ID with each launch. Retire all nodes using
 the old firewall before changing that ID. A replacement snapshot must support
 the drain incarnation precondition reported by `/readyz`.
 
-No release rebuilds the snapshot. A window node runs the build its snapshot was
-made at, so when a release moves the standing nodes on, the window nodes stay
-behind until an operator runs `infrastructure/sfu/window-image build` at the
-release commit and updates `CHALK_SFU_WINDOW_SNAPSHOT_ID` and
-`CHALK_SFU_WINDOW_REVISION` together. The `sfu-window-revision` alert fires
+A window node runs the build its snapshot was made at, so Promote rebuilds the
+snapshot when a release moves the SFU on. Its `sfu-window-image` job reads the
+pinned `CHALK_SFU_WINDOW_REVISION` and compares it with the release the way
+`scripts/releases/sfu_nodes.py` compares a standing node: a pinned build that
+already has the release's SFU source (`features/media/sfu`, without tests,
+scripts and notes) stays, including one past the release. Otherwise the job runs
+`infrastructure/sfu/window-image build` and `verify` at the release commit,
+writes the new `CHALK_SFU_WINDOW_SNAPSHOT_ID` and `CHALK_SFU_WINDOW_REVISION`
+into the controller's SecureString and changes nothing else in it
+(`scripts/releases/sfu_window.py pin`). The release's live-call wait and
+deploy need the job, so the deploy that follows hands the controller the new
+pin, and the controller then drains window nodes still on the old build. Once
+that deploy succeeds, `sfu-window-prune` deletes every production window
+snapshot except the new one and the one it replaced; a release that did not
+deploy deletes nothing, because the running controller may still launch from an
+older snapshot. The job runs this master revision's tooling against a second
+checkout of the release. A failed build or verify deletes its snapshot and
+stops the release before anything deploys, as a standing node that cannot be
+upgraded does. To go back, put the previous SSM version of the settings back and
+deploy; its snapshot is the one kept.
+
+The job runs only when the production environment variable
+`CHALK_SFU_WINDOW_IMAGE_RELEASE` is `true`, and then needs:
+
+- `CHALK_SFU_WINDOW_IMAGE_DIGITALOCEAN_TOKEN`, a production environment secret:
+  a DigitalOcean token that can create, read and delete Droplets, tags,
+  firewalls and snapshots and read SSH keys. It is not the controller's token,
+  which cannot make snapshots.
+- `CHALK_SFU_WINDOW_CONTROL_ADDRESSES`, a production environment variable: the
+  API host's public addresses as CIDRs, the only sources a window node's host
+  firewall admits to the control port. The job adds its runner's address so
+  `verify` can reach the clone; the node still accepts only the API's and the
+  operator's certificates.
+- `window-server.crt` and `window-server.key` in `CHALK_SFU_DEPLOY_BUNDLE`: run
+  `infrastructure/sfu/certs production window-server`, then
+  `infrastructure/sfu/ci-secret publish production`. `window-image` refuses a
+  certificate with less than 90 days left, so reissue both before then.
+- `ssm:GetParameter` and `ssm:PutParameter` on
+  `<prefix>/sfu-window-controller/controller.env` for the role in
+  `CHALK_MANAGED_DEPLOY_ROLE_ARN`. The parameter uses the `aws/ssm` key.
+
+A build costs one 2 vCPU builder and one verify clone for about 20 minutes.
+The two kept snapshots cost about $1 a month. With the job off, or for a
+hotfix, which does not run Promote, an operator runs the same two
+`window-image` commands and `sfu_window.py pin` by hand. The `sfu-window-revision` alert fires
 when SFU nodes report more than one build for most of ten minutes. The
 controller drains a node whose build differs from `CHALK_SFU_WINDOW_REVISION`,
 and every drain writes one `SFU window node draining` line
