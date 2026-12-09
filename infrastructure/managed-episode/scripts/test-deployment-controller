@@ -479,9 +479,14 @@ if [[ "${1:-}" == --user ]]; then
         fi
       done
       ;;
-    *' start chalk-'*'.service')
-      if [[ "$last" != chalk-api-migrate.service ]]; then : >"${running_units}/${last}"; fi
+    *' start chalk-api-migrate.service')
+      # Like Podman, the migration container cannot start once its credential secret is gone.
+      grep -Fxq chalk-managed-migrator-database-url "${FAKE_SECRET_STATE:?}" || {
+        printf 'Error: no secret with name or id "chalk-managed-migrator-database-url": no such secret\n' >&2
+        exit 1
+      }
       ;;
+    *' start chalk-'*'.service') : >"${running_units}/${last}" ;;
     *' stop chalk-runtime.target')
       for running in "$running_units"/*; do
         if [[ -e "${CHALK_RUNTIME_QUADLET_DIR:?}/$(basename "$running" .service).container" ]]; then rm -f "$running"; fi
@@ -1388,6 +1393,8 @@ grep -Fxq "CHALK_API_VERSION=${stable_manifest_api_release_id}" "${fixture_root}
 grep -Fxq "CHALK_SYNC_RELEASE_ID=${stable_manifest_sync_release_id}" "${fixture_root}/run/env/sync.env" || fail "Sync runtime release identity was not derived from the release manifest"
 grep -Fxq "CHALK_SYNC_SOURCE_COMMIT=${stable_manifest_sync_source_revision}" "${fixture_root}/run/env/sync.env" || fail "Sync source commit was not derived from the release manifest"
 grep -Fxq "OTEL_RESOURCE_ATTRIBUTES=service.name=chalk-sync,service.version=${stable_manifest_sync_release_id},deployment.environment.name=production,service.instance.id=sync-test-instance" "${fixture_root}/run/env/sync.env" || fail "Sync telemetry resource identity was not derived from the release manifest"
+# The SFU window controller is the API binary, so its telemetry reports the API's release, never the "dev" default.
+grep -Fxq "CHALK_RECORDER_VERSION=${stable_manifest_api_release_id}" "${fixture_root}/sfu-window-home/controller.env" || fail "SFU window controller release identity was not derived from the release manifest"
 if stat -f '%Lp' "${fixture_root}/run" >/dev/null 2>&1; then
   runtime_root_mode="$(stat -f '%Lp' "${fixture_root}/run")"
   runtime_env_mode="$(stat -f '%Lp' "${fixture_root}/run/env")"
@@ -1891,6 +1898,11 @@ run_controller "$recording_state" "${fixture_root}/recording-request.json" "${fi
 jq -e '.inputs | length == 27' "${recording_state}/active-release.json" >/dev/null || fail "recording inputs were not versioned"
 grep -Fqx 'CHALK_RECORDER_FLEET_MAX_NODES=10' "${fixture_root}/run/env/recorder-capture.env" || fail "capture maximum was not pinned"
 grep -Fqx 'CHALK_RECORDER_FLEET_ROLE=render' "${fixture_root}/run/env/recorder-render.env" || fail "render role was not pinned"
+# The recorder fleet controllers are built from the API source, so their telemetry reports the API's release.
+recording_api_release_id="$(jq -er 'if .schema_version == 2 then .component_releases.api.release_id else .release_id end' "${fixture_root}/recording-manifest.json")"
+for role in capture render; do
+  grep -Fqx "CHALK_RECORDER_VERSION=${recording_api_release_id}" "${fixture_root}/run/env/recorder-${role}.env" || fail "recorder ${role} controller release identity was not derived from the release manifest"
+done
 grep -Fqx 'chalk-recorder-worker-ca-key' "${fixture_root}/secret-state" || fail "issuer signing key was not registered"
 run_restore "$recording_state" ok >/dev/null
 grep -Fqx 'CHALK_RECORDER_FLEET_ISSUER_ENVIRONMENT=production' "${fixture_root}/run/env/recorder-issuer.env" || fail "restore lost the issuer environment"

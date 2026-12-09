@@ -225,5 +225,35 @@
     "special.sleeps": 13,
     "special.swallowed_rescue": 0,
     "special.provider_module_checks": 0
+  },
+  "suppressions": {
+    "ast-grep-ignore": {
+      "apps/web": 1,
+      "sdks/typescript": 163
+    },
+    "fallow-ignore": {
+      "apps/recording-renderer": 1,
+      "apps/web": 1,
+      "infrastructure/document-renderer": 2,
+      "packages/whiteboard": 7,
+      "scripts/codegen": 2,
+      "scripts/diagnose-call": 48,
+      "scripts/recorder": 5,
+      "scripts/web-proof": 4,
+      "sdks/typescript": 5,
+      "tests": 2,
+      "tools/formal": 2,
+      "tools/sdk-web-consumer-e2e": 1
+    },
+    "eslint-disable": {
+      "apps/web": 1,
+      "sdks/typescript": 1
+    },
+    "oxlint-disable": {
+      "scripts/diagnose-call": 2
+    },
+    "credo:disable": {
+      "apps/sync": 1
+    }
   }
 }

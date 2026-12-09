@@ -17,7 +17,7 @@ interface MathEditorProps {
 }
 
 // Conditional branches directly represent the editor's submission and error states.
-// fallow-ignore-next-line complexity
+// fallow-ignore-next-line complexity -- one component whose branches are its submit, error and editing states.
 export function MathEditor({ initialLatex, isEditing, classNames, icons, onClose, onSubmit }: MathEditorProps): React.JSX.Element {
   const [latex, setLatex] = useState(initialLatex);
   const [isSubmitting, setIsSubmitting] = useState(false);

@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rule branches on every kind of evidence; its fixtures and recording-cases.test.mjs cover each branch, which the CRAP estimate cannot see.
 /**
  * transcript.not_ready: a Recording's transcription job, or the Transcript it prepared, ended without a transcript. The job row says
  * whether the source was prepared; the Transcript and its dispatcher jobs say which provider answer ended it. A job that succeeded

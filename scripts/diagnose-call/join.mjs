@@ -72,9 +72,3 @@ function inferParticipants(rows) {
 export function joinedShare(stat) {
   return stat.rows === 0 ? 1 : (stat.episode + stat.connection + stat.journey) / stat.rows;
 }
-
-/** Fails loudly when any row of a call has no id that reaches it. */
-export function assertEveryRowJoined(result) {
-  const lost = result.unjoined.map((row) => `${row.source}:${row.event}`);
-  if (lost.length > 0) throw new Error(`rows with no id that reaches the Episode: ${lost.join(", ")}`);
-}

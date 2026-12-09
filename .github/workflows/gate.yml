@@ -169,7 +169,7 @@ jobs:
       actions: write
       pull-requests: write
     # chalk-gate-plan.mjs owns the timeout of each group; without its answer every group gets the longest.
-    timeout-minutes: ${{ fromJSON(needs.changes.outputs.group_timeouts || '{}')[matrix.group] || 57 }}
+    timeout-minutes: ${{ fromJSON(needs.changes.outputs.group_timeouts || '{}')[matrix.group] || 20 }}
     strategy:
       fail-fast: false
       # Allow all 10 root groups to start together so build and call-leaks-3 do not stall 3 to 4 minutes behind a smaller cap.
@@ -419,7 +419,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.fatal != 'true' && (needs.changes.outputs.api == 'true' || needs.changes.result != 'success') }}
     runs-on: ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && (inputs.runner || vars.CHALK_GATE_RUNNER) || 'ubuntu-24.04' }}
-    timeout-minutes: 45
+    timeout-minutes: 18
     env:
       GATE_VULN_BASE_REF: ${{ github.event_name == 'workflow_dispatch' && 'origin/master' || contains(fromJSON('["pull_request", "merge_group"]'), github.event_name) && needs.changes.result == 'success' && needs.changes.outputs.full == 'false' && (github.event.merge_group.base_sha || format('origin/{0}', github.base_ref)) || '' }}
       GOMAXPROCS: "2"
@@ -498,7 +498,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.fatal != 'true' && (needs.changes.outputs.sync == 'true' || needs.changes.result != 'success') }}
     runs-on: ${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && (inputs.runner_small || inputs.runner || vars.CHALK_GATE_RUNNER && (vars.CHALK_GATE_RUNNER_SMALL || vars.CHALK_GATE_RUNNER)) || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

@@ -24,6 +24,7 @@ defmodule ChalkSync.Transport.SocketV1 do
   alias ChalkSync.Transport.Socket.Lifecycle
   alias ChalkSync.Transport.Socket.LiveRequests
   alias ChalkSync.Transport.Socket.Outbound
+  alias ChalkSync.Transport.Socket.PresenceRenewal
   alias ChalkSync.Transport.Socket.Presenting
   alias ChalkSync.Transport.Socket.State
   alias ChalkSync.Transport.SocketClose
@@ -100,10 +101,10 @@ defmodule ChalkSync.Transport.SocketV1 do
 
   def handle_info(:heartbeat_check, state), do: {:ok, %{state | heartbeat_timer: nil}}
 
-  def handle_info(:renew_presence, %{phase: :live, identity: identity} = state) do
-    case Stateholder.renew_presence(identity) do
-      :ok -> {:ok, state}
-      _ -> Lifecycle.stop(state, 1012, "service restart", :dependency_unavailable)
+  def handle_info(:renew_presence, %{phase: :live} = state) do
+    case PresenceRenewal.renew(state) do
+      {:ok, state} -> {:ok, state}
+      {:close, state} -> Lifecycle.stop(state, 1012, "service restart", :dependency_unavailable)
     end
   end
 

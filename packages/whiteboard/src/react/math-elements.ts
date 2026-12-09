@@ -66,7 +66,7 @@ export function createMathImageAsset(args: { svg: string; width: number; height:
 }
 
 // Excalidraw custom data is untrusted and requires explicit runtime narrowing.
-// fallow-ignore-next-line complexity
+// fallow-ignore-next-line complexity -- a guard on untrusted element data followed by one field-by-field default.
 export function getChalkMathData(element: ExcalidrawElement | null | undefined): ChalkMathCustomData | null {
   const data = element?.customData?.[CHALK_MATH_CUSTOM_DATA_KEY] as Partial<ChalkMathCustomData> | undefined;
   if (data?.kind !== "math" || typeof data.latex !== "string") return null;
@@ -91,7 +91,7 @@ export function getSelectedMathElement(api: ExcalidrawImperativeAPI): Excalidraw
 }
 
 // Excalidraw's zoom shape varies across serialized and live app states.
-// fallow-ignore-next-line complexity
+// fallow-ignore-next-line complexity -- reads an unknown Excalidraw zoom shape; the branches are the accepted shapes.
 const getZoom = (zoom: unknown): number => {
   const value = typeof zoom === "object" && zoom !== null && "value" in zoom ? Number(zoom.value) : 1;
   return Number.isFinite(value) && value > 0 ? value : 1;

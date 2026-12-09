@@ -3,6 +3,7 @@ defmodule ChalkSync.Operations.Probe.Workers do
   Health of the lifecycle consumer and external-operation worker processes.
   """
 
+  alias ChalkSync.Database.IdleBackoff
   alias ChalkSync.ExternalOperationConsumer
   alias ChalkSync.Fanout.PostgresNotifications
   alias ChalkSync.LifecycleConsumer
@@ -10,7 +11,8 @@ defmodule ChalkSync.Operations.Probe.Workers do
   alias ChalkSync.Retention.Scheduler, as: RetentionScheduler
 
   @external_operation_staleness_ceiling_ms 30_000
-  @external_operation_staleness_floor_ms 2_000
+  # An idle consumer polls only every IdleBackoff.max_idle_delay_ms/0, so it is stale after missing a few of those.
+  @staleness_floor_ms 3 * IdleBackoff.max_idle_delay_ms()
 
   def process_observations(boot?) do
     with :ok <- observe_process(ChalkSync.Episodes.Supervisor),
@@ -58,7 +60,7 @@ defmodule ChalkSync.Operations.Probe.Workers do
     cond do
       health.consecutive_failures >= 2 -> {:error, :lifecycle_consumer_unavailable}
       is_nil(health.last_success_at_ms) -> {:error, :lifecycle_consumer_initializing}
-      now - health.last_success_at_ms > 2_000 -> {:error, :lifecycle_consumer_stale}
+      now - health.last_success_at_ms > @staleness_floor_ms -> {:error, :lifecycle_consumer_stale}
       true -> :ok
     end
   end
@@ -119,7 +121,7 @@ defmodule ChalkSync.Operations.Probe.Workers do
 
     poll_interval_ms
     |> Kernel.*(3)
-    |> max(@external_operation_staleness_floor_ms)
+    |> max(@staleness_floor_ms)
     |> min(@external_operation_staleness_ceiling_ms)
   end
 

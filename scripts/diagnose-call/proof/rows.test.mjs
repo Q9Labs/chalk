@@ -46,7 +46,30 @@ describe("the row adapter", () => {
 
   it("reads a row an older SDK still writes through its event's legacy match in the registry", () => {
     assert.equal(eventOf({ event: "sdk.telemetry", type: "call_ended", end_reason: "left" }), "client.call_ended");
-    assert.equal(eventOf({ event: "sdk.telemetry", type: "call_stats" }), undefined);
+    assert.equal(eventOf({ event: "sdk.telemetry", type: "audio_receive_stuck" }), undefined);
+  });
+
+  it("places a client's legacy diagnostic between the start of its Episode and when the API received it, whatever its upload waited", () => {
+    const received = Date.parse("2026-12-08T08:14:08Z");
+    const row = {
+      event: "sdk.telemetry",
+      type: "sync_connect_failed",
+      event_id: "0c000000-0000-4000-8000-0000000000e1",
+      episode_id: "0c000000-0000-4000-8000-000000000001",
+      participant_id: "0c000000-0000-4000-8000-0000000000a1",
+      code: "sync_start_failed",
+      close_code: "1006",
+      duration_ms: 8_528,
+      elapsed_ms: 30_197,
+      received_at: new Date(received).toISOString(),
+    };
+    const opened = received - 3_600_000;
+    const { observations, dropped } = observationsFromRows([row], { earliest_ms: opened });
+    assert.deepEqual(dropped, []);
+    assert.equal(observations[0].fact, "join.sync_dial");
+    assert.deepEqual(observations[0].window, { from_ms: opened, to_ms: received }, "an outbox can hold a row longer than the page had run, and the socket's own duration is not the row's window");
+    assert.deepEqual(observationsFromRows([row]).dropped.length, 1, "with no Episode start the row has no lower bound, so it is not placed");
+    assert.equal(observations[0].value.close_code, "1006");
   });
 
   it("joins a row that names its media connection by the older connection_id on the same subject as one that says media_connection_id", () => {
