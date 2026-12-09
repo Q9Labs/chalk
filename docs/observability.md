@@ -24,6 +24,8 @@ A session is complete only when the evidence stream proves its terminal state. U
 
 Upload failures deserve special attention because browser network and storage failures often hide the original user-visible failure. Preserve the failure kind and enough local context to distinguish product failure from delivery failure.
 
+Every row lands in one Axiom log dataset, `chalk-api-prod`, and traces in `chalk-prod-traces` (`observability/registry/core.json` under `axiom`). A server row's attributes each become a column. A client row the API relays keeps its fields in its body, and only the registry's `evidence_columns` become columns, so readers can filter on them without parsing the body. The media connection is one of them under its registry name, `media_connection_id`, and its older name, `connection_id`, which the SFU writes, and the diagnose kernel reads either name as the same connection. Columns are the budget that matters: past the plan's limit (1,024 fields per dataset on Axiom Cloud), Axiom rejects every event that would add a column, and free-form log attributes count as much as registry fields. `node infrastructure/observability/axiom-columns.mjs --check` measures the real column count against the limit, read-only, and fails at 90%.
+
 ## Chalk SFU judgment
 
 The SFU's host-local journal is the complete record; exported telemetry is the filtered operational view. When they disagree, trust the journal for what the node saw and the export loss counters for what the warehouse missed.

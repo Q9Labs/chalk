@@ -57,6 +57,14 @@ const BY_EVENT = (() => {
 })();
 
 const registry = JSON.parse(readFileSync(new URL("../../../observability/generated/registry.json", import.meta.url), "utf8"));
+/**
+ * The older names each registry field is still written under (`connection_id` for `media_connection_id`, from the API's request rows
+ * and the SFU), so a row under the older name joins on the same subject as a kernel row. The registry's `legacy_names` are the one list.
+ */
+const LEGACY_NAMES = new Map(registry.fields.flatMap((/** @type {{ name: string, legacy_names?: string[] }} */ field) => (field.legacy_names ? [[field.name, field.legacy_names]] : [])));
+/** A subject field's value under its registry name, else under an older name. @param {Row} row @param {string} field */
+const subjectValue = (row, field) => [field, ...(LEGACY_NAMES.get(field) ?? [])].map((name) => row[name]).find((value) => typeof value === "string" || typeof value === "number");
+for (const [field] of SUBJECT_FIELDS) for (const name of LEGACY_NAMES.get(field) ?? []) NOT_VALUES.add(name);
 /** Registry events an older emitter still writes under another shape, with the fields and values that pick its rows out. */
 const LEGACY = registry.events.flatMap((/** @type {{ name: string, legacy?: { match?: Record<string, string> } }} */ event) => (event.legacy?.match ? [{ name: event.name, match: Object.entries(event.legacy.match) }] : []));
 /** Registry events whose legacy rows are a server's log lines, placed by their Axiom row. */
@@ -149,7 +157,10 @@ function observationOf(row, { fact, source, claim, failure_claims }, query) {
   const window = typeof row.duration_ms === "number" ? { from_ms: at, to_ms: at + row.duration_ms } : { from_ms: at - err, to_ms: at + err };
   /** @type {Record<string, string | number>} */
   const subject = {};
-  for (const [field, key] of SUBJECT_FIELDS) if (typeof row[field] === "string" || typeof row[field] === "number") subject[key] = /** @type {string | number} */ (row[field]);
+  for (const [field, key] of SUBJECT_FIELDS) {
+    const found = subjectValue(row, field);
+    if (found !== undefined) subject[key] = /** @type {string | number} */ (found);
+  }
   /** @type {Record<string, string | number | boolean>} */
   const value = {};
   for (const [name, field] of Object.entries(row)) if (!NOT_VALUES.has(name) && (typeof field === "string" || typeof field === "number" || typeof field === "boolean")) value[name] = field;

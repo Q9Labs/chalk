@@ -197,17 +197,22 @@ export function checkCrossReferences(ctx, allowlist) {
   for (const entry of unknown) ctx.fail("coverage-allowlist.json", `${entry.code} is not a catalogued symptom`);
 }
 
-// Every envelope field counts against every dataset; an event's fields count against its own dataset.
+// Every family lands in the one Axiom log dataset. The registry can't see the free-form log attributes beside its own (or the older
+// SDK telemetry fields most evidence columns are), so it checks only that its own fields fit the dataset's limit;
+// scripts/observability/axiom-columns.mjs measures the real columns.
 export function axiomBudget({ core, datasets, fields, events, fail }) {
+  const { log_dataset, trace_dataset, field_limit, evidence_columns } = core.axiom;
   const envelopeNames = [...fields.values()].filter((field) => field.owner.startsWith("envelope.")).map((field) => field.name);
-  const usedByDataset = new Map(datasets.map((dataset) => [dataset, new Set(envelopeNames)]));
-  for (const event of events.values()) {
-    if (event.test_only) continue;
-    for (const name of Object.keys(event.fields)) usedByDataset.get(event.dataset)?.add(name);
-  }
-  return core.datasets.map((dataset) => {
-    const names = [...usedByDataset.get(dataset.name)].sort();
-    if (names.length > dataset.budget) fail(`dataset ${dataset.name}`, `uses ${names.length} fields, over its budget of ${dataset.budget}`);
-    return { dataset: dataset.name, budget: dataset.budget, used: names.length, fields: names.map((name) => ({ name, type: AXIOM_TYPES[fields.get(name).type] })) };
-  });
+  const byFamily = new Map(datasets.map((dataset) => [dataset, new Set(envelopeNames)]));
+  for (const event of events.values()) if (!event.test_only) for (const name of Object.keys(event.fields)) byFamily.get(event.dataset)?.add(name);
+  const registryFields = new Set([...byFamily.values()].flatMap((names) => [...names]));
+  if (registryFields.size > field_limit) fail(`dataset ${log_dataset}`, `the registry alone names ${registryFields.size} fields, over the ${field_limit} field limit`);
+  return {
+    log_dataset,
+    trace_dataset,
+    field_limit,
+    registry_fields: registryFields.size,
+    evidence_columns,
+    families: [...byFamily].map(([family, names]) => ({ family, fields: [...names].sort().map((name) => ({ name, type: AXIOM_TYPES[fields.get(name).type] })) })),
+  };
 }

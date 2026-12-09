@@ -48,4 +48,13 @@ describe("the row adapter", () => {
     assert.equal(eventOf({ event: "sdk.telemetry", type: "call_ended", end_reason: "left" }), "client.call_ended");
     assert.equal(eventOf({ event: "sdk.telemetry", type: "call_stats" }), undefined);
   });
+
+  it("joins a row that names its media connection by the older connection_id on the same subject as one that says media_connection_id", () => {
+    const connection = "c0ffee00-0000-4000-8000-000000000001";
+    const subjects = [{ media_connection_id: connection }, { connection_id: connection }].map((ids) => observationsFromRows([{ ...kernelRow, ...ids }]).observations[0]);
+    for (const observation of subjects) {
+      assert.equal(observation.subject.connection, connection);
+      assert.equal("connection_id" in observation.value, false, "an id places the row; it is not a measured value");
+    }
+  });
 });

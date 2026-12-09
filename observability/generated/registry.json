@@ -1,28 +1,23 @@
 {
-  "schema_ver": "c4c630812b90",
+  "schema_ver": "d07442bf8f88",
   "kinds": ["op", "transition", "decision", "surface", "fact"],
   "outcomes": ["ok", "expected", "error"],
   "surface_states": ["shown", "dismissed"],
   "datasets": [
     {
-      "name": "lifecycle",
-      "budget": 256
+      "name": "lifecycle"
     },
     {
-      "name": "requests",
-      "budget": 256
+      "name": "requests"
     },
     {
-      "name": "media-stats",
-      "budget": 256
+      "name": "media-stats"
     },
     {
-      "name": "infra",
-      "budget": 256
+      "name": "infra"
     },
     {
-      "name": "logs",
-      "budget": 256
+      "name": "logs"
     }
   ],
   "modules": ["api", "sync", "sfu", "recorder_capture", "recorder_render", "transcription_dispatcher", "recording_renderer", "sdk", "web", "mobile", "checker"],
