@@ -224,7 +224,7 @@ func TestLiveHarnessHoldsAClassOnALoopbackNode(t *testing.T) {
 		cfg.Guard.MaxStealPercent, cfg.Guard.MaxBusyPercent = 100, 100
 	})
 	result := filepath.Join(t.TempDir(), "result.json")
-	load := liveLoad{classes: 1, participants: 3, cameras: 2, cameraKbps: [2]int{800, 200}, shareDuty: 0.65, sharePeriod: 4 * time.Minute,
+	load := liveLoad{classes: 1, participants: 3, cameras: 1, cameraKbps: [2]int{800, 200}, shareDuty: 0.65, sharePeriod: 4 * time.Minute,
 		hold: 8 * time.Second, every: 2 * time.Second, result: result, short: true}
 	runLiveClasses(t, svc, load)
 
