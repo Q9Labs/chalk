@@ -187,7 +187,9 @@ test("the public CI log names the job holding the slot, and only ids and times f
   const lines = [];
   const odd = { ...nightlyHold, recording_id: "free text", lease_expires_at: "soon" };
   await checkCaptureSlotFree(apiRun(pool({ held: [odd] })), { time: fakeTime() }).catch((error) => publicFailure("setup-or-capture", error, (line) => lines.push(line)));
-  assert.deepEqual(lines, ["PROOF setup-or-capture: failed (capture-slot-held): capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z (recording (not an id), Episode 00000000-0000-4000-8000-000000000003, lease expires (not a time)); still held after waiting 240s"]);
+  assert.deepEqual(lines, [
+    "PROOF setup-or-capture: failed (capture-slot-held): capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z (recording (not an id), Episode 00000000-0000-4000-8000-000000000003, lease expires (not a time)); still held after waiting 240s",
+  ]);
 });
 
 test("call-artifacts preflight passes with a free slot or an unreadable pool", async () => {
