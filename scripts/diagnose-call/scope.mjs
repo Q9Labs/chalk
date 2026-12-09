@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 // Resolves what a diagnose command looks at from its arguments: the Tenant and its time zone, a day or a range of days, and the
 // items inside them.
 import { localDate, localMidnight } from "./output/format.mjs";

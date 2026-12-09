@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * The live World: one Episode, or one Recording's jobs, as the real stores hold it, in the same shape as a fixture world, so `check` and every view read it
  * through the reference adapters in proof/fixture-world.mjs. This file is pure: stores.mjs reads Postgres, Axiom and the telemetry

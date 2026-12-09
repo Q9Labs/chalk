@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * The checks, assembled from their one home. A symptom's code, item, per and witnesses live in its area file under
  * observability/registry (generated into observability/generated/registry.json); its behaviour lives in

@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 import { cite, shortConnection } from "./call.mjs";
 import { mediaOf, middle, streamSummary, trackSummary } from "./quality.mjs";
 import { attr, flag, number } from "./rows.mjs";

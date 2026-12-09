@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 // The backstop findings a verdict adds over its checks: witnesses that disagree, evidence no finding explains (UNEXPLAINED) and
 // claims no check could read (BLIND_SPOT), and the reports that explain them.
 import { createHash } from "node:crypto";

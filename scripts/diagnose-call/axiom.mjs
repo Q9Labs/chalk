@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /** Axiom's query client for the diagnosis: one query, its rows, and whether the row cap cut it off. */
 const ROW_CAP = 5000;
 const ID = /^[\w.:-]{1,128}$/u;

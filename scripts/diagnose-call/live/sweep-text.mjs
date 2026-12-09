@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the CRAP estimate assumes no coverage; live/sweep.test.mjs drives each window, finding and line shape through the CLI.
 /**
  * Runs `diagnose sweep` and prints it: one head line, then every flagged Episode with its people, findings and the commands that open
  * it, then one line per clean Episode. `--json` prints the same judgement as one object. Every line starts with a keyword.

@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- each branch is a case of this test; the CRAP estimate reads a test's own branches as untested.
 /**
  * The independent judge's attacks on the proof kernel, each reproduced as it was run: a rule that passes on absent witnesses, an
  * Episode binding that ignores the tenant, a sealed bundle whose watermarks could still be changed, an open tail that starts exactly

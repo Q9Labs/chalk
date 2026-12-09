@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 // The views of one item: the item with its findings, disagreements and reports, and the evidence behind one finding.
 import { profileFor } from "../proof/profile.mjs";
 import { standing } from "../proof/check.mjs";

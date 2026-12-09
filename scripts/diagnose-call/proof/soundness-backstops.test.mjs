@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- each branch is a case of this test; the CRAP estimate reads a test's own branches as untested.
 /**
  * Soundness tests over what a verdict keeps and adds. See soundness.test.mjs for the mutation relations.
  *
