@@ -44,6 +44,8 @@ func recorderWorkerRejection(identity workeridentity.Identity, err error) (reaso
 	switch {
 	case errors.Is(err, recorderfleet.ErrNodeNotFound):
 		return "node_not_found", recorderprotocol.CodeWorkerRevoked
+	case errors.Is(err, recorderfleet.ErrNodeEvidencePending):
+		return "claim_not_ready", recorderprotocol.CodeWorkerUnauthorized
 	case errors.Is(err, workeridentity.ErrInvalidIdentity):
 		return "invalid_identity", recorderprotocol.CodeWorkerUnauthorized
 	case errors.Is(err, recorderfleet.ErrRoleFence):

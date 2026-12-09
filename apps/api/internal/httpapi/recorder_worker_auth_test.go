@@ -56,6 +56,7 @@ func TestRecorderWorkerRejectionNamesTheReasonAndWorkerWithoutCredentials(t *tes
 		wantWorker bool
 	}{
 		{"revoked node", stubRecorderWorkerVerifier{identity, errors.Join(workeridentity.ErrUnverifiedPeer, recorderfleet.ErrNodeNotFound)}, recorderprotocol.CodeWorkerRevoked, "node_not_found", true},
+		{"stale readiness at claim", stubRecorderWorkerVerifier{identity, errors.Join(workeridentity.ErrUnverifiedPeer, recorderfleet.ErrNodeEvidencePending)}, recorderprotocol.CodeWorkerUnauthorized, "claim_not_ready", true},
 		{"authorizer outage", stubRecorderWorkerVerifier{identity, errors.Join(workeridentity.ErrUnverifiedPeer, errors.New("authorize recording fleet worker: connection reset"))}, recorderprotocol.CodeWorkerUnauthorized, "authorization_failed", true},
 		{"unverified certificate", stubRecorderWorkerVerifier{err: workeridentity.ErrUnverifiedPeer}, recorderprotocol.CodeWorkerUnauthorized, "unverified_peer", false},
 		{"invalid identity", stubRecorderWorkerVerifier{err: workeridentity.ErrInvalidIdentity}, recorderprotocol.CodeWorkerUnauthorized, "invalid_identity", false},

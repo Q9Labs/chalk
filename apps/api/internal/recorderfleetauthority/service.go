@@ -238,13 +238,19 @@ func (v *BoundWorkerVerifier) Verify(request *http.Request) (workeridentity.Iden
 	}
 	// From here the certificate is verified, so the identity is returned with an authorization error
 	// for the caller to log. Callers must still treat any error as a rejection.
+	claiming := request.URL != nil && strings.HasSuffix(request.URL.Path, "/jobs/claim")
 	authorize := v.authorizer.AuthorizeWorker
-	if request.URL != nil && strings.HasSuffix(request.URL.Path, "/jobs/claim") {
+	if claiming {
 		authorize = v.authorizer.AuthorizeWorkerClaim
 	}
 	if err := authorize(request.Context(), identity); err != nil {
 		if errors.Is(err, recorderfleet.ErrAdmissionClosed) {
 			return identity, err
+		}
+		// A claim is also refused for stale or not-ready readiness while the binding is intact. Only a
+		// binding the plain check cannot find is gone for good; anything else is recoverable.
+		if claiming && errors.Is(err, recorderfleet.ErrNodeNotFound) && v.authorizer.AuthorizeWorker(request.Context(), identity) == nil {
+			err = recorderfleet.ErrNodeEvidencePending
 		}
 		return identity, errors.Join(workeridentity.ErrUnverifiedPeer, err)
 	}
