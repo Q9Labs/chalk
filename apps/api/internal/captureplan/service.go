@@ -151,27 +151,32 @@ func (s Service) Wait(ctx context.Context, input WaitInput) (Plan, error) {
 		if !errors.Is(err, ErrNoChange) {
 			return plan, err
 		}
-		for {
-			now = s.nowUTC()
-			if !now.Before(input.LeaseExpiresAt) {
-				return Plan{}, ErrLeaseExpired
-			}
-			if !now.Before(deadline) {
-				return Plan{}, ErrWaitTimeout
-			}
-			listening := woken != nil && s.wake.Listening()
-			interval := s.poll
-			if listening {
-				interval = s.fallback
-			}
-			remaining := deadline.Sub(now)
-			woke, err := waitOrWake(ctx, woken, min(interval, remaining))
-			if err != nil {
-				return Plan{}, err
-			}
-			if woke || !listening || interval < remaining {
-				break
-			}
+		if err := s.sleep(ctx, input.LeaseExpiresAt, deadline, woken); err != nil {
+			return Plan{}, err
+		}
+	}
+}
+
+// sleep returns nil when the wait should reconcile again: the Wake fired, the fallback or poll interval passed, or
+// the Wake is not listening. It returns ErrLeaseExpired or ErrWaitTimeout when the wait is over.
+func (s Service) sleep(ctx context.Context, leaseExpiresAt, deadline time.Time, woken <-chan struct{}) error {
+	for {
+		now := s.nowUTC()
+		if !now.Before(leaseExpiresAt) {
+			return ErrLeaseExpired
+		}
+		if !now.Before(deadline) {
+			return ErrWaitTimeout
+		}
+		listening := woken != nil && s.wake.Listening()
+		interval := s.poll
+		if listening {
+			interval = s.fallback
+		}
+		remaining := deadline.Sub(now)
+		woke, err := waitOrWake(ctx, woken, min(interval, remaining))
+		if err != nil || woke || !listening || interval < remaining {
+			return err
 		}
 	}
 }
