@@ -94,13 +94,17 @@ scripts and notes) stays, including one past the release. Otherwise the job runs
 `infrastructure/sfu/window-image build` and `verify` at the release commit,
 writes the new `CHALK_SFU_WINDOW_SNAPSHOT_ID` and `CHALK_SFU_WINDOW_REVISION`
 into the controller's SecureString and changes nothing else in it
-(`scripts/releases/sfu_window.py pin`), and deletes every production window
-snapshot except the new one and the one it replaced (`prune`). The release
-needs the job, so the deploy that follows hands the controller the new pin, and
-the controller then drains window nodes still on the old build. A failed build
-or verify deletes its snapshot and stops the release before anything deploys,
-as a standing node that cannot be upgraded does. To go back, put the previous
-SSM version of the settings back and deploy; its snapshot is the one kept.
+(`scripts/releases/sfu_window.py pin`). The release's live-call wait and
+deploy need the job, so the deploy that follows hands the controller the new
+pin, and the controller then drains window nodes still on the old build. Once
+that deploy succeeds, `sfu-window-prune` deletes every production window
+snapshot except the new one and the one it replaced; a release that did not
+deploy deletes nothing, because the running controller may still launch from an
+older snapshot. The job runs this master revision's tooling against a second
+checkout of the release. A failed build or verify deletes its snapshot and
+stops the release before anything deploys, as a standing node that cannot be
+upgraded does. To go back, put the previous SSM version of the settings back and
+deploy; its snapshot is the one kept.
 
 The job runs only when the production environment variable
 `CHALK_SFU_WINDOW_IMAGE_RELEASE` is `true`, and then needs:

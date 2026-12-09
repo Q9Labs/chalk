@@ -1,8 +1,8 @@
 """Chalk SFU window snapshot at a release: rebuild the image window nodes boot from when the release ships SFU source it lacks.
 
 A window node runs the build its snapshot was made at, and the controller launches from the snapshot its settings pin. So a
-release that moves the standing nodes leaves the window nodes behind until someone rebuilds the snapshot. Promote runs this
-before the release deploys, because the deploy is what hands the controller its settings:
+release that moves the standing nodes leaves the window nodes behind until someone rebuilds the snapshot. Promote plans and
+pins before the release deploys, because the deploy is what hands the controller its settings, and prunes once it has:
 
   sfu_window.py plan  --parameter NAME --target-sha SHA   reads the pinned snapshot and says whether the release needs a new one
   sfu_window.py pin   --parameter NAME --snapshot ID --revision SHA
