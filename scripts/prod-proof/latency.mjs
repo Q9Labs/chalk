@@ -11,24 +11,22 @@
 // Metric ids and what each one times are in features/scorecard/schema.mjs.
 // A cycle whose admission lands on the wrong provider, or that fails, is dropped and rerun; its reason is kept.
 // Output in .private/prod-proof/<run>/: latency.json with every sample, and scorecard-chalk_sfu.json in the
-// public scorecard shape. With action.* budgets in perf/budgets.json, a p95 over budget, a timeout or too few
+// public scorecard shape (latency-card.mjs). With action.* budgets in perf/budgets.json, a p95 over budget, a timeout or too few
 // samples makes the exit code non-zero.
 import { appendFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { ProofError, check, command, createRun, errorEvidence, loadConfig, publicFailure, save } from "./runtime.mjs";
+import { ProofError, check, createRun, errorEvidence, loadConfig, publicFailure } from "./runtime.mjs";
 import { cleanupRun, disposeResource, startRun, sweepStaleRuns } from "./cleanup.mjs";
 import { launchGuests } from "./media.mjs";
 import { createSpace, episodeEnd, openEpisodeInSpace, prepareIntegration } from "./proofs.mjs";
 import { installLatencyProbe } from "./latency-probe.mjs";
-import { diagnosticsFile, scorecard } from "./latency-card.mjs";
-import { audioPath, diagnosticsOf, joinStages, syncRoundTrip, toggleStages } from "./latency-stages.mjs";
+import { finish } from "./latency-finish.mjs";
+import { writeShard } from "./latency-shards.mjs";
+import { audioPath, joinStages, syncRoundTrip, toggleStages } from "./latency-stages.mjs";
 import { icePairOf } from "./latency-ice.mjs";
 import { ICE_PATHS, joinExpected, pathMismatch } from "./latency-path.mjs";
-import { budgetFailures, budgetWarnings, summarize } from "./latency-stats.mjs";
-import { diagnosticsFileName, diagnosticsMarkdown } from "../../features/scorecard/diagnostics.mjs";
-import { planeLimits, readBudgets } from "../../features/scorecard/budgets.mjs";
 
 const plane = "chalk_sfu";
 const timeoutMs = 20_000;
@@ -49,6 +47,7 @@ function options() {
       "lobby-dwell-ms": { type: "string", default: "0" },
       path: { type: "string", default: "direct" },
       smoke: { type: "boolean", default: false },
+      "shard-out": { type: "string" }, // measure only, and write the cycles here for latency-merge.mjs to judge with the other shards
     },
   });
   const samples = Number(values.samples);
@@ -59,7 +58,7 @@ function options() {
   check(Number.isInteger(lobbyDwellMs) && lobbyDwellMs >= 0 && lobbyDwellMs <= 15000, "--lobby-dwell-ms must be a whole number from 0 to 15000 (preconnect keeps a socket ready for 16 s after its last call)", "configuration");
   check(ICE_PATHS.includes(values.path), `--path must be one of ${ICE_PATHS.join(", ")}`, "configuration");
   const { tier, environment, region, size, headed } = values;
-  return { samples, headed, smoke: values.smoke, lobbyDwellMs, path: values.path, scorecard: { tier, environment, region, size } };
+  return { samples, headed, smoke: values.smoke, shardOut: values["shard-out"], lobbyDwellMs, path: values.path, scorecard: { tier, environment, region, size } };
 }
 
 // measure arms the receiver's watches, runs the action on the sender, and returns each watch's delay in ms.
@@ -284,24 +283,6 @@ async function measureCycles(run, origin, { samples, headed, lobbyDwellMs, path,
   }
 }
 
-async function conclude(report, { samples, smoke }) {
-  const { budgets } = await readBudgets();
-  const kept = report.cycles.filter((outcome) => !outcome.dropped);
-  const summary = summarize(kept.map((outcome) => outcome.sample));
-  // Smoke runs still verify metric coverage, but shared runner speed is not a release signal.
-  const limits = planeLimits(budgets, plane);
-  const appliedLimits = smoke ? Object.fromEntries(Object.entries(limits).map(([metric, limit]) => [metric, { ...limit, warnOnly: true }])) : limits;
-  const failures = budgetFailures(summary, appliedLimits, samples);
-  const warnings = budgetWarnings(summary, appliedLimits);
-  if (kept.length < samples) failures.unshift(`${kept.length} of ${samples} cycles kept`);
-  return { kept: kept.length, dropped: report.cycles.length - kept.length, summary, failures, warnings };
-}
-
-function table(summary) {
-  const rows = Object.entries(summary).map(([metric, { p50, p95, n, timeouts }]) => `| ${metric} | ${p50} / ${p95} (n=${n}${timeouts ? `, ${timeouts} timed out` : ""}) |`);
-  return [`| metric | ${plane} p50 / p95 ms |`, "| --- | --- |", ...rows].join("\n");
-}
-
 async function main() {
   const settings = options();
   const { runId, directory } = await startRun();
@@ -319,24 +300,8 @@ async function main() {
   } finally {
     if (run) await cleanupRun(run).catch((error) => (report.cleanupError = errorEvidence(error)));
   }
-  const result = await conclude(report, settings);
-  report.planes = { [plane]: result }; // Keep the report shape for existing scorecard readers.
-  report.result = !report.error && !report.cleanupError && !result.failures.length ? "passed" : "failed";
-  await save(`${directory}/latency.json`, report);
-  const browser = (report.cycles.find((cycle) => cycle.browser)?.browser ?? "unknown").replace(/^chromium/, settings.headed ? "chromium-headed" : "chromium-headless");
-  const commit = (await command("git", ["rev-parse", "HEAD"])).trim();
-  const client = { kind: "browser", browser, region: settings.scorecard.region, size: settings.scorecard.size };
-  const identity = { id: runId, commit, tier: settings.scorecard.tier, environment: settings.scorecard.environment, startedAt: report.startedAt, client };
-  await save(`${directory}/scorecard-${plane}.json`, scorecard(report, plane, identity));
-  const diagnostics = diagnosticsFile(report, plane);
-  if (diagnostics) await save(`${directory}/${diagnosticsFileName(plane)}`, diagnostics);
-  console.log(table(result.summary));
-  const summary = diagnosticsOf(report.cycles.filter((cycle) => !cycle.dropped));
-  if (summary) console.log(`\n${plane}\n${diagnosticsMarkdown(summary)}`);
-  for (const failure of result.failures) console.log(`${plane}: ${failure}`);
-  for (const warning of result.warnings) console.log(`${plane}: warning, ${warning}`);
-  console.log(`Private evidence: ${directory}`);
-  if (report.result !== "passed") process.exitCode = 1;
+  if (settings.shardOut) await writeShard(report, settings, directory);
+  else await finish(report, settings, { runId, directory });
 }
 
 await main();

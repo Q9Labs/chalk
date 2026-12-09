@@ -1175,6 +1175,16 @@
       "sample": "New; no history."
     },
     {
+      "id": "workflow:nightly-proofs.yml#merge",
+      "owner": "Scorecard",
+      "catches": "The Chalk SFU action latencies over their budgets, judged over the cycles of every shard when the latency lane is split across hosts.",
+      "runs": ["cut", "manual"],
+      "blocks": "release",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New; no history."
+    },
+    {
       "id": "workflow:nightly-proofs.yml#proof",
       "owner": "Real-call proofs",
       "catches": "Collects the lanes into one pass or fail for the cut.",
