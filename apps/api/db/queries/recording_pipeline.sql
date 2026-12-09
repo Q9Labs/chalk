@@ -323,6 +323,13 @@ with claimant as (
           else not (sqlc.arg(colocated_grace_seconds)::integer > 0
                   and recording_capture_colocated(recording_jobs.recording_id, sqlc.arg(colocated_grace_seconds)::integer))
           end)
+      -- A capture takes a recorder slot only once someone in the call publishes media through the media plane (#1910).
+      -- Anonymous public Spaces join and never connect, and each used to hold a slot for its whole linger. Until the
+      -- first publication the job waits pending; a stop before then ends it in RecoverExpiredRecordingJobs.
+      and (recording_jobs.kind <> 'capture' or exists (
+          select 1 from sync_publication_grant_reservations published
+          where published.tenant_id = recording_jobs.tenant_id and published.episode_id = recording_jobs.episode_id
+            and published.status = 'confirmed' and published.control_revision is not null))
       and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_requested_at is null or sqlc.arg(supports_completion_only)::boolean)
       and (recording_jobs.kind <> 'capture' or recording_pipelines.stop_requested_at is null or (completion.attempts < 3 or recovery.job_id is not null))
       and (recording_jobs.attempt_count < recording_jobs.attempt_limit or
@@ -1408,8 +1415,20 @@ with expired_annotations as (
     join recording_pipelines on recording_pipelines.recording_id = recording_reservations.recording_id
     join recording_jobs on recording_jobs.recording_id = recording_reservations.recording_id
         and recording_jobs.kind = 'capture'
+    join episodes on episodes.id = recording_reservations.episode_id
+    cross join lateral (
+        select min(published.completed_at) as first_at
+        from sync_publication_grant_reservations published
+        where published.tenant_id = recording_reservations.tenant_id
+          and published.episode_id = recording_reservations.episode_id
+          and published.status = 'confirmed' and published.control_revision is not null
+    ) publication
     where recording_reservations.state = 'reserved'
-      and coalesce(recording_reservations.starts_at, recording_reservations.created_at) + interval '10 minutes' <= sqlc.arg(now)
+      -- A capture is claimable only after the first publication (#1910), so the 10 minutes a recorder gets to claim
+      -- it count from then. A live call nobody publishes in yet keeps its reservation; one that ended without media expires.
+      and case when publication.first_at is null then episodes.status <> 'active'
+               else greatest(coalesce(recording_reservations.starts_at, recording_reservations.created_at), publication.first_at)
+                   + interval '10 minutes' <= sqlc.arg(now) end
       and recording_pipelines.state = 'reserved'
       and recording_jobs.state = 'pending'
       and recording_jobs.attempt_count = 0
