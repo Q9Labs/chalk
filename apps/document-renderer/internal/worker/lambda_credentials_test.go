@@ -42,6 +42,10 @@ func TestDroppedCredentialsLeaveTheProcEnvironment(t *testing.T) {
 		"AWS_LAMBDA_RUNTIME_API=127.0.0.1:9001",
 		"CONTROL_API_BASE_URL=https://control.example",
 	}
+	// The test binary links PDFium, so the probe cannot even load without the library path.
+	if libraryPath := os.Getenv("LD_LIBRARY_PATH"); libraryPath != "" {
+		command.Env = append(command.Env, "LD_LIBRARY_PATH="+libraryPath)
+	}
 	output, err := command.Output()
 	if err != nil {
 		t.Fatalf("probe failed: %v", err)
