@@ -23,11 +23,15 @@ export function slotBlockage(pool, recordingId) {
   if (pool.held.some((slot) => slot.recording_id === recordingId)) return;
   const [oldest] = pool.held;
   if (!oldest) {
-    return scaledToZero ? `capture pool reports no slots but ${heldByOthers} held by other Tenants' jobs` : `capture pool full: ${pool.slots_used} of ${pool.slots_total} slots held by other Tenants' jobs`;
+    const cause = scaledToZero ? `the pool reports no slots, and ${heldByOthers} ${heldByOthers === 1 ? "job" : "jobs"} from other Tenants still hold capacity` : `${pool.slots_used} of ${pool.slots_total} slots are held by jobs from other Tenants`;
+    return `No capture slot is free: ${cause}. ${OTHER_HOLDS_CLEAR}`;
   }
-  const more = pool.held.length > 1 ? ` (+${pool.held.length - 1} more)` : "";
-  return `capture slot held by job ${id(oldest.job_id)} since ${instant(oldest.claimed_at)} (recording ${id(oldest.recording_id)}, Episode ${id(oldest.episode_id)}, lease expires ${instant(oldest.lease_expires_at)})${more}`;
+  const others = pool.held.length - 1;
+  const more = others > 0 ? ` ${others} more ${others === 1 ? "job also holds" : "jobs also hold"} a slot.` : "";
+  return `No capture slot is free: job ${id(oldest.job_id)} has held one since ${instant(oldest.claimed_at)} for recording ${id(oldest.recording_id)} in Episode ${id(oldest.episode_id)}. The job renews its lease while it runs, so the hold lasts until the job finishes; the lease now runs to ${instant(oldest.lease_expires_at)}.${more}`;
 }
+
+const OTHER_HOLDS_CLEAR = "Those holds end when their jobs finish or their leases expire, so this usually clears without action.";
 
 // The blockage is printed in the public CI log so the holder can be looked up, so a value from the pool appears only when it is an id or a time.
 const id = (value) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value) ? value : "(not an id)");
@@ -54,16 +58,16 @@ export async function checkCaptureSlotFree(run, { waitMs = 240_000, intervalMs =
     const reason = pool && slotBlockage(pool);
     if (!reason) return;
     const waited = time.now() - started;
-    if (waited >= waitMs) throw slotHeld(`${reason}; still held after waiting ${waitMs / 1000}s`);
-    if (waited === 0) console.log(`Waiting up to ${waitMs / 1000}s for a capture slot: ${reason}`);
+    if (waited >= waitMs) throw slotHeld(`${reason} No slot freed within the ${waitMs / 1000}s wait, so this proof stopped.`);
+    if (waited === 0) console.log(`Waiting up to ${waitMs / 1000}s for a capture slot to free up. ${reason}`);
     await time.sleep(Math.min(intervalMs, waitMs - waited));
   }
 }
 
 function describeCapturePool(outcome) {
-  if (outcome.unavailable) return `capture pool readout unavailable: ${outcome.unavailable}`;
+  if (outcome.unavailable) return `The capture pool could not be read (${outcome.unavailable}), so it is unknown whether a slot was busy.`;
   const { pool } = outcome;
-  return `capture pool: ${pool.slots_used} of ${pool.slots_total} slots in use`;
+  return `The capture pool had ${pool.slots_used} of ${pool.slots_total} slots in use.`;
 }
 
 /**
@@ -92,5 +96,5 @@ export async function waitForCapture({ recordingId, ready, readPool, signal, tim
   }
   const { outcome, reason } = await blockage();
   if (reason) throw slotHeld(reason);
-  throw new ProofError("timeout", `Capture ready timed out after ${timeoutMs / 1000}s; ${describeCapturePool(outcome)}`);
+  throw new ProofError("timeout", `Capture was not ready after ${timeoutMs / 1000}s. ${describeCapturePool(outcome)}`);
 }

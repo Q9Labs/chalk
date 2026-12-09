@@ -61,6 +61,7 @@ const baggageRejectingServers = new Set<string>();
 const DEFAULT_RECONNECT_DELAY_MS = 250;
 const MAX_RECONNECT_DELAY_MS = 5000;
 const FAST_RECONNECT_ATTEMPTS = 8;
+const STABLE_LIVE_MS = 10000;
 const DIGEST_RECOVERY_COOLDOWN_MS = 60000;
 export { V1SyncError } from "./v1-error";
 export class V1SyncClient implements V1CollaborationClient {
@@ -120,6 +121,7 @@ export class V1SyncClient implements V1CollaborationClient {
     return { stage: this.#opened ? "hello" : "upgrade", opened: this.#opened, closeCode: null, closeReason: null, durationMs: Math.max(0, now - (this.#connectStartedAt ?? now)), attempt: this.#connectAttemptCount, host: syncDialHost(this.#socket?.url ?? this.#options.url) };
   }
   #reconnectAttempt = 0;
+  #liveSince: number | null = null;
   /** The socket whose hello carried baggage and has not been answered by a welcome yet. */
   #baggageHelloSocket: V1Socket | null = null;
   #missedHeartbeats = 0;
@@ -827,7 +829,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#startFocusReporting();
     this.#connectStartedAt = null;
     this.#connectFailure = undefined;
-    this.#reconnectAttempt = 0;
+    this.#liveSince = this.#now();
     this.#missedHeartbeats = 0;
     if (this.#entryPending && this.#extensions.entryConfirmation) this.#send({ type: "entered" });
     this.annotation.enterLive(this.#extensions.annotation, this.#extensions.annotationBurnIn);
@@ -880,6 +882,9 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#rejectRequests("disconnected_before_delivery");
     this.#collaborationState.disconnect("disconnected_before_delivery");
     disconnectV1Extensions(this.#replicas, this.#phase.phase === "terminal");
+    // A socket live for 10 s ended a stable session, so the next drop (a deploy) redials fast; a sooner drop is a connect-then-close loop that keeps backing off.
+    if (this.#liveSince !== null) this.#reconnectAttempt = this.#now() - this.#liveSince >= STABLE_LIVE_MS || this.#options.reconnectDelayMs !== undefined ? 0 : Math.max(this.#reconnectAttempt, FAST_RECONNECT_ATTEMPTS);
+    this.#liveSince = null;
     if (!this.#started || this.#phase.phase === "terminal") return;
     this.#phase = { phase: "connecting" };
     this.#emit();

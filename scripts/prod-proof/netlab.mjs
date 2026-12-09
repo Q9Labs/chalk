@@ -14,10 +14,10 @@ const replyTimeoutMs = 15_000;
 
 /**
  * @param {{ resources: { kind: string, dispose: () => Promise<void> }[] }} run
- * @param {{ hostIp: string, seed: number }} options
+ * @param {{ hostIp: string, seed: number, lab?: number }} options lab picks one of netlab.py's side-by-side labs (0 to 9)
  */
-export async function startNetlab(run, { hostIp, seed }) {
-  const child = spawn("sudo", ["-n", "python3", script, "--host-ip", hostIp, "--seed", String(seed), "--chromium", chromium.executablePath()], { stdio: ["pipe", "pipe", "inherit"] });
+export async function startNetlab(run, { hostIp, seed, lab = 0 }) {
+  const child = spawn("sudo", ["-n", "python3", script, "--host-ip", hostIp, "--seed", String(seed), "--lab", String(lab), "--chromium", chromium.executablePath()], { stdio: ["pipe", "pipe", "inherit"] });
   const exited = new Promise((resolve) => child.once("exit", resolve));
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const reply = async () => {

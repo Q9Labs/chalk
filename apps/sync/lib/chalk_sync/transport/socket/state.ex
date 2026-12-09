@@ -59,6 +59,8 @@ defmodule ChalkSync.Transport.Socket.State do
       missed_heartbeats: 0,
       opened_at_ms: System.monotonic_time(:millisecond),
       last_heartbeat_at_ms: nil,
+      presence_renewed_at_ms: nil,
+      presence_retry_timer: nil,
       identity: nil,
       coordinator: nil,
       commands: %{},

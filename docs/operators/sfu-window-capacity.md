@@ -20,6 +20,17 @@ provider failure may leave a scheduled window short of capacity; look for
 `required_nodes > target_nodes`, `budget_limited=true`, and a persistent gap
 between `online` and `target_nodes` in its logs.
 
+The controller passes every 15 seconds, and sooner when it has a reason. The API
+notifies the Postgres channel `chalk_sfu_window_demand` when a new Episode binds
+the Chalk SFU, and the controller, listening on its own database connection,
+plans half a second later. One pass creates every node the plan is short, and
+while a node boots the controller passes every 3 seconds, so the node takes
+Episodes within seconds of its `/readyz` admitting them. A booting node that
+does not answer yet does not fail the pass; one that never becomes ready logs
+`sfu_window.boot_timeout` and is deleted after 20 minutes. The gap between
+passes grows by 2 seconds per window node, up to 15, so the controller stays
+near one DigitalOcean request a second.
+
 ## Run the controller
 
 Production runs the controller as the system service
@@ -79,16 +90,57 @@ owner password. The Chalk API has no DigitalOcean credentials.
 | `CHALK_SFU_WINDOW_FIREWALL_ID`                                                                          | ID of the pre-created firewall targeting the environment's window firewall tag                                          |
 | `CHALK_SFU_WINDOW_STANDING_SLOTS`                                                                       | Verified standing capacity, accounting for the API's standby packet ceiling                                             |
 | `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 3,000 node-hours, at most 14,880 (20 nodes for 31 days)                           |
+| `CHALK_SFU_NODES` (optional)                                                                            | The standing nodes, exactly as the API lists them; a draining or silent one stops counting toward standing capacity     |
 
 The journal records the firewall ID with each launch. Retire all nodes using
 the old firewall before changing that ID. A replacement snapshot must support
 the drain incarnation precondition reported by `/readyz`.
 
-No release rebuilds the snapshot. A window node runs the build its snapshot was
-made at, so when a release moves the standing nodes on, the window nodes stay
-behind until an operator runs `infrastructure/sfu/window-image build` at the
-release commit and updates `CHALK_SFU_WINDOW_SNAPSHOT_ID` and
-`CHALK_SFU_WINDOW_REVISION` together. The `sfu-window-revision` alert fires
+A window node runs the build its snapshot was made at, so Promote rebuilds the
+snapshot when a release moves the SFU on. Its `sfu-window-image` job reads the
+pinned `CHALK_SFU_WINDOW_REVISION` and compares it with the release the way
+`scripts/releases/sfu_nodes.py` compares a standing node: a pinned build that
+already has the release's SFU source (`features/media/sfu`, without tests,
+scripts and notes) stays, including one past the release. Otherwise the job runs
+`infrastructure/sfu/window-image build` and `verify` at the release commit,
+writes the new `CHALK_SFU_WINDOW_SNAPSHOT_ID` and `CHALK_SFU_WINDOW_REVISION`
+into the controller's SecureString and changes nothing else in it
+(`scripts/releases/sfu_window.py pin`). The release's live-call wait and
+deploy need the job, so the deploy that follows hands the controller the new
+pin, and the controller then drains window nodes still on the old build. Once
+that deploy succeeds, `sfu-window-prune` deletes every production window
+snapshot except the new one and the one it replaced; a release that did not
+deploy deletes nothing, because the running controller may still launch from an
+older snapshot. The job runs this master revision's tooling against a second
+checkout of the release. A failed build or verify deletes its snapshot and
+stops the release before anything deploys, as a standing node that cannot be
+upgraded does. To go back, put the previous SSM version of the settings back and
+deploy; its snapshot is the one kept.
+
+The job runs only when the production environment variable
+`CHALK_SFU_WINDOW_IMAGE_RELEASE` is `true`, and then needs:
+
+- `CHALK_SFU_WINDOW_IMAGE_DIGITALOCEAN_TOKEN`, a production environment secret:
+  a DigitalOcean token that can create, read and delete Droplets, tags,
+  firewalls and snapshots and read SSH keys. It is not the controller's token,
+  which cannot make snapshots.
+- `CHALK_SFU_WINDOW_CONTROL_ADDRESSES`, a production environment variable: the
+  API host's public addresses as CIDRs, the only sources a window node's host
+  firewall admits to the control port. The job adds its runner's address so
+  `verify` can reach the clone; the node still accepts only the API's and the
+  operator's certificates.
+- `window-server.crt` and `window-server.key` in `CHALK_SFU_DEPLOY_BUNDLE`: run
+  `infrastructure/sfu/certs production window-server`, then
+  `infrastructure/sfu/ci-secret publish production`. `window-image` refuses a
+  certificate with less than 90 days left, so reissue both before then.
+- `ssm:GetParameter` and `ssm:PutParameter` on
+  `<prefix>/sfu-window-controller/controller.env` for the role in
+  `CHALK_MANAGED_DEPLOY_ROLE_ARN`. The parameter uses the `aws/ssm` key.
+
+A build costs one 2 vCPU builder and one verify clone for about 20 minutes.
+The two kept snapshots cost about $1 a month. With the job off, or for a
+hotfix, which does not run Promote, an operator runs the same two
+`window-image` commands and `sfu_window.py pin` by hand. The `sfu-window-revision` alert fires
 when SFU nodes report more than one build for most of ten minutes. The
 controller drains a node whose build differs from `CHALK_SFU_WINDOW_REVISION`,
 and every drain writes one `SFU window node draining` line
@@ -102,6 +154,19 @@ Use `chalk-sfu-window-<environment>` and
 the pre-created firewall only to the latter tag. Allow the API/controller's
 source addresses to TCP 8443 and the SFU's public media ports (UDP 50000, TCP 50000
 and TCP 443) to clients. The controller does not open SSH.
+
+With `CHALK_SFU_NODES` set, the controller reads each standing node's `/readyz`
+every pass. A node that is draining, guarded by its host (`host.admissionReason`),
+not ready or silent gives up an even share of `CHALK_SFU_WINDOW_STANDING_SLOTS`
+(rounded up), so a deploy or operator drain opens window capacity instead of
+refusing new classes until it ends. A draining or guarded node keeps serving the
+classes bound to the boot it reports (`nodeIncarnation`), so those classes leave
+the load the planner provisions for. Classes on a silent node, or bound to an
+earlier boot of a node that restarted and lost their allocations, stay in it,
+because nothing proves they are still served. While any standing node is out, the planner keeps its spare headroom even
+when the remaining nodes are exactly full or there are none. Each plan log line
+reports `standing_unavailable`. Without the variable the controller counts
+standing capacity as always available.
 
 Keep standing nodes in the release bundle and in
 `CHALK_ALERT_SFU_READY_URLS`. Do not put window nodes in either or in

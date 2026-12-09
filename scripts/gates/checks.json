@@ -1339,6 +1339,27 @@
       "sample": "New; no history yet."
     },
     {
+      "id": "workflow:promote.yml#sfu-window-image",
+      "owner": "Media",
+      "catches": "A production release that ships SFU source the pinned window snapshot lacks: builds, verifies and pins a new snapshot, or stops the release before the live-call wait and any deploy when that fails.",
+      "runs": ["promote"],
+      "blocks": "release",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New; no history yet."
+    },
+    {
+      "id": "workflow:promote.yml#sfu-window-prune",
+      "owner": "Media",
+      "catches": "Production window snapshots beyond the new pin and its rollback, deleted after the release deploys; a failure is reported and leaves a snapshot for the next prune.",
+      "runs": ["promote"],
+      "blocks": "advisory",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New; no history yet.",
+      "reason": "It only removes old snapshots after the release has deployed; a left-over snapshot costs cents a month and the next prune takes it, so it must not mark a deployed release as failed."
+    },
+    {
       "id": "workflow:promote.yml#live-calls",
       "owner": "Release chain",
       "catches": "A production deploy that would restart the API and Sync and drop participants who are in a live call.",
@@ -1567,11 +1588,11 @@
       "id": "workflow:windows.yml#windows",
       "owner": "Gate",
       "catches": "A script, path or line ending that works on Linux and macOS but breaks a developer on native Windows.",
-      "runs": ["pull_request", "push", "manual"],
+      "runs": ["pull_request", "daily", "manual"],
       "blocks": "advisory",
-      "minutes": null,
+      "minutes": 20.7,
       "record": "unmeasured",
-      "sample": "A new job: no runs in the audit sample.",
+      "sample": "A new job: no runs in the audit sample. 37 passed runs on 9 Dec 2026 took a median 20.7 minutes (p90 23.5, max 28.6).",
       "reason": "It proves that a Windows checkout installs, checks, builds and tests. It becomes a required context only after it stays green on pull requests and in the queue, and a ruleset change needs the repository owner."
     },
     {

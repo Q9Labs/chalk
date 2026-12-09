@@ -7,16 +7,40 @@ name: Windows
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - "**/*.md"
-      - "**/*.mdx"
-      - "scratchpad/**"
-  push:
-    branches: [master]
-    paths-ignore:
-      - "**/*.md"
-      - "**/*.mdx"
-      - "scratchpad/**"
+    paths:
+      # What a native Windows checkout can break: the toolchain and install inputs, the scripts and shims that run on a
+      # developer's machine, build configuration and the Go modules. A change to product code alone cannot, and the Gate
+      # proves it on Linux. The nightly run below covers everything else.
+      - .github/workflows/windows.yml
+      - .github/actions/setup-js/**
+      - .gitattributes
+      - .tool-versions
+      - package.json
+      - "**/package.json"
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
+      - patches/**
+      - scripts/dev/**
+      - scripts/lib/**
+      - scripts/gates/**
+      - scripts/codegen/**
+      - scripts/test/**
+      - scripts/*.mjs
+      - tools/**
+      - "**/vite.config.*"
+      - "**/tsup.config.*"
+      - "**/tsconfig*.json"
+      - "**/*.cmd"
+      - "**/*.ps1"
+      - "**/*.sh"
+      - apps/api/go.mod
+      - apps/api/go.sum
+      - features/media/sfu/go.mod
+      - features/media/sfu/go.sum
+  # The whole job on master every night, so a break that no path filter above names is found within a day.
+  schedule:
+    - cron: "30 19 * * *"
   workflow_dispatch:
 
 permissions:
@@ -37,7 +61,7 @@ jobs:
     name: Windows
     if: ${{ github.event.pull_request.draft != true }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
@@ -87,7 +111,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: pnpm run gate:fast -- --base "$env:GATE_BASE_REF"
         env:
-          GATE_BASE_REF: ${{ (github.event_name == 'push' && github.event.before) || format('origin/{0}', github.base_ref || 'master') }}
+          GATE_BASE_REF: ${{ format('origin/{0}', github.base_ref || 'master') }}
           # A manual run on master changes no files, and an empty scope is not a failure there.
           GATE_ALLOW_EMPTY: "1"
 

@@ -51,6 +51,8 @@ where application_id = sqlc.arg(application_id)
 
 -- name: ListSFULiveDemand :many
 select episode.tenant_id, episode.space_id, episode.started_at,
+    coalesce(episode.config_snapshot -> 'media_plane_binding' ->> 'node', '')::text as node,
+    coalesce(episode.config_snapshot -> 'media_plane_binding' ->> 'node_incarnation', '')::text as node_incarnation,
     (select count(*) from participants participant
      where participant.tenant_id = episode.tenant_id and participant.space_id = episode.space_id
        and participant.episode_id = episode.id

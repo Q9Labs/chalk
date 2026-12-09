@@ -197,6 +197,17 @@ func loadColocatedCaptureGrace() (time.Duration, error) {
 	return time.Duration(seconds) * time.Second, nil
 }
 
+// ParseChalkSFUNodes reads a CHALK_SFU_NODES value, for commands that watch the same nodes as the API.
+func ParseChalkSFUNodes(raw string) ([]ChalkSFUNode, error) {
+	entries := make([]string, 0)
+	for _, entry := range strings.Split(raw, ",") {
+		if entry = strings.TrimSpace(entry); entry != "" {
+			entries = append(entries, entry)
+		}
+	}
+	return parseChalkSFUNodes(entries)
+}
+
 // parseChalkSFUNodes reads "id=https://host:port" and "standby:id=https://host:port"
 // entries; an entry without a role prefix is a primary. IDs must be unique and
 // valid binding node names, and every URL absolute https without query or fragment.
