@@ -3,7 +3,7 @@ defmodule ChalkSync.Operations.Probe.Workers do
   Health of the lifecycle consumer and external-operation worker processes.
   """
 
-  alias ChalkSync.Database.WorkWake
+  alias ChalkSync.Database.IdleBackoff
   alias ChalkSync.ExternalOperationConsumer
   alias ChalkSync.Fanout.PostgresNotifications
   alias ChalkSync.LifecycleConsumer
@@ -11,8 +11,8 @@ defmodule ChalkSync.Operations.Probe.Workers do
   alias ChalkSync.Retention.Scheduler, as: RetentionScheduler
 
   @external_operation_staleness_ceiling_ms 30_000
-  # An idle consumer polls only every WorkWake.max_idle_delay_ms/0, so it is stale after missing a few of those.
-  @staleness_floor_ms 3 * WorkWake.max_idle_delay_ms()
+  # An idle consumer polls only every IdleBackoff.max_idle_delay_ms/0, so it is stale after missing a few of those.
+  @staleness_floor_ms 3 * IdleBackoff.max_idle_delay_ms()
 
   def process_observations(boot?) do
     with :ok <- observe_process(ChalkSync.Episodes.Supervisor),

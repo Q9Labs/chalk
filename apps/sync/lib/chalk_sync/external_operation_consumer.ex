@@ -23,7 +23,7 @@ defmodule ChalkSync.ExternalOperationConsumer do
 
   require Logger
 
-  alias ChalkSync.Database.WorkWake
+  alias ChalkSync.Database.IdleBackoff
   alias ChalkSync.ExternalOperationConsumer.Execution
   alias ChalkSync.ExternalOperationConsumer.Health
   alias ChalkSync.ProviderCall
@@ -241,7 +241,7 @@ defmodule ChalkSync.ExternalOperationConsumer do
   defp idle(state) do
     empty_polls = state.empty_polls + 1
 
-    {WorkWake.idle_delay(state.poll_interval_ms, empty_polls),
+    {IdleBackoff.idle_delay(state.poll_interval_ms, empty_polls),
      %{state | empty_polls: empty_polls}}
   end
 

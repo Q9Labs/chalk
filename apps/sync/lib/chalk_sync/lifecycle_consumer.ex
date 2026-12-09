@@ -14,7 +14,7 @@ defmodule ChalkSync.LifecycleConsumer do
 
   require Logger
 
-  alias ChalkSync.Database.WorkWake
+  alias ChalkSync.Database.IdleBackoff
   alias ChalkSync.Episodes.Coordinator
   alias ChalkSync.Stateholder
   alias ChalkSync.Telemetry
@@ -84,7 +84,7 @@ defmodule ChalkSync.LifecycleConsumer do
         if intents == [] do
           empty_polls = state.empty_polls + 1
 
-          {WorkWake.idle_delay(state.poll_interval_ms, empty_polls),
+          {IdleBackoff.idle_delay(state.poll_interval_ms, empty_polls),
            %{next | empty_polls: empty_polls}}
         else
           delay = poll_delay(length(intents), failures, state.page_size, state.poll_interval_ms)

@@ -3,7 +3,7 @@ defmodule ChalkSync.WorkWakeCadenceTest do
   # arrives while a poll is in flight is never lost: the next poll follows the current one immediately.
   use ExUnit.Case, async: false
 
-  alias ChalkSync.Database.WorkWake
+  alias ChalkSync.Database.IdleBackoff
   alias ChalkSync.ExternalOperationConsumer
   alias ChalkSync.LifecycleConsumer
 
@@ -18,7 +18,7 @@ defmodule ChalkSync.WorkWakeCadenceTest do
   end
 
   test "idle delays step from the poll interval up to 2 s" do
-    assert Enum.map(1..7, &WorkWake.idle_delay(100, &1)) == [
+    assert Enum.map(1..7, &IdleBackoff.idle_delay(100, &1)) == [
              100,
              250,
              500,
@@ -28,8 +28,8 @@ defmodule ChalkSync.WorkWakeCadenceTest do
              2_000
            ]
 
-    assert WorkWake.idle_delay(10, 1) == 10
-    assert WorkWake.idle_delay(10, 5) == 200
+    assert IdleBackoff.idle_delay(10, 1) == 10
+    assert IdleBackoff.idle_delay(10, 5) == 200
   end
 
   describe "an external-operation lane" do

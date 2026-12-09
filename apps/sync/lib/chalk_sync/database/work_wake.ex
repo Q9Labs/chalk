@@ -10,7 +10,7 @@ defmodule ChalkSync.Database.WorkWake do
   A notification sent while LISTEN is down is lost, so every time LISTEN is (re)established every
   consumer on this node polls once. A row that becomes due later with no write (a retry's
   `next_attempt_at`) sends nothing either, so the consumers still poll as a safety net, backing off
-  while their queues stay empty to at most `max_idle_delay_ms/0`.
+  while their queues stay empty (`ChalkSync.Database.IdleBackoff`).
   """
 
   @behaviour Postgrex.SimpleConnection
@@ -21,8 +21,6 @@ defmodule ChalkSync.Database.WorkWake do
   alias Postgrex.SimpleConnection
 
   @channel "chalk_sync_work"
-  @idle_delays_ms [100, 250, 500, 1_000, 2_000]
-  @max_idle_delay_ms List.last(@idle_delays_ms)
 
   def child_spec(options), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [options]}}
 
@@ -38,21 +36,6 @@ defmodule ChalkSync.Database.WorkWake do
         sync_connect: false
       )
     )
-  end
-
-  @doc "The longest an empty queue waits between safety-net polls."
-  def max_idle_delay_ms, do: @max_idle_delay_ms
-
-  @doc """
-  How long to wait after `empty_polls` empty polls in a row. With the production 100 ms interval that
-  is 100, 250, 500, 1,000 and then 2,000 ms; other intervals scale the same steps, capped at 2,000 ms
-  and never shorter than `poll_interval_ms`.
-  """
-  @spec idle_delay(pos_integer(), pos_integer()) :: pos_integer()
-  def idle_delay(poll_interval_ms, empty_polls) when empty_polls >= 1 do
-    step = Enum.at(@idle_delays_ms, min(empty_polls, length(@idle_delays_ms)) - 1)
-    scaled = div(step * poll_interval_ms, 100)
-    max(poll_interval_ms, min(scaled, @max_idle_delay_ms))
   end
 
   @impl true
