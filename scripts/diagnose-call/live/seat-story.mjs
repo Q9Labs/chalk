@@ -63,12 +63,29 @@ function hiddenLead(row) {
   return hidden.length > 0 ? leaving.elapsed - Math.max(...hidden.map((one) => one.elapsed)) : NaN;
 }
 
+/** Where the failed Sync dials went and what network the browser said it had, from SDKs that report it. @param {SweepSeatTelemetry} row */
+function dialContext(row) {
+  return [
+    ...((row.sync_hosts ?? []).length > 0 ? [`dialled ${(row.sync_hosts ?? []).join(",")}`] : []),
+    ...(row.offline_dials ? [`${row.offline_dials} while the browser said it was offline`] : []),
+    ...((row.networks ?? []).length > 0 ? [`on ${(row.networks ?? []).map((net) => net.replace(/\/$/u, "")).join(",")}`] : []),
+  ];
+}
+
+/**
+ * That the seat's media reached the SFU though its join failed: the browser had a network path, so the Sync socket alone failed. A failed
+ * seat never went live, so its stats are from its own attempt.
+ * @param {SweepSeatTelemetry} row
+ */
+const mediaUp = (row) => (row.stats > 0 ? `; its media reached the SFU (${count(row.stats, "stats sample")}${row.rtt_p50 === null ? "" : `, round trip ${Math.round(row.rtt_p50)} ms`}), so the browser's network was up and only the Sync socket failed` : "");
+
 /** How the join went, from what the seat's client sent while joining. @param {SweepSeatTelemetry} row */
 function joinTrouble(row) {
   const http = joinHttp(row);
   return [
     ...(row.connect_failed ? [`${count(row.connect_failed, "failed Sync connect")}${(row.join_closes ?? []).length > 0 ? `, ${closes(row.join_closes ?? [])}` : ""}`] : []),
     ...(row.dial_timeouts ? [`${count(row.dial_timeouts, "Sync dial timeout")} (the Sync socket did not open in time)`] : []),
+    ...dialContext(row),
     ...(http.length > 0 ? [`media HTTP ${http.join(",")}`] : []),
   ];
 }
@@ -95,7 +112,7 @@ function away(seat, previous) {
 function joining(seat, row) {
   const trouble = row ? joinTrouble(row) : [];
   const after = trouble.length > 0 ? ` after ${trouble.join("; ")}` : "";
-  if (row?.failed_at) return `failed to join by ${at(row.failed_at)} with ${(row.failed_codes ?? []).join(",") || "no code"}${after || ", and it reported no Sync trouble"}`;
+  if (row?.failed_at) return `failed to join by ${at(row.failed_at)} with ${(row.failed_codes ?? []).join(",") || "no code"}${after || ", and it reported no Sync trouble"}${mediaUp(row)}`;
   if (row?.live_at) return `live by ${at(row.live_at)}${after}`;
   return seat.joined_at ? `joined ${at(seat.joined_at)}${after}` : `never joined${after}`;
 }

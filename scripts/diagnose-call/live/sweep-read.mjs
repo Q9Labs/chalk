@@ -9,7 +9,8 @@
  * timeouts, the code it gave up with, when it went live or left, when its page was last hidden, media HTTP errors). sweep.mjs turns the three answers into findings.
  *
  * The join counts (failed Sync connects and their close codes, dial timeouts, the failure code) take only rows the client sent while
- * its state was `joining`, the same test the connection-report alert uses for a join failure, so a call that dropped after it went
+ * its state was `joining`, the same test the connection-report alert uses for a join failure, with the Sync host each failed dial went
+ * to, how many the browser made while it said it was offline, and its network type, so a call that dropped after it went
  * live is not a failed join. A legacy row's `_time` is when the API received its upload, not when it happened, so each time is a
  * latest bound; the client's own `elapsed_ms` orders and spaces its events (media HTTP errors before going live, page hidden to leaving).
  * Each page load is its own client with its own telemetry source and its own clock, and a reload can resume the same seat, so those
@@ -36,7 +37,7 @@ import { quote } from "../axiom.mjs";
  *   media_error_kind?: string, media_error_step?: string, duration_ms?: string }} SweepReport
  * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
  *   rtt_max: number | null, last?: Time, stats: number, tcp: number, recoveries: number, abnormal_closes?: string[], abnormal_close_count?: number, rejected?: string[], rejected_count?: number,
- *   first?: Time, connect_failed?: number, dial_timeouts?: number, join_closes?: string[], failed_at?: Time, failed_codes?: string[], live_at?: Time, leaving_at?: Time, hidden_at?: Time,
+ *   first?: Time, connect_failed?: number, dial_timeouts?: number, join_closes?: string[], sync_hosts?: string[], offline_dials?: number, networks?: string[], failed_at?: Time, failed_codes?: string[], live_at?: Time, leaving_at?: Time, hidden_at?: Time,
  *   lives?: string[], leavings?: string[], hiddens?: string[], hidden_count?: number, media_http?: string[], mic_denied?: number }} SweepSeatTelemetry
  * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
  */
@@ -93,8 +94,8 @@ export function telemetryApl(tenant) {
 | extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}, relay=${field("relay_protocol")}, gap=${field("gap")},
     mechanism=${field("mechanism")}, outcome=${field("outcome")}, accepted=['attributes.event'] == 'sdk.telemetry',
     attempt=accepted and type == 'recovery_attempt' and outcome != 'failed', failed=accepted and type == 'recovery_attempt' and outcome == 'failed',
-    clock=strcat(${field("source_id")}, ':', ${field("elapsed_ms")}), close_code=${field("close_code")}, code=${field("code")}, state=${field("state")}, http_status=${field("http_status")}, platform=${field("platform_state")}, device=${field("device_kind")}, permission=${field("permission_state")}, rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
-| extend joining=accepted and state == 'joining'
+    clock=strcat(${field("source_id")}, ':', ${field("elapsed_ms")}), close_code=${field("close_code")}, code=${field("code")}, state=${field("state")}, http_status=${field("http_status")}, platform=${field("platform_state")}, device=${field("device_kind")}, permission=${field("permission_state")}, host=${field("sync_host")}, online=${field("online")}, net=strcat(${field("network_type")}, '/', ${field("effective_type")}), rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
+| extend joining=accepted and state == 'joining', dial=type in ('sync_connect_failed', 'sync_dial_timeout')
 | summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
     last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(accepted and type == 'call_stats' and isempty(gap)),
     tcp=countif(accepted and type == 'call_stats' and isempty(gap) and (connection == 'tcp' or relay in ('tcp', 'tls'))), starts=countif(attempt),
@@ -102,6 +103,8 @@ export function telemetryApl(tenant) {
     rejected_count=countif(isnotempty(rejected)), rejected=make_list_if(rejected, isnotempty(rejected), 20),
     first=min(_time), connect_failed=countif(joining and type == 'sync_connect_failed'), dial_timeouts=countif(joining and type == 'sync_dial_timeout'),
     join_closes=make_list_if(close_code, joining and type == 'sync_connect_failed' and isnotempty(close_code), 20),
+    sync_hosts=make_set_if(host, joining and dial and isnotempty(host), 3), offline_dials=countif(joining and dial and online == 'false'),
+    networks=make_set_if(net, joining and dial and net != '/', 3),
     failed_at=minif(_time, joining and type == 'connection_failed'), failed_codes=make_set_if(code, joining and type == 'connection_failed' and isnotempty(code), 3),
     live_at=minif(_time, accepted and type == 'state_changed' and state == 'live'), lives=make_list_if(clock, accepted and type == 'state_changed' and state == 'live', 20),
     leaving_at=minif(_time, accepted and type == 'state_changed' and state == 'leaving'), leavings=make_list_if(clock, accepted and type == 'state_changed' and state == 'leaving', 20),

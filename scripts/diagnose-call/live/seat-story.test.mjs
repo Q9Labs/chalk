@@ -33,3 +33,16 @@ test("a seat that hid its page more often than the query keeps gives no hidden-t
   const [, all] = seatStories(/** @type {any} */ ([first, second]), /** @type {any} */ ([{ ...row, hidden_count: 2 }]), /** @type {any} */ (finding));
   assert.match(all.detail, /1791 s after its page went hidden/u);
 });
+
+test("a failed join says where its Sync dials went, the network the browser saw, and that its media still reached the SFU", () => {
+  const first = seat("d1", { created_at: iso("08:00:00"), joined_at: iso("08:00:01"), left_at: iso("08:13:20") });
+  const failed = seat("d2", { created_at: iso("08:13:36"), joined_at: null, left_at: iso("08:14:07") });
+  const row = { participant: participantHash(failed.participant), stats: 3, rtt_p50: 84.2, failed_at: iso("08:14:08"), failed_codes: ["sync_start_failed"], connect_failed: 11, join_closes: ["1006"], sync_hosts: ["sync.example.test"], offline_dials: 2, networks: ["wifi/4g", "absent/absent"] };
+  const [, story] = seatStories(/** @type {any} */ ([first, failed]), /** @type {any} */ ([row]), /** @type {any} */ (finding));
+  assert.match(
+    story.detail,
+    /after 11 failed Sync connects, close 1006 x1 \(.*\); dialled sync\.example\.test; 2 while the browser said it was offline; on wifi\/4g,absent\/absent; its media reached the SFU \(3 stats samples, round trip 84 ms\), so the browser's network was up and only the Sync socket failed/u,
+  );
+  const [, quiet] = seatStories(/** @type {any} */ ([first, failed]), /** @type {any} */ ([{ ...row, stats: 0, sync_hosts: [], offline_dials: 0, networks: [] }]), /** @type {any} */ (finding));
+  assert.doesNotMatch(quiet.detail, /dialled|offline|media reached/u, "an older SDK reports none of it, and a seat with no media samples proves no network path");
+});
