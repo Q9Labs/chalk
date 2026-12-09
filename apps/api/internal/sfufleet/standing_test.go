@@ -1,91 +1,61 @@
 package sfufleet
 
 import (
-	"context"
+	"net/netip"
 	"testing"
+	"time"
 )
 
-type standingStub StandingObservation
-
-func (s standingStub) StandingAvailability(context.Context) StandingObservation {
-	return StandingObservation(s)
-}
-
-// A standing node in a deploy drain takes no new class. With live load that the standing fleet covered before the
-// drain, the planner must now open a window node instead of leaving new classes with nowhere to go.
-func TestWindowPlanOpensCapacityWhileAStandingNodeDrains(t *testing.T) {
+// A standing node in a deploy drain takes no new class. With load the standing fleet held before the drain, the
+// planner opens a window node instead of leaving new classes with nowhere to go.
+func TestWindowPlanOpensANodeWhileAStandingNodeDrains(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand.LiveSlots = 3
-
+	f.state.Demand.Pending = unbooked(4)
 	result, err := f.reconciler.Reconcile(t.Context())
-	if err != nil || result.TargetNodes != 0 || result.StandingSlots != 8 {
-		t.Fatalf("all standing nodes healthy: result=%+v err=%v", result, err)
+	if err != nil || result.NewNodes != 0 || result.StandingAdmitting != 2 || f.creates != 0 {
+		t.Fatalf("both standing nodes admit: result=%+v creates=%d err=%v", result, f.creates, err)
 	}
-
-	f.reconciler.policy.Standing = standingStub{Unavailable: 1, Total: 1}
+	draining := twoStanding()
+	draining[1].Admitting = false
+	f.reconciler.policy.Standing = draining
 	result, err = f.reconciler.Reconcile(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.StandingSlots != 0 || result.StandingUnavailable != 1 || result.TargetNodes < 1 || f.creates != result.TargetNodes {
-		t.Fatalf("the only standing node is draining: result=%+v creates=%d", result, f.creates)
+	if err != nil || result.NewNodes != 1 || result.StandingAdmitting != 1 || f.creates != 1 {
+		t.Fatalf("standing-b drains: result=%+v creates=%d err=%v", result, f.creates, err)
 	}
 }
 
-// The fixture's standing fleet is two nodes of 4 slots, window nodes hold 4 slots, and the planner keeps 4 spare.
-func TestWindowPlanDuringAStandingOutage(t *testing.T) {
-	a1, b1 := NodeBoot{Node: "a", Incarnation: "boot-1"}, NodeBoot{Node: "b", Incarnation: "boot-1"}
-	for _, test := range []struct {
-		name     string
-		standing StandingObservation
-		live     map[NodeBoot]int
-		want     int
-	}{
-		// Before, 4 live slots against the 4 the healthy node has planned nothing, and new classes had no room.
-		{"the remaining node is exactly full", StandingObservation{Total: 2, Unavailable: 1, Serving: []NodeBoot{a1}}, map[NodeBoot]int{b1: 4}, 1},
-		{"the only standing node drains with no class", StandingObservation{Total: 1, Unavailable: 1, Serving: []NodeBoot{a1}}, nil, 1},
-		// The draining node keeps its 4 slots of classes, so only b's class needs room: 1 + 4 spare - 4 standing.
-		// Before, all 5 were charged against b and the planner opened two nodes.
-		{"an occupied node drains", StandingObservation{Total: 2, Unavailable: 1, Serving: []NodeBoot{a1}}, map[NodeBoot]int{a1: 4, b1: 1}, 1},
-		// Silence does not prove a's classes are still served, so they still need room.
-		{"an occupied node goes silent", StandingObservation{Total: 2, Unavailable: 1}, map[NodeBoot]int{a1: 4, b1: 1}, 2},
-		// a restarted and came back guarded: its classes from the earlier boot lost their allocations and need room, while
-		// a class placed on the new boot is still served there.
-		{"a restarted node comes back guarded", StandingObservation{Total: 2, Unavailable: 1, Serving: []NodeBoot{{Node: "a", Incarnation: "boot-2"}}},
-			map[NodeBoot]int{a1: 4, {Node: "a", Incarnation: "boot-2"}: 2, b1: 1}, 2},
-		// A binding written before incarnations were recorded cannot be matched to a boot, so it stays in the load.
-		{"a class bound without a boot", StandingObservation{Total: 2, Unavailable: 1, Serving: []NodeBoot{a1}}, map[NodeBoot]int{{Node: "a"}: 4, b1: 1}, 2},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			f := newWindowFixture(t)
-			for _, slots := range test.live {
-				f.state.Demand.LiveSlots += slots
-			}
-			f.state.Demand.LiveSlotsByNode = test.live
-			f.reconciler.policy.Standing = standingStub(test.standing)
-			result, err := f.reconciler.Reconcile(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if result.TargetNodes != test.want {
-				t.Fatalf("target %d window nodes, want %d: %+v", result.TargetNodes, test.want, result)
-			}
-		})
-	}
-}
-
-func TestAvailableStandingTakesAnEvenShareRoundedUp(t *testing.T) {
-	for _, test := range []struct{ standing, unavailable, total, want int }{
-		{8, 0, 2, 8},
-		{8, 1, 2, 4},
-		{9, 1, 2, 4},
-		{8, 2, 2, 0},
-		{8, 5, 2, 0},
-		{8, 1, 0, 8},
-	} {
-		got := availableStanding(Capacity{StandingSlots: test.standing}, test.unavailable, test.total).StandingSlots
-		if got != test.want {
-			t.Errorf("standing=%d unavailable=%d/%d: got %d slots, want %d", test.standing, test.unavailable, test.total, got, test.want)
+// A window node the plan stops needing drains only after the plan has held without it for calmHold. A burst inside
+// that time restarts the clock, and the drain never leaves the fleet short enough to create a node again.
+func TestWindowNodeDrainsOnlyAfterTenCalmMinutes(t *testing.T) {
+	f := newWindowFixture(t)
+	f.state.Nodes = []Node{{
+		ID: "window-node", ProviderID: 123, Address: netip.MustParseAddr("192.0.2.9"), Phase: Serving, CreatedAt: f.state.ObservedAt.Add(-time.Hour),
+	}}
+	f.health = Health{Incarnation: "first-boot", Admission: true, Budget: 36000}
+	pass := func(after time.Duration, want Phase) Result {
+		t.Helper()
+		f.state.ObservedAt = f.state.ObservedAt.Add(after)
+		result, err := f.reconciler.Reconcile(t.Context())
+		if err != nil || f.state.Nodes[0].Phase != want || f.creates != 0 {
+			t.Fatalf("got %s, creates=%d, result=%+v, err=%v; want %s", f.state.Nodes[0].Phase, f.creates, result, err, want)
 		}
+		return result
+	}
+	if result := pass(0, Serving); result.Release != "window-node" {
+		t.Fatalf("an idle fleet keeps the window node: %+v", result)
+	}
+	pass(9*time.Minute, Serving)
+	// Six classes fill the standing nodes, so the reserve needs the window node and the clock restarts.
+	f.state.Demand.Pending = unbooked(6)
+	if result := pass(30*time.Second, Serving); result.Release != "" {
+		t.Fatalf("the burst still releases the window node: %+v", result)
+	}
+	f.state.Demand.Pending = nil
+	pass(30*time.Second, Serving)
+	pass(9*time.Minute, Serving)
+	pass(time.Minute, Draining)
+	// With the window node draining the two standing nodes still keep the reserve, so nothing is created.
+	if result := pass(ReconcileEvery, Draining); result.NewNodes != 0 {
+		t.Fatalf("the drain asks for a node again: %+v", result)
 	}
 }

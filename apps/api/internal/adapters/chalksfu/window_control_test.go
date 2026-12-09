@@ -13,10 +13,10 @@ func TestWindowIncompatibilityNamesTheFirstFailedCheck(t *testing.T) {
 		protocol, budget   int
 		revision, expected string
 	}{
-		{"matching node", minNodeProtocol, windowPacketBudget, want, ""},
-		{"old protocol", minNodeProtocol - 1, windowPacketBudget, "fc816824dfd69ad953c4200d1731041645b9a138", sfufleet.DrainProtocol},
-		{"other build", minNodeProtocol, windowPacketBudget, "fc816824dfd69ad953c4200d1731041645b9a138", sfufleet.DrainRevision},
-		{"small budget", minNodeProtocol, windowPacketBudget - 1, want, sfufleet.DrainPacketBudget},
+		{"matching node", minNodeProtocol, WindowPacketBudget, want, ""},
+		{"old protocol", minNodeProtocol - 1, WindowPacketBudget, "fc816824dfd69ad953c4200d1731041645b9a138", sfufleet.DrainProtocol},
+		{"other build", minNodeProtocol, WindowPacketBudget, "fc816824dfd69ad953c4200d1731041645b9a138", sfufleet.DrainRevision},
+		{"small budget", minNodeProtocol, WindowPacketBudget - 1, want, sfufleet.DrainPacketBudget},
 	} {
 		if got := windowIncompatibility(tc.protocol, tc.revision, want, tc.budget); got != tc.expected {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.expected)

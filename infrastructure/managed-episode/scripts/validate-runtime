@@ -130,7 +130,7 @@ sfu_window_required=(
   CHALK_SFU_APPLICATION_ID CHALK_SFU_SERVER_NAME CHALK_SFU_CA_FILE
   CHALK_SFU_CLIENT_CERT_FILE CHALK_SFU_CLIENT_KEY_FILE CHALK_SFU_WINDOW_PROVIDER_TOKEN
   CHALK_SFU_WINDOW_SNAPSHOT_ID CHALK_SFU_WINDOW_REVISION CHALK_SFU_WINDOW_REGION
-  CHALK_SFU_WINDOW_VPC_UUID CHALK_SFU_WINDOW_FIREWALL_ID CHALK_SFU_WINDOW_STANDING_SLOTS
+  CHALK_SFU_WINDOW_VPC_UUID CHALK_SFU_WINDOW_FIREWALL_ID CHALK_SFU_NODES
 )
 if is_excluded sfu-window-controller-env; then
   [[ "$environment" != production ]] || fail "production cannot exclude the SFU window controller environment"
@@ -153,8 +153,12 @@ else
   uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
   [[ "$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_VPC_UUID)" =~ $uuid_pattern ]] || fail "CHALK_SFU_WINDOW_VPC_UUID must be a UUID"
   [[ "$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_FIREWALL_ID)" =~ $uuid_pattern ]] || fail "CHALK_SFU_WINDOW_FIREWALL_ID must be a UUID"
-  standing_slots="$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_STANDING_SLOTS)"
-  [[ "$standing_slots" =~ ^([1-9]|[1-3][0-9]|40)$ ]] || fail "CHALK_SFU_WINDOW_STANDING_SLOTS must be 1 to 40"
+  # The controller plans on the standing nodes' live /readyz headroom, so it needs them as the API lists them.
+  standing_pattern='^((standby|primary):)?[a-z][a-z0-9-]{0,63}=https://[^,?#[:space:]]+$'
+  IFS=',' read -r -a standing_nodes <<<"$(env_value "$sfu_window_env" CHALK_SFU_NODES)"
+  for standing_node in "${standing_nodes[@]}"; do
+    [[ "$standing_node" =~ $standing_pattern ]] || fail "CHALK_SFU_NODES must list the standing nodes as id=https://host:port"
+  done
   budget_count="$(awk 'index($0, "CHALK_SFU_WINDOW_BUDGET_NODE_HOURS=") == 1 { count++ } END { print count + 0 }' "$sfu_window_env")"
   [[ "$budget_count" -le 1 ]] || fail "CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must occur at most once"
   if [[ "$budget_count" == 1 ]]; then

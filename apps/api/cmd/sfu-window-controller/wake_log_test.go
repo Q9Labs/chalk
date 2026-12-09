@@ -15,7 +15,7 @@ func TestAnUnchangedWindowPlanIsLoggedOnlyOnTheFirstPassAndOnChange(t *testing.T
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo})))
 	defer slog.SetDefault(previous)
-	plans := observability.NewChangeGate[planState](planHeartbeat)
+	plans := observability.NewChangeGate[sfufleet.Result](planHeartbeat)
 	steady := sfufleet.Result{Serving: 1, Online: 1}
 	scaled := sfufleet.Result{Serving: 2, Online: 2}
 	for _, result := range []sfufleet.Result{steady, steady, steady, scaled, scaled} {

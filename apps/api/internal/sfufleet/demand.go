@@ -7,82 +7,84 @@ import (
 	"time"
 )
 
+// DefaultExpectedParticipants sizes a class with no booking, as API placement does
+// (mediaplane.DefaultExpectedParticipants): four reserve as much as six.
+const DefaultExpectedParticipants = 4
+
+// Booking is a scheduled class. Covered means a live Episode already is that class, so the live
+// class carries its demand.
 type Booking struct {
 	StartsAt     time.Time
 	EndsAt       time.Time
 	Participants int
-	CoveredSlots int
+	Covered      bool
 }
 
+// LiveClass is a running Episode on the Chalk SFU: the node boot it is bound to, the Participants
+// in it now and the size it was placed for (its booking, or DefaultExpectedParticipants).
+type LiveClass struct {
+	Boot         NodeBoot
+	Participants int
+	Expected     int
+}
+
+// Demand is what the fleet must hold: live classes and their remaining growth, classes refused or
+// waiting for room (Pending, by expected size), and the booked classes ahead.
 type Demand struct {
-	Bookings  []Booking
-	LiveSlots int
-	// LiveSlotsByNode splits LiveSlots by the node boot each class is bound to.
-	LiveSlotsByNode map[NodeBoot]int
+	Live     []LiveClass
+	Pending  []int
+	Bookings []Booking
 }
 
-type Capacity struct {
-	StandingSlots int
-	SlotsPerNode  int
-	SpareSlots    int
-	MaxNodes      int
-	// StandingShort is set while standing nodes are out, so the plan keeps spare headroom.
-	StandingShort bool
-}
-
-type Plan struct {
-	PeakBookedSlots int
-	RequiredNodes   int
-	TargetNodes     int
-}
-
-// PlanWindow targets peak concurrent demand. A pair of adjacent bookings can
-// use the same capacity. Live load is held through the full lookahead because
-// the expected end of a booking is not a deadline on the running Episode.
-func PlanWindow(demand Demand, capacity Capacity, now time.Time, lookahead time.Duration) Plan {
+// peakBooked returns the expected sizes of the set of booked classes, not yet live, that overlap
+// at the moment their reservations add up the most within the lookahead. Two classes that do not
+// overlap share capacity, so a day of back-to-back classes asks for one class's room.
+func peakBooked(bookings []Booking, now time.Time, lookahead time.Duration, reservation func(int) int) []int {
 	type edge struct {
 		at    time.Time
-		delta int
+		index int
+		start bool
 	}
 	end := now.Add(lookahead)
-	edges := make([]edge, 0, len(demand.Bookings)*2)
-	for _, booking := range demand.Bookings {
-		if !booking.EndsAt.After(now) || !booking.StartsAt.Before(end) {
+	edges := make([]edge, 0, len(bookings)*2)
+	for i, booking := range bookings {
+		if booking.Covered || !booking.EndsAt.After(now) || !booking.StartsAt.Before(end) {
 			continue
 		}
-		slots := max(0, ClassSlots(booking.Participants, capacity.SlotsPerNode)-booking.CoveredSlots)
-		edges = append(edges, edge{booking.StartsAt, slots}, edge{booking.EndsAt, -slots})
+		edges = append(edges, edge{booking.StartsAt, i, true}, edge{booking.EndsAt, i, false})
 	}
+	// At one instant an end comes before a start, so adjacent classes share room.
 	slices.SortFunc(edges, func(a, b edge) int {
 		if byTime := a.at.Compare(b.at); byTime != 0 {
 			return byTime
 		}
-		return cmp.Compare(a.delta, b.delta)
+		return cmp.Compare(boolRank(a.start), boolRank(b.start))
 	})
-	booked, peak := 0, 0
+	active := map[int]bool{}
+	total, best := 0, 0
+	var peak []int
 	for _, edge := range edges {
-		booked += edge.delta
-		peak = max(peak, booked)
+		size := max(bookings[edge.index].Participants, DefaultExpectedParticipants)
+		if !edge.start {
+			delete(active, edge.index)
+			total -= reservation(size)
+			continue
+		}
+		active[edge.index] = true
+		total += reservation(size)
+		if total > best {
+			best, peak = total, peak[:0]
+			for index := range active {
+				peak = append(peak, max(bookings[index].Participants, DefaultExpectedParticipants))
+			}
+		}
 	}
-	spare := 0
-	if len(edges) > 0 || demand.LiveSlots > capacity.StandingSlots || capacity.StandingShort {
-		spare = capacity.SpareSlots
-	}
-	shortfall := max(0, demand.LiveSlots+peak+spare-capacity.StandingSlots)
-	required := (shortfall + capacity.SlotsPerNode - 1) / capacity.SlotsPerNode
-	return Plan{PeakBookedSlots: peak, RequiredNodes: required, TargetNodes: min(required, capacity.MaxNodes)}
+	return peak
 }
 
-// ClassSlots sizes against the SFU's class reservation, which includes a
-// screen share. Four to six participants can reserve 11,520 packets/s versus
-// 7,170 for three. Larger calls may reserve the entire node.
-func ClassSlots(participants, slotsPerNode int) int {
-	switch {
-	case participants <= 3:
+func boolRank(start bool) int {
+	if start {
 		return 1
-	case participants <= 6:
-		return 2
-	default:
-		return slotsPerNode
 	}
+	return 0
 }

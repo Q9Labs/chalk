@@ -139,11 +139,7 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 	if err != nil {
 		return provider, control, policy, err
 	}
-	slots, err := readNumber("CHALK_SFU_WINDOW_STANDING_SLOTS", 0)
-	if err != nil || slots < 1 || slots > 40 {
-		return provider, control, policy, errors.New("set CHALK_SFU_WINDOW_STANDING_SLOTS to measured standing capacity (1 to 40 class slots)")
-	}
-	policy.Capacity = sfufleet.Capacity{StandingSlots: int(slots), SlotsPerNode: 4, SpareSlots: 4, MaxNodes: sfufleet.MaxWindowNodes}
+	policy.Capacity = sfufleet.Capacity{MaxNodes: sfufleet.MaxWindowNodes, NodeBudget: chalksfu.WindowPacketBudget}
 	hours, err := readNumber("CHALK_SFU_WINDOW_BUDGET_NODE_HOURS", 3000)
 	if err != nil || hours < 1 || hours > sfufleet.MaxBudgetNodeHours {
 		return provider, control, policy, fmt.Errorf("CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to %d", sfufleet.MaxBudgetNodeHours)
@@ -183,14 +179,13 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 	return windowProvider{do}, control, policy, nil
 }
 
-// withStanding watches the standing nodes when they are listed, so a drained or unreachable standing node stops counting
-// as capacity.
+// withStanding watches the standing nodes, whose live /readyz headroom is the plan's first supply. They are required:
+// without them the plan would see no standing room and keep a window node open for every class.
 func withStanding(control chalksfu.WindowControl, sfu config.ChalkSFUConfig, policy *sfufleet.Policy) (chalksfu.WindowControl, error) {
-	raw := os.Getenv(config.ChalkSFUNodes)
-	if raw == "" {
-		return control, nil
+	nodes, err := config.ParseChalkSFUNodes(os.Getenv(config.ChalkSFUNodes))
+	if err == nil && len(nodes) == 0 {
+		err = fmt.Errorf("set %s to the standing nodes, as the API lists them", config.ChalkSFUNodes)
 	}
-	nodes, err := config.ParseChalkSFUNodes(raw)
 	if err == nil {
 		control, err = control.WithStanding(sfu, nodes)
 	}
@@ -201,9 +196,6 @@ func withStanding(control chalksfu.WindowControl, sfu config.ChalkSFUConfig, pol
 	return control, nil
 }
 
-// logWindowTelemetry says once, at start, whether the window nodes this controller creates export their logs
-// and metrics. Every new Episode goes to the emptiest node, which is a fresh window node while a window is open,
-// so window nodes without log export leave every call of the window without SFU rows. The line names no value.
 func logWindowTelemetry(logger *slog.Logger, state digitalocean.SFUWindowTelemetryState) {
 	level := slog.LevelInfo
 	if !state.Logs {

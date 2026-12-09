@@ -395,6 +395,8 @@ type Querier interface {
 	ListRenewableSourceGrants(ctx context.Context, arg ListRenewableSourceGrantsParams) ([]ListRenewableSourceGrantsRow, error)
 	ListRoutableSFUWindowNodes(ctx context.Context, applicationID string) ([]ListRoutableSFUWindowNodesRow, error)
 	ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandParams) ([]ListSFULiveDemandRow, error)
+	// Classes refused for room in the last two minutes whose Space has no live Episode yet, by expected size.
+	ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Timestamptz) ([]int32, error)
 	ListSFUWindowNodes(ctx context.Context, applicationID string) ([]SfuWindowNode, error)
 	ListSpaceActivity(ctx context.Context, arg ListSpaceActivityParams) ([]ListSpaceActivityRow, error)
 	ListSpaceLiveEpisodes(ctx context.Context, arg ListSpaceLiveEpisodesParams) ([]ListSpaceLiveEpisodesRow, error)
@@ -548,6 +550,9 @@ type Querier interface {
 	RecordPublicAdmissionDecision(ctx context.Context, arg RecordPublicAdmissionDecisionParams) error
 	RecordRecordingColocatedWorkerObservation(ctx context.Context, arg RecordRecordingColocatedWorkerObservationParams) (RecordRecordingColocatedWorkerObservationRow, error)
 	RecordRecordingFleetWorkerObservation(ctx context.Context, arg RecordRecordingFleetWorkerObservationParams) (RecordRecordingFleetWorkerObservationRow, error)
+	// One row per Space: a refused class keeps its first wait and refreshes its size and last sighting. Rows past
+	// their window are dropped in the same statement, so the table holds only Spaces that waited recently.
+	RecordSFUPendingDemand(ctx context.Context, arg RecordSFUPendingDemandParams) error
 	// Only a binding marked revoked is permanent. A worker with no active row may be waiting for its
 	// bootstrap to activate, or for fresh readiness, and must keep retrying.
 	RecordingFleetWorkerRevoked(ctx context.Context, arg RecordingFleetWorkerRevokedParams) (bool, error)

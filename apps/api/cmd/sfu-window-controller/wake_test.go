@@ -57,7 +57,10 @@ func TestDemandNotificationWakesTheControllerAtItsPace(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			started := time.Now().Add(-tc.since)
 			if tc.notify {
-				time.AfterFunc(100*time.Millisecond, notify)
+				// Wait for the notify before the next subtest, so two timers never share the API connection at once.
+				sent := make(chan struct{})
+				time.AfterFunc(100*time.Millisecond, func() { notify(); close(sent) })
+				defer func() { <-sent }()
 			}
 			begin := time.Now()
 			if err := waitForWake(ctx, controller, started, tc.result); err != nil {

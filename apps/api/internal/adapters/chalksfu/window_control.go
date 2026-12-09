@@ -54,6 +54,7 @@ func (c WindowControl) Observe(ctx context.Context, address netip.Addr) (sfuflee
 		Incompatible: incompatible,
 		Revision:     boundedRevision(ready.Revision), ControllerRevision: c.revision,
 		Draining: *ready.Draining, Allocations: *ready.Allocations, CleanupDebt: *ready.CleanupDebt,
+		Budget: ready.PacketBudget, Reserved: ready.ReservedPackets, Sizes: ready.EpisodePackets,
 	}, nil
 }
 
@@ -64,7 +65,7 @@ func windowIncompatibility(protocol int, revision, want string, packetBudget int
 		return sfufleet.DrainProtocol
 	case revision != want:
 		return sfufleet.DrainRevision
-	case packetBudget < windowPacketBudget:
+	case packetBudget < WindowPacketBudget:
 		return sfufleet.DrainPacketBudget
 	}
 	return ""

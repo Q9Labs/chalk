@@ -56,7 +56,8 @@ select episode.tenant_id, episode.space_id, episode.started_at,
     (select count(*) from participants participant
      where participant.tenant_id = episode.tenant_id and participant.space_id = episode.space_id
        and participant.episode_id = episode.id
-       and participant.status in ('joining', 'active', 'leaving'))::integer as participants
+       and participant.status in ('joining', 'active', 'leaving'))::integer as participants,
+    coalesce((episode.config_snapshot -> 'media_plane_binding' ->> 'expected_participants')::integer, 0)::integer as expected
 from episodes episode
 where episode.status in ('active', 'ending')
   and episode.config_snapshot -> 'media_plane_binding' ->> 'provider' = sqlc.arg(provider)::text
@@ -80,3 +81,27 @@ select coalesce((
     order by abs(extract(epoch from booking.starts_at - sqlc.arg(observed_at)::timestamptz)), booking.id
     limit 1
 ), 0)::integer as booked;
+
+-- name: ListSFUPendingDemand :many
+-- Classes refused for room in the last two minutes whose Space has no live Episode yet, by expected size.
+select pending.expected_size
+from sfu_pending_demand pending
+where pending.last_seen_at > sqlc.arg(observed_at)::timestamptz - interval '2 minutes'
+  and not exists (
+    select 1 from episodes episode
+    where episode.tenant_id = pending.tenant_id and episode.space_id = pending.space_id
+      and episode.status in ('active', 'ending'))
+order by pending.first_waiting_at;
+
+-- name: RecordSFUPendingDemand :exec
+-- One row per Space: a refused class keeps its first wait and refreshes its size and last sighting. Rows past
+-- their window are dropped in the same statement, so the table holds only Spaces that waited recently.
+with expired as (
+    delete from sfu_pending_demand
+    where last_seen_at < clock_timestamp() - interval '10 minutes'
+      and (tenant_id, space_id) <> (sqlc.arg(tenant_id), sqlc.arg(space_id))
+)
+insert into sfu_pending_demand (tenant_id, space_id, expected_size, first_waiting_at, last_seen_at)
+values (sqlc.arg(tenant_id), sqlc.arg(space_id), sqlc.arg(expected_size), clock_timestamp(), clock_timestamp())
+on conflict (tenant_id, space_id) do update
+set expected_size = excluded.expected_size, last_seen_at = excluded.last_seen_at;

@@ -3,9 +3,11 @@ package postgres
 import (
 	"context"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/config"
@@ -13,16 +15,30 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 )
 
-// The window planner leaves a draining node's classes out of the load it plans for, so live demand carries the node and
-// boot each class is bound to.
-func TestSFUWindowLiveDemandSplitsSlotsByBoundNode(t *testing.T) {
-	demand := buildSFUWindowDemand(time.Now(), time.Hour, 4, []sqlc.ListSFULiveDemandRow{
-		{Node: "standing-a", NodeIncarnation: "boot-1", Participants: 2}, {Node: "standing-a", NodeIncarnation: "boot-1", Participants: 5},
-		{Node: "standing-a", NodeIncarnation: "boot-2", Participants: 9}, {Participants: 1},
-	}, nil)
-	a1, a2 := sfufleet.NodeBoot{Node: "standing-a", Incarnation: "boot-1"}, sfufleet.NodeBoot{Node: "standing-a", Incarnation: "boot-2"}
-	if demand.LiveSlots != 8 || demand.LiveSlotsByNode[a1] != 3 || demand.LiveSlotsByNode[a2] != 4 || demand.LiveSlotsByNode[sfufleet.NodeBoot{}] != 1 {
-		t.Fatalf("live demand = %d by node boot %v; want 8 split a/boot-1:3 a/boot-2:4 unbound:1", demand.LiveSlots, demand.LiveSlotsByNode)
+// Each live class carries the node boot it is bound to and the size it was placed for: the binding's expected size, else
+// the headcount of the booking it started inside, else the unbooked default.
+func TestSFUWindowLiveDemandCarriesEachClassNodeAndExpectedSize(t *testing.T) {
+	now := time.Now()
+	tenant, booked := pgtype.UUID{Bytes: [16]byte{1}, Valid: true}, pgtype.UUID{Bytes: [16]byte{2}, Valid: true}
+	started := pgtype.Timestamptz{Time: now.Add(-time.Minute), Valid: true}
+	demand := buildSFUWindowDemand(now, time.Hour, []sqlc.ListSFULiveDemandRow{
+		{Node: "standing-a", NodeIncarnation: "boot-1", Participants: 2, Expected: 8},
+		{TenantID: tenant, SpaceID: booked, StartedAt: started, Node: "standing-a", NodeIncarnation: "boot-2", Participants: 3},
+		{Participants: 1},
+	}, []sqlc.ListUpcomingScheduledEpisodesRow{{
+		TenantID: tenant, SpaceID: booked, ParticipantCount: 6,
+		StartsAt: pgtype.Timestamptz{Time: now.Add(-2 * time.Minute), Valid: true}, ExpectedEndsAt: pgtype.Timestamptz{Time: now.Add(time.Hour), Valid: true},
+	}})
+	want := []sfufleet.LiveClass{
+		{Boot: sfufleet.NodeBoot{Node: "standing-a", Incarnation: "boot-1"}, Participants: 2, Expected: 8},
+		{Boot: sfufleet.NodeBoot{Node: "standing-a", Incarnation: "boot-2"}, Participants: 3, Expected: 6},
+		{Participants: 1, Expected: sfufleet.DefaultExpectedParticipants},
+	}
+	if !slices.Equal(demand.Live, want) {
+		t.Fatalf("live = %+v, want %+v", demand.Live, want)
+	}
+	if len(demand.Bookings) != 1 || !demand.Bookings[0].Covered {
+		t.Fatalf("bookings = %+v, want the live class's booking covered", demand.Bookings)
 	}
 }
 
@@ -63,7 +79,7 @@ func TestSFULiveDemandReadsTheBoundNode(t *testing.T) {
 		{"insert into tenants(id, name) values ($1, 'Live demand fixture')", []any{tenant.Bytes()}},
 		{"insert into spaces(id, tenant_id, name, slug, media_plane) values ($1, $2, 'Live demand', $1::uuid::text, $3)", []any{space.Bytes(), tenant.Bytes(), provider}},
 		{`insert into episodes(id, tenant_id, space_id, status, config_snapshot) values ($1, $2, $3, 'active',
-			jsonb_build_object('media_plane_binding', jsonb_build_object('provider', $4::text, 'adapter_fingerprint', $5::text, 'node', 'standing-a', 'node_incarnation', 'boot-1')))`,
+			jsonb_build_object('media_plane_binding', jsonb_build_object('provider', $4::text, 'adapter_fingerprint', $5::text, 'node', 'standing-a', 'node_incarnation', 'boot-1', 'expected_participants', 8)))`,
 			[]any{episode.Bytes(), tenant.Bytes(), space.Bytes(), provider, fingerprint}},
 	} {
 		if _, err := pool.Exec(ctx, statement.query, statement.args...); err != nil {
@@ -74,7 +90,7 @@ func TestSFULiveDemandReadsTheBoundNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Node != "standing-a" || rows[0].NodeIncarnation != "boot-1" {
-		t.Fatalf("live demand rows = %+v; want one bound to standing-a boot-1", rows)
+	if len(rows) != 1 || rows[0].Node != "standing-a" || rows[0].NodeIncarnation != "boot-1" || rows[0].Expected != 8 {
+		t.Fatalf("live demand rows = %+v; want one bound to standing-a boot-1 expecting 8", rows)
 	}
 }

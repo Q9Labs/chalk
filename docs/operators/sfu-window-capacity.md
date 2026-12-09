@@ -4,25 +4,40 @@ A Scheduled Episode is a plan. It does not open a Space, move a live Episode, or
 end it at the expected end time. Use the booking API for the plans and keep the
 standing SFU fleet in its existing infrastructure.
 
-The controller looks ahead 25 minutes. It adds the peak concurrent booking
-load to live Chalk SFU load. An in-progress booking already covered by a live
-Episode in that Space contributes only the remaining expected load. A class
-with up to three expected Participants takes one planning slot; four to six
-take two, and larger calls take a node. The SFU still decides admission. This
-estimate includes the SFU's screen-share reservation, but it is not a claim
-about measured video or colocated capture performance.
+The controller plans in packets per second, the unit every SFU node admits in.
+Each pass it reads the live `/readyz` of every standing and window node: its
+`packetBudget`, what it reserves now, and its `episodePackets` table, which says
+what a class of each size reserves. A node that is draining, guarded by its host
+or not admitting gives no room. It then packs, largest first, onto that live
+headroom:
 
-A 2 vCPU window node is planned for four class slots. A booked window or live
-overflow keeps one node's worth of spare capacity. The controller runs at most 20 window
-nodes at once; the node-hour budget below is what bounds spend. Ordinary off-window load
-within the standing capacity does not provision nodes. A controller budget or
-provider failure may leave a scheduled window short of capacity; look for
-`required_nodes > target_nodes`, `budget_limited=true`, and a persistent gap
-between `online` and `target_nodes` in its logs.
+- the remaining growth of each live class, on its own node, up to the size it was
+  placed for (its booking, or four Participants when unbooked);
+- each class the API refused for room in the last two minutes (`sfu_pending_demand`);
+- the peak set of booked classes that overlap within the next 25 minutes, sized by
+  their bookings with four as the floor. An in-progress booking already covered by
+  a live Episode counts through that Episode instead.
+
+Classes that fit nowhere open window nodes of `packetBudget` 36,000, and then
+more nodes open until two unbooked classes (11,520 each) could still start,
+which covers a burst while a new node boots. Nodes of different sizes pack the
+same way, since each counts at its own budget. The SFU still decides admission.
+The controller runs at most 20 window nodes at once; the node-hour budget below
+is what bounds spend.
+
+A window node drains only when the plan without it opens no node and keeps the
+reserve, it has served for at least five minutes, and that has held for ten
+minutes in a row. Load that comes back inside the ten minutes restarts the clock,
+so a drain cannot flap into a create. One node drains at a time, the one that
+reserves least. Each pass logs `event=sfu_window.plan` with `new_nodes`,
+`shortfall_packets`, `spare_starts`, `release`, `packed_classes` and
+`growth_packets`; a controller budget or provider failure shows as
+`budget_limited=true` or as `new_nodes` staying above zero.
 
 The controller passes every 15 seconds, and sooner when it has a reason. The API
 notifies the Postgres channel `chalk_sfu_window_demand` when a new Episode binds
-the Chalk SFU, and the controller, listening on its own database connection,
+the Chalk SFU or is refused for room, and a trigger notifies it when a booking is
+added, moved or cancelled, so the controller, listening on its own database connection,
 plans half a second later. One pass creates every node the plan is short, and
 while a node boots the controller passes every 3 seconds, so the node takes
 Episodes within seconds of its `/readyz` admitting them. A booting node that
@@ -88,9 +103,8 @@ owner password. The Chalk API has no DigitalOcean credentials.
 | `CHALK_SFU_WINDOW_SNAPSHOT_ID`, `CHALK_SFU_WINDOW_REVISION`                                             | Ready-to-boot 2 vCPU snapshot and the exact SFU SHA it runs                                                             |
 | `CHALK_SFU_WINDOW_REGION`, `CHALK_SFU_WINDOW_VPC_UUID`                                                  | Window pool region and VPC                                                                                              |
 | `CHALK_SFU_WINDOW_FIREWALL_ID`                                                                          | ID of the pre-created firewall targeting the environment's window firewall tag                                          |
-| `CHALK_SFU_WINDOW_STANDING_SLOTS`                                                                       | Verified standing capacity across the equal standing nodes                                                              |
 | `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 3,000 node-hours, at most 14,880 (20 nodes for 31 days)                           |
-| `CHALK_SFU_NODES` (optional)                                                                            | The standing nodes, exactly as the API lists them; a draining or silent one stops counting toward standing capacity     |
+| `CHALK_SFU_NODES`                                                                                       | The standing nodes, exactly as the API lists them; the plan reads their live headroom every pass                        |
 
 The journal records the firewall ID with each launch. Retire all nodes using
 the old firewall before changing that ID. A replacement snapshot must support
@@ -155,18 +169,14 @@ the pre-created firewall only to the latter tag. Allow the API/controller's
 source addresses to TCP 8443 and the SFU's public media ports (UDP 50000, TCP 50000
 and TCP 443) to clients. The controller does not open SSH.
 
-With `CHALK_SFU_NODES` set, the controller reads each standing node's `/readyz`
-every pass. A node that is draining, guarded by its host (`host.admissionReason`),
-not ready or silent gives up an even share of `CHALK_SFU_WINDOW_STANDING_SLOTS`
-(rounded up), so a deploy or operator drain opens window capacity instead of
-refusing new classes until it ends. A draining or guarded node keeps serving the
-classes bound to the boot it reports (`nodeIncarnation`), so those classes leave
-the load the planner provisions for. Classes on a silent node, or bound to an
-earlier boot of a node that restarted and lost their allocations, stay in it,
-because nothing proves they are still served. While any standing node is out, the planner keeps its spare headroom even
-when the remaining nodes are exactly full or there are none. Each plan log line
-reports `standing_unavailable`. Without the variable the controller counts
-standing capacity as always available.
+A standing node that is draining, guarded by its host (`host.admissionReason`)
+or not ready gives the plan no room, so a deploy or operator drain opens window
+capacity instead of refusing new classes until it ends. It keeps serving the
+classes bound to the boot it reports (`nodeIncarnation`), so their growth stays
+on it. Classes on a silent node, or bound to an earlier boot of a node that
+restarted and lost their allocations, are packed again as if new, because
+nothing proves they are still served. Each plan line reports `standing` and
+`standing_admitting`.
 
 Keep standing nodes in the release bundle and in
 `CHALK_ALERT_SFU_READY_URLS`. Do not put window nodes in either or in

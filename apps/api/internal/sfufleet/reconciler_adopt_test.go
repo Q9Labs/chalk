@@ -9,7 +9,7 @@ import (
 
 func TestWindowReconcilerAdoptsUnconfirmedCreateByProviderID(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand = Demand{LiveSlots: 5, Bookings: []Booking{{StartsAt: f.state.ObservedAt.Add(time.Minute), EndsAt: f.state.ObservedAt.Add(time.Hour), Participants: 3}}}
+	f.state.Demand = Demand{Pending: unbooked(6), Bookings: []Booking{{StartsAt: f.state.ObservedAt.Add(time.Minute), EndsAt: f.state.ObservedAt.Add(time.Hour), Participants: 3}}}
 	f.createErr = errors.New("shape not confirmed in create reply")
 	f.createID = 123
 	if _, err := f.reconciler.Reconcile(t.Context()); !errors.Is(err, f.createErr) {
@@ -19,7 +19,7 @@ func TestWindowReconcilerAdoptsUnconfirmedCreateByProviderID(t *testing.T) {
 		t.Fatalf("node=%+v, want starting with provider ID 123", node)
 	}
 	f.droplet = Droplet{ID: 123, Address: netip.MustParseAddr("192.0.2.9"), Active: true}
-	f.health = Health{Incarnation: "first-boot", Admission: true}
+	f.health = Health{Incarnation: "first-boot", Admission: true, Budget: 36000}
 	f.reconcile(t, Serving, Serving)
 	if f.observes != 0 || f.inspects == 0 {
 		t.Fatalf("observes=%d inspects=%d, want adoption by Inspect only", f.observes, f.inspects)
@@ -31,7 +31,7 @@ func TestWindowReconcilerAdoptsUnconfirmedCreateByProviderID(t *testing.T) {
 
 func TestWindowReconcilerConfirmsAdoptedCreateByInspect(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand = Demand{LiveSlots: 5, Bookings: []Booking{{StartsAt: f.state.ObservedAt.Add(time.Minute), EndsAt: f.state.ObservedAt.Add(time.Hour), Participants: 3}}}
+	f.state.Demand = Demand{Pending: unbooked(6), Bookings: []Booking{{StartsAt: f.state.ObservedAt.Add(time.Minute), EndsAt: f.state.ObservedAt.Add(time.Hour), Participants: 3}}}
 	f.createErr = errors.New("lost create reply")
 	if _, err := f.reconciler.Reconcile(t.Context()); !errors.Is(err, f.createErr) {
 		t.Fatalf("ambiguous create: %v", err)
@@ -57,7 +57,7 @@ func TestWindowReconcilerConfirmsAdoptedCreateByInspect(t *testing.T) {
 
 func TestWindowReconcilerDeletesOutdatedAdoptedCreateAfterInspect(t *testing.T) {
 	f := newWindowFixture(t)
-	f.state.Demand = Demand{LiveSlots: 5, Bookings: []Booking{{StartsAt: f.state.ObservedAt.Add(time.Minute), EndsAt: f.state.ObservedAt.Add(time.Hour), Participants: 3}}}
+	f.state.Demand = Demand{Pending: unbooked(6), Bookings: []Booking{{StartsAt: f.state.ObservedAt.Add(time.Minute), EndsAt: f.state.ObservedAt.Add(time.Hour), Participants: 3}}}
 	f.createErr = errors.New("lost create reply")
 	if _, err := f.reconciler.Reconcile(t.Context()); !errors.Is(err, f.createErr) {
 		t.Fatalf("ambiguous create: %v", err)

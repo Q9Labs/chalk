@@ -24,6 +24,9 @@ const (
 	DemandChannel  = "chalk_sfu_window_demand"
 	journalTimeout = 5 * time.Second
 	minimumUptime  = 5 * time.Minute
+	// calmHold is how long the plan must hold without a window node, continuously, before that node drains. A
+	// burst that needs it back within this time never sees it leave, so a drain cannot flap into a create.
+	calmHold       = 10 * time.Minute
 	bootstrapLimit = 20 * time.Minute
 	// Keep enough budget to run a newly created node through the lookahead.
 	minimumNodeTime = Lookahead
@@ -34,13 +37,20 @@ const (
 	MaxBudgetNodeHours = MaxWindowNodes * 31 * 24
 )
 
+// Capacity bounds the window fleet. NodeBudget is the packets/s a window node admits (node.json's size); a booting
+// node counts at it until its /readyz answers.
+type Capacity struct {
+	MaxNodes   int
+	NodeBudget int
+}
+
 type Policy struct {
 	Application     string
 	Capacity        Capacity
 	MonthlyNodeTime time.Duration
 	// Retire stops provisioning but leaves routing and drain checks enabled.
 	Retire bool
-	// Standing, when set, discounts standing nodes that are draining or unreachable from StandingSlots.
+	// Standing reads the standing nodes' live headroom each pass.
 	Standing StandingObserver
 }
 
@@ -50,13 +60,14 @@ type Reconciler struct {
 	control  Control
 	policy   Policy
 	log      *slog.Logger
+	// calmSince is when the plan last began to hold without a window node, zero while it needs every one.
+	calmSince time.Time
 }
 
 func NewReconciler(policy Policy, store Store, provider Provider, control Control) (*Reconciler, error) {
 	capacity := policy.Capacity
-	if policy.Application == "" || capacity.SlotsPerNode < 2 || capacity.SlotsPerNode > 5 ||
-		capacity.StandingSlots < 0 || capacity.StandingSlots > 40 ||
-		capacity.SpareSlots < 1 || capacity.SpareSlots > capacity.SlotsPerNode ||
+	if policy.Application == "" || policy.Standing == nil ||
+		capacity.NodeBudget < defaultSizes[DefaultExpectedParticipants-1] ||
 		capacity.MaxNodes < 1 || capacity.MaxNodes > MaxWindowNodes ||
 		policy.MonthlyNodeTime < minimumNodeTime || policy.MonthlyNodeTime > MaxBudgetNodeHours*time.Hour ||
 		store == nil || provider == nil || control == nil {
@@ -67,16 +78,15 @@ func NewReconciler(policy Policy, store Store, provider Provider, control Contro
 
 type Result struct {
 	Plan
-	LiveSlots     int
-	StandingSlots int
-	// StandingUnavailable counts standing nodes left out of StandingSlots this round.
-	StandingUnavailable int
-	Serving             int
-	Starting            int
-	Draining            int
-	Deleting            int
-	Online              int
-	BudgetLimited       bool
+	// Standing counts the standing nodes and StandingAdmitting those that take new classes this pass.
+	Standing          int
+	StandingAdmitting int
+	Serving           int
+	Starting          int
+	Draining          int
+	Deleting          int
+	Online            int
+	BudgetLimited     bool
 }
 
 // NextPass says how long after a pass starts to run the next: Spacing while a node boots, so it takes Episodes within
@@ -99,36 +109,43 @@ func (r Result) Spacing() time.Duration {
 // journal with the provider, add capacity, and then retire excess capacity.
 // The caller holds the deployment's controller lease throughout.
 func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
-	state, err := r.store.Load(ctx, r.policy.Application, Lookahead, r.policy.Capacity.SlotsPerNode)
+	state, err := r.store.Load(ctx, r.policy.Application, Lookahead)
 	if err != nil {
 		return Result{}, fmt.Errorf("load SFU window demand and inventory: %w", err)
 	}
-	capacity, demand, unavailable := observeStanding(ctx, r.policy.Standing, r.policy.Capacity, state.Demand)
-	result := Result{
-		Plan:                PlanWindow(demand, capacity, state.ObservedAt, Lookahead),
-		LiveSlots:           state.Demand.LiveSlots,
-		StandingSlots:       capacity.StandingSlots,
-		StandingUnavailable: unavailable,
+	supply := r.policy.Standing.StandingSupply(ctx)
+	var result Result
+	for _, node := range supply {
+		result.Standing++
+		if node.Admitting {
+			result.StandingAdmitting++
+		}
 	}
-	result.BudgetLimited = state.NodeTime >= r.policy.MonthlyNodeTime
-	if r.policy.Retire || result.BudgetLimited {
-		result.TargetNodes = 0
-	}
-	observed, refresh, problems := r.observeInventory(ctx, state, &result)
+	observed, windows, refresh, problems := r.observeInventory(ctx, state, &result)
 	if refresh {
 		return result, problems
 	}
+	supply = append(supply, windows...)
+	result.Plan = PlanPackets(state.Demand, supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead)
+	if result.NewNodes == 0 {
+		result.Release = releasable(state.Demand, supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead)
+	}
+	result.BudgetLimited = state.NodeTime >= r.policy.MonthlyNodeTime
 	problems = errors.Join(problems, r.addCapacity(ctx, state, &result))
 	return result, errors.Join(problems, r.retireExcess(ctx, state, result, observed))
 }
 
-// observeInventory probes every serving node and returns what each answered.
-func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, result *Result) (observed map[string]Health, refresh bool, problems error) {
+// observeInventory probes every serving node and returns what each answered, and each window node as plan supply: a
+// booting node at the window budget, a serving node from its /readyz, and a draining one as serving its own classes.
+func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, result *Result) (observed map[string]Health, supply []Supply, refresh bool, problems error) {
 	observed = make(map[string]Health, len(state.Nodes))
 	for _, node := range state.Nodes {
+		window := Supply{Boot: NodeBoot{Node: node.ID}, Window: true, CreatedAt: node.CreatedAt}
 		switch node.Phase {
 		case Starting:
 			result.Starting++
+			window.Budget, window.Admitting = r.policy.Capacity.NodeBudget, true
+			supply = append(supply, window)
 			problems = errors.Join(problems, r.advanceStart(ctx, node, state.ObservedAt))
 		case Serving:
 			result.Serving++
@@ -136,31 +153,40 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 			if err == nil && !found {
 				// A confirmed absence needs no drain. Keep the existing Episode
 				// binding intact so it can use the ordinary recovery path.
-				return observed, true, errors.Join(problems, r.transition(ctx, node, Deleted))
+				return observed, nil, true, errors.Join(problems, r.transition(ctx, node, Deleted))
 			}
 			if err == nil && health.Incompatible != "" {
-				return observed, true, errors.Join(problems, r.drain(ctx, node, health.Incompatible, health))
+				return observed, nil, true, errors.Join(problems, r.drain(ctx, node, health.Incompatible, health))
 			}
+			window.Answered = true
 			if err == nil {
 				observed[node.ID] = health
+				window.Boot.Incarnation, window.Budget, window.Reserved, window.Sizes = health.Incarnation, health.Budget, health.Reserved, health.Sizes
+				window.Admitting = health.online()
 				if health.online() {
 					result.Online++
 				}
 			}
+			supply = append(supply, window)
 			problems = errors.Join(problems, err)
 		case Draining:
 			result.Draining++
+			window.Answered = true
+			supply = append(supply, window)
 		case Deleting:
 			result.Deleting++
 			problems = errors.Join(problems, r.delete(ctx, node))
 		}
 	}
-	return observed, false, problems
+	return observed, supply, false, problems
 }
 
 func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, result *Result) error {
 	var problems error
-	needed := result.TargetNodes - result.Online - result.Starting
+	needed := result.NewNodes
+	if r.policy.Retire || result.BudgetLimited {
+		needed = 0
+	}
 	for _, node := range state.Nodes {
 		if node.Phase != Draining {
 			continue
@@ -187,18 +213,34 @@ func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, result *Re
 	return problems
 }
 
+// retireExcess drains at most one window node a pass. Retiring, or out of budget, it drains the newest serving node
+// (past its minimum uptime unless retiring). Otherwise it drains the plan's Release only after the plan has held
+// without it for calmHold continuously, so load that comes and goes inside that time keeps the node.
 func (r *Reconciler) retireExcess(ctx context.Context, state Snapshot, result Result, observed map[string]Health) error {
-	// Keep booting nodes and tolerate host-guard fluctuations; don't drain
-	// based on one missed probe while load still needs the healthy node.
-	for i := len(state.Nodes) - 1; i >= 0; i-- {
-		node := state.Nodes[i]
-		if node.Phase != Serving || (!r.policy.Retire && state.ObservedAt.Sub(node.CreatedAt) < minimumUptime) {
-			continue
+	if r.policy.Retire || result.BudgetLimited {
+		for i := len(state.Nodes) - 1; i >= 0; i-- {
+			node := state.Nodes[i]
+			if node.Phase == Serving && (r.policy.Retire || state.ObservedAt.Sub(node.CreatedAt) >= minimumUptime) {
+				return r.drain(ctx, node, DrainExcess, observed[node.ID])
+			}
 		}
-		if result.TargetNodes > 0 && (result.Serving <= result.TargetNodes || observed[node.ID].online() && result.Online <= result.TargetNodes) {
-			continue
+		return nil
+	}
+	if result.Release == "" {
+		r.calmSince = time.Time{}
+		return nil
+	}
+	if r.calmSince.IsZero() {
+		r.calmSince = state.ObservedAt
+	}
+	if state.ObservedAt.Sub(r.calmSince) < calmHold {
+		return nil
+	}
+	r.calmSince = time.Time{}
+	for _, node := range state.Nodes {
+		if node.ID == result.Release && node.Phase == Serving {
+			return r.drain(ctx, node, DrainExcess, observed[node.ID])
 		}
-		return r.drain(ctx, node, DrainExcess, observed[node.ID])
 	}
 	return nil
 }

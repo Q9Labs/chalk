@@ -1260,6 +1260,14 @@ type ScreenAnnotationSetting struct {
 	Enabled   bool `json:"enabled"`
 }
 
+type SfuPendingDemand struct {
+	TenantID       pgtype.UUID        `json:"tenant_id"`
+	SpaceID        pgtype.UUID        `json:"space_id"`
+	ExpectedSize   int32              `json:"expected_size"`
+	FirstWaitingAt pgtype.Timestamptz `json:"first_waiting_at"`
+	LastSeenAt     pgtype.Timestamptz `json:"last_seen_at"`
+}
+
 type SfuWindowNode struct {
 	ID                 string             `json:"id"`
 	ApplicationID      string             `json:"application_id"`

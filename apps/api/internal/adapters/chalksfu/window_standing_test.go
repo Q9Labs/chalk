@@ -12,9 +12,10 @@ import (
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
-// A standing node counts as unavailable when it is draining, its host guard has closed admission, it answers not-ready, or it
-// does not answer at all.
-func TestStandingAvailabilityCountsDrainingAndSilentNodes(t *testing.T) {
+// A standing node admits new classes only when it answers ready, not draining, with its host guard open, and then
+// supplies its budget less what it reserves. A draining or guarded node supplies no room but is known to serve the
+// classes of the boot it answered from; a node that answers without a boot or not at all is silent.
+func TestStandingSupplyReadsEachNodesHeadroom(t *testing.T) {
 	serve := func(status int, body string) *httptest.Server {
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != protocol.RouteReady {
@@ -27,13 +28,10 @@ func TestStandingAvailabilityCountsDrainingAndSilentNodes(t *testing.T) {
 		t.Cleanup(server.Close)
 		return server
 	}
-	ready := serve(http.StatusOK, `{"draining":false}`)
-	draining := serve(http.StatusOK, `{"draining":true,"nodeIncarnation":"boot-1"}`)
-	drainingUnavailable := serve(http.StatusServiceUnavailable, `{"draining":true,"nodeIncarnation":"boot-2"}`)
-	guarded := serve(http.StatusOK, `{"draining":false,"nodeIncarnation":"boot-3","host":{"admissionReason":"cpu_busy"}}`)
-	drainingNoBoot := serve(http.StatusOK, `{"draining":true}`)
-	notReady := serve(http.StatusServiceUnavailable, `{"draining":false}`)
-	silent := serve(http.StatusOK, `{}`)
+	ready := serve(http.StatusOK, `{"protocol":3,"draining":false,"nodeIncarnation":"boot-0","packetBudget":36000,"reservedPackets":24960,"episodePackets":[3480,3480,7170,11520]}`)
+	draining := serve(http.StatusServiceUnavailable, `{"protocol":3,"draining":true,"nodeIncarnation":"boot-1","packetBudget":36000}`)
+	guarded := serve(http.StatusOK, `{"protocol":3,"draining":false,"nodeIncarnation":"boot-3","packetBudget":36000,"host":{"admissionReason":"cpu_busy"}}`)
+	noBoot := serve(http.StatusOK, `{"protocol":3,"draining":false,"packetBudget":36000}`)
 	gone := httptest.NewTLSServer(http.NotFoundHandler())
 	goneURL := gone.URL
 	gone.Close()
@@ -41,19 +39,29 @@ func TestStandingAvailabilityCountsDrainingAndSilentNodes(t *testing.T) {
 	sfu := config.ChalkSFUConfig{ApplicationID: "test", ServerName: "sfu", RequestTimeout: time.Second}
 	control := WindowControl{client: ready.Client()}
 	control, err := control.WithStanding(sfu, []config.ChalkSFUNode{
-		{ID: "ready", ControlURL: ready.URL}, {ID: "draining", ControlURL: draining.URL}, {ID: "draining-503", ControlURL: drainingUnavailable.URL},
-		{ID: "guarded", ControlURL: guarded.URL}, {ID: "draining-no-boot", ControlURL: drainingNoBoot.URL}, {ID: "not-ready", ControlURL: notReady.URL}, {ID: "silent", ControlURL: silent.URL}, {ID: "gone", ControlURL: goneURL},
+		{ID: "ready", ControlURL: ready.URL}, {ID: "draining", ControlURL: draining.URL}, {ID: "guarded", ControlURL: guarded.URL},
+		{ID: "no-boot", ControlURL: noBoot.URL}, {ID: "gone", ControlURL: goneURL},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	observation := control.StandingAvailability(t.Context())
-	if observation.Unavailable != 7 || observation.Total != 8 {
-		t.Fatalf("unavailable=%d total=%d, want 7 of 8", observation.Unavailable, observation.Total)
+	type view struct {
+		boot                sfufleet.NodeBoot
+		free                int
+		admitting, answered bool
 	}
-	// Only a node that says it is draining or guarded, and from which boot, is known to keep serving that boot's classes.
-	want := []sfufleet.NodeBoot{{Node: "draining", Incarnation: "boot-1"}, {Node: "draining-503", Incarnation: "boot-2"}, {Node: "guarded", Incarnation: "boot-3"}}
-	if !slices.Equal(observation.Serving, want) {
-		t.Fatalf("serving = %v, want the draining and guarded nodes", observation.Serving)
+	var got []view
+	for _, node := range control.StandingSupply(t.Context()) {
+		got = append(got, view{node.Boot, node.Budget - node.Reserved, node.Admitting, node.Answered})
+	}
+	want := []view{
+		{sfufleet.NodeBoot{Node: "ready", Incarnation: "boot-0"}, 11040, true, true},
+		{sfufleet.NodeBoot{Node: "draining", Incarnation: "boot-1"}, 36000, false, true},
+		{sfufleet.NodeBoot{Node: "guarded", Incarnation: "boot-3"}, 36000, false, true},
+		{sfufleet.NodeBoot{Node: "no-boot"}, 0, false, false},
+		{sfufleet.NodeBoot{Node: "gone"}, 0, false, false},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("supply = %+v, want %+v", got, want)
 	}
 }

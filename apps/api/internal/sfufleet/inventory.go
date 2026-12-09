@@ -40,7 +40,7 @@ type Snapshot struct {
 }
 
 type Store interface {
-	Load(ctx context.Context, application string, lookahead time.Duration, slotsPerNode int) (Snapshot, error)
+	Load(ctx context.Context, application string, lookahead time.Duration) (Snapshot, error)
 	Reserve(ctx context.Context, application, id string, maxNodes int) error
 	Save(ctx context.Context, id string, from Phase, next Node) error
 	Unbound(ctx context.Context, id string) (bool, error)
@@ -82,6 +82,10 @@ type Health struct {
 	Draining           bool
 	Allocations        int
 	CleanupDebt        int
+	// Budget and Reserved are the node's packets/s budget and what it reserves now, and Sizes its episodePackets table.
+	Budget   int
+	Reserved int
+	Sizes    []int
 }
 
 type Control interface {

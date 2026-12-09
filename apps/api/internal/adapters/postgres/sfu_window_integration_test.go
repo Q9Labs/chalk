@@ -72,7 +72,7 @@ func TestSFUWindowDrainFencesBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := wrongAccount.Load(ctx, "fence-test", time.Minute, 4); err == nil {
+	if _, err := wrongAccount.Load(ctx, "fence-test", time.Minute); err == nil {
 		t.Fatal("loaded live journal rows with a different provider firewall")
 	}
 

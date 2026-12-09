@@ -57,13 +57,13 @@ func NewSFUWindowStore(db sfuWindowDB, firewallID string) (SFUWindowStore, error
 	return SFUWindowStore{db: db, queries: sqlc.New(db), firewall: firewall}, nil
 }
 
-func (s SFUWindowStore) Load(ctx context.Context, application string, lookahead time.Duration, slotsPerNode int) (sfufleet.Snapshot, error) {
+func (s SFUWindowStore) Load(ctx context.Context, application string, lookahead time.Duration) (sfufleet.Snapshot, error) {
 	// Match live Episodes, bookings and journal rows from one database snapshot.
 	// Release the transaction before the controller makes any provider requests.
 	var snapshot sfufleet.Snapshot
 	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var err error
-		snapshot, err = s.loadSnapshot(ctx, s.queries.WithTx(tx), application, lookahead, slotsPerNode)
+		snapshot, err = s.loadSnapshot(ctx, s.queries.WithTx(tx), application, lookahead)
 		return err
 	})
 	if err != nil {
@@ -72,7 +72,7 @@ func (s SFUWindowStore) Load(ctx context.Context, application string, lookahead 
 	return snapshot, nil
 }
 
-func (s SFUWindowStore) loadSnapshot(ctx context.Context, queries *sqlc.Queries, application string, lookahead time.Duration, slotsPerNode int) (sfufleet.Snapshot, error) {
+func (s SFUWindowStore) loadSnapshot(ctx context.Context, queries *sqlc.Queries, application string, lookahead time.Duration) (sfufleet.Snapshot, error) {
 	now := time.Now().UTC()
 	fingerprint, err := mediaplane.AdapterFingerprint(mediaplane.ProviderChalkSFU, application)
 	if err != nil {
@@ -91,6 +91,10 @@ func (s SFUWindowStore) loadSnapshot(ctx context.Context, queries *sqlc.Queries,
 	if err != nil {
 		return sfufleet.Snapshot{}, err
 	}
+	pending, err := queries.ListSFUPendingDemand(ctx, timestamptzValue(now))
+	if err != nil {
+		return sfufleet.Snapshot{}, err
+	}
 	rows, err := queries.ListSFUWindowNodes(ctx, application)
 	if err != nil {
 		return sfufleet.Snapshot{}, err
@@ -102,7 +106,10 @@ func (s SFUWindowStore) loadSnapshot(ctx context.Context, queries *sqlc.Queries,
 		return sfufleet.Snapshot{}, err
 	}
 
-	demand := buildSFUWindowDemand(now, lookahead, slotsPerNode, live, planned)
+	demand := buildSFUWindowDemand(now, lookahead, live, planned)
+	for _, size := range pending {
+		demand.Pending = append(demand.Pending, int(size))
+	}
 	nodes, err := mapSFUWindowNodes(rows, s.firewall)
 	if err != nil {
 		return sfufleet.Snapshot{}, err
@@ -115,30 +122,20 @@ func (s SFUWindowStore) loadSnapshot(ctx context.Context, queries *sqlc.Queries,
 	}, nil
 }
 
-func buildSFUWindowDemand(now time.Time, lookahead time.Duration, slotsPerNode int, live []sqlc.ListSFULiveDemandRow, planned []sqlc.ListUpcomingScheduledEpisodesRow) sfufleet.Demand {
-	liveSpaces, liveSlots, byNode := indexSFUWindowLiveDemand(live, slotsPerNode)
-	return sfufleet.Demand{
-		LiveSlots:       liveSlots,
-		LiveSlotsByNode: byNode,
-		Bookings:        buildSFUWindowBookings(now, lookahead, slotsPerNode, liveSpaces, planned),
-	}
-}
-
-func indexSFUWindowLiveDemand(live []sqlc.ListSFULiveDemandRow, slotsPerNode int) (map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, int, map[sfufleet.NodeBoot]int) {
-	liveSpaces := make(map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, len(live))
-	byNode := make(map[sfufleet.NodeBoot]int)
-	liveSlots := 0
+// buildSFUWindowDemand turns live Episodes and upcoming bookings into plan demand. A live Episode that started inside
+// a booking's window is that booking's class: the booking is covered, and a class placed before bindings carried their
+// expected size takes the booking's headcount.
+func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.ListSFULiveDemandRow, planned []sqlc.ListUpcomingScheduledEpisodesRow) sfufleet.Demand {
+	liveSpaces := make(map[sfuWindowSpaceKey]int, len(live))
+	demand := sfufleet.Demand{Live: make([]sfufleet.LiveClass, 0, len(live))}
 	for _, episode := range live {
-		liveSpaces[sfuWindowSpaceKey{episode.TenantID.Bytes, episode.SpaceID.Bytes}] = episode
-		slots := sfufleet.ClassSlots(int(episode.Participants), slotsPerNode)
-		liveSlots += slots
-		byNode[sfufleet.NodeBoot{Node: episode.Node, Incarnation: episode.NodeIncarnation}] += slots
+		liveSpaces[sfuWindowSpaceKey{episode.TenantID.Bytes, episode.SpaceID.Bytes}] = len(demand.Live)
+		demand.Live = append(demand.Live, sfufleet.LiveClass{
+			Boot:         sfufleet.NodeBoot{Node: episode.Node, Incarnation: episode.NodeIncarnation},
+			Participants: int(episode.Participants), Expected: int(episode.Expected),
+		})
 	}
-	return liveSpaces, liveSlots, byNode
-}
-
-func buildSFUWindowBookings(now time.Time, lookahead time.Duration, slotsPerNode int, liveSpaces map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, planned []sqlc.ListUpcomingScheduledEpisodesRow) []sfufleet.Booking {
-	bookings := make([]sfufleet.Booking, 0, len(planned))
+	demand.Bookings = make([]sfufleet.Booking, 0, len(planned))
 	for i := len(planned) - 1; i >= 0; i-- {
 		booking := planned[i]
 		if !mediaplane.TenantMediaEnabled(booking.MediaPlaneProviderConfig) {
@@ -146,17 +143,25 @@ func buildSFUWindowBookings(now time.Time, lookahead time.Duration, slotsPerNode
 		}
 		start, end := booking.StartsAt.Time, booking.ExpectedEndsAt.Time
 		key := sfuWindowSpaceKey{booking.TenantID.Bytes, booking.SpaceID.Bytes}
-		covered := 0
-		if episode, ok := liveSpaces[key]; ok && episode.StartedAt.Valid && !start.After(now) &&
-			!episode.StartedAt.Time.Before(start.Add(-lookahead)) && episode.StartedAt.Time.Before(end) {
-			covered = sfufleet.ClassSlots(int(episode.Participants), slotsPerNode)
+		covered := false
+		if index, ok := liveSpaces[key]; ok && live[index].StartedAt.Valid && !start.After(now) &&
+			!live[index].StartedAt.Time.Before(start.Add(-lookahead)) && live[index].StartedAt.Time.Before(end) {
+			covered = true
+			if demand.Live[index].Expected == 0 {
+				demand.Live[index].Expected = int(booking.ParticipantCount)
+			}
 			delete(liveSpaces, key)
 		}
-		bookings = append(bookings, sfufleet.Booking{
-			StartsAt: start, EndsAt: end, Participants: int(booking.ParticipantCount), CoveredSlots: covered,
+		demand.Bookings = append(demand.Bookings, sfufleet.Booking{
+			StartsAt: start, EndsAt: end, Participants: int(booking.ParticipantCount), Covered: covered,
 		})
 	}
-	return bookings
+	for i := range demand.Live {
+		if demand.Live[i].Expected == 0 {
+			demand.Live[i].Expected = sfufleet.DefaultExpectedParticipants
+		}
+	}
+	return demand
 }
 
 func mapSFUWindowNodes(rows []sqlc.SfuWindowNode, firewall pgtype.UUID) ([]sfufleet.Node, error) {
