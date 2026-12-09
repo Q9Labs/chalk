@@ -17,11 +17,11 @@ import { classifyMediaFailure, grantedMediaFromStream, type GrantedMedia } from 
 import { episodeNoLongerActive, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
 import { createMediaStateReporter } from "./media-state-report";
 import { createDefaultConnectionDependencies } from "./production";
-import { callEndReason, createOutageClock, telemetryCredential } from "./telemetry";
+import { callEndReason, createOutageClock, makeLeaveCause, telemetryCredential } from "./telemetry";
 import type { TelemetrySink } from "../telemetry/types";
 import { diagnosticEvent, transportEvent } from "../telemetry/events";
 import type { TransportDiagnostic } from "../transport-diagnostics";
-import { ConnectionError, type ConnectionConnectionPhase, type ConnectionFailure, type ConnectionState } from "./types";
+import { ConnectionError, type ConnectionConnectionPhase, type ConnectionFailure, type ConnectionState, type LeaveInitiator } from "./types";
 // SFU negotiation can take 35s; the lifecycle waiting budget must not cancel its ownership.
 const MEDIA_RECOVERY_TIMEOUT_MS = 60000;
 type SyncRecoveryAttempt = {
@@ -78,7 +78,7 @@ export type ConnectionLifecycleCapability = {
   readonly confirmEpisodeEnded: Effect.Effect<void>;
   readonly runEpisodeEnd: <E>(operation: Effect.Effect<unknown, E>) => Effect.Effect<void, E>;
   readonly join: () => Effect.Effect<void, ConnectionLifecycleFailure>;
-  readonly leave: () => Effect.Effect<void, ConnectionLifecycleFailure>;
+  readonly leave: (initiator?: LeaveInitiator) => Effect.Effect<void, ConnectionLifecycleFailure>;
   readonly runCommand: <A, E>(operation: (ports: ConnectionPorts) => Effect.Effect<A, E>) => Effect.Effect<A, ConnectionLifecycleFailure | E>;
   readonly runPortCommand: <A, E>(operation: () => Effect.Effect<A, E>) => Effect.Effect<A, ConnectionLifecycleFailure | E>;
   readonly nowUnsafe: () => number;
@@ -174,6 +174,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       const context = yield* Effect.context<ConnectionAccessService | ConnectionPlatformService | Clock.Clock>();
       const serviceScope = yield* Effect.scope;
       const telemetry = platform.telemetry;
+      const leaveCause = makeLeaveCause(telemetry);
       telemetry?.bind({ current: () => telemetryCredential(access.currentUnsafe()), refresh: () => toPromise(access.refresh("access_retry", false)).then(() => undefined) });
       const outage = createOutageClock(() => clock.currentTimeMillisUnsafe());
       telemetry?.onClosing(() => (["joining", "live", "reconnecting"].includes(model.state) ? telemetry.obs.fact("client.call_ended", { client_session_id: telemetry.clientSessionId, end_reason: "page_closed" }) : undefined));
@@ -273,10 +274,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           if (model.state === state) return;
           const from = model.state;
           model.state = state;
-          if (state === "left" || state === "failed") {
-            if (telemetry) telemetry.obs.fact("client.call_ended", { client_session_id: telemetry.clientSessionId, end_reason: callEndReason(from, state, model) });
-          }
-          diagnostics.record({ event: "state_changed", state, epoch: model.epoch });
+          if (telemetry && (state === "left" || state === "failed")) telemetry.obs.fact("client.call_ended", { client_session_id: telemetry.clientSessionId, ...leaveCause.ended(callEndReason(from, state, model)) });
+          diagnostics.record({ event: "state_changed", state, epoch: model.epoch, ...leaveCause.of(state) });
           // An ended Episode takes no more records, so its last state closes the source: a participant can sit on the end
           // screen and close the tab, and a source closed only by the page or client going away would stay open.
           if (state === "left" && model.episodeEndConfirmed) void telemetry?.dispose();
@@ -602,13 +601,14 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             }),
           );
         });
-      const performLeave = (): Effect.Effect<void, ConnectionLifecycleFailure> =>
+      const performLeave = (initiator: LeaveInitiator): Effect.Effect<void, ConnectionLifecycleFailure> =>
         Effect.gen(function* performLeaveEffect() {
           if (model.state === "idle") return;
           if (model.state === "left") {
             if (model.failure) return yield* Effect.fail(lifecycleFailure("leave_unconfirmed", false, model.failure.message));
             return;
           }
+          leaveCause.note(initiator);
           yield* releaseLocalTracks(platform.mediaDevices, localTracksOf(model));
           yield* transition("leaving");
           yield* stopRecovery();
@@ -1214,7 +1214,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           screenAwake.dispose();
           if (activeJoin) yield* Fiber.interrupt(activeJoin);
           // The teardown records its last events first. Delivery runs on after the finalizer, with keepalive.
-          yield* performLeave().pipe(Effect.ignore, Effect.ensuring(Effect.sync(() => void telemetry?.dispose())));
+          yield* performLeave("close").pipe(Effect.ignore, Effect.ensuring(Effect.sync(() => void telemetry?.dispose())));
         }),
       );
       return {
@@ -1284,11 +1284,11 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
               return yield* Deferred.await(deferred);
             });
           }),
-        leave: () =>
+        leave: (initiator = "app") =>
           Effect.gen(function* () {
             model.joinCancelled = true;
             if (activeJoin) yield* Fiber.interrupt(activeJoin);
-            return yield* enqueue(performLeave());
+            return yield* enqueue(performLeave(initiator));
           }),
         runCommand: <A, E>(operation: (ports: ConnectionPorts) => Effect.Effect<A, E>) =>
           enqueue(

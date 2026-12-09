@@ -21105,6 +21105,10 @@
                   "enum": ["new", "checking", "connected", "completed", "disconnected", "failed", "closed"],
                   "type": "string"
                 },
+                "leave_initiator": {
+                  "enum": ["user", "app", "close"],
+                  "type": "string"
+                },
                 "mechanism": {
                   "enum": ["ice_restart", "media_reconnect", "sync_reconnect", "sync_digest", "access_refresh"],
                   "type": "string"
@@ -21134,6 +21138,10 @@
                 },
                 "outcome": {
                   "enum": ["started", "succeeded", "failed", "cancelled"],
+                  "type": "string"
+                },
+                "page_state": {
+                  "enum": ["visible", "hidden", "exiting"],
                   "type": "string"
                 },
                 "permission_state": {

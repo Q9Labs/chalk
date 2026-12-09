@@ -154,7 +154,7 @@ export function useConnectedControlBarBehavior(props: ConnectedControlBarProps):
       return;
     }
     void run(async () => {
-      await client.leave();
+      await client.leave({ initiator: "user" });
       props.onLeft?.();
     });
   }, [client, props.onLeaveRequest, props.onLeft, run]);

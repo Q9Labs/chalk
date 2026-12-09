@@ -31,7 +31,7 @@ func connection(extra ...string) spec {
 var specs = map[string]spec{
 	// Join, state and recovery steps.
 	"space_join_span":           {allowed: connectionFields, required: []string{"outcome"}},
-	"state_changed":             connection(),
+	"state_changed":             connection("leave_initiator", "page_state"),
 	"connection_failed":         connection(),
 	"sync_connect_failed":       connection(),
 	"sync_dial_timeout":         connection(),
@@ -110,6 +110,8 @@ var fieldEnums = map[string][]string{
 	"render_cause":          {"render_error", "chunk_reload", "unhandled_error", "unhandled_rejection"},
 	"end_reason":            {"left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"},
 	"platform_state":        {"online", "offline", "hidden", "visible", "background", "foreground"},
+	"leave_initiator":       {"user", "app", "close"},
+	"page_state":            {"visible", "hidden", "exiting"},
 	"gap":                   {"offline", "hidden", "poll_failed", "dropped"},
 	"connection_type":       {"udp", "tcp", "turn", "unknown"},
 	"local_candidate_type":  {"host", "srflx", "prflx", "relay"},

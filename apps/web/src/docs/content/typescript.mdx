@@ -33,6 +33,8 @@ await client.leave();
 client.dispose();
 ```
 
+When the person pressed a Leave button you built, call `client.leave({ initiator: "user" })` so telemetry can tell their press from your code leaving. A wrapper around the client should pass these options through.
+
 Use `client.on` for discrete `participantJoined`, `participantLeft`, `episodeEnded`, `screenShareStarted`, `screenShareStopped`, and `error` events. Use snapshots for current state, because an event listener alone cannot reconstruct a reconnect.
 
 See [recovery](/docs/recovery) for access and reconnect behavior, then choose [React](/docs/react) or [React Native](/docs/react-native) when you want framework bindings.

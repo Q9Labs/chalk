@@ -119,7 +119,7 @@ export function CallFrame({ displayName, callName = "Call", inviteLink, annotati
       setLeaveMenuOpen(false);
       setLeftByChoice(true);
       // The status page (A3, A4) follows; its Home button calls `onLeave`. A failed leave is still the person's choice.
-      (how === "end" ? client.endEpisode() : client.leave()).catch(() => {
+      (how === "end" ? client.endEpisode() : client.leave({ initiator: "user" })).catch(() => {
         toasts.show({ kind: "error", dismissible: true, message: how === "end" ? "Couldn’t end the call." : "Couldn’t leave the call." });
       });
     },

@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "c03961c915ff"
+  @schema_ver "54d3abd5f50b"
 
   @events %{
     "client.call_ended" => %{
@@ -17,6 +17,12 @@ defmodule ChalkSync.Obs.Registry do
         "end_reason" => %{
           "required" => true,
           "values" => ["left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"]
+        },
+        "leave_initiator" => %{
+          "required" => false
+        },
+        "page_state" => %{
+          "required" => false
         }
       }
     },
@@ -633,6 +639,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => true,
       "values" => ["op", "transition", "decision", "surface", "fact"]
     },
+    "leave_initiator" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["user", "app", "close"]
+    },
     "machine" => %{
       "type" => "string",
       "group" => "record",
@@ -710,6 +722,12 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "event",
       "required" => false,
       "values" => nil
+    },
+    "page_state" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["visible", "hidden", "exiting"]
     },
     "parent_op_id" => %{
       "type" => "id",

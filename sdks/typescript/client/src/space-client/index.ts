@@ -7,6 +7,7 @@ export { callCountdown, callEndNotice, callLimitMessage, canExtendCall, type Cal
 export { createSpaceClient } from "./space-client";
 export { preconnect, releasePreconnect, type PreconnectOptions } from "./preconnect";
 export type { AccessGrant } from "../access/grant";
+export type { LeaveOptions } from "../connection/types";
 export type {
   AccessContext,
   AccessGrantSource,

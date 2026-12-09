@@ -36,6 +36,9 @@ const DEFAULT_BUILD: BuildInfo = { module: "sdk", env: "production", platform: "
  * `record` never throws and never refuses: a full queue gives up its least valuable events and names them in a `telemetry_dropped` record.
  * A P0 record is written to the platform's journal before `record` returns, and a reload of the same tab sends what the journal still holds.
  */
+/** The page is exiting once `pagehide` fired, through the `hidden` that follows, until it shows again; `pageState` reads it. */
+const stillExiting = (exiting: boolean, change: PlatformChange): boolean => change === "closing" || (exiting && change !== "visible" && change !== "foreground");
+
 export class TelemetryOutbox implements TelemetrySink {
   readonly #platform: TelemetryPlatform;
   readonly #trace: ((step: DeliveryStep) => void) | undefined;
@@ -54,6 +57,7 @@ export class TelemetryOutbox implements TelemetrySink {
   readonly #sender: StreamSender;
   #source: TelemetryCredentialSource | null = null;
   #lastInterruption: { readonly reason: "offline" | "hidden"; readonly at: number } | null = null;
+  #exiting = false;
   #disposing = false;
   #disposed = false;
 
@@ -157,6 +161,10 @@ export class TelemetryOutbox implements TelemetrySink {
     return last && this.#platform.now() - last.at <= withinMs ? last.reason : null;
   }
 
+  pageState(): "visible" | "hidden" | "exiting" {
+    return this.#exiting ? "exiting" : this.#platform.hidden() ? "hidden" : "visible";
+  }
+
   /** Runs `handler` when the page is going away, before the last flush, so the call can say how it ended. */
   onClosing(handler: () => void): () => void {
     this.#closing.add(handler);
@@ -222,6 +230,7 @@ export class TelemetryOutbox implements TelemetrySink {
   }
 
   #changed(change: PlatformChange): void {
+    this.#exiting = stillExiting(this.#exiting, change);
     if (change === "closing") {
       for (const handler of this.#closing) handler();
       void this.flush();
