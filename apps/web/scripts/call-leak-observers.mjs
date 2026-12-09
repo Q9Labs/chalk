@@ -133,7 +133,7 @@ export function installLeakObservers() {
     }
     const key = `${captures(options)}:${type}`;
     let listeners = byType.get(key);
-    if (!listeners) byType.set(key, (listeners = new Set()));
+    if (!listeners) byType.set(key, (listeners = new Map()));
     return listeners;
   };
   EventTarget.prototype.addEventListener = function (type, listener, options) {
@@ -141,9 +141,17 @@ export function installLeakObservers() {
     if (listener && !signal?.aborted) {
       const listeners = listenersOf(this, type, options);
       if (!listeners.has(listener)) {
-        listeners.add(listener);
-        const forget = () => listeners.delete(listener);
-        if (typeof options === "object" && options?.once) eventTargetAdd.call(this, type, forget, { once: true, capture: captures(options) });
+        // A once or signal registration ends on its own; the hook that notices goes with the registration, so a
+        // removed listener is not kept alive by it.
+        const target = this;
+        const once = typeof options === "object" && Boolean(options?.once);
+        const forget = () => listeners.get(listener)?.();
+        listeners.set(listener, () => {
+          listeners.delete(listener);
+          if (once) eventTargetRemove.call(target, type, forget, captures(options));
+          if (signal) eventTargetRemove.call(signal, "abort", forget);
+        });
+        if (once) eventTargetAdd.call(this, type, forget, { once: true, capture: captures(options) });
         if (signal) eventTargetAdd.call(signal, "abort", forget, { once: true });
       }
     }
@@ -154,7 +162,7 @@ export function installLeakObservers() {
       registrations
         .get(this)
         ?.get(`${captures(options)}:${type}`)
-        ?.delete(listener);
+        ?.get(listener)?.();
     return eventTargetRemove.call(this, type, listener, options);
   };
   const liveListeners = () => {
