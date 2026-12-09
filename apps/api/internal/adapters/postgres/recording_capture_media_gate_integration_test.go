@@ -166,6 +166,6 @@ func TestCaptureRetryKeepsItsSlotAfterPublicationsEnd(t *testing.T) {
 		lease_owner = null, lease_token = null, lease_expires_at = null where id = $1`, s.fixture.jobID.Bytes())
 	claimed, err := fleetClaim(t, s)
 	if err != nil || claimed.ID.Bytes != s.fixture.jobID.Bytes() || claimed.AttemptCount != 2 {
-		t.Fatalf("a retry of a capture that already ran waited for a new publication: claim=%+v err=%v", claimed, err)
+		t.Fatalf("a retry of a capture that already ran waited for a new publication: err=%v attempt=%d", err, claimed.AttemptCount)
 	}
 }
