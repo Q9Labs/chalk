@@ -27,7 +27,7 @@ function assertNonNegative(name, value) {
   }
 }
 
-// fallow-ignore-next-line complexity
+// fallow-ignore-next-line complexity -- a flat run of input checks, each one a separate limit.
 export function desiredCaptureNodes({ episodes, participants, inputMbps, episodesPerNode = 1, participantsPerNode = 40, inputMbpsPerNode = 16, readySpare = 0, maxNodes = CAPTURE_LIMITS.maxNodes }) {
   assertInteger("episodes", episodes, 0, CAPTURE_LIMITS.maxEpisodes);
   assertInteger("participants", participants, 0, CAPTURE_LIMITS.maxParticipants);
@@ -57,7 +57,7 @@ function canPackJobs(jobs, nodeCount, capacity) {
   const loads = Array.from({ length: nodeCount }, () => 0);
   const ordered = [...jobs].sort((left, right) => left.deadlineMinutes - right.deadlineMinutes || right.serviceMinutes - left.serviceMinutes);
 
-  // fallow-ignore-next-line complexity
+  // fallow-ignore-next-line complexity -- backtracking placement search; its branches are the placement, undo and exhaustion cases.
   function place(index) {
     if (index === ordered.length) return true;
     const job = ordered[index];
@@ -76,7 +76,7 @@ function canPackJobs(jobs, nodeCount, capacity) {
   return place(0);
 }
 
-// fallow-ignore-next-line complexity
+// fallow-ignore-next-line complexity -- a flat run of budget checks, each one a separate rule.
 export function minimumRenderNodes(jobs, { subBudgetMinutes = RENDER_LIMITS.subBudgetMinutes, maxNodes = RENDER_LIMITS.maxNodes } = {}) {
   if (!Array.isArray(jobs) || jobs.length === 0) return 0;
   if (!Number.isFinite(subBudgetMinutes) || subBudgetMinutes <= 0) throw new Error("render sub-budget must be positive");
@@ -106,7 +106,7 @@ function requireEnv(env, names) {
   if (missing.length > 0) throw new Error(`recorder gate is closed; missing ${missing.join(", ")}`);
 }
 
-// fallow-ignore-next-line complexity
+// fallow-ignore-next-line complexity -- a flat run of environment checks, each one a separate required value.
 export function assertOperationalReadiness(env = process.env) {
   requireEnv(env, ["RECORDER_STAGING_EVIDENCE_SHA256", "DO_CAPTURE_TOKEN", "DO_RENDER_TOKEN", "CLOUDFLARE_API_TOKEN", "RECORDER_CONTROL_PLANE_ROLE_ARN"]);
   if (!/^sha256:[0-9a-f]{64}$/.test(env.RECORDER_STAGING_EVIDENCE_SHA256)) {
@@ -132,7 +132,7 @@ export function assertOperationalReadiness(env = process.env) {
   };
 }
 
-// fallow-ignore-next-line complexity
+// fallow-ignore-next-line complexity -- a flat run of config field checks, each one a separate limit.
 async function readConfig(path) {
   const parsed = JSON.parse(await readFile(path, "utf8"));
   const capture = desiredCaptureNodes(parsed.capture);

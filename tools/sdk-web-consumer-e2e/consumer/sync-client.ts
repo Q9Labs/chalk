@@ -298,7 +298,7 @@ export function bindFixtureSyncClient(client: FixtureSyncClient) {
 }
 
 // Direct calls keep protocol dispatch statically allowlisted and narrow each message variant.
-// fallow-ignore-next-line complexity
+// fallow-ignore-next-line complexity -- a switch over every server message type, one case each.
 function dispatchServerMessage(handlers: ServerMessageHandlers, message: ServerMessage): void {
   switch (message.type) {
     case "state":
