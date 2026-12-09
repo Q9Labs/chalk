@@ -378,6 +378,9 @@ importers:
       expo-linking:
         specifier: ^55.0.7
         version: 55.0.9(expo@55.0.9)(react-native@0.83.2(@babel/core@7.29.7(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.7)(supports-color@10.2.2))(react@19.2.7)(supports-color@10.2.2)(typescript@5.9.3)
+      expo-network:
+        specifier: ~55.0.18
+        version: 55.0.18(expo@55.0.9)(react@19.2.7)
       expo-secure-store:
         specifier: ~55.0.8
         version: 55.0.9(expo@55.0.9)
@@ -963,6 +966,9 @@ importers:
       expo-haptics:
         specifier: ~55.0.18
         version: 55.0.18(expo@55.0.9)
+      expo-network:
+        specifier: ~55.0.18
+        version: 55.0.18(expo@55.0.9)(react@19.2.7)
       expo-sharing:
         specifier: 55.0.11
         version: 55.0.11(expo@55.0.9)(react-native@0.83.2(@babel/core@7.29.7(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.7)(supports-color@10.2.2))(react@19.2.7)(supports-color@10.2.2)
@@ -1030,7 +1036,7 @@ packages:
     resolution: {integrity: sha512-FuhnRfooxu5i5psvqPNYdvhAMcPXHdz7q4thZh3zLglOrVt2Gzz/kTfInEvgImJpp3Lzrcd7Nuu4yg3GbC4ekg==, tarball: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-acme-2.0.0-beta.87.tgz}
     version: 2.0.0-beta.87
     peerDependencies:
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
 
   '@alchemy.run/aws@https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-aws-2.0.0-beta.87.tgz':
@@ -1039,7 +1045,7 @@ packages:
     peerDependencies:
       '@effect/platform-bun': ^4.1.4
       '@effect/platform-node': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
       mongodb: ^6.10.0
       pg: ^8.22.0
@@ -1057,7 +1063,7 @@ packages:
     resolution: {integrity: sha512-In8+1YGpWawzbyH9dCfPLR2ndatoqbC1CftEHJyr4cL3N7hQXPgQZbrMDZ+A9xihsxW71VviYqFNFtKBWdJtbQ==, tarball: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy.run-cloudflare-runtime-2.0.0-beta.87.tgz}
     version: 2.0.0-beta.87
     peerDependencies:
-      '@distilled.cloud/cloudflare': https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/distilled.cloud-cloudflare-1.0.0-rc.20.tgz
+      '@distilled.cloud/cloudflare': https://pkg.alchemy.run/@distilled.cloud/cloudflare/-/370bac4b59419be26db7b46d7a15e7cd575b964388c39ac4416984aa4c950adf.tgz
       '@effect/platform-bun': ^4.1.4
       '@effect/platform-node': ^4.1.4
       effect: 4.1.4
@@ -1079,7 +1085,7 @@ packages:
     peerDependencies:
       '@effect/platform-bun': ^4.1.4
       '@effect/platform-node': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
       vite: 8.1.6
     peerDependenciesMeta:
@@ -1095,7 +1101,7 @@ packages:
     version: 2.0.0-beta.87
     peerDependencies:
       '@effect/platform-node': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
       mysql2: ^3.24.2
       pg: ^8.22.0
@@ -1112,7 +1118,7 @@ packages:
     version: 2.0.0-beta.87
     peerDependencies:
       '@effect/platform-bun': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
     peerDependenciesMeta:
       '@effect/platform-bun':
@@ -1169,7 +1175,7 @@ packages:
     version: 2.0.0-beta.87
     peerDependencies:
       '@effect/platform-bun': ^4.1.4
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
     peerDependenciesMeta:
       '@effect/platform-bun':
@@ -1207,7 +1213,7 @@ packages:
       '@effect/sql-mysql2': ^4.1.4
       '@effect/sql-pg': ^4.1.4
       '@types/pg': ^8.20.0
-      alchemy: https://github.com/Q9Labs/chalk/releases/download/vendor-alchemy-852675f/alchemy-2.0.0-beta.87.tgz
+      alchemy: https://pkg.alchemy.run/alchemy/-/4101ba4a1d3bbbd5229f8369f5f2b0b7df9a6e95f546726d99eb0414cbbd3a2f.tgz
       effect: 4.1.4
       mysql2: ^3.24.2
       pg: ^8.22.0
@@ -6911,6 +6917,12 @@ packages:
     peerDependencies:
       react: 19.2.7
       react-native: '*'
+
+  expo-network@55.0.18:
+    resolution: {integrity: sha512-zHKgRbTbPAN/TYbnV4r2DGlTvq5DG26n/N0S/MF41i3S/kcU6fad/YNgdkixmXt2JFNOCfT3OnouV2q7OyYAWg==}
+    peerDependencies:
+      expo: '*'
+      react: 19.2.7
 
   expo-secure-store@55.0.9:
     resolution: {integrity: sha512-TIPGjM73LKlebpXwgAu/yL7lNWr6RQYmFw3vgYHOqLFYQMpsBqkQmopovbNX3c/0+RCE9KZlLAkcz8r6detILQ==}
@@ -16056,6 +16068,11 @@ snapshots:
       invariant: 2.2.4
       react: 19.2.7
       react-native: 0.83.2(@babel/core@7.29.7(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.7)(supports-color@10.2.2)
+
+  expo-network@55.0.18(expo@55.0.9)(react@19.2.7):
+    dependencies:
+      expo: 55.0.9(@babel/core@7.29.7(supports-color@10.2.2))(@expo/dom-webview@55.0.3)(react-dom@19.2.7(react@19.2.7))(react-native-webview@13.16.1(react-native@0.83.2(@babel/core@7.29.7(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.7)(supports-color@10.2.2))(react@19.2.7))(react-native@0.83.2(@babel/core@7.29.7(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.7)(supports-color@10.2.2))(react@19.2.7)(supports-color@10.2.2)(typescript@5.9.3)
+      react: 19.2.7
 
   expo-secure-store@55.0.9(expo@55.0.9):
     dependencies:
