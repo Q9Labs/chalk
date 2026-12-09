@@ -3090,6 +3090,8 @@ export interface components {
           to: number;
         }[];
         duration_ms?: number | null;
+        /** @enum {string} */
+        effective_type?: "slow-2g" | "2g" | "3g" | "4g" | "absent";
         elapsed_ms: number;
         /** @enum {string} */
         element_state?: "paused" | "playing";
@@ -3113,7 +3115,8 @@ export interface components {
         /** @enum {string} */
         media_error_step?: "local_capture" | "peer_connection" | "access_refresh" | "sfu_tracks" | "sfu_close_tracks" | "sfu_renegotiate" | "sfu_publications" | "sfu_subscriptions";
         /** @enum {string} */
-        network_type?: "bluetooth" | "cellular" | "ethernet" | "none" | "other" | "unknown" | "wifi" | "wimax";
+        network_type?: "bluetooth" | "cellular" | "ethernet" | "none" | "other" | "unknown" | "wifi" | "wimax" | "absent";
+        online?: boolean | null;
         op_id?: components["schemas"]["UUID"];
         outage_ms?: number | null;
         /** @enum {string} */
@@ -3190,6 +3193,7 @@ export interface components {
         } | null;
         /** @enum {string} */
         step?: "join" | "acquire_initial_media" | "access_initialize" | "create_media_client" | "create_sync_client" | "start_media" | "start_sync" | "wait_for_sync_live" | "confirm_entered";
+        sync_host?: string;
         /** @enum {string} */
         track_state?: "live" | "muted" | "ended";
         /** @enum {string} */

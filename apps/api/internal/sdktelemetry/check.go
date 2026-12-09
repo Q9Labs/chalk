@@ -122,6 +122,10 @@ func checkString(name, value string) string {
 		if !midPattern.MatchString(value) {
 			return name + "_label"
 		}
+	case "sync_host":
+		if !hostPattern.MatchString(value) {
+			return name + "_label"
+		}
 	default:
 		if enum := FieldEnum(name); enum != nil && !slices.Contains(enum, value) {
 			return name + "_label"

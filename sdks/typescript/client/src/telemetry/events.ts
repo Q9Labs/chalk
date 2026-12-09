@@ -1,4 +1,5 @@
 import type { ReportedConnectionDiagnostic } from "../connection/diagnostics";
+import { reportedNetworkContext } from "../connection/network-type";
 import type { TransportDiagnostic } from "../transport-diagnostics";
 import type { TelemetryDraft } from "./types";
 
@@ -7,6 +8,10 @@ const MAX_COUNT = 10_000;
 
 const whole = (value: number, max = MAX_MS): number => Math.max(0, Math.min(max, Math.round(Number.isFinite(value) ? value : 0)));
 const optionalWhole = (value: number | null | undefined): number | undefined => (value == null ? undefined : whole(value));
+
+/** The events of a Sync dial that failed or closed. Each also says what the browser knew of the network at that moment. */
+const SYNC_DIAL_EVENTS: ReadonlySet<string> = new Set(["sync_connect_failed", "sync_dial_timeout", "sync_socket_close", "connection_failed"]);
+const networkOf = (type: string) => (SYNC_DIAL_EVENTS.has(type) ? reportedNetworkContext() : {});
 
 /** A connection observer's diagnostic, as the wire event. Only closed enums and numbers cross: no message, token, address or label. */
 export function diagnosticEvent(diagnostic: ReportedConnectionDiagnostic): TelemetryDraft {
@@ -18,8 +23,9 @@ export function diagnosticEvent(diagnostic: ReportedConnectionDiagnostic): Telem
     outcome: diagnostic.outcome,
     code: diagnostic.code,
     mechanism: diagnostic.mechanism,
-    attempt: optionalWhole(diagnostic.attempt),
+    attempt: optionalWhole(diagnostic.attempt ?? diagnostic.sync?.attempt),
     duration_ms: optionalWhole(diagnostic.sync?.durationMs ?? diagnostic.durationMs),
+    sync_host: diagnostic.sync?.host,
     outage_ms: optionalWhole(diagnostic.outageMs),
     close_code: diagnostic.sync?.closeCode ?? undefined,
     heartbeat_gap_ms: optionalWhole(diagnostic.recovery?.lastHeartbeatReplyAgoMs),
@@ -28,6 +34,7 @@ export function diagnosticEvent(diagnostic: ReportedConnectionDiagnostic): Telem
     granted_audio: media?.granted_audio,
     granted_video: media?.granted_video,
     http_status: media?.http_status,
+    ...networkOf(diagnostic.event),
   };
 }
 
@@ -35,6 +42,7 @@ export function diagnosticEvent(diagnostic: ReportedConnectionDiagnostic): Telem
 export function transportEvent(event: TransportDiagnostic): TelemetryDraft {
   const { event: type, receive_counts, receivers_stopped, attempt, duration_ms, heartbeat_gap_ms, ...rest } = event;
   return {
+    ...networkOf(type),
     ...rest,
     type,
     attempt: optionalWhole(attempt),

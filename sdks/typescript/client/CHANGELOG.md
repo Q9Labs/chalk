@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A participant on Android who asks for desktop sites, or a premium Android tablet whose Chrome does so by default, is now an Android phone or tablet in the device kind, read from the touch screen and the screen size, instead of a Linux computer.
+- A failed or closed Sync dial (`sync_connect_failed`, `sync_dial_timeout`, `sync_socket_close`, `connection_failed`) reports the host it dialled (`sync_host`), the socket attempt, whether the browser thought it was online (`online`), and the connection type and effective type from the Network Information API. A browser without that API, such as Firefox or Safari, reports `absent`, so "not exposed" never reads as "not recorded".
 
 ## 6.4.0
 

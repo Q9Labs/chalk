@@ -21055,6 +21055,10 @@
                   "minimum": 0,
                   "type": ["integer", "null"]
                 },
+                "effective_type": {
+                  "enum": ["slow-2g", "2g", "3g", "4g", "absent"],
+                  "type": "string"
+                },
                 "elapsed_ms": {
                   "maximum": 2147483647,
                   "minimum": 0,
@@ -21110,8 +21114,11 @@
                   "type": "string"
                 },
                 "network_type": {
-                  "enum": ["bluetooth", "cellular", "ethernet", "none", "other", "unknown", "wifi", "wimax"],
+                  "enum": ["bluetooth", "cellular", "ethernet", "none", "other", "unknown", "wifi", "wimax", "absent"],
                   "type": "string"
+                },
+                "online": {
+                  "type": ["boolean", "null"]
                 },
                 "op_id": {
                   "$ref": "#/components/schemas/UUID"
@@ -21363,6 +21370,11 @@
                 },
                 "step": {
                   "enum": ["join", "acquire_initial_media", "access_initialize", "create_media_client", "create_sync_client", "start_media", "start_sync", "wait_for_sync_live", "confirm_entered"],
+                  "type": "string"
+                },
+                "sync_host": {
+                  "minLength": 1,
+                  "pattern": "^(\\[[0-9a-f:.]{2,45}\\]|[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)(:[0-9]{1,5})?$",
                   "type": "string"
                 },
                 "track_state": {

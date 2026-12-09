@@ -400,7 +400,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             const count = snapshot.connection.dialTimeoutCount ?? 0;
             if (count > observedDialTimeouts) {
               observedDialTimeouts = count;
-              diagnostics.record({ event: "sync_dial_timeout", state: model.state, epoch: model.epoch, attempt: count });
+              // The timed-out socket's own diagnostic carries its attempt and host; the count stands in only without one.
+              diagnostics.record({ event: "sync_dial_timeout", state: model.state, epoch: model.epoch, ...(failure ? { sync: failure } : { attempt: count }) });
             }
           };
           const unsubscribe = sync.subscribe((snapshot) => {

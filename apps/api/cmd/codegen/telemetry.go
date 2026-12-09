@@ -20,6 +20,8 @@ func applyTelemetryConstraints(schema map[string]any, schemaName string, fieldNa
 		schema["maxItems"] = sdktelemetry.MaxTracks
 	case "mid":
 		schema["pattern"] = sdktelemetry.MIDPattern
+	case "sync_host":
+		schema["pattern"] = sdktelemetry.HostPattern
 	default:
 		applyTelemetryRange(schema, fieldName)
 	}

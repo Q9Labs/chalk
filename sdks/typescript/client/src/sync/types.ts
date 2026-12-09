@@ -9,6 +9,8 @@ export type SyncSocket = {
   onmessage: ((event: { readonly data: unknown }) => void) | null;
   onclose: ((event: { readonly code: number; readonly reason?: string; readonly wasClean?: boolean }) => void) | null;
   onerror: (() => void) | null;
+  /** The URL this socket dialled; a browser WebSocket has it, and a direct-first socket gives the path it is on. */
+  readonly url?: string;
   send(data: string): void;
   close(code?: number, reason?: string): void;
 };
