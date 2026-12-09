@@ -65,7 +65,19 @@ addSourceRule("forbid-string-timers", "Avoid string-based timers.", anyPattern("
 addSourceRule(
   "forbid-tile-render-work",
   "A participant tile must not read pixels, force layout or poll on a timer: use ResizeObserver, IntersectionObserver or the media client's events instead.",
-  anyPattern("$CONTEXT.getImageData($$$ARGS)", "$ELEMENT.getBoundingClientRect($$$ARGS)", "$ELEMENT.offsetWidth", "$ELEMENT.offsetHeight", "setInterval($$$ARGS)", "$WINDOW.setInterval($$$ARGS)"),
+  anyPattern(
+    "$CONTEXT.getImageData($$$ARGS)",
+    "$ELEMENT.getBoundingClientRect($$$ARGS)",
+    "$ELEMENT.offsetWidth",
+    "$ELEMENT.offsetHeight",
+    "setInterval($$$ARGS)",
+    "$WINDOW.setInterval($$$ARGS)",
+    "$CONTEXT?.getImageData($$$ARGS)",
+    "$ELEMENT?.getBoundingClientRect($$$ARGS)",
+    "$ELEMENT?.offsetWidth",
+    "$ELEMENT?.offsetHeight",
+    "$WINDOW?.setInterval($$$ARGS)",
+  ),
   { files: ["sdks/typescript/react/src/components/participant-tile/**"], ignores: tests },
 );
 

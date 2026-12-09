@@ -96,6 +96,8 @@ const tileBanned = {
   "offsetHeight.ts": "export const read = (element: HTMLElement) => element.offsetHeight;",
   "setInterval.ts": "export const poll = () => setInterval(() => undefined, 100);",
   "window-setInterval.ts": "export const poll = () => window.setInterval(() => undefined, 100);",
+  "optional-getBoundingClientRect.ts": "export const read = (element?: HTMLElement) => element?.getBoundingClientRect();",
+  "optional-offsetWidth.ts": "export const read = (element?: HTMLElement) => element?.offsetWidth;",
 };
 
 test("a participant tile cannot read pixels, force layout or poll on a timer", () => {
