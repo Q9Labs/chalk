@@ -985,6 +985,16 @@
       "sample": "0 of 55 runs failed."
     },
     {
+      "id": "workflow:media-refusal-check.yml#check",
+      "owner": "Monitoring",
+      "catches": "A media server turning people away from a call because it has no room left.",
+      "runs": ["daily"],
+      "blocks": "alert",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New on 8 December; no run recorded yet."
+    },
+    {
       "id": "workflow:mcp-production-check.yml#mcp",
       "owner": "Monitoring",
       "catches": "The hosted MCP server rejecting sign-in or tool calls the way a client sees them.",

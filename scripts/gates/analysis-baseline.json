@@ -336,7 +336,6 @@
     "sdks/typescript/client/src/sync/v1-client.ts": [27, 22],
     "scripts/prod-proof/long-call-criteria.mjs": [32],
     "scripts/ui-check/compare.mjs": [23],
-    "infrastructure/listener-audio-alert/listener-audio-check.mjs": [25],
     "scripts/ui-check/page-checks.mjs": [112],
     "sdks/typescript/react/src/components/control-bar/control-bar-button.tsx": [33],
     "sdks/typescript/react/src/components/control-bar/control-bar-behavior.ts": [21],

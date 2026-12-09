@@ -20,6 +20,18 @@ provider failure may leave a scheduled window short of capacity; look for
 `required_nodes > target_nodes`, `budget_limited=true`, and a persistent gap
 between `online` and `target_nodes` in its logs.
 
+The controller adds nodes; the API decides which node a new Episode goes to,
+and an Episode stays on that node until it ends. When the Space has a booking
+starting within the lookahead, the API places the Episode on a node with room
+for the whole booked roster, after the rosters still due on booked calls it
+placed in the last 15 minutes. If no node has that room, the Episode starts
+where its first join fits and the API logs `chalk_sfu.placement_short`, unless
+a window node was requested in the last 90 seconds: then it refuses the Episode
+as retryable, so the caller's retry lands on the new node. A booking made
+moments before a class starts is the usual cause: the controller requests the
+node only when it sees the booking. A node that turns people away pages through
+the [media refusal check](../../infrastructure/media-refusal-alert/README.md).
+
 ## Run the controller
 
 Production runs the controller as the system service

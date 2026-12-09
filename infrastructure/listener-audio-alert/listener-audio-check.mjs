@@ -1,11 +1,10 @@
+import { literal, queryTabular, tabularRows } from "../axiom-tabular.mjs";
 import { postToOncall } from "../oncall-alert.mjs";
 
 const WINDOW_MS = 10 * 60 * 1000;
-const AXIOM_URL = "https://api.axiom.co/v1/datasets/_apl?format=tabular";
 const CLIENT_SIGNAL = "client_audio_stuck:chalk_sfu";
 const MIN_PARTICIPANTS = 2;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const literal = (value) => `'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 const evidenceField = (field) => `coalesce(tostring(evidence.${field}), tostring(column_ifexists('attributes.${field}', '')))`;
 // An SDK from before client telemetry replays its earlier events in every report, so a row from the old route counts only
 // when its report was sent for this type. A current SDK sends each event once.
@@ -24,20 +23,11 @@ export function query(dataset) {
 }
 
 export function parseTabular(body) {
-  const table = body?.tables?.[0];
-  const malformed = () => {
-    throw new Error("Axiom returned a malformed tabular response");
-  };
-  if (body?.status?.isPartial || body?.status?.isEstimate || body?.status?.messages?.some((m) => m.priority === "error")) malformed();
-  if (!Array.isArray(body?.tables) || body.tables.length !== 1 || !Array.isArray(table?.fields) || !Array.isArray(table?.columns)) malformed();
-  const names = table.fields.map((f) => f?.name);
-  if (names.length !== 4 || new Set(names).size !== 4 || !["episode_id", "signal", "events", "participants"].every((n) => names.includes(n))) malformed();
-  const columns = table.columns;
-  if (columns.length !== 4 || !columns.every((c) => Array.isArray(c) && c.length === columns[0].length)) malformed();
-  return columns[0]
-    .map((_, i) => {
-      const row = Object.fromEntries(names.map((name, j) => [name, columns[j][i]]));
-      if (typeof row.episode_id !== "string" || typeof row.signal !== "string" || !Number.isSafeInteger(row.events) || row.events < 0 || !Number.isSafeInteger(row.participants) || row.participants < 0) malformed();
+  return tabularRows(body, ["episode_id", "signal", "events", "participants"])
+    .map((row) => {
+      if (typeof row.episode_id !== "string" || typeof row.signal !== "string" || !Number.isSafeInteger(row.events) || row.events < 0 || !Number.isSafeInteger(row.participants) || row.participants < 0) {
+        throw new Error("Axiom returned a malformed tabular response");
+      }
       return row;
     })
     .filter((row) => uuid.test(row.episode_id));
@@ -79,33 +69,7 @@ export function evaluate(rows, { startTime, endTime }) {
 }
 
 export async function readSignals({ fetchImpl = fetch, token, dataset, startTime, endTime }) {
-  let response;
-  try {
-    response = await fetchImpl(AXIOM_URL, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ apl: query(dataset), startTime, endTime }),
-    });
-  } catch {
-    throw new Error("Axiom query request failed");
-  }
-  if (!response.ok) {
-    // Axiom answers a bad query with a JSON reason. Keep the first line only: the rest echoes the submitted APL.
-    let reason = "";
-    try {
-      const body = JSON.parse(await response.text());
-      const raw = body?.detail?.message ?? body?.message;
-      if (typeof raw === "string") reason = raw.split("\n", 1)[0].replaceAll(dataset, "<dataset>").replaceAll(token, "<token>").slice(0, 200);
-    } catch {}
-    throw new Error(`Axiom query answered HTTP ${response.status}${reason ? `: ${reason}` : ""}`);
-  }
-  let body;
-  try {
-    body = await response.json();
-  } catch {
-    throw new Error("Axiom returned invalid JSON");
-  }
-  return parseTabular(body);
+  return parseTabular(await queryTabular({ fetchImpl, token, dataset, apl: query(dataset), startTime, endTime }));
 }
 
 export async function run({ env, fetchImpl = fetch, now = new Date(), log = console.log }) {

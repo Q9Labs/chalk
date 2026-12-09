@@ -205,7 +205,7 @@ func (f *Fleet) recoveryHoldSeconds() int {
 func (f *Fleet) ChargeRecovered(node string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.inflight[node] = append(f.inflight[node], time.Now())
+	f.inflight[node] = append(f.inflight[node], inflightPlacement{at: time.Now()})
 }
 
 func (f *Fleet) logRecovery(ctx context.Context, message, node string, err error) {

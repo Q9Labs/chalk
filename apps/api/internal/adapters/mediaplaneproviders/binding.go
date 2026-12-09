@@ -3,6 +3,7 @@ package mediaplaneproviders
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/spaces"
@@ -25,9 +26,16 @@ func (r Registry) ResolveBinding(ctx context.Context, tenant tenants.Tenant, spa
 	if paused {
 		return nil, fmt.Errorf("%w: new Episodes are paused", mediaplane.ErrPlaneUnavailable)
 	}
-	placement, room := r.chalk.Place()
+	demand := mediaplane.PlacementDemandFrom(ctx)
+	placement, room := r.chalk.Place(demand)
 	if r.telemetry != nil {
 		r.telemetry.RecordPlacement(ctx, mediaplane.ProviderChalkSFU, placement.Reason)
+	}
+	if placement.Short {
+		// No node had room for the booked roster. Latecomers may meet a full node, so say so.
+		slog.WarnContext(ctx, "chalk sfu placed a booked class short", "event", "chalk_sfu.placement_short",
+			"episode_id", demand.EpisodeID, "node", placement.Node, "expected_participants", placement.Expected,
+			"waiting_for_window_node", !room, "starting_window_nodes", demand.StartingWindowNodes)
 	}
 	if !room {
 		return nil, fmt.Errorf("%w: %w: %w: %s", mediaplane.ErrPlaneUnavailable, mediaplane.ErrProviderRateLimited, mediaplane.ErrPlacementRefused, placement.Reason)
@@ -41,6 +49,15 @@ func (r Registry) ResolveBinding(ctx context.Context, tenant tenants.Tenant, spa
 		return nil, err
 	}
 	return &binding, nil
+}
+
+// PlacementApplicationID names the Chalk SFU pool whose window nodes placement counts, or nothing
+// on a deployment without media.
+func (r Registry) PlacementApplicationID() string {
+	if r.chalk == nil {
+		return ""
+	}
+	return r.chalk.ApplicationID()
 }
 
 func (r Registry) hasMedia(tenant tenants.Tenant) bool {
