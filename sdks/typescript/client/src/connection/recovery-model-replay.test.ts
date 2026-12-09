@@ -277,32 +277,20 @@ describe("A refresh failure never leaves the client live on a dead grant (Revoke
 // docs/statecharts/3-network-drops/NetworkDrops.tla: the server holds a seat 120 s after its last lease renewal, so a Sync
 // recovery that gave up sooner showed "Connection lost" and Rejoin while the seat was still held.
 describe("Sync recovery outlasts the held seat (NoRejoinWhileSeatHeld)", () => {
-  it("takes the student back when Sync returns 90 seconds into an outage", async () => {
+  it.each([
+    { name: "takes the student back when Sync returns 90 seconds into an outage", downMs: 90000, back: "live", end: { state: "live", failure: null } },
+    { name: "shows the seat timed out, not Rejoin, when Sync returns after the server let the seat go", downMs: 121000, back: "terminal", end: { state: "left", timedOut: true } },
+  ] as const)("$name", async ({ downMs, back, end }) => {
     const test = fixture();
     await test.run((lifecycle) =>
       Effect.gen(function* () {
         yield* wait(test.advance(1000));
         test.syncPhase("connecting");
-        yield* wait(test.advance(90000));
+        yield* wait(test.advance(downMs));
         expect(lifecycle.getSnapshot().state).toBe("reconnecting");
-        test.syncPhase("live");
+        test.syncPhase(back, back === "terminal" ? "participant_inactive" : undefined);
         yield* wait(test.advance(1000));
-        expect(lifecycle.getSnapshot()).toMatchObject({ state: "live", failure: null });
-      }),
-    );
-  });
-
-  it("shows the seat timed out, not Rejoin, when Sync returns after the server let the seat go", async () => {
-    const test = fixture();
-    await test.run((lifecycle) =>
-      Effect.gen(function* () {
-        yield* wait(test.advance(1000));
-        test.syncPhase("connecting");
-        yield* wait(test.advance(121000));
-        expect(lifecycle.getSnapshot().state).toBe("reconnecting");
-        test.syncPhase("terminal", "participant_inactive");
-        yield* wait(test.advance(1000));
-        expect(lifecycle.getSnapshot()).toMatchObject({ state: "left", timedOut: true });
+        expect(lifecycle.getSnapshot()).toMatchObject(end);
       }),
     );
   });
