@@ -41,6 +41,8 @@ type Reconciler struct {
 	control  Control
 	policy   Policy
 	log      *slog.Logger
+	// trigger is the last plan's Trigger, so a change is logged once.
+	trigger string
 }
 
 func NewReconciler(policy Policy, store Store, provider Provider, control Control) (*Reconciler, error) {
@@ -79,12 +81,14 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
 		return Result{}, fmt.Errorf("load SFU window demand and inventory: %w", err)
 	}
 	capacity, demand, unavailable := observeStanding(ctx, r.policy.Standing, r.policy.Capacity, state.Demand)
+	capacity.WindowOpen = windowOpen(state.Nodes)
 	result := Result{
 		Plan:                PlanWindow(demand, capacity, state.ObservedAt, Lookahead),
 		LiveSlots:           state.Demand.LiveSlots,
 		StandingSlots:       capacity.StandingSlots,
 		StandingUnavailable: unavailable,
 	}
+	r.logTrigger(ctx, result.Plan, demand, capacity)
 	result.BudgetLimited = state.NodeTime >= r.policy.MonthlyNodeTime
 	if r.policy.Retire || result.BudgetLimited {
 		result.TargetNodes = 0

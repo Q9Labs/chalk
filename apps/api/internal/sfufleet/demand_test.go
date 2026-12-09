@@ -17,7 +17,7 @@ func TestPlanWindow(t *testing.T) {
 			bookings[i] = book(20, 260, 3)
 		}
 		demand := Demand{Bookings: bookings}
-		if got := PlanWindow(demand, capacity, now, 25*time.Minute); got != (Plan{20, 4, 4}) {
+		if got := PlanWindow(demand, capacity, now, 25*time.Minute); got != (Plan{20, 4, 4, TriggerBooked}) {
 			t.Fatalf("inside lookahead: got %+v", got)
 		}
 		if got := PlanWindow(demand, capacity, now, 15*time.Minute); got != (Plan{}) {
@@ -31,12 +31,12 @@ func TestPlanWindow(t *testing.T) {
 		demand := Demand{LiveSlots: 6, Bookings: []Booking{
 			book(-15, 0, 20), book(-5, 11, 5), book(7, 11, 3), book(11, 19, 8), book(25, 70, 20),
 		}}
-		if got := PlanWindow(demand, capacity, now, 25*time.Minute); got != (Plan{4, 2, 2}) {
+		if got := PlanWindow(demand, capacity, now, 25*time.Minute); got != (Plan{4, 2, 2, TriggerBooked}) {
 			t.Fatalf("got %+v", got)
 		}
 	})
 	t.Run("exposes unmet demand at the provider cap", func(t *testing.T) {
-		if got := PlanWindow(Demand{LiveSlots: 40}, capacity, now, 25*time.Minute); got != (Plan{0, 9, 5}) {
+		if got := PlanWindow(Demand{LiveSlots: 40}, capacity, now, 25*time.Minute); got != (Plan{0, 9, 5, TriggerLiveOverflow}) {
 			t.Fatalf("got %+v", got)
 		}
 	})

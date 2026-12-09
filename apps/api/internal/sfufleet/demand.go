@@ -19,6 +19,8 @@ type Demand struct {
 	LiveSlots int
 	// LiveSlotsByNode splits LiveSlots by the node boot each class is bound to.
 	LiveSlotsByNode map[NodeBoot]int
+	// RecentStarts counts live Episodes that started within the last minute.
+	RecentStarts int
 }
 
 type Capacity struct {
@@ -28,12 +30,20 @@ type Capacity struct {
 	MaxNodes      int
 	// StandingShort is set while standing nodes are out, so the plan keeps spare headroom.
 	StandingShort bool
+	// StandingPacketBudget and StandingReservedPackets sum the packets/s budget, and the part live Episodes reserve, of
+	// the standing nodes that admit new Episodes. Both are zero when the standing nodes are not watched.
+	StandingPacketBudget    int
+	StandingReservedPackets int
+	// WindowOpen is set while a window node serves or boots, so pressure holds it open down to the release threshold.
+	WindowOpen bool
 }
 
 type Plan struct {
 	PeakBookedSlots int
 	RequiredNodes   int
 	TargetNodes     int
+	// Trigger names why the plan wants window capacity, or is empty when it wants none.
+	Trigger string
 }
 
 // PlanWindow targets peak concurrent demand. A pair of adjacent bookings can
@@ -64,13 +74,19 @@ func PlanWindow(demand Demand, capacity Capacity, now time.Time, lookahead time.
 		booked += edge.delta
 		peak = max(peak, booked)
 	}
+	trigger := overflowTrigger(len(edges) > 0, demand, capacity)
 	spare := 0
-	if len(edges) > 0 || demand.LiveSlots > capacity.StandingSlots || capacity.StandingShort {
+	if trigger != "" {
 		spare = capacity.SpareSlots
 	}
 	shortfall := max(0, demand.LiveSlots+peak+spare-capacity.StandingSlots)
 	required := (shortfall + capacity.SlotsPerNode - 1) / capacity.SlotsPerNode
-	return Plan{PeakBookedSlots: peak, RequiredNodes: required, TargetNodes: min(required, capacity.MaxNodes)}
+	if trigger == "" {
+		if trigger = pressureTrigger(demand, capacity); trigger != "" {
+			required = max(required, 1)
+		}
+	}
+	return Plan{PeakBookedSlots: peak, RequiredNodes: required, TargetNodes: min(required, capacity.MaxNodes), Trigger: trigger}
 }
 
 // ClassSlots sizes against the SFU's class reservation, which includes a

@@ -26,6 +26,20 @@ func TestSFUWindowLiveDemandSplitsSlotsByBoundNode(t *testing.T) {
 	}
 }
 
+// A burst of classes starting together is read from the same live rows, by start time.
+func TestSFUWindowLiveDemandCountsStartsInTheLastMinute(t *testing.T) {
+	now := time.Now()
+	started := func(ago time.Duration) sqlc.ListSFULiveDemandRow {
+		return sqlc.ListSFULiveDemandRow{StartedAt: timestamptzValue(now.Add(-ago)), Participants: 1}
+	}
+	demand := buildSFUWindowDemand(now, time.Hour, 4, []sqlc.ListSFULiveDemandRow{
+		started(5 * time.Second), started(59 * time.Second), started(time.Minute), started(time.Hour), {Participants: 1},
+	}, nil)
+	if demand.RecentStarts != 2 {
+		t.Fatalf("recent starts = %d, want the two within the last minute", demand.RecentStarts)
+	}
+}
+
 func TestSFULiveDemandReadsTheBoundNode(t *testing.T) {
 	if testing.Short() {
 		t.Skip("postgres integration")

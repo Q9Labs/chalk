@@ -12,10 +12,20 @@ take two, and larger calls take a node. The SFU still decides admission. This
 estimate includes the SFU's screen-share reservation, but it is not a claim
 about measured video or colocated capture performance.
 
-A 2 vCPU window node is planned for four class slots. A booked window or live
-overflow keeps one node's worth of spare capacity. The controller runs at most 20 window
-nodes at once; the node-hour budget below is what bounds spend. Ordinary off-window load
-within the standing capacity does not provision nodes. A controller budget or
+A 2 vCPU window node is planned for four class slots. A booked window, live
+overflow, or a standing node that is out keeps one node's worth of spare capacity. The controller runs at most 20 window
+nodes at once; the node-hour budget below is what bounds spend. Unbooked load
+opens one window node before standing capacity runs out, because a new node takes
+a minute or more to serve: when live classes reach 70% of the standing slots,
+when live Episodes reserve 70% of the standing nodes' packets/s budget (read from
+each admitting node's `/readyz`), or when three or more Episodes started in the
+last minute while standing is half used. An open node stays open until load
+falls below 55%, then drains after its five-minute minimum uptime, so load near
+the threshold does not open and drain a node pass after pass. A CPU-starved
+standing node closes its own admission, so it already counts as out. Each change
+of reason logs `sfu_window.trigger` with one of `booked`, `standing_draining`,
+`live_overflow`, `slot_threshold`, `pps_pressure` or `burst_velocity`, and the
+signals behind it. A controller budget or
 provider failure may leave a scheduled window short of capacity; look for
 `required_nodes > target_nodes`, `budget_limited=true`, and a persistent gap
 between `online` and `target_nodes` in its logs.

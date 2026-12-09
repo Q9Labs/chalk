@@ -27,8 +27,8 @@ func TestStandingAvailabilityCountsDrainingAndSilentNodes(t *testing.T) {
 		t.Cleanup(server.Close)
 		return server
 	}
-	ready := serve(http.StatusOK, `{"draining":false}`)
-	draining := serve(http.StatusOK, `{"draining":true,"nodeIncarnation":"boot-1"}`)
+	ready := serve(http.StatusOK, `{"draining":false,"packetBudget":36000,"reservedPackets":25000}`)
+	draining := serve(http.StatusOK, `{"draining":true,"nodeIncarnation":"boot-1","packetBudget":36000,"reservedPackets":1000}`)
 	drainingUnavailable := serve(http.StatusServiceUnavailable, `{"draining":true,"nodeIncarnation":"boot-2"}`)
 	guarded := serve(http.StatusOK, `{"draining":false,"nodeIncarnation":"boot-3","host":{"admissionReason":"cpu_busy"}}`)
 	drainingNoBoot := serve(http.StatusOK, `{"draining":true}`)
@@ -50,6 +50,10 @@ func TestStandingAvailabilityCountsDrainingAndSilentNodes(t *testing.T) {
 	observation := control.StandingAvailability(t.Context())
 	if observation.Unavailable != 7 || observation.Total != 8 {
 		t.Fatalf("unavailable=%d total=%d, want 7 of 8", observation.Unavailable, observation.Total)
+	}
+	// Packet pressure reads only the nodes that admit new Episodes.
+	if observation.PacketBudget != 36000 || observation.ReservedPackets != 25000 {
+		t.Fatalf("packets=%d/%d, want the ready node's 25000/36000", observation.ReservedPackets, observation.PacketBudget)
 	}
 	// Only a node that says it is draining or guarded, and from which boot, is known to keep serving that boot's classes.
 	want := []sfufleet.NodeBoot{{Node: "draining", Incarnation: "boot-1"}, {Node: "draining-503", Incarnation: "boot-2"}, {Node: "guarded", Incarnation: "boot-3"}}

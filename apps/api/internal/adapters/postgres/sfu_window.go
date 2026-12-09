@@ -120,8 +120,20 @@ func buildSFUWindowDemand(now time.Time, lookahead time.Duration, slotsPerNode i
 	return sfufleet.Demand{
 		LiveSlots:       liveSlots,
 		LiveSlotsByNode: byNode,
+		RecentStarts:    countRecentSFUStarts(now, live),
 		Bookings:        buildSFUWindowBookings(now, lookahead, slotsPerNode, liveSpaces, planned),
 	}
+}
+
+// countRecentSFUStarts counts live Episodes that started within the last minute, the arrival rate of new classes.
+func countRecentSFUStarts(now time.Time, live []sqlc.ListSFULiveDemandRow) int {
+	recent := 0
+	for _, episode := range live {
+		if episode.StartedAt.Valid && now.Sub(episode.StartedAt.Time) < time.Minute {
+			recent++
+		}
+	}
+	return recent
 }
 
 func indexSFUWindowLiveDemand(live []sqlc.ListSFULiveDemandRow, slotsPerNode int) (map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, int, map[sfufleet.NodeBoot]int) {

@@ -10,6 +10,10 @@ type StandingObservation struct {
 	Total       int
 	Unavailable int
 	Serving     []NodeBoot
+	// PacketBudget and ReservedPackets sum the packets/s budget, and the part live Episodes reserve, of the nodes
+	// that admit new Episodes.
+	PacketBudget    int
+	ReservedPackets int
 }
 
 // NodeBoot names one boot of a standing node. A node that restarts keeps its name but loses its allocations, so a
@@ -37,6 +41,7 @@ func observeStanding(ctx context.Context, observer StandingObserver, capacity Ca
 	}
 	observation := observer.StandingAvailability(ctx)
 	capacity = availableStanding(capacity, observation.Unavailable, observation.Total)
+	capacity.StandingPacketBudget, capacity.StandingReservedPackets = observation.PacketBudget, observation.ReservedPackets
 	for _, boot := range observation.Serving {
 		demand.LiveSlots -= demand.LiveSlotsByNode[boot]
 	}

@@ -32,6 +32,8 @@ func (c WindowControl) StandingAvailability(ctx context.Context) sfufleet.Standi
 		var ready struct {
 			Draining        *bool  `json:"draining"`
 			NodeIncarnation string `json:"nodeIncarnation"`
+			PacketBudget    int    `json:"packetBudget"`
+			ReservedPackets int    `json:"reservedPackets"`
 			Host            struct {
 				AdmissionReason string `json:"admissionReason"`
 			} `json:"host"`
@@ -39,6 +41,8 @@ func (c WindowControl) StandingAvailability(ctx context.Context) sfufleet.Standi
 		status, err := node.readReady(ctx, &ready)
 		answered := err == nil && ready.Draining != nil
 		if answered && status == http.StatusOK && !*ready.Draining && ready.Host.AdmissionReason == "" {
+			observation.PacketBudget += max(0, ready.PacketBudget)
+			observation.ReservedPackets += max(0, ready.ReservedPackets)
 			continue
 		}
 		observation.Unavailable++
