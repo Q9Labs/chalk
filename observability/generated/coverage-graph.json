@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "c03961c915ff",
+  "schema_ver": "54d3abd5f50b",
   "symptoms": [
     {
       "code": "access.connection_lost",
@@ -250,7 +250,7 @@
         },
         {
           "name": "client.call_ended",
-          "fields": ["client_session_id", "end_reason"],
+          "fields": ["client_session_id", "end_reason", "leave_initiator", "page_state"],
           "emit_sites": [
             {
               "path": "sdks/typescript/client/src/connection/lifecycle.ts",
@@ -342,7 +342,7 @@
       "events": [
         {
           "name": "client.call_ended",
-          "fields": ["client_session_id", "end_reason"],
+          "fields": ["client_session_id", "end_reason", "leave_initiator", "page_state"],
           "emit_sites": [
             {
               "path": "sdks/typescript/client/src/connection/lifecycle.ts",

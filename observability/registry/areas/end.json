@@ -10,6 +10,20 @@
       "values": ["ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration", "left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"],
       "sensitivity": null,
       "doc": "Why a call or an Episode ended. The server and the client use different values, so each event narrows the list."
+    },
+    {
+      "name": "leave_initiator",
+      "type": "enum",
+      "values": ["user", "app", "close"],
+      "sensitivity": null,
+      "doc": "Who started the Leave that ended a call: user is the person pressing Chalk's own Leave control, app is the host's code calling leave() without saying more, and close is the host tearing the client down with close()."
+    },
+    {
+      "name": "page_state",
+      "type": "enum",
+      "values": ["visible", "hidden", "exiting"],
+      "sensitivity": null,
+      "doc": "What the page was doing when the client started a Leave: visible, hidden (a backgrounded tab or app), or exiting after pagehide, which means an unload, a reload or a navigation away."
     }
   ],
   "events": [
@@ -50,6 +64,12 @@
         "end_reason": {
           "required": true,
           "values": ["left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"]
+        },
+        "leave_initiator": {
+          "required": false
+        },
+        "page_state": {
+          "required": false
         }
       },
       "emit_sites": [

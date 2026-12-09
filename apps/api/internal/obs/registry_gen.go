@@ -3,7 +3,7 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "c03961c915ff"
+const SchemaVer = "54d3abd5f50b"
 
 // Event names.
 const (
@@ -95,6 +95,7 @@ const (
 	FieldJourneyID          = "journey_id"
 	FieldJumpMs             = "jump_ms"
 	FieldKind               = "kind"
+	FieldLeaveInitiator     = "leave_initiator"
 	FieldMachine            = "machine"
 	FieldMediaBundleCount   = "media_bundle_count"
 	FieldMediaConnectionID  = "media_connection_id"
@@ -108,6 +109,7 @@ const (
 	FieldOutcome            = "outcome"
 	FieldPacketCount        = "packet_count"
 	FieldPackets            = "packets"
+	FieldPageState          = "page_state"
 	FieldParentOpID         = "parent_op_id"
 	FieldParticipantID      = "participant_id"
 	FieldPlatform           = "platform"
@@ -191,6 +193,7 @@ var registryFields = map[string]fieldSpec{
 	"journey_id":           {typ: "id", group: "trail", required: false},
 	"jump_ms":              {typ: "int", group: "event", required: false},
 	"kind":                 {typ: "enum", group: "record", required: true, values: []string{"op", "transition", "decision", "surface", "fact"}},
+	"leave_initiator":      {typ: "enum", group: "event", required: false, values: []string{"user", "app", "close"}},
 	"machine":              {typ: "string", group: "record", required: false},
 	"media_bundle_count":   {typ: "int", group: "event", required: false},
 	"media_connection_id":  {typ: "id", group: "trail", required: false},
@@ -204,6 +207,7 @@ var registryFields = map[string]fieldSpec{
 	"outcome":              {typ: "enum", group: "record", required: false, values: []string{"ok", "expected", "error"}},
 	"packet_count":         {typ: "int", group: "event", required: false},
 	"packets":              {typ: "int", group: "event", required: false},
+	"page_state":           {typ: "enum", group: "event", required: false, values: []string{"visible", "hidden", "exiting"}},
 	"parent_op_id":         {typ: "id", group: "record", required: false},
 	"participant_id":       {typ: "id", group: "trail", required: false},
 	"platform":             {typ: "enum", group: "build", required: false, values: []string{"web", "ios", "android", "server", "lambda", "node"}},
@@ -238,7 +242,7 @@ var registryFields = map[string]fieldSpec{
 }
 
 var registryEvents = map[string]eventSpec{
-	"client.call_ended":            {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"client_session_id": {required: true}, "end_reason": {required: true, values: []string{"left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"}}}},
+	"client.call_ended":            {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"client_session_id": {required: true}, "end_reason": {required: true, values: []string{"left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"}}, "leave_initiator": {required: false}, "page_state": {required: false}}},
 	"client.call_stats":            {kind: "fact", dataset: "media-stats", side: "client", testOnly: false, fields: map[string]fieldRule{"rtt_ms": {required: false}}},
 	"client.connection_failed":     {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"code": {required: true}}},
 	"client.sync_connect_failed":   {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"code": {required: true}, "close_code": {required: false}}},

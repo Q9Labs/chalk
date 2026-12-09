@@ -39,7 +39,7 @@ export type ConnectionOptions = {
   readonly recovery?: {
     /** Sync attempt cap. Recoverable media failures retry until budgetMs expires. */
     readonly maxAttempts?: number;
-    /** Foreground recovery budget for either transport; defaults to 60 seconds. */
+    /** Foreground recovery budget: Sync defaults to 125 seconds, past the 120-second seat lease; media to 60 seconds. */
     readonly budgetMs?: number;
     readonly backoffMs?: readonly number[];
   };

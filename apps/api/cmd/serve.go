@@ -63,6 +63,10 @@ func (w *apiWiring) startServersAndWorkers(signalCtx context.Context, server *ht
 	dispatcherErr := startWorker(signalCtx, dispatcher.Run)
 	deadlineScheduler := episodes.NewDeadlineScheduler(w.episodeRepository, w.cfg.DeadlineScheduler.Interval, w.cfg.DeadlineScheduler.Batch)
 	deadlineSchedulerErr := startWorker(signalCtx, deadlineScheduler.Run)
+	if w.capturePlanWake != nil {
+		// One LISTEN connection per process wakes every capture plan wait.
+		go w.capturePlanWake.Run(signalCtx)
+	}
 	var recordingMaintenanceErr <-chan error
 	if w.cfg.Capabilities.Recording {
 		recordingMaintenanceErr = startWorker(signalCtx, func(ctx context.Context) error {

@@ -130,7 +130,7 @@ export function SpaceSurface(
       whiteboard={whiteboard}
       screenAnnotation={screenAnnotation}
       onToggleWhiteboard={canDrawWhiteboard && setWhiteboardPresentation ? () => void runCommand(() => setWhiteboardPresentation(!whiteboardState.engine.presenting)) : undefined}
-      onLeft={() => runCommand(() => client.leave())}
+      onLeft={() => runCommand(() => client.leave({ initiator: "user" }))}
       onEndEpisode={canEndEpisode ? () => runCommand(() => client.endEpisode()) : undefined}
       onRejoin={props.onRejoin ?? props.onRetry}
       overlay={

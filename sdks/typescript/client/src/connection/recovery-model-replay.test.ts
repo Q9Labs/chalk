@@ -160,7 +160,7 @@ describe("A recovery cycle never abandons a pending recovery (NoAbandonedRecover
         test.syncPhase("connecting");
         yield* wait(test.advance(20));
         test.mediaPhase("live");
-        yield* wait(test.advance(120000));
+        yield* wait(test.advance(130000));
         expect(lifecycle.getSnapshot()).toMatchObject({ state: "failed", failure: { code: "sync_recovery_exhausted" } });
       }),
     );
@@ -175,7 +175,7 @@ describe("A recovery cycle never abandons a pending recovery (NoAbandonedRecover
         yield* wait(test.advance(1000));
         test.loseSyncForGood();
         test.syncPhase("connecting");
-        yield* wait(test.advance(120000));
+        yield* wait(test.advance(130000));
         expect(lifecycle.getSnapshot()).toMatchObject({ state: "left", failure: null, episodeEnded: true });
       }),
     );
@@ -192,7 +192,7 @@ describe("A recovery cycle never abandons a pending recovery (NoAbandonedRecover
         test.mediaPhase("recovering");
         yield* wait(test.advance(20));
         test.mediaPhase("live");
-        yield* wait(test.advance(120000));
+        yield* wait(test.advance(130000));
         expect(lifecycle.getSnapshot()).toMatchObject({ state: "failed", failure: { code: "sync_recovery_exhausted" } });
       }),
     );
@@ -241,7 +241,7 @@ describe("A final Sync frame ends the call at once (EndingIsFinal, RemovalReport
         expect(lifecycle.getSnapshot()).toMatchObject({ state: "left", removedByHost: reason === "participant_removed" });
         const created = test.calls.createSync;
         const restarted = test.calls.restart;
-        yield* wait(test.advance(120000));
+        yield* wait(test.advance(130000));
         expect(lifecycle.getSnapshot().state).toBe("left");
         expect(test.calls.restart).toBe(restarted);
         expect(test.calls.createSync).toBe(created);
@@ -269,6 +269,28 @@ describe("A refresh failure never leaves the client live on a dead grant (Revoke
       Effect.gen(function* () {
         yield* wait(test.advance(300000));
         expect(lifecycle.getSnapshot()).toMatchObject({ state: "failed", failure: { code: "access_unavailable", recoverable: true } });
+      }),
+    );
+  });
+});
+
+// docs/statecharts/3-network-drops/NetworkDrops.tla: the server holds a seat 120 s after its last lease renewal, so a Sync
+// recovery that gave up sooner showed "Connection lost" and Rejoin while the seat was still held.
+describe("Sync recovery outlasts the held seat (NoRejoinWhileSeatHeld)", () => {
+  it.each([
+    { name: "takes the student back when Sync returns 90 seconds into an outage", downMs: 90000, back: "live", end: { state: "live", failure: null } },
+    { name: "shows the seat timed out, not Rejoin, when Sync returns after the server let the seat go", downMs: 121000, back: "terminal", end: { state: "left", timedOut: true } },
+  ] as const)("$name", async ({ downMs, back, end }) => {
+    const test = fixture();
+    await test.run((lifecycle) =>
+      Effect.gen(function* () {
+        yield* wait(test.advance(1000));
+        test.syncPhase("connecting");
+        yield* wait(test.advance(downMs));
+        expect(lifecycle.getSnapshot().state).toBe("reconnecting");
+        test.syncPhase(back, back === "terminal" ? "participant_inactive" : undefined);
+        yield* wait(test.advance(1000));
+        expect(lifecycle.getSnapshot()).toMatchObject(end);
       }),
     );
   });
