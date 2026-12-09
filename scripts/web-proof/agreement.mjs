@@ -12,6 +12,25 @@ export function installAgreementProbe() {
       window.__agreementAudio.push(this);
     }
   };
+  // Count the screen wake locks the page holds, so a proof can see a call keep a tablet from sleeping.
+  const wakeLock = navigator.wakeLock;
+  if (!wakeLock) return;
+  const request = wakeLock.request.bind(wakeLock);
+  window.__wakeLocks = 0;
+  wakeLock.request = async (type) => {
+    const sentinel = await request(type);
+    window.__wakeLocks += 1;
+    sentinel.addEventListener("release", () => (window.__wakeLocks -= 1), { once: true });
+    return sentinel;
+  };
+}
+
+// Headless Chromium grants a screen wake lock only with this permission; other engines go unchecked.
+export const wakeLockPermissions = (browser) => (browser.browserType().name() === "chromium" ? ["screen-wake-lock"] : []);
+
+export async function expectWakeLocks(browser, pages, held, message) {
+  if (!wakeLockPermissions(browser).length) return;
+  for (const page of pages) assert.equal(await page.evaluate(() => window.__wakeLocks), held, message);
 }
 
 // Self-contained for serialization by both Playwright and the e2e runner.

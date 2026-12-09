@@ -1,6 +1,7 @@
 import { episodeEndedNow, episodeStatusRetryDelay, readEpisodeStatus, statusCredentialsRejected, statusIsEnded } from "./episode-status";
 import { formatSyncConnectDiagnostic, syncConnectFailureCode } from "../sync/connect-diagnostics";
 import { scheduleForegroundDeadline } from "../foreground-deadline";
+import { screenAwakeWhileInCall } from "./screen-wake-lock";
 import { Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Queue, Scope, SubscriptionRef } from "effect";
 import { SFUError, type ConnectionMediaSnapshot } from "../media";
 import { V1SyncError, type V1EpisodeSnapshot } from "../sync";
@@ -1196,11 +1197,16 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           foregroundRecoveryDeadline = platform.clock.now() + MEDIA_RECOVERY_TIMEOUT_MS;
           enqueueBackground(refreshAccess());
         }) ?? null;
+      const screenAwake = screenAwakeWhileInCall(platform.holdScreenAwake);
+      const followScreenAwake = () => screenAwake.follow(SubscriptionRef.getUnsafe(snapshotRef).state);
+      listeners.add(followScreenAwake);
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* () {
           model.closed = true;
           accessReplacementUnsubscribe();
           foregroundUnsubscribe?.();
+          listeners.delete(followScreenAwake);
+          screenAwake.dispose();
           if (activeJoin) yield* Fiber.interrupt(activeJoin);
           // The teardown records its last events first. Delivery runs on after the finalizer, with keepalive.
           yield* performLeave().pipe(Effect.ignore, Effect.ensuring(Effect.sync(() => void telemetry?.dispose())));

@@ -6,6 +6,7 @@ import { browserDeviceKind, createBrowserWebSocketFactory, createV1SyncClient, d
 import { createChalkWhiteboardV1Client, createChalkWhiteboardV1FileDownloadTransport } from "../whiteboard";
 import { makeConnectionPlatformLayer, type ConnectionDependencies, type ConnectionMediaFactoryInput, type ConnectionMediaClient, type ConnectionSyncFactoryInput, type ConnectionWhiteboardFactoryInput } from "./dependencies";
 import { createBrowserMediaDevices } from "./media-devices";
+import { holdScreenAwake } from "./screen-wake-lock";
 import { withRequestContext } from "../session";
 import { mediaBootstrap } from "../access/media-bootstrap";
 import type { SFUClientOptions } from "../media/types";
@@ -59,6 +60,7 @@ export function createDefaultConnectionDependencies(options: {
     createChatFileTransport: (input) => createChalkChatFileHttpTransport({ baseUrl: options.apiBaseURL, token: input.token }),
     createWhiteboardClient: options.whiteboardURL === null ? undefined : (input) => createWhiteboardClient(options.apiBaseURL, options.whiteboardURL ?? whiteboardUrl(options.syncURL), input),
     subscribeForeground: subscribeBrowserForeground,
+    holdScreenAwake: () => holdScreenAwake(),
     createId: () => {
       const random = globalThis.crypto;
       if (!random?.randomUUID) throw new TypeError("A secure browser identifier source is required");

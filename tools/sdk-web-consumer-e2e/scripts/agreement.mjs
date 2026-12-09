@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
-import { assertAgreement, installAgreementProbe, sampleAgreement, truthIssues } from "../../../scripts/web-proof/agreement.mjs";
+import { assertAgreement, expectWakeLocks, installAgreementProbe, sampleAgreement, truthIssues, wakeLockPermissions } from "../../../scripts/web-proof/agreement.mjs";
 import { recoveryBudgets } from "../../../scripts/web-proof/recovery-budgets.mjs";
 
 const recoveryTimeoutMs = recoveryBudgets().timeoutMs;
@@ -52,8 +52,7 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
     await clickControl(page, onLabel);
   }
   async function recoverPausedCapture(pages) {
-    // Transport recovery may preserve capture or revoke stale consent. Before
-    // any new tap, the person's controls and the class must already agree.
+    // Transport recovery may preserve capture or revoke stale consent. Before any new tap, the person's controls and the class must already agree.
     await agree(pages, { timeoutMs: recoveryTimeoutMs });
     for (const page of pages) for (const control of mediaControls) await recoverPausedSource(page, control);
     await enabledCapture(pages);
@@ -61,13 +60,15 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
   async function toggleSource(pages, owner, { action, source }) {
     for (const enabled of [false, true]) {
       await invoke(owner, action, enabled);
-      const state = await owner.evaluate(() => window.__chalk.snapshot().localMedia);
-      assert.equal(state[source].state, enabled ? "enabled" : "disabled");
+      assert.equal((await owner.evaluate(() => window.__chalk.snapshot().localMedia))[source].state, enabled ? "enabled" : "disabled");
       await agree(pages);
     }
   }
   await scenario("join and every microphone/camera toggle", async (pages) => {
+    await expectWakeLocks(browser, pages, 1, "A live call keeps the screen awake");
     for (const owner of pages) for (const control of mediaControls) await toggleSource(pages, owner, control);
+    await invoke(pages[0], "leave");
+    await expectWakeLocks(browser, [pages[0]], 0, "Leaving releases the screen wake lock");
   });
   if (fast) {
     if (failures.length) throw new AggregateError(failures, "Fast media agreement failed");
@@ -250,7 +251,7 @@ function captureCommands(page, commands) {
 
 async function openParticipant(participant, options, contexts, evidence) {
   const { browser, device, baseURL, invoke, waitForState } = options;
-  const context = await browser.newContext({ ...device, permissions: ["camera", "microphone"] });
+  const context = await browser.newContext({ ...device, permissions: ["camera", "microphone", ...wakeLockPermissions(browser)] });
   contexts.push(context);
   const reports = [];
   await context.route("**/telemetry", async (route) => {
@@ -267,8 +268,7 @@ async function openParticipant(participant, options, contexts, evidence) {
   await page.goto(`${baseURL}/?fixtureUser=${participant}`);
   await page.waitForFunction(() => Boolean(window.__chalk));
   await page.mouse.click(5, 5);
-  // WebKit needs capture permission before exposing host ICE candidates. The
-  // SDK still publishes our deterministic tone/canvas tracks.
+  // WebKit needs capture permission before exposing host ICE candidates. The SDK still publishes our deterministic tone/canvas tracks.
   if (device)
     await page.evaluate(async () => {
       const capture = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
