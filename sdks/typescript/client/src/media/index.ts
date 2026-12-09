@@ -1,6 +1,7 @@
 export * from "./sfu";
 export type { ClientMediaPlane, ConnectionMediaLocalTrack, ConnectionMediaPhase, ConnectionMediaRemoteTrack, ConnectionMediaSnapshot, MediaPlaneOutcome, MediaPlaneResult, MediaPlaneTarget, MediaPublication, MediaPublicationSource, MediaSource } from "./plane";
 export { CALL_STATS_HISTORY } from "./call-stats";
+export { settleNetworkChanges } from "./network-change";
 export type { CallStatsSample } from "./call-stats";
 export type { LinkQuality, LinkReason, LinkTier } from "./link-quality";
 export { describeMediaCaptureError } from "./capture-error";
