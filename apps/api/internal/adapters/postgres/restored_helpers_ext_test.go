@@ -150,6 +150,8 @@ func newAllocationCleanupFixtureWithMode(t *testing.T, expiredLease bool, jobKin
 			lease_owner, lease_token, lease_expires_at, envelope_bytes, envelope_digest
 		) values ($1, 1, 1, 1, $2, $7, $3, $4, $5, $8, $6)`,
 		jobID.Bytes(), claimID.Bytes(), leaseOwner, leaseToken, leaseExpiresAt, digest[:], jobKind, envelopeBytes)
+	// A capture claims a recorder slot only once someone in the call publishes media, so the fixture's call has.
+	publishInRecordingEpisode(t, transaction, recordingID)
 	if freezePresentation {
 		execCleanupFixture(t, transaction, `
 			insert into recording_presentation_baselines (
