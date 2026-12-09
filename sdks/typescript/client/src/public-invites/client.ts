@@ -35,7 +35,7 @@ export function createChalkPublicClient(options: ChalkPublicClientOptions): Chal
       headers: requestHeaders(options, guestCredential),
     });
   const createPublicSpace = async (input: CreatePublicSpaceInput, idempotency?: ChalkPublicIdempotencyOptions & PublicCapacityWaitOptions): Promise<PublicSpaceCreated> => {
-    const client = await Effect.runPromise(createClient(undefined, undefined, { onCapacityWait: idempotency?.onCapacityWait }));
+    const client = await Effect.runPromise(createClient(undefined, undefined, { onCapacityWait: idempotency?.onCapacityWait, signal: idempotency?.signal }));
     const response = await Effect.runPromise(
       client.spaces.createPublicSpace({
         headers: { "Idempotency-Key": idempotencyKey(idempotency) },
@@ -45,7 +45,7 @@ export function createChalkPublicClient(options: ChalkPublicClientOptions): Chal
     return publicSpaceCreated(response);
   };
   const arriveBySpacePublicInvite = async (input: ArriveBySpacePublicInviteInput, arrival?: PublicArrivalOptions): Promise<PublicSpaceArrival> => {
-    const client = await Effect.runPromise(createClient(arrival?.guestCredential ?? options.guestCredential, undefined, { onCapacityWait: arrival?.onCapacityWait }));
+    const client = await Effect.runPromise(createClient(arrival?.guestCredential ?? options.guestCredential, undefined, { onCapacityWait: arrival?.onCapacityWait, signal: arrival?.signal }));
     const response = await Effect.runPromise(
       client.spaces.arriveBySpacePublicInvite({
         headers: {

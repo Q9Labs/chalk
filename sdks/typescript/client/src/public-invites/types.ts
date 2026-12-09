@@ -33,6 +33,8 @@ export type ChalkPublicIdempotencyOptions = {
  */
 export type PublicCapacityWaitOptions = {
   readonly onCapacityWait?: (wait: CapacityWait) => void;
+  /** Stops the request and any wait for room, for a caller that no longer wants the answer. */
+  readonly signal?: AbortSignal;
 };
 
 export type LobbyParticipant = {

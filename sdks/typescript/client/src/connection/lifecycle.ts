@@ -7,7 +7,7 @@ import { SFUError, type ConnectionMediaSnapshot } from "../media";
 import { V1SyncError, type V1EpisodeSnapshot } from "../sync";
 import { ConnectionAccessFailure, ConnectionAccessService, makeConnectionAccessLayer } from "../access/manager";
 import { AccessGrantError, type ParsedAccessGrant } from "../access/grant";
-import { accessUnavailableMessage, waitingForRoom, type CapacityWait } from "./room-wait";
+import { accessUnavailableMessage, waitingForRoom, waitingSnapshot, type CapacityWait } from "./room-wait";
 import type { ConnectionLifecycleSnapshot, ConnectionOptions, ConnectionPorts } from "./index";
 import { ConnectionDiagnostics, isReportedDiagnostic, type ConnectionDiagnostic, type ConnectionJoinTraceEvent, type ConnectionJoinTraceStep } from "./diagnostics";
 import { ConnectionPlatformService, makeConnectionPlatformLayer, type ConnectionDependencies, type ConnectionMediaClient, type ConnectionSyncClient } from "./dependencies";
@@ -1350,7 +1350,7 @@ function snapshotFor(model: Model, access: ParsedAccessGrant | null): Connection
     episodeEndReason: model.episodeEndReason,
     removedByHost: model.removedByHost,
     timedOut: model.timedOut,
-    ...(model.capacityWait ? { capacityWait: model.capacityWait } : {}),
+    ...waitingSnapshot(model.capacityWait),
   });
 }
 function subjectFor(access: ParsedAccessGrant | null): ConnectionLifecycleSnapshot["subject"] {

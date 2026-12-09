@@ -1,8 +1,12 @@
 import { Clock, Duration, Effect } from "effect";
-import { CAPACITY_WAIT_BUDGET_MS, capacityWaitDelayMs, capacityWaitOf, type CapacityWait } from "../access/capacity-wait";
+import { CAPACITY_WAIT_BUDGET_MS, capacityWaitDelayMs, type CapacityWait } from "../access/capacity-wait";
+import { AccessUnavailableError } from "../access/grant";
 import type { ConnectionAccessFailure } from "../access/manager";
 
 export type { CapacityWait };
+
+/** The wait the server asked a join for while room for the call starts, if it asked for one. */
+const roomWaitOf = (cause: unknown) => (cause instanceof AccessUnavailableError ? cause.retryAfterMs : undefined);
 
 /**
  * Runs a join's first access request and, while the server answers that room for the call is
@@ -18,10 +22,10 @@ export function waitingForRoom<A>(attempt: Effect.Effect<A, ConnectionAccessFail
       attempt.pipe(
         Effect.catch((failure: ConnectionAccessFailure) =>
           Effect.gen(function* () {
-            const wait = capacityWaitOf(failure.cause);
+            const retryAfterMs = roomWaitOf(failure.cause);
+            const nextAttemptMs = retryAfterMs === undefined ? Infinity : capacityWaitDelayMs(retryAfterMs);
             const waitedMs = (yield* Clock.currentTimeMillis) - started;
-            const nextAttemptMs = wait ? capacityWaitDelayMs(wait.retryAfterMs) : 0;
-            if (!wait || waitedMs + nextAttemptMs > CAPACITY_WAIT_BUDGET_MS) return yield* Effect.fail(failure);
+            if (waitedMs + nextAttemptMs > CAPACITY_WAIT_BUDGET_MS) return yield* Effect.fail(failure);
             yield* show({ waitedMs, nextAttemptMs });
             yield* Effect.sleep(Duration.millis(nextAttemptMs));
             return yield* next();
@@ -32,7 +36,10 @@ export function waitingForRoom<A>(attempt: Effect.Effect<A, ConnectionAccessFail
   });
 }
 
+/** The snapshot field for a join waiting for room, present only while it waits. */
+export const waitingSnapshot = (wait: CapacityWait | undefined) => (wait ? { capacityWait: wait } : {});
+
 /** What a join that could not reach its access says: that the call could not get ready when it ran out of time waiting for room. */
 export function accessUnavailableMessage(cause: unknown): string {
-  return capacityWaitOf(cause) ? "Your call could not get ready in time. Try again in a minute." : "Could not reach the Space. Check your network and try again.";
+  return roomWaitOf(cause) === undefined ? "Could not reach the Space. Check your network and try again." : "Your call could not get ready in time. Try again in a minute.";
 }

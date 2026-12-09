@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"sync"
@@ -12,7 +13,10 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
+	"github.com/q9labs/chalk/apps/api/internal/publicinvites"
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
+	"github.com/q9labs/chalk/apps/api/internal/spaces"
+	"github.com/q9labs/chalk/apps/api/internal/tenants"
 )
 
 func capacityWaitPool(t *testing.T) (context.Context, *pgxpool.Pool) {
@@ -147,5 +151,75 @@ func TestManyParticipantsWaitingForOneSpaceAreOnePendingDemandUntilTheyStopAskin
 	}
 	if waiting(time.Now().Add(130 * time.Second)) {
 		t.Fatal("the Space still waits for room after its Participants stopped asking two minutes ago")
+	}
+}
+
+// waitingBinding answers every placement with a capacity wait, as a full fleet does while room starts.
+type waitingBinding struct{}
+
+func (waitingBinding) ResolveBinding(context.Context, tenants.Tenant, spaces.Space, mediaplane.ClientProviders, mediaplane.PlacementRequest) (*mediaplane.Binding, error) {
+	return nil, mediaplane.Placement{Reason: mediaplane.PlacementCapacityWait, Wait: 15 * time.Second}.Refusal()
+}
+
+// A guest who knocks on an approval-only Space while room starts is told to wait, and the Space's demand
+// is recorded like a direct join's, so the window controller opens room for the guest's retry.
+func TestAGuestKnockingWhileRoomStartsIsToldToWaitAndRecordsDemand(t *testing.T) {
+	ctx, pool := capacityWaitPool(t)
+	tenant, account := accountTenantIntegrationID(t), accountTenantIntegrationID(t)
+	t.Cleanup(func() {
+		for _, sql := range []string{"delete from sfu_pending_demand where tenant_id = $1", "delete from space_public_arrivals where tenant_id = $1",
+			"delete from space_public_invites where tenant_id = $1", "delete from space_create_requests where tenant_id = $1", "delete from spaces where tenant_id = $1",
+			"delete from tenant_artifact_policies where tenant_id = $1", "delete from tenants where id = $1"} {
+			if _, err := pool.Exec(context.Background(), sql, tenant.Bytes()); err != nil {
+				t.Errorf("remove fixture: %v", err)
+			}
+		}
+		if _, err := pool.Exec(context.Background(), "delete from users where id = $1", account.Bytes()); err != nil {
+			t.Errorf("remove user fixture: %v", err)
+		}
+	})
+	for _, fixture := range []struct {
+		sql  string
+		args []any
+	}{
+		{"insert into users(id, name, email) values ($1, 'Space host', $2)", []any{account.Bytes(), account.String() + "@capacity-wait.test"}},
+		{"insert into tenants(id, name) values ($1, 'Capacity wait knock fixture')", []any{tenant.Bytes()}},
+		{"insert into tenant_artifact_policies(tenant_id) values ($1)", []any{tenant.Bytes()}},
+	} {
+		if _, err := pool.Exec(ctx, fixture.sql, fixture.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	space, err := spaces.NewService(NewSpaceRepository(sqlc.New(pool), pool)).CreateSpace(ctx, spaces.CreateSpaceInput{
+		TenantID: tenant, Name: "Approval only", Slug: "knock-" + tenant.String(), MediaPlane: string(mediaplane.ProviderChalkSFU),
+		AdmissionPolicy: json.RawMessage(`{"mode":"knock"}`), DefaultEpisodeDurationSeconds: 3600, MaximumEpisodeDurationSeconds: 86400,
+		LingerWindowSeconds: 60, RequestKey: newTestID(t).String(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := NewPublicInviteRepositoryWithPool(pool).WithEpisodeLifecycle(NewEpisodeLifecycleRepositoryWithMediaBinding(pool, waitingBinding{}))
+	service := publicinvites.NewService(repository)
+	invite, err := service.EnsureInvite(ctx, tenant, space.ID, account, publicinvites.AdmissionKnock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrival, err := service.CreateArrival(ctx, publicinvites.CreateArrivalInput{
+		TenantID: tenant, SpaceID: space.ID, Invite: publicinvites.Token{Handle: invite.Handle, Generation: invite.Generation}, InviteStateEpoch: invite.StateEpoch,
+		IdentityMode: publicinvites.IdentityGuest, DisplayName: "Waiting guest", GuestCredential: []byte("capacity-wait-guest-credential"), IdempotencyKey: newTestID(t).String(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.CreateAdmissionRequest(ctx, publicinvites.CreateAdmissionRequestInput{ArrivalHandle: arrival.Arrival.ArrivalHandle, DisplayName: "Waiting guest"})
+	if !errors.Is(err, mediaplane.ErrCapacityWait) {
+		t.Fatalf("a guest knocking while room starts got %v, want the capacity wait", err)
+	}
+	var rows int
+	if err := pool.QueryRow(ctx, "select count(*) from sfu_pending_demand where tenant_id = $1 and space_id = $2", tenant.Bytes(), space.ID.Bytes()).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("a guest waiting at an approval-only Space left %d pending rows, want one so the controller opens room", rows)
 	}
 }

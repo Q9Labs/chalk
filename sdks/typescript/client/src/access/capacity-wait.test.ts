@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChalkAPIError } from "../server/errors";
-import { CAPACITY_WAIT_BUDGET_MS, capacityWaitDelayMs, capacityWaitOf, fetchWaitingForCapacity, type CapacityWait } from "./capacity-wait";
+import { CAPACITY_WAIT_BUDGET_MS, capacityWaitDelayMs, fetchWaitingForCapacity, type CapacityWait } from "./capacity-wait";
 
 const waitForRoom = (retryAfter = "10") => Response.json({ error: { code: "media.capacity_wait", message: "Room for this call is starting" } }, { status: 503, headers: { "Retry-After": retryAfter } });
 
@@ -54,6 +53,14 @@ describe("fetchWaitingForCapacity", () => {
     expect(response.status).toBe(503);
     expect(time.slept).toEqual([]);
   });
+
+  it("stops asking once the caller aborts during a wait", async () => {
+    const { fetch, bodies } = scriptedFetch([() => waitForRoom("10"), () => Response.json({ ok: true })]);
+    const caller = new AbortController();
+    const waiting = fetchWaitingForCapacity(fetch, { signal: caller.signal, onCapacityWait: () => setTimeout(() => caller.abort(new Error("the visitor left")), 0) });
+    await expect(waiting("https://api.test/arrive", { method: "POST", body: "{}" })).rejects.toThrow("the visitor left");
+    expect(bodies).toHaveLength(1);
+  });
 });
 
 describe("capacityWaitDelayMs", () => {
@@ -61,12 +68,5 @@ describe("capacityWaitDelayMs", () => {
     expect(capacityWaitDelayMs(20000, () => 0)).toBe(16000);
     expect(capacityWaitDelayMs(20000, () => 1)).toBe(24000);
     expect(capacityWaitDelayMs(60000, () => 1)).toBe(30000);
-  });
-});
-
-describe("capacityWaitOf", () => {
-  it("reads the wait from a server SDK error so an app can pass it on", () => {
-    expect(capacityWaitOf(new ChalkAPIError({ code: "media.capacity_wait", retryable: true, status: 503, retryAfterMs: 7000 }))?.retryAfterMs).toBe(7000);
-    expect(capacityWaitOf(new ChalkAPIError({ code: "media.unavailable", retryable: true, status: 503 }))).toBeUndefined();
   });
 });

@@ -2,65 +2,40 @@
 export const CAPACITY_WAIT_CODE = "media.capacity_wait";
 /** How long a call waits for room in all before it reports that the call could not start. */
 export const CAPACITY_WAIT_BUDGET_MS = 180_000;
-/** The wait when the server names none. */
-const DEFAULT_WAIT_MS = 15_000;
-/** The longest single wait, so a call learns soon after room appears. */
-const LONGEST_WAIT_MS = 30_000;
-
-/** A call the server asked to wait while room for it starts. `retryAfterMs` is the wait the server named. */
-export class CapacityWaitError extends Error {
-  readonly code = CAPACITY_WAIT_CODE;
-  constructor(readonly retryAfterMs: number = DEFAULT_WAIT_MS) {
-    super("Room for this call is starting.");
-    this.name = "CapacityWaitError";
-  }
-}
 
 /** Where a call stands while it waits for room: how long it has waited and how long until it asks again. */
 export type CapacityWait = { readonly waitedMs: number; readonly nextAttemptMs: number };
 
-/** Reads a `Retry-After` header in seconds; a missing or invalid one means the default wait. */
+/** Reads a `Retry-After` header in seconds; a missing or invalid one means a 15 second wait. */
 export function retryAfterHeaderMs(header: string | null | undefined): number {
-  const seconds = Number(header ?? "");
-  if (!header || !Number.isFinite(seconds) || seconds <= 0) return DEFAULT_WAIT_MS;
-  return seconds * 1000;
+  const seconds = Number(header || 15);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 15_000;
 }
 
 /**
  * How long to wait before asking again: the server's wait spread by ±20% so a crowd that was
- * refused together does not come back together, and never more than 30 seconds.
+ * refused together does not come back together, between 1 and 30 seconds.
  */
 export function capacityWaitDelayMs(retryAfterMs: number, random: () => number = Math.random): number {
-  return Math.min(LONGEST_WAIT_MS, Math.max(1000, Math.round(retryAfterMs * (0.8 + 0.4 * random()))));
+  return Math.min(30_000, Math.max(1000, Math.round(retryAfterMs * (0.8 + 0.4 * random()))));
 }
 
-/** The capacity wait a failed answer asks for, if it is one. */
-export async function capacityWaitOfResponse(response: Response): Promise<CapacityWaitError | undefined> {
+/** The wait a failed answer asks for when it is a capacity wait, in milliseconds. */
+export async function capacityWaitOfResponse(response: Response): Promise<number | undefined> {
   if (response.status !== 503) return undefined;
   const body: unknown = await response
     .clone()
     .json()
     .catch(() => undefined);
-  return errorCodeOf(body) === CAPACITY_WAIT_CODE ? new CapacityWaitError(retryAfterHeaderMs(response.headers.get("retry-after"))) : undefined;
-}
-
-/** The capacity wait an error carries: a CapacityWaitError, or any error whose API code is `media.capacity_wait`. */
-export function capacityWaitOf(cause: unknown): CapacityWaitError | undefined {
-  if (cause instanceof CapacityWaitError) return cause;
-  if (typeof cause !== "object" || cause === null) return undefined;
-  if (errorCodeOf(cause) !== CAPACITY_WAIT_CODE && !("code" in cause && cause.code === CAPACITY_WAIT_CODE)) return undefined;
-  return new CapacityWaitError("retryAfterMs" in cause && typeof cause.retryAfterMs === "number" ? cause.retryAfterMs : undefined);
-}
-
-function errorCodeOf(value: unknown): unknown {
-  if (typeof value !== "object" || value === null || !("error" in value)) return undefined;
-  const error: unknown = value.error;
-  return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  const error = typeof body === "object" && body !== null && "error" in body ? body.error : undefined;
+  return typeof error === "object" && error !== null && "code" in error && error.code === CAPACITY_WAIT_CODE ? retryAfterHeaderMs(response.headers.get("retry-after")) : undefined;
 }
 
 export type CapacityWaitOptions = {
   /** Called before each wait, so the caller can show that the call is getting ready. */
   readonly onCapacityWait?: (wait: CapacityWait) => void;
+  /** Stops asking: aborting it cancels the request in flight and any wait. */
+  readonly signal?: AbortSignal;
   /** @internal Deterministic time for tests. */
   readonly now?: () => number;
   /** @internal Deterministic jitter for tests. */
@@ -70,29 +45,35 @@ export type CapacityWaitOptions = {
 };
 
 /**
- * Wraps fetch so a request the server answers with a capacity wait is sent again after the wait,
- * unchanged, until it gets another answer or about three minutes pass; the last answer is returned
- * as is. A request is sent again with the same body and headers, so its idempotency key still
- * names the same attempt.
+ * Wraps fetch so a request the server answers with a capacity wait is sent again after each jittered
+ * wait, unchanged, until it gets another answer or about three minutes pass; the last answer is
+ * returned as is. A request is sent again with the same body and headers, so its idempotency key
+ * still names the same attempt.
  */
 export function fetchWaitingForCapacity(fetch: typeof globalThis.fetch, options: CapacityWaitOptions = {}): typeof globalThis.fetch {
-  const now = options.now ?? Date.now;
   const sleep = options.sleep ?? abortableSleep;
   return async (input, init) => {
-    const started = now();
-    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-    for (;;) {
-      const response = await fetch(input instanceof Request ? input.clone() : input, init);
-      const wait = await capacityWaitOfResponse(response);
-      if (!wait) return response;
-      const nextAttemptMs = capacityWaitDelayMs(wait.retryAfterMs, options.random);
-      const waitedMs = now() - started;
-      if (waitedMs + nextAttemptMs > CAPACITY_WAIT_BUDGET_MS) return response;
-      options.onCapacityWait?.({ waitedMs, nextAttemptMs });
+    const started = (options.now ?? Date.now)();
+    const signal = options.signal ?? init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const send = () => fetch(input instanceof Request ? input.clone() : input, options.signal ? { ...init, signal: options.signal } : init);
+    let response = await send();
+    for (let wait = await nextWait(response, options, started); wait; wait = await nextWait(response, options, started)) {
+      options.onCapacityWait?.(wait);
       await response.body?.cancel().catch(() => undefined);
-      await sleep(nextAttemptMs, signal ?? undefined);
+      await sleep(wait.nextAttemptMs, signal ?? undefined);
+      response = await send();
     }
+    return response;
   };
+}
+
+/** The wait a capacity-wait answer asks for, or nothing once the answer is anything else or the time is spent. */
+async function nextWait(response: Response, options: CapacityWaitOptions, started: number): Promise<CapacityWait | undefined> {
+  const retryAfterMs = await capacityWaitOfResponse(response);
+  if (retryAfterMs === undefined) return undefined;
+  const nextAttemptMs = capacityWaitDelayMs(retryAfterMs, options.random);
+  const waitedMs = (options.now ?? Date.now)() - started;
+  return waitedMs + nextAttemptMs > CAPACITY_WAIT_BUDGET_MS ? undefined : { waitedMs, nextAttemptMs };
 }
 
 function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {

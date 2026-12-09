@@ -13,7 +13,7 @@ import { PreJoin } from "./pre-join/PreJoin";
 import { useEntrance } from "./useEntrance";
 import { useLobbyParticipants } from "./useLobbyParticipants";
 import { reportCredentialExpiredReason, useProblemReports, useReportCredentialExpired, type ReportProblem } from "../../lib/problem-reports";
-import { arriveAtSpace, arrivalEvent, arrivingCopy, leaveArrival, readInitialReloadMarker, resumeReloadAdmission } from "./arrival";
+import { arriveForEntrance, arrivalEvent, arrivingCopy, leaveArrival, readInitialReloadMarker, resumeReloadAdmission } from "./arrival";
 import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
 import { entryFailure, neutralSpaceError } from "./entry-failure";
 import { HomeCountdown } from "./HomeCountdown";
@@ -101,6 +101,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   const reportExpired = useReportCredentialExpired(ended?.reportExpiresAt ?? liveReportExpiresAt);
   const reportsAvailable = useProblemReports(publicAPIBaseURL(), session?.reloadMarker().tenantId ?? ended?.tenantId);
   const active = useRef(true);
+  const arrivals = useRef<AbortController>(undefined);
   const audioOutputUnlock = useRef<AudioOutputUnlock | null>(null);
   const releaseAudioOutputUnlock = useCallback(() => {
     audioOutputUnlock.current?.release();
@@ -113,8 +114,10 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   useEffect(() => releaseAudioOutputUnlock, [releaseAudioOutputUnlock]);
   useEffect(() => {
     active.current = true;
+    const arriving = (arrivals.current = new AbortController()); // A visitor who leaves stops any arrival still waiting for room.
     return () => {
       active.current = false;
+      arriving.abort();
       const left = latest.current;
       // Once the call UI is ready, its own unmount releases the arrival.
       if (left.phase === "waiting") void leaveArrival(client, left.waiting.arrival).catch(() => undefined);
@@ -174,17 +177,9 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
           attempt = latest.current.attempt;
         }
         if (resumeReload(attempt)) return;
-        const arrived = await arriveAtSpace(client, { displayName: normalizedDisplayName, slug, inviteToken, onCapacityWait: () => active.current && setWaitingForRoom(true) });
-        try {
-          await navigatePublicSpace(arrived.canonicalSlug, arrived.inviteLink);
-        } catch (cause) {
-          await leaveArrival(client, arrived.arrival);
-          throw cause;
-        }
-        if (!active.current) {
-          await leaveArrival(client, arrived.arrival);
-          return;
-        }
+        const options = { displayName: normalizedDisplayName, slug, inviteToken, onCapacityWait: () => active.current && setWaitingForRoom(true), signal: arrivals.current?.signal };
+        const arrived = await arriveForEntrance(client, options, navigatePublicSpace, () => active.current && latest.current.attempt === attempt);
+        if (!arrived) return;
         setCallName(arrived.spaceName);
         settle(attempt, await arrivalEvent(client, arrived.arrival, arrived, (arrivalHandle) => reArrive(client, arrivalHandle, normalizedDisplayName, inviteToken)));
       })().catch((cause: unknown) => {

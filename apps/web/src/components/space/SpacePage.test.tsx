@@ -127,6 +127,22 @@ it("tells a guest their call is getting ready while room for it starts, then ask
   expect(requests).toEqual(["fresh", "fresh"]);
 });
 
+it("stops asking for room and leaves the page where it is when the guest goes back while the call gets ready", async () => {
+  localStorage.setItem("chalk.display-name", "Ada");
+  localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: false, camera: false }));
+  let refusals = 1;
+  const waitForRoom = () => Response.json({ error: { code: "media.capacity_wait", message: "Room for this call is starting" } }, { status: 503, headers: { "Retry-After": "1" } });
+  await entry("access.media_proof_rejected", "design-lab", 401, () => (refusals-- > 0 ? waitForRoom() : Response.json(freshArrival, { status: 201 })));
+  await expectMessage("Getting your call ready…");
+  const page = window.location.href;
+  await act(async () => view?.unmount());
+  view = undefined;
+  const pastTheRetry = 1500; // the longest jittered wait for a one-second Retry-After is 1.2 s
+  await new Promise((resolve) => setTimeout(resolve, pastTheRetry));
+  expect(requests).toEqual(["fresh"]);
+  expect(window.location.href).toBe(page);
+});
+
 function grantFixture() {
   const encode = (value: unknown) => btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
   const credential = (audience: string) => `${encode({ alg: "EdDSA" })}.${encode({ aud: audience })}.fixture`;
