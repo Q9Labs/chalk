@@ -45,7 +45,10 @@ test("a slot held by another job fails at the early check with that job's detail
   const { result, reads, time } = run({ pool: pool({ held: [nightlyHold] }) });
   await assert.rejects(result, (error) => {
     assert.equal(error.reason, "capture-slot-held");
-    assert.equal(error.message, "capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z (recording 00000000-0000-4000-8000-000000000002, Episode 00000000-0000-4000-8000-000000000003, lease expires 2026-11-08T17:00:00Z)");
+    assert.equal(
+      error.message,
+      "No capture slot is free: job 00000000-0000-4000-8000-000000000001 has held one since 2026-11-08T16:25:26.431829Z for recording 00000000-0000-4000-8000-000000000002 in Episode 00000000-0000-4000-8000-000000000003. The job renews its lease while it runs, so the hold lasts until the job finishes; the lease now runs to 2026-11-08T17:00:00Z.",
+    );
     return true;
   });
   assert.deepEqual(reads, [27_000]);
@@ -54,18 +57,18 @@ test("a slot held by another job fails at the early check with that job's detail
 
 test("a full pool held by other Tenants still fails early, without naming their jobs", async () => {
   const { result } = run({ pool: pool({ held_by_other_tenants: 1 }) });
-  await assert.rejects(result, { reason: "capture-slot-held", message: "capture pool full: 1 of 1 slots held by other Tenants' jobs" });
+  await assert.rejects(result, { reason: "capture-slot-held", message: "No capture slot is free: 1 of 1 slots are held by jobs from other Tenants. Those holds end when their jobs finish or their leases expire, so this usually clears without action." });
 });
 
 test("a slot held by this proof's own job keeps waiting until the timeout", async () => {
   const { result, reads } = run({ pool: pool({ held: [own] }) });
-  await assert.rejects(result, { reason: "timeout", message: "Capture ready timed out after 180s; capture pool: 1 of 1 slots in use" });
+  await assert.rejects(result, { reason: "timeout", message: "Capture was not ready after 180s. The capture pool had 1 of 1 slots in use." });
   assert.deepEqual(reads, [27_000, 180_000]);
 });
 
 test("an unavailable readout keeps the timeout path and says why", async () => {
   const { result } = run({ unavailable: "API resource not found" });
-  await assert.rejects(result, { reason: "timeout", message: "Capture ready timed out after 180s; capture pool readout unavailable: API resource not found" });
+  await assert.rejects(result, { reason: "timeout", message: "Capture was not ready after 180s. The capture pool could not be read (API resource not found), so it is unknown whether a slot was busy." });
 });
 
 test("a job that appears after the early check fails at the timeout", async () => {
@@ -111,13 +114,13 @@ test("an idle scaled-to-zero pool is free", async () => {
 
 test("a scaled-to-zero pool with a held job blocks and names it", async () => {
   const held = scaledToZero({ slots_used: 1, held: [nightlyHold] });
-  assert.match(slotBlockage(held, ours), /^capture slot held by job 00000000-0000-4000-8000-000000000001 since /);
+  assert.match(slotBlockage(held, ours), /^No capture slot is free: job 00000000-0000-4000-8000-000000000001 has held one since /);
   await assert.rejects(checkCaptureSlotFree(apiRun(held), { time: fakeTime() }), { reason: "capture-slot-held", message: /job 00000000-0000-4000-8000-000000000001/ });
 });
 
 test("a scaled-to-zero pool held only for other Tenants blocks without ids", async () => {
   const held = scaledToZero({ held_by_other_tenants: 2 });
-  assert.equal(slotBlockage(held, ours), "capture pool reports no slots but 2 held by other Tenants' jobs");
+  assert.equal(slotBlockage(held, ours), "No capture slot is free: the pool reports no slots, and 2 jobs from other Tenants still hold capacity. Those holds end when their jobs finish or their leases expire, so this usually clears without action.");
   await assert.rejects(checkCaptureSlotFree(apiRun(held), { time: fakeTime() }), { reason: "capture-slot-held" });
 });
 
@@ -127,7 +130,7 @@ test("a scaled-to-zero pool holding only this proof's own job is not a blockage"
 
 test("the oldest foreign hold is named and the rest are counted", () => {
   const second = { ...nightlyHold, job_id: "job-second" };
-  assert.match(slotBlockage(pool({ slots_total: 2, slots_used: 2, held: [nightlyHold, second] }), ours), /^capture slot held by job 00000000-0000-4000-8000-000000000001 .*\(\+1 more\)$/);
+  assert.match(slotBlockage(pool({ slots_total: 2, slots_used: 2, held: [nightlyHold, second] }), ours), /^No capture slot is free: job 00000000-0000-4000-8000-000000000001 .* 1 more job also holds a slot\.$/);
 });
 
 // The call-artifacts proof uses an automatic Recording, so its id is only known once Capture starts.
@@ -169,7 +172,8 @@ test("call-artifacts preflight fails once a hold outlasts the wait, naming it an
   const { run: polled, reads, time } = pollingRun([pool({ held: [nightlyHold] })]);
   await assert.rejects(checkCaptureSlotFree(polled, { time }), {
     reason: "capture-slot-held",
-    message: "capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z (recording 00000000-0000-4000-8000-000000000002, Episode 00000000-0000-4000-8000-000000000003, lease expires 2026-11-08T17:00:00Z); still held after waiting 240s",
+    message:
+      "No capture slot is free: job 00000000-0000-4000-8000-000000000001 has held one since 2026-11-08T16:25:26.431829Z for recording 00000000-0000-4000-8000-000000000002 in Episode 00000000-0000-4000-8000-000000000003. The job renews its lease while it runs, so the hold lasts until the job finishes; the lease now runs to 2026-11-08T17:00:00Z. No slot freed within the 240s wait, so this proof stopped.",
   });
   assert.equal(reads.length, 25);
   assert.equal(time.now(), 240_000);
@@ -178,7 +182,7 @@ test("call-artifacts preflight fails once a hold outlasts the wait, naming it an
 test("call-artifacts preflight fails before the call when another job holds the last slot", async () => {
   await assert.rejects(checkCaptureSlotFree(apiRun(pool({ held: [nightlyHold] })), { time: fakeTime() }), (error) => {
     assert.equal(error.reason, "capture-slot-held");
-    assert.match(error.message, /^capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z \(recording 00000000-0000-4000-8000-000000000002, Episode 00000000-0000-4000-8000-000000000003,/);
+    assert.match(error.message, /^No capture slot is free: job 00000000-0000-4000-8000-000000000001 has held one since 2026-11-08T16:25:26.431829Z for recording 00000000-0000-4000-8000-000000000002 in Episode 00000000-0000-4000-8000-000000000003\./);
     return true;
   });
 });
@@ -188,7 +192,7 @@ test("the public CI log names the job holding the slot, and only ids and times f
   const odd = { ...nightlyHold, recording_id: "free text", lease_expires_at: "soon" };
   await checkCaptureSlotFree(apiRun(pool({ held: [odd] })), { time: fakeTime() }).catch((error) => publicFailure("setup-or-capture", error, (line) => lines.push(line)));
   assert.deepEqual(lines, [
-    "PROOF setup-or-capture: failed (capture-slot-held): capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z (recording (not an id), Episode 00000000-0000-4000-8000-000000000003, lease expires (not a time)); still held after waiting 240s",
+    "PROOF setup-or-capture: failed (capture-slot-held): No capture slot is free: job 00000000-0000-4000-8000-000000000001 has held one since 2026-11-08T16:25:26.431829Z for recording (not an id) in Episode 00000000-0000-4000-8000-000000000003. The job renews its lease while it runs, so the hold lasts until the job finishes; the lease now runs to (not a time). No slot freed within the 240s wait, so this proof stopped.",
   ]);
 });
 
@@ -202,7 +206,7 @@ test("an automatic Recording's own hold is not a blockage once its id is known",
   const nightlyPool = { pool: pool({ held: [nightlyHold] }) };
   const early = run(nightlyPool, { recordingId: () => recordingId });
   recordingId = nightlyHold.recording_id;
-  await assert.rejects(early.result, /Capture ready timed out after 180s/);
+  await assert.rejects(early.result, /Capture was not ready after 180s\. /);
   const foreign = run(nightlyPool, { recordingId: () => ours });
-  await assert.rejects(foreign.result, /capture slot held by job 00000000-0000-4000-8000-000000000001/);
+  await assert.rejects(foreign.result, /No capture slot is free: job 00000000-0000-4000-8000-000000000001 has held one/);
 });
