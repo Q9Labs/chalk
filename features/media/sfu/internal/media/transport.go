@@ -24,20 +24,18 @@ const (
 )
 
 const (
-	// sendLogSize is how many sent packets a transport remembers for feedback,
-	// about a second of a busy subscriber.
+	// sendLogSize is how many sent packets a transport remembers for feedback, about a second of a busy subscriber.
 	sendLogSize = 2048
-	// paceFactor lets the pacer send faster than the estimate, so a keyframe
-	// spreads over a few frame intervals instead of one.
+	// paceFactor lets the pacer send faster than the estimate, so a keyframe spreads over a few frame
+	// intervals instead of one. minPace is the least pace; a floor above a thin link's rate sends bursts
+	// that overflow its queue, and the voice queued with them is lost.
 	paceFactor = 2.5
-	minPace    = 600_000 // bits/s
+	minPace    = 80_000 // bits/s
 	// paceBurst is how long a sender may run ahead of its pace.
 	paceBurst = 40 * time.Millisecond
-	// queueTarget is how long the pacer aims to let a burst wait. A longer
-	// backlog raises the pace, but the raise shrinks as the queue drains, so the
-	// tail of a burst many times the pace's burst allowance waits longer, on any
-	// host: a new transport's 120 kB of keyframes at its first estimate takes
-	// about 130 ms.
+	// queueTarget is how long the pacer aims to let a burst wait. A longer backlog raises the pace, but the
+	// raise shrinks as the queue drains, so the tail of a burst many times the pace's burst allowance waits
+	// longer, on any host: a new transport's 120 kB of keyframes at its first estimate takes about 130 ms.
 	queueTarget = 40 * time.Millisecond
 	// repairShare bounds retransmissions to a share of the proven rate.
 	repairShare   = 0.25
@@ -50,10 +48,11 @@ const (
 	queueMaxGrowth = 4
 
 	probeDuration   = 400 * time.Millisecond
+	probeStep       = 1.5
 	probeTick       = 5 * time.Millisecond
 	probePadding    = 255 // bytes of RTP padding in one probe packet
 	probeBackoffMin = time.Second
-	probeBackoffMax = 8 * time.Second
+	probeBackoffMax = 2 * time.Second // the probe after a failure costs little (probeStep), so it may come soon
 	// feedbackSeen bounds the feedback reports remembered to ignore the copies
 	// SRTP writes to every stream named in the same compound packet.
 	feedbackSeen = 16
@@ -150,6 +149,7 @@ type transport struct {
 
 	probeID     uint32
 	probeTarget float64
+	probeCapped bool // the probe climbs a step over the estimate, not to the allocator's ask
 	probeStart  int64
 	probeEnd    int64
 	probeSent   int
@@ -157,8 +157,7 @@ type transport struct {
 	probeLast   int64 // when the probe's last packet left
 	probeNext   int64
 	backoff     time.Duration
-	// probeStreams are the bound video streams with RTX. Probe padding travels
-	// on the first, and the next takes over when it unbinds.
+	// probeStreams are the bound video streams with RTX. Padding travels on the first; the next takes over.
 	probeStreams []*egressBinding
 	// pressureUntil is when the node's latest stall stops excusing its late
 	// sends and feedback, on the monotonic clock.
@@ -183,9 +182,8 @@ func newTransport(delays *delayHistogram, queueLimit int, nodeDone <-chan struct
 	return t
 }
 
-// setRates derives the pace and the repair cap from the estimate, raised so a
-// backlog clears within the queue target and a probe can reach its target.
-// The caller holds t.mu.
+// setRates derives the pace and the repair cap from the estimate, raised so a backlog clears within the
+// queue target and a probe can reach its target. The caller holds t.mu.
 func (t *transport) setRates(now int64) {
 	proven := t.estimator.proven(now)
 	if t.reportBased {
@@ -272,10 +270,9 @@ func (t *transport) sendsNow(class packetClass) bool {
 	return t.tokens >= 0
 }
 
-// enqueue copies a packet into the queue. A full queue drops fresh video,
-// which the allocator reads as congestion. A drop counts as the time a packet
-// would have waited behind the queue, so a pacer that drops reads as slow. The
-// caller holds t.mu.
+// enqueue copies a packet into the queue. A full queue drops fresh video, which the allocator reads as
+// congestion. A drop counts as the time a packet would have waited behind the queue, so a pacer that drops
+// reads as slow. The caller holds t.mu.
 func (t *transport) enqueue(packet *egressPacket, size int, now int64) bool {
 	if t.queuedBytes+size > t.queueCapacity() {
 		if packet.class == classVideo {
@@ -304,8 +301,7 @@ func (t *transport) queueCapacity() int {
 	return min(max(t.queueLimit, ride), queueMaxGrowth*t.queueLimit)
 }
 
-// assign gives a packet the next transport sequence number and logs it for
-// feedback. The caller holds t.mu.
+// assign gives a packet the next transport sequence number and logs it for feedback. The caller holds t.mu.
 func (t *transport) assign(class packetClass, size int, now int64) uint16 {
 	seq := t.seq
 	t.seq++
@@ -330,8 +326,7 @@ func (t *transport) signal() {
 	}
 }
 
-// drain sends queued packets and probe padding as the pace allows, until the
-// transport closes.
+// drain sends queued packets and probe padding as the pace allows, until the transport closes.
 func (t *transport) drain() {
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
@@ -357,8 +352,7 @@ func (t *transport) drain() {
 	}
 }
 
-// drainOnce sends what the pace allows now and returns how long to wait
-// before the next send, or 0 to wait for a new packet.
+// drainOnce sends what the pace allows now and returns how long to wait for the next send, or 0 for a packet.
 func (t *transport) drainOnce() time.Duration {
 	for {
 		t.mu.Lock()
@@ -434,9 +428,10 @@ func (t *transport) probeWait(now int64) time.Duration {
 	return probeTick
 }
 
-// probe starts sending padding so the transport carries target bits/s for a
-// moment. It reports false while a probe runs, during backoff after a failed
-// one, or without a video stream to carry it.
+// probe starts sending padding so the transport carries target bits/s for a moment. Once a probe has failed
+// they climb at most probeStep over the estimate until one proves the whole ask, so they overflow a thin
+// link's queue by little. It reports false while a probe runs, during backoff after a failed one, or without
+// a video stream to carry it.
 func (t *transport) probe(target float64, now int64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -446,6 +441,10 @@ func (t *transport) probe(target float64, now int64) bool {
 	t.probeID++
 	if t.probeID == 0 {
 		t.probeID = 1
+	}
+	step := probeStep * math.Max(t.estimator.current(), t.estimator.proven(now))
+	if t.probeCapped = t.backoff > probeBackoffMin && step < target; t.probeCapped {
+		target = step
 	}
 	t.probeTarget, t.probeStart, t.probeEnd = target, now, now+int64(probeDuration)
 	t.probeSent, t.probeBytes = 0, 0
@@ -493,7 +492,9 @@ func (t *transport) settleProbe(now int64) {
 	t.probeID = 0
 	if proved > 0 {
 		t.counters.ProvedProbe++
-		t.backoff = probeBackoffMin
+		if !t.probeCapped {
+			t.backoff = probeBackoffMin
+		}
 		t.probeNext = now
 		return
 	}
@@ -633,8 +634,7 @@ type transportEstimate struct {
 	lossy      bool
 	probing    bool
 	probeReady bool // a probe may start now
-	// pressured means the node is stalled, so the estimate and the pacer's drops
-	// describe the node and not the path.
+	// pressured means the node is stalled, so the estimate and the pacer's drops describe the node, not the path.
 	pressured bool
 }
 

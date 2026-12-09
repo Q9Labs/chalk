@@ -52,6 +52,10 @@ type Session struct {
 	// transport paces and estimates everything this session receives.
 	transport *transport
 
+	// roundTrip is the latest round trip, in nanoseconds, a receiver report from this peer measured,
+	// or 0. Its uplink shares the path, so the node's requests to it wait as long for an answer.
+	roundTrip atomic.Int64
+
 	// lastVoiced is the monotonic time this Participant's microphone last carried
 	// speech, or 0. The allocator keeps a recent speaker's camera longest.
 	lastVoiced atomic.Int64
