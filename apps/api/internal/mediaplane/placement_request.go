@@ -1,7 +1,7 @@
 package mediaplane
 
-// DefaultExpectedParticipants sizes a class with no booking: four Participants reserve as much as
-// six (the SFU's class ceiling), so two to six people all fit what it charges.
+// DefaultExpectedParticipants sizes a class with no booking. With one camera per Participant four
+// reserve 7,000 packets/s on a production node, room for a typical small call to grow.
 const DefaultExpectedParticipants = 4
 
 // PlacementRequest is a new Episode asking for a node. Expected is its booked headcount, zero

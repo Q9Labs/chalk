@@ -8,15 +8,16 @@ import (
 )
 
 // An unbooked class's guessed growth keeps a booked class off its node while another node has room:
-// on two empty 36,000 nodes, a booked class of 8 (24,960) after an unbooked class on sfu-a goes to
-// sfu-b, so the unbooked class can still grow to four (11,520) beside it.
+// on two empty 36,000 nodes, a booked class of 13 (33,670) after an unbooked class on sfu-a goes to
+// sfu-b, so the unbooked class can still grow to four (7,000) beside it. Without the growth, sfu-a
+// would be the best fit.
 func TestABookedClassLeavesAnUnbookedClassRoomToGrow(t *testing.T) {
 	fleet, sent := placementFleet(t, testNode{id: "sfu-a", budget: 36000}, testNode{id: "sfu-b", budget: 36000})
 	if got := place(t, fleet, 0).Node; got != "sfu-a" {
 		t.Fatalf("unbooked class went to %s, want sfu-a", got)
 	}
-	if placement := place(t, fleet, 8); placement.Node != "sfu-b" || placement.Short {
-		t.Fatalf("booked class of 8 placed %+v, want a full fit on sfu-b", placement)
+	if placement := place(t, fleet, 13); placement.Node != "sfu-b" || placement.Short {
+		t.Fatalf("booked class of 13 placed %+v, want a full fit on sfu-b", placement)
 	}
 	fleet.mu.Lock()
 	packets, growth := fleet.charged("sfu-a", fleet.loads["sfu-a"])
@@ -30,11 +31,13 @@ func TestABookedClassLeavesAnUnbookedClassRoomToGrow(t *testing.T) {
 // starts short where its first join fits, and once growthTTL passes it no longer counts.
 func TestGuessedGrowthNeverRefusesAFirstJoin(t *testing.T) {
 	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000})
-	for range 3 {
-		place(t, fleet, 0)
+	for unbooked := 0; !place(t, fleet, 0).Short; unbooked++ {
+		if unbooked == 36000/sizes[0] {
+			t.Fatal("guessed growth never filled the node")
+		}
 	}
 	if placement := place(t, fleet, 4); placement.Node != "sfu-a" || !placement.Short {
-		t.Fatalf("a booked class of 4 after three unbooked ones placed %+v, want short on sfu-a", placement)
+		t.Fatalf("a booked class of 4 after the node's room went to guesses placed %+v, want short on sfu-a", placement)
 	}
 	fleet.mu.Lock()
 	for _, entry := range fleet.inflight["sfu-a"] {

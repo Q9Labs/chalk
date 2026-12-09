@@ -12,9 +12,9 @@ import (
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
-// sizes is the SFU's default episodePackets table (camera, audio and screen costs of node.json's
-// production SFU) for 1 to 16 Participants.
-var sizes = []int{3480, 3480, 7170, 11520, 11520, 11520, 20230, 24960, 30150, 35800, 36000, 36000, 36000, 36000, 36000, 36000}
+// sizes is the episodePackets table a production SFU (config.Load's defaults: one camera per
+// Participant) publishes on a 36,000 packets/s node, for 1 to 16 Participants.
+var sizes = []int{2100, 2100, 4200, 7000, 10500, 11520, 12250, 15120, 18270, 21700, 25410, 29400, 33670, 36000, 36000, 36000}
 
 type testNode struct {
 	id       string
@@ -89,8 +89,9 @@ func place(t *testing.T, fleet *Fleet, expected int) mediaplane.Placement {
 }
 
 // The 8 December incident: classes of 8, 6 and 3 started within seconds on two 36,000 packets/s
-// nodes. Sized by their first join they all went to one node and needed 43,650 there. Sized by
-// their bookings, every arrival order fits with no short placement and no node over budget.
+// nodes. Sized by their first join they all went to one node, which then could not hold them (43,650
+// with the two cameras per Participant of the day). Sized by their bookings, every arrival order
+// fits with no short placement and no node over budget.
 func TestBookedClassesOfTheEighthOfDecemberSplitAcrossTheStandingNodes(t *testing.T) {
 	for _, order := range [][]int{{8, 6, 3}, {8, 3, 6}, {6, 8, 3}, {6, 3, 8}, {3, 8, 6}, {3, 6, 8}} {
 		fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000}, testNode{id: "sfu-b", budget: 36000})
@@ -124,8 +125,8 @@ func TestASmallClassGoesToTheFullestNodeThatHoldsIt(t *testing.T) {
 // class only the larger node holds.
 func TestPlacementReadsEachNodesOwnBudget(t *testing.T) {
 	fleet, _ := placementFleet(t, testNode{id: "sfu-small", budget: 22000}, testNode{id: "sfu-large", budget: 36000})
-	if got := place(t, fleet, 8).Node; got != "sfu-large" {
-		t.Fatalf("class of 8 (24,960) went to %s, want sfu-large", got)
+	if got := place(t, fleet, 12).Node; got != "sfu-large" {
+		t.Fatalf("class of 12 (29,400) went to %s, want sfu-large", got)
 	}
 	if got := place(t, fleet, 0).Node; got != "sfu-small" {
 		t.Fatalf("unbooked class went to %s, want sfu-small, the fuller fit", got)
@@ -140,11 +141,12 @@ func TestStandingNodesWinTiesOverWindowNodes(t *testing.T) {
 	}
 }
 
-// An unbooked class is charged and held as its first join, so a 36,000 node takes ten idle unbooked
-// Episodes in a burst, as before sizing, and no guessed hold turns one away.
+// An unbooked class is charged and held as its first join, so a 36,000 node takes as many idle
+// unbooked Episodes in a burst as first joins fit, as before sizing, and no guessed hold turns one away.
 func TestAnUnbookedClassHoldsOnlyItsFirstJoin(t *testing.T) {
 	fleet, sent := placementFleet(t, testNode{id: "sfu-a", budget: 36000})
-	for index := range 10 {
+	burst := 36000 / sizes[0]
+	for index := range burst {
 		placement, room := fleet.Place(mediaplane.PlacementRequest{TenantID: "tenant-1", EpisodeID: fmt.Sprint("episode-", index)})
 		if !room || placement.Expected != mediaplane.DefaultExpectedParticipants {
 			t.Fatalf("unbooked class %d placed %+v (room %v)", index, placement, room)
@@ -153,11 +155,11 @@ func TestAnUnbookedClassHoldsOnlyItsFirstJoin(t *testing.T) {
 	fleet.mu.Lock()
 	charged, _ := fleet.charged("sfu-a", fleet.loads["sfu-a"])
 	fleet.mu.Unlock()
-	if charged != 10*sizes[0] || len(sent.sent) != 0 {
-		t.Fatalf("charged %d with holds %+v, want ten first joins (%d) and no hold", charged, sent.sent, 10*sizes[0])
+	if charged != burst*sizes[0] || len(sent.sent) != 0 {
+		t.Fatalf("charged %d with holds %+v, want %d first joins (%d) and no hold", charged, sent.sent, burst, burst*sizes[0])
 	}
 	if placement, room := fleet.Place(mediaplane.PlacementRequest{}); room || placement.Reason != mediaplane.PlacementOverflowNoRoom {
-		t.Fatalf("an eleventh class placed %+v (room %v), want overflow_no_room: 1,200 is left", placement, room)
+		t.Fatalf("one more class placed %+v (room %v), want overflow_no_room", placement, room)
 	}
 }
 
@@ -283,7 +285,8 @@ func TestARefusedHoldStopsChargingTheWholeClass(t *testing.T) {
 // A node whose table ends before the class's size refuses that class's later joins on mandatory
 // media, so it is never a full fit for it, even with room to spare.
 func TestANodeThatCannotAdmitTheClassIsNotAFullFit(t *testing.T) {
-	// A 22,000 node caps each reservation at its budget and admits at most 14 Participants.
+	// A 22,000 node whose mandatory media rules out classes past 14 (a higher camera cost, say)
+	// publishes a table that ends there.
 	table := make([]int, 14)
 	for i := range table {
 		table[i] = min(sizes[i], 22000)

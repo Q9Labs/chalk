@@ -34,15 +34,42 @@ func TestReadinessEpisodePacketsIsWhatAHoldCharges(t *testing.T) {
 
 // A node whose ceiling cannot carry a class's mandatory media refuses that class whatever it has
 // free, so its table ends before that size and the API never counts the node as a full fit for it.
-// With 50 packets/s of audio and two 390 packets/s cameras, n Participants need 50·n² + 780·n:
-// 14 need 20,720, which a 22,000 node carries, and 15 need 22,950, which it does not.
+// The node runs production's cost model (config.Load's defaults) on the 1 vCPU budget, with the
+// Participant cap lifted so the table can end on mandatory media rather than on the cap: a hold of the
+// table's last size is admitted and a hold of one more is refused.
 func TestReadinessEpisodePacketsEndsAtTheLargestClassTheNodeAdmits(t *testing.T) {
+	production, err := config.Load(func(key string) (string, bool) {
+		switch key {
+		case "SFU_TLS_CERT_FILE", "SFU_TLS_KEY_FILE", "SFU_CLIENT_CA_FILE", "SFU_CLIENT_IDENTITY":
+			return "unused", true
+		}
+		return "", false
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	svc := startService(t, newAuthority(t, "chalk test CA"), func(cfg *config.Config) {
-		cfg.PacketBudget, cfg.EpisodePacketCeiling, cfg.CameraUplinkCost = 22000, 11520, 390
-		cfg.MaxEpisodeParticipants, cfg.LargeCallParticipants = 16, 6
+		cfg.PacketBudget, cfg.EpisodePacketCeiling, cfg.LargeCallParticipants = production.PacketBudget, production.EpisodePacketCeiling, production.LargeCallParticipants
+		cfg.CameraUplinkCost, cfg.CamerasPerParticipant, cfg.VideoStreamCost = production.CameraUplinkCost, production.CamerasPerParticipant, production.VideoStreamCost
+		cfg.AudioStreamCost, cfg.ScreenStreamCost, cfg.SmallTileStreamCost = production.AudioStreamCost, production.ScreenStreamCost, production.SmallTileStreamCost
+		cfg.MaxEpisodeParticipants, cfg.MaxSessions = 64, 64
 	})
 	_, ready := svc.ready(t)
-	if len(ready.EpisodePackets) != 14 {
-		t.Fatalf("episodePackets %v has %d sizes, want 14", ready.EpisodePackets, len(ready.EpisodePackets))
+	largest := len(ready.EpisodePackets)
+	if largest == 0 || largest >= 64 {
+		t.Fatalf("episodePackets %v: want a table that ends on mandatory media below 64 Participants", ready.EpisodePackets)
+	}
+	hold := func(id string, participants int) int {
+		status, _ := svc.call(t, protocol.RouteEpisodesReserve, protocol.ReserveEpisodeRequest{
+			OperationID: id, TenantID: scopeA.TenantID, EpisodeID: id, Generation: 1,
+			Shape: protocol.EpisodeShape{Participants: participants, CamerasPerParticipant: production.CamerasPerParticipant}, TTLSeconds: 60,
+		}, &protocol.ReserveEpisodeResponse{})
+		return status
+	}
+	if status := hold("largest", largest); status >= 300 {
+		t.Fatalf("a hold of %d, the table's last size, got status %d", largest, status)
+	}
+	if status := hold("one-more", largest+1); status < 300 {
+		t.Fatalf("a hold of %d, past the table, was admitted", largest+1)
 	}
 }
