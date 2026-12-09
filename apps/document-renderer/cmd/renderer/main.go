@@ -47,6 +47,12 @@ func main() {
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	lambdaRuntime := rendererRunsOnLambda()
+	if lambdaRuntime {
+		if err := worker.DropLambdaCredentials(); err != nil {
+			logger.Error("renderer could not drop the Lambda role credentials", "error", err)
+			os.Exit(1)
+		}
+	}
 	if err := worker.MakeProcessNonDumpable(); err != nil {
 		if !lambdaRuntime {
 			logger.Error("renderer process protection unavailable", "error", err)
