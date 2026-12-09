@@ -14,7 +14,12 @@
  * never guessed: no `event_id` means it can't be cited, and no `est_server_ms` means its time is unknown, so the subject it would
  * have witnessed stays unchecked. One kind of legacy row places itself another way: a server's log line (`legacy.log_line`, such
  * as the SFU's `sfu.publication.held`) carries neither, so it is cited by its Axiom `_rowId` and timed by its `_time`, which is the
- * server's own clock when it wrote the line. A client's legacy row never is, because its `_time` is when the API received it.
+ * server's own clock when it wrote the line. A client's legacy row is never timed by `_time`, because that is when the API received
+ * it. One that `legacy.received` marks (a client's `sdk.telemetry` diagnostic) keeps its own `event_id` and is placed by the receipt:
+ * the API received it at `received_at`, so it happened by then. Its outbox can hold it offline for any time, so the client's own
+ * `elapsed_ms` bounds nothing on the server's clock; the only sure lower bound is the start of the item it names (`earliest_ms`), whose
+ * seat token the upload authenticated with. Without one it is not placed. Within one page load, its `seq` orders it against the
+ * page load's other records. `placedRows` is this placement on its own, so a live watermark reads the same times the facts do.
  */
 import { readFileSync } from "node:fs";
 import { FACTS, RECORD_KINDS, SOURCE_TABLE } from "./facts.mjs";
@@ -44,7 +49,7 @@ const SUBJECT_FIELDS = /** @type {const} */ ([
   ["env", "environment"],
 ]);
 /** Fields that place or name a row rather than describe what it measured. */
-const NOT_VALUES = new Set([...SUBJECT_FIELDS.map(([field]) => field), "event", "kind", "name", "event_id", "est_server_ms", "clock_err_ms", "clock_state", "duration_ms", "decision_id", "_rowId", "_time", "_sysTime", "service"]);
+const NOT_VALUES = new Set([...SUBJECT_FIELDS.map(([field]) => field), "event", "kind", "name", "event_id", "est_server_ms", "clock_err_ms", "clock_state", "duration_ms", "decision_id", "_rowId", "_time", "_sysTime", "service", "body", "received_at", "participant_id_hash", "placed_by"]);
 
 /** @type {ReadonlyMap<string, readonly { fact: string, source: string, claim: string, failure_claims: readonly string[] }[]>} */
 const BY_EVENT = (() => {
@@ -67,6 +72,8 @@ const subjectValue = (row, field) => [field, ...(LEGACY_NAMES.get(field) ?? [])]
 for (const [field] of SUBJECT_FIELDS) for (const name of LEGACY_NAMES.get(field) ?? []) NOT_VALUES.add(name);
 /** Registry events an older emitter still writes under another shape, with the fields and values that pick its rows out. */
 const LEGACY = registry.events.flatMap((/** @type {{ name: string, legacy?: { match?: Record<string, string> } }} */ event) => (event.legacy?.match ? [{ name: event.name, match: Object.entries(event.legacy.match) }] : []));
+/** Registry events whose legacy rows are a client's diagnostics, placed by when the API received them. */
+const RECEIVED = new Set(registry.events.filter((/** @type {{ side: string, legacy?: { received?: boolean } }} */ event) => event.side === "client" && event.legacy?.received === true).map((/** @type {{ name: string }} */ event) => event.name));
 /** Registry events whose legacy rows are a server's log lines, placed by their Axiom row. */
 const LOG_LINES = new Set(registry.events.filter((/** @type {{ side: string, legacy?: { log_line?: boolean } }} */ event) => event.side === "server" && event.legacy?.log_line === true).map((/** @type {{ name: string }} */ event) => event.name));
 
@@ -91,12 +98,45 @@ const lineQuery = (rowId) => `axiom <api-log-dataset> | where _rowId == ${JSON.s
  * as it is. A line that already carries `event_id` and `est_server_ms` (a kernel row) keeps them.
  * @param {Row} row
  * @param {string} event
+ * @param {number | undefined} earliest_ms the lower bound of a received client diagnostic (placeReceived)
  * @returns {{ row: Row, query: (id: string) => string }}
  */
-function placeLine(row, event) {
+function placeLine(row, event, earliest_ms) {
+  if (RECEIVED.has(event) && typeof row.est_server_ms !== "number") return { row: placeReceived(row, earliest_ms), query: rowQuery };
   if (!LOG_LINES.has(event) || typeof row.event_id === "string") return { row, query: rowQuery };
   const at = typeof row._time === "string" ? Date.parse(row._time) : Number.NaN;
   return { row: { ...row, ...(typeof row._rowId === "string" ? { event_id: row._rowId } : {}), ...(Number.isFinite(at) && typeof row.est_server_ms !== "number" ? { est_server_ms: at } : {}) }, query: lineQuery };
+}
+
+/** Marks a row placed by its receipt: its window says where it may lie, not that its source was running then (live/watermarks.mjs). */
+export const RECEIPT = "receipt";
+
+/**
+ * A client's legacy diagnostic, placed between `earliest_ms` and when the API received it. Its `duration_ms` is how long the diagnosed
+ * thing took, not the row's window, so it goes.
+ * @param {Row} row
+ * @param {number | undefined} earliest_ms
+ * @returns {Row}
+ */
+function placeReceived(row, earliest_ms) {
+  const received = Date.parse(String(row.received_at ?? row._time ?? ""));
+  if (!Number.isFinite(received) || earliest_ms === undefined || !Number.isFinite(earliest_ms) || earliest_ms > received) return row;
+  const { duration_ms: _duration, ...rest } = row;
+  return { ...rest, est_server_ms: (earliest_ms + received) / 2, clock_err_ms: (received - earliest_ms) / 2, placed_by: RECEIPT };
+}
+
+/**
+ * Each row with received client diagnostics placed as the adapter places them, so a watermark reads the times the facts do. A server
+ * log line stays as it is: the adapter places it itself and cites it by its Axiom `_rowId`, which a pre-placed line would lose.
+ * @param {readonly Row[]} rows
+ * @param {{ earliest_ms?: number }} [bounds] the start of the item the rows are about, the lower bound of a received row
+ * @returns {Row[]}
+ */
+export function placedRows(rows, { earliest_ms } = {}) {
+  return rows.map((row) => {
+    const event = eventOf(row);
+    return event !== undefined && RECEIVED.has(event) && typeof row.est_server_ms !== "number" ? placeReceived(row, earliest_ms) : row;
+  });
 }
 
 /**
@@ -112,9 +152,10 @@ export function rowSources(row) {
 
 /**
  * @param {readonly Row[]} rows
+ * @param {{ earliest_ms?: number }} [bounds] as for placedRows
  * @returns {{ observations: Readonly<Observation>[], dropped: { index: number, event: unknown, why: string }[] }}
  */
-export function observationsFromRows(rows) {
+export function observationsFromRows(rows, { earliest_ms } = {}) {
   /** @type {Readonly<Observation>[]} */
   const observations = [];
   /** @type {{ index: number, event: unknown, why: string }[]} */
@@ -123,7 +164,7 @@ export function observationsFromRows(rows) {
     const event = eventOf(raw);
     const witnessed = event === undefined ? undefined : BY_EVENT.get(event);
     if (!witnessed) return;
-    const { row, query } = placeLine(raw, /** @type {string} */ (event));
+    const { row, query } = placeLine(raw, /** @type {string} */ (event), earliest_ms);
     const unplaced = unplacedWhy(row);
     if (unplaced !== null) return void dropped.push({ index, event, why: unplaced });
     for (const entry of witnessed) {
@@ -211,7 +252,7 @@ export function judgeFixture(fixture, catalogue, code) {
   const only = catalogue.filter((def) => def.code === code);
   if (only.length === 0) throw new TypeError(`no check ${code} in the catalogue: add observability/rules/${code}.mjs`);
   const bundle = openBundle(profileFor(fixture.declaration, only, fixture.asof_ms), { asof_ms: fixture.asof_ms });
-  const { observations, dropped } = observationsFromRows(fixture.rows);
+  const { observations, dropped } = observationsFromRows(fixture.rows, { earliest_ms: fixture.declaration.window.from_ms });
   for (const o of observations) bundle.add(o);
   for (const w of fixture.watermarks ?? completeWatermarks(fixture.declaration, only, fixture.asof_ms)) bundle.watermark(w);
   return { verdict: judge(bundle.seal(), only, { rules: rulesVersion(only, []), prior: null }), dropped };
