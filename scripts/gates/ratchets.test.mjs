@@ -26,7 +26,7 @@ test("merge groups ignore baseline drift but reject new growth; --write still ch
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const write = (file, contents) => writeFileSync(join(cwd, file), contents);
   const run = (event, ...args) => spawnSync(process.execPath, ["scripts/gates/ratchets.mjs", ...args], { cwd, env: { ...process.env, ...event }, encoding: "utf8" });
-  for (const file of ["scripts/gates/ratchets.mjs", "scripts/gates/ratchet-scope.mjs", "scripts/lib/git.mjs", "scripts/lib/repository.mjs"]) {
+  for (const file of ["scripts/gates/ratchets.mjs", "scripts/gates/ratchet-scope.mjs", "scripts/gates/suppressions.mjs", "scripts/lib/git.mjs", "scripts/lib/repository.mjs"]) {
     mkdirSync(join(cwd, dirname(file)), { recursive: true });
     copyFileSync(new URL(`../../${file}`, import.meta.url), join(cwd, file));
   }

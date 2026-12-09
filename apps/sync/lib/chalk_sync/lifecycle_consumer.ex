@@ -5,12 +5,16 @@ defmodule ChalkSync.LifecycleConsumer do
   Discovery holds no row locks. Each returned ID is applied by the Stateholder
   through the same Episode control lock used by commands. Concurrent nodes may
   discover the same ID; the durable intent status makes the result idempotent.
+
+  While no intent is pending the consumer polls less often, and `ChalkSync.Database.WorkWake` sends
+  `:wake` when the API commits one, so it is applied at once.
   """
 
   use GenServer
 
   require Logger
 
+  alias ChalkSync.Database.IdleBackoff
   alias ChalkSync.Episodes.Coordinator
   alias ChalkSync.Stateholder
   alias ChalkSync.Telemetry
@@ -33,7 +37,9 @@ defmodule ChalkSync.LifecycleConsumer do
       poll_interval_ms: Keyword.get(options, :poll_interval_ms, @default_poll_interval_ms),
       last_success_at_ms: nil,
       consecutive_failures: 0,
-      applied_count: 0
+      applied_count: 0,
+      empty_polls: 0,
+      poll_timer: nil
     }
 
     send(self(), :poll)
@@ -45,10 +51,16 @@ defmodule ChalkSync.LifecycleConsumer do
 
   @impl GenServer
   def handle_info(:poll, state) do
+    if state.poll_timer, do: Process.cancel_timer(state.poll_timer)
     {delay, state} = poll(state)
-    Process.send_after(self(), :poll, delay)
-    {:noreply, state}
+    {:noreply, %{state | poll_timer: Process.send_after(self(), :poll, delay)}}
   end
+
+  # A failing consumer keeps its cadence; its next poll finds the new intent anyway.
+  def handle_info(:wake, %{consecutive_failures: 0} = state),
+    do: handle_info(:poll, %{state | empty_polls: 0})
+
+  def handle_info(:wake, state), do: {:noreply, state}
 
   defp poll(state) do
     case Stateholder.pending_lifecycle_intents(state.page_size) do
@@ -69,8 +81,15 @@ defmodule ChalkSync.LifecycleConsumer do
             applied_count: state.applied_count + applied
         }
 
-        delay = poll_delay(length(intents), failures, state.page_size, state.poll_interval_ms)
-        {delay, next}
+        if intents == [] do
+          empty_polls = state.empty_polls + 1
+
+          {IdleBackoff.idle_delay(state.poll_interval_ms, empty_polls),
+           %{next | empty_polls: empty_polls}}
+        else
+          delay = poll_delay(length(intents), failures, state.page_size, state.poll_interval_ms)
+          {delay, %{next | empty_polls: 0}}
+        end
 
       {:retryable, reason} ->
         Telemetry.execute([:lifecycle, :poll], %{}, %{outcome: :failure})

@@ -146,9 +146,9 @@ describe("A recovery cycle never abandons a pending recovery (NoAbandonedRecover
   });
 
   // Finding F1. The model finds it as RecoveryEnds failing when Sync dies for good (SyncMayDie).
-  // Steps: Sync goes down and never returns; a media blip is reported after it. `recover` used to overwrite
-  // `recoveryQueued` with "media", so the cycle used a media plan, which never fails the Connection.
-  // A queued sync recovery now stays sync, so both orders fail with sync_recovery_exhausted.
+  // Steps: Sync goes down and never returns; a media blip is reported after it.
+  // `recover` must not overwrite a queued sync recovery with "media": a media plan never fails the Connection,
+  // so both orders must fail with sync_recovery_exhausted.
   it("fails the Connection when Sync is gone for good and media blips after it, as it does in the other order", async () => {
     const test = fixture();
     await test.run((lifecycle) =>
@@ -201,8 +201,8 @@ describe("A recovery cycle never abandons a pending recovery (NoAbandonedRecover
 
 describe("Leave stops recovery before it reaches for new connections (NoRestartWhileLeaving)", () => {
   // Finding F2. Steps: media is recovering, so a recovery attempt is waiting. You press Leave
-  // and the Leave acknowledgement is slow. Media fails. The waiting attempt used to go on, so its next round
-  // refreshed access and restarted media while the Connection was leaving. Leave now ends the recovery.
+  // and the Leave acknowledgement is slow. Media fails. Leave must end the waiting attempt, or its next round
+  // would refresh access and restart media while the Connection is leaving.
   it("does not restart media while Leave waits for its acknowledgement (finding F2)", async () => {
     const test = fixture();
     test.holdLeave();
@@ -262,7 +262,7 @@ describe("A refresh failure never leaves the client live on a dead grant (Revoke
   });
 
   // Finding F3. Steps: the refresh keeps failing with "unavailable" until the grant has run out. The refresh
-  // used to retry with a back-off for ever while the Connection stayed live and showed no failure.
+  // must not retry with a back-off for ever while the Connection stays live and shows no failure.
   it("fails the Connection with a reason once the grant has run out and the refresh keeps failing (finding F3)", async () => {
     const test = fixture({ grantLifetimeMs: 120000, refresh: "unavailable" });
     await test.run((lifecycle) =>

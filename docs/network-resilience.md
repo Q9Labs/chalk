@@ -92,7 +92,7 @@ A phone or tablet that locks stops answering ICE, and the SFU closes its media s
 Two clocks decide when a drop becomes a departure, and they are deliberately different:
 
 - **The client's recovery clock is 60 s** (`MEDIA_RECOVERY_TIMEOUT_MS`, [lifecycle.ts](../sdks/typescript/client/src/connection/lifecycle.ts)). After that it stops retrying and shows "Connection lost" with a Rejoin button.
-- **The server's seat clock is about 120 s.** Each Sync ping (every 20 s) renews a Postgres presence lease to now + 120 s ([presence.ex](../apps/sync/lib/chalk_sync/stateholder/postgres/presence.ex)). The API sweeps expired leases and issues the same `participant_leave` a Leave button would ([participant_presence.go](../apps/api/internal/adapters/postgres/participant_presence.go)). After a Sync database blip the sweep ignores leases for 120 s, so a server hiccup can't empty a room.
+- **The server's seat clock is about 120 s.** Every other Sync ping (pings come every 20 s) renews a Postgres presence lease to now + 120 s, so the seat outlives the last ping by 100 to 120 s ([presence.ex](../apps/sync/lib/chalk_sync/stateholder/postgres/presence.ex), [presence_renewal.ex](../apps/sync/lib/chalk_sync/transport/socket/presence_renewal.ex)). A renewal the database cannot take is retried on the open socket, which closes only after 90 s without one. The API sweeps expired leases and issues the same `participant_leave` a Leave button would ([participant_presence.go](../apps/api/internal/adapters/postgres/participant_presence.go)). After a Sync database blip the sweep ignores leases for 120 s, so a server hiccup can't empty a room.
 
 So between 60 and 120 s the seat is still held and only Rejoin gets the student back. If the seat expires, the client tells "you were disconnected" apart from "you left" by its own state, not the event. This flow is model-checked in [docs/statecharts/3-network-drops](statecharts/3-network-drops/README.md).
 
@@ -140,7 +140,24 @@ Master at b2ead77 (the `switch` row with the network-change restart at e0116a77)
 | blackout-2s               | 251 ms              | 20% of the 10 s window          | 2012 ms           | 63%                | 0.2 s                |
 | switch                    | 250 ms              | 17.4% of the 10 s window (23.4) | 1714 ms (2319)    | 75%                | 2 s (2.6)            |
 
-Run to run, the audio numbers repeat within about a point of concealment and one 100 ms sample of gap; freezes and top-layer share vary more. A scenario takes 1 to 3 minutes and the stack about 2 minutes to build and boot, so the harness runs on demand and is not a PR check.
+Run to run, the audio numbers repeat within about a point of concealment and one 100 ms sample of gap; freezes and top-layer share vary more. A scenario takes 1 to 3 minutes and the stack about 2 to 3 minutes to build and boot.
+
+The short suite folds the faults into four 20 s mixes and runs them side by side on the one stack, each in its own netlab (`--lab` gives every lab its own namespace and addresses) and its own Space:
+
+```sh
+box run --size 8x16 -- 'scripts/prod-proof/bad-network-host --scenarios mix --parallel 4'
+```
+
+On an Instabox 8x16 the four mixes take 55 s side by side against 182 s one after another, and the numbers agree within the run-to-run spread. Eight at once (`--parallel 8`, 16 browsers) pushes the load to about 20 and skews them: the clean control fell from 94% to 43% on the top layer and joined in 778 ms, so keep to about one run per two cores. Master at 5998afa, three repetitions of the mixes at `--parallel 4` (234 s), medians with the range in brackets:
+
+| Mix                                                            | Join to first audio | Audio concealed         | Longest audio gap | Link dropped down |
+| -------------------------------------------------------------- | ------------------- | ----------------------- | ----------------- | ----------------- |
+| mix-mobile (300 kbps up, 10 Mbps down, 300 ms RTT, 3% loss)    | 3394 ms (2954–4047) | 2.6% (2.1–3.0)          | 201 ms (102–249)  | 2.9%              |
+| mix-2g (100 kbps, 10% loss in bursts of 4)                     | 4425 ms (4193–4656) | 13.9% (13.2–14.6)       | 15.6 s            | 12.1%             |
+| mix-bloat (500 kbps behind a 600 ms queue)                     | 629 ms              | 12.3% (11.6–13.9)       | 202 ms            | 33.3%             |
+| mix-roam (2 s blackout, then three Wi-Fi/cell flaps 4 s apart) | 194 ms              | 50% of the 16 s (35–53) | 2318 ms           | 17%               |
+
+On 2G one run in three failed outright (not yet diagnosed), and the two that finished lost audio for 15.6 s at a stretch; each `mix-roam` flap costs an ICE restart (three per run) and about 2.3 s of audio. The harness is not a PR check yet: with the stack boot, the short suite is about 4 minutes of an 8x16, which fits media PRs and the Nightly rather than every PR.
 
 ## Known gaps
 

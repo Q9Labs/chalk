@@ -1,13 +1,16 @@
 defmodule ChalkSync.ScreenAnnotation.Availability do
-  @moduledoc "One runtime switch read per Sync node; annotation sockets only read its local cache."
+  @moduledoc """
+  One runtime switch read per Sync node; annotation sockets only read its local cache.
+
+  A failed read keeps the last answer for a few seconds, so a database blip does not flip the switch.
+  """
 
   use GenServer
 
   alias ChalkSync.Database
 
   @poll_ms 1_000
-  @query_timeout_ms 250
-  @max_age_ms @poll_ms + 2 * @query_timeout_ms
+  @max_age_ms 2 * @poll_ms + 2_000
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
@@ -39,10 +42,16 @@ defmodule ChalkSync.ScreenAnnotation.Availability do
   def handle_info(:poll, default), do: refresh(default)
 
   defp refresh(default) do
-    if read_enabled(default) do
-      :ets.insert(__MODULE__, {:enabled_until, System.monotonic_time(:millisecond) + @max_age_ms})
-    else
-      :ets.delete(__MODULE__, :enabled_until)
+    case read_enabled(default) do
+      {:ok, true} ->
+        until = System.monotonic_time(:millisecond) + @max_age_ms
+        :ets.insert(__MODULE__, {:enabled_until, until})
+
+      {:ok, false} ->
+        :ets.delete(__MODULE__, :enabled_until)
+
+      :error ->
+        :ok
     end
 
     Process.send_after(self(), :poll, @poll_ms)
@@ -52,17 +61,16 @@ defmodule ChalkSync.ScreenAnnotation.Availability do
   defp read_enabled(default) do
     Database.guard(
       fn ->
-        case Postgrex.query(
+        case Database.bounded_read(
                Database.connection_for(:background),
                "select coalesce((select enabled from screen_annotation_settings where singleton), $1)",
-               [default],
-               timeout: @query_timeout_ms
+               [default]
              ) do
-          {:ok, %{rows: [[enabled]]}} -> enabled
-          {:error, _reason} -> false
+          {:ok, %{rows: [[enabled]]}} -> {:ok, enabled}
+          {:error, _reason} -> :error
         end
       end,
-      false
+      :error
     )
   end
 

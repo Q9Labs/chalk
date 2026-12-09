@@ -48,6 +48,16 @@ systemctl mask ssh.service ssh.socket >/dev/null 2>&1
 # user data holds a throwaway SSH host key, so cloud-init's copy of it goes too, and so does the network
 # config that names the builder's address; a clone's own is written at its first boot.
 cloud-init clean --logs --machine-id
+
+# A clone serves one class and the next snapshot, not the clone, takes updates, so nothing on its first boot may stand
+# between it and the controller's telemetry. DigitalOcean's vendor data runs scripts for about 30 s before cloud-init
+# reaches the controller's user data, which installs the telemetry. Snap seeding holds cloud-init's config stage, the
+# networkd wait holds cloud-init itself, and apt's timers would start a package run on a fresh clone. The user data
+# still runs: only the provider's part is off.
+printf '%s\n' '# Window node: the provider vendor data is off; the controller user data still runs.' 'vendor_data: {enabled: false}' \
+  >/etc/cloud/cloud.cfg.d/90-chalk-sfu-window.cfg
+systemctl disable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1
+systemctl mask snapd.service snapd.socket snapd.seeded.service systemd-networkd-wait-online.service >/dev/null 2>&1
 rm -rf /var/lib/cloud/instance /var/lib/cloud/instances /var/lib/cloud/data
 rm -f /etc/netplan/50-cloud-init.yaml
 apt-get clean
@@ -76,6 +86,9 @@ done
 [[ "$(json_field /etc/chalk-sfu/window-image.json revision)" == "$revision" ]] || fail "the manifest names another revision"
 systemctl is-enabled chalk-sfu-window.service >/dev/null || fail "the boot unit is not enabled"
 [[ "$(systemctl is-enabled ssh.service ssh.socket 2>/dev/null | sort -u)" == masked ]] || fail "SSH is not masked"
+[[ "$(systemctl is-enabled snapd.service snapd.seeded.service systemd-networkd-wait-online.service 2>/dev/null | sort -u)" == masked ]] ||
+  fail "a slow first-boot unit is not masked"
+grep -qx 'vendor_data: {enabled: false}' /etc/cloud/cloud.cfg.d/90-chalk-sfu-window.cfg || fail "provider vendor data is not off"
 ufw status | grep -q '^Status: active' || fail "the host firewall is not active"
 if ufw status | awk '$1 ~ /^22(\/|$)/ { found = 1 } END { exit !found }'; then fail "a firewall rule still names port 22"; fi
 ufw status | grep -q "$(json_field /etc/chalk-sfu/node.json ports media)/udp" || fail "the media port is not open"

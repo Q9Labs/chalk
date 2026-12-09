@@ -726,6 +726,14 @@ cross join lateral (
             or o.request_key like 'empty-episode-linger-' || ((extract(epoch from empty_window.empty_since) * 1000000)::bigint)::text || '-retry-%')
 ) linger
 where episodes.status='active' and empty_window.empty_since is not null
+    -- A guest waiting in the lobby keeps an empty Episode open for the host, for at most 30 minutes of emptiness.
+    and not exists (
+        select 1 from sync_admission_requests waiting
+        where waiting.tenant_id=episodes.tenant_id and waiting.space_id=episodes.space_id
+            and waiting.episode_id=episodes.id and waiting.status='pending'
+            and waiting.expires_at > clock_timestamp()
+            and empty_window.empty_since + interval '30 minutes' > clock_timestamp()
+    )
     and linger.live_attempts = 0
     and (linger.failed_attempts = 0 or linger.last_failed_at
         + make_interval(mins => least(power(2, least(linger.failed_attempts - 1, 6))::integer, 60)) <= clock_timestamp())
@@ -740,6 +748,14 @@ limit sqlc.arg(batch_size);
 -- admission use that same lock, so an earlier reconnect cancels the old window.
 select empty_window.empty_since::timestamptz as empty_since, coalesce(
     episodes.status='active'
+    -- A guest waiting in the lobby keeps an empty Episode open for the host, for at most 30 minutes of emptiness.
+    and not exists (
+        select 1 from sync_admission_requests waiting
+        where waiting.tenant_id=episodes.tenant_id and waiting.space_id=episodes.space_id
+            and waiting.episode_id=episodes.id and waiting.status='pending'
+            and waiting.expires_at > clock_timestamp()
+            and empty_window.empty_since + interval '30 minutes' > clock_timestamp()
+    )
     and linger.live_attempts = 0
     and (linger.failed_attempts = 0 or linger.last_failed_at
         + make_interval(mins => least(power(2, least(linger.failed_attempts - 1, 6))::integer, 60)) <= clock_timestamp())

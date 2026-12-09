@@ -38,7 +38,7 @@ const keywords = [
 /** Whether the automatic Capture is recording; a failed one throws with the failure code the SDK reports. */
 export function captureReady(current) {
   if (!current) return false;
-  measured(current.status !== "failed", `Capture failed before readiness: ${current.failureCode ?? "no failure code"}`);
+  measured(current.status !== "failed", `The automatic Capture failed before it was ready (failure code: ${current.failureCode ?? "none reported"}).`);
   return current.status === "recording";
 }
 
@@ -97,7 +97,7 @@ export async function captureCall(run, receiver) {
   run.recordingId = listed.id;
   const recording = await availableSource(run);
   const wanted = transcribes() ? "automatic" : "on_demand";
-  measured(recording.transcription_policy === wanted, `Recording effective transcription policy is not ${wanted}`);
+  measured(recording.transcription_policy === wanted, `The Recording's transcription policy is not ${wanted}, so the Transcript check cannot run.`);
   return { script, recordingId: run.recordingId, participants: guests.participants };
 }
 
@@ -106,7 +106,7 @@ async function transcriptText(run, transcriptId) {
     headers: { Authorization: `Bearer ${run.apiKey}`, Origin: run.config.web_url, "User-Agent": "Chalk-Production-Proof/1.0" },
     signal: AbortSignal.timeout(30_000),
   });
-  measured(response.ok, `Transcript text download failed: HTTP ${response.status}`);
+  measured(response.ok, `Downloading the Transcript text failed with HTTP ${response.status}.`);
   return response.text();
 }
 
@@ -141,7 +141,7 @@ async function automaticTranscript(run) {
       const current = value.transcripts.find((entry) => entry.status !== "deleted");
       if (!current) return false;
       await save(`${run.directory}/transcript-state.json`, current);
-      measured(!["failed", "terminal_failure", "expired"].includes(current.status), `Transcript ${current.status}`);
+      measured(!["failed", "terminal_failure", "expired"].includes(current.status), `The Transcript ended with status ${current.status} instead of completing.`);
       return ["complete", "completed"].includes(current.status) ? current : false;
     },
     600_000,

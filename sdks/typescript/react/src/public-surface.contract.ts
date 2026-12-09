@@ -1,4 +1,4 @@
-// fallow-ignore-file unused-file
+// fallow-ignore-file unused-file -- a type-level contract file that nothing imports; the typecheck reads it.
 import type { ChatUploadFile, ClientEventMap } from "@q9labsai/chalk-client";
 import type { ChalkProps, SpaceLayout } from "./components/chalk/Chalk";
 import type { ChalkThemeTokens } from "./theme";

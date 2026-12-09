@@ -3,11 +3,14 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "c69b87f0ed48"
+const SchemaVer = "c03961c915ff"
 
 // Event names.
 const (
 	EventClientCallEnded           = "client.call_ended"
+	EventClientCallStats           = "client.call_stats"
+	EventClientConnectionFailed    = "client.connection_failed"
+	EventClientSyncConnectFailed   = "client.sync_connect_failed"
 	EventObsClockJump              = "obs.clock_jump"
 	EventObsFlagsSnapshot          = "obs.flags_snapshot"
 	EventRecordingCaptureEmpty     = "recording.capture_empty"
@@ -61,6 +64,8 @@ const (
 	FieldClockEpoch         = "clock_epoch"
 	FieldClockErrMs         = "clock_err_ms"
 	FieldClockState         = "clock_state"
+	FieldCloseCode          = "close_code"
+	FieldCode               = "code"
 	FieldDecision           = "decision"
 	FieldDecisionID         = "decision_id"
 	FieldDeviceEphemeral    = "device_ephemeral"
@@ -112,6 +117,7 @@ const (
 	FieldReleaseSHA         = "release_sha"
 	FieldRenewalCount       = "renewal_count"
 	FieldRequestID          = "request_id"
+	FieldRttMs              = "rtt_ms"
 	FieldSchemaVer          = "schema_ver"
 	FieldSDKVersion         = "sdk_version"
 	FieldSeq                = "seq"
@@ -154,6 +160,8 @@ var registryFields = map[string]fieldSpec{
 	"clock_epoch":          {typ: "int", group: "clock", required: false},
 	"clock_err_ms":         {typ: "int", group: "clock", required: false},
 	"clock_state":          {typ: "enum", group: "clock", required: true, values: []string{"server", "synced", "unsynced"}},
+	"close_code":           {typ: "string", group: "event", required: false},
+	"code":                 {typ: "string", group: "event", required: false},
 	"decision":             {typ: "string", group: "record", required: false},
 	"decision_id":          {typ: "id", group: "record", required: false},
 	"device_ephemeral":     {typ: "bool", group: "trail", required: false},
@@ -205,6 +213,7 @@ var registryFields = map[string]fieldSpec{
 	"release_sha":          {typ: "string", group: "build", required: false},
 	"renewal_count":        {typ: "int", group: "event", required: false},
 	"request_id":           {typ: "id", group: "trail", required: false},
+	"rtt_ms":               {typ: "number", group: "event", required: false},
 	"schema_ver":           {typ: "string", group: "build", required: true},
 	"sdk_version":          {typ: "string", group: "build", required: false},
 	"seq":                  {typ: "int", group: "delivery", required: true},
@@ -230,6 +239,9 @@ var registryFields = map[string]fieldSpec{
 
 var registryEvents = map[string]eventSpec{
 	"client.call_ended":            {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"client_session_id": {required: true}, "end_reason": {required: true, values: []string{"left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"}}}},
+	"client.call_stats":            {kind: "fact", dataset: "media-stats", side: "client", testOnly: false, fields: map[string]fieldRule{"rtt_ms": {required: false}}},
+	"client.connection_failed":     {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"code": {required: true}}},
+	"client.sync_connect_failed":   {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"code": {required: true}, "close_code": {required: false}}},
 	"obs.clock_jump":               {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"jump_ms": {required: true}}},
 	"obs.flags_snapshot":           {kind: "fact", dataset: "infra", side: "any", testOnly: false, fields: map[string]fieldRule{"flags": {required: true}}},
 	"recording.capture_empty":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "media_bundle_count": {required: true}, "gap_bundle_count": {required: true}, "track_count": {required: false}, "packet_count": {required: false}}},

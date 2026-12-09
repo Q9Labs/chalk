@@ -27,7 +27,7 @@ func TestWindowPlanOpensCapacityWhileAStandingNodeDrains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.StandingSlots != 0 || result.StandingUnavailable != 1 || result.TargetNodes < 1 || f.creates != 1 {
+	if result.StandingSlots != 0 || result.StandingUnavailable != 1 || result.TargetNodes < 1 || f.creates != result.TargetNodes {
 		t.Fatalf("the only standing node is draining: result=%+v creates=%d", result, f.creates)
 	}
 }
