@@ -62,7 +62,7 @@ The estimate feeds the **allocator**, which runs every 100 ms ([allocator.go](..
 - A tile pauses only when even the `l` layer has not fit for a second _and_ the path is actually losing packets. Resuming needs the layer to fit with 15% margin for 3 s. Before raising, the SFU sends padding probes to prove the bandwidth exists.
 - New pulls always start on `l` ([subscription.go:117](../features/media/sfu/internal/media/subscription.go)), because pushing an unprobed top layer into a link of unknown size is the most likely moment for a freeze. The picture sharpens within seconds.
 
-The **pacer** sends each subscriber's packets in strict class order: audio, then repairs, then video, then probes ([transport.go:14-24](../features/media/sfu/internal/media/transport.go)). Audio is never queued behind video. When the queue overflows it drops video, which NACK then repairs.
+The **pacer** sends each subscriber's packets in strict class order: audio, then repairs, then video, then probes ([transport.go:14-24](../features/media/sfu/internal/media/transport.go)). Audio is never queued behind video in the SFU, but in the subscriber's router or cell tower it waits in the same drop-tail queue as everything else, so the SFU must not send faster than the link drains. The pace never floors above 80 kbps. A first probe asks for everything the allocator needs, so a link with room proves it at once, but once a probe fails the next ones climb at most 1.5 times the current estimate until one proves the whole ask, so a thin link's queue overflows by little and probes may come every 2 s. A probe's own loss never counts as the path's: on a 300 kbps link that loss "ending" used to clear the probe backoff, and the SFU padded the link at twice its rate with probe after probe. When the SFU's queue overflows it drops video, which NACK then repairs.
 
 **The whole Episode.** Each Episode has a packets-per-second ceiling so one big class cannot starve a node. When the prediction exceeds it, the Episode plan moves cameras to `l`, then pauses them, least recent speaker first ([episode.go:14-31](../features/media/sfu/internal/media/episode.go)). Microphones, camera uplinks and screen share are mandatory: admission refuses a join whose mandatory media would not fit rather than admitting it and degrading everyone.
 
@@ -72,8 +72,8 @@ The **pacer** sends each subscriber's packets in strict class order: audio, then
 
 ## Level 3: repair what was lost
 
-- **Video NACK/RTX.** The SFU asks publishers for lost packets itself (up to 64 pending per layer, 3 tries, 60 ms apart) and resends to subscribers from a shared one-second history ([nack.go](../features/media/sfu/internal/media/nack.go), [layers.go](../features/media/sfu/internal/media/layers.go)). Repairs are capped at 25% of proven bandwidth, so repair traffic can't itself cause congestion.
-- **Keyframes.** A gap longer than NACK can cover is repaired with a keyframe, requested at most once per 500 ms per layer ([tracks.go:24](../features/media/sfu/internal/media/tracks.go)). Layer switches wait for a keyframe of the new layer, and sequence numbers, timestamps and VP8 picture IDs are rewritten so the viewer sees one continuous stream.
+- **Video NACK/RTX.** The SFU asks publishers for lost packets itself (up to 64 pending per layer), once per round trip but at least 60 ms apart, for three round trips and at least 350 ms, which is as long as a browser keeps sent packets to resend. It measures the round trip from the receiver reports of that peer's own downlink. It resends to subscribers from a shared one-second history ([nack.go](../features/media/sfu/internal/media/nack.go), [layers.go](../features/media/sfu/internal/media/layers.go)). Repairs are capped at 25% of proven bandwidth, so repair traffic can't itself cause congestion.
+- **Keyframes.** A gap longer than NACK can cover is repaired with a keyframe, requested at most once per 500 ms or two round trips per layer ([tracks.go:24](../features/media/sfu/internal/media/tracks.go)). Layer switches wait for a keyframe of the new layer, and sequence numbers, timestamps and VP8 picture IDs are rewritten so the viewer sees one continuous stream.
 - **Audio.** Opus is negotiated with in-band FEC (`useinbandfec=1`, [node.go:31](../features/media/sfu/internal/media/node.go)). Audio has no retransmission; it relies on FEC and on never being queued.
 
 ## Level 4: recover from drops
@@ -125,7 +125,7 @@ box run --size 4x8 -- 'scripts/prod-proof/bad-network-host --scenarios all --rep
 
 `bad-network-host` builds and boots the stack on a fresh Linux machine with sudo (Instabox or a CI runner) and reuses it while the API, Sync and SFU sources are unchanged; the SDK is bundled from source on every run. `--scenarios` takes any of `clean`, `loss-2`, `loss-10`, `burst`, `cap-700`, `cap-300`, `rtt-300`, `far-sfu`, `udp-blocked`, `blackout-2s`, `switch` and `dead-zone-90s` ([bad-network-scenarios.mjs](../scripts/prod-proof/bad-network-scenarios.mjs) says what each does). A steady scenario holds its shape from before the join for 30 s, then clears it; an event hits a call that settled for 10 s on a clean link, and is scored over at least 10 s.
 
-Master at b2ead77 (the `switch` row with the network-change restart at e0116a77), three repetitions each on an Instabox 4x8, "down" being what the shaped browser receives (medians, worst of three in brackets):
+Master at b2ead77 (the `switch` row with the network-change restart at e0116a77, the two cap rows with the probe and NACK fixes, four repetitions on an 8x16), three repetitions each on an Instabox 4x8, "down" being what the shaped browser receives (medians, worst run in brackets):
 
 | Scenario                  | Join to first audio | Audio concealed                 | Longest audio gap | Video on top layer | Top layer back after |
 | ------------------------- | ------------------- | ------------------------------- | ----------------- | ------------------ | -------------------- |
@@ -133,8 +133,8 @@ Master at b2ead77 (the `switch` row with the network-change restart at e0116a77)
 | loss-2                    | 455 ms              | 1.8% (2.9)                      | 104 ms            | 83%                | 0.1 s                |
 | loss-10                   | 465 ms (659)        | 9.3% (10.0)                     | 103 ms            | 3%                 | 5.3 s (12)           |
 | burst (5% in bursts of 4) | 755 ms (1273)       | 5.2% (5.5)                      | 201 ms            | 43%                | 0 s (12.2)           |
-| cap-700                   | 556 ms              | 8.7% (10.2)                     | 201 ms            | 0%, paused         | 5.5 s                |
-| cap-300                   | 1854 ms             | 20.9% (24.9)                    | 204 ms (302)      | 0%, paused         | 4.4 s (6.4)          |
+| cap-700                   | 556 ms              | 0.9% (1.0)                      | 113 ms (202)      | 0%, paused         | 6.9 s (7.4)          |
+| cap-300                   | 1081 ms (1149)      | 4.2% (4.9)                      | 202 ms            | 0%, paused         | 10.2 s (13.6)        |
 | rtt-300                   | 5344 ms (5411)      | 0%                              | 201 ms            | 97%                | 0 s                  |
 | udp-blocked (ICE-TCP)     | 448 ms              | 0%                              | 109 ms            | 90%                | 0.1 s                |
 | blackout-2s               | 251 ms              | 20% of the 10 s window          | 2012 ms           | 63%                | 0.2 s                |
@@ -163,7 +163,7 @@ On 2G one run in three failed outright (not yet diagnosed), and the two that fin
 
 ## Known gaps
 
-- **A capped downlink still hurts audio.** At 700 kbps the SFU pauses the camera for the whole cap, yet the link drops about 38% of the packets sent toward the browser and 8.7% of the audio is concealed; at 300 kbps it is 67% and 21%. Something offers far more than the link carries while video is paused; which traffic it is (probes, repairs) is not yet measured.
+- **A 300 kbps downlink still conceals about 4% of audio, most of it at the join.** The SFU starts every subscriber at 1 Mbps and forwards `l` (650 kbps) and its keyframe before the first feedback shows the link is thinner, so the first second or two overflow the link's queue. Once the camera pauses, the link carries the voice and small probes. The price of small probes is a slower return once the link opens up: the top layer comes back about 10 s after a 300 kbps cap lifts, against about 5 s when every probe asked for the whole layer.
 - **Join cost grows with round trips.** At 300 ms round trip a join takes 5.3 s to first audio. With only the SFU far away (`far-sfu`, 200 ms round trip to the media port, like the Nightly latency host in sgp1) it takes 2.1 s, and 1.7 s of that is DTLS waiting: the SFU is ICE-lite and lets DTLS start only once Chrome nominates the pair, which Chrome does about a second after the first check succeeds.
 - **ICE-TCP answers only on the first interface's address.** Pion's TCP mux files each connection under the local address it arrived on, but registers the agent under the first interface address it gathered, so a node that announces any other address silently never answers ICE-TCP. Production announces the Droplet's primary public address, which is the first; the harness announces the machine's primary address for the same reason.
 - **Opus runs FEC only.** No DTX (silence suppression) and no RED (redundant audio), both of which help most on lossy mobile links.

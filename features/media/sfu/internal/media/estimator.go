@@ -282,7 +282,8 @@ type bandwidthEstimator struct {
 	holding   bool
 	feedbacks int
 
-	lost, total int // loss controller window
+	lost, total int  // loss controller window
+	probed      bool // the window holds a packet sent during a probe
 
 	reports    [32]ackedReport
 	reportNext int
@@ -297,16 +298,16 @@ type bandwidthEstimator struct {
 	// pressured is set while the node itself is stalled: its late sends and late
 	// feedback say nothing about the path, so they cannot lower the estimate.
 	pressured bool
-	// overusingSince is when the delay trend first read as overuse and has since
-	// stayed there. A stall can end with feedback that reaches the estimator
-	// before the control loop has noticed the stall, so a decrease waits one
-	// control tick for the node's verdict.
+	// overusingSince is when the delay trend first read as overuse and has since stayed there. A stall can
+	// end with feedback that reaches the estimator before the control loop has noticed the stall, so a
+	// decrease waits one control tick for the node's verdict.
 	overusingSince int64
 	// lossAt is when the receiver last reported heavy loss. A stalled node delays
 	// packets but does not lose them, so heavy loss is the path's own evidence.
 	lossAt int64
 	// heavyLoss is set by a loss window above lossHigh and cleared by the first window at or below lossLow;
-	// lossCleared records that clearing until lossEnded reads it.
+	// lossCleared records that clearing until lossEnded reads it. A window that held probe packets never sets
+	// it: that loss is the probe's own failure, and letting it clear the backoff padded thin links nonstop.
 	heavyLoss, lossCleared bool
 
 	// lastDecrease is why the estimate last fell. lossShare is the packet loss of
@@ -356,7 +357,7 @@ func (e *bandwidthEstimator) onFeedback(acks []packetAck, now int64) {
 	for index := range acks {
 		ack := &acks[index]
 		e.observeProbe(ack)
-		e.total++
+		e.total, e.probed = e.total+1, e.probed || ack.probe != 0
 		reported.sent += ack.size
 		if !ack.received {
 			e.lost++
@@ -396,23 +397,7 @@ func (e *bandwidthEstimator) onFeedback(acks []packetAck, now int64) {
 		e.overusingSince = 0
 	}
 	if e.total >= lossWindow {
-		loss := float64(e.lost) / float64(e.total)
-		e.lossShare = loss
-		switch {
-		case loss > lossHigh:
-			e.lossAt, e.heavyLoss = now, true
-		case loss <= lossLow && e.heavyLoss:
-			e.heavyLoss, e.lossCleared = false, true
-		}
-		switch {
-		case loss > lossHigh && now-e.decreased > int64(decreaseSpacing):
-			e.lower(causeLoss, math.Max(e.estimate*(1-0.5*loss), minEstimate), e.acked(), now)
-		case loss > lossLow:
-			e.holding = true
-		default:
-			e.holding = e.trend.signal == signalUnderuse
-		}
-		e.lost, e.total = 0, 0
+		e.closeLossWindow(now)
 	}
 	if e.increased == 0 {
 		e.increased = now
@@ -456,9 +441,8 @@ func (e *bandwidthEstimator) ackedOver(window time.Duration) float64 {
 	return float64(bytes) * 8 / time.Duration(span).Seconds()
 }
 
-// current is the delay- and loss-based estimate. It is optimistic while the
-// transport sends less than the path carries, so it only decides whether the
-// path is congested.
+// current is the delay- and loss-based estimate. It is optimistic while the transport sends less than
+// the path carries, so it only says whether the path is congested and how far a probe may climb.
 func (e *bandwidthEstimator) current() float64 { return e.estimate }
 
 // proven is the rate the transport has shown it can carry: the estimate, but no

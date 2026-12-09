@@ -111,8 +111,8 @@ func (p *publication) attach(remote *webrtc.TrackRemote, audioLevelID uint8) (*i
 	layer := newIngressLayer(free, remote, p.source, p.session.node.cfg.Memory)
 	layer.audioLevelID = audioLevelID
 	if layer.nack != nil {
-		pc, ssrc := p.session.pc, layer.ssrc
-		layer.nack.send = func(seqs []uint16) { _ = pc.WriteRTCP(nackPacket(ssrc, seqs)) }
+		layer.nack.send = func(seqs []uint16) { _ = p.session.pc.WriteRTCP(nackPacket(layer.ssrc, seqs)) }
+		layer.nack.rtt = &p.session.roundTrip
 		layer.nack.gaveUp = func() { p.requestKeyframe(layer.index) }
 	}
 	p.layers[free].Store(layer)
@@ -395,7 +395,7 @@ func (p *publication) layer(index int) *ingressLayer {
 	return p.layers[index].Load()
 }
 
-// requestKeyframe asks the publisher for a keyframe on one layer, at most once per interval.
+// requestKeyframe asks the publisher for a keyframe on one layer, at most once per interval or two round trips.
 func (p *publication) requestKeyframe(index int) {
 	layer := p.layer(index)
 	if layer == nil || p.closed.Load() || !p.video() {
@@ -403,7 +403,7 @@ func (p *publication) requestKeyframe(index int) {
 	}
 	now := monotonic()
 	last := layer.lastAsked.Load()
-	if (last != 0 && now-last < int64(keyframeInterval)) || !layer.lastAsked.CompareAndSwap(last, now) {
+	if (last != 0 && now-last < max(int64(keyframeInterval), 2*p.session.roundTrip.Load())) || !layer.lastAsked.CompareAndSwap(last, now) {
 		return
 	}
 	layer.keyframeRequests.Add(1)
