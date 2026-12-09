@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.5.0
+
+- Recovery: a phone or tablet that changes network restarts ICE at once (#1903, #1909); the client keeps recovering until the server lets the seat go (#1948), keeps backing off when Sync closes a socket soon after it went live (#1928), keeps a brief Sync deploy drain out of the call UI (#1890), and opens a fresh media session when a device returns after its session expired (#1870).
+- Access: only a join asks the app for access, so Leave stops minting seats (#1828). A call now waits calmly while room for it starts instead of being refused (#1971).
+- Devices: the screen stays on during a call (#1865) and an Android browser in desktop mode counts as a phone or tablet (#1867). The camera's full-size layer is capped at 1.5 Mbps (#1970).
+- Telemetry: records the device (#1843), failed Sync dials (#1846), every chat send (#1953), and who started a Leave and whether the page was hidden or exiting (#1835). A call's telemetry source closes when its Episode ends (#1929).
+
 ## Unreleased
 
 - A Sync socket that closes within 10 s of going live no longer resets the reconnect backoff, so a crowd of clients that Sync accepts and then closes backs off (500 ms, 1 s, 2 s, up to 5 s) instead of redialing every 250 ms. A socket that stayed live, as before a Sync deploy, still redials after 250 ms. Call-level Sync recovery retries after 250, 500, 1000 and 2000 ms with ±30% jitter instead of 100, 250 and 500 ms in lockstep.

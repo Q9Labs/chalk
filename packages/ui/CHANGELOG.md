@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.5.0
+
+- Adds the call styles the 6.5.0 client uses. There are no API changes.
+
 ## 6.4.0
 
 - The package declares Apache-2.0 and ships the Chalk NOTICE file. There are no API changes (#1808).

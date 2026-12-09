@@ -1,5 +1,26 @@
 # Changelog
 
+## 6.5.0
+
+This minor release makes calls recover on their own in more situations (phones changing networks, a brief Sync deploy, a held seat, a lapsed session), keeps phones and tablets awake during a call, caps the camera's full-size layer, and teaches the SDK to wait calmly while room for a call starts.
+
+### Client SDK
+
+- A phone or tablet that moves to another network restarts ICE at once instead of waiting for the old path to time out (#1903, #1909).
+- A client keeps recovering until the server lets its seat go, so nobody needs Rejoin while the seat is held (#1948), keeps backing off when Sync closes a socket soon after it went live (#1928), and keeps a brief Sync deploy drain out of the call UI while media keeps flowing (#1890).
+- A phone or tablet that returns after its media session expired opens a fresh session (#1870). Only a join asks the app for access, so Leave no longer mints seats (#1828).
+- The screen stays on during a call so tablets and phones do not sleep out of it (#1865). An Android browser in desktop mode is recognised as a phone or tablet (#1867).
+- The camera's full-size layer is capped at 1.5 Mbps (#1970), and shared-screen text stays sharp on constrained links (#1824).
+- A call waits calmly while room for it starts instead of being refused. Apps can read the wait state from the access result (#1971).
+
+### Telemetry
+
+- Clients record the device they run on (#1843), where a failed Sync dial went and what the network looked like (#1846), every chat send (#1953), and who started a Leave and whether the page was hidden or exiting (#1835). A call's telemetry source closes when its Episode ends (#1929).
+
+### UI
+
+- Blocked classroom audio is restored after a user gesture (#1643). Presented Documents can be drawn on (#1818), and Focus is on for new Spaces (#1817).
+
 ## 6.4.0
 
 This minor release expands the server client across Spaces, Episodes and webhook endpoints, makes webhook receivers tolerant of values added after their SDK release, carries Focus facts in participant webhooks, and moves the public packages to Apache-2.0.
