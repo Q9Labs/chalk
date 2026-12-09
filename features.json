@@ -183,6 +183,7 @@
         "apps/api/internal/httpapi/recorder_worker_auth.go",
         "apps/api/internal/httpapi/recorder_worker_capture_signaling.go",
         "apps/api/internal/httpapi/recorder_worker_recording_authority.go",
+        "apps/api/internal/httpapi/recorder_worker_recording_authority_error_test.go",
         "apps/api/internal/httpapi/recorder_worker_recording_lifecycle.go",
         "apps/api/internal/httpapi/recorder_worker_render_authority.go",
         "apps/api/internal/httpapi/recorder_worker_response.go",
