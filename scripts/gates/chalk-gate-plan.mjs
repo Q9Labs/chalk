@@ -491,7 +491,7 @@ export function createGatePlan(files, options = {}) {
       "--test",
       "scripts/test/no-network.test.mjs",
       "scripts/lib/platform.test.mjs",
-      ...["chalk-gate-plan", "chalk-gate-plan-release", "feature-map", "references", "ratchets", "analysis", "ast-grep", "mock-calls", "select-leak-shards"].map((name) => `scripts/gates/${name}.test.mjs`),
+      ...["chalk-gate-plan", "chalk-gate-plan-release", "feature-map", "references", "ratchets", "analysis", "ast-grep", "mock-calls", "repository-rules", "select-leak-shards"].map((name) => `scripts/gates/${name}.test.mjs`),
       "features/scorecard/metric-registry.test.mjs",
     ]),
     task("feature-map", "Feature map coverage", true, "always required", ["node", "scripts/gates/feature-map.mjs"]),

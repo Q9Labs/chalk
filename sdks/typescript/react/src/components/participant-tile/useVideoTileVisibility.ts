@@ -18,6 +18,7 @@ export function useVideoTileVisibility(elementRef: RefObject<HTMLElement | null>
       return;
     }
     let intersecting = typeof IntersectionObserver === "undefined";
+    // ast-grep-ignore: chalk.forbid-tile-render-work-ts -- One read when the tile starts being tracked; every later size comes from the ResizeObserver, so layout is not forced per frame.
     let size = devicePixels(element.getBoundingClientRect());
     const report = () => setVideoTileVisibility(publicationId, intersecting ? size : null);
     const intersection =

@@ -61,6 +61,14 @@ addSourceRule("forbid-string-timers", "Avoid string-based timers.", anyPattern("
   constraints: { ARG: { any: [{ kind: "string" }, { kind: "template_string" }] } },
 });
 
+// A participant tile mounts once per remote video, so work that forces layout or reads pixels runs per tile per frame.
+addSourceRule(
+  "forbid-tile-render-work",
+  "A participant tile must not read pixels, force layout or poll on a timer: use ResizeObserver, IntersectionObserver or the media client's events instead.",
+  anyPattern("$CONTEXT.getImageData($$$ARGS)", "$ELEMENT.getBoundingClientRect($$$ARGS)", "$ELEMENT.offsetWidth", "$ELEMENT.offsetHeight", "setInterval($$$ARGS)", "$WINDOW.setInterval($$$ARGS)"),
+  { files: ["sdks/typescript/react/src/components/participant-tile/**"], ignores: tests },
+);
+
 addSourceRule("forbid-focused-or-skipped-tests", "Do not commit focused or skipped tests.", anyPattern(...["test", "describe", "it"].flatMap((name) => ["only", "skip"].map((mode) => `${name}.${mode}($$$ARGS)`))), {
   files: ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],
 });
