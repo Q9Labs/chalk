@@ -1,5 +1,6 @@
 import type { AppTelemetry } from "../telemetry/app";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
+import type { LeaveOptions } from "../connection/types";
 import type { ChalkChatPageResult } from "../collaboration/types";
 import type { ChalkWhiteboardV1Transport } from "../whiteboard/types";
 import type { ControllerEffects } from "./controller-effects";
@@ -32,7 +33,7 @@ export type EffectSpaceClient = {
   readonly whiteboard: EffectWhiteboardController;
   readonly telemetry: AppTelemetry;
   readonly join: (options?: JoinOptions) => ClientEffect<void>;
-  readonly leave: () => ClientEffect<void>;
+  readonly leave: (options?: LeaveOptions) => ClientEffect<void>;
   readonly dispose: () => Effect.Effect<void, unknown>;
   readonly subscribe: (listener: () => void) => () => void;
   readonly changes: import("effect").Stream.Stream<SpaceSnapshot>;
@@ -67,7 +68,7 @@ function effectClientFromCore(core: SpaceClientCore, dispose: () => Effect.Effec
     whiteboard: core.controllers.whiteboard,
     telemetry: core.telemetry,
     join: (options) => core.join(options),
-    leave: () => core.leave(),
+    leave: (options) => core.leave(options?.initiator),
     dispose,
     subscribe: core.subscribe,
     changes: core.changes,

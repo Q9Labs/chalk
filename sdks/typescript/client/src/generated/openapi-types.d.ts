@@ -3111,6 +3111,8 @@ export interface components {
         /** @enum {string} */
         ice_state?: "new" | "checking" | "connected" | "completed" | "disconnected" | "failed" | "closed";
         /** @enum {string} */
+        leave_initiator?: "user" | "app" | "close";
+        /** @enum {string} */
         mechanism?: "ice_restart" | "media_reconnect" | "sync_reconnect" | "sync_digest" | "access_refresh";
         /** @enum {string} */
         media_error_kind?: "NotAllowedError" | "NotReadableError" | "NotFoundError" | "OverconstrainedError" | "AbortError" | "SecurityError" | "InvalidStateError" | "OperationError" | "NotSupportedError" | "CloudflareSFUError" | "SFUError" | "network" | "timeout" | "unknown";
@@ -3123,6 +3125,8 @@ export interface components {
         outage_ms?: number | null;
         /** @enum {string} */
         outcome?: "started" | "succeeded" | "failed" | "cancelled";
+        /** @enum {string} */
+        page_state?: "visible" | "hidden" | "exiting";
         /** @enum {string} */
         permission_state?: "granted" | "denied" | "prompt" | "unknown";
         /** @enum {string} */

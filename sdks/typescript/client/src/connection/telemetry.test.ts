@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseAccessGrant, parseParsedAccessGrant } from "../access/grant";
 import { createCoreTestPlatform, opaqueAccessGrant } from "../space-client/core.test.helpers";
 import { createTestOutbox } from "../telemetry/outbox.test.helpers";
+import { legacyOf } from "../telemetry/queue";
 import { ConnectionLifecycleService, makeConnectionLifecycleLayer } from "./lifecycle";
 import { reportedNetworkType } from "./network-type";
 import { callEndReason, telemetryCredential } from "./telemetry";
@@ -75,6 +76,63 @@ describe("a call tells the server how it ended", () => {
       }),
     );
     expect(endings(telemetry)).toEqual(["left"]);
+  });
+
+  it("says who started the leave: the person, the app's code, or the app closing the client", async () => {
+    const initiators = (telemetry: ReturnType<typeof createTestOutbox>) => telemetry.accepted.filter((event) => event.name === "client.call_ended").map((event) => event.leave_initiator);
+    const pressed = await run((lifecycle, outbox) =>
+      Effect.gen(function* () {
+        yield* lifecycle.join();
+        yield* lifecycle.leave("user");
+        yield* Effect.promise(() => outbox.outbox.flush());
+      }),
+    );
+    expect(initiators(pressed)).toEqual(["user"]);
+    const coded = await run((lifecycle, outbox) =>
+      Effect.gen(function* () {
+        yield* lifecycle.join();
+        yield* lifecycle.leave();
+        yield* Effect.promise(() => outbox.outbox.flush());
+      }),
+    );
+    expect(initiators(coded)).toEqual(["app"]);
+    const closed = await run((lifecycle) => lifecycle.join());
+    await closed.outbox.flush();
+    expect(initiators(closed)).toEqual(["close"]);
+  });
+
+  it("says whether the page was visible, hidden or exiting when the leave started, on the end and on the leaving step", async () => {
+    const leaves = (telemetry: ReturnType<typeof createTestOutbox>) => [
+      ...telemetry.accepted.filter((event) => event.name === "client.call_ended" && event.end_reason === "left").map((event) => `${event.leave_initiator}/${event.page_state}`),
+      ...telemetry.accepted.map(legacyOf).flatMap((event) => (event?.type === "state_changed" && event.state === "leaving" ? [`leaving:${event.leave_initiator}/${event.page_state}`] : [])),
+    ];
+    const visible = await run((lifecycle, outbox) =>
+      Effect.gen(function* () {
+        yield* lifecycle.join();
+        yield* lifecycle.leave("user");
+        yield* Effect.promise(() => outbox.outbox.flush());
+      }),
+    );
+    expect(leaves(visible)).toEqual(["user/visible", "leaving:user/visible"]);
+    const hidden = await run((lifecycle, outbox) =>
+      Effect.gen(function* () {
+        yield* lifecycle.join();
+        outbox.emit("hidden");
+        yield* lifecycle.leave();
+        yield* Effect.promise(() => outbox.outbox.flush());
+      }),
+    );
+    expect(leaves(hidden)).toEqual(["app/hidden", "leaving:app/hidden"]);
+    const exiting = await run((lifecycle, outbox) =>
+      Effect.gen(function* () {
+        yield* lifecycle.join();
+        outbox.emit("closing");
+        outbox.emit("hidden");
+        yield* lifecycle.leave();
+        yield* Effect.promise(() => outbox.outbox.flush());
+      }),
+    );
+    expect(leaves(exiting)).toEqual(["app/exiting", "leaving:app/exiting"]);
   });
 
   it("says page_closed when the page goes away in a call, and only then", async () => {

@@ -50,6 +50,8 @@ export type ConnectionDiagnostic = {
   readonly state: ConnectionState;
   readonly epoch: number;
   readonly attempt?: number;
+  /** On the move to `leaving`: who started the Leave and what the page was doing. */
+  readonly leave?: import("./types").LeaveFacts;
   readonly code?: ConnectionErrorCode;
   readonly step?: ConnectionJoinTraceStep;
   readonly spanId?: string;

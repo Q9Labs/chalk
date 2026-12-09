@@ -13,43 +13,58 @@ stateDiagram-v2
   class lg2 tan
   class lg3 orange
   s0: In the call
-  s1: Device asleep, seat still held
-  s2: Reconnecting
-  s3: In the call, your mute not yet sent
-  s4: You left (you pressed Leave)
-  s5: Device asleep, seat given up
-  s6: Connection lost, seat still held
-  s7: Reconnecting, your mute not yet sent
-  s8: Connection lost, seat given up
-  s9: Disconnected (your seat timed out)
+  s1: Reconnecting
+  s2: Device asleep, seat still held
+  s3: You left (you pressed Leave)
+  s4: In the call, your mute not yet sent
+  s5: Reconnecting, seat given up
+  s6: Reconnecting, your mute not yet sent
+  s7: Device asleep, seat given up
+  s8: Reconnecting, media session closed
+  s9: Reconnecting, media session closed, your mute not yet sent
+  s10: Connection lost, seat given up
+  s11: Disconnected (your seat timed out)
   [*] --> s0
-  s0 --> s1: the device goes to sleep
-  s0 --> s2: the connection drops
-  s0 --> s3: you turn your microphone off
-  s0 --> s4: you press Leave
-  s1 --> s2: the device wakes up
+  s0 --> s1: the connection drops
+  s0 --> s2: the device goes to sleep
+  s0 --> s3: you press Leave
+  s0 --> s4: you turn your microphone off
+  s1 --> s0: the connection comes back
+  s1 --> s2: the device goes to sleep
   s1 --> s5: 2 minutes pass and the server gives up your seat
-  s2 --> s0: the connection comes back
-  s2 --> s1: the device goes to sleep
-  s2 --> s6: 60 seconds pass without a connection
-  s2 --> s7: you turn your microphone off
-  s3 --> s0: the page tells the call your microphone is off
-  s3 --> s1: the device goes to sleep
-  s3 --> s7: the connection drops
-  s3 --> s4: you press Leave
-  s5 --> s9: the device wakes up
-  s6 --> s8: 2 minutes pass and the server gives up your seat
-  s1 --> s7: the device wakes up
-  s7 --> s3: the connection comes back
-  s7 --> s1: the device goes to sleep
-  s7 --> s6: 60 seconds pass without a connection
+  s1 --> s6: you turn your microphone off
+  s2 --> s7: 2 minutes pass and the server gives up your seat
+  s2 --> s1: the device wakes up
+  s2 --> s8: the device wakes up
+  s2 --> s6: the device wakes up
+  s2 --> s9: the device wakes up
+  s4 --> s6: the connection drops
+  s4 --> s2: the device goes to sleep
+  s4 --> s3: you press Leave
+  s4 --> s0: the page tells the call your microphone is off
+  s5 --> s10: 125 seconds pass without a connection
+  s5 --> s11: the connection comes back after the server gave your seat up
+  s5 --> s7: the device goes to sleep
+  s6 --> s4: the connection comes back
+  s6 --> s2: the device goes to sleep
+  s6 --> s5: 2 minutes pass and the server gives up your seat
+  s7 --> s11: the device wakes up
+  s8 --> s2: the device goes to sleep
+  s8 --> s5: 2 minutes pass and the server gives up your seat
+  s8 --> s1: a fresh media session opens on your seat
+  s8 --> s9: you turn your microphone off
+  s9 --> s2: the device goes to sleep
+  s9 --> s5: 2 minutes pass and the server gives up your seat
+  s9 --> s6: a fresh media session opens on your seat
   class s0 teal
-  class s1 tan
-  class s2 yellow
-  class s3 teal
-  class s4 orange
-  class s5 tan
-  class s6 tan
-  class s7 yellow
-  class s8 tan
-  class s9 orange
+  class s1 yellow
+  class s2 tan
+  class s3 orange
+  class s4 teal
+  class s5 yellow
+  class s6 yellow
+  class s7 tan
+  class s8 yellow
+  class s9 yellow
+  class s10 tan
+  class s11 orange

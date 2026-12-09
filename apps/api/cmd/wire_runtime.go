@@ -159,6 +159,7 @@ type apiWiring struct {
 	recordingPipelineRepository     postgres.RecordingPipelineRepository
 	recordingPipelineService        recordingpipeline.Service
 	recordingCapturePlanRepository  postgres.RecordingCapturePlanRepository
+	capturePlanWake                 *postgres.CapturePlanWake
 	colocatedGrace                  time.Duration
 	recordingStorage                *objectstorage.Service
 	recordingKMS                    recordingkeys.KMS
