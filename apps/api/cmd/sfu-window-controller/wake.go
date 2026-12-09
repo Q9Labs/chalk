@@ -101,7 +101,7 @@ const planHeartbeat = 5 * time.Minute
 func logPass(plans *observability.ChangeGate[sfufleet.Result], result sfufleet.Result, err error, stopping bool) {
 	attrs := []any{"event", "sfu_window.plan", "new_nodes", result.NewNodes, "shortfall_packets", result.Shortfall,
 		"spare_starts", result.SpareStarts, "release", result.Release, "packed_classes", result.Packed,
-		"growth_packets", result.Growth,
+		"growth_packets", result.Growth, "oversized_classes", result.Oversized,
 		"standing", result.Standing, "standing_admitting", result.StandingAdmitting,
 		"serving", result.Serving, "online", result.Online, "starting", result.Starting,
 		"draining", result.Draining, "deleting", result.Deleting, "budget_limited", result.BudgetLimited}

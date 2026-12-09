@@ -83,8 +83,9 @@ select coalesce((
 ), 0)::integer as booked;
 
 -- name: ListSFUPendingDemand :many
--- Classes refused for room in the last two minutes whose Space has no live Episode yet, by expected size.
-select pending.expected_size
+-- Classes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
+-- expected size.
+select pending.tenant_id, pending.space_id, pending.expected_size
 from sfu_pending_demand pending
 where pending.last_seen_at > sqlc.arg(observed_at)::timestamptz - interval '2 minutes'
   and not exists (

@@ -156,7 +156,7 @@ func (q *Queries) ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandPa
 }
 
 const listSFUPendingDemand = `-- name: ListSFUPendingDemand :many
-select pending.expected_size
+select pending.tenant_id, pending.space_id, pending.expected_size
 from sfu_pending_demand pending
 where pending.last_seen_at > $1::timestamptz - interval '2 minutes'
   and not exists (
@@ -166,20 +166,27 @@ where pending.last_seen_at > $1::timestamptz - interval '2 minutes'
 order by pending.first_waiting_at
 `
 
-// Classes refused for room in the last two minutes whose Space has no live Episode yet, by expected size.
-func (q *Queries) ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Timestamptz) ([]int32, error) {
+type ListSFUPendingDemandRow struct {
+	TenantID     pgtype.UUID `json:"tenant_id"`
+	SpaceID      pgtype.UUID `json:"space_id"`
+	ExpectedSize int32       `json:"expected_size"`
+}
+
+// Classes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
+// expected size.
+func (q *Queries) ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Timestamptz) ([]ListSFUPendingDemandRow, error) {
 	rows, err := q.db.Query(ctx, listSFUPendingDemand, observedAt)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []int32
+	var items []ListSFUPendingDemandRow
 	for rows.Next() {
-		var expected_size int32
-		if err := rows.Scan(&expected_size); err != nil {
+		var i ListSFUPendingDemandRow
+		if err := rows.Scan(&i.TenantID, &i.SpaceID, &i.ExpectedSize); err != nil {
 			return nil, err
 		}
-		items = append(items, expected_size)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

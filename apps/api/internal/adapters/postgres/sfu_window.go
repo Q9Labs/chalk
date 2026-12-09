@@ -106,10 +106,7 @@ func (s SFUWindowStore) loadSnapshot(ctx context.Context, queries *sqlc.Queries,
 		return sfufleet.Snapshot{}, err
 	}
 
-	demand := buildSFUWindowDemand(now, lookahead, live, planned)
-	for _, size := range pending {
-		demand.Pending = append(demand.Pending, int(size))
-	}
+	demand := buildSFUWindowDemand(now, lookahead, live, planned, pending)
 	nodes, err := mapSFUWindowNodes(rows, s.firewall)
 	if err != nil {
 		return sfufleet.Snapshot{}, err
@@ -125,7 +122,7 @@ func (s SFUWindowStore) loadSnapshot(ctx context.Context, queries *sqlc.Queries,
 // buildSFUWindowDemand turns live Episodes and upcoming bookings into plan demand. A live Episode that started inside
 // a booking's window is that booking's class: the booking is covered, and a class placed before bindings carried their
 // expected size takes the booking's headcount.
-func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.ListSFULiveDemandRow, planned []sqlc.ListUpcomingScheduledEpisodesRow) sfufleet.Demand {
+func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.ListSFULiveDemandRow, planned []sqlc.ListUpcomingScheduledEpisodesRow, pending []sqlc.ListSFUPendingDemandRow) sfufleet.Demand {
 	liveSpaces := make(map[sfuWindowSpaceKey]int, len(live))
 	demand := sfufleet.Demand{Live: make([]sfufleet.LiveClass, 0, len(live))}
 	for _, episode := range live {
@@ -137,6 +134,7 @@ func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.Li
 		})
 	}
 	demand.Bookings = make([]sfufleet.Booking, 0, len(planned))
+	booked := make(map[sfuWindowSpaceKey]bool, len(planned))
 	for i := len(planned) - 1; i >= 0; i-- {
 		booking := planned[i]
 		if !mediaplane.TenantMediaEnabled(booking.MediaPlaneProviderConfig) {
@@ -156,6 +154,13 @@ func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.Li
 		demand.Bookings = append(demand.Bookings, sfufleet.Booking{
 			StartsAt: start, EndsAt: end, Participants: int(booking.ParticipantCount), Covered: covered,
 		})
+		booked[key] = true
+	}
+	// A refused class whose Space has a booking ahead is already that booking's demand.
+	for _, class := range pending {
+		if !booked[sfuWindowSpaceKey{class.TenantID.Bytes, class.SpaceID.Bytes}] {
+			demand.Pending = append(demand.Pending, int(class.ExpectedSize))
+		}
 	}
 	for i := range demand.Live {
 		if demand.Live[i].Expected == 0 {

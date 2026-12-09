@@ -95,9 +95,9 @@ func TestPlanGrowsALiveClassOnItsOwnNode(t *testing.T) {
 	if got := plan(demand, standingNode("a", 36000, 3480), standingNode("b", 36000, 36000)); got.NewNodes != 1 {
 		t.Fatalf("b is full: got %+v", got)
 	}
-	// While the placement hold lasts the node already reserves the class's full size, so no growth is added.
+	// A class that started short has no hold, so its growth counts from its first minute.
 	demand.Live[0].StartedAt = planNow.Add(-30 * time.Second)
-	if got := plan(demand, standingNode("a", 36000, 24960), standingNode("b", 36000, 0)); got.Growth != 0 {
+	if got := plan(demand, standingNode("a", 36000, 3480), standingNode("b", 36000, 0)); got.Growth != 21480 {
 		t.Fatalf("a class placed 30 s ago: got %+v", got)
 	}
 }

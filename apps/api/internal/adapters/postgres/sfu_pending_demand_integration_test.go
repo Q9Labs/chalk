@@ -98,9 +98,13 @@ func TestRefusedClassBecomesPendingWindowDemand(t *testing.T) {
 	}
 	pending := func(at time.Time) []int32 {
 		t.Helper()
-		sizes, err := sqlc.New(pool).ListSFUPendingDemand(ctx, timestamptzValue(at))
+		rows, err := sqlc.New(pool).ListSFUPendingDemand(ctx, timestamptzValue(at))
 		if err != nil {
 			t.Fatal(err)
+		}
+		sizes := make([]int32, 0, len(rows))
+		for _, row := range rows {
+			sizes = append(sizes, row.ExpectedSize)
 		}
 		return sizes
 	}

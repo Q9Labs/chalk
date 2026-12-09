@@ -29,11 +29,6 @@ type Supply struct {
 	CreatedAt time.Time // window nodes: when the node was created
 }
 
-// placementHoldTTL is how long API placement's hold of a new class's expected size lasts on its node
-// (the SFU's MaxReservationTTLSeconds). While it lasts, the node's reservedPackets already counts the
-// class at its expected size, so the planner adds no growth for it.
-const placementHoldTTL = 2 * time.Minute
-
 // Plan is one packing of demand onto the fleet.
 type Plan struct {
 	// NewNodes is how many window nodes to open now: what the known classes overflow onto, then
@@ -51,6 +46,10 @@ type Plan struct {
 	// their own nodes.
 	Packed int
 	Growth int
+	// Oversized counts packed classes larger than a window node admits. Each is planned at the
+	// largest class a window node holds, the most of it any node can carry, so it never asks for a
+	// node it could not use.
+	Oversized int
 }
 
 // PlanPackets packs demand onto the fleet's live headroom, largest class first, pricing each class
@@ -80,9 +79,11 @@ func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, 
 			classes = append(classes, expected)
 			continue
 		}
+		// A class placed with a hold already reserves its full size until the hold ends, so this may
+		// count up to two minutes of growth twice. A short placement has no hold, and counting too
+		// little would let the plan spend room the class will take.
 		node := &fleet.nodes[i]
-		growth := max(0, node.cost(expected)-node.cost(class.Participants))
-		if supply[i].Admitting && now.Sub(class.StartedAt) >= placementHoldTTL {
+		if growth := max(0, node.cost(expected)-node.cost(class.Participants)); supply[i].Admitting {
 			node.free -= growth
 			plan.Growth += growth
 		}
@@ -99,7 +100,7 @@ func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, 
 			worst = packed
 		}
 	}
-	plan.NewNodes, plan.Shortfall, plan.SpareStarts, plan.Packed = worst.newNodes, worst.shortfall, worst.spare, worst.classes
+	plan.NewNodes, plan.Shortfall, plan.SpareStarts, plan.Packed, plan.Oversized = worst.newNodes, worst.shortfall, worst.spare, worst.classes, worst.oversized
 	return plan
 }
 
@@ -123,13 +124,19 @@ type packingFleet struct {
 	nodeBudget int
 }
 
-type packing struct{ newNodes, shortfall, spare, classes int }
+type packing struct{ newNodes, shortfall, spare, classes, oversized int }
 
 // pack places classes, largest first, on the first node that holds each at its own price, opening a
 // window node when none does, then opens more until ReserveStarts unbooked classes fit.
 func (fleet packingFleet) pack(classes []int) packing {
 	nodes := slices.Clone(fleet.nodes)
 	result := packing{classes: len(classes)}
+	for i, class := range classes {
+		if largest := len(fleet.window); class > largest {
+			classes[i] = largest
+			result.oversized++
+		}
+	}
 	slices.SortFunc(classes, func(a, b int) int { return b - a })
 	for _, class := range classes {
 		fit := slices.IndexFunc(nodes, func(node packingNode) bool { return node.holds(class) && node.free >= node.cost(class) })

@@ -59,3 +59,24 @@ func TestABudgetTooShortForAnotherNodeDrainsNothing(t *testing.T) {
 		t.Fatalf("a spent budget left node %s, err %v", f.state.Nodes[0].Phase, err)
 	}
 }
+
+// A booked class larger than any node admits is planned at the largest class a window node holds, so the node opened
+// for it holds it on the next pass and nothing more is created.
+func TestAClassNoNodeAdmitsDoesNotKeepOpeningNodes(t *testing.T) {
+	f := newWindowFixture(t)
+	full := twoStanding()
+	full[0].Reserved, full[1].Reserved = 36000, 36000
+	f.reconciler.policy.Standing = full
+	f.state.Demand.Pending = []int{40}
+	first, err := f.reconciler.Reconcile(t.Context())
+	if err != nil || first.Oversized != 1 || first.NewNodes != 2 || f.creates != 2 {
+		t.Fatalf("first pass: result=%+v creates=%d err=%v; want the class's node and one for the reserve", first, f.creates, err)
+	}
+	for pass := range 3 {
+		f.state.ObservedAt = f.state.ObservedAt.Add(StartingEvery)
+		result, err := f.reconciler.Reconcile(t.Context())
+		if err != nil || result.NewNodes != 0 || f.creates != 2 {
+			t.Fatalf("pass %d: result=%+v creates=%d err=%v; want no more nodes", pass+2, result, f.creates, err)
+		}
+	}
+}

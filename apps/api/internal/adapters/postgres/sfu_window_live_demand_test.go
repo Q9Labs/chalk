@@ -28,7 +28,7 @@ func TestSFUWindowLiveDemandCarriesEachClassNodeAndExpectedSize(t *testing.T) {
 	}, []sqlc.ListUpcomingScheduledEpisodesRow{{
 		TenantID: tenant, SpaceID: booked, ParticipantCount: 6,
 		StartsAt: pgtype.Timestamptz{Time: now.Add(-2 * time.Minute), Valid: true}, ExpectedEndsAt: pgtype.Timestamptz{Time: now.Add(time.Hour), Valid: true},
-	}})
+	}}, nil)
 	want := []sfufleet.LiveClass{
 		{Boot: sfufleet.NodeBoot{Node: "standing-a", Incarnation: "boot-1"}, Participants: 2, Expected: 8},
 		{Boot: sfufleet.NodeBoot{Node: "standing-a", Incarnation: "boot-2"}, StartedAt: started.Time, Participants: 3, Expected: 6},

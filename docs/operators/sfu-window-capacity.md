@@ -12,9 +12,9 @@ or not admitting gives no room. It then packs, largest first, onto that live
 headroom:
 
 - the remaining growth of each live class, on its own node, up to the size it was
-  placed for (its booking, or four Participants when unbooked), once the two-minute
-  hold placement put on the node for that size has ended;
-- each class the API refused for room in the last two minutes (`sfu_pending_demand`);
+  placed for (its booking, or four Participants when unbooked);
+- each class the API refused for room in the last two minutes (`sfu_pending_demand`),
+  unless its Space has a booking ahead, which already counts it;
 - the booked classes running at each moment a booking starts within the next 25
   minutes, sized by their bookings (four when a booking names no one). Each such
   overlap is packed and the one that needs the most nodes is the plan. An
@@ -25,7 +25,9 @@ Classes that fit nowhere open window nodes of `packetBudget` 36,000, and then
 more nodes open until two unbooked classes (11,520 each) could still start,
 which covers a burst while a new node boots. Each class is priced with the table
 of the node it lands on, and a node never takes a class larger than its table
-lists, so nodes of different sizes pack correctly. A window node whose SFU stops
+lists, so nodes of different sizes pack correctly. A class larger than any window
+node admits is planned at the largest class one holds (`oversized_classes` on the
+plan line), so it never keeps opening nodes it cannot use. A window node whose SFU stops
 answering keeps its classes for one minute; after that they are packed again
 elsewhere, so recovery finds room. The SFU still decides admission.
 The controller runs at most 20 window nodes at once; the node-hour budget below
