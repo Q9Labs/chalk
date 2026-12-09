@@ -85,9 +85,9 @@ class Netlab:
         self.attach(1, "add")
         for key in ("all", "lo"):
             self.in_ns("sysctl", "-qw", f"net.ipv4.conf.{key}.route_localnet=1")
-        self.in_ns("iptables", "-t", "nat", "-A", "OUTPUT", "-d", "127.0.0.1/32", "-j", "DNAT", "--to-destination", self.host_ip)
-        self.in_ns("iptables", "-t", "nat", "-A", "POSTROUTING", "-o", f"{self.dev('g', '')}+", "-j", "MASQUERADE")
-        sh("iptables", "-t", "nat", "-A", *self.host_rule())
+        self.in_ns("iptables", "-w", "-t", "nat", "-A", "OUTPUT", "-d", "127.0.0.1/32", "-j", "DNAT", "--to-destination", self.host_ip)
+        self.in_ns("iptables", "-w", "-t", "nat", "-A", "POSTROUTING", "-o", f"{self.dev('g', '')}+", "-j", "MASQUERADE")
+        sh("iptables", "-w", "-t", "nat", "-A", *self.host_rule())
         self.host_rules.append(self.host_rule())
 
     def dev(self, side, n):
@@ -157,14 +157,14 @@ class Netlab:
 
     def teardown_stale(self):
         sh("ip", "netns", "del", self.ns, check=False)
-        while sh("iptables", "-t", "nat", "-D", *self.host_rule(), check=False).returncode == 0:
+        while sh("iptables", "-w", "-t", "nat", "-D", *self.host_rule(), check=False).returncode == 0:
             pass
 
     def teardown(self):
         for fd in self.fds:
             os.close(fd)
         for rule in self.host_rules:
-            sh("iptables", "-t", "nat", "-D", *rule, check=False)
+            sh("iptables", "-w", "-t", "nat", "-D", *rule, check=False)
         sh("ip", "netns", "del", self.ns, check=False)
         for path in self.files():
             if os.path.exists(path):

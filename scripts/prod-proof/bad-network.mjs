@@ -152,6 +152,7 @@ async function main() {
     run = await createRun(config, directory, undefined, runId);
     const receiver = await prepareIntegration(run, false);
     const jobs = [];
+    const writes = {};
     for (const name of settings.names) {
       const { profile, steps, about, kind } = SCENARIOS[name];
       cards[name] = { scenario: name, about, kind, profile: profile ?? steps, runs: [] };
@@ -169,7 +170,9 @@ async function main() {
           publicFailure(`bad-network ${name}`, error);
         }
         cards[name].runs.sort((left, right) => left.seed - right.seed);
-        await save(`${directory}/bad-network-${name}.json`, cards[name]);
+        // Slots finishing the same scenario write its file one after another, each with the card as it stands then.
+        writes[name] = (writes[name] ?? Promise.resolve()).then(() => save(`${directory}/bad-network-${name}.json`, cards[name]));
+        await writes[name];
       }
     };
     await Promise.all(Array.from({ length: settings.parallel }, (_, index) => slot(index)));
