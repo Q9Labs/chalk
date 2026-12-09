@@ -3,6 +3,8 @@
 //
 //   file size   no new source file over 300 lines, and a file already over 300 may not grow.
 //   copies      the count of each hand-copied value and special-case shape may not rise.
+//   suppressions  the count of each check-disabling comment per directory may not rise, each needs a reason, no ignoreUntil may have passed
+//                 (suppressions.mjs holds the rules).
 //
 //   ratchets.mjs           fails when a file grew, a file crossed 300 lines, or a count rose
 //   ratchets.mjs --write   lowers the baseline to the current numbers; it refuses to raise any
@@ -11,6 +13,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { repositoryRoot } from "../lib/repository.mjs";
 import { changedPaths, ratchetBase } from "./ratchet-scope.mjs";
+import { expiredIgnores, findSuppressions, lowered, suppressionProblems } from "./suppressions.mjs";
 
 const baselineFile = join(repositoryRoot, "scripts/gates/ratchets.json");
 const maxLines = 300;
@@ -101,7 +104,8 @@ if (import.meta.main) {
   const base = ratchetBase(process.argv.slice(2));
   const baseline = JSON.parse(readFileSync(baselineFile, "utf8"));
   const current = { files: longFiles(base && changedPaths(base)), copies: copyCounts() };
-  let failures = rises(baseline, current);
+  const suppressions = findSuppressions();
+  let failures = [...rises(baseline, current), ...suppressionProblems(baseline.suppressions, suppressions), ...expiredIgnores()];
   if (base && failures.length > 0) {
     const baseFiles = new Set(git(["ls-tree", "-r", "--name-only", "-z", base]).split("\0"));
     const files = Object.fromEntries(
@@ -109,13 +113,13 @@ if (import.meta.main) {
         .filter(([file, lines]) => lines > (baseline.files[file] ?? maxLines) && baseFiles.has(file))
         .map(([file]) => [file, lineCount(git(["show", `${base}:${file}`]))]),
     );
-    failures = rises(baseline, current, { files, copies: copyCounts(base) });
+    failures = [...rises(baseline, current, { files, copies: copyCounts(base) }), ...suppressionProblems(baseline.suppressions, suppressions), ...expiredIgnores()];
   }
   if (failures.length > 0) {
     for (const failure of failures) console.error(failure);
     process.exitCode = 1;
   } else if (process.argv.includes("--write")) {
-    writeFileSync(baselineFile, `${JSON.stringify(current, null, 2)}\n`);
+    writeFileSync(baselineFile, `${JSON.stringify({ ...current, suppressions: lowered(baseline.suppressions, suppressions) }, null, 2)}\n`);
     console.log("Ratchet baseline lowered to the current numbers.");
   } else if (base) {
     console.log("Ratchets hold for the change.");

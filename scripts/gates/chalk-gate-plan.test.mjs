@@ -75,7 +75,7 @@ test("a test-only change skips the dashboard engine and the call lanes on a pull
   );
   assert.deepEqual(
     jobs(files, "merge_group").rootGroups.filter((group) => group.startsWith("dashboard-") || group.startsWith("call-leaks-")),
-    ["dashboard-engine", "dashboard-refresh", "dashboard-board", "call-leaks-1", "call-leaks-2", "call-leaks-3"],
+    ["dashboard-engine", "dashboard-board", "call-leaks-1", "call-leaks-2", "call-leaks-3"],
   );
 });
 
@@ -98,18 +98,18 @@ test("an API test-only change still runs the API gate", () => {
 });
 
 test("the merge queue selects the dashboard engine and every leak shard for any change beyond documentation", () => {
-  assert.deepEqual(jobs(["scripts/dev/chalk.mjs"], "merge_group").rootGroups, ["checks", "dashboard-engine", "dashboard-refresh", "dashboard-board", "call-leaks-1", "call-leaks-2", "call-leaks-3", "build"]);
+  assert.deepEqual(jobs(["scripts/dev/chalk.mjs"], "merge_group").rootGroups, ["checks", "dashboard-engine", "dashboard-board", "call-leaks-1", "call-leaks-2", "call-leaks-3", "build"]);
   assert.deepEqual(jobs(["docs/observability.md"], "merge_group").rootGroups, ["checks"]);
 });
 
-test("the refresh proof is its own lane: a pull request runs it for refresh inputs, the queue for every change", () => {
+test("the refresh proof is its own lane: a pull request and the queue run it for refresh inputs only", () => {
   const refresh = (files, event) => jobs(files, event).rootGroups.includes("dashboard-refresh");
   assert.equal(refresh(["apps/api/internal/httpapi/router.go"], "pull_request"), false);
   assert.equal(refresh(["apps/web/src/components/space/Controls.tsx"], "pull_request"), false);
   assert.equal(refresh(["apps/api/internal/accessgrants/types.go"], "pull_request"), true);
-  assert.equal(refresh(["apps/web/server/owner-access.ts"], "pull_request"), true);
+  for (const event of ["pull_request", "merge_group"]) assert.equal(refresh(["apps/web/server/owner-access.ts", "docs/observability.md"], event), true);
   assert.equal(refresh(["apps/web/tests/dashboard/owner-refresh.mjs"], "pull_request"), true);
-  assert.equal(refresh(["apps/api/internal/httpapi/router.go"], "merge_group"), true);
+  assert.equal(refresh(["apps/api/internal/httpapi/router.go"], "merge_group"), false);
   assert.equal(refresh(["docs/observability.md"], "merge_group"), false);
   assert.ok(ciJobs([], { full: true }).rootGroups.includes("dashboard-refresh"));
 });

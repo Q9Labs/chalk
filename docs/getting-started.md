@@ -148,6 +148,8 @@ The commit hook runs `pnpm gate:fast` on staged files. Run the selected checks b
 pnpm gate
 ```
 
+`pnpm gate` checks every file you changed since `origin/master`, committed or not, picks the lanes those files need, and prints the next command when one fails. `pnpm lint` and `pnpm test` are single lanes of it. `pnpm gate --full` runs every lane and `pnpm gate --lane <id>` repeats one.
+
 Run `pnpm regen` after changing generator inputs, then run `pnpm check:generated`. Go and Sync checks use their pinned tools. Read [gate operations](../scripts/gates/README.md) for the full Linux gate and database checks.
 
 Open one draft PR for the related change. Drafts skip the main Gate, Mobile CI, and Release contracts. Finish local checks and self-review before marking it ready. Mark it ready once and batch fixes into one push. Each push to a ready PR reruns the Gate.

@@ -417,11 +417,10 @@ export function createGatePlan(files, options = {}) {
   const queue = mergeGroup && nonDocumentationFiles.length > 0;
   const shippedFiles = narrow ? nonDocumentationFiles.filter((file) => !isTestFile(file)) : nonDocumentationFiles;
   const dashboardEngine = queue || (narrow ? full || shippedFiles.some(isApiInput) || affectedWorkspaces(shippedFiles, workspaces, allJavaScript).some((workspace) => workspace.name === "web") : api || selectedWorkspaces.some((workspace) => workspace.name === "web"));
-  // The refresh proof waits out the real five-minute media-access lifetime. A pull request runs it only for the inputs
-  // it exercises; the queue runs it for every change, so master never receives a commit it skipped.
-  const dashboardRefresh = narrow
-    ? full || nonDocumentationFiles.some((file) => startsWithAny(file, ["apps/web/server", "apps/web/src/lib/dashboard", "apps/web/src/components/dashboard", "apps/web/tests/dashboard", "apps/api/internal/accessgrants", "scripts/gates/with-postgres.sh"]))
-    : dashboardEngine;
+  // The refresh proof waits out the real five-minute media-access lifetime, so it is the longest job of a queue run. The queue
+  // runs it for the inputs a pull request does: a merge group's diff holds every pull request ahead of it, so a commit that
+  // changes those inputs still reaches it before master does.
+  const dashboardRefresh = full || nonDocumentationFiles.some((file) => startsWithAny(file, ["apps/web/server", "apps/web/src/lib/dashboard", "apps/web/src/components/dashboard", "apps/web/tests/dashboard", "apps/api/internal/accessgrants", "scripts/gates/with-postgres.sh"]));
   // The board and annotation proofs drive the web build on the local stack. Include their test and engine inputs as well as shipped web inputs.
   const boardLocal = narrow ? full || affectedWorkspaces(shippedFiles, workspaces, allJavaScript).some((workspace) => workspace.name === "web") || nonDocumentationFiles.some((file) => startsWithAny(file, collaborationProofPaths)) : dashboardEngine;
   const sync = full || nonDocumentationFiles.some((file) => isSyncReliabilityInput(file) || startsWithAny(file, deploymentRoots));
@@ -491,7 +490,7 @@ export function createGatePlan(files, options = {}) {
       "--test",
       "scripts/test/no-network.test.mjs",
       "scripts/lib/platform.test.mjs",
-      ...["chalk-gate-plan", "chalk-gate-plan-release", "feature-map", "references", "pins", "ratchets", "analysis", "ast-grep", "mock-calls", "select-leak-shards"].map((name) => `scripts/gates/${name}.test.mjs`),
+      ...["chalk-gate-plan", "chalk-gate-plan-release", "feature-map", "references", "ratchets", "suppressions", "analysis", "ast-grep", "mock-calls", "pins", "select-leak-shards"].map((name) => `scripts/gates/${name}.test.mjs`),
       "features/scorecard/metric-registry.test.mjs",
     ]),
     task("feature-map", "Feature map coverage", true, "always required", ["node", "scripts/gates/feature-map.mjs"]),
@@ -655,16 +654,16 @@ export function emptyScopeResult(context, environment = process.env) {
 
 // CI runs the root gate as one job per lane group. Lanes that no group names run in the checks job, so a new lane
 // cannot drop out of CI.
-// timeoutMinutes includes up to 12m of browser setup (usually under a minute): tests and bundles take ~12m each, leaks ~27m.
-const CHECKS_TIMEOUT_MINUTES = 30;
+// timeoutMinutes is about 2.5x the p90 of the last 60 passed runs (9 Dec 2026, pnpm run ci:timings) and includes up to 12m of browser setup.
+const CHECKS_TIMEOUT_MINUTES = 20;
 const rootLaneGroups = {
-  "browser-tests": { lanes: ["browser-tests", "camera-proof"], timeoutMinutes: 27, browser: true },
-  "dashboard-engine": { lanes: ["dashboard-engine"], timeoutMinutes: 27, browser: false },
-  "dashboard-refresh": { lanes: ["dashboard-refresh"], timeoutMinutes: 27, browser: true },
-  "dashboard-board": { lanes: ["board-local"], timeoutMinutes: 27, browser: true },
-  sfu: { lanes: ["sfu"], timeoutMinutes: CHECKS_TIMEOUT_MINUTES, browser: false },
-  ...Object.fromEntries(Array.from({ length: CALL_LEAK_SHARDS }, (_, index) => [`call-leaks-${index + 1}`, { lanes: ["call-leaks"], timeoutMinutes: 57, browser: true }])),
-  build: { lanes: ["call-performance", "build", "publint", "attw"], timeoutMinutes: CHECKS_TIMEOUT_MINUTES, browser: true },
+  "browser-tests": { lanes: ["browser-tests", "camera-proof"], timeoutMinutes: 12, browser: true },
+  "dashboard-engine": { lanes: ["dashboard-engine"], timeoutMinutes: 12, browser: false },
+  "dashboard-refresh": { lanes: ["dashboard-refresh"], timeoutMinutes: 20, browser: true },
+  "dashboard-board": { lanes: ["board-local"], timeoutMinutes: 15, browser: true },
+  sfu: { lanes: ["sfu"], timeoutMinutes: 15, browser: false },
+  ...Object.fromEntries(Array.from({ length: CALL_LEAK_SHARDS }, (_, index) => [`call-leaks-${index + 1}`, { lanes: ["call-leaks"], timeoutMinutes: 15, browser: true }])),
+  build: { lanes: ["call-performance", "build", "publint", "attw"], timeoutMinutes: 18, browser: true },
 };
 const groupNames = Object.keys(rootLaneGroups);
 
