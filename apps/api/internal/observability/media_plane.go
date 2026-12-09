@@ -114,8 +114,10 @@ func (t MediaPlaneResolutionTelemetry) RecordResolution(ctx context.Context, res
 	}
 	span.End(trace.WithTimestamp(finishedAt))
 
+	// A deployment default that resolves is the normal case on every request, so it is Debug; the
+	// metric and span above still count it. A default that does not resolve, or a disabled plane, is news.
 	level := slog.LevelDebug
-	if source == mediaplaneproviders.ConfigurationSourceDeploymentDefault || outcome == mediaplaneproviders.ResolutionOutcomeDisabled {
+	if source == mediaplaneproviders.ConfigurationSourceDeploymentDefault && outcome != mediaplaneproviders.ResolutionOutcomeResolved || outcome == mediaplaneproviders.ResolutionOutcomeDisabled {
 		level = slog.LevelInfo
 	}
 	if outcome == mediaplaneproviders.ResolutionOutcomeError {

@@ -65,7 +65,7 @@ func (s Service) Ready(context.Context) error {
 
 func (s Service) Execute(ctx context.Context, input provideroperations.OperationInput) (result Result, err error) {
 	ctx, span := tracer.Start(ctx, "provider_bridge.execute")
-	defer func() {
+	defer func(startedAt time.Time) {
 		outcome := string(result.Outcome)
 		if outcome == "" {
 			outcome = "internal_error"
@@ -93,8 +93,8 @@ func (s Service) Execute(ctx context.Context, input provideroperations.Operation
 				errorCode = "provider_bridge_failed"
 			}
 		}
-		slog.Log(ctx, level, "Provider operation executed", "operation_id", input.OperationID, "effect", input.Effect, "stage", "execute", "outcome", outcome, "error_code", errorCode)
-	}()
+		slog.Log(ctx, level, "Provider operation executed", "operation_id", input.OperationID, "effect", input.Effect, "stage", "execute", "outcome", outcome, "error_code", errorCode, "duration_ms", time.Since(startedAt).Milliseconds())
+	}(time.Now())
 
 	if s.repository == nil || s.executor == nil {
 		return Result{}, ErrUnavailable
@@ -170,14 +170,14 @@ func (s Service) resume(ctx context.Context, receipt provideroperations.Receipt)
 }
 
 func (s Service) runExecutor(ctx context.Context, input provideroperations.OperationInput, stage string) ExecutionResult {
-	slog.InfoContext(ctx, "Provider operation started", "operation_id", input.OperationID, "effect", input.Effect, "stage", stage)
+	slog.DebugContext(ctx, "Provider operation started", "operation_id", input.OperationID, "effect", input.Effect, "stage", stage)
 	var result ExecutionResult
 	if stage == "reconcile" {
 		result = s.executor.Reconcile(ctx, input)
 	} else {
 		result = s.executor.Dispatch(ctx, input)
 	}
-	slog.InfoContext(ctx, "Provider operation result", "operation_id", input.OperationID, "effect", input.Effect, "stage", stage, "outcome", result.Outcome, "error_code", result.Reason)
+	slog.DebugContext(ctx, "Provider operation result", "operation_id", input.OperationID, "effect", input.Effect, "stage", stage, "outcome", result.Outcome, "error_code", result.Reason)
 	return result
 }
 

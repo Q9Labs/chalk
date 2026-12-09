@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 )
 
@@ -23,12 +24,13 @@ func reconcileContinuously(ctx context.Context, conn *pgx.Conn, reconciler *sfuf
 		return err
 	}
 	notified := false
+	plans := observability.NewChangeGate[planState](planHeartbeat)
 	for {
 		started := time.Now()
 		pass, cancel := context.WithTimeout(ctx, time.Minute)
 		result, err := reconciler.Reconcile(pass)
 		cancel()
-		logPass(result, err, ctx.Err() != nil)
+		logPass(plans, result, err, ctx.Err() != nil)
 		if err == nil && !notified {
 			if notifyErr := notifySystemdReady(); notifyErr != nil {
 				slog.Warn("SFU window readiness notification failed", "reason", notifyErr)
@@ -90,7 +92,19 @@ func waitForNotification(ctx context.Context, conn *pgx.Conn, deadline time.Time
 	return true, nil
 }
 
-func logPass(result sfufleet.Result, err error, stopping bool) {
+// planState is what a "SFU window plan" line reports. A pass that reproduces the last state says nothing new.
+type planState struct {
+	bookedSlots, liveSlots, standingSlots, standingUnavailable, requiredNodes, targetNodes int
+	serving, online, starting, draining, deleting                                          int
+	budgetLimited                                                                          bool
+}
+
+// planHeartbeat is how often an unchanged plan is still logged at Info.
+const planHeartbeat = 5 * time.Minute
+
+// logPass reports a pass. The first pass of a process always logs at Info: the deployment controller waits for
+// a "SFU window plan" line from the new invocation before it accepts the release.
+func logPass(plans *observability.ChangeGate[planState], result sfufleet.Result, err error, stopping bool) {
 	attrs := []any{"booked_slots", result.PeakBookedSlots,
 		"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "standing_unavailable", result.StandingUnavailable,
 		"required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
@@ -98,7 +112,13 @@ func logPass(result sfufleet.Result, err error, stopping bool) {
 		"draining", result.Draining, "deleting", result.Deleting, "budget_limited", result.BudgetLimited}
 	switch {
 	case err == nil:
-		slog.Info("SFU window plan", attrs...)
+		state := planState{
+			bookedSlots: result.PeakBookedSlots, liveSlots: result.LiveSlots, standingSlots: result.StandingSlots,
+			requiredNodes: result.RequiredNodes, targetNodes: result.TargetNodes, serving: result.Serving, online: result.Online,
+			starting: result.Starting, draining: result.Draining, deleting: result.Deleting,
+			standingUnavailable: result.StandingUnavailable, budgetLimited: result.BudgetLimited,
+		}
+		slog.Log(context.Background(), plans.Level(state), "SFU window plan", attrs...)
 	case !stopping:
 		slog.Warn("SFU window reconcile incomplete", append([]any{"reason", err}, attrs...)...)
 	}
