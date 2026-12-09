@@ -34,13 +34,13 @@ func TestAnEmptyCaptureOnlyAlertsWhenAParticipantConnectedMedia(t *testing.T) {
 		CREATE TABLE recording_pipelines(recording_id uuid PRIMARY KEY, tenant_id uuid NOT NULL, capture_completed_at timestamptz);
 		CREATE TABLE recording_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL, state text NOT NULL,
 			tenant_id uuid NOT NULL, recording_id uuid NOT NULL, episode_id uuid NOT NULL, error_code text,
-			terminal_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+			terminal_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), available_at timestamptz NOT NULL DEFAULT now());
 		CREATE TABLE sync_recordings(tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL);
 		CREATE TABLE transcriptions(tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL,
 			updated_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now(), source_expires_at timestamptz);
 		CREATE TABLE webhook_deliveries(tenant_id uuid NOT NULL, id uuid NOT NULL, state text NOT NULL, terminal_at timestamptz);
 		CREATE TABLE participant_media_sessions(tenant_id uuid NOT NULL, episode_id uuid NOT NULL, connection_id text NOT NULL, connected boolean NOT NULL);
-		CREATE FUNCTION recording_deferred_retention_seconds(config jsonb) RETURNS integer LANGUAGE sql AS 'SELECT 0';
+		CREATE FUNCTION recording_deferred_retention_seconds(config jsonb) RETURNS integer LANGUAGE sql AS 'SELECT 0'; CREATE FUNCTION recording_transcription_source_expires_at(recording uuid, captured timestamptz, config jsonb) RETURNS timestamptz LANGUAGE sql STRICT AS 'SELECT captured + interval ''6 hours''';
 		INSERT INTO tenants VALUES ('` + tenant + `', 'Fixture tenant');`
 	if _, err := conn.Exec(ctx, setup); err != nil {
 		t.Fatal(err)

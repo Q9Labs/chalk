@@ -195,6 +195,8 @@
         "apps/api/internal/httpapi/recording_delete.go",
         "apps/api/internal/httpapi/recordings_test.go",
         "apps/api/internal/httpapi/recordings_preparation.go",
+        "apps/api/internal/httpapi/recorder_fleet_pool_history.go",
+        "apps/api/internal/httpapi/recorder_fleet_pool_history_test.go",
         "apps/api/internal/mtls",
         "apps/api/internal/providerbridge",
         "apps/api/internal/providerbridgeserver",
