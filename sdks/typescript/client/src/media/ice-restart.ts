@@ -76,7 +76,7 @@ export class IceRestartController {
     if (restart.state === "failed") return { phase: "failed", failure: this.#ops.currentFailure() ?? ICE_RESTART_FAILURE };
     if (connectionIsLive(connection)) {
       // A path that reconnects on its own settles the restart, so its budget cannot fail it later.
-      if (restart.state === "running" && !restart.onNewNetwork) restart.state = "succeeded";
+      if (restart.state === "running") restart.state = settledByLivePath(restart);
       return observation;
     }
     return restart.state === "running" ? { phase: "recovering", failure: null } : observation;
@@ -140,6 +140,11 @@ export class IceRestartController {
       throw error;
     }
   }
+}
+
+// A new-network restart stays running: its old path looks live until consent runs out, so only its exchange settles it.
+function settledByLivePath(restart: IceRestart): IceRestart["state"] {
+  return restart.onNewNetwork ? "running" : "succeeded";
 }
 
 function staleConnection(): SFUError {
