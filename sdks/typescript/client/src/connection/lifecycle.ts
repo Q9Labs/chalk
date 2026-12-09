@@ -36,7 +36,9 @@ type MediaRecoveryAttempt = {
 const START_TIMEOUT_MS = 30000;
 // Sync's provider worker allows 35s for durable cleanup; leave time for its acknowledgement too.
 const LEAVE_TIMEOUT_MS = 40000;
-const RECOVERY_BUDGET_MS = MEDIA_RECOVERY_TIMEOUT_MS;
+// Sync renews the seat lease to 120 s on every other ping (apps/sync/lib/chalk_sync/stateholder/postgres/presence.ex) and the API sweeps
+// expired leases every second, so a Sync recovery that keeps trying 125 s outlasts the seat and never shows Rejoin while it is held.
+const SEAT_HOLD_MS = 125000;
 const MAX_RECOVERY_ATTEMPTS = 3;
 const REFRESH_RETRY_MS = 5000;
 const RECONNECT_GRACE_MS = 250;
@@ -760,7 +762,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         Clock.currentTimeMillis.pipe(
           Effect.map((now) => ({
             kind,
-            deadline: now + boundedInteger(options.recovery?.budgetMs, RECOVERY_BUDGET_MS, 1, 60000),
+            deadline: now + boundedInteger(options.recovery?.budgetMs, kind === "sync" ? SEAT_HOLD_MS : MEDIA_RECOVERY_TIMEOUT_MS, 1, SEAT_HOLD_MS),
             attempts: kind === "sync" ? boundedInteger(options.recovery?.maxAttempts, MAX_RECOVERY_ATTEMPTS, 1, 10) : null,
             delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : [250, 500, 1000, 2000],
           })),
@@ -806,7 +808,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         model.syncSnapshot = model.sync?.getSnapshot() ?? null;
         model.mediaSnapshot = mediaState.observe(model.media?.getSnapshot() ?? null);
       };
-      const waitForRecoveredSync = (sync: ConnectionSyncClient) => waitForSyncLive(sync, boundedInteger(options.recovery?.budgetMs, RECOVERY_BUDGET_MS, 1, 60000));
+      const waitForRecoveredSync = (sync: ConnectionSyncClient) => waitForSyncLive(sync, boundedInteger(options.recovery?.budgetMs, SEAT_HOLD_MS, 1, SEAT_HOLD_MS));
       const finishRecovery = (attempt: number, epoch: number, kind: RecoveryKind): Effect.Effect<void> =>
         Effect.gen(function* () {
           if (model.epoch !== epoch || !active(model)) return;

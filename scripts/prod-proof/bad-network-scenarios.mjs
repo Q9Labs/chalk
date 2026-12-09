@@ -21,6 +21,7 @@ export const SCENARIOS = {
   "far-sfu": { kind: "steady", holdS: 20, watchS: 5, profile: both({ delay_ms: 100, media_only: true }), about: "200 ms round trip to the SFU's media port only, with signalling local: the Nightly latency topology (SFU in sgp1)." },
   "udp-blocked": { kind: "steady", holdS: 30, watchS: 10, profile: both({ block_udp: true }), about: "Every UDP packet dropped, so media must take ICE-TCP." },
   "blackout-2s": { kind: "event", settleS: 10, holdS: 2, watchS: 30, steps: [[0, { profile: blackout }]], about: "Every packet dropped for 2 s, then a clean link again." },
+  "dead-zone-90s": { kind: "event", settleS: 10, holdS: 90, watchS: 60, steps: [[0, { profile: blackout, switch: true }]], about: "The browser's Wi-Fi goes away and the network it moves to carries nothing for 90 s, while the server still holds the seat." },
   switch: { kind: "event", settleS: 10, holdS: 0, watchS: 30, steps: [[0, { switch: true }]], about: "The browser's Wi-Fi goes away and it takes a new address on another uplink." },
   "mix-mobile": {
     kind: "steady",

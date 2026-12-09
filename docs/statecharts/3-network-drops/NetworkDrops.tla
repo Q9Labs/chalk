@@ -3,16 +3,18 @@
 (* A student is in a call. Their connection drops or their device freezes *)
 (* (laptop lid closed, phone locked), then the connection comes back.      *)
 (*                                                                         *)
-(* Three clocks matter. The page's recovery clock gives up after 60       *)
-(* seconds of trying while the page is awake. The SFU closes a sleeping   *)
-(* page's media session about 20 seconds after it stops answering ICE.    *)
-(* The server's seat clock removes the student about 2 minutes after the  *)
-(* last sign of life, awake or not.                                       *)
+(* Three clocks matter. The server's seat clock removes the student about *)
+(* 2 minutes after the last sign of life, awake or not. The page's        *)
+(* recovery clock gives up 125 seconds after recovery starts, so it       *)
+(* outlasts the seat. The SFU closes a sleeping page's media session      *)
+(* about 20 seconds after it stops answering ICE.                         *)
 (*                                                                         *)
 (* Code:                                                                   *)
 (*  sdks/typescript/client/src/connection/lifecycle.ts                     *)
-(*    recover (684), finishRecovery (801), settleTerminalSnapshot (967),   *)
-(*    failForSnapshot (1065); MEDIA_RECOVERY_TIMEOUT_MS = 60000 (18)       *)
+(*    recover, finishRecovery, settleTerminalSnapshot, failForSnapshot;    *)
+(*    SEAT_HOLD_MS = 125000, the Sync recovery budget                    *)
+(*  apps/sync/lib/chalk_sync/stateholder/postgres/presence.ex              *)
+(*    every other Sync ping renews the seat lease to now + 120 seconds   *)
 (*  sdks/typescript/client/src/sync/v1-client.ts:577-580                   *)
 (*    the student's own participant_left becomes participant_inactive      *)
 (*  settleTerminalSnapshot sets timedOut when that happens while the       *)
@@ -36,6 +38,10 @@
 (* the "timedOut" screen. FALSE is the old code, which showed "left".      *)
 (* NetworkDrops.broken.cfg runs the old value.                             *)
 (*                                                                         *)
+(* OutlastsSeat is TRUE in the real code: recovery gives up only after    *)
+(* the seat is gone. FALSE is the old code, which gave up at 60 seconds   *)
+(* while the seat was held. NetworkDrops.short-recovery.cfg runs it.      *)
+(*                                                                         *)
 (* FreshSessionOnWake is TRUE in the real code. FALSE is the old code,     *)
 (* which restarted ICE against the session the SFU had already closed.     *)
 (* NetworkDrops.dead-restart.cfg runs the old value.                       *)
@@ -43,8 +49,9 @@
 EXTENDS Naturals
 
 CONSTANTS
-    ShowsTimeout,      \* does a seat the server gave up show the timeout screen?
-    FreshSessionOnWake \* does a page back from a long sleep skip the ICE restart?
+    ShowsTimeout,       \* does a seat the server gave up show the timeout screen?
+    FreshSessionOnWake, \* does a page back from a long sleep skip the ICE restart?
+    OutlastsSeat        \* does the recovery clock run longer than the seat clock?
 
 VARIABLES
     screen,       \* what the student sees
@@ -87,9 +94,11 @@ ConnectionDrops ==
     /\ screen' = "reconnecting"
     /\ UNCHANGED <<seat, pressedLeave, mic, session, deadRestart>>
 
-\* The recovery budget of 60 seconds runs out while the page is awake.
+\* The recovery budget runs out while the page is awake. A budget that outlasts the
+\* seat clock runs out only after the server has given the seat up.
 RecoveryGivesUp ==
     /\ screen = "reconnecting"
+    /\ OutlastsSeat => seat = "gone"
     /\ screen' = "lost"
     /\ UNCHANGED <<seat, pressedLeave, mic, session, deadRestart>>
 
@@ -100,6 +109,14 @@ ConnectionReturns ==
     /\ seat = "held"
     /\ session = "alive"
     /\ screen' = "live"
+    /\ UNCHANGED <<seat, pressedLeave, mic, session, deadRestart>>
+
+\* Sync comes back after the server gave the seat up: the student's own
+\* participant_left arrives while the student is still in the call.
+ReturnsToGoneSeat ==
+    /\ screen = "reconnecting"
+    /\ seat = "gone"
+    /\ screen' = IF ShowsTimeout THEN "timedOut" ELSE "left"
     /\ UNCHANGED <<seat, pressedLeave, mic, session, deadRestart>>
 
 PageFreezes ==
@@ -114,9 +131,11 @@ SessionCloses ==
     /\ session' = "gone"
     /\ UNCHANGED <<screen, seat, pressedLeave, mic, deadRestart>>
 
-\* The server removes the seat. It does not wait for the page.
+\* The server removes the seat. It does not wait for the page. A recovery that
+\* outlasts the seat clock can still be running when it does; a shorter one cannot.
 SeatExpires ==
-    /\ screen \in {"lost", "frozen"}
+    /\ \/ screen \in {"lost", "frozen"}
+       \/ screen = "reconnecting" /\ OutlastsSeat
     /\ seat = "held"
     /\ seat' = "gone"
     /\ UNCHANGED <<screen, pressedLeave, mic, session, deadRestart>>
@@ -163,7 +182,7 @@ PayMuteDebt ==
 Done == screen \in {"lost", "left", "timedOut"} /\ UNCHANGED vars
 
 Next ==
-    \/ ConnectionDrops \/ RecoveryGivesUp \/ ConnectionReturns
+    \/ ConnectionDrops \/ RecoveryGivesUp \/ ConnectionReturns \/ ReturnsToGoneSeat
     \/ PageFreezes \/ SessionCloses \/ SeatExpires \/ PageWakes \/ FreshSession
     \/ PressLeave \/ PressMicOff \/ PayMuteDebt \/ Done
 
@@ -175,6 +194,9 @@ LeftOnlyWhenYouLeave == screen = "left" => pressedLeave
 \* A microphone the student turned off is never lost: until the others stop
 \* getting audio, the page keeps the debt.
 MuteIsNeverForgotten == (micLocal = "off" /\ micOthers = "on") => debt = "owed"
+
+\* "Connection lost" (with only Rejoin) never shows while the server still holds the seat.
+NoRejoinWhileSeatHeld == screen = "lost" => seat = "gone"
 
 \* A page back from a long sleep never restarts ICE against a session the SFU closed.
 NoRestartAgainstClosedSession == ~deadRestart
