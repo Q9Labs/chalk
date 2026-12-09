@@ -99,6 +99,7 @@ jobs:
           set -euo pipefail
           [[ "$PROOFS" =~ ^[a-z-]+( [a-z-]+)*$ ]]
           [[ "$SAMPLES" =~ ^[0-9]+$ && "$SHARDS" =~ ^[1-4]$ ]]
+          [ "$SAMPLES" -ge 1 ] && [ "$SAMPLES" -le 60 ] || { echo "latency_samples ($SAMPLES) must be from 1 to 60" >&2; exit 1; }
           [ "$SHARDS" -le "$SAMPLES" ] || { echo "latency_shards ($SHARDS) cannot exceed latency_samples ($SAMPLES)" >&2; exit 1; }
           # One lane per proof. The latency lane becomes one lane per shard when it is split; shard 0 means the lane is not split, and
           # samples is the cycles that lane measures (the shards split them as evenly as whole cycles allow).
@@ -152,6 +153,10 @@ jobs:
         with:
           node-version-file: .tool-versions
           cache: pnpm
+      - name: Require a revision that can run a shard
+        # A run may measure an older held cut, whose benchmark has no --shard-out. Stop before a host is created.
+        if: matrix.shard > 0
+        run: test -f scripts/prod-proof/latency-merge.mjs || { echo "::error title=Latency shards unsupported::$(git rev-parse --short HEAD) predates latency shards; run it with latency_shards=1." >&2; exit 1; }
       - name: Install proof dependencies
         # The web proof also builds the web app, so it needs the whole workspace.
         run: pnpm install --frozen-lockfile ${{ matrix.proof == 'web-call' && ' ' || '--filter @q9labsai/chalk-client...' }}
@@ -238,7 +243,9 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$DIGITALOCEAN_ACCESS_TOKEN" || { echo "Missing the Nightly DigitalOcean token" >&2; exit 1; }
-          name="chalk-sfu-bench-$LANE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          # The reaper reads the run id after the "latency-" prefix, so a shard's number goes last.
+          name="chalk-sfu-bench-latency-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [ "$SHARD" -gt 0 ]; then name="$name-$SHARD"; fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
           ssh-keygen -q -t ed25519 -N "" -f "$RUNNER_TEMP/host-key"
           # The key is registered before the host exists so the teardown can always find it.

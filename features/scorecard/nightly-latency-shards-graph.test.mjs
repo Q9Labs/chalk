@@ -47,21 +47,21 @@ test("The lanes of a run are one per proof, and only latency is split, into shar
       { proof: "latency", name: "latency", shard: 0, samples: 60 },
     );
 
-    const split = lanes("3", "62");
+    const split = lanes("3", "59");
     assert.equal(split.sharded, "true");
     assert.deepEqual(JSON.parse(split.lanes), ["camera-share", "latency", "web-call"], "the verdict still reads one latency lane");
     const shards = JSON.parse(split.matrix).filter((entry) => entry.proof === "latency");
     assert.deepEqual(
       shards.map((entry) => [entry.name, entry.shard, entry.samples]),
       [
-        ["latency-1", 1, 21],
-        ["latency-2", 2, 21],
-        ["latency-3", 3, 20],
+        ["latency-1", 1, 20],
+        ["latency-2", 2, 20],
+        ["latency-3", 3, 19],
       ],
     );
     assert.equal(
       shards.reduce((total, entry) => total + entry.samples, 0),
-      62,
+      59,
       "the shards measure every cycle, no more",
     );
     assert.deepEqual(
@@ -72,6 +72,8 @@ test("The lanes of a run are one per proof, and only latency is split, into shar
     );
     assert.throws(() => lanes("4", "3", "latency"), /Command failed/, "a shard with no cycle to measure is refused");
     assert.throws(() => lanes("5", "60", "latency"), /Command failed/, "more than 4 shards is refused");
+    assert.throws(() => lanes("3", "61", "latency"), /Command failed/, "more cycles than a run can hold is refused before any host is made");
+    assert.throws(() => lanes("1", "0", "latency"), /Command failed/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
