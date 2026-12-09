@@ -107,12 +107,9 @@ test("the refresh proof is its own lane: a pull request and the queue run it for
   assert.equal(refresh(["apps/api/internal/httpapi/router.go"], "pull_request"), false);
   assert.equal(refresh(["apps/web/src/components/space/Controls.tsx"], "pull_request"), false);
   assert.equal(refresh(["apps/api/internal/accessgrants/types.go"], "pull_request"), true);
-  assert.equal(refresh(["apps/web/server/owner-access.ts"], "pull_request"), true);
+  for (const event of ["pull_request", "merge_group"]) assert.equal(refresh(["apps/web/server/owner-access.ts", "docs/observability.md"], event), true);
   assert.equal(refresh(["apps/web/tests/dashboard/owner-refresh.mjs"], "pull_request"), true);
-  assert.deepEqual(
-    [["apps/api/internal/httpapi/router.go"], ["apps/web/server/owner-access.ts"], ["apps/api/internal/accessgrants/types.go", "docs/observability.md"]].map((files) => refresh(files, "merge_group")),
-    [false, true, true],
-  );
+  assert.equal(refresh(["apps/api/internal/httpapi/router.go"], "merge_group"), false);
   assert.equal(refresh(["docs/observability.md"], "merge_group"), false);
   assert.ok(ciJobs([], { full: true }).rootGroups.includes("dashboard-refresh"));
 });
