@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the CRAP estimate assumes no coverage; live/sweep.test.mjs drives each window, finding and line shape through the CLI.
 /**
  * `diagnose sweep --live [--tenant <uuid>] [--since 30m | --from <instant> --to <instant>]`: what is broken in production in a window,
  * and for whom. It lists every Episode open in the window, flags the ones with a finding, and shows each person's role, device,

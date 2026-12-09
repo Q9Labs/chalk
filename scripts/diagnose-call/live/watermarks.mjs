@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 // The watermark of a client source in a live World: how far its telemetry ledger and its stored rows prove it complete.
 import { seatKey } from "../proof/profile.mjs";
 import { RECEIPT, rowSources } from "../proof/rows.mjs";

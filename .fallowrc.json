@@ -216,6 +216,7 @@
       "**/*.test.ts",
       "scripts/gates/**",
       "scripts/dev/**",
+      "scripts/diagnose-call/**",
       "observability/rules/**",
       "scripts/design-tokens/**",
       "scripts/performance/space-experience/**",

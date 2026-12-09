@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; the media-quality tests cover each branch, which the CRAP estimate cannot see.
 import { seconds } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
 import { attr, flag, number } from "./rows.mjs";

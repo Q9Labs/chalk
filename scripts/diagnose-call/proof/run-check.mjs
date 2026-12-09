@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 // Runs one planned check over a sealed bundle: reads each required fact, decides through the check's rule, and fails closed when
 // a reading is missing or uncovered.
 import { overlaps, perSeat, reading, uncovered as uncoveredBy } from "./evidence.mjs";

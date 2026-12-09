@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * The row adapter: telemetry rows (registry envelope plus event fields, as Axiom returns them) to the kernel's observations, and the
  * one way a symptom's fixture is judged. The registry says which events witness which fact (an area file's `facts`), so this file

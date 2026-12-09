@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the CRAP estimate assumes no coverage; live/sweep.test.mjs drives each seat story through the CLI.
 /**
  * One line per seat of a person who had more than one seat, or whose seat failed to join: when the seat was made, how its join went
  * and how it ended, from the seat's Postgres row and its own client telemetry. A rejoin is only news with the reason beside it, so

@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * What a check author can get wrong, caught when the catalogue loads or when a rule answers, with the check's code in the message.
  * The kernel trusts a catalogue that passes here and a decision that passes here; everything else about a rule's evidence is held by

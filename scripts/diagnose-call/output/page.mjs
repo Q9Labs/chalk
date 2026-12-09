@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * Paging for records. `--limit` and a stable cursor are the main controls; `--budget` is optional and approximate, because token
  * counts depend on the tokenizer. Status, anchor, gaps and `next:` lines are never paged: only records are, and the page says how

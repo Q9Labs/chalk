@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * Views: the one model both output forms render. Text (text.mjs) and `--json` (json.mjs) are two encodings of the same view, so
  * they cannot drift apart in content. A view has a head (line 1), an anchor (line 2), an optional `via` (how a lookup resolved),
