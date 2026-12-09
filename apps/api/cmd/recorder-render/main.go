@@ -41,6 +41,10 @@ func main() {
 			ServerCA: *serverCA, ServerName: *serverName, WorkRoot: *workRoot, NodePath: *nodePath, RendererScript: *rendererScript,
 			FFmpegPath: *ffmpegPath, FFprobePath: *ffprobePath, Encoder: *encoder, ComposeThreads: *composeThreads,
 		}); err != nil {
+			if recorderworker.IsWorkerRevoked(err) {
+				fmt.Fprintln(os.Stderr, "recorder-render: control plane revoked this worker, staying down:", err)
+				os.Exit(recorderworker.ExitWorkerRevoked)
+			}
 			if !errors.Is(err, recorderworker.ErrReadinessFailure) && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 				return
 			}

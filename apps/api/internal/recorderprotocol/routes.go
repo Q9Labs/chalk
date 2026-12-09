@@ -60,9 +60,12 @@ var CaptureSignalingRoutes = map[captureplane.OperationKind]Route{
 
 // Error codes the control plane returns and the worker acts on.
 const (
-	CodeWorkerAdmissionClosed        = "worker.admission_closed"
-	CodeWorkerForbidden              = "worker.forbidden"
-	CodeWorkerUnauthorized           = "worker.unauthorized"
+	CodeWorkerAdmissionClosed = "worker.admission_closed"
+	CodeWorkerForbidden       = "worker.forbidden"
+	CodeWorkerUnauthorized    = "worker.unauthorized"
+	// CodeWorkerRevoked answers a worker whose certificate is valid but whose fleet node binding is gone.
+	// It is permanent: restarting the process cannot fix it.
+	CodeWorkerRevoked                = "worker.revoked"
 	CodeWorkerNotFound               = "worker.not_found"
 	CodeCaptureMediaStopped          = "recording.capture_media_stopped"
 	CodeCaptureStopPublicationFailed = "recording.capture_stop_publication_failed"

@@ -3,7 +3,22 @@ package recorderworker
 import (
 	"errors"
 	"fmt"
+	"net/http"
+
+	"github.com/q9labs/chalk/apps/api/internal/recorderprotocol"
 )
+
+// ExitWorkerRevoked is the process exit status of a worker the control plane no longer recognizes
+// (EX_CONFIG). The worker units list it in RestartPreventExitStatus so systemd leaves the worker
+// stopped; any other failure still exits 1 and restarts.
+const ExitWorkerRevoked = 78
+
+// IsWorkerRevoked reports whether err carries the control plane's permanent refusal of this worker's
+// identity, as opposed to a transient failure that a restart can outlast.
+func IsWorkerRevoked(err error) bool {
+	var httpErr HTTPError
+	return errors.As(err, &httpErr) && httpErr.Status == http.StatusUnauthorized && httpErr.Code == recorderprotocol.CodeWorkerRevoked
+}
 
 // HTTPError classifies an HTTP response without retaining its body. The
 // control plane uses 409/412 as fences, other 4xx responses as terminal, and
