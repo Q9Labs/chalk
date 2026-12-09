@@ -10,6 +10,8 @@ export const state = (v) => {
     case "live":
       return `In the call${mute(v)}`;
     case "reconnecting":
+      // Once the seat is gone the media session and the owed mute no longer matter: the call is over either way.
+      if (v.seat === "gone") return "Reconnecting, seat given up";
       return v.session === "gone" ? `Reconnecting, media session closed${mute(v)}` : `Reconnecting${mute(v)}`;
     case "frozen":
       return v.seat === "held" ? "Device asleep, seat still held" : "Device asleep, seat given up";
@@ -39,8 +41,9 @@ export const colors = { "In the call": "teal", Reconnecting: "yellow", Away: "ta
 
 const labels = {
   ConnectionDrops: "the connection drops",
-  RecoveryGivesUp: "60 seconds pass without a connection",
+  RecoveryGivesUp: "125 seconds pass without a connection",
   ConnectionReturns: "the connection comes back",
+  ReturnsToGoneSeat: "the connection comes back after the server gave your seat up",
   PageFreezes: "the device goes to sleep",
   SeatExpires: "2 minutes pass and the server gives up your seat",
   SessionCloses: "20 seconds pass and the SFU closes the media session",

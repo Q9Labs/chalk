@@ -18,6 +18,6 @@ export function recoveryBudgets(source = readFileSync(new URL("../../sdks/typesc
   const syncBudget = /waitForSyncLive\(sync,\s*boundedInteger\(options\.recovery\?\.budgetMs,\s*(\w+)/.exec(source)?.[1];
   if (!syncBudget) throw new Error("Cannot read Sync recovery default");
   const syncMs = milliseconds(syncBudget);
-  const mediaMs = milliseconds("RECOVERY_BUDGET_MS");
+  const mediaMs = milliseconds("MEDIA_RECOVERY_TIMEOUT_MS");
   return { syncMs, mediaMs, timeoutMs: Math.max(syncMs, mediaMs) + 15_000 };
 }
