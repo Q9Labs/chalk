@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { authenticate, sealSession, SESSION_SECONDS } from "./session";
 import { configuration } from "./config";
 import { clearSession, setSession, writeCookie } from "./cookies";
+import { handleDashboard } from "./application";
 import type { Identity } from "./identity";
 const secret = "a-session-secret-with-at-least-32-characters";
 const identity: Identity = { provider: "google", userId: "subject", sessionId: "session", name: "Person", email: "person@example.test", avatarUrl: null, expiresAt: Date.now() + SESSION_SECONDS * 1000 };
@@ -63,4 +64,35 @@ it("sets and clears a readable signed-in hint beside the session cookie", async 
   const signedOut = new Response();
   clearSession(signedOut, env, new Request("https://staging.chalkmeet.com/auth/sign-out"));
   expect(hint(signedOut)).toContain("Max-Age=0");
+});
+
+it("writes the signed-in hint again whenever the session is read, so a session without it heals", async () => {
+  const bindings = {
+    CHALK_ENVIRONMENT: "staging",
+    CHALK_API_ORIGIN: "https://api.example.test",
+    DASHBOARD_ORIGIN: "https://staging.chalkmeet.com",
+    GOOGLE_CLIENT_ID: "google",
+    GOOGLE_CLIENT_SECRET: "secret",
+    APPLE_SERVICES_ID: "apple",
+    APPLE_TEAM_ID: "team",
+    APPLE_KEY_ID: "key",
+    APPLE_PRIVATE_KEY: "key",
+    SESSION_SECRET: secret,
+    DASHBOARD_SERVICE_TOKEN: "service",
+    DASHBOARD_IDENTITY_PROVIDER: "oauth",
+  };
+  const signedIn = new Response();
+  await setSession(signedIn, configuration(bindings), await sealSession(identity, secret), identity);
+  // A session from before the hint existed: the session and binding cookies, no hint.
+  const cookies = signedIn.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";")[0]!)
+    .filter((cookie) => !cookie.startsWith("chalk_signed_in="));
+  const provider = { start: () => Promise.reject(new Error("unused")), exchange: () => Promise.reject(new Error("unused")), authenticate: (sealed: string) => authenticate(sealed, secret) };
+  const response = await handleDashboard(new Request("https://staging.chalkmeet.com/auth/session", { headers: { Cookie: cookies.join("; ") } }), bindings, () => provider);
+  expect(response.status).toBe(200);
+  expect(response.headers.getSetCookie().find((cookie) => cookie.startsWith("chalk_signed_in="))).toMatch(/^chalk_signed_in=1; Path=\/; SameSite=Lax; Secure; Max-Age=(\d+)$/);
+  const maxAge = Number(/Max-Age=(\d+)/.exec(response.headers.getSetCookie().find((cookie) => cookie.startsWith("chalk_signed_in="))!)![1]);
+  expect(maxAge).toBeGreaterThan(SESSION_SECONDS - 60);
+  expect(maxAge).toBeLessThanOrEqual(SESSION_SECONDS);
 });

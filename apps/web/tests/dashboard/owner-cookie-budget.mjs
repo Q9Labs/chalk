@@ -47,7 +47,9 @@ export async function proveCookieBudget(context, origin, endFixtureEpisode) {
       "300 joins must not evict the binding cookie",
     );
     assert.equal(seats(cookies).length, 1, "Seat-cookie count must be independent of joins and Spaces");
-    assert(cookies.length <= 4, `Expected only session, binding, Tenant and seat cache, got ${cookies.length}`);
+    // Every session read writes the readable signed-in hint beside these, so a real browser holds five.
+    const named = ["local_chalk_session", "local_chalk_binding", "local_chalk_tenant", "local_chalk_seats", "chalk_signed_in"];
+    assert(cookies.length <= 5 && cookies.every((cookie) => named.includes(cookie.name)), `Expected only session, binding, Tenant, seat cache and signed-in hint, got ${cookies.map((cookie) => cookie.name).join(", ")}`);
     for (const cookie of seats(cookies)) {
       assert(cookie.value.length < 4096, "The bounded seat cache must fit in one cookie");
       assert(cookie.expires <= Date.now() / 1000 + 301, "Seats must expire with real credentials, not after 24 hours");
