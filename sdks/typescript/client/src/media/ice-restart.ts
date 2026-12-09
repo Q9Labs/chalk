@@ -9,7 +9,8 @@ import { ICE_RESTART_BUDGET_MS, ICE_RESTART_FAILURE } from "./sfu-limits";
 import { SFUError } from "./types";
 import type { SFUFailureCode, SFUSessionDescription, SFUSnapshot, SFUTrackRequest, SFUTracksResponse } from "./types";
 
-export type IceRestart = { readonly connection: RTCPeerConnection; readonly connectionEpoch: number; state: "running" | "succeeded" | "failed" };
+// A restart for a new network settles only when its exchange does: the old path still looks live until its consent runs out.
+export type IceRestart = { readonly connection: RTCPeerConnection; readonly connectionEpoch: number; readonly onNewNetwork: boolean; state: "running" | "succeeded" | "failed" };
 export type ConnectionObservation = ReturnType<typeof observeConnectionState>;
 export type IceRestartOwner = { readonly generation: number; readonly connectionId: string };
 type TransportOffer = "ice_restart" | "receive_transport";
@@ -75,15 +76,16 @@ export class IceRestartController {
     if (restart.state === "failed") return { phase: "failed", failure: this.#ops.currentFailure() ?? ICE_RESTART_FAILURE };
     if (connectionIsLive(connection)) {
       // A path that reconnects on its own settles the restart, so its budget cannot fail it later.
-      if (restart.state === "running") restart.state = "succeeded";
+      if (restart.state === "running") restart.state = settledByLivePath(restart);
       return observation;
     }
     return restart.state === "running" ? { phase: "recovering", failure: null } : observation;
   }
-  begin(connection: RTCPeerConnection, generation: number, connectionEpoch: number): void {
+  /** onNewNetwork: the device moved to another network, so the path that still looks live runs on an address that is gone. */
+  begin(connection: RTCPeerConnection, generation: number, connectionEpoch: number, onNewNetwork = false): void {
     const previous = this.of(connection, connectionEpoch);
     if (!this.#ops.restartsInPlace() || (previous && previous.state !== "succeeded")) return;
-    const restart: IceRestart = { connection, connectionEpoch, state: "running" };
+    const restart: IceRestart = { connection, connectionEpoch, onNewNetwork, state: "running" };
     this.#restart = restart;
     const current = () => this.#restart === restart && connection === this.#ops.connection() && connectionEpoch === this.#ops.connectionEpoch() && generation === this.#ops.generation() && !this.#ops.stopped();
     // Once the budget fails the attempt, every later step drops its result. A path that recovered on
@@ -91,7 +93,7 @@ export class IceRestartController {
     const pending = () => current() && restart.state !== "failed";
     const startedAt = Date.now();
     this.#ops.reportHealth({ event: "recovery_attempt", mechanism: "ice_restart" });
-    void this.#restartWithinBudget(connection, generation, pending).then(
+    void this.#restartWithinBudget(connection, generation, pending, onNewNetwork).then(
       () => {
         restart.state = "succeeded";
         this.#ops.reportHealth({ event: "recovery_succeeded", mechanism: "ice_restart", outage_ms: Date.now() - startedAt });
@@ -104,16 +106,17 @@ export class IceRestartController {
       },
     );
   }
-  async #restartWithinBudget(connection: RTCPeerConnection, generation: number, current: () => boolean): Promise<void> {
-    await withDeadline(this.#restartIce(connection, generation, current), ICE_RESTART_BUDGET_MS, () => new SFUError("The ICE restart did not reconnect in time", "ice_connection_failed"));
+  async #restartWithinBudget(connection: RTCPeerConnection, generation: number, current: () => boolean, onNewNetwork: boolean): Promise<void> {
+    await withDeadline(this.#restartIce(connection, generation, current, onNewNetwork), ICE_RESTART_BUDGET_MS, () => new SFUError("The ICE restart did not reconnect in time", "ice_connection_failed"));
   }
   // The restart offer keeps every media section, so the SFU keeps the session's publications and subscriptions.
-  async #restartIce(connection: RTCPeerConnection, generation: number, current: () => boolean): Promise<void> {
+  async #restartIce(connection: RTCPeerConnection, generation: number, current: () => boolean, onNewNetwork: boolean): Promise<void> {
     const connectionId = this.#ops.bootstrapConnectionId();
     await this.#ops.serializeSDP(async () => {
       if (!current()) throw staleConnection();
-      // The path reconnected while earlier SDP work held the queue, so it needs no new credentials.
-      if (connectionIsLive(connection)) return;
+      // The path reconnected while earlier SDP work held the queue, so it needs no new credentials. After a network change the
+      // path still looks live until consent runs out, but it needs candidates on the new network all the same.
+      if (connectionIsLive(connection) && !onNewNetwork) return;
       await this.#exchangeOffer(connection, { generation, connectionId }, "ice_restart", current);
     });
     await waitFor(
@@ -137,6 +140,11 @@ export class IceRestartController {
       throw error;
     }
   }
+}
+
+// A new-network restart stays running: its old path looks live until consent runs out, so only its exchange settles it.
+function settledByLivePath(restart: IceRestart): IceRestart["state"] {
+  return restart.onNewNetwork ? "running" : "succeeded";
 }
 
 function staleConnection(): SFUError {

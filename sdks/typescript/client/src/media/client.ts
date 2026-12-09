@@ -68,9 +68,11 @@ import { observeOperation } from "../telemetry/operation";
 import type { SFUBootstrap, SFUClientOptions, SFUFailureCode, SFULocalOfferDiagnostic, SFUPublication, SFUPublicationSnapshot, SFURemoteTrack, SFURestartOptions, SFUSignalingTransport, SFUSnapshot, SFUTrackRequest, SFUTracksResponse, SFUMediaCapabilities } from "./types";
 import type { PublicationCursor } from "./tracks";
 import { expectedOfferAddition, measureOffer, shouldReplaceForOfferSize } from "./offer-size";
+import { watchBrowserNetwork } from "./network-change";
 export class SFUClient implements ClientMediaPlane {
   readonly #localListeners = new Set<(publications: readonly MediaPublication[]) => void>();
   readonly #onError: SFUClientOptions["onError"];
+  readonly #watchNetwork: NonNullable<SFUClientOptions["watchNetwork"]>;
   readonly #telemetry: SFUClientOptions["telemetry"];
   readonly #onDiagnostic: SFUClientOptions["onDiagnostic"];
   readonly #onReceiveHealth: SFUClientOptions["onReceiveHealth"];
@@ -194,6 +196,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#videoTiles = new VideoTileSubscriptions(pageIsHidden(), Date.now(), options.unreportedVideoTileWaitMs ?? UNREPORTED_TILE_WAIT_MS, options.videoTilesHiddenByDefault === true);
     this.#replaceMediaConnection = options.replaceMediaConnection;
     this.#onError = options.onError;
+    this.#watchNetwork = options.watchNetwork ?? watchBrowserNetwork;
     this.#telemetry = options.telemetry;
     this.#onDiagnostic = options.onDiagnostic;
     this.#onReceiveHealth = options.onReceiveHealth;
@@ -1004,9 +1007,7 @@ export class SFUClient implements ClientMediaPlane {
   }
   async #disablePreparedTrack(state: LocalTrackState): Promise<void> {
     const transceiver = state.transceiver;
-    for (const publication of this.#locals.owned) {
-      if (publication.transceiver === transceiver && publication.lifecycle.kind === "confirmed") publication.detachedAt ??= Date.now();
-    }
+    for (const publication of this.#locals.owned) if (publication.transceiver === transceiver && publication.lifecycle.kind === "confirmed") publication.detachedAt ??= Date.now();
     state.desiredEnabled = false;
     state.track.enabled = false;
     // Queue the detach before notifying consumers, but never wait to expose off.
@@ -1167,9 +1168,7 @@ export class SFUClient implements ClientMediaPlane {
         continue;
       }
       this.#locals.markRetiring(publication, this.#locals.paused.get(state.source) ?? "publish_failure");
-      if (state.transceiver === transceiver) {
-        this.#locals.clearState(state);
-      }
+      if (state.transceiver === transceiver) this.#locals.clearState(state);
     }
   }
   async #createLocalOffer(connection: RTCPeerConnection, origin: LocalOfferOrigin, options?: RTCOfferOptions) {
@@ -1674,9 +1673,7 @@ export class SFUClient implements ClientMediaPlane {
       this.#recordRemotePullErrors(publications, response.trackErrors ?? []);
       const responseTracks = response.tracks ?? [];
       matched = matchRemotePullTracks(publications, responseTracks);
-      for (const { publication } of matched) {
-        this.#pulls.forgetUnstalled(publication.publicationId);
-      }
+      for (const { publication } of matched) this.#pulls.forgetUnstalled(publication.publicationId);
       await this.#completeRenegotiation(response, connection, connectionId, generation);
       if (matched.length === 0) return [];
       await waitForConnectionLive(connection, () => this.#requireGeneration(generation), CONNECTION_TIMEOUT_MS).catch((error: unknown) => {
@@ -1809,9 +1806,7 @@ export class SFUClient implements ClientMediaPlane {
     if (reads) this.#observeDelivery(now, connection, received, new Set(advanced), current);
     this.#publishSnapshot();
     if (!stalled.some((id) => this.#receiveProgress.canRepull(id) || (this.#replaceMediaConnection && this.#receiveProgress.canRebuild(id)))) return;
-    for (const publicationId of stalled) {
-      if (!this.#pulls.isReceiveStalled(publicationId)) this.#pulls.backoff(publicationId, true);
-    }
+    for (const publicationId of stalled) if (!this.#pulls.isReceiveStalled(publicationId)) this.#pulls.backoff(publicationId, true);
     this.#pulls.markIncomplete();
     this.remotePublicationsChanged();
   }
@@ -1956,6 +1951,8 @@ export class SFUClient implements ClientMediaPlane {
     const owned = () => !disposed && generation === this.#generation && connectionEpoch === this.#connectionEpoch && !this.#stopped;
     const observed = () => owned() && connection.connectionState !== "closed";
     const current = () => observed() && connection.connectionState !== "failed";
+    // A move to another network strands a connected path on an address that is gone. Restart ICE now, not once ICE notices.
+    const stopWatchingNetwork = this.#watchNetwork(() => void (owned() && this.#connectedEpoch === connectionEpoch && this.#restartsIceInPlace() && this.#ice.begin(connection, generation, connectionEpoch, true)));
     // Sampling skips a failed path but keeps its schedule, so an ICE restart on the same connection resumes it.
     const adaptCamera = async () => {
       try {
@@ -1987,6 +1984,7 @@ export class SFUClient implements ClientMediaPlane {
       this.#viewerLayerPending.clear();
       if (cameraTimer !== undefined) globalThis.clearTimeout(cameraTimer);
       if (disconnectedTimer !== undefined) globalThis.clearTimeout(disconnectedTimer);
+      stopWatchingNetwork();
       connection.removeEventListener("connectionstatechange", capture);
       connection.removeEventListener("iceconnectionstatechange", capture);
       connection.removeEventListener("signalingstatechange", capture);
@@ -2091,9 +2089,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#disposeConnectionObservation?.();
     this.#disposeConnectionObservation = undefined;
     if (stopSenders) {
-      for (const sender of this.#connection.getSenders()) {
-        if (sender.track) safeStopTrack(sender.track, this.#reportError.bind(this));
-      }
+      for (const sender of this.#connection.getSenders()) if (sender.track) safeStopTrack(sender.track, this.#reportError.bind(this));
     }
     for (const transceiver of this.#connection.getTransceivers()) safeStopTransceiver(transceiver, this.#reportError.bind(this));
     try {

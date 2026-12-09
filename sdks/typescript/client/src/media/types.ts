@@ -175,6 +175,8 @@ export type SFUClientOptions = {
   readonly telemetry?: TelemetrySink;
   readonly onScreenEnded?: () => void;
   readonly peerConnectionFactory?: (configuration: RTCConfiguration) => RTCPeerConnection;
+  /** Calls its listener when the device has moved to another network; returns the unsubscribe. Defaults to the browser's events. */
+  readonly watchNetwork?: (onChange: () => void) => () => void;
 };
 export type SFURestartOptions = {
   readonly bootstrap: SFUBootstrap;

@@ -51,6 +51,8 @@ export const ICE_DISCONNECTED_RESTART_MS = 2000;
 export const HIDDEN_PAGE_SESSION_EXPIRY_MS = 15_000;
 // After such a page returns, a connection that drops within this window is the expired session, not a new fault.
 export const HIDDEN_PAGE_RESUME_WINDOW_MS = 5000;
+// A network change restarts ICE once the burst of events it fires has been quiet this long.
+export const NETWORK_CHANGE_SETTLE_MS = 300;
 export const ICE_RESTART_FAILURE = Object.freeze({ code: "ice_connection_failed", recoverable: true } as const);
 export const VIEWER_LAYER_BATCH_SIZE = 16;
 // Adaptation uses at most 12 of the participant's 60 call-control writes/minute.
