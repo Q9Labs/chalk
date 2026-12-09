@@ -162,7 +162,7 @@ export function SpaceView({
   const [soundsEnabled] = useSoundsSetting();
   const client = useSpaceClient();
   const connection = useConnection();
-  const connectionPhase = useConnectionPhase(connection.status);
+  const connectionPhase = useConnectionPhase(connection.status, connection.serverDrain);
   // A lost connection clears the roster and the tracks, so the call behind the failure card keeps what it last showed.
   const connectionLost = connectionPhase.kind === "failed";
   const limbo = useTrueFor(connectionPhase.kind === "reconnecting", RECONNECT_NOTICE_MS) || connectionLost;

@@ -100,6 +100,7 @@ export type ConnectionSlice = {
   readonly status: ConnectionStatus;
   /** Pong health; degradation keeps the public status live and controls usable. */
   readonly syncHealth?: import("../sync/v1-health").SyncHealth;
+  readonly serverDrain?: boolean; // Reconnecting only because Sync restarted or drained for a deploy; media keeps flowing.
   readonly episode: EpisodeSummary | null;
   readonly lastError: ClientFailure | null;
   /** The Episode ended while this person was in it. */
