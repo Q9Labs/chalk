@@ -71,6 +71,7 @@ RULE_BRANCHES = (
     ("recovery-refused.apl", ()),
     ("sfu-overflow.apl", ()),
     ("sfu-node-too-old.apl", ()),
+    ("sfu-node-full.apl", ()),
     ("sfu-window-revision.apl", ()),
     ("deadline-scheduler.apl", ()),
     ("fleet-controller.apl", ()),
