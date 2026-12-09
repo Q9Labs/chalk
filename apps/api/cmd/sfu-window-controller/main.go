@@ -214,18 +214,28 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 	if control, err = chalksfu.NewWindowControl(sfu, os.Getenv("CHALK_SFU_WINDOW_REVISION")); err != nil {
 		return provider, control, policy, err
 	}
-	// With the standing nodes listed, a drained or unreachable standing node stops counting as capacity.
-	if raw := os.Getenv(config.ChalkSFUNodes); raw != "" {
-		nodes, err := config.ParseChalkSFUNodes(raw)
-		if err == nil {
-			control, err = control.WithStanding(sfu, nodes)
-		}
-		if err != nil {
-			return provider, control, policy, fmt.Errorf("configure standing SFU nodes: %w", err)
-		}
-		policy.Standing = control
+	if control, err = withStanding(control, sfu, &policy); err != nil {
+		return provider, control, policy, err
 	}
 	return windowProvider{do}, control, policy, nil
+}
+
+// withStanding watches the standing nodes when they are listed, so a drained or unreachable standing node stops counting
+// as capacity.
+func withStanding(control chalksfu.WindowControl, sfu config.ChalkSFUConfig, policy *sfufleet.Policy) (chalksfu.WindowControl, error) {
+	raw := os.Getenv(config.ChalkSFUNodes)
+	if raw == "" {
+		return control, nil
+	}
+	nodes, err := config.ParseChalkSFUNodes(raw)
+	if err == nil {
+		control, err = control.WithStanding(sfu, nodes)
+	}
+	if err != nil {
+		return control, fmt.Errorf("configure standing SFU nodes: %w", err)
+	}
+	policy.Standing = control
+	return control, nil
 }
 
 // logWindowTelemetry says once, at start, whether the window nodes this controller creates export their logs
