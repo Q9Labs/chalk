@@ -72,7 +72,14 @@ class NodeFullRule(unittest.TestCase):
     def test_only_a_refused_person_pages(self):
         # A placement hold the node refuses carries no Participant; the API falls back and the controller adds room.
         self.assertIn("attributes.participant_id", self.query)
+        self.assertIn("isnotempty(participant)", self.query)
         self.assertIn('"participant_id"', (self.media / "trail.go").read_text())
+
+    def test_a_recorder_refused_a_track_does_not_page(self):
+        # A capture session joins as "capture:<recording>" and is refused through the same node_full path.
+        prefix = re.search(r"not\(participant startswith '([^']+)'\)", self.query).group(1)
+        capture = (Path(__file__).parents[3] / "apps/api/internal/adapters/chalksfu/capture_plane.go").read_text()
+        self.assertIn(f'ParticipantID: "{prefix}" +', capture)
 
     def test_the_alert_names_no_node_tenant_or_episode(self):
         message = self.query[self.query.index("alert_message"):]
