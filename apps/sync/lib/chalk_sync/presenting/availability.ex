@@ -5,6 +5,9 @@ defmodule ChalkSync.Presenting.Availability do
   The API decides whether Presenting can be served and publishes that to `presenting_api_capability`.
   Sync offers Presenting only while the API says it is servable and the operator override allows it.
   The node default stands in only until an API release that publishes has started.
+
+  A failed read keeps the last answer for a few seconds, so a database blip does not flip the switch and wake
+  every presenting socket.
   """
 
   use GenServer
@@ -13,8 +16,7 @@ defmodule ChalkSync.Presenting.Availability do
   alias ChalkSync.Presenting.Fanout
 
   @poll_ms 1_000
-  @query_timeout_ms 250
-  @max_age_ms @poll_ms + 2 * @query_timeout_ms
+  @max_age_ms 2 * @poll_ms + 2_000
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
@@ -47,14 +49,20 @@ defmodule ChalkSync.Presenting.Availability do
 
   # Presenting sockets poll slowly, so a change of the switch is pushed to them at once.
   defp refresh({default, previous}) do
-    enabled = read_enabled(default)
+    case read_enabled(default) do
+      {:ok, true} ->
+        until = System.monotonic_time(:millisecond) + @max_age_ms
+        :ets.insert(__MODULE__, {:enabled_until, until})
 
-    if enabled do
-      :ets.insert(__MODULE__, {:enabled_until, System.monotonic_time(:millisecond) + @max_age_ms})
-    else
-      :ets.delete(__MODULE__, :enabled_until)
+      {:ok, false} ->
+        :ets.delete(__MODULE__, :enabled_until)
+
+      :error ->
+        :ok
     end
 
+    # Compared as sockets see it, so a last answer that ages out during an outage still wakes them.
+    enabled = enabled?()
     if previous != nil and enabled != previous, do: Fanout.invalidate_all()
     Process.send_after(self(), :poll, @poll_ms)
     {:noreply, {default, enabled}}
@@ -70,30 +78,27 @@ defmodule ChalkSync.Presenting.Availability do
   """
   @override_query "select coalesce((select enabled from presenting_settings where singleton), $1)"
 
-  defp read_enabled(default), do: Database.guard(fn -> read_published(default) end, false)
+  defp read_enabled(default), do: Database.guard(fn -> read_published(default) end, :error)
 
   defp read_published(default) do
     case query(@published_query, default) do
       {:error, %Postgrex.Error{postgres: %{code: :undefined_table}}} -> read_override(default)
-      result -> enabled_or_false(result)
+      result -> answer(result)
     end
   end
 
   defp read_override(default) do
     case query(@override_query, default) do
-      {:error, %Postgrex.Error{postgres: %{code: :undefined_table}}} -> default
-      result -> enabled_or_false(result)
+      {:error, %Postgrex.Error{postgres: %{code: :undefined_table}}} -> {:ok, default}
+      result -> answer(result)
     end
   end
 
-  defp query(sql, default) do
-    Postgrex.query(Database.connection_for(:background), sql, [default],
-      timeout: @query_timeout_ms
-    )
-  end
+  defp query(sql, default),
+    do: Database.bounded_read(Database.connection_for(:background), sql, [default])
 
-  defp enabled_or_false({:ok, %{rows: [[enabled]]}}), do: enabled
-  defp enabled_or_false({:error, _reason}), do: false
+  defp answer({:ok, %{rows: [[enabled]]}}), do: {:ok, enabled}
+  defp answer({:error, _reason}), do: :error
 
   defp default_enabled?, do: Application.get_env(:chalk_sync, :presenting_default, false)
 end
