@@ -30,13 +30,13 @@ export const laneHints = {
   ratchets: "node scripts/gates/ratchets.mjs lists each number that rose; a file may not grow, a count may not rise, a suppression needs a reason.",
   register: "node scripts/gates/check-register.mjs lists each register problem; the register is scripts/gates/checks.json.",
   generated: "pnpm run regen rewrites the generated files; commit the result.",
-  "ast-grep": "pnpm run static:ast-grep lists each rule hit with its rule id and the reason it exists.",
-  fallow: "pnpm run static:fallow lists the dead code, duplication and complexity it found.",
-  complexity: "pnpm run static:fallow names each function over the complexity limit; split it, do not add a suppression.",
+  "ast-grep": "pnpm gate --lane ast-grep lists each rule hit with its rule id and the reason it exists.",
+  fallow: "pnpm gate --lane fallow lists the dead code, duplication and complexity it found.",
+  complexity: "pnpm gate --lane complexity names each function over the complexity limit; split it, do not add a suppression.",
   contracts: "pnpm run contract:check shows which generated contract drifted; the fix is in the contract source, then pnpm run regen.",
-  depcruise: "pnpm run gate:boundaries lists each import that crosses a boundary.",
-  hygiene: "pnpm run gate:hygiene lists each hygiene break.",
-  osv: "pnpm run security:osv lists each vulnerable package; upgrade it, or add an ignoreUntil with a reason to osv-scanner.toml.",
+  depcruise: "pnpm gate --lane depcruise lists each import that crosses a boundary.",
+  hygiene: "pnpm gate --lane hygiene lists each hygiene break.",
+  osv: "pnpm gate --lane osv lists each vulnerable package; upgrade it, or add an ignoreUntil with a reason to osv-scanner.toml.",
 };
 
 /** The next steps for a failed run: output hints first, then a line for each failed lane no output hint covered. */
