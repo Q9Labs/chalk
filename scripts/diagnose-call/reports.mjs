@@ -72,6 +72,19 @@ function lostConnection(_call, report, events) {
   return [finding("connection_lost", report.participant, report.time, report.time, experience, cause(last, "reconnecting", side), [report])];
 }
 
+/** A chat message that did not send, with what the call and Sync were doing and how big it was: the client never logs its text. */
+function failedChatSend(_call, row) {
+  if (attr(row, "outcome") !== "failed") return [];
+  const files = number(row, "attachment_count") ? ` with ${number(row, "attachment_count")} attachment(s) of ${Math.round((number(row, "attachment_bytes") ?? 0) / 1024)} KiB` : "";
+  const queued = attr(row, "send_path") === "queued" ? " after it waited offline" : "";
+  const why = cause(
+    `the send failed with ${attr(row, "send_failure") ?? attr(row, "code") ?? "a code not logged"}${queued} while the call was ${attr(row, "state") ?? "in a state not logged"} and Sync was ${attr(row, "phase") ?? "unbound"}`,
+    "chat",
+    attr(row, "phase") === "live" ? "Sync" : "client",
+  );
+  return [finding("chat_send_failed", row.participant, row.time, row.time, `could not send a chat message${files}`, why, [row])];
+}
+
 /** What a connection report says went wrong, by its trigger. */
 const REPORT_RULES = { join_failed: failedJoin, audio_receive_stuck: stuckAudio, media_projection_mismatch: projectionMismatch, connection_lost: lostConnection, recovery_exhausted: lostConnection };
 
@@ -108,6 +121,7 @@ const EVENT_RULES = {
   recovery_exhausted: lostConnection,
   audio_receive_stuck: stuckAudio,
   media_projection_mismatch: projectionMismatch,
+  chat_send: failedChatSend,
 };
 
 /** An SDK from before client telemetry replays earlier events in every report, so a row counts only when its report was sent for that kind of event. */

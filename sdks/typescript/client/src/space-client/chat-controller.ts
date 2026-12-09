@@ -4,6 +4,7 @@ import { Effect, Scope } from "effect";
 import type { ChalkChatFileTransport } from "../chat-files";
 import { storeUpload } from "../chat-files/types";
 import { reportUploadFailure } from "./chat-upload-report";
+import { reportChatSend } from "./chat-send-report";
 import type { ChalkChatPageResult } from "../collaboration/types";
 import type { ConnectionLifecycleCapability, ConnectionPorts } from "../connection";
 import { chatDigest, chatMessageFor, chatReceiptFor, compareChatSequence, MAX_CHAT_PAGE_SIZE, MAX_LOADED_CHAT_MESSAGES, mergeChatMessage, validateChatMessage, validateChatUpload } from "./chat-controller-helpers";
@@ -82,22 +83,21 @@ class ChatControllerRuntime implements ChatControllerEffects {
     return Effect.try({ try: () => validate(input), catch: normalizeClientError }).pipe(
       Effect.map((attachments) => ({ clientMessageId: this.#connection.createId(), attachments })),
       Effect.flatMap(({ clientMessageId, attachments }) => {
-        const command = this.#connection.runCommand(({ sync }) => foreign(() => sync.sendChatMessage({ text: input.text, attachments, clientMessageId })));
+        const report = reportChatSend(this.#connection, () => this.#ports, { clientMessageId, text: input.text, attachments });
+        const command = this.#connection.runCommand(({ sync }) => foreign(() => (report.attempted(), sync.sendChatMessage({ text: input.text, attachments, clientMessageId }))));
         const sendNow = () => Effect.sync(() => this.#upsertPending(clientMessageId, input.text, attachments, "sending", null)).pipe(Effect.andThen(command));
         const held = this.#offline?.hold({ kind: "chat_message", text: input.text, clientMessageId, attachments }, sendNow);
         if (held) this.#upsertPending(clientMessageId, input.text, attachments, "queued", null);
-        return (held ?? sendNow()).pipe(
+        const sent = (held ?? sendNow()).pipe(
           Effect.map(chatMessageFor),
           Effect.tap(() => Effect.sync(() => this.#removePending(clientMessageId))),
           Effect.map((message) => this.#observeMessage(message, false)),
           Effect.catch((cause) => {
-            const error = normalizeClientError(cause, "chat.payload_invalid");
-            return Effect.sync(() => {
-              if (error.code === "offline.discarded") this.#removePending(clientMessageId);
-              else this.#upsertPending(clientMessageId, input.text, attachments, "failed", failureFromError(error));
-            }).pipe(Effect.andThen(Effect.fail(error)));
+            const error = report.failed(cause, normalizeClientError(cause, "chat.payload_invalid"));
+            return Effect.sync(() => (error.code === "offline.discarded" ? this.#removePending(clientMessageId) : this.#upsertPending(clientMessageId, input.text, attachments, "failed", failureFromError(error)))).pipe(Effect.andThen(Effect.fail(error)));
           }),
         );
+        return report.track(held ? "queued" : "direct", sent);
       }),
       Effect.mapError(normalizeClientError),
     );

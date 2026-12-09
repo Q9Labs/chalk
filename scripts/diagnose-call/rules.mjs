@@ -265,6 +265,7 @@ const KINDS = [
   "connection_lost",
   "audio_stuck",
   "projection_mismatch",
+  "chat_send_failed",
   "media_silence",
   "publisher_silent",
   "starved_viewer",

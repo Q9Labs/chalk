@@ -1,7 +1,8 @@
 import { Effect, Scope } from "effect";
 import type { AccessSubject } from "../access/grant";
 import { browserOfflineActionsStorage, decodeOfflineActions, OFFLINE_ACTION_MAX_AGE_MS, type OfflineActionsStorage, type StoredOfflineAction } from "./offline-actions-storage";
-import type { ConnectionLifecycleCapability } from "../connection";
+import type { ConnectionLifecycleCapability, ConnectionPorts } from "../connection";
+import { reportChatSend } from "./chat-send-report";
 import { validateChatMessage } from "./chat-controller-helpers";
 import { SpaceClientError } from "./errors";
 import { SpaceStore } from "./store";
@@ -202,21 +203,20 @@ class OfflineActionsRuntime implements OfflineActionsControllerEffects, OfflineA
     this.#waiters = actions.map((action) => ({
       action,
       resume: (permission) => {
-        const command = this.#connection.runCommand(({ sync }) =>
-          Effect.tryPromise({
-            try: () =>
-              action.kind === "chat_reaction" && action.reaction
-                ? sync.reactToChatMessage(action.reaction).then(() => undefined)
-                : action.kind === "chat_message"
-                  ? sync.sendChatMessage({ text: action.text ?? "", clientMessageId: action.clientMessageId ?? action.id, attachments: action.attachments ?? [] }).then(() => undefined)
-                  : sync.setHandRaised(action.kind === "hand_raise"),
-            catch: () => discardedError(),
-          }),
-        );
+        let ports: ConnectionPorts | null = null;
+        const message = action.kind === "chat_message" ? { text: action.text ?? "", clientMessageId: action.clientMessageId ?? action.id, attachments: action.attachments ?? [] } : null;
+        const report = message && reportChatSend(this.#connection, () => ports, message);
+        const command = this.#connection.runCommand((live) => {
+          const { sync } = (ports = live);
+          return Effect.tryPromise({
+            try: () => (action.kind === "chat_reaction" && action.reaction ? sync.reactToChatMessage(action.reaction).then(() => undefined) : message ? (report?.attempted(), sync.sendChatMessage(message).then(() => undefined)) : sync.setHandRaised(action.kind === "hand_raise")),
+            catch: (cause) => report?.failed(cause, discardedError()) ?? discardedError(),
+          });
+        });
         void Effect.runPromiseExit(
           permission.pipe(
             Effect.andThen(
-              Effect.suspend(() => (sameSubject(this.#connection.getSnapshot().subject, restoredSubject) ? command : Effect.fail(discardedError()))).pipe(
+              Effect.suspend(() => (sameSubject(this.#connection.getSnapshot().subject, restoredSubject) ? (report ? report.track("queued", command) : command) : Effect.fail(discardedError()))).pipe(
                 Effect.tapError(() =>
                   Effect.sync(() => {
                     this.#notice = "A change you made offline wasn’t sent. Try it again.";

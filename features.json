@@ -303,6 +303,8 @@
         "sdks/typescript/client/src/chat-files",
         "sdks/typescript/client/src/space-client/chat-controller-helpers.ts",
         "sdks/typescript/client/src/space-client/chat-controller.ts",
+        "sdks/typescript/client/src/space-client/chat-send-report.test.ts",
+        "sdks/typescript/client/src/space-client/chat-send-report.ts",
         "sdks/typescript/client/src/space-client/chat-upload-report.ts",
         "sdks/typescript/client/src/space-client/reactions-controller.ts",
         "sdks/typescript/react-native/src/sheets/people-chat",

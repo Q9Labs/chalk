@@ -68,6 +68,10 @@ var specs = map[string]spec{
 	"media_intent": {allowed: []string{"action", "source", "op_id"}, required: []string{"action", "op_id"}},
 	"media_result": {allowed: []string{"action", "source", "op_id", "outcome", "code", "duration_ms", "media_error_kind", "http_status"}, required: []string{"action", "op_id", "outcome"}},
 
+	// One chat message send: started when the person sends it, then how it settled. op_id joins the
+	// two rows; sizes and the connection state at send say why a message or its attachments got lost.
+	"chat_send": {allowed: []string{"op_id", "outcome", "attempt", "state", "phase", "code", "duration_ms", "send_path", "send_failure", "text_bytes", "attachment_count", "attachment_bytes"}, required: []string{"op_id", "outcome"}},
+
 	// A device or a render that failed.
 	"device_failed":  {allowed: []string{"error_name", "device_kind", "permission_state", "source"}, required: []string{"error_name", "device_kind"}},
 	"render_crashed": {allowed: []string{"render_cause"}, required: []string{"render_cause"}},
@@ -88,6 +92,8 @@ var fieldEnums = map[string][]string{
 	"granted_audio":         {"granted", "not_granted", "unknown"},
 	"granted_video":         {"granted", "not_granted", "unknown"},
 	"upload_failure":        {"initiate_failed", "storage_unreachable", "storage_rejected", "finalize_failed"},
+	"send_path":             {"direct", "queued"},
+	"send_failure":          {"capability_denied", "invalid_payload", "rate_limited", "overloaded", "episode_ended", "participant_stale", "client_message_id_conflict", "attachment_not_found", "attachment_not_ready", "attachment_already_claimed", "attachment_quota_exceeded", "dependency_unavailable", "disconnected_before_delivery", "other"},
 	"source":                {"microphone", "camera", "screen_audio", "screen_video"},
 	"receive_state":         {"announced", "pull_requested", "pull_failed", "pull_succeeded", "track_received", "bytes_flowing", "element_bound", "playing"},
 	"track_state":           {"live", "muted", "ended"},
@@ -166,6 +172,18 @@ func FieldRange(field string) (low, high float64, numeric bool) {
 		return 0, MaxReceiveCount, true
 	case "packets", "lost":
 		return 0, MaxTrackPackets, true
+	default:
+		return chatSendRange(field)
+	}
+}
+
+// chatSendRange bounds the sizes a chat_send row reports: bytes of text and attachments, and how many files it carried.
+func chatSendRange(field string) (low, high float64, numeric bool) {
+	switch field {
+	case "text_bytes", "attachment_bytes":
+		return 0, MaxMilliseconds, true
+	case "attachment_count":
+		return 0, MaxTracks, true
 	default:
 		return 0, 0, false
 	}

@@ -15,7 +15,7 @@ export function foreign<A>(operation: () => Promise<A>): Effect.Effect<A, unknow
   return Effect.tryPromise({ try: operation, catch: (cause) => cause });
 }
 
-const CONNECTION_ERROR_CODE_MAP = {
+export const CONNECTION_ERROR_CODE_MAP = {
   invalid_access: "access.invalid",
   access_unavailable: "access.unavailable",
   permission_denied: "media.permission_denied",
