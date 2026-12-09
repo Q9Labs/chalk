@@ -501,7 +501,6 @@ declare
     old_binding jsonb := old.config_snapshot -> 'media_plane_binding';
     new_binding jsonb := new.config_snapshot -> 'media_plane_binding';
     placement constant text[] := array['node', 'node_incarnation', 'placement_reason', 'generation', 'previous_allocations'];
-    droppable constant text[] := array['selected_by', 'expected_participants'];
 begin
     if new.config_snapshot is distinct from old.config_snapshot then
         if not coalesce(
@@ -509,9 +508,8 @@ begin
             and jsonb_typeof(old_binding) = 'object'
             and jsonb_typeof(new_binding) = 'object'
             and old_binding ->> 'provider' = 'chalk_sfu'
-            and (new_binding - placement - droppable) = (old_binding - placement - droppable)
-            and ((not new_binding ? 'selected_by') or new_binding -> 'selected_by' = old_binding -> 'selected_by')
-            and ((not new_binding ? 'expected_participants') or new_binding -> 'expected_participants' = old_binding -> 'expected_participants')
+            and ((new_binding - placement) = (old_binding - placement)
+                 or (new_binding - placement) = (old_binding - placement - 'selected_by'))
             and coalesce((new_binding ->> 'generation')::bigint, 0) = coalesce((old_binding ->> 'generation')::bigint, 0) + 1,
             false
         ) then
@@ -535,6 +533,26 @@ $$;
 create trigger episodes_immutable_config_snapshot
 before update on episodes
 for each row execute function protect_immutable_episode_policy();
+
+-- An older API's move drops expected_participants; this carries it forward before the fence runs.
+create function carry_episode_expected_participants()
+returns trigger
+language plpgsql
+as $$
+begin
+    if jsonb_typeof(new.config_snapshot -> 'media_plane_binding') = 'object'
+        and old.config_snapshot -> 'media_plane_binding' ? 'expected_participants'
+        and not new.config_snapshot -> 'media_plane_binding' ? 'expected_participants' then
+        new.config_snapshot := jsonb_set(new.config_snapshot, '{media_plane_binding,expected_participants}',
+            old.config_snapshot -> 'media_plane_binding' -> 'expected_participants');
+    end if;
+    return new;
+end;
+$$;
+
+create trigger episodes_carry_expected_participants
+before update on episodes
+for each row execute function carry_episode_expected_participants();
 
 create function record_initial_episode_deadline() returns trigger
 language plpgsql as $$
