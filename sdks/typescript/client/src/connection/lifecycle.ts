@@ -759,7 +759,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             kind,
             deadline: now + boundedInteger(options.recovery?.budgetMs, RECOVERY_BUDGET_MS, 1, 60000),
             attempts: kind === "sync" ? boundedInteger(options.recovery?.maxAttempts, MAX_RECOVERY_ATTEMPTS, 1, 10) : null,
-            delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : [100, 250, 500],
+            delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : [250, 500, 1000, 2000],
           })),
         );
       const attemptRecovery = (plan: RecoveryPlan, mediaAttempt: MediaRecoveryAttempt, syncAttempt: SyncRecoveryAttempt, onAttempt: () => void): Effect.Effect<number | null, ConnectionLifecycleFailure> =>
@@ -795,7 +795,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         const delay = plan.delays[Math.min(attempt - 1, plan.delays.length - 1)] ?? 0;
         const finiteDelay = Number.isFinite(delay) ? Math.max(0, delay) : 0;
         const mediaMinimum = [1000, 2000, 4000][attempt - 1] ?? 6000;
-        return plan.kind === "media" ? Math.min(6000, Math.max(mediaMinimum, finiteDelay)) : finiteDelay;
+        // Sync drops every client at once, so its retries spread ±30% instead of redialing in lockstep.
+        return plan.kind === "media" ? Math.min(6000, Math.max(mediaMinimum, finiteDelay)) : finiteDelay * (0.7 + 0.6 * Math.random());
       };
       const mediaState = createMediaStateReporter(onTransportDiagnostic);
       const readSnapshots = () => {
