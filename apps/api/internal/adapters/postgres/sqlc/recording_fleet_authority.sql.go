@@ -763,6 +763,37 @@ func (q *Queries) RecordRecordingFleetWorkerObservation(ctx context.Context, arg
 	return i, err
 }
 
+const recordingFleetWorkerRevoked = `-- name: RecordingFleetWorkerRevoked :one
+select (exists (
+    select 1 from recording_fleet_nodes node
+    where node.environment = $1
+      and node.role = $2
+      and node.worker_id = $3
+      and node.state = 'revoked'
+) or exists (
+    select 1 from recording_colocated_capture_workers colocated
+    where colocated.environment = $1
+      and $2::text = 'capture'
+      and colocated.worker_id = $3
+      and colocated.state = 'revoked'
+))::boolean as revoked
+`
+
+type RecordingFleetWorkerRevokedParams struct {
+	Environment string      `json:"environment"`
+	Role        string      `json:"role"`
+	WorkerID    pgtype.UUID `json:"worker_id"`
+}
+
+// Only a binding marked revoked is permanent. A worker with no active row may be waiting for its
+// bootstrap to activate, or for fresh readiness, and must keep retrying.
+func (q *Queries) RecordingFleetWorkerRevoked(ctx context.Context, arg RecordingFleetWorkerRevokedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, recordingFleetWorkerRevoked, arg.Environment, arg.Role, arg.WorkerID)
+	var revoked bool
+	err := row.Scan(&revoked)
+	return revoked, err
+}
+
 const reserveRecordingFleetBootstrap = `-- name: ReserveRecordingFleetBootstrap :one
 insert into recording_fleet_nodes (
     environment, role, provider_id, node_name, region, release_id,

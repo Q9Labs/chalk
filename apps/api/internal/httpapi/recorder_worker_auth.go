@@ -36,16 +36,16 @@ func requireRecorderWorker(verifier RecorderWorkerVerifier, next http.Handler) h
 	})
 }
 
-// recorderWorkerRejection names why a worker was refused and the code it receives. Only an unbound
-// node (revoked or never registered) is revoked: that is the one cause a restart cannot fix, so it is
-// the only one that tells the worker to stay down. Every other cause, including a database error
-// during authorization, stays worker.unauthorized and the worker keeps retrying.
+// recorderWorkerRejection names why a worker was refused and the code it receives. Only a binding marked
+// revoked is permanent, so it alone tells the worker to stay down. Every other cause stays
+// worker.unauthorized and the worker keeps retrying: a node not bound yet (its bootstrap has not
+// activated), stale readiness at claim, and a database error while authorizing.
 func recorderWorkerRejection(identity workeridentity.Identity, err error) (reason, code string) {
 	switch {
+	case errors.Is(err, recorderfleet.ErrNodeRevoked):
+		return "node_revoked", recorderprotocol.CodeWorkerRevoked
 	case errors.Is(err, recorderfleet.ErrNodeNotFound):
-		return "node_not_found", recorderprotocol.CodeWorkerRevoked
-	case errors.Is(err, recorderfleet.ErrNodeEvidencePending):
-		return "claim_not_ready", recorderprotocol.CodeWorkerUnauthorized
+		return "node_not_found", recorderprotocol.CodeWorkerUnauthorized
 	case errors.Is(err, workeridentity.ErrInvalidIdentity):
 		return "invalid_identity", recorderprotocol.CodeWorkerUnauthorized
 	case errors.Is(err, recorderfleet.ErrRoleFence):

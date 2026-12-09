@@ -25,6 +25,7 @@ type recordingFleetAuthorityQuerier interface {
 	ActivateRecordingFleetBootstrap(context.Context, sqlc.ActivateRecordingFleetBootstrapParams) (sqlc.RecordingFleetNode, error)
 	AuthorizeRecordingFleetWorker(context.Context, sqlc.AuthorizeRecordingFleetWorkerParams) (bool, error)
 	AuthorizeRecordingFleetWorkerClaim(context.Context, sqlc.AuthorizeRecordingFleetWorkerClaimParams) (sqlc.AuthorizeRecordingFleetWorkerClaimRow, error)
+	RecordingFleetWorkerRevoked(context.Context, sqlc.RecordingFleetWorkerRevokedParams) (bool, error)
 	CloseRecordingFleetNodeAdmission(context.Context, sqlc.CloseRecordingFleetNodeAdmissionParams) (string, error)
 	EnsureRecordingColocatedCaptureWorker(context.Context, sqlc.EnsureRecordingColocatedCaptureWorkerParams) error
 	RecordRecordingColocatedWorkerObservation(context.Context, sqlc.RecordRecordingColocatedWorkerObservationParams) (sqlc.RecordRecordingColocatedWorkerObservationRow, error)
@@ -299,41 +300,6 @@ func (r RecordingFleetAuthorityRepository) RecordWorkerObservation(ctx context.C
 		Identity: identity, NodeName: row.NodeName, CurrentJobID: idString(row.CurrentJobID), Ready: row.Ready, AdmissionOpen: row.AdmissionOpen,
 		ReadyCapacity: int(row.ReadyCapacity), ObservedAt: row.ObservedAt.Time,
 	}, nil
-}
-
-func (r RecordingFleetAuthorityRepository) AuthorizeWorker(ctx context.Context, environment string, identity workeridentity.Identity) error {
-	if r.queries == nil {
-		return recorderfleet.ErrProviderUnavailable
-	}
-	authorized, err := r.queries.AuthorizeRecordingFleetWorker(ctx, sqlc.AuthorizeRecordingFleetWorkerParams{
-		Environment: environment, Role: string(identity.Role), WorkerID: uuid(identity.WorkerID),
-	})
-	if err != nil {
-		return fmt.Errorf("authorize recording fleet worker: %w", err)
-	}
-	if !authorized {
-		return recorderfleet.ErrNodeNotFound
-	}
-	return nil
-}
-
-func (r RecordingFleetAuthorityRepository) AuthorizeWorkerClaim(ctx context.Context, environment string, identity workeridentity.Identity) error {
-	if r.queries == nil {
-		return recorderfleet.ErrProviderUnavailable
-	}
-	claim, err := r.queries.AuthorizeRecordingFleetWorkerClaim(ctx, sqlc.AuthorizeRecordingFleetWorkerClaimParams{
-		Environment: environment, Role: string(identity.Role), WorkerID: uuid(identity.WorkerID), ColocatedEnabled: r.colocatedGrace > 0,
-	})
-	if err != nil {
-		return fmt.Errorf("authorize recording fleet worker claim: %w", err)
-	}
-	if claim.AdmissionClosed {
-		return recorderfleet.ErrAdmissionClosed
-	}
-	if !claim.Authorized {
-		return recorderfleet.ErrNodeNotFound
-	}
-	return nil
 }
 
 func recordingFleetBootstrapRecord(row sqlc.RecordingFleetNode) (recorderfleetauthority.BootstrapRecord, error) {
