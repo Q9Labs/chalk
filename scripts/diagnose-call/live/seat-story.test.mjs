@@ -1,0 +1,35 @@
+// @ts-check
+// A seat whose browser reloaded and resumed it: two client sessions, each with its own clock. Every id and name is made up.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { participantHash } from "../rows.mjs";
+import { seatStories } from "./seat-story.mjs";
+
+const iso = (/** @type {string} */ clock) => `2026-12-07T${clock}Z`;
+const seat = (/** @type {string} */ tail, /** @type {Record<string, unknown>} */ extra) => ({ participant: `5f000000-0000-4000-8000-${tail.padStart(12, "0")}`, name: "Guest", role: "participant", metadata: null, identity: null, account: null, left_reason: null, ...extra });
+const finding = (/** @type {string} */ level, /** @type {string} */ code, /** @type {string} */ who, /** @type {number} */ at_ms, /** @type {string} */ detail) => ({ level, code, who, at_ms, detail });
+
+test("a reloaded seat compares each client's elapsed times only with its own clock", () => {
+  const first = seat("a1", { created_at: iso("14:00:00"), joined_at: iso("14:00:01"), left_at: iso("14:05:00") });
+  const resumed = seat("a2", { created_at: iso("14:05:02"), joined_at: iso("14:05:03"), left_at: iso("14:20:00") });
+  // Page load A went live 1 s in; the reload, page load B, hit a media 503 2 s in and never went live. B left 9 s in, A's page went hidden 3 s in.
+  const row = { participant: participantHash(resumed.participant), live_at: iso("14:05:03"), leaving_at: iso("14:20:00"), lives: ["src-a:1000"], media_http: ["src-b:2000:503"], hiddens: ["src-a:3000"], leavings: ["src-b:9000"] };
+  const [, story] = seatStories(/** @type {any} */ ([first, resumed]), /** @type {any} */ ([row]), /** @type {any} */ (finding));
+  assert.match(story.detail, /after media HTTP 503/u, "B's 503 came before B went live (it never did), whatever A's clock said");
+  assert.doesNotMatch(story.detail, /after its page went hidden/u, "A's hidden and B's leaving are on two clocks, so there is no gap to give");
+  const same = { ...row, media_http: ["src-a:500:503", "src-a:4000:502"], hiddens: ["src-b:6000"] };
+  const [, one] = seatStories(/** @type {any} */ ([first, resumed]), /** @type {any} */ ([same]), /** @type {any} */ (finding));
+  assert.match(one.detail, /after media HTTP 503\b/u, "A's 503 came before A went live");
+  assert.doesNotMatch(one.detail, /502/u, "the 502 came after A went live");
+  assert.match(one.detail, /3 s after its page went hidden/u, "B's own hidden and leaving give the gap");
+});
+
+test("a seat that hid its page more often than the query keeps gives no hidden-to-leaving gap, since the last hide may be missing", () => {
+  const first = seat("c1", { created_at: iso("14:00:00"), joined_at: iso("14:00:01"), left_at: iso("14:30:00") });
+  const second = seat("c2", { created_at: iso("14:30:02"), joined_at: iso("14:30:03"), left_at: iso("15:00:00") });
+  const row = { participant: participantHash(second.participant), live_at: iso("14:30:03"), leaving_at: iso("15:00:00"), lives: ["s:1000"], leavings: ["s:1800000"], hiddens: ["s:5000", "s:9000"], hidden_count: 25 };
+  const [, story] = seatStories(/** @type {any} */ ([first, second]), /** @type {any} */ ([row]), /** @type {any} */ (finding));
+  assert.doesNotMatch(story.detail, /after its page went hidden/u, "23 hides are not in the list, and the last one before leaving may be among them");
+  const [, all] = seatStories(/** @type {any} */ ([first, second]), /** @type {any} */ ([{ ...row, hidden_count: 2 }]), /** @type {any} */ (finding));
+  assert.match(all.detail, /1791 s after its page went hidden/u);
+});

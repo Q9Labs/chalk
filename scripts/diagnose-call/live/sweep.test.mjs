@@ -6,7 +6,7 @@ import test from "node:test";
 import { run } from "../diagnose.mjs";
 import { participantHash } from "../rows.mjs";
 import { realStores } from "./stores.mjs";
-import { alertRowSteps, reportsApl, telemetryApl } from "./sweep-read.mjs";
+import { alertRowSteps, reportsApl, telemetryApl, timeMs } from "./sweep-read.mjs";
 import { roleOf } from "./sweep.mjs";
 
 /** @typedef {import("./sweep-read.mjs").SweepRead} SweepRead */
@@ -65,17 +65,14 @@ test("the sweep lists the Episodes with a finding, with their ids and next: line
   assert.ok(lines.indexOf(healthy[0]) > lines.findIndex((line) => line.includes(RECORDED)), "flagged Episodes come first");
 });
 
-test("a seat the same person got seconds after leaving that never joined is a ghost seat; one that joined is a rejoin; neither breaks the call", async () => {
+test("a seat the same person got seconds after leaving that never joined is a ghost seat; each seat of a rejoin gets its story; neither breaks the call", async () => {
   const back = { ...seat(id("b2"), "Teacher", { metadata: { principal: "teacher:t1" } }), created_at: at(5), joined_at: at(4.5), left_at: at(4) };
   const ghost = { ...seat(id("b3"), "Teacher", { metadata: { principal: "teacher:t1" } }), created_at: new Date(Date.parse(at(4)) + 2_000).toISOString(), joined_at: null, left_at: at(2), left_reason: null };
   const read = { episodes: [episode(HEALTHY, [seat(TEACHER, "Teacher", { metadata: { principal: "teacher:t1" } }), back, ghost])], reports: [], telemetry: [] };
   const result = await run(["sweep", "--live", "--json"], { stores: stores(read), now: NOW });
   const [judged] = JSON.parse(result.out).episodes;
   assert.equal(judged.outcome, "clean");
-  assert.deepEqual(
-    judged.findings.map((/** @type {{ level: string, code: string }} */ finding) => `${finding.level} ${finding.code}`),
-    ["note rejoin", "note ghost_seat"],
-  );
+  assert.deepEqual(judged.findings.map((/** @type {{ code: string }} */ finding) => finding.code).toSorted(), ["ghost_seat", "seat", "seat", "seat"]);
   assert.equal(judged.people.length, 1, "three seats of one person are one person");
   assert.equal(judged.people[0].role, "teacher/collaborator");
 });
@@ -191,6 +188,14 @@ test("TCP samples include a TURN relay reached over TCP or TLS, and gap markers 
   assert.match(apl, /attempt=accepted and type == 'recovery_attempt' and outcome != 'failed', failed=accepted and /u, "a refused row is no reconnect attempt");
 });
 
+test("a seat's join counts take only what its client sent while joining, the alert's test for a join failure", () => {
+  const apl = telemetryApl(null);
+  assert.match(apl, /joining=accepted and state == 'joining'/u);
+  for (const count of ["connect_failed=countif(joining and", "dial_timeouts=countif(joining and", "join_closes=make_list_if(close_code, joining and", "failed_at=minif(_time, joining and", "failed_codes=make_set_if(code, joining and"]) {
+    assert.ok(apl.includes(count), `${count}: a call that dropped after it went live is not a failed join`);
+  }
+});
+
 test("two public-link guests who share a name stay two people; a guest the Tenant keyed rejoining stays one", async () => {
   const keyed = { metadata: { principal: "student:s1" } };
   const read = { episodes: [episode(HEALTHY, [seat(id("c1"), "Guest"), seat(id("c2"), "Guest"), seat(id("c3"), "Student", keyed), seat(id("c4"), "Student", keyed)])], reports: [], telemetry: [] };
@@ -250,4 +255,35 @@ test("every kind of late client telemetry keeps its Episode: stats over TCP, an 
   for (const episode of ["f1", "f2", "f3"]) assert.match(out, new RegExp(`^episode ${id(episode)} `, "mu"), out);
   assert.match(out, /^ {2}degraded sync_socket_closed /mu);
   assert.match(out, /^ {2}note telemetry_refused /mu);
+});
+
+test("each seat of a guest who rejoined says why its join failed, how long they were away, and how it ended", async () => {
+  const keyed = { metadata: { principal: "student:s1" } };
+  const iso = (/** @type {string} */ clock) => `2026-12-07T${clock}Z`;
+  const first = seat(id("d1"), "Guest", { ...keyed, created_at: iso("13:00:00"), joined_at: iso("13:00:05"), left_at: iso("14:13:20"), left_reason: "left" });
+  const failed = seat(id("d2"), "Guest", { ...keyed, created_at: iso("14:13:37"), joined_at: null, left_at: iso("14:14:30"), left_reason: null });
+  const live = seat(id("d3"), "Guest", { ...keyed, created_at: iso("14:14:10"), joined_at: iso("14:17:24"), left_at: null, left_reason: null });
+  const base = { tenant: TENANT, episode_id: HEALTHY, rows: 10, os: ["linux"], family: ["firefox"], country: ["PK"], rtt_p50: null, rtt_max: null, stats: 0, tcp: 0, recoveries: 0 };
+  const telemetry = [
+    { ...base, participant: participantHash(id("d1")), hidden_at: Date.parse(iso("14:13:30")) * 1e6, hiddens: ["s1:4397000"], leaving_at: Date.parse(iso("14:13:30")) * 1e6, leavings: ["s1:4400000"] },
+    { ...base, participant: participantHash(id("d2")), connect_failed: 11, join_closes: Array(11).fill("1006"), failed_at: iso("14:14:08"), failed_codes: ["sync_start_failed"] },
+    { ...base, participant: participantHash(id("d3")), connect_failed: 5, dial_timeouts: 2, live_at: iso("14:17:24"), lives: ["s3:190000"], media_http: ["s3:20000:503", "s3:900000:502"], abnormal_closes: ["1006"], abnormal_close_count: 1 },
+  ];
+  const out = (await run(["sweep", "--live"], { stores: stores({ episodes: [episode(HEALTHY, [first, failed, live])], reports: [], telemetry }), now: NOW })).out;
+  const seats = out.split("\n").filter((line) => line.startsWith("  note seat "));
+  assert.equal(seats.length, 3, out);
+  assert.match(seats[0], /made 13:00:00Z, joined 13:00:05Z, left 14:13:20Z \(left; the client chose to leave by 14:13:30Z, 3 s after its page went hidden and did not say why\)$/u, "Axiom's aggregated times are epoch nanoseconds; both rows came in one upload, so the gap is the client's own");
+  assert.match(seats[1], /17 s after the seat before it left, failed to join by 14:14:08Z with sync_start_failed after 11 failed Sync connects, close 1006 x11 \(closed with no close frame/u);
+  assert.match(
+    seats[2],
+    /while the seat before it was still open \(it left 14:14:30Z\), live by 14:17:24Z after 5 failed Sync connects; 2 Sync dial timeouts \(the Sync socket did not open in time\); media HTTP 503$/u,
+    "the 502 came after it went live, and a close on the live call is not join trouble",
+  );
+});
+
+test("a time reads the same from Postgres text and from Axiom's aggregated epoch nanoseconds, so the latest seat is the latest", () => {
+  const text = "2026-12-08T08:17:24.651Z";
+  assert.equal(timeMs(Date.parse(text) * 1e6), Date.parse(text));
+  assert.equal(timeMs(text), Date.parse(text));
+  assert.ok(Number.isNaN(timeMs(null)));
 });
