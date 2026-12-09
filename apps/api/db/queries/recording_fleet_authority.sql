@@ -311,6 +311,23 @@ exists (
     select 1 from worker where state = 'draining' or not admission_open
 ) as admission_closed;
 
+-- name: RecordingFleetWorkerRevoked :one
+-- Only a binding marked revoked is permanent. A worker with no active row may be waiting for its
+-- bootstrap to activate, or for fresh readiness, and must keep retrying.
+select (exists (
+    select 1 from recording_fleet_nodes node
+    where node.environment = sqlc.arg(environment)
+      and node.role = sqlc.arg(role)
+      and node.worker_id = sqlc.arg(worker_id)
+      and node.state = 'revoked'
+) or exists (
+    select 1 from recording_colocated_capture_workers colocated
+    where colocated.environment = sqlc.arg(environment)
+      and sqlc.arg(role)::text = 'capture'
+      and colocated.worker_id = sqlc.arg(worker_id)
+      and colocated.state = 'revoked'
+))::boolean as revoked;
+
 -- name: LockRecordingFleetWorkerClaim :one
 -- No row means the worker has no registration. A colocated worker is authorized to claim only
 -- while the switch is on. Each registration is locked in its own CTE, since FOR SHARE cannot

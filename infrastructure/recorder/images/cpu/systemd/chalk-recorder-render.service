@@ -16,6 +16,8 @@ RuntimeDirectoryMode=0700
 ExecStart=/opt/chalk-recorder/current/bin/recorder-render --run
 Restart=on-failure
 RestartSec=5s
+# Exit 78 is the control plane revoking this worker (recorderworker.ExitWorkerRevoked): stay down instead of looping.
+RestartPreventExitStatus=78
 TimeoutStopSec=5min
 # The worker drains its active render on SIGTERM. Keep FFmpeg and the compositor alive for that drain; systemd may kill the full cgroup at timeout.
 KillMode=mixed

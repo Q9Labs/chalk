@@ -36,6 +36,8 @@ PodmanArgs=--stop-timeout=30
 [Service]
 Restart=always
 RestartSec=2s
+# Exit 78 is the control plane revoking this worker (recorderworker.ExitWorkerRevoked): stay down instead of looping.
+RestartPreventExitStatus=78
 StartLimitIntervalSec=120
 StartLimitBurst=10
 TimeoutStartSec=60

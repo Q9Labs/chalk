@@ -236,15 +236,17 @@ func (v *BoundWorkerVerifier) Verify(request *http.Request) (workeridentity.Iden
 	if err != nil {
 		return workeridentity.Identity{}, err
 	}
+	// From here the certificate is verified, so the identity is returned with an authorization error
+	// for the caller to log. Callers must still treat any error as a rejection.
 	authorize := v.authorizer.AuthorizeWorker
 	if request.URL != nil && strings.HasSuffix(request.URL.Path, "/jobs/claim") {
 		authorize = v.authorizer.AuthorizeWorkerClaim
 	}
 	if err := authorize(request.Context(), identity); err != nil {
 		if errors.Is(err, recorderfleet.ErrAdmissionClosed) {
-			return workeridentity.Identity{}, err
+			return identity, err
 		}
-		return workeridentity.Identity{}, errors.Join(workeridentity.ErrUnverifiedPeer, err)
+		return identity, errors.Join(workeridentity.ErrUnverifiedPeer, err)
 	}
 	return identity, nil
 }

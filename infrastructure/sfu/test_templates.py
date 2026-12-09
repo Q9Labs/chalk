@@ -130,6 +130,7 @@ class DeployBranchesTest(DeployHarness):
         for secret, variable in (('otlp-headers', 'METRICS'), ('otlp-log-headers', 'LOGS'), ('otlp-trace-headers', 'TRACES')):
             self.assertIn(f'Secret=chalk-sfu-{secret},type=env,target=OTEL_EXPORTER_OTLP_{variable}_HEADERS', unit)
         self.assertIn('Image=sha256:mock', installed['.config/containers/systemd/chalk-recorder-capture.container'])
+        self.assertIn('RestartPreventExitStatus=78', unit)
         certs = self.read('certs-calls')
         self.assertIn(f'{environment} capture-worker sfu-1', certs)
         self.assertIn(f'{environment} capture-worker-check sfu-1', certs)

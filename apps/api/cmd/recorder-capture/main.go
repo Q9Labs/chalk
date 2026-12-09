@@ -33,6 +33,10 @@ func main() {
 	}
 	if !*fixture {
 		if err := runWorker(*environment, *controlPlaneURL, *workerCertificate, *workerKey, *serverCA, *serverName, *keyFrameInterval, *slots, *claimPoll); err != nil {
+			if recorderworker.IsWorkerRevoked(err) {
+				fmt.Fprintln(os.Stderr, "recorder-capture: control plane revoked this worker, staying down:", err)
+				os.Exit(recorderworker.ExitWorkerRevoked)
+			}
 			if errors.Is(err, recorderworker.ErrReadinessFailure) {
 				fmt.Fprintln(os.Stderr, "recorder-capture:", err)
 				os.Exit(1)

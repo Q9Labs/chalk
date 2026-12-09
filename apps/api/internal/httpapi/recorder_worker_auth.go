@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/recorderfleet"
 	"github.com/q9labs/chalk/apps/api/internal/recorderprotocol"
 	"github.com/q9labs/chalk/apps/api/internal/workeridentity"
@@ -24,13 +25,48 @@ func requireRecorderWorker(verifier RecorderWorkerVerifier, next http.Handler) h
 				writeError(w, http.StatusLocked, recorderprotocol.CodeWorkerAdmissionClosed, "Worker admission is closed")
 				return
 			}
-			writeError(w, http.StatusUnauthorized, recorderprotocol.CodeWorkerUnauthorized, "Worker authentication required")
+			reason, code := recorderWorkerRejection(identity, err)
+			logRecorderWorkerRejected(request, identity, reason, code)
+			writeError(w, http.StatusUnauthorized, code, "Worker authentication required")
 			return
 		}
 
 		ctx := context.WithValue(request.Context(), recorderWorkerIdentityContextKey{}, identity)
 		next.ServeHTTP(w, request.WithContext(ctx))
 	})
+}
+
+// recorderWorkerRejection names why a worker was refused and the code it receives. Only a binding marked
+// revoked is permanent, so it alone tells the worker to stay down. Every other cause stays
+// worker.unauthorized and the worker keeps retrying: a node not bound yet (its bootstrap has not
+// activated), stale readiness at claim, and a database error while authorizing.
+func recorderWorkerRejection(identity workeridentity.Identity, err error) (reason, code string) {
+	switch {
+	case errors.Is(err, recorderfleet.ErrNodeRevoked):
+		return "node_revoked", recorderprotocol.CodeWorkerRevoked
+	case errors.Is(err, recorderfleet.ErrNodeNotFound):
+		return "node_not_found", recorderprotocol.CodeWorkerUnauthorized
+	case errors.Is(err, workeridentity.ErrInvalidIdentity):
+		return "invalid_identity", recorderprotocol.CodeWorkerUnauthorized
+	case errors.Is(err, recorderfleet.ErrRoleFence):
+		return "role_fence", recorderprotocol.CodeWorkerUnauthorized
+	case errors.Is(err, workeridentity.ErrUnverifiedPeer) && identity.WorkerID.IsZero():
+		return "unverified_peer", recorderprotocol.CodeWorkerUnauthorized
+	case errors.Is(err, workeridentity.ErrUnverifiedPeer):
+		return "authorization_failed", recorderprotocol.CodeWorkerUnauthorized
+	default:
+		return "verifier_error", recorderprotocol.CodeWorkerUnauthorized
+	}
+}
+
+// logRecorderWorkerRejected records which worker was refused and why. The identity is empty when the
+// certificate itself failed verification. Neither the certificate nor the error text is logged.
+func logRecorderWorkerRejected(request *http.Request, identity workeridentity.Identity, reason, code string) {
+	attrs := []any{"event", "recorder.worker.rejected", "reason", reason, "code", code, "method", request.Method, "route", request.URL.Path}
+	if !identity.WorkerID.IsZero() {
+		attrs = append(attrs, "worker", identity.WorkerID.String(), "role", string(identity.Role))
+	}
+	observability.RequestLogger(request.Context()).WarnContext(request.Context(), "recorder worker rejected", attrs...)
 }
 
 func recorderWorkerIdentity(ctx context.Context) (workeridentity.Identity, bool) {

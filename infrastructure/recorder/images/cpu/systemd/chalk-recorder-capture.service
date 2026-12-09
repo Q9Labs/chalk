@@ -16,6 +16,8 @@ RuntimeDirectoryMode=0700
 ExecStart=/opt/chalk-recorder/current/bin/recorder-capture --run
 Restart=on-failure
 RestartSec=5s
+# Exit 78 is the control plane revoking this worker (recorderworker.ExitWorkerRevoked): stay down instead of looping.
+RestartPreventExitStatus=78
 TimeoutStopSec=25s
 NoNewPrivileges=true
 PrivateDevices=true
