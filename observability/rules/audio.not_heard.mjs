@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rule branches on every kind of evidence; scripts/diagnose-call/proof/audio-not-heard.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * audio.not_heard: a seat's microphone unmuted for long enough while none of its packets reached the SFU. Every witness is a line the
  * SFU node already writes (areas/audio.json): the node applying each mute and unmute, the first voiced packet after an unmute, and the

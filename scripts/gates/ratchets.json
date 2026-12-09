@@ -235,7 +235,6 @@
       "apps/recording-renderer": 1,
       "apps/web": 1,
       "infrastructure/document-renderer": 2,
-      "observability/rules": 4,
       "packages/whiteboard": 7,
       "scripts/codegen": 2,
       "scripts/diagnose-call": 48,
