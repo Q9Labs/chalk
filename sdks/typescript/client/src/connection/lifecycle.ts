@@ -41,8 +41,6 @@ const MAX_RECOVERY_ATTEMPTS = 3;
 const REFRESH_RETRY_MS = 5000;
 const RECONNECT_GRACE_MS = 250;
 const BACKGROUND_RETRY_MAX_MS = 60000;
-// Sync drops every client at once, so the default retries back off and spread ±30% instead of redialing in lockstep.
-const SYNC_RECOVERY_DELAYS_MS = [250, 500, 1000, 2000];
 type RecoveryKind = "sync" | "media";
 type EpisodeControl = NonNullable<V1EpisodeSnapshot["control"]>;
 type RecoveryPlan = {
@@ -761,7 +759,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             kind,
             deadline: now + boundedInteger(options.recovery?.budgetMs, RECOVERY_BUDGET_MS, 1, 60000),
             attempts: kind === "sync" ? boundedInteger(options.recovery?.maxAttempts, MAX_RECOVERY_ATTEMPTS, 1, 10) : null,
-            delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : SYNC_RECOVERY_DELAYS_MS.map((delay) => Math.round(delay * (0.7 + 0.6 * Math.random()))),
+            delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : [250, 500, 1000, 2000],
           })),
         );
       const attemptRecovery = (plan: RecoveryPlan, mediaAttempt: MediaRecoveryAttempt, syncAttempt: SyncRecoveryAttempt, onAttempt: () => void): Effect.Effect<number | null, ConnectionLifecycleFailure> =>
@@ -797,7 +795,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         const delay = plan.delays[Math.min(attempt - 1, plan.delays.length - 1)] ?? 0;
         const finiteDelay = Number.isFinite(delay) ? Math.max(0, delay) : 0;
         const mediaMinimum = [1000, 2000, 4000][attempt - 1] ?? 6000;
-        return plan.kind === "media" ? Math.min(6000, Math.max(mediaMinimum, finiteDelay)) : finiteDelay;
+        // Sync drops every client at once, so its retries spread ±30% instead of redialing in lockstep.
+        return plan.kind === "media" ? Math.min(6000, Math.max(mediaMinimum, finiteDelay)) : finiteDelay * (0.7 + 0.6 * Math.random());
       };
       const mediaState = createMediaStateReporter(onTransportDiagnostic);
       const readSnapshots = () => {
