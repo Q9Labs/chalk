@@ -53,7 +53,7 @@ test("a failed join says where its Sync dials went, the network the browser saw,
   const [, story] = seatStories(/** @type {any} */ ([first, failed]), /** @type {any} */ ([row]), /** @type {any} */ (finding));
   assert.match(
     story.detail,
-    /after 11 failed Sync connects, close 1006 x1 \(.*\); dialled sync\.example\.test; 2 while the browser said it was offline; on wifi\/4g,absent\/absent; its media flowed with the SFU \(2 stats samples with media bytes, round trip 84 ms\), so the browser's network was up and only the Sync socket failed/u,
+    /after 11 failed Sync connects, close 1006 x1 \(.*\); dialled sync\.example\.test; 2 while the browser said it was offline; on wifi\/4g,absent\/absent; its media flowed with the SFU \(2 stats samples with media bytes, round trip 84 ms\), so the browser's network reached the SFU/u,
   );
   const [, quiet] = seatStories(/** @type {any} */ ([first, failed]), /** @type {any} */ ([{ ...row, stats: 0, media_samples: [], sync_hosts: [], offline_dials: 0, networks: [] }]), /** @type {any} */ (finding));
   assert.doesNotMatch(quiet.detail, /dialled|offline|media flowed|path to the SFU/u, "an older SDK reports none of it, and a seat with no media samples proves no network path");
@@ -64,14 +64,10 @@ test("a failed join claims a working path to the SFU only from stats that prove 
   const failed = seat("e2", { created_at: iso("08:13:36"), joined_at: null, left_at: iso("08:14:07") });
   const base = { participant: participantHash(failed.participant), failed_at: iso("08:14:08"), failed_codes: ["sync_start_failed"], connect_failed: 11, failed_sources: ["b"] };
   const tell = (/** @type {Record<string, unknown>} */ extra) => seatStories(/** @type {any} */ ([first, failed]), /** @type {any} */ ([{ ...base, ...extra }]), /** @type {any} */ (finding))[1].detail;
-  assert.match(
-    tell({ stats: 3, media_samples: ["b:none:", "b:path:84", "b:path:90"] }),
-    /its ICE path to the SFU answered \(round trip 84 ms\) though no media bytes flowed, so the browser's network was up and only the Sync socket failed/u,
-    "a round trip on the selected candidate pair is a STUN answer",
-  );
+  assert.match(tell({ stats: 3, media_samples: ["b:none:", "b:path:84", "b:path:90"] }), /its ICE path to the SFU answered \(round trip 84 ms\) though no media bytes flowed, so the browser's network reached the SFU/u, "a round trip on the selected candidate pair is a STUN answer");
   const statsOnly = tell({ stats: 3, media_samples: ["b:none:", "b:none:", "b:none:"] });
   assert.match(statsOnly, /its media stats show no answered path to the SFU/u, "stats can be sampled while ICE is still checking");
-  assert.doesNotMatch(statsOnly, /so the browser's network was up/u);
+  assert.doesNotMatch(statsOnly, /so the browser's network reached the SFU/u);
 });
 
 test("a failed join after a reload uses only the media stats of its own page load", () => {
@@ -80,8 +76,17 @@ test("a failed join after a reload uses only the media stats of its own page loa
   const base = { participant: participantHash(failed.participant), failed_at: iso("08:14:08"), failed_codes: ["sync_start_failed"], connect_failed: 11, failed_sources: ["b"] };
   const tell = (/** @type {Record<string, unknown>} */ extra) => seatStories(/** @type {any} */ ([first, failed]), /** @type {any} */ ([{ ...base, ...extra }]), /** @type {any} */ (finding))[1].detail;
   const reload = tell({ stats: 4, media_samples: ["a:flow:40", "a:flow:41", "a:path:40", "b:none:"] });
-  assert.doesNotMatch(reload, /media flowed|path to the SFU answered|browser.s network was up/u, "page load a went live before the reload; its media says nothing about page load b");
+  assert.doesNotMatch(reload, /media flowed|path to the SFU answered|browser.s network reached/u, "page load a went live before the reload; its media says nothing about page load b");
   assert.match(reload, /its media stats show no answered path to the SFU \(1 sample\)/u);
   assert.match(tell({ stats: 3, media_samples: ["a:flow:40", "b:flow:84", "b:none:"] }), /its media flowed with the SFU \(1 stats sample with media bytes, round trip 84 ms\)/u);
   assert.doesNotMatch(tell({ stats: 201, media_samples: ["b:none:"] }), /no answered path/u, "the sweep dropped samples, and a dropped one may have answered");
+});
+
+test("a failed join's media evidence says what the media path did, and names no cause the failure code does not", () => {
+  const first = seat("g1", { created_at: iso("08:00:00"), joined_at: iso("08:00:01"), left_at: iso("08:13:20") });
+  const failed = seat("g2", { created_at: iso("08:13:36"), joined_at: null, left_at: iso("08:14:07") });
+  const row = { participant: participantHash(failed.participant), failed_at: iso("08:14:08"), failed_codes: ["media_start_failed"], failed_sources: ["b"], stats: 2, media_samples: ["b:path:84", "b:path:90"] };
+  const [, story] = seatStories(/** @type {any} */ ([first, failed]), /** @type {any} */ ([row]), /** @type {any} */ (finding));
+  assert.match(story.detail, /with media_start_failed.*its ICE path to the SFU answered \(round trip 84 ms\) though no media bytes flowed, so the browser's network reached the SFU/u);
+  assert.doesNotMatch(story.detail, /Sync socket failed/u, "Sync may have connected; media startup failed");
 });

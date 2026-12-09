@@ -76,7 +76,8 @@ function dialContext(row) {
  * What the failed page load's own media stats prove about its path to the SFU. A reload keeps the participant, so samples from an
  * earlier page load that went live say nothing about this one: only samples whose source_id sent the failed join count. A sample with
  * media bytes proves media flowed; a round trip on the selected candidate pair is a STUN answer, so the ICE path worked; either means
- * the browser's network was up and only the Sync socket failed. Stats sampled while ICE was still checking prove neither, and if the
+ * the browser's network reached the SFU. It does not say why the join failed: Sync and media start together, so the failure code
+ * the story already gives names the cause. Stats sampled while ICE was still checking prove neither, and if the
  * sweep dropped samples, the missing ones may have answered, so the story then says nothing about an unanswered path.
  * @param {SweepSeatTelemetry} row
  */
@@ -87,11 +88,11 @@ function mediaPath(row) {
   const rtts = own.flatMap(([, , rtt]) => (rtt === "" ? [] : [Number(rtt)])).sort((a, b) => a - b);
   const rtt = rtts.length > 0 ? `round trip ${Math.round(rtts[Math.floor((rtts.length - 1) / 2)])} ms` : "";
   const flowing = own.filter(([, kind]) => kind === "flow").length;
-  const up = "so the browser's network was up and only the Sync socket failed";
+  const up = "so the browser's network reached the SFU";
   if (flowing) return `; its media flowed with the SFU (${count(flowing, "stats sample")} with media bytes${rtt ? `, ${rtt}` : ""}), ${up}`;
   if (rtt) return `; its ICE path to the SFU answered (${rtt}) though no media bytes flowed, ${up}`;
   const complete = listed.length >= row.stats;
-  return complete && own.length > 0 ? `; its media stats show no answered path to the SFU (${count(own.length, "sample")}), so they don't say whether the network was up` : "";
+  return complete && own.length > 0 ? `; its media stats show no answered path to the SFU (${count(own.length, "sample")}), so they don't say whether the network reached the SFU` : "";
 }
 
 /** How the join went, from what the seat's client sent while joining. @param {SweepSeatTelemetry} row */
