@@ -31,4 +31,11 @@ export type TransportDiagnostic = Pick<
   | "receivers_stopped"
   | "bundle_tag_held"
   | "upload_failure"
+  | "op_id"
+  | "state"
+  | "send_path"
+  | "send_failure"
+  | "text_bytes"
+  | "attachment_count"
+  | "attachment_bytes"
 > & { readonly event: TelemetryEvent["type"] };

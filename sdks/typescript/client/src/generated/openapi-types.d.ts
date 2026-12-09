@@ -3050,6 +3050,8 @@ export interface components {
       events: {
         /** @enum {string} */
         action?: "mute" | "unmute" | "publish" | "unpublish" | "subscribe" | "unsubscribe" | "share_start" | "share_stop";
+        attachment_bytes?: number | null;
+        attachment_count?: number | null;
         attempt?: number | null;
         bundle_tag_held?: boolean | null;
         close_code?: number | null;
@@ -3155,6 +3157,24 @@ export interface components {
         receivers_stopped?: number | null;
         /** @enum {string} */
         render_cause?: "render_error" | "chunk_reload" | "unhandled_error" | "unhandled_rejection";
+        /** @enum {string} */
+        send_failure?:
+          | "capability_denied"
+          | "invalid_payload"
+          | "rate_limited"
+          | "overloaded"
+          | "episode_ended"
+          | "participant_stale"
+          | "client_message_id_conflict"
+          | "attachment_not_found"
+          | "attachment_not_ready"
+          | "attachment_already_claimed"
+          | "attachment_quota_exceeded"
+          | "dependency_unavailable"
+          | "disconnected_before_delivery"
+          | "other";
+        /** @enum {string} */
+        send_path?: "direct" | "queued";
         seq: number;
         /** @enum {string} */
         source?: "microphone" | "camera" | "screen_audio" | "screen_video";
@@ -3200,6 +3220,7 @@ export interface components {
         /** @enum {string} */
         step?: "join" | "acquire_initial_media" | "access_initialize" | "create_media_client" | "create_sync_client" | "start_media" | "start_sync" | "wait_for_sync_live" | "confirm_entered";
         sync_host?: string;
+        text_bytes?: number | null;
         /** @enum {string} */
         track_state?: "live" | "muted" | "ended";
         /** @enum {string} */
@@ -3211,6 +3232,7 @@ export interface components {
           | "audio_receive_summary"
           | "call_ended"
           | "call_stats"
+          | "chat_send"
           | "chat_upload_failed"
           | "cleanup_completed"
           | "cleanup_unconfirmed"

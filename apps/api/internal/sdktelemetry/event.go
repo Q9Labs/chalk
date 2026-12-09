@@ -97,6 +97,11 @@ type Event struct {
 	ReceiversStopped *int64         `json:"receivers_stopped,omitempty"`
 	BundleTagHeld    *bool          `json:"bundle_tag_held,omitempty"`
 	UploadFailure    string         `json:"upload_failure,omitempty"`
+	SendPath         string         `json:"send_path,omitempty"`
+	SendFailure      string         `json:"send_failure,omitempty"`
+	TextBytes        *int64         `json:"text_bytes,omitempty"`
+	AttachmentCount  *int64         `json:"attachment_count,omitempty"`
+	AttachmentBytes  *int64         `json:"attachment_bytes,omitempty"`
 	Action           string         `json:"action,omitempty"`
 	DeviceKind       string         `json:"device_kind,omitempty"`
 	PermissionState  string         `json:"permission_state,omitempty"`

@@ -20975,6 +20975,16 @@
                   "enum": ["mute", "unmute", "publish", "unpublish", "subscribe", "unsubscribe", "share_start", "share_stop"],
                   "type": "string"
                 },
+                "attachment_bytes": {
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": ["integer", "null"]
+                },
+                "attachment_count": {
+                  "maximum": 32,
+                  "minimum": 0,
+                  "type": ["integer", "null"]
+                },
                 "attempt": {
                   "maximum": 2147483647,
                   "minimum": 0,
@@ -21232,6 +21242,29 @@
                   "enum": ["render_error", "chunk_reload", "unhandled_error", "unhandled_rejection"],
                   "type": "string"
                 },
+                "send_failure": {
+                  "enum": [
+                    "capability_denied",
+                    "invalid_payload",
+                    "rate_limited",
+                    "overloaded",
+                    "episode_ended",
+                    "participant_stale",
+                    "client_message_id_conflict",
+                    "attachment_not_found",
+                    "attachment_not_ready",
+                    "attachment_already_claimed",
+                    "attachment_quota_exceeded",
+                    "dependency_unavailable",
+                    "disconnected_before_delivery",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                "send_path": {
+                  "enum": ["direct", "queued"],
+                  "type": "string"
+                },
                 "seq": {
                   "maximum": 2147483647,
                   "minimum": 0,
@@ -21389,6 +21422,11 @@
                   "pattern": "^(\\[[0-9a-f:.]{2,45}\\]|[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)(:[0-9]{1,5})?$",
                   "type": "string"
                 },
+                "text_bytes": {
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": ["integer", "null"]
+                },
                 "track_state": {
                   "enum": ["live", "muted", "ended"],
                   "type": "string"
@@ -21402,6 +21440,7 @@
                     "audio_receive_summary",
                     "call_ended",
                     "call_stats",
+                    "chat_send",
                     "chat_upload_failed",
                     "cleanup_completed",
                     "cleanup_unconfirmed",

@@ -130,3 +130,18 @@ test("a session names the device the client declared next to its browser and OS,
   const finding = result.findings.find((candidate) => candidate.kind === "never_connected");
   assert.match(JSON.stringify(finding), /the client uploaded 2 stats samples for this connection \(safari macos ipad\)/u);
 });
+
+test("a chat message that failed to send is a finding with the call's state, Sync's phase and the attachment size, and a sent one is not", async () => {
+  const { fixture } = await import("./scenarios.mjs");
+  const f = fixture();
+  const send = (outcome) =>
+    f.api(60, "sdk.telemetry", "viewer", { type: "chat_send", op_id: "6f3f1d0c-8a2b-4c1e-9d3a-2b7e5f4a1c90", outcome, code: outcome === "failed" ? "invalid_state" : undefined, state: "reconnecting", phase: "recovering", send_path: "direct", attachment_count: 2, attachment_bytes: 3_145_728 });
+  const [failed] = diagnose([...f.cast(), ...f.flow(), send("failed")]).findings.filter((finding) => finding.kind === "chat_send_failed");
+  assert.equal(failed.side, "client");
+  assert.equal(failed.experience, "could not send a chat message with 2 attachment(s) of 3072 KiB");
+  assert.match(failed.cause, /^the send failed with invalid_state while the call was reconnecting and Sync was recovering$/u);
+  assert.equal(
+    diagnose([...f.cast(), ...f.flow(), send("succeeded")]).findings.some((finding) => finding.kind === "chat_send_failed"),
+    false,
+  );
+});

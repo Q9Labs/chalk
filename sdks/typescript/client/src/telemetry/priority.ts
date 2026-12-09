@@ -19,6 +19,7 @@ export const PRIORITY: Record<TelemetryEventType, Priority> = {
   access_retry: "routine",
   audio_receive_stuck: "routine",
   audio_receive_summary: "routine",
+  chat_send: "routine",
   chat_upload_failed: "routine",
   cleanup_completed: "routine",
   media_http_error: "routine",
