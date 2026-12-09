@@ -297,7 +297,8 @@ PageHide ==
     /\ Die
     /\ UNCHANGED <<boot, src, last, joins, who, part, closed, made, next, jrecs, toEnd, reqs, serverVars, ghostVars, faultVars>>
 
-\* dispose(): no record follows, so the high-water mark is exact. The drop list is emitted first.
+\* dispose(): the SDK calls it once the Episode has ended or when the client closes. No record follows,
+\* so the high-water mark is exact. The drop list is emitted first.
 Dispose ==
     /\ alive /\ ~closed /\ DropsOf(src) = {}
     /\ closed' = TRUE

@@ -209,8 +209,8 @@
   {
     "version": 2,
     "source_id": "00000000-0000-4000-8000-000000000001",
-    "batch_id": "00000000-0000-4000-8000-000000000030",
-    "next_seq": 24,
+    "batch_id": "00000000-0000-4000-8000-000000000031",
+    "next_seq": 25,
     "events": [
       {
         "type": "connection_failed",
@@ -234,11 +234,18 @@
         "clock_state": "synced",
         "est_server_ms": 1795600001200,
         "clock_err_ms": 40,
-        "schema_ver": "2637fcfa1f33",
+        "schema_ver": "c69b87f0ed48",
         "kind": "fact",
         "name": "client.call_ended",
         "event_id": "00000000-0000-4000-8000-000000000029",
         "seq": 23
+      },
+      {
+        "type": "state_changed",
+        "state": "failed",
+        "seq": 24,
+        "event_id": "00000000-0000-4000-8000-000000000030",
+        "elapsed_ms": 80
       }
     ]
   },
@@ -246,21 +253,6 @@
     "version": 2,
     "source_id": "00000000-0000-4000-8000-000000000001",
     "batch_id": "00000000-0000-4000-8000-000000000032",
-    "next_seq": 25,
-    "events": [
-      {
-        "type": "state_changed",
-        "state": "failed",
-        "seq": 24,
-        "event_id": "00000000-0000-4000-8000-000000000031",
-        "elapsed_ms": 160
-      }
-    ]
-  },
-  {
-    "version": 2,
-    "source_id": "00000000-0000-4000-8000-000000000001",
-    "batch_id": "00000000-0000-4000-8000-000000000033",
     "next_seq": 25,
     "end": "closed",
     "events": []
