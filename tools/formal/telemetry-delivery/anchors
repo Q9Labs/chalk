@@ -18,6 +18,7 @@ Rejoin	sdks/typescript/client/src/telemetry/outbox.ts	if (this.#live.subject !==
 Rejoin	sdks/typescript/client/src/telemetry/outbox.ts	old.live = false; old.end = "closed"; old.closing = true; old.saved = old.next;
 PageHide	sdks/typescript/client/src/telemetry/outbox.ts	this.#step({ a: "pagehide" });
 Dispose	sdks/typescript/client/src/telemetry/outbox.ts	stream.end = "closed"; stream.closing = true; stream.saved = stream.next;
+Dispose	sdks/typescript/client/src/connection/lifecycle.ts	if (state === "left" && model.episodeEndConfirmed) void telemetry?.dispose();
 Reboot	sdks/typescript/client/src/telemetry/outbox.ts	this.#live = newStream(platform.uuid(), true);
 Reboot	sdks/typescript/client/src/telemetry/stream-journal.ts	for (const event of saved.records) stream.queue.push(entryOf(event, saved.subject));
 Reboot	sdks/typescript/client/src/telemetry/stream-journal.ts	if (saved.closing) stream.drops.merge(saved.drops);

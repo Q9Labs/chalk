@@ -275,9 +275,12 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           model.state = state;
           if (state === "left" || state === "failed") {
             if (telemetry) telemetry.obs.fact("client.call_ended", { client_session_id: telemetry.clientSessionId, end_reason: callEndReason(from, state, model) });
-            void telemetry?.flush();
           }
           diagnostics.record({ event: "state_changed", state, epoch: model.epoch });
+          // An ended Episode takes no more records, so its last state closes the source: a participant can sit on the end
+          // screen and close the tab, and a source closed only by the page or client going away would stay open.
+          if (state === "left" && model.episodeEndConfirmed) void telemetry?.dispose();
+          else if (state === "left" || state === "failed") void telemetry?.flush();
           yield* publish();
         });
       const enqueue = <A, E>(effect: Effect.Effect<A, E>, join = false): Effect.Effect<A, E> =>
