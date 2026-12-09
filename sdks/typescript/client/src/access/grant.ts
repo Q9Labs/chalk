@@ -1,3 +1,4 @@
+import { capacityWaitOfResponse } from "./capacity-wait";
 import type { SFUIceServer } from "../media/types";
 import { directOrigin } from "../direct-path";
 import { decodeBase64Url } from "./base64-url";
@@ -78,9 +79,13 @@ export class AccessGrantError extends TypeError {
     this.name = "AccessGrantError";
   }
 }
-class AccessUnavailableError extends Error {
+/** Access the server could not give now; `retryAfterMs` is the wait it asked for while room for the call starts. */
+export class AccessUnavailableError extends Error {
   readonly code = "access.unavailable" as const;
-  constructor(status: number) {
+  constructor(
+    status: number,
+    readonly retryAfterMs?: number,
+  ) {
     super(`Access grant request failed with HTTP ${status}`);
     this.name = "AccessUnavailableError";
   }
@@ -88,7 +93,7 @@ class AccessUnavailableError extends Error {
 async function requireSuccessfulResponse(response: Response): Promise<void> {
   if (response.ok) return;
   const status = response.status;
-  if (status === 408 || status === 425 || status === 429 || status >= 500) throw new AccessUnavailableError(status);
+  if (status === 408 || status === 425 || status === 429 || status >= 500) throw new AccessUnavailableError(status, await capacityWaitOfResponse(response));
   if (status === 409) {
     const body: unknown = await response.json().catch(() => null);
     const code = conflictResponseCode(body);

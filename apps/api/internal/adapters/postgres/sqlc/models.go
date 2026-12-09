@@ -1268,6 +1268,12 @@ type SfuPendingDemand struct {
 	LastSeenAt     pgtype.Timestamptz `json:"last_seen_at"`
 }
 
+type SfuWindowControllerState struct {
+	ApplicationID string             `json:"application_id"`
+	ObservedAt    pgtype.Timestamptz `json:"observed_at"`
+	CanGrow       bool               `json:"can_grow"`
+}
+
 type SfuWindowNode struct {
 	ID                 string             `json:"id"`
 	ApplicationID      string             `json:"application_id"`

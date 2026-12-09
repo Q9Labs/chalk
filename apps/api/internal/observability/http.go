@@ -196,7 +196,7 @@ func RequestMiddleware(logger *slog.Logger, configs ...RequestLogConfig) func(ht
 			}
 			attrs = append(attrs, recorder.upstream...)
 			switch {
-			case isExpectedRefusal(recorder.errorCode):
+			case IsExpectedRefusal(recorder.errorCode):
 				logger.InfoContext(r.Context(), "http request", attrs...)
 			case recorder.status >= http.StatusInternalServerError:
 				logger.ErrorContext(r.Context(), "http request", attrs...)
@@ -270,14 +270,16 @@ func requestIncludedBySampleRate(rate float64) bool {
 	return rand.Float64() < rate
 }
 
-// expectedRefusals are error codes for a refusal that is a routine outcome, such as a worker from a replaced release being told to stop.
-// Their requests are logged at Info and do not count as errors.
-var expectedRefusals = map[string]bool{"workload.release_superseded": true}
+// expectedRefusals are error codes for a refusal that is a routine outcome, such as a worker from a replaced release
+// being told to stop, or a call told to wait while a media node starts. Their requests are logged at Info and do not
+// count as errors.
+var expectedRefusals = map[string]bool{"workload.release_superseded": true, "media.capacity_wait": true}
 
-func isExpectedRefusal(code string) bool { return expectedRefusals[code] }
+// IsExpectedRefusal reports whether an API error code is a routine refusal rather than a failure.
+func IsExpectedRefusal(code string) bool { return expectedRefusals[code] }
 
 func requestOutcome(status int, errorCode string) string {
-	if isExpectedRefusal(errorCode) {
+	if IsExpectedRefusal(errorCode) {
 		return "expected"
 	}
 	if status >= http.StatusBadRequest || status == 0 {

@@ -267,6 +267,36 @@ func (q *Queries) ReadSFUPlacementBookedSize(ctx context.Context, arg ReadSFUPla
 	return booked, err
 }
 
+const readSFUWindowGrowth = `-- name: ReadSFUWindowGrowth :one
+select coalesce((
+    select state.can_grow from sfu_window_controller_state state
+    where state.application_id = $1 and state.observed_at > $2::timestamptz
+), false)::boolean as can_grow,
+(
+    select max(node.created_at) from sfu_window_nodes node
+    where node.application_id = $1 and node.deleted_at is null and node.phase = 'starting'
+)::timestamptz as newest_start
+`
+
+type ReadSFUWindowGrowthParams struct {
+	ApplicationID string             `json:"application_id"`
+	FreshAfter    pgtype.Timestamptz `json:"fresh_after"`
+}
+
+type ReadSFUWindowGrowthRow struct {
+	CanGrow     bool               `json:"can_grow"`
+	NewestStart pgtype.Timestamptz `json:"newest_start"`
+}
+
+// Whether a call with no room now gets some soon, by the controller's last pass, and when the newest window node
+// still starting was created. A controller that has not reported since fresh_after says nothing.
+func (q *Queries) ReadSFUWindowGrowth(ctx context.Context, arg ReadSFUWindowGrowthParams) (ReadSFUWindowGrowthRow, error) {
+	row := q.db.QueryRow(ctx, readSFUWindowGrowth, arg.ApplicationID, arg.FreshAfter)
+	var i ReadSFUWindowGrowthRow
+	err := row.Scan(&i.CanGrow, &i.NewestStart)
+	return i, err
+}
+
 const readSFUWindowNodeSeconds = `-- name: ReadSFUWindowNodeSeconds :one
 select coalesce(sum(extract(epoch from
     least(coalesce(deleted_at, $1::timestamptz), $1::timestamptz)
@@ -313,6 +343,24 @@ type RecordSFUPendingDemandParams struct {
 // their window are dropped in the same statement, so the table holds only Spaces that waited recently.
 func (q *Queries) RecordSFUPendingDemand(ctx context.Context, arg RecordSFUPendingDemandParams) error {
 	_, err := q.db.Exec(ctx, recordSFUPendingDemand, arg.TenantID, arg.SpaceID, arg.ExpectedSize)
+	return err
+}
+
+const recordSFUWindowGrowth = `-- name: RecordSFUWindowGrowth :exec
+insert into sfu_window_controller_state (application_id, observed_at, can_grow)
+values ($1, $2, $3)
+on conflict (application_id) do update set observed_at = excluded.observed_at, can_grow = excluded.can_grow
+`
+
+type RecordSFUWindowGrowthParams struct {
+	ApplicationID string             `json:"application_id"`
+	ObservedAt    pgtype.Timestamptz `json:"observed_at"`
+	CanGrow       bool               `json:"can_grow"`
+}
+
+// One row per application: the controller's last pass and whether a call with no room now gets some soon.
+func (q *Queries) RecordSFUWindowGrowth(ctx context.Context, arg RecordSFUWindowGrowthParams) error {
+	_, err := q.db.Exec(ctx, recordSFUWindowGrowth, arg.ApplicationID, arg.ObservedAt, arg.CanGrow)
 	return err
 }
 

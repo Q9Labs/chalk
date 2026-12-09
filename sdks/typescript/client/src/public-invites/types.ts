@@ -1,3 +1,4 @@
+import type { CapacityWait } from "../access/capacity-wait.js";
 import type { AccessGrant } from "../access/grant.js";
 import type {
   ApproveSpacePublicAdmissionRequestError,
@@ -26,6 +27,15 @@ export type ChalkPublicClientOptions = {
 export type ChalkPublicIdempotencyOptions = {
   readonly idempotencyKey?: string;
 };
+/**
+ * A call that starts a call waits while room for it starts, for up to about three minutes, and
+ * `onCapacityWait` hears each wait so the page can say the call is getting ready.
+ */
+export type PublicCapacityWaitOptions = {
+  readonly onCapacityWait?: (wait: CapacityWait) => void;
+  /** Stops the request and any wait for room, for a caller that no longer wants the answer. */
+  readonly signal?: AbortSignal;
+};
 
 export type LobbyParticipant = {
   readonly displayName: string;
@@ -46,10 +56,11 @@ export type PublicArrivalReference = {
   readonly arrivalHandle: string;
   readonly guestCredential?: string;
 };
-export type PublicArrivalOptions = ChalkPublicIdempotencyOptions & {
-  readonly arrivalHandle?: string;
-  readonly guestCredential?: string;
-};
+export type PublicArrivalOptions = ChalkPublicIdempotencyOptions &
+  PublicCapacityWaitOptions & {
+    readonly arrivalHandle?: string;
+    readonly guestCredential?: string;
+  };
 export type PublicRefreshAccessInput = {
   readonly arrivalHandle?: string;
   readonly guestCredential?: string;
@@ -66,7 +77,7 @@ export type PublicSpaceArrival = Omit<GeneratedPublicSpaceArrival, "access"> & {
 export type PublicSpaceCreated = Omit<GeneratedPublicSpaceCreated, "arrival"> & {
   readonly arrival: PublicSpaceArrival;
 };
-export type CreatePublicSpace = (input: CreatePublicSpaceInput, options?: ChalkPublicIdempotencyOptions) => Promise<PublicSpaceCreated>;
+export type CreatePublicSpace = (input: CreatePublicSpaceInput, options?: ChalkPublicIdempotencyOptions & PublicCapacityWaitOptions) => Promise<PublicSpaceCreated>;
 export type ArriveBySpacePublicInvite = (input: ArriveBySpacePublicInviteInput, options?: PublicArrivalOptions) => Promise<PublicSpaceArrival>;
 export type GetSpacePublicInviteArrival = (reference: PublicArrivalReference | string) => Promise<PublicSpaceArrival>;
 export type RefreshSpacePublicInviteAccess = (input: PublicRefreshAccessInput | string, options?: PublicArrivalOptions) => Promise<AccessGrant>;

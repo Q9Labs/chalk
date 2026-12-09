@@ -23,6 +23,7 @@ export type {
   LobbyParticipant,
   PublicArrivalOptions,
   PublicArrivalReference,
+  PublicCapacityWaitOptions,
   PublicRefreshAccessInput,
   PublicLeaveOptions,
   PublicSpaceArrival,
@@ -32,5 +33,5 @@ export type {
   SpaceEntrancePreparation,
 } from "./types.js";
 
-export { AccessMediaProofRejectedError, ArrivalInvalidHandleError, ArrivalUnavailableError, MediaUnavailableError, SpacePublicInviteUnavailableError } from "../generated/schemas.js";
+export { AccessMediaProofRejectedError, ArrivalInvalidHandleError, ArrivalUnavailableError, MediaCapacityWaitError, MediaUnavailableError, SpacePublicInviteUnavailableError } from "../generated/schemas.js";
 export type { ApproveSpacePublicAdmissionRequestError, ArriveBySpacePublicInviteError, CreatePublicSpaceError, DenySpacePublicAdmissionRequestError, GetSpacePublicInviteArrivalError, LeaveSpacePublicInviteArrivalError, RefreshSpacePublicInviteAccessError } from "../generated/schemas.js";

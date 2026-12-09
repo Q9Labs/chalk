@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -239,6 +240,8 @@ func (g *generator) responses(route httpapi.APIRouteContract) map[string]any {
 		}
 		if status == http.StatusTooManyRequests {
 			body["headers"] = headers(rateLimitResponseHeaders(true))
+		} else if slices.ContainsFunc(errors, httpapi.APIError.SetsRetryAfter) {
+			body["headers"] = headers([]httpapi.APIHeaderContract{{Name: ratelimit.HeaderRetryAfter, Type: "integer"}})
 		}
 		responses[strconv.Itoa(status)] = body
 	}

@@ -119,11 +119,14 @@ func (r PublicInviteRepository) CreateAdmissionRequest(ctx context.Context, requ
 		result = mapPublicAdmissionRequest(row)
 		return nil
 	})
-	if err == nil {
-		commitMetric.Record(ctx)
-		announceEpisodeBinding(ctx, born, bornNow)
+	if err != nil {
+		// A knock that finds no room is a refused call like a direct join: record its demand once the
+		// transaction has rolled back, so the window controller opens room for the waiting guest.
+		return publicinvites.AdmissionRequest{}, r.lifecycle.withRefusedSFUDemand(ctx, arrival.TenantID, arrival.SpaceID, err)
 	}
-	return result, err
+	commitMetric.Record(ctx)
+	announceEpisodeBinding(ctx, born, bornNow)
+	return result, nil
 }
 
 func (r PublicInviteRepository) GetAdmissionRequestForArrival(ctx context.Context, arrival publicinvites.Arrival) (publicinvites.AdmissionRequest, error) {

@@ -189,6 +189,12 @@ type windowFixture struct {
 	inspects       int
 	destroyed      int64
 	missing        int64
+	growth         []bool
+}
+
+func (f *windowFixture) RecordGrowth(_ context.Context, _ string, _ time.Time, canGrow bool) error {
+	f.growth = append(f.growth, canGrow)
+	return nil
 }
 
 func newWindowFixture(t *testing.T) *windowFixture {

@@ -6437,6 +6437,12 @@ create table sfu_pending_demand (
     foreign key (tenant_id, space_id) references spaces(tenant_id, id) on delete cascade
 );
 
+create table sfu_window_controller_state (
+    application_id text primary key,
+    observed_at timestamptz not null,
+    can_grow boolean not null
+);
+
 -- A booking created, moved, resized or cancelled changes the window plan, so it wakes the controller at commit
 -- instead of at its next 15 s pass.
 create function notify_sfu_window_demand() returns trigger

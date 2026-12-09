@@ -63,8 +63,10 @@ var (
 	apiErrorParticipantDescriptionForbidden = APIError{Status: http.StatusForbidden, Code: "participant.description_forbidden", Message: "Only a backend credential may set a participant description"}
 	apiErrorEpisodeCapacityExceeded         = APIError{Status: http.StatusConflict, Code: "episode.capacity_exceeded", Message: "Episode capacity is exhausted"}
 	apiErrorMediaPlaneUnavailable           = APIError{Status: http.StatusServiceUnavailable, Code: "media.unavailable", Message: "Media plane is unavailable"}
-	apiErrorMediaClientUnsupported          = APIError{Status: http.StatusConflict, Code: "media.client_unsupported", Message: "This call needs a newer version of Chalk. Update the app and try again."}
-	apiErrorMediaConnectionNotFound         = APIError{Status: http.StatusNotFound, Code: "media.connection_not_found", Message: "Media connection not found"}
+	// apiErrorMediaCapacityWait asks a call to wait while room for it starts; its Retry-After is the wait.
+	apiErrorMediaCapacityWait       = APIError{Status: http.StatusServiceUnavailable, Code: "media.capacity_wait", Message: "Room for this call is starting; retry after the Retry-After delay"}
+	apiErrorMediaClientUnsupported  = APIError{Status: http.StatusConflict, Code: "media.client_unsupported", Message: "This call needs a newer version of Chalk. Update the app and try again."}
+	apiErrorMediaConnectionNotFound = APIError{Status: http.StatusNotFound, Code: "media.connection_not_found", Message: "Media connection not found"}
 
 	apiErrorInvalidRecordingID        = APIError{Status: http.StatusBadRequest, Code: "recording.invalid_id", Message: "Invalid recording id"}
 	apiErrorInvalidStorageProvider    = APIError{Status: http.StatusBadRequest, Code: "storage.invalid_provider", Message: "Invalid storage provider"}
@@ -100,6 +102,12 @@ var (
 	apiErrorWebhookIdempotencyConflict      = APIError{Status: http.StatusConflict, Code: "webhook.idempotency_conflict", Message: "Idempotency key was used for another request"}
 	apiErrorWebhookIdempotencyExpired       = APIError{Status: http.StatusConflict, Code: "webhook.idempotency_expired", Message: "Idempotency key has expired"}
 )
+
+// SetsRetryAfter reports whether a response with this error may carry Retry-After: a fixed delay, or the wait of a
+// call told to wait for room.
+func (err APIError) SetsRetryAfter() bool {
+	return err.RetryAfter > 0 || err.Code == apiErrorMediaCapacityWait.Code
+}
 
 func writeAPIError(w http.ResponseWriter, err APIError) {
 	if err.RetryAfter > 0 {

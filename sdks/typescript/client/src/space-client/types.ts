@@ -103,13 +103,13 @@ export type ConnectionSlice = {
   readonly serverDrain?: boolean; // Reconnecting only because Sync restarted or drained for a deploy; media keeps flowing.
   readonly episode: EpisodeSummary | null;
   readonly lastError: ClientFailure | null;
-  /** The Episode ended while this person was in it. */
-  readonly episodeEnded: boolean;
+  /** The Episode ended while this person was in it. */ readonly episodeEnded: boolean;
   readonly episodeEndReason?: import("../sync/v1-types").V1ControlState["endReason"];
   /** The server removed this person from the call; a person's own leave never sets this. */
   readonly removedByHost: boolean;
   /** The server let this person's seat go after the connection was lost; a person's own leave never sets this. */
   readonly timedOut: boolean;
+  /** While joining, the call waits for room to start: how long it has waited and how long until it asks again. */ readonly capacityWait?: import("../access/capacity-wait").CapacityWait;
 };
 export type SelfSlice = {
   readonly participantId: string | null;

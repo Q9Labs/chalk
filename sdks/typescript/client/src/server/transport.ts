@@ -1,4 +1,5 @@
 import { ChalkAPIError, errorCode, requestId } from "./errors.js";
+import { retryAfterHeaderMs } from "../access/capacity-wait.js";
 import { MEDIA_PROVIDERS, MEDIA_PROVIDERS_HEADER } from "../urls.js";
 import type { ChalkIdempotencyOptions, ChalkServerClientOptions, ChalkServerHeaders } from "./types.js";
 
@@ -81,6 +82,8 @@ async function decodeSuccess<T>(response: Response, mode: ServerRequest["respons
 
 function canRetryResponse(response: Response, retries: number, index: number): boolean {
   if (index >= retries) return false;
+  // A 503 with Retry-After, such as a call waiting for room to start, needs that wait, not an immediate retry.
+  if (response.status === 503 && response.headers.has("retry-after")) return false;
   return retryableStatuses.has(response.status);
 }
 
@@ -115,7 +118,8 @@ function requestHeaders(attempt: Attempt): Headers {
 async function responseError(response: Response, retryable: boolean): Promise<ChalkAPIError> {
   const code = errorCode(await errorBody(response));
   const pendingReplacement = response.status === 409 && code === "participant.media_replacement_pending";
-  return new ChalkAPIError({ code, requestId: requestId(response.headers), retryable: pendingReplacement || (retryable && retryableStatuses.has(response.status)), status: response.status });
+  const retryAfter = response.headers.get("retry-after");
+  return new ChalkAPIError({ code, requestId: requestId(response.headers), retryable: pendingReplacement || (retryable && retryableStatuses.has(response.status)), status: response.status, ...(retryAfter === null ? {} : { retryAfterMs: retryAfterHeaderMs(retryAfter) }) });
 }
 
 async function errorBody(response: Response): Promise<unknown> {

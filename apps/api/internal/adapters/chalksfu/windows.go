@@ -2,6 +2,7 @@ package chalksfu
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -22,6 +23,8 @@ const (
 type WindowDirectory struct {
 	List func(context.Context) ([]sfufleet.Route, error)
 	Gone func(context.Context, string) (bool, error)
+	// Growth reads the window controller's last word on adding room; nil means a call that finds no room is refused.
+	Growth func(context.Context) (sfufleet.Growth, error)
 }
 
 type windowAdapter struct {
@@ -45,12 +48,28 @@ func (f *Fleet) refreshWindows(ctx context.Context) {
 	if err == nil {
 		err = f.replaceWindows(entries)
 	}
+	growth, growthErr := f.readGrowth(ctx)
+	err = errors.Join(err, growthErr)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.growth = growth
 	if err != nil && !f.directoryFailed && ctx.Err() != context.Canceled && f.log != nil {
 		f.log.WarnContext(ctx, "chalk sfu window directory unavailable", "err", err)
 	}
 	f.directoryFailed = err != nil
+}
+
+// readGrowth reads the controller's last word on adding room, stamped with when this replica read it. A failed read
+// says nothing, so the replica refuses a call that finds no room until a read succeeds.
+func (f *Fleet) readGrowth(ctx context.Context) (growthReading, error) {
+	if f.windowDirectory.Growth == nil {
+		return growthReading{}, nil
+	}
+	growth, err := f.windowDirectory.Growth(ctx)
+	if err != nil {
+		return growthReading{}, err
+	}
+	return growthReading{Growth: growth, at: time.Now()}, nil
 }
 
 // A missing directory entry is not a loss signal: the replica may not have

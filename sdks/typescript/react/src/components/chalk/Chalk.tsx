@@ -213,7 +213,7 @@ function SpaceExperience(
   if (props.terminalState && props.terminalState !== handledTerminal) return <StatusSurface phase={props.terminalState} callName={callName} theme={statusTheme} onRejoin={props.onRejoin ?? retryAutomaticJoin} onHome={props.onHome} onReportProblem={props.onOpenReport} retryPending={retryPending} />;
   if (connection.status === "idle")
     return <CallLimbo theme={{ ...props.theme, colorScheme: props.resolvedColorScheme }} recorded={recorded} spaceName={spaceName} message={joinError ?? `Joining ${spaceName}…`} action={joinError ? { label: "Try again", onClick: retryAutomaticJoin, disabled: retryPending } : undefined} />;
-  if (connection.status === "joining") return <CallLimbo theme={{ ...props.theme, colorScheme: props.resolvedColorScheme }} recorded={recorded} spaceName={spaceName} message={`Joining ${spaceName}…`} />;
+  if (connection.status === "joining") return <CallLimbo theme={{ ...props.theme, colorScheme: props.resolvedColorScheme }} recorded={recorded} spaceName={spaceName} {...joiningCopy(spaceName, connection.capacityWait !== undefined)} />;
   if (connection.status === "failed" && connection.lastError?.code === "episode.ended")
     return <StatusSurface phase="episode-ended" callName={callName} episodeEndReason={connection.episodeEndReason} endAction={props.timeLimit?.endAction} theme={statusTheme} onHome={props.onHome} onReportProblem={props.onOpenReport} />;
   if (connection.status === "failed" && !keepsCallOnFailure(connection.lastError?.code)) {
@@ -269,4 +269,8 @@ function useClientEvents(client: SpaceClient, callbacks: SpaceEventCallbacks): v
   useEffect(() => client.on("screenShareStopped", (event) => callbacks.onScreenShareStopped?.(event)), [callbacks.onScreenShareStopped, client]);
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Forward client errors to the current host callback; unsubscribe on replacement.
   useEffect(() => client.on("error", (event) => callbacks.onError?.(event)), [callbacks.onError, client]);
+}
+/** While the call waits for room to start, say it is getting ready rather than leave a join that looks stuck. */
+function joiningCopy(spaceName: string, waitingForRoom: boolean): { readonly message: string; readonly detail?: string } {
+  return waitingForRoom ? { message: "Getting your call ready…", detail: "This usually takes under a minute." } : { message: `Joining ${spaceName}…` };
 }

@@ -289,7 +289,7 @@ func (e Endpoint[Request, Response]) writeFailure(w http.ResponseWriter, r *http
 	}
 	apiErr := e.apiError(err)
 	recordFailureCause(w, err)
-	if apiErr.Status >= http.StatusInternalServerError {
+	if apiErr.Status >= http.StatusInternalServerError && !observability.IsExpectedRefusal(apiErr.Code) {
 		observability.LogHTTPError(r.Context(), e.contract.Method, e.contract.Path, apiErr.Code, err)
 	}
 	writeAPIError(w, apiErr)
@@ -324,7 +324,7 @@ func errorAsAPIError(err error) (APIError, bool) {
 	if errors.As(err, &apiErr) {
 		return apiErr, true
 	}
-	return APIError{}, false
+	return capacityWaitAPIError(err)
 }
 
 func decodeJSONBody[Request any](r *http.Request) (Request, error) {

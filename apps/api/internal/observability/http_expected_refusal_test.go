@@ -38,3 +38,10 @@ func TestOtherRefusalsStillLogAsErrors(t *testing.T) {
 		t.Fatalf("log %v, want a WARN line with the error outcome", entry)
 	}
 }
+
+func TestACallToldToWaitForRoomIsNotLoggedAsAnError(t *testing.T) {
+	entry := requestLogFor(t, http.StatusServiceUnavailable, "media.capacity_wait")
+	if entry["level"] != "INFO" || entry["outcome"] != "expected" {
+		t.Fatalf("log %v, want an INFO line with the expected outcome, which the API error monitor skips", entry)
+	}
+}

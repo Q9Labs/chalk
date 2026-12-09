@@ -2,6 +2,8 @@ export class DashboardError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** How long the browser should wait before it asks again, sent as Retry-After. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(code);
   }

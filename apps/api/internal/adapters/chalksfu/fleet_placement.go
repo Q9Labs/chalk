@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
+	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
@@ -25,7 +26,9 @@ import (
 // for a first join, room is false, no node is named, and the caller refuses the Episode. The reason
 // says why: a node that takes new Episodes was full, else a node's host guard refused them (spare
 // budget or not), else every answering node was draining, else overflow_node_protocol_too_old when
-// some node is known to be old, else overflow_node_unavailable.
+// some node is known to be old, else overflow_node_unavailable. When the window controller is
+// adding room, a full, guarded or draining fleet answers capacity_wait instead, with how long the
+// call should wait (see waitFor).
 //
 // A booked class is charged its full reservation at once, so concurrent creations spread before
 // any probe shows them, and an Episode with an ID gets a node hold of that size (see holdPlacement),
@@ -45,7 +48,7 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 	expected := request.ExpectedSize()
 	selection := f.selectPlacement(expected)
 	if selection.node == nil {
-		return selection.overflow(), false
+		return f.refusal(selection, time.Now()), false
 	}
 	placement = mediaplane.Placement{Node: selection.node.node, Incarnation: selection.load.incarnation, Reason: mediaplane.PlacementPrimary, Expected: expected}
 	placement.Short = selection.short
@@ -155,6 +158,48 @@ func (selection placementSelection) overflow() mediaplane.Placement {
 		none.Reason = mediaplane.PlacementOverflowNodeProtocol
 	}
 	return none
+}
+
+// refusal is the placement a call gets when no node has room for its first join. It holds f.mu.
+func (f *Fleet) refusal(selection placementSelection, now time.Time) mediaplane.Placement {
+	refused := selection.overflow()
+	switch refused.Reason {
+	case mediaplane.PlacementOverflowNoRoom, mediaplane.PlacementOverflowHostGuard, mediaplane.PlacementOverflowDraining:
+		if wait, ok := f.growth.waitFor(now); ok {
+			return mediaplane.Placement{Reason: mediaplane.PlacementCapacityWait, Wait: wait}
+		}
+	}
+	return refused
+}
+
+const (
+	// windowBoot is about how long a window node takes from create to taking Episodes, at the 90th percentile.
+	windowBoot = 60 * time.Second
+	// A call waits at least shortestWait, so a node past its usual boot time is not asked for every second, and at
+	// most longestWait, so a call learns soon after room appears. With no node booting yet the controller creates one
+	// when the call's demand wakes it, and the call first asks again after firstWait.
+	shortestWait = 5 * time.Second
+	longestWait  = 30 * time.Second
+	firstWait    = 15 * time.Second
+)
+
+// growthReading is the window controller's last word on adding room, and when this replica read it.
+type growthReading struct {
+	sfufleet.Growth
+	at time.Time
+}
+
+// waitFor says whether a call that found no room should wait, and for how long: until the newest booting window node
+// should take Episodes, within shortestWait and longestWait, or firstWait when none boots yet. A reading older than
+// probeFreshness says nothing, since the directory has stopped answering.
+func (g growthReading) waitFor(now time.Time) (time.Duration, bool) {
+	if !g.CanGrow || now.Sub(g.at) > probeFreshness {
+		return 0, false
+	}
+	if g.NewestStart.IsZero() {
+		return firstWait, true
+	}
+	return min(longestWait, max(shortestWait, windowBoot-now.Sub(g.NewestStart))), true
 }
 
 // charged is what this process placed on a node in the last inflightTTL that the node's last probe

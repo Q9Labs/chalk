@@ -137,6 +137,7 @@ function failure(error: unknown): Response {
   console.warn(JSON.stringify({ event: "dashboard.request_failed", request_id: requestId, status, code, error_type: error instanceof Error ? error.name : typeof error }));
   const response = json({ error: status === 429 ? { code, retryable: true, retryAfterSeconds: 60 } : { code } }, status);
   if (status === 429) response.headers.set("Retry-After", "60");
+  else if (error instanceof DashboardError && error.retryAfterSeconds) response.headers.set("Retry-After", String(error.retryAfterSeconds));
   response.headers.set("X-Request-ID", requestId);
   return response;
 }

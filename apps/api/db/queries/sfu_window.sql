@@ -106,3 +106,21 @@ insert into sfu_pending_demand (tenant_id, space_id, expected_size, first_waitin
 values (sqlc.arg(tenant_id), sqlc.arg(space_id), sqlc.arg(expected_size), clock_timestamp(), clock_timestamp())
 on conflict (tenant_id, space_id) do update
 set expected_size = excluded.expected_size, last_seen_at = excluded.last_seen_at;
+
+-- name: RecordSFUWindowGrowth :exec
+-- One row per application: the controller's last pass and whether a call with no room now gets some soon.
+insert into sfu_window_controller_state (application_id, observed_at, can_grow)
+values (sqlc.arg(application_id), sqlc.arg(observed_at), sqlc.arg(can_grow))
+on conflict (application_id) do update set observed_at = excluded.observed_at, can_grow = excluded.can_grow;
+
+-- name: ReadSFUWindowGrowth :one
+-- Whether a call with no room now gets some soon, by the controller's last pass, and when the newest window node
+-- still starting was created. A controller that has not reported since fresh_after says nothing.
+select coalesce((
+    select state.can_grow from sfu_window_controller_state state
+    where state.application_id = sqlc.arg(application_id) and state.observed_at > sqlc.arg(fresh_after)::timestamptz
+), false)::boolean as can_grow,
+(
+    select max(node.created_at) from sfu_window_nodes node
+    where node.application_id = sqlc.arg(application_id) and node.deleted_at is null and node.phase = 'starting'
+)::timestamptz as newest_start;

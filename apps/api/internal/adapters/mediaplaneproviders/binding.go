@@ -38,7 +38,7 @@ func (r Registry) ResolveBinding(ctx context.Context, tenant tenants.Tenant, spa
 			"node", placement.Node, "expected", placement.Expected)
 	}
 	if !room {
-		return nil, fmt.Errorf("%w: %w: %w: %s", mediaplane.ErrPlaneUnavailable, mediaplane.ErrProviderRateLimited, mediaplane.ErrPlacementRefused, placement.Reason)
+		return nil, placement.Refusal()
 	}
 	binding, err := r.DeploymentBinding()
 	if err != nil {
