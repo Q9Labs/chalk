@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { DashboardBindings, DashboardEnvironment } from "./config";
 import { configuration } from "./config";
 import type { Authentication, Identity, IdentityProvider } from "./identity";
-import { binding, checkCsrf, clearSeatCookies, clearSession, csrfToken, readCookie, seal, setSession, unseal, writeCookie } from "./cookies";
+import { binding, checkCsrf, clearSeatCookies, clearSession, csrfToken, readCookie, seal, setSession, unseal, writeCookie, writeSignedInHint } from "./cookies";
 import { sealSession } from "./session";
 import { body, form, DashboardError, exactOrigin, json, query, redirect } from "./http";
 import { callName } from "./account";
@@ -32,6 +32,13 @@ async function current(request: Request, env: DashboardEnvironment, provider: Id
 }
 async function sessionDTO(request: Request, person: Identity, env: DashboardEnvironment): Promise<SessionDTO> {
   return { profile: { id: person.userId, name: person.name, callName: await callName(request, env, person), email: person.email, avatarUrl: person.avatarUrl }, csrfToken: await csrfToken(person, env) };
+}
+/** The session, with the site's signed-in hint written again: a session that lost it, or began before it existed, would otherwise look signed out to the site. */
+async function currentSession(request: Request, env: DashboardEnvironment, provider: IdentityProvider): Promise<Response> {
+  const person = await current(request, env, provider);
+  const response = json(await sessionDTO(request, person, env));
+  writeSignedInHint(response, env, Math.max(0, Math.floor((person.expiresAt - Date.now()) / 1000)));
+  return response;
 }
 type Provider = "google" | "apple";
 type AuthContext = { readonly request: Request; readonly env: DashboardEnvironment; readonly provider: IdentityProvider };
@@ -99,7 +106,7 @@ async function auth(request: Request, env: DashboardEnvironment, provider: Ident
     case "POST /auth/callback/apple":
       return authCallback(context, "apple");
     case "GET /auth/session":
-      return json(await sessionDTO(request, await current(request, env, provider), env));
+      return currentSession(request, env, provider);
     case "POST /auth/sign-out":
       return authLeave(context, true);
     case "POST /auth/clear-owner-seats":
