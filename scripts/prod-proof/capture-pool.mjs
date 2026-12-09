@@ -71,30 +71,50 @@ function describeCapturePool(outcome) {
 }
 
 /**
- * Waits for `ready()`. Without progress, reads the Capture pool after
- * `checkAfterMs` and again at the timeout, and fails at once when another job
- * holds the last free slot. `recordingId` may be a function when the Recording
- * is only known once Capture starts (automatic Recording policy).
+ * Waits for `ready()`. Without progress, reads the Capture pool from `checkAfterMs` on, every `poolIntervalMs`.
+ * While other Tenants' jobs hold every slot, the Capture timeout stops counting and the proof waits up to
+ * `heldWaitMs` for a slot: anonymous public Spaces open in bursts and each holds a slot for its 150 s linger
+ * (issue #1910), which kept a 2-slot pool full for minutes on 9 Dec. A hold that outlasts the wait fails naming
+ * the holder and when the wait ran. `recordingId` may be a function when the Recording is only known once
+ * Capture starts (automatic Recording policy).
  */
-export async function waitForCapture({ recordingId, ready, readPool, signal, timeoutMs = 180_000, checkAfterMs = 25_000, intervalMs = 3000, time = clock }) {
+export async function waitForCapture({ recordingId, ready, readPool, signal, timeoutMs = 180_000, checkAfterMs = 25_000, intervalMs = 3000, poolIntervalMs = 15_000, heldWaitMs = 1_200_000, time = clock }) {
   const started = time.now();
-  let checked = false;
-  const blockage = async () => {
+  let blockedMs = 0;
+  let blockedSince;
+  let lastRead;
+  const read = async () => {
+    lastRead = time.now();
     const outcome = await readPool();
     const own = typeof recordingId === "function" ? recordingId() : recordingId;
-    return { outcome, reason: outcome.pool && slotBlockage(outcome.pool, own) };
+    const reason = outcome.pool && slotBlockage(outcome.pool, own);
+    const now = time.now();
+    if (reason && blockedSince === undefined) {
+      blockedSince = now;
+      console.log(`Waiting up to ${heldWaitMs / 60_000} min for a capture slot; the Capture timeout pauses meanwhile. ${reason}`);
+    } else if (!reason && blockedSince !== undefined) {
+      blockedMs += now - blockedSince;
+      console.log(`A capture slot freed up after ${Math.round((now - blockedSince) / 1000)}s.`);
+      blockedSince = undefined;
+    }
+    if (reason && now - blockedSince >= heldWaitMs) {
+      throw slotHeld(`${reason} Every slot stayed held from ${stamp(blockedSince)} to ${stamp(now)}, the whole ${heldWaitMs / 60_000}-minute wait, so this proof stopped.`);
+    }
+    return outcome;
   };
-  while (time.now() - started < timeoutMs) {
+  for (;;) {
     signal?.throwIfAborted();
     if (await ready()) return;
-    if (!checked && time.now() - started >= checkAfterMs) {
-      checked = true;
-      const { reason } = await blockage();
-      if (reason) throw slotHeld(reason);
+    const now = time.now();
+    const unblocked = now - started - blockedMs - (blockedSince === undefined ? 0 : now - blockedSince);
+    if (unblocked >= timeoutMs) {
+      const outcome = await read();
+      if (blockedSince === undefined) throw new ProofError("timeout", `Capture was not ready after ${timeoutMs / 1000}s. ${describeCapturePool(outcome)}`);
+    } else if (now - started >= checkAfterMs && (lastRead === undefined || now - lastRead >= poolIntervalMs)) {
+      await read();
     }
     await time.sleep(intervalMs, signal);
   }
-  const { outcome, reason } = await blockage();
-  if (reason) throw slotHeld(reason);
-  throw new ProofError("timeout", `Capture was not ready after ${timeoutMs / 1000}s. ${describeCapturePool(outcome)}`);
 }
+
+const stamp = (ms) => new Date(ms).toISOString();
