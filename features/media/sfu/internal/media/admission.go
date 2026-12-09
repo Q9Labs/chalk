@@ -88,6 +88,17 @@ func episodeOf(scope protocol.Scope) episodeKey { return episodeKey{scope.Tenant
 // NewEpisodePackets is the reservation of an Episode's first join: room for two Participants.
 func (n *Node) NewEpisodePackets() int { return n.episodeReservation(1) }
 
+// EpisodePackets lists what an Episode reserves at each size: entry i is the reservation for i+1
+// Participants, up to the most one Episode may hold. It is the same table admission charges, so
+// the API sizes a placement with the node's own numbers.
+func (n *Node) EpisodePackets() []int {
+	sizes := make([]int, max(n.cfg.MaxEpisodeParticipants, 0))
+	for i := range sizes {
+		sizes[i] = n.episodeReservation(i + 1)
+	}
+	return sizes
+}
+
 // reservations sums the Episodes' reservations, leaving out one session that is about to be
 // replaced. An Episode reserves for the larger of
 // its live sessions and the Participants its hold promised (see ReserveEpisode), so a join into a

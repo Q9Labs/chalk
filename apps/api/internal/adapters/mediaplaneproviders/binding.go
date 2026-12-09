@@ -3,15 +3,17 @@ package mediaplaneproviders
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/spaces"
 	"github.com/q9labs/chalk/apps/api/internal/tenants"
 )
 
-// ResolveBinding freezes the Chalk SFU placement for a new Episode. A deployment
-// without media, or a Tenant with media disabled, creates an unbound Episode.
-func (r Registry) ResolveBinding(ctx context.Context, tenant tenants.Tenant, space spaces.Space, clients mediaplane.ClientProviders) (*mediaplane.Binding, error) {
+// ResolveBinding freezes the Chalk SFU placement for a new Episode, sized for the class the
+// request expects. A deployment without media, or a Tenant with media disabled, creates an
+// unbound Episode.
+func (r Registry) ResolveBinding(ctx context.Context, tenant tenants.Tenant, space spaces.Space, clients mediaplane.ClientProviders, request mediaplane.PlacementRequest) (*mediaplane.Binding, error) {
 	if !r.hasMedia(tenant) {
 		return nil, nil
 	}
@@ -25,9 +27,15 @@ func (r Registry) ResolveBinding(ctx context.Context, tenant tenants.Tenant, spa
 	if paused {
 		return nil, fmt.Errorf("%w: new Episodes are paused", mediaplane.ErrPlaneUnavailable)
 	}
-	placement, room := r.chalk.Place()
+	placement, room := r.chalk.Place(request)
 	if r.telemetry != nil {
 		r.telemetry.RecordPlacement(ctx, mediaplane.ProviderChalkSFU, placement.Reason)
+	}
+	if placement.Short {
+		// No node had room for the class at its expected size, so it starts where its first join
+		// fits. The window controller sizes the fleet from the live class's expected size.
+		slog.WarnContext(ctx, "chalk sfu placed a class where only its first join fits", "event", "chalk_sfu.placement_short",
+			"node", placement.Node, "expected", placement.Expected)
 	}
 	if !room {
 		return nil, fmt.Errorf("%w: %w: %w: %s", mediaplane.ErrPlaneUnavailable, mediaplane.ErrProviderRateLimited, mediaplane.ErrPlacementRefused, placement.Reason)

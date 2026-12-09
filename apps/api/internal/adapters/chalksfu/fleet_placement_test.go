@@ -1,0 +1,228 @@
+package chalksfu
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
+	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
+	"github.com/q9labs/chalk/features/media/sfu/protocol"
+)
+
+// sizes is the SFU's default episodePackets table (camera, audio and screen costs of node.json's
+// production SFU) for 1 to 16 Participants.
+var sizes = []int{3480, 3480, 7170, 11520, 11520, 11520, 20230, 24960, 30150, 35800, 36000, 36000, 36000, 36000, 36000, 36000}
+
+type testNode struct {
+	id       string
+	budget   int
+	reserved int
+	window   bool
+	guarded  bool
+	oldNode  bool // predates episodePackets
+}
+
+type holds struct {
+	mu   sync.Mutex
+	sent []protocol.ReserveEpisodeRequest
+	done chan struct{}
+}
+
+func placementFleet(t *testing.T, nodes ...testNode) (*Fleet, *holds) {
+	t.Helper()
+	sent := &holds{done: make(chan struct{}, 16)}
+	fleet := &Fleet{
+		loads: map[string]nodeLoad{}, seen: map[string]sighting{}, verdicts: map[string]verdict{}, inflight: map[string][]*charge{},
+		reserveHold: func(_ context.Context, _ *Adapter, request protocol.ReserveEpisodeRequest) error {
+			sent.mu.Lock()
+			sent.sent = append(sent.sent, request)
+			sent.mu.Unlock()
+			sent.done <- struct{}{}
+			return nil
+		},
+	}
+	for _, node := range nodes {
+		adapter := &Adapter{node: node.id}
+		if node.window {
+			fleet.windows = append(fleet.windows, windowAdapter{Route: sfufleet.Route{ID: node.id, Accepting: true}, adapter: adapter})
+		} else {
+			fleet.nodes = append(fleet.nodes, adapter)
+		}
+	}
+	fleet.rebuildPlacement()
+	for _, node := range nodes {
+		fleet.probe(node, time.Now())
+	}
+	return fleet, sent
+}
+
+func (f *Fleet) probe(node testNode, at time.Time) {
+	ready := protocol.ReadyResponse{
+		Protocol: protocol.WireProtocol, NodeIncarnation: "0a1b2c3d", PacketBudget: node.budget, ReservedPackets: node.reserved,
+		NewEpisodePackets: sizes[0], EpisodePackets: sizes,
+	}
+	if node.oldNode {
+		ready.EpisodePackets = nil
+	}
+	if node.guarded {
+		ready.Host.AdmissionReason = "cpu_steal"
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record(context.Background(), node.id, ready, at)
+}
+
+func place(t *testing.T, fleet *Fleet, expected int) mediaplane.Placement {
+	t.Helper()
+	placement, room := fleet.Place(mediaplane.PlacementRequest{Expected: expected})
+	if !room {
+		t.Fatalf("a class of %d found no node: %+v", expected, placement)
+	}
+	return placement
+}
+
+// The 8 December incident: classes of 8, 6 and 3 started within seconds on two 36,000 packets/s
+// nodes. Sized by their first join they all went to one node and needed 43,650 there. Sized by
+// their bookings, every arrival order fits with no short placement and no node over budget.
+func TestBookedClassesOfTheEighthOfDecemberSplitAcrossTheStandingNodes(t *testing.T) {
+	for _, order := range [][]int{{8, 6, 3}, {8, 3, 6}, {6, 8, 3}, {6, 3, 8}, {3, 8, 6}, {3, 6, 8}} {
+		fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000}, testNode{id: "sfu-b", budget: 36000})
+		charged := map[string]int{}
+		for _, size := range order {
+			placement := place(t, fleet, size)
+			if placement.Short || placement.Expected != max(size, mediaplane.DefaultExpectedParticipants) {
+				t.Fatalf("order %v: class of %d placed %+v", order, size, placement)
+			}
+			charged[placement.Node] += sizes[placement.Expected-1]
+		}
+		if charged["sfu-a"] > 36000 || charged["sfu-b"] > 36000 {
+			t.Fatalf("order %v overfills a node: %v", order, charged)
+		}
+	}
+}
+
+// Best fit packs a small class onto the node with the least room that still holds it, so the
+// other node keeps room for a large class.
+func TestASmallClassGoesToTheFullestNodeThatHoldsIt(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000}, testNode{id: "sfu-b", budget: 36000, reserved: 24000})
+	if got := place(t, fleet, 3).Node; got != "sfu-b" {
+		t.Fatalf("class of 3 went to %s, want the fuller sfu-b", got)
+	}
+	if got := place(t, fleet, 8).Node; got != "sfu-a" {
+		t.Fatalf("class of 8 went to %s, want sfu-a, the only node it fits", got)
+	}
+}
+
+// Each node's budget comes from its own /readyz, so a smaller node first in order is skipped for a
+// class only the larger node holds.
+func TestPlacementReadsEachNodesOwnBudget(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-small", budget: 22000}, testNode{id: "sfu-large", budget: 36000})
+	if got := place(t, fleet, 8).Node; got != "sfu-large" {
+		t.Fatalf("class of 8 (24,960) went to %s, want sfu-large", got)
+	}
+	if got := place(t, fleet, 0).Node; got != "sfu-small" {
+		t.Fatalf("unbooked class went to %s, want sfu-small, the fuller fit", got)
+	}
+}
+
+// On a tie a standing node wins, so window nodes empty first.
+func TestStandingNodesWinTiesOverWindowNodes(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "window-a", budget: 36000, window: true}, testNode{id: "sfu-a", budget: 36000})
+	if got := place(t, fleet, 4).Node; got != "sfu-a" {
+		t.Fatalf("tie went to %s, want the standing sfu-a", got)
+	}
+}
+
+// An unbooked class is charged at four Participants (11,520), so a third and fourth unbooked class
+// in a burst spread before any probe shows the first ones.
+func TestAnUnbookedBurstIsChargedAtTheDefaultSize(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000}, testNode{id: "sfu-b", budget: 36000})
+	nodes := map[string]int{}
+	for range 6 {
+		nodes[place(t, fleet, 0).Node]++
+	}
+	if nodes["sfu-a"] != 3 || nodes["sfu-b"] != 3 {
+		t.Fatalf("six unbooked classes split %v, want 3 and 3", nodes)
+	}
+	if placement, room := fleet.Place(mediaplane.PlacementRequest{}); room || placement.Reason != mediaplane.PlacementOverflowNoRoom {
+		t.Fatalf("a seventh unbooked class placed %+v (room %v), want overflow_no_room: 1,440 is left on each node", placement, room)
+	}
+}
+
+// When nothing holds the expected size the class starts where its first join fits and the
+// placement is marked short, which is what today's first-join placement did, so nothing new is
+// refused.
+func TestAClassNoNodeHoldsStartsShortWhereItsFirstJoinFits(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000, reserved: 30000}, testNode{id: "sfu-b", budget: 36000, reserved: 26000})
+	placement := place(t, fleet, 8)
+	if !placement.Short || placement.Node != "sfu-a" {
+		t.Fatalf("class of 8 placed %+v, want short on sfu-a, the fullest node its first join fits", placement)
+	}
+	full, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000, reserved: 35000})
+	if placement, room := full.Place(mediaplane.PlacementRequest{Expected: 8}); room || placement.Reason != mediaplane.PlacementOverflowNoRoom {
+		t.Fatalf("a full node placed %+v (room %v), want overflow_no_room", placement, room)
+	}
+}
+
+// A node whose host guard is closed takes no class, whatever room it has.
+func TestAGuardedNodeTakesNoClass(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000, guarded: true}, testNode{id: "sfu-b", budget: 36000, reserved: 30000})
+	placement := place(t, fleet, 4)
+	if placement.Node != "sfu-b" || !placement.Short {
+		t.Fatalf("placed %+v, want short on sfu-b with sfu-a guarded", placement)
+	}
+}
+
+// A node that predates episodePackets is sized by its first join, as before.
+func TestAnOlderNodeIsSizedByItsFirstJoin(t *testing.T) {
+	fleet, sent := placementFleet(t, testNode{id: "sfu-a", budget: 10000, oldNode: true})
+	placement, room := fleet.Place(mediaplane.PlacementRequest{TenantID: "tenant-1", EpisodeID: "episode-1", Expected: 8})
+	if !room || placement.Short {
+		t.Fatalf("older node placed %+v (room %v), want a normal placement by first join", placement, room)
+	}
+	if len(sent.sent) != 0 {
+		t.Fatalf("an older node got a hold it cannot size: %+v", sent.sent)
+	}
+}
+
+// A placed Episode gets a node hold at its expected size, and once a probe read after the hold's
+// acknowledgement arrives the local charge stops counting, so the node's reservedPackets is the one
+// record.
+func TestAPlacementHoldsItsExpectedSizeOnTheNode(t *testing.T) {
+	node := testNode{id: "sfu-a", budget: 36000}
+	fleet, sent := placementFleet(t, node)
+	placement, _ := fleet.Place(mediaplane.PlacementRequest{TenantID: "tenant-1", EpisodeID: "episode-1", Expected: 6})
+	<-sent.done
+	hold := sent.sent[0]
+	if hold.Shape.Participants != 6 || hold.Generation != 1 || hold.AllocationGeneration != nil || hold.PacketCeiling != 0 ||
+		hold.TTLSeconds != protocol.MaxReservationTTLSeconds || hold.TenantID != "tenant-1" || hold.EpisodeID != "episode-1" {
+		t.Fatalf("hold %+v", hold)
+	}
+	fleet.mu.Lock()
+	before := fleet.charged(placement.Node, fleet.loads[placement.Node])
+	fleet.mu.Unlock()
+	if before != sizes[5] {
+		t.Fatalf("charged %d before the hold shows, want %d", before, sizes[5])
+	}
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		fleet.mu.Lock()
+		held := !fleet.inflight[placement.Node][0].heldAt.IsZero()
+		fleet.mu.Unlock()
+		if held {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the hold's acknowledgement was never recorded")
+		}
+	}
+	node.reserved = sizes[5]
+	fleet.probe(node, time.Now().Add(2*probeTimeout))
+	fleet.mu.Lock()
+	after := fleet.charged(placement.Node, fleet.loads[placement.Node])
+	fleet.mu.Unlock()
+	if after != 0 {
+		t.Fatalf("charged %d after a probe shows the hold, want 0", after)
+	}
+}

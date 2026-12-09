@@ -65,3 +65,18 @@ where episode.status in ('active', 'ending')
 -- name: ForgetSFUWindowIntent :execrows
 delete from sfu_window_nodes
 where id = $1 and phase = 'starting' and provider_id is null;
+
+-- name: ReadSFUPlacementBookedSize :one
+-- The booked headcount of the Space's class a new Episode starting now belongs to: the uncancelled
+-- booking whose lookahead window has opened and which has not ended, the one starting nearest now
+-- when several overlap. Zero when the Space has none, so placement uses its unbooked default.
+select coalesce((
+    select jsonb_array_length(booking.expected_participants)
+    from scheduled_episodes booking
+    where booking.tenant_id = sqlc.arg(tenant_id) and booking.space_id = sqlc.arg(space_id)
+      and booking.cancelled_at is null
+      and booking.starts_at <= sqlc.arg(observed_at)::timestamptz + make_interval(secs => sqlc.arg(lookahead_seconds)::double precision)
+      and booking.expected_ends_at > sqlc.arg(observed_at)::timestamptz
+    order by abs(extract(epoch from booking.starts_at - sqlc.arg(observed_at)::timestamptz)), booking.id
+    limit 1
+), 0)::integer as booked;

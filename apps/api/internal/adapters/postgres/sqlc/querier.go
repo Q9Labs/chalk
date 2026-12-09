@@ -538,6 +538,10 @@ type Querier interface {
 	QueueRecordingDeleteCleanupJobs(ctx context.Context, arg QueueRecordingDeleteCleanupJobsParams) error
 	ReadHelperDevices(ctx context.Context, tenantID pgtype.UUID) ([]ReadHelperDevicesRow, error)
 	ReadMediaPlaneKillSwitch(ctx context.Context) (bool, error)
+	// The booked headcount of the Space's class a new Episode starting now belongs to: the uncancelled
+	// booking whose lookahead window has opened and which has not ended, the one starting nearest now
+	// when several overlap. Zero when the Space has none, so placement uses its unbooked default.
+	ReadSFUPlacementBookedSize(ctx context.Context, arg ReadSFUPlacementBookedSizeParams) (int32, error)
 	ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindowNodeSecondsParams) (int64, error)
 	RearmRecordingTranscriptionJob(ctx context.Context, arg RearmRecordingTranscriptionJobParams) (RecordingJob, error)
 	RecordPublicAdmissionCancellation(ctx context.Context, arg RecordPublicAdmissionCancellationParams) error

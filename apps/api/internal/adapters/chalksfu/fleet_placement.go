@@ -7,83 +7,115 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 )
 
-// Place picks the node for a new Episode. Standing nodes come first, in configuration order,
-// then accepting window nodes; every node is an equal peer with the budget its /readyz reports.
-// Only a node whose last answer showed a wire protocol of at least minNodeProtocol is eligible,
-// so no Episode is bound to a node that is old or has not answered yet. A node qualifies when
-// that holds, its last probe is fresh and ready, and it has packet budget left for a new
-// Episode, after the Episodes this process placed there in the last inflightTTL, so concurrent
-// creations do not all pin to the last slot, even across a probe that does not show them yet.
-// While window nodes are present, prefer the node with most room to spread a batch of new
-// classes whose first joins do not yet reserve their full shape. Otherwise the first
-// qualifying node wins.
+// Place picks the node for a new Episode by best fit: of the nodes with room for the class at its
+// expected size, the one with the least room left, so classes pack onto busy nodes and a large
+// class still finds a node with room for it. Room is the node's packet budget less what it reserves
+// at its last probe and less what this process placed there since (see charged). A class is sized
+// at request.ExpectedSize() Participants with the node's own episodePackets table. Ties go to the
+// earlier node in placement order: standing nodes in configuration order, then accepting window
+// nodes, so window nodes empty first.
 //
-// A node whose protocol is below minNodeProtocol, or that has not yet answered a probe, never
-// takes a new Episode. When no node qualifies, every node would refuse the Episode, so room is
-// false, no node is named, and the caller refuses the Episode.
-// The reason says why: a node that takes new Episodes was full, else a node's host guard refused
-// them (spare budget or not), else every answering node was draining, else
-// overflow_node_protocol_too_old when some node is known to be old, else overflow_node_unavailable.
+// Only a node whose last answer showed a wire protocol of at least minNodeProtocol, that answered
+// within probeFreshness, is not draining and whose host guard is open is a candidate.
 //
-// It reads the last probes and does no I/O, because Episode creation calls it inside a database
-// transaction.
-func (f *Fleet) Place() (placement mediaplane.Placement, room bool) {
+// When no candidate has room for the expected size, the class starts on the best fit for its first
+// join, as before sizing existed, and the placement is short: the caller logs it and the window
+// controller sizes its fleet from the live class's expected size. When no candidate has room even
+// for a first join, room is false, no node is named, and the caller refuses the Episode. The reason
+// says why: a node that takes new Episodes was full, else a node's host guard refused them (spare
+// budget or not), else every answering node was draining, else overflow_node_protocol_too_old when
+// some node is known to be old, else overflow_node_unavailable.
+//
+// The chosen node is charged the class's full expected reservation at once, so concurrent
+// creations spread before any probe shows them, and an Episode with an ID gets a node hold of that
+// size (see holdPlacement), which every API replica then reads in the node's reservedPackets.
+//
+// It reads the last probes and does no I/O of its own, because Episode creation calls it inside a
+// database transaction; the hold is sent in the background.
+func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane.Placement, room bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	selection := f.selectPlacement()
-	if selection.placement.Node != "" {
-		f.inflight[selection.placement.Node] = append(f.inflight[selection.placement.Node], time.Now())
-		return selection.placement, true
+	expected := request.ExpectedSize()
+	selection := f.selectPlacement(expected)
+	if selection.node == nil {
+		return selection.overflow(), false
 	}
-	return selection.overflow(), false
+	placement = mediaplane.Placement{Node: selection.node.node, Incarnation: selection.load.incarnation, Reason: mediaplane.PlacementPrimary, Expected: expected}
+	entry := &charge{at: time.Now(), packets: selection.load.reservation(expected)}
+	f.inflight[placement.Node] = append(f.inflight[placement.Node], entry)
+	placement.Short = selection.short
+	if request.EpisodeID != "" && selection.load.maxParticipants() > 0 {
+		go f.holdPlacement(selection.node, request, min(expected, selection.load.maxParticipants()), entry)
+	}
+	return placement, true
+}
+
+// charge is what this process placed on a node and the node may not show yet. heldAt is when the
+// node acknowledged the placement's hold; a probe read after that shows the hold, so the charge
+// stops counting there.
+type charge struct {
+	at      time.Time
+	packets int
+	heldAt  time.Time
 }
 
 type placementSelection struct {
-	placement mediaplane.Placement
-	room      int
-	answering bool
-	full      bool
-	guarded   bool
-	tooOld    bool
+	node    *Adapter
+	load    nodeLoad
+	free    int
+	short   bool // the selection fits only a first join, not the expected size
+	full    bool
+	guarded bool
+	answer  bool
+	tooOld  bool
 }
 
-func (f *Fleet) selectPlacement() placementSelection {
-	var selection placementSelection
+func (f *Fleet) selectPlacement(expected int) placementSelection {
+	var selection, fallback placementSelection
 	for _, node := range f.placementOrder {
-		selection.consider(f, node)
-		if selection.placement.Node != "" && len(f.windows) == 0 {
-			break
+		load, free, ok := f.candidate(node, &selection)
+		if !ok {
+			continue
 		}
+		if need := load.reservation(expected); free >= need && (selection.node == nil || free < selection.free) {
+			selection.node, selection.load, selection.free = node, load, free
+		}
+		if free >= load.episode && (fallback.node == nil || free < fallback.free) {
+			fallback.node, fallback.load, fallback.free = node, load, free
+		}
+		if free < load.episode {
+			selection.full = true
+		}
+	}
+	if selection.node == nil && fallback.node != nil {
+		selection.node, selection.load, selection.free, selection.short = fallback.node, fallback.load, fallback.free, true
 	}
 	return selection
 }
 
-func (selection *placementSelection) consider(f *Fleet, node *Adapter) {
+// candidate reads a node's last probe and its room after this process's recent placements, and
+// notes on selection why a node that is not a candidate was left out. It holds f.mu.
+func (f *Fleet) candidate(node *Adapter, selection *placementSelection) (nodeLoad, int, bool) {
 	switch f.verdicts[node.node] {
 	case verdictTooOld:
 		selection.tooOld = true
-		return
+		return nodeLoad{}, 0, false
 	case verdictUnknown:
-		return
+		return nodeLoad{}, 0, false
 	}
 	load, probed := f.loads[node.node]
 	if !probed || time.Since(load.at) > probeFreshness {
-		return
+		return nodeLoad{}, 0, false
 	}
-	selection.answering = true
-	free := load.room - len(f.inflightOn(node.node))*load.episode
+	selection.answer = true
 	switch {
 	case load.Draining:
+		return nodeLoad{}, 0, false
 	case load.hostGuard:
 		selection.guarded = true
-	case free < load.episode:
-		selection.full = true
-	default:
-		if selection.placement.Node == "" || free > selection.room {
-			selection.room = free
-			selection.placement = mediaplane.Placement{Node: node.node, Incarnation: load.incarnation, Reason: mediaplane.PlacementPrimary}
-		}
+		return nodeLoad{}, 0, false
 	}
+	return load, load.room - f.charged(node.node, load), true
 }
 
 func (selection placementSelection) overflow() mediaplane.Placement {
@@ -93,7 +125,7 @@ func (selection placementSelection) overflow() mediaplane.Placement {
 		none.Reason = mediaplane.PlacementOverflowNoRoom
 	case selection.guarded:
 		none.Reason = mediaplane.PlacementOverflowHostGuard
-	case selection.answering:
+	case selection.answer:
 		none.Reason = mediaplane.PlacementOverflowDraining
 	case selection.tooOld:
 		none.Reason = mediaplane.PlacementOverflowNodeProtocol
@@ -101,10 +133,31 @@ func (selection placementSelection) overflow() mediaplane.Placement {
 	return none
 }
 
-// inflightOn returns the Episodes placed on a node less than inflightTTL ago and
-// forgets older ones. It holds f.mu.
-func (f *Fleet) inflightOn(node string) []time.Time {
-	live := slices.DeleteFunc(f.inflight[node], func(at time.Time) bool { return time.Since(at) > inflightTTL })
+// charged is what this process placed on a node in the last inflightTTL that the node's last probe
+// may not show, and forgets older placements. A placement whose hold the node acknowledged stops
+// counting once a probe read after the acknowledgement arrives. It holds f.mu.
+func (f *Fleet) charged(node string, load nodeLoad) int {
+	live := slices.DeleteFunc(f.inflight[node], func(entry *charge) bool { return time.Since(entry.at) > inflightTTL })
 	f.inflight[node] = live
-	return live
+	total := 0
+	for _, entry := range live {
+		if entry.heldAt.IsZero() || !load.at.After(entry.heldAt.Add(probeTimeout)) {
+			total += entry.packets
+		}
+	}
+	return total
 }
+
+// reservation is what an Episode of that many Participants reserves on the node, from the node's
+// own episodePackets table. A node that predates the table reports only its first join, which is
+// then the only size placement can know.
+func (load nodeLoad) reservation(participants int) int {
+	if len(load.sizes) == 0 {
+		return load.episode
+	}
+	return load.sizes[min(max(participants, 1), len(load.sizes))-1]
+}
+
+// maxParticipants is the most Participants the node's table sizes, which is the most one Episode
+// may hold on it; zero when the node predates the table.
+func (load nodeLoad) maxParticipants() int { return len(load.sizes) }
