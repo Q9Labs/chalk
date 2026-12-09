@@ -52,13 +52,14 @@ func nacked(packet *rtcp.TransportLayerNack) uint64 {
 	return seqs
 }
 
-// report keeps the latest receiver report about the stream.
-func (f *feedbackStats) report(r rtcp.ReceptionReport, now time.Time) {
+// report keeps the latest receiver report about the stream, and its round trip as the peer's too.
+func (f *feedbackStats) report(r rtcp.ReceptionReport, now time.Time, peer *atomic.Int64) {
 	f.lost.Store(uint64(r.TotalLost & 0xffffff))
 	f.jitter.Store(r.Jitter)
 	f.fraction.Store(uint32(r.FractionLost))
 	if rtt, ok := receiverRTT(now, r.LastSenderReport, r.Delay); ok {
 		f.rtt.Store(int64(rtt))
+		peer.Store(int64(rtt))
 	}
 }
 

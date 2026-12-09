@@ -389,10 +389,7 @@ func (s *subscription) handleFeedback(packets []rtcp.Packet, writer *packetWrite
 			for _, report := range packet.Reports {
 				if binding != nil && report.SSRC == binding.ssrc {
 					s.transport.onReceiverReport(float64(report.FractionLost) / 256)
-					s.feedback.report(report, time.Now())
-					if rtt := s.feedback.rtt.Load(); rtt > 0 {
-						s.owner.roundTrip.Store(rtt)
-					}
+					s.feedback.report(report, time.Now(), &s.owner.roundTrip)
 				}
 			}
 		case *rtcp.ReceiverEstimatedMaximumBitrate:
