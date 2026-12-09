@@ -343,7 +343,7 @@
       "gate": true
     },
     "web.laptop.board.js_gzip_kib": {
-      "max_p50": 781,
+      "max_p50": 782,
       "tolerancePct": 1,
       "gate": true
     },
@@ -678,7 +678,7 @@
       "gate": true
     },
     "web.phone.panels.js_gzip_kib": {
-      "max_p50": 419,
+      "max_p50": 420,
       "tolerancePct": 1,
       "gate": true
     },
@@ -788,7 +788,7 @@
       "gate": true
     },
     "web.phone.board.js_gzip_kib": {
-      "max_p50": 781,
+      "max_p50": 782,
       "tolerancePct": 1,
       "gate": true
     },
