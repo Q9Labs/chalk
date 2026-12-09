@@ -1,7 +1,7 @@
 import type { ParsedAccessGrant } from "../access/grant";
 import type { V1ControlState } from "../sync/v1-types";
 import type { TelemetryCredential, TelemetryEvent } from "../telemetry/types";
-import type { ConnectionState } from "./types";
+import type { ConnectionState, LeaveFacts, LeaveInitiator, PageState } from "./types";
 
 type EndReason = NonNullable<TelemetryEvent["end_reason"]>;
 
@@ -35,6 +35,24 @@ export function createOutageClock(now: () => number) {
       const outage = startedAt === null ? undefined : now() - startedAt;
       startedAt = null;
       return outage;
+    },
+  };
+}
+
+/**
+ * Why the client entered `leaving`: who started the Leave and what the page was doing then. The first Leave's cause stays until the
+ * next join, so a second Leave while leaving does not overwrite who started it.
+ */
+export function makeLeaveCause(telemetry: { pageState(): PageState } | undefined) {
+  let facts: LeaveFacts | null = null;
+  return {
+    note: (initiator: LeaveInitiator): void => void (facts ??= { leave_initiator: initiator, page_state: telemetry?.pageState() ?? "visible" }),
+    /** The end of a call, with the Leave's cause when it ended in a Leave. */
+    ended: <Reason extends string>(end_reason: Reason) => ({ end_reason, ...(end_reason === "left" ? facts : null) }),
+    /** The cause on the `leaving` state change; a join forgets the last one. */
+    of: (state: ConnectionState) => {
+      if (state === "joining") facts = null;
+      return state === "leaving" && facts ? { leave: facts } : null;
     },
   };
 }

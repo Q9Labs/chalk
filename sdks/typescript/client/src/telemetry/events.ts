@@ -35,6 +35,7 @@ export function diagnosticEvent(diagnostic: ReportedConnectionDiagnostic): Telem
     granted_video: media?.granted_video,
     http_status: media?.http_status,
     ...networkOf(diagnostic.event),
+    ...diagnostic.leave,
   };
 }
 

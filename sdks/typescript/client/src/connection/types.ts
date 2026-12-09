@@ -1,5 +1,14 @@
 const CONNECTION_STATES = ["idle", "joining", "live", "reconnecting", "leaving", "left", "failed"] as const;
 
+/** Who started a Leave: the person at Chalk's own Leave control, the host's code, or the host closing the client. */
+export type LeaveInitiator = "user" | "app" | "close";
+/** The page when a Leave started: shown, hidden (another tab, a minimised window, an app in the background), or exiting after `pagehide`. */
+export type PageState = "visible" | "hidden" | "exiting";
+/** Options for `leave`. Pass `initiator: "user"` when the person pressed your own Leave control, so telemetry can tell a press from your code (`app`, the default). */
+export type LeaveOptions = { readonly initiator?: Exclude<LeaveInitiator, "close"> };
+/** A Leave's cause, in the shape the telemetry fields take. */
+export type LeaveFacts = { readonly leave_initiator: LeaveInitiator; readonly page_state: PageState };
+
 export type ConnectionState = (typeof CONNECTION_STATES)[number];
 
 const CONNECTION_ACTIONS = [
