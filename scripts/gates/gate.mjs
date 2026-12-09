@@ -24,13 +24,11 @@ function git(args) {
   return execFileSync("git", args, { cwd: repositoryRoot, encoding: "utf8", maxBuffer: 1 << 26 });
 }
 
-const lines = (text) => text.split("\n").filter(Boolean);
-
 /** The files a branch changed: committed since the merge base, staged, unstaged and untracked. */
 export function changedSinceBase(base = "origin/master") {
   const mergeBase = git(["merge-base", "HEAD", base]).trim();
-  const tracked = lines(git(["diff", "--name-only", "--no-renames", mergeBase, "--"]));
-  const untracked = lines(git(["ls-files", "--others", "--exclude-standard"]));
+  const tracked = git(["diff", "--name-only", "--no-renames", "-z", mergeBase, "--"]).split("\0").filter(Boolean);
+  const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean);
   return { mergeBase, files: [...new Set([...tracked, ...untracked])].sort() };
 }
 
@@ -85,12 +83,12 @@ if (import.meta.main) {
     }
   })();
   const needsScope = !passThrough.some((argument) => scopeFlags.some((flag) => argument === flag || argument.startsWith(`${flag}=`)));
-  if (needsScope && !hasBase && lines(git(["diff", "--cached", "--name-only"])).length === 0) {
+  if (needsScope && !hasBase && git(["diff", "--cached", "--name-only", "-z"]).split("\0").filter(Boolean).length === 0) {
     console.error("There is no origin/master to compare against: run `git fetch origin master`, or stage your files, or pass --files <path> or --full.");
     process.exit(2);
   }
   const { scopeArgs, note } = scopeArguments(passThrough, {
-    staged: lines(git(["diff", "--cached", "--name-only"])),
+    staged: git(["diff", "--cached", "--name-only", "-z"]).split("\0").filter(Boolean),
     changed: needsScope && hasBase ? changedSinceBase() : { mergeBase: "", files: [] },
   });
   if (note) console.log(note);
