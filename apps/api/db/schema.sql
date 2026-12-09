@@ -501,6 +501,7 @@ declare
     old_binding jsonb := old.config_snapshot -> 'media_plane_binding';
     new_binding jsonb := new.config_snapshot -> 'media_plane_binding';
     placement constant text[] := array['node', 'node_incarnation', 'placement_reason', 'generation', 'previous_allocations'];
+    droppable constant text[] := array['selected_by', 'expected_participants'];
 begin
     if new.config_snapshot is distinct from old.config_snapshot then
         if not coalesce(
@@ -508,8 +509,9 @@ begin
             and jsonb_typeof(old_binding) = 'object'
             and jsonb_typeof(new_binding) = 'object'
             and old_binding ->> 'provider' = 'chalk_sfu'
-            and ((new_binding - placement) = (old_binding - placement)
-                 or (new_binding - placement) = (old_binding - placement - 'selected_by'))
+            and (new_binding - placement - droppable) = (old_binding - placement - droppable)
+            and ((not new_binding ? 'selected_by') or new_binding -> 'selected_by' = old_binding -> 'selected_by')
+            and ((not new_binding ? 'expected_participants') or new_binding -> 'expected_participants' = old_binding -> 'expected_participants')
             and coalesce((new_binding ->> 'generation')::bigint, 0) = coalesce((old_binding ->> 'generation')::bigint, 0) + 1,
             false
         ) then
