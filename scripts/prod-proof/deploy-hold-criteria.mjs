@@ -108,3 +108,16 @@ export function judgeRecording(ticks, recordingId) {
   else if (final.status !== "recording") failures.push(`the Recording was ${final.status} at the end`);
   return failures;
 }
+
+/**
+ * Takes a sample, then decides whether the hold is over, so the sample that reaches the end of the tail is always taken and judged.
+ * `sample(t)` records one tick and returns when the deploy ended (null while it has not).
+ */
+export async function sampleUntilTail({ now, wait, sample, tailMs, intervalMs }) {
+  while (true) {
+    const t = now();
+    const doneAtMs = await sample(t);
+    if (doneAtMs !== null && t - doneAtMs >= tailMs) return;
+    await wait(Math.max(0, intervalMs - (now() - t)));
+  }
+}

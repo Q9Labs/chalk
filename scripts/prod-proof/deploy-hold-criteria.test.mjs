@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { holdBounds, judgeCall, judgeRecording, longestGaps, longestSyncGap } from "./deploy-hold-criteria.mjs";
+import { holdBounds, judgeCall, judgeRecording, longestGaps, longestSyncGap, sampleUntilTail } from "./deploy-hold-criteria.mjs";
 
 const sample = (status, bytesByPeer) => ({ reachable: true, status, errorCode: null, remotes: Object.entries(bytesByPeer).map(([participantId, bytes]) => ({ participantId, source: "microphone", bytes })) });
 const steady = (t, bytes) => ({ t, guests: [sample("live", { b: bytes, c: bytes }), sample("live", { a: bytes, c: bytes }), sample("live", { a: bytes, b: bytes })] });
@@ -121,4 +121,25 @@ test("an expected microphone that first arrives late counts its gap from the fir
     ]).join(";"),
     /guest 1 heard nothing from one guest for 4000 ms/,
   );
+});
+
+test("the sample that reaches the end of the tail is taken and judged", async () => {
+  let clock = 0;
+  const ticks = [];
+  await sampleUntilTail({
+    now: () => clock,
+    wait: async (ms) => {
+      clock += ms;
+    },
+    tailMs: 2000,
+    intervalMs: 500,
+    sample: async (t) => {
+      // The deploy ends at 1000 ms; a guest fails exactly at the end of the tail.
+      ticks.push(t === 3000 ? steady(t, 0) : steady(t, 100 * (t / 500 + 1)));
+      if (t === 3000) ticks.at(-1).guests[1] = sample("failed", { a: 700, c: 700 });
+      return t >= 1000 ? 1000 : null;
+    },
+  });
+  assert.equal(ticks.at(-1).t, 3000);
+  assert.match(judgeCall(ticks, 3).join(";"), /guest 2 was failed at \+3s/);
 });

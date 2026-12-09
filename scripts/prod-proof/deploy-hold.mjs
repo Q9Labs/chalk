@@ -2,7 +2,7 @@ import { access } from "node:fs/promises";
 import { launchGuests } from "./media.mjs";
 import { availableSource, createEpisode, createSpace, startCapture } from "./proofs.mjs";
 import { sampleGuest } from "./long-call.mjs";
-import { judgeCall, judgeRecording, longestGaps, longestSyncGap } from "./deploy-hold-criteria.mjs";
+import { judgeCall, judgeRecording, longestGaps, longestSyncGap, sampleUntilTail } from "./deploy-hold-criteria.mjs";
 import { joinWebTab } from "./deploy-hold-web.mjs";
 import { check, mediaPlane, save } from "./runtime.mjs";
 
@@ -82,18 +82,22 @@ async function joinCalls(run, receiver) {
 }
 
 // Samples every call until the tail after the deploy has passed, and says when the calls settled and when the deploy started and ended.
-async function holdThroughDeploy(run, joined) {
+function holdThroughDeploy(run, joined) {
   const hold = { startedAtMs: Date.now(), readyAtMs: null, deployStartedAtMs: null, deployDoneAtMs: null };
-  while (hold.deployDoneAtMs === null || Date.now() - hold.deployDoneAtMs < tailMs) {
-    const t = Date.now();
-    const sampled = await Promise.all(joined.map((call) => Promise.all(call.guests.pages.map(sampleGuest))));
-    // Judge only the proof guests' audio: the web tab's own microphone is not part of the media this proof measures.
-    joined.forEach((call, i) => call.ticks.push({ t, guests: sampled[i].map((sample) => ({ ...sample, remotes: sample.remotes.filter((remote) => call.ids.has(remote.participantId)) })) }));
-    await markHold(hold, t);
-    check(t - hold.startedAtMs < maxHoldMs, `The deploy did not finish within ${maxHoldMs / 1000}s of the call start`);
-    await run.wait(Math.max(0, sampleIntervalMs - (Date.now() - t)));
-  }
-  return hold;
+  return sampleUntilTail({
+    now: () => Date.now(),
+    wait: (ms) => run.wait(ms),
+    tailMs,
+    intervalMs: sampleIntervalMs,
+    sample: async (t) => {
+      const sampled = await Promise.all(joined.map((call) => Promise.all(call.guests.pages.map(sampleGuest))));
+      // Judge only the proof guests' audio: the web tab's own microphone is not part of the media this proof measures.
+      joined.forEach((call, i) => call.ticks.push({ t, guests: sampled[i].map((sample) => ({ ...sample, remotes: sample.remotes.filter((remote) => call.ids.has(remote.participantId)) })) }));
+      await markHold(hold, t);
+      check(t - hold.startedAtMs < maxHoldMs, `The deploy did not finish within ${maxHoldMs / 1000}s of the call start`);
+      return hold.deployDoneAtMs;
+    },
+  }).then(() => hold);
 }
 
 async function markHold(hold, t) {
