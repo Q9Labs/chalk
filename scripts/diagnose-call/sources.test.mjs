@@ -55,3 +55,15 @@ test("a missing field is one gap however many chunks of ids ask for it", async (
   const refused = queries.filter((apl) => [...MISSING].some((field) => apl.includes(`['attributes.${field}']`)));
   assert.ok(refused.length <= MISSING.size, `each missing field is refused at most once per dataset, got ${refused.length}`);
 });
+
+test("a field only the probe finds missing is still reported", async () => {
+  const { fetchImpl } = fakeAxiom((apl) => (apl.includes("episode_id") ? [{ event: "sdk.telemetry", episode_id: "ep-1" }] : []));
+  const { gaps } = await readSources({ episodeId: "ep-1", env: { AXIOM_TOKEN: "t", CHALK_LOG_DATASET: "private-dataset" }, fetchImpl, databaseDays: 14, axiomDays: 30, now: Date.parse("2026-12-09T01:00:00Z"), readDb });
+  assert.deepEqual(
+    gaps
+      .filter((gap) => /has no .* field yet/u.test(gap.what))
+      .map((gap) => gap.what.match(/no (\w+) field/u)[1])
+      .sort(),
+    ["journey_id", "provider_session_id"],
+  );
+});
