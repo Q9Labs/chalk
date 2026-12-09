@@ -112,13 +112,13 @@ test("an idle scaled-to-zero pool is free", async () => {
 test("a scaled-to-zero pool with a held job blocks and names it", async () => {
   const held = scaledToZero({ slots_used: 1, held: [nightlyHold] });
   assert.match(slotBlockage(held, ours), /^capture slot held by job 00000000-0000-4000-8000-000000000001 since /);
-  await assert.rejects(checkCaptureSlotFree(apiRun(held)), { reason: "capture-slot-held", message: /job 00000000-0000-4000-8000-000000000001/ });
+  await assert.rejects(checkCaptureSlotFree(apiRun(held), { time: fakeTime() }), { reason: "capture-slot-held", message: /job 00000000-0000-4000-8000-000000000001/ });
 });
 
 test("a scaled-to-zero pool held only for other Tenants blocks without ids", async () => {
   const held = scaledToZero({ held_by_other_tenants: 2 });
   assert.equal(slotBlockage(held, ours), "capture pool reports no slots but 2 held by other Tenants' jobs");
-  await assert.rejects(checkCaptureSlotFree(apiRun(held)), { reason: "capture-slot-held" });
+  await assert.rejects(checkCaptureSlotFree(apiRun(held), { time: fakeTime() }), { reason: "capture-slot-held" });
 });
 
 test("a scaled-to-zero pool holding only this proof's own job is not a blockage", () => {
@@ -139,8 +139,44 @@ const apiRun = (response) => ({
   },
 });
 
+// A public Space that never connects still holds a slot for its 150 s linger, and anonymous visitors open them in bursts
+// (Promote 48165541094 failed at once on "capture pool reports no slots but 4 held by other Tenants' jobs"; all four ended
+// within 90 s). The preflight waits a bounded time for such holds to end before it fails.
+function pollingRun(responses) {
+  const time = fakeTime();
+  const reads = [];
+  return {
+    time,
+    reads,
+    run: {
+      tenantPath: "/v1/tenants/t1",
+      apiRequest: async () => {
+        reads.push(time.now());
+        return responses[Math.min(reads.length - 1, responses.length - 1)];
+      },
+    },
+  };
+}
+
+test("call-artifacts preflight waits for another Tenant's hold to end, then starts", async () => {
+  const held = scaledToZero({ held_by_other_tenants: 4 });
+  const { run: polled, reads, time } = pollingRun([held, held, scaledToZero()]);
+  await checkCaptureSlotFree(polled, { time });
+  assert.deepEqual(reads, [0, 10_000, 20_000]);
+});
+
+test("call-artifacts preflight fails once a hold outlasts the wait, naming it and how long it waited", async () => {
+  const { run: polled, reads, time } = pollingRun([pool({ held: [nightlyHold] })]);
+  await assert.rejects(checkCaptureSlotFree(polled, { time }), {
+    reason: "capture-slot-held",
+    message: "capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z (recording 00000000-0000-4000-8000-000000000002, Episode 00000000-0000-4000-8000-000000000003, lease expires 2026-11-08T17:00:00Z); still held after waiting 240s",
+  });
+  assert.equal(reads.length, 25);
+  assert.equal(time.now(), 240_000);
+});
+
 test("call-artifacts preflight fails before the call when another job holds the last slot", async () => {
-  await assert.rejects(checkCaptureSlotFree(apiRun(pool({ held: [nightlyHold] }))), (error) => {
+  await assert.rejects(checkCaptureSlotFree(apiRun(pool({ held: [nightlyHold] })), { time: fakeTime() }), (error) => {
     assert.equal(error.reason, "capture-slot-held");
     assert.match(error.message, /^capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z \(recording 00000000-0000-4000-8000-000000000002, Episode 00000000-0000-4000-8000-000000000003,/);
     return true;
@@ -150,8 +186,10 @@ test("call-artifacts preflight fails before the call when another job holds the 
 test("the public CI log names the job holding the slot, and only ids and times from the pool", async () => {
   const lines = [];
   const odd = { ...nightlyHold, recording_id: "free text", lease_expires_at: "soon" };
-  await checkCaptureSlotFree(apiRun(pool({ held: [odd] }))).catch((error) => publicFailure("setup-or-capture", error, (line) => lines.push(line)));
-  assert.deepEqual(lines, ["PROOF setup-or-capture: failed (capture-slot-held): capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z (recording (not an id), Episode 00000000-0000-4000-8000-000000000003, lease expires (not a time))"]);
+  await checkCaptureSlotFree(apiRun(pool({ held: [odd] })), { time: fakeTime() }).catch((error) => publicFailure("setup-or-capture", error, (line) => lines.push(line)));
+  assert.deepEqual(lines, [
+    "PROOF setup-or-capture: failed (capture-slot-held): capture slot held by job 00000000-0000-4000-8000-000000000001 since 2026-11-08T16:25:26.431829Z (recording (not an id), Episode 00000000-0000-4000-8000-000000000003, lease expires (not a time)); still held after waiting 240s",
+  ]);
 });
 
 test("call-artifacts preflight passes with a free slot or an unreadable pool", async () => {

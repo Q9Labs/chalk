@@ -40,11 +40,24 @@ function slotHeld(reason) {
   return error;
 }
 
-/** Fails before a call starts when another job already holds the last free slot. */
-export async function checkCaptureSlotFree(run) {
-  const { pool } = await readCapturePool(run);
-  const reason = pool && slotBlockage(pool);
-  if (reason) throw slotHeld(reason);
+const clock = { now: Date.now, sleep: (ms, signal) => delay(ms, undefined, { signal }) };
+
+/**
+ * Before a call starts, waits up to `waitMs` for another job's hold on the last free slot to end, and fails naming the
+ * hold when it outlasts the wait. A public Space that never connects holds a slot for its 150 s linger, and anonymous
+ * visitors open them in bursts, so a hold that ends within minutes is traffic rather than a broken pool.
+ */
+export async function checkCaptureSlotFree(run, { waitMs = 240_000, intervalMs = 10_000, time = clock } = {}) {
+  const started = time.now();
+  for (;;) {
+    const { pool } = await readCapturePool(run);
+    const reason = pool && slotBlockage(pool);
+    if (!reason) return;
+    const waited = time.now() - started;
+    if (waited >= waitMs) throw slotHeld(`${reason}; still held after waiting ${waitMs / 1000}s`);
+    if (waited === 0) console.log(`Waiting up to ${waitMs / 1000}s for a capture slot: ${reason}`);
+    await time.sleep(Math.min(intervalMs, waitMs - waited));
+  }
 }
 
 function describeCapturePool(outcome) {
@@ -52,8 +65,6 @@ function describeCapturePool(outcome) {
   const { pool } = outcome;
   return `capture pool: ${pool.slots_used} of ${pool.slots_total} slots in use`;
 }
-
-const clock = { now: Date.now, sleep: (ms, signal) => delay(ms, undefined, { signal }) };
 
 /**
  * Waits for `ready()`. Without progress, reads the Capture pool after
