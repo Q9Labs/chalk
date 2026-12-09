@@ -3,7 +3,7 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "d07442bf8f88"
+const SchemaVer = "d4cb60a51f37"
 
 // Event names.
 const (
@@ -21,6 +21,8 @@ const (
 	EventSfuPublicationHeld        = "sfu.publication.held"
 	EventSfuUnmuteFirstVoiced      = "sfu.unmute.first_voiced"
 	EventSyncEpisodeEnded          = "sync.episode.ended"
+	EventSyncSocketClosed          = "sync.socket.closed"
+	EventSyncSocketLive            = "sync.socket.live"
 	EventTranscriptDbChunkJob      = "transcript.db.chunk_job"
 	EventTranscriptDbTranscript    = "transcript.db.transcript"
 )
@@ -81,6 +83,7 @@ const (
 	FieldFromState          = "from_state"
 	FieldGapBundleCount     = "gap_bundle_count"
 	FieldGeneration         = "generation"
+	FieldHeartbeatGapMs     = "heartbeat_gap_ms"
 	FieldHeld               = "held"
 	FieldItemCount          = "item_count"
 	FieldJobID              = "job_id"
@@ -116,12 +119,15 @@ const (
 	FieldSeq                = "seq"
 	FieldShownMs            = "shown_ms"
 	FieldSinceUnmuteMs      = "since_unmute_ms"
+	FieldSocketAgeMs        = "socket_age_ms"
+	FieldSocketPhase        = "socket_phase"
 	FieldSource             = "source"
 	FieldSourceID           = "source_id"
 	FieldSpaceID            = "space_id"
 	FieldSpanID             = "span_id"
 	FieldStopAfterMs        = "stop_after_ms"
 	FieldSurfaceState       = "surface_state"
+	FieldSyncCloseReason    = "sync_close_reason"
 	FieldSyncConnectionID   = "sync_connection_id"
 	FieldTenantID           = "tenant_id"
 	FieldToState            = "to_state"
@@ -173,6 +179,7 @@ var registryFields = map[string]fieldSpec{
 	"from_state":           {typ: "string", group: "record", required: false},
 	"gap_bundle_count":     {typ: "int", group: "event", required: false},
 	"generation":           {typ: "int", group: "trail", required: false},
+	"heartbeat_gap_ms":     {typ: "int", group: "event", required: false},
 	"held":                 {typ: "bool", group: "event", required: false},
 	"item_count":           {typ: "int", group: "event", required: false},
 	"job_id":               {typ: "id", group: "trail", required: false},
@@ -208,12 +215,15 @@ var registryFields = map[string]fieldSpec{
 	"seq":                  {typ: "int", group: "delivery", required: true},
 	"shown_ms":             {typ: "int", group: "record", required: false},
 	"since_unmute_ms":      {typ: "int", group: "event", required: false},
+	"socket_age_ms":        {typ: "int", group: "event", required: false},
+	"socket_phase":         {typ: "enum", group: "event", required: false, values: []string{"awaiting_hello", "awaiting_attachment", "recovering", "live", "terminal", "draining", "other"}},
 	"source":               {typ: "string", group: "event", required: false},
 	"source_id":            {typ: "string", group: "delivery", required: true},
 	"space_id":             {typ: "id", group: "trail", required: false},
 	"span_id":              {typ: "id", group: "trail", required: false},
 	"stop_after_ms":        {typ: "int", group: "event", required: false},
 	"surface_state":        {typ: "enum", group: "record", required: false, values: []string{"shown", "dismissed"}},
+	"sync_close_reason":    {typ: "enum", group: "event", required: false, values: []string{"normal", "client_closed", "timeout", "server_shutdown", "transport_error", "admission_rejected", "entry_timeout", "hello_timeout", "dependency_unavailable", "delivery_failure", "direct_limit", "permission_denied", "protocol_error", "invalid_token", "invalid_acknowledgement", "overloaded", "view_owner_restarted", "terminal_recovery", "ack_timeout", "other"}},
 	"sync_connection_id":   {typ: "id", group: "trail", required: false},
 	"tenant_id":            {typ: "id", group: "trail", required: false},
 	"to_state":             {typ: "string", group: "record", required: false},
@@ -241,6 +251,8 @@ var registryEvents = map[string]eventSpec{
 	"sfu.publication.held":         {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"source": {required: true}, "media_kind": {required: true}, "held": {required: true}, "unmute_seq": {required: true}}},
 	"sfu.unmute.first_voiced":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"source": {required: true}, "unmute_seq": {required: true}, "since_unmute_ms": {required: true}}},
 	"sync.episode.ended":           {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "end_reason": {required: true, values: []string{"ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration"}}}},
+	"sync.socket.closed":           {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "participant_id": {required: true}, "sync_close_reason": {required: true}, "socket_phase": {required: true}, "socket_age_ms": {required: true}, "heartbeat_gap_ms": {required: false}}},
+	"sync.socket.live":             {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "participant_id": {required: true}}},
 	"transcript.db.chunk_job":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "artifact_kind": {required: true}, "chunk_state": {required: true}, "attempt_count": {required: true}, "error_code": {required: true}}},
 	"transcript.db.transcript":     {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"job_id": {required: true}, "recording_id": {required: true}, "episode_id": {required: true}, "transcript_status": {required: true}, "error_code": {required: false}}},
 }

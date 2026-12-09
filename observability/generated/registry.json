@@ -1,5 +1,5 @@
 {
-  "schema_ver": "d07442bf8f88",
+  "schema_ver": "d4cb60a51f37",
   "kinds": ["op", "transition", "decision", "surface", "fact"],
   "outcomes": ["ok", "expected", "error"],
   "surface_states": ["shown", "dismissed"],
@@ -860,6 +860,14 @@
       "doc": "Which join of the Participant seat this is."
     },
     {
+      "name": "heartbeat_gap_ms",
+      "type": "int",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/access",
+      "doc": "Milliseconds since the socket's last client heartbeat. Absent when no heartbeat arrived."
+    },
+    {
       "name": "held",
       "type": "bool",
       "required": false,
@@ -1159,6 +1167,23 @@
       "doc": "Milliseconds from the node applying the unmute to this milestone."
     },
     {
+      "name": "socket_age_ms",
+      "type": "int",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/access",
+      "doc": "How long the Sync socket was open, in milliseconds."
+    },
+    {
+      "name": "socket_phase",
+      "type": "enum",
+      "values": ["awaiting_hello", "awaiting_attachment", "recovering", "live", "terminal", "draining", "other"],
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/access",
+      "doc": "The phase a Sync socket was in when it closed: before its hello was admitted, while its state was recovering, live, or after Sync sent a terminal welcome or began draining."
+    },
+    {
       "name": "source",
       "type": "string",
       "required": false,
@@ -1208,6 +1233,36 @@
       "sensitivity": null,
       "owner": "envelope.record",
       "doc": "Whether a surface was shown or dismissed."
+    },
+    {
+      "name": "sync_close_reason",
+      "type": "enum",
+      "values": [
+        "normal",
+        "client_closed",
+        "timeout",
+        "server_shutdown",
+        "transport_error",
+        "admission_rejected",
+        "entry_timeout",
+        "hello_timeout",
+        "dependency_unavailable",
+        "delivery_failure",
+        "direct_limit",
+        "permission_denied",
+        "protocol_error",
+        "invalid_token",
+        "invalid_acknowledgement",
+        "overloaded",
+        "view_owner_restarted",
+        "terminal_recovery",
+        "ack_timeout",
+        "other"
+      ],
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/access",
+      "doc": "Why Sync closed a participant's socket, or how the transport ended it. client_closed: the client sent a WebSocket close, as when a tab is closed. transport_error: the connection dropped with no close frame, as when a device loses its network. timeout: Sync missed the client's heartbeats. admission_rejected and entry_timeout: Sync refused the seat or its entry was never confirmed. dependency_unavailable: Postgres or the Episode coordinator could not serve the socket, including a presence renewal the database refused. terminal_recovery: Sync told the client its seat or Episode is over. other: a reason this list does not name yet."
     },
     {
       "name": "sync_connection_id",
@@ -1727,6 +1782,66 @@
         }
       ],
       "doc": "Sync saw the Episode's authoritative end, with the reason the API stored in episodes.end_reason."
+    },
+    {
+      "name": "sync.socket.closed",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["sync"],
+      "area": "access",
+      "test_only": false,
+      "fields": {
+        "episode_id": {
+          "required": true
+        },
+        "participant_id": {
+          "required": true
+        },
+        "sync_close_reason": {
+          "required": true
+        },
+        "socket_phase": {
+          "required": true
+        },
+        "socket_age_ms": {
+          "required": true
+        },
+        "heartbeat_gap_ms": {
+          "required": false
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "apps/sync/lib/chalk_sync/transport/socket/evidence.ex",
+          "literal": "\"sync.socket.closed\""
+        }
+      ],
+      "doc": "A participant's Sync socket closed, with the phase it reached and why. Sockets closed before their token named a seat have no row."
+    },
+    {
+      "name": "sync.socket.live",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "server",
+      "modules": ["sync"],
+      "area": "access",
+      "test_only": false,
+      "fields": {
+        "episode_id": {
+          "required": true
+        },
+        "participant_id": {
+          "required": true
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "apps/sync/lib/chalk_sync/transport/socket/evidence.ex",
+          "literal": "\"sync.socket.live\""
+        }
+      ],
+      "doc": "Sync admitted a participant's socket and finished its recovery, so the seat is live in Sync. One per socket; a rejoin is a second row with the same participant."
     },
     {
       "name": "transcript.db.chunk_job",

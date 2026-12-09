@@ -7,6 +7,7 @@ defmodule ChalkSync.Transport.Socket.Outbound do
   alias ChalkSync.Transport.Socket.Agents
   alias ChalkSync.Transport.Socket.Annotation
   alias ChalkSync.Transport.Socket.DocumentAnnotation
+  alias ChalkSync.Transport.Socket.Evidence
   alias ChalkSync.Transport.Socket.Frames
   alias ChalkSync.Transport.Socket.Lifecycle
   alias ChalkSync.Transport.Socket.Presenting
@@ -32,6 +33,7 @@ defmodule ChalkSync.Transport.Socket.Outbound do
 
         send(self(), :collaboration_drain)
         next = Agents.enter(next)
+        Evidence.live(next)
         {:push, {:text, Frames.encode_with_context(next, encoded)}, next}
 
       {:ok, encoded, false} ->

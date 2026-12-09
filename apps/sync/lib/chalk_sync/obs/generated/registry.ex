@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "d07442bf8f88"
+  @schema_ver "d4cb60a51f37"
 
   @events %{
     "client.call_ended" => %{
@@ -245,6 +245,46 @@ defmodule ChalkSync.Obs.Registry do
         "end_reason" => %{
           "required" => true,
           "values" => ["ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration"]
+        }
+      }
+    },
+    "sync.socket.closed" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "episode_id" => %{
+          "required" => true
+        },
+        "participant_id" => %{
+          "required" => true
+        },
+        "sync_close_reason" => %{
+          "required" => true
+        },
+        "socket_phase" => %{
+          "required" => true
+        },
+        "socket_age_ms" => %{
+          "required" => true
+        },
+        "heartbeat_gap_ms" => %{
+          "required" => false
+        }
+      }
+    },
+    "sync.socket.live" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "episode_id" => %{
+          "required" => true
+        },
+        "participant_id" => %{
+          "required" => true
         }
       }
     },
@@ -531,6 +571,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "heartbeat_gap_ms" => %{
+      "type" => "int",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
     "held" => %{
       "type" => "bool",
       "group" => "event",
@@ -741,6 +787,18 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "socket_age_ms" => %{
+      "type" => "int",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
+    "socket_phase" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["awaiting_hello", "awaiting_attachment", "recovering", "live", "terminal", "draining", "other"]
+    },
     "source" => %{
       "type" => "string",
       "group" => "event",
@@ -776,6 +834,12 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "record",
       "required" => false,
       "values" => ["shown", "dismissed"]
+    },
+    "sync_close_reason" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["normal", "client_closed", "timeout", "server_shutdown", "transport_error", "admission_rejected", "entry_timeout", "hello_timeout", "dependency_unavailable", "delivery_failure", "direct_limit", "permission_denied", "protocol_error", "invalid_token", "invalid_acknowledgement", "overloaded", "view_owner_restarted", "terminal_recovery", "ack_timeout", "other"]
     },
     "sync_connection_id" => %{
       "type" => "id",

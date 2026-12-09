@@ -59,6 +59,11 @@ if config_env() == :prod do
   config :chalk_sync,
     port: String.to_integer(System.get_env("CHALK_SYNC_PORT") || System.get_env("PORT", "4100"))
 
+  # Kernel records name the deployment and its commit, so production rows are not filed as local ones.
+  config :chalk_sync, ChalkSync.Obs,
+    env: if(environment in ["nightly", "staging", "production"], do: environment, else: "local"),
+    release_sha: System.get_env("CHALK_SYNC_SOURCE_COMMIT")
+
   database_url =
     System.get_env("CHALK_DATABASE_URL") || raise "CHALK_DATABASE_URL must be set in prod"
 
