@@ -39,6 +39,12 @@ func withdrawPublications(t *testing.T, tx pgx.Tx, recordingID utilities.ID) {
 		where (tenant_id, episode_id) = (select tenant_id, episode_id from recordings where id = $1)`, recordingID.Bytes())
 }
 
+// freshCapture makes the scenario's capture a job no attempt has run yet, as Sync creates it when a call starts.
+func freshCapture(t *testing.T, s colocatedScenario) {
+	t.Helper()
+	execCleanupFixture(t, s.tx, `update recording_jobs set attempt_count = 0 where id = $1`, s.fixture.jobID.Bytes())
+}
+
 func fleetClaim(t *testing.T, s colocatedScenario) (sqlc.ClaimRecordingJobRow, error) {
 	t.Helper()
 	return s.claim(t, fleetTestWorker, colocatedTestGrace)
@@ -60,6 +66,7 @@ func TestCaptureWaitsForAPublicationBeforeTakingASlot(t *testing.T) {
 	s := newColocatedScenario(t)
 	s.setBinding(t, `update episodes set config_snapshot = config_snapshot - 'media_plane_binding' where id = (select episode_id from recordings where id = $1)`, s.fixture.recordingID.Bytes())
 	withdrawPublications(t, s.tx, s.fixture.recordingID)
+	freshCapture(t, s)
 
 	if _, err := fleetClaim(t, s); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("a joined but never-connected call claimed its capture: %v", err)
@@ -82,6 +89,7 @@ func TestCaptureStoppedBeforeAnyPublicationNeverHoldsASlot(t *testing.T) {
 	s := newColocatedScenario(t)
 	s.setBinding(t, `update episodes set config_snapshot = config_snapshot - 'media_plane_binding' where id = (select episode_id from recordings where id = $1)`, s.fixture.recordingID.Bytes())
 	withdrawPublications(t, s.tx, s.fixture.recordingID)
+	freshCapture(t, s)
 	holdCapacity(t, s.tx)
 	execCleanupFixture(t, s.tx, `update recording_pipelines set stop_operation_id = gen_random_uuid(), stop_requested_at = now() where recording_id = $1`, s.fixture.recordingID.Bytes())
 
@@ -147,6 +155,7 @@ func TestCaptureRetryKeepsItsSlotAfterPublicationsEnd(t *testing.T) {
 	s := newColocatedScenario(t)
 	s.setBinding(t, `update episodes set config_snapshot = config_snapshot - 'media_plane_binding' where id = (select episode_id from recordings where id = $1)`, s.fixture.recordingID.Bytes())
 	withdrawPublications(t, s.tx, s.fixture.recordingID)
+	freshCapture(t, s)
 	publishInRecordingEpisode(t, s.tx, s.fixture.recordingID)
 	if _, err := fleetClaim(t, s); err != nil {
 		t.Fatalf("first attempt: %v", err)
