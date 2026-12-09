@@ -114,9 +114,11 @@ with claimant as (
           end)
       -- A capture takes a recorder slot only once someone in the call publishes media through the media plane (#1910).
       -- Anonymous public Spaces join and never connect, and each used to hold a slot for its whole linger. Until the
-      -- first publication the job waits pending; a stop before then ends it in RecoverExpiredRecordingJobs. A job that
-      -- already ran an attempt keeps its retries and completion-only finish regardless.
-      and (recording_jobs.kind <> 'capture' or recording_jobs.attempt_count > 0 or exists (
+      -- first publication the job waits pending; a stop before then ends it in RecoverExpiredRecordingJobs. Only
+      -- automatic recordings wait: a host who presses Record gets the recorder at once, so the recording reaches ready
+      -- and can be stopped. A job that already ran an attempt keeps its retries and completion-only finish regardless.
+      and (recording_jobs.kind <> 'capture' or recording_jobs.attempt_count > 0
+          or episodes.config_snapshot->'artifact_policy'->'recording'->>'mode' is distinct from 'automatic' or exists (
           select 1 from sync_publication_grant_reservations published
           where published.tenant_id = recording_jobs.tenant_id and published.episode_id = recording_jobs.episode_id
             and published.status = 'confirmed' and published.control_revision is not null))
@@ -1148,11 +1150,15 @@ with expired_annotations as (
           and published.status = 'confirmed' and published.control_revision is not null
     ) publication
     where recording_reservations.state = 'reserved'
-      -- A capture is claimable only after the first publication (#1910), so the 10 minutes a recorder gets to claim
-      -- it count from then. A live call nobody publishes in yet keeps its reservation; one that ended without media expires.
-      and case when publication.first_at is null then episodes.status <> 'active'
-               else greatest(coalesce(recording_reservations.starts_at, recording_reservations.created_at), publication.first_at)
-                   + interval '10 minutes' <= $1 end
+      -- An automatic recording's capture is claimable only after the first publication (#1910), so the 10 minutes a
+      -- recorder gets to claim it count from then. A live call nobody publishes in yet keeps its reservation until the
+      -- call ends or the reservation's own end passes, after which no claim could start it.
+      and (recording_reservations.ends_at <= $1 or
+           case when episodes.config_snapshot->'artifact_policy'->'recording'->>'mode' is distinct from 'automatic'
+                    then coalesce(recording_reservations.starts_at, recording_reservations.created_at) + interval '10 minutes' <= $1
+                when publication.first_at is null then episodes.status <> 'active'
+                else greatest(coalesce(recording_reservations.starts_at, recording_reservations.created_at), publication.first_at)
+                    + interval '10 minutes' <= $1 end)
       and recording_pipelines.state = 'reserved'
       and recording_jobs.state = 'pending'
       and recording_jobs.attempt_count = 0

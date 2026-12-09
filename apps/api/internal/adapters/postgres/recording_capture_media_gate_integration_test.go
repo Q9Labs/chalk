@@ -39,10 +39,20 @@ func withdrawPublications(t *testing.T, tx pgx.Tx, recordingID utilities.ID) {
 		where (tenant_id, episode_id) = (select tenant_id, episode_id from recordings where id = $1)`, recordingID.Bytes())
 }
 
-// freshCapture makes the scenario's capture a job no attempt has run yet, as Sync creates it when a call starts.
+// freshCapture makes the scenario's capture a job no attempt has run yet, as Sync creates it when an automatic
+// recording starts with the call.
 func freshCapture(t *testing.T, s colocatedScenario) {
 	t.Helper()
 	execCleanupFixture(t, s.tx, `update recording_jobs set attempt_count = 0 where id = $1`, s.fixture.jobID.Bytes())
+	setRecordingMode(t, s.tx, s.fixture.recordingID, "automatic")
+}
+
+func setRecordingMode(t *testing.T, tx pgx.Tx, recordingID utilities.ID, mode string) {
+	t.Helper()
+	execCleanupFixture(t, tx, `update episodes set config_snapshot = config_snapshot || jsonb_build_object('artifact_policy',
+			coalesce(config_snapshot->'artifact_policy', '{}') || jsonb_build_object('recording',
+				coalesce(config_snapshot->'artifact_policy'->'recording', '{}') || jsonb_build_object('mode', $2::text)))
+		where id = (select episode_id from recordings where id = $1)`, recordingID.Bytes(), mode)
 }
 
 func fleetClaim(t *testing.T, s colocatedScenario) (sqlc.ClaimRecordingJobRow, error) {
@@ -114,18 +124,24 @@ func TestReservationWaitsForTheFirstPublicationWhileTheCallIsLive(t *testing.T) 
 		published   string // when the first publication was confirmed, or "" for none
 		episodeLive bool
 		wantExpired bool
+		ended       bool // the reservation's own end has passed
 	}{
 		{name: "live call nobody has published in yet keeps its reservation", episodeLive: true},
 		{name: "call that ended without media gives the reservation back", episodeLive: false, wantExpired: true},
 		{name: "first publication 2 minutes ago leaves the recorder time to claim", published: "2 minutes", episodeLive: true},
 		{name: "first publication 11 minutes ago with no claim expires", published: "11 minutes", episodeLive: true, wantExpired: true},
+		{name: "live call with no media past the reservation's end gives it back", episodeLive: true, ended: true, wantExpired: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tx, f := unclaimedCapture(t)
 			holdCapacity(t, tx)
+			setRecordingMode(t, tx, f.recordingID, "automatic")
 			withdrawPublications(t, tx, f.recordingID)
 			execCleanupFixture(t, tx, `update recording_reservations set state = 'reserved', starts_at = now() - interval '30 minutes' where recording_id = $1`, f.recordingID.Bytes())
+			if tc.ended {
+				execCleanupFixture(t, tx, `update recording_reservations set ends_at = now() - interval '1 minute' where recording_id = $1`, f.recordingID.Bytes())
+			}
 			if !tc.episodeLive {
 				execCleanupFixture(t, tx, `update episodes set status = 'ended', ended_at = now() where id = (select episode_id from recordings where id = $1)`, f.recordingID.Bytes())
 			}
@@ -168,5 +184,18 @@ func TestCaptureRetryKeepsItsSlotAfterPublicationsEnd(t *testing.T) {
 	claimed, err := fleetClaim(t, s)
 	if err != nil || claimed.ID.Bytes != s.fixture.jobID.Bytes() || claimed.AttemptCount != 2 {
 		t.Fatalf("a retry of a capture that already ran waited for a new publication: err=%v attempt=%d", err, claimed.AttemptCount)
+	}
+}
+
+func TestManualRecordingClaimsBeforeAnyPublication(t *testing.T) {
+	s := newColocatedScenario(t)
+	s.setBinding(t, `update episodes set config_snapshot = config_snapshot - 'media_plane_binding' where id = (select episode_id from recordings where id = $1)`, s.fixture.recordingID.Bytes())
+	withdrawPublications(t, s.tx, s.fixture.recordingID)
+	freshCapture(t, s)
+	// A host pressed Record in a muted call: the recorder starts at once, so the recording reaches ready and can be stopped.
+	setRecordingMode(t, s.tx, s.fixture.recordingID, "manual")
+	claimed, err := fleetClaim(t, s)
+	if err != nil || claimed.ID.Bytes != s.fixture.jobID.Bytes() {
+		t.Fatalf("a manual recording waited for a publication: err=%v", err)
 	}
 }
