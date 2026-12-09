@@ -88,75 +88,39 @@ func (input WaitInput) Validate(now time.Time) error {
 	return nil
 }
 
-// WaitFunc lets callers integrate a scheduler without embedding time.Sleep in the domain.
-type WaitFunc func(context.Context, time.Duration) error
-
-// Config controls the service's polling behavior. Zero values select bounded
-// production defaults.
-type Config struct {
-	Now          utilities.Clock
-	Wait         WaitFunc
-	PollInterval time.Duration
+// Wake carries commit notifications for the rows a capture plan is built from. Subscribe returns a channel that
+// receives after a change to any of the keys (an Episode or Recording ID) commits, and a func that ends the
+// subscription. Listening reports whether every commit is being delivered right now. A Wake also signals every
+// subscriber whenever Listening changes, so a waiter never sleeps through a lost connection.
+type Wake interface {
+	Subscribe(keys ...utilities.ID) (<-chan struct{}, func())
+	Listening() bool
 }
 
-// Service validates worker authority and coordinates bounded polling against
-// a Repository. It contains no database transaction or provider state.
+// WakeFallback bounds how long a waiter trusts the Wake before it reconciles anyway, so a writer that sends no
+// notification still converges.
+const WakeFallback = 2 * time.Second
+
+// Service validates worker authority and waits against a Repository for a newer plan. It contains no database
+// transaction or provider state.
 type Service struct {
-	repository   Repository
-	now          utilities.Clock
-	wait         WaitFunc
-	pollInterval time.Duration
+	repository Repository
+	wake       Wake
+	now        utilities.Clock
+	poll       time.Duration
+	fallback   time.Duration
 }
 
-func NewService(repository Repository) Service {
-	return NewServiceWithConfig(repository, Config{})
+// NewService waits on wake when it is listening and otherwise polls every DefaultPollInterval. A nil wake always polls.
+func NewService(repository Repository, wake Wake) Service {
+	return Service{repository: repository, wake: wake, now: time.Now, poll: DefaultPollInterval, fallback: WakeFallback}
 }
 
-func NewServiceWithConfig(repository Repository, config Config) Service {
-	now := config.Now
-	if now == nil {
-		now = time.Now
-	}
-	wait := config.Wait
-	if wait == nil {
-		wait = waitFor
-	}
-	pollInterval := config.PollInterval
-	if pollInterval <= 0 {
-		pollInterval = DefaultPollInterval
-	}
-	if pollInterval > MaximumWait {
-		pollInterval = MaximumWait
-	}
-	return Service{repository: repository, now: now, wait: wait, pollInterval: pollInterval}
-}
-
-func (s Service) WithClock(now utilities.Clock) Service {
-	if now != nil {
-		s.now = now
-	}
-	return s
-}
-
-func (s Service) WithWait(wait WaitFunc) Service {
-	if wait != nil {
-		s.wait = wait
-	}
-	return s
-}
-
-func (s Service) WithPollInterval(interval time.Duration) Service {
-	if interval > 0 {
-		if interval > MaximumWait {
-			interval = MaximumWait
-		}
-		s.pollInterval = interval
-	}
-	return s
-}
-
-// Wait first performs a reconcile and returns a newer plan immediately. On
-// ErrNoChange it polls until MaxWait, the lease expires, or the context ends.
+// Wait first performs a reconcile and returns a newer plan immediately. On ErrNoChange it reconciles again when the
+// Wake reports a change (or every poll interval while it is not listening) until MaxWait, the lease expires, or the
+// context ends. It subscribes before the first reconcile, so a commit that lands between a read and the wait still
+// wakes it. A wait that runs to its deadline while the Wake listened and saw nothing returns ErrWaitTimeout without a
+// last reconcile: nothing the plan reads has changed, and the worker's next wait reconciles first anyway.
 func (s Service) Wait(ctx context.Context, input WaitInput) (Plan, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -172,44 +136,61 @@ func (s Service) Wait(ctx context.Context, input WaitInput) (Plan, error) {
 	if input.LeaseExpiresAt.Before(deadline) {
 		deadline = input.LeaseExpiresAt
 	}
+	var woken <-chan struct{}
+	if s.wake != nil {
+		subscription, unsubscribe := s.wake.Subscribe(input.EpisodeID, input.RecordingID)
+		defer unsubscribe()
+		woken = subscription
+	}
 
 	for {
 		if err := ctx.Err(); err != nil {
 			return Plan{}, err
 		}
-		plan, err := s.repository.Reconcile(ctx, input)
-		if err == nil {
-			if err := plan.Validate(); err != nil {
+		plan, err := s.reconcile(ctx, input)
+		if !errors.Is(err, ErrNoChange) {
+			return plan, err
+		}
+		for {
+			now = s.nowUTC()
+			if !now.Before(input.LeaseExpiresAt) {
+				return Plan{}, ErrLeaseExpired
+			}
+			if !now.Before(deadline) {
+				return Plan{}, ErrWaitTimeout
+			}
+			listening := woken != nil && s.wake.Listening()
+			interval := s.poll
+			if listening {
+				interval = s.fallback
+			}
+			remaining := deadline.Sub(now)
+			woke, err := waitOrWake(ctx, woken, min(interval, remaining))
+			if err != nil {
 				return Plan{}, err
 			}
-			if !planMatchesWaitInput(plan, input) {
-				return Plan{}, ErrPlanAuthorityMismatch
+			if woke || !listening || interval < remaining {
+				break
 			}
-			if plan.Revision() <= input.AfterRevision {
-				return Plan{}, ErrStalePlan
-			}
-			return plan, nil
-		}
-		if !errors.Is(err, ErrNoChange) {
-			return Plan{}, err
-		}
-
-		now = s.nowUTC()
-		if !now.Before(input.LeaseExpiresAt) {
-			return Plan{}, ErrLeaseExpired
-		}
-		if !now.Before(deadline) {
-			return Plan{}, ErrWaitTimeout
-		}
-		waitDuration := s.pollInterval
-		remaining := deadline.Sub(now)
-		if waitDuration <= 0 || waitDuration > remaining {
-			waitDuration = remaining
-		}
-		if err := s.wait(ctx, waitDuration); err != nil {
-			return Plan{}, err
 		}
 	}
+}
+
+func (s Service) reconcile(ctx context.Context, input WaitInput) (Plan, error) {
+	plan, err := s.repository.Reconcile(ctx, input)
+	if err != nil {
+		return Plan{}, err
+	}
+	if err := plan.Validate(); err != nil {
+		return Plan{}, err
+	}
+	if !planMatchesWaitInput(plan, input) {
+		return Plan{}, ErrPlanAuthorityMismatch
+	}
+	if plan.Revision() <= input.AfterRevision {
+		return Plan{}, ErrStalePlan
+	}
+	return plan, nil
 }
 
 func (s Service) nowUTC() time.Time {
@@ -240,13 +221,16 @@ func bytesEqual(left, right []byte) bool {
 	return true
 }
 
-func waitFor(ctx context.Context, duration time.Duration) error {
+// waitOrWake reports whether woken fired before duration passed. A nil woken only sleeps.
+func waitOrWake(ctx context.Context, woken <-chan struct{}, duration time.Duration) (bool, error) {
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return false, ctx.Err()
+	case <-woken:
+		return true, nil
 	case <-timer.C:
-		return nil
+		return false, nil
 	}
 }
