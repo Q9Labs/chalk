@@ -65,6 +65,9 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
   if (span.start > whole.start && db.rows.some((row) => row.event === "db.episode")) gaps.push({ source: "axiom", blocks: false, what: `the Episode began before ${new Date(axiomStart).toISOString().slice(0, 10)}, past the ${axiomDays} days Axiom keeps, so its first part was not read from Axiom` });
 
   const scope = { token, org: env.AXIOM_ORG_ID, signal, ...span };
+  // Fields a dataset has refused, kept for the run so each is found missing once, not once per query and per chunk of ids.
+  const refusedFields = new Map();
+  const absentFrom = (dataset) => refusedFields.get(dataset) ?? refusedFields.set(dataset, new Set()).get(dataset);
   const ask =
     (dataset, window = {}) =>
     (apl) =>
@@ -104,6 +107,7 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
             (present) => (clauses(present).length > 0 ? `where (${clauses(present).join(" or ")}) and ${only}` : "where false"),
             ask(logs),
             (absent) => gaps.push({ source: "axiom", blocks: false, what: `the dataset has no ${absent} field yet, so rows could not be reached through it` }),
+            absentFrom(logs),
           );
           found.push(...note(label, result));
         }
@@ -149,6 +153,7 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
                 (present) => `where (${callEventFilter()})${noIds(present)}`,
                 ask(logs, window),
                 () => {},
+                absentFrom(logs),
               ),
             ),
           [],
