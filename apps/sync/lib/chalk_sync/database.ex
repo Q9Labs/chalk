@@ -61,6 +61,30 @@ defmodule ChalkSync.Database do
     end
   end
 
+  @doc """
+  Runs a short read that Postgres cancels after `statement_timeout_ms`, under a client timeout well past it. A
+  slow read then fails as a cancelled statement on a connection that stays up; a client timeout instead makes
+  DBConnection disconnect the connection it borrowed.
+  """
+  @spec bounded_read(GenServer.server(), String.t(), list(), pos_integer()) ::
+          {:ok, Postgrex.Result.t()} | {:error, term()}
+  def bounded_read(connection, sql, params, statement_timeout_ms \\ 500) do
+    Postgrex.transaction(
+      connection,
+      fn transaction ->
+        Postgrex.query!(transaction, "select set_config('statement_timeout', $1, true)", [
+          "#{statement_timeout_ms}ms"
+        ])
+
+        case Postgrex.query(transaction, sql, params) do
+          {:ok, result} -> result
+          {:error, error} -> Postgrex.rollback(transaction, error)
+        end
+      end,
+      timeout: 2_000
+    )
+  end
+
   @doc "A connection for work that belongs to no Episode. Each purpose keeps its own pool slot."
   @spec connection_for(:background | :retention | :readiness) :: GenServer.server()
   def connection_for(purpose) when purpose in [:background, :retention, :readiness] do
