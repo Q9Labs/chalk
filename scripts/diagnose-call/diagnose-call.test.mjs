@@ -122,3 +122,11 @@ test("a stuck receive whose play() the browser refused is named as an autoplay b
   const [plain] = diagnose([...f.cast(), ...f.flow(), row(undefined)]).findings.filter((finding) => finding.kind === "audio_stuck");
   assert.match(plain.cause, /^the track was announced but the client never asked for it/u);
 });
+
+test("a session names the device the client declared next to its browser and OS, so an iPad on iPadOS Safari is not read as a Mac", () => {
+  const f = fixture("ipad");
+  const ipad = f.stats("viewer", "conn-view", 0, 20, () => ({ client_family: "safari", client_os: "macos", client_device: "ipad" }));
+  const result = diagnose([...neverConnectedCall(), ...ipad]);
+  const finding = result.findings.find((candidate) => candidate.kind === "never_connected");
+  assert.match(JSON.stringify(finding), /the client uploaded 2 stats samples for this connection \(safari macos ipad\)/u);
+});

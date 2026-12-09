@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
+	"github.com/q9labs/chalk/apps/api/internal/obs"
 )
 
 // spec says which optional fields an event type may and must carry.
@@ -118,6 +119,7 @@ var fieldEnums = map[string][]string{
 	"kind":                  {"audio", "video"},
 	"drop_reason":           {"queue_full", "credential_expired", "refused"},
 	"end":                   {"closed", "abandoned"},
+	"device":                obs.FieldValues(obs.FieldClientDevice),
 	"playout":               {"playing", "paused", "no_element", "unknown"},
 }
 

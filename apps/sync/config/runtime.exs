@@ -257,5 +257,6 @@ if endpoint = System.get_env("CHALK_SYNC_OTLP_ENDPOINT") do
 
   config :opentelemetry_exporter,
     otlp_protocol: :http_protobuf,
+    otlp_compression: :gzip,
     otlp_endpoint: endpoint
 end

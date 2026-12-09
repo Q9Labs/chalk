@@ -60,7 +60,7 @@ User deletion must call `WebhookRepository.EraseUserWebhookEvents` before deleti
 
 Logs are structured JSON-capable stdout with stable `service`, `env` and `version` fields. Traces and metrics export over OTLP/HTTP when `CHALK_API_OTLP_ENDPOINT` is set (a base URL; the API adds `/v1/traces` and `/v1/metrics`). The API propagates W3C `traceparent` and mirrors or creates the lowercase `x-chalk-journey-id` response header. A valid `baggage: session.id=<uuid>` becomes a span and log attribute; other baggage is ignored. Request bodies and operation content never enter traces or logs. Successful request logs are off by default (`CHALK_API_REQUEST_LOGS`).
 
-For a short local profiling run, `cd apps/api && CHALK_API_OPERATION_LOGS=1 CHALK_API_PROFILER=1 CHALK_API_REQUEST_LOGS=all go run ./cmd` logs Postgres query timing and mounts `/debug/pprof`. Never expose the profiler publicly.
+For a short local profiling run, `cd apps/api && CHALK_API_OPERATION_LOGS=1 CHALK_API_PROFILER=1 CHALK_API_REQUEST_LOGS=all go run ./cmd` logs Postgres query timing and mounts `/debug/pprof`. Add `CHALK_API_LOG_LEVEL=debug` to see every query: at the default INFO level only failed queries and ones slower than 50 ms log, while the `chalk.operation.duration` histogram and the query spans still count them all. Never expose the profiler publicly.
 
 ## Call problem reports
 

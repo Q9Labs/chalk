@@ -1,15 +1,17 @@
 // @ts-check
 /**
  * What `diagnose sweep` reads, all read-only: Postgres for every Episode that overlaps the window (its Tenant, seats and Recordings),
- * and two Axiom queries over the window. The client failure reports come from the production connection-report alert's own query
+ * and three Axiom queries over the window. The client failure reports come from the production connection-report alert's own query
  * text (infrastructure/observability/production-alerts/connection-reports.apl, up to where it groups for the alert), so the sweep and
  * the alert classify the same rows the same way. The second query sums each seat's telemetry: client OS, browser, country, round
  * trip from call_stats, samples over TCP (direct, or to a TURN relay over TCP or TLS; gap markers are not samples), reconnect attempts,
  * Sync socket closes that were not clean, telemetry the API refused for the seat, and how its join went (failed Sync connects, dial
- * timeouts, the code it gave up with, when it went live or left, when its page was last hidden, media HTTP errors). sweep.mjs turns the three answers into findings.
+ * timeouts, the code it gave up with, when it went live or left, when its page was last hidden, media HTTP errors). The third sums each page load's media stats (mediaApl). sweep.mjs turns the answers into findings.
  *
  * The join counts (failed Sync connects and their close codes, dial timeouts, the failure code) take only rows the client sent while
- * its state was `joining`, the same test the connection-report alert uses for a join failure, so a call that dropped after it went
+ * its state was `joining`, the same test the connection-report alert uses for a join failure, with the Sync host each failed dial went
+ * to, how many socket attempts the browser made while it said it was offline (one per attempt: a timed-out dial reports twice), and its
+ * network type, so a call that dropped after it went
  * live is not a failed join. A legacy row's `_time` is when the API received its upload, not when it happened, so each time is a
  * latest bound; the client's own `elapsed_ms` orders and spaces its events (media HTTP errors before going live, page hidden to leaving).
  * Each page load is its own client with its own telemetry source and its own clock, and a reload can resume the same seat, so those
@@ -36,8 +38,9 @@ import { quote } from "../axiom.mjs";
  *   media_error_kind?: string, media_error_step?: string, duration_ms?: string }} SweepReport
  * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
  *   rtt_max: number | null, last?: Time, stats: number, tcp: number, recoveries: number, abnormal_closes?: string[], abnormal_close_count?: number, rejected?: string[], rejected_count?: number,
- *   first?: Time, connect_failed?: number, dial_timeouts?: number, join_closes?: string[], failed_at?: Time, failed_codes?: string[], live_at?: Time, leaving_at?: Time, hidden_at?: Time,
+ *   first?: Time, connect_failed?: number, dial_timeouts?: number, join_closes?: string[], sync_hosts?: string[], offline_dials?: number, networks?: string[], media_loads?: SweepMediaLoad[], failed_sources?: string[], failed_at?: Time, failed_codes?: string[], live_at?: Time, leaving_at?: Time, hidden_at?: Time,
  *   lives?: string[], leavings?: string[], hiddens?: string[], hidden_count?: number, media_http?: string[], mic_denied?: number }} SweepSeatTelemetry
+ * @typedef {{ source: string, samples: number, flowing: number, answered: number, rtt: number | null }} SweepMediaLoad one page load's media stats (mediaApl)
  * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
  */
 
@@ -83,9 +86,11 @@ export function reportsApl(tenant) {
  */
 const REPORTS_FAILURE = ["ice_restart"];
 
-/** @param {string | null} tenant */
-export function telemetryApl(tenant) {
-  const field = (/** @type {string} */ name) => `coalesce(tostring(evidence.${name}), tostring(column_ifexists('attributes.${name}', '')))`;
+/** A client telemetry field, from the v2 evidence body or the legacy column. @param {string} name */
+const field = (name) => `coalesce(tostring(evidence.${name}), tostring(column_ifexists('attributes.${name}', '')))`;
+
+/** The per-row steps both telemetry queries share: each seat's telemetry rows with the fields they are summed by. @param {string | null} tenant */
+function telemetryRows(tenant) {
   return `where ['attributes.event'] in ('sdk.telemetry', 'sdk.telemetry.rejected')${tenantClause(tenant)}
 | extend evidence=parse_json(iff(body startswith 'chalk-evidence-v2:', substring(body, 18), '{}'))
 | extend episode_id=tostring(['attributes.episode_id']), participant=${field("participant_id_hash")}, type=${field("type")}
@@ -93,8 +98,15 @@ export function telemetryApl(tenant) {
 | extend os=${field("client_os")}, family=${field("client_family")}, country=${field("country")}, rtt=todouble(${field("rtt_ms")}), connection=${field("connection_type")}, relay=${field("relay_protocol")}, gap=${field("gap")},
     mechanism=${field("mechanism")}, outcome=${field("outcome")}, accepted=['attributes.event'] == 'sdk.telemetry',
     attempt=accepted and type == 'recovery_attempt' and outcome != 'failed', failed=accepted and type == 'recovery_attempt' and outcome == 'failed',
-    clock=strcat(${field("source_id")}, ':', ${field("elapsed_ms")}), close_code=${field("close_code")}, code=${field("code")}, state=${field("state")}, http_status=${field("http_status")}, platform=${field("platform_state")}, device=${field("device_kind")}, permission=${field("permission_state")}, rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
-| extend joining=accepted and state == 'joining'
+    clock=strcat(${field("source_id")}, ':', ${field("elapsed_ms")}), close_code=${field("close_code")}, code=${field("code")}, state=${field("state")}, http_status=${field("http_status")}, platform=${field("platform_state")}, device=${field("device_kind")}, permission=${field("permission_state")}, host=${field("sync_host")}, online=${field("online")}, net=strcat(${field("network_type")}, '/', ${field("effective_type")}), rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
+| extend joining=accepted and state == 'joining', dial=type in ('sync_connect_failed', 'sync_dial_timeout'), sample=accepted and type == 'call_stats' and isempty(gap),
+    dial_key=strcat(${field("source_id")}, ':', iff(isempty(${field("attempt")}), ${field("event_id")}, ${field("attempt")})),
+    source=${field("source_id")}, flowing=todouble(${field("send_bitrate_kbps")}) > 0 or todouble(${field("recv_bitrate_kbps")}) > 0`;
+}
+
+/** @param {string | null} tenant */
+export function telemetryApl(tenant) {
+  return `${telemetryRows(tenant)}
 | summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
     last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(accepted and type == 'call_stats' and isempty(gap)),
     tcp=countif(accepted and type == 'call_stats' and isempty(gap) and (connection == 'tcp' or relay in ('tcp', 'tls'))), starts=countif(attempt),
@@ -102,6 +114,9 @@ export function telemetryApl(tenant) {
     rejected_count=countif(isnotempty(rejected)), rejected=make_list_if(rejected, isnotempty(rejected), 20),
     first=min(_time), connect_failed=countif(joining and type == 'sync_connect_failed'), dial_timeouts=countif(joining and type == 'sync_dial_timeout'),
     join_closes=make_list_if(close_code, joining and type == 'sync_connect_failed' and isnotempty(close_code), 20),
+    sync_hosts=make_set_if(host, joining and dial and isnotempty(host), 3), offline_dials=dcountif(dial_key, joining and dial and online == 'false'),
+    failed_sources=make_set_if(source, joining and type == 'connection_failed', 20),
+    networks=make_set_if(net, joining and dial and net != '/', 3),
     failed_at=minif(_time, joining and type == 'connection_failed'), failed_codes=make_set_if(code, joining and type == 'connection_failed' and isnotempty(code), 3),
     live_at=minif(_time, accepted and type == 'state_changed' and state == 'live'), lives=make_list_if(clock, accepted and type == 'state_changed' and state == 'live', 20),
     leaving_at=minif(_time, accepted and type == 'state_changed' and state == 'leaving'), leavings=make_list_if(clock, accepted and type == 'state_changed' and state == 'leaving', 20),
@@ -113,6 +128,30 @@ export function telemetryApl(tenant) {
     by tenant=tostring(['attributes.tenant_id']), episode_id, participant
 | extend recoveries=starts${REPORTS_FAILURE.map((m) => ` + iff(isnotnull(${m}_fail) and (isnull(${m}_start) or ${m}_fail < ${m}_start), 1, 0)`).join("")}
 | project-away starts${REPORTS_FAILURE.map((m) => `, ${m}_start, ${m}_fail`).join("")}`;
+}
+
+/**
+ * Each page load's media stats, summed per seat and telemetry source: samples, samples with media bytes, samples with a round trip on
+ * the selected candidate pair, and the median round trip. A reload keeps the participant, so a failed join's story takes only its own
+ * page load's sums; summing per source keeps a long earlier page load from crowding them out.
+ * @param {string | null} tenant
+ */
+export function mediaApl(tenant) {
+  return `${telemetryRows(tenant)}
+| where sample
+| summarize samples=count(), flowing=countif(flowing), answered=countif(isnotnull(rtt)), rtt=percentile(rtt, 50)
+    by tenant=tostring(['attributes.tenant_id']), episode_id, participant, source`;
+}
+
+/**
+ * Each seat's telemetry with its page loads' media sums.
+ * @param {SweepSeatTelemetry[]} seats
+ * @param {(SweepMediaLoad & { tenant?: string, episode_id: string, participant: string })[]} loads
+ */
+export function withMediaLoads(seats, loads) {
+  const key = (/** @type {{ tenant?: string, episode_id: string, participant: string }} */ row) => `${row.tenant}|${row.episode_id}|${row.participant}`;
+  const bySeat = Map.groupBy(loads, key);
+  return seats.map((seat) => ({ ...seat, media_loads: (bySeat.get(key(seat)) ?? []).map(({ source, samples, flowing, answered, rtt }) => ({ source, samples, flowing, answered, rtt })) }));
 }
 
 /**

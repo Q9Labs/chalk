@@ -9,6 +9,7 @@ defmodule ChalkSync.Database do
 
   @registry __MODULE__.Registry
   @default_pool_size 8
+  @purposes [:background, :retention, :readiness]
 
   @spec start_link(keyword()) :: Supervisor.on_start()
   def start_link(options) do
@@ -49,6 +50,30 @@ defmodule ChalkSync.Database do
   end
 
   @doc """
+  Runs a short read that Postgres cancels after `statement_timeout_ms`, under a client timeout well past it. A
+  slow read then fails as a cancelled statement on a connection that stays up; a client timeout instead makes
+  DBConnection disconnect the connection it borrowed.
+  """
+  @spec bounded_read(GenServer.server(), String.t(), list(), pos_integer()) ::
+          {:ok, Postgrex.Result.t()} | {:error, term()}
+  def bounded_read(connection, sql, params, statement_timeout_ms \\ 500) do
+    Postgrex.transaction(
+      connection,
+      fn transaction ->
+        Postgrex.query!(transaction, "select set_config('statement_timeout', $1, true)", [
+          "#{statement_timeout_ms}ms"
+        ])
+
+        case Postgrex.query(transaction, sql, params) do
+          {:ok, result} -> result
+          {:error, error} -> Postgrex.rollback(transaction, error)
+        end
+      end,
+      timeout: 2_000
+    )
+  end
+
+  @doc """
   Subscribes a `Postgrex.Notifications` process to a channel. While the database is away the
   subscription is held and applied on connect (and again after every reconnect), so a database
   outage at boot never fails the caller.
@@ -61,11 +86,20 @@ defmodule ChalkSync.Database do
     end
   end
 
-  @doc "A connection for work that belongs to no Episode. Each purpose keeps its own pool slot."
+  @doc """
+  A connection for work that belongs to no Episode. Each purpose has its own connection beside the Episode
+  shards, so a poll or a long retention sweep never queues ahead of a live call or times out its connection.
+  """
   @spec connection_for(:background | :retention | :readiness) :: GenServer.server()
-  def connection_for(purpose) when purpose in [:background, :retention, :readiness] do
-    name = Atom.to_string(purpose)
-    connection(%EpisodeKey{tenant_id: name, space_id: name, episode_id: name})
+  def connection_for(purpose) when purpose in @purposes do
+    case Application.get_env(:chalk_sync, :database_connections) do
+      nil ->
+        via(purpose)
+
+      _test_connections ->
+        name = Atom.to_string(purpose)
+        connection(%EpisodeKey{tenant_id: name, space_id: name, episode_id: name})
+    end
   end
 
   @doc "The pool connection next to the Episode's own, for a retry after the first one failed."
@@ -106,20 +140,17 @@ defmodule ChalkSync.Database do
     pool_size = Keyword.get(options, :pool_size, @default_pool_size)
     {:ok, connection_options} = connection_options(url)
 
+    # Each Episode shard is one connection and an Episode transaction takes several ~15 ms round trips to
+    # PlanetScale, so two or three queued transactions must not count as an overloaded queue and be dropped.
+    postgrex_options =
+      connection_options ++
+        [queue_target: 250, queue_interval: 2_000, backoff_max: 5_000, timeout: 2_000]
+
     children =
       [{Registry, keys: :unique, name: @registry}] ++
-        Enum.map(0..(pool_size - 1), fn index ->
-          Supervisor.child_spec(
-            {Postgrex,
-             connection_options ++
-               [
-                 name: via(index),
-                 queue_target: 50,
-                 queue_interval: 2_000,
-                 backoff_max: 5_000,
-                 timeout: 2_000
-               ]},
-            id: {:postgrex, index}
+        Enum.map(Enum.to_list(0..(pool_size - 1)) ++ @purposes, fn key ->
+          Supervisor.child_spec({Postgrex, [name: via(key)] ++ postgrex_options},
+            id: {:postgrex, key}
           )
         end)
 

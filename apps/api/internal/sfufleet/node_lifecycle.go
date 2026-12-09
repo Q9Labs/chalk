@@ -9,23 +9,35 @@ import (
 
 func (r *Reconciler) advanceStart(ctx context.Context, node Node, now time.Time) error {
 	if node.ProviderID == 0 || !node.Address.IsValid() {
-		if pause, err := r.identifyStartingDroplet(ctx, node, now); pause || err != nil {
+		next, pause, err := r.identifyStartingDroplet(ctx, node, now)
+		if pause || err != nil {
 			return err
 		}
+		node = next
 	}
 	if node.ProviderID != 0 && (r.policy.Retire || now.Sub(node.CreatedAt) >= bootstrapLimit) {
+		if !r.policy.Retire {
+			r.log.WarnContext(ctx, "SFU window node never became ready", "event", "sfu_window.boot_timeout", "node", node.ID,
+				"address_known", node.Address.IsValid(), "age", now.Sub(node.CreatedAt).Round(time.Second).String())
+		}
 		// A node that never served cannot have a binding or media session.
 		return r.transition(ctx, node, Deleting)
 	}
 	if !node.Address.IsValid() {
 		return nil
 	}
-	health, found, err := r.observeNode(ctx, node)
-	if err == nil && !found {
+	found, err := r.ownsAddress(ctx, node)
+	if err != nil {
+		return err
+	}
+	if !found {
 		return r.transition(ctx, node, Deleted)
 	}
+	// The SFU answers /readyz only once it has started. Until bootstrapLimit a failed probe means the node is still
+	// booting, not a failed pass; the boot timeout above says when one never answers.
+	health, err := r.control.Observe(ctx, node.Address)
 	if err != nil || !health.readyForFirstBinding() {
-		return err
+		return nil
 	}
 	return r.transition(ctx, node, Serving)
 }
@@ -38,52 +50,58 @@ func (h Health) readyForFirstBinding() bool {
 	return h.Admission && !h.Draining && h.Allocations == 0 && h.CleanupDebt == 0
 }
 
-// identifyStartingDroplet pauses further startup checks on any journal change
-// or while the provider has not yet confirmed the launch.
-func (r *Reconciler) identifyStartingDroplet(ctx context.Context, node Node, now time.Time) (pause bool, err error) {
-	var droplet Droplet
-	var found bool
-	if node.ProviderID == 0 {
-		droplet, found, err = r.provider.Observe(ctx, node.ID)
-	} else {
-		droplet, found, err = r.provider.Inspect(ctx, node.ID, node.ProviderID)
-	}
+// identifyStartingDroplet records the provider ID and, once the Droplet is active, its address, and returns the node
+// as journaled. It pauses further startup checks while the provider has not confirmed the launch, or when it fails.
+// A newly recorded address is probed in the same pass, so a node that boots fast serves without waiting a pass.
+func (r *Reconciler) identifyStartingDroplet(ctx context.Context, node Node, now time.Time) (next Node, pause bool, err error) {
+	droplet, found, err := r.lookupStartingDroplet(ctx, node)
 	if err != nil {
-		return true, err
+		return node, true, err
 	}
 	if !found {
-		if node.ProviderID != 0 && now.Sub(node.CreatedAt) >= minimumUptime {
-			return true, r.transition(ctx, node, Deleted)
-		}
-		if now.Sub(node.CreatedAt) >= bootstrapLimit {
-			return true, errors.New("SFU window create has no provider confirmation; inspect the reserved intent")
-		}
-		return true, nil
+		return node, true, r.startingDropletMissing(ctx, node, now)
 	}
 	if node.ProviderID != 0 && node.ProviderID != droplet.ID {
-		return true, errors.New("SFU window provider ID changed")
+		return node, true, errors.New("SFU window provider ID changed")
 	}
-	if node.ProviderID == 0 {
-		droplet, found, err = r.provider.Inspect(ctx, node.ID, droplet.ID)
-		if err != nil {
-			return true, err
-		}
-		if !found {
-			return true, nil
-		}
-	}
-	next := node
+	next = node
 	next.ProviderID = droplet.ID
 	if droplet.Outdated {
-		return true, r.transition(ctx, next, Deleting)
+		return node, true, r.transition(ctx, next, Deleting)
 	}
 	if droplet.Active {
 		next.Address = droplet.Address
 	}
 	if next != node {
-		return true, r.store.Save(ctx, node.ID, Starting, next)
+		if err := r.store.Save(ctx, node.ID, Starting, next); err != nil {
+			return node, true, err
+		}
 	}
-	return false, nil
+	return next, false, nil
+}
+
+// lookupStartingDroplet finds a starting node's Droplet by name until its provider ID is known, and always confirms
+// it by ID, so only the Droplet that ID names is used.
+func (r *Reconciler) lookupStartingDroplet(ctx context.Context, node Node) (Droplet, bool, error) {
+	if node.ProviderID != 0 {
+		return r.provider.Inspect(ctx, node.ID, node.ProviderID)
+	}
+	droplet, found, err := r.provider.Observe(ctx, node.ID)
+	if err != nil || !found {
+		return droplet, found, err
+	}
+	return r.provider.Inspect(ctx, node.ID, droplet.ID)
+}
+
+// startingDropletMissing records a confirmed Droplet that is gone, and says when a create never reached the provider.
+func (r *Reconciler) startingDropletMissing(ctx context.Context, node Node, now time.Time) error {
+	if node.ProviderID != 0 && now.Sub(node.CreatedAt) >= minimumUptime {
+		return r.transition(ctx, node, Deleted)
+	}
+	if now.Sub(node.CreatedAt) >= bootstrapLimit {
+		return errors.New("SFU window create has no provider confirmation; inspect the reserved intent")
+	}
+	return nil
 }
 
 func (r *Reconciler) advanceDrain(ctx context.Context, node Node, now time.Time, needCapacity bool) (bool, error) {

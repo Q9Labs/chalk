@@ -133,7 +133,7 @@ export type V1EpisodeSnapshot = {
     readonly connectAttempt?: import("./connect-diagnostics").SyncConnectDiagnostic;
     readonly connectFailure?: import("./connect-diagnostics").SyncConnectDiagnostic;
     readonly recoveryDiagnostic?: import("./connect-diagnostics").SyncRecoveryDiagnostic;
-  };
+  } & import("./v1-server-drain").V1ServerDrain;
   readonly participantId: string | null;
   readonly participantGeneration: number | null;
   /** Verified own-seat identity, available before admission confirmation on negotiated servers. */

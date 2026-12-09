@@ -2,9 +2,11 @@ package observability
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -28,15 +30,22 @@ func restoreGlobals(t *testing.T) {
 }
 
 // Headers handed over in memory reach the store, and the variables a child process would
-// inherit are not consulted for them.
+// inherit are not consulted for them. Every signal arrives gzipped.
 func TestExportUsesHeadersHandedOverInMemory(t *testing.T) {
 	restoreGlobals(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS", "Authorization=Bearer%20from-environment")
 	var mu sync.Mutex
 	seen := map[string]string{}
 	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		body, err := gzip.NewReader(request.Body)
+		if err == nil {
+			_, err = io.Copy(io.Discard, body)
+		}
 		mu.Lock()
-		seen[request.URL.Path] = request.Header.Get("Authorization") + " " + request.Header.Get("X-Axiom-Dataset")
+		seen[request.URL.Path] = request.Header.Get("Authorization") + " " + request.Header.Get("X-Axiom-Dataset") + " " + request.Header.Get("Content-Encoding")
+		if err != nil {
+			seen[request.URL.Path] += " unreadable gzip: " + err.Error()
+		}
 		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -64,7 +73,7 @@ func TestExportUsesHeadersHandedOverInMemory(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	for path, want := range map[string]string{"/v1/logs": "Bearer in-memory-log logs", "/v1/traces": "Bearer in-memory-trace traces", "/v1/metrics": "Bearer in-memory-metric metrics"} {
+	for path, want := range map[string]string{"/v1/logs": "Bearer in-memory-log logs gzip", "/v1/traces": "Bearer in-memory-trace traces gzip", "/v1/metrics": "Bearer in-memory-metric metrics gzip"} {
 		if seen[path] != want {
 			t.Errorf("%s carried %q, want %q", path, seen[path], want)
 		}

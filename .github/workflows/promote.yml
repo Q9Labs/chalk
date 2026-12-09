@@ -161,9 +161,91 @@ jobs:
           export CHALK_SFU_PRIVATE_DIR="$private" SFU_SSH_KEY="$private/production/ssh_key"
           python3 scripts/releases/sfu_nodes.py check --environment production --target-sha "$TARGET_SHA" --require-certificates
           rm -rf "$private"
+  sfu-window-image:
+    # Window nodes boot from a snapshot, so a release that moves the standing nodes leaves them behind unless the snapshot is rebuilt. When
+    # the pinned snapshot lacks the release's SFU source, this builds and verifies one at the release commit and pins it in the window
+    # controller's settings before the release deploys them; sfu-window-prune deletes older snapshots once the release has deployed.
+    # It runs this master revision's tooling against a second checkout of the release, so an older held release promotes too.
+    # CHALK_SFU_WINDOW_IMAGE_RELEASE turns it on; docs/operators/sfu-window-capacity.md lists what it needs.
+    needs: [select, approve]
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      deployment: false
+    timeout-minutes: 45
+    outputs:
+      snapshot: ${{ steps.build.outputs.snapshot }}
+      replaced: ${{ steps.plan.outputs.pinned_snapshot }}
+    env:
+      ENABLED: ${{ vars.CHALK_SFU_WINDOW_IMAGE_RELEASE }}
+      TARGET_SHA: ${{ fromJSON(needs.select.outputs.selection).selection.target_sha }}
+      PARAMETER: ${{ vars.CHALK_MANAGED_PARAMETER_PREFIX }}/sfu-window-controller/controller.env
+    steps:
+      - name: Say that the window snapshot stays as pinned
+        if: env.ENABLED != 'true'
+        run: echo "::notice title=SFU window snapshot::CHALK_SFU_WINDOW_IMAGE_RELEASE is off, so window nodes keep the pinned snapshot and its build."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.ENABLED == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.ENABLED == 'true'
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          path: release-source
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        if: env.ENABLED == 'true'
+        with:
+          role-to-assume: ${{ secrets.CHALK_MANAGED_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.CHALK_MANAGED_AWS_REGION }}
+      - name: Compare the pinned window snapshot with the release
+        id: plan
+        if: env.ENABLED == 'true'
+        run: |
+          set -euo pipefail
+          python3 scripts/releases/sfu_window.py plan --parameter "$PARAMETER" --target-sha "$TARGET_SHA" | tee "$RUNNER_TEMP/window-plan"
+          grep -E '^[a-z_]+=' "$RUNNER_TEMP/window-plan" >>"$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-doctl
+        if: steps.plan.outputs.build == 'true'
+      - name: Build, verify and pin a window snapshot at the release
+        id: build
+        if: steps.plan.outputs.build == 'true'
+        env:
+          CHALK_SFU_DEPLOY_BUNDLE: ${{ secrets.CHALK_SFU_DEPLOY_BUNDLE }}
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.CHALK_SFU_WINDOW_IMAGE_DIGITALOCEAN_TOKEN }}
+          CONTROL_ADDRESSES: ${{ vars.CHALK_SFU_WINDOW_CONTROL_ADDRESSES }}
+          PINNED_SNAPSHOT: ${{ steps.plan.outputs.pinned_snapshot }}
+          SFU_FROM_CI: "1"
+        run: |
+          set -euo pipefail
+          : "${DIGITALOCEAN_ACCESS_TOKEN:?the production environment has no CHALK_SFU_WINDOW_IMAGE_DIGITALOCEAN_TOKEN}"
+          : "${CONTROL_ADDRESSES:?the production environment has no CHALK_SFU_WINDOW_CONTROL_ADDRESSES}"
+          private="$RUNNER_TEMP/chalk-sfu"
+          trap 'rm -rf "$private"' EXIT
+          infrastructure/sfu/ci-secret unpack production "$private"
+          [[ -s "$private/production/window-server.crt" && -s "$private/production/window-server.key" ]] ||
+            { echo "::error::CHALK_SFU_DEPLOY_BUNDLE has no window server certificate; run certs production window-server, then ci-secret publish production"; exit 1; }
+          export CHALK_SFU_PRIVATE_DIR="$private" SFU_SSH_KEY="$private/production/ssh_key" SFU_SOURCE_ROOT="$PWD/release-source/features/media/sfu"
+          # The snapshot's host firewall admits the control port only from these addresses. The runner joins them so verify can
+          # reach the clone from here; the node still accepts only the API's and the operator's certificates.
+          runner="$(curl --silent --fail --max-time 10 -4 https://api.ipify.org)"
+          export WINDOW_IMAGE_OPERATOR_ADDRESS="$runner"
+          infrastructure/sfu/window-image build production --revision "$TARGET_SHA" --control-addresses "${CONTROL_ADDRESSES},${runner}/32"
+          snapshot="$(jq -r .snapshot_id "$private"/production/window-image-*.json)"
+          if ! infrastructure/sfu/window-image verify production "$snapshot" --revision "$TARGET_SHA"; then
+            doctl compute snapshot delete --force "$snapshot"
+            echo "::error title=SFU window snapshot::snapshot ${snapshot} failed verify and was deleted; window nodes keep ${PINNED_SNAPSHOT}"
+            exit 1
+          fi
+          python3 scripts/releases/sfu_window.py pin --parameter "$PARAMETER" --snapshot "$snapshot" --revision "$TARGET_SHA"
+          echo "snapshot=${snapshot}" >>"$GITHUB_OUTPUT"
   live-calls:
     # A deploy restarts the API and Sync and drops every live call. Wait for calls to end, then refuse; the count comes from the production API's /readyz.
-    needs: [select, approve, chalk-sfu-spaces, sfu-nodes]
+    # It waits for the window snapshot build, so the quiet-window deadline is applied after it and the release starts right after this.
+    needs: [select, approve, chalk-sfu-spaces, sfu-nodes, sfu-window-image]
     runs-on: ubuntu-24.04
     environment:
       name: production
@@ -186,7 +268,7 @@ jobs:
       id-token: write
       packages: write # Release publishes the application images to GHCR.
       attestations: write
-    needs: [select, approve, chalk-sfu-spaces, sfu-nodes, live-calls]
+    needs: [select, approve, chalk-sfu-spaces, sfu-nodes, sfu-window-image, live-calls]
     uses: ./.github/workflows/ci.yml
     with:
       target_sha: ${{ fromJSON(needs.select.outputs.selection).selection.target_sha }}
@@ -205,6 +287,29 @@ jobs:
       web_artifact: ${{ toJSON(fromJSON(needs.select.outputs.selection).selection.web.production) }}
       promotion_audit: ${{ toJSON(fromJSON(needs.select.outputs.selection).scorecard_override) }}
     secrets: inherit
+  sfu-window-prune:
+    # Once the release has deployed, the controller runs the new pin, and the snapshot it replaced is the rollback. Every other production
+    # window snapshot goes. A release that did not deploy keeps them all: the running controller may still launch from an older one.
+    needs: [sfu-window-image, release]
+    if: ${{ needs.release.result == 'success' && needs.sfu-window-image.outputs.snapshot != '' }}
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      deployment: false
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-doctl
+      - name: Delete production window snapshots other than the new one and the one it replaced
+        # A snapshot left behind costs cents a month and the next prune takes it, so a failure here does not fail a release that deployed.
+        continue-on-error: true
+        env:
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.CHALK_SFU_WINDOW_IMAGE_DIGITALOCEAN_TOKEN }}
+          SNAPSHOT: ${{ needs.sfu-window-image.outputs.snapshot }}
+          REPLACED: ${{ needs.sfu-window-image.outputs.replaced }}
+        run: python3 scripts/releases/sfu_window.py prune --environment production --keep "$SNAPSHOT" --keep "$REPLACED"
   proof:
     # Two legs run at once, each on its own proof Space (manual and automatic Recording), so they never share an Episode. Real-call proof gives the
     # call-artifacts leg its own concurrency group, so a manual proof of the same Space waits for it.

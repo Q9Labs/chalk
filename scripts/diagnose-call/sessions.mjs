@@ -18,7 +18,7 @@ function clientView(call, connection) {
   if (stats.length === 0) return { rows: [], notes: ["the client uploaded no stats for this connection"] };
   const first = stats[0].row;
   const bitrate = stats.some((sample) => attr(sample.row, "recv_bitrate_kbps") !== undefined || attr(sample.row, "send_bitrate_kbps") !== undefined);
-  const client = [attr(first, "client_family"), attr(first, "client_os")].filter(Boolean).join(" ");
+  const client = [attr(first, "client_family"), attr(first, "client_os"), attr(first, "client_device")].filter(Boolean).join(" ");
   const types = [...new Set(stats.map((sample) => attr(sample.row, "connection_type")).filter(Boolean))].join(", ");
   return { rows: [first, stats.at(-1).row], notes: [`the client uploaded ${stats.length} stats samples for this connection${client ? ` (${client})` : ""}; ${bitrate ? "some carried a bitrate" : "none carried a bitrate"}; connection type ${types || "not logged"}`] };
 }

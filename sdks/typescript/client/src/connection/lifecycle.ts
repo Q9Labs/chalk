@@ -275,9 +275,12 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           model.state = state;
           if (state === "left" || state === "failed") {
             if (telemetry) telemetry.obs.fact("client.call_ended", { client_session_id: telemetry.clientSessionId, end_reason: callEndReason(from, state, model) });
-            void telemetry?.flush();
           }
           diagnostics.record({ event: "state_changed", state, epoch: model.epoch });
+          // An ended Episode takes no more records, so its last state closes the source: a participant can sit on the end
+          // screen and close the tab, and a source closed only by the page or client going away would stay open.
+          if (state === "left" && model.episodeEndConfirmed) void telemetry?.dispose();
+          else if (state === "left" || state === "failed") void telemetry?.flush();
           yield* publish();
         });
       const enqueue = <A, E>(effect: Effect.Effect<A, E>, join = false): Effect.Effect<A, E> =>
@@ -759,7 +762,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             kind,
             deadline: now + boundedInteger(options.recovery?.budgetMs, RECOVERY_BUDGET_MS, 1, 60000),
             attempts: kind === "sync" ? boundedInteger(options.recovery?.maxAttempts, MAX_RECOVERY_ATTEMPTS, 1, 10) : null,
-            delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : [100, 250, 500],
+            delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : [250, 500, 1000, 2000],
           })),
         );
       const attemptRecovery = (plan: RecoveryPlan, mediaAttempt: MediaRecoveryAttempt, syncAttempt: SyncRecoveryAttempt, onAttempt: () => void): Effect.Effect<number | null, ConnectionLifecycleFailure> =>
@@ -795,7 +798,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         const delay = plan.delays[Math.min(attempt - 1, plan.delays.length - 1)] ?? 0;
         const finiteDelay = Number.isFinite(delay) ? Math.max(0, delay) : 0;
         const mediaMinimum = [1000, 2000, 4000][attempt - 1] ?? 6000;
-        return plan.kind === "media" ? Math.min(6000, Math.max(mediaMinimum, finiteDelay)) : finiteDelay;
+        // Sync drops every client at once, so its retries spread ±30% instead of redialing in lockstep.
+        return plan.kind === "media" ? Math.min(6000, Math.max(mediaMinimum, finiteDelay)) : finiteDelay * (0.7 + 0.6 * Math.random());
       };
       const mediaState = createMediaStateReporter(onTransportDiagnostic);
       const readSnapshots = () => {
@@ -1341,6 +1345,7 @@ function snapshotFor(model: Model, access: ParsedAccessGrant | null): Connection
       syncHealth: model.syncSnapshot?.connection.health,
       sync: model.syncSnapshot?.connection.phase === "live" && model.syncNoticeUnresponsive ? "unresponsive" : transportPhase(model.syncSnapshot?.connection.phase),
       media: transportPhase(model.mediaSnapshot?.connection.phase),
+      ...(model.syncSnapshot?.connection.serverDrain && transportPhase(model.mediaSnapshot?.connection.phase) === "healthy" ? { serverDrain: true } : {}),
     }),
     failure: model.failure ? Object.freeze({ ...model.failure }) : null,
     episodeEnded: model.episodeEndConfirmed,

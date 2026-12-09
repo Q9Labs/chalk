@@ -66,6 +66,7 @@ func Start(ctx context.Context, config Config) (Runtime, error) {
 	if err != nil {
 		return Runtime{}, err
 	}
+	// Every signal is gzipped: OTLP protobuf shrinks several times over, and production exports cross regions to Axiom.
 	traceOptionsHTTP, metricOptionsHTTP, logOptionsHTTP := otlpHTTPOptions(collector, config.OTLPInsecure), otlpMetricHTTPOptions(collector, config.OTLPInsecure), otlpLogHTTPOptions(collector, config.OTLPInsecure)
 	// Headers handed over in memory replace the OTEL_EXPORTER_OTLP_*_HEADERS variables, so an ingest
 	// token a worker received from the control plane never enters the environment its children inherit.
@@ -121,7 +122,7 @@ func Start(ctx context.Context, config Config) (Runtime, error) {
 }
 
 func otlpLogHTTPOptions(endpoint *url.URL, insecure bool) []otlploghttp.Option {
-	options := []otlploghttp.Option{otlploghttp.WithEndpointURL(otlpEndpointURL(endpoint, "/v1/logs"))}
+	options := []otlploghttp.Option{otlploghttp.WithCompression(otlploghttp.GzipCompression), otlploghttp.WithEndpointURL(otlpEndpointURL(endpoint, "/v1/logs"))}
 	if insecure {
 		options = append(options, otlploghttp.WithInsecure())
 	}
@@ -142,7 +143,7 @@ func OTelHTTPMiddleware() func(http.Handler) http.Handler {
 }
 
 func otlpHTTPOptions(endpoint *url.URL, insecure bool) []otlptracehttp.Option {
-	options := []otlptracehttp.Option{otlptracehttp.WithEndpointURL(otlpEndpointURL(endpoint, "/v1/traces"))}
+	options := []otlptracehttp.Option{otlptracehttp.WithCompression(otlptracehttp.GzipCompression), otlptracehttp.WithEndpointURL(otlpEndpointURL(endpoint, "/v1/traces"))}
 	if insecure {
 		options = append(options, otlptracehttp.WithInsecure())
 	}
@@ -150,7 +151,7 @@ func otlpHTTPOptions(endpoint *url.URL, insecure bool) []otlptracehttp.Option {
 }
 
 func otlpMetricHTTPOptions(endpoint *url.URL, insecure bool) []otlpmetrichttp.Option {
-	options := []otlpmetrichttp.Option{otlpmetrichttp.WithEndpointURL(otlpEndpointURL(endpoint, "/v1/metrics"))}
+	options := []otlpmetrichttp.Option{otlpmetrichttp.WithCompression(otlpmetrichttp.GzipCompression), otlpmetrichttp.WithEndpointURL(otlpEndpointURL(endpoint, "/v1/metrics"))}
 	if insecure {
 		options = append(options, otlpmetrichttp.WithInsecure())
 	}

@@ -59,6 +59,7 @@ export class SpaceStore {
     const next: ConnectionSlice = {
       status: connectionStatus(snapshot),
       syncHealth: snapshot.connection.syncHealth,
+      ...(snapshot.connection.serverDrain && connectionStatus(snapshot) === "reconnecting" ? { serverDrain: true } : {}),
       episode: snapshot.episode,
       lastError: structurallyEqual(current.lastError, error) ? current.lastError : error,
       episodeEnded: snapshot.episodeEnded ?? false,

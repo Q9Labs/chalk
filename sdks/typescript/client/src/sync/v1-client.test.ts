@@ -9,8 +9,8 @@ import { commandIds, ownerId, peerId, recordingClient, recoverSocket, recoveryId
 describe("V1SyncClient", () => {
   it.each(["live", "replay"] as const)("replaces a %s digest mismatch with one snapshot before durable replay", async (source) => {
     const { client, clock, sockets } = recordingClient({ reconnectDelayMs: 1 });
-    // B1's second knock arrived after a larger request ID. The old server hashed
-    // sorted IDs while the client hashed arrival order (the retained #382 fixture).
+    // B1's second knock arrived after a larger request ID, so hashing sorted IDs and hashing
+    // arrival order disagree (the admission-order fixture).
     const initial = await restoreV1Snapshot(Schema.decodeUnknownSync(SnapshotSchema)(admissionOrder.initial_snapshot));
     const firstKnock = decodeV1ServerFrame(JSON.stringify(admissionOrder.events[0]));
     const secondKnock = decodeV1ServerFrame(JSON.stringify(admissionOrder.events[1]));

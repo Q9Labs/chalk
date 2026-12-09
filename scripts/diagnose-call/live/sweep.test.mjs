@@ -188,6 +188,10 @@ test("TCP samples include a TURN relay reached over TCP or TLS, and gap markers 
   assert.match(apl, /attempt=accepted and type == 'recovery_attempt' and outcome != 'failed', failed=accepted and /u, "a refused row is no reconnect attempt");
 });
 
+test("a dial counted offline is one socket attempt, not one row per report of it", () => {
+  assert.match(telemetryApl(null), /offline_dials=dcountif\(dial_key, joining and dial and online == 'false'\)/u, "a timed-out dial reports sync_dial_timeout and sync_connect_failed for one attempt");
+});
+
 test("a seat's join counts take only what its client sent while joining, the alert's test for a join failure", () => {
   const apl = telemetryApl(null);
   assert.match(apl, /joining=accepted and state == 'joining'/u);

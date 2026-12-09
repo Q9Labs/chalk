@@ -3043,6 +3043,8 @@ export interface components {
       batch_id?: components["schemas"]["UUID"];
       client_session_id?: components["schemas"]["UUID"];
       /** @enum {string} */
+      device?: "iphone" | "ipad" | "android_phone" | "android_tablet" | "android_foldable" | "mac" | "windows" | "linux" | "chromeos";
+      /** @enum {string} */
       end?: "closed" | "abandoned";
       /** @description Version 1 requires 1 to 100 events. Version 2 allows 0 to 100, and an empty list only when end is set. */
       events: {

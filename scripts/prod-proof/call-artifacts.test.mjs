@@ -172,8 +172,8 @@ test("a tile with zero or a minority of live frames fails with the guest, the ot
 });
 
 test("a failed Capture names its failure code, and only a recording Capture is ready", () => {
-  assert.throws(() => captureReady({ recordingId: "r1", status: "failed", failureCode: "recording_capture_unsupported" }), /Capture failed before readiness: recording_capture_unsupported/);
-  assert.throws(() => captureReady({ recordingId: "r1", status: "failed", failureCode: null }), /Capture failed before readiness: no failure code/);
+  assert.throws(() => captureReady({ recordingId: "r1", status: "failed", failureCode: "recording_capture_unsupported" }), /failed before it was ready \(failure code: recording_capture_unsupported\)/);
+  assert.throws(() => captureReady({ recordingId: "r1", status: "failed", failureCode: null }), /failed before it was ready \(failure code: none reported\)/);
   assert.equal(captureReady(null), false);
   assert.equal(captureReady({ recordingId: "r1", status: "starting", failureCode: null }), false);
   assert.equal(captureReady({ recordingId: "r1", status: "recording", failureCode: null }), true);

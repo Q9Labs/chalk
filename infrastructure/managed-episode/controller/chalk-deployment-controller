@@ -547,10 +547,17 @@ inject_runtime_identity() {
     set_env_value "${stage_root}/env/sync.env" CHALK_SYNC_SOURCE_COMMIT "$sync_source_revision"
     set_env_value "${stage_root}/env/sync.env" OTEL_RESOURCE_ATTRIBUTES "service.name=chalk-sync,service.version=${sync_release_id},deployment.environment.name=${request_environment},service.instance.id=${sync_instance_id}"
   fi
-  inject_recorder_runtime_identity
+  # The SFU window and recorder fleet controllers are API binaries whose telemetry reads its service.version from
+  # CHALK_RECORDER_VERSION; without it they report "dev".
+  if [[ -f "${stage_root}/sfu-window-controller/controller.env" ]]; then
+    require_regular_file "${stage_root}/sfu-window-controller/controller.env"
+    set_env_value "${stage_root}/sfu-window-controller/controller.env" CHALK_RECORDER_VERSION "$api_release_id"
+  fi
+  inject_recorder_runtime_identity "$api_release_id"
 }
 
 inject_recorder_runtime_identity() {
+  local release_id="$1"
   jq -e '.images | has("recorder_control")' "$manifest_path" >/dev/null || return 0
   jq -e 'all(.[] | select(.id | startswith("recorder-")); .missing == false)' <<<"$input_records_json" >/dev/null || fail "enabled recorder control inputs cannot be excluded"
   local role file max_nodes policy_file="${controller_install_dir}/environments.json"
@@ -561,6 +568,7 @@ inject_recorder_runtime_identity() {
     file="${stage_root}/env/recorder-${role}.env"
     require_regular_file "$file"
     set_env_value "$file" CHALK_RECORDER_FLEET_ROLE "$role"
+    set_env_value "$file" CHALK_RECORDER_VERSION "$release_id"
     set_env_value "$file" CHALK_RECORDER_FLEET_ENVIRONMENT "$request_environment"
     set_env_value "$file" CHALK_RECORDER_FLEET_JOURNAL_PATH /var/lib/chalk-recorder/state/journal.json
     set_env_value "$file" CHALK_RECORDER_FLEET_MAX_NODES "$max_nodes"
@@ -2036,8 +2044,10 @@ run_candidate() {
   # Migrations are expand-only (the previous release must run on the migrated schema to roll back), so they run while
   # the current API and Sync still serve. Replacing a Podman secret does not touch a running container. The cutover
   # then stops only what changed and measures how long the runtime was down.
-  reconcile_secrets
+  # The cutover check registers the migration credential for itself and removes it when it finishes, so it runs before
+  # reconcile_secrets registers that credential again for the migration.
   [[ "$recheck_cutover" != true ]] || check_cutover "$runtime_source"
+  reconcile_secrets
   run_migrations "$runtime_source"
   local stopped_at
   stopped_at="$(now_ms)"

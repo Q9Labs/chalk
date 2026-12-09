@@ -96,6 +96,51 @@ defmodule ChalkSync.Presenting.AvailabilityTest do
     refute_receive :presenting_changed, 2_500
   end
 
+  # A poll used to give up after 250 ms on the client, which disconnects the connection it borrowed: on an Episode
+  # shard that dropped live calls. Postgres now cancels a slow read and the switch keeps its last answer.
+  test "a stuck read is cancelled in Postgres, keeps its connection and does not flip the switch" do
+    wait_for(true)
+    backend = backend_pid()
+
+    {:ok, options} = ChalkSync.Database.connection_options(ChalkSync.SyncPostgres.database_url!())
+    locker = start_supervised!({Postgrex, options}, id: :locker)
+    parent = self()
+
+    holder =
+      Task.async(fn ->
+        Postgrex.transaction(locker, fn transaction ->
+          Postgrex.query!(
+            transaction,
+            "lock table presenting_settings in access exclusive mode",
+            []
+          )
+
+          send(parent, :locked)
+          Process.sleep(2_000)
+        end)
+      end)
+
+    # Every poll in this window meets the lock.
+    assert_receive :locked, 2_000
+    Process.sleep(1_700)
+    assert Availability.enabled?()
+
+    Task.await(holder, 5_000)
+    assert backend_pid() == backend
+    wait_for(true)
+  end
+
+  defp backend_pid do
+    %{rows: [[pid]]} =
+      Postgrex.query!(
+        ChalkSync.Database.connection_for(:background),
+        "select pg_backend_pid()",
+        []
+      )
+
+    pid
+  end
+
   defp flush_changed do
     receive do
       :presenting_changed -> flush_changed()

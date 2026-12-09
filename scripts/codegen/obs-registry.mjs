@@ -44,6 +44,7 @@ export function buildModel(source) {
       "core.modules": core.modules,
       "core.environments": core.environments,
       "core.platforms": core.platforms,
+      "core.device_kinds": core.device_kinds,
       "core.clock_states": core.clock_states.map((entry) => entry.state),
       "core.kinds": kinds,
       "core.outcomes": outcomes,

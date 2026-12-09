@@ -18,6 +18,7 @@ const (
 	ReadinessRefreshInterval   = 10 * time.Second
 	ReadinessRequestTimeout    = 5 * time.Second
 	ReadinessShutdownGrace     = 22 * time.Second
+	readinessOutageRefreshes   = int(DefaultCaptureLease / ReadinessRefreshInterval)
 	ReadinessReasonReady       = "worker_ready"
 	ReadinessReasonDraining    = "worker_draining"
 	maximumReadinessReasonSize = 256
@@ -159,6 +160,7 @@ func (r *ReadinessReporter) Run(ctx context.Context, daemon DrainableWorkerDaemo
 
 	refresh := r.after(r.refreshInterval)
 	authorityDraining := false
+	failedRefreshes := 0
 	for {
 		select {
 		case daemonErr := <-daemonResult:
@@ -176,10 +178,7 @@ func (r *ReadinessReporter) Run(ctx context.Context, daemon DrainableWorkerDaemo
 		case <-ctx.Done():
 			return r.shutdown(ctx, daemon, cancelRun, daemonResult, nil)
 		case <-refresh:
-			if capacity, ok := daemon.(interface{ ReadyCapacity() int }); ok {
-				r.capacity = capacity.ReadyCapacity()
-			}
-			receipt, err := r.publish(ctx, r.capacity > 0)
+			open, err := r.refreshReadiness(ctx, daemon, &failedRefreshes)
 			if err != nil {
 				var failure error
 				if ctx.Err() == nil || !errors.Is(err, ctx.Err()) {
@@ -187,12 +186,8 @@ func (r *ReadinessReporter) Run(ctx context.Context, daemon DrainableWorkerDaemo
 				}
 				return r.shutdown(ctx, daemon, cancelRun, daemonResult, failure)
 			}
-			if !receipt.AdmissionOpen {
-				if graceful, ok := daemon.(interface{ CloseAdmission() }); ok {
-					graceful.CloseAdmission()
-				} else {
-					daemon.Drain()
-				}
+			if !open {
+				closeDaemonAdmission(daemon)
 				authorityDraining = true
 				refresh = nil
 				continue
@@ -200,6 +195,14 @@ func (r *ReadinessReporter) Run(ctx context.Context, daemon DrainableWorkerDaemo
 			refresh = r.after(r.refreshInterval)
 		}
 	}
+}
+
+func closeDaemonAdmission(daemon DrainableWorkerDaemon) {
+	if graceful, ok := daemon.(interface{ CloseAdmission() }); ok {
+		graceful.CloseAdmission()
+		return
+	}
+	daemon.Drain()
 }
 
 func (r *ReadinessReporter) shutdown(ctx context.Context, daemon DrainableWorkerDaemon, cancelRun context.CancelFunc, daemonResult <-chan error, failure error) error {

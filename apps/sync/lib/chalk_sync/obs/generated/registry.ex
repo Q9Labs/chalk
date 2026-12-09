@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "d07442bf8f88"
+  @schema_ver "c03961c915ff"
 
   @events %{
     "client.call_ended" => %{
@@ -17,6 +17,42 @@ defmodule ChalkSync.Obs.Registry do
         "end_reason" => %{
           "required" => true,
           "values" => ["left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"]
+        }
+      }
+    },
+    "client.call_stats" => %{
+      "kind" => "fact",
+      "dataset" => "media-stats",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "rtt_ms" => %{
+          "required" => false
+        }
+      }
+    },
+    "client.connection_failed" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "code" => %{
+          "required" => true
+        }
+      }
+    },
+    "client.sync_connect_failed" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "code" => %{
+          "required" => true
+        },
+        "close_code" => %{
+          "required" => false
         }
       }
     },
@@ -369,6 +405,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "client_device" => %{
+      "type" => "enum",
+      "group" => "build",
+      "required" => false,
+      "values" => ["iphone", "ipad", "android_phone", "android_tablet", "android_foldable", "mac", "windows", "linux", "chromeos"]
+    },
     "client_mono_ms" => %{
       "type" => "number",
       "group" => "clock",
@@ -404,6 +446,18 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "clock",
       "required" => true,
       "values" => ["server", "synced", "unsynced"]
+    },
+    "close_code" => %{
+      "type" => "string",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
+    "code" => %{
+      "type" => "string",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
     },
     "decision" => %{
       "type" => "string",
@@ -708,6 +762,12 @@ defmodule ChalkSync.Obs.Registry do
     "request_id" => %{
       "type" => "id",
       "group" => "trail",
+      "required" => false,
+      "values" => nil
+    },
+    "rtt_ms" => %{
+      "type" => "number",
+      "group" => "event",
       "required" => false,
       "values" => nil
     },
