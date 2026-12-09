@@ -16,7 +16,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { axiom, axiomTable, quote } from "../axiom.mjs";
 import { connectionEnv } from "../database.mjs";
-import { reportsApl, sweepSql, telemetryApl } from "./sweep-read.mjs";
+import { mediaApl, reportsApl, sweepSql, telemetryApl, withMediaLoads } from "./sweep-read.mjs";
 import { liveWorld, recordingWorld } from "./world.mjs";
 
 /** @typedef {import("./world.mjs").DbEpisode} DbEpisode */
@@ -145,12 +145,13 @@ export function realStores(env, fetchImpl = fetch) {
       const psql = run("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", sweepSql(window)], { env: connectionEnv(databaseUrl(), env), maxBuffer: 64 << 20 }).catch((error) => {
         throw new StoreError(`Postgres refused the sweep read: ${psqlFailure(error)}`);
       });
-      const telemetry = ask(telemetryApl(window.tenant), window, axiomTable).then(({ rows, truncated }) => {
-        if (truncated) throw new StoreError("more seats sent telemetry in the window than Axiom returns in one answer; pass --tenant or a shorter --since");
-        return rows;
-      });
-      const [{ stdout }, reports, seats] = await Promise.all([psql, readAll((part) => ask(reportsApl(window.tenant), part), window), telemetry]);
-      return { episodes: JSON.parse(stdout.trim() || "[]"), reports: /** @type {any} */ (reports), telemetry: /** @type {any} */ (seats) };
+      const whole = (/** @type {string} */ apl) =>
+        ask(apl, window, axiomTable).then(({ rows, truncated }) => {
+          if (truncated) throw new StoreError("more seats sent telemetry in the window than Axiom returns in one answer; pass --tenant or a shorter --since");
+          return /** @type {any[]} */ (rows);
+        });
+      const [{ stdout }, reports, seats, loads] = await Promise.all([psql, readAll((part) => ask(reportsApl(window.tenant), part), window), whole(telemetryApl(window.tenant)), whole(mediaApl(window.tenant))]);
+      return { episodes: JSON.parse(stdout.trim() || "[]"), reports: /** @type {any} */ (reports), telemetry: withMediaLoads(seats, loads) };
     },
   };
 }
