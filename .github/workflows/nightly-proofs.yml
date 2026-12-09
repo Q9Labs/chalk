@@ -8,6 +8,10 @@ name: Nightly proofs
 # every gated action metric. latency measures speed: its Chalk SFU runs on a DigitalOcean host created for the run, of the size
 # the production node table gives a primary, and deleted when the lane ends. Its runner is x86 because the host is; the cut's
 # API and Sync images are multi-architecture indexes, so it pulls the same digests as every other lane.
+#
+# The latency lane can be split into shards (latency_shards): each shard is its own lane with its own runner, stack and SFU host and
+# measures its share of the cycles, and the merge job judges all the cycles as one run (scripts/prod-proof/latency-merge.mjs), so the
+# card is the one a single host would write, in a shorter wall time.
 on:
   workflow_call:
     inputs:
@@ -34,6 +38,10 @@ on:
       latency_samples:
         description: Latency cycles for the latency lane, 1 to 60
         default: "60"
+        type: string
+      latency_shards:
+        description: Hosts the latency cycles are split across, 1 to 4. With 1 the latency lane runs every cycle on one host
+        default: "1"
         type: string
     outputs:
       result:
@@ -64,6 +72,10 @@ on:
         description: Latency cycles for the latency lane, 1 to 60
         default: "60"
         type: string
+      latency_shards:
+        description: Hosts the latency cycles are split across, 1 to 4. With 1 the latency lane runs every cycle on one host
+        default: "1"
+        type: string
 
 permissions:
   actions: read
@@ -74,18 +86,35 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       lanes: ${{ steps.lanes.outputs.lanes }}
+      matrix: ${{ steps.lanes.outputs.matrix }}
+      sharded: ${{ steps.lanes.outputs.sharded }}
     steps:
       - name: List the lanes
         id: lanes
         env:
           PROOFS: ${{ inputs.proofs }}
+          SAMPLES: ${{ inputs.latency_samples }}
+          SHARDS: ${{ inputs.latency_shards }}
         run: |
           set -euo pipefail
           [[ "$PROOFS" =~ ^[a-z-]+( [a-z-]+)*$ ]]
-          echo "lanes=$(jq -cn --arg proofs "$PROOFS" '$proofs | split(" ")')" >> "$GITHUB_OUTPUT"
+          [[ "$SAMPLES" =~ ^[0-9]+$ && "$SHARDS" =~ ^[1-4]$ ]]
+          [ "$SHARDS" -le "$SAMPLES" ] || { echo "latency_shards ($SHARDS) cannot exceed latency_samples ($SAMPLES)" >&2; exit 1; }
+          # One lane per proof. The latency lane becomes one lane per shard when it is split; shard 0 means the lane is not split, and
+          # samples is the cycles that lane measures (the shards split them as evenly as whole cycles allow).
+          matrix=$(jq -cn --arg proofs "$PROOFS" --argjson samples "$SAMPLES" --argjson shards "$SHARDS" '
+            [$proofs | split(" ")[] | . as $proof
+              | if $proof == "latency" and $shards > 1
+                then range(1; $shards + 1) | {proof: $proof, name: "latency-\(.)", shard: ., samples: (($samples / $shards | floor) + (if . <= $samples % $shards then 1 else 0 end))}
+                else {proof: $proof, name: $proof, shard: 0, samples: $samples} end]')
+          {
+            echo "matrix=$matrix"
+            echo "lanes=$(jq -c 'reduce .[].proof as $proof ([]; if index($proof) then . else . + [$proof] end)' <<< "$matrix")"
+            echo "sharded=$(jq -r 'any(.[]; .shard > 0)' <<< "$matrix")"
+          } >> "$GITHUB_OUTPUT"
 
   lane:
-    name: Prove ${{ matrix.proof }}
+    name: Prove ${{ matrix.name }}
     needs: prepare
     runs-on: ${{ matrix.proof == 'latency' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     # The latency lane runs 60 cycles of about 45 seconds, plus the host and the build.
@@ -97,11 +126,13 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        proof: ${{ fromJSON(needs.prepare.outputs.lanes) }}
+        include: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
       IMAGE_SOURCE: ${{ inputs.image_source }}
-      LATENCY_SAMPLES: ${{ inputs.latency_samples }}
+      LANE: ${{ matrix.name }}
+      LATENCY_SAMPLES: ${{ matrix.samples }}
       PROOF: ${{ matrix.proof }}
+      SHARD: ${{ matrix.shard }}
     steps:
       - name: Refuse a pull of published images outside master
         if: env.IMAGE_SOURCE == 'manifest'
@@ -207,7 +238,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$DIGITALOCEAN_ACCESS_TOKEN" || { echo "Missing the Nightly DigitalOcean token" >&2; exit 1; }
-          name="chalk-sfu-bench-latency-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          name="chalk-sfu-bench-$LANE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           ssh-keygen -q -t ed25519 -N "" -f "$RUNNER_TEMP/host-key"
           # The key is registered before the host exists so the teardown can always find it.
@@ -249,15 +280,18 @@ jobs:
           set -a
           . "$RUNNER_TEMP/stack/proof.env"
           set +a
-          mkdir -p lane
+          mkdir -p lane lane-shard
           status=0
           start=$(date +%s)
-          export CHALK_PROOF_RUN_ID="nightly-$GITHUB_RUN_ID-$PROOF"
+          export CHALK_PROOF_RUN_ID="nightly-$GITHUB_RUN_ID-$LANE"
           if [ "$PROOF" = web-call ]; then
             CHALK_PROOF_WEBKIT=1 pnpm web:proof || status=$?
           elif [ "$PROOF" = latency ]; then
-            # The full run: the budgets in perf/budgets.json gate it, and Promote reads its record.
-            pnpm prod:latency --samples "$LATENCY_SAMPLES" --planes chalk_sfu --environment nightly --tier nightly --region github-hosted --size ubuntu-24-04 || status=$?
+            # The full run: the budgets in perf/budgets.json gate it, and Promote reads its record. A shard only measures its cycles and
+            # writes them to a file; the merge job judges all the shards' cycles against the budgets.
+            shard=()
+            if [ "$SHARD" -gt 0 ]; then shard=(--shard-out "lane-shard/$LANE.json"); fi
+            pnpm prod:latency --samples "$LATENCY_SAMPLES" "${shard[@]}" --planes chalk_sfu --environment nightly --tier nightly --region github-hosted --size ubuntu-24-04 || status=$?
           elif [ "$PROOF" = latency-smoke ]; then
             # A runner shares its CPU, so this run checks that the kit emits every gated action metric, not how fast they are.
             # The speed check is nightly-latency.yml on a host of its own.
@@ -265,8 +299,8 @@ jobs:
           else
             CHALK_PROOF_RECORDING=off pnpm prod:proof "$PROOF" || status=$?
           fi
-          echo "$PROOF wall seconds: $(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$status" -eq 0 ]; then echo passed > "lane/$PROOF"; else echo failed > "lane/$PROOF"; fi
+          echo "$LANE wall seconds: $(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 0 ]; then echo passed > "lane/$LANE"; else echo failed > "lane/$LANE"; fi
           exit "$status"
       - name: Say what the stack did when the proof failed
         if: failure()
@@ -279,7 +313,7 @@ jobs:
             ssh -i "$RUNNER_TEMP/host-key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 "root@$HOST_IP" 'docker ps -a --format "{{.Names}} {{.Status}}"; docker logs --tail 60 chalk-stack-sfu 2>&1 | cut -c1-1500' || true
           fi
       - name: Collect the latency card
-        if: always() && matrix.proof == 'latency'
+        if: always() && matrix.proof == 'latency' && matrix.shard == 0
         run: |
           mkdir -p artifacts
           find .private/prod-proof -name "scorecard-chalk_sfu.json" -exec cp {} artifacts/ \;
@@ -294,7 +328,7 @@ jobs:
           node features/scorecard/scorecard.mjs build --proof-leave "$leave" --tier nightly --environment nightly --id "$GITHUB_RUN_ID" \
             --plane chalk_sfu --region github-hosted --size ubuntu-24-04-arm --commit "$(git rev-parse HEAD)" --out artifacts/scorecard-proof.json
       - name: Upload the scorecard
-        if: always() && (matrix.proof == 'leave-chalk-sfu' || matrix.proof == 'latency')
+        if: always() && (matrix.proof == 'leave-chalk-sfu' || (matrix.proof == 'latency' && matrix.shard == 0))
         continue-on-error: true
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -302,6 +336,14 @@ jobs:
           path: artifacts/scorecard-*.json
           if-no-files-found: ignore
           retention-days: 3
+      - name: Upload the latency shard
+        if: always() && matrix.shard > 0
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: latency-shard-${{ matrix.shard }}
+          path: lane-shard/
+          if-no-files-found: ignore
+          retention-days: 1
       - name: Encrypt private proof evidence
         if: always()
         env:
@@ -317,7 +359,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: nightly-proof-evidence-${{ matrix.proof }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: nightly-proof-evidence-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .private/prod-proof-artifact/
           include-hidden-files: true
           if-no-files-found: warn
@@ -326,7 +368,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: nightly-lane-${{ matrix.proof }}
+          name: nightly-lane-${{ matrix.name }}
           path: lane/
           if-no-files-found: ignore
           retention-days: 1
@@ -345,9 +387,79 @@ jobs:
           if [ -n "$HOST_ID" ]; then doctl compute droplet delete "$HOST_ID" --force; fi
           if [ -n "$KEY_ID" ]; then doctl compute ssh-key delete "$KEY_ID" --force; fi
 
+  merge:
+    # The shards of a split latency lane measured their cycles and judged nothing. This job judges them together and writes the card
+    # and the lane result a single host would have written, so everything downstream reads the same artifacts.
+    name: Merge latency shards
+    needs: [prepare, lane]
+    if: always() && needs.prepare.outputs.sharded == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      IMAGE_SOURCE: ${{ inputs.image_source }}
+    steps:
+      - name: Refuse a pull of published images outside master
+        if: env.IMAGE_SOURCE == 'manifest'
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+        run: test "$WORKFLOW_REF" = refs/heads/master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the revision to be merged before running its code
+        if: env.IMAGE_SOURCE == 'manifest'
+        run: git merge-base --is-ancestor HEAD origin/master
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .tool-versions
+      - name: Download the shards
+        if: needs.lane.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: latency-shard-*
+          path: shards
+          merge-multiple: true
+      - name: Judge the shards as one latency run
+        env:
+          LANES_RESULT: ${{ needs.lane.result }}
+          SAMPLES: ${{ inputs.latency_samples }}
+        run: |
+          set -uo pipefail
+          mkdir -p lane artifacts
+          status=1
+          if [ "$LANES_RESULT" = success ]; then
+            status=0
+            node scripts/prod-proof/latency-merge.mjs --samples "$SAMPLES" --id "nightly-$GITHUB_RUN_ID-latency" --out "$RUNNER_TEMP/latency" \
+              --environment nightly --tier nightly --region github-hosted --size ubuntu-24-04 shards/*.json || status=$?
+            cp "$RUNNER_TEMP"/latency/scorecard-chalk_sfu.json artifacts/ 2> /dev/null || true
+          else
+            echo "A latency shard did not pass ($LANES_RESULT), so there is nothing to merge." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$status" -eq 0 ]; then echo passed > lane/latency; else echo failed > lane/latency; fi
+          exit "$status"
+      - name: Upload the latency card
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: scorecard-nightly-latency
+          path: artifacts/scorecard-*.json
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Upload the lane result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nightly-lane-latency
+          path: lane/
+          if-no-files-found: ignore
+          retention-days: 1
+
   proof:
     name: Proof result
-    needs: [prepare, lane]
+    needs: [prepare, lane, merge]
     if: always()
     runs-on: ubuntu-24.04
     outputs:

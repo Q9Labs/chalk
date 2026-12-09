@@ -12,7 +12,7 @@ const needsOf = (job) => [job.needs ?? []].flat();
 test("A cut starts Nightly latency when its release publishes, and the run measures the cut's own images and records its verdict for Promote", () => {
   const latencyWorkflow = workflow("nightly-latency.yml");
   assert.equal(latencyWorkflow.on.workflow_run, undefined, "a finished cut no longer starts it");
-  assert.deepEqual(Object.keys(latencyWorkflow.on.workflow_dispatch.inputs), ["samples", "sha", "release_id", "release_run_id"]);
+  assert.deepEqual(Object.keys(latencyWorkflow.on.workflow_dispatch.inputs), ["samples", "shards", "sha", "release_id", "release_run_id"]);
   const start = nightly.jobs["start-latency"];
   assert.deepEqual(needsOf(start), ["plan", "release"], "it needs the published release, not the proofs");
   assert.equal(start.permissions.actions, "write");
@@ -26,6 +26,7 @@ test("A cut starts Nightly latency when its release publishes, and the run measu
   assert.equal(latency.with.release_id, "${{ inputs.release_id }}");
   assert.equal(latency.with.release_run_id, "${{ inputs.release_run_id }}");
   assert.equal(latency.with.proofs, "latency");
+  assert.equal(latency.with.latency_shards, "${{ inputs.shards || '1' }}");
   assert.match(latency.with.image_source, /inputs\.release_id != '' && 'manifest' \|\| 'build'/, "a cut's run pulls its digests; a person's dispatch builds");
   assert.equal(target.steps.at(-1).env.LATENCY_SHA, "${{ inputs.sha }}");
   assert.match(target.steps.at(-1).run, /release\.py latency_target/);

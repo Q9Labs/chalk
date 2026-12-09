@@ -7,7 +7,8 @@ name: Nightly latency
 # A run starts only when no passed latency record covers the cut: a record covers a cut whose SHA descends from the measured
 # one with no latency path changed since (features.json `media`, the latency kit and the stack; see release.py latency_paths).
 # Promote reads the record and refuses a cut with changed latency paths and no covering record (chalk_sfu_proof_result=latency-missing).
-# Cost: one s-2vcpu-2gb DigitalOcean host for about 30 minutes, about 0.03 USD, plus about 30 free runner minutes.
+# Cost: one s-2vcpu-2gb DigitalOcean host for about 30 minutes, about 0.03 USD, plus about 30 free runner minutes. With shards, each
+# shard has a host for its share of the time, so the cost stays about the same and the wall time falls with the shard count.
 on:
   workflow_dispatch:
     inputs:
@@ -15,6 +16,10 @@ on:
         description: Latency cycles, 1 to 60. Fewer give a weaker p95; use it to try the workflow, not to promote
         type: string
         default: "60"
+      shards:
+        description: Hosts the cycles are split across, 1 to 4. Each shard runs on its own runner and SFU host, and one merge judges all the cycles, so the card is the one a single host would write in less wall time
+        type: string
+        default: "1"
       sha:
         description: Cut to measure, set by the cut itself; leave empty to measure the newest held cut
         type: string
@@ -75,6 +80,7 @@ jobs:
       proofs: latency
       image_source: ${{ inputs.release_id != '' && 'manifest' || 'build' }}
       latency_samples: ${{ inputs.samples || '60' }}
+      latency_shards: ${{ inputs.shards || '1' }}
     secrets: inherit
   record:
     # Slow or failed runs matter most to the trend, so this job scores whatever card exists and records the verdict.

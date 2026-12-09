@@ -4,7 +4,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import timers from "node:timers/promises";
 
-export { ProofError, check, errorEvidence, publicFailure, save } from "./runtime.mjs";
+export { ProofError, check, errorEvidence, mediaPlane, publicFailure, save } from "./runtime.mjs";
 
 // The settle pauses between actions are 1.5 s each; here they take no time.
 timers.setTimeout = async () => undefined;
