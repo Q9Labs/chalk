@@ -5,40 +5,30 @@ import { NETWORK_CHANGE_SETTLE_MS } from "./sfu-limits";
 
 type ConnectionInformation = EventTarget & { readonly type?: string };
 
-/** Calls onChange once a burst of network events has been quiet for NETWORK_CHANGE_SETTLE_MS, if the device is online then. */
-export function settleNetworkChanges(onChange: () => void, online: () => boolean): { readonly changed: () => void; readonly stop: () => void } {
-  let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
-  const stop = () => {
-    if (timer !== undefined) globalThis.clearTimeout(timer);
-    timer = undefined;
-  };
-  const changed = () => {
-    stop();
-    timer = globalThis.setTimeout(() => {
-      timer = undefined;
-      if (online()) onChange();
-    }, NETWORK_CHANGE_SETTLE_MS);
-  };
-  return { changed, stop };
-}
-
 /** Browsers fire `online` when a network comes back, and some report a new connection type. Estimate-only changes are ignored. */
 export function watchBrowserNetwork(onChange: () => void): () => void {
   const page = globalThis.window;
   if (!page?.addEventListener) return () => undefined;
   const connection = (globalThis.navigator as { readonly connection?: ConnectionInformation } | undefined)?.connection;
   let type = connection?.type;
-  const settle = settleNetworkChanges(onChange, () => globalThis.navigator?.onLine !== false);
+  let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+  const settle = () => {
+    if (timer !== undefined) globalThis.clearTimeout(timer);
+    timer = globalThis.setTimeout(() => {
+      timer = undefined;
+      if (globalThis.navigator?.onLine !== false) onChange();
+    }, NETWORK_CHANGE_SETTLE_MS);
+  };
   const onConnection = () => {
     if (connection?.type === type) return;
     type = connection?.type;
-    settle.changed();
+    settle();
   };
-  page.addEventListener("online", settle.changed);
+  page.addEventListener("online", settle);
   connection?.addEventListener("change", onConnection);
   return () => {
-    settle.stop();
-    page.removeEventListener("online", settle.changed);
+    if (timer !== undefined) globalThis.clearTimeout(timer);
+    page.removeEventListener("online", settle);
     connection?.removeEventListener("change", onConnection);
   };
 }

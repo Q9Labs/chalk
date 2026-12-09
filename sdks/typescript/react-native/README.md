@@ -7,7 +7,7 @@ React Native bindings, native platform adapters and the drop-in call view for Ch
 Install the SDK with every native module it needs as a peer, at the versions your Expo SDK pins:
 
 ```sh
-npx expo install @q9labsai/chalk-client @q9labsai/chalk-react-native @cloudflare/react-native-webrtc react-native-webview react-native-reanimated react-native-worklets react-native-gesture-handler react-native-safe-area-context react-native-svg expo-audio expo-clipboard expo-crypto expo-document-picker expo-file-system expo-haptics expo-network expo-sharing
+npx expo install @q9labsai/chalk-client @q9labsai/chalk-react-native @cloudflare/react-native-webrtc react-native-webview react-native-reanimated react-native-worklets react-native-gesture-handler react-native-safe-area-context react-native-svg expo-audio expo-clipboard expo-crypto expo-document-picker expo-file-system expo-haptics expo-sharing
 ```
 
 The app must also embed the Figtree font (Regular, Medium, SemiBold and Bold) with the `expo-font` config plugin.

@@ -112,43 +112,6 @@ func connectControllerDatabase(ctx context.Context) (*pgx.Conn, error) {
 	return conn, nil
 }
 
-func reconcileContinuously(ctx context.Context, conn *pgx.Conn, reconciler *sfufleet.Reconciler) error {
-	tick := time.NewTicker(sfufleet.ReconcileEvery)
-	defer tick.Stop()
-	notified := false
-	for {
-		pass, cancel := context.WithTimeout(ctx, time.Minute)
-		result, err := reconciler.Reconcile(pass)
-		cancel()
-		if err == nil {
-			slog.Info("SFU window plan", "booked_slots", result.PeakBookedSlots,
-				"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "standing_unavailable", result.StandingUnavailable, "required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
-				"serving", result.Serving, "online", result.Online, "starting", result.Starting,
-				"draining", result.Draining, "deleting", result.Deleting, "budget_limited", result.BudgetLimited)
-			if !notified {
-				if notifyErr := notifySystemdReady(); notifyErr != nil {
-					slog.Warn("SFU window readiness notification failed", "reason", notifyErr)
-				} else {
-					notified = true
-				}
-			}
-		} else if ctx.Err() == nil {
-			slog.Warn("SFU window reconcile incomplete", "reason", err, "booked_slots", result.PeakBookedSlots,
-				"live_slots", result.LiveSlots, "standing_slots", result.StandingSlots, "standing_unavailable", result.StandingUnavailable, "required_nodes", result.RequiredNodes, "target_nodes", result.TargetNodes,
-				"serving", result.Serving, "online", result.Online, "starting", result.Starting,
-				"draining", result.Draining, "deleting", result.Deleting, "budget_limited", result.BudgetLimited)
-		}
-		if conn.IsClosed() && ctx.Err() == nil {
-			return errors.New("SFU window database connection and controller lease lost")
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-tick.C:
-		}
-	}
-}
-
 func verifiedDatabaseEndpoint(endpoint *pgconn.FallbackConfig) bool {
 	if network, _ := pgconn.NetworkAddress(endpoint.Host, endpoint.Port); network == "unix" {
 		return true

@@ -24,7 +24,6 @@ import { toNativeCaptureError } from "../media/native-capture-error";
 import { nativeDeviceKind } from "../platform/device-kind";
 import { createNativeAnnotationCapture } from "../screen-annotation/native-annotation-capture";
 import { observeNativeFocus } from "./focus-native";
-import { watchNativeNetwork } from "./native-network";
 import { createNativeCallSyncLifecycle } from "./native-call-sync-lifecycle";
 import { createNativeSession, type NativeSession } from "./native-session";
 import { createNativeTelemetryPlatform } from "./native-telemetry-platform";
@@ -154,7 +153,6 @@ function createMediaClient(apiBaseURL: string, input: MediaFactoryInput, fetch: 
     onError: input.onFailure,
     onScreenEnded: input.onScreenEnded,
     telemetry: input.telemetry,
-    watchNetwork: watchNativeNetwork,
   });
   return createSFUConnectionMediaClient(client);
 }

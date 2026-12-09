@@ -27,8 +27,6 @@ async function browserSample() {
   return {
     reachable: true,
     status: snapshot.connection.status,
-    syncHealth: snapshot.connection.syncHealth ?? "healthy",
-    recording: snapshot.recording?.current ? { id: snapshot.recording.current.recordingId, status: snapshot.recording.current.status } : null,
     errorCode: snapshot.connection.lastError?.code ?? null,
     mic: snapshot.media.local.microphone.state === "enabled",
     camera: snapshot.media.local.camera.state === "enabled",

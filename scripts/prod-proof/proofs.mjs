@@ -147,7 +147,7 @@ export async function createEpisode(run, space, policy = manualPolicy) {
   check(effective.recording.mode === policy.recording, `Episode effective Recording policy is not ${policy.recording}`);
   return { episode, ...ending };
 }
-export async function startCapture(run, pages) {
+async function startCapture(run, pages) {
   if (process.env.CHALK_PROOF_RECORDING === "off") return;
   const started = await pages[0].evaluate(() => window.proofClient.recording.start());
   check(started.recordingId, "Recording start returned no Recording");
