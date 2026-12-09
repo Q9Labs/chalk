@@ -21,7 +21,8 @@ type testNode struct {
 	reserved int
 	window   bool
 	guarded  bool
-	oldNode  bool // predates episodePackets
+	oldNode  bool  // predates episodePackets
+	table    []int // the node's episodePackets when not the default table
 }
 
 type holds struct {
@@ -63,6 +64,9 @@ func (f *Fleet) probe(node testNode, at time.Time) {
 		Protocol: protocol.WireProtocol, NodeIncarnation: "0a1b2c3d", PacketBudget: node.budget, ReservedPackets: node.reserved,
 		NewEpisodePackets: sizes[0], EpisodePackets: sizes,
 	}
+	if node.table != nil {
+		ready.EpisodePackets = node.table
+	}
 	if node.oldNode {
 		ready.EpisodePackets = nil
 	}
@@ -92,7 +96,7 @@ func TestBookedClassesOfTheEighthOfDecemberSplitAcrossTheStandingNodes(t *testin
 		charged := map[string]int{}
 		for _, size := range order {
 			placement := place(t, fleet, size)
-			if placement.Short || placement.Expected != max(size, mediaplane.DefaultExpectedParticipants) {
+			if placement.Short || placement.Expected != size {
 				t.Fatalf("order %v: class of %d placed %+v", order, size, placement)
 			}
 			charged[placement.Node] += sizes[placement.Expected-1]
@@ -194,6 +198,9 @@ func TestAPlacementHoldsItsExpectedSizeOnTheNode(t *testing.T) {
 	node := testNode{id: "sfu-a", budget: 36000}
 	fleet, sent := placementFleet(t, node)
 	placement, _ := fleet.Place(mediaplane.PlacementRequest{TenantID: "tenant-1", EpisodeID: "episode-1", Expected: 6})
+	if placement.Expected != 6 {
+		t.Fatalf("placed %+v, want the booked six", placement)
+	}
 	<-sent.done
 	hold := sent.sent[0]
 	if hold.Shape.Participants != 6 || hold.Generation != 1 || hold.AllocationGeneration != nil || hold.PacketCeiling != 0 ||
@@ -224,5 +231,64 @@ func TestAPlacementHoldsItsExpectedSizeOnTheNode(t *testing.T) {
 	fleet.mu.Unlock()
 	if after != 0 {
 		t.Fatalf("charged %d after a probe shows the hold, want 0", after)
+	}
+}
+
+// A short placement holds only its first join: the node cannot hold the class, so charging the
+// whole class would refuse other classes whose first joins fit, and a hold would only be refused.
+func TestAShortPlacementChargesOnlyItsFirstJoin(t *testing.T) {
+	fleet, sent := placementFleet(t, testNode{id: "sfu-a", budget: 36000, reserved: 30000})
+	placement, room := fleet.Place(mediaplane.PlacementRequest{TenantID: "tenant-1", EpisodeID: "episode-1", Expected: 8})
+	if !room || !placement.Short {
+		t.Fatalf("placed %+v (room %v), want short", placement, room)
+	}
+	fleet.mu.Lock()
+	charged := fleet.charged("sfu-a", fleet.loads["sfu-a"])
+	fleet.mu.Unlock()
+	if charged != sizes[0] || len(sent.sent) != 0 {
+		t.Fatalf("charged %d with holds %+v, want only the first join (%d) and no hold", charged, sent.sent, sizes[0])
+	}
+}
+
+// A node that refuses a placement hold holds only what joins reserve, so the local charge drops to
+// the first join instead of keeping the whole class for inflightTTL.
+func TestARefusedHoldStopsChargingTheWholeClass(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000})
+	refused := make(chan struct{})
+	fleet.reserveHold = func(context.Context, *Adapter, protocol.ReserveEpisodeRequest) error {
+		defer close(refused)
+		return mediaplane.ErrProviderRateLimited
+	}
+	fleet.Place(mediaplane.PlacementRequest{TenantID: "tenant-1", EpisodeID: "episode-1", Expected: 8})
+	<-refused
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		fleet.mu.Lock()
+		charged := fleet.charged("sfu-a", fleet.loads["sfu-a"])
+		fleet.mu.Unlock()
+		if charged == sizes[0] {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("charged %d after the refusal, want the first join %d", charged, sizes[0])
+		}
+	}
+}
+
+// A node whose table ends before the class's size refuses that class's later joins on mandatory
+// media, so it is never a full fit for it, even with room to spare.
+func TestANodeThatCannotAdmitTheClassIsNotAFullFit(t *testing.T) {
+	// A 22,000 node caps each reservation at its budget and admits at most 14 Participants.
+	table := make([]int, 14)
+	for i := range table {
+		table[i] = min(sizes[i], 22000)
+	}
+	small := testNode{id: "sfu-a", budget: 22000, table: table}
+	fleet, _ := placementFleet(t, small, testNode{id: "sfu-b", budget: 36000})
+	if placement := place(t, fleet, 15); placement.Node != "sfu-b" || placement.Short {
+		t.Fatalf("a class of 15 placed %+v, want a full fit on sfu-b", placement)
+	}
+	alone, _ := placementFleet(t, small)
+	if placement := place(t, alone, 15); placement.Node != "sfu-a" || !placement.Short {
+		t.Fatalf("a class of 15 on the small node alone placed %+v, want short", placement)
 	}
 }

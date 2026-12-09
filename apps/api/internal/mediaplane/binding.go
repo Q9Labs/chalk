@@ -137,7 +137,11 @@ func NewBinding(provider Provider, source, applicationID string) (Binding, error
 // fingerprint: it locates the Episode inside the application, it does not pick one.
 func (binding Binding) Placed(placement Placement) (Binding, error) {
 	binding.Node, binding.NodeIncarnation, binding.PlacementReason = placement.Node, placement.Incarnation, placement.Reason
-	binding.ExpectedParticipants = placement.Expected
+	if placement.Expected > 0 {
+		// Only a new Episode's placement sizes it. A move (recovery) keeps the size, because the
+		// immutability trigger lets a move change only the placement fields.
+		binding.ExpectedParticipants = placement.Expected
+	}
 	if binding.PlacementReason == PlacementOverflowNodeProtocol {
 		// The release one step back rejects a reason it does not know, so a rollback would
 		// strand this Episode. The node was not usable by this API, which is what unavailable says.

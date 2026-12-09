@@ -5,14 +5,18 @@ package mediaplane
 const DefaultExpectedParticipants = 4
 
 // PlacementRequest is a new Episode asking for a node. Expected is its booked headcount, zero
-// when unbooked; placement sizes it at no less than DefaultExpectedParticipants.
+// when unbooked; placement sizes an unbooked class at DefaultExpectedParticipants.
 type PlacementRequest struct {
 	TenantID  string
 	EpisodeID string
 	Expected  int
 }
 
-// ExpectedSize is the class size a placement is charged at.
+// ExpectedSize is the class size a placement is charged at: the booked headcount, or
+// DefaultExpectedParticipants when unbooked.
 func (request PlacementRequest) ExpectedSize() int {
-	return max(request.Expected, DefaultExpectedParticipants)
+	if request.Expected > 0 {
+		return request.Expected
+	}
+	return DefaultExpectedParticipants
 }

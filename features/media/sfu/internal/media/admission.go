@@ -89,12 +89,17 @@ func episodeOf(scope protocol.Scope) episodeKey { return episodeKey{scope.Tenant
 func (n *Node) NewEpisodePackets() int { return n.episodeReservation(1) }
 
 // EpisodePackets lists what an Episode reserves at each size: entry i is the reservation for i+1
-// Participants, up to the most one Episode may hold. It is the same table admission charges, so
+// Participants, up to the largest Episode the node admits. It is the same table admission charges, so
 // the API sizes a placement with the node's own numbers.
 func (n *Node) EpisodePackets() []int {
-	sizes := make([]int, max(n.cfg.MaxEpisodeParticipants, 0))
-	for i := range sizes {
-		sizes[i] = n.episodeReservation(i + 1)
+	sizes := make([]int, 0, max(n.cfg.MaxEpisodeParticipants, 0))
+	for participants := 1; participants <= n.cfg.MaxEpisodeParticipants; participants++ {
+		// The table ends at the largest Episode the node admits: past it, mandatory media alone
+		// outgrows the Episode's ceiling and admit refuses the join whatever the node has free.
+		if n.mandatoryPackets(participants, false) > n.episodeCeiling(participants) {
+			break
+		}
+		sizes = append(sizes, n.episodeReservation(participants))
 	}
 	return sizes
 }

@@ -50,6 +50,10 @@ func (f *Fleet) holdPlacement(node *Adapter, request mediaplane.PlacementRequest
 			f.log.InfoContext(ctx, "chalk sfu node did not hold a placed episode", "event", "chalk_sfu.placement_hold_refused",
 				"node", node.node, "expected", participants, "error", err.Error())
 		}
+		// The node holds only what its joins reserve, so stop charging it the whole class.
+		f.mu.Lock()
+		entry.packets = entry.firstJoin
+		f.mu.Unlock()
 		return
 	}
 	f.mu.Lock()

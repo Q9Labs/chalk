@@ -28,7 +28,8 @@ import (
 //
 // The chosen node is charged the class's full expected reservation at once, so concurrent
 // creations spread before any probe shows them, and an Episode with an ID gets a node hold of that
-// size (see holdPlacement), which every API replica then reads in the node's reservedPackets.
+// size (see holdPlacement), which every API replica then reads in the node's reservedPackets. A
+// short placement is charged only its first join and gets no hold, since the node cannot hold more.
 //
 // It reads the last probes and does no I/O of its own, because Episode creation calls it inside a
 // database transaction; the hold is sent in the background.
@@ -41,22 +42,28 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 		return selection.overflow(), false
 	}
 	placement = mediaplane.Placement{Node: selection.node.node, Incarnation: selection.load.incarnation, Reason: mediaplane.PlacementPrimary, Expected: expected}
-	entry := &charge{at: time.Now(), packets: selection.load.reservation(expected)}
-	f.inflight[placement.Node] = append(f.inflight[placement.Node], entry)
 	placement.Short = selection.short
-	if request.EpisodeID != "" && selection.load.maxParticipants() > 0 {
-		go f.holdPlacement(selection.node, request, min(expected, selection.load.maxParticipants()), entry)
+	// A short placement holds only what fits, its first join, so it never makes the node look fuller
+	// than it is; its growth is the window controller's to find room for.
+	entry := &charge{at: time.Now(), packets: selection.load.episode, firstJoin: selection.load.episode}
+	f.inflight[placement.Node] = append(f.inflight[placement.Node], entry)
+	if !selection.short {
+		entry.packets = selection.load.reservation(expected)
+		if request.EpisodeID != "" && selection.load.maxParticipants() > 0 {
+			go f.holdPlacement(selection.node, request, expected, entry)
+		}
 	}
 	return placement, true
 }
 
 // charge is what this process placed on a node and the node may not show yet. heldAt is when the
 // node acknowledged the placement's hold; a probe read after that shows the hold, so the charge
-// stops counting there.
+// stops counting there. A node that refuses the hold holds only the first join (firstJoin).
 type charge struct {
-	at      time.Time
-	packets int
-	heldAt  time.Time
+	at        time.Time
+	packets   int
+	firstJoin int
+	heldAt    time.Time
 }
 
 type placementSelection struct {
@@ -77,7 +84,7 @@ func (f *Fleet) selectPlacement(expected int) placementSelection {
 		if !ok {
 			continue
 		}
-		if need := load.reservation(expected); free >= need && (selection.node == nil || free < selection.free) {
+		if need := load.reservation(expected); load.holds(expected) && free >= need && (selection.node == nil || free < selection.free) {
 			selection.node, selection.load, selection.free = node, load, free
 		}
 		if free >= load.episode && (fallback.node == nil || free < fallback.free) {
@@ -161,3 +168,10 @@ func (load nodeLoad) reservation(participants int) int {
 // maxParticipants is the most Participants the node's table sizes, which is the most one Episode
 // may hold on it; zero when the node predates the table.
 func (load nodeLoad) maxParticipants() int { return len(load.sizes) }
+
+// holds reports whether the node admits an Episode of that many Participants at all. Its table
+// ends at the largest one it admits, so a small node never counts as a full fit for a class whose
+// mandatory media it would refuse. A node that predates the table can only be judged by its first join.
+func (load nodeLoad) holds(participants int) bool {
+	return len(load.sizes) == 0 || participants <= len(load.sizes)
+}
