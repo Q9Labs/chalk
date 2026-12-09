@@ -116,21 +116,25 @@ func (s SFUWindowStore) loadSnapshot(ctx context.Context, queries *sqlc.Queries,
 }
 
 func buildSFUWindowDemand(now time.Time, lookahead time.Duration, slotsPerNode int, live []sqlc.ListSFULiveDemandRow, planned []sqlc.ListUpcomingScheduledEpisodesRow) sfufleet.Demand {
-	liveSpaces, liveSlots := indexSFUWindowLiveDemand(live, slotsPerNode)
+	liveSpaces, liveSlots, byNode := indexSFUWindowLiveDemand(live, slotsPerNode)
 	return sfufleet.Demand{
-		LiveSlots: liveSlots,
-		Bookings:  buildSFUWindowBookings(now, lookahead, slotsPerNode, liveSpaces, planned),
+		LiveSlots:       liveSlots,
+		LiveSlotsByNode: byNode,
+		Bookings:        buildSFUWindowBookings(now, lookahead, slotsPerNode, liveSpaces, planned),
 	}
 }
 
-func indexSFUWindowLiveDemand(live []sqlc.ListSFULiveDemandRow, slotsPerNode int) (map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, int) {
+func indexSFUWindowLiveDemand(live []sqlc.ListSFULiveDemandRow, slotsPerNode int) (map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, int, map[sfufleet.NodeBoot]int) {
 	liveSpaces := make(map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, len(live))
+	byNode := make(map[sfufleet.NodeBoot]int)
 	liveSlots := 0
 	for _, episode := range live {
 		liveSpaces[sfuWindowSpaceKey{episode.TenantID.Bytes, episode.SpaceID.Bytes}] = episode
-		liveSlots += sfufleet.ClassSlots(int(episode.Participants), slotsPerNode)
+		slots := sfufleet.ClassSlots(int(episode.Participants), slotsPerNode)
+		liveSlots += slots
+		byNode[sfufleet.NodeBoot{Node: episode.Node, Incarnation: episode.NodeIncarnation}] += slots
 	}
-	return liveSpaces, liveSlots
+	return liveSpaces, liveSlots, byNode
 }
 
 func buildSFUWindowBookings(now time.Time, lookahead time.Duration, slotsPerNode int, liveSpaces map[sfuWindowSpaceKey]sqlc.ListSFULiveDemandRow, planned []sqlc.ListUpcomingScheduledEpisodesRow) []sfufleet.Booking {
