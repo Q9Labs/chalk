@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 import { axiom, chunks, quote, withFields } from "./axiom.mjs";
 import { readDatabase } from "./database.mjs";
 import { attr, normalizeRow } from "./rows.mjs";

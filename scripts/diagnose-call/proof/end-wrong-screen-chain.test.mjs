@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- each branch is a case of this test; the CRAP estimate reads a test's own branches as untested.
 // The saved hand-offs test proof semantics. The separate live readback uses
 // real stores backed by the same Postgres database and the relay's Axiom fake.
 import assert from "node:assert/strict";

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * `pnpm diagnose`: the agent's front door to verdicts. It reads stored verdicts and their status, looks things up, and runs `check`
  * on demand; nothing schedules it. `diagnose call <uuid>` is the existing single-call report over today's rows (index.mjs).

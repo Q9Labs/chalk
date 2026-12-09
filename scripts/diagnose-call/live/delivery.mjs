@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * What the telemetry ledger lets the live reader take as evidence. The ledger is the delivery authority for client sources: a
  * client row is evidence only when the ledger stored its `(source_id, seq)`. No build registry exists yet, so what a source emits is

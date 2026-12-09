@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * The ProofBundle: the sealed set of observations and watermarks one verdict is built from. A bundle is opened on a profile that was
  * chosen before any evidence was read, filled, then sealed: sealing binds every observation to a subject of the profile, freezes the

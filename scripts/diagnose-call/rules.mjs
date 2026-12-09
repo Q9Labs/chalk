@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 import { hiddenByViewer, runsOf, seconds, short } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
 import { withGhostSeats } from "./ghost-seats.mjs";

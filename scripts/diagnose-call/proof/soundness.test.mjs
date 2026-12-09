@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- each branch is a case of this test; the CRAP estimate reads a test's own branches as untested.
 /**
  * Metamorphic soundness tests. Each relation takes a world the kernel judges, changes one witness the way production loses or
  * corrupts evidence, and asserts what the verdict may no longer claim. They run every single mutation over every observation and

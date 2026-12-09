@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 /**
  * Small formatting rules every view shares: times, scope-unique short handles, parties and coverage tokens. All times are stored in
  * UTC; a view converts to the tenant's time zone only here, when it prints.
