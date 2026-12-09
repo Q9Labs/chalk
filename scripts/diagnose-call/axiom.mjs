@@ -16,6 +16,17 @@ export function chunks(ids, size = 100) {
   return parts;
 }
 
+const REFUSED_FIELD = /invalid field: \\?"attributes\.(\w+)\\?"/u;
+
+/**
+ * Names the optional field a 400 refused, and nothing else of the response: `withFields` reads it to drop that field and ask
+ * again, while the dataset and the response text stay out of the error.
+ */
+async function refusedField(response) {
+  const field = REFUSED_FIELD.exec(await response.text().catch(() => ""))?.[1];
+  return field ? `: invalid field: "attributes.${field}"` : "";
+}
+
 async function post(format, { token, org, dataset, apl, start, end, signal }, fetchImpl) {
   const response = await fetchImpl(`https://api.axiom.co/v1/datasets/_apl?format=${format}`, {
     method: "POST",
@@ -23,7 +34,7 @@ async function post(format, { token, org, dataset, apl, start, end, signal }, fe
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(org ? { "x-axiom-org-id": org } : {}) },
     body: JSON.stringify({ apl: `['${dataset}'] | ${apl} | take ${ROW_CAP}`, startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString() }),
   });
-  if (!response.ok) throw new Error(`Axiom answered HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`Axiom answered HTTP ${response.status}${await refusedField(response)}`);
   const body = await response.json();
   // A 200 can still be partial (a timed-out shard, an estimate): reading it as the whole answer would undercount silently.
   if (body?.status?.isPartial || body?.status?.isEstimate) throw new Error("Axiom returned a partial result");
@@ -63,16 +74,20 @@ function unpackEvidence(logRow) {
 /**
  * Runs a query that names optional fields. Axiom refuses a field the dataset has never seen, which is what a dataset
  * looks like before the build that logs the field is deployed; drop that field, say so, and ask again.
+ * `absent` is the set of fields already known missing from this dataset. It is read before the first attempt and
+ * added to when Axiom refuses one, so a field is found missing, and reported through `onAbsent`, once per run
+ * and not once per query or per chunk of ids.
  */
-export async function withFields(fields, build, run, onAbsent) {
-  const present = new Set(fields);
+export async function withFields(fields, build, run, onAbsent, absent = new Set()) {
+  const present = new Set(fields.filter((name) => !absent.has(name)));
   for (let attempt = 0; attempt <= fields.length; attempt += 1) {
     try {
       return await run(build(present));
     } catch (error) {
-      const absent = /invalid field: \\?"attributes\.(\w+)\\?"/u.exec(error.message)?.[1];
-      if (!absent || !present.delete(absent)) throw error;
-      onAbsent(absent);
+      const refused = REFUSED_FIELD.exec(error.message)?.[1];
+      if (!refused || !present.delete(refused)) throw error;
+      absent.add(refused);
+      onAbsent(refused);
     }
   }
   return { rows: [], truncated: false };
