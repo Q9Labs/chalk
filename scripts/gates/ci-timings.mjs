@@ -7,6 +7,7 @@
 // (queue plus runner start), and, per Gate task, the median and 90th percentile of the time q9gate reports in the job log.
 // Medians of these numbers fill `minutes` in scripts/gates/checks.json; run it before and after a CI change to prove the change.
 import { execFileSync } from "node:child_process";
+import { percentile } from "../../features/scorecard/stats.mjs";
 
 const argument = (name, fallback) => {
   const index = process.argv.indexOf(`--${name}`);
@@ -14,14 +15,18 @@ const argument = (name, fallback) => {
 };
 
 const repository = process.env.GITHUB_REPOSITORY ?? "Q9Labs/chalk";
-const gh = (path) => execFileSync("gh", ["api", "--allow-escape-sequences", path], { encoding: "utf8", maxBuffer: 1 << 28 });
+// Logs keep their color codes unless gh is told to pass them; an older gh has no such flag, so it is asked only for logs and without it on refusal.
+const run = (...args) => execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
+const gh = (path) => run(path);
+const ghLog = (path) => {
+  try {
+    return run("--allow-escape-sequences", path);
+  } catch (error) {
+    if (!/unknown flag/.test(String(error.stderr ?? error.message))) throw error;
+    return run(path);
+  }
+};
 const seconds = (from, to) => (Date.parse(to) - Date.parse(from)) / 1000;
-
-export function percentile(values, fraction) {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.ceil(fraction * sorted.length) - 1)];
-}
 
 /** The `passed task 123 ms` lines q9gate prints at the end of a job; a skipped task is not a measurement. */
 export function taskTimes(log) {
@@ -56,7 +61,7 @@ function collect({ runs, event, workflow }) {
       (gaps[job.name] ??= []).push(seconds(run.run_started_at, job.started_at));
       if (!/^(Root checks|Root .*)$/.test(job.name) || /gate$/.test(job.name)) continue;
       try {
-        for (const [task, time] of Object.entries(taskTimes(gh(`repos/${repository}/actions/jobs/${job.id}/logs`)))) (tasks[task] ??= []).push(time);
+        for (const [task, time] of Object.entries(taskTimes(ghLog(`repos/${repository}/actions/jobs/${job.id}/logs`)))) (tasks[task] ??= []).push(time);
       } catch {
         // A job whose log has expired still counts as a duration.
       }
