@@ -63,7 +63,10 @@ describe("telemetry when the Episode ends", () => {
       await vi.waitFor(() => expect(closed(test.telemetry.frames)).toHaveLength(1));
       const ended = test.telemetry.frames.flatMap((frame) => frame.events).filter((event) => event.name === "client.call_ended");
       expect(ended).toEqual([expect.objectContaining({ end_reason: "episode_ended" })]);
-      expect(closed(test.telemetry.frames)[0]?.events.some((event) => event.name === "client.call_ended") || test.telemetry.frames.indexOf(closed(test.telemetry.frames)[0]!) >= test.telemetry.frames.findIndex((frame) => frame.events.some((event) => event.name === "client.call_ended"))).toBe(true);
+      // The end record goes out no later than the frame that closes the source.
+      const endFrame = test.telemetry.frames.findIndex((frame) => frame.events.some((event) => event.name === "client.call_ended"));
+      expect(endFrame).toBeGreaterThanOrEqual(0);
+      expect(test.telemetry.frames.findIndex((frame) => frame.end === "closed")).toBeGreaterThanOrEqual(endFrame);
     } finally {
       test.client.dispose();
     }
