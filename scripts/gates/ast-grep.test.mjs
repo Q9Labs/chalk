@@ -87,3 +87,30 @@ test("a suppression that names another rule is still allowed", () => {
   const result = scan({ "other.ts": "// ast-grep-ignore: chalk.forbid-console-in-app-code -- reason\nconsole.log(1);" }, []);
   assert.doesNotMatch(result.stderr, /Name the rule you suppress/u);
 });
+
+const tile = "sdks/typescript/react/src/components/participant-tile";
+const tileBanned = {
+  "getImageData.ts": "export const read = (context: CanvasRenderingContext2D) => context.getImageData(0, 0, 1, 1);",
+  "getBoundingClientRect.ts": "export const read = (element: HTMLElement) => element.getBoundingClientRect();",
+  "offsetWidth.ts": "export const read = (element: HTMLElement) => element.offsetWidth;",
+  "offsetHeight.ts": "export const read = (element: HTMLElement) => element.offsetHeight;",
+  "setInterval.ts": "export const poll = () => setInterval(() => undefined, 100);",
+  "window-setInterval.ts": "export const poll = () => window.setInterval(() => undefined, 100);",
+  "optional-getBoundingClientRect.ts": "export const read = (element?: HTMLElement) => element?.getBoundingClientRect();",
+  "optional-offsetWidth.ts": "export const read = (element?: HTMLElement) => element?.offsetWidth;",
+};
+
+test("a participant tile cannot read pixels, force layout or poll on a timer", () => {
+  const files = Object.fromEntries(Object.entries(tileBanned).map(([name, source]) => [`${tile}/${name}`, source]));
+  const missed = [...rulesHit(files)].filter(([, ruleIds]) => !ruleIds.some((id) => id.startsWith("chalk.forbid-tile-render-work-"))).map(([name]) => name);
+  assert.deepEqual(missed, []);
+});
+
+test("the same calls stay allowed outside the participant tile, in its tests and behind a named suppression", () => {
+  const files = {
+    "sdks/typescript/react/src/components/other/measure.ts": tileBanned["getBoundingClientRect.ts"],
+    [`${tile}/measure.test.ts`]: tileBanned["getBoundingClientRect.ts"],
+    [`${tile}/justified.ts`]: `// ast-grep-ignore: chalk.forbid-tile-render-work-ts -- reason\n${tileBanned["getBoundingClientRect.ts"]}`,
+  };
+  for (const [name, ruleIds] of rulesHit(files)) assert.deepEqual(ruleIds, [], name);
+});

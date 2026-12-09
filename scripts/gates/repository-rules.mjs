@@ -94,10 +94,27 @@ function scorecardWriterErrors(root, files) {
   return errors;
 }
 
+// Fixtures an author writes by hand and an agent reads whole stay short; a chain hand-off file is written by a test and compared, never read.
+const fixtureLineCap = 250;
+function fixtureSizeErrors(root, files) {
+  return files
+    .filter((file) => /^observability\/fixtures\/.+\.json$/u.test(file) && !file.includes("/chain/"))
+    .filter((file) => read(root, file).trimEnd().split("\n").length > fixtureLineCap)
+    .map((file) => failure("fixture-line-cap", file, `a fixture is at most ${fixtureLineCap} lines; keep the rows the symptom needs, or have a chain hop write it under chain/`));
+}
+
+// A browser test that reads the seed token from a local dev stack cannot run on a clean CI machine, so it says so with @localOnly.
+function localOnlyErrors(root, files) {
+  return files
+    .filter((file) => /^tests\/[^/]+\.e2e\.ts$/u.test(file))
+    .filter((file) => read(root, file).includes(".private/chalk-dev/seed.json") && !/@localOnly\b/u.test(read(root, file)))
+    .map((file) => failure("local-only-e2e-tag", file, "reads .private/chalk-dev/seed.json, so it must say `@localOnly` and why (for example in a header comment)"));
+}
+
 /** Repository invariants too small for their own Gate lane. Each error names its rule. */
 export function repositoryRuleErrors(root = repositoryRoot) {
   const files = trackedFiles(root);
-  return [migrationErrors, mcptoolsErrors, pgtypeErrors, syncRedisErrors, mobilePublicEnvErrors, recordingDurationErrors, sfuSensitiveLogErrors, budgetFileErrors, backdropFilterErrors, scorecardWriterErrors].flatMap((check) => check(root, files));
+  return [migrationErrors, mcptoolsErrors, pgtypeErrors, syncRedisErrors, mobilePublicEnvErrors, recordingDurationErrors, sfuSensitiveLogErrors, budgetFileErrors, backdropFilterErrors, scorecardWriterErrors, fixtureSizeErrors, localOnlyErrors].flatMap((check) => check(root, files));
 }
 
 if (import.meta.main) {

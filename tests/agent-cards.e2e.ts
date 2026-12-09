@@ -1,3 +1,4 @@
+// @localOnly -- reads the seed token from .private/chalk-dev/seed.json unless CHALK_API_LOCAL_SYSTEM_TOKEN is set; it needs the local dev stack.
 // fallow-ignore-file complexity -- one end-to-end journey; an Agent and three people act in order across one call, so splitting it would hide the flow it proves.
 import { expect } from "e2e";
 import { test } from "@e2e-dev/web";
