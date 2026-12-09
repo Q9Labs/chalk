@@ -1,0 +1,66 @@
+name: Recording diagnosis
+
+# An operator reads why Recordings and Transcripts failed in a time window, from the production logs.
+# The report holds production identifiers, so it leaves the runner only encrypted to the operator's
+# age recipient. The public log carries counts only. See scripts/recording-diagnosis/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      recipient:
+        description: The age recipient (age1…) that may open the report. Its private identity stays with the operator.
+        required: true
+        type: string
+      since:
+        description: Window start as a UTC timestamp, for example 2026-12-03T00:00:00Z.
+        required: true
+        type: string
+      until:
+        description: Window end as a UTC timestamp, at most 7 days after the start.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Report failed recordings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .tool-versions
+      - uses: ./.github/actions/apt-install
+        with:
+          packages: age
+      - name: Validate the recipient
+        env:
+          REPORT_RECIPIENT: ${{ inputs.recipient }}
+        run: printf '' | age --recipient "$REPORT_RECIPIENT" --output /dev/null
+      - name: Read failed Recordings from the production logs
+        env:
+          CHALK_AXIOM_QUERY_TOKEN: ${{ secrets.CHALK_AXIOM_QUERY_TOKEN }}
+          CHALK_AXIOM_LOG_DATASET: ${{ secrets.CHALK_AXIOM_LOG_DATASET }}
+          DIAGNOSIS_SINCE: ${{ inputs.since }}
+          DIAGNOSIS_UNTIL: ${{ inputs.until }}
+        run: node scripts/recording-diagnosis/report.mjs --out "$RUNNER_TEMP/recording-diagnosis"
+      - name: Encrypt the report
+        env:
+          REPORT_RECIPIENT: ${{ inputs.recipient }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifact"
+          tar -czf - -C "$RUNNER_TEMP" recording-diagnosis | age --recipient "$REPORT_RECIPIENT" --output "$RUNNER_TEMP/artifact/report.tar.gz.age"
+          rm -rf "$RUNNER_TEMP/recording-diagnosis"
+      - name: Upload the encrypted report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: recording-diagnosis-${{ github.run_id }}
+          path: ${{ runner.temp }}/artifact/report.tar.gz.age
+          if-no-files-found: error
+          retention-days: 1

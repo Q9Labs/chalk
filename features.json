@@ -161,6 +161,8 @@
       "name": "recording",
       "summary": "Captures an Episode and manages its recording artifacts, rendering, and retention.",
       "paths": [
+        ".github/workflows/recording-diagnosis.yml",
+        "scripts/recording-diagnosis",
         "apps/api/internal/adapters/aws/recorderarchive",
         "apps/api/internal/adapters/aws/recordingkms",
         "apps/api/internal/adapters/cloudflare/r2",
