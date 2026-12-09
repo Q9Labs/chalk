@@ -14,6 +14,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/adapters/recorderfleetcontrol"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/recorderfleetjournal"
 	"github.com/q9labs/chalk/apps/api/internal/mtls"
+	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/recorderfleet"
 )
 
@@ -56,7 +57,7 @@ func buildReconciler(config commandConfig, logger *slog.Logger) (reconcileRunner
 	if err != nil {
 		return nil, fmt.Errorf("create recorder fleet reconciler: %w", err)
 	}
-	return observedReconciler{runner: reconciler, provider: provider, logger: logger, key: config.Fleet.Key}, nil
+	return observedReconciler{runner: reconciler, provider: provider, logger: logger, key: config.Fleet.Key, budget: observability.NewChangeGate[budgetState](statusHeartbeat)}, nil
 }
 
 func newControllerHTTPClient(config commandConfig) (*http.Client, error) {
@@ -101,6 +102,7 @@ func runLoop(ctx context.Context, interval time.Duration, reconciler reconcileRu
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	var cadence reconcileCadence
+	reconciled := observability.NewChangeGate[reconciledState](statusHeartbeat)
 	for {
 		select {
 		case <-ctx.Done():
@@ -121,7 +123,11 @@ func runLoop(ctx context.Context, interval time.Duration, reconciler reconcileRu
 			} else if err != nil {
 				logger.Error("recorder fleet reconciliation failed", "error", err)
 			} else {
-				logger.Info("recorder fleet reconciled",
+				state := reconciledState{
+					action: result.Action, providerNodeID: result.ProviderNodeID, admissionOpen: result.Projection.AdmissionOpen,
+					readyCapacity: result.Projection.ReadyCapacity, reason: result.Projection.Reason, quarantined: len(result.Quarantined),
+				}
+				logger.Log(ctx, reconciled.Level(state), "recorder fleet reconciled",
 					"action", result.Action,
 					"provider_node_id", result.ProviderNodeID,
 					"admission_open", result.Projection.AdmissionOpen,

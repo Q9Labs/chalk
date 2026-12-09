@@ -83,7 +83,7 @@ func allowCORS(options CORSOptions, rateLimits RateLimitOptions) func(http.Handl
 						attribute.String("cors.policy", policy),
 						attribute.String("cors.origin", observableOrigin),
 					)
-					slog.WarnContext(r.Context(), "CORS origin rejected",
+					slog.InfoContext(r.Context(), "CORS origin rejected",
 						"event", "cors.origin_forbidden",
 						"cors_origin", observableOrigin,
 						"cors_policy", policy,

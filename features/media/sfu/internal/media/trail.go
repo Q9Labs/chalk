@@ -107,9 +107,11 @@ func (s *Session) traceClosed(cause string, publications, subscriptions int) {
 	now := time.Now()
 	link := s.link.snapshot(s.started, now)
 	outcome := outcomeOf(cause, link)
+	// A session that never connected is a client-side network outcome (about 270 a day), and the outcome
+	// field still names it; only a session the node lost or failed is a Warn.
 	level := slog.LevelInfo
 	switch outcome {
-	case OutcomeNeverConnected, OutcomeDropped, OutcomeFailed:
+	case OutcomeDropped, OutcomeFailed:
 		level = slog.LevelWarn
 	}
 	attrs := []any{"cause", cause, "outcome", outcome, "connected", link.Connected,
