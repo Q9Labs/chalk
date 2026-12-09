@@ -1,5 +1,4 @@
 // @ts-check
-// fallow-ignore-file complexity -- the rule branches on every kind of evidence; its fixtures and recording-cases.test.mjs cover each branch, which the CRAP estimate cannot see.
 /**
  * recording.not_ready: a capture or render job that ended without a recording. Postgres says how the job ended; for a capture the API
  * failed as empty, the recorder's own report says whether it accepted packets and committed none. The recorder counts only packets
