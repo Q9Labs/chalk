@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 // read only live ones: before recording_jobs_live_kind_idx it fetched every capture job ever created on each call.
 func TestRecordingFleetDemandReadsOnlyLiveJobs(t *testing.T) {
 	tx, fixture := newAllocationCleanupFixture(t, false, "capture")
+	// Release the connection before the fixture's pool closes, or a failure hangs the package.
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
 	const finished = 2000
 	execCleanupFixture(t, tx, `
 		with finished as (
