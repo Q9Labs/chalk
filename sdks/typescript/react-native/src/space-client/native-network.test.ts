@@ -48,6 +48,12 @@ it("counts a move between two Wi-Fi networks by the device address", async () =>
   expect(p.changes).toHaveLength(1);
 });
 
+it("ignores a Wi-Fi address change while the phone stays on cellular", async () => {
+  const p = await phone(CELLULAR, "0.0.0.0");
+  await p.move(CELLULAR, "192.168.4.2");
+  expect(p.changes).toHaveLength(0);
+});
+
 it("ignores a repeat of the same network and waits while the phone has none", async () => {
   const p = await phone(WIFI);
   await p.move(WIFI);

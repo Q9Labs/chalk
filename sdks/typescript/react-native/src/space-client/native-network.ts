@@ -14,7 +14,7 @@ export type NetworkApi = {
 /**
  * One subscription for the app's lifetime, shared by every call. It is never removed: on iOS, expo-network cancels its only
  * path monitor when the last listener goes and cannot start it again. The current network is read once at the start,
- * because Android does not replay it to a new listener, and the device address is part of a network's identity, so a move
+ * because Android does not replay it to a new listener, and on Wi-Fi the device address is part of a network's identity, so a move
  * between two Wi-Fi networks counts even when no disconnected report comes between them.
  */
 export function createNativeNetworkPaths(api: NetworkApi): (onChange: () => void) => () => void {
@@ -26,7 +26,8 @@ export function createNativeNetworkPaths(api: NetworkApi): (onChange: () => void
     reading = reading.then(async () => {
       const state = reported ?? (await api.getNetworkStateAsync());
       connected = state.isConnected === true;
-      const address = connected ? await api.getIpAddressAsync().catch(() => "") : "";
+      // Android reads the address from Wi-Fi whatever the active network is, so it identifies only a Wi-Fi path.
+      const address = connected && state.type === "WIFI" ? await api.getIpAddressAsync().catch(() => "") : "";
       const next = `${state.type ?? "unknown"}:${connected}:${address}`;
       const changed = path !== undefined && next !== path;
       path = next;
