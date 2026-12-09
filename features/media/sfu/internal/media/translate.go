@@ -1,5 +1,7 @@
 package media
 
+import "github.com/pion/rtp"
+
 // rtpPacket is one ingress packet as the forwarder sees it. payload aliases the
 // reader's buffer, so nothing may keep it past the write that uses it.
 type rtpPacket struct {
@@ -15,6 +17,7 @@ type rtpPacket struct {
 	// so subscribers learn who speaks.
 	audioLevel    byte
 	hasAudioLevel bool
+	red           bool // the payload is Opus in RED
 	// unmute is set on the one packet that was the first voiced one after an unmute, so the
 	// egress side can stamp when it left for each subscription.
 	unmute *unmute
@@ -208,4 +211,32 @@ func (t *translator) lookup(seq uint16) (segment, uint64, bool) {
 func newerModulo(a, b, mask uint16) bool {
 	diff := (a - b) & mask
 	return diff != 0 && diff <= mask/2
+}
+
+// parseRTP reads the header into header, which the caller reuses so the
+// steady state allocates nothing, and describes the payload. A packet of payload
+// type red is Opus in RED, dropped when its block headers do not fit.
+func parseRTP(header *rtp.Header, raw []byte, video bool, red uint8) (rtpPacket, bool) {
+	headerSize, err := header.Unmarshal(raw)
+	if err != nil {
+		return rtpPacket{}, false
+	}
+	payload := raw[headerSize:]
+	var padding byte
+	if header.Padding {
+		if len(payload) == 0 || int(payload[len(payload)-1]) > len(payload) || payload[len(payload)-1] == 0 {
+			return rtpPacket{}, false
+		}
+		padding = payload[len(payload)-1]
+		payload = payload[:len(payload)-int(padding)]
+	}
+	packet := rtpPacket{timestamp: header.Timestamp, marker: header.Marker, paddingSize: padding, payload: payload}
+	if video && len(payload) > 0 {
+		packet.vp8, packet.hasVP8 = parseVP8(payload)
+	}
+	if packet.red = red != 0 && header.PayloadType == red; packet.red {
+		_, _, ok := redLayout(payload)
+		return packet, ok
+	}
+	return packet, true
 }

@@ -148,7 +148,7 @@ func (p *publication) forward(layer *ingressLayer, raw []byte, repaired bool, he
 		layer.holding = true
 		return
 	}
-	packet, ok := parseRTP(header, raw, p.video())
+	packet, ok := parseRTP(header, raw, p.video(), layer.redPayloadType)
 	if !ok {
 		return
 	}
@@ -205,29 +205,6 @@ func (p *publication) readAudioLevel(layer *ingressLayer, header *rtp.Header, pa
 		p.session.lastVoiced.Store(packet.arrival)
 		p.markVoiced(packet)
 	}
-}
-
-// parseRTP reads the header into header, which the caller reuses so the
-// steady state allocates nothing, and describes the payload.
-func parseRTP(header *rtp.Header, raw []byte, video bool) (rtpPacket, bool) {
-	headerSize, err := header.Unmarshal(raw)
-	if err != nil {
-		return rtpPacket{}, false
-	}
-	payload := raw[headerSize:]
-	var padding byte
-	if header.Padding {
-		if len(payload) == 0 || int(payload[len(payload)-1]) > len(payload) || payload[len(payload)-1] == 0 {
-			return rtpPacket{}, false
-		}
-		padding = payload[len(payload)-1]
-		payload = payload[:len(payload)-int(padding)]
-	}
-	packet := rtpPacket{timestamp: header.Timestamp, marker: header.Marker, paddingSize: padding, payload: payload}
-	if video && len(payload) > 0 {
-		packet.vp8, packet.hasVP8 = parseVP8(payload)
-	}
-	return packet, true
 }
 
 // monitor rechecks layer activity, so a subscriber whose layer went idle falls

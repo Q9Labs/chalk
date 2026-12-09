@@ -151,6 +151,9 @@ func (s *Session) onTrack(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiv
 		s.node.track(func() { drain(remote) })
 		return
 	}
+	if !pub.video() {
+		layer.redPayloadType = redPayloadTypeOf(receiver.GetParameters().Codecs)
+	}
 	if (monitor && !s.node.track(pub.monitor)) || !s.node.track(func() { pub.read(layer) }) {
 		pub.close()
 	}

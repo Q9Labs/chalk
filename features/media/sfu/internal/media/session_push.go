@@ -205,6 +205,9 @@ func (s *Session) registerPublication(track protocol.Track, sections map[string]
 		}
 	}
 	s.published[track.Mid] = pub
+	if err := preferRED(transceiver); err != nil {
+		s.node.log.Warn("prefer RED", "connection_id", s.id, "mid", track.Mid, "error", err)
+	}
 	return transceiver, "", ""
 }
 

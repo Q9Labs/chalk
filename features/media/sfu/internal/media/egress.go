@@ -40,6 +40,9 @@ type egressBinding struct {
 	// no transport-wide feedback, so its receiver reports steer the pacer and the allocator.
 	twccID       uint8
 	audioLevelID uint8
+	// redPayloadType is RED when the subscriber negotiated it for audio, or 0: it then
+	// gets the primary Opus block of a publisher's RED.
+	redPayloadType uint8
 }
 
 func newEgressTrack(pub *publication, transport *transport) *egressTrack {
@@ -74,6 +77,9 @@ func (e *egressTrack) Bind(ctx webrtc.TrackLocalContext) (webrtc.RTPCodecParamet
 			continue
 		}
 		binding := &egressBinding{writer: ctx.WriteStream(), ssrc: uint32(ctx.SSRC()), payloadType: uint8(codec.PayloadType)}
+		if e.kind == webrtc.RTPCodecTypeAudio {
+			binding.redPayloadType = redPayloadTypeOf(codecs)
+		}
 		if rtx, ok := rtxFor(codecs, codec.PayloadType); ok && ctx.SSRCRetransmission() != 0 {
 			binding.rtxSSRC, binding.rtxPayloadType = uint32(ctx.SSRCRetransmission()), uint8(rtx)
 		}
@@ -136,6 +142,7 @@ type egressPacket struct {
 	arrival       int64 // when the media packet reached the SFU, monotonic
 	class         packetClass
 	rtx           bool // sent on the RTX stream; the payload starts with the original sequence number
+	red           bool // the payload is RED, sent with the binding's RED payload type
 	marker        bool
 	hasAudioLevel bool
 	audioLevel    byte
@@ -182,6 +189,9 @@ func (w *packetWriter) transmit(p *egressPacket, transportSeq uint16) bool {
 	ssrc, payloadType := binding.ssrc, binding.payloadType
 	if p.rtx {
 		ssrc, payloadType = binding.rtxSSRC, binding.rtxPayloadType
+	}
+	if p.red {
+		payloadType = binding.redPayloadType
 	}
 	w.header = rtp.Header{
 		Version: 2, Padding: p.padding > 0, PaddingSize: p.padding, Marker: p.marker,
