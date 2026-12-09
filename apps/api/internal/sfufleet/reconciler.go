@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
@@ -62,6 +63,8 @@ type Reconciler struct {
 	log      *slog.Logger
 	// calmSince is when the plan last began to hold without a window node, zero while it needs every one.
 	calmSince time.Time
+	// answers is each window node's last answer, so the plan can tell a missed probe from a lost node.
+	answers map[string]nodeAnswer
 }
 
 func NewReconciler(policy Policy, store Store, provider Provider, control Control) (*Reconciler, error) {
@@ -73,7 +76,7 @@ func NewReconciler(policy Policy, store Store, provider Provider, control Contro
 		store == nil || provider == nil || control == nil {
 		return nil, errors.New("invalid SFU window policy")
 	}
-	return &Reconciler{store: store, provider: provider, control: control, policy: policy, log: slog.Default()}, nil
+	return &Reconciler{store: store, provider: provider, control: control, policy: policy, log: slog.Default(), answers: map[string]nodeAnswer{}}, nil
 }
 
 type Result struct {
@@ -139,6 +142,11 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
 // booting node at the window budget, a serving node from its /readyz, and a draining one as serving its own classes.
 func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, result *Result) (observed map[string]Health, supply []Supply, refresh bool, problems error) {
 	observed = make(map[string]Health, len(state.Nodes))
+	for id := range r.answers {
+		if !slices.ContainsFunc(state.Nodes, func(node Node) bool { return node.ID == id }) {
+			delete(r.answers, id)
+		}
+	}
 	for _, node := range state.Nodes {
 		window := Supply{Boot: NodeBoot{Node: node.ID}, Window: true, CreatedAt: node.CreatedAt}
 		switch node.Phase {
@@ -150,6 +158,7 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 		case Serving:
 			result.Serving++
 			health, found, err := r.observeNode(ctx, node)
+			r.remember(node.ID, health, err, state.ObservedAt)
 			if err == nil && !found {
 				// A confirmed absence needs no drain. Keep the existing Episode
 				// binding intact so it can use the ordinary recovery path.
@@ -158,7 +167,7 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 			if err == nil && health.Incompatible != "" {
 				return observed, nil, true, errors.Join(problems, r.drain(ctx, node, health.Incompatible, health))
 			}
-			window.Answered = true
+			window.Boot.Incarnation, window.Answered = r.served(node.ID, state.ObservedAt)
 			if err == nil {
 				observed[node.ID] = health
 				window.Boot.Incarnation, window.Budget, window.Reserved, window.Sizes = health.Incarnation, health.Budget, health.Reserved, health.Sizes
@@ -170,8 +179,10 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 			supply = append(supply, window)
 			problems = errors.Join(problems, err)
 		case Draining:
+			// A draining node is probed when its drain advances, after the plan; its last answer says
+			// whether its classes are still served.
 			result.Draining++
-			window.Answered = true
+			window.Boot.Incarnation, window.Answered = r.served(node.ID, state.ObservedAt)
 			supply = append(supply, window)
 		case Deleting:
 			result.Deleting++
@@ -217,7 +228,8 @@ func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, result *Re
 // (past its minimum uptime unless retiring). Otherwise it drains the plan's Release only after the plan has held
 // without it for calmHold continuously, so load that comes and goes inside that time keeps the node.
 func (r *Reconciler) retireExcess(ctx context.Context, state Snapshot, result Result, observed map[string]Health) error {
-	if r.policy.Retire || result.BudgetLimited {
+	// Only a spent budget drains: one too short for another node's minimum time only stops creates.
+	if r.policy.Retire || state.NodeTime >= r.policy.MonthlyNodeTime {
 		for i := len(state.Nodes) - 1; i >= 0; i-- {
 			node := state.Nodes[i]
 			if node.Phase == Serving && (r.policy.Retire || state.ObservedAt.Sub(node.CreatedAt) >= minimumUptime) {

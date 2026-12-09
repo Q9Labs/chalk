@@ -31,7 +31,7 @@ func TestSFUWindowLiveDemandCarriesEachClassNodeAndExpectedSize(t *testing.T) {
 	}})
 	want := []sfufleet.LiveClass{
 		{Boot: sfufleet.NodeBoot{Node: "standing-a", Incarnation: "boot-1"}, Participants: 2, Expected: 8},
-		{Boot: sfufleet.NodeBoot{Node: "standing-a", Incarnation: "boot-2"}, Participants: 3, Expected: 6},
+		{Boot: sfufleet.NodeBoot{Node: "standing-a", Incarnation: "boot-2"}, StartedAt: started.Time, Participants: 3, Expected: 6},
 		{Participants: 1, Expected: sfufleet.DefaultExpectedParticipants},
 	}
 	if !slices.Equal(demand.Live, want) {

@@ -20,10 +20,12 @@ type Booking struct {
 	Covered      bool
 }
 
-// LiveClass is a running Episode on the Chalk SFU: the node boot it is bound to, the Participants
-// in it now and the size it was placed for (its booking, or DefaultExpectedParticipants).
+// LiveClass is a running Episode on the Chalk SFU: the node boot it is bound to, when it started,
+// the Participants in it now and the size it was placed for (its booking, or
+// DefaultExpectedParticipants).
 type LiveClass struct {
 	Boot         NodeBoot
+	StartedAt    time.Time
 	Participants int
 	Expected     int
 }
@@ -36,10 +38,12 @@ type Demand struct {
 	Bookings []Booking
 }
 
-// peakBooked returns the expected sizes of the set of booked classes, not yet live, that overlap
-// at the moment their reservations add up the most within the lookahead. Two classes that do not
-// overlap share capacity, so a day of back-to-back classes asks for one class's room.
-func peakBooked(bookings []Booking, now time.Time, lookahead time.Duration, reservation func(int) int) []int {
+// bookedSets returns, for each moment a booked class starts within the lookahead, the expected
+// sizes of the booked classes (not yet live) running then. Every set is a candidate peak: the set
+// with the most packets need not need the most nodes when another holds a larger class, so the
+// planner packs each. Two classes that do not overlap share capacity, so a day of back-to-back
+// classes asks for one class's room.
+func bookedSets(bookings []Booking, now time.Time, lookahead time.Duration) [][]int {
 	type edge struct {
 		at    time.Time
 		index int
@@ -61,25 +65,33 @@ func peakBooked(bookings []Booking, now time.Time, lookahead time.Duration, rese
 		return cmp.Compare(boolRank(a.start), boolRank(b.start))
 	})
 	active := map[int]bool{}
-	total, best := 0, 0
-	var peak []int
-	for _, edge := range edges {
-		size := max(bookings[edge.index].Participants, DefaultExpectedParticipants)
+	var sets [][]int
+	for i, edge := range edges {
 		if !edge.start {
 			delete(active, edge.index)
-			total -= reservation(size)
 			continue
 		}
 		active[edge.index] = true
-		total += reservation(size)
-		if total > best {
-			best, peak = total, peak[:0]
-			for index := range active {
-				peak = append(peak, max(bookings[index].Participants, DefaultExpectedParticipants))
-			}
+		// Classes that start together form one set, judged after the last of them starts.
+		if next := i + 1; next < len(edges) && edges[next].start && edges[next].at.Equal(edge.at) {
+			continue
 		}
+		set := make([]int, 0, len(active))
+		for index := range active {
+			set = append(set, bookedSize(bookings[index].Participants))
+		}
+		sets = append(sets, set)
 	}
-	return peak
+	return sets
+}
+
+// bookedSize is the size a booking is planned at: its headcount, or DefaultExpectedParticipants
+// when it names none, as API placement sizes it.
+func bookedSize(participants int) int {
+	if participants > 0 {
+		return participants
+	}
+	return DefaultExpectedParticipants
 }
 
 func boolRank(start bool) int {

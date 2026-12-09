@@ -29,6 +29,11 @@ type Supply struct {
 	CreatedAt time.Time // window nodes: when the node was created
 }
 
+// placementHoldTTL is how long API placement's hold of a new class's expected size lasts on its node
+// (the SFU's MaxReservationTTLSeconds). While it lasts, the node's reservedPackets already counts the
+// class at its expected size, so the planner adds no growth for it.
+const placementHoldTTL = 2 * time.Minute
+
 // Plan is one packing of demand onto the fleet.
 type Plan struct {
 	// NewNodes is how many window nodes to open now: what the known classes overflow onto, then
@@ -41,27 +46,28 @@ type Plan struct {
 	// Release is a serving window node the fleet holds the same plan without, so it may drain; empty
 	// when none.
 	Release string
-	// Packed counts the classes packed: the peak set of bookings, pending classes and classes whose
-	// node is lost. Growth is the packets/s live classes still grow by on their own nodes.
+	// Packed counts the classes packed: the booked classes of the overlap that needs most, pending
+	// classes and classes whose node is lost. Growth is the packets/s live classes still grow by on
+	// their own nodes.
 	Packed int
 	Growth int
 }
 
-// PlanPackets packs demand onto the fleet's live headroom, largest class first, and opens window
-// nodes of nodeBudget for what does not fit and for the reserve. A live class grows on its own
-// node; a class bound to a node that is silent or answered from another boot needs room anywhere.
+// PlanPackets packs demand onto the fleet's live headroom, largest class first, pricing each class
+// with the table of the node it lands on, and opens window nodes of nodeBudget for what does not
+// fit and for the reserve. A live class grows on its own node; a class bound to a node that is
+// silent or answered from another boot needs room anywhere. Booked classes are packed once per
+// overlap within the lookahead, and the overlap that needs the most nodes is the plan.
 func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, lookahead time.Duration) Plan {
-	sizes := tableOf(supply)
-	reservation := func(participants int) int {
-		return sizes[min(max(participants, 1), len(sizes))-1]
-	}
-	free := make([]int, len(supply))
+	fleet := packingFleet{window: windowTable(supply), nodeBudget: nodeBudget}
 	index := map[string]int{}
 	for i, node := range supply {
 		index[node.Boot.Node] = i
+		room := packingNode{table: tableOf(node)}
 		if node.Admitting {
-			free[i] = node.Budget - node.Reserved
+			room.free = node.Budget - node.Reserved
 		}
+		fleet.nodes = append(fleet.nodes, room)
 	}
 	var plan Plan
 	var classes []int
@@ -69,56 +75,97 @@ func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, 
 		expected := max(class.Expected, class.Participants)
 		i, known := index[class.Boot.Node]
 		// A node that answered from another boot lost the class. An empty incarnation is a window node
-		// that missed this pass's probe: it is not counted lost on one probe.
+		// that has not answered since this controller started: it is not counted lost on that alone.
 		if !known || !supply[i].Answered || supply[i].Boot.Incarnation != "" && supply[i].Boot.Incarnation != class.Boot.Incarnation {
-			classes = append(classes, reservation(expected))
+			classes = append(classes, expected)
 			continue
 		}
-		if growth := max(0, reservation(expected)-reservation(class.Participants)); supply[i].Admitting {
-			free[i] -= growth
+		node := &fleet.nodes[i]
+		growth := max(0, node.cost(expected)-node.cost(class.Participants))
+		if supply[i].Admitting && now.Sub(class.StartedAt) >= placementHoldTTL {
+			node.free -= growth
 			plan.Growth += growth
 		}
 	}
-	for _, expected := range demand.Pending {
-		classes = append(classes, reservation(max(expected, DefaultExpectedParticipants)))
+	classes = append(classes, demand.Pending...)
+	sets := bookedSets(demand.Bookings, now, lookahead)
+	if len(sets) == 0 {
+		sets = [][]int{nil}
 	}
-	for _, expected := range peakBooked(demand.Bookings, now, lookahead, reservation) {
-		classes = append(classes, reservation(expected))
-	}
-	plan.Packed = len(classes)
-	slices.SortFunc(classes, func(a, b int) int { return b - a })
-	for _, class := range classes {
-		fit := slices.IndexFunc(free, func(room int) bool { return room >= class })
-		if fit < 0 {
-			plan.NewNodes++
-			free = append(free, nodeBudget)
-			fit = len(free) - 1
+	var worst packing
+	for i, set := range sets {
+		packed := fleet.pack(append(slices.Clone(classes), set...))
+		if i == 0 || packed.newNodes > worst.newNodes || packed.newNodes == worst.newNodes && packed.shortfall > worst.shortfall {
+			worst = packed
 		}
-		if fit >= len(supply) {
-			plan.Shortfall += class
-		}
-		free[fit] -= class
 	}
-	unbooked := reservation(DefaultExpectedParticipants)
-	for plan.SpareStarts = spareStarts(free, unbooked); plan.SpareStarts < ReserveStarts; plan.SpareStarts += max(1, nodeBudget/unbooked) {
-		plan.NewNodes++
-	}
+	plan.NewNodes, plan.Shortfall, plan.SpareStarts, plan.Packed = worst.newNodes, worst.shortfall, worst.spare, worst.classes
 	return plan
 }
 
-// spareStarts counts how many classes of the given reservation fit in the free fragments.
-func spareStarts(free []int, class int) int {
-	starts := 0
-	for _, room := range free {
-		starts += max(0, room) / class
-	}
-	return starts
+// packingNode is one node's room for new classes and the table that prices a class on it.
+type packingNode struct {
+	free  int
+	table []int
 }
 
-// tableOf is the episodePackets table of the first node that sent one.
-func tableOf(supply []Supply) []int {
+// holds reports whether the node admits a class of that size; its table ends at the largest.
+func (node packingNode) holds(participants int) bool { return participants <= len(node.table) }
+
+// cost is what a class of that size reserves on the node.
+func (node packingNode) cost(participants int) int {
+	return node.table[min(max(participants, 1), len(node.table))-1]
+}
+
+type packingFleet struct {
+	nodes      []packingNode
+	window     []int
+	nodeBudget int
+}
+
+type packing struct{ newNodes, shortfall, spare, classes int }
+
+// pack places classes, largest first, on the first node that holds each at its own price, opening a
+// window node when none does, then opens more until ReserveStarts unbooked classes fit.
+func (fleet packingFleet) pack(classes []int) packing {
+	nodes := slices.Clone(fleet.nodes)
+	result := packing{classes: len(classes)}
+	slices.SortFunc(classes, func(a, b int) int { return b - a })
+	for _, class := range classes {
+		fit := slices.IndexFunc(nodes, func(node packingNode) bool { return node.holds(class) && node.free >= node.cost(class) })
+		if fit < 0 {
+			result.newNodes++
+			nodes = append(nodes, packingNode{free: fleet.nodeBudget, table: fleet.window})
+			fit = len(nodes) - 1
+		}
+		if fit >= len(fleet.nodes) {
+			result.shortfall += nodes[fit].cost(class)
+		}
+		nodes[fit].free -= nodes[fit].cost(class)
+	}
+	for _, node := range nodes {
+		result.spare += max(0, node.free) / node.cost(DefaultExpectedParticipants)
+	}
+	opened := packingNode{free: fleet.nodeBudget, table: fleet.window}
+	for ; result.spare < ReserveStarts; result.spare += max(1, opened.free/opened.cost(DefaultExpectedParticipants)) {
+		result.newNodes++
+	}
+	return result
+}
+
+// tableOf is the node's own episodePackets table, or the default table while it sent none.
+func tableOf(node Supply) []int {
+	if len(node.Sizes) > 0 {
+		return node.Sizes
+	}
+	return defaultSizes
+}
+
+// windowTable prices classes on window nodes not yet open: a window node's table when one sent it,
+// else the default table, which is the window node size's.
+func windowTable(supply []Supply) []int {
 	for _, node := range supply {
-		if len(node.Sizes) > 0 {
+		if node.Window && len(node.Sizes) > 0 {
 			return node.Sizes
 		}
 	}

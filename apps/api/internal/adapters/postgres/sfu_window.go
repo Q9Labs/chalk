@@ -132,6 +132,7 @@ func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.Li
 		liveSpaces[sfuWindowSpaceKey{episode.TenantID.Bytes, episode.SpaceID.Bytes}] = len(demand.Live)
 		demand.Live = append(demand.Live, sfufleet.LiveClass{
 			Boot:         sfufleet.NodeBoot{Node: episode.Node, Incarnation: episode.NodeIncarnation},
+			StartedAt:    episode.StartedAt.Time,
 			Participants: int(episode.Participants), Expected: int(episode.Expected),
 		})
 	}

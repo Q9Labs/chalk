@@ -11,6 +11,17 @@ create table sfu_pending_demand (
     foreign key (tenant_id, space_id) references spaces(tenant_id, id) on delete cascade
 );
 
+-- The window controller connects as its own role with explicit table grants, so it needs this one too.
+-- +goose StatementBegin
+do $$
+begin
+    if exists (select 1 from pg_roles where rolname = 'chalk_sfu_window_controller') then
+        grant select on sfu_pending_demand to chalk_sfu_window_controller;
+    end if;
+end;
+$$;
+-- +goose StatementEnd
+
 -- A booking created, moved, resized or cancelled changes the window plan, so it wakes the controller at commit
 -- instead of at its next 15 s pass.
 -- +goose StatementBegin

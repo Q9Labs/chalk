@@ -12,16 +12,22 @@ or not admitting gives no room. It then packs, largest first, onto that live
 headroom:
 
 - the remaining growth of each live class, on its own node, up to the size it was
-  placed for (its booking, or four Participants when unbooked);
+  placed for (its booking, or four Participants when unbooked), once the two-minute
+  hold placement put on the node for that size has ended;
 - each class the API refused for room in the last two minutes (`sfu_pending_demand`);
-- the peak set of booked classes that overlap within the next 25 minutes, sized by
-  their bookings with four as the floor. An in-progress booking already covered by
-  a live Episode counts through that Episode instead.
+- the booked classes running at each moment a booking starts within the next 25
+  minutes, sized by their bookings (four when a booking names no one). Each such
+  overlap is packed and the one that needs the most nodes is the plan. An
+  in-progress booking already covered by a live Episode counts through that
+  Episode instead.
 
 Classes that fit nowhere open window nodes of `packetBudget` 36,000, and then
 more nodes open until two unbooked classes (11,520 each) could still start,
-which covers a burst while a new node boots. Nodes of different sizes pack the
-same way, since each counts at its own budget. The SFU still decides admission.
+which covers a burst while a new node boots. Each class is priced with the table
+of the node it lands on, and a node never takes a class larger than its table
+lists, so nodes of different sizes pack correctly. A window node whose SFU stops
+answering keeps its classes for one minute; after that they are packed again
+elsewhere, so recovery finds room. The SFU still decides admission.
 The controller runs at most 20 window nodes at once; the node-hour budget below
 is what bounds spend.
 
@@ -86,8 +92,9 @@ instance-role permissions or a separate host/network identity.
 
 Use a direct connection to the environment's own database, not a
 transaction-pooled endpoint: the controller holds a session advisory lock.
-Grant the controller role `SELECT` on `scheduled_episodes`, `spaces`,
-`episodes`, and `participants`, and on the `id` and
+Grant the controller role (`chalk_sfu_window_controller` in production)
+`SELECT` on `scheduled_episodes`, `spaces`, `episodes`, `participants` and
+`sfu_pending_demand`, and on the `id` and
 `media_plane_provider_config` columns of `tenants`. Give it `SELECT`, `INSERT`,
 `UPDATE`, and `DELETE` on `sfu_window_nodes`. It does not need the database
 owner password. The Chalk API has no DigitalOcean credentials.

@@ -1,12 +1,14 @@
 package sfufleet
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
 
 var planNow = time.Unix(1_800_000_000, 0)
 
+// standingNode is a standing node that answered with that room; its classes started long ago.
 func standingNode(node string, budget, reserved int) Supply {
 	return Supply{Boot: NodeBoot{Node: node, Incarnation: "boot-1"}, Budget: budget, Reserved: reserved, Admitting: true, Answered: true}
 }
@@ -21,22 +23,36 @@ func plan(demand Demand, supply ...Supply) Plan {
 	return PlanPackets(demand, supply, 36000, planNow, Lookahead)
 }
 
-// On 8 Dec classes of 8, 6 and 3 were refused while the second standing node was capped as a standby. Two equal
-// 36,000 nodes hold all three (the class of three reserves as an unbooked class, so 48,000 packets/s); what is left
-// holds one more unbooked start, so the reserve opens one window node rather than a class going without room.
+// On 8 Dec classes of 8, 6 and 3 (43,650 packets/s) were refused while the second standing node was capped as a
+// standby. Two equal 36,000 nodes hold all three and still keep room for two unbooked starts.
 func TestPlanHoldsTheEightDecemberIncidentOnTwoStandingNodes(t *testing.T) {
 	got := plan(Demand{Pending: []int{8, 6, 3}}, standingNode("a", 36000, 0), standingNode("b", 36000, 0))
-	if got != (Plan{NewNodes: 1, SpareStarts: 4, Packed: 3}) {
+	if got != (Plan{SpareStarts: 2, Packed: 3}) {
 		t.Fatalf("got %+v", got)
 	}
 }
 
-// A 22,000 node next to a 36,000 one holds the class of eight on the larger node and one class of 11,520 on the
-// smaller; the third goes to a window node, which still has room for two unbooked starts.
-func TestPlanPacksOntoNodesOfDifferentSizes(t *testing.T) {
-	got := plan(Demand{Pending: []int{8, 6, 3}}, standingNode("a", 36000, 0), standingNode("b", 22000, 0))
-	if got != (Plan{NewNodes: 1, Shortfall: 11520, SpareStarts: 2, Packed: 3}) {
-		t.Fatalf("got %+v", got)
+// Each class is priced by the node it lands on. A 22,000 node caps every reservation at its budget, so its table
+// prices a class of eight at 22,000 where a window node charges 24,960. With the standing nodes full, two classes of
+// eight and two of four need four window nodes whichever standing node is listed first.
+func TestPlanPricesEachClassOnTheNodeItLandsOn(t *testing.T) {
+	small := standingNode("small", 22000, 22000)
+	small.Sizes = make([]int, 14)
+	for i := range small.Sizes {
+		small.Sizes[i] = min(defaultSizes[i], 22000)
+	}
+	large := standingNode("large", 36000, 36000)
+	demand := Demand{Pending: []int{8, 8, 4, 4}}
+	for _, supply := range [][]Supply{{small, large}, {large, small}} {
+		if got := plan(demand, supply...); got.NewNodes != 4 {
+			t.Fatalf("supply %s first: got %+v, want 4 new nodes", supply[0].Boot.Node, got)
+		}
+	}
+	// A 22,000 node with room never takes a class of 15, which it would refuse on mandatory media.
+	room := standingNode("small", 22000, 0)
+	room.Sizes = small.Sizes
+	if got := plan(Demand{Pending: []int{15}}, room); got.Shortfall != defaultSizes[14] {
+		t.Fatalf("a class of 15: got %+v, want it on a window node", got)
 	}
 }
 
@@ -49,8 +65,8 @@ func TestPlanOpensAWindowNodeForRefusedDemand(t *testing.T) {
 	if got := plan(Demand{Pending: []int{10}}, full...); got != (Plan{NewNodes: 2, Shortfall: 35800, SpareStarts: 3, Packed: 1}) {
 		t.Fatalf("a class of ten: got %+v", got)
 	}
-	// A class the API sized below the default still reserves as an unbooked class.
-	if got := plan(Demand{Pending: []int{2}}, full...); got.Shortfall != 11520 {
+	// A booked class of two reserves its own size.
+	if got := plan(Demand{Pending: []int{2}}, full...); got.Shortfall != 3480 {
 		t.Fatalf("a class of two: got %+v", got)
 	}
 }
@@ -78,6 +94,11 @@ func TestPlanGrowsALiveClassOnItsOwnNode(t *testing.T) {
 	// With b full, a's 11,040 packets/s left after the growth hold no unbooked class.
 	if got := plan(demand, standingNode("a", 36000, 3480), standingNode("b", 36000, 36000)); got.NewNodes != 1 {
 		t.Fatalf("b is full: got %+v", got)
+	}
+	// While the placement hold lasts the node already reserves the class's full size, so no growth is added.
+	demand.Live[0].StartedAt = planNow.Add(-30 * time.Second)
+	if got := plan(demand, standingNode("a", 36000, 24960), standingNode("b", 36000, 0)); got.Growth != 0 {
+		t.Fatalf("a class placed 30 s ago: got %+v", got)
 	}
 }
 
@@ -114,8 +135,9 @@ func TestPlanFindsRoomForAClassWhoseNodeLostIt(t *testing.T) {
 func TestPlanUsesTheNodesOwnTable(t *testing.T) {
 	small := standingNode("a", 36000, 0)
 	small.Sizes = []int{1000, 1000, 2000, 3000}
-	// Eleven unbooked classes of 3,000 fill 33,000 and leave a single start, so one window node opens.
-	if got := plan(Demand{Pending: unbooked(11)}, small); got != (Plan{NewNodes: 1, SpareStarts: 13, Packed: 11}) {
+	// Eleven unbooked classes of 3,000 fill 33,000 and leave a single start, so one window node, priced with the
+	// default table since no window node sent one, opens for three more.
+	if got := plan(Demand{Pending: unbooked(11)}, small); got != (Plan{NewNodes: 1, SpareStarts: 4, Packed: 11}) {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -126,9 +148,9 @@ func TestPlanPrewarmsBookedClassesInsideTheLookahead(t *testing.T) {
 		bookings[i] = Booking{StartsAt: planNow.Add(20 * time.Minute), EndsAt: planNow.Add(260 * time.Minute), Participants: 3}
 	}
 	standing := []Supply{standingNode("a", 36000, 0), standingNode("b", 36000, 0)}
-	// Twenty booked classes of three, each reserving 11,520: three on each standing node, fourteen on five window nodes,
-	// and a sixth for the reserve since the fifth keeps room for one start.
-	if got := PlanPackets(Demand{Bookings: bookings}, standing, 36000, planNow, 25*time.Minute); got != (Plan{NewNodes: 6, Shortfall: 161280, SpareStarts: 4, Packed: 20}) {
+	// Twenty booked classes of three, each reserving 7,170: five on each standing node, ten on two window nodes, and a
+	// third for the reserve.
+	if got := PlanPackets(Demand{Bookings: bookings}, standing, 36000, planNow, 25*time.Minute); got != (Plan{NewNodes: 3, Shortfall: 71700, SpareStarts: 3, Packed: 20}) {
 		t.Fatalf("inside the lookahead: got %+v", got)
 	}
 	if got := PlanPackets(Demand{Bookings: bookings}, standing, 36000, planNow, 15*time.Minute); got != (Plan{SpareStarts: 6}) {
@@ -139,11 +161,7 @@ func TestPlanPrewarmsBookedClassesInsideTheLookahead(t *testing.T) {
 	}
 }
 
-func TestPeakBookedTakesTheLargestOverlapNotTheSum(t *testing.T) {
-	book := func(start, end, participants int) Booking {
-		return Booking{StartsAt: planNow.Add(time.Duration(start) * time.Minute), EndsAt: planNow.Add(time.Duration(end) * time.Minute), Participants: participants}
-	}
-	reservation := func(participants int) int { return defaultSizes[min(participants, len(defaultSizes))-1] }
+func TestBookedSetsAreTheClassesRunningAtEachStart(t *testing.T) {
 	covered := book(-5, 30, 16)
 	covered.Covered = true
 	bookings := []Booking{
@@ -151,13 +169,35 @@ func TestPeakBookedTakesTheLargestOverlapNotTheSum(t *testing.T) {
 		covered,          // already live
 		book(-5, 11, 5),
 		book(7, 11, 3),
-		book(11, 19, 8),  // starts as the two above end
+		book(11, 19, 8),  // starts as the two above end, so it shares their room
 		book(30, 70, 16), // beyond the lookahead
 	}
-	got := peakBooked(bookings, planNow, 25*time.Minute, reservation)
-	if len(got) != 1 || got[0] != 8 {
-		t.Fatalf("peak %v, want the class of eight alone (24,960 beats 11,520 + 7,170)", got)
+	got := bookedSets(bookings, planNow, 25*time.Minute)
+	want := [][]int{{5}, {5, 3}, {8}}
+	if len(got) != len(want) {
+		t.Fatalf("sets %v, want %v", got, want)
 	}
+	for i := range want {
+		slices.Sort(got[i])
+		slices.Sort(want[i])
+		if !slices.Equal(got[i], want[i]) {
+			t.Fatalf("sets %v, want %v", got, want)
+		}
+	}
+}
+
+// The overlap with the most packets is not always the one that needs the most nodes: four classes of four fit the
+// standing room, but a later class of ten fits no standing node, so its window node opens ahead of it.
+func TestPlanPrewarmsTheOverlapThatNeedsMostNodes(t *testing.T) {
+	bookings := []Booking{book(5, 30, 4), book(5, 30, 4), book(5, 30, 4), book(5, 30, 4), book(35, 60, 10)}
+	supply := []Supply{standingNode("a", 36000, 11520), standingNode("b", 36000, 11520), standingNode("c", 36000, 11520)}
+	if got := PlanPackets(Demand{Bookings: bookings}, supply, 36000, planNow, time.Hour); got.NewNodes != 1 || got.Shortfall != 35800 {
+		t.Fatalf("got %+v, want one window node for the class of ten", got)
+	}
+}
+
+func book(start, end, participants int) Booking {
+	return Booking{StartsAt: planNow.Add(time.Duration(start) * time.Minute), EndsAt: planNow.Add(time.Duration(end) * time.Minute), Participants: participants}
 }
 
 func TestReleasableWindowNode(t *testing.T) {
