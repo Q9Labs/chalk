@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "d07442bf8f88",
+  "schema_ver": "d4cb60a51f37",
   "symptoms": [
     {
       "code": "access.connection_lost",
