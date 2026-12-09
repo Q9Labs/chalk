@@ -13,12 +13,12 @@ import (
 )
 
 // A call refused while room starts gets 503 media.capacity_wait with its wait as Retry-After, from
-// both routes that start an Episode, and still records the class's demand as a refusal. Any other
+// both routes that start an Episode, and still records the call's demand as a refusal. Any other
 // refusal stays media.unavailable with no Retry-After.
 func TestACallRefusedWhileRoomStartsIsToldHowLongToWait(t *testing.T) {
 	waiting := fmt.Errorf("create the Episode: %w", mediaplane.Placement{Reason: mediaplane.PlacementCapacityWait, Wait: 12500 * time.Millisecond}.Refusal())
 	if !errors.Is(waiting, mediaplane.ErrPlacementRefused) {
-		t.Fatal("a capacity wait is not a placement refusal, so the window controller never sees the class")
+		t.Fatal("a capacity wait is not a placement refusal, so the window controller never sees the call")
 	}
 	refused := mediaplane.Placement{Reason: mediaplane.PlacementOverflowNoRoom}.Refusal()
 	for name, rules := range map[string]errorRules{"episodes": episodeLifecycleRules, "public invites": publicInviteRules} {

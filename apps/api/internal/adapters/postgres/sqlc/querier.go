@@ -545,7 +545,7 @@ type Querier interface {
 	// booking whose lookahead window has opened and which has not ended, the one starting nearest now
 	// when several overlap. Zero when the Space has none, so placement uses its unbooked default.
 	ReadSFUPlacementBookedSize(ctx context.Context, arg ReadSFUPlacementBookedSizeParams) (int32, error)
-	// Whether a class with no room now gets some soon, by the controller's last pass, and when the newest window node
+	// Whether a call with no room now gets some soon, by the controller's last pass, and when the newest window node
 	// still starting was created. A controller that has not reported since fresh_after says nothing.
 	ReadSFUWindowGrowth(ctx context.Context, arg ReadSFUWindowGrowthParams) (ReadSFUWindowGrowthRow, error)
 	ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindowNodeSecondsParams) (int64, error)
@@ -557,7 +557,7 @@ type Querier interface {
 	// One row per Space: a refused class keeps its first wait and refreshes its size and last sighting. Rows past
 	// their window are dropped in the same statement, so the table holds only Spaces that waited recently.
 	RecordSFUPendingDemand(ctx context.Context, arg RecordSFUPendingDemandParams) error
-	// One row per application: the controller's last pass and whether a class with no room now gets some soon.
+	// One row per application: the controller's last pass and whether a call with no room now gets some soon.
 	RecordSFUWindowGrowth(ctx context.Context, arg RecordSFUWindowGrowthParams) error
 	// Only a binding marked revoked is permanent. A worker with no active row may be waiting for its
 	// bootstrap to activate, or for fresh readiness, and must keep retrying.

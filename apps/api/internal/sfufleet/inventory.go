@@ -45,7 +45,7 @@ type Store interface {
 	Save(ctx context.Context, id string, from Phase, next Node) error
 	Unbound(ctx context.Context, id string) (bool, error)
 	ForgetIntent(ctx context.Context, id string) error
-	// RecordGrowth publishes whether a class that finds no room will get some soon, for the API to tell a call to
+	// RecordGrowth publishes whether a call that finds no room will get some soon, for the API to tell a call to
 	// wait instead of refusing it.
 	RecordGrowth(ctx context.Context, application string, observedAt time.Time, canGrow bool) error
 }

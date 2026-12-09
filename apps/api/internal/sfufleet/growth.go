@@ -13,8 +13,8 @@ type Growth struct {
 // long says nothing, so a call that finds no room is refused rather than told to wait for a node nobody creates.
 const GrowthFreshness = 4 * ReconcileEvery
 
-// canGrow says whether a class that finds no room now will get some soon: a window node is booting, or the controller
-// may create one when the class's demand wakes it, because the fleet is under MaxNodes and the budget still covers
+// canGrow says whether a call that finds no room now will get some soon: a window node is booting, or the controller
+// may create one when the call's demand wakes it, because the fleet is under MaxNodes and the budget still covers
 // another node's minimum time. A retiring controller never grows.
 func (r *Reconciler) canGrow(state Snapshot, result Result) bool {
 	if r.policy.Retire {

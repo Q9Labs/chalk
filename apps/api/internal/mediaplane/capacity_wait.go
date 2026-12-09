@@ -10,7 +10,7 @@ import (
 var ErrCapacityWait = errors.New("no Chalk SFU node has room yet, and more is starting")
 
 // CapacityWaitError is a placement refusal that a call should wait out. It is the refusal it wraps, so it still
-// records the class's demand and maps like any refusal where a caller does not know to wait, and it also matches
+// records the call's demand and maps like any refusal where a caller does not know to wait, and it also matches
 // ErrCapacityWait.
 type CapacityWaitError struct {
 	// RetryAfter is how long the call should wait before it asks again.

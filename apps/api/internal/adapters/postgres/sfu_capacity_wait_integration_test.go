@@ -87,8 +87,9 @@ func TestTheAPIReadsWhetherTheWindowControllerIsAddingRoom(t *testing.T) {
 }
 
 // Every Participant of one Space who joins while room starts is told to wait, and the Space becomes
-// one pending class, however many of them ask at once.
-func TestManyParticipantsWaitingForOneSpaceAreOnePendingClass(t *testing.T) {
+// one pending demand, however many of them ask at once. Once they all stop asking, the demand lapses
+// after two minutes so the controller never boots room for a call nobody is waiting on.
+func TestManyParticipantsWaitingForOneSpaceAreOnePendingDemandUntilTheyStopAsking(t *testing.T) {
 	ctx, pool := capacityWaitPool(t)
 	tenant, space := accountTenantIntegrationID(t), newTestID(t)
 	t.Cleanup(func() {
@@ -127,5 +128,24 @@ func TestManyParticipantsWaitingForOneSpaceAreOnePendingClass(t *testing.T) {
 	}
 	if rows != 1 {
 		t.Fatalf("eight waiting Participants left %d pending rows for their Space, want one", rows)
+	}
+	waiting := func(at time.Time) bool {
+		t.Helper()
+		pending, err := sqlc.New(pool).ListSFUPendingDemand(ctx, timestamptzValue(at))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range pending {
+			if row.SpaceID.Bytes == space.Bytes() {
+				return true
+			}
+		}
+		return false
+	}
+	if !waiting(time.Now().Add(110 * time.Second)) {
+		t.Fatal("the Space stopped waiting for room before its Participants had been quiet for two minutes")
+	}
+	if waiting(time.Now().Add(130 * time.Second)) {
+		t.Fatal("the Space still waits for room after its Participants stopped asking two minutes ago")
 	}
 }

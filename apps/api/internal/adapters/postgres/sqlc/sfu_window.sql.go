@@ -288,7 +288,7 @@ type ReadSFUWindowGrowthRow struct {
 	NewestStart pgtype.Timestamptz `json:"newest_start"`
 }
 
-// Whether a class with no room now gets some soon, by the controller's last pass, and when the newest window node
+// Whether a call with no room now gets some soon, by the controller's last pass, and when the newest window node
 // still starting was created. A controller that has not reported since fresh_after says nothing.
 func (q *Queries) ReadSFUWindowGrowth(ctx context.Context, arg ReadSFUWindowGrowthParams) (ReadSFUWindowGrowthRow, error) {
 	row := q.db.QueryRow(ctx, readSFUWindowGrowth, arg.ApplicationID, arg.FreshAfter)
@@ -358,7 +358,7 @@ type RecordSFUWindowGrowthParams struct {
 	CanGrow       bool               `json:"can_grow"`
 }
 
-// One row per application: the controller's last pass and whether a class with no room now gets some soon.
+// One row per application: the controller's last pass and whether a call with no room now gets some soon.
 func (q *Queries) RecordSFUWindowGrowth(ctx context.Context, arg RecordSFUWindowGrowthParams) error {
 	_, err := q.db.Exec(ctx, recordSFUWindowGrowth, arg.ApplicationID, arg.ObservedAt, arg.CanGrow)
 	return err

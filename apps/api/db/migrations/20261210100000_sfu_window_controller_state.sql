@@ -1,5 +1,5 @@
 -- +goose Up
--- The window controller records after each pass whether a class that finds no room will get some soon: a window
+-- The window controller records after each pass whether a call that finds no room will get some soon: a window
 -- node is starting, or it may still open one under its node cap and monthly node time. The API reads it to tell a
 -- participant to wait a moment (media.capacity_wait) instead of failing the call (media.unavailable).
 create table sfu_window_controller_state (
