@@ -3,10 +3,11 @@ defmodule ChalkSync.Transport.Socket.PresenceRenewal do
   Keeps the Postgres presence lease of a live socket.
 
   The lease lasts 120 s and the client pings every 20 s. A ping renews the lease only once the last renewal is
-  45 s old, so each socket writes about once a minute and still has two more pings to retry before the lease
-  ends. A renewal the database cannot take right now is retried on the same socket a few seconds later. The
-  socket closes only when the lease is close to ending, because a reconnect costs the database far more than a
-  retry and a storm of them is what turns a slow database into dropped calls.
+  30 s old, so each socket writes every other ping. The seat still outlives the last ping by 100 to 120 s, as when
+  every ping renewed, and a failed renewal has three more pings to retry before the lease ends. A renewal the
+  database cannot take right now is retried on the same socket a few seconds later. The socket closes only when
+  the lease is close to ending, because a reconnect costs the database far more than a retry and a storm of them
+  is what turns a slow database into dropped calls.
   """
 
   require Logger
@@ -14,7 +15,7 @@ defmodule ChalkSync.Transport.Socket.PresenceRenewal do
   alias ChalkSync.Stateholder
   alias ChalkSync.Transport.Socket.Lifecycle
 
-  @renew_after_ms 45_000
+  @renew_after_ms 30_000
   @give_up_after_ms 90_000
   @retry_ms 2_000..5_000
 

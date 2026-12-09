@@ -1,5 +1,5 @@
 defmodule ChalkSync.Transport.PresenceRenewalTest do
-  # A live socket renews its 120 s Postgres presence lease from the 20 s heartbeat. Renewing on every ping tripled
+  # A live socket renews its 120 s Postgres presence lease from the 20 s heartbeat. Renewing on every ping doubled
   # the steady write load on the Episode shards, and closing the socket with 1012 on one failed renewal turned a
   # slow database into a reconnect storm that hit it harder.
   use ExUnit.Case, async: false
@@ -32,14 +32,15 @@ defmodule ChalkSync.Transport.PresenceRenewalTest do
     :ok
   end
 
-  test "a ping renews the lease only once the last renewal is 45 s old" do
+  # Every other ping renews, so the seat still outlives the last ping by at least 100 s.
+  test "a ping renews the lease only once the last renewal is 30 s old" do
     {:push, _pong, _state} = Lifecycle.ping(live(renewed_ago_ms: 20_000), ProtocolV1.pong())
     refute_received :renew_presence
 
-    {:push, _pong, _state} = Lifecycle.ping(live(renewed_ago_ms: 40_000), ProtocolV1.pong())
+    {:push, _pong, _state} = Lifecycle.ping(live(renewed_ago_ms: 29_000), ProtocolV1.pong())
     refute_received :renew_presence
 
-    {:push, _pong, _state} = Lifecycle.ping(live(renewed_ago_ms: 46_000), ProtocolV1.pong())
+    {:push, _pong, _state} = Lifecycle.ping(live(renewed_ago_ms: 40_000), ProtocolV1.pong())
     assert_received :renew_presence
 
     # A socket that has not renewed yet renews on its first ping.
