@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { mediaPlane } from "./runtime.mjs";
 import { mergeShards, parseShard, shardOf } from "./latency-shards.mjs";
 
 const here = import.meta.dirname;
@@ -75,17 +76,17 @@ test("a shard that kept fewer cycles than it was given fails, and its file names
 });
 
 test("a file that is not a shard of this plane is refused", () => {
-  const cycle = { plane: "chalk_sfu", timestamp: "2026-12-09T10:00:00.000Z", sample: { "action.camera_toggle.off_ms": 10, other: null }, trace: {} };
+  const cycle = { plane: mediaPlane, timestamp: "2026-12-09T10:00:00.000Z", sample: { "action.camera_toggle.off_ms": 10, other: null }, trace: {} };
   const shard = { schema: "chalk-latency-shard/1", startedAt: "2026-12-09T10:00:00.000Z", cycles: [cycle] };
   assert.equal(parseShard(shard, "ok"), shard);
   assert.throws(() => parseShard({ ...shard, schema: "other" }, "wrong schema"), /not a chalk-latency-shard\/1 file/);
-  assert.throws(() => parseShard({ ...shard, cycles: [{ ...cycle, plane: "cf_sfu" }] }, "wrong plane"), /not a chalk_sfu cycle/);
+  assert.throws(() => parseShard({ ...shard, cycles: [{ ...cycle, plane: "another_plane" }] }, "wrong plane"), /not a chalk_sfu cycle/);
   assert.throws(() => parseShard({ ...shard, cycles: [{ ...cycle, sample: { "action.camera_toggle.off_ms": "slow" } }] }, "bad sample"), /not metric to milliseconds/);
-  assert.throws(() => parseShard({ ...shard, cycles: [{ plane: "chalk_sfu", timestamp: cycle.timestamp, dropped: "disk full: /secret/path" }] }, "bad drop"), /unknown drop reason/);
+  assert.throws(() => parseShard({ ...shard, cycles: [{ plane: mediaPlane, timestamp: cycle.timestamp, dropped: "disk full: /secret/path" }] }, "bad drop"), /unknown drop reason/);
 });
 
 test("the merge orders cycles by when they were measured and keeps the earliest start", () => {
-  const at = (timestamp) => ({ plane: "chalk_sfu", timestamp, dropped: "cycle_failed" });
+  const at = (timestamp) => ({ plane: mediaPlane, timestamp, dropped: "cycle_failed" });
   const merged = mergeShards([
     { startedAt: "2026-12-09T10:00:05.000Z", cycles: [at("2026-12-09T10:00:07.000Z"), at("2026-12-09T10:00:09.000Z")] },
     { startedAt: "2026-12-09T10:00:01.000Z", cycles: [at("2026-12-09T10:00:03.000Z"), at("2026-12-09T10:00:08.000Z")] },
@@ -95,5 +96,5 @@ test("the merge orders cycles by when they were measured and keeps the earliest 
     ["03", "07", "08", "09"],
   );
   assert.equal(merged.startedAt, "2026-12-09T10:00:01.000Z");
-  assert.deepEqual(shardOf({ startedAt: "t", cycles: [{ plane: "chalk_sfu", timestamp: "x", dropped: "cycle_failed", error: "private" }] }).cycles, [{ plane: "chalk_sfu", timestamp: "x", dropped: "cycle_failed" }]);
+  assert.deepEqual(shardOf({ startedAt: "t", cycles: [{ plane: mediaPlane, timestamp: "x", dropped: "cycle_failed", error: "private" }] }).cycles, [{ plane: mediaPlane, timestamp: "x", dropped: "cycle_failed" }]);
 });
