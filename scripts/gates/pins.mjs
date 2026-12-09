@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks that every pinned tool version comes from its one source: GitHub Action SHAs from .github/action-pins.json,
 // tool releases from .tool-versions. `--write` rewrites the action references to the pinned SHAs.
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { repositoryRoot } from "../lib/repository.mjs";
@@ -14,7 +14,10 @@ const readToolVersions = (root) =>
       .map((line) => line.trim().split(/\s+/)),
   );
 
-const listActionFiles = (root) => [...readdirSync(join(root, ".github/workflows")).map((name) => `.github/workflows/${name}`), ...readdirSync(join(root, ".github/actions")).map((name) => `.github/actions/${name}/action.yml`)];
+const listActionFiles = (root) => [
+  ...readdirSync(join(root, ".github/workflows")).map((name) => `.github/workflows/${name}`),
+  ...readdirSync(join(root, ".github/actions")).flatMap((name) => [`.github/actions/${name}/action.yml`, `.github/actions/${name}/action.yaml`].filter((file) => existsSync(join(root, file)))),
+];
 const usesLine = /^(\s*(?:- )?uses: )([\w.-]+\/[\w.-]+)((?:\/[\w./-]+)?)@(\S+)(?: # .*)?$/;
 
 export function actionPinProblems(write, root = repositoryRoot) {

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Two reference checks over tracked files.
+// Three reference checks over tracked files.
 //
 //   script callers       every script under scripts/ and tools/ is named by a workflow, a package.json script,
 //                        a skill, a doc or another script that is itself called.
+//   action pins          every GitHub Action sits on the SHA in .github/action-pins.json (pins.mjs, which also rewrites them with --write).
 //   workflow references  every repository path a workflow or action names exists, and every
 //                        `pnpm run <name>` it runs is a root package.json script.
 import { execFileSync } from "node:child_process";
@@ -10,6 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, posix } from "node:path";
 import { formalManifestProblems } from "../../tools/formal/check-manifest.mjs";
 import { repositoryRoot } from "../lib/repository.mjs";
+import { actionPinProblems, openTofuPinProblems } from "./pins.mjs";
 
 const binaryExtensions = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".svg", ".wav", ".mp3", ".ogg", ".opus", ".mp4", ".webm", ".mov", ".woff2", ".gz", ".zip", ".bin"]);
 const scriptExtensions = new Set([".mjs", ".cjs", ".js", ".ts", ".tsx", ".py", ".sh"]);
@@ -130,7 +132,7 @@ export function brokenWorkflowReferences(root = repositoryRoot, files = trackedF
 }
 
 if (import.meta.main) {
-  const failures = [...uncalledScripts().map((script) => `${script}: nothing calls this script; call it or delete it`), ...brokenWorkflowReferences(), ...formalManifestProblems()];
+  const failures = [...uncalledScripts().map((script) => `${script}: nothing calls this script; call it or delete it`), ...brokenWorkflowReferences(), ...formalManifestProblems(), ...actionPinProblems(false), ...openTofuPinProblems()];
   for (const failure of failures) console.error(failure);
   if (failures.length > 0) process.exitCode = 1;
   else console.log("References are valid: every script has a caller and every workflow path exists.");

@@ -495,7 +495,7 @@ export function createGatePlan(files, options = {}) {
       "features/scorecard/metric-registry.test.mjs",
     ]),
     task("feature-map", "Feature map coverage", true, "always required", ["node", "scripts/gates/feature-map.mjs"]),
-    task("references", "Every script has a caller, every workflow path exists and every action is pinned", true, "always required", ["bash", "-c", "node scripts/gates/references.mjs && node scripts/gates/pins.mjs"]),
+    task("references", "Every script has a caller, every workflow path exists and every action is pinned", true, "always required", ["node", "scripts/gates/references.mjs"]),
     task("ratchets", "File size and copy counts do not rise", true, "always required", ["node", "scripts/gates/ratchets.mjs", ...ratchetArgs]),
     task("workflow-graph", "Workflow graph tests", workflowGraph, workflowGraph ? "workflow or scorecard inputs changed" : "no workflow or scorecard inputs changed", ["node", "scripts/test/run.mjs", "node", "--test", ...workflowGraphNodeTests]),
     task("release-contracts", "Release tests and plan contracts", releaseContracts, releaseContracts ? "release, managed-host or scorecard inputs changed" : "no release inputs changed", ["bash", "-c", 'TARGET_SHA="$(git rev-parse HEAD)" scripts/releases/check-contracts.sh --plan']),
