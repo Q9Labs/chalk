@@ -479,9 +479,14 @@ if [[ "${1:-}" == --user ]]; then
         fi
       done
       ;;
-    *' start chalk-'*'.service')
-      if [[ "$last" != chalk-api-migrate.service ]]; then : >"${running_units}/${last}"; fi
+    *' start chalk-api-migrate.service')
+      # Like Podman, the migration container cannot start once its credential secret is gone.
+      grep -Fxq chalk-managed-migrator-database-url "${FAKE_SECRET_STATE:?}" || {
+        printf 'Error: no secret with name or id "chalk-managed-migrator-database-url": no such secret\n' >&2
+        exit 1
+      }
       ;;
+    *' start chalk-'*'.service') : >"${running_units}/${last}" ;;
     *' stop chalk-runtime.target')
       for running in "$running_units"/*; do
         if [[ -e "${CHALK_RUNTIME_QUADLET_DIR:?}/$(basename "$running" .service).container" ]]; then rm -f "$running"; fi
