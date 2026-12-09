@@ -49,19 +49,6 @@ defmodule ChalkSync.Database do
   end
 
   @doc """
-  Subscribes a `Postgrex.Notifications` process to a channel. While the database is away the
-  subscription is held and applied on connect (and again after every reconnect), so a database
-  outage at boot never fails the caller.
-  """
-  @spec listen(GenServer.server(), String.t()) :: reference()
-  def listen(notifications, channel) do
-    case Postgrex.Notifications.listen(notifications, channel) do
-      {:ok, reference} -> reference
-      {:eventually, reference} -> reference
-    end
-  end
-
-  @doc """
   Runs a short read that Postgres cancels after `statement_timeout_ms`, under a client timeout well past it. A
   slow read then fails as a cancelled statement on a connection that stays up; a client timeout instead makes
   DBConnection disconnect the connection it borrowed.
@@ -83,6 +70,19 @@ defmodule ChalkSync.Database do
       end,
       timeout: 2_000
     )
+  end
+
+  @doc """
+  Subscribes a `Postgrex.Notifications` process to a channel. While the database is away the
+  subscription is held and applied on connect (and again after every reconnect), so a database
+  outage at boot never fails the caller.
+  """
+  @spec listen(GenServer.server(), String.t()) :: reference()
+  def listen(notifications, channel) do
+    case Postgrex.Notifications.listen(notifications, channel) do
+      {:ok, reference} -> reference
+      {:eventually, reference} -> reference
+    end
   end
 
   @doc "A connection for work that belongs to no Episode. Each purpose keeps its own pool slot."
