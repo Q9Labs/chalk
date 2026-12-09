@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
+	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
 // Place picks the node for a new Episode by best fit: of the nodes with room for the class at its
@@ -29,10 +30,12 @@ import (
 // A booked class is charged its full reservation at once, so concurrent creations spread before
 // any probe shows them, and an Episode with an ID gets a node hold of that size (see holdPlacement),
 // which every API replica then reads in the node's reservedPackets. An unbooked class's size is a
-// guess, so it picks its node by that guess but is charged and held as its first join only. A hold
-// is room the node refuses everyone else, so three guessed holds on a 36,000 node would turn away a
-// fourth Episode's first join. Its growth is the window controller's to plan for. A short placement is charged only its first join and gets no hold either, since the
-// node cannot hold more.
+// guess, so the node holds only its first join: a hold is room the node refuses everyone else, and
+// three guessed holds on a 36,000 node would turn away a fourth Episode's first join. Its guessed
+// growth is charged softly instead, for growthTTL: later classes count it when they look for a node
+// with room for their expected size, so a booked class does not take the room an unbooked class
+// needs to grow, but a first join never does. A short placement is charged only its first join and
+// gets no hold, since the node cannot hold more.
 //
 // It reads the last probes and does no I/O of its own, because Episode creation calls it inside a
 // database transaction; the hold is sent in the background.
@@ -48,7 +51,11 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 	placement.Short = selection.short
 	entry := &charge{at: time.Now(), packets: selection.load.episode, firstJoin: selection.load.episode}
 	f.inflight[placement.Node] = append(f.inflight[placement.Node], entry)
-	if request.Expected > 0 && !selection.short {
+	switch {
+	case selection.short:
+	case request.Expected == 0:
+		entry.growth = selection.load.reservation(expected) - entry.packets
+	default:
 		entry.packets = selection.load.reservation(expected)
 		if request.EpisodeID != "" && selection.load.maxParticipants() > 0 {
 			go f.holdPlacement(selection.node, request, expected, entry)
@@ -59,13 +66,20 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 
 // charge is what this process placed on a node and the node may not show yet. heldAt is when the
 // node acknowledged the placement's hold; a probe read after that shows the hold, so the charge
-// stops counting there. A node that refuses the hold holds only the first join (firstJoin).
+// stops counting there. A node that refuses the hold holds only the first join (firstJoin). growth
+// is an unbooked class's guessed growth past its first join, which only a fit for an expected size
+// counts, for growthTTL.
 type charge struct {
 	at        time.Time
 	packets   int
 	firstJoin int
+	growth    int
 	heldAt    time.Time
 }
+
+// growthTTL is how long an unbooked class's guessed growth steers later placements: as long as a
+// node would have held it (protocol.MaxReservationTTLSeconds), after which its joins show what it is.
+const growthTTL = protocol.MaxReservationTTLSeconds * time.Second
 
 type placementSelection struct {
 	node    *Adapter
@@ -81,12 +95,12 @@ type placementSelection struct {
 func (f *Fleet) selectPlacement(expected int) placementSelection {
 	var selection, fallback placementSelection
 	for _, node := range f.placementOrder {
-		load, free, ok := f.candidate(node, &selection)
+		load, free, growth, ok := f.candidate(node, &selection)
 		if !ok {
 			continue
 		}
-		if need := load.reservation(expected); load.holds(expected) && free >= need && (selection.node == nil || free < selection.free) {
-			selection.node, selection.load, selection.free = node, load, free
+		if fit := free - growth; load.holds(expected) && fit >= load.reservation(expected) && (selection.node == nil || fit < selection.free) {
+			selection.node, selection.load, selection.free = node, load, fit
 		}
 		if free >= load.episode && (fallback.node == nil || free < fallback.free) {
 			fallback.node, fallback.load, fallback.free = node, load, free
@@ -101,29 +115,31 @@ func (f *Fleet) selectPlacement(expected int) placementSelection {
 	return selection
 }
 
-// candidate reads a node's last probe and its room after this process's recent placements, and
-// notes on selection why a node that is not a candidate was left out. It holds f.mu.
-func (f *Fleet) candidate(node *Adapter, selection *placementSelection) (nodeLoad, int, bool) {
+// candidate reads a node's last probe, its room after this process's recent placements and the
+// guessed growth of the unbooked classes among them, and notes on selection why a node that is not a
+// candidate was left out. It holds f.mu.
+func (f *Fleet) candidate(node *Adapter, selection *placementSelection) (load nodeLoad, free, growth int, ok bool) {
 	switch f.verdicts[node.node] {
 	case verdictTooOld:
 		selection.tooOld = true
-		return nodeLoad{}, 0, false
+		return load, 0, 0, false
 	case verdictUnknown:
-		return nodeLoad{}, 0, false
+		return load, 0, 0, false
 	}
 	load, probed := f.loads[node.node]
 	if !probed || time.Since(load.at) > probeFreshness {
-		return nodeLoad{}, 0, false
+		return load, 0, 0, false
 	}
 	selection.answer = true
 	switch {
 	case load.Draining:
-		return nodeLoad{}, 0, false
+		return load, 0, 0, false
 	case load.hostGuard:
 		selection.guarded = true
-		return nodeLoad{}, 0, false
+		return load, 0, 0, false
 	}
-	return load, load.room - f.charged(node.node, load), true
+	charged, growth := f.charged(node.node, load)
+	return load, load.room - charged, growth, true
 }
 
 func (selection placementSelection) overflow() mediaplane.Placement {
@@ -142,18 +158,22 @@ func (selection placementSelection) overflow() mediaplane.Placement {
 }
 
 // charged is what this process placed on a node in the last inflightTTL that the node's last probe
-// may not show, and forgets older placements. A placement whose hold the node acknowledged stops
+// may not show, and the guessed growth of the unbooked classes it placed there in the last
+// growthTTL. It forgets older placements. A placement whose hold the node acknowledged stops
 // counting once a probe read after the acknowledgement arrives. It holds f.mu.
-func (f *Fleet) charged(node string, load nodeLoad) int {
-	live := slices.DeleteFunc(f.inflight[node], func(entry *charge) bool { return time.Since(entry.at) > inflightTTL })
+func (f *Fleet) charged(node string, load nodeLoad) (packets, growth int) {
+	live := slices.DeleteFunc(f.inflight[node], func(entry *charge) bool { return time.Since(entry.at) > max(inflightTTL, growthTTL) })
 	f.inflight[node] = live
-	total := 0
 	for _, entry := range live {
-		if entry.heldAt.IsZero() || !load.at.After(entry.heldAt.Add(probeTimeout)) {
-			total += entry.packets
+		age := time.Since(entry.at)
+		if age <= inflightTTL && (entry.heldAt.IsZero() || !load.at.After(entry.heldAt.Add(probeTimeout))) {
+			packets += entry.packets
+		}
+		if age <= growthTTL {
+			growth += entry.growth
 		}
 	}
-	return total
+	return packets, growth
 }
 
 // reservation is what an Episode of that many Participants reserves on the node, from the node's

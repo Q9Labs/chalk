@@ -151,7 +151,7 @@ func TestAnUnbookedClassHoldsOnlyItsFirstJoin(t *testing.T) {
 		}
 	}
 	fleet.mu.Lock()
-	charged := fleet.charged("sfu-a", fleet.loads["sfu-a"])
+	charged, _ := fleet.charged("sfu-a", fleet.loads["sfu-a"])
 	fleet.mu.Unlock()
 	if charged != 10*sizes[0] || len(sent.sent) != 0 {
 		t.Fatalf("charged %d with holds %+v, want ten first joins (%d) and no hold", charged, sent.sent, 10*sizes[0])
@@ -214,7 +214,7 @@ func TestAPlacementHoldsItsExpectedSizeOnTheNode(t *testing.T) {
 		t.Fatalf("hold %+v", hold)
 	}
 	fleet.mu.Lock()
-	before := fleet.charged(placement.Node, fleet.loads[placement.Node])
+	before, _ := fleet.charged(placement.Node, fleet.loads[placement.Node])
 	fleet.mu.Unlock()
 	if before != sizes[5] {
 		t.Fatalf("charged %d before the hold shows, want %d", before, sizes[5])
@@ -233,7 +233,7 @@ func TestAPlacementHoldsItsExpectedSizeOnTheNode(t *testing.T) {
 	node.reserved = sizes[5]
 	fleet.probe(node, time.Now().Add(2*probeTimeout))
 	fleet.mu.Lock()
-	after := fleet.charged(placement.Node, fleet.loads[placement.Node])
+	after, _ := fleet.charged(placement.Node, fleet.loads[placement.Node])
 	fleet.mu.Unlock()
 	if after != 0 {
 		t.Fatalf("charged %d after a probe shows the hold, want 0", after)
@@ -249,7 +249,7 @@ func TestAShortPlacementChargesOnlyItsFirstJoin(t *testing.T) {
 		t.Fatalf("placed %+v (room %v), want short", placement, room)
 	}
 	fleet.mu.Lock()
-	charged := fleet.charged("sfu-a", fleet.loads["sfu-a"])
+	charged, _ := fleet.charged("sfu-a", fleet.loads["sfu-a"])
 	fleet.mu.Unlock()
 	if charged != sizes[0] || len(sent.sent) != 0 {
 		t.Fatalf("charged %d with holds %+v, want only the first join (%d) and no hold", charged, sent.sent, sizes[0])
@@ -269,7 +269,7 @@ func TestARefusedHoldStopsChargingTheWholeClass(t *testing.T) {
 	<-refused
 	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
 		fleet.mu.Lock()
-		charged := fleet.charged("sfu-a", fleet.loads["sfu-a"])
+		charged, _ := fleet.charged("sfu-a", fleet.loads["sfu-a"])
 		fleet.mu.Unlock()
 		if charged == sizes[0] {
 			return
