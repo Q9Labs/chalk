@@ -26,10 +26,13 @@ import (
 // budget or not), else every answering node was draining, else overflow_node_protocol_too_old when
 // some node is known to be old, else overflow_node_unavailable.
 //
-// The chosen node is charged the class's full expected reservation at once, so concurrent
-// creations spread before any probe shows them, and an Episode with an ID gets a node hold of that
-// size (see holdPlacement), which every API replica then reads in the node's reservedPackets. A
-// short placement is charged only its first join and gets no hold, since the node cannot hold more.
+// A booked class is charged its full reservation at once, so concurrent creations spread before
+// any probe shows them, and an Episode with an ID gets a node hold of that size (see holdPlacement),
+// which every API replica then reads in the node's reservedPackets. An unbooked class's size is a
+// guess, so it picks its node by that guess but is charged and held as its first join only. A hold
+// is room the node refuses everyone else, so three guessed holds on a 36,000 node would turn away a
+// fourth Episode's first join. Its growth is the window controller's to plan for. A short placement is charged only its first join and gets no hold either, since the
+// node cannot hold more.
 //
 // It reads the last probes and does no I/O of its own, because Episode creation calls it inside a
 // database transaction; the hold is sent in the background.
@@ -43,11 +46,9 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 	}
 	placement = mediaplane.Placement{Node: selection.node.node, Incarnation: selection.load.incarnation, Reason: mediaplane.PlacementPrimary, Expected: expected}
 	placement.Short = selection.short
-	// A short placement holds only what fits, its first join, so it never makes the node look fuller
-	// than it is; its growth is the window controller's to find room for.
 	entry := &charge{at: time.Now(), packets: selection.load.episode, firstJoin: selection.load.episode}
 	f.inflight[placement.Node] = append(f.inflight[placement.Node], entry)
-	if !selection.short {
+	if request.Expected > 0 && !selection.short {
 		entry.packets = selection.load.reservation(expected)
 		if request.EpisodeID != "" && selection.load.maxParticipants() > 0 {
 			go f.holdPlacement(selection.node, request, expected, entry)

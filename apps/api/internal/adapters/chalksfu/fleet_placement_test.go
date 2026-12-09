@@ -2,6 +2,7 @@ package chalksfu
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -139,19 +140,24 @@ func TestStandingNodesWinTiesOverWindowNodes(t *testing.T) {
 	}
 }
 
-// An unbooked class is charged at four Participants (11,520), so a third and fourth unbooked class
-// in a burst spread before any probe shows the first ones.
-func TestAnUnbookedBurstIsChargedAtTheDefaultSize(t *testing.T) {
-	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000}, testNode{id: "sfu-b", budget: 36000})
-	nodes := map[string]int{}
-	for range 6 {
-		nodes[place(t, fleet, 0).Node]++
+// An unbooked class is charged and held as its first join, so a 36,000 node takes ten idle unbooked
+// Episodes in a burst, as before sizing, and no guessed hold turns one away.
+func TestAnUnbookedClassHoldsOnlyItsFirstJoin(t *testing.T) {
+	fleet, sent := placementFleet(t, testNode{id: "sfu-a", budget: 36000})
+	for index := range 10 {
+		placement, room := fleet.Place(mediaplane.PlacementRequest{TenantID: "tenant-1", EpisodeID: fmt.Sprint("episode-", index)})
+		if !room || placement.Expected != mediaplane.DefaultExpectedParticipants {
+			t.Fatalf("unbooked class %d placed %+v (room %v)", index, placement, room)
+		}
 	}
-	if nodes["sfu-a"] != 3 || nodes["sfu-b"] != 3 {
-		t.Fatalf("six unbooked classes split %v, want 3 and 3", nodes)
+	fleet.mu.Lock()
+	charged := fleet.charged("sfu-a", fleet.loads["sfu-a"])
+	fleet.mu.Unlock()
+	if charged != 10*sizes[0] || len(sent.sent) != 0 {
+		t.Fatalf("charged %d with holds %+v, want ten first joins (%d) and no hold", charged, sent.sent, 10*sizes[0])
 	}
 	if placement, room := fleet.Place(mediaplane.PlacementRequest{}); room || placement.Reason != mediaplane.PlacementOverflowNoRoom {
-		t.Fatalf("a seventh unbooked class placed %+v (room %v), want overflow_no_room: 1,440 is left on each node", placement, room)
+		t.Fatalf("an eleventh class placed %+v (room %v), want overflow_no_room: 1,200 is left", placement, room)
 	}
 }
 

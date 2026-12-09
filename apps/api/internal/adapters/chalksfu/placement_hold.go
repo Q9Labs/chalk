@@ -19,7 +19,7 @@ const (
 	placementHoldTimeout = 2 * time.Second
 )
 
-// holdPlacement asks the node to hold a new Episode at its expected size, so the node's
+// holdPlacement asks the node to hold a new booked Episode at its booked size, so the node's
 // reservedPackets, which every API replica and the window controller read, counts the whole class
 // from its placement instead of growing one join at a time. The SFU keeps the hold until that many
 // Participants joined or MaxReservationTTLSeconds passed, whichever is first.

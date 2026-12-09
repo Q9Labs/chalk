@@ -5,7 +5,8 @@ package mediaplane
 const DefaultExpectedParticipants = 4
 
 // PlacementRequest is a new Episode asking for a node. Expected is its booked headcount, zero
-// when unbooked; placement sizes an unbooked class at DefaultExpectedParticipants.
+// when unbooked; placement picks an unbooked class's node at DefaultExpectedParticipants but
+// holds only its first join.
 type PlacementRequest struct {
 	TenantID  string
 	EpisodeID string
