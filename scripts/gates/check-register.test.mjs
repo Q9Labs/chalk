@@ -80,3 +80,16 @@ test("the repository demotes the camera proof, and it is not required", () => {
   assert.equal(camera.blocks, "advisory");
   assert.ok(camera.demoted.runs.length >= 2);
 });
+
+test("a merge block that runs only locally or records no minutes is rejected", () => {
+  assert.ok(shapeProblems({ runs: ["local"] }).some((problem) => problem.includes("blocks merge but never runs on a pull request or in the merge queue")));
+  assert.ok(shapeProblems({ runs: ["local", "merge_queue"] }).length === 0);
+  assert.ok(shapeProblems({ minutes: null }).some((problem) => problem.includes("blocks merge but records no minutes")));
+  assert.equal(shapeProblems({ blocks: "advisory", reason: "Learning.", minutes: null }).length, 0);
+});
+
+test("a noise row must link an issue", () => {
+  assert.ok(shapeProblems({ record: "noise" }).some((problem) => problem.includes("recorded as noise but links no issue")));
+  assert.ok(shapeProblems({ record: "noise", issue: "https://example.com/1" }).some((problem) => problem.includes("links no issue")));
+  assert.equal(shapeProblems({ record: "noise", issue: "https://github.com/Q9Labs/chalk/issues/1927" }).length, 0);
+});

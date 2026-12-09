@@ -44,6 +44,7 @@
     "release:web": "node scripts/deploy/deploy-web-release.mjs",
     "gate": "node scripts/gates/commit.mjs --local",
     "gate:fast": "node scripts/gates/commit.mjs --fast",
+    "ci:timings": "node scripts/gates/ci-timings.mjs",
     "gate:full": "node scripts/gates/commit.mjs --local --full",
     "gate:boundaries": "node --import=tsx node_modules/@q9labsai/gates/dist/cli.js run --full --lane depcruise",
     "gate:explain": "q9gate why",
