@@ -38,7 +38,7 @@ import { quote } from "../axiom.mjs";
  *   media_error_kind?: string, media_error_step?: string, duration_ms?: string }} SweepReport
  * @typedef {{ episode_id: string, participant: string, rows: number, os: string[], family: string[], country: string[], rtt_p50: number | null,
  *   rtt_max: number | null, last?: Time, stats: number, tcp: number, recoveries: number, abnormal_closes?: string[], abnormal_close_count?: number, rejected?: string[], rejected_count?: number,
- *   first?: Time, connect_failed?: number, dial_timeouts?: number, join_closes?: string[], sync_hosts?: string[], offline_dials?: number, networks?: string[], path_stats?: number, flowing_stats?: number, failed_at?: Time, failed_codes?: string[], live_at?: Time, leaving_at?: Time, hidden_at?: Time,
+ *   first?: Time, connect_failed?: number, dial_timeouts?: number, join_closes?: string[], sync_hosts?: string[], offline_dials?: number, networks?: string[], media_samples?: string[], failed_sources?: string[], failed_at?: Time, failed_codes?: string[], live_at?: Time, leaving_at?: Time, hidden_at?: Time,
  *   lives?: string[], leavings?: string[], hiddens?: string[], hidden_count?: number, media_http?: string[], mic_denied?: number }} SweepSeatTelemetry
  * @typedef {{ episodes: SweepEpisode[], reports: SweepReport[], telemetry: SweepSeatTelemetry[] }} SweepRead
  */
@@ -84,6 +84,11 @@ export function reportsApl(tenant) {
  * failure is not one: the client also sends it when it refuses to recover during the cooldown, without starting anything.
  */
 const REPORTS_FAILURE = ["ice_restart"];
+/**
+ * How many media stats samples the sweep lists per participant as `<source_id>:<flow|path|none>:<rtt_ms>`, so a failed join's story
+ * uses only the samples of its own page load (a reload keeps the participant). When `stats` is larger, some were dropped.
+ */
+const MEDIA_SAMPLES = 200;
 
 /** @param {string | null} tenant */
 export function telemetryApl(tenant) {
@@ -98,7 +103,7 @@ export function telemetryApl(tenant) {
     clock=strcat(${field("source_id")}, ':', ${field("elapsed_ms")}), close_code=${field("close_code")}, code=${field("code")}, state=${field("state")}, http_status=${field("http_status")}, platform=${field("platform_state")}, device=${field("device_kind")}, permission=${field("permission_state")}, host=${field("sync_host")}, online=${field("online")}, net=strcat(${field("network_type")}, '/', ${field("effective_type")}), rejected=iff(['attributes.event'] == 'sdk.telemetry.rejected', ${field("reason")}, '')
 | extend joining=accepted and state == 'joining', dial=type in ('sync_connect_failed', 'sync_dial_timeout'), sample=accepted and type == 'call_stats' and isempty(gap),
     dial_key=strcat(${field("source_id")}, ':', iff(isempty(${field("attempt")}), ${field("event_id")}, ${field("attempt")})),
-    flowing=todouble(${field("send_bitrate_kbps")}) > 0 or todouble(${field("recv_bitrate_kbps")}) > 0
+    source=${field("source_id")}, flowing=todouble(${field("send_bitrate_kbps")}) > 0 or todouble(${field("recv_bitrate_kbps")}) > 0
 | summarize rows=count(), os=make_set_if(os, isnotempty(os), 3), family=make_set_if(family, isnotempty(family), 3), country=make_set_if(country, isnotempty(country), 3),
     last=max(_time), rtt_p50=percentile(rtt, 50), rtt_max=max(rtt), stats=countif(accepted and type == 'call_stats' and isempty(gap)),
     tcp=countif(accepted and type == 'call_stats' and isempty(gap) and (connection == 'tcp' or relay in ('tcp', 'tls'))), starts=countif(attempt),
@@ -107,7 +112,8 @@ export function telemetryApl(tenant) {
     first=min(_time), connect_failed=countif(joining and type == 'sync_connect_failed'), dial_timeouts=countif(joining and type == 'sync_dial_timeout'),
     join_closes=make_list_if(close_code, joining and type == 'sync_connect_failed' and isnotempty(close_code), 20),
     sync_hosts=make_set_if(host, joining and dial and isnotempty(host), 3), offline_dials=dcountif(dial_key, joining and dial and online == 'false'),
-    path_stats=countif(sample and isnotnull(rtt)), flowing_stats=countif(sample and flowing),
+    media_samples=make_list_if(strcat(source, ':', iff(flowing, 'flow', iff(isnotnull(rtt), 'path', 'none')), ':', rtt), sample, ${MEDIA_SAMPLES}),
+    failed_sources=make_set_if(source, joining and type == 'connection_failed', 5),
     networks=make_set_if(net, joining and dial and net != '/', 3),
     failed_at=minif(_time, joining and type == 'connection_failed'), failed_codes=make_set_if(code, joining and type == 'connection_failed' and isnotempty(code), 3),
     live_at=minif(_time, accepted and type == 'state_changed' and state == 'live'), lives=make_list_if(clock, accepted and type == 'state_changed' and state == 'live', 20),
