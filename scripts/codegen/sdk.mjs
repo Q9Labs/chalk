@@ -17,14 +17,17 @@ const openapiTypes = `${clientGenerated}/openapi-types.d.ts`;
 
 // Each emitter writes the files that its environment variables name, relative to the output root.
 const emitters = [
-  { script: "effect-schemas", outputs: { CODEGEN_EFFECT_OUTPUT_PATH: `${clientGenerated}/schemas.ts` } },
-  { script: "effect-http-api", outputs: { CODEGEN_HTTP_API_OUTPUT_PATH: `${clientGenerated}/http-api.ts`, CODEGEN_PUBLIC_HTTP_API_OUTPUT_PATH: `${clientGenerated}/public-http-api.ts` } },
-  { script: "sync-typescript", outputs: { CODEGEN_SYNC_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync.ts`, CODEGEN_SYNC_AGENTS_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync-agents.ts` } },
-  { script: "sync-elixir", outputs: { CODEGEN_SYNC_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated.ex" } },
-  { script: "whiteboard-typescript", outputs: { CODEGEN_WHITEBOARD_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/whiteboard-v1.ts`, CODEGEN_WHITEBOARD_WIRE_LIMITS_OUTPUT_PATH: "packages/whiteboard/src/collab/wire-limits.ts" } },
-  { script: "whiteboard-elixir", outputs: { CODEGEN_WHITEBOARD_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated_whiteboard_v1.ex" } },
-  { script: "screen-annotation", outputs: { CODEGEN_SCREEN_ANNOTATION_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/screen-annotation-v1.ts`, CODEGEN_SCREEN_ANNOTATION_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated_screen_annotation_v1.ex" } },
-  { script: "presenting", outputs: { CODEGEN_PRESENTING_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/presenting-v1.ts`, CODEGEN_PRESENTING_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated_presenting_v1.ex" } },
+  { script: "tools/contract-fixture-proof/src/emitters/effect-schemas.mjs", outputs: { CODEGEN_EFFECT_OUTPUT_PATH: `${clientGenerated}/schemas.ts` } },
+  { script: "tools/contract-fixture-proof/src/emitters/effect-http-api.mjs", outputs: { CODEGEN_HTTP_API_OUTPUT_PATH: `${clientGenerated}/http-api.ts`, CODEGEN_PUBLIC_HTTP_API_OUTPUT_PATH: `${clientGenerated}/public-http-api.ts` } },
+  { script: "tools/contract-fixture-proof/src/emitters/sync-typescript.mjs", outputs: { CODEGEN_SYNC_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync.ts`, CODEGEN_SYNC_AGENTS_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/sync-agents.ts` } },
+  { script: "tools/contract-fixture-proof/src/emitters/sync-elixir.mjs", outputs: { CODEGEN_SYNC_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated.ex" } },
+  { script: "tools/contract-fixture-proof/src/emitters/whiteboard-typescript.mjs", outputs: { CODEGEN_WHITEBOARD_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/whiteboard-v1.ts`, CODEGEN_WHITEBOARD_WIRE_LIMITS_OUTPUT_PATH: "packages/whiteboard/src/collab/wire-limits.ts" } },
+  { script: "tools/contract-fixture-proof/src/emitters/whiteboard-elixir.mjs", outputs: { CODEGEN_WHITEBOARD_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated_whiteboard_v1.ex" } },
+  {
+    script: "tools/contract-fixture-proof/src/emitters/screen-annotation.mjs",
+    outputs: { CODEGEN_SCREEN_ANNOTATION_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/screen-annotation-v1.ts`, CODEGEN_SCREEN_ANNOTATION_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated_screen_annotation_v1.ex" },
+  },
+  { script: "tools/contract-fixture-proof/src/emitters/presenting.mjs", outputs: { CODEGEN_PRESENTING_TYPESCRIPT_OUTPUT_PATH: `${clientGenerated}/presenting-v1.ts`, CODEGEN_PRESENTING_ELIXIR_OUTPUT_PATH: "apps/sync/lib/chalk_sync/contract/generated_presenting_v1.ex" } },
 ];
 
 const formatted = [openapi, openapiTypes, ...emitters.flatMap((emitter) => Object.values(emitter.outputs)).filter((file) => file.endsWith(".ts"))];
@@ -42,7 +45,7 @@ function writeAll(root) {
   run("pnpm", ["exec", "oxfmt", "--write", at(openapi)]);
   for (const { script, outputs: files } of emitters) {
     const env = { ...process.env, CODEGEN_OPENAPI_PATH: at(openapi), ...Object.fromEntries(Object.entries(files).map(([name, file]) => [name, at(file)])) };
-    run("node", [`tools/contract-fixture-proof/src/emitters/${script}.mjs`], { env });
+    run("node", [script], { env });
   }
   run("pnpm", ["exec", "openapi-typescript", at(openapi), "--output", at(openapiTypes)]);
   run("pnpm", ["exec", "oxfmt", "--write", ...formatted.slice(1).map(at)]);
