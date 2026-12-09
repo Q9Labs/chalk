@@ -190,6 +190,41 @@ func (q *Queries) ListSFUWindowNodes(ctx context.Context, applicationID string) 
 	return items, nil
 }
 
+const readSFUPlacementBookedSize = `-- name: ReadSFUPlacementBookedSize :one
+select coalesce((
+    select jsonb_array_length(booking.expected_participants)
+    from scheduled_episodes booking
+    where booking.tenant_id = $1 and booking.space_id = $2
+      and booking.cancelled_at is null
+      and booking.starts_at <= $3::timestamptz + make_interval(secs => $4::double precision)
+      and booking.expected_ends_at > $3::timestamptz
+    order by abs(extract(epoch from booking.starts_at - $3::timestamptz)), booking.id
+    limit 1
+), 0)::integer as booked
+`
+
+type ReadSFUPlacementBookedSizeParams struct {
+	TenantID         pgtype.UUID        `json:"tenant_id"`
+	SpaceID          pgtype.UUID        `json:"space_id"`
+	ObservedAt       pgtype.Timestamptz `json:"observed_at"`
+	LookaheadSeconds float64            `json:"lookahead_seconds"`
+}
+
+// The booked headcount of the Space's class a new Episode starting now belongs to: the uncancelled
+// booking whose lookahead window has opened and which has not ended, the one starting nearest now
+// when several overlap. Zero when the Space has none, so placement uses its unbooked default.
+func (q *Queries) ReadSFUPlacementBookedSize(ctx context.Context, arg ReadSFUPlacementBookedSizeParams) (int32, error) {
+	row := q.db.QueryRow(ctx, readSFUPlacementBookedSize,
+		arg.TenantID,
+		arg.SpaceID,
+		arg.ObservedAt,
+		arg.LookaheadSeconds,
+	)
+	var booked int32
+	err := row.Scan(&booked)
+	return booked, err
+}
+
 const readSFUWindowNodeSeconds = `-- name: ReadSFUWindowNodeSeconds :one
 select coalesce(sum(extract(epoch from
     least(coalesce(deleted_at, $1::timestamptz), $1::timestamptz)

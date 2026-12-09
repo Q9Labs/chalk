@@ -534,6 +534,26 @@ create trigger episodes_immutable_config_snapshot
 before update on episodes
 for each row execute function protect_immutable_episode_policy();
 
+-- An older API's move drops expected_participants; this carries it forward before the fence runs.
+create function carry_episode_expected_participants()
+returns trigger
+language plpgsql
+as $$
+begin
+    if jsonb_typeof(new.config_snapshot -> 'media_plane_binding') = 'object'
+        and old.config_snapshot -> 'media_plane_binding' ? 'expected_participants'
+        and not new.config_snapshot -> 'media_plane_binding' ? 'expected_participants' then
+        new.config_snapshot := jsonb_set(new.config_snapshot, '{media_plane_binding,expected_participants}',
+            old.config_snapshot -> 'media_plane_binding' -> 'expected_participants');
+    end if;
+    return new;
+end;
+$$;
+
+create trigger episodes_carry_expected_participants
+before update on episodes
+for each row execute function carry_episode_expected_participants();
+
 create function record_initial_episode_deadline() returns trigger
 language plpgsql as $$
 begin

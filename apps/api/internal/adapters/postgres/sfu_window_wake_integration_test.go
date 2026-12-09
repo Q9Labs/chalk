@@ -14,11 +14,12 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 	"github.com/q9labs/chalk/apps/api/internal/spaces"
 	"github.com/q9labs/chalk/apps/api/internal/tenants"
+	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 type fixedBinding struct{ binding mediaplane.Binding }
 
-func (f fixedBinding) ResolveBinding(context.Context, tenants.Tenant, spaces.Space, mediaplane.ClientProviders) (*mediaplane.Binding, error) {
+func (f fixedBinding) ResolveBinding(context.Context, tenants.Tenant, spaces.Space, mediaplane.ClientProviders, mediaplane.PlacementRequest) (*mediaplane.Binding, error) {
 	return &f.binding, nil
 }
 
@@ -71,7 +72,7 @@ func TestSFUEpisodeBindingWakesTheWindowController(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback(context.Background())
-		if _, err := repo.resolveEpisodeMediaBinding(ctx, sqlc.New(pool).WithTx(tx), tenant, sqlc.Space{}, mediaplane.ClientProviders{}); err != nil {
+		if _, err := repo.resolveEpisodeMediaBinding(ctx, sqlc.New(pool).WithTx(tx), tenant, sqlc.Space{}, mediaplane.ClientProviders{}, utilities.ID{}); err != nil {
 			t.Fatal(err)
 		}
 		if commit {

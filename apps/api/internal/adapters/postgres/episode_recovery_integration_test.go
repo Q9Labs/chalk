@@ -46,8 +46,8 @@ func recoveringEpisode(t *testing.T) (context.Context, *pgxpool.Pool, EpisodeRec
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, err = binding.Placed(mediaplane.Placement{Node: "sfu-a", Incarnation: "aaaa", Reason: mediaplane.PlacementPrimary})
-	if err != nil {
+	// Every move below must keep the booked size: the immutability trigger lets a move change only placement fields.
+	if binding, err = binding.Placed(mediaplane.Placement{Node: "sfu-a", Incarnation: "aaaa", Reason: mediaplane.PlacementPrimary, Expected: 6}); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := json.Marshal(map[string]any{"media_plane_binding": binding, "other": "kept"})

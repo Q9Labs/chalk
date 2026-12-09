@@ -14,8 +14,13 @@ type ReadyResponse struct {
 	ReservedPackets int `json:"reservedPackets"`
 	// NewEpisodePackets is what a new Episode reserves at its first join. The API
 	// places a new Episode only on a node with at least this much budget left.
-	NewEpisodePackets int       `json:"newEpisodePackets"`
-	Host              HostState `json:"host"`
+	NewEpisodePackets int `json:"newEpisodePackets"`
+	// EpisodePackets is what an Episode reserves at each size: entry i is the reservation for i+1
+	// Participants, up to the largest Episode the node admits (its per-Episode limit, or less on a
+	// node whose ceiling cannot carry a bigger class's mandatory media). The API places a class
+	// where its expected size fits, not only its first join. A node that predates the field omits it.
+	EpisodePackets []int     `json:"episodePackets,omitempty"`
+	Host           HostState `json:"host"`
 	// SessionKinds lists the non-default session kinds this node creates, such as
 	// "capture". A node that predates session kinds omits it.
 	SessionKinds []string `json:"sessionKinds,omitempty"`

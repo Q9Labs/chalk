@@ -59,12 +59,13 @@ type Fleet struct {
 	placementOrder  []*Adapter
 	directoryFailed bool
 	loads           map[string]nodeLoad
-	seen            map[string]sighting    // when each node last answered a probe; a failed probe leaves it alone
-	verdicts        map[string]verdict     // what each node's last answer said about its wire protocol; a failed probe leaves it alone
-	inflight        map[string][]time.Time // when this process placed each recent Episode, by node; a probe leaves it alone
-	probed          bool                   // a probe round has finished, so a node without a load record has none
-	firstRound      time.Time              // when the first probe round finished
-	holdSeconds     int                    // how long a recovery's reservation waits for rejoins; zero means recoveryHoldSeconds
+	seen            map[string]sighting                                                   // when each node last answered a probe; a failed probe leaves it alone
+	verdicts        map[string]verdict                                                    // what each node's last answer said about its wire protocol; a failed probe leaves it alone
+	inflight        map[string][]*charge                                                  // what this process placed on each node recently; a probe leaves it alone
+	probed          bool                                                                  // a probe round has finished, so a node without a load record has none
+	firstRound      time.Time                                                             // when the first probe round finished
+	holdSeconds     int                                                                   // how long a recovery's reservation waits for rejoins; zero means recoveryHoldSeconds
+	reserveHold     func(context.Context, *Adapter, protocol.ReserveEpisodeRequest) error // sends a placement hold; nil sends it to the node
 }
 
 // sighting is a node's last answered probe. Unlike its load record, which a failed probe
@@ -98,9 +99,10 @@ func verdictOf(version int) verdict {
 // nodeLoad is a node's last answered probe. A silent node has none. A draining node has one with
 // Draining set, so placement skips it, and is told apart from a silent node.
 type nodeLoad struct {
-	room        int  // packets/s of budget left at the probe
-	episode     int  // packets/s a new Episode reserves
-	hostGuard   bool // the node's host guard refuses new Episodes, whatever budget is left
+	room        int   // packets/s of budget left at the probe
+	episode     int   // packets/s a new Episode reserves at its first join
+	sizes       []int // packets/s an Episode reserves at each size (episodePackets); empty on an older node
+	hostGuard   bool  // the node's host guard refuses new Episodes, whatever budget is left
 	incarnation string
 	NodeHealth
 	at time.Time
@@ -133,7 +135,7 @@ func NewFleet(config runtimeconfig.ChalkSFUConfig, log *slog.Logger) (*Fleet, er
 		loads:         map[string]nodeLoad{},
 		seen:          map[string]sighting{},
 		verdicts:      map[string]verdict{},
-		inflight:      map[string][]time.Time{},
+		inflight:      map[string][]*charge{},
 	}
 	for _, node := range config.Nodes {
 		if mediaplane.IsWindowNode(node.ID) {
@@ -335,6 +337,7 @@ func (f *Fleet) loadOf(ready protocol.ReadyResponse, at time.Time) nodeLoad {
 	return nodeLoad{
 		room:        ready.PacketBudget - ready.ReservedPackets,
 		episode:     ready.NewEpisodePackets,
+		sizes:       ready.EpisodePackets,
 		hostGuard:   ready.Host.AdmissionReason != "",
 		incarnation: incarnation,
 		NodeHealth:  NodeHealth{Draining: ready.Draining, Allocations: ready.Allocations, CleanupDebt: ready.CleanupDebt},

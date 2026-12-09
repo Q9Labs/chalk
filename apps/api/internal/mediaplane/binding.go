@@ -34,6 +34,10 @@ type Binding struct {
 	// the binding and a binding written before they existed stays valid.
 	NodeIncarnation string          `json:"node_incarnation,omitempty"`
 	PlacementReason PlacementReason `json:"placement_reason,omitempty"`
+	// ExpectedParticipants is the class size the placement was sized for: the booked headcount, or
+	// DefaultExpectedParticipants for an unbooked class. Additive like the fields above; the window
+	// planner reads it to size a live class's remaining growth.
+	ExpectedParticipants int `json:"expected_participants,omitempty"`
 	// Selector is the rule that chose the provider (selected_by). It is additive like the two
 	// above, and it is not an enum: see Selector.valid.
 	Selector Selector `json:"selected_by,omitempty"`
@@ -110,6 +114,11 @@ type Placement struct {
 	Node        string
 	Incarnation string
 	Reason      PlacementReason
+	// Expected is the class size the node was chosen for. Short means no node had room for it and
+	// the class starts where its first join fits; it is logged, never stored, so a release one step
+	// back still reads the binding.
+	Expected int
+	Short    bool
 }
 
 func NewBinding(provider Provider, source, applicationID string) (Binding, error) {
@@ -128,6 +137,11 @@ func NewBinding(provider Provider, source, applicationID string) (Binding, error
 // fingerprint: it locates the Episode inside the application, it does not pick one.
 func (binding Binding) Placed(placement Placement) (Binding, error) {
 	binding.Node, binding.NodeIncarnation, binding.PlacementReason = placement.Node, placement.Incarnation, placement.Reason
+	if placement.Expected > 0 {
+		// Only a new Episode's placement sizes it. A move (recovery) keeps the size, because the
+		// immutability trigger lets a move change only the placement fields.
+		binding.ExpectedParticipants = placement.Expected
+	}
 	if binding.PlacementReason == PlacementOverflowNodeProtocol {
 		// The release one step back rejects a reason it does not know, so a rollback would
 		// strand this Episode. The node was not usable by this API, which is what unavailable says.
