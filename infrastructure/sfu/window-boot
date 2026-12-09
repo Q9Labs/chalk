@@ -25,29 +25,34 @@ METADATA = 'http://169.254.169.254/metadata/v1/interfaces/public/0/ipv4/address'
 PLACEHOLDER = re.compile(r'__[A-Z_]+__')
 
 
-def fetch_metadata():
+def fetch_metadata(timeout):
     # The metadata service is link-local, and a proxy in the environment must never sit between it and us.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(METADATA, timeout=3) as reply:
+    with opener.open(METADATA, timeout=timeout) as reply:
         return reply.read(64).decode('ascii', 'replace')
 
 
-def public_ipv4(fetch=None, attempts=60, pause=2.0, sleep=None):
-    """The Droplet's public IPv4 address, or an error. Only a globally routable unicast address passes."""
-    fetch, sleep = fetch or fetch_metadata, sleep or time.sleep
+def public_ipv4(fetch=None, budget=120.0, pause=0.25, sleep=None, clock=None):
+    """The Droplet's public IPv4 address, or an error. Only a globally routable unicast address passes.
+
+    The metadata service answers within a second or two of boot, so asking every quarter second takes the address
+    the moment it does. Asking stops after budget seconds, however long each request took.
+    """
+    fetch, sleep, clock = fetch or fetch_metadata, sleep or time.sleep, clock or time.monotonic
+    deadline = clock() + budget
     last = 'no answer'
-    for attempt in range(attempts):
+    while True:
         try:
-            text = fetch().strip()
+            text = fetch(max(0.5, min(3.0, deadline - clock()))).strip()
             address = ipaddress.IPv4Address(text)
             if address.is_global and not address.is_multicast:
                 return str(address)
             last = f'{text} is not a public address'
         except (OSError, ValueError) as error:
             last = f'{type(error).__name__}: {error}'
-        if attempt + 1 < attempts:
-            sleep(pause)
-    raise SystemExit(f'no usable public IPv4 address from the metadata service ({last})')
+        if clock() + pause >= deadline:
+            raise SystemExit(f'no usable public IPv4 address from the metadata service ({last})')
+        sleep(pause)
 
 
 def node_size(table, vcpus):

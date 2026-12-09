@@ -1,5 +1,5 @@
 {
-  "schema_ver": "c69b87f0ed48",
+  "schema_ver": "c03961c915ff",
   "kinds": ["op", "transition", "decision", "surface", "fact"],
   "outcomes": ["ok", "expected", "error"],
   "surface_states": ["shown", "dismissed"],
@@ -692,6 +692,22 @@
       "doc": "Whether est_server_ms can be trusted."
     },
     {
+      "name": "close_code",
+      "type": "string",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/join",
+      "doc": "The WebSocket close code a Sync socket closed with; 1006 means it closed with no close frame."
+    },
+    {
+      "name": "code",
+      "type": "string",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/join",
+      "doc": "The code a client diagnostic gives for a failure, such as sync_start_failed when Sync startup never completed."
+    },
+    {
       "name": "decision",
       "type": "string",
       "required": false,
@@ -1128,6 +1144,14 @@
       "doc": "The request attempt."
     },
     {
+      "name": "rtt_ms",
+      "type": "number",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/join",
+      "doc": "The mean round trip on the selected ICE candidate pair over a call_stats window. Only a STUN answer sets it, so it proves the ICE path worked."
+    },
+    {
       "name": "schema_ver",
       "type": "string",
       "required": true,
@@ -1373,6 +1397,93 @@
         }
       },
       "doc": "The SDK decided which end screen the call gets. The client kernel records it where the connection chooses the end screen, and the API logs it as a kernel row. An SDK release before the client kernel sent it as an sdk.telemetry row of type call_ended, which the legacy match still reads."
+    },
+    {
+      "name": "client.call_stats",
+      "kind": "fact",
+      "dataset": "media-stats",
+      "side": "client",
+      "modules": ["sdk"],
+      "area": "join",
+      "test_only": false,
+      "fields": {
+        "rtt_ms": {
+          "required": false
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "sdks/typescript/client/src/media/call-stats.ts",
+          "literal": "\"call_stats\""
+        }
+      ],
+      "legacy": {
+        "match": {
+          "event": "sdk.telemetry",
+          "type": "call_stats"
+        },
+        "received": true
+      },
+      "doc": "One window of the client's WebRTC stats, with the selected ICE pair's round trip. An SDK sends it as an sdk.telemetry row with no est_server_ms, so the kernel cites its event_id and places it by when the API received it: that time is a latest bound. Its outbox can hold it offline for any time, so the window reaches back to the start of the Episode, and the page load's seq orders it against the page load's other records."
+    },
+    {
+      "name": "client.connection_failed",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "client",
+      "modules": ["sdk"],
+      "area": "join",
+      "test_only": false,
+      "fields": {
+        "code": {
+          "required": true
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "sdks/typescript/client/src/connection/lifecycle.ts",
+          "literal": "\"connection_failed\""
+        }
+      ],
+      "legacy": {
+        "match": {
+          "event": "sdk.telemetry",
+          "type": "connection_failed"
+        },
+        "received": true
+      },
+      "doc": "The SDK gave up on a join or a recovery, with the code that says which layer failed (sync_start_failed when Sync startup never completed, media_start_failed when media startup failed). An SDK sends it as an sdk.telemetry row with no est_server_ms, so the kernel places it by when the API received it, as for client.sync_connect_failed."
+    },
+    {
+      "name": "client.sync_connect_failed",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "client",
+      "modules": ["sdk"],
+      "area": "join",
+      "test_only": false,
+      "fields": {
+        "code": {
+          "required": true
+        },
+        "close_code": {
+          "required": false
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "sdks/typescript/client/src/connection/lifecycle.ts",
+          "literal": "\"sync_connect_failed\""
+        }
+      ],
+      "legacy": {
+        "match": {
+          "event": "sdk.telemetry",
+          "type": "sync_connect_failed"
+        },
+        "received": true
+      },
+      "doc": "A Sync socket the SDK opened while joining or recovering failed before Sync startup completed (it may have had Sync's welcome). A socket that errors and then closes is reported twice, first with no close code. An SDK sends it as an sdk.telemetry row with no est_server_ms, so the kernel cites its event_id and places it by when the API received it: that time is a latest bound. Its outbox can hold it offline for any time, so the window reaches back to the start of the Episode, and the page load's seq orders it against the page load's other records."
     },
     {
       "name": "obs.clock_jump",
@@ -1976,12 +2087,60 @@
       "doc": "The Episode's authoritative end. Claim: the end reason."
     },
     {
+      "name": "join.failure_code",
+      "area": "join",
+      "kind": "event",
+      "per": "seat",
+      "events": [
+        {
+          "event": "client.connection_failed",
+          "source": "client",
+          "claim": "code",
+          "failure_claims": [],
+          "fields": ["episode_id", "participant_id", "code"]
+        }
+      ],
+      "doc": "The code the seat's client gave up a join or recovery with, which names the layer that failed. Claim: the code."
+    },
+    {
       "name": "join.leave",
       "area": "join",
       "kind": "event",
       "per": "seat",
       "events": [],
       "doc": "A seat's leave request and its outcome. A failed leave is a failure every finding must account for."
+    },
+    {
+      "name": "join.media_path",
+      "area": "join",
+      "kind": "event",
+      "per": "seat",
+      "events": [
+        {
+          "event": "client.call_stats",
+          "source": "client",
+          "claim": "rtt_ms",
+          "failure_claims": [],
+          "fields": ["episode_id", "participant_id", "rtt_ms"]
+        }
+      ],
+      "doc": "A window of the seat's WebRTC stats with a round trip on the selected ICE pair, which proves the path to the SFU answered. Claim: the round trip."
+    },
+    {
+      "name": "join.sync_dial",
+      "area": "join",
+      "kind": "event",
+      "per": "seat",
+      "events": [
+        {
+          "event": "client.sync_connect_failed",
+          "source": "client",
+          "claim": "code",
+          "failure_claims": [],
+          "fields": ["episode_id", "participant_id", "code", "close_code"]
+        }
+      ],
+      "doc": "A report of a Sync socket the seat's client dialled that failed before Sync startup completed. Claim: the code it failed with."
     },
     {
       "name": "recording.attempt_failure",
@@ -2279,6 +2438,55 @@
       "fault_scenario": null
     },
     {
+      "code": "join.sync_unreachable",
+      "area": "join",
+      "slice": 2,
+      "item": "episode",
+      "per": "seat",
+      "doc": "The Participant's join failed with a Sync failure code after its Sync sockets kept failing before Sync startup completed.",
+      "user_words": ["I can't get back in", "stuck on joining"],
+      "witnesses": [
+        {
+          "fact": "end.client_screen",
+          "from": ["client"],
+          "required": true,
+          "independent": 1,
+          "query": "axiom <api-log-dataset> | where episode_id == '{episode}' and participant_id == '{participant}' and name == 'client.call_ended' | where _time between (datetime({from}) .. datetime({to}))",
+          "doc": "Whether the seat's client showed the join-failed screen."
+        },
+        {
+          "fact": "join.failure_code",
+          "from": ["client"],
+          "required": false,
+          "independent": 1,
+          "query": "axiom <api-log-dataset> | where episode_id == '{episode}' and event == 'sdk.telemetry' and type == 'connection_failed' | where _time between (datetime({from}) .. datetime({to}))",
+          "doc": "The code the seat's client gave up the join with, so the finding blames Sync only when the client did."
+        },
+        {
+          "fact": "join.sync_dial",
+          "from": ["client"],
+          "required": false,
+          "independent": 1,
+          "query": "axiom <api-log-dataset> | where episode_id == '{episode}' and event == 'sdk.telemetry' and type == 'sync_connect_failed' | where _time between (datetime({from}) .. datetime({to}))",
+          "doc": "The Sync sockets the seat's client dialled that failed."
+        },
+        {
+          "fact": "join.media_path",
+          "from": ["client"],
+          "required": false,
+          "independent": 1,
+          "query": "axiom <api-log-dataset> | where episode_id == '{episode}' and event == 'sdk.telemetry' and type == 'call_stats' | where _time between (datetime({from}) .. datetime({to}))",
+          "doc": "Whether the seat's media path to the SFU answered meanwhile."
+        }
+      ],
+      "rule": "observability/rules/join.sync_unreachable.mjs",
+      "fixtures": {
+        "positive": "observability/fixtures/join.sync_unreachable/positive.json",
+        "healthy": "observability/fixtures/join.sync_unreachable/healthy.json"
+      },
+      "fault_scenario": null
+    },
+    {
       "code": "page.crashed",
       "area": "crash",
       "slice": 9,
@@ -2452,6 +2660,10 @@
     },
     {
       "code": "join.no_media",
+      "slice": 2
+    },
+    {
+      "code": "join.sync_unreachable",
       "slice": 2
     },
     {

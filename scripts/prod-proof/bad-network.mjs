@@ -2,6 +2,7 @@
 // How a call holds up on a bad network, measured from two real SDK clients in Chromium through the real Chalk SFU.
 //
 //   scripts/prod-proof/bad-network-host --scenarios all            # on a fresh Linux machine: boots the stack, then runs this
+//   scripts/prod-proof/bad-network-host --scenarios mix --parallel 4   # the short suite: four 20 s mixes side by side
 //   node scripts/prod-proof/bad-network.mjs --scenarios loss-10,burst --repeat 3 --host-ip <the address the SFU announces>
 //
 // Each run of a scenario is one Episode with two guests that publish a tone and the SDK's own camera layers. Guest 1 is on the
@@ -38,12 +39,15 @@ function options() {
       scenarios: { type: "string", default: "all" },
       repeat: { type: "string", default: "1" },
       "host-ip": { type: "string" },
+      parallel: { type: "string", default: "1" },
     },
   });
+  const parallel = Number(values.parallel);
+  check(Number.isInteger(parallel) && parallel >= 1 && parallel <= 10, "--parallel must be a whole number from 1 to 10 (one netlab each)", "configuration");
   const repeat = Number(values.repeat);
   check(Number.isInteger(repeat) && repeat >= 1 && repeat <= 10, "--repeat must be a whole number from 1 to 10", "configuration");
   check(values["host-ip"], "--host-ip must name the address the Chalk SFU announces (bad-network-host passes it)", "configuration");
-  return { names: pickScenarios(values.scenarios), repeat, hostIp: values["host-ip"] };
+  return { names: pickScenarios(values.scenarios), repeat, parallel, hostIp: values["host-ip"] };
 }
 
 /** Joins and waits until the page is live. A failed join keeps the page's ICE state, which says why media found no path. */
@@ -68,14 +72,15 @@ function countsBetween(before, after) {
 }
 
 /** One Episode under one scenario. Returns the scorecard of this repetition. */
-async function scenarioRun(run, origin, settings, name, seed) {
+async function scenarioRun(parent, origin, settings, name, seed, slot) {
   const scenario = SCENARIOS[name];
-  // This repetition's browsers and namespace go away with it, so the next one starts on a fresh network.
-  const mark = run.resources.length;
+  // This repetition's browsers and namespace are its own and go away with it, so runs side by side never share a resource.
+  const run = { ...parent, resources: [] };
   let ending;
   try {
-    const lab = await startNetlab(run, { hostIp: settings.hostIp, seed });
-    const space = await createSpace(run);
+    const lab = await startNetlab(run, { hostIp: settings.hostIp, seed, lab: slot });
+    // Its own Space, never the stack's pinned one: a Space runs one Episode at a time, and runs side by side each need one.
+    const space = await createSpace(run, undefined, { reuse: false });
     const { path, episode } = await startTrackedEpisode(run, space);
     ending = episodeEnd(run, `${path}/${episode.id}`);
     const guests = await launchGuests(run, space, episode, null, origin, true, 2, { deferJoin: true, encodings: "product", trace: true, pageProbe: installIceProbe, executablePaths: { 1: lab.launcher } });
@@ -102,10 +107,13 @@ async function scenarioRun(run, origin, settings, name, seed) {
       await sleep(scenario.settleS * 1000);
       atStart = await lab.stats();
       faultStart = clock();
-      if (scenario.profile) await lab.shape(scenario.profile);
-      if (scenario.switch) await lab.switchNetwork();
+      for (const [atS, step] of scenario.steps) {
+        await sleep(Math.max(0, faultStart + atS * 1000 - clock()));
+        if (step.profile) await lab.shape(step.profile);
+        if (step.switch) await lab.switchNetwork();
+      }
     }
-    await sleep(scenario.holdS * 1000);
+    await sleep(Math.max(0, faultStart + scenario.holdS * 1000 - clock()));
     const atEnd = await lab.stats();
     await lab.shape({});
     const faultEnd = clock();
@@ -127,7 +135,7 @@ async function scenarioRun(run, origin, settings, name, seed) {
   } finally {
     await ending?.end().catch((error) => console.warn(`end Episode: ${error instanceof Error ? error.message : String(error)}`));
     const failures = [];
-    for (const resource of run.resources.splice(mark).reverse()) failures.push(...(await disposeResource(run, resource, 15_000)));
+    for (const resource of run.resources.reverse()) failures.push(...(await disposeResource(run, resource, 15_000)));
     if (failures.length) throw new AggregateError(failures, `cleanup after ${name} failed`);
   }
 }
@@ -143,20 +151,31 @@ async function main() {
     await sweepStaleRuns(config);
     run = await createRun(config, directory, undefined, runId);
     const receiver = await prepareIntegration(run, false);
+    const jobs = [];
+    const writes = {};
     for (const name of settings.names) {
-      const { profile, about, kind } = SCENARIOS[name];
-      cards[name] = { scenario: name, about, kind, profile, runs: [] };
-      for (let seed = 1; seed <= settings.repeat; seed++) {
+      const { profile, steps, about, kind } = SCENARIOS[name];
+      cards[name] = { scenario: name, about, kind, profile: profile ?? steps, runs: [] };
+      for (let seed = 1; seed <= settings.repeat; seed++) jobs.push({ name, seed });
+    }
+    // --parallel slots take jobs in order; each slot is one netlab (its own namespace and addresses) on the one shared stack.
+    const slot = async (index) => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        const { name, seed } = job;
         try {
-          cards[name].runs.push(await scenarioRun(run, receiver.origin, settings, name, seed));
+          cards[name].runs.push(await scenarioRun(run, receiver.origin, settings, name, seed, index));
         } catch (error) {
           failed = true;
           cards[name].runs.push({ seed, error: errorEvidence(error), ice: error?.ice ?? null });
           publicFailure(`bad-network ${name}`, error);
         }
-        await save(`${directory}/bad-network-${name}.json`, cards[name]);
+        cards[name].runs.sort((left, right) => left.seed - right.seed);
+        // Slots finishing the same scenario write its file one after another, each with the card as it stands then.
+        writes[name] = (writes[name] ?? Promise.resolve()).then(() => save(`${directory}/bad-network-${name}.json`, cards[name]));
+        await writes[name];
       }
-    }
+    };
+    await Promise.all(Array.from({ length: settings.parallel }, (_, index) => slot(index)));
   } catch (error) {
     failed = true;
     publicFailure("bad-network", error);

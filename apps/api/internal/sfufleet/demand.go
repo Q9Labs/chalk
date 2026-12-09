@@ -17,6 +17,8 @@ type Booking struct {
 type Demand struct {
 	Bookings  []Booking
 	LiveSlots int
+	// LiveSlotsByNode splits LiveSlots by the node boot each class is bound to.
+	LiveSlotsByNode map[NodeBoot]int
 }
 
 type Capacity struct {
@@ -24,6 +26,8 @@ type Capacity struct {
 	SlotsPerNode  int
 	SpareSlots    int
 	MaxNodes      int
+	// StandingShort is set while standing nodes are out, so the plan keeps spare headroom.
+	StandingShort bool
 }
 
 type Plan struct {
@@ -61,7 +65,7 @@ func PlanWindow(demand Demand, capacity Capacity, now time.Time, lookahead time.
 		peak = max(peak, booked)
 	}
 	spare := 0
-	if len(edges) > 0 || demand.LiveSlots > capacity.StandingSlots {
+	if len(edges) > 0 || demand.LiveSlots > capacity.StandingSlots || capacity.StandingShort {
 		spare = capacity.SpareSlots
 	}
 	shortfall := max(0, demand.LiveSlots+peak+spare-capacity.StandingSlots)

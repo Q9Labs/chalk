@@ -1,6 +1,6 @@
 {
   "doc": "Generated: the chain each catalogued symptom must have. scripts/gates/obs-coverage.mjs checks that every link exists.",
-  "schema_ver": "c69b87f0ed48",
+  "schema_ver": "c03961c915ff",
   "symptoms": [
     {
       "code": "access.connection_lost",
@@ -279,6 +279,112 @@
       "fixtures": {
         "positive": "observability/fixtures/join.no_media/positive.json",
         "healthy": "observability/fixtures/join.no_media/healthy.json"
+      },
+      "fault_scenario": null
+    },
+    {
+      "code": "join.sync_unreachable",
+      "area": "join",
+      "slice": 2,
+      "allowlisted": true,
+      "item": "episode",
+      "per": "seat",
+      "witnesses": [
+        {
+          "fact": "end.client_screen",
+          "from": ["client"],
+          "required": true,
+          "events": [
+            {
+              "event": "client.call_ended",
+              "source": "client",
+              "fields": ["episode_id", "participant_id", "client_session_id", "end_reason", "est_server_ms", "clock_err_ms"]
+            }
+          ]
+        },
+        {
+          "fact": "join.failure_code",
+          "from": ["client"],
+          "required": false,
+          "events": [
+            {
+              "event": "client.connection_failed",
+              "source": "client",
+              "fields": ["episode_id", "participant_id", "code"]
+            }
+          ]
+        },
+        {
+          "fact": "join.sync_dial",
+          "from": ["client"],
+          "required": false,
+          "events": [
+            {
+              "event": "client.sync_connect_failed",
+              "source": "client",
+              "fields": ["episode_id", "participant_id", "code", "close_code"]
+            }
+          ]
+        },
+        {
+          "fact": "join.media_path",
+          "from": ["client"],
+          "required": false,
+          "events": [
+            {
+              "event": "client.call_stats",
+              "source": "client",
+              "fields": ["episode_id", "participant_id", "rtt_ms"]
+            }
+          ]
+        }
+      ],
+      "events": [
+        {
+          "name": "client.call_ended",
+          "fields": ["client_session_id", "end_reason"],
+          "emit_sites": [
+            {
+              "path": "sdks/typescript/client/src/connection/lifecycle.ts",
+              "literal": "\"client.call_ended\""
+            }
+          ]
+        },
+        {
+          "name": "client.connection_failed",
+          "fields": ["code"],
+          "emit_sites": [
+            {
+              "path": "sdks/typescript/client/src/connection/lifecycle.ts",
+              "literal": "\"connection_failed\""
+            }
+          ]
+        },
+        {
+          "name": "client.sync_connect_failed",
+          "fields": ["code", "close_code"],
+          "emit_sites": [
+            {
+              "path": "sdks/typescript/client/src/connection/lifecycle.ts",
+              "literal": "\"sync_connect_failed\""
+            }
+          ]
+        },
+        {
+          "name": "client.call_stats",
+          "fields": ["rtt_ms"],
+          "emit_sites": [
+            {
+              "path": "sdks/typescript/client/src/media/call-stats.ts",
+              "literal": "\"call_stats\""
+            }
+          ]
+        }
+      ],
+      "rule": "observability/rules/join.sync_unreachable.mjs",
+      "fixtures": {
+        "positive": "observability/fixtures/join.sync_unreachable/positive.json",
+        "healthy": "observability/fixtures/join.sync_unreachable/healthy.json"
       },
       "fault_scenario": null
     },

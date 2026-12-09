@@ -30,3 +30,13 @@ func (q *Queries) LockTenantMediaPolicyForEpisode(ctx context.Context, id pgtype
 	err := row.Scan(&i.DefaultMediaPlane, &i.DefaultMediaPlaneApproved, &i.MediaPlaneProviderConfig)
 	return i, err
 }
+
+const notifySFUWindowDemand = `-- name: NotifySFUWindowDemand :exec
+select pg_notify($1::text, '')
+`
+
+// Delivered at commit, so the SFU window controller re-plans as soon as the new Episode is visible.
+func (q *Queries) NotifySFUWindowDemand(ctx context.Context, channel string) error {
+	_, err := q.db.Exec(ctx, notifySFUWindowDemand, channel)
+	return err
+}

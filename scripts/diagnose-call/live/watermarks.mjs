@@ -2,7 +2,7 @@
 // fallow-ignore-file complexity -- the rules branch on every kind of evidence; diagnose-call.test.mjs covers each branch, which the CRAP estimate cannot see.
 // The watermark of a client source in a live World: how far its telemetry ledger and its stored rows prove it complete.
 import { seatKey } from "../proof/profile.mjs";
-import { rowSources } from "../proof/rows.mjs";
+import { RECEIPT, rowSources } from "../proof/rows.mjs";
 import { deliveredRows, observedEmits, storedSeq } from "./delivery.mjs";
 
 /** @typedef {import("../proof/profile.mjs").Seat} Seat */
@@ -19,7 +19,9 @@ import { deliveredRows, observedEmits, storedSeq } from "./delivery.mjs";
  * (the Episode's start when there is none) and the first row at or after its end, so a clock that stepped back between them still
  * leaves the gap covering both. Gaps are half-open, so a gap ends just after its later neighbour's time, and it has no end when the
  * ledger knows none or no later row exists. A stored seq without a timed witness is a gap (`unread`), unless the row is present
- * and is a diagnostic that cannot witness any proof fact. A seq the API refused for its content (`rejected`, such as a record from a
+ * and is a diagnostic that cannot witness any proof fact, or one placed by its receipt (proof/rows.mjs `RECEIPT`): that row is read,
+ * but its window only says where it may lie, so it starts no coverage and is no gap's earlier neighbour; its receipt still ends a gap
+ * before it, because every earlier seq happened before it was received. A seq the API refused for its content (`rejected`, such as a record from a
  * newer SDK) is a gap the ledger reports, although it counts it as delivered. A closed source is complete to its own close (its last
  * row, or the ledger's last receipt from it when that is later), never further: after it closed, only another source can speak for the
  * seat. Any other source is complete only to its highest stored row that Axiom returned. `from_ms` is the source's first row.
@@ -31,21 +33,27 @@ import { deliveredRows, observedEmits, storedSeq } from "./delivery.mjs";
 export function sourceCoverage(source, rows, { start_ms }) {
   const timed = rows
     .flatMap((row) => {
-      if (row.source_id !== source.source_id || typeof row.seq !== "number" || typeof row.est_server_ms !== "number" || !storedSeq(source, row.seq)) return [];
+      if (row.source_id !== source.source_id || typeof row.seq !== "number" || typeof row.est_server_ms !== "number" || row.placed_by === RECEIPT || !storedSeq(source, row.seq)) return [];
       const err = typeof row.clock_err_ms === "number" ? row.clock_err_ms : 0;
       return [{ seq: row.seq, at: row.est_server_ms, from: row.est_server_ms - err, to: row.est_server_ms + err }];
     })
     .sort((a, b) => a.seq - b.seq);
+  // A row placed by its receipt happened by then, and so did every seq before it: its receipt can end a gap, though it starts nothing.
+  const received = rows
+    .flatMap((row) => (row.source_id === source.source_id && typeof row.seq === "number" && row.placed_by === RECEIPT && typeof row.est_server_ms === "number" && storedSeq(source, row.seq) ? [{ seq: row.seq, to: row.est_server_ms + Number(row.clock_err_ms ?? 0) }] : []))
+    .sort((a, b) => a.seq - b.seq);
   const read = new Set(timed.map((row) => row.seq));
   for (const row of rows) {
-    if (row.source_id === source.source_id && typeof row.seq === "number" && isNonWitnessDiagnostic(row)) read.add(row.seq);
+    if (row.source_id === source.source_id && typeof row.seq === "number" && (isNonWitnessDiagnostic(row) || row.placed_by === RECEIPT)) read.add(row.seq);
   }
   const place = (/** @type {number} */ from_seq, /** @type {number | null} */ to_seq, /** @type {string} */ reason) => {
     const prev = timed.findLast((row) => row.seq < from_seq);
     const next = to_seq === null ? undefined : timed.find((row) => row.seq >= to_seq);
+    const by = to_seq === null ? undefined : received.find((row) => row.seq >= to_seq);
+    const end = Math.min(next?.to ?? Infinity, by?.to ?? Infinity);
     return {
       from_ms: Math.min(prev?.from ?? start_ms, next?.from ?? Infinity),
-      to_ms: next === undefined ? null : Math.max(next.to, prev?.to ?? -Infinity) + 1,
+      to_ms: end === Infinity ? null : Math.max(end, prev?.to ?? -Infinity) + 1,
       reason,
     };
   };

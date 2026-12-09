@@ -181,6 +181,7 @@
         "apps/api/internal/sdktelemetry/**",
         "apps/api/internal/telemetrydelivery/**",
         "sdks/typescript/client/src/access/grant.ts",
+        "sdks/typescript/client/src/connection/lifecycle.ts",
         "sdks/typescript/client/src/connection/telemetry.ts",
         "sdks/typescript/client/src/telemetry/**"
       ]

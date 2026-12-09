@@ -522,6 +522,8 @@ type Querier interface {
 	MarkTenantExternalEpisodeEnding(ctx context.Context, arg MarkTenantExternalEpisodeEndingParams) (Episode, error)
 	MarkTranscriptionTranscribing(ctx context.Context, arg MarkTranscriptionTranscribingParams) (Transcription, error)
 	MarkTranscriptionVerifying(ctx context.Context, arg MarkTranscriptionVerifyingParams) (Transcription, error)
+	// Delivered at commit, so the SFU window controller re-plans as soon as the new Episode is visible.
+	NotifySFUWindowDemand(ctx context.Context, channel string) error
 	// Count by the fenced journal worker, not by a fleet-row join: a lost row
 	// must not hide live work. Refuse any conflicting provider or worker binding.
 	ObserveRecordingFleetIdentityLeases(ctx context.Context, arg ObserveRecordingFleetIdentityLeasesParams) (ObserveRecordingFleetIdentityLeasesRow, error)

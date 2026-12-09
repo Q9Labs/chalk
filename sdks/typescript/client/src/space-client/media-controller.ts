@@ -1536,8 +1536,8 @@ class MediaControllerRuntime implements MediaControllerEffects {
   }
   /**
    * The rule depends on what the connected Sync advertised. Sync's snapshot items carry `off_reason` only when its welcome said
-   * `media_off_reason`, and only then can recovery tell a host stop from a publication that is merely missing. Without it the rule
-   * is the one this SDK had before: a wanted-on source whose own item is missing or not enabled is paused (#597).
+   * `media_off_reason`, and only then can recovery tell a host stop from a publication that is merely missing. Without it, a wanted-on source
+   * whose own item is missing or not enabled is paused.
    */
   #applyRecoveryRule(ports: ConnectionPorts, snapshot: SyncSnapshot): void {
     const recovering = this.#recovering ?? new Map<MediaSource, number>();

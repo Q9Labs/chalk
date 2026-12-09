@@ -17,13 +17,13 @@ defmodule ChalkSync.Stateholder.Postgres.Transaction do
   # TRIPWIRE(owner=sync, by=2027-02-13): the rollout row is an expand-and-contract gate. Once every environment
   # shows enforced=true, delete the rollout read in TransactionSettings.sql(:entry), the :compatibility entry ownership mode (JoinSeats.Admit,
   # Identity) and the sync_entry_rollout table with an API migration that keeps the previous release runnable.
+  @enforced_key {__MODULE__, :entry_enforced}
+
   # One round trip. The settings query returns the synchronous_commit value Postgres now applies to
   # this transaction and, until this node has seen enforcement, the rollout row read under its share lock.
   # Enforcement has no off switch (the migration's Down never runs at runtime), so after one transaction
   # reads enforced=true every later one on this node skips the row and its lock.
   # Returns whether Sync entry ownership is enforced.
-  @enforced_key {__MODULE__, :entry_enforced}
-
   def configure(connection) do
     if :persistent_term.get(@enforced_key, false) do
       %{rows: [[_writer, _lock_timeout, _statement_timeout, setting]]} =

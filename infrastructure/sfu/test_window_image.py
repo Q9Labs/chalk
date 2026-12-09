@@ -285,7 +285,7 @@ class StaticChecks(unittest.TestCase):
         self.assertIn('Restart=on-failure', unit)
         seal = (INFRA / 'window-seal').read_text()
         # Everything the builder used to get in is on the seal's list.
-        for word in ('authorized_keys', 'ssh_host_', 'mask ssh.service ssh.socket', 'cloud-init clean', 'operator.*', 'otlp-*', '50-cloud-init.yaml'):
+        for word in ('authorized_keys', 'ssh_host_', 'mask ssh.service ssh.socket', 'cloud-init clean', 'operator.*', 'otlp-*', '50-cloud-init.yaml', 'vendor_data: {enabled: false}', 'systemd-networkd-wait-online.service'):
             self.assertIn(word, seal)
         for script in ('window-image', 'window-seal'):
             subprocess.run(['bash', '-n', str(INFRA / script)], check=True)
