@@ -12,7 +12,7 @@ const RUNS = new Set(["commit", "local", "pull_request", "merge_queue", "cut", "
 // action is work that is not a check (a build, a deploy, a cache warm).
 const BLOCKS = new Set(["merge", "release", "commit", "alert", "advisory", "action"]);
 const RECORDS = new Set(["caught", "noise", "never-failed", "unmeasured"]);
-const FIELDS = ["id", "owner", "catches", "runs", "blocks", "minutes", "record", "sample", "reason", "builtin", "demoted"];
+const FIELDS = ["id", "owner", "catches", "runs", "blocks", "minutes", "record", "sample", "reason", "issue", "builtin", "demoted"];
 const RUN_ID = /^\d{8,}$/u;
 const ISSUE = /^https:\/\/github\.com\/Q9Labs\/chalk\/issues\/\d+$/u;
 
@@ -30,6 +30,18 @@ function demotedProblems(entry, where) {
   return problems;
 }
 
+// What a check's `blocks` and `record` promise: where it runs, what it costs and what a reader can follow up.
+function blockProblems(entry, where) {
+  const problems = [];
+  if (entry.blocks === "advisory" && (typeof entry.reason !== "string" || entry.reason.trim() === "")) problems.push(`${where}: an advisory check needs a reason it stays and why it does not block`);
+  if (entry.blocks === "merge" && !entry.runs?.some((run) => ["pull_request", "merge_queue"].includes(run)))
+    problems.push(`${where}: blocks merge but never runs on a pull request or in the merge queue; a check that runs only locally blocks nothing, so wire it into the Gate or set blocks to advisory`);
+  if (entry.blocks === "merge" && entry.minutes === null) problems.push(`${where}: blocks merge but records no minutes; run \`node scripts/gates/ci-timings.mjs\` and set minutes to the median`);
+  if (entry.record === "noise" && (typeof entry.issue !== "string" || !ISSUE.test(entry.issue))) problems.push(`${where}: is recorded as noise but links no issue; set issue to the Q9Labs/chalk issue that tracks its root cause`);
+  if (entry.blocks === "release" && !entry.runs?.some((run) => ["cut", "promote", "daily"].includes(run))) problems.push(`${where}: blocks release but never runs in a cut or Promote`);
+  return problems;
+}
+
 function shapeProblems(entry) {
   const problems = [];
   const where = entry.id ?? JSON.stringify(entry).slice(0, 60);
@@ -44,9 +56,7 @@ function shapeProblems(entry) {
   if (!BLOCKS.has(entry.blocks)) problems.push(`${where}: blocks must be one of ${[...BLOCKS].join(", ")}; a check that blocks nothing is deleted`);
   if (entry.minutes !== null && !(typeof entry.minutes === "number" && entry.minutes >= 0)) problems.push(`${where}: minutes must be a number or null`);
   if (!RECORDS.has(entry.record)) problems.push(`${where}: record must be one of ${[...RECORDS].join(", ")}`);
-  if (entry.blocks === "advisory" && (typeof entry.reason !== "string" || entry.reason.trim() === "")) problems.push(`${where}: an advisory check needs a reason it stays and why it does not block`);
-  if (entry.blocks === "merge" && !entry.runs?.some((run) => ["pull_request", "merge_queue", "local"].includes(run))) problems.push(`${where}: blocks merge but never runs on a pull request or in the merge queue`);
-  if (entry.blocks === "release" && !entry.runs?.some((run) => ["cut", "promote", "daily"].includes(run))) problems.push(`${where}: blocks release but never runs in a cut or Promote`);
+  problems.push(...blockProblems(entry, where));
   if (entry.demoted !== undefined) problems.push(...demotedProblems(entry, where));
   return problems;
 }

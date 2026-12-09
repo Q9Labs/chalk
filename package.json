@@ -41,6 +41,7 @@
     "release:web": "node scripts/deploy/deploy-web-release.mjs",
     "gate": "node scripts/gates/gate.mjs",
     "gate:fast": "node scripts/gates/commit.mjs --fast",
+    "ci:timings": "node scripts/gates/ci-timings.mjs",
     "gate:full": "node scripts/gates/commit.mjs --local --full",
     "gate:explain": "q9gate why",
     "generate:sdk": "node scripts/codegen/sdk.mjs generate",

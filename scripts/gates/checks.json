@@ -16,7 +16,7 @@
       "catches": "A change to the Gate's selection rules or network isolation makes it skip or run the wrong checks.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.11,
       "record": "unmeasured",
       "sample": "Runs in the checks cell: Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -26,7 +26,7 @@
       "catches": "A feature folder or owner appears in the code without an entry in the feature map, or an entry outlives its folder.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.02,
       "record": "unmeasured",
       "sample": "Runs in the checks cell: Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -36,7 +36,7 @@
       "catches": "A script nothing calls, a workflow that names a path that no longer exists, or a GitHub Action not on its pinned SHA.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.05,
       "record": "unmeasured",
       "sample": "New check: no runs recorded yet."
     },
@@ -46,7 +46,7 @@
       "catches": "JavaScript and TypeScript correctness violations and tests that are focused, disabled, commented out, duplicated by title, or missing assertions.",
       "runs": ["commit", "pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.01,
       "record": "unmeasured",
       "sample": "New check: no runs recorded yet."
     },
@@ -56,7 +56,7 @@
       "catches": "A file over 300 lines that grows, or a copied value (port, provider name, entrypoint check) that is copied once more.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.05,
       "record": "unmeasured",
       "sample": "New check: no runs recorded yet."
     },
@@ -66,7 +66,7 @@
       "catches": "A workflow or scorecard edit breaks the cut, proof, Promote or scorecard graph that releases depend on.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.02,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -76,7 +76,7 @@
       "catches": "A change to the release scripts, the managed-host controller or the scorecard breaks a release test or a plan contract, which would otherwise fail the cut.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 5.44,
       "record": "never-failed",
       "sample": "New in this change; no history."
     },
@@ -86,7 +86,7 @@
       "catches": "A workflow job, Gate lane, hook command or budget group exists without a purpose, owner and consequence in the register, or an entry outlives its check.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.03,
       "record": "never-failed",
       "sample": "New in this change; no history."
     },
@@ -96,7 +96,7 @@
       "catches": "A public package without a license, a placeholder script or another repository hygiene break.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.01,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -106,7 +106,7 @@
       "catches": "A credential committed in the diff, or in any commit a merge queue group brings in.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.02,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -116,7 +116,7 @@
       "catches": "Generated output (API contract, SDK types) that is stale against its source.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 1.2,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -126,7 +126,7 @@
       "catches": "Source or documents that the formatter would change.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.02,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -136,7 +136,7 @@
       "catches": "Dead, duplicated or over-complex code in the changed files.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.14,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -146,7 +146,7 @@
       "catches": "A function above cyclomatic complexity 15 that is new or gets more complex than its baseline.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.09,
       "record": "unmeasured",
       "sample": "New check: no runs recorded yet."
     },
@@ -156,7 +156,7 @@
       "catches": "A new Go function that no entry point can reach.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.79,
       "record": "unmeasured",
       "sample": "New check: no runs recorded yet."
     },
@@ -166,7 +166,7 @@
       "catches": "A new clone of existing code, found by jscpd, that raises the clone count.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.05,
       "record": "unmeasured",
       "sample": "New check: no runs recorded yet."
     },
@@ -176,7 +176,7 @@
       "catches": "A banned structural pattern, such as unsafe API use or a quality rule, in changed code.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.02,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -186,7 +186,7 @@
       "catches": "A change to Sync entry admission or Leave ordering that breaks the model-checked invariants.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.2,
       "record": "never-failed",
       "sample": "Ran as its own pull request workflow before: 0 failures in 11 runs."
     },
@@ -196,19 +196,21 @@
       "catches": "A dependency version with a known vulnerability, on a pull request that changes dependencies.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 1.0,
       "record": "noise",
-      "sample": "The audit sample lists the vulnerability-baseline copier and stale OSV ignores as noise."
+      "sample": "The audit sample lists the vulnerability-baseline copier and stale OSV ignores as noise.",
+      "issue": "https://github.com/Q9Labs/chalk/issues/1927"
     },
     {
       "id": "gate:services",
       "owner": "API and Sync",
       "catches": "A local run of the API and Sync correctness scripts; CI runs the same scripts as the API gate and Sync gate.",
       "runs": ["local"],
-      "blocks": "merge",
+      "blocks": "advisory",
       "minutes": null,
       "record": "never-failed",
-      "sample": "Not run in CI; the API gate and Sync gate carry the record."
+      "sample": "Not run in CI; the API gate and Sync gate carry the record.",
+      "reason": "It is the local mirror of the API gate and Sync gate jobs, which carry the merge block in CI; it never runs there, so it cannot block a merge itself."
     },
     {
       "id": "gate:contracts",
@@ -216,7 +218,7 @@
       "catches": "A public API or SDK contract that drifts from its producers or consumers.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.1,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -226,7 +228,7 @@
       "catches": "Workspace packages that disagree on a dependency version.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.01,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -236,7 +238,7 @@
       "catches": "A type error in an affected workspace, including API and SDK incompatibilities and the pinned Alchemy infrastructure stacks.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.37,
       "record": "caught",
       "sample": "The audit sample lists TypeScript and API incompatibilities, among them 2 packed SDK failures, as real catches."
     },
@@ -246,7 +248,7 @@
       "catches": "A new explicit or implicit `any` in TypeScript.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.06,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -256,7 +258,7 @@
       "catches": "A new assertion that our own wiring called a mock, which proves nothing a user sees.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.04,
       "record": "unmeasured",
       "sample": "New lane (PR 1214); no failure history yet."
     },
@@ -266,7 +268,7 @@
       "catches": "A React SDK component that reaches past the design tokens.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.03,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -276,7 +278,7 @@
       "catches": "A raw style value or an unsafe worklet in React Native code.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.03,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -286,7 +288,7 @@
       "catches": "A failing unit or regression test in an affected workspace, including security-group membership preservation and R2 lifecycle safety.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.94,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded. 12 Nov: 1 noise failure, `startup-failures.test.ts` counted a third socket because an earlier test's Sync client kept running; it failed 17 of 40 loaded file runs before and 0 of 40 after PR 1221."
     },
@@ -296,7 +298,7 @@
       "catches": "A browser test failure in an affected workspace.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 1.02,
       "record": "unmeasured",
       "sample": "Browser group on pull requests: 7 of 70 runs failed."
     },
@@ -310,6 +312,7 @@
       "record": "noise",
       "sample": "12 Nov: failed 3 times with `Camera effects stopped` in changes that touch no camera code (runs 43195064768, 43240593018, 43323563158); it ran inside the web test run, so each failure stopped the whole browser group.",
       "reason": "Demoted on 13 Nov: it still runs and prints a warning, but cannot fail a gate until the flake is fixed.",
+      "issue": "https://github.com/Q9Labs/chalk/issues/1336",
       "demoted": {
         "reason": "The proof fails with `Camera effects stopped` under xvfb on a loaded runner.",
         "runs": ["43240593018", "43323563158"],
@@ -322,7 +325,7 @@
       "catches": "The dashboard breaking against the real API, Sync and Pages runtime over HTTP.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 1.82,
       "record": "caught",
       "sample": "4 of 91 pull request runs failed: 1 real Pages Functions build error, 1 duplicate of types, 1 apt failure (noise), 1 unexplained. 12 Nov: 1 more noise failure in 4.9 s, a Hex registry 500 while fetching a package (Gate run 43200994606); the job now restores Mix dependencies from a cache keyed on the lockfile (PR 1210)."
     },
@@ -332,7 +335,7 @@
       "catches": "Dashboard media-access credentials failing to refresh across the real five-minute lifetime.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 7.36,
       "record": "never-failed",
       "sample": "Split from dashboard-engine in #1199; no history of its own."
     },
@@ -342,7 +345,7 @@
       "catches": "Live collaboration failures in the local web stack: board drawing and zoom, or a missing Chalk Helper offer when a host or guest shares a screen.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 3.19,
       "record": "never-failed",
       "sample": "New. The nightly cut failed this proof in run 43294636272 and fixed it in #1295; before this lane it ran only in the cut."
     },
@@ -352,7 +355,7 @@
       "catches": "A workspace that no longer builds.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 2.16,
       "record": "unmeasured",
       "sample": "Build group on pull requests: 16 of 74 runs failed; the split by lane is not recorded."
     },
@@ -362,7 +365,7 @@
       "catches": "A call bundle that grows past its gzip budget.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 2.39,
       "record": "caught",
       "sample": "The audit sample lists a scorecard bundle-size breach as a real catch."
     },
@@ -372,7 +375,7 @@
       "catches": "A call journey that leaks connections, listeners or memory beyond its budget.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 2.47,
       "record": "unmeasured",
       "sample": "Call-leaks shards on pull requests: 2 of 70 runs failed."
     },
@@ -382,7 +385,7 @@
       "catches": "Recorder infrastructure or scripts that fail validation, including the OpenTofu configuration.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.42,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -392,7 +395,7 @@
       "catches": "A diagnosis change that stops it joining rows by id or naming stage, side and proof rows, or a symptom that loses a link from witness to fault scenario or a chain file that no hop writes.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.08,
       "record": "unmeasured",
       "sample": "New lane: no runs recorded yet."
     },
@@ -402,7 +405,7 @@
       "catches": "A production or web proof script whose unit test fails, such as the proof origin collision of the nightly cut, or one that no longer bundles against the Leave baseline client.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.16,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -412,7 +415,7 @@
       "catches": "A regression in the SFU Go module, its loopback test or its impairment test.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 3.24,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -422,7 +425,7 @@
       "catches": "A public package whose published layout is broken.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.02,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -432,7 +435,7 @@
       "catches": "A public package whose types do not resolve for consumers.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.26,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded."
     },
@@ -442,7 +445,7 @@
       "catches": "A run with no files in scope that would otherwise pass green.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.01,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded.",
       "builtin": true
@@ -453,7 +456,7 @@
       "catches": "An import that crosses a workspace boundary, or a package that imports an application.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.13,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded.",
       "builtin": true
@@ -464,7 +467,7 @@
       "catches": "A new raw color, spacing, radius, font-size or shadow value outside the tokens.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 0.01,
       "record": "unmeasured",
       "sample": "Root cells on pull requests: 11 of 183 failed (10 real catches, 1 noise); the split by lane is not recorded.",
       "builtin": true
@@ -557,7 +560,7 @@
       "catches": "Sync server or client tests and reliability checks failing, run as two jobs side by side.",
       "runs": ["pull_request", "merge_queue", "weekly", "manual"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 7.9,
       "record": "unmeasured",
       "sample": "Split from the Sync job (PR 1210); no failure history of its own yet."
     },
@@ -591,7 +594,8 @@
       "blocks": "alert",
       "minutes": 0.5,
       "record": "noise",
-      "sample": "The first 5 of 7 runs, from 12 to 13 November, failed with an Axiom HTTP 400 (the log did not say why; the query is valid against the production dataset) and the 2 since 14 November passed. GitHub ran the five-minute cron only 7 times in 2.5 days."
+      "sample": "The first 5 of 7 runs, from 12 to 13 November, failed with an Axiom HTTP 400 (the log did not say why; the query is valid against the production dataset) and the 2 since 14 November passed. GitHub ran the five-minute cron only 7 times in 2.5 days.",
+      "issue": "https://github.com/Q9Labs/chalk/issues/1927"
     },
     {
       "id": "workflow:hotfix.yml#plan",
@@ -1065,7 +1069,8 @@
       "minutes": 16.8,
       "record": "noise",
       "sample": "0 of 100 runs failed; the audit sample lists one Gradle 504 as noise.",
-      "reason": "The only pull request build of the native Android app, and it cannot join the Gate; the signed build catches the same break later at release time."
+      "reason": "The only pull request build of the native Android app, and it cannot join the Gate; the signed build catches the same break later at release time.",
+      "issue": "https://github.com/Q9Labs/chalk/issues/1927"
     },
     {
       "id": "workflow:mobile-ci.yml#ios",
@@ -1086,7 +1091,8 @@
       "blocks": "release",
       "minutes": null,
       "record": "noise",
-      "sample": "1 of 12 runs failed (Gradle 504)."
+      "sample": "1 of 12 runs failed (Gradle 504).",
+      "issue": "https://github.com/Q9Labs/chalk/issues/1927"
     },
     {
       "id": "workflow:mobile-nightly-ios.yml#ios",
@@ -1286,7 +1292,8 @@
       "blocks": "action",
       "minutes": null,
       "record": "noise",
-      "sample": "10 of 68 runs failed; 57 succeeded."
+      "sample": "10 of 68 runs failed; 57 succeeded.",
+      "issue": "https://github.com/Q9Labs/chalk/issues/1927"
     },
     {
       "id": "workflow:osv-daily.yml#scan",
@@ -1377,7 +1384,8 @@
       "blocks": "release",
       "minutes": 5.4,
       "record": "noise",
-      "sample": "2 of 19 runs failed (noise)."
+      "sample": "2 of 19 runs failed (noise).",
+      "issue": "https://github.com/Q9Labs/chalk/issues/1927"
     },
     {
       "id": "workflow:promote.yml#proof",
@@ -1467,7 +1475,8 @@
       "blocks": "action",
       "minutes": 4.2,
       "record": "noise",
-      "sample": "2 of 5 runs failed (noise)."
+      "sample": "2 of 5 runs failed (noise).",
+      "issue": "https://github.com/Q9Labs/chalk/issues/1927"
     },
     {
       "id": "workflow:promote.yml#rollback-npm",
@@ -1601,7 +1610,7 @@
       "catches": "The pre-join route's JavaScript or CSS growing past its gzip ceiling.",
       "runs": ["pull_request", "merge_queue"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 2.39,
       "record": "caught",
       "sample": "Budget commits are frequent; the audit sample lists a bundle-size breach as a real catch."
     },
@@ -1611,7 +1620,7 @@
       "catches": "Laptop call bundles, timing, video quality and leaks growing past their ceilings.",
       "runs": ["pull_request", "merge_queue"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 2.39,
       "record": "caught",
       "sample": "Eight of the last ten budget commits raised a ceiling for a feature pull request."
     },
@@ -1621,7 +1630,7 @@
       "catches": "Phone call bundles, timing, video quality and leaks growing past their ceilings.",
       "runs": ["pull_request", "merge_queue"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 2.39,
       "record": "caught",
       "sample": "Eight of the last ten budget commits raised a ceiling for a feature pull request."
     },
@@ -1641,7 +1650,7 @@
       "catches": "The SFU loopback test pass rate falling.",
       "runs": ["pull_request", "merge_queue"],
       "blocks": "merge",
-      "minutes": null,
+      "minutes": 3.24,
       "record": "never-failed",
       "sample": "No breach in the audit sample."
     },
