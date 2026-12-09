@@ -26,36 +26,47 @@ func TestCapturePlanWakeDeliversEverySourceTableCommit(t *testing.T) {
 	defer unsubscribe()
 	other, unsubscribeOther := wake.Subscribe(newCapturePlanWakeID(t))
 	defer unsubscribeOther()
-	writes := []struct{ writer, statement string }{
-		{"api", `update recording_pipelines set updated_at = now() where recording_id = $1`},
-		{"api", `update recording_reservations set updated_at = now() where recording_id = $1`},
-		{"api", `update recording_jobs set updated_at = now() where recording_id = $1`},
-		{"api", `insert into recording_capture_retired_publications (tenant_id, episode_id, publication_id)
-			select tenant_id, episode_id, 'retired-publication' from recordings where id = $1`},
-		{"sync", `insert into sync_episode_control (tenant_id, space_id, episode_id, folded_state, state_schema_version, state_digest, snapshot_bytes)
-			select tenant_id, space_id, episode_id, '{}', 1, sha256('control'::bytea), 2 from recordings where id = $1`},
-		{"sync", `update sync_episode_control set control_revision = control_revision + 1
-			where episode_id = (select episode_id from recordings where id = $1)`},
-		{"sync", `insert into provider_operation_observations (tenant_id, episode_id, incarnation, sequence, publications)
-			select tenant_id, episode_id, 1, 1, '[]' from recordings where id = $1`},
-		{"sync", `insert into sync_publication_fences (tenant_id, space_id, episode_id, participant_id, source)
-			select tenant_id, space_id, episode_id, gen_random_uuid(), 'microphone' from recordings where id = $1`},
-		{"sync", `insert into sync_media_pauses (tenant_id, space_id, episode_id, participant_id, source, publication_id)
-			select tenant_id, space_id, episode_id, gen_random_uuid(), 'microphone', 'paused-publication' from recordings where id = $1`},
+	// Each write is one transaction; $1 is the Recording. The participant is fixed so later rows can reference it.
+	participant := newCapturePlanWakeID(t)
+	writes := []struct {
+		writer     string
+		statements []string
+	}{
+		{"api", []string{`update recording_pipelines set updated_at = now() where recording_id = $1`}},
+		{"api", []string{`update recording_reservations set updated_at = now() where recording_id = $1`}},
+		{"api", []string{`update recording_jobs set updated_at = now() where recording_id = $1`}},
+		{"api", []string{`insert into recording_capture_retired_publications (tenant_id, episode_id, publication_id)
+			select tenant_id, episode_id, 'retired-publication' from recordings where id = $1`}},
+		{"sync", []string{`insert into sync_episode_control (tenant_id, space_id, episode_id, folded_state, state_schema_version, state_digest, snapshot_bytes)
+			select tenant_id, space_id, episode_id, '{}', 1, sha256('control'::bytea), 2 from recordings where id = $1`}},
+		{"sync", []string{`update sync_episode_control set control_revision = control_revision + 1
+			where episode_id = (select episode_id from recordings where id = $1)`}},
+		{"sync", []string{`insert into provider_operation_observations (tenant_id, episode_id, incarnation, sequence, publications, observation_fingerprint)
+			select tenant_id, episode_id, 1, 1, '[]', sha256('observation'::bytea) from recordings where id = $1`}},
+		{"sync", []string{
+			`select set_config('chalk.entry_writer', '1', true) where $1::uuid is not null`,
+			`insert into participants (id, tenant_id, space_id, episode_id, capabilities, generation, status, role)
+				select '` + participant.String() + `', tenant_id, space_id, episode_id, '{publishAudio}', 1, 'active', 'collaborator' from recordings where id = $1`,
+		}},
+		{"sync", []string{`insert into sync_media_pauses (tenant_id, space_id, episode_id, participant_id, participant_generation, source, publication_id)
+			select tenant_id, space_id, episode_id, '` + participant.String() + `', 1, 'microphone', 'paused-publication' from recordings where id = $1`}},
+		{"sync", []string{
+			`insert into sync_external_operations (tenant_id, space_id, episode_id, external_operation_id, request_key, request_fingerprint, operation_name, recording_id, payload, status, completed_at)
+				select tenant_id, space_id, episode_id, id, 'fence-' || id::text, sha256('fence'::bytea), 'stop_recording', id, '{}', 'applied', now() from recordings where id = $1`,
+			`insert into sync_publication_fences (tenant_id, space_id, episode_id, participant_id, participant_generation, source, external_operation_id, expires_at)
+				select tenant_id, space_id, episode_id, '` + participant.String() + `', 1, 'microphone', id, now() + interval '1 minute' from recordings where id = $1`,
+		}},
 	}
 	for _, write := range writes {
 		drainCapturePlanWake(signal)
-		committed := time.Now()
-		if _, err := pool.Exec(t.Context(), write.statement, keys.recording.Bytes()); err != nil {
-			t.Fatalf("%s write failed: %v\n%s", write.writer, err, write.statement)
-		}
+		committed := commitCapturePlanWrite(t, pool, keys.recording, write.statements)
 		select {
 		case <-signal:
 			if elapsed := time.Since(committed); elapsed > capturePlanWakeLatency {
-				t.Errorf("%s write woke the wait after %v\n%s", write.writer, elapsed, write.statement)
+				t.Errorf("%s write woke the wait after %v\n%s", write.writer, elapsed, write.statements)
 			}
 		case <-time.After(capturePlanWakeLatency):
-			t.Errorf("%s write never woke the wait\n%s", write.writer, write.statement)
+			t.Errorf("%s write never woke the wait\n%s", write.writer, write.statements)
 		}
 	}
 	select {
@@ -118,8 +129,8 @@ func TestCapturePlanWaitSleepsUntilACommit(t *testing.T) {
 	}
 	repository.found.Store(true)
 	committed := time.Now()
-	if _, err := pool.Exec(t.Context(), `insert into sync_publication_fences (tenant_id, space_id, episode_id, participant_id, source)
-		select tenant_id, space_id, episode_id, gen_random_uuid(), 'screen' from recordings where id = $1`, keys.recording.Bytes()); err != nil {
+	if _, err := pool.Exec(t.Context(), `insert into provider_operation_observations (tenant_id, episode_id, incarnation, sequence, publications, observation_fingerprint)
+		select tenant_id, episode_id, 1, 2, '[]', sha256('later observation'::bytea) from recordings where id = $1`, keys.recording.Bytes()); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -203,6 +214,26 @@ func listeningBackends(t *testing.T, pool *pgxpool.Pool) []int32 {
 		t.Fatal(err)
 	}
 	return pids
+}
+
+// commitCapturePlanWrite runs statements in one transaction and returns when it committed.
+func commitCapturePlanWrite(t *testing.T, pool *pgxpool.Pool, recording utilities.ID, statements []string) time.Time {
+	t.Helper()
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, statement := range statements {
+		if _, err := tx.Exec(t.Context(), statement, recording.Bytes()); err != nil {
+			t.Fatalf("%v\n%s", err, statement)
+		}
+	}
+	committed := time.Now()
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return committed
 }
 
 func drainCapturePlanWake(signal <-chan struct{}) {
