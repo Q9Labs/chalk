@@ -227,6 +227,12 @@ func withStanding(control chalksfu.WindowControl, sfu config.ChalkSFUConfig, pol
 	if raw == "" {
 		return control, nil
 	}
+	// Packet pressure reads a standby's budget with the cap API placement applies.
+	budget, err := readNumber(config.ChalkSFUStandbyBudget, config.DefaultChalkSFUStandbyBudget)
+	if err != nil || budget <= 0 {
+		return control, fmt.Errorf("%s must be a positive integer", config.ChalkSFUStandbyBudget)
+	}
+	sfu.StandbyPacketBudget = int(budget)
 	nodes, err := config.ParseChalkSFUNodes(raw)
 	if err == nil {
 		control, err = control.WithStanding(sfu, nodes)

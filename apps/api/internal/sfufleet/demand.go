@@ -81,9 +81,10 @@ func PlanWindow(demand Demand, capacity Capacity, now time.Time, lookahead time.
 	}
 	shortfall := max(0, demand.LiveSlots+peak+spare-capacity.StandingSlots)
 	required := (shortfall + capacity.SlotsPerNode - 1) / capacity.SlotsPerNode
-	if trigger == "" {
+	// A booking or standing outage the standing fleet absorbs needs no node by itself; pressure may still need one.
+	if required == 0 {
 		if trigger = pressureTrigger(demand, capacity); trigger != "" {
-			required = max(required, 1)
+			required = 1
 		}
 	}
 	return Plan{PeakBookedSlots: peak, RequiredNodes: required, TargetNodes: min(required, capacity.MaxNodes), Trigger: trigger}

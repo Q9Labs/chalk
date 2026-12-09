@@ -12,15 +12,16 @@ import (
 // WithStanding has the window controller watch the always-on nodes too, so their drains count against standing
 // capacity. They use the same mTLS identity as window nodes.
 func (c WindowControl) WithStanding(sfu config.ChalkSFUConfig, nodes []config.ChalkSFUNode) (WindowControl, error) {
-	standing := make([]*Adapter, 0, len(nodes))
+	standing, caps := make([]*Adapter, 0, len(nodes)), make([]int, 0, len(nodes))
 	for _, node := range nodes {
 		adapter, err := newAdapter(sfu, node, c.client)
 		if err != nil {
 			return WindowControl{}, err
 		}
 		standing = append(standing, adapter)
+		caps = append(caps, standbyCap(node.Role, sfu.StandbyPacketBudget))
 	}
-	c.standing = standing
+	c.standing, c.standingCaps = standing, caps
 	return c, nil
 }
 
@@ -28,7 +29,7 @@ func (c WindowControl) WithStanding(sfu config.ChalkSFUConfig, nodes []config.Ch
 // or not answering. A draining or guarded node that answered still serves the classes bound to the boot it answered from.
 func (c WindowControl) StandingAvailability(ctx context.Context) sfufleet.StandingObservation {
 	observation := sfufleet.StandingObservation{Total: len(c.standing)}
-	for _, node := range c.standing {
+	for i, node := range c.standing {
 		var ready struct {
 			Draining        *bool  `json:"draining"`
 			NodeIncarnation string `json:"nodeIncarnation"`
@@ -41,7 +42,7 @@ func (c WindowControl) StandingAvailability(ctx context.Context) sfufleet.Standi
 		status, err := node.readReady(ctx, &ready)
 		answered := err == nil && ready.Draining != nil
 		if answered && status == http.StatusOK && !*ready.Draining && ready.Host.AdmissionReason == "" {
-			observation.PacketBudget += max(0, ready.PacketBudget)
+			observation.PacketBudget += effectiveBudget(ready.PacketBudget, c.standingCaps[i])
 			observation.ReservedPackets += max(0, ready.ReservedPackets)
 			continue
 		}
@@ -52,4 +53,20 @@ func (c WindowControl) StandingAvailability(ctx context.Context) sfufleet.Standi
 		}
 	}
 	return observation
+}
+
+// standbyCap is the cap API placement puts on a standby's budget (Fleet.loadOf), so packet pressure reads the room
+// placement actually offers.
+func standbyCap(role config.ChalkSFURole, standbyBudget int) int {
+	if role != config.ChalkSFURoleStandby {
+		return 0
+	}
+	return standbyBudget
+}
+
+func effectiveBudget(reported, limit int) int {
+	if limit > 0 {
+		reported = min(reported, limit)
+	}
+	return max(0, reported)
 }

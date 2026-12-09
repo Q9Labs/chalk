@@ -18,7 +18,8 @@ nodes at once; the node-hour budget below is what bounds spend. Unbooked load
 opens one window node before standing capacity runs out, because a new node takes
 a minute or more to serve: when live classes reach 70% of the standing slots,
 when live Episodes reserve 70% of the standing nodes' packets/s budget (read from
-each admitting node's `/readyz`), or when three or more Episodes started in the
+each admitting node's `/readyz`, with a standby capped at
+`CHALK_SFU_STANDBY_PACKET_BUDGET` as placement caps it), or when three or more Episodes started in the
 last minute while standing is half used. An open node stays open until load
 falls below 55%, then drains after its five-minute minimum uptime, so load near
 the threshold does not open and drain a node pass after pass. A CPU-starved

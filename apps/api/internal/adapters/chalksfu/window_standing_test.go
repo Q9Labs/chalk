@@ -61,3 +61,28 @@ func TestStandingAvailabilityCountsDrainingAndSilentNodes(t *testing.T) {
 		t.Fatalf("serving = %v, want the draining and guarded nodes", observation.Serving)
 	}
 }
+
+// A standby's budget counts at the cap API placement applies, so packet pressure reads the room placement offers.
+func TestStandingAvailabilityCapsAStandbyBudget(t *testing.T) {
+	serve := func(body string) *httptest.Server {
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	primary := serve(`{"draining":false,"packetBudget":36000,"reservedPackets":30000}`)
+	standby := serve(`{"draining":false,"packetBudget":22000,"reservedPackets":8000}`)
+	sfu := config.ChalkSFUConfig{ApplicationID: "test", ServerName: "sfu", RequestTimeout: time.Second, StandbyPacketBudget: 16000}
+	control, err := WindowControl{client: primary.Client()}.WithStanding(sfu, []config.ChalkSFUNode{
+		{ID: "primary", ControlURL: primary.URL, Role: config.ChalkSFURolePrimary},
+		{ID: "standby", ControlURL: standby.URL, Role: config.ChalkSFURoleStandby},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation := control.StandingAvailability(t.Context())
+	if observation.PacketBudget != 52000 || observation.ReservedPackets != 38000 {
+		t.Fatalf("packets=%d/%d, want 38000/52000 with the standby capped at 16000", observation.ReservedPackets, observation.PacketBudget)
+	}
+}

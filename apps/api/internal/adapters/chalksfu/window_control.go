@@ -20,6 +20,9 @@ type WindowControl struct {
 	client   *http.Client
 	revision string
 	standing []*Adapter
+	// standingCaps holds each standing node's packets/s cap for new Episodes, as API placement applies it: the
+	// standby budget for a standby, zero for no cap.
+	standingCaps []int
 }
 
 func NewWindowControl(config config.ChalkSFUConfig, revision string) (WindowControl, error) {

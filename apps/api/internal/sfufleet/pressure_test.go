@@ -9,6 +9,7 @@ import (
 func TestPlanOpensAWindowNodeUnderPressure(t *testing.T) {
 	now := time.Unix(0, 0)
 	base := Capacity{StandingSlots: 20, SlotsPerNode: 4, SpareSlots: 4, MaxNodes: 5}
+	soon := Booking{StartsAt: now.Add(5 * time.Minute), EndsAt: now.Add(time.Hour), Participants: 2}
 	for _, tc := range []struct {
 		name     string
 		demand   Demand
@@ -26,6 +27,10 @@ func TestPlanOpensAWindowNodeUnderPressure(t *testing.T) {
 		{name: "burst on a quiet fleet", demand: Demand{LiveSlots: 9, RecentStarts: 5}, trigger: "", nodes: 0},
 		{name: "standing draining", demand: Demand{LiveSlots: 2}, capacity: withStandingOut, trigger: TriggerStandingDraining, nodes: 2},
 		{name: "live overflow", demand: Demand{LiveSlots: 21}, trigger: TriggerLiveOverflow, nodes: 2},
+		// A small booking that standing absorbs (14 + 1 + 4 spare < 20) does not hide pressure, opening or holding.
+		{name: "small booking at threshold", demand: Demand{LiveSlots: 14, Bookings: []Booking{soon}}, trigger: TriggerSlotThreshold, nodes: 1},
+		{name: "small booking held open", demand: Demand{LiveSlots: 12, Bookings: []Booking{soon}}, capacity: withWindowOpen, trigger: TriggerSlotThreshold, nodes: 1},
+		{name: "small booking alone", demand: Demand{LiveSlots: 2, Bookings: []Booking{soon}}, trigger: "", nodes: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			capacity := base
