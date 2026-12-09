@@ -330,6 +330,9 @@ func (s *subscription) send(p *rtpPacket, out outgoing, class packetClass, repai
 		seq: out.seq, timestamp: out.timestamp, payload: p.payload,
 		audioLevel: p.audioLevel, hasAudioLevel: p.hasAudioLevel,
 	}
+	if p.red {
+		packet.payload, packet.red = redPayload(binding, p.payload, w.payload[:])
+	}
 	offset := 0
 	if repair && binding.rtxSSRC != 0 {
 		binary.BigEndian.PutUint16(w.payload[:2], out.seq)

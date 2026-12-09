@@ -57,7 +57,7 @@ func selectFirstCheckedPair() func(*stun.Message, ice.Candidate, ice.Candidate, 
 	}
 }
 
-// newPeerFactory negotiates only the codecs the node forwards: Opus and VP8.
+// newPeerFactory negotiates only the codecs the node forwards: Opus, Opus in RED, and VP8.
 // Feedback is limited to the keyframe requests the node relays to the publisher.
 func newPeerFactory(cfg config.Config, mux ice.UDPMux, tcpMux ice.TCPMux) (*peerFactory, error) {
 	engine := &webrtc.MediaEngine{}
@@ -65,6 +65,9 @@ func newPeerFactory(cfg config.Config, mux ice.UDPMux, tcpMux ice.TCPMux) (*peer
 	vp8 := webrtc.RTPCodecParameters{RTPCodecCapability: vp8Capability, PayloadType: vp8PayloadType}
 	if err := engine.RegisterCodec(opus, webrtc.RTPCodecTypeAudio); err != nil {
 		return nil, fmt.Errorf("register Opus: %w", err)
+	}
+	if err := engine.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: redCapability, PayloadType: redPayloadType}, webrtc.RTPCodecTypeAudio); err != nil {
+		return nil, fmt.Errorf("register RED: %w", err)
 	}
 	if err := engine.RegisterCodec(vp8, webrtc.RTPCodecTypeVideo); err != nil {
 		return nil, fmt.Errorf("register VP8: %w", err)

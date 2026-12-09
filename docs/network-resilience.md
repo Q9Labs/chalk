@@ -74,7 +74,7 @@ The **pacer** sends each subscriber's packets in strict class order: audio, then
 
 - **Video NACK/RTX.** The SFU asks publishers for lost packets itself (up to 64 pending per layer), once per round trip but at least 60 ms apart, for three round trips and at least 350 ms, which is as long as a browser keeps sent packets to resend. It measures the round trip from the receiver reports of that peer's own downlink. It resends to subscribers from a shared one-second history ([nack.go](../features/media/sfu/internal/media/nack.go), [layers.go](../features/media/sfu/internal/media/layers.go)). Repairs are capped at 25% of proven bandwidth, so repair traffic can't itself cause congestion.
 - **Keyframes.** A gap longer than NACK can cover is repaired with a keyframe, requested at most once per 500 ms or two round trips per layer ([tracks.go:24](../features/media/sfu/internal/media/tracks.go)). Layer switches wait for a keyframe of the new layer, and sequence numbers, timestamps and VP8 picture IDs are rewritten so the viewer sees one continuous stream.
-- **Audio.** Opus is negotiated with in-band FEC (`useinbandfec=1`, [node.go:31](../features/media/sfu/internal/media/node.go)). Audio has no retransmission; it relies on FEC and on never being queued.
+- **Audio.** Opus is negotiated with in-band FEC (`useinbandfec=1`) and inside RED (RFC 2198, [red.go](../features/media/sfu/internal/media/red.go)). The SFU puts RED first in a publisher's answer, so the browser sends each frame again in the next packet and a single lost packet costs no audio; this roughly doubles a voice from about 42 to 76 kbps. A subscriber that negotiated RED gets it whole; any other, like the recorder, gets the primary Opus frame. Audio has no retransmission; it relies on RED, FEC and on never being queued.
 
 ## Level 4: recover from drops
 
@@ -125,20 +125,20 @@ box run --size 4x8 -- 'scripts/prod-proof/bad-network-host --scenarios all --rep
 
 `bad-network-host` builds and boots the stack on a fresh Linux machine with sudo (Instabox or a CI runner) and reuses it while the API, Sync and SFU sources are unchanged; the SDK is bundled from source on every run. `--scenarios` takes any of `clean`, `loss-2`, `loss-10`, `burst`, `cap-700`, `cap-300`, `rtt-300`, `far-sfu`, `udp-blocked`, `blackout-2s`, `switch` and `dead-zone-90s` ([bad-network-scenarios.mjs](../scripts/prod-proof/bad-network-scenarios.mjs) says what each does). A steady scenario holds its shape from before the join for 30 s, then clears it; an event hits a call that settled for 10 s on a clean link, and is scored over at least 10 s.
 
-Master at b2ead77 (the `switch` row with the network-change restart at e0116a77, the two cap rows with the probe and NACK fixes, four repetitions on an 8x16), three repetitions each on an Instabox 4x8, "down" being what the shaped browser receives (medians, worst run in brackets):
+Master at b2ead77 (the `switch` row with the network-change restart at e0116a77, the two cap rows with the probe and NACK fixes, four repetitions on an 8x16, the `loss-10` and `burst` concealment with RED, six on an 8x16), three repetitions each on an Instabox 4x8, "down" being what the shaped browser receives (medians, worst run in brackets):
 
-| Scenario                  | Join to first audio | Audio concealed                 | Longest audio gap | Video on top layer | Top layer back after |
-| ------------------------- | ------------------- | ------------------------------- | ----------------- | ------------------ | -------------------- |
-| clean                     | 253 ms              | 0%                              | 103 ms            | 94%                | 0 s                  |
-| loss-2                    | 455 ms              | 1.8% (2.9)                      | 104 ms            | 83%                | 0.1 s                |
-| loss-10                   | 465 ms (659)        | 9.3% (10.0)                     | 103 ms            | 3%                 | 5.3 s (12)           |
-| burst (5% in bursts of 4) | 755 ms (1273)       | 5.2% (5.5)                      | 201 ms            | 43%                | 0 s (12.2)           |
-| cap-700                   | 556 ms              | 0.9% (1.0)                      | 113 ms (202)      | 0%, paused         | 6.9 s (7.4)          |
-| cap-300                   | 1081 ms (1149)      | 4.2% (4.9)                      | 202 ms            | 0%, paused         | 10.2 s (13.6)        |
-| rtt-300                   | 5344 ms (5411)      | 0%                              | 201 ms            | 97%                | 0 s                  |
-| udp-blocked (ICE-TCP)     | 448 ms              | 0%                              | 109 ms            | 90%                | 0.1 s                |
-| blackout-2s               | 251 ms              | 20% of the 10 s window          | 2012 ms           | 63%                | 0.2 s                |
-| switch                    | 250 ms              | 17.4% of the 10 s window (23.4) | 1714 ms (2319)    | 75%                | 2 s (2.6)            |
+| Scenario                  | Join to first audio | Audio concealed                  | Longest audio gap | Video on top layer | Top layer back after |
+| ------------------------- | ------------------- | -------------------------------- | ----------------- | ------------------ | -------------------- |
+| clean                     | 253 ms              | 0%                               | 103 ms            | 94%                | 0 s                  |
+| loss-2                    | 455 ms              | 1.8% (2.9)                       | 104 ms            | 83%                | 0.1 s                |
+| loss-10                   | 465 ms (659)        | 0.9% (1.4) with RED, 9.3% before | 103 ms            | 3%                 | 5.3 s (12)           |
+| burst (5% in bursts of 4) | 755 ms (1273)       | 2.3% (3.0) with RED, 5.2% before | 201 ms            | 43%                | 0 s (12.2)           |
+| cap-700                   | 556 ms              | 0.9% (1.0)                       | 113 ms (202)      | 0%, paused         | 6.9 s (7.4)          |
+| cap-300                   | 1081 ms (1149)      | 4.2% (4.9)                       | 202 ms            | 0%, paused         | 10.2 s (13.6)        |
+| rtt-300                   | 5344 ms (5411)      | 0%                               | 201 ms            | 97%                | 0 s                  |
+| udp-blocked (ICE-TCP)     | 448 ms              | 0%                               | 109 ms            | 90%                | 0.1 s                |
+| blackout-2s               | 251 ms              | 20% of the 10 s window           | 2012 ms           | 63%                | 0.2 s                |
+| switch                    | 250 ms              | 17.4% of the 10 s window (23.4)  | 1714 ms (2319)    | 75%                | 2 s (2.6)            |
 
 `dead-zone-90s` moves the browser to a network that carries nothing for 90 s, inside the 120 s the server holds the seat, and watches 60 s after the network comes back. On master at 53c7de6 all five runs failed with "Connection lost" and Rejoin 63 s into the dead zone (`sync_recovery_exhausted`). With the 125 s Sync recovery none of six failed, and in the three runs watched for 60 s the call came back on its own 48 s after the network did (audio back at 48.0 to 48.2 s). A 45 s dead zone comes back in 0.6 s on both.
 
@@ -166,7 +166,8 @@ On 2G one run in three failed outright (not yet diagnosed), and the two that fin
 - **A 300 kbps downlink still conceals about 4% of audio, most of it at the join.** The SFU starts every subscriber at 1 Mbps and forwards `l` (650 kbps) and its keyframe before the first feedback shows the link is thinner, so the first second or two overflow the link's queue. Once the camera pauses, the link carries the voice and small probes. The price of small probes is a slower return once the link opens up: the top layer comes back about 10 s after a 300 kbps cap lifts, against about 5 s when every probe asked for the whole layer.
 - **Join cost grows with round trips.** At 300 ms round trip a join takes 5.3 s to first audio. With only the SFU far away (`far-sfu`, 200 ms round trip to the media port, like the Nightly latency host in sgp1) it takes 2.1 s, and 1.7 s of that is DTLS waiting: the SFU is ICE-lite and lets DTLS start only once Chrome nominates the pair, which Chrome does about a second after the first check succeeds.
 - **ICE-TCP answers only on the first interface's address.** Pion's TCP mux files each connection under the local address it arrived on, but registers the agent under the first interface address it gathered, so a node that announces any other address silently never answers ICE-TCP. Production announces the Droplet's primary public address, which is the first; the harness announces the machine's primary address for the same reason.
-- **Opus runs FEC only.** No DTX (silence suppression) and no RED (redundant audio), both of which help most on lossy mobile links.
+- **No DTX.** Opus never suppresses silence, so a participant who says nothing still sends a full voice stream (about 76 kbps with RED).
+- **RED only from publishers that offer it.** Chromium and Playwright's WebKit offer it, send it once the answer prefers it, and decode it; Safari itself and Firefox aren't checked. The SFU doesn't add redundancy itself, so a voice from a browser that doesn't offer RED reaches everyone with FEC only.
 - **A long dead zone takes 48 s to come back.** After a 90 s dead zone the Sync dial and the SFU signalling both time out (10 s and 8 s) for about 40 s after the network returns, so four media sessions fail before the fifth connects; after a 45 s dead zone the first one does. The suspected cause, not yet proven, is that connections opened during the dead zone sit in TCP SYN back-off (Linux gives up after about 127 s) while Chrome holds its one-pending-WebSocket-per-host lock for them.
 - **A Sync database blip extends seat holds.** The sweep ignores leases for 120 s after a blip, so a seat can outlive a client's 125 s recovery, and that student needs Rejoin while the seat is still held.
 - **The direct Sync path** (skipping the Cloudflare Tunnel, roughly 800 ms to 90 ms in one trial) is off by default and nightly-only ([direct-sync-path.md](operators/direct-sync-path.md)).
