@@ -20,6 +20,17 @@ provider failure may leave a scheduled window short of capacity; look for
 `required_nodes > target_nodes`, `budget_limited=true`, and a persistent gap
 between `online` and `target_nodes` in its logs.
 
+The controller passes every 15 seconds, and sooner when it has a reason. The API
+notifies the Postgres channel `chalk_sfu_window_demand` when a new Episode binds
+the Chalk SFU, and the controller, listening on its own database connection,
+plans half a second later. One pass creates every node the plan is short, and
+while a node boots the controller passes every 3 seconds, so the node takes
+Episodes within seconds of its `/readyz` admitting them. A booting node that
+does not answer yet does not fail the pass; one that never becomes ready logs
+`sfu_window.boot_timeout` and is deleted after 20 minutes. The gap between
+passes grows by 2 seconds per window node, up to 15, so the controller stays
+near one DigitalOcean request a second.
+
 ## Run the controller
 
 Production runs the controller as the system service

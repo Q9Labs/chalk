@@ -14,6 +14,14 @@ import (
 const (
 	Lookahead      = 25 * time.Minute
 	ReconcileEvery = 15 * time.Second
+	// StartingEvery is the fastest pace, used while a node boots and when new demand wakes the controller.
+	StartingEvery = 3 * time.Second
+	// A pass makes one or two DigitalOcean requests per window node. Spacing passes this much per node keeps the
+	// controller near one request a second, well under DigitalOcean's 5,000 an hour.
+	passSpacingPerNode = 2 * time.Second
+	// DemandChannel is the Postgres channel a new Episode bound to the Chalk SFU notifies, so the controller plans
+	// within a second instead of at its next pass.
+	DemandChannel  = "chalk_sfu_window_demand"
 	minimumUptime  = 5 * time.Minute
 	bootstrapLimit = 20 * time.Minute
 	// Keep enough budget to run a newly created node through the lookahead.
@@ -68,6 +76,22 @@ type Result struct {
 	Deleting            int
 	Online              int
 	BudgetLimited       bool
+}
+
+// NextPass says how long after a pass starts to run the next: Spacing while a node boots, so it takes Episodes within
+// seconds of its SFU answering, and ReconcileEvery otherwise.
+func (r Result) NextPass() time.Duration {
+	if r.Starting == 0 {
+		return ReconcileEvery
+	}
+	return r.Spacing()
+}
+
+// Spacing is the shortest gap between pass starts, even when new demand wakes the controller: StartingEvery, growing
+// with the fleet so DigitalOcean requests stay near one a second.
+func (r Result) Spacing() time.Duration {
+	nodes := r.Serving + r.Starting + r.Draining + r.Deleting
+	return min(ReconcileEvery, max(StartingEvery, time.Duration(nodes)*passSpacingPerNode))
 }
 
 // Reconcile follows the recorder controller's shape: observe, reconcile the
@@ -146,11 +170,18 @@ func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, result *Re
 			needed--
 		}
 	}
-	if needed > 0 && len(state.Nodes) < r.policy.Capacity.MaxNodes {
-		result.BudgetLimited = state.NodeTime+minimumNodeTime*time.Duration(len(state.Nodes)+1) > r.policy.MonthlyNodeTime
-		if !result.BudgetLimited {
-			problems = errors.Join(problems, r.create(ctx))
+	// Create every node the plan is short in this pass, so a burst of Episodes boots its nodes together. Stop at the
+	// first failed create rather than repeat a request the provider just refused.
+	for nodes := len(state.Nodes); needed > 0 && nodes < r.policy.Capacity.MaxNodes; nodes++ {
+		result.BudgetLimited = state.NodeTime+minimumNodeTime*time.Duration(nodes+1) > r.policy.MonthlyNodeTime
+		if result.BudgetLimited {
+			break
 		}
+		if err := r.create(ctx); err != nil {
+			return errors.Join(problems, err)
+		}
+		needed--
+		result.Starting++
 	}
 	return problems
 }

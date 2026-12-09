@@ -89,7 +89,8 @@ func TestWindowReconcilerAdoptsAnAmbiguousCreate(t *testing.T) {
 	f.reconcile(t, Starting)
 	f.droplet = Droplet{ID: 123, Address: netip.MustParseAddr("192.0.2.9"), Active: true}
 	f.health = Health{Incarnation: "first-boot", Admission: true}
-	f.reconcile(t, Starting, Serving, Serving)
+	// The pass that learns the address also probes it, so a booted node serves without waiting a pass.
+	f.reconcile(t, Serving, Serving)
 	if f.creates != 1 {
 		t.Fatalf("repeated a possibly committed create: %d POSTs", f.creates)
 	}
