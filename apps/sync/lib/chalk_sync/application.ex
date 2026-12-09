@@ -41,6 +41,7 @@ defmodule ChalkSync.Application do
         document_annotation_presence_child(),
         lifecycle_consumer_child(),
         external_operation_consumer_children(),
+        work_wake_child(),
         retention_scheduler_child(),
         boot_check_child(),
         {ChalkSync.Operations.Readiness, []},
@@ -120,6 +121,12 @@ defmodule ChalkSync.Application do
         media_plane: Application.get_env(:chalk_sync, :media_plane),
         recording_plane: Application.get_env(:chalk_sync, :recording_plane)
       )
+    end
+  end
+
+  defp work_wake_child do
+    if database_workers?() do
+      {ChalkSync.Database.WorkWake, url: Application.fetch_env!(:chalk_sync, :database_url)}
     end
   end
 

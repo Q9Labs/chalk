@@ -19,6 +19,7 @@ import (
 type WindowControl struct {
 	client   *http.Client
 	revision string
+	standing []*Adapter
 }
 
 func NewWindowControl(config config.ChalkSFUConfig, revision string) (WindowControl, error) {

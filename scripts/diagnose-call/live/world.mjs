@@ -16,7 +16,8 @@
  */
 import { FACTS } from "../proof/facts.mjs";
 import { ITEM } from "../proof/profile.mjs";
-import { observationsFromRows } from "../proof/rows.mjs";
+import { observationsFromRows, placedRows } from "../proof/rows.mjs";
+import { participantHash } from "../rows.mjs";
 import { deliveredRows, observedEmits } from "./delivery.mjs";
 import { clientWatermark } from "./watermarks.mjs";
 
@@ -57,16 +58,31 @@ import { clientWatermark } from "./watermarks.mjs";
 /** The service name each server source's rows carry in Axiom. */
 const SERVICES = Object.freeze({ api: "chalk-api", sync: "chalk-sync", sfu: "chalk-sfu" });
 
+/** The prefix of a body the API relays for a client: the client's evidence as JSON, of which only a few fields are also columns. */
+const EVIDENCE = "chalk-evidence-v2:";
+
+/** A relayed client row's evidence fields, or none. @param {unknown} body @returns {Record<string, unknown>} */
+function evidenceOf(body) {
+  if (typeof body !== "string" || !body.startsWith(EVIDENCE)) return {};
+  try {
+    const parsed = JSON.parse(body.slice(EVIDENCE.length));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
- * One Axiom row as the row adapter reads it: the event fields (Axiom nests them under `attributes`) at the top and the service name
- * as `service`. The row keeps its own fields: the row adapter reads its event (proof/rows.mjs `eventOf`).
+ * One Axiom row as the row adapter reads it: the event fields (Axiom nests them under `attributes`, and a relayed client row keeps
+ * most of them in its evidence body) at the top and the service name as `service`. A column wins over the same field in the body.
+ * The row keeps its own fields: the row adapter reads its event (proof/rows.mjs `eventOf`).
  * @param {Readonly<Record<string, any>>} raw
  * @returns {Row}
  */
 export function unwrapRow(raw) {
   const { attributes, service, ...rest } = raw;
   /** @type {Record<string, unknown>} */
-  const row = { ...rest, ...(attributes && typeof attributes === "object" ? attributes : {}) };
+  const row = { ...rest, ...evidenceOf(rest.body), ...(attributes && typeof attributes === "object" ? attributes : {}) };
   if (typeof service?.name === "string") row.service = service.name;
   else if (typeof raw["service.name"] === "string") row.service = raw["service.name"];
   return row;
@@ -170,6 +186,20 @@ function withRegisteredConnections(declaration, read) {
 }
 
 /**
+ * Names the seat of each relayed client row that carries only `participant_id_hash` (an SDK diagnostic), when the hash is a declared
+ * seat's. The API writes the hash from the seat the upload authenticated as, so it names that seat as surely as the id would.
+ * @param {Row[]} read the Episode's rows, named in place
+ * @param {EpisodeDeclaration} declaration
+ */
+function namedByHash(read, declaration) {
+  const seats = new Map(declaration.seats.map((seat) => [participantHash(seat.participant), seat.participant]));
+  for (const row of read) {
+    const seat = typeof row.participant_id_hash === "string" && row.participant_id === undefined ? seats.get(row.participant_id_hash) : undefined;
+    if (seat !== undefined) row.participant_id = seat;
+  }
+}
+
+/**
  * The World for one Episode. The check runs once on open (as `history`), so a view shows the verdict the evidence just read gives.
  * @param {{ db: DbEpisode, ledger: Ledger, rows: readonly Readonly<Record<string, any>>[], asof_ms: number }} input `rows` are Axiom rows
  *   as the API returns them.
@@ -178,9 +208,13 @@ function withRegisteredConnections(declaration, read) {
 export function liveWorld({ db, ledger: report, rows, asof_ms }) {
   const read = rows.map(unwrapRow).filter((row) => row.episode_id === db.episode.id && row.tenant_id === db.episode.tenant);
   const declaration = withRegisteredConnections(declarationOf(db), read);
+  namedByHash(read, declaration);
   const ledger = boundLedger(report, declaration);
-  const { usable: flat, ignored } = deliveredRows(read, "unavailable" in ledger ? [] : ledger.sources);
-  const { observations, dropped } = observationsFromRows(flat);
+  const { usable, ignored } = deliveredRows(read, "unavailable" in ledger ? [] : ledger.sources);
+  // The watermarks read the same times the facts do: a received client diagnostic is timed only once placed.
+  const bounds = { earliest_ms: declaration.window.from_ms };
+  const flat = placedRows(usable, bounds);
+  const { observations, dropped } = observationsFromRows(flat, bounds);
   const at = { asof_ms, start_ms: declaration.window.from_ms };
   const watermarks = [...declaration.seats.map((seat) => clientWatermark(seat, ledger, flat, at)), serverWatermark("api", flat), { ...serverWatermark("sync", flat), ...certifiedEnd(db.episode, flat) }, serverWatermark("sfu", flat)];
   const evidence = { observations: [...observations], watermarks };

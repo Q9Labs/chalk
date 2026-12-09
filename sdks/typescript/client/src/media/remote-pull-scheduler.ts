@@ -1,7 +1,6 @@
 // The remote pull's scheduling policy: which publications are owed a pull, how long a
 // failed one waits before it can be asked again, and whether the roster still has
-// unreconciled work that keeps the poll coming back. The state used to be scattered
-// between the client and the failure policy; it lives here now.
+// unreconciled work that keeps the poll coming back.
 import { classifyMediaFailure } from "./failure-diagnostics";
 import { LONG_PULL_DEFERRAL_MS, REMOTE_PULL_BACKOFF_LIMIT, remotePullBackoffMs, TRANSIENT_PULL_RETRY_MS } from "./sfu-limits";
 import { SFUError } from "./types";
