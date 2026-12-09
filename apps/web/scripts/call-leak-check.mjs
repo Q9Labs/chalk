@@ -207,9 +207,11 @@ async function observerProbe(browser, settleMs) {
       const video = document.createElement("video");
       const audio = document.createElement("audio");
       document.body.append(video, audio);
+      const listener = () => {};
+      window.addEventListener("chalk-leak-probe", listener);
       video.remove();
       audio.remove();
-      const resources = { roster: new Map([["perf-join-resource-probe", 1]]), audioContext, tracks: [...stream.getTracks(), ...destination.stream.getTracks()], video, audio, interval: setInterval(() => {}, 1000), frame: 0 };
+      const resources = { listener, roster: new Map([["perf-join-resource-probe", 1]]), audioContext, tracks: [...stream.getTracks(), ...destination.stream.getTracks()], video, audio, interval: setInterval(() => {}, 1000), frame: 0 };
       const frame = () => {
         resources.frame = requestAnimationFrame(frame);
       };
@@ -222,12 +224,14 @@ async function observerProbe(browser, settleMs) {
       resources.tracks.forEach((track) => track.stop());
       await resources.audioContext.close();
       clearInterval(resources.interval);
+      window.removeEventListener("chalk-leak-probe", resources.listener);
       cancelAnimationFrame(resources.frame);
       delete window.__leakProbe;
     });
     const after = await sample(page, cdp, settleMs);
     const expected = { videos: 1, audios: 1, liveTracks: 2, audioContexts: 1, intervals: 1, animationFrames: 1, rosterCacheKeys: 1 };
-    return { before, after, detected: Object.entries(expected).every(([metric, value]) => before[metric] === value && after[metric] === 0) };
+    // Playwright's own wait helpers keep listeners on the page, so the probe's listener shows as a difference.
+    return { before, after, detected: before.listeners - after.listeners === 1 && Object.entries(expected).every(([metric, value]) => before[metric] === value && after[metric] === 0) };
   } finally {
     await context.close();
   }

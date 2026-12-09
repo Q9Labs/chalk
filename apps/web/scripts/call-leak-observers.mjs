@@ -116,6 +116,67 @@ export function installLeakObservers() {
     frames.delete(id);
     return cancel(id);
   };
+  // Live listener registrations made by page code. Chrome's own jsEventListeners counter also counts listeners the
+  // page already removed until a garbage collection frees them, so an idle re-render on a busy runner moved it by
+  // dozens between readings; this count moves only when page code adds or removes a listener.
+  const registrations = new WeakMap();
+  const listenerTargets = new Set();
+  const eventTargetAdd = EventTarget.prototype.addEventListener;
+  const eventTargetRemove = EventTarget.prototype.removeEventListener;
+  const captures = (options) => (typeof options === "boolean" ? options : Boolean(options?.capture));
+  const listenersOf = (target, type, options) => {
+    let byType = registrations.get(target);
+    if (!byType) {
+      byType = new Map();
+      registrations.set(target, byType);
+      listenerTargets.add(new WeakRef(target));
+    }
+    const key = `${captures(options)}:${type}`;
+    let listeners = byType.get(key);
+    if (!listeners) byType.set(key, (listeners = new Map()));
+    return listeners;
+  };
+  EventTarget.prototype.addEventListener = function (type, listener, options) {
+    const signal = typeof options === "object" ? options?.signal : undefined;
+    if (listener && !signal?.aborted) {
+      const listeners = listenersOf(this, type, options);
+      if (!listeners.has(listener)) {
+        // A once or signal registration ends on its own; the hook that notices goes with the registration, so a
+        // removed listener is not kept alive by it.
+        const target = this;
+        const once = typeof options === "object" && Boolean(options?.once);
+        const forget = () => listeners.get(listener)?.();
+        listeners.set(listener, () => {
+          listeners.delete(listener);
+          if (once) eventTargetRemove.call(target, type, forget, captures(options));
+          if (signal) eventTargetRemove.call(signal, "abort", forget);
+        });
+        if (once) eventTargetAdd.call(this, type, forget, { once: true, capture: captures(options) });
+        if (signal) eventTargetAdd.call(signal, "abort", forget, { once: true });
+      }
+    }
+    return eventTargetAdd.call(this, type, listener, options);
+  };
+  EventTarget.prototype.removeEventListener = function (type, listener, options) {
+    if (listener)
+      registrations
+        .get(this)
+        ?.get(`${captures(options)}:${type}`)
+        ?.get(listener)?.();
+    return eventTargetRemove.call(this, type, listener, options);
+  };
+  const liveListeners = () => {
+    let total = 0;
+    for (const reference of listenerTargets) {
+      const target = reference.deref();
+      if (!target) {
+        listenerTargets.delete(reference);
+        continue;
+      }
+      for (const listeners of registrations.get(target).values()) total += listeners.size;
+    }
+    return total;
+  };
   const count = (references, predicate) => {
     const live = new Set();
     for (const reference of references) {
@@ -138,6 +199,7 @@ export function installLeakObservers() {
     return keys.size;
   };
   window.__callLeaks = () => ({
+    listeners: liveListeners(),
     rosterCacheKeys: rosterCacheKeys(),
     videos: count(media, (element) => element instanceof HTMLVideoElement),
     audios: count(media, (element) => element instanceof HTMLAudioElement),

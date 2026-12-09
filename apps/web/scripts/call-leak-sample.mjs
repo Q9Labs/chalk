@@ -42,7 +42,7 @@ export async function sample(page, cdp, settleMs) {
     await cdp.send("HeapProfiler.collectGarbage");
     const metrics = Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map(({ name, value }) => [name, value]));
     const counters = await cdp.send("Memory.getDOMCounters");
-    const current = { heapMiB: metrics.JSHeapUsedSize / 1024 ** 2, domNodes: counters.nodes, listeners: counters.jsEventListeners, documents: counters.documents, ...(await page.evaluate(() => window.__callLeaks())) };
+    const current = { heapMiB: metrics.JSHeapUsedSize / 1024 ** 2, domNodes: counters.nodes, documents: counters.documents, ...(await page.evaluate(() => window.__callLeaks())) };
     // Do not choose a minimum: require consecutive stable resource counts, then
     // retain that actual reading. A continuing leak cannot be collected away.
     if (
