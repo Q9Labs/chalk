@@ -41,6 +41,8 @@ const MAX_RECOVERY_ATTEMPTS = 3;
 const REFRESH_RETRY_MS = 5000;
 const RECONNECT_GRACE_MS = 250;
 const BACKGROUND_RETRY_MAX_MS = 60000;
+// Sync drops every client at once, so the default retries back off and spread ±30% instead of redialing in lockstep.
+const SYNC_RECOVERY_DELAYS_MS = [250, 500, 1000, 2000];
 type RecoveryKind = "sync" | "media";
 type EpisodeControl = NonNullable<V1EpisodeSnapshot["control"]>;
 type RecoveryPlan = {
@@ -759,7 +761,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             kind,
             deadline: now + boundedInteger(options.recovery?.budgetMs, RECOVERY_BUDGET_MS, 1, 60000),
             attempts: kind === "sync" ? boundedInteger(options.recovery?.maxAttempts, MAX_RECOVERY_ATTEMPTS, 1, 10) : null,
-            delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : [100, 250, 500],
+            delays: options.recovery?.backoffMs?.length ? options.recovery.backoffMs : kind === "media" ? [1000, 2000, 4000, 6000] : SYNC_RECOVERY_DELAYS_MS.map((delay) => Math.round(delay * (0.7 + 0.6 * Math.random()))),
           })),
         );
       const attemptRecovery = (plan: RecoveryPlan, mediaAttempt: MediaRecoveryAttempt, syncAttempt: SyncRecoveryAttempt, onAttempt: () => void): Effect.Effect<number | null, ConnectionLifecycleFailure> =>
