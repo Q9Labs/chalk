@@ -12,18 +12,20 @@ approaches what steal leaves, so the budget must hold for the worst burst, not t
 The sizing model is `own / (1 - steal)`, kept at about 65% or below with 52% steal. That is
 a model assumption, not an upper bound: the production soak saw 68% steal at its maximum.
 
-- A 1 vCPU node ($6, staging) admits 3 three-person classes. Own CPU is about 11% of a vCPU per class. Four classes there reached 88% and stalled.
-- A 2 vCPU node ($18, production) admits 5 three-person classes. Own CPU grows about 5% of the node per class.
+- Admission reserves one camera per Participant, because nothing in Chalk publishes a second. A 3-person class with a screen share reserves 4,200 packets/s, and 5,510 when it is recorded (the capture pulls every track). Real cameras send less than the reservation assumes: production camera uplinks ran 218 packets/s at the median and 299 at p95 over 26 days, against 390 reserved.
+- A 2 vCPU node ($18, production) admits 6 recorded or 8 unrecorded three-person classes at the 36,000 budget. On a 2026-12-09 `sgp1` bench with one camera at the 2.5 Mbps / 650 kbps caps and the screen always shared, its own CPU was 12.5% at 2 recorded classes, 21.3% at 4, 28.2% at 6 and 36.4% at 8. That is about 4% of the node per recorded class on top of about 4% fixed overhead. Six classes is the last count under the 65%-at-52%-steal line (own CPU 31.2%), so the budget stays at 36,000. At production's median camera bitrate (1.5 Mbps / 350 kbps) the same node ran 8 classes at 30.0%.
+- A 1 vCPU node ($6, staging) admits 3 recorded classes at the 22,000 budget. At the median bitrate it ran 3 classes at 28.1% own CPU and 4 at 31.2%; it was not measured at the caps. With two cameras, four classes there reached 88% and stalled.
+- Every bench level up to 16 recorded classes on the 2 vCPU node and 12 on the 1 vCPU node ran without a microphone, camera or screen stall. Those counts are far above the admitted ones, because the bench saw 1% mean steal. At 17 classes the 2 vCPU node refused the join for `SFU_MAX_SESSIONS` (64), not for CPU.
 - Staging stalled once demand over available CPU passed about 75%. Production ran clean at 9 classes with the guard at 50% (60%), and stalled at 10.
-- Production's steal guard (40%) closes admission before steal reaches the range where 5 classes would hit 75%. Staging keeps 25% so the guard is easy to exercise. The guard stops new Episodes only, so running calls ride out a burst on the headroom.
-- A single Episode is capped at 11,520 reserved packets/s. At that ceiling the allocator pauses cameras for congestion rather than dropping audio or screen share. A 10-person call with one camera each reserves nearly a whole node, so nothing else is admitted while it runs.
+- Production's steal guard (40%) closes admission before steal reaches the range where 6 recorded classes would hit 75% (62% steal). Staging keeps 25% so the guard is easy to exercise. The guard stops new Episodes only, so running calls ride out a burst on the headroom.
+- A single Episode is capped at 11,520 reserved packets/s. At that ceiling the allocator pauses cameras for congestion rather than dropping audio or screen share. A 5-person class reserves 10,500 and fits under it; a 6-person class would reserve 14,700, so the allocator holds its camera downlinks about 3,200 packets/s below their top layers at the caps. Its mandatory media (every microphone hop, the camera uplinks and the screen share) is 5,700. A 10-person call with one camera each reserves nearly a whole node, so nothing else is admitted while it runs.
 
 Failures worth remembering:
 
 - Stalls on the 1 vCPU node at four classes sat on the :00 and :30 marks, where steal reached 45 to 52% for 10 to 20 s. A one-hour soak misses these tails, so soaks must span those marks.
 - One microphone stall event (24 microphones, 3.3 s) is not explained by steal. Samples every 10 s cannot rule out a shorter burst.
 
-**Second node trigger.** One production node carries 5 classes of 3 guests (soak) and 2 classes of 6 guests (derived). Alert and ask the SFU lead for a second node when the evening peak passes 3 concurrent 3-guest classes or the first 6-guest class appears.
+**Second node trigger.** One production node carries 6 recorded classes of 3 guests and 3 classes of 6 guests (both derived from the budget and the bench). Alert and ask the SFU lead for a second node when the evening peak passes 3 concurrent 3-guest classes or the first 6-guest class appears.
 
 ## Not proved
 
@@ -31,6 +33,7 @@ Failures worth remembering:
 - Production is proved only for five classes over three hours at about 33,700 packets/s, below the 36,000 budget. Sustained traffic at the budget is unproved.
 - That soak kept steal and own CPU as separate aggregates, never paired. Without pairs nobody can say whether five classes stayed under 75% inside the bursts.
 - The per-SKU bench ran each shape for 10 to 15 minutes, off the Pakistan and Dubai evening peak. It did not measure capture cost.
+- The one-camera bench held each level for 2 minutes in a step-up, not a fixed 10-minute hold, and saw almost no steal. Its admitted counts come from the steal model applied to its own-CPU curve, not from a soak at those counts.
 
 ## Soak acceptance
 
