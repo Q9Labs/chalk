@@ -79,8 +79,9 @@ func (binding Binding) Current() Allocation {
 type PlacementReason string
 
 const (
-	// PlacementPrimary and PlacementStandby name the role of the node that had room:
-	// the first configured node is the primary and every later one a standby.
+	// PlacementPrimary means a node had room. Every node is an equal peer, so it is the
+	// only success reason placement writes. PlacementStandby is historical: rows written
+	// while a standby role existed still carry it, so a binding keeps reading it.
 	PlacementPrimary PlacementReason = "primary"
 	PlacementStandby PlacementReason = "standby"
 	// These persisted labels now describe why admission was refused.

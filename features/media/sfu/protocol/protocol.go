@@ -216,9 +216,9 @@ type EpisodeShape struct {
 // stale. TTLSeconds bounds how long the reservation stays; the Participants' joins replace it, and
 // an expired or ended Episode releases what is left. The same OperationID with the same body
 // returns the first result. PacketCeiling, when set, caps the node's whole reservation, this hold
-// included, below the node's own packet budget, so a caller that runs the node under a lower
-// operating limit (a standby's degraded budget) gets it enforced atomically with the reserve.
-// Callers that omit it get the node's budget alone.
+// included, below the node's own packet budget, enforced atomically with the reserve. The API no
+// longer sends it (every node runs at its own budget); the field stays so older binaries that do
+// still roll cleanly. Callers that omit it get the node's budget alone.
 type ReserveEpisodeRequest struct {
 	OperationID string       `json:"operationId"`
 	TenantID    string       `json:"tenantId"`

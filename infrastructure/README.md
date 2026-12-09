@@ -12,7 +12,7 @@ component. Runtime assets under `sfu`, `recorder` and `managed-episode` stay put
 | `recorder-control-endpoint`  | Gives a recorder controller a stable public network endpoint.                                              |
 | `sync-direct-access`         | Connects clients directly to a Sync host without its tunnel.                                               |
 | `media-relay-access`         | Supplies credentials for relaying media when direct connectivity fails.                                    |
-| `sfu` / `sfu-standby`        | Runs the primary / standby media forwarding server.                                                        |
+| `sfu` / `sfu-standby`        | Runs a standing media forwarding server; both are equal peers (`standby` is the historical stack name).    |
 | `recorder`                   | Provisions capture and render workers and recording storage.                                               |
 | `transcription-dispatcher`   | Dispatches transcription work and reconciles stalled jobs.                                                 |
 | `transcription-storage`      | Defines temporary transcription-object cleanup; it is an unused reusable declaration, not an eighth stack. |

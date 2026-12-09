@@ -77,8 +77,6 @@ func boundedPlacement(reason mediaplane.PlacementReason) (role, bounded string) 
 	switch reason {
 	case mediaplane.PlacementPrimary, mediaplane.PlacementNoCapacity:
 		return "primary", string(reason)
-	case mediaplane.PlacementStandby:
-		return "standby", string(reason)
 	case mediaplane.PlacementOverflowNoRoom, mediaplane.PlacementOverflowHostGuard, mediaplane.PlacementOverflowDraining, mediaplane.PlacementOverflowNodeUnavailable, mediaplane.PlacementOverflowNodeProtocol:
 		return "overflow", string(reason)
 	default:

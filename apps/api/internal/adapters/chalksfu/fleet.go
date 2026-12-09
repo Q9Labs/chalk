@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -50,8 +49,6 @@ var ErrUnknownNode = errors.New("chalk sfu node is not configured")
 type Fleet struct {
 	applicationID   string
 	nodes           []*Adapter
-	standbys        map[string]bool // node IDs with the standby role
-	standbyBudget   int             // packets/s a standby admits for new Episodes
 	log             *slog.Logger
 	windowDirectory WindowDirectory
 	config          runtimeconfig.ChalkSFUConfig
@@ -101,7 +98,7 @@ func verdictOf(version int) verdict {
 // nodeLoad is a node's last answered probe. A silent node has none. A draining node has one with
 // Draining set, so placement skips it, and is told apart from a silent node.
 type nodeLoad struct {
-	room        int  // packets/s of budget left at the probe, below the standby cap on a standby
+	room        int  // packets/s of budget left at the probe
 	episode     int  // packets/s a new Episode reserves
 	hostGuard   bool // the node's host guard refuses new Episodes, whatever budget is left
 	incarnation string
@@ -124,17 +121,12 @@ func NewFleet(config runtimeconfig.ChalkSFUConfig, log *slog.Logger) (*Fleet, er
 	if len(config.Nodes) == 0 {
 		return nil, fmt.Errorf("%w: no nodes", ErrMissingConfig)
 	}
-	if !slices.ContainsFunc(config.Nodes, func(node runtimeconfig.ChalkSFUNode) bool { return node.Role != runtimeconfig.ChalkSFURoleStandby }) {
-		return nil, fmt.Errorf("%w: no primary node", ErrMissingConfig)
-	}
 	client, err := newClient(config)
 	if err != nil {
 		return nil, err
 	}
 	fleet := &Fleet{
 		applicationID: config.ApplicationID,
-		standbys:      map[string]bool{},
-		standbyBudget: config.StandbyPacketBudget,
 		log:           log,
 		config:        config,
 		client:        client,
@@ -152,9 +144,6 @@ func NewFleet(config runtimeconfig.ChalkSFUConfig, log *slog.Logger) (*Fleet, er
 			return nil, err
 		}
 		fleet.nodes = append(fleet.nodes, adapter)
-		if node.Role == runtimeconfig.ChalkSFURoleStandby {
-			fleet.standbys[node.ID] = true
-		}
 	}
 	fleet.rebuildPlacement()
 	if err := fleet.observeReadiness(otel.Meter("github.com/q9labs/chalk/apps/api/internal/adapters/chalksfu")); err != nil {
@@ -309,7 +298,7 @@ func (f *Fleet) probeNode(ctx context.Context, node *Adapter) {
 // record takes a node's answered probe at the time it was read. It holds f.mu.
 func (f *Fleet) record(ctx context.Context, node string, ready protocol.ReadyResponse, now time.Time) {
 	before, known := f.loads[node]
-	load := f.loadOf(node, ready, now)
+	load := f.loadOf(ready, now)
 	wasReady := known && f.readyFor(node, before, now) && f.seen[node].incarnation == load.incarnation
 	switch {
 	case ready.Draining && !(known && before.Draining):
@@ -337,19 +326,14 @@ func (f *Fleet) readyFor(node string, load nodeLoad, now time.Time) bool {
 }
 
 // loadOf turns a node's ready answer into its load record, with no placed
-// Episodes. A standby's budget is capped at the degraded budget the Fleet is
-// configured with.
-func (f *Fleet) loadOf(node string, ready protocol.ReadyResponse, at time.Time) nodeLoad {
-	budget := ready.PacketBudget
-	if f.standbys[node] {
-		budget = min(budget, f.standbyBudget)
-	}
+// Episodes. The node's own budget is the only budget: every node is an equal peer.
+func (f *Fleet) loadOf(ready protocol.ReadyResponse, at time.Time) nodeLoad {
 	incarnation := ready.NodeIncarnation
 	if !mediaplane.ValidIncarnation(incarnation) {
 		incarnation = "" // a malformed value must not fail Episode creation
 	}
 	return nodeLoad{
-		room:        budget - ready.ReservedPackets,
+		room:        ready.PacketBudget - ready.ReservedPackets,
 		episode:     ready.NewEpisodePackets,
 		hostGuard:   ready.Host.AdmissionReason != "",
 		incarnation: incarnation,

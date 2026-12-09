@@ -58,7 +58,7 @@ func (err *SFUWindowRateLimitError) Error() string { return "sfu window: Digital
 // the optional Telemetry (Axiom ingest headers, write-only), which turns metric
 // and log export on. The adapter sends no SSH keys, and nothing deploys over SSH
 // at runtime. OwnerTag is the immutable environment owner tag and must be used by
-// nothing else (standbys and static nodes carry their own). FirewallID must be
+// nothing else (standing nodes carry their own). FirewallID must be
 // the only firewall that targets OwnerTag or FirewallTag.
 type SFUWindowConfig struct {
 	Token       string

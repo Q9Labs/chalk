@@ -90,7 +90,7 @@ func recoveringEpisode(t *testing.T) (context.Context, *pgxpool.Pool, EpisodeRec
 
 func moveTo(t *testing.T, binding mediaplane.Binding, node, incarnation string) mediaplane.Binding {
 	t.Helper()
-	next, err := binding.Moved(mediaplane.Placement{Node: node, Incarnation: incarnation, Reason: mediaplane.PlacementStandby})
+	next, err := binding.Moved(mediaplane.Placement{Node: node, Incarnation: incarnation, Reason: mediaplane.PlacementPrimary})
 	if err != nil {
 		t.Fatal(err)
 	}

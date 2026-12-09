@@ -7,17 +7,16 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 )
 
-// Place picks the node for a new Episode. Primaries are tried first, in
-// configuration order, and a standby only when no primary can take it (silent,
-// draining, host-guard closed or out of budget). Only a node whose last answer showed a wire
-// protocol of at least minNodeProtocol is eligible, so no Episode is bound to a node that is old
-// or has not answered yet. A node qualifies when that holds, its last probe is fresh and ready,
-// and it has packet budget left for a new Episode, after the Episodes this process placed there
-// in the last inflightTTL, so concurrent creations do not all pin to the last slot, even across
-// a probe that does not show them yet. A standby counts only the degraded budget it is configured
-// with. While window nodes are present, prefer the primary with most room to
-// spread a batch of new classes whose first joins do not yet reserve their
-// full shape. Otherwise the first qualifying primary wins. Standbys are a fallback.
+// Place picks the node for a new Episode. Standing nodes come first, in configuration order,
+// then accepting window nodes; every node is an equal peer with the budget its /readyz reports.
+// Only a node whose last answer showed a wire protocol of at least minNodeProtocol is eligible,
+// so no Episode is bound to a node that is old or has not answered yet. A node qualifies when
+// that holds, its last probe is fresh and ready, and it has packet budget left for a new
+// Episode, after the Episodes this process placed there in the last inflightTTL, so concurrent
+// creations do not all pin to the last slot, even across a probe that does not show them yet.
+// While window nodes are present, prefer the node with most room to spread a batch of new
+// classes whose first joins do not yet reserve their full shape. Otherwise the first
+// qualifying node wins.
 //
 // A node whose protocol is below minNodeProtocol, or that has not yet answered a probe, never
 // takes a new Episode. When no node qualifies, every node would refuse the Episode, so room is
@@ -51,19 +50,15 @@ type placementSelection struct {
 func (f *Fleet) selectPlacement() placementSelection {
 	var selection placementSelection
 	for _, node := range f.placementOrder {
-		standby := f.standbys[node.node]
-		if standby && selection.placement.Node != "" {
-			break
-		}
-		selection.consider(f, node, standby)
-		if selection.placement.Node != "" && (standby || len(f.windows) == 0) {
+		selection.consider(f, node)
+		if selection.placement.Node != "" && len(f.windows) == 0 {
 			break
 		}
 	}
 	return selection
 }
 
-func (selection *placementSelection) consider(f *Fleet, node *Adapter, standby bool) {
+func (selection *placementSelection) consider(f *Fleet, node *Adapter) {
 	switch f.verdicts[node.node] {
 	case verdictTooOld:
 		selection.tooOld = true
@@ -87,9 +82,6 @@ func (selection *placementSelection) consider(f *Fleet, node *Adapter, standby b
 		if selection.placement.Node == "" || free > selection.room {
 			selection.room = free
 			selection.placement = mediaplane.Placement{Node: node.node, Incarnation: load.incarnation, Reason: mediaplane.PlacementPrimary}
-			if standby {
-				selection.placement.Reason = mediaplane.PlacementStandby
-			}
 		}
 	}
 }

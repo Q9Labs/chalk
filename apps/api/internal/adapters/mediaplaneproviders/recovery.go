@@ -17,8 +17,8 @@ import (
 // binding it was given while the bound allocation is healthy. When the node is silent or has
 // restarted, the Episode moves through one durable, generation-fenced transition:
 //
-//  1. The Fleet picks the target by placement rules (primaries first, a standby only when no
-//     primary takes it) and asks it for an atomic hold of the Episode's whole shape.
+//  1. The Fleet picks the target by placement order and asks it for an atomic hold of the
+//     Episode's whole shape.
 //  2. Only then the binding is replaced, with the generation advanced by one, and only if
 //     the stored generation is still the one read here.
 //

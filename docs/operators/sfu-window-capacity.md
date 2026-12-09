@@ -88,7 +88,7 @@ owner password. The Chalk API has no DigitalOcean credentials.
 | `CHALK_SFU_WINDOW_SNAPSHOT_ID`, `CHALK_SFU_WINDOW_REVISION`                                             | Ready-to-boot 2 vCPU snapshot and the exact SFU SHA it runs                                                             |
 | `CHALK_SFU_WINDOW_REGION`, `CHALK_SFU_WINDOW_VPC_UUID`                                                  | Window pool region and VPC                                                                                              |
 | `CHALK_SFU_WINDOW_FIREWALL_ID`                                                                          | ID of the pre-created firewall targeting the environment's window firewall tag                                          |
-| `CHALK_SFU_WINDOW_STANDING_SLOTS`                                                                       | Verified standing capacity, accounting for the API's standby packet ceiling                                             |
+| `CHALK_SFU_WINDOW_STANDING_SLOTS`                                                                       | Verified standing capacity across the equal standing nodes                                                              |
 | `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 3,000 node-hours, at most 14,880 (20 nodes for 31 days)                           |
 | `CHALK_SFU_NODES` (optional)                                                                            | The standing nodes, exactly as the API lists them; a draining or silent one stops counting toward standing capacity     |
 
@@ -192,8 +192,8 @@ Controller replacement is deliberately independent of API/Sync rollback because 
    controller waits for it instead of ending it.
 2. For a separately approved production rollout, first establish two standing
    2 vCPU nodes and verify both with the existing release and readiness checks.
-   Drain and replace the 1 vCPU standby without taking down the primary. Verify
-   the API's standby ceiling before counting its class slots. Deploy the schema
+   Both are equal peers: the API reads each node's packet budget from its
+   `/readyz`, so no ceiling is configured per node. Deploy the schema
    and dynamic-routing API, then watch a small scheduled window before routing
    the full peak. The release itself restarts the controller.
 3. To stop new changes immediately, stop the controller with
