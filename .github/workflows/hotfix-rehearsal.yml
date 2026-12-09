@@ -4,7 +4,9 @@ run-name: Hotfix rehearsal ${{ inputs.sha }}
 # nightly cut, deliver the cut, then the hotfix over it, then roll back to the cut as the Release job does (a fresh envelope of the
 # older source) (scripts/nightly-host-proof/run). The Pages rollback is rehearsed on the nightly Pages project, which nobody serves
 # (scripts/releases/web.py rehearse). After the hotfix leg and after the rollback leg the host serves nightly-api.chalkmeet.com and
-# runs a real call through it (the camera-share proof on the Chalk SFU, without recording). The recorder path is not run here:
+# runs a real call through it (the camera-share proof on the Chalk SFU, without recording). With hold_call the hotfix is delivered during
+# a live call instead: three guests and the web app in one recording call, which must keep its media, see Sync again within 10 s, keep
+# its Recording and never reload the web tab (scripts/prod-proof/deploy-hold.mjs). Otherwise the recorder path is not run here:
 # the per-cut lanes cover it, and Hotfix runs the full smoke on production after every hotfix.
 # Cost: one on-demand t4g.small for about 20 minutes, under 0.02 USD, plus the build minutes of a release.
 on:
@@ -14,6 +16,11 @@ on:
         description: Full 40-character commit SHA on master whose push Gate passed, newer than the newest held nightly cut
         required: true
         type: string
+      hold_call:
+        description: Deliver the hotfix during a live call (recording, with the web app in it) and fail unless the call comes through
+        required: false
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: chalk-nightly-host-proof-run
@@ -66,7 +73,8 @@ jobs:
       orchestrated: true
       stable_manifest_run_id: ${{ fromJSON(needs.plan.outputs.baseline).run_id }}
       stable_manifest_artifact_id: ${{ fromJSON(needs.plan.outputs.baseline).manifest_artifact_id }}
-      enable_recorder_control: false
+      # A held call records, so the hotfix must keep the recorder control the cut's host runs.
+      enable_recorder_control: ${{ inputs.hold_call }}
     secrets: inherit
   rehearse:
     name: Deliver the cut, the hotfix, then roll back, with a call after each
@@ -129,14 +137,17 @@ jobs:
           role-duration-seconds: 3600
       - name: Deliver the cut, then the hotfix, then roll back
         env:
+          HOLD_CALL: ${{ inputs.hold_call }}
           AMI: ${{ secrets.CHALK_HOST_PROOF_AMI }}
           SUBNET: ${{ secrets.CHALK_HOST_PROOF_SUBNET }}
           SECURITY_GROUP: ${{ secrets.CHALK_HOST_PROOF_SECURITY_GROUP }}
           BASELINE_RELEASE: ${{ fromJSON(needs.plan.outputs.baseline).release_id }}
           HOTFIX_RELEASE: ${{ needs.release.outputs.release_id }}
         run: |
+          call=--call-proof
+          [ "$HOLD_CALL" != true ] || call=--hold-call
           scripts/nightly-host-proof/run --manifest "$RUNNER_TEMP/baseline/$BASELINE_RELEASE.json" \
-            --then "$RUNNER_TEMP/hotfix/$HOTFIX_RELEASE.json" --rollback-manifest "$RUNNER_TEMP/baseline/$BASELINE_RELEASE.json" --call-proof \
+            --then "$RUNNER_TEMP/hotfix/$HOTFIX_RELEASE.json" --rollback-manifest "$RUNNER_TEMP/baseline/$BASELINE_RELEASE.json" "$call" \
             --run-id "$GITHUB_RUN_ID" --ami "$AMI" --subnet "$SUBNET" --security-group "$SECURITY_GROUP" --summary "$GITHUB_STEP_SUMMARY"
   pages:
     name: Upload the web, then restore the saved Pages deployment

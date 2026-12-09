@@ -4,7 +4,7 @@
 # ends the host. Nothing here is shared with a running Nightly host except the runtime inputs it reads from the store.
 #
 #   run --manifest <release.json> --run-id <id> --ami <id> --subnet <id> --security-group <id> [--then <newer.json>]
-#       [--rollback-manifest <older.json>] [--call-proof] [--region ap-southeast-1] [--summary <file>]
+#       [--rollback-manifest <older.json>] [--call-proof] [--hold-call] [--region ap-southeast-1] [--summary <file>]
 #
 # --then delivers a second release over the first, as a hotfix does. With --rollback-manifest the host finally takes the older
 # release again, as a rollback does: the release is a fresh envelope of the older source with a new release id (a host refuses an
@@ -13,7 +13,12 @@
 #
 # --call-proof gives the host the Nightly tunnel, so nightly-api.chalkmeet.com and nightly-sync.chalkmeet.com serve from it while it
 # lives, and after the --then leg and after the rollback leg it seeds a Tenant and runs the camera-share proof on the Chalk SFU
-# without recording. It needs the repository's dependencies installed. The Nightly
+# without recording. It needs the repository's dependencies installed.
+#
+# --hold-call (with --then, and implying --call-proof) delivers the --then release during a live call instead of between calls: three
+# guests and the deployed web app in one call that records, held by `pnpm prod:proof deploy-hold` from before the deploy until 90 s
+# after it. The call must keep its media (no guest's audio from another stops for more than 2 s), see Sync again within 10 s, keep
+# recording and finalize its Recording afterwards, and the web tab must never reload. The Nightly
 # host must stay stopped, and the workflow's concurrency group keeps one host at a time. Recording is proved by the per-cut lanes.
 #
 # AWS credentials come from the environment (the workflow assumes the host-proof role; infrastructure/nightly/host-proof).
@@ -23,7 +28,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-region=ap-southeast-1 summary=/dev/stdout manifest="" then_manifest="" rollback_manifest="" with_call=false run_id="" ami="" subnet="" security_group=""
+region=ap-southeast-1 summary=/dev/stdout manifest="" then_manifest="" rollback_manifest="" with_call=false hold_call=false run_id="" ami="" subnet="" security_group=""
 environment=nightly
 prefix=/chalk/nightly/managed-episode
 document=chalk-nightly-host-proof-release
@@ -35,6 +40,7 @@ proof_origin=http://127.0.0.1:4567
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --call-proof) with_call=true; shift; continue ;;
+    --hold-call) with_call=true hold_call=true; shift; continue ;;
     --manifest) manifest=$2 ;;
     --then) then_manifest=$2 ;;
     --rollback-manifest) rollback_manifest=$2 ;;
@@ -49,9 +55,11 @@ while [ "$#" -gt 0 ]; do
   shift 2
 done
 : "${manifest:?--manifest is required}" "${run_id:?--run-id is required}" "${ami:?--ami is required}" "${subnet:?--subnet is required}" "${security_group:?--security-group is required}"
+[ "$hold_call" = false ] || [ -n "$then_manifest" ] || { echo "--hold-call needs --then: it holds a call through that delivery" >&2; exit 2; }
 export AWS_DEFAULT_REGION=$region AWS_PAGER=
 
 instance=""
+hold_pid=""
 started=$(date +%s)
 step_started=$started
 database=container-postgres
@@ -68,6 +76,7 @@ fail() { echo "host proof: $*" >&2; exit 1; }
 
 end_host() {
   local status=$?
+  [ -z "$hold_pid" ] || kill "$hold_pid" 2> /dev/null || true
   rm -rf "${RUNNER_TEMP:-/tmp}"/host-proof-call-*
   if [ -n "$instance" ]; then
     aws ec2 terminate-instances --instance-ids "$instance" > /dev/null || echo "could not end $instance; its 90-minute expiry timer ends it" >&2
@@ -124,9 +133,11 @@ step "Proof Postgres running on the host"
 # recording. The host holds the service secret; the run's role cannot read the parameter store, so the
 # secret comes off the host through SSM. SSM keeps every command's output for 30 days, so only ciphertext may appear there: the host
 # encrypts the secret to a key made for this call, and the key never leaves the runner.
-call_proof() {
-  local leg=$1 dir public deadline
+# seed_call <leg> [extra CORS origin] leaves the proof configuration in $call_dir/proof.env.
+seed_call() {
+  local leg=$1 extra_origin=${2:-} dir public deadline
   dir="${RUNNER_TEMP:-/tmp}/host-proof-call-$leg"
+  call_dir=$dir
   mkdir -p "$dir"
   chmod 700 "$dir"
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$dir/transfer.pem" 2> /dev/null
@@ -141,17 +152,58 @@ call_proof() {
     [ "$SECONDS" -lt "$deadline" ] || fail "$api_origin did not answer through the tunnel ($leg)"
     sleep 5
   done
-  CHALK_SEED_WEB_URL="$web_origin" CHALK_SEED_TENANT_CORS_ORIGINS="$proof_origin" \
+  CHALK_SEED_WEB_URL="$web_origin" CHALK_SEED_TENANT_CORS_ORIGINS="$proof_origin${extra_origin:+,$extra_origin}" \
     node "$root/scripts/nightly-stack/seed.mjs" "$dir" "$api_origin" "$proof_origin" "$api_origin"
+}
+
+call_proof() {
+  local leg=$1
+  seed_call "$leg"
   (
     cd "$root"
     set -a
-    # shellcheck disable=SC1091 # Written by seed.mjs just above.
-    . "$dir/proof.env"
+    # shellcheck disable=SC1091 # Written by seed_call.
+    . "$call_dir/proof.env"
     set +a
     CHALK_PROOF_RUN_ID="host-proof-$run_id-$leg" CHALK_PROOF_RECORDING=off pnpm prod:proof camera-share
   )
   step "Camera-share call through the host's public address passed ($leg)"
+}
+
+# Delivers the --then release while a recorded call with the web app in it is live, and fails unless the call came through
+# (scripts/prod-proof/deploy-hold.mjs judges it). The proof's output is streamed to the job log and kept for the summary.
+hold_deploy() {
+  local log result deadline
+  seed_call hold "$web_origin"
+  log="$call_dir/deploy-hold.log"
+  (
+    cd "$root"
+    set -a
+    # shellcheck disable=SC1091 # Written by seed_call.
+    . "$call_dir/proof.env"
+    set +a
+    CHALK_PROOF_RUN_ID="host-proof-$run_id-hold" DEPLOY_HOLD_CALLS=1 DEPLOY_HOLD_STARTED_FILE="$call_dir/deploy-started" \
+      DEPLOY_HOLD_DONE_FILE="$call_dir/deploy-done" exec pnpm prod:proof deploy-hold
+  ) > >(tee "$log") 2>&1 &
+  hold_pid=$!
+  deadline=$((SECONDS + 600))
+  until grep -q '^DEPLOY_HOLD_READY ' "$log" 2> /dev/null; do
+    kill -0 "$hold_pid" 2> /dev/null || fail "the held call ended before the deploy started"
+    [ "$SECONDS" -lt "$deadline" ] || fail "the held call was not ready within 600 s"
+    sleep 2
+  done
+  step "Call live: three guests and the web app, recording"
+  touch "$call_dir/deploy-started"
+  deliver "$then_manifest" hotfix
+  touch "$call_dir/deploy-done"
+  if ! wait "$hold_pid"; then
+    hold_pid=""
+    fail "the call did not come through the deploy (see DEPLOY_HOLD_RESULT above)"
+  fi
+  hold_pid=""
+  result=$(sed -n 's/^DEPLOY_HOLD_RESULT //p' "$log" | tail -1)
+  note "- Call held through the deploy: longest audio gap $(jq -r .longestAudioGapMs <<< "$result") ms, longest Sync gap $(jq -r .longestSyncGapMs <<< "$result") ms, web tab reloads $(jq -r '[.results[].webTab.reloads // 0] | add' <<< "$result"), Recording finalized $(jq -r '.recordingFinalized // false' <<< "$result")"
+  step "Release delivered during a live call, which came through it"
 }
 
 # Delivers a release through the real SSM document and host controller and checks the controller reported it deployed and healthy.
@@ -175,7 +227,9 @@ deliver() {
 }
 
 deliver "$manifest" deploy
-if [ -n "$then_manifest" ]; then
+if [ "$hold_call" = true ]; then
+  hold_deploy
+elif [ -n "$then_manifest" ]; then
   deliver "$then_manifest" hotfix
   [ "$with_call" = false ] || call_proof hotfix
 fi
