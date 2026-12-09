@@ -104,6 +104,8 @@ type Event struct {
 	ErrorName        string         `json:"error_name,omitempty"`
 	PlatformState    string         `json:"platform_state,omitempty"`
 	EndReason        string         `json:"end_reason,omitempty"`
+	LeaveInitiator   string         `json:"leave_initiator,omitempty"`
+	PageState        string         `json:"page_state,omitempty"`
 	Stats            *StatsWindow   `json:"stats,omitempty"`
 	// EffectiveType is the browser's effective connection type, or absent where it exposes none.
 	EffectiveType string `json:"effective_type,omitempty"`

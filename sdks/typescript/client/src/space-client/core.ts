@@ -6,6 +6,7 @@ import { requireParsedAccessGrant, type AccessGrant } from "../access/grant";
 import { ConnectionLifecycleService, makeConnectionLifecycleLayer, type ConnectionLifecycleCapability } from "../connection";
 import { ConnectionPlatformService, makeConnectionPlatformLayer, type ConnectionAccessReason, type ConnectionAccessRequest, type ConnectionDependencies } from "../connection/dependencies";
 import type { ConnectionDiagnostic } from "../connection/diagnostics";
+import type { LeaveInitiator } from "../connection/types";
 import { createDefaultConnectionDependencies, type ProductionMediaPlatform, type ProductionSyncPlatform } from "../connection/production";
 import * as apiUrls from "../api-urls";
 import { appTelemetry, type AppTelemetry } from "../telemetry/app";
@@ -163,8 +164,8 @@ export class SpaceClientCore {
       speakerDeviceId ? media.selectSpeaker(speakerDeviceId).pipe(Effect.ignore) : Effect.void,
     ]).pipe(Effect.asVoid);
   }
-  leave(): ClientEffect<void> {
-    return this.#connection.leave().pipe(Effect.mapError(normalizeClientError));
+  leave(initiator?: LeaveInitiator): ClientEffect<void> {
+    return this.#connection.leave(initiator).pipe(Effect.mapError(normalizeClientError));
   }
   endEpisode(): ClientEffect<void> {
     return this.#connection

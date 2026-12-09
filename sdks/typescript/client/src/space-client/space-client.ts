@@ -2,6 +2,7 @@ import { registerAnnotationSession } from "../screen-annotation";
 import { Effect, ManagedRuntime } from "effect";
 import { SpaceClientCoreService, makeSpaceClientCoreLayer, type SpaceClientCore, type SpaceClientPlatform } from "./core";
 import { toPromiseController } from "./promise-facade";
+import type { LeaveOptions } from "../connection/types";
 import type { ClientEventHandler, ClientEventName, SpaceClient, SpaceClientOptions } from "./types";
 
 class PromiseSpaceClient implements SpaceClient {
@@ -44,7 +45,7 @@ class PromiseSpaceClient implements SpaceClient {
   }
 
   join = (options?: Parameters<SpaceClient["join"]>[0]): Promise<void> => this.#runtime.runPromise(this.#core.join(options));
-  leave = (): Promise<void> => this.#runtime.runPromise(this.#core.leave());
+  leave = (options?: LeaveOptions): Promise<void> => this.#runtime.runPromise(this.#core.leave(options?.initiator));
   close = (): Promise<void> => {
     this.#closing ??= this.#leaveThenDispose();
     return this.#closing;
@@ -60,7 +61,7 @@ class PromiseSpaceClient implements SpaceClient {
 
   async #leaveThenDispose(): Promise<void> {
     try {
-      if (!this.#disposed && this.#core.getSnapshot().connection.status !== "left") await this.leave();
+      if (!this.#disposed && this.#core.getSnapshot().connection.status !== "left") await this.#runtime.runPromise(this.#core.leave("close"));
     } catch (cause) {
       this.#logger?.warn?.("SpaceClient leave failed while closing", { message: cause instanceof Error ? cause.message : String(cause) });
     } finally {

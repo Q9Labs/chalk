@@ -36,7 +36,12 @@ func (w *apiWiring) wireRecordingPipeline() error {
 		}
 	}
 	w.recordingCapturePlanRepository = postgres.NewRecordingCapturePlanRepositoryWithTransactor(w.pool, w.diagnostics.Queries)
-	w.options.RecorderCapturePlans = captureplan.NewService(w.recordingCapturePlanRepository)
+	var wake captureplan.Wake
+	if w.cfg.Capabilities.Recording {
+		w.capturePlanWake = postgres.NewCapturePlanWake(w.pool, w.logger)
+		wake = w.capturePlanWake
+	}
+	w.options.RecorderCapturePlans = captureplan.NewService(w.recordingCapturePlanRepository, wake)
 	return nil
 }
 
