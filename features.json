@@ -164,6 +164,7 @@
         "apps/api/db/migrations/20261209130000_notify_capture_plan_source.sql",
         "apps/api/internal/adapters/postgres/capture_plan_wake.go",
         "apps/api/internal/adapters/postgres/capture_plan_wake_integration_test.go",
+        "apps/api/internal/adapters/postgres/capture_plan_wake_test.go",
         "apps/api/internal/adapters/aws/recorderarchive",
         "apps/api/internal/adapters/aws/recordingkms",
         "apps/api/internal/adapters/cloudflare/r2",
