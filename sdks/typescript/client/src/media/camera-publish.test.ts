@@ -28,7 +28,7 @@ it("keeps the camera simulcast layers on a WebRTC implementation that supports t
   const h = createHarness();
   await publishCamera(h);
   expect(cameraInit(h).sendEncodings).toEqual([
-    { rid: "h", scaleResolutionDownBy: 1, maxBitrate: 2500000, scalabilityMode: "L1T1" },
+    { rid: "h", scaleResolutionDownBy: 1, maxBitrate: 1500000, scalabilityMode: "L1T1" },
     { rid: "l", scaleResolutionDownBy: 2, maxBitrate: 650000, scalabilityMode: "L1T1" },
   ]);
 });
