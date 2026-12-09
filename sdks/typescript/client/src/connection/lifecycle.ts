@@ -36,8 +36,7 @@ type MediaRecoveryAttempt = {
 const START_TIMEOUT_MS = 30000;
 // Sync's provider worker allows 35s for durable cleanup; leave time for its acknowledgement too.
 const LEAVE_TIMEOUT_MS = 40000;
-// Sync renews the seat lease to 120 s on every other ping (apps/sync/lib/chalk_sync/stateholder/postgres/presence.ex) and the API sweeps
-// expired leases every second, so a Sync recovery that keeps trying 125 s outlasts the seat and never shows Rejoin while it is held.
+// The seat lease outlives its last renewal by 120 s plus a 1 s sweep (presence.ex), so Sync recovery outlasts the held seat.
 const SEAT_HOLD_MS = 125000;
 const MAX_RECOVERY_ATTEMPTS = 3;
 const REFRESH_RETRY_MS = 5000;
