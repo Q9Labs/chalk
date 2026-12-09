@@ -164,6 +164,7 @@ func TestCaptureRetryKeepsItsSlotAfterPublicationsEnd(t *testing.T) {
 	withdrawPublications(t, s.tx, s.fixture.recordingID)
 	execCleanupFixture(t, s.tx, `update recording_jobs set state = 'pending', available_at = now() - interval '1 second',
 		lease_owner = null, lease_token = null, lease_expires_at = null where id = $1`, s.fixture.jobID.Bytes())
+	execCleanupFixture(t, s.tx, `update recording_pipelines set state = 'retryable_failure' where recording_id = $1`, s.fixture.recordingID.Bytes())
 	claimed, err := fleetClaim(t, s)
 	if err != nil || claimed.ID.Bytes != s.fixture.jobID.Bytes() || claimed.AttemptCount != 2 {
 		t.Fatalf("a retry of a capture that already ran waited for a new publication: err=%v attempt=%d", err, claimed.AttemptCount)
