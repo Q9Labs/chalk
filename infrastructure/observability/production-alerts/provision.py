@@ -34,6 +34,9 @@ THRESHOLDS = {
     # page at once at 85%, before the kernel kills Sync and every class on it reconnects together.
     "SYNC_MEMORY_WARN_BYTES": "1610612736",
     "SYNC_MEMORY_CRITICAL_BYTES": "1825361101",
+    # A window node boots from a snapshot built at one commit, so it keeps that build after the standing fleet moves
+    # on. A rolling deploy mixes builds for a minute or two per node, so page only when most of ten minutes do.
+    "SFU_REVISION_SKEW_MINUTES_IN_10M": "8",
 }
 
 
@@ -68,6 +71,7 @@ RULE_BRANCHES = (
     ("recovery-refused.apl", ()),
     ("sfu-overflow.apl", ()),
     ("sfu-node-too-old.apl", ()),
+    ("sfu-window-revision.apl", ()),
     ("deadline-scheduler.apl", ()),
     ("fleet-controller.apl", ()),
     ("sync-memory.apl", ()),
