@@ -100,7 +100,7 @@ export function OwnerCall({ spaceId }: { readonly spaceId: string }) {
         inviteLink={state.data.inviteUrl}
         {...(callLinkShown(spaceId) ? { callLinkOpen: false } : {})}
         spaceName={state.data.call.name}
-        displayName={profile.name}
+        displayName={profile.callName}
         theme={{ colorScheme: theme }}
         onColorSchemeChange={setTheme}
         onLeft={() => {

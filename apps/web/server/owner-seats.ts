@@ -4,7 +4,7 @@ import type { Identity } from "./identity";
 import { clearLegacySeatCookies, readCookie, seal, unseal, writeCookie } from "./cookies";
 import { DashboardError } from "./http";
 
-const seatSchema = z.object({ userId: z.string(), sessionId: z.string(), spaceId: z.uuid(), episodeId: z.uuid(), participantId: z.uuid(), generation: z.number().int().positive(), expiresAt: z.number(), joinKey: z.uuid().optional() });
+const seatSchema = z.object({ userId: z.string(), sessionId: z.string(), spaceId: z.uuid(), episodeId: z.uuid(), participantId: z.uuid(), generation: z.number().int().positive(), expiresAt: z.number(), joinKey: z.uuid().optional(), name: z.string().optional() });
 export type OwnerSeat = z.infer<typeof seatSchema>;
 // A bounded compatibility/history cache, not the authority of active tabs.
 const seatsSchema = z.array(seatSchema).max(4);
@@ -33,6 +33,14 @@ export async function readOwnerSeat(request: Request, env: DashboardEnvironment,
   const seat = await findSeat(request, env, input);
   if (!seat || !belongsTo(seat, person) || seat.spaceId !== input.spaceId || (input.joinKey !== undefined && seat.joinKey !== input.joinKey)) throw new DashboardError(401, "join_required");
   return seat;
+}
+/**
+ * The name a join key was admitted under. A replayed join must send the same name, or the engine refuses the key, so a
+ * name changed in Settings applies from the next fresh join. Seats kept before names were stored used the sign-in name.
+ */
+export async function admittedName(request: Request, env: DashboardEnvironment, person: Identity, spaceId: string, joinKey: string): Promise<string | undefined> {
+  const seat = (await cachedSeats(request, env)).find((entry) => belongsTo(entry, person) && entry.spaceId === spaceId && entry.joinKey === joinKey);
+  return seat && (seat.name ?? (person.name || person.email));
 }
 export async function writeOwnerSeat(request: Request, response: Response, env: DashboardEnvironment, person: Identity, seat: OwnerSeat): Promise<void> {
   const previous = (await cachedSeats(request, env)).filter((entry) => belongsTo(entry, person) && !(entry.spaceId === seat.spaceId && entry.joinKey === seat.joinKey));

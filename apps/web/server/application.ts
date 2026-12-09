@@ -5,6 +5,7 @@ import type { Authentication, Identity, IdentityProvider } from "./identity";
 import { binding, checkCsrf, clearSeatCookies, clearSession, csrfToken, readCookie, seal, setSession, unseal, writeCookie } from "./cookies";
 import { sealSession } from "./session";
 import { body, form, DashboardError, exactOrigin, json, query, redirect } from "./http";
+import { callName } from "./account";
 import { withSessionEngine, resolveTenant } from "./engine";
 import { pages, type Context } from "./pages";
 import { helperDevices } from "./helper-devices";
@@ -29,8 +30,8 @@ async function current(request: Request, env: DashboardEnvironment, provider: Id
   if (bound.userId !== result.identity.userId || bound.sessionId !== result.identity.sessionId) throw new DashboardError(401, "session_binding_mismatch");
   return result.identity;
 }
-async function sessionDTO(person: Identity, env: DashboardEnvironment): Promise<SessionDTO> {
-  return { profile: { id: person.userId, name: person.name, email: person.email, avatarUrl: person.avatarUrl }, csrfToken: await csrfToken(person, env) };
+async function sessionDTO(request: Request, person: Identity, env: DashboardEnvironment): Promise<SessionDTO> {
+  return { profile: { id: person.userId, name: person.name, callName: await callName(request, env, person), email: person.email, avatarUrl: person.avatarUrl }, csrfToken: await csrfToken(person, env) };
 }
 type Provider = "google" | "apple";
 type AuthContext = { readonly request: Request; readonly env: DashboardEnvironment; readonly provider: IdentityProvider };
@@ -98,7 +99,7 @@ async function auth(request: Request, env: DashboardEnvironment, provider: Ident
     case "POST /auth/callback/apple":
       return authCallback(context, "apple");
     case "GET /auth/session":
-      return json(await sessionDTO(await current(request, env, provider), env));
+      return json(await sessionDTO(request, await current(request, env, provider), env));
     case "POST /auth/sign-out":
       return authLeave(context, true);
     case "POST /auth/clear-owner-seats":
