@@ -72,7 +72,8 @@ type Config struct {
 	CameraUplinkCost int
 	AudioStreamCost  int
 	// CamerasPerParticipant is the most cameras one Participant publishes. Admission reserves
-	// for that many, and a push of one more is refused.
+	// for that many, and a push of one more is refused. Nothing in Chalk publishes a second
+	// camera (a device switch replaces the track on the same section), so the default is one.
 	CamerasPerParticipant int
 	// MaxEpisodeParticipants caps live sessions in one Episode. It is a safety bound, not the
 	// admission rule: the packet budget refuses a large Episode first on today's node sizes.
@@ -213,7 +214,7 @@ func Load(lookup Lookup) (Config, error) {
 		PacketBudget:               r.integer("SFU_PACKET_BUDGET", node.PacketBudget, 1000, 1000000),
 		VideoStreamCost:            r.integer("SFU_VIDEO_STREAM_COST", 300, 1, 10000),
 		CameraUplinkCost:           r.integer("SFU_CAMERA_UPLINK_COST", 390, 1, 10000),
-		CamerasPerParticipant:      r.integer("SFU_CAMERAS_PER_PARTICIPANT", 2, 1, 8),
+		CamerasPerParticipant:      r.integer("SFU_CAMERAS_PER_PARTICIPANT", 1, 1, 8),
 		AudioStreamCost:            r.integer("SFU_AUDIO_STREAM_COST", 50, 1, 10000),
 		MaxEpisodeParticipants:     r.integer("SFU_MAX_EPISODE_PARTICIPANTS", 16, 1, 64),
 		EpisodePacketCeiling:       r.integer("SFU_EPISODE_PACKET_CEILING", 11520, 1000, 1000000),
@@ -268,12 +269,14 @@ func remoteTracksOf(n, cameras int) int { return n*(cameras+1) + 2 }
 // callShapeLimits sets the per-session subscription limits from the call shape the node admits
 // (SFU_MAX_EPISODE_PARTICIPANTS Participants with SFU_CAMERAS_PER_PARTICIPANT cameras each), and
 // refuses an explicit limit that would turn a call that admission accepted into silent
-// subscription failures. A 16-Participant call with 2 cameras needs 47 tracks per session.
+// subscription failures. A 16-Participant call with 1 camera needs 32 tracks per session. The
+// SDK pulls a republished camera before a later poll closes its subscription to the old one, so
+// the default also leaves room for one stale camera subscription per other Participant: 47.
 func (r *reader) callShapeLimits(cfg *Config) {
 	member := remoteTracksOf(cfg.MaxEpisodeParticipants-1, cfg.CamerasPerParticipant)
 	capture := remoteTracksOf(cfg.MaxEpisodeParticipants, cfg.CamerasPerParticipant)
 	if cfg.MaxSubscriptionsPerSession == 0 {
-		cfg.MaxSubscriptionsPerSession = member
+		cfg.MaxSubscriptionsPerSession = member + (cfg.MaxEpisodeParticipants-1)*cfg.CamerasPerParticipant
 	} else if cfg.MaxSubscriptionsPerSession < member {
 		r.fail("SFU_MAX_SUBSCRIPTIONS_PER_SESSION", fmt.Errorf("%d cannot hold a call of %d Participants with %d cameras each, which needs %d; raise it or lower SFU_MAX_EPISODE_PARTICIPANTS or SFU_CAMERAS_PER_PARTICIPANT", cfg.MaxSubscriptionsPerSession, cfg.MaxEpisodeParticipants, cfg.CamerasPerParticipant, member))
 	}

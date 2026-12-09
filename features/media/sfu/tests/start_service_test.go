@@ -36,7 +36,7 @@ func startServiceLogging(t *testing.T, ca *authority, logger func(local slog.Han
 		PacketBudget:          1 << 20,
 		VideoStreamCost:       150,
 		CameraUplinkCost:      150,
-		CamerasPerParticipant: 2,
+		CamerasPerParticipant: 1,
 		AudioStreamCost:       50,
 		ScreenStreamCost:      210,
 		EpisodePacketCeiling:  1 << 20,
