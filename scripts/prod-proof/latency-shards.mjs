@@ -3,7 +3,7 @@
 // construction: it keeps the numbers and enum values of each cycle, and for a dropped cycle only the reason, never the error text.
 import { mediaPlane, save } from "./runtime.mjs";
 
-export const SHARD_SCHEMA = "chalk-latency-shard/1";
+const SHARD_SCHEMA = "chalk-latency-shard/1";
 const DROP_REASONS = ["wrong_media_plane", "cycle_failed", "teardown_failed"];
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
