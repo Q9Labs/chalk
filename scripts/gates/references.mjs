@@ -7,13 +7,14 @@
 //                        `pnpm run <name>` it runs is a root package.json script.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, join, posix } from "node:path";
 import { formalManifestProblems } from "../../tools/formal/check-manifest.mjs";
 import { repositoryRoot } from "../lib/repository.mjs";
 
 const binaryExtensions = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".svg", ".wav", ".mp3", ".ogg", ".opus", ".mp4", ".webm", ".mov", ".woff2", ".gz", ".zip", ".bin"]);
 const scriptExtensions = new Set([".mjs", ".cjs", ".js", ".ts", ".tsx", ".py", ".sh"]);
-const stemImportExtensions = new Set([".py", ".ts", ".tsx", ".js", ".cjs"]);
+const importExtensions = new Set([".py", ".ts", ".tsx", ".js", ".cjs"]);
+const moduleSuffixes = ["", ".mjs", ".cjs", ".js", ".ts", ".tsx", ".py", "/index.mjs", "/index.js", "/index.ts", "/index.tsx"];
 
 const isTest = (file) => /\.test\.|\/test_|_test\.|\.spec\./.test(file);
 
@@ -32,18 +33,35 @@ function readText(file, root) {
   }
 }
 
+/**
+ * Scripts a file really imports. A relative specifier is resolved against the importing file's folder, so `"../pins"` in
+ * another package never marks a same-named script as called. Python modules resolve against the importing file's folder.
+ */
+function importedScripts(file, text, scriptSet) {
+  const folder = dirname(file);
+  const resolved = [];
+  const candidates = (path) => {
+    const bare = path.replace(/\.(?:m?js|cjs)$/, "");
+    return [...moduleSuffixes.map((suffix) => `${path}${suffix}`), ...moduleSuffixes.map((suffix) => `${bare}${suffix}`)];
+  };
+  const specifiers = extname(file) === ".py" ? (text.match(/[A-Za-z0-9_]+/g) ?? []).map((word) => `./${word}`) : [...text.matchAll(/["'](\.{1,2}\/[^"'\s]*)["']/g)].map((match) => match[1]);
+  for (const specifier of new Set(specifiers)) {
+    const path = posix.normalize(posix.join(folder, specifier));
+    const target = candidates(path).find((candidate) => scriptSet.has(candidate));
+    if (target) resolved.push(target);
+  }
+  return resolved;
+}
+
 /** Scripts that nothing calls, found by following the references from every other file until the set stops growing. */
 export function uncalledScripts(root = repositoryRoot, files = trackedFiles(root)) {
   const scripts = files.filter((file) => /^(scripts|tools)\//.test(file) && scriptExtensions.has(extname(file)) && !/\.d\.[mc]?ts$/.test(file) && !isTest(file));
   const scriptSet = new Set(scripts);
   const referrers = new Map(scripts.map((file) => [file, new Set()]));
   const byBasename = new Map();
-  const byStem = new Map();
   for (const file of scripts) {
     const name = basename(file);
-    const stem = name.slice(0, name.length - extname(name).length);
     byBasename.set(name, [...(byBasename.get(name) ?? []), file]);
-    byStem.set(stem, [...(byStem.get(stem) ?? []), file]);
   }
   for (const file of files) {
     const text = readText(file, root);
@@ -55,11 +73,8 @@ export function uncalledScripts(root = repositoryRoot, files = trackedFiles(root
         if (token === name || token.endsWith(`/${name}`)) referrers.get(target).add(file);
       }
     }
-    if (stemImportExtensions.has(extension)) {
-      const imported = extension === ".py" ? text.match(/[A-Za-z0-9_]+/g) : [...text.matchAll(/["']\.{1,2}\/(?:[^"']*\/)?([^"'/]+)["']/g)].map((match) => match[1]);
-      for (const word of new Set(imported ?? [])) {
-        for (const target of byStem.get(word) ?? []) referrers.get(target).add(file);
-      }
+    if (importExtensions.has(extension)) {
+      for (const target of importedScripts(file, text, scriptSet)) referrers.get(target).add(file);
     }
   }
   const ownTest = (script, file) => isTest(file) && dirname(file) === dirname(script) && basename(file).includes(basename(script, extname(script)));

@@ -33,7 +33,7 @@
     {
       "id": "gate:references",
       "owner": "Repository",
-      "catches": "A script nothing calls, or a workflow that names a path that no longer exists.",
+      "catches": "A script nothing calls, a workflow that names a path that no longer exists, or a GitHub Action not on its pinned SHA.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
       "minutes": null,
