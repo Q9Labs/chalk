@@ -2,6 +2,7 @@ import { checkDocExamples } from "./docs-examples.mjs";
 import { proveToastLayering } from "./toast-layering.mjs";
 import { forceAndWaitForRecovery } from "./recovery.mjs";
 import { proveAgreementMatrix } from "./agreement.mjs";
+import { proveBlockedAutoplayRecovers } from "./autoplay.mjs";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createRequire } from "node:module";
@@ -87,20 +88,19 @@ try {
       if (!browserType) throw new TypeError(`Unknown browser: ${browserName}`);
       try {
         const executablePath = browserName === "chromium" ? process.env.CHALK_E2E_CHROMIUM_EXECUTABLE : undefined;
-        // SDK-driven join is not a trusted DOM gesture. Let the fixture's
-        // synthetic tone run; receiver proof still samples the real gated sink.
+        // Autoplay is allowed here so the fixture's tone runs before any click; autoplay.mjs proves the refused case.
         const browser = await browserType.launch({ headless: true, ...(browserName === "chromium" ? { args: ["--autoplay-policy=no-user-gesture-required"] } : {}), ...(executablePath ? { executablePath } : {}) });
         try {
           if (!arguments_.has("--agreement-only")) {
             await proveToastLayering(browser, baseURL);
             if (browserName === "chromium") await runChromiumMatrix(browser, baseURL, tenantAPIKey);
+            if (browserName === "chromium") await proveBlockedAutoplayRecovers(chromium, baseURL, { invoke, waitForState });
             else await runLaunchSmoke(browser, browserName, baseURL);
           }
           if (browserName !== "firefox") {
             process.stdout.write(`[agreement] browser=${browserName}${browserName === "webkit" ? " profile=iPad Pro 11" : ""}\n`);
-            // Linux WebKit: GStreamer "Switching from passthrough to parsebin"
-            // / "not-negotiated (-4)"; VP8 also stalls outbound encoding.
-            // macOS keeps frame checks. Re-enable the check on Linux WebKit once the GStreamer stall is gone.
+            // Linux WebKit: GStreamer "Switching from passthrough to parsebin" / "not-negotiated (-4)"; VP8 also stalls outbound
+            // encoding. macOS keeps frame checks. Re-enable the check on Linux WebKit once the GStreamer stall is gone.
             const checkCameraFrames = browserName !== "webkit" || process.platform !== "linux";
             if (!checkCameraFrames) process.stdout.write("[agreement] camera-frame assertion: known Linux WebKit engine stall; mic, controls, projections and badges remain required\n");
             await proveAgreementMatrix(browser, baseURL, { invoke, waitForState, device: browserName === "webkit" ? devices["iPad Pro 11"] : undefined, fast: arguments_.has("--agreement-fast"), checkCameraFrames });

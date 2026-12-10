@@ -1010,6 +1010,17 @@
       "reason": "The signed release pipeline is separate. The unsigned development artifact and capture probe run only on request on native runners."
     },
     {
+      "id": "workflow:helper-release.yml#test",
+      "owner": "Screen annotation",
+      "catches": "A Helper change that breaks its Rust pairing, capture or overlay logic, its Settings page states, or its download page.",
+      "runs": ["pull_request"],
+      "blocks": "advisory",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New Helper pull request test job.",
+      "reason": "Runs only when the Helper changes, on a macOS runner because Tauri's Linux build needs WebKitGTK, so it cannot join the Gate."
+    },
+    {
       "id": "workflow:helper-release.yml#plan",
       "owner": "Screen annotation",
       "catches": "A Helper release built from an unmerged commit or a tag that disagrees with the installer version.",
@@ -1075,7 +1086,7 @@
     {
       "id": "workflow:mobile-ci.yml#ios",
       "owner": "Mobile",
-      "catches": "An unsigned iOS simulator build that no longer compiles.",
+      "catches": "An unsigned iOS simulator build that no longer compiles, or annotation Picture in Picture frames that stop matching the ink (ChalkTests/AnnotationPiPTests).",
       "runs": ["pull_request", "push"],
       "blocks": "advisory",
       "minutes": 25.0,
