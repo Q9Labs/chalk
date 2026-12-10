@@ -150,7 +150,8 @@ class AutoPromoteWindowTests(unittest.TestCase):
         latency = [dict(id=9, payload=dict(channel='nightly-latency', target_sha=SHA, result='passed', scorecard_result='passed',
                                            scorecard_gated_metrics=[], scorecard_missing_items=[]))]
         host = [dict(id=8, payload=dict(channel='nightly-host-proof', target_sha=SHA, result='passed'))]
-        records = {'nightly-latency': latency, 'nightly-host-proof': host}
+        cross = [dict(id=7, payload=dict(channel='nightly-cross-platform', target_sha=SHA, result='passed'))]
+        records = {'nightly-latency': latency, 'nightly-host-proof': host, 'nightly-cross-platform': cross}
         api.deployments.side_effect = lambda environment, task='nightly-cut', **kwargs: records.get(task, [item])
         api.request.side_effect = lambda route: [dict(state=item['latest_status'])] if '/statuses?' in route else item
         return api

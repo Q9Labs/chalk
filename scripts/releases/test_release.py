@@ -128,14 +128,14 @@ class ChalkSfuPromotionTests(unittest.TestCase):
         self.enterContext(patch.object(proof_cover, 'descends', side_effect=lambda sha, target: sha == target))
         self.changed = self.enterContext(patch.object(proof_cover, 'paths_changed', side_effect=lambda previous, target, prefixes: previous != target))
 
-    def github(self, item, latency='passed', scorecard='passed', host='passed'):
+    def github(self, item, latency='passed', scorecard='passed', host='passed', cross='passed'):
         api = Mock(spec=GitHub)
         record = [] if latency is None else [dict(id=9, payload=dict(
             channel='nightly-latency', target_sha=item['payload']['target_sha'], result=latency, scorecard_result=scorecard,
             scorecard_gated_metrics=['chalk_sfu.action.join.first_audio_ms'] if scorecard == 'gated-breach' else [],
             scorecard_missing_items=['chalk_sfu.action.leave_ms'] if scorecard == 'missing' else []))]
         api.deployments.return_value = [item]
-        records = {'nightly-latency': record, 'nightly-host-proof': [] if host is None else [dict(id=8, payload=dict(channel='nightly-host-proof', target_sha=item['payload']['target_sha'], result=host))]}
+        records = {'nightly-latency': record, 'nightly-host-proof': [] if host is None else [dict(id=8, payload=dict(channel='nightly-host-proof', target_sha=item['payload']['target_sha'], result=host))], 'nightly-cross-platform': [] if cross is None else [dict(id=7, payload=dict(channel='nightly-cross-platform', target_sha=item['payload']['target_sha'], result=cross))]}
         api.deployments.side_effect = lambda environment, task='nightly-cut', **kwargs: records.get(task, api.deployments.return_value)
         api.request.side_effect = lambda route: [dict(state=item['latest_status'])] if '/statuses?' in route else item
         return api

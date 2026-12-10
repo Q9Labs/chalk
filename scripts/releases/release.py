@@ -18,6 +18,7 @@ from scorecard_override import override_reason
 import proof_cover
 from latency_paths import latency_paths
 from proof_cover import covering_host_proof, covering_latency, measured_other_images, recording_changed, require_host_proof, with_host_proof
+from cross_platform import require_cross_platform, with_cross_platform
 from step_timing import timed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -327,18 +328,16 @@ def with_latency(github, info, production_sha):
 
 
 def promotion_override(github, info, production_sha):
-    info = with_host_proof(github, with_latency(github, info, production_sha), production_sha)
+    info = with_cross_platform(github, with_host_proof(github, with_latency(github, info, production_sha), production_sha), production_sha)
     reason = override_reason(os.environ.get('SCORECARD_OVERRIDE', ''))
     scorecard_result = info.get('scorecard_result', 'missing')
     if not reason or scorecard_result not in ('gated-breach', 'missing'):
         require_scorecard(info)
     if not reason:
-        require_chalk_sfu_proof(info)
-        require_host_proof(info)
+        for check in (require_chalk_sfu_proof, require_host_proof, require_cross_platform):
+            check(info)
         return None
-    proof_results = {}
-    if info['host_proof_result'] not in ('passed', 'not-required'):
-        proof_results['host_proof_result'] = info['host_proof_result']
+    proof_results = {proof: info[proof] for proof in ('host_proof_result', 'cross_platform_result') if info[proof] not in ('passed', 'not-required')}
     if info.get('chalk_sfu_proof_result') != 'passed':
         proof_results['chalk_sfu_proof_result'] = info.get('chalk_sfu_proof_result', 'missing')
     if scorecard_result != 'passed':

@@ -2,10 +2,19 @@ name: Nightly cross-engine bad network
 
 # The short bad-network suite (the four 20 s "mix" scenarios of scripts/prod-proof/bad-network-scenarios.mjs) once per browser
 # engine: two real SDK clients in Chromium, Firefox or WebKit join through the real API, Sync and Chalk SFU of a throwaway stack
-# built from master, and the second one's link is shaped by netlab.py. A run fails only when a call fails (a guest that never
-# goes live, a crashed browser, a stack that never boots); the numbers are measurements, kept as scorecards. It runs once a day
-# and never on the pull request path, except when this workflow or the harness it drives changes.
+# built from the cut, and the second one's link is shaped by netlab.py. A run fails only when a call fails (a guest that never
+# goes live, a crashed browser, a stack that never boots); the numbers are measurements, kept as scorecards.
+#
+# After each cut it proves the newest held cut when no passed record covers it (scripts/releases/cross_platform.py: a record covers
+# a cut whose SHA descends from the proved one with no media, SDK client, API or Sync path changed since), and records the verdict.
+# Promote reads that record instead of running the matrix inline, and refuses a cut with changed paths and no covering pass
+# (cross_platform_result=cross-platform-missing); a person's scorecard override can accept it. The daily run and a dispatch prove
+# the newest held cut whatever covers it. A pull request that changes the harness runs the matrix on its own head and records nothing.
+# Cost: about 45 free runner minutes per proved cut.
 on:
+  workflow_run:
+    workflows: [Cut nightly]
+    types: [completed]
   schedule:
     - cron: "23 21 * * *"
   workflow_dispatch:
@@ -22,26 +31,65 @@ on:
       - scripts/prod-proof/netlab.py
       - scripts/prod-proof/netlab_shape.py
       - scripts/prod-proof/null-audio-sink
+      - scripts/releases/cross_platform.py
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: nightly-cross-engine-${{ github.ref }}
-  cancel-in-progress: true
+  group: nightly-cross-engine-${{ github.event_name == 'pull_request' && github.ref || 'cut' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  target:
+    name: Find the cut to prove
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      sha: ${{ steps.pull.outputs.sha || steps.cut.outputs.sha }}
+    steps:
+      - name: Prove the pull request's own head
+        id: pull
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - name: Refuse non-master dispatch before checkout
+        if: github.event_name != 'pull_request'
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+        run: test "$WORKFLOW_REF" = refs/heads/master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find the newest held cut no passed record covers
+        id: cut
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CROSS_PLATFORM_FORCE: ${{ github.event_name != 'workflow_run' }}
+        run: python3 scripts/releases/cross_platform.py target
+
   bad-network:
     name: Bad network in ${{ matrix.browser }}
+    needs: target
+    if: needs.target.outputs.sha != ''
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.target.outputs.sha }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-js
@@ -72,9 +120,11 @@ jobs:
 
       - name: Summarize
         if: always()
+        env:
+          BROWSER: ${{ matrix.browser }}
         run: |
           {
-            echo "### Bad network in ${{ matrix.browser }}"
+            echo "### Bad network in $BROWSER"
             echo '```json'
             sed -n '/^{$/,/^}$/p' "$RUNNER_TEMP/bad-network.log" | head -200
             echo '```'
@@ -99,3 +149,23 @@ jobs:
       - name: Stop the stack
         if: always()
         run: bash scripts/nightly-stack/boot down
+
+  record:
+    # A failed proof matters as much as a passed one, so this job records whichever happened.
+    needs: [target, bad-network]
+    if: always() && github.event_name != 'pull_request' && needs.target.outputs.sha != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record the verdict for Promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ needs.target.outputs.sha }}
+          CROSS_PLATFORM_RESULT: ${{ needs.bad-network.result == 'success' && 'passed' || 'failed' }}
+        run: python3 scripts/releases/cross_platform.py record
