@@ -14,6 +14,7 @@ on:
       - .github/workflows/nightly-cross-engine.yml
       - scripts/prod-proof/bad-network-host
       - scripts/prod-proof/bad-network.mjs
+      - scripts/prod-proof/bad-network-known.mjs
       - scripts/prod-proof/bad-network-scenarios.mjs
       - scripts/prod-proof/browser-engines.mjs
       - scripts/prod-proof/media.mjs
@@ -49,8 +50,8 @@ jobs:
 
       # bad-network-host installs the SDK's packages and the engine, builds and boots the stack, then runs the scenarios.
       # Known failures, each tied to its issue, print and warn without failing the job: Firefox cannot join through Chalk SFU yet
-      # (https://github.com/Q9Labs/chalk/issues/1976), and on a pull request Chromium's 2G join fails about half the time
-      # (https://github.com/Q9Labs/chalk/issues/1980). Any other failed mix fails the job, and a cut's run counts Chromium's 2G mix.
+      # (https://github.com/Q9Labs/chalk/issues/1976), and on a pull request Chromium's 2G join fails about half the time with no
+      # ICE answer (https://github.com/Q9Labs/chalk/issues/1980). Any other failure fails the job, and a cut's run counts them all.
       - name: Run the mix suite
         id: mix
         continue-on-error: ${{ matrix.browser == 'firefox' || (matrix.browser == 'chromium' && github.event_name == 'pull_request') }}
@@ -61,23 +62,13 @@ jobs:
         shell: bash
         run: scripts/prod-proof/bad-network-host --scenarios mix --parallel 2 --browser "$BROWSER" | tee "$RUNNER_TEMP/bad-network.log"
 
+      # scripts/prod-proof/bad-network-known.mjs excuses only a known issue's own signature; any other failure fails the job.
       - name: Allow only the known failures
         if: steps.mix.outcome == 'failure'
         env:
           BROWSER: ${{ matrix.browser }}
-        shell: bash
-        run: |
-          if [ "$BROWSER" = firefox ]; then
-            echo "::warning title=Firefox bad network::Firefox mixes failed; known failure https://github.com/Q9Labs/chalk/issues/1976"
-            exit 0
-          fi
-          failed=$(jq -r '.scenarios | to_entries[] | select(.value.failed > 0) | .key' "$RUNNER_TEMP/bad-network/bad-network-summary.json" | tr '\n' ' ')
-          if [ "$failed" = "mix-2g " ]; then
-            echo "::warning title=Chromium 2G join::mix-2g failed; known failure https://github.com/Q9Labs/chalk/issues/1980"
-            exit 0
-          fi
-          echo "::error title=Chromium bad network::Failed beyond the known 2G join failure: ${failed:-no summary}"
-          exit 1
+          EVENT: ${{ github.event_name }}
+        run: node scripts/prod-proof/bad-network-known.mjs "$RUNNER_TEMP/bad-network" "$BROWSER" "$EVENT"
 
       - name: Summarize
         if: always()

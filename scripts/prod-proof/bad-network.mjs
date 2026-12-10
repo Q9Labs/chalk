@@ -150,6 +150,7 @@ async function main() {
   const cards = {};
   let run;
   let failed = false;
+  let harnessFailed = false; // a failure outside every scenario's own runs: setup, a slot, or cleanup
   try {
     const config = await loadConfig({ capabilities: false }); // Readiness tells cleanup whether the stack has Transcription.
     run = await sweptRun(config, directory, runId);
@@ -180,12 +181,12 @@ async function main() {
     };
     await Promise.all(Array.from({ length: settings.parallel }, (_, index) => slot(index)));
   } catch (error) {
-    failed = true;
+    failed = harnessFailed = true;
     publicFailure("bad-network", error);
   } finally {
-    if (run) await cleanupRun(run).catch((error) => ((failed = true), publicFailure("bad-network cleanup", error)));
+    if (run) await cleanupRun(run).catch((error) => ((failed = harnessFailed = true), publicFailure("bad-network cleanup", error)));
   }
-  const summary = { browser: settings.browser, scenarios: summarize(Object.values(cards)) };
+  const summary = { browser: settings.browser, harness_failed: harnessFailed, scenarios: summarize(Object.values(cards)) };
   await save(`${directory}/bad-network-summary.json`, summary);
   console.log(JSON.stringify(summary, null, 1));
   console.log(`Private evidence: ${directory}`);
