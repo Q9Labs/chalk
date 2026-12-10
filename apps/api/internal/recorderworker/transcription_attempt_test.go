@@ -30,6 +30,21 @@ type transcriptionAttemptFixture struct {
 // 5.5 s, so the speech batch starts well after the Recording does.
 func newTranscriptionAttemptFixture(t *testing.T) *transcriptionAttemptFixture {
 	t.Helper()
+	const durationMS = 8_000
+	return newMicrophoneTranscriptionFixture(t, durationMS, recordingbundle.VersionV3, opusTranscriptTestPackets(
+		opusTranscriptSilenceSection(0, 1_000),
+		opusTranscriptSpeechSection(1_000, 2_000),
+		opusTranscriptSilenceSection(2_000, 4_500),
+		opusTranscriptSpeechSection(4_500, 5_500),
+		opusTranscriptSilenceSection(5_500, durationMS),
+	))
+}
+
+// newMicrophoneTranscriptionFixture stores the packets of one participant
+// microphone as capture bundles of the given version, split in two when there
+// is more than one packet.
+func newMicrophoneTranscriptionFixture(t *testing.T, durationMS int64, version string, packets []OpusTranscriptPacket) *transcriptionAttemptFixture {
+	t.Helper()
 	ids := make([]utilities.ID, 9)
 	for index := range ids {
 		id, err := utilities.NewID()
@@ -39,7 +54,6 @@ func newTranscriptionAttemptFixture(t *testing.T) *transcriptionAttemptFixture {
 		ids[index] = id
 	}
 	tenant, space, episode, recording, job, input, keyHandle, objectHandle, captureJob := ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6], ids[7], ids[8]
-	const durationMS = 8_000
 	presentationJSON, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "contract", "schema", "fixtures", "recording-presentation-v1", "minimal-valid.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -63,33 +77,34 @@ func newTranscriptionAttemptFixture(t *testing.T) *transcriptionAttemptFixture {
 	presentationSHA := sha256.Sum256(presentation)
 	envelopeDigest := bytes.Repeat([]byte{0x42}, sha256.Size)
 	key := bytes.Repeat([]byte{0x24}, 32)
-	packets := opusTranscriptTestPackets(
-		opusTranscriptSilenceSection(0, 1_000),
-		opusTranscriptSpeechSection(1_000, 2_000),
-		opusTranscriptSilenceSection(2_000, 4_500),
-		opusTranscriptSpeechSection(4_500, 5_500),
-		opusTranscriptSilenceSection(5_500, durationMS),
-	)
+	parts := [][]OpusTranscriptPacket{packets}
+	if len(packets) > 1 {
+		parts = [][]OpusTranscriptPacket{packets[:len(packets)/2], packets[len(packets)/2:]}
+	}
 	grant := recordingrender.DownloadGrant{Method: "GET", URL: "https://storage.test/object", ExpiresAt: time.Now().Add(time.Hour)}
 	objects := map[string][]byte{"presentation.json": presentation}
 	var capture []recordingrender.DownloadableCaptureObject
-	for index, half := range [][]OpusTranscriptPacket{packets[:len(packets)/2], packets[len(packets)/2:]} {
+	for index, half := range parts {
 		rtp := make([]recordingbundle.RTPPacket, 0, len(half))
 		for _, packet := range half {
 			value := packet.RTP
-			value.AudioLevel, value.HasAudioLevel = packet.AudioLevel, packet.HasAudioLevel
+			if version == recordingbundle.VersionV3 {
+				value.AudioLevel, value.HasAudioLevel = packet.AudioLevel, packet.HasAudioLevel
+			}
 			rtp = append(rtp, value)
 		}
-		startMS, endMS := half[0].RecordingRelativeMilliseconds, half[len(half)-1].RecordingRelativeMilliseconds+20
+		// Capture closes the final bundle at the frozen end even when its last
+		// packet runs past it.
+		startMS, endMS := half[0].RecordingRelativeMilliseconds, min(half[len(half)-1].RecordingRelativeMilliseconds+20, durationMS)
 		bundle := recordingbundle.Bundle{
-			Version: recordingbundle.VersionV3,
+			Version: version,
 			Manifest: recordingbundle.Manifest{
-				Version: recordingbundle.VersionV3, RecordingID: recording.String(), CaptureEpoch: 1, Sequence: uint64(index + 1),
+				Version: version, RecordingID: recording.String(), CaptureEpoch: 1, Sequence: uint64(index + 1),
 				RecorderEnvelopeDigest: hex.EncodeToString(envelopeDigest), AllocationVersion: 1, CloseReason: recordingbundle.CloseReasonExplicit,
 				MonotonicRange: recordingbundle.TimeRange{StartMilliseconds: startMS, EndMilliseconds: endMS},
 				MediaRange:     recordingbundle.TimeRange{StartMilliseconds: startMS, EndMilliseconds: endMS},
 				Encryption: recordingbundle.EncryptionContext{Environment: "test", TenantID: tenant.String(), EpisodeID: episode.String(), RecordingID: recording.String(),
-					JobID: captureJob.String(), BundleSchema: recordingbundle.VersionV3, KeyHandle: keyHandle.String()},
+					JobID: captureJob.String(), BundleSchema: version, KeyHandle: keyHandle.String()},
 			},
 			Fragments: []recordingbundle.RTPFragment{{Track: track, Packets: rtp}},
 		}
@@ -103,7 +118,7 @@ func newTranscriptionAttemptFixture(t *testing.T) *transcriptionAttemptFixture {
 		capture = append(capture, recordingrender.DownloadableCaptureObject{
 			CaptureObject: recordingrender.CaptureObject{
 				ObjectFacts:  recordingrender.ObjectFacts{ObjectKey: objectKey, ObjectVersion: "v1", ObjectETag: "etag", ContentType: "application/octet-stream", ByteSize: int64(len(encoded)), SHA256: checksum[:]},
-				CaptureEpoch: 1, CaptureJobID: captureJob, KeyHandle: keyHandle, EnvelopeDigest: envelopeDigest, BundleSchema: recordingbundle.VersionV3,
+				CaptureEpoch: 1, CaptureJobID: captureJob, KeyHandle: keyHandle, EnvelopeDigest: envelopeDigest, BundleSchema: version,
 				SequenceNumber: int64(index + 1), MonotonicStartMillis: startMS, MonotonicEndMillis: endMS, MediaStartMillis: startMS, MediaEndMillis: endMS, Codec: "opus",
 			},
 			Download: grant,

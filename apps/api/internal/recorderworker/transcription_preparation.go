@@ -59,15 +59,11 @@ func (p *transcriptionPreparation) stream(ctx context.Context, request recording
 			streamer := NewOpusTranscriptStreamer(func(batch OpusTranscriptBatch) error { return p.persistBatch(ctx, source, batch) })
 			streamers[source.SourceID] = streamer
 			return func(packet recordingbundle.RTPPacket) error {
-				if passthrough == nil {
-					if err := p.observe(source.SourceID, packet); err != nil {
-						return err
-					}
+				transcriptPacket, keep, err := p.admit(source.SourceID, packet, request.DurationMS, passthrough == nil)
+				if err != nil || !keep {
+					return err
 				}
-				return streamer.AddPacket(OpusTranscriptPacket{
-					RTP: packet, AudioLevel: packet.AudioLevel, HasAudioLevel: packet.HasAudioLevel && passthrough == nil,
-					RecordingRelativeMilliseconds: int64(packet.Timestamp) * 1_000 / opusTranscriptClockRate,
-				})
+				return streamer.AddPacket(transcriptPacket)
 			}, nil
 		},
 	})
@@ -92,25 +88,41 @@ func (p *transcriptionPreparation) stream(ctx context.Context, request recording
 	return quiet, nil
 }
 
+// admit hands the chunker only whole Opus packets that end by the frozen
+// presentation end. Capture stops on the wall clock, not on a 20 ms packet
+// boundary, so the last packet of a microphone often starts inside the
+// presentation and ends past it. Dropping that one packet (under 20 ms of
+// trailing audio) keeps every Ogg granule, span map, chunk end and object
+// duration derived from the same whole packets, all within the presentation.
+// A packet's start is its RTP time floored to the millisecond, as the chunker
+// places it; RTP time is already Recording-relative and never negative.
+func (p *transcriptionPreparation) admit(sourceID string, packet recordingbundle.RTPPacket, durationMS int64, levels bool) (OpusTranscriptPacket, bool, error) {
+	startMS := int64(packet.Timestamp) / opusTranscriptTicksPerMillisecond
+	if len(packet.Payload) > 0 {
+		samples, err := recordingbundle.OpusPacketSamples(packet.Payload)
+		if err != nil {
+			return OpusTranscriptPacket{}, false, fmt.Errorf("%w: microphone Opus packet: %v", ErrInvalidProductionRenderAttempt, err)
+		}
+		endTicks := startMS*opusTranscriptTicksPerMillisecond + int64(samples)
+		if endTicks > durationMS*opusTranscriptTicksPerMillisecond {
+			return OpusTranscriptPacket{}, false, nil
+		}
+		if levels {
+			p.observe(sourceID, startMS, opusTranscriptCeilMillis(endTicks))
+		}
+	}
+	return OpusTranscriptPacket{RTP: packet, AudioLevel: packet.AudioLevel, HasAudioLevel: packet.HasAudioLevel && levels, RecordingRelativeMilliseconds: startMS}, true, nil
+}
+
 // observe records the Recording-clock span the microphone carried audio in,
 // which decides whether another microphone overlaps a chunk.
-func (p *transcriptionPreparation) observe(sourceID string, packet recordingbundle.RTPPacket) error {
-	if len(packet.Payload) == 0 {
-		return nil
-	}
-	samples, err := recordingbundle.OpusPacketSamples(packet.Payload)
-	if err != nil {
-		return fmt.Errorf("%w: microphone Opus packet: %v", ErrInvalidProductionRenderAttempt, err)
-	}
-	startMS := int64(packet.Timestamp) / opusTranscriptTicksPerMillisecond
-	endMS := opusTranscriptCeilMillis(int64(packet.Timestamp) + int64(samples))
+func (p *transcriptionPreparation) observe(sourceID string, startMS, endMS int64) {
 	interval := p.intervals[sourceID]
 	if interval == nil {
 		p.intervals[sourceID] = &microphoneInterval{sourceID: sourceID, startMS: startMS, endMS: endMS}
-		return nil
+		return
 	}
 	interval.endMS = max(interval.endMS, endMS)
-	return nil
 }
 
 func (p *transcriptionPreparation) persistBatch(ctx context.Context, source recordingpresentation.MediaSource, batch OpusTranscriptBatch) error {
