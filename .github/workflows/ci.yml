@@ -1002,7 +1002,15 @@ jobs:
         with:
           key: ${{ secrets.CHALK_RELEASE_SEAL_KEY }}
           name: release-images-${{ needs.plan-managed.outputs.release_id }}
-          path: infrastructure/managed-episode/generated
+          path: ${{ runner.temp }}/image-manifest
+
+      - name: Place the image manifest beside the media binding
+        env:
+          RELEASE_ID: ${{ needs.plan-managed.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p infrastructure/managed-episode/generated
+          cp "$RUNNER_TEMP/image-manifest/$RELEASE_ID.json" "infrastructure/managed-episode/generated/$RELEASE_ID.json"
 
       - name: Bind media members to the backend artifact
         if: needs.plan-managed.outputs.recorder_control == 'true'

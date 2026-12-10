@@ -56,9 +56,10 @@ test("The image manifest is generated once, and the release manifest is that fil
   assert.equal(upload(final).path, "infrastructure/managed-episode/generated/${{ needs.plan-managed.outputs.release_id }}*.json");
   const download = stepNamed(final, "Download the image manifest").with;
   assert.equal(download.name, "release-images-${{ needs.plan-managed.outputs.release_id }}");
-  assert.equal(download.path, "infrastructure/managed-episode/generated");
+  assert.equal(download.path, "${{ runner.temp }}/image-manifest");
+  assert.match(stepNamed(final, "Place the image manifest beside the media binding").run, /cp "\$RUNNER_TEMP\/image-manifest\/\$RELEASE_ID\.json" "infrastructure\/managed-episode\/generated\/\$RELEASE_ID\.json"/);
   const order = final.steps.map((item) => item.name);
-  assert.ok(order.indexOf("Download the image manifest") < order.indexOf("Bind media members to the backend artifact"));
+  assert.ok(order.indexOf("Place the image manifest beside the media binding") < order.indexOf("Bind media members to the backend artifact"));
   assert.ok(order.indexOf("Bind media members to the backend artifact") < order.indexOf("Upload release manifest"));
 });
 
