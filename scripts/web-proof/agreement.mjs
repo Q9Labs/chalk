@@ -26,7 +26,7 @@ export function installAgreementProbe() {
 }
 
 // Headless Chromium grants a screen wake lock only with this permission; other engines go unchecked.
-export const wakeLockPermissions = (browser) => (browser.browserType().name() === "chromium" ? ["screen-wake-lock"] : []);
+const wakeLockPermissions = (browser) => (browser.browserType().name() === "chromium" ? ["screen-wake-lock"] : []);
 // Firefox grants capture through its launch prefs and refuses these permission names.
 export const contextPermissions = (browser) => [...(browser.browserType().name() === "firefox" ? [] : ["camera", "microphone"]), ...wakeLockPermissions(browser)];
 

@@ -3,7 +3,7 @@ import { proveToastLayering } from "./toast-layering.mjs";
 import { forceAndWaitForRecovery } from "./recovery.mjs";
 import { proveAgreementMatrix } from "./agreement.mjs";
 import { proveBlockedAutoplayRecovers } from "./autoplay.mjs";
-import { knownFailure, launchOptions } from "./engines.mjs";
+import { launchOptions, skipScenario } from "./engines.mjs";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createRequire } from "node:module";
@@ -102,7 +102,7 @@ try {
           // encoding. macOS keeps frame checks. Re-enable the check on Linux WebKit once the GStreamer stall is gone.
           const checkCameraFrames = browserName !== "webkit" || process.platform !== "linux";
           if (!checkCameraFrames) process.stdout.write("[agreement] camera-frame assertion: known Linux WebKit engine stall; mic, controls, projections and badges remain required\n");
-          await proveAgreementMatrix(browser, baseURL, { invoke, waitForState, device: browserName === "webkit" ? devices["iPad Pro 11"] : undefined, fast: arguments_.has("--agreement-fast"), checkCameraFrames, known: (scenario) => knownFailure(browserName, scenario) });
+          await proveAgreementMatrix(browser, baseURL, { invoke, waitForState, device: browserName === "webkit" ? devices["iPad Pro 11"] : undefined, fast: arguments_.has("--agreement-fast"), checkCameraFrames, skip: (scenario) => skipScenario(browserName, scenario) });
         } finally {
           await browser.close();
         }

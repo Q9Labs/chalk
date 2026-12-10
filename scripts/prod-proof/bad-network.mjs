@@ -18,8 +18,8 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { check, createRun, errorEvidence, loadConfig, publicFailure, save } from "./runtime.mjs";
-import { cleanupRun, disposeResource, startRun, sweepStaleRuns } from "./cleanup.mjs";
+import { check, errorEvidence, loadConfig, publicFailure, save } from "./runtime.mjs";
+import { cleanupRun, disposeResource, startRun, sweptRun } from "./cleanup.mjs";
 import { launchGuests } from "./media.mjs";
 import { createSpace, episodeEnd, prepareIntegration } from "./proofs.mjs";
 import { startTrackedEpisode } from "./tracked-episode.mjs";
@@ -152,8 +152,7 @@ async function main() {
   let failed = false;
   try {
     const config = await loadConfig({ capabilities: false }); // Readiness tells cleanup whether the stack has Transcription.
-    await sweepStaleRuns(config);
-    run = await createRun(config, directory, undefined, runId);
+    run = await sweptRun(config, directory, runId);
     const receiver = await prepareIntegration(run, false);
     const jobs = [];
     const writes = {};

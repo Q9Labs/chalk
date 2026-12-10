@@ -12,7 +12,13 @@ const knownFailures = {
   firefox: [{ prefix: "OS microphone", issue: "https://github.com/Q9Labs/chalk/issues/1977" }],
 };
 
-/** The issue that explains why this engine fails this agreement case, so the run reports it as skipped instead of red. */
-export function knownFailure(browserName, scenario) {
-  return knownFailures[browserName]?.find(({ prefix }) => scenario.startsWith(prefix))?.issue;
+/**
+ * Whether to skip an agreement case. CHALK_AGREEMENT_CASE runs only the cases it names, known engine failures included; otherwise
+ * a case this engine is known to fail is skipped aloud with its issue, instead of turning the run red.
+ */
+export function skipScenario(browserName, scenario, filter = process.env.CHALK_AGREEMENT_CASE) {
+  if (filter) return !scenario.includes(filter);
+  const issue = knownFailures[browserName]?.find(({ prefix }) => scenario.startsWith(prefix))?.issue;
+  if (issue) process.stdout.write(`[agreement] ${scenario}: skipped, known engine failure ${issue}\n`);
+  return Boolean(issue);
 }

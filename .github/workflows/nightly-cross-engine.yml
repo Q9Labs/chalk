@@ -74,12 +74,19 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The SFU's log shows whether it saw a guest's ICE checks when a join never connects (https://github.com/Q9Labs/chalk/issues/1980).
+      - name: Keep the SFU log
+        if: always()
+        run: docker logs chalk-stack-sfu > "$RUNNER_TEMP/bad-network/sfu.log" 2>&1 || true
+
       - name: Keep the scorecards
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: bad-network-${{ matrix.browser }}
-          path: ${{ runner.temp }}/bad-network/*.json
+          path: |
+            ${{ runner.temp }}/bad-network/*.json
+            ${{ runner.temp }}/bad-network/sfu.log
           if-no-files-found: warn
           retention-days: 14
 

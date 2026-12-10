@@ -11,8 +11,8 @@ import { resolve } from "node:path";
 import { dryRunNames, noBrowserNames, proofDescription, proofNames, proofPlan } from "./registry.mjs";
 import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { createRun, loadConfig, save, check, publicFailure, recordResult, errorEvidence } from "./runtime.mjs";
-import { cleanupRun, cleanupByRunId, runLabel, sweepStaleRuns } from "./cleanup.mjs";
+import { loadConfig, save, check, publicFailure, recordResult, errorEvidence } from "./runtime.mjs";
+import { cleanupRun, cleanupByRunId, runLabel, sweptRun } from "./cleanup.mjs";
 import { createProofKey, prepareIntegration, recordProof, exportProof, transcriptProof, smokeProof } from "./proofs.mjs";
 
 const plans = Object.fromEntries(proofNames.map((name) => [name, proofPlan(name)]));
@@ -136,8 +136,7 @@ async function main(mode, forceLayerSwitch) {
   process.once("SIGTERM", stop);
   try {
     const config = await loadConfig({ capabilities: plans[mode].recorderFleet !== false });
-    await sweepStaleRuns(config);
-    run = await createRun(config, directory, interruption.signal, runId);
+    run = await sweptRun(config, directory, runId, interruption.signal);
     await runProofs(run, plans[mode], report, forceLayerSwitch);
   } catch (error) {
     report.error = errorEvidence(error);

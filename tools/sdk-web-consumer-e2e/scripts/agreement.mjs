@@ -9,7 +9,7 @@ const mediaControls = [
   { source: "camera", title: "Camera", action: "setCameraEnabled", command: "set_camera_enabled", onLabel: "Turn on camera", shortcut: "Control+e" },
 ];
 
-export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForState, device, fast = false, checkCameraFrames = true, known }) {
+export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForState, device, fast = false, checkCameraFrames = true, skip }) {
   const failures = [];
   const agree = (pages, options) => assertAgreement(pages, { ...options, checkCameraFrames });
   const settled = async (pages, evidence) => {
@@ -17,7 +17,7 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
     await agree(pages);
     assert.equal(evidence.get(pages[0]).reports.filter((event) => event.type === "media_projection_mismatch").length, 0);
   };
-  const scenario = scenarioRunner({ browser, baseURL, invoke, waitForState, device, failures, fault, agree, known });
+  const scenario = scenarioRunner({ browser, baseURL, invoke, waitForState, device, failures, fault, agree, skip });
   async function fault(configuration) {
     const response = await fetch(`${baseURL}/test/fault`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ participant: "agreementalice", ...configuration }) });
     assert.equal(response.ok, true, `Fault injection HTTP ${response.status}`);
@@ -299,9 +299,7 @@ async function closeScenario(contexts, invoke) {
 function scenarioRunner(options) {
   const { failures, fault, invoke, agree } = options;
   return async (name, run) => {
-    const filter = process.env.CHALK_AGREEMENT_CASE;
-    if (filter && !name.includes(filter)) return;
-    if (!filter && options.known?.(name)) return void process.stdout.write(`[agreement] ${name}: skipped, known engine failure ${options.known(name)}\n`);
+    if (options.skip?.(name)) return;
     const start = Date.now();
     const contexts = [];
     const evidence = new Map();

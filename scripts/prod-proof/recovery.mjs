@@ -16,8 +16,8 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { exec } from "node:child_process";
 import { parseArgs, promisify } from "node:util";
-import { check, createRun, errorEvidence, loadConfig, publicFailure, save } from "./runtime.mjs";
-import { cleanupRun, startRun, sweepStaleRuns } from "./cleanup.mjs";
+import { check, errorEvidence, loadConfig, publicFailure, save } from "./runtime.mjs";
+import { cleanupRun, startRun, sweptRun } from "./cleanup.mjs";
 import { launchGuests } from "./media.mjs";
 import { createSpace, episodeEnd, prepareIntegration } from "./proofs.mjs";
 import { startTrackedEpisode } from "./tracked-episode.mjs";
@@ -118,8 +118,7 @@ async function main() {
   let run;
   try {
     const config = await loadConfig({ readiness: false });
-    await sweepStaleRuns(config);
-    run = await createRun(config, directory, undefined, runId);
+    run = await sweptRun(config, directory, runId);
     const receiver = await prepareIntegration(run, false);
     Object.assign(report, await callUnderFault(run, receiver.origin, settings));
   } catch (error) {

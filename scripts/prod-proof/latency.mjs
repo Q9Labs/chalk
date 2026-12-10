@@ -17,8 +17,8 @@ import { appendFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { ProofError, check, createRun, errorEvidence, loadConfig, publicFailure } from "./runtime.mjs";
-import { cleanupRun, disposeResource, startRun, sweepStaleRuns } from "./cleanup.mjs";
+import { ProofError, check, errorEvidence, loadConfig, publicFailure } from "./runtime.mjs";
+import { cleanupRun, disposeResource, startRun, sweptRun } from "./cleanup.mjs";
 import { launchGuests } from "./media.mjs";
 import { createSpace, episodeEnd, openEpisodeInSpace, prepareIntegration } from "./proofs.mjs";
 import { installLatencyProbe } from "./latency-probe.mjs";
@@ -290,8 +290,7 @@ async function main() {
   let run;
   try {
     const config = await loadConfig({ capabilities: false });
-    await sweepStaleRuns(config);
-    run = await createRun(config, directory, undefined, runId);
+    run = await sweptRun(config, directory, runId);
     const receiver = await prepareIntegration(run, false);
     await measureCycles(run, receiver.origin, settings, report);
   } catch (error) {
