@@ -99,7 +99,11 @@ type Config struct {
 	// Guard closes admission of new Episodes while the host cannot serve them on time.
 	Guard Guard
 	// Telemetry exports the node's metrics.
-	Telemetry          Telemetry
+	Telemetry Telemetry
+	// NegotiationTimeout is how long a server offer waits for the client's answer before the session closes. It outlasts
+	// the SDK's whole SDP operation (NEGOTIATION_TIMEOUT_MS, 35 s, in sdks/typescript/client/src/media/sfu-limits.ts): on a
+	// 2G link the offer and the answer can each take 10 s or more to cross, and a session closed while the answer is still on
+	// its way costs the client a full replacement (#1980).
 	NegotiationTimeout time.Duration
 	ConnectTimeout     time.Duration
 	ShutdownTimeout    time.Duration
@@ -244,7 +248,7 @@ func Load(lookup Lookup) (Config, error) {
 			Version:      r.text("SFU_VERSION", "dev"),
 			Interval:     r.duration("SFU_OTLP_INTERVAL", 10*time.Second, time.Second, 5*time.Minute),
 		},
-		NegotiationTimeout: r.duration("SFU_NEGOTIATION_TIMEOUT", 10*time.Second, time.Second, time.Minute),
+		NegotiationTimeout: r.duration("SFU_NEGOTIATION_TIMEOUT", 40*time.Second, time.Second, time.Minute),
 		ConnectTimeout:     r.duration("SFU_CONNECT_TIMEOUT", 60*time.Second, 5*time.Second, 10*time.Minute),
 		ShutdownTimeout:    r.duration("SFU_SHUTDOWN_TIMEOUT", 15*time.Second, time.Second, time.Minute),
 	}
