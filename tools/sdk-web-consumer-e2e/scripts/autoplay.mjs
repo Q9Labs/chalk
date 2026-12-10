@@ -13,13 +13,15 @@ const reportPrefix = "[autoplay-report] ";
  * that click the listener's page is driven only by an init script that joins and reports on the console, which answers nothing back.
  */
 export async function proveBlockedAutoplayRecovers(browserType, baseURL, { invoke, waitForState }) {
+  // Only the listener is under test. The speaker's microphone is the fixture's oscillator, which on the Windows runner stayed
+  // silent under the desktop policy (the listener's track never received a packet), so the speaker runs with autoplay allowed.
+  const speakerBrowser = await browserType.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
   const browser = await browserType.launch({ headless: true, args: [desktopAutoplayPolicy] });
   try {
-    const speakerContext = await browser.newContext({ permissions: ["camera", "microphone"] });
+    const speakerContext = await speakerBrowser.newContext({ permissions: ["camera", "microphone"] });
     const speaker = await speakerContext.newPage();
     await speaker.goto(`${baseURL}/?fixtureUser=autoplayspeaker`);
     await speaker.waitForFunction(() => Boolean(window.__chalk));
-    await speaker.mouse.click(5, 5);
     await invoke(speaker, "join");
     await waitForState(speaker, "live");
 
@@ -47,7 +49,7 @@ export async function proveBlockedAutoplayRecovers(browserType, baseURL, { invok
     await invoke(speaker, "leave");
     process.stdout.write("[autoplay] blocked sound came back after Turn sound on: passed\n");
   } finally {
-    await browser.close();
+    await Promise.all([browser.close(), speakerBrowser.close()]);
   }
 }
 
