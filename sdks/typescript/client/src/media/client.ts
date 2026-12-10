@@ -861,6 +861,7 @@ export class SFUClient implements ClientMediaPlane {
       this.#requireGeneration(generation);
       if (this.#pulls.recoveryGeneration !== generation) this.#replacer.attemptedGeneration = null;
       this.#started = true;
+      this.#pulls.markIncomplete();
       this.#publishSnapshot("live", null);
       this.#poll.wake(0);
     } catch (error) {
@@ -1204,9 +1205,11 @@ export class SFUClient implements ClientMediaPlane {
     const advertised = this.#desiredRemotePublications(authoritative, cursor);
     this.#receiveHealth.roster(advertised.values());
     this.#pulls.prune(new Set([...advertised.values()].map((publication) => publication.publicationId)));
-    const desired = this.#visibleRemotePublications(advertised);
+    const visible = this.#visibleRemotePublications(advertised);
     // Only the authoritative roster counts: the early-pull pass sees the Sync projection, which is empty while Sync is down.
-    this.#hiddenVideos = advertised.size - desired.size;
+    this.#hiddenVideos = advertised.size - visible.size;
+    // Until its own tracks publish, a join pulls only audio: on a 2G link remote video starves the publish past its deadline (#1980). The start then marks the pull owed.
+    const desired = this.#started ? visible : new Map([...visible].filter(([, publication]) => !isVideoPublication(publication)));
     this.#poll.noteFailedPull();
     const epoch = this.#connectionEpoch;
     const hidden = [...this.#remoteTracks].filter(([key, publication]) => isVideoPublication(publication) && advertised.get(key)?.publicationId === publication.publicationId && !desired.has(key));

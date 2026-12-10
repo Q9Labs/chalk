@@ -97,12 +97,11 @@ jobs:
           install: "false"
 
       # bad-network-host installs the SDK's packages and the engine, builds and boots the stack, then runs the scenarios.
-      # Known failures, each tied to its issue, print and warn without failing the job: Firefox cannot join through Chalk SFU yet
-      # (https://github.com/Q9Labs/chalk/issues/1976), and on a pull request a 2G join that loses its transport and gives up, which Chromium
-      # and WebKit both hit (https://github.com/Q9Labs/chalk/issues/1980). Any other failure fails the job; a cut's run counts them all.
+      # Firefox's known failure prints and warns without failing the job: it cannot join through Chalk SFU yet
+      # (https://github.com/Q9Labs/chalk/issues/1976). Any failure in Chromium or WebKit fails the job.
       - name: Run the mix suite
         id: mix
-        continue-on-error: ${{ matrix.browser == 'firefox' || github.event_name == 'pull_request' }}
+        continue-on-error: ${{ matrix.browser == 'firefox' }}
         env:
           BROWSER: ${{ matrix.browser }}
           CHALK_BAD_NETWORK_OUT: ${{ runner.temp }}/bad-network
@@ -115,8 +114,7 @@ jobs:
         if: steps.mix.outcome == 'failure'
         env:
           BROWSER: ${{ matrix.browser }}
-          EVENT: ${{ github.event_name }}
-        run: node scripts/prod-proof/bad-network-known.mjs "$RUNNER_TEMP/bad-network" "$BROWSER" "$EVENT"
+        run: node scripts/prod-proof/bad-network-known.mjs "$RUNNER_TEMP/bad-network" "$BROWSER"
 
       - name: Summarize
         if: always()
@@ -130,7 +128,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # The SFU's log shows whether it saw a guest's ICE checks when a join never connects (https://github.com/Q9Labs/chalk/issues/1980).
+      # The SFU's log shows a failed join's side of the story: its ICE checks, pulls, publications and congestion pauses.
       - name: Keep the SFU log
         if: always()
         run: docker logs chalk-stack-sfu > "$RUNNER_TEMP/bad-network/sfu.log" 2>&1 || true
