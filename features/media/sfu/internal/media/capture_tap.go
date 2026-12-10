@@ -65,6 +65,8 @@ type captureTapStream struct {
 
 	mu   sync.Mutex
 	live *publication
+	// follow picks the layer of an auto video stream; nil forwards every matching packet.
+	follow *captureTapFollow
 }
 
 func (n *Node) startCaptureTap(log *slog.Logger, closers ...io.Closer) error {

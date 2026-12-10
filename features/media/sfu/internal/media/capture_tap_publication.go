@@ -70,16 +70,20 @@ func (p *publication) closeTapStreams() {
 		stream.closePublication(p)
 	}
 }
+
+// captureTapLayerMatches reports whether a packet of the layer may reach a
+// stream that asked for request. Every layer of an auto video stream may: its
+// captureTapFollow forwards one of them at a time.
 func captureTapLayerMatches(request byte, video bool, rid string) bool {
-	if !video {
+	if !video || request == protocol.CaptureTapLayerAuto {
 		return true
 	}
 	// A video stream without RID is the publication's only and therefore highest layer.
 	if rid == "" {
-		return request == protocol.CaptureTapLayerAuto || request == protocol.CaptureTapLayerHigh
+		return request == protocol.CaptureTapLayerHigh
 	}
 	switch request {
-	case protocol.CaptureTapLayerAuto, protocol.CaptureTapLayerHigh:
+	case protocol.CaptureTapLayerHigh:
 		return rid == "h"
 	case protocol.CaptureTapLayerMedium:
 		return rid == "m"

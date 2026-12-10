@@ -67,7 +67,9 @@ func (r *captureTapRegistration) attach(pub *publication) {
 		pub.requestKeyframes()
 	}
 }
-func (r *captureTapRegistration) sendTrackBegin(stream *captureTapStream, pub *publication) bool {
+
+// sendTrackBegin announces the stream and returns the SSRC it named.
+func (r *captureTapRegistration) sendTrackBegin(stream *captureTapStream, pub *publication) (uint32, bool) {
 	payloadType := uint8(0)
 	ssrc := uint32(0)
 	clockRate := uint32(48000)
@@ -89,7 +91,7 @@ func (r *captureTapRegistration) sendTrackBegin(stream *captureTapStream, pub *p
 		Codec: captureTapCodec(pub), Source: captureTapSource(pub.source), Kind: captureTapKind(pub.kind), Layer: stream.selector.Layer,
 		PayloadType: payloadType, ClockRate: clockRate, SSRC: ssrc,
 	})
-	return err == nil && r.conn.writer.EnqueueFrame(frame, true)
+	return ssrc, err == nil && r.conn.writer.EnqueueFrame(frame, true)
 }
 func (r *captureTapRegistration) keyframe(streamID uint32) {
 	r.mu.Lock()
@@ -106,6 +108,10 @@ func (r *captureTapRegistration) keyframe(streamID uint32) {
 	}
 	pub := stream.publication.Load()
 	if pub == nil || !pub.video() {
+		return
+	}
+	if stream.selector.Layer == protocol.CaptureTapLayerAuto {
+		pub.requestKeyframe(pub.captureTapTarget(monotonic()))
 		return
 	}
 	for index := range pub.layers {
@@ -177,21 +183,24 @@ func (s *captureTapStream) forward(pub *publication, layer *ingressLayer, packet
 		return
 	}
 	registration := s.registration
-	payload := packet.payload
-	payloadType := header.PayloadType
-	if packet.red {
-		// WebRTC recorder capture negotiates plain Opus, so egress delivers only the
-		// primary block. Match that contract rather than relabeling a RED payload as Opus.
-		_, primary, _ := redLayout(payload)
-		payload = payload[primary:]
-		payloadType = opusPayloadType
-	}
 	media := &protocol.CaptureTapMedia{
 		TapID: registration.tapID, StreamID: s.streamID,
 		ExtendedSequence: packet.extSeq, Timestamp: packet.timestamp, SSRC: layer.ssrc,
-		ArrivalUnixNano:  epoch.Add(time.Duration(packet.arrival)).UnixNano(),
-		DroppedSinceLast: s.dropped.Swap(0), PayloadType: payloadType, Payload: payload,
+		ArrivalUnixNano: epoch.Add(time.Duration(packet.arrival)).UnixNano(),
+		PayloadType:     header.PayloadType, Payload: packet.payload,
 	}
+	if s.follow != nil && !s.follow.route(pub, layer, packet, media) {
+		return
+	}
+	if packet.red {
+		// WebRTC recorder capture negotiates plain Opus, so egress delivers only the
+		// primary block. Match that contract rather than relabeling a RED payload as Opus.
+		_, primary, _ := redLayout(media.Payload)
+		media.Payload = media.Payload[primary:]
+		media.PayloadType = opusPayloadType
+	}
+	// Read the drops only for a frame that goes out, so a packet the stream skips loses none.
+	media.DroppedSinceLast = s.dropped.Swap(0)
 	if packet.marker {
 		media.Flags |= protocol.CaptureTapMediaMarker
 	}
@@ -217,11 +226,19 @@ func (s *captureTapStream) closePublication(pub *publication) {
 func (s *captureTapStream) begin(pub *publication) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.publication.Load() != pub || !s.registration.sendTrackBegin(s, pub) {
+	if s.publication.Load() != pub {
+		return false
+	}
+	ssrc, ok := s.registration.sendTrackBegin(s, pub)
+	if !ok {
 		return false
 	}
 	s.dropped.Store(0)
 	s.live = pub
+	s.follow = nil
+	if pub.video() && s.selector.Layer == protocol.CaptureTapLayerAuto {
+		s.follow = &captureTapFollow{ssrc: ssrc}
+	}
 	return true
 }
 
