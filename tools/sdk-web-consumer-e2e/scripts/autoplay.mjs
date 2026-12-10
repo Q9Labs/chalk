@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { installAgreementProbe, sampleAgreement } from "../../../scripts/web-proof/agreement.mjs";
 
@@ -6,11 +5,12 @@ import { installAgreementProbe, sampleAgreement } from "../../../scripts/web-pro
 // allowed, so they never see the refusal a person who rejoins without a click sees.
 const desktopAutoplayPolicy = "--autoplay-policy=document-user-activation-required";
 const deadlineMs = 20_000;
+const reportPrefix = "[autoplay-report] ";
 
 /**
  * A listener whose page joined without a gesture gets the "Sound is off" notice, and one real click on "Turn sound on" makes the
- * speaker audible. Playwright's evaluate counts as a user gesture in every engine, so until that click the listener's page is driven
- * only by an init script that joins and reports back through a binding.
+ * speaker audible. Playwright's evaluate counts as a user gesture in every engine, and so can the reply to an exposed binding, so until
+ * that click the listener's page is driven only by an init script that joins and reports on the console, which answers nothing back.
  */
 export async function proveBlockedAutoplayRecovers(browserType, baseURL, { invoke, waitForState }) {
   const browser = await browserType.launch({ headless: true, args: [desktopAutoplayPolicy] });
@@ -25,17 +25,18 @@ export async function proveBlockedAutoplayRecovers(browserType, baseURL, { invok
 
     const reports = [];
     const listenerContext = await browser.newContext({ permissions: ["camera", "microphone"] });
-    await listenerContext.exposeBinding("__autoplayReport", (_source, report) => void reports.push(report));
     await listenerContext.addInitScript(installAgreementProbe);
     await listenerContext.addInitScript(joinAndReport);
     const listener = await listenerContext.newPage();
+    listener.on("console", (message) => {
+      if (message.text().startsWith(reportPrefix)) reports.push(JSON.parse(message.text().slice(reportPrefix.length)));
+    });
     await listener.goto(`${baseURL}/?fixtureUser=autoplaylistener`);
 
-    const refused = await nextReport(reports, (report) => report.state === "live" && report.blocked && report.button);
-    assert.equal(
-      reports.some((report) => report.activated),
-      false,
-      "The listener's page was activated before its click, so the browser never refused its sound",
+    const refused = await nextReport(
+      reports,
+      (report) => report.state === "live" && report.blocked && report.button,
+      (report) => report.activated,
     );
     await listener.mouse.click(refused.button.x, refused.button.y);
     await nextReport(reports, (report) => report.blocked === false && !report.button);
@@ -50,11 +51,13 @@ export async function proveBlockedAutoplayRecovers(browserType, baseURL, { invok
   }
 }
 
-async function nextReport(reports, matches) {
+/** The latest report that matches, failing at once on a join error or on a report that is `forbidden` (the page activated before its click). */
+async function nextReport(reports, matches, forbidden = () => false) {
   const deadline = Date.now() + deadlineMs;
   while (Date.now() < deadline) {
     const error = reports.find((report) => report.error);
     if (error) throw new Error(`Listener join failed: ${error.error}`);
+    if (reports.some(forbidden)) throw new Error(`The listener's page was activated before its click, so its sound was never refused: ${JSON.stringify(reports.find(forbidden))}`);
     const found = reports.findLast(matches);
     if (found) return found;
     await wait(100);
@@ -75,11 +78,12 @@ async function expectAudible(listener, speakerId) {
 
 // Runs in the listener's page from an init script, so nothing Playwright evaluates there counts as a gesture.
 function joinAndReport() {
+  const send = (value) => console.log(`[autoplay-report] ${JSON.stringify(value)}`);
   const report = () => {
     const snapshot = window.__chalk.agreementSnapshot();
     const button = [...document.querySelectorAll("button")].find((candidate) => candidate.textContent.trim() === "Turn sound on");
     const box = button?.getBoundingClientRect();
-    window.__autoplayReport({
+    send({
       state: snapshot.connection.status,
       blocked: snapshot.media.audioPlayback.blocked,
       activated: navigator.userActivation?.hasBeenActive ?? false,
@@ -89,7 +93,7 @@ function joinAndReport() {
   const ready = setInterval(() => {
     if (!window.__chalk) return;
     clearInterval(ready);
-    window.__chalk.join().catch((error) => window.__autoplayReport({ error: String(error) }));
+    window.__chalk.join().catch((error) => send({ error: String(error) }));
     setInterval(report, 200);
   }, 50);
 }
