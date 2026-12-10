@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// How a call holds up on a bad network, measured from two real SDK clients in Chromium through the real Chalk SFU.
+// How a call holds up on a bad network, measured from two real SDK clients in one browser engine through the real Chalk SFU.
 //
 //   scripts/prod-proof/bad-network-host --scenarios all            # on a fresh Linux machine: boots the stack, then runs this
 //   scripts/prod-proof/bad-network-host --scenarios mix --parallel 4   # the short suite: four 20 s mixes side by side
 //   node scripts/prod-proof/bad-network.mjs --scenarios loss-10,burst --repeat 3 --host-ip <the address the SFU announces>
+//   scripts/prod-proof/bad-network-host --scenarios mix --browser firefox   # both guests in Firefox (or webkit); default chromium
 //
 // Each run of a scenario is one Episode with two guests that publish a tone and the SDK's own camera layers. Guest 1 is on the
-// host's network. Guest 2's Chromium runs in netlab.py's namespace, whose link the scenario shapes both ways (bad-network-scenarios.mjs),
+// host's network. Guest 2's browser runs in netlab.py's namespace, whose link the scenario shapes both ways (bad-network-scenarios.mjs),
 // so "down" is what guest 2 hears and sees from guest 1 over the bad link and "up" is what guest 1 gets from guest 2. Both pages sample
 // getStats every 100 ms (recovery-sampler.mjs), and bad-network-analysis.mjs scores the samples.
 //
@@ -29,6 +30,7 @@ import { SCENARIOS, pickScenarios } from "./bad-network-scenarios.mjs";
 import { directionCard, joinTimes } from "./bad-network-analysis.mjs";
 import { joinStages } from "./latency-stages.mjs";
 import { summarize } from "./bad-network-summary.mjs";
+import { ENGINES } from "./browser-engines.mjs";
 
 const clock = () => performance.timeOrigin + performance.now();
 const readyTimeoutMs = 60_000;
@@ -40,6 +42,7 @@ function options() {
       repeat: { type: "string", default: "1" },
       "host-ip": { type: "string" },
       parallel: { type: "string", default: "1" },
+      browser: { type: "string", default: "chromium" },
     },
   });
   const parallel = Number(values.parallel);
@@ -47,7 +50,8 @@ function options() {
   const repeat = Number(values.repeat);
   check(Number.isInteger(repeat) && repeat >= 1 && repeat <= 10, "--repeat must be a whole number from 1 to 10", "configuration");
   check(values["host-ip"], "--host-ip must name the address the Chalk SFU announces (bad-network-host passes it)", "configuration");
-  return { names: pickScenarios(values.scenarios), repeat, parallel, hostIp: values["host-ip"] };
+  check(ENGINES.includes(values.browser), `--browser must be one of ${ENGINES.join(", ")}`, "configuration");
+  return { names: pickScenarios(values.scenarios), repeat, parallel, hostIp: values["host-ip"], browser: values.browser };
 }
 
 /** Joins and waits until the page is live. A failed join keeps the page's ICE state, which says why media found no path. */
@@ -78,12 +82,12 @@ async function scenarioRun(parent, origin, settings, name, seed, slot) {
   const run = { ...parent, resources: [] };
   let ending;
   try {
-    const lab = await startNetlab(run, { hostIp: settings.hostIp, seed, lab: slot });
+    const lab = await startNetlab(run, { hostIp: settings.hostIp, seed, lab: slot, engine: settings.browser });
     // Its own Space, never the stack's pinned one: a Space runs one Episode at a time, and runs side by side each need one.
     const space = await createSpace(run, undefined, { reuse: false });
     const { path, episode } = await startTrackedEpisode(run, space);
     ending = episodeEnd(run, `${path}/${episode.id}`);
-    const guests = await launchGuests(run, space, episode, null, origin, true, 2, { deferJoin: true, encodings: "product", trace: true, pageProbe: installIceProbe, executablePaths: { 1: lab.launcher } });
+    const guests = await launchGuests(run, space, episode, null, origin, true, 2, { deferJoin: true, encodings: "product", trace: true, pageProbe: installIceProbe, executablePaths: { 1: lab.launcher }, engine: settings.browser });
     const { pages } = guests;
     for (const page of pages) {
       await page.evaluate(installLatencyProbe);
@@ -155,7 +159,7 @@ async function main() {
     const writes = {};
     for (const name of settings.names) {
       const { profile, steps, about, kind } = SCENARIOS[name];
-      cards[name] = { scenario: name, about, kind, profile: profile ?? steps, runs: [] };
+      cards[name] = { scenario: name, browser: settings.browser, about, kind, profile: profile ?? steps, runs: [] };
       for (let seed = 1; seed <= settings.repeat; seed++) jobs.push({ name, seed });
     }
     // --parallel slots take jobs in order; each slot is one netlab (its own namespace and addresses) on the one shared stack.
@@ -182,7 +186,7 @@ async function main() {
   } finally {
     if (run) await cleanupRun(run).catch((error) => ((failed = true), publicFailure("bad-network cleanup", error)));
   }
-  const summary = summarize(Object.values(cards));
+  const summary = { browser: settings.browser, scenarios: summarize(Object.values(cards)) };
   await save(`${directory}/bad-network-summary.json`, summary);
   console.log(JSON.stringify(summary, null, 1));
   console.log(`Private evidence: ${directory}`);

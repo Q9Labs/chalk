@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Firefox plays sound through an audio server, and a headless Linux machine (a CI runner, an Instabox VM) has none: there its
+# AudioContext never starts, so every Firefox call proof hangs at join. This starts PulseAudio with a null sink as the default
+# output, once per machine; a second call finds it running and does nothing. macOS has its own audio, so it does nothing there.
+set -euo pipefail
+
+[ "$(uname -s)" = Linux ] || exit 0
+if pactl info > /dev/null 2>&1; then exit 0; fi
+command -v pulseaudio > /dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq pulseaudio > /dev/null
+pulseaudio --start --exit-idle-time=-1
+pactl load-module module-null-sink sink_name=proof > /dev/null
+pactl set-default-sink proof

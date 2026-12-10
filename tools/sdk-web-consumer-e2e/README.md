@@ -14,7 +14,7 @@ The other Chromium proofs allow autoplay, so `scripts/autoplay.mjs` launches one
 
 ## Media agreement
 
-After join and after every microphone or camera toggle, `scripts/web-proof/agreement.mjs` compares each sender's local state with every observer's Sync-derived state, rendered badges, per-participant audio playback energy and advancing decoded video frames. The PR check runs the fault matrix in Chromium and Playwright WebKit with the `iPad Pro 11` profile, which is emulation, not a physical iPad.
+After join and after every microphone or camera toggle, `scripts/web-proof/agreement.mjs` compares each sender's local state with every observer's Sync-derived state, rendered badges, per-participant audio playback energy and advancing decoded video frames. The PR check runs the fault matrix in Chromium and Playwright WebKit with the `iPad Pro 11` profile, which is emulation, not a physical iPad. The nightly run adds Firefox, with Gecko's fake camera and microphone (`media.navigator.streams.fake`). Gecko counts no playback-quality frames for a MediaStream, so its frame check reads `mozPaintedFrames`, and on Linux it needs an audio server (`scripts/prod-proof/null-audio-sink`) or its AudioContext never starts.
 
 ```sh
 node tools/sdk-web-consumer-e2e/scripts/run.mjs --browsers=chromium,webkit --agreement-only

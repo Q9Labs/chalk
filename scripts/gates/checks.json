@@ -1612,15 +1612,26 @@
       "reason": "Release CI repeats only the plan checks, so this is the only pull request cover for these inputs. It cannot join the Gate without importing OpenTofu provider downloads, which failed 5 times with 504 in the sample."
     },
     {
+      "id": "workflow:nightly-cross-engine.yml#bad-network",
+      "owner": "Media",
+      "catches": "A call that cannot join, stay up or recover on a shaped bad network in Chromium, Firefox or WebKit (the four mix scenarios through a throwaway stack's real Chalk SFU).",
+      "runs": ["daily", "pull_request"],
+      "blocks": "advisory",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New daily cross-engine lane.",
+      "reason": "It measures rather than gates: the scorecards are evidence, and it fails only when a call fails. It runs on a pull request only when the harness itself changes."
+    },
+    {
       "id": "workflow:sdk-web-consumer-e2e.yml#packed-consumer",
       "owner": "SDK",
-      "catches": "The packed web SDK failing in a real browser as a consumer installs it.",
+      "catches": "The packed web SDK failing in a real browser as a consumer installs it, or media controls, badges, sound and video disagreeing in Chromium, Firefox or WebKit.",
       "runs": ["pull_request", "daily"],
       "blocks": "advisory",
       "minutes": 10.3,
       "record": "caught",
       "sample": "2 real catches in 29 pull request runs; 1 unexplained failure in 6 nightly runs.",
-      "reason": "The Gate runs the packed consumer in Chromium on every SDK change; this workflow adds Firefox and WebKit nightly and runs on a pull request only when its own setup changes."
+      "reason": "The Gate runs the packed consumer in Chromium on every SDK change; this workflow adds the Firefox and WebKit agreement matrix nightly and runs on a pull request only when its own setup changes."
     },
     {
       "id": "workflow:ui-check.yml#ui-check",

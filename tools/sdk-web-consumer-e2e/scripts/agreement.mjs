@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
-import { assertAgreement, expectWakeLocks, installAgreementProbe, sampleAgreement, truthIssues, wakeLockPermissions } from "../../../scripts/web-proof/agreement.mjs";
+import { assertAgreement, expectWakeLocks, installAgreementProbe, sampleAgreement, truthIssues, contextPermissions } from "../../../scripts/web-proof/agreement.mjs";
 import { recoveryBudgets } from "../../../scripts/web-proof/recovery-budgets.mjs";
 
 const recoveryTimeoutMs = recoveryBudgets().timeoutMs;
@@ -9,7 +9,7 @@ const mediaControls = [
   { source: "camera", title: "Camera", action: "setCameraEnabled", command: "set_camera_enabled", onLabel: "Turn on camera", shortcut: "Control+e" },
 ];
 
-export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForState, device, fast = false, checkCameraFrames = true }) {
+export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForState, device, fast = false, checkCameraFrames = true, known }) {
   const failures = [];
   const agree = (pages, options) => assertAgreement(pages, { ...options, checkCameraFrames });
   const settled = async (pages, evidence) => {
@@ -17,14 +17,12 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
     await agree(pages);
     assert.equal(evidence.get(pages[0]).reports.filter((event) => event.type === "media_projection_mismatch").length, 0);
   };
-  const scenario = scenarioRunner({ browser, baseURL, invoke, waitForState, device, failures, fault, agree });
+  const scenario = scenarioRunner({ browser, baseURL, invoke, waitForState, device, failures, fault, agree, known });
   async function fault(configuration) {
     const response = await fetch(`${baseURL}/test/fault`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ participant: "agreementalice", ...configuration }) });
     assert.equal(response.ok, true, `Fault injection HTTP ${response.status}`);
   }
-  async function dropMedia() {
-    assert.equal((await fetch(`${baseURL}/test/force-media?participant=agreementalice`, { method: "POST" })).status, 202);
-  }
+  const dropMedia = async () => assert.equal((await fetch(`${baseURL}/test/force-media?participant=agreementalice`, { method: "POST" })).status, 202);
   async function truth(pages) {
     assert.deepEqual(truthIssues(await Promise.all(pages.map((page) => page.evaluate(sampleAgreement)))), []);
   }
@@ -251,7 +249,7 @@ function captureCommands(page, commands) {
 
 async function openParticipant(participant, options, contexts, evidence) {
   const { browser, device, baseURL, invoke, waitForState } = options;
-  const context = await browser.newContext({ ...device, permissions: ["camera", "microphone", ...wakeLockPermissions(browser)] });
+  const context = await browser.newContext({ ...device, permissions: contextPermissions(browser) });
   contexts.push(context);
   const reports = [];
   await context.route("**/telemetry", async (route) => {
@@ -303,6 +301,7 @@ function scenarioRunner(options) {
   return async (name, run) => {
     const filter = process.env.CHALK_AGREEMENT_CASE;
     if (filter && !name.includes(filter)) return;
+    if (!filter && options.known?.(name)) return void process.stdout.write(`[agreement] ${name}: skipped, known engine failure ${options.known(name)}\n`);
     const start = Date.now();
     const contexts = [];
     const evidence = new Map();

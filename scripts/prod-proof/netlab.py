@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """A shaped network for one browser, on a Linux host where the caller can sudo (an Instabox machine or a CI runner).
 
-    sudo python3 scripts/prod-proof/netlab.py --chromium <path> --host-ip <the host address to reach> [--seed 1] [--lab 0]
+    sudo python3 scripts/prod-proof/netlab.py --browser <path> --host-ip <the host address to reach> [--seed 1] [--lab 0]
 
 It makes network namespace chalk-netlab-<lab> with two uplinks, "wifi" and "cell", and prints one JSON line {"ready": true, "launcher":
-<path>}: a Chromium launcher that starts the browser inside the namespace as the calling user. Labs 0 to 9 have their own namespace,
+<path>}: a launcher that starts the browser (Chromium, Firefox or WebKit) inside the namespace as the calling user. Labs 0 to 9 have their own namespace,
 devices and addresses (10.<200+lab>.x), so several run side by side on one host. Commands arrive as JSON lines on stdin:
 
     {"profile": {"down": {...}, "up": {...}}}   shape each direction (fields below); an empty object is a clean link
@@ -53,8 +53,8 @@ def open_tun(name):
 
 
 class Netlab:
-    def __init__(self, host_ip, seed, chromium, lab):
-        self.host_ip, self.seed, self.chromium, self.lab = host_ip, seed, chromium, lab
+    def __init__(self, host_ip, seed, browser, lab):
+        self.host_ip, self.seed, self.browser, self.lab = host_ip, seed, browser, lab
         self.ns, self.net = f"chalk-netlab-{lab}", f"10.{200 + lab}"
         self.fds = []
         self.directions = {}
@@ -122,12 +122,12 @@ class Netlab:
         uid, gid = os.environ.get("SUDO_UID", "0"), os.environ.get("SUDO_GID", "0")
         home = os.path.expanduser(f"~{os.environ.get('SUDO_USER', 'root')}")
         path, sudoers = self.files()
-        # Playwright talks to Chromium over file descriptors 3 and 4, and sudo closes those unless sudoers allows -C.
+        # Playwright talks to every engine over file descriptors 3 and 4, and sudo closes those unless sudoers allows -C.
         with open(sudoers, "w") as rules:
             rules.write("Defaults closefrom_override\n")
         os.chmod(sudoers, 0o440)
         with open(path, "w") as script:
-            script.write(f'#!/bin/sh\nexec sudo -C 10 ip netns exec {self.ns} setpriv --reuid={uid} --regid={gid} --init-groups env HOME={home} {self.chromium} "$@"\n')
+            script.write(f'#!/bin/sh\nexec sudo -C 10 ip netns exec {self.ns} setpriv --reuid={uid} --regid={gid} --init-groups env HOME={home} {self.browser} "$@"\n')
         os.chmod(path, 0o755)
         return path
 
@@ -153,7 +153,7 @@ class Netlab:
         return {name: {side: dict(d.stats) for side, d in sides.items()} for name, sides in self.directions.items()}
 
     def files(self):
-        return f"/tmp/chalk-netlab-{self.lab}-chromium", f"/etc/sudoers.d/chalk-netlab-{self.lab}"
+        return f"/tmp/chalk-netlab-{self.lab}-browser", f"/etc/sudoers.d/chalk-netlab-{self.lab}"
 
     def teardown_stale(self):
         sh("ip", "netns", "del", self.ns, check=False)
@@ -208,12 +208,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host-ip", required=True, help="the host address the browser reaches: where 127.0.0.1 goes, and the source of replies")
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--chromium", required=True, help="the Chromium executable the launcher starts")
+    parser.add_argument("--browser", required=True, help="the browser executable the launcher starts")
     parser.add_argument("--lab", type=int, default=0, choices=range(10), help="which of the side-by-side labs this is")
     options = parser.parse_args()
     if os.geteuid() != 0:
         sys.exit("netlab needs root: run it with sudo")
-    lab = Netlab(options.host_ip, options.seed, options.chromium, options.lab)
+    lab = Netlab(options.host_ip, options.seed, options.browser, options.lab)
     try:
         asyncio.run(serve(lab))
     finally:

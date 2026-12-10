@@ -8,14 +8,14 @@ import { installLeaveObservation } from "./leave-observation.mjs";
 import { installLatencyTrace } from "./latency-trace.mjs";
 import { chromiumArgsFor, installIcePath } from "./latency-path.mjs";
 import { buildSdkBundle } from "./sdk-bundle.mjs";
+import { capturePermissions, engineLaunch, engineType } from "./browser-engines.mjs";
 
 const requireSDK = createRequire(new URL("../../sdks/typescript/client/package.json", import.meta.url));
-const { chromium } = requireSDK("playwright");
 const { build } = requireSDK("esbuild");
 
 // options: pageProbe (a function run in each page before it joins), sdkEntry, lobby (bundle the preconnect helper; the current client only), camera ({ width, height } of the generated camera, default 1280x720), encodings ("product" keeps the SDK's own simulcast layers instead of the fixture's three), observeLeave, trace (the latency kit's wire trace),
 // deferJoin (prepare and admit every guest but leave join() to the caller), headed, path and pathGuest (the latency kit's forced ICE path for one guest, see latency-path.mjs)
-// and executablePaths (a browser executable per guest index, for a guest that runs inside its own network namespace).
+// executablePaths (a browser executable per guest index, for a guest that runs inside its own network namespace) and engine (browser-engines.mjs, default chromium).
 // A run builds each bundle once: the source cannot change under it, and a fleet joins hundreds of calls.
 const bundles = new Map();
 function sdkBundle(entry = "./sdks/typescript/client/src/index.ts", lobby = false) {
@@ -54,12 +54,12 @@ export async function launchGuests(run, space, episode, speech, origin, tones = 
     let queue = Promise.resolve();
     const open = async (replacing = false) => {
       let replaceOnNextAccess = replacing;
-      const server = await chromium.launchServer({
+      const server = await engineType(options.engine).launchServer({
         headless: !options.headed,
         ...(options.executablePaths?.[guest] ? { executablePath: options.executablePaths[guest] } : {}),
         handleSIGINT: false,
         handleSIGTERM: false,
-        args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--enable-usermedia-screen-capturing", ...(guest === options.pathGuest ? chromiumArgsFor(options.path) : [])],
+        ...engineLaunch(options.engine, guest === options.pathGuest ? chromiumArgsFor(options.path) : []),
       });
       close[guest] = async () => {
         if (networks[guest]) await save(`${run.directory}/guest-${guest + 1}-network.json`, networks[guest]);
@@ -76,8 +76,8 @@ export async function launchGuests(run, space, episode, speech, origin, tones = 
           }
         },
       });
-      const browser = await chromium.connect(server.wsEndpoint());
-      const context = await browser.newContext({ permissions: ["camera", "microphone"] });
+      const browser = await engineType(options.engine).connect(server.wsEndpoint());
+      const context = await browser.newContext({ permissions: capturePermissions(options.engine) });
       await context.addInitScript(installAgreementProbe);
       await context.addInitScript(`window.proofPlayMedia = (${playProofMedia.toString()});`);
       // An array of speech tracks gives each guest its own voice at equal volume.
