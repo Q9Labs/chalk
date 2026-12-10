@@ -73,25 +73,34 @@ func (r *captureTapFollowRig) send(layer *captureTapFollowLayer, arrival int64, 
 	r.pub.forwardTapStreams(layer.ingress, packet, &rtp.Header{PayloadType: 96})
 }
 
-// frames closes the tap and returns every media frame the recorder read.
+// frames stops the tap and returns every media frame the recorder read before
+// its TrackEnd. Reading up to TrackEnd, rather than closing the writer, keeps a
+// slow reader under load from losing the tail to the writer's close timeout.
 func (r *captureTapFollowRig) frames(t *testing.T) []captureTapFollowFrame {
 	t.Helper()
 	r.registration.close(true)
-	_ = r.writer.Close()
-	_ = r.client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	defer func() { _ = r.writer.Close() }()
+	timeout := time.After(10 * time.Second)
 	var frames []captureTapFollowFrame
-	for frame := range r.captureTapOrderRig.frames {
-		if frame.frameType != protocol.CaptureTapFrameMedia {
-			continue
+	for {
+		var frame captureTapOrderFrame
+		select {
+		case frame = <-r.captureTapOrderRig.frames:
+		case <-timeout:
+			t.Fatalf("no TrackEnd after %d media frames", len(frames))
 		}
-		media, err := protocol.DecodeCaptureTapMedia(frame.payload)
-		if err != nil {
-			t.Fatal(err)
+		switch frame.frameType {
+		case protocol.CaptureTapFrameTrackEnd:
+			return frames
+		case protocol.CaptureTapFrameMedia:
+			media, err := protocol.DecodeCaptureTapMedia(frame.payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			vp8, _ := parseVP8(media.Payload)
+			frames = append(frames, captureTapFollowFrame{media: media, tag: media.Payload[len(media.Payload)-1], keyframe: vp8.keyframe, pictureID: vp8.pictureID})
 		}
-		vp8, _ := parseVP8(media.Payload)
-		frames = append(frames, captureTapFollowFrame{media: media, tag: media.Payload[len(media.Payload)-1], keyframe: vp8.keyframe, pictureID: vp8.pictureID})
 	}
-	return frames
 }
 
 // checkContinuous proves the recorder reads one stream: one SSRC, consecutive
@@ -109,13 +118,17 @@ func checkContinuous(t *testing.T, frames []captureTapFollowFrame) []byte {
 	runs := []byte{frames[0].tag}
 	for index := 1; index < len(frames); index++ {
 		previous, frame := frames[index-1], frames[index]
+		// Writer backpressure may refuse frames; the next one reports them, and
+		// the frames between, keyframes included, are gone from this check.
+		dropped := uint64(frame.media.DroppedSinceLast)
 		switch {
 		case frame.media.SSRC != previous.media.SSRC:
 			t.Fatalf("frame %d changed SSRC %d -> %d", index, previous.media.SSRC, frame.media.SSRC)
-		case frame.media.ExtendedSequence != previous.media.ExtendedSequence+1:
-			t.Fatalf("frame %d sequence %d after %d", index, frame.media.ExtendedSequence, previous.media.ExtendedSequence)
+		case frame.media.ExtendedSequence != previous.media.ExtendedSequence+1+dropped:
+			t.Fatalf("frame %d sequence %d after %d with %d dropped", index, frame.media.ExtendedSequence, previous.media.ExtendedSequence, dropped)
 		case int32(frame.media.Timestamp-previous.media.Timestamp) <= 0:
 			t.Fatalf("frame %d timestamp %d after %d", index, frame.media.Timestamp, previous.media.Timestamp)
+		case dropped != 0:
 		case frame.pictureID != (previous.pictureID+1)&0x7fff:
 			t.Fatalf("frame %d picture ID %d after %d", index, frame.pictureID, previous.pictureID)
 		case frame.tag != previous.tag && !frame.keyframe:
@@ -200,11 +213,16 @@ func TestCaptureTapAutoNeverInterleavesConcurrentLayers(t *testing.T) {
 			wg.Go(func() {
 				for index := range 200 {
 					rig.send(layer, monotonic(), index%20 == 0)
+					// Yield to the recorder, so the writer never has to refuse the tail.
+					time.Sleep(20 * time.Microsecond)
 				}
 			})
 		}
 		wg.Wait()
 		runs := string(checkContinuous(t, rig.frames(t)))
+		if dropped := rig.writer.Stats().Dropped; dropped != 0 {
+			t.Fatalf("the writer refused %d frames, so the stream's tail is unknown", dropped)
+		}
 		if runs != "h" && runs != "lh" {
 			t.Fatalf("the tap forwarded layers %q, want h, or l then h", runs)
 		}
