@@ -55,14 +55,19 @@ export async function proveBlockedAutoplayRecovers(browserType, baseURL, { invok
 async function nextReport(reports, matches, forbidden = () => false) {
   const deadline = Date.now() + deadlineMs;
   while (Date.now() < deadline) {
-    const error = reports.find((report) => report.error);
-    if (error) throw new Error(`Listener join failed: ${error.error}`);
-    if (reports.some(forbidden)) throw new Error(`The listener's page was activated before its click, so its sound was never refused: ${JSON.stringify(reports.find(forbidden))}`);
+    refuseBadReport(reports, forbidden);
     const found = reports.findLast(matches);
     if (found) return found;
     await wait(100);
   }
   throw new Error(`Listener never reached the expected sound state; last report ${JSON.stringify(reports.at(-1))}`);
+}
+
+function refuseBadReport(reports, forbidden) {
+  const failed = reports.find((report) => report.error);
+  if (failed) throw new Error(`Listener join failed: ${failed.error}`);
+  const early = reports.find(forbidden);
+  if (early) throw new Error(`The listener's page was activated before its click, so its sound was never refused: ${JSON.stringify(early)}`);
 }
 
 async function expectAudible(listener, speakerId) {
