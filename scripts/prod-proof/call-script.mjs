@@ -21,7 +21,7 @@ export const bounds = {
   markerOffsetMs: 1500,
   // Largest gap between a guest's flash and its beep in the Recording.
   avOffsetMs: 300,
-  // A mute, an unshare or a host stop the node hears takes effect at once, so captured media may outlive it by 15 s at most. Only a stop the node never heard of waits for the source lease (60 s by default, docs/plans/sfu-design.md "Reconnect and authority"), and this script never cuts the control path.
+  // A mute, an unshare or a host stop the node hears takes effect at once, so captured media may outlive it by 15 s at most. Only a stop the node never heard of waits for the source lease (60 s by default), and this script never cuts the control path.
   endMs: 15_000,
   // Silence beyond the script's own longest gap (hold tones and the next marker start on different clocks).
   silenceToleranceMs: 2500,
