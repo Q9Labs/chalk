@@ -18,6 +18,10 @@ const (
 	// WindowPacketBudget is the packets/s a window node must be configured for (node.json's s-2vcpu-2gb); the window
 	// plan counts a booting node at it until the node's /readyz answers.
 	WindowPacketBudget = 36000
+	// MinWindowPacketBudget is the lowest packets/s budget a window node may report without being drained. It sits
+	// below WindowPacketBudget so nodes can move to a 30,000 budget without the API draining them; the plan's supply
+	// stays WindowPacketBudget until nodes report the lower budget.
+	MinWindowPacketBudget = 30000
 )
 
 type WindowDirectory struct {

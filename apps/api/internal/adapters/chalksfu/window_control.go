@@ -65,7 +65,7 @@ func windowIncompatibility(protocol int, revision, want string, packetBudget int
 		return sfufleet.DrainProtocol
 	case revision != want:
 		return sfufleet.DrainRevision
-	case packetBudget < WindowPacketBudget:
+	case packetBudget < MinWindowPacketBudget:
 		return sfufleet.DrainPacketBudget
 	}
 	return ""
