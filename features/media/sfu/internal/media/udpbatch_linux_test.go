@@ -74,3 +74,23 @@ func TestBatchPlanFallsBackWhenPeerTableIsFull(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkBatchConnPlan measures the per-flush grouping pass alone: a full
+// ring of interleaved audio and video datagrams to 24 peers.
+func BenchmarkBatchConnPlan(b *testing.B) {
+	const peers = 24
+	conn := &batchConn{gso: true, touched: make([]int, 0, peerBuckets)}
+	entries := make([]*queued, batchRing)
+	for i := range entries {
+		n := 1150
+		if i%5 == 0 {
+			n = 140
+		}
+		entries[i] = &queued{addr: benchPeer(i * 7 % peers), n: n}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		conn.plan(entries)
+	}
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/float64(len(entries)), "ns/planned-pkt")
+}

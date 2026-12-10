@@ -425,62 +425,68 @@ func peerBucketIndex(addr netip.AddrPort) int {
 	return int(x & (peerBuckets - 1))
 }
 
-// plan fills c.out with one message per run of same-size datagrams to one peer,
-// or one per datagram when segmentation is off, and returns the message count.
-func (c *batchConn) plan(entries []*queued) int {
+// groupByPeer fills c.order with each peer's entries in arrival order, peers in
+// the order they first arrived. It reports false, leaving c.order unusable, when
+// one flush holds more peers than the table has buckets.
+func (c *batchConn) groupByPeer(entries []*queued) bool {
 	c.order = c.order[:0]
 	c.touched = c.touched[:0]
-	full := false
+	placed := true
 	for i := range entries {
-		c.next[i] = -1
-		addr := entries[i].addr
-		bucket := peerBucketIndex(addr)
-		placed := false
-		for probes := 0; probes < peerBuckets; probes++ {
-			slot := &c.buckets[bucket]
-			if !slot.used {
-				*slot = peerBucket{addr: addr, head: int32(i), tail: int32(i), used: true}
-				c.touched = append(c.touched, bucket)
-				placed = true
-				break
-			}
-			if slot.addr == addr {
-				c.next[slot.tail] = int32(i)
-				slot.tail = int32(i)
-				placed = true
-				break
-			}
-			bucket = (bucket + 1) & (peerBuckets - 1)
-		}
-		if !placed {
-			full = true
+		if placed = c.place(entries[i].addr, int32(i)); !placed {
 			break
 		}
 	}
-	if !full {
-		for _, index := range c.touched {
-			slot := &c.buckets[index]
-			for at := slot.head; at >= 0; at = c.next[at] {
-				c.order = append(c.order, at)
-			}
-			slot.used = false
+	for _, bucket := range c.touched {
+		slot := &c.buckets[bucket]
+		for at := slot.head; placed && at >= 0; at = c.next[at] {
+			c.order = append(c.order, at)
 		}
-	} else {
-		for _, index := range c.touched {
-			c.buckets[index].used = false
-		}
+		slot.used = false
 	}
-	if len(c.order) != len(entries) {
-		c.order = c.order[:0]
-		for i := range entries {
-			c.order = append(c.order, int32(i))
+	return placed
+}
+
+// place appends entry i to its peer's list, claiming a bucket for a new peer.
+func (c *batchConn) place(addr netip.AddrPort, i int32) bool {
+	c.next[i] = -1
+	bucket := peerBucketIndex(addr)
+	for range peerBuckets {
+		slot := &c.buckets[bucket]
+		if !slot.used {
+			*slot = peerBucket{addr: addr, head: i, tail: i, used: true}
+			c.touched = append(c.touched, bucket)
+			return true
 		}
-		slices.SortStableFunc(c.order, func(a, b int32) int {
-			if byIP := entries[a].addr.Addr().Compare(entries[b].addr.Addr()); byIP != 0 {
-				return byIP
-			}
-			return cmp.Compare(entries[a].addr.Port(), entries[b].addr.Port())
-		})
+		if slot.addr == addr {
+			c.next[slot.tail] = i
+			slot.tail = i
+			return true
+		}
+		bucket = (bucket + 1) & (peerBuckets - 1)
+	}
+	return false
+}
+
+// sortByPeer is the fallback grouping for a flush with more peers than buckets.
+func (c *batchConn) sortByPeer(entries []*queued) {
+	c.order = c.order[:0]
+	for i := range entries {
+		c.order = append(c.order, int32(i))
+	}
+	slices.SortStableFunc(c.order, func(a, b int32) int {
+		if byIP := entries[a].addr.Addr().Compare(entries[b].addr.Addr()); byIP != 0 {
+			return byIP
+		}
+		return cmp.Compare(entries[a].addr.Port(), entries[b].addr.Port())
+	})
+}
+
+// plan fills c.out with one message per run of same-size datagrams to one peer,
+// or one per datagram when segmentation is off, and returns the message count.
+func (c *batchConn) plan(entries []*queued) int {
+	if !c.groupByPeer(entries) {
+		c.sortByPeer(entries)
 	}
 	for i, index := range c.order {
 		c.iov[i] = unix.Iovec{Base: &entries[index].buf[0]}
