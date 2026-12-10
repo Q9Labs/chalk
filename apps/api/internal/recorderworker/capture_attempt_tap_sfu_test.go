@@ -2,13 +2,13 @@ package recorderworker
 
 import (
 	"net"
-	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 // tapTestSFU is the SFU end of the local capture tap: the shared protocol
@@ -35,11 +35,7 @@ type tapTestStream struct {
 
 func startTapTestSFU(t *testing.T) *tapTestSFU {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "taprun")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := taptest.SocketDir(t, "taprun")
 	sfu := &tapTestSFU{path: filepath.Join(dir, "capture.sock"), streams: map[localTapStreamKey]*tapTestStream{}, done: make(chan struct{})}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: sfu.path, Net: "unix"})
 	if err != nil {

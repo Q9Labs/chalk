@@ -5,20 +5,16 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 func captureTapTestPair(t *testing.T) (server, client *net.UnixConn) {
 	t.Helper()
-	// macOS sockaddr_un paths are short, so t.TempDir()'s long test path cannot bind.
-	dir, err := os.MkdirTemp("/tmp", "captap")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := taptest.SocketDir(t, "captap")
 	path := filepath.Join(dir, "tap.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {

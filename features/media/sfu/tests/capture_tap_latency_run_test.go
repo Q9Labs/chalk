@@ -15,6 +15,7 @@ import (
 
 	"github.com/q9labs/chalk/features/media/sfu/internal/config"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 // TestCaptureTapLatencyConsumerHelper is a separate capture-consumer process.
@@ -155,11 +156,7 @@ func TestCaptureTapForwardingLatencyLoad(t *testing.T) {
 	if testing.Short() {
 		t.Skip("capture tap forwarding latency measurement")
 	}
-	dir, err := os.MkdirTemp("/tmp", "taplatency")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := taptest.SocketDir(t, "taplatency")
 	path := filepath.Join(dir, "tap.sock")
 	svc := startService(t, newAuthority(t, "chalk test CA"), func(cfg *config.Config) {
 		cfg.CaptureTapPath = path

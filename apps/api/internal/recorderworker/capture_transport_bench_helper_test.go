@@ -21,6 +21,7 @@ import (
 	"github.com/pion/rtp"
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 func captureBenchPayload(spec captureBenchTrack) []byte {
@@ -197,11 +198,7 @@ func runCaptureBenchPath(t testing.TB, path string, cadenceMs int64, duration ti
 	defer os.Unsetenv("CAPTURE_BENCH_CA")
 	defer os.Unsetenv("CAPTURE_BENCH_CADENCE_MS")
 
-	dir, err := os.MkdirTemp("/tmp", "capbench")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := taptest.SocketDir(t, "capbench")
 	socketPath := filepath.Join(dir, "tap.sock")
 	var sfu, capture *captureBenchChild
 	if path == "webrtc" {

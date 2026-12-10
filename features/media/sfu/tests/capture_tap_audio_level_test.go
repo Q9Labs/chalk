@@ -3,7 +3,6 @@ package tests
 import (
 	"context"
 	"net"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/q9labs/chalk/features/media/sfu/internal/config"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 // captureTapTestAudioLevel is an RFC 6464 byte: voice flag set, 23 -dBov.
@@ -24,11 +24,7 @@ const captureTapTestAudioLevel byte = 0x80 | 23
 // exact byte the publisher stamped. The recorder side rebuilds that byte into a
 // recording_bundle.v3 packet (see recorderworker's local tap audio-level test).
 func TestCaptureTapCarriesMicrophoneAudioLevel(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "sfutaplevel")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := taptest.SocketDir(t, "sfutaplevel")
 	path := filepath.Join(dir, "tap.sock")
 	svc := startService(t, newAuthority(t, "chalk test CA"), func(cfg *config.Config) { cfg.CaptureTapPath = path })
 	svc.grantSources(t, scopeA)

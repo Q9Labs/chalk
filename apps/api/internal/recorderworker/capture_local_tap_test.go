@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 type localTapTestServer struct {
@@ -30,11 +30,7 @@ type capturedTapControl struct {
 
 func startLocalTapTestServer(t *testing.T) (string, *localTapTestServer) {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "localtap")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := taptest.SocketDir(t, "localtap")
 	path := filepath.Join(dir, "tap.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {

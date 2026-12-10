@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"net"
-	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -15,6 +14,7 @@ import (
 	"github.com/pion/webrtc/v4"
 
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 type captureTapOrderRig struct {
@@ -34,11 +34,7 @@ type captureTapOrderFrame struct {
 // socket and reads every frame the recorder would see.
 func newCaptureTapOrderRig(t *testing.T, publications int) *captureTapOrderRig {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "taporder")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := taptest.SocketDir(t, "taporder")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(dir, "tap.sock"), Net: "unix"})
 	if err != nil {
 		t.Fatal(err)

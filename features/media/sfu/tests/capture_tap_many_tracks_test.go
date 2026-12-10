@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/q9labs/chalk/features/media/sfu/internal/config"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 const captureTapManyTracks = 30
@@ -24,11 +24,7 @@ const captureTapManyTracks = 30
 // selectors need more than one start frame, and every stream must still
 // announce TrackBegin before its first media frame and end after its last.
 func TestCaptureTapAttachesThirtyLiveTracksWithChunkedStart(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "sfutapmany")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := taptest.SocketDir(t, "sfutapmany")
 	path := filepath.Join(dir, "tap.sock")
 	svc := startService(t, newAuthority(t, "chalk test CA"), func(cfg *config.Config) {
 		cfg.CaptureTapPath = path
@@ -86,7 +82,7 @@ func TestCaptureTapAttachesThirtyLiveTracksWithChunkedStart(t *testing.T) {
 			if err != nil || owners[begin.Owner] == nil {
 				t.Fatalf("track begin %+v err %v", begin, err)
 			}
-			streams[begin.StreamID] = begin.Track
+			streams[begin.StreamID] = begin.Owner + "/" + begin.Track
 		case protocol.CaptureTapFrameMedia:
 			frame, err := protocol.DecodeCaptureTapMedia(payload)
 			if err != nil {
@@ -106,6 +102,35 @@ func TestCaptureTapAttachesThirtyLiveTracksWithChunkedStart(t *testing.T) {
 		t.Fatalf("%d streams began, want %d", len(streams), captureTapManyTracks)
 	}
 
+	// Releasing half the tracks ends exactly those streams; the rest keep
+	// flowing until the tap stops.
+	released := selectors[:captureTapManyTracks/2]
+	releaseFrames, err := protocol.EncodeCaptureTapRelease(protocol.CaptureTapRelease{TapID: 5, TenantID: scopeA.TenantID, EpisodeID: scopeA.EpisodeID, Tracks: released})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := protocol.WriteCaptureTapFrame(client, releaseFrames...); err != nil {
+		t.Fatal(err)
+	}
+	awaitEnds := func(stage string, want int, reason byte) {
+		t.Helper()
+		for len(ended) < want {
+			if frameType, payload := read(stage); frameType == protocol.CaptureTapFrameTrackEnd {
+				end, err := protocol.DecodeCaptureTapTrackEnd(payload)
+				if err != nil || streams[end.StreamID] == "" || ended[end.StreamID] || end.Reason != reason {
+					t.Fatalf("%s: track end %+v err %v", stage, end, err)
+				}
+				ended[end.StreamID] = true
+			}
+		}
+	}
+	awaitEnds("release", len(released), protocol.CaptureTapTrackEndReleased)
+	for stream := range ended {
+		if !releasedTrack(released, streams[stream]) {
+			t.Fatalf("release ended stream %d of kept track %q", stream, streams[stream])
+		}
+	}
+
 	stop, err := protocol.EncodeCaptureTapStop(protocol.CaptureTapStop{TapID: 5})
 	if err != nil {
 		t.Fatal(err)
@@ -113,15 +138,16 @@ func TestCaptureTapAttachesThirtyLiveTracksWithChunkedStart(t *testing.T) {
 	if err := protocol.WriteCaptureTapFrame(client, stop); err != nil {
 		t.Fatal(err)
 	}
-	for len(ended) < captureTapManyTracks {
-		if frameType, payload := read("stop"); frameType == protocol.CaptureTapFrameTrackEnd {
-			end, err := protocol.DecodeCaptureTapTrackEnd(payload)
-			if err != nil || streams[end.StreamID] == "" || end.Reason != protocol.CaptureTapTrackEndTapStopped {
-				t.Fatalf("track end %+v err %v", end, err)
-			}
-			ended[end.StreamID] = true
+	awaitEnds("stop", captureTapManyTracks, protocol.CaptureTapTrackEndTapStopped)
+}
+
+func releasedTrack(released []protocol.CaptureTapTrackSelector, key string) bool {
+	for _, selector := range released {
+		if selector.Owner+"/"+selector.Track == key {
+			return true
 		}
 	}
+	return false
 }
 
 // publishMicrophones publishes one Opus track per name from one peer and

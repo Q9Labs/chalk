@@ -3,7 +3,6 @@ package tests
 import (
 	"bytes"
 	"net"
-	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/q9labs/chalk/features/media/sfu/internal/config"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 func countPictureLossIndications(sender *webrtc.RTPSender) *atomic.Int64 {
@@ -38,11 +38,7 @@ func countPictureLossIndications(sender *webrtc.RTPSender) *atomic.Int64 {
 // the real SFU service. The tap must carry the ingress payloads byte-for-byte:
 // no SRTP, no WebRTC translation, and no capture subscription.
 func TestCaptureTapCarriesDecryptedMediaAndControl(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "sfulocaltap")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := taptest.SocketDir(t, "sfulocaltap")
 	path := filepath.Join(dir, "tap.sock")
 	svc := startService(t, newAuthority(t, "chalk test CA"), func(cfg *config.Config) { cfg.CaptureTapPath = path })
 	svc.grantSources(t, scopeA)
