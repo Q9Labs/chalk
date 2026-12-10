@@ -50,12 +50,21 @@ type captureTapStreamKey struct {
 	owner string
 	track string
 }
+
+// captureTapStream is one selected track. publication is the claim attach
+// takes; live is the publication whose TrackBegin is on the wire and whose
+// TrackEnd is not. mu orders a stream's frames: media is written only while
+// live, so TrackBegin precedes the first media frame and TrackEnd follows the
+// last one. Writes under mu never block: the tap writer refuses rather than waits.
 type captureTapStream struct {
 	registration *captureTapRegistration
 	selector     protocol.CaptureTapTrackSelector
 	streamID     uint32
 	publication  atomic.Pointer[publication]
 	dropped      atomic.Uint32
+
+	mu   sync.Mutex
+	live *publication
 }
 
 func (n *Node) startCaptureTap(log *slog.Logger, closers ...io.Closer) error {
@@ -216,69 +225,4 @@ func (s *captureTapServer) registrations(key episodeKey) []*captureTapRegistrati
 		conn.mu.Unlock()
 	}
 	return registrations
-}
-func (c *captureTapConn) read() {
-	defer c.close()
-	reader := protocol.NewCaptureTapFrameReader(c.conn)
-	for {
-		frameType, payload, err := reader.Read()
-		if err != nil {
-			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
-				c.server.log.Warn("capture tap control read failed", "error", err)
-			}
-			return
-		}
-		switch frameType {
-		case protocol.CaptureTapFrameStart:
-			start, err := protocol.DecodeCaptureTapStart(payload)
-			if err == nil {
-				c.startTap(start)
-			}
-		case protocol.CaptureTapFrameStop:
-			stop, err := protocol.DecodeCaptureTapStop(payload)
-			if err == nil {
-				c.stopTap(stop.TapID, true)
-			}
-		case protocol.CaptureTapFrameKeyframe:
-			request, err := protocol.DecodeCaptureTapKeyframeRequest(payload)
-			if err == nil {
-				c.keyframe(request)
-			}
-		}
-	}
-}
-func (c *captureTapConn) startTap(start protocol.CaptureTapStart) {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return
-	}
-	registration := c.regs[start.TapID]
-	if registration == nil {
-		registration = &captureTapRegistration{conn: c, tapID: start.TapID, tenant: start.TenantID, episode: start.EpisodeID, streams: map[captureTapStreamKey]*captureTapStream{}}
-		c.regs[start.TapID] = registration
-	}
-	c.mu.Unlock()
-	if registration.tenant != start.TenantID || registration.episode != start.EpisodeID {
-		return
-	}
-	registration.addTracks(start.Tracks)
-	key := episodeKey{tenant: start.TenantID, episode: start.EpisodeID}
-	for _, pub := range c.server.publications(key) {
-		registration.attach(pub)
-	}
-}
-func (c *captureTapConn) registration(tapID uint32) *captureTapRegistration {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.regs[tapID]
-}
-func (c *captureTapConn) stopTap(tapID uint32, sendEnd bool) {
-	c.mu.Lock()
-	registration := c.regs[tapID]
-	delete(c.regs, tapID)
-	c.mu.Unlock()
-	if registration != nil {
-		registration.close(sendEnd)
-	}
 }

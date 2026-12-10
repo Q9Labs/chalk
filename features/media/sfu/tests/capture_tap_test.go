@@ -61,7 +61,7 @@ func TestCaptureTapCarriesDecryptedMediaAndControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := protocol.WriteCaptureTapFrame(client, start); err != nil {
+	if err := protocol.WriteCaptureTapFrame(client, start...); err != nil {
 		t.Fatal(err)
 	}
 
@@ -200,7 +200,7 @@ func TestCaptureTapCarriesDecryptedMediaAndControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	restartStarted := time.Now()
-	if err := protocol.WriteCaptureTapFrame(client, restart); err != nil {
+	if err := protocol.WriteCaptureTapFrame(client, restart...); err != nil {
 		t.Fatal(err)
 	}
 	restartDeadline := time.Now().Add(2 * time.Second)

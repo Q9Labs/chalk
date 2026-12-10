@@ -45,7 +45,7 @@ func TestCaptureTapCarriesMicrophoneAudioLevel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := protocol.WriteCaptureTapFrame(client, start); err != nil {
+	if err := protocol.WriteCaptureTapFrame(client, start...); err != nil {
 		t.Fatal(err)
 	}
 	stop := publishLevelledMicrophone(t, svc, publisherConn)

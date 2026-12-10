@@ -96,18 +96,20 @@ func (r *CaptureTapFrameReader) Read() (byte, []byte, error) {
 	return frameType, payload, nil
 }
 
-// WriteCaptureTapFrame writes one already encoded control frame. It is a small
-// helper for the recorder side; media uses CaptureTapWriter instead.
-func WriteCaptureTapFrame(writer io.Writer, frame []byte) error {
-	if len(frame) < captureTapFrameHeader || len(frame) > CaptureTapMaxFrameBytes {
-		return ErrInvalidCaptureTapFrame
-	}
-	for len(frame) > 0 {
-		n, err := writer.Write(frame)
-		if err != nil {
-			return err
+// WriteCaptureTapFrame writes already encoded control frames in order, such as
+// every chunk of one start. Media uses CaptureTapWriter instead.
+func WriteCaptureTapFrame(writer io.Writer, frames ...[]byte) error {
+	for _, frame := range frames {
+		if len(frame) < captureTapFrameHeader || len(frame) > CaptureTapMaxFrameBytes {
+			return ErrInvalidCaptureTapFrame
 		}
-		frame = frame[n:]
+		for len(frame) > 0 {
+			n, err := writer.Write(frame)
+			if err != nil {
+				return err
+			}
+			frame = frame[n:]
+		}
 	}
 	return nil
 }

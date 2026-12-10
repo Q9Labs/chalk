@@ -43,11 +43,11 @@ func captureTapTestPair(t *testing.T) (server, client *net.UnixConn) {
 
 func TestCaptureTapControlRoundTrip(t *testing.T) {
 	start := CaptureTapStart{TapID: 7, TenantID: "tenant", EpisodeID: "episode", Tracks: []CaptureTapTrackSelector{{Owner: "owner", Track: "camera", Source: CaptureTapSourceCamera, Kind: CaptureTapKindVideo, Layer: CaptureTapLayerHigh}}}
-	frame, err := EncodeCaptureTapStart(start)
-	if err != nil {
-		t.Fatal(err)
+	frames, err := EncodeCaptureTapStart(start)
+	if err != nil || len(frames) != 1 {
+		t.Fatalf("frames %d err %v", len(frames), err)
 	}
-	frameType, payload, err := readOneCaptureTapFrame(frame)
+	frameType, payload, err := readOneCaptureTapFrame(frames[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestCaptureTapControlRoundTrip(t *testing.T) {
 	}
 
 	begin := CaptureTapTrackBegin{TapID: 7, StreamID: 9, Owner: "owner", Track: "camera", Codec: CaptureTapCodecVP8, Source: CaptureTapSourceCamera, Kind: CaptureTapKindVideo, Layer: CaptureTapLayerHigh, PayloadType: 96, ClockRate: 90000, SSRC: 44}
-	frame, err = EncodeCaptureTapTrackBegin(begin)
+	frame, err := EncodeCaptureTapTrackBegin(begin)
 	if err != nil {
 		t.Fatal(err)
 	}

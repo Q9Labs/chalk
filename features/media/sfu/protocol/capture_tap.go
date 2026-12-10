@@ -10,6 +10,7 @@ const (
 	CaptureTapFrameStart    byte = 1 // recorder -> SFU
 	CaptureTapFrameStop     byte = 2 // recorder -> SFU
 	CaptureTapFrameKeyframe byte = 3 // recorder -> SFU
+	CaptureTapFrameRelease  byte = 4 // recorder -> SFU
 
 	CaptureTapFrameTrackBegin byte = 64 // SFU -> recorder
 	CaptureTapFrameMedia      byte = 65 // SFU -> recorder
@@ -73,12 +74,6 @@ type CaptureTapTrackSelector struct {
 	Kind   byte
 	Layer  byte
 }
-type CaptureTapStart struct {
-	TapID     uint32
-	TenantID  string
-	EpisodeID string
-	Tracks    []CaptureTapTrackSelector
-}
 type CaptureTapStop struct {
 	TapID uint32
 }
@@ -108,6 +103,7 @@ type CaptureTapTrackEnd struct {
 const (
 	CaptureTapTrackEndPublicationClosed byte = 1
 	CaptureTapTrackEndTapStopped        byte = 2
+	CaptureTapTrackEndReleased          byte = 3
 )
 
 // CaptureTapMedia is one already-decrypted ingress RTP packet. ArrivalUnixNano

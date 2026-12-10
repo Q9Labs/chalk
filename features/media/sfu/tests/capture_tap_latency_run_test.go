@@ -46,7 +46,7 @@ func TestCaptureTapLatencyConsumerHelper(t *testing.T) {
 			{Owner: owner, Track: "mic2", Source: protocol.CaptureTapSourceMicrophone, Kind: protocol.CaptureTapKindAudio, Layer: protocol.CaptureTapLayerAuto},
 		}
 		frame, err := protocol.EncodeCaptureTapStart(protocol.CaptureTapStart{TapID: uint32(tapIndex + 1), TenantID: scopeA.TenantID, EpisodeID: episode, Tracks: selectors})
-		if err != nil || protocol.WriteCaptureTapFrame(conn, frame) != nil {
+		if err != nil || protocol.WriteCaptureTapFrame(conn, frame...) != nil {
 			fmt.Fprintln(os.Stderr, "write tap start failed")
 			os.Exit(1)
 		}

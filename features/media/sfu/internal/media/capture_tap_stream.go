@@ -4,18 +4,10 @@ import (
 	"time"
 
 	"github.com/pion/rtp"
-	"github.com/pion/webrtc/v4"
 
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
-func (c *captureTapConn) keyframe(request protocol.CaptureTapKeyframeRequest) {
-	registration := c.registration(request.TapID)
-	if registration == nil {
-		return
-	}
-	registration.keyframe(request.StreamID)
-}
 func (c *captureTapConn) close() {
 	c.closeOnce.Do(func() {
 		c.mu.Lock()
@@ -49,35 +41,33 @@ func (r *captureTapRegistration) addTracks(tracks []protocol.CaptureTapTrackSele
 		r.streams[key] = &captureTapStream{registration: r, selector: selector, streamID: streamID}
 	}
 }
+
+// attach announces the stream before it joins the publication's forwarding
+// set, so live ingress cannot put a media frame ahead of its TrackBegin.
 func (r *captureTapRegistration) attach(pub *publication) {
 	key := captureTapStreamKey{owner: pub.session.id, track: pub.name}
 	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return
-	}
 	stream := r.streams[key]
-	if stream == nil || stream.publication.Load() != nil {
+	if r.closed || stream == nil || !stream.publication.CompareAndSwap(nil, pub) {
 		r.mu.Unlock()
 		return
 	}
-	stream.publication.Store(pub)
 	r.mu.Unlock()
-
+	if !stream.begin(pub) {
+		stream.publication.CompareAndSwap(pub, nil)
+		return
+	}
 	pub.addTapStream(stream)
-	r.mu.Lock()
-	closed := r.closed || stream.publication.Load() != pub
-	r.mu.Unlock()
-	if closed {
+	if stream.publication.Load() != pub {
+		// Stop or release detached the stream while it joined and already ended it.
 		pub.removeTapStream(stream)
 		return
 	}
-	r.sendTrackBegin(stream, pub)
 	if pub.video() {
 		pub.requestKeyframes()
 	}
 }
-func (r *captureTapRegistration) sendTrackBegin(stream *captureTapStream, pub *publication) {
+func (r *captureTapRegistration) sendTrackBegin(stream *captureTapStream, pub *publication) bool {
 	payloadType := uint8(0)
 	ssrc := uint32(0)
 	clockRate := uint32(48000)
@@ -99,9 +89,7 @@ func (r *captureTapRegistration) sendTrackBegin(stream *captureTapStream, pub *p
 		Codec: captureTapCodec(pub), Source: captureTapSource(pub.source), Kind: captureTapKind(pub.kind), Layer: stream.selector.Layer,
 		PayloadType: payloadType, ClockRate: clockRate, SSRC: ssrc,
 	})
-	if err == nil {
-		r.conn.writer.EnqueueFrame(frame, true)
-	}
+	return err == nil && r.conn.writer.EnqueueFrame(frame, true)
 }
 func (r *captureTapRegistration) keyframe(streamID uint32) {
 	r.mu.Lock()
@@ -127,6 +115,12 @@ func (r *captureTapRegistration) keyframe(streamID uint32) {
 		}
 	}
 }
+
+type captureTapDetached struct {
+	stream *captureTapStream
+	pub    *publication
+}
+
 func (r *captureTapRegistration) close(sendEnd bool) {
 	r.mu.Lock()
 	if r.closed {
@@ -134,33 +128,55 @@ func (r *captureTapRegistration) close(sendEnd bool) {
 		return
 	}
 	r.closed = true
-	type detached struct {
-		stream *captureTapStream
-		pub    *publication
-	}
-	detachedStreams := make([]detached, 0, len(r.streams))
+	detached := make([]captureTapDetached, 0, len(r.streams))
 	for _, stream := range r.streams {
 		if pub := stream.publication.Swap(nil); pub != nil {
-			detachedStreams = append(detachedStreams, detached{stream: stream, pub: pub})
+			detached = append(detached, captureTapDetached{stream: stream, pub: pub})
 		}
 	}
 	r.mu.Unlock()
-	for _, item := range detachedStreams {
+	for _, item := range detached {
 		item.pub.removeTapStream(item.stream)
 		if sendEnd {
-			item.stream.sendTrackEnd(item.pub, protocol.CaptureTapTrackEndTapStopped)
+			item.stream.end(item.pub, protocol.CaptureTapTrackEndTapStopped)
+		} else {
+			item.stream.end(item.pub, 0)
 		}
+	}
+}
+
+// release forgets the named streams, so a later start for the same track gets
+// a new stream and a new TrackBegin.
+func (r *captureTapRegistration) release(tracks []protocol.CaptureTapTrackSelector) {
+	r.mu.Lock()
+	detached := make([]captureTapDetached, 0, len(tracks))
+	for _, selector := range tracks {
+		key := captureTapStreamKey{owner: selector.Owner, track: selector.Track}
+		stream := r.streams[key]
+		if stream == nil {
+			continue
+		}
+		delete(r.streams, key)
+		if pub := stream.publication.Swap(nil); pub != nil {
+			detached = append(detached, captureTapDetached{stream: stream, pub: pub})
+		}
+	}
+	r.mu.Unlock()
+	for _, item := range detached {
+		item.pub.removeTapStream(item.stream)
+		item.stream.end(item.pub, protocol.CaptureTapTrackEndReleased)
 	}
 }
 func (s *captureTapStream) matchesLayer(video bool, rid string) bool {
 	return captureTapLayerMatches(s.selector.Layer, video, rid)
 }
-func (s *captureTapStream) forward(layer *ingressLayer, packet *rtpPacket, header *rtp.Header) {
-	registration := s.registration
-	pub := s.publication.Load()
-	if pub == nil || !pub.authority.allows(packet.arrival, packet.arrival) {
+func (s *captureTapStream) forward(pub *publication, layer *ingressLayer, packet *rtpPacket, header *rtp.Header) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.live != pub || !pub.authority.allows(packet.arrival, packet.arrival) {
 		return
 	}
+	registration := s.registration
 	payload := packet.payload
 	payloadType := header.PayloadType
 	if packet.red {
@@ -187,7 +203,8 @@ func (s *captureTapStream) forward(layer *ingressLayer, packet *rtpPacket, heade
 		media.Flags |= protocol.CaptureTapMediaKeyframe
 	}
 	if !registration.conn.writer.EnqueueMedia(media) {
-		s.dropped.Add(1)
+		// The refused frame also carried the earlier drops; keep them for the next one.
+		s.dropped.Add(1 + media.DroppedSinceLast)
 	}
 }
 func (s *captureTapStream) closePublication(pub *publication) {
@@ -195,58 +212,35 @@ func (s *captureTapStream) closePublication(pub *publication) {
 		return
 	}
 	pub.removeTapStream(s)
-	s.sendTrackEnd(pub, protocol.CaptureTapTrackEndPublicationClosed)
+	s.end(pub, protocol.CaptureTapTrackEndPublicationClosed)
 }
-func (s *captureTapStream) sendTrackEnd(pub *publication, reason byte) {
+func (s *captureTapStream) begin(pub *publication) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.publication.Load() != pub || !s.registration.sendTrackBegin(s, pub) {
+		return false
+	}
+	s.dropped.Store(0)
+	s.live = pub
+	return true
+}
+
+// end waits for an in-flight forward of pub, then sends TrackEnd with reason
+// unless reason is zero (the connection is gone and nobody would read it).
+func (s *captureTapStream) end(pub *publication, reason byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.live != pub {
+		return
+	}
+	s.live = nil
+	if reason == 0 {
+		return
+	}
 	frame, err := protocol.EncodeCaptureTapTrackEnd(protocol.CaptureTapTrackEnd{TapID: s.registration.tapID, StreamID: s.streamID, Reason: reason})
 	if err == nil {
 		s.registration.conn.writer.EnqueueFrame(frame, true)
 	}
-}
-func captureTapLayerMatches(request byte, video bool, rid string) bool {
-	if !video {
-		return true
-	}
-	// A video stream without RID is the publication's only and therefore highest layer.
-	if rid == "" {
-		return request == protocol.CaptureTapLayerAuto || request == protocol.CaptureTapLayerHigh
-	}
-	switch request {
-	case protocol.CaptureTapLayerAuto, protocol.CaptureTapLayerHigh:
-		return rid == "h"
-	case protocol.CaptureTapLayerMedium:
-		return rid == "m"
-	case protocol.CaptureTapLayerLow:
-		return rid == "l"
-	default:
-		return false
-	}
-}
-func captureTapCodec(pub *publication) byte {
-	if pub.video() {
-		return protocol.CaptureTapCodecVP8
-	}
-	return protocol.CaptureTapCodecOpus
-}
-func captureTapSource(source string) byte {
-	switch source {
-	case "microphone":
-		return protocol.CaptureTapSourceMicrophone
-	case "camera":
-		return protocol.CaptureTapSourceCamera
-	case "screen":
-		return protocol.CaptureTapSourceScreen
-	case "screen_audio":
-		return protocol.CaptureTapSourceScreenAudio
-	default:
-		return protocol.CaptureTapSourceUnknown
-	}
-}
-func captureTapKind(kind webrtc.RTPCodecType) byte {
-	if kind == webrtc.RTPCodecTypeVideo {
-		return protocol.CaptureTapKindVideo
-	}
-	return protocol.CaptureTapKindAudio
 }
 
 // captureTapAttachSession is nil-safe so the hot publication path costs one

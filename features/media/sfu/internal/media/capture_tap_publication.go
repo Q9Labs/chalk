@@ -4,6 +4,9 @@ import (
 	"slices"
 
 	"github.com/pion/rtp"
+	"github.com/pion/webrtc/v4"
+
+	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
 func (p *publication) forwardTapStreams(layer *ingressLayer, packet *rtpPacket, header *rtp.Header) {
@@ -13,7 +16,7 @@ func (p *publication) forwardTapStreams(layer *ingressLayer, packet *rtpPacket, 
 	}
 	for _, stream := range *streams {
 		if stream.matchesLayer(p.video(), layer.rid) {
-			stream.forward(layer, packet, header)
+			stream.forward(p, layer, packet, header)
 		}
 	}
 }
@@ -66,4 +69,49 @@ func (p *publication) closeTapStreams() {
 	for _, stream := range *streams {
 		stream.closePublication(p)
 	}
+}
+func captureTapLayerMatches(request byte, video bool, rid string) bool {
+	if !video {
+		return true
+	}
+	// A video stream without RID is the publication's only and therefore highest layer.
+	if rid == "" {
+		return request == protocol.CaptureTapLayerAuto || request == protocol.CaptureTapLayerHigh
+	}
+	switch request {
+	case protocol.CaptureTapLayerAuto, protocol.CaptureTapLayerHigh:
+		return rid == "h"
+	case protocol.CaptureTapLayerMedium:
+		return rid == "m"
+	case protocol.CaptureTapLayerLow:
+		return rid == "l"
+	default:
+		return false
+	}
+}
+func captureTapCodec(pub *publication) byte {
+	if pub.video() {
+		return protocol.CaptureTapCodecVP8
+	}
+	return protocol.CaptureTapCodecOpus
+}
+func captureTapSource(source string) byte {
+	switch source {
+	case "microphone":
+		return protocol.CaptureTapSourceMicrophone
+	case "camera":
+		return protocol.CaptureTapSourceCamera
+	case "screen":
+		return protocol.CaptureTapSourceScreen
+	case "screen_audio":
+		return protocol.CaptureTapSourceScreenAudio
+	default:
+		return protocol.CaptureTapSourceUnknown
+	}
+}
+func captureTapKind(kind webrtc.RTPCodecType) byte {
+	if kind == webrtc.RTPCodecTypeVideo {
+		return protocol.CaptureTapKindVideo
+	}
+	return protocol.CaptureTapKindAudio
 }
