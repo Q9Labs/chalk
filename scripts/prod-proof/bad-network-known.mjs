@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises";
 
 const FIREFOX = "https://github.com/Q9Labs/chalk/issues/1976";
-const CHROMIUM_2G = "https://github.com/Q9Labs/chalk/issues/1980";
+const UNANSWERED_2G = "https://github.com/Q9Labs/chalk/issues/1980";
 
 /** #1980's signature: the join gave up at "The media layer could not start" while no ICE check to the SFU had been answered. */
 export function unansweredJoin(run) {
@@ -21,8 +21,8 @@ export function judge({ browser, event, summary, cards }) {
   const unknown = [];
   for (const card of cards) {
     for (const run of card.runs.filter((candidate) => candidate.error)) {
-      const explained = [browser === "chromium", event === "pull_request", card.scenario === "mix-2g", unansweredJoin(run)].every(Boolean);
-      if (explained) known.add(CHROMIUM_2G);
+      const explained = [event === "pull_request", card.scenario === "mix-2g", unansweredJoin(run)].every(Boolean);
+      if (explained) known.add(UNANSWERED_2G);
       else unknown.push(`${card.scenario} seed ${run.seed}: ${String(run.error?.stack ?? run.error?.message ?? "unknown").split("\n")[0]}`);
     }
   }

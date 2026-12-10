@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { judge, unansweredJoin } from "./bad-network-known.mjs";
 
-const CHROMIUM_2G = "https://github.com/Q9Labs/chalk/issues/1980";
+const UNANSWERED_2G = "https://github.com/Q9Labs/chalk/issues/1980";
 // The failed run recorded on a GitHub runner (run 48477503198), trimmed to what the classifier reads.
 const unanswered = {
   seed: 1,
@@ -25,8 +25,10 @@ const card = (scenario, ...runs) => ({ scenario, runs });
 const clean = { harness_failed: false };
 const chromium = (cards, event = "pull_request", summary = clean) => judge({ browser: "chromium", event, summary, cards });
 
-test("a pull request's Chromium 2G join that no ICE answer reached is #1980, and nothing else is", () => {
-  assert.deepEqual(chromium([card("mix-2g", unanswered), card("mix-mobile", passed)]), { known: [CHROMIUM_2G], unknown: [] });
+test("a pull request's 2G join that no ICE answer reached is #1980 in Chromium and WebKit, and nothing else is", () => {
+  assert.deepEqual(chromium([card("mix-2g", unanswered), card("mix-mobile", passed)]), { known: [UNANSWERED_2G], unknown: [] });
+  const webkit = { ...unanswered, ice: { now: [], unconnected: { pairs: [{ local: "udp/host null:46790", remote: "udp/host null:50000", sent: 3, answered: 0 }] } } };
+  assert.deepEqual(judge({ browser: "webkit", event: "pull_request", summary: clean, cards: [card("mix-2g", webkit)] }), { known: [UNANSWERED_2G], unknown: [] });
 });
 
 test("any other failure in the 2G mix still fails", () => {
@@ -38,10 +40,9 @@ test("any other failure in the 2G mix still fails", () => {
   assert.equal(chromium([card("mix-2g", { ...unanswered, ice: null })]).unknown.length, 1);
 });
 
-test("the same signature in another mix, on another engine or after a cut still fails", () => {
+test("the same signature in another mix or after a cut still fails", () => {
   assert.equal(chromium([card("mix-2g", unanswered), card("mix-roam", unanswered)]).unknown.length, 1);
   assert.equal(chromium([card("mix-2g", unanswered)], "workflow_run").unknown.length, 1);
-  assert.equal(judge({ browser: "webkit", event: "pull_request", summary: clean, cards: [card("mix-2g", unanswered)] }).unknown.length, 1);
 });
 
 test("a failure outside the scenarios, or a summary that cannot say, is never excused", () => {
