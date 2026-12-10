@@ -27,7 +27,6 @@ var (
 const (
 	DefaultAllocationTTL = 15 * time.Minute
 	MaximumAllocationTTL = 30 * time.Minute
-	BundleSchemaVersion  = "recording_bundle.v2"
 )
 
 // Authority is copied from the immutable recorder job envelope. Every
