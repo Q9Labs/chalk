@@ -19,5 +19,10 @@ it("pulls remote audio before the join publishes and remote video only after", a
   });
   expect(beforePublish).toEqual(["microphone"]);
   await vi.waitFor(() => expect(pulledNames()).toEqual(["microphone", "camera"]));
-  expect(h.client.getSnapshot().remoteTracks.map((track) => track.source).sort()).toEqual(["camera", "microphone"]);
+  expect(
+    h.client
+      .getSnapshot()
+      .remoteTracks.map((track) => track.source)
+      .sort(),
+  ).toEqual(["camera", "microphone"]);
 });

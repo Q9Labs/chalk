@@ -863,7 +863,7 @@ export class SFUClient implements ClientMediaPlane {
       this.#started = true;
       this.#pulls.markIncomplete();
       this.#publishSnapshot("live", null);
-      this.#poll.wake(0);
+      this.#poll.repoll();
     } catch (error) {
       if (generation === this.#generation && !this.#stopped) this.#setFailure(error, "media_failed");
       throw error;
@@ -1208,7 +1208,7 @@ export class SFUClient implements ClientMediaPlane {
     const visible = this.#visibleRemotePublications(advertised);
     // Only the authoritative roster counts: the early-pull pass sees the Sync projection, which is empty while Sync is down.
     this.#hiddenVideos = advertised.size - visible.size;
-    // Until its own tracks publish, a join pulls only audio: on a 2G link remote video starves the publish past its deadline (#1980). The start then marks the pull owed.
+    // Until its own tracks publish, a join pulls only audio: on a 2G link remote video starves the publish past its deadline (#1980). The start then repolls with the pull owed.
     const desired = this.#started ? visible : new Map([...visible].filter(([, publication]) => !isVideoPublication(publication)));
     this.#poll.noteFailedPull();
     const epoch = this.#connectionEpoch;
