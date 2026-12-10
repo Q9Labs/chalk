@@ -67,15 +67,22 @@ The switch is `CHALK_SFU_COLOCATED_CAPTURE`. Off, the claim and demand queries b
 
 ## Local capture tap
 
-A colocated worker can read media from the SFU over a Unix socket instead of a WebRTC capture subscription. The SFU listens when `SFU_CAPTURE_TAP_PATH` is set, which is off by default and in every deployed environment. It copies each decrypted ingress packet before subscription translation, strips RED to the primary Opus block, and writes it as a length-prefixed frame (`features/media/sfu/protocol/capture_tap*.go`). Microphone frames carry the publisher's RFC 6464 byte, and `LocalTapPeer` (`apps/api/internal/recorderworker/capture_local_tap*.go`) rebuilds it as a header extension, so a `recording_bundle.v3` capture stores the same audio levels it stores from WebRTC.
+A colocated worker can read media from the SFU over a Unix socket instead of a WebRTC capture subscription. The SFU listens, and `cmd/recorder-capture` captures from the socket, when `SFU_CAPTURE_TAP_PATH` is set; it is off by default and in every deployed environment. It copies each decrypted ingress packet before subscription translation, strips RED to the primary Opus block, and writes it as a length-prefixed frame (`features/media/sfu/protocol/capture_tap*.go`). Microphone frames carry the publisher's RFC 6464 byte, and `LocalTapPeer` (`apps/api/internal/recorderworker/capture_local_tap*.go`) rebuilds it as a header extension, so a `recording_bundle.v3` capture stores the same audio levels it stores from WebRTC.
 
 The capture-gap contract on SFU death:
 
 - **Acknowledged frames are never lost.** The SFU writes media straight to the kernel socket before `EnqueueMedia` returns, or drops it and counts the drop. Every frame the tap accepted is in the socket buffer when the SFU dies and reaches the recorder.
-- **The tail drains before the gap.** When the socket ends, `LocalTapPeer` holds every track's EOF until each frame it queued has been handed to the bundle writer, because the capture attempt stops at the first EOF it sees. A track ended by its publication or by a tap stop, while the socket lives, ends at once.
+- **The tail drains before the gap.** When the socket ends, `LocalTapPeer` holds every track's EOF until each frame it queued has been handed to the bundle writer, because the capture attempt stops at the first EOF it sees. Only socket death ends a track's reads.
 - **The outage is a terminal gap.** The first EOF ends the attempt with the same `terminal_read` gap a failed WebRTC peer produces, from the last captured frame to the time the attempt saw the EOF. Packets that died inside the SFU before reaching the tap are inside that gap. Loss while the socket lives shows up as sequence gaps that `LocalTapPeer.Stats` checks against the SFU's own drop count.
 
-The worker side is not wired yet. The capture coordinator still creates a provider connection and pulls tracks through capture signaling, which a socket peer cannot answer, so `cmd/recorder-capture` always uses WebRTC.
+In tap mode the attempt uses `TapCoordinator` (`apps/api/internal/recordercapture/tap_coordinator.go`) instead of the signaling coordinator. It applies the same plans, lease and deadline but creates no capture connection and sends no SDP: each plan becomes one track selection on the socket. The stream rules that make that safe:
+
+- **Announce before media, end after it.** The SFU writes a stream's `TrackBegin` before the stream joins its publication's forwarding set, and `TrackEnd` only after the stream's last media frame, so a tap attached to a live Episode loses no frame to an unknown stream.
+- **Selections are chunked.** A start or release that does not fit one 1,543-byte frame goes out as several frames for the same tap, which the SFU applies in order.
+- **A publisher leaving is not an outage.** Its `TrackEnd` leaves the track idle, as a WebRTC track goes quiet, and the track rebinds when the publication returns. A plan that drops or replaces a track releases it on the SFU.
+- **Backpressure is explicit.** A frame the SFU writer refuses is counted into the next frame's `DroppedSinceLast`, so every live gap is reported.
+
+To turn the tap on for a colocated node, add `CAPTURE_TAP=on` to the node's `capture.conf` and run `infrastructure/sfu/deploy`. The deploy creates `~/.local/state/chalk-tap` for the `chalk-sfu` user, mode `0700` and owned by the containers' user `65532`, mounts it at `/run/chalk-tap` in both units and sets `SFU_CAPTURE_TAP_PATH=/run/chalk-tap/capture.sock` for both. The directory permissions are the trust boundary; the protocol has no grant of its own. Remove the line and deploy again to go back to WebRTC capture. A release run keeps the tap on exactly when the worker on the node still reads it.
 
 ## Recording preparation
 

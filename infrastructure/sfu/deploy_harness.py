@@ -66,6 +66,8 @@ elif tool == 'ssh':
         sys.exit(77)
     elif 'secret inspect' in command:
         sys.exit(1)
+    elif 'grep' in command and 'SFU_CAPTURE_TAP_PATH' in command:
+        sys.exit(0 if os.environ.get('MOCK_CAPTURE_TAP') else 1)
 '''
 
 CERTS = '''#!/bin/sh
@@ -101,13 +103,13 @@ class DeployHarness(unittest.TestCase):
         self.key.write_text('x')
         self.deploy = repo / 'infrastructure/sfu/deploy'
 
-    def operator_files(self, environment, *names, capture=False):
+    def operator_files(self, environment, *names, capture=False, tap=False):
         directory = self.private / environment
         directory.mkdir(parents=True)
         for name in ('ca.crt', 'server.crt', 'server.key', *names):
             (directory / name).write_text('x')
         if capture:
-            (directory / 'capture.conf').write_text('NODE_ID=sfu-1\nCONTROL_PLANE_URL=https://api.example.test\nSERVER_NAME=api.example.test\nSLOTS=3\n')
+            (directory / 'capture.conf').write_text('NODE_ID=sfu-1\nCONTROL_PLANE_URL=https://api.example.test\nSERVER_NAME=api.example.test\nSLOTS=3\n' + ('CAPTURE_TAP=on\n' if tap else ''))
             (directory / 'capture-ca.crt').write_text('x')
             (directory / 'bridge-ca.crt').write_text('x')
 
@@ -129,6 +131,17 @@ class DeployHarness(unittest.TestCase):
 
     def installed(self):
         return {str(path.relative_to(self.root / 'node')): path.read_text() for path in (self.root / 'node').rglob('*') if path.is_file()}
+
+    def assert_capture_tap(self, sfu_on, worker_on):
+        """The SFU and the worker name the tap socket and mount its directory exactly when they use it."""
+        installed, socket = self.installed(), 'SFU_CAPTURE_TAP_PATH=/run/chalk-tap/capture.sock'
+        volume = 'Volume=%h/.local/state/chalk-tap:/run/chalk-tap'
+        for env, unit, on in (('sfu.env', 'chalk-sfu.container', sfu_on), ('capture.env', 'chalk-recorder-capture.container', worker_on)):
+            env_text = installed.get(f'.config/chalk-sfu/{env}', '')
+            unit_text = installed.get(f'.config/containers/systemd/{unit}', '')
+            self.assertEqual(socket in env_text, on, env)
+            self.assertEqual(volume in unit_text, on, unit)
+            self.assertNotIn('SFU_CAPTURE_TAP_PATH', env_text.replace(socket, ''), env)
 
     def assert_reached_restart(self, result):
         self.assertEqual(result.returncode, STOPPED, result.stderr)
