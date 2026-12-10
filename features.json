@@ -586,6 +586,7 @@
         ".github/workflows/release-contracts.yml",
         ".github/workflows/rollback-rehearsal.yml",
         ".github/workflows/sdk-web-consumer-e2e.yml",
+        ".github/workflows/stack-images.yml",
         ".github/workflows/ui-check.yml",
         ".github/workflows/windows.yml",
         "infrastructure/.gitignore",

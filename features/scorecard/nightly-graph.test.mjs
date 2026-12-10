@@ -41,25 +41,24 @@ test("only Cut nightly holds the Nightly environment lock", () => {
   assert.deepEqual([...new Set(holders)], ["nightly.yml"]);
 });
 
-// The cut builds once and proves the built images on throwaway stacks: the proof job holds the cut, nothing is deployed, and the
-// latency run, which the cut only starts, holds only Promote.
+// The cut builds once and proves the built images on throwaway stacks. The proof lanes and the latency run start inside the release,
+// as soon as its images and their manifest are published (nightly-early-proofs-graph.test.mjs), so the cut waits on the release alone.
 test("Cut nightly builds the cut, proves it on throwaway stacks and carries no latency run", () => {
-  const { release, proof: gate, record, scorecard } = nightly.jobs;
+  const { release, record, scorecard } = nightly.jobs;
   assert.equal(nightly.jobs.latency, undefined, "latency runs off the cut");
   assert.equal(nightly.jobs["web-e2e"], undefined, "the web call proof is a lane of the proof job");
+  assert.equal(nightly.jobs.proof, undefined, "the proof lanes run inside the release, beside its media archives");
   assert.equal(release.with.deploy_managed, false, "the cut deploys nothing");
   assert.equal(release.with.build_web, true, "the cut keeps the production web archive");
-  assert.equal(gate.uses, "./.github/workflows/nightly-proofs.yml");
-  assert.equal(gate.with.image_source, "manifest");
-  assert.deepEqual(gate.with.proofs.split(" "), ["camera-share", "long-call", "chat-upload", "leave-chalk-sfu", "latency-smoke", "web-call"]);
-  assert.deepEqual(needsOf(gate), ["plan", "release"]);
-  for (const name of ["release", "proof", "scorecard"]) assert.ok(needsOf(record).includes(name), `record waits for ${name}`);
-  assert.deepEqual(needsOf(scorecard), ["plan", "proof"]);
+  assert.deepEqual(release.with.proofs.split(" "), ["camera-share", "long-call", "chat-upload", "leave-chalk-sfu", "latency-smoke", "web-call"]);
+  for (const name of ["release", "scorecard"]) assert.ok(needsOf(record).includes(name), `record waits for ${name}`);
+  assert.deepEqual(needsOf(scorecard), ["plan", "release"]);
   const evaluate = scorecard.steps.find((item) => item.id === "evaluate").run;
   assert.match(evaluate, /evaluate\.mjs --latency-deferred /, "the cut's cards hold no latency run");
   const env = record.steps.find((item) => item.env?.PROOF_RESULT).env;
-  assert.match(env.PROOF_RESULT, /needs\.proof\.result == 'success' && needs\.proof\.outputs\.result/);
-  assert.match(env.PROOF_FAILURE, /needs\.proof\.outputs\.failure/);
+  assert.equal(env.PROOF_RESULT, "${{ needs.release.outputs.proof_result || 'failed' }}");
+  assert.equal(env.PROOF_FAILURE, "${{ needs.release.outputs.proof_failure }}");
+  assert.equal(env.PROOF_RESULTS, "${{ needs.release.outputs.proof_results }}");
   assert.equal(env.RELEASE_RESULT, "${{ needs.release.result }}");
   const run = record.steps.find((item) => item.env?.PROOF_RESULT).run;
   assert.match(run, /test "\$RELEASE_RESULT" = success && test "\$PROOF_RESULT" = passed/);

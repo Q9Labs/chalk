@@ -13,8 +13,10 @@ const needsOf = (job) => [job.needs ?? []].flat();
 
 // A split latency lane is one lane per shard, and the merge job stands in for the lane a single host would have been.
 test("A split latency run is judged together by one merge that writes the artifacts a single host would", () => {
-  assert.equal(proofs.on.workflow_call.inputs.latency_shards.default, "1", "a run is not split until the default is changed on purpose");
+  assert.equal(proofs.on.workflow_call.inputs.latency_shards.default, "1", "a caller that names no shard count gets one host");
   assert.equal(proofs.on.workflow_dispatch.inputs.latency_shards.default, "1");
+  const latencyRun = load(readFileSync(resolve(root, ".github/workflows/nightly-latency.yml"), "utf8"));
+  assert.equal(latencyRun.on.workflow_dispatch.inputs.shards.default, "2", "every cut's Nightly latency run is split across two hosts");
   assert.equal(lane.strategy.matrix.include, "${{ fromJSON(needs.prepare.outputs.matrix) }}");
   assert.deepEqual(needsOf(merge), ["prepare", "lane"]);
   assert.match(merge.if, /always\(\) && needs\.prepare\.outputs\.sharded == 'true'/);
