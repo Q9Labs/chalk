@@ -5,6 +5,7 @@ import (
 	"math"
 	"net"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -223,6 +224,9 @@ func TestCaptureTapReleaseEndsLiveStreamsAndRestartAnnouncesAgain(t *testing.T) 
 // the socket and the writer ring are full, so consecutive media frames are
 // refused. The next delivered frame must report all of them.
 func TestCaptureTapBackpressureReportsEveryDroppedFrame(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Windows tap writer blocks instead of refusing frames, so it has no backpressure to test")
+	}
 	rig := newCaptureTapOrderRig(t, 1)
 	pub := rig.publications[0]
 	rig.registration.attach(pub)
