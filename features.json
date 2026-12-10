@@ -577,6 +577,7 @@
         ".github/workflows/infrastructure-drift.yml",
         ".github/workflows/hotfix-rehearsal.yml",
         ".github/workflows/hotfix.yml",
+        ".github/workflows/nightly-cross-engine.yml",
         ".github/workflows/nightly-host-proof.yml",
         ".github/workflows/nightly.yml",
         ".github/workflows/nightly-proofs.yml",
