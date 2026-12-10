@@ -213,11 +213,17 @@ func validatePurposeFacts(purpose ObjectPurpose, contentType string, byteSize in
 			return ErrInvalidRequest
 		}
 	case PurposeTranscriptionAudio:
-		if contentType != "audio/flac" || byteSize > MaximumAudioBytes || durationMillis == nil || *durationMillis <= 0 || *durationMillis > 15*60*1000 {
+		if !TranscriptionAudioContentType(contentType) || byteSize > MaximumAudioBytes || durationMillis == nil || *durationMillis <= 0 || *durationMillis > 15*60*1000 {
 			return ErrInvalidRequest
 		}
 	}
 	return nil
+}
+
+// TranscriptionAudioContentType accepts the Ogg Opus batches the API prepares and
+// the FLAC chunks earlier render workers committed.
+func TranscriptionAudioContentType(contentType string) bool {
+	return contentType == "audio/ogg" || contentType == "audio/flac"
 }
 
 func SameAuthority(left, right Authority) bool {

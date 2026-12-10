@@ -17,6 +17,9 @@ type ClaimRequest struct {
 	// worker of an earlier release rejects unknown fields, so the API sends them only to a worker
 	// that asks.
 	SupportsClaimCorrelation bool `json:"supports_claim_correlation,omitempty"`
+	// SupportsAudioLevels says the capture worker writes recording_bundle.v3, which
+	// keeps each microphone packet's audio level. An earlier API rejects the field.
+	SupportsAudioLevels bool `json:"supports_audio_levels,omitempty"`
 }
 
 type CapturePlanWaitRequest struct {

@@ -26,7 +26,7 @@ func TestLocalTapAudioLevelSurvivesIntoV3BundleAndOpusChunker(t *testing.T) {
 		opusTranscriptSilenceSection(1_500, 2_000),
 	)
 	want, err := ChunkOpusTranscript(input)
-	if err != nil || len(want) != 1 || want[0].Spans[0].SourceStartOpusTicks == 0 {
+	if err != nil || len(want) != 1 || want[0].SourceStartMillis == 0 {
 		t.Fatalf("reference chunker batches=%d err=%v", len(want), err)
 	}
 
@@ -95,7 +95,7 @@ func TestLocalTapAudioLevelSurvivesIntoV3BundleAndOpusChunker(t *testing.T) {
 	if _, err := builder.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || !bytes.Equal(got[0].Audio, want[0].Audio) || len(got[0].Spans) != len(want[0].Spans) || got[0].Spans[0] != want[0].Spans[0] {
+	if len(got) != 1 || got[0].SourceStartMillis != want[0].SourceStartMillis || !bytes.Equal(got[0].Audio, want[0].Audio) || len(got[0].Spans) != len(want[0].Spans) || got[0].Spans[0] != want[0].Spans[0] {
 		t.Fatalf("tap-captured chunker output differs from the levelled reference: batches=%d", len(got))
 	}
 }

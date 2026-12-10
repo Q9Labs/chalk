@@ -99,6 +99,10 @@ func validateCommittedObject(object CommittedObject, exactContentType string) er
 	return nil
 }
 
+// transcriptionAudioContentTypes are the chunk formats a source may commit:
+// Ogg Opus from direct preparation and FLAC from earlier releases.
+var transcriptionAudioContentTypes = map[string]bool{"audio/ogg": true, "audio/flac": true}
+
 func prepareSourceChunk(chunk *ChunkInput, expectedIndex int, generation int64) error {
 	if chunk.ID.IsZero() || chunk.Index != expectedIndex || chunk.Generation != generation || chunk.StartMS < 0 || chunk.EndMS <= chunk.StartMS || chunk.EndMS-chunk.StartMS > 15*60*1000 {
 		return ErrInvalidChunk
@@ -106,7 +110,7 @@ func prepareSourceChunk(chunk *ChunkInput, expectedIndex int, generation int64) 
 	if chunk.SourceStartMS < 0 || chunk.SourceEndMS <= chunk.SourceStartMS || chunk.SourceEndMS-chunk.SourceStartMS != chunk.EndMS-chunk.StartMS {
 		return ErrInvalidChunk
 	}
-	if chunk.AllocationID.IsZero() || validateBoundedKey(chunk.StorageKey) != nil || len(chunk.Checksum) != 32 || chunk.Size < 1 || chunk.Size > 524288000 || chunk.ContentType != "audio/flac" {
+	if chunk.AllocationID.IsZero() || validateBoundedKey(chunk.StorageKey) != nil || len(chunk.Checksum) != 32 || chunk.Size < 1 || chunk.Size > 524288000 || !transcriptionAudioContentTypes[chunk.ContentType] {
 		return ErrInvalidChunk
 	}
 	if len(chunk.ParticipantRef) > 128 || len(chunk.TrackID) > 256 || len(chunk.TrackEpoch) > 128 || len(chunk.DisplayNameSnapshot) > 256 || len(chunk.ObjectVersion) > 256 || len(chunk.ObjectETag) < 1 || len(chunk.ObjectETag) > 256 {

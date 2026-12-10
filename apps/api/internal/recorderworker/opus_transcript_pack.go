@@ -103,7 +103,11 @@ type opusTranscriptBatchBuilder struct {
 }
 
 func opusTranscriptAddPacket(builder *opusTranscriptBatchBuilder, batches *[]OpusTranscriptBatch, packet opusTranscriptOutputPacket) error {
-	if builder.packedOpusTicks > 0 && builder.packedOpusTicks+int64(packet.samples) > opusTranscriptMaximumBatchTicks {
+	full := builder.packedOpusTicks > 0 && builder.packedOpusTicks+int64(packet.samples) > opusTranscriptMaximumBatchTicks
+	// A batch also covers at most one transcription chunk of the Recording clock,
+	// however much silence the trimming removed between its spans.
+	wide := len(builder.spans) > 0 && opusTranscriptCeilMillis(packet.endOpusTicks)-builder.spans[0].SourceStartOpusTicks/opusTranscriptTicksPerMillisecond > TranscriptionChunkMaximumMillis
+	if full || wide {
 		if err := opusTranscriptFlushBatch(builder, batches); err != nil {
 			return err
 		}
@@ -126,18 +130,25 @@ func opusTranscriptFlushBatch(builder *opusTranscriptBatchBuilder, batches *[]Op
 	if len(builder.packets) == 0 {
 		return nil
 	}
-	audio, err := muxOpusTranscriptOgg(builder.packets, builder.spans)
+	// Spans are stored relative to the batch's first whole millisecond, which
+	// is the start of the transcription chunk the batch becomes.
+	sourceStartMillis := builder.spans[0].SourceStartOpusTicks / opusTranscriptTicksPerMillisecond
+	spans := make([]OpusTranscriptSpan, len(builder.spans))
+	for index, span := range builder.spans {
+		base := sourceStartMillis * opusTranscriptTicksPerMillisecond
+		spans[index] = OpusTranscriptSpan{SourceStartOpusTicks: span.SourceStartOpusTicks - base, SourceEndOpusTicks: span.SourceEndOpusTicks - base, PackedStartOpusTicks: span.PackedStartOpusTicks}
+	}
+	audio, err := muxOpusTranscriptOgg(builder.packets, spans)
 	if err != nil {
 		return err
 	}
 	durationTicks := builder.packedOpusTicks
 	*batches = append(*batches, OpusTranscriptBatch{
 		Audio: audio, DurationSeconds: float64(durationTicks) / opusTranscriptClockRate,
-		Spans: append([]OpusTranscriptSpan(nil), builder.spans...), durationOpusTicks: durationTicks,
+		SourceStartMillis: sourceStartMillis, SourceEndMillis: opusTranscriptCeilMillis(builder.lastSourceEnd),
+		Spans: spans, durationOpusTicks: durationTicks,
 	})
-	packets := builder.packets[:0]
-	spans := builder.spans[:0]
-	*builder = opusTranscriptBatchBuilder{packets: packets, spans: spans}
+	*builder = opusTranscriptBatchBuilder{packets: builder.packets[:0], spans: builder.spans[:0]}
 	return nil
 }
 
@@ -172,4 +183,8 @@ func opusTranscriptPLCPackets(startOpusTicks, endOpusTicks int64) ([]opusTranscr
 		remaining -= configuration.samples
 	}
 	return packets, nil
+}
+
+func opusTranscriptCeilMillis(ticks int64) int64 {
+	return (ticks + opusTranscriptTicksPerMillisecond - 1) / opusTranscriptTicksPerMillisecond
 }

@@ -10,7 +10,12 @@ import (
 
 func insertTranscriptionAllocation(t *testing.T, transaction pgx.Tx, allocationID, reservationID utilities.ID, version int64, tenantID, episodeID, recordingID, jobID, inputID, objectHandle utilities.ID, digest []byte, purpose, state, objectKey string) {
 	t.Helper()
+	// Committed audio is Ogg Opus, as direct preparation writes it; an allocated
+	// one stays FLAC, as a draining render worker of an earlier release reserves it.
 	contentType := "audio/flac"
+	if state == "committed" {
+		contentType = "audio/ogg"
+	}
 	durationMillis := any(int64(1_000))
 	if purpose == "transcription_manifest" {
 		contentType = "application/json"

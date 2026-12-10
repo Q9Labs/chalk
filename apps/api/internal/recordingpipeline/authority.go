@@ -197,8 +197,8 @@ func EnvelopeDigestHex(digest []byte) string {
 }
 
 // DirectOpusRecordingBundleSchema is the binary bundle that also keeps each
-// packet's RFC 6464 audio level. Readers accept it; capture still writes
-// RecordingBundleSchema until direct Opus transcription is switched on.
+// packet's RFC 6464 audio level, which direct transcription uses to drop
+// silence. A binary capture uses it whenever its worker says it can write it.
 const DirectOpusRecordingBundleSchema = "recording_bundle.v3"
 
 // KnownBundleSchema reports whether a signed envelope may name this bundle schema.

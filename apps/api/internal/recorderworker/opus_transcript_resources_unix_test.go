@@ -3,28 +3,9 @@
 package recorderworker
 
 import (
-	"context"
-	"os/exec"
 	"runtime"
 	"syscall"
-	"time"
 )
-
-func runMeasuredCommand(ctx context.Context, name string, args ...string) (time.Duration, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	if err := cmd.Run(); err != nil {
-		return 0, err
-	}
-	usage, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		return 0, nil
-	}
-	return timevalDuration(usage.Utime) + timevalDuration(usage.Stime), nil
-}
-
-func timevalDuration(value syscall.Timeval) time.Duration {
-	return time.Duration(value.Sec)*time.Second + time.Duration(value.Usec)*time.Microsecond
-}
 
 func opusTranscriptPeakRSSMiB() float64 {
 	var usage syscall.Rusage

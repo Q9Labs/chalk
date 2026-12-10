@@ -8,25 +8,30 @@ import (
 )
 
 const (
-	R2AccessKeyID                       = "CHALK_R2_ACCESS_KEY_ID"
-	R2AccountID                         = "CHALK_R2_ACCOUNT_ID"
-	R2Bucket                            = "CHALK_R2_BUCKET"
-	R2Endpoint                          = "CHALK_R2_ENDPOINT"
-	R2SecretAccessKey                   = "CHALK_R2_SECRET_ACCESS_KEY"
-	R2RequestTimeoutMS                  = "CHALK_R2_REQUEST_TIMEOUT_MS"
-	TranscriptionWorkloadAuthSecret     = "CHALK_TRANSCRIPTION_WORKLOAD_AUTH_SECRET"
-	TranscriptionControlAudience        = "CHALK_TRANSCRIPTION_CONTROL_AUDIENCE"
-	TranscriptionDispatcherFunction     = "CHALK_TRANSCRIPTION_DISPATCHER_FUNCTION_NAME"
-	PresentingCapabilitySecret          = "CHALK_PRESENTING_CAPABILITY_SECRET"
-	PresentingRendererFunction          = "CHALK_PRESENTING_RENDERER_FUNCTION_NAME"
-	PresentingRendererEndpoint          = "CHALK_PRESENTING_RENDERER_ENDPOINT"
-	RecordingKMSKeyID                   = "CHALK_RECORDING_KMS_KEY_ID"
-	RecordingKMSRegion                  = "CHALK_RECORDING_KMS_REGION"
-	RecordingKMSRequestTimeoutMS        = "CHALK_RECORDING_KMS_REQUEST_TIMEOUT_MS"
-	DefaultR2RequestTimeoutMS           = int64(10000)
-	DefaultRecordingKMSRequestTimeoutMS = int64(10000)
-	DefaultTranscriptionControlAudience = "chalk-control-api"
-	DefaultR2Timeout                    = time.Duration(DefaultR2RequestTimeoutMS) * time.Millisecond
+	R2AccessKeyID                   = "CHALK_R2_ACCESS_KEY_ID"
+	R2AccountID                     = "CHALK_R2_ACCOUNT_ID"
+	R2Bucket                        = "CHALK_R2_BUCKET"
+	R2Endpoint                      = "CHALK_R2_ENDPOINT"
+	R2SecretAccessKey               = "CHALK_R2_SECRET_ACCESS_KEY"
+	R2RequestTimeoutMS              = "CHALK_R2_REQUEST_TIMEOUT_MS"
+	TranscriptionWorkloadAuthSecret = "CHALK_TRANSCRIPTION_WORKLOAD_AUTH_SECRET"
+	TranscriptionControlAudience    = "CHALK_TRANSCRIPTION_CONTROL_AUDIENCE"
+	TranscriptionDispatcherFunction = "CHALK_TRANSCRIPTION_DISPATCHER_FUNCTION_NAME"
+	// TranscriptionPreparationWorkers is how many transcription jobs this API
+	// prepares at once. Each holds one bundle and one batch in /tmp, a 64 MiB
+	// tmpfs in the API container, so it stops at 4. Zero stops claiming.
+	TranscriptionPreparationWorkers        = "CHALK_TRANSCRIPTION_PREPARATION_WORKERS"
+	DefaultTranscriptionPreparationWorkers = 2
+	PresentingCapabilitySecret             = "CHALK_PRESENTING_CAPABILITY_SECRET"
+	PresentingRendererFunction             = "CHALK_PRESENTING_RENDERER_FUNCTION_NAME"
+	PresentingRendererEndpoint             = "CHALK_PRESENTING_RENDERER_ENDPOINT"
+	RecordingKMSKeyID                      = "CHALK_RECORDING_KMS_KEY_ID"
+	RecordingKMSRegion                     = "CHALK_RECORDING_KMS_REGION"
+	RecordingKMSRequestTimeoutMS           = "CHALK_RECORDING_KMS_REQUEST_TIMEOUT_MS"
+	DefaultR2RequestTimeoutMS              = int64(10000)
+	DefaultRecordingKMSRequestTimeoutMS    = int64(10000)
+	DefaultTranscriptionControlAudience    = "chalk-control-api"
+	DefaultR2Timeout                       = time.Duration(DefaultR2RequestTimeoutMS) * time.Millisecond
 )
 
 type RecordingKMSConfig struct {
@@ -39,6 +44,7 @@ type TranscriptionConfig struct {
 	WorkloadAuthSecret string
 	ControlAudience    string
 	DispatcherFunction string
+	PreparationWorkers int
 }
 
 type PresentingConfig struct {
@@ -103,10 +109,15 @@ func (cfg *Config) loadStorage() error {
 			cfg.Capabilities.Presenting = false
 		}
 	}
+	preparationWorkers, err := envBoundedInt32(TranscriptionPreparationWorkers, DefaultTranscriptionPreparationWorkers, 0, 4)
+	if err != nil {
+		return err
+	}
 	cfg.Transcription = TranscriptionConfig{
 		WorkloadAuthSecret: envOrDefault(TranscriptionWorkloadAuthSecret, ""),
 		ControlAudience:    envOrDefault(TranscriptionControlAudience, DefaultTranscriptionControlAudience),
 		DispatcherFunction: envOrDefault(TranscriptionDispatcherFunction, ""),
+		PreparationWorkers: int(preparationWorkers),
 	}
 	if cfg.Capabilities.Transcription {
 		if err := validateTranscriptionConfig(cfg.Transcription, cfg.R2); err != nil {
