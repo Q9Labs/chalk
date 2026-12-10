@@ -177,7 +177,7 @@ func TestLocalTapPeerReceivesTailThenEOFAndSendsKeyframeControl(t *testing.T) {
 	}
 }
 
-func TestLocalTapPeerSendsKeyframeControl(t *testing.T) {
+func TestLocalTapPeerSendsKeyframeAndStopControl(t *testing.T) {
 	path, server := startLocalTapTestServer(t)
 	peer, err := NewLocalTapPeer(LocalTapPeerConfig{SocketPath: path, TapID: 10, TenantID: "tenant", EpisodeID: "episode", Epoch: 4})
 	if err != nil {
@@ -206,6 +206,9 @@ func TestLocalTapPeerSendsKeyframeControl(t *testing.T) {
 	}
 	if err := peer.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if stop := waitLocalTapControl(t, server, protocol.CaptureTapFrameStop); stop.stop.TapID != 10 {
+		t.Fatalf("stop control %+v", stop.stop)
 	}
 }
 

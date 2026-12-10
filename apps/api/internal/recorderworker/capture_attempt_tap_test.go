@@ -113,12 +113,21 @@ func TestCaptureAttemptOverLocalTapRecordsWithoutWebRTC(t *testing.T) {
 		t.Fatal("tap capture did not stop")
 	}
 
+	// Closing the tap ends the SFU's connection. The Stop frame itself can be
+	// lost: an SFU write that fails on the closed socket closes the connection
+	// before its reader reaches the Stop, and the SFU ends the tap either way.
+	// LocalTapPeer's own tests prove Close writes the Stop.
+	select {
+	case <-sfu.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the SFU connection outlived the capture attempt")
+	}
 	started, released, stops := sfu.record()
 	if calls := signaling.calls.Load(); calls != 0 {
 		t.Fatalf("tap capture sent %d capture signaling commands, want 0", calls)
 	}
-	if !slices.Equal(released, []string{bob.TrackReference.String()}) || stops != 1 || len(started) != 2 {
-		t.Fatalf("tap saw started %v released %v stops %d; want both started, bob released, one stop", started, released, stops)
+	if !slices.Equal(released, []string{bob.TrackReference.String()}) || stops > 1 || len(started) != 2 {
+		t.Fatalf("tap saw started %v released %v stops %d; want both started, bob released, at most one stop", started, released, stops)
 	}
 	if len(lifecycle.ready) == 0 || len(lifecycle.stopped) != 1 {
 		t.Fatalf("lifecycle ready %d stopped %d", len(lifecycle.ready), len(lifecycle.stopped))
