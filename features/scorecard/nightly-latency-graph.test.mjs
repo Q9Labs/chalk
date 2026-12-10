@@ -21,7 +21,8 @@ test("A cut starts Nightly latency when its release publishes, and the run measu
   const run = start.steps[0].run;
   assert.match(run, /startswith\("release-images-"\)/);
   assert.match(run, /gh workflow run nightly-latency\.yml .*-f sha="\$TARGET_SHA" -f release_id="\$release_id" -f release_run_id="\$GITHUB_RUN_ID" -f manifest_artifact="\$name"/);
-  assert.match(run, /no latency run starts/, "a release that fails before its images start none");
+  assert.match(run, /no latency run starts; re-run the failed jobs to start it[^\n]*exit 1/, "a release that fails before its images start none, and the job fails so a failed-jobs re-run starts it");
+  assert.match(run, /created_at >= \\"\$began\\"/, "a re-run does not take the manifest of its earlier attempt");
   assert.ok(!needsOf(nightly.jobs.record).includes("start-latency"), "a cut is held on its proofs, not on its latency run");
   const { target, latency, record } = latencyWorkflow.jobs;
   assert.equal(latency.uses, "./.github/workflows/nightly-proofs.yml");

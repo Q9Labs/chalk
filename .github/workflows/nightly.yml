@@ -105,15 +105,18 @@ jobs:
         run: |
           set -euo pipefail
           api="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # A re-run keeps the run id and its earlier attempt's artifacts, so only an artifact made after this attempt began counts.
+          began=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           for _ in $(seq 1 110); do
-            name=$(gh api --paginate "$api/artifacts" --jq '.artifacts[] | select(.name | startswith("release-images-")) | .name' | head -n 1)
+            name=$(gh api --paginate "$api/artifacts" --jq ".artifacts[] | select((.name | startswith(\"release-images-\")) and .created_at >= \"$began\") | .name" | head -n 1)
             if [ -n "$name" ]; then
               release_id=${name#release-images-}
               gh workflow run nightly-latency.yml --repo "$GITHUB_REPOSITORY" --ref master -f sha="$TARGET_SHA" -f release_id="$release_id" -f release_run_id="$GITHUB_RUN_ID" -f manifest_artifact="$name"
               exit 0
             fi
             failed=$(gh api --paginate "$api/jobs" --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")] | length' | head -n 1)
-            if [ "${failed:-0}" -gt 0 ]; then echo "The release failed before it published its image manifest, so no latency run starts."; exit 0; fi
+            # This job fails, so re-running the failed jobs of the cut runs it again once the release recovers.
+            if [ "${failed:-0}" -gt 0 ]; then echo "::error title=No latency run::The release failed before it published its image manifest, so no latency run starts; re-run the failed jobs to start it."; exit 1; fi
             sleep 15
           done
           echo "::error title=No image manifest::The release did not publish an image manifest in 27 minutes, so no latency run started."
