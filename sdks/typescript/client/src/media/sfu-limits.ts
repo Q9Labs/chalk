@@ -29,8 +29,12 @@ export const POLL_RETRY_BASE_MS = 500;
 export const POLL_RETRY_JITTER_MS = 500;
 export const POLL_FAILURE_LIMIT = 6;
 // A sender's Sync off can reach a receiver before the sender's SFU close does, so the first listing still names the source.
-// The listing then needs a quick re-read, not the idle poll, to drop the track the viewer sees as a frozen tile.
-export const SYNC_OFF_REPOLL_MS = [150, 300, 600, 1200, 2400, 4800] as const;
+// The listing then needs a quick re-read, not the idle poll, to drop the track the viewer sees as a frozen tile. The
+// close lands a few hundred ms after the Sync off, so re-reads stay SYNC_OFF_REPOLL_STEP_MS apart for 2 s: a listing that
+// just misses it costs one short step, where a doubling ladder cost the whole next rung (600 ms). Re-reads stop as soon
+// as the listing drops the track, then a slow tail covers a close that never lands.
+export const SYNC_OFF_REPOLL_STEP_MS = 100;
+export const SYNC_OFF_REPOLL_MS: readonly number[] = Object.freeze([...Array<number>(20).fill(SYNC_OFF_REPOLL_STEP_MS), 1200, 2400, 4800]);
 export const RECEIVER_RETIREMENT_ATTEMPTS = 3;
 export const RECEIVER_RETIREMENT_LIMIT = 64;
 // The media node reuses closed sections, so the offer should never grow this far.
