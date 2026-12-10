@@ -106,9 +106,12 @@ func TestCaptureBundlePersistRetryKeepsSealedBundleAfterFinalizeFailure(t *testi
 			t.Run(name+"/"+schema, func(t *testing.T) {
 				writer, storage := newPersistTestWriter(t, schema)
 				key := append([]byte(nil), storage.key...)
+				// The bundle is borrowed and cleared after commit, so count packets at call time.
 				var finalizes []CaptureBundleFinalize
+				var finalizePackets []int
 				storage.finalize = func(_ context.Context, input CaptureBundleFinalize) (CaptureBundleUpload, error) {
 					finalizes = append(finalizes, input)
+					finalizePackets = append(finalizePackets, countBundlePackets(input.Bundle))
 					if len(finalizes) == 1 {
 						return fail(input)
 					}
@@ -133,7 +136,7 @@ func TestCaptureBundlePersistRetryKeepsSealedBundleAfterFinalizeFailure(t *testi
 					if input.Codec != "opus" || input.Layer == nil || *input.Layer != captureplane.TrackLayerAuto.String() {
 						t.Fatalf("finalize %d codec=%q layer=%v, want opus and %q", index, input.Codec, input.Layer, captureplane.TrackLayerAuto.String())
 					}
-					if packets := countBundlePackets(input.Bundle); packets != len(persistTestPayloads) {
+					if packets := finalizePackets[index]; packets != len(persistTestPayloads) {
 						t.Fatalf("finalize %d bundle packets = %d, want %d", index, packets, len(persistTestPayloads))
 					}
 				}
