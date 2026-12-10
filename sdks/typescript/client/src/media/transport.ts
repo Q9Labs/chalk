@@ -7,7 +7,8 @@ import { DIRECT_PATH_ATTEMPT_TIMEOUT_MS, directOrigin, directPathBlocked, markDi
 import { withRequestContext } from "../session";
 import * as apiUrls from "../api-urls";
 import { trimTrailingSlashes } from "../urls";
-const SIGNALING_TIMEOUT_MS = 8000;
+// A request on a lossy 2G link can sit in TCP retransmission back-off for well over 8 s and still complete (#1980).
+const SIGNALING_TIMEOUT_MS = 20000;
 const CREDENTIAL_TIMEOUT_MS = 7000;
 type SignalOp = "publications" | "subscriptions" | "tracks" | "tracks_close" | "tracks_update" | "renegotiate";
 const FAILURE_STEPS: Readonly<Record<SignalOp, MediaFailureStep>> = {
