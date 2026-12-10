@@ -26,13 +26,14 @@ func main() {
 	keyFrameInterval := flag.String("keyframe-interval", os.Getenv("CHALK_RECORDER_KEYFRAME_INTERVAL"), "request a video keyframe at least this often, e.g. 10s; empty or 0 turns it off")
 	slots := flag.String("slots", os.Getenv("CHALK_RECORDER_CAPTURE_SLOTS"), "concurrent capture slots (default 1)")
 	claimPoll := flag.String("claim-poll", os.Getenv("CHALK_RECORDER_CLAIM_POLL"), "wait between claims when no work is queued, e.g. 250ms (default 2s)")
+	captureTapPath := flag.String("capture-tap-path", os.Getenv("SFU_CAPTURE_TAP_PATH"), "colocated SFU's local capture tap socket; empty captures over WebRTC")
 	flag.Parse()
 	if *fixture && *runMode {
 		fmt.Fprintln(os.Stderr, "recorder-capture: --fixture and --run cannot be combined")
 		os.Exit(2)
 	}
 	if !*fixture {
-		if err := runWorker(*environment, *controlPlaneURL, *workerCertificate, *workerKey, *serverCA, *serverName, *keyFrameInterval, *slots, *claimPoll); err != nil {
+		if err := runWorker(*environment, *controlPlaneURL, *workerCertificate, *workerKey, *serverCA, *serverName, *keyFrameInterval, *slots, *claimPoll, *captureTapPath); err != nil {
 			if recorderworker.IsWorkerRevoked(err) {
 				fmt.Fprintln(os.Stderr, "recorder-capture: control plane revoked this worker, staying down:", err)
 				os.Exit(recorderworker.ExitWorkerRevoked)

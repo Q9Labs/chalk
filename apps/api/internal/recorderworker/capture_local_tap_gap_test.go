@@ -188,22 +188,40 @@ func TestLocalTapSocketDeathRecordsTerminalGapAfterEveryAcknowledgedFrame(t *tes
 	}
 }
 
-// TestLocalTapTrackEndDoesNotWaitForOtherTracks keeps the drain rule scoped to
-// socket death: a publication that closes while the socket lives ends its
-// track at once, even with another track's media still unread.
-func TestLocalTapTrackEndDoesNotWaitForOtherTracks(t *testing.T) {
-	_, tap, camera, _ := startLocalTapCameraAndMic(t, 33, 8)
+// TestLocalTapTrackEndLeavesTheTrackIdleUntilItsPublicationReturns pins what a
+// publisher leaving looks like to the attempt. The attempt stops at the first
+// EOF, so a TrackEnd must not be one: the track goes quiet, as a Pion track
+// does, and the same track binds again when the publication comes back.
+func TestLocalTapTrackEndLeavesTheTrackIdleUntilItsPublicationReturns(t *testing.T) {
+	peer, tap, camera, _ := startLocalTapCameraAndMic(t, 33, 8)
 	defer tap.Close()
-	if !tap.EnqueueMedia(&protocol.CaptureTapMedia{TapID: 33, StreamID: 2, ExtendedSequence: 1, SSRC: 2, ArrivalUnixNano: time.Now().UnixNano(), PayloadType: 111, Payload: []byte{1}}) {
-		t.Fatal("mic frame dropped")
-	}
 	end, err := protocol.EncodeCaptureTapTrackEnd(protocol.CaptureTapTrackEnd{TapID: 33, StreamID: 1, Reason: protocol.CaptureTapTrackEndPublicationClosed})
 	if err != nil {
 		t.Fatal(err)
 	}
 	tap.EnqueueFrame(end, true)
+	_ = camera.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	if _, _, err := camera.ReadRTP(); !isCaptureReadTimeout(err) || peer.Error() != nil {
+		t.Fatalf("ended camera read %v, peer error %v; want a read timeout on a healthy peer", err, peer.Error())
+	}
+	if tap.EnqueueMedia(&protocol.CaptureTapMedia{TapID: 33, StreamID: 1, ExtendedSequence: 9, SSRC: 1, PayloadType: 96, Payload: []byte{9}}) {
+		_ = camera.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		if packet, _, err := camera.ReadRTP(); err == nil {
+			t.Fatalf("ended stream still delivered %+v", packet.Header)
+		}
+	}
+	begin := localTapGapBegins[0]
+	begin.TapID, begin.StreamID = 33, 7
+	frame, err := protocol.EncodeCaptureTapTrackBegin(begin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tap.EnqueueFrame(frame, true)
+	if !tap.EnqueueMedia(&protocol.CaptureTapMedia{TapID: 33, StreamID: 7, ExtendedSequence: 1, SSRC: 1, PayloadType: 96, Payload: []byte{1}}) {
+		t.Fatal("returning camera frame dropped")
+	}
 	_ = camera.SetReadDeadline(time.Now().Add(2 * time.Second))
-	if _, _, err := camera.ReadRTP(); !errors.Is(err, io.EOF) {
-		t.Fatalf("ended camera: %v, want EOF", err)
+	if packet, _, err := camera.ReadRTP(); err != nil || packet.Payload[0] != 1 {
+		t.Fatalf("returning camera read %v", err)
 	}
 }
