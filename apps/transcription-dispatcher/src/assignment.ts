@@ -53,7 +53,7 @@ function parseChunk(value: unknown): ChunkAssignment {
     inputObjectKey: text(chunk.input_object_key, "chunk object key", 1_024),
     inputUrl: shortLivedUrl(chunk.input_url, "chunk input URL"),
     inputUrlExpiresAt: isoDate(chunk.input_url_expires_at, "chunk input expiry"),
-    inputContentType: literal(chunk.input_content_type, "audio/flac", "chunk content type"),
+    inputContentType: audioContentType(chunk.input_content_type, "chunk content type"),
     inputSizeBytes: positiveInteger(chunk.input_size_bytes, "chunk size"),
     inputSha256: checksum(chunk.input_sha256, "chunk checksum"),
     episodeStartMs: episode.startMs,
@@ -70,6 +70,11 @@ function parseChunk(value: unknown): ChunkAssignment {
     displayNameSnapshot: text(chunk.display_name_snapshot, "chunk display name", 256),
     overlap: chunk.overlap,
   };
+}
+
+function audioContentType(value: unknown, label: string): "audio/flac" | "audio/ogg" {
+  if (value === "audio/flac" || value === "audio/ogg") return value;
+  throw new AssignmentError(`${label} is invalid`);
 }
 
 function parseSourceIdentity(value: unknown): ManifestIdentity {

@@ -21,7 +21,7 @@ const (
 // The authenticated prefix carries the format, nonce, key reference, manifest
 // digest, and the original server-issued AAD. Only the ciphertext follows it.
 func encryptBinary(key []byte, bundle Bundle, random io.Reader) ([]byte, error) {
-	if bundle.Version != Version {
+	if !BinaryBundleVersion(bundle.Version) {
 		return nil, ErrInvalidBundle
 	}
 	if len(key) != 32 || random == nil {
@@ -104,7 +104,7 @@ func decryptBinary(key, encoded []byte) (Bundle, error) {
 		return Bundle{}, fmt.Errorf("%w: %w", ErrInvalidEncryptedData, err)
 	}
 	manifestDigest, err := hex.DecodeString(bundle.ManifestDigest)
-	if err != nil || bundle.Version != Version || !bytes.Equal(encoded[20:52], manifestDigest) ||
+	if err != nil || !BinaryBundleVersion(bundle.Version) || !bytes.Equal(encoded[20:52], manifestDigest) ||
 		string(encoded[binaryEnvelopeFixed:binaryEnvelopeFixed+handleLength]) != bundle.Manifest.Encryption.KeyHandle ||
 		context != encryptionAAD(bundle) {
 		return Bundle{}, ErrInvalidEncryptedData

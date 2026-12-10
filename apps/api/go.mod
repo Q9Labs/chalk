@@ -116,7 +116,6 @@ require (
 	github.com/pion/mdns/v2 v2.1.0 // indirect
 	github.com/pion/randutil v0.1.0 // indirect
 	github.com/pion/sctp v1.11.1 // indirect
-	github.com/pion/sdp/v3 v3.0.19 // indirect
 	github.com/pion/srtp/v3 v3.0.12 // indirect
 	github.com/pion/stun/v3 v3.1.6 // indirect
 	github.com/pion/transport/v4 v4.0.2 // indirect
@@ -179,6 +178,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/cloudfront/sign v1.11.0
 	github.com/go-logr/logr v1.4.4
 	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/pion/sdp/v3 v3.0.19
 	github.com/q9labs/chalk/features/media/sfu/protocol v0.0.0
 	golang.org/x/image v0.47.0
 )

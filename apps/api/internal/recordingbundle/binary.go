@@ -11,12 +11,46 @@ import (
 )
 
 const (
-	// CBN2: magic, big-endian JSON header length, canonical JSON metadata,
-	// then track-ordered records (big-endian length, 20 RTP bytes, raw payload).
-	binaryBundleMagic = "CBN2"
-	maxBinaryHeader   = 1 << 20
-	packetHeaderBytes = 20
+	// CBN2/CBN3: magic, big-endian JSON header length, canonical JSON
+	// metadata, then track-ordered records (big-endian length, fixed RTP
+	// header bytes, raw payload). v3 appends one RFC 6464 byte per packet.
+	binaryBundleMagicV2 = "CBN2"
+	binaryBundleMagicV3 = "CBN3"
+	maxBinaryHeader     = 1 << 20
+	packetHeaderBytesV2 = 20
+	packetHeaderBytesV3 = 21
 )
+
+type binaryFormat struct {
+	version           string
+	magic             string
+	packetHeaderBytes int
+}
+
+func binaryFormatForVersion(version string) (binaryFormat, bool) {
+	switch version {
+	case Version:
+		return binaryFormat{version: Version, magic: binaryBundleMagicV2, packetHeaderBytes: packetHeaderBytesV2}, true
+	case VersionV3:
+		return binaryFormat{version: VersionV3, magic: binaryBundleMagicV3, packetHeaderBytes: packetHeaderBytesV3}, true
+	default:
+		return binaryFormat{}, false
+	}
+}
+
+func binaryFormatForEncoded(encoded []byte) (binaryFormat, bool) {
+	if len(encoded) < 4 {
+		return binaryFormat{}, false
+	}
+	switch string(encoded[:4]) {
+	case binaryBundleMagicV2:
+		return binaryFormatForVersion(Version)
+	case binaryBundleMagicV3:
+		return binaryFormatForVersion(VersionV3)
+	default:
+		return binaryFormat{}, false
+	}
+}
 
 type binaryFragment struct {
 	Track       TrackIdentity `json:"track"`
@@ -50,24 +84,34 @@ func encodeBinary(bundle Bundle) ([]byte, error) {
 		LayoutTimeline: normalized.LayoutTimeline,
 		Gaps:           normalized.Gaps,
 	}
+	format, ok := binaryFormatForVersion(normalized.Version)
+	if !ok {
+		return nil, ErrUnknownBundleVersion
+	}
 	var packets bytes.Buffer
-	var header [packetHeaderBytes]byte
+	header := make([]byte, format.packetHeaderBytes)
 	var length [4]byte
 	for _, fragment := range normalized.Fragments {
 		content.Fragments = append(content.Fragments, binaryFragment{Track: fragment.Track, PacketCount: len(fragment.Packets)})
 		for _, packet := range fragment.Packets {
-			binary.BigEndian.PutUint32(length[:], uint32(packetHeaderBytes+len(packet.Payload)))
+			binary.BigEndian.PutUint32(length[:], uint32(format.packetHeaderBytes+len(packet.Payload)))
 			packets.Write(length[:])
+			for index := range header {
+				header[index] = 0
+			}
 			binary.BigEndian.PutUint16(header[0:2], packet.SequenceNumber)
 			binary.BigEndian.PutUint64(header[2:10], packet.ExtendedSequenceNumber)
 			binary.BigEndian.PutUint32(header[10:14], packet.Timestamp)
 			binary.BigEndian.PutUint32(header[14:18], packet.SSRC)
 			header[18] = packet.PayloadType
-			header[19] = 0
 			if packet.Marker {
 				header[19] = 1
 			}
-			packets.Write(header[:])
+			if format.packetHeaderBytes == packetHeaderBytesV3 && packet.HasAudioLevel {
+				header[19] |= 2
+				header[20] = packet.AudioLevel
+			}
+			packets.Write(header)
 			packets.Write(packet.Payload)
 		}
 	}
@@ -84,7 +128,7 @@ func encodeBinary(bundle Bundle) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode binary manifest: %w", err)
 	}
-	wire := binaryHeader{Version: Version, Manifest: normalized.Manifest, Content: content,
+	wire := binaryHeader{Version: normalized.Version, Manifest: normalized.Manifest, Content: content,
 		ManifestDigest: digestHex(manifestBytes), ContentDigest: contentDigest}
 	unsignedHeader, err := json.Marshal(wire)
 	if err != nil {
@@ -102,7 +146,7 @@ func encodeBinary(bundle Bundle) ([]byte, error) {
 		return nil, fmt.Errorf("%w: binary bundle exceeds limit", ErrContentLimit)
 	}
 	encoded := make([]byte, 8, 8+len(headerBytes)+packets.Len())
-	copy(encoded, binaryBundleMagic)
+	copy(encoded, format.magic)
 	binary.BigEndian.PutUint32(encoded[4:8], uint32(len(headerBytes)))
 	encoded = append(encoded, headerBytes...)
 	encoded = append(encoded, packets.Bytes()...)
@@ -110,7 +154,8 @@ func encodeBinary(bundle Bundle) ([]byte, error) {
 }
 
 func decodeBinary(encoded []byte) (Bundle, error) {
-	if len(encoded) < 8 || len(encoded) > maxCanonicalBytes {
+	format, ok := binaryFormatForEncoded(encoded)
+	if !ok || len(encoded) < 8 || len(encoded) > maxCanonicalBytes {
 		return Bundle{}, ErrInvalidBundle
 	}
 	headerLength := int(binary.BigEndian.Uint32(encoded[4:8]))
@@ -127,7 +172,7 @@ func decodeBinary(encoded []byte) (Bundle, error) {
 	if err := decoder.Decode(&wire); err != nil {
 		return Bundle{}, fmt.Errorf("%w: binary header: %v", ErrInvalidBundle, err)
 	}
-	if wire.Version != Version || wire.Manifest.Version != Version {
+	if wire.Version != format.version || wire.Manifest.Version != format.version {
 		return Bundle{}, ErrUnknownBundleVersion
 	}
 	if len(wire.Content.Fragments) > MaxTracks || len(wire.Content.TrackTimeline) > MaxTimelineEvents ||
@@ -177,32 +222,15 @@ func decodeBinary(encoded []byte) (Bundle, error) {
 	for _, fragment := range wire.Content.Fragments {
 		decoded := RTPFragment{Track: fragment.Track, Packets: make([]RTPPacket, 0, fragment.PacketCount)}
 		for range fragment.PacketCount {
-			var length [4]byte
-			if _, err := io.ReadFull(reader, length[:]); err != nil {
-				return Bundle{}, ErrInvalidBundle
+			packet, payloadSize, err := decodeBinaryPacket(reader, format)
+			if err != nil {
+				return Bundle{}, err
 			}
-			recordLength := int(binary.BigEndian.Uint32(length[:]))
-			if recordLength < packetHeaderBytes || recordLength > packetHeaderBytes+MaxPacketPayloadBytes || recordLength > reader.Len() {
-				return Bundle{}, ErrInvalidBundle
-			}
-			var header [packetHeaderBytes]byte
-			if _, err := io.ReadFull(reader, header[:]); err != nil || header[19] > 1 {
-				return Bundle{}, ErrInvalidBundle
-			}
-			payloadSize := recordLength - packetHeaderBytes
 			contentSize += payloadSize
 			if contentSize > int(MaxContentBytes) {
 				return Bundle{}, ErrContentLimit
 			}
-			payload := make([]byte, payloadSize)
-			if _, err := io.ReadFull(reader, payload); err != nil {
-				return Bundle{}, ErrInvalidBundle
-			}
-			decoded.Packets = append(decoded.Packets, RTPPacket{
-				SequenceNumber: binary.BigEndian.Uint16(header[0:2]), ExtendedSequenceNumber: binary.BigEndian.Uint64(header[2:10]),
-				Timestamp: binary.BigEndian.Uint32(header[10:14]), SSRC: binary.BigEndian.Uint32(header[14:18]),
-				PayloadType: header[18], Marker: header[19] == 1, Payload: payload,
-			})
+			decoded.Packets = append(decoded.Packets, packet)
 		}
 		bundle.Fragments = append(bundle.Fragments, decoded)
 	}
@@ -221,4 +249,34 @@ func decodeBinary(encoded []byte) (Bundle, error) {
 		return Bundle{}, errors.Join(ErrInvalidBundle, ErrDigestMismatch)
 	}
 	return cloneBundle(normalized), nil
+}
+
+func decodeBinaryPacket(reader *bytes.Reader, format binaryFormat) (RTPPacket, int, error) {
+	var length [4]byte
+	if _, err := io.ReadFull(reader, length[:]); err != nil {
+		return RTPPacket{}, 0, ErrInvalidBundle
+	}
+	recordLength := int(binary.BigEndian.Uint32(length[:]))
+	if recordLength < format.packetHeaderBytes || recordLength > format.packetHeaderBytes+MaxPacketPayloadBytes || recordLength > reader.Len() {
+		return RTPPacket{}, 0, ErrInvalidBundle
+	}
+	header := make([]byte, format.packetHeaderBytes)
+	if _, err := io.ReadFull(reader, header); err != nil || header[19] > 3 || (format.packetHeaderBytes == packetHeaderBytesV2 && header[19] > 1) {
+		return RTPPacket{}, 0, ErrInvalidBundle
+	}
+	payloadSize := recordLength - format.packetHeaderBytes
+	payload := make([]byte, payloadSize)
+	if _, err := io.ReadFull(reader, payload); err != nil {
+		return RTPPacket{}, 0, ErrInvalidBundle
+	}
+	packet := RTPPacket{
+		SequenceNumber: binary.BigEndian.Uint16(header[0:2]), ExtendedSequenceNumber: binary.BigEndian.Uint64(header[2:10]),
+		Timestamp: binary.BigEndian.Uint32(header[10:14]), SSRC: binary.BigEndian.Uint32(header[14:18]),
+		PayloadType: header[18], Marker: header[19]&1 == 1, Payload: payload,
+	}
+	if format.packetHeaderBytes == packetHeaderBytesV3 && header[19]&2 != 0 {
+		packet.AudioLevel = header[20]
+		packet.HasAudioLevel = true
+	}
+	return packet, payloadSize, nil
 }

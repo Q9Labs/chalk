@@ -1,5 +1,6 @@
 import { FLACDecoder } from "@wasm-audio-decoders/flac";
 import { providerSchemaError } from "./errors.js";
+import { prepareOggSpeechAudio } from "./ogg-speech-audio.js";
 
 const RATE = 16_000;
 const FRAME = 320;
@@ -15,12 +16,15 @@ interface Span {
 
 export interface SpeechBatch {
   audio: Uint8Array;
+  format: "wav" | "ogg";
   durationSeconds: number;
   sourceSeconds(seconds: number, edge: "start" | "end"): number;
 }
 
-/** Renderer contract: native FLAC, 16 kHz mono. Validate STREAMINFO before allocating PCM. */
-export async function prepareSpeechAudio(audio: Uint8Array, maxSeconds: number): Promise<{ batches: SpeechBatch[]; durationMs: number }> {
+/** FLAC input follows the renderer contract; direct Ogg input is already a packed Opus speech batch. */
+export async function prepareSpeechAudio(audio: Uint8Array, maxSeconds: number, contentType: string): Promise<{ batches: SpeechBatch[]; durationMs: number }> {
+  if (contentType === "audio/ogg") return prepareOggSpeechAudio(audio, maxSeconds);
+  if (contentType !== "audio/flac") throw providerSchemaError("invalid speech audio source", "audio", "audio/flac or audio/ogg", contentType);
   const samples = declaredSamples(audio, maxSeconds);
   const pcm = await decodePcm(audio, samples);
   return { batches: speechBatches(pcm), durationMs: Math.round((samples / RATE) * 1000) };
@@ -109,6 +113,7 @@ function makeBatch(pcm: Float32Array, spans: Span[], samples: number): SpeechBat
   }
   return {
     audio,
+    format: "wav",
     durationSeconds: samples / RATE,
     sourceSeconds(seconds, edge) {
       if (!Number.isFinite(seconds) || seconds < 0 || seconds > samples / RATE + 0.05) throw providerSchemaError("MAI timing exceeded uploaded speech", "timestamp", "uploaded duration", seconds);

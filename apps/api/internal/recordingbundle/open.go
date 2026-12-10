@@ -14,7 +14,7 @@ var ErrKeyRequired = errors.New("recording bundle is encrypted and needs a key")
 // bundle (magic CBN2), the binary envelope (magic CBE2), the legacy JSON
 // bundle, or the legacy JSON envelope. The key is only used for envelopes.
 func Open(encoded, key []byte) (Bundle, error) {
-	if bytes.HasPrefix(encoded, []byte(binaryBundleMagic)) {
+	if bytes.HasPrefix(encoded, []byte(binaryBundleMagicV2)) || bytes.HasPrefix(encoded, []byte(binaryBundleMagicV3)) {
 		return Decode(encoded)
 	}
 	encrypted := bytes.HasPrefix(encoded, []byte(binaryEnvelopeMagic))
@@ -23,7 +23,7 @@ func Open(encoded, key []byte) (Bundle, error) {
 			Nonce *string `json:"nonce"`
 		}
 		if err := json.Unmarshal(encoded, &probe); err != nil {
-			return Bundle{}, fmt.Errorf("%w: unrecognized stored format (expected CBN2, CBE2, or JSON)", ErrInvalidBundle)
+			return Bundle{}, fmt.Errorf("%w: unrecognized stored format (expected CBN2/CBN3, CBE2, or JSON)", ErrInvalidBundle)
 		}
 		encrypted = probe.Nonce != nil
 	}

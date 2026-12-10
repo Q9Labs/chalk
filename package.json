@@ -59,6 +59,7 @@
     "deps:syncpack": "syncpack lint",
     "package:release": "node scripts/npm-release.mjs",
     "test": "node scripts/gates/lane-note.mjs test && node scripts/test/run.mjs node --test scripts/test/no-network.test.mjs && node scripts/with-env.mjs GOMAXPROCS=1 VITEST_MAX_WORKERS=1 -- turbo test",
+    "test:opus-vertical": "scripts/test/opus-vertical.sh",
     "lint": "node scripts/gates/lane-note.mjs lint && pnpm run lint:oxlint && turbo lint",
     "lint:oxlint": "oxlint --config .oxlintrc.json",
     "check-types": "turbo check-types",

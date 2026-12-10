@@ -3,13 +3,13 @@ package recordingbundle
 import (
 	"errors"
 	"fmt"
-	"strings"
-	"unicode/utf8"
 )
 
 const (
 	LegacyVersion = "recording_bundle.v1"
 	Version       = "recording_bundle.v2"
+	// VersionV3 adds the RFC 6464 audio-level byte to every packet record.
+	VersionV3 = "recording_bundle.v3"
 
 	TargetBundleDurationMilliseconds int64 = 10_000
 	MaxBundleDurationMilliseconds    int64 = 15_000
@@ -145,6 +145,10 @@ type RTPPacket struct {
 	PayloadType            uint8  `json:"payload_type"`
 	Marker                 bool   `json:"marker"`
 	Payload                []byte `json:"payload"`
+	// AudioLevel is the exact RFC 6464 extension byte (voice flag in bit 7,
+	// level in the low seven bits). It is canonical only in VersionV3 bundles.
+	AudioLevel    uint8 `json:"audio_level,omitempty"`
+	HasAudioLevel bool  `json:"has_audio_level,omitempty"`
 }
 
 // MediaPacket carries recording-relative arrival and media clocks alongside
@@ -221,28 +225,6 @@ type Bundle struct {
 	BundleDigest   string                `json:"bundle_digest"`
 }
 
-func validateIdentifier(name, value string, required bool) error {
-	if !required && value == "" {
-		return nil
-	}
-	if strings.TrimSpace(value) == "" || len(value) > MaxIdentifierBytes || !utf8.ValidString(value) {
-		return fmt.Errorf("%w: %s is invalid", ErrInvalidBundle, name)
-	}
-	for _, r := range value {
-		if r < 0x20 || r == 0x7f {
-			return fmt.Errorf("%w: %s contains a control character", ErrInvalidBundle, name)
-		}
-	}
-	return nil
-}
-
-func (r TimeRange) validate(name string) error {
-	if r.StartMilliseconds < 0 || r.EndMilliseconds < r.StartMilliseconds {
-		return fmt.Errorf("%w: %s range is invalid", ErrInvalidBundle, name)
-	}
-	return nil
-}
-
 func (c EncryptionContext) validate() error {
 	for name, value := range map[string]string{
 		"environment":   c.Environment,
@@ -256,7 +238,7 @@ func (c EncryptionContext) validate() error {
 			return err
 		}
 	}
-	if c.BundleSchema != Version && c.BundleSchema != LegacyVersion {
+	if !KnownBundleVersion(c.BundleSchema) {
 		return fmt.Errorf("%w: encryption bundle schema %q", ErrUnknownBundleVersion, c.BundleSchema)
 	}
 	if err := validateIdentifier("key_handle", c.KeyHandle, false); err != nil {
@@ -283,7 +265,7 @@ func (t TrackIdentity) validate() error {
 }
 
 func (m Manifest) validate() error {
-	if m.Version != Version && m.Version != LegacyVersion {
+	if !KnownBundleVersion(m.Version) {
 		return fmt.Errorf("%w: manifest version %q", ErrUnknownBundleVersion, m.Version)
 	}
 	if err := validateIdentifier("recording_id", m.RecordingID, true); err != nil {
