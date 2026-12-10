@@ -297,10 +297,8 @@ with claimant as (
     cross join lateral (
         select case when recording_jobs.kind = 'capture' then recording_capture_completion_attempts(recording_jobs.id) else 0 end as attempts
     ) completion
-    where (
-        recording_jobs.kind = sqlc.arg(kind)
-        or (sqlc.arg(kind) = 'render' and recording_jobs.kind = 'transcription')
-      )
+    -- Transcription preparation runs inside the API, so a render worker claims render jobs only.
+    where recording_jobs.kind = sqlc.arg(kind)
       and recording_jobs.state = 'pending'
       and (recording_jobs.kind <> 'transcription' or sqlc.arg(transcription_enabled)::boolean)
       and (recording_jobs.kind not in ('render', 'transcription') or

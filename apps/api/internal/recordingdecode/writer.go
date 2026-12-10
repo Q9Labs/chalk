@@ -55,9 +55,9 @@ func Write(ctx context.Context, request Request) (result Result, resultErr error
 	if err := validateRequest(ctx, request); err != nil {
 		return Result{}, err
 	}
-	outputDirectory, err := filepath.Abs(request.OutputDirectory)
+	outputDirectory, err := absoluteOutputDirectory(request.OutputDirectory)
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: output directory: %v", ErrInvalidRequest, err)
+		return Result{}, err
 	}
 	if _, err := os.Lstat(outputDirectory); !errors.Is(err, os.ErrNotExist) {
 		if err == nil {
@@ -91,7 +91,7 @@ func Write(ctx context.Context, request Request) (result Result, resultErr error
 	if err := os.Mkdir(spoolDirectory, 0o700); err != nil {
 		return Result{}, fmt.Errorf("create RTP spool: %w", err)
 	}
-	states, gaps, err := ingestBundles(ctx, request, catalog, spoolDirectory)
+	states, gaps, err := spoolBundles(ctx, request, catalog, spoolDirectory)
 	if err != nil {
 		return Result{}, err
 	}
@@ -219,7 +219,7 @@ func validateRequest(ctx context.Context, request Request) error {
 		strings.TrimSpace(request.TenantID) == "" || strings.TrimSpace(request.Environment) == "" ||
 		strings.TrimSpace(request.OriginAuthorityID) == "" || request.CaptureEpoch <= 0 ||
 		request.DurationMS < 0 || request.DurationMS > recordingpipeline.MaximumRecordingDuration.Milliseconds() ||
-		strings.TrimSpace(request.OutputDirectory) == "" || len(request.DataKeys) == 0 || len(request.Bundles) > MaximumBundleFiles {
+		len(request.DataKeys) == 0 || len(request.Bundles) > MaximumBundleFiles {
 		return ErrInvalidRequest
 	}
 	keyEpochs := make(map[int64]struct{}, len(request.DataKeys))
@@ -302,14 +302,14 @@ func sameMediaSourceIdentity(left, right recordingpresentation.MediaSource) bool
 		left.TrackID == right.TrackID && left.Epoch == right.Epoch
 }
 
-func ingestBundles(ctx context.Context, request Request, catalog map[sourceIdentity]recordingpresentation.MediaSource, spoolDirectory string) (map[string]*sourceState, []observedGap, error) {
+func ingestBundles(ctx context.Context, request Request, catalog map[sourceIdentity]recordingpresentation.MediaSource, read func(BundleFile, *int64) ([]byte, error), visit bundleFragmentVisitor) ([]observedGap, error) {
 	bundles := append([]BundleFile(nil), request.Bundles...)
 	sort.Slice(bundles, func(i, j int) bool { return bundles[i].Sequence < bundles[j].Sequence })
 	dataKeys := make(map[int64][]byte, len(request.DataKeys))
 	for _, key := range request.DataKeys {
 		dataKeys[key.CaptureEpoch] = key.Plaintext
 	}
-	states := make(map[string]*sourceState)
+	tracks := make(map[string]recordingbundle.TrackIdentity)
 	gaps := make([]observedGap, 0)
 	var previous *recordingbundle.Bundle
 	var previousDigest string
@@ -317,38 +317,38 @@ func ingestBundles(ctx context.Context, request Request, catalog map[sourceIdent
 	var inputBytes int64
 	for index, file := range bundles {
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		key, keyExists := dataKeys[file.CaptureEpoch]
 		if (index > 0 && file.Sequence <= bundles[index-1].Sequence) || file.CaptureEpoch <= 0 || file.CaptureEpoch > request.CaptureEpoch ||
 			strings.TrimSpace(file.CaptureJobID) == "" || !isLowerSHA256(file.RecorderEnvelopeDigest) || !isLowerSHA256(file.ExpectedSHA256) || !keyExists {
-			return nil, nil, fmt.Errorf("%w: invalid bundle file authority", ErrInvalidRequest)
+			return nil, fmt.Errorf("%w: invalid bundle file authority", ErrInvalidRequest)
 		}
-		encoded, err := readRegularFile(file.Path, &inputBytes)
+		encoded, err := read(file, &inputBytes)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if recordingbundle.ObjectChecksumHex(encoded) != file.ExpectedSHA256 {
 			clear(encoded)
-			return nil, nil, fmt.Errorf("%w: encrypted object checksum mismatch", ErrInvalidBundle)
+			return nil, fmt.Errorf("%w: encrypted object checksum mismatch", ErrInvalidBundle)
 		}
 		bundle, err := recordingbundle.Decrypt(key, encoded)
 		clear(encoded)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%w: decrypt sequence %d: %v", ErrInvalidBundle, file.Sequence, err)
+			return nil, fmt.Errorf("%w: decrypt sequence %d: %v", ErrInvalidBundle, file.Sequence, err)
 		}
 		if err := validateBundleAuthority(request, file, bundle); err != nil {
 			clearBundle(&bundle)
-			return nil, nil, err
+			return nil, err
 		}
 		if previous != nil {
 			if err := recordingbundle.ValidateSequence(*previous, bundle); err != nil {
 				clearBundle(&bundle)
-				return nil, nil, fmt.Errorf("%w: sequence %d: %v", ErrInvalidBundle, file.Sequence, err)
+				return nil, fmt.Errorf("%w: sequence %d: %v", ErrInvalidBundle, file.Sequence, err)
 			}
 			if bundle.Manifest.CaptureEpoch < previous.Manifest.CaptureEpoch {
 				clearBundle(&bundle)
-				return nil, nil, fmt.Errorf("%w: capture epoch regressed", ErrInvalidBundle)
+				return nil, fmt.Errorf("%w: capture epoch regressed", ErrInvalidBundle)
 			}
 			if bundle.Manifest.CaptureEpoch > previous.Manifest.CaptureEpoch ||
 				(previousDigest != "" && previousDigest != bundle.Manifest.RecorderEnvelopeDigest) {
@@ -371,26 +371,23 @@ func ingestBundles(ctx context.Context, request Request, catalog map[sourceIdent
 			source, exists := catalog[sourceIdentity{trackID: fragment.Track.TrackID, epoch: fragment.Track.Epoch}]
 			if !exists {
 				clearBundle(&bundle)
-				return nil, nil, fmt.Errorf("%w: track %q epoch %d is absent from presentation", ErrInvalidBundle, fragment.Track.TrackID, fragment.Track.Epoch)
+				return nil, fmt.Errorf("%w: track %q epoch %d is absent from presentation", ErrInvalidBundle, fragment.Track.TrackID, fragment.Track.Epoch)
 			}
 			if err := validateTrackKind(source.Kind, fragment.Track.Codec); err != nil {
 				clearBundle(&bundle)
-				return nil, nil, err
+				return nil, err
 			}
 			if !request.includesSource(source.Kind) {
 				continue
 			}
-			state := states[source.SourceID]
-			if state == nil {
-				state = &sourceState{presentation: source, track: fragment.Track, spoolPath: filepath.Join(spoolDirectory, source.SourceID+".rtp")}
-				states[source.SourceID] = state
-			} else if state.track != fragment.Track {
+			if track, seen := tracks[source.SourceID]; seen && track != fragment.Track {
 				clearBundle(&bundle)
-				return nil, nil, fmt.Errorf("%w: source track identity mutated", ErrInvalidBundle)
+				return nil, fmt.Errorf("%w: source track identity mutated", ErrInvalidBundle)
 			}
-			if err := appendFragmentRun(ctx, state, fragment, recoveryGeneration); err != nil {
+			tracks[source.SourceID] = fragment.Track
+			if err := visit(source, fragment, recoveryGeneration); err != nil {
 				clearBundle(&bundle)
-				return nil, nil, err
+				return nil, err
 			}
 		}
 		previousCopy := bundle
@@ -398,17 +395,7 @@ func ingestBundles(ctx context.Context, request Request, catalog map[sourceIdent
 		previousDigest = bundle.Manifest.RecorderEnvelopeDigest
 		clearBundle(&bundle)
 	}
-	stateIDs := make([]string, 0, len(states))
-	for sourceID := range states {
-		stateIDs = append(stateIDs, sourceID)
-	}
-	sort.Strings(stateIDs)
-	for _, sourceID := range stateIDs {
-		if err := finalizeSourceSpool(ctx, states[sourceID]); err != nil {
-			return nil, nil, err
-		}
-	}
-	return states, gaps, nil
+	return gaps, nil
 }
 
 func validateBundleAuthority(request Request, file BundleFile, bundle recordingbundle.Bundle) error {

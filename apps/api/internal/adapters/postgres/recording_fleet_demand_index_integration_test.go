@@ -56,3 +56,33 @@ func recordingJobsFetched(t *testing.T, tx pgx.Tx) int64 {
 	}
 	return fetched
 }
+
+// The API prepares transcription in-process, so a queued transcription job
+// asks the render fleet for nothing while a queued render job still does.
+func TestRecordingFleetRenderDemandExcludesTranscription(t *testing.T) {
+	tx, fixture := newAllocationCleanupFixture(t, false, "capture")
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	queued := func(kinds ...string) int32 {
+		t.Helper()
+		for _, kind := range kinds {
+			execCleanupFixture(t, tx, `
+				insert into recording_jobs (id, tenant_id, episode_id, recording_id, kind, idempotency_key,
+					payload_schema_version, state, available_at, attempt_count, attempt_limit, fencing_generation)
+				select gen_random_uuid(), tenant_id, episode_id, id, $2, 'demand-' || $2 || '-' || id::text, 1, 'pending', now(), 0, 3, 1
+				from recordings where id = $1`, fixture.recordingID.Bytes(), kind)
+		}
+		row, err := sqlc.New(tx).GetRecordingFleetDemand(t.Context(), sqlc.GetRecordingFleetDemandParams{
+			Role: "render", ObservedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}, RecordingCap: 100,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row.QueuedJobs
+	}
+	if got := queued("transcription"); got != 0 {
+		t.Fatalf("render demand counted %d queued jobs for a transcription job", got)
+	}
+	if got := queued("render"); got != 1 {
+		t.Fatalf("render demand counted %d queued jobs, want the render job alone", got)
+	}
+}

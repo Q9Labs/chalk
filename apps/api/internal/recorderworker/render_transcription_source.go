@@ -1,7 +1,6 @@
 package recorderworker
 
 import (
-	"github.com/q9labs/chalk/apps/api/internal/recordingdecode"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpresentation"
 )
 
@@ -33,9 +32,16 @@ func participantDisplayNameAt(timeline recordingpresentation.Timeline, participa
 	return names[participantID]
 }
 
-func microphoneOverlap(sources []recordingdecode.Source, currentID string, start, end int64) bool {
-	for _, source := range sources {
-		if source.SourceID != currentID && source.StartMS < end && source.EndMS > start {
+// microphoneInterval is the Recording-clock span a microphone carried media in.
+type microphoneInterval struct {
+	sourceID string
+	startMS  int64
+	endMS    int64
+}
+
+func microphoneOverlap(intervals []microphoneInterval, currentID string, start, end int64) bool {
+	for _, interval := range intervals {
+		if interval.sourceID != currentID && interval.startMS < end && interval.endMS > start {
 			return true
 		}
 	}

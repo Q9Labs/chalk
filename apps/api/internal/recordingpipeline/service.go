@@ -242,7 +242,7 @@ func (s Service) GetCapturePool(ctx context.Context, tenantID utilities.ID) (Cap
 }
 
 func (s Service) Claim(ctx context.Context, input ClaimInput) (Job, error) {
-	if input.Kind != JobKindCapture && input.Kind != JobKindRender {
+	if !claimableKind(input) {
 		return Job{}, ErrInvalidJobID
 	}
 	if input.ClaimRequestID.IsZero() {

@@ -107,17 +107,16 @@ func (c *ControlPlaneClient) Claim(ctx context.Context, input recordingpipeline.
 	if err != nil || input.ClaimRequestID.IsZero() {
 		return ClaimResult{}, fmt.Errorf("%w: claim input", ErrInvalidControlPlaneRequest)
 	}
-	payload := recorderprotocol.ClaimRequest{ClaimRequestID: input.ClaimRequestID.String(), LeaseForSeconds: leaseSeconds, SupportsCompletionOnly: true, SupportsClaimCorrelation: true}
+	payload := recorderprotocol.ClaimRequest{ClaimRequestID: input.ClaimRequestID.String(), LeaseForSeconds: leaseSeconds, SupportsCompletionOnly: true, SupportsClaimCorrelation: true, SupportsAudioLevels: true}
 	body, status, err := c.do(ctx, http.MethodPost, recorderprotocol.RouteJobsClaim.Path(), payload, ControlPlaneResponseLimit)
 	var httpErr HTTPError
 	// An older API rejects a field it does not know. Drop the newest capability first, so an API
 	// that knows completion-only work but not claim correlation still hands out completion-only work.
-	if errors.As(err, &httpErr) && httpErr.Status == http.StatusBadRequest {
-		payload.SupportsClaimCorrelation = false
-		body, status, err = c.do(ctx, http.MethodPost, recorderprotocol.RouteJobsClaim.Path(), payload, ControlPlaneResponseLimit)
-	}
-	if errors.As(err, &httpErr) && httpErr.Status == http.StatusBadRequest {
-		payload.SupportsCompletionOnly = false
+	for _, drop := range []*bool{&payload.SupportsAudioLevels, &payload.SupportsClaimCorrelation, &payload.SupportsCompletionOnly} {
+		if !errors.As(err, &httpErr) || httpErr.Status != http.StatusBadRequest {
+			break
+		}
+		*drop = false
 		body, status, err = c.do(ctx, http.MethodPost, recorderprotocol.RouteJobsClaim.Path(), payload, ControlPlaneResponseLimit)
 	}
 	if errors.As(err, &httpErr) && httpErr.Status == http.StatusLocked && httpErr.Code == recorderprotocol.CodeWorkerAdmissionClosed {

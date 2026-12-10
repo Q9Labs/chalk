@@ -10,12 +10,13 @@ import (
 )
 
 const (
-	opusTranscriptClockRate         = 48_000
-	opusTranscriptSpeechDBov        = 45
-	opusTranscriptBridgeGapTicks    = opusTranscriptClockRate
-	opusTranscriptPaddingTicks      = 7_200
-	opusTranscriptMaximumBatchTicks = 60 * opusTranscriptClockRate
-	opusTranscriptMaximumSpanTag    = 60_000
+	opusTranscriptClockRate           = 48_000
+	opusTranscriptTicksPerMillisecond = opusTranscriptClockRate / 1_000
+	opusTranscriptSpeechDBov          = 45
+	opusTranscriptBridgeGapTicks      = opusTranscriptClockRate
+	opusTranscriptPaddingTicks        = 7_200
+	opusTranscriptMaximumBatchTicks   = 60 * opusTranscriptClockRate
+	opusTranscriptMaximumSpanTag      = 60_000
 )
 
 var errInvalidOpusTranscript = errors.New("invalid Opus transcription input")
@@ -32,7 +33,8 @@ type OpusTranscriptPacket struct {
 }
 
 // OpusTranscriptSpan maps one continuous interval of packed audio back to the
-// Recording clock. Ticks are PCM samples at Opus's fixed 48 kHz output rate.
+// Recording clock, relative to its batch's SourceStartMillis. Ticks are PCM
+// samples at Opus's fixed 48 kHz output rate.
 type OpusTranscriptSpan struct {
 	SourceStartOpusTicks int64
 	SourceEndOpusTicks   int64
@@ -50,16 +52,21 @@ const (
 	OpusTranscriptEdgeEnd   OpusTranscriptEdge = "end"
 )
 
+// OpusTranscriptBatch is one transcription chunk: at most 60 seconds of packed
+// speech covering at most TranscriptionChunkMaximumMillis of the Recording
+// clock, from SourceStartMillis up to SourceEndMillis.
 type OpusTranscriptBatch struct {
 	Audio             []byte
 	DurationSeconds   float64
+	SourceStartMillis int64
+	SourceEndMillis   int64
 	Spans             []OpusTranscriptSpan
 	durationOpusTicks int64
 }
 
-// SourceSeconds maps a packed provider timestamp back to recording-relative
-// seconds. The boundary rule matches the PCM prototype: an end timestamp on a
-// span boundary belongs to the span that just ended.
+// SourceSeconds maps a packed provider timestamp back to seconds after
+// SourceStartMillis. The boundary rule matches the PCM prototype: an end
+// timestamp on a span boundary belongs to the span that just ended.
 func (b OpusTranscriptBatch) SourceSeconds(seconds float64, edge OpusTranscriptEdge) (float64, error) {
 	if edge != OpusTranscriptEdgeStart && edge != OpusTranscriptEdgeEnd {
 		return 0, fmt.Errorf("%w: timestamp edge", errInvalidOpusTranscript)

@@ -86,8 +86,12 @@ func TestOpusTranscriptSpeechPackingSourceMapAndOggValidity(t *testing.T) {
 		}
 	}
 	// 150 ms of context expands outward to whole 20 ms packets: 160 ms here.
-	assertSpan(0, 840, 2_160, 0)
-	assertSpan(1, 4_340, 5_660, 1_320)
+	// Spans count from the batch's source start, 840 ms into the Recording.
+	if batch.SourceStartMillis != 840 || batch.SourceEndMillis != 5_660 {
+		t.Fatalf("source range = [%d,%d), want [840,5660)", batch.SourceStartMillis, batch.SourceEndMillis)
+	}
+	assertSpan(0, 0, 1_320, 0)
+	assertSpan(1, 3_500, 4_820, 1_320)
 	if math.Abs(batch.DurationSeconds-2.64) > 0.000001 {
 		t.Fatalf("duration = %fs, want 2.64s", batch.DurationSeconds)
 	}
@@ -98,12 +102,12 @@ func TestOpusTranscriptSpeechPackingSourceMapAndOggValidity(t *testing.T) {
 			t.Fatalf("sourceSeconds(%f,%s) = %f, %v; want %f", packed, edge, got, err, want)
 		}
 	}
-	assertSource(0, OpusTranscriptEdgeStart, 0.84)
-	assertSource(0.5, OpusTranscriptEdgeStart, 1.34)
-	assertSource(1.32, OpusTranscriptEdgeEnd, 2.16)
-	assertSource(1.32, OpusTranscriptEdgeStart, 4.34)
-	assertSource(1.34, OpusTranscriptEdgeStart, 4.36)
-	assertSource(2.64, OpusTranscriptEdgeEnd, 5.66)
+	assertSource(0, OpusTranscriptEdgeStart, 0)
+	assertSource(0.5, OpusTranscriptEdgeStart, 0.5)
+	assertSource(1.32, OpusTranscriptEdgeEnd, 1.32)
+	assertSource(1.32, OpusTranscriptEdgeStart, 3.5)
+	assertSource(1.34, OpusTranscriptEdgeStart, 3.52)
+	assertSource(2.64, OpusTranscriptEdgeEnd, 4.82)
 	verifyOpusTranscriptOgg(t, batch, 2_640)
 }
 

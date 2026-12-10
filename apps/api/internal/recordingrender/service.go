@@ -362,7 +362,7 @@ func renderObjectKey(authority Authority, purpose ObjectPurpose, allocationID ut
 	case PurposeRecordingVideo:
 		extension = "mp4"
 	case PurposeTranscriptionAudio:
-		extension = "flac"
+		extension = "ogg"
 	}
 	return recordingobjectkey.Render(authority.TenantID.String(), authority.RecordingID.String(), int64(authority.CaptureEpoch), string(purpose), allocationID.String(), extension)
 }

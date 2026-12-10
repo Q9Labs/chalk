@@ -19,7 +19,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
 	"github.com/q9labs/chalk/apps/api/internal/recordingdecode"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
@@ -65,33 +64,47 @@ type ProductionRenderAttemptConfig struct {
 	RetryWait   func(context.Context, time.Duration) error
 }
 
+// ProductionRenderAttemptFactory makes attempts for one job kind: render on
+// the render fleet, transcription inside the API.
 type ProductionRenderAttemptFactory struct {
 	config ProductionRenderAttemptConfig
+	kind   recordingpipeline.JobKind
 }
 
 func NewProductionRenderAttemptFactory(config ProductionRenderAttemptConfig) (*ProductionRenderAttemptFactory, error) {
-	config.WorkRoot = filepath.Clean(config.WorkRoot)
-	config.Environment = strings.TrimSpace(config.Environment)
+	config, err := normalizeAttemptConfig(config)
+	if err != nil {
+		return nil, err
+	}
 	config.FFmpegPath = strings.TrimSpace(config.FFmpegPath)
 	if config.Decode == nil {
 		config.Decode = recordingdecode.Write
 	}
+	if config.Compose == nil || config.Commands == nil {
+		return nil, ErrInvalidProductionRenderAttempt
+	}
+	if config.Encoder != EncoderLibX264 && config.Encoder != EncoderVideoToolbox && config.Encoder != EncoderNVENC {
+		return nil, ErrInvalidProductionRenderAttempt
+	}
+	return &ProductionRenderAttemptFactory{config: config, kind: recordingpipeline.JobKindRender}, nil
+}
+
+func normalizeAttemptConfig(config ProductionRenderAttemptConfig) (ProductionRenderAttemptConfig, error) {
+	config.WorkRoot = filepath.Clean(config.WorkRoot)
+	config.Environment = strings.TrimSpace(config.Environment)
 	if config.RetryWait == nil {
 		config.RetryWait = waitForCaptureDaemon
 	}
 	if config.Now == nil {
 		config.Now = func() time.Time { return time.Now().UTC() }
 	}
-	if config.Control == nil || config.Compose == nil || config.Commands == nil || !filepath.IsAbs(config.WorkRoot) || config.Environment == "" {
-		return nil, ErrInvalidProductionRenderAttempt
-	}
-	if config.Encoder != EncoderLibX264 && config.Encoder != EncoderVideoToolbox && config.Encoder != EncoderNVENC {
-		return nil, ErrInvalidProductionRenderAttempt
+	if config.Control == nil || !filepath.IsAbs(config.WorkRoot) || config.Environment == "" {
+		return config, ErrInvalidProductionRenderAttempt
 	}
 	if info, err := os.Stat(config.WorkRoot); err != nil || !info.IsDir() {
-		return nil, ErrInvalidProductionRenderAttempt
+		return config, ErrInvalidProductionRenderAttempt
 	}
-	return &ProductionRenderAttemptFactory{config: config}, nil
+	return config, nil
 }
 
 func (factory *ProductionRenderAttemptFactory) NewRenderAttempt(_ context.Context, claim ClaimResult) (RenderAttempt, error) {
@@ -101,6 +114,9 @@ func (factory *ProductionRenderAttemptFactory) NewRenderAttempt(_ context.Contex
 	authority, err := renderAuthorityFromClaim(claim, factory.config.Now())
 	if err != nil {
 		return nil, err
+	}
+	if claim.Envelope.Kind != factory.kind {
+		return nil, fmt.Errorf("%w: %s worker cannot run a %s job", ErrInvalidProductionRenderAttempt, factory.kind, claim.Envelope.Kind)
 	}
 	workspace, err := os.MkdirTemp(factory.config.WorkRoot, "recording-render-"+authority.RecordingID.String()+"-")
 	if err != nil {
@@ -191,7 +207,7 @@ func (attempt *ProductionRenderAttempt) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	if isTranscriptionRenderJob(attempt.claim.Envelope.Kind) {
+	if attempt.claim.Envelope.Kind == recordingpipeline.JobKindTranscription {
 		return attempt.runTranscription(ctx)
 	}
 	if attempt.claim.Envelope.Kind != recordingpipeline.JobKindRender {
@@ -374,122 +390,6 @@ func (attempt *ProductionRenderAttempt) renderVideo(ctx context.Context, request
 	return expected, nil
 }
 
-func (attempt *ProductionRenderAttempt) runTranscription(ctx context.Context) error {
-	var resolved recordingrender.ResolvedInput
-	err := attempt.measure(ctx, RenderAttemptStageResolveInput, func() error {
-		var resolveErr error
-		resolved, resolveErr = withRenderAuthority(attempt, func(authority recordingrender.Authority) (recordingrender.ResolvedInput, error) {
-			return attempt.config.Control.ResolveRenderInput(ctx, authority)
-		})
-		return resolveErr
-	})
-	if err != nil {
-		return fmt.Errorf("resolve recording transcription input: %w", err)
-	}
-	if err := attempt.validateResolvedInput(resolved); err != nil {
-		return err
-	}
-	if resolved.TranscriptionMode != artifactpolicy.TranscriptionAutomatic && resolved.TranscriptionMode != artifactpolicy.TranscriptionOnDemand {
-		return fmt.Errorf("%w: transcription preparation requires an enabled policy", ErrInvalidProductionRenderAttempt)
-	}
-
-	downloads, err := newRenderInputDownloader(attempt, resolved)
-	if err != nil {
-		return err
-	}
-	presentationPath := filepath.Join(attempt.workspace, "presentation.json")
-	bundleDirectory := filepath.Join(attempt.workspace, "bundles")
-	if err := os.Mkdir(bundleDirectory, 0o700); err != nil {
-		return fmt.Errorf("create recording transcription bundle directory: %w", err)
-	}
-	if err := attempt.measure(ctx, RenderAttemptStageDownloadPresentation, func() error {
-		return downloads.download(ctx, resolved.Presentation, presentationPath)
-	}); err != nil {
-		return fmt.Errorf("download recording transcription presentation: %w", err)
-	}
-	presentationBytes, err := os.ReadFile(presentationPath)
-	if err != nil {
-		return fmt.Errorf("read recording transcription presentation: %w", err)
-	}
-	timeline, err := recordingpresentation.Decode(presentationBytes)
-	if err != nil {
-		return fmt.Errorf("decode recording transcription presentation: %w", err)
-	}
-	if err := attempt.validateTranscriptionTimeline(resolved, timeline); err != nil {
-		return err
-	}
-	var bundles []recordingdecode.BundleFile
-	err = attempt.measure(ctx, RenderAttemptStageDownloadCapture, func() error {
-		var downloadErr error
-		bundles, _, downloadErr = attempt.downloadCapture(ctx, downloads, resolved, bundleDirectory)
-		return downloadErr
-	})
-	if err != nil {
-		return err
-	}
-	var dataKeys []recordingdecode.DataKey
-	err = attempt.measure(ctx, RenderAttemptStageAccessCaptureKeys, func() error {
-		var accessErr error
-		dataKeys, accessErr = attempt.accessCaptureKeys(ctx, resolved.Capture)
-		return accessErr
-	})
-	if err != nil {
-		return err
-	}
-	defer clearDecodeDataKeys(dataKeys)
-	decodedDirectory := filepath.Join(attempt.workspace, "decoded")
-	var decoded recordingdecode.Result
-	err = attempt.measure(ctx, RenderAttemptStageSourcePreparation, func() error {
-		var decodeErr error
-		decoded, decodeErr = attempt.config.Decode(ctx, recordingdecode.Request{
-			RecordingID: timeline.RecordingID, EpisodeID: timeline.EpisodeID, TenantID: resolved.TenantID.String(),
-			Environment: attempt.config.Environment, OriginAuthorityID: timeline.Clock.OriginAuthorityID,
-			CaptureEpoch: resolved.CaptureEpoch, DurationMS: resolved.DurationMillis, OutputDirectory: decodedDirectory,
-			FFmpegPath: attempt.config.FFmpegPath, Presentation: timeline, Bundles: bundles, DataKeys: dataKeys,
-			IncludedSourceKinds: []recordingpresentation.MediaKind{recordingpresentation.MediaKindMicrophone},
-		})
-		return decodeErr
-	})
-	clearDecodeDataKeys(dataKeys)
-	if err != nil {
-		return fmt.Errorf("decode authenticated recording microphone media: %w", err)
-	}
-	var source *recordingrender.TranscriptionSource
-	err = attempt.measure(ctx, RenderAttemptStagePersistTranscription, func() error {
-		var persistErr error
-		source, persistErr = attempt.persistTranscription(ctx, resolved, timeline, decodedDirectory, decoded.Index)
-		return persistErr
-	})
-	if err != nil {
-		return err
-	}
-	err = attempt.measure(ctx, RenderAttemptStageCommit, func() error {
-		_, commitErr := withRenderAuthority(attempt, func(authority recordingrender.Authority) (*recordingrender.TranscriptionResult, error) {
-			input := recordingrender.TranscriptionPreparationInput{
-				Authority: authority, PresentationSHA256: append([]byte(nil), resolved.PresentationSHA256...),
-				DurationMillis: resolved.DurationMillis, TranscriptionSource: source,
-			}
-			digest, digestErr := recordingrender.TranscriptionPreparationDigest(input)
-			if digestErr != nil {
-				return nil, fmt.Errorf("digest recording transcription preparation: %w", digestErr)
-			}
-			input.CommitDigest = digest
-			result, innerCommitErr := attempt.config.Control.CommitTranscriptionPreparation(ctx, input)
-			if innerCommitErr == nil {
-				attempt.mu.Lock()
-				attempt.committed = true
-				attempt.mu.Unlock()
-			}
-			return result, innerCommitErr
-		})
-		return commitErr
-	})
-	if err != nil {
-		return fmt.Errorf("commit recording transcription preparation: %w", err)
-	}
-	return nil
-}
-
 func (attempt *ProductionRenderAttempt) currentAuthority() recordingrender.Authority {
 	attempt.mu.Lock()
 	defer attempt.mu.Unlock()
@@ -589,14 +489,6 @@ func (attempt *ProductionRenderAttempt) validateTimeline(input recordingrender.R
 	return nil
 }
 
-func (attempt *ProductionRenderAttempt) validateTranscriptionTimeline(input recordingrender.ResolvedInput, timeline recordingpresentation.Timeline) error {
-	if timeline.SchemaVersion != input.PresentationSchemaVersion || timeline.RecordingID != input.RecordingID.String() || timeline.EpisodeID != input.EpisodeID.String() ||
-		timeline.Clock.CaptureEpoch != input.CaptureEpoch || timeline.Clock.DurationMillis != input.DurationMillis || timeline.Clock.Origin != "capture_ready" || timeline.Clock.Timebase != "recording_relative_ms" {
-		return fmt.Errorf("%w: recording presentation does not match transcription authority", ErrInvalidProductionRenderAttempt)
-	}
-	return nil
-}
-
 func (attempt *ProductionRenderAttempt) stageAssets(ctx context.Context, downloads *renderInputDownloader, input recordingrender.ResolvedInput, timeline recordingpresentation.Timeline, manifestPath, assetDirectory string) error {
 	encoded, err := os.ReadFile(manifestPath)
 	if err != nil {
@@ -630,29 +522,41 @@ func (attempt *ProductionRenderAttempt) stageAssets(ctx context.Context, downloa
 }
 
 func (attempt *ProductionRenderAttempt) downloadCapture(ctx context.Context, downloads *renderInputDownloader, input recordingrender.ResolvedInput, directory string) ([]recordingdecode.BundleFile, int64, error) {
+	bundles, objects, total, err := captureBundleFiles(input, directory)
+	if err != nil {
+		return nil, 0, err
+	}
+	for index, bundle := range bundles {
+		if err := downloads.download(ctx, objects[index], bundle.Path); err != nil {
+			return nil, 0, fmt.Errorf("download recording capture sequence %d: %w", bundle.Sequence, err)
+		}
+	}
+	return bundles, total, nil
+}
+
+// captureBundleFiles orders the committed capture objects and names the local
+// file each one is downloaded to, without downloading any of them.
+func captureBundleFiles(input recordingrender.ResolvedInput, directory string) ([]recordingdecode.BundleFile, []recordingrender.DownloadableObject, int64, error) {
 	capture := append([]recordingrender.DownloadableCaptureObject(nil), input.Capture...)
 	sort.Slice(capture, func(i, j int) bool { return capture[i].SequenceNumber < capture[j].SequenceNumber })
 	bundles := make([]recordingdecode.BundleFile, 0, len(capture))
+	objects := make([]recordingrender.DownloadableObject, 0, len(capture))
 	var total int64
 	for index, object := range capture {
 		// Reservations allocate zero-based numbers before upload; uncommitted
 		// reservations can leave holes in the authoritative committed sequence.
 		if object.SequenceNumber < 0 || (index > 0 && object.SequenceNumber <= capture[index-1].SequenceNumber) || object.ByteSize < 0 || total > recordingdecode.MaximumInputBytes-object.ByteSize {
-			return nil, 0, fmt.Errorf("%w: recording capture sequence or byte bound", ErrInvalidProductionRenderAttempt)
-		}
-		path := filepath.Join(directory, fmt.Sprintf("%08d.bundle", object.SequenceNumber))
-		downloadable := recordingrender.DownloadableObject{ObjectFacts: object.ObjectFacts, Download: object.Download}
-		if err := downloads.download(ctx, downloadable, path); err != nil {
-			return nil, 0, fmt.Errorf("download recording capture sequence %d: %w", object.SequenceNumber, err)
+			return nil, nil, 0, fmt.Errorf("%w: recording capture sequence or byte bound", ErrInvalidProductionRenderAttempt)
 		}
 		total += object.ByteSize
+		objects = append(objects, recordingrender.DownloadableObject{ObjectFacts: object.ObjectFacts, Download: object.Download})
 		bundles = append(bundles, recordingdecode.BundleFile{
-			Path: path, ExpectedSHA256: hex.EncodeToString(object.SHA256), Sequence: uint64(object.SequenceNumber),
+			Path: filepath.Join(directory, fmt.Sprintf("%08d.bundle", object.SequenceNumber)), ExpectedSHA256: hex.EncodeToString(object.SHA256), Sequence: uint64(object.SequenceNumber),
 			CaptureEpoch: object.CaptureEpoch, CaptureJobID: object.CaptureJobID.String(), RecorderEnvelopeDigest: hex.EncodeToString(object.EnvelopeDigest),
 			BundleSchema: object.BundleSchema, KeyHandle: object.KeyHandle.String(),
 		})
 	}
-	return bundles, total, nil
+	return bundles, objects, total, nil
 }
 
 func (attempt *ProductionRenderAttempt) accessCaptureKeys(ctx context.Context, capture []recordingrender.DownloadableCaptureObject) ([]recordingdecode.DataKey, error) {
@@ -703,81 +607,6 @@ func clearDecodeDataKeys(keys []recordingdecode.DataKey) {
 	}
 }
 
-func (attempt *ProductionRenderAttempt) persistTranscription(ctx context.Context, input recordingrender.ResolvedInput, timeline recordingpresentation.Timeline, decodedRoot string, index recordingdecode.Index) (*recordingrender.TranscriptionSource, error) {
-	authority := attempt.currentAuthority()
-	sources := make([]recordingdecode.Source, 0)
-	for _, source := range index.Sources {
-		if source.Kind == "microphone" {
-			sources = append(sources, source)
-		}
-	}
-	if len(sources) == 0 {
-		return nil, nil
-	}
-	sort.Slice(sources, func(i, j int) bool {
-		if sources[i].StartMS != sources[j].StartMS {
-			return sources[i].StartMS < sources[j].StartMS
-		}
-		return sources[i].SourceID < sources[j].SourceID
-	})
-	plannedChunks := int64(0)
-	for _, source := range sources {
-		plannedChunks += (source.EndMS - source.StartMS + TranscriptionChunkMaximumMillis - 1) / TranscriptionChunkMaximumMillis
-		if plannedChunks > recordingrender.MaximumTranscriptionChunks {
-			return nil, fmt.Errorf("%w: recording transcription chunk count exceeds bound", ErrInvalidProductionRenderAttempt)
-		}
-	}
-	chunks := make([]recordingrender.TranscriptionChunk, 0)
-	for _, source := range sources {
-		for chunkStart := source.StartMS; chunkStart < source.EndMS; chunkStart += TranscriptionChunkMaximumMillis {
-			chunkEnd := chunkStart + TranscriptionChunkMaximumMillis
-			if chunkEnd > source.EndMS {
-				chunkEnd = source.EndMS
-			}
-			indexValue := len(chunks)
-			chunkPath := filepath.Join(attempt.workspace, fmt.Sprintf("transcription-%05d.flac", indexValue))
-			sourceOffset := chunkStart - source.StartMS
-			plan, err := BuildTranscriptionAudioPlan(filepath.Join(decodedRoot, filepath.FromSlash(source.Path)), chunkPath, sourceOffset, chunkEnd-chunkStart)
-			if err != nil {
-				return nil, fmt.Errorf("plan recording transcription chunk %d: %w", indexValue, err)
-			}
-			if _, err := RenderTranscriptionAudio(ctx, attempt.config.Commands, plan); err != nil {
-				return nil, fmt.Errorf("render recording transcription chunk %d: %w", indexValue, err)
-			}
-			duration := chunkEnd - chunkStart
-			object, err := attempt.persistFile(ctx, recordingrender.PurposeTranscriptionAudio, fmt.Sprintf("audio:%s:%d:%d", source.SourceID, chunkStart, chunkEnd), chunkPath, &duration)
-			if err != nil {
-				return nil, err
-			}
-			chunks = append(chunks, recordingrender.TranscriptionChunk{
-				ChunkID: deterministicRenderID(authority, "chunk:"+source.SourceID+":"+strconv.FormatInt(chunkStart, 10)+":"+strconv.FormatInt(chunkEnd, 10)),
-				Index:   indexValue, Generation: authority.FencingGeneration, StartMillis: chunkStart, EndMillis: chunkEnd,
-				SourceStartMillis: sourceOffset, SourceEndMillis: sourceOffset + duration,
-				ParticipantRef: source.ParticipantID, ParticipantGeneration: source.ParticipantGeneration,
-				DisplayNameSnapshot: participantDisplayNameAt(timeline, source.ParticipantID, chunkStart), TrackID: source.TrackID,
-				TrackEpoch: strconv.FormatInt(source.TrackEpoch, 10), IdentityKind: "participant", TrackClass: "microphone",
-				Overlap: microphoneOverlap(sources, source.SourceID, chunkStart, chunkEnd), Object: object,
-			})
-		}
-	}
-	manifestBytes, manifestSHA, err := MarshalTranscriptionSourceManifest(attempt.currentAuthority(), input.PresentationSHA256, input.DurationMillis, chunks)
-	if err != nil {
-		return nil, fmt.Errorf("build recording transcription source: %w", err)
-	}
-	manifestPath := filepath.Join(attempt.workspace, "transcription-source.json")
-	if err := os.WriteFile(manifestPath, manifestBytes, 0o600); err != nil {
-		return nil, fmt.Errorf("write recording transcription source: %w", err)
-	}
-	manifest, err := attempt.persistFile(ctx, recordingrender.PurposeTranscriptionManifest, "transcription-manifest", manifestPath, nil)
-	if err != nil {
-		return nil, err
-	}
-	if !bytes.Equal(manifest.Object.SHA256, manifestSHA) {
-		return nil, fmt.Errorf("%w: transcription source digest drift", ErrInvalidProductionRenderAttempt)
-	}
-	return &recordingrender.TranscriptionSource{SchemaVersion: recordingrender.TranscriptionSourceSchemaVersion, PresentationSHA256: append([]byte(nil), input.PresentationSHA256...), Manifest: manifest, Chunks: chunks}, nil
-}
-
 func (attempt *ProductionRenderAttempt) persistFile(ctx context.Context, purpose recordingrender.ObjectPurpose, stableName, path string, duration *int64) (recordingrender.CommitObjectReference, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -809,7 +638,7 @@ func (attempt *ProductionRenderAttempt) persistFile(ctx context.Context, purpose
 		return recordingrender.CommitObjectReference{}, fmt.Errorf("reserve recording render object %s: %w", purpose, err)
 	}
 	contentType := map[recordingrender.ObjectPurpose]string{
-		recordingrender.PurposeRecordingVideo: "video/mp4", recordingrender.PurposeTranscriptionAudio: "audio/flac", recordingrender.PurposeTranscriptionManifest: "application/json",
+		recordingrender.PurposeRecordingVideo: "video/mp4", recordingrender.PurposeTranscriptionAudio: "audio/ogg", recordingrender.PurposeTranscriptionManifest: "application/json",
 	}[purpose]
 	finalized, err := retryRenderAuthority(ctx, attempt, "finalize_object", func(ctx context.Context, authority recordingrender.Authority) (recordingrender.FinalizedObject, error) {
 		return attempt.config.Control.FinalizeRenderObject(ctx, recordingrender.FinalizeObjectInput{
@@ -893,10 +722,6 @@ func renderAuthorityFromClaim(claim ClaimResult, now time.Time) (recordingrender
 
 func isRenderWorkerJobKind(kind recordingpipeline.JobKind) bool {
 	return kind == recordingpipeline.JobKindRender || kind == recordingpipeline.JobKindTranscription
-}
-
-func isTranscriptionRenderJob(kind recordingpipeline.JobKind) bool {
-	return kind == recordingpipeline.JobKindTranscription
 }
 
 func equalRenderDuration(left, right *int64) bool {

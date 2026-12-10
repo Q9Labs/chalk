@@ -130,3 +130,28 @@ func TestOpusTranscriptDTXGapUsesSpecValidPLC(t *testing.T) {
 	}
 	verifyOpusTranscriptOgg(t, batches[0], spanDurationMS)
 }
+
+func TestOpusTranscriptBatchCoversAtMostOneChunkOfRecordingTime(t *testing.T) {
+	packets := opusTranscriptTestPackets(
+		opusTranscriptSpeechSection(0, 2_000),
+		opusTranscriptSilenceSection(2_000, 360_000),
+		opusTranscriptSpeechSection(360_000, 362_000),
+	)
+	batches, err := ChunkOpusTranscript(packets)
+	if err != nil {
+		t.Fatalf("chunk sparse speech: %v", err)
+	}
+	if len(batches) != 2 {
+		t.Fatalf("batches = %d, want one per five-minute window", len(batches))
+	}
+	want := [][2]int64{{0, 2_160}, {359_840, 362_000}}
+	for index, batch := range batches {
+		if batch.SourceStartMillis != want[index][0] || batch.SourceEndMillis != want[index][1] || batch.SourceEndMillis-batch.SourceStartMillis > TranscriptionChunkMaximumMillis {
+			t.Fatalf("batch %d source range = [%d,%d), want [%d,%d)", index, batch.SourceStartMillis, batch.SourceEndMillis, want[index][0], want[index][1])
+		}
+		if batch.Spans[0].SourceStartOpusTicks != 0 {
+			t.Fatalf("batch %d first span starts at %d ticks, want 0", index, batch.Spans[0].SourceStartOpusTicks)
+		}
+		verifyOpusTranscriptOgg(t, batch, int64(batch.DurationSeconds*1_000+0.5))
+	}
+}

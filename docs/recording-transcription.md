@@ -18,7 +18,9 @@ flowchart LR
   fleet --> capture[Disposable capture worker]
   capture --> temp[Private R2<br/>encrypted sequenced bundles]
   temp --> render[CPU render worker]
+  temp --> prepare[API transcription preparation]
   render --> artifact[Private R2<br/>MP4 + transcript source]
+  prepare --> artifact
   artifact --> dispatcher[AWS Lambda dispatcher]
   dispatcher --> asr[OpenRouter / MAI-Transcribe-2]
   asr --> api
@@ -33,17 +35,18 @@ every reported object independently before it commits completion.
 
 ## Decisions
 
-| Decision                                                              | Reason                                                                                                                      |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Durable control facts precede external work                           | A retry, crash or provider timeout cannot invent or lose acknowledged Episode state.                                        |
-| Jobs use generation, fence, lease and compare-and-set completion      | Late or replaced workers cannot overwrite newer truth.                                                                      |
-| Provider inventory is reconciled outside OpenTofu                     | Pools scale and replace nodes quickly, while OpenTofu keeps owning immutable policy, caps, firewalls and image contracts.   |
-| Workers get one-time bootstrap and job-scoped authority               | A compromised media worker cannot create infrastructure, list a bucket or decrypt another Recording.                        |
-| Capture stores encrypted sequenced bundles, with explicit gap bundles | Work resumes after a handoff, and a pause, absent track or handoff stays on the timeline instead of silently shortening it. |
-| Presentation facts and the UI build hash are frozen before render     | A retry renders the same layout and assets, not whatever the web release serves now.                                        |
-| Render is CPU-based (`libx264`)                                       | It met the measured deadline, and a GPU dependency was unnecessary.                                                         |
-| One pinned transcription provider per attempt                         | Failover cannot silently change privacy, residency, output shape or billing.                                                |
-| Transcript finalization and source cleanup are durable jobs           | Provider success is not a complete customer artifact, and cleanup survives partial failure.                                 |
+| Decision                                                              | Reason                                                                                                                        |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Durable control facts precede external work                           | A retry, crash or provider timeout cannot invent or lose acknowledged Episode state.                                          |
+| Jobs use generation, fence, lease and compare-and-set completion      | Late or replaced workers cannot overwrite newer truth.                                                                        |
+| Provider inventory is reconciled outside OpenTofu                     | Pools scale and replace nodes quickly, while OpenTofu keeps owning immutable policy, caps, firewalls and image contracts.     |
+| Workers get one-time bootstrap and job-scoped authority               | A compromised media worker cannot create infrastructure, list a bucket or decrypt another Recording.                          |
+| Capture stores encrypted sequenced bundles, with explicit gap bundles | Work resumes after a handoff, and a pause, absent track or handoff stays on the timeline instead of silently shortening it.   |
+| Presentation facts and the UI build hash are frozen before render     | A retry renders the same layout and assets, not whatever the web release serves now.                                          |
+| Render is CPU-based (`libx264`)                                       | It met the measured deadline, and a GPU dependency was unnecessary.                                                           |
+| Transcription preparation runs inside the API                         | It only copies Opus packets into Ogg, so it needs no FFmpeg or render machine, and the API already unwraps every capture key. |
+| One pinned transcription provider per attempt                         | Failover cannot silently change privacy, residency, output shape or billing.                                                  |
+| Transcript finalization and source cleanup are durable jobs           | Provider success is not a complete customer artifact, and cleanup survives partial failure.                                   |
 
 The render worker image and the API's allowed presentation UI hash must move
 together. Treat them as one release tuple.
@@ -99,12 +102,29 @@ Urdu script for fixed Urdu and Auto. No request falls back to Whisper.
 
 ## Submitted audio and cost
 
-The recorder splits each microphone track into chunks of at most five minutes.
-The dispatcher removes long silences and submits the remaining speech in batches
-of up to 60 seconds. It maps the returned timestamps back to the source track.
-An entirely silent chunk makes no provider request. Cost follows the audio
-submitted, not the Episode duration or the untrimmed tracks. The transcript
-document records the sum of OpenRouter's `usage.cost` in USD.
+Capture workers that report `supports_audio_levels` write `recording_bundle.v3`,
+which keeps each Opus packet's RFC 6464 audio level. Older capture workers keep
+writing v2, and every reader accepts both.
+
+The API prepares transcription itself. Each replica runs
+`CHALK_TRANSCRIPTION_PREPARATION_WORKERS` workers (default 2, at most 4) that lease
+only `transcription` jobs, so render workers never take them and the fleet never
+boots a machine for them. A worker streams one bundle at a time, decrypts it
+with the capture key the API unwraps for it, and copies each microphone's speech
+packets, with 150 ms of context, into Ogg Opus batches of at most 60 seconds of
+audio and five minutes of Recording time. A v2 bundle has no levels, so all of
+its audio counts as speech. A microphone whose levels were all quiet is copied
+whole, since a quiet level alone does not prove digital silence. Each batch is
+one manifest chunk (`audio/ogg`, codec `opus`) whose `CHALK_SOURCE_SPANS` Ogg
+tag maps packed audio time back to time after the chunk's start. Setting the
+worker count to 0 stops that replica claiming; nothing falls back to the render
+fleet, so stopping preparation everywhere is a release rollback. Sources
+committed as FLAC by earlier releases stay valid.
+
+The dispatcher submits each batch unchanged in one request and maps the returned
+timestamps back through the span tag. Cost follows the speech submitted, not
+the Episode duration or the untrimmed tracks. The transcript document records
+the sum of OpenRouter's `usage.cost` in USD.
 
 ## Boot check
 

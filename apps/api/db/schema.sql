@@ -4304,7 +4304,7 @@ create table recording_render_object_allocations (
     constraint recording_render_allocations_purpose_facts_check check (
 		(purpose = 'recording_video' and (state = 'reserved' or (expected_content_type = 'video/mp4' and expected_byte_size <= 34359738368 and expected_duration_millis between 1 and 14400000)))
 		or (purpose = 'transcription_manifest' and (state = 'reserved' or (expected_content_type = 'application/json' and expected_byte_size <= 1048576 and expected_duration_millis is null)))
-		or (purpose = 'transcription_audio' and (state = 'reserved' or (expected_content_type = 'audio/flac' and expected_byte_size <= 524288000 and expected_duration_millis between 1 and 900000)))
+		or (purpose = 'transcription_audio' and (state = 'reserved' or (expected_content_type in ('audio/flac', 'audio/ogg') and expected_byte_size <= 524288000 and expected_duration_millis between 1 and 900000)))
     ),
     constraint recording_render_allocations_committed_facts_check check (
         (state <> 'committed' and object_version is null and object_etag is null and object_content_type is null and object_byte_size is null and object_sha256 is null and committed_at is null)

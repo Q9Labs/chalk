@@ -94,11 +94,18 @@ func TestTranscriptionRearmProducesClaimableJobAndSurvivesSweep(t *testing.T) {
 		}
 	}
 	leaseExpiry := pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true}
-	claimed, err := sqlc.New(f.tx).ClaimRecordingJob(t.Context(), sqlc.ClaimRecordingJobParams{
-		LeaseOwner: "rearm-test-worker", Kind: "render", TranscriptionEnabled: true, MaximumRenderSeconds: 86400,
-		ColocatedGraceSeconds: 0, SupportsCompletionOnly: false,
-		LeaseToken: pgtype.Text{String: "rearm-test-lease", Valid: true}, LeaseExpiresAt: leaseExpiry,
-	})
+	claim := func(kind string) (sqlc.ClaimRecordingJobRow, error) {
+		return sqlc.New(f.tx).ClaimRecordingJob(t.Context(), sqlc.ClaimRecordingJobParams{
+			LeaseOwner: "rearm-test-worker", Kind: kind, TranscriptionEnabled: true, MaximumRenderSeconds: 86400,
+			ColocatedGraceSeconds: 0, SupportsCompletionOnly: false,
+			LeaseToken: pgtype.Text{String: "rearm-test-lease", Valid: true}, LeaseExpiresAt: leaseExpiry,
+		})
+	}
+	// The API prepares transcription in-process, so a render worker must never lease it.
+	if stolen, err := claim("render"); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("render claim took transcription work: id=%s err=%v", stolen.ID.String(), err)
+	}
+	claimed, err := claim("transcription")
 	if err != nil {
 		t.Fatalf("claim renewed transcription job: %v", err)
 	}
@@ -240,7 +247,7 @@ func TestTranscriptionRearmRejectsStaleFence(t *testing.T) {
 	}
 	leaseExpiry := pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true}
 	if _, err := sqlc.New(f.tx).ClaimRecordingJob(t.Context(), sqlc.ClaimRecordingJobParams{
-		LeaseOwner: "rearm-test-worker", Kind: "render", TranscriptionEnabled: true, MaximumRenderSeconds: 86400,
+		LeaseOwner: "rearm-test-worker", Kind: "transcription", TranscriptionEnabled: true, MaximumRenderSeconds: 86400,
 		LeaseToken: pgtype.Text{String: "current-lease", Valid: true}, LeaseExpiresAt: leaseExpiry,
 	}); err != nil {
 		t.Fatalf("claim renewed job: %v", err)

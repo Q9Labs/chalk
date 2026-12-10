@@ -124,10 +124,10 @@ func recorderWorkerClaimHandler(service RecorderWorkerService) http.HandlerFunc 
 			ManagedWorker:          true,
 			ClaimRequestID:         claimRequestID,
 			Kind:                   recorderWorkerJobKind(identity.Role),
-			SupportsCompletionOnly: body.SupportsCompletionOnly,
-			Owner:                  recorderWorkerLeaseOwner(identity),
-			LeaseToken:             leaseToken.String(),
-			LeaseFor:               leaseFor,
+			SupportsCompletionOnly: body.SupportsCompletionOnly, SupportsAudioLevels: body.SupportsAudioLevels,
+			Owner:      recorderWorkerLeaseOwner(identity),
+			LeaseToken: leaseToken.String(),
+			LeaseFor:   leaseFor,
 		})
 		if err != nil {
 			if errors.Is(err, recordingpipeline.ErrJobNotFound) {

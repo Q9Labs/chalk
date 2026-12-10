@@ -507,12 +507,8 @@ func (r RecordingPipelineRepository) Claim(ctx context.Context, input recordingp
 			return err
 		}
 		// Admission closure updates this row, so it cannot overtake an in-flight claim.
-		role := string(input.Kind)
-		if input.Kind == recordingpipeline.JobKindTranscription {
-			role = string(recordingpipeline.PoolRoleRender)
-		}
 		authorized, err := queries.LockRecordingFleetWorkerClaim(ctx, sqlc.LockRecordingFleetWorkerClaimParams{
-			Role: role, LeaseOwner: input.Owner, ColocatedEnabled: r.colocatedGrace > 0,
+			Role: string(input.Kind), LeaseOwner: input.Owner, ColocatedEnabled: r.colocatedGrace > 0,
 		})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("lock recording worker admission: %w", err)
@@ -551,14 +547,14 @@ func (r RecordingPipelineRepository) Claim(ctx context.Context, input recordingp
 			HardDeadline: hardDeadline, CaptureEpoch: row.CaptureEpoch, CaptureReadyAt: nullableTimestamp(row.CaptureReadyAt), CompletionOnly: row.CompletionOnly,
 		}
 		if claimed.Kind == recordingpipeline.JobKindCapture {
-			claimFacts.BundleSchemaVersion = captureBundleSchemaVersion(r.recordingBundleV2Enabled, nil)
+			claimFacts.BundleSchemaVersion = captureBundleSchemaVersion(r.recordingBundleV2Enabled, input.SupportsAudioLevels, nil)
 			previous, previousErr := queries.GetRecordingCaptureJobEnvelope(ctx, uuid(claimed.ID))
 			if previousErr == nil {
 				previousEnvelope, decodeErr := recordingpipeline.DecodeRecorderJobEnvelope(previous.EnvelopeBytes, previous.EnvelopeDigest)
 				if decodeErr != nil || previousEnvelope.Kind != recordingpipeline.JobKindCapture || previousEnvelope.JobID != claimed.ID.String() {
 					return recordingpipeline.ErrInvalidEnvelope
 				}
-				claimFacts.BundleSchemaVersion = captureBundleSchemaVersion(r.recordingBundleV2Enabled, &previousEnvelope)
+				claimFacts.BundleSchemaVersion = captureBundleSchemaVersion(r.recordingBundleV2Enabled, input.SupportsAudioLevels, &previousEnvelope)
 			} else if !errors.Is(previousErr, pgx.ErrNoRows) {
 				return fmt.Errorf("load original capture bundle schema: %w", previousErr)
 			}
@@ -1544,11 +1540,15 @@ func timestamptzValue(value time.Time) pgtype.Timestamptz {
 var _ recordingpipeline.Repository = RecordingPipelineRepository{}
 
 // A Capture retry keeps its first signed bundle schema across input reloads.
-func captureBundleSchemaVersion(enabled bool, previous *recordingpipeline.RecorderJobEnvelope) string {
-	if previous != nil {
-		return previous.BundleSchemaVersion
-	}
-	if enabled {
+// captureBundleSchemaVersion keeps a capture's container across attempts. A
+// binary attempt keeps audio levels exactly when its worker can write them;
+// readers take v2 and v3 side by side, so an older worker just drops levels.
+func captureBundleSchemaVersion(binaryEnabled, audioLevels bool, previous *recordingpipeline.RecorderJobEnvelope) string {
+	binary := (previous == nil && binaryEnabled) || (previous != nil && previous.BundleSchemaVersion != recordingpipeline.LegacyRecordingBundleSchema)
+	switch {
+	case binary && audioLevels:
+		return recordingpipeline.DirectOpusRecordingBundleSchema
+	case binary:
 		return recordingpipeline.RecordingBundleSchema
 	}
 	return recordingpipeline.LegacyRecordingBundleSchema

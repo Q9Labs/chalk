@@ -14,9 +14,11 @@ import (
 
 const (
 	TranscriptionSourceManifestVersion = "recording-transcription-source.v1"
-	TranscriptionChunkPolicyVersion    = "recording-transcription-chunks.v1"
-	TranscriptionChunkMaximumMillis    = int64(5 * 60 * 1000)
-	TranscriptionChunkContextMillis    = int64(0)
+	// v2 chunks are Ogg Opus speech batches: at most 60 seconds of packed
+	// speech covering at most five minutes of the Recording clock.
+	TranscriptionChunkPolicyVersion = "recording-transcription-chunks.v2"
+	TranscriptionChunkMaximumMillis = int64(5 * 60 * 1000)
+	TranscriptionChunkContextMillis = int64(0)
 )
 
 type transcriptionSourceManifest struct {
@@ -96,7 +98,7 @@ func MarshalTranscriptionSourceManifest(authority recordingrender.Authority, pre
 		},
 		ChunkPolicy: transcriptionChunkPolicy{
 			Version: TranscriptionChunkPolicyVersion, MaximumDurationMillis: TranscriptionChunkMaximumMillis,
-			ContextMillis: TranscriptionChunkContextMillis, Codec: "flac", SampleRateHz: 16_000, Channels: 1,
+			ContextMillis: TranscriptionChunkContextMillis, Codec: "opus", SampleRateHz: 48_000, Channels: 1,
 		},
 		Chunks: make([]transcriptionManifestChunk, 0, len(chunks)),
 	}
@@ -143,7 +145,7 @@ func validateTranscriptionManifestChunk(authority recordingrender.Authority, dur
 		return fmt.Errorf("transcription source chunk %d has invalid authenticated identity", index)
 	}
 	object := chunk.Object
-	if object.Purpose != recordingrender.PurposeTranscriptionAudio || object.AllocationID.IsZero() || object.Object.ContentType != "audio/flac" || strings.TrimSpace(object.Object.ObjectKey) == "" || strings.TrimSpace(object.Object.ObjectETag) == "" || object.Object.ByteSize <= 0 || len(object.Object.SHA256) != sha256.Size || object.DurationMillis == nil || *object.DurationMillis != duration {
+	if object.Purpose != recordingrender.PurposeTranscriptionAudio || object.AllocationID.IsZero() || object.Object.ContentType != "audio/ogg" || strings.TrimSpace(object.Object.ObjectKey) == "" || strings.TrimSpace(object.Object.ObjectETag) == "" || object.Object.ByteSize <= 0 || len(object.Object.SHA256) != sha256.Size || object.DurationMillis == nil || *object.DurationMillis != duration {
 		return fmt.Errorf("transcription source chunk %d has invalid committed object facts", index)
 	}
 	return nil

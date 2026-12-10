@@ -30,27 +30,9 @@ func appendFragmentRun(ctx context.Context, state *sourceState, fragment recordi
 	if len(fragment.Packets) == 0 {
 		return nil
 	}
-	uniquePacketCount := 0
-	for index, packet := range fragment.Packets {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if uint16(packet.ExtendedSequenceNumber) != packet.SequenceNumber {
-			return fmt.Errorf("%w: extended RTP sequence does not match wire sequence", ErrInvalidBundle)
-		}
-		if len(packet.Payload) > recordingbundle.MaxPacketPayloadBytes {
-			return fmt.Errorf("%w: source RTP payload exceeds bound", ErrInvalidBundle)
-		}
-		if index > 0 && packet.ExtendedSequenceNumber < fragment.Packets[index-1].ExtendedSequenceNumber {
-			return fmt.Errorf("%w: source RTP run sequence regressed", ErrInvalidBundle)
-		}
-		if index > 0 && packet.ExtendedSequenceNumber == fragment.Packets[index-1].ExtendedSequenceNumber {
-			if !sameStoredRTPPacket(packet, fragment.Packets[index-1]) {
-				return fmt.Errorf("%w: conflicting source RTP packets share an extended sequence", ErrInvalidBundle)
-			}
-			continue
-		}
-		uniquePacketCount++
+	uniquePacketCount, err := validateFragmentRun(ctx, fragment)
+	if err != nil {
+		return err
 	}
 	if len(state.spoolGroups) > 0 && generation < state.spoolGroups[len(state.spoolGroups)-1].generation {
 		return fmt.Errorf("%w: source RTP recovery generation regressed", ErrInvalidBundle)

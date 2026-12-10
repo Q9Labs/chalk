@@ -15,6 +15,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/providerbridge"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
+	"github.com/q9labs/chalk/apps/api/internal/transcriptionpreparation"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 	"github.com/q9labs/chalk/apps/api/internal/webhooks"
 )
@@ -31,6 +32,7 @@ type serverResults struct {
 	chatCleanup            <-chan error
 	recordingSourceCleanup <-chan error
 	publicInviteLifecycle  <-chan error
+	transcriptionPrep      <-chan error
 }
 
 func (w *apiWiring) serve(server *http.Server) error {
@@ -73,6 +75,7 @@ func (w *apiWiring) startServersAndWorkers(signalCtx context.Context, server *ht
 			return w.recordingPipelineService.RunMaintenance(ctx, recordingpipeline.DefaultMaintenanceInterval)
 		})
 	}
+	transcriptionPrepErr := w.startTranscriptionPreparation(signalCtx)
 
 	var presentingCleanupErr <-chan error
 	var whiteboardCleanupErr <-chan error
@@ -126,6 +129,7 @@ func (w *apiWiring) startServersAndWorkers(signalCtx context.Context, server *ht
 		dispatcher: dispatcherErr, deadlineScheduler: deadlineSchedulerErr, recordingMaintenance: recordingMaintenanceErr,
 		presentingCleanup: presentingCleanupErr, presentingReconcile: presentingReconcileErr, whiteboardCleanup: whiteboardCleanupErr, chatCleanup: chatCleanupErr,
 		recordingSourceCleanup: recordingSourceCleanupErr, publicInviteLifecycle: publicInviteLifecycleErr,
+		transcriptionPrep: transcriptionPrepErr,
 	}, nil
 }
 
@@ -170,6 +174,9 @@ func (w *apiWiring) awaitShutdown(signalCtx context.Context, stop context.Cancel
 	case err := <-results.publicInviteLifecycle:
 		runErr = err
 		results.publicInviteLifecycle = nil
+	case err := <-results.transcriptionPrep:
+		runErr = err
+		results.transcriptionPrep = nil
 	case <-signalCtx.Done():
 	}
 	stop()
@@ -211,7 +218,7 @@ func (results serverResults) drain(runErr error) error {
 	for _, done := range []<-chan error{
 		results.server, results.providerBridge, results.whiteboardCleanup,
 		results.chatCleanup, results.recordingSourceCleanup, results.publicInviteLifecycle,
-		results.recordingMaintenance,
+		results.recordingMaintenance, results.transcriptionPrep,
 	} {
 		if done != nil {
 			if err := <-done; runErr == nil {
@@ -220,4 +227,17 @@ func (results serverResults) drain(runErr error) error {
 		}
 	}
 	return runErr
+}
+
+// startTranscriptionPreparation runs this replica's transcription preparation
+// workers, or returns nil when transcription or its render authority is off.
+func (w *apiWiring) startTranscriptionPreparation(signalCtx context.Context) <-chan error {
+	if !w.cfg.Capabilities.Transcription || w.options.RecorderRenderAuthority == nil || w.cfg.Transcription.PreparationWorkers <= 0 {
+		return nil
+	}
+	return startWorker(signalCtx, func(ctx context.Context) error {
+		return transcriptionpreparation.Run(ctx, w.recordingPipelineService, w.options.RecorderRenderAuthority, transcriptionpreparation.Config{
+			Workers: w.cfg.Transcription.PreparationWorkers, Environment: w.cfg.Observability.Environment, Logger: w.logger,
+		})
+	})
 }

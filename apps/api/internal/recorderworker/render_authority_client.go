@@ -3,14 +3,11 @@ package recorderworker
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -177,81 +174,17 @@ func (c *ControlPlaneClient) CommitTranscriptionPreparation(ctx context.Context,
 }
 
 func (c *ControlPlaneClient) UploadRenderObject(ctx context.Context, signed objectstorage.SignedURL, reader io.Reader, byteSize int64) error {
-	if c == nil || c.uploader == nil || reader == nil || signed.Method != http.MethodPut || byteSize <= 0 || !signed.ExpiresAt.After(time.Now().UTC()) {
+	if c == nil {
 		return ErrInvalidControlPlaneRequest
 	}
-	endpoint, err := validateRecordingUploadURL(signed.URL)
-	if err != nil {
-		return ErrInvalidControlPlaneRequest
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint.String(), io.LimitReader(reader, byteSize+1))
-	if err != nil {
-		return ProtocolError{Err: err}
-	}
-	request.ContentLength = byteSize
-	if err := applySignedObjectHeaders(request, signed.SignedHeader); err != nil {
-		return err
-	}
-	response, err := c.uploader.Do(request)
-	if err != nil {
-		return TransportError{Err: errors.Join(ErrRecordingObjectUpload, err)}
-	}
-	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("%w: %w", ErrRecordingObjectUpload, classifyHTTPError(response.StatusCode))
-	}
-	return nil
+	return SignedObjectTransfer{Client: c.uploader}.UploadRenderObject(ctx, signed, reader, byteSize)
 }
 
 func (c *ControlPlaneClient) DownloadRenderObject(ctx context.Context, object recordingrender.DownloadableObject, outputPath string) error {
-	if c == nil || c.uploader == nil || object.Download.Method != http.MethodGet || object.ByteSize <= 0 || len(object.SHA256) != sha256.Size || !object.Download.ExpiresAt.After(time.Now().UTC()) || strings.TrimSpace(outputPath) == "" {
+	if c == nil {
 		return ErrInvalidControlPlaneRequest
 	}
-	endpoint, err := validateRecordingUploadURL(object.Download.URL)
-	if err != nil {
-		return ErrInvalidControlPlaneRequest
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
-	if err != nil {
-		return ProtocolError{Err: err}
-	}
-	if err := applySignedObjectHeaders(request, object.Download.SignedHeaders); err != nil {
-		return err
-	}
-	response, err := c.uploader.Do(request)
-	if err != nil {
-		return TransportError{Err: err}
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-		return classifyHTTPError(response.StatusCode)
-	}
-	file, err := os.OpenFile(outputPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	remove := true
-	defer func() {
-		_ = file.Close()
-		if remove {
-			_ = os.Remove(outputPath)
-		}
-	}()
-	hash := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(file, hash), io.LimitReader(response.Body, object.ByteSize+1))
-	if copyErr != nil || written != object.ByteSize || !bytes.Equal(hash.Sum(nil), object.SHA256) {
-		return errors.New("downloaded recording render object facts do not match authority")
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	remove = false
-	return nil
+	return SignedObjectTransfer{Client: c.uploader}.DownloadRenderObject(ctx, object, outputPath)
 }
 
 func renderAuthorityBody(authority recordingrender.Authority) recorderprotocol.RenderAuthority {
