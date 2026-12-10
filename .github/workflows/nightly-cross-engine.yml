@@ -14,9 +14,12 @@ on:
       - .github/workflows/nightly-cross-engine.yml
       - scripts/prod-proof/bad-network-host
       - scripts/prod-proof/bad-network.mjs
+      - scripts/prod-proof/bad-network-scenarios.mjs
       - scripts/prod-proof/browser-engines.mjs
+      - scripts/prod-proof/media.mjs
       - scripts/prod-proof/netlab.mjs
       - scripts/prod-proof/netlab.py
+      - scripts/prod-proof/netlab_shape.py
       - scripts/prod-proof/null-audio-sink
 
 permissions:
@@ -52,6 +55,8 @@ jobs:
         env:
           BROWSER: ${{ matrix.browser }}
           CHALK_BAD_NETWORK_OUT: ${{ runner.temp }}/bad-network
+        # bash, not the default shell, so the run fails with bad-network-host (pipefail) rather than passing with tee.
+        shell: bash
         run: scripts/prod-proof/bad-network-host --scenarios mix --parallel 2 --browser "$BROWSER" | tee "$RUNNER_TEMP/bad-network.log"
 
       - name: Summarize
