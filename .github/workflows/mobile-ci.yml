@@ -168,12 +168,16 @@ jobs:
         working-directory: apps/mobile
         run: pod install --project-directory=ios
 
-      - name: Build for the iOS simulator
-        run: >-
-          xcodebuild
-          -workspace apps/mobile/ios/Chalk.xcworkspace
-          -scheme Chalk
-          -configuration Debug
-          -destination "generic/platform=iOS Simulator"
-          CODE_SIGNING_ALLOWED=NO
-          build
+      # One build for a concrete simulator compiles the app and its test bundle, then runs the native annotation
+      # Picture in Picture tests against that same product.
+      - name: Build for the iOS simulator and run the annotation PiP tests
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.deviceTypeIdentifier | contains("iPhone"))][0].udid')
+          xcodebuild \
+            -workspace apps/mobile/ios/Chalk.xcworkspace \
+            -scheme Chalk \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$udid" \
+            -only-testing:ChalkTests/AnnotationPiPTests \
+            CODE_SIGNING_ALLOWED=NO \
+            test

@@ -10,6 +10,8 @@ pnpm --dir tools/sdk-web-consumer-e2e test
 
 Use `--skip-build` only after the client, React and supporting packages are already built.
 
+The other Chromium proofs allow autoplay, so `scripts/autoplay.mjs` launches one more Chromium with Chrome's desktop policy. A listener joins without any gesture (Playwright's `evaluate` counts as one, so an init script drives that page), sees "Sound is off", and one real click on "Turn sound on" must make the speaker audible.
+
 ## Media agreement
 
 After join and after every microphone or camera toggle, `scripts/web-proof/agreement.mjs` compares each sender's local state with every observer's Sync-derived state, rendered badges, per-participant audio playback energy and advancing decoded video frames. The PR check runs the fault matrix in Chromium and Playwright WebKit with the `iPad Pro 11` profile, which is emulation, not a physical iPad.

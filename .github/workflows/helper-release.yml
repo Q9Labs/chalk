@@ -34,6 +34,27 @@ env:
   TAURI_CLI: "@tauri-apps/cli@2.12.6"
 
 jobs:
+  # The Helper's Rust and page tests run on every Helper change. Tauri's Linux build needs WebKitGTK, so they run on macOS.
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/helper
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .tool-versions
+          package-manager-cache: false
+      - name: Test the Helper pages and release scripts
+        run: node --test 'probe/*.test.mjs' 'release/*.test.mjs'
+      - name: Test the Helper
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --features fixture
+
   plan:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
