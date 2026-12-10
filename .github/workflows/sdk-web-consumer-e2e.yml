@@ -1,7 +1,7 @@
 name: Packed web SDK consumer
 
 # The Gate runs the packed consumer in Chromium on every pull request that touches these packages.
-# Firefox and WebKit have not failed alone in the last 30 days, so the three-browser run happens nightly,
+# The three-browser run, with the media agreement in each engine, happens nightly,
 # and on a pull request only when its own workflow or browser setup changes.
 on:
   pull_request:
@@ -35,6 +35,9 @@ jobs:
         uses: ./.github/actions/setup-playwright
         with:
           browsers: chromium firefox webkit
+
+      - name: Give Firefox an audio output
+        run: scripts/prod-proof/null-audio-sink
 
       - name: Prove the clean packed consumer
         run: node tools/sdk-web-consumer-e2e/scripts/run.mjs --browsers=chromium,firefox,webkit

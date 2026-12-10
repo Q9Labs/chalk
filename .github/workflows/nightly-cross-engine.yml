@@ -1,0 +1,101 @@
+name: Nightly cross-engine bad network
+
+# The short bad-network suite (the four 20 s "mix" scenarios of scripts/prod-proof/bad-network-scenarios.mjs) once per browser
+# engine: two real SDK clients in Chromium, Firefox or WebKit join through the real API, Sync and Chalk SFU of a throwaway stack
+# built from master, and the second one's link is shaped by netlab.py. A run fails only when a call fails (a guest that never
+# goes live, a crashed browser, a stack that never boots); the numbers are measurements, kept as scorecards. It runs once a day
+# and never on the pull request path, except when this workflow or the harness it drives changes.
+on:
+  schedule:
+    - cron: "23 21 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly-cross-engine.yml
+      - scripts/prod-proof/bad-network-host
+      - scripts/prod-proof/bad-network.mjs
+      - scripts/prod-proof/bad-network-known.mjs
+      - scripts/prod-proof/bad-network-scenarios.mjs
+      - scripts/prod-proof/browser-engines.mjs
+      - scripts/prod-proof/media.mjs
+      - scripts/prod-proof/netlab.mjs
+      - scripts/prod-proof/netlab.py
+      - scripts/prod-proof/netlab_shape.py
+      - scripts/prod-proof/null-audio-sink
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-cross-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bad-network:
+    name: Bad network in ${{ matrix.browser }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-js
+        with:
+          install: "false"
+
+      # bad-network-host installs the SDK's packages and the engine, builds and boots the stack, then runs the scenarios.
+      # Known failures, each tied to its issue, print and warn without failing the job: Firefox cannot join through Chalk SFU yet
+      # (https://github.com/Q9Labs/chalk/issues/1976), and on a pull request a 2G join that loses its transport and gives up, which Chromium
+      # and WebKit both hit (https://github.com/Q9Labs/chalk/issues/1980). Any other failure fails the job; a cut's run counts them all.
+      - name: Run the mix suite
+        id: mix
+        continue-on-error: ${{ matrix.browser == 'firefox' || github.event_name == 'pull_request' }}
+        env:
+          BROWSER: ${{ matrix.browser }}
+          CHALK_BAD_NETWORK_OUT: ${{ runner.temp }}/bad-network
+        # bash, not the default shell, so the run fails with bad-network-host (pipefail) rather than passing with tee.
+        shell: bash
+        run: scripts/prod-proof/bad-network-host --scenarios mix --parallel 2 --browser "$BROWSER" | tee "$RUNNER_TEMP/bad-network.log"
+
+      # scripts/prod-proof/bad-network-known.mjs excuses only a known issue's own signature; any other failure fails the job.
+      - name: Allow only the known failures
+        if: steps.mix.outcome == 'failure'
+        env:
+          BROWSER: ${{ matrix.browser }}
+          EVENT: ${{ github.event_name }}
+        run: node scripts/prod-proof/bad-network-known.mjs "$RUNNER_TEMP/bad-network" "$BROWSER" "$EVENT"
+
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo "### Bad network in ${{ matrix.browser }}"
+            echo '```json'
+            sed -n '/^{$/,/^}$/p' "$RUNNER_TEMP/bad-network.log" | head -200
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The SFU's log shows whether it saw a guest's ICE checks when a join never connects (https://github.com/Q9Labs/chalk/issues/1980).
+      - name: Keep the SFU log
+        if: always()
+        run: docker logs chalk-stack-sfu > "$RUNNER_TEMP/bad-network/sfu.log" 2>&1 || true
+
+      - name: Keep the scorecards
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bad-network-${{ matrix.browser }}
+          path: |
+            ${{ runner.temp }}/bad-network/*.json
+            ${{ runner.temp }}/bad-network/sfu.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Stop the stack
+        if: always()
+        run: bash scripts/nightly-stack/boot down

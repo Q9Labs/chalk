@@ -55,7 +55,7 @@ export const startRun = async () => {
   await mkdir(directory, { recursive: true });
   return { runId, directory };
 };
-export const sweepStaleRuns = async () => undefined;
+export const sweptRun = (config, directory, runId) => createRun(config, directory, undefined, runId);
 export const cleanupRun = async () => undefined;
 export const disposeResource = async () => [];
 export const runLabel = () => undefined;

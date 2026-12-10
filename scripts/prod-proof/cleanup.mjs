@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { check, request, save, waitFor, errorEvidence, ProofError } from "./runtime.mjs";
+import { check, createRun, request, save, waitFor, errorEvidence, ProofError } from "./runtime.mjs";
 import { rotateAndPatchEndpoint } from "./webhook-endpoint.mjs";
 import { requestCleanupEnd } from "./episode-end.mjs";
 
@@ -158,7 +158,7 @@ async function readOwnership(directory) {
     throw error;
   }
 }
-export async function sweepStaleRuns(config, now = Date.now()) {
+async function sweepStaleRuns(config, now = Date.now()) {
   const call = cleanupClient(config);
   const base = `/v1/tenants/${config.tenant_id}`;
   const spaces = await list(call, `${base}/spaces`, "spaces");
@@ -236,4 +236,10 @@ async function verifyKeyRejected(run) {
   await save(`${run.directory}/key-rejection.json`, {
     status: response.status,
   });
+}
+
+/** A proof's run, after clearing what earlier crashed runs left behind on the same stack. */
+export async function sweptRun(config, directory, runId, signal) {
+  await sweepStaleRuns(config);
+  return createRun(config, directory, signal, runId);
 }

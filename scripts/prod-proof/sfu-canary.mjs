@@ -25,8 +25,8 @@
 import { spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { check, command, createRun, errorEvidence, loadConfig, mediaPlane, publicFailure, save } from "./runtime.mjs";
-import { cleanupRun, startRun, sweepStaleRuns } from "./cleanup.mjs";
+import { check, command, errorEvidence, loadConfig, mediaPlane, publicFailure, save } from "./runtime.mjs";
+import { cleanupRun, startRun, sweptRun } from "./cleanup.mjs";
 import { launchGuests, stats } from "./media.mjs";
 import { proveAudioDecoded, proveSilenceFrom } from "./audio-decode.mjs";
 import { createSpace, episodeEnd, prepareIntegration } from "./proofs.mjs";
@@ -207,8 +207,7 @@ async function main() {
   try {
     checkConfiguration();
     const config = await loadConfig();
-    await sweepStaleRuns(config);
-    run = await createRun(config, directory, undefined, runId);
+    run = await sweptRun(config, directory, runId);
     const receiver = await prepareIntegration(run, false);
     for (let index = 0; index < joins; index++) report.joins.push(await trial(run, receiver, false));
     for (let index = 0; index < faults; index++) report.faults.push(await trial(run, receiver, true));

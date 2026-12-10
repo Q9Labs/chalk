@@ -26,7 +26,9 @@ export function installAgreementProbe() {
 }
 
 // Headless Chromium grants a screen wake lock only with this permission; other engines go unchecked.
-export const wakeLockPermissions = (browser) => (browser.browserType().name() === "chromium" ? ["screen-wake-lock"] : []);
+const wakeLockPermissions = (browser) => (browser.browserType().name() === "chromium" ? ["screen-wake-lock"] : []);
+// Firefox grants capture through its launch prefs and refuses these permission names.
+export const contextPermissions = (browser) => [...(browser.browserType().name() === "firefox" ? [] : ["camera", "microphone"]), ...wakeLockPermissions(browser)];
 
 export async function expectWakeLocks(browser, pages, held, message) {
   if (!wakeLockPermissions(browser).length) return;
@@ -63,7 +65,8 @@ export async function sampleAgreement() {
   function videoFrames(video) {
     if (!cameraShown(video)) return 0;
     if ([video.paused, video.readyState < 2, video.videoWidth <= 0].some(Boolean)) return 0;
-    return video.getVideoPlaybackQuality().totalVideoFrames;
+    // Gecko counts no playback-quality frames for a MediaStream; its painted-frame counter advances instead.
+    return video.mozPaintedFrames ?? video.getVideoPlaybackQuality().totalVideoFrames;
   }
   function audioState(audio) {
     if (!audio) return null;
