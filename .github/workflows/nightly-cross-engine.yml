@@ -50,7 +50,7 @@ jobs:
 
       # bad-network-host installs the SDK's packages and the engine, builds and boots the stack, then runs the scenarios.
       # Known failures, each tied to its issue, print and warn without failing the job: Firefox cannot join through Chalk SFU yet
-      # (https://github.com/Q9Labs/chalk/issues/1976), and on a pull request a 2G join that gives up with no ICE answer, which Chromium
+      # (https://github.com/Q9Labs/chalk/issues/1976), and on a pull request a 2G join that loses its transport and gives up, which Chromium
       # and WebKit both hit (https://github.com/Q9Labs/chalk/issues/1980). Any other failure fails the job; a cut's run counts them all.
       - name: Run the mix suite
         id: mix

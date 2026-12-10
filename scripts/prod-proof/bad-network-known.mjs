@@ -5,12 +5,16 @@
 import { readFile } from "node:fs/promises";
 
 const FIREFOX = "https://github.com/Q9Labs/chalk/issues/1976";
-const UNANSWERED_2G = "https://github.com/Q9Labs/chalk/issues/1980";
+const LOST_2G = "https://github.com/Q9Labs/chalk/issues/1980";
 
-/** #1980's signature: the join gave up at "The media layer could not start" while no ICE check to the SFU had been answered. */
-export function unansweredJoin(run) {
-  const pairs = run.ice?.unconnected?.pairs ?? [];
-  return [String(run.error?.stack ?? "").includes("The media layer could not start"), !run.ice?.now?.length, pairs.length > 0, pairs.every((pair) => pair.answered === 0)].every(Boolean);
+/**
+ * #1980's signature: the join gave up at "The media layer could not start" with no connected ICE path left, its newest attempt
+ * still checking or disconnected. On the 2G link the guest's transport can connect, then lose consent once the media it subscribed
+ * to fills the downlink, so an attempt with some answered checks is the same failure.
+ */
+export function lostTransportJoin(run) {
+  const attempt = run.ice?.unconnected;
+  return [String(run.error?.stack ?? "").includes("The media layer could not start"), !run.ice?.now?.length, ["checking", "disconnected", "failed"].includes(attempt?.ice), attempt?.pairs?.length > 0].every(Boolean);
 }
 
 /** The issues that explain this run's failures, and every failure none explains. */
@@ -21,8 +25,8 @@ export function judge({ browser, event, summary, cards }) {
   const unknown = [];
   for (const card of cards) {
     for (const run of card.runs.filter((candidate) => candidate.error)) {
-      const explained = [event === "pull_request", card.scenario === "mix-2g", unansweredJoin(run)].every(Boolean);
-      if (explained) known.add(UNANSWERED_2G);
+      const explained = [event === "pull_request", card.scenario === "mix-2g", lostTransportJoin(run)].every(Boolean);
+      if (explained) known.add(LOST_2G);
       else unknown.push(`${card.scenario} seed ${run.seed}: ${String(run.error?.stack ?? run.error?.message ?? "unknown").split("\n")[0]}`);
     }
   }
