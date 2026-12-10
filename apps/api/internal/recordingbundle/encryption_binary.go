@@ -33,11 +33,14 @@ func encryptBinary(key []byte, bundle Bundle, random io.Reader) ([]byte, error) 
 	return encryptBinaryPlaintext(key, plaintext, decoded, random)
 }
 
-// EncryptSealed encrypts the exact canonical bytes an assembler sealed. It
-// avoids the loseless but expensive canonical decode/encode round trip that
-// Encrypt performs for caller-shaped bundles. Sealed values are produced by
-// this package after strict canonical validation.
+// EncryptSealed encrypts the exact canonical bytes an assembler sealed. For
+// binary versions it skips the lossless but expensive canonical decode/encode
+// round trip that Encrypt performs for caller-shaped bundles. Legacy v1
+// bundles use Encrypt's JSON envelope unchanged.
 func EncryptSealed(key []byte, sealed SealedBundle) ([]byte, error) {
+	if sealed.Bundle.Version == LegacyVersion {
+		return Encrypt(key, sealed.Bundle)
+	}
 	if !BinaryBundleVersion(sealed.Bundle.Version) || len(sealed.Bytes) == 0 || sealed.Bundle.BundleDigest == "" {
 		return nil, ErrInvalidBundle
 	}
