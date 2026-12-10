@@ -107,6 +107,10 @@ test("The architectures built are the ones the lanes run on", () => {
 // whether or not the job that asks would run. Promote, Hotfix and the rehearsals call this workflow and grant read, so no job of it may ask for more.
 test("No job of the release workflow asks for more than its callers grant", () => {
   const asking = Object.entries(ci.jobs).filter(([, job]) => job.permissions?.actions === "write");
-  assert.deepEqual(asking.map(([name]) => name), [], "actions: write");
+  assert.deepEqual(
+    asking.map(([name]) => name),
+    [],
+    "actions: write",
+  );
   assert.equal(ci.jobs.proof.permissions, undefined, "the proof call takes the workflow's own permissions");
 });
