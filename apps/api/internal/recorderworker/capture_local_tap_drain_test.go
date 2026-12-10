@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"runtime"
 	"testing"
 	"time"
 
@@ -17,6 +18,9 @@ import (
 // tail is handed over. The attempt stops at the first error event, so that
 // error must come after every accepted microphone frame.
 func TestLocalTapIdleReaderDoesNotEndTheAttemptBeforeTheTailDrains(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not always wake a blocked AF_UNIX read when the peer closes, and the tap runs only on Linux SFU hosts")
+	}
 	const count = 20
 	mic := localTapGapBegins[1]
 	peer, tap, camera, microphone := startLocalTapCameraAndMic(t, 34, count+8)

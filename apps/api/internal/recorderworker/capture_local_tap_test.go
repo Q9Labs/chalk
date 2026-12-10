@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -213,6 +214,9 @@ func TestLocalTapPeerSendsKeyframeAndStopControl(t *testing.T) {
 }
 
 func TestLocalTapEOFFlushesFinalBundleWithoutTailLoss(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not always wake a blocked AF_UNIX read when the peer closes, and the tap runs only on Linux SFU hosts")
+	}
 	path, server := startLocalTapTestServer(t)
 	peer, err := NewLocalTapPeer(LocalTapPeerConfig{SocketPath: path, TapID: 11, TenantID: "tenant", EpisodeID: "episode", Epoch: 5, QueuePackets: 32})
 	if err != nil {
