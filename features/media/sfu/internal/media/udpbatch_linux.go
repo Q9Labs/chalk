@@ -3,13 +3,11 @@
 package media
 
 import (
-	"cmp"
 	"encoding/binary"
 	"math/bits"
 	"net"
 	"net/netip"
 	"runtime"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -157,6 +155,9 @@ type batchConn struct {
 	stalled func()
 	entries []*queued
 	order   []int32
+	next    [batchRing]int32
+	buckets [peerBuckets]peerBucket
+	touched []int
 	iov     [batchRing]unix.Iovec
 	names   [batchRing]unix.RawSockaddrInet4
 	control [batchRing][unix.SizeofCmsghdr + 8]byte
@@ -191,7 +192,7 @@ func newMediaConn(conn *net.UDPConn) net.PacketConn {
 		return conn
 	}
 	c := &batchConn{UDPConn: conn, raw: raw, pending: newSendQueue(), sending: newSendQueue(), video: map[uint32]struct{}{},
-		entries: make([]*queued, 0, batchRing), wake: make(chan struct{}, 1), done: make(chan struct{})}
+		entries: make([]*queued, 0, batchRing), touched: make([]int, 0, peerBuckets), wake: make(chan struct{}, 1), done: make(chan struct{})}
 	c.gso = supportsSegmentation(raw)
 	for i := range c.rxHdr {
 		c.rxIov[i] = unix.Iovec{Base: &c.rxBufs[i][0]}
@@ -406,16 +407,9 @@ func (c *batchConn) sendEach(message *unix.Mmsghdr) {
 // plan fills c.out with one message per run of same-size datagrams to one peer,
 // or one per datagram when segmentation is off, and returns the message count.
 func (c *batchConn) plan(entries []*queued) int {
-	c.order = c.order[:0]
-	for i := range entries {
-		c.order = append(c.order, int32(i))
+	if !c.groupByPeer(entries) {
+		c.sortByPeer(entries)
 	}
-	slices.SortStableFunc(c.order, func(a, b int32) int {
-		if byIP := entries[a].addr.Addr().Compare(entries[b].addr.Addr()); byIP != 0 {
-			return byIP
-		}
-		return cmp.Compare(entries[a].addr.Port(), entries[b].addr.Port())
-	})
 	for i, index := range c.order {
 		c.iov[i] = unix.Iovec{Base: &entries[index].buf[0]}
 		c.iov[i].SetLen(entries[index].n)

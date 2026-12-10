@@ -395,7 +395,7 @@ type Querier interface {
 	ListRenewableSourceGrants(ctx context.Context, arg ListRenewableSourceGrantsParams) ([]ListRenewableSourceGrantsRow, error)
 	ListRoutableSFUWindowNodes(ctx context.Context, applicationID string) ([]ListRoutableSFUWindowNodesRow, error)
 	ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandParams) ([]ListSFULiveDemandRow, error)
-	// Classes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
+	// Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
 	// expected size.
 	ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Timestamptz) ([]ListSFUPendingDemandRow, error)
 	ListSFUWindowNodes(ctx context.Context, applicationID string) ([]SfuWindowNode, error)
@@ -541,7 +541,7 @@ type Querier interface {
 	QueueRecordingDeleteCleanupJobs(ctx context.Context, arg QueueRecordingDeleteCleanupJobsParams) error
 	ReadHelperDevices(ctx context.Context, tenantID pgtype.UUID) ([]ReadHelperDevicesRow, error)
 	ReadMediaPlaneKillSwitch(ctx context.Context) (bool, error)
-	// The booked headcount of the Space's class a new Episode starting now belongs to: the uncancelled
+	// The booked headcount of a new Episode starting now in the Space, taken from the uncancelled
 	// booking whose lookahead window has opened and which has not ended, the one starting nearest now
 	// when several overlap. Zero when the Space has none, so placement uses its unbooked default.
 	ReadSFUPlacementBookedSize(ctx context.Context, arg ReadSFUPlacementBookedSizeParams) (int32, error)
@@ -554,7 +554,7 @@ type Querier interface {
 	RecordPublicAdmissionDecision(ctx context.Context, arg RecordPublicAdmissionDecisionParams) error
 	RecordRecordingColocatedWorkerObservation(ctx context.Context, arg RecordRecordingColocatedWorkerObservationParams) (RecordRecordingColocatedWorkerObservationRow, error)
 	RecordRecordingFleetWorkerObservation(ctx context.Context, arg RecordRecordingFleetWorkerObservationParams) (RecordRecordingFleetWorkerObservationRow, error)
-	// One row per Space: a refused class keeps its first wait and refreshes its size and last sighting. Rows past
+	// One row per Space: a refused Episode keeps its first wait and refreshes its size and last sighting. Rows past
 	// their window are dropped in the same statement, so the table holds only Spaces that waited recently.
 	RecordSFUPendingDemand(ctx context.Context, arg RecordSFUPendingDemandParams) error
 	// One row per application: the controller's last pass and whether a call with no room now gets some soon.

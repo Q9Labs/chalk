@@ -172,7 +172,7 @@ type ListSFUPendingDemandRow struct {
 	ExpectedSize int32       `json:"expected_size"`
 }
 
-// Classes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
+// Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
 // expected size.
 func (q *Queries) ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Timestamptz) ([]ListSFUPendingDemandRow, error) {
 	rows, err := q.db.Query(ctx, listSFUPendingDemand, observedAt)
@@ -252,7 +252,7 @@ type ReadSFUPlacementBookedSizeParams struct {
 	LookaheadSeconds float64            `json:"lookahead_seconds"`
 }
 
-// The booked headcount of the Space's class a new Episode starting now belongs to: the uncancelled
+// The booked headcount of a new Episode starting now in the Space, taken from the uncancelled
 // booking whose lookahead window has opened and which has not ended, the one starting nearest now
 // when several overlap. Zero when the Space has none, so placement uses its unbooked default.
 func (q *Queries) ReadSFUPlacementBookedSize(ctx context.Context, arg ReadSFUPlacementBookedSizeParams) (int32, error) {
@@ -339,7 +339,7 @@ type RecordSFUPendingDemandParams struct {
 	ExpectedSize int32       `json:"expected_size"`
 }
 
-// One row per Space: a refused class keeps its first wait and refreshes its size and last sighting. Rows past
+// One row per Space: a refused Episode keeps its first wait and refreshes its size and last sighting. Rows past
 // their window are dropped in the same statement, so the table holds only Spaces that waited recently.
 func (q *Queries) RecordSFUPendingDemand(ctx context.Context, arg RecordSFUPendingDemandParams) error {
 	_, err := q.db.Exec(ctx, recordSFUPendingDemand, arg.TenantID, arg.SpaceID, arg.ExpectedSize)

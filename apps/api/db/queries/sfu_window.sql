@@ -68,7 +68,7 @@ delete from sfu_window_nodes
 where id = $1 and phase = 'starting' and provider_id is null;
 
 -- name: ReadSFUPlacementBookedSize :one
--- The booked headcount of the Space's class a new Episode starting now belongs to: the uncancelled
+-- The booked headcount of a new Episode starting now in the Space, taken from the uncancelled
 -- booking whose lookahead window has opened and which has not ended, the one starting nearest now
 -- when several overlap. Zero when the Space has none, so placement uses its unbooked default.
 select coalesce((
@@ -83,7 +83,7 @@ select coalesce((
 ), 0)::integer as booked;
 
 -- name: ListSFUPendingDemand :many
--- Classes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
+-- Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
 -- expected size.
 select pending.tenant_id, pending.space_id, pending.expected_size
 from sfu_pending_demand pending
@@ -95,7 +95,7 @@ where pending.last_seen_at > sqlc.arg(observed_at)::timestamptz - interval '2 mi
 order by pending.first_waiting_at;
 
 -- name: RecordSFUPendingDemand :exec
--- One row per Space: a refused class keeps its first wait and refreshes its size and last sighting. Rows past
+-- One row per Space: a refused Episode keeps its first wait and refreshes its size and last sighting. Rows past
 -- their window are dropped in the same statement, so the table holds only Spaces that waited recently.
 with expired as (
     delete from sfu_pending_demand
