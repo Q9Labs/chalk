@@ -42,7 +42,7 @@ export async function proveBlockedAutoplayRecovers(browserType, baseURL, { invok
     await nextReport(reports, (report) => report.blocked === false && !report.button);
 
     const speakerId = (await speaker.evaluate(sampleAgreement)).self;
-    await expectAudible(listener, speakerId);
+    await expectAudible(listener, speaker, speakerId);
     await invoke(listener, "leave");
     await invoke(speaker, "leave");
     process.stdout.write("[autoplay] blocked sound came back after Turn sound on: passed\n");
@@ -70,15 +70,19 @@ function refuseBadReport(reports, forbidden) {
   if (early) throw new Error(`The listener's page was activated before its click, so its sound was never refused: ${JSON.stringify(early)}`);
 }
 
-async function expectAudible(listener, speakerId) {
+async function expectAudible(listener, speaker, speakerId) {
   const deadline = Date.now() + deadlineMs;
-  let received;
+  let sample;
   while (Date.now() < deadline) {
-    received = (await listener.evaluate(sampleAgreement)).received.find((participant) => participant.id === speakerId);
-    if (received?.energy > 0.00001) return;
+    sample = await listener.evaluate(sampleAgreement);
+    if (sample.received.find((participant) => participant.id === speakerId)?.energy > 0.00001) return;
     await wait(250);
   }
-  throw new Error(`The listener still could not hear the speaker after Turn sound on: ${JSON.stringify(received)}`);
+  // Both sides, so a silent speaker, an unsubscribed listener and a player that never resumed read differently.
+  const sent = await speaker.evaluate(sampleAgreement);
+  const seen = sample.participants.find((participant) => participant.id === speakerId);
+  const heard = sample.received.find((participant) => participant.id === speakerId);
+  throw new Error(`The listener still could not hear the speaker after Turn sound on: ${JSON.stringify({ heard, seen, speakerLocal: sent.local })}`);
 }
 
 // Runs in the listener's page from an init script, so nothing Playwright evaluates there counts as a gesture.
