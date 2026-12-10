@@ -1,7 +1,7 @@
 // The polling loop: the one timer that drives remote-publication refreshes, and the
 // cadence it follows. A successful poll waits out the idle interval; an incomplete one
-// or a failed one comes back on a bounded backoff, and a Sync off gets a short repoll
-// ladder so a frozen tile drops quickly. The refresh itself belongs to the coordinator
+// or a failed one comes back on a bounded backoff, and a Sync off gets dense re-reads
+// until the listing drops the track, so a frozen tile drops quickly. The refresh itself belongs to the coordinator
 // and runs through #ops.run.
 import { POLL_FAILURE_LIMIT, pollFailureDelayMs, remotePullBackoffMs, SYNC_OFF_REPOLL_MS } from "./sfu-limits";
 
