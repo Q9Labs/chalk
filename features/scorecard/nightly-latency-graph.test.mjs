@@ -19,7 +19,7 @@ test("A cut starts Nightly latency when its release publishes, and the run measu
   assert.equal(nightly.jobs.release.permissions.actions, "read", "a caller of the release workflow never needs more than read");
   assert.equal(workflow("ci.yml").jobs["start-latency"], undefined, "the release workflow cannot hold a write token its callers do not grant");
   const run = start.steps[0].run;
-  assert.match(run, /startswith\("release-images-"\)/);
+  assert.match(run, /startswith\(\\"release-images-\\"\)/);
   assert.match(run, /gh workflow run nightly-latency\.yml .*-f sha="\$TARGET_SHA" -f release_id="\$release_id" -f release_run_id="\$GITHUB_RUN_ID" -f manifest_artifact="\$name"/);
   assert.match(run, /no latency run starts; re-run the failed jobs to start it[^\n]*exit 1/, "a release that fails before its images start none, and the job fails so a failed-jobs re-run starts it");
   assert.match(run, /created_at >= \\"\$began\\"/, "a re-run does not take the manifest of its earlier attempt");
