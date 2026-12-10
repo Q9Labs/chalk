@@ -918,16 +918,6 @@
       "sample": "1 of 8 cut runs failed; the cause was not reviewed."
     },
     {
-      "id": "workflow:ci.yml#start-latency",
-      "owner": "Release chain",
-      "catches": "Starts Nightly latency on the cut's published images the moment their manifest exists, so the speed run does not wait for the media archives or the proofs.",
-      "runs": ["cut"],
-      "blocks": "alert",
-      "minutes": 0.1,
-      "record": "unmeasured",
-      "sample": "New; no history."
-    },
-    {
       "id": "workflow:ci.yml#deploy-managed",
       "owner": "Release chain",
       "catches": "A managed deploy that fails to start, drain or become healthy on the target host.",
@@ -1310,6 +1300,16 @@
       "catches": "Writes the SHA-bound host proof verdict Promote requires when host paths changed.",
       "runs": ["cut", "weekly", "manual"],
       "blocks": "release",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New; no history."
+    },
+    {
+      "id": "workflow:nightly.yml#start-latency",
+      "owner": "Release chain",
+      "catches": "Starts Nightly latency on the cut's published images as soon as its image manifest exists, so the speed run does not wait for the media archives or the proofs.",
+      "runs": ["cut"],
+      "blocks": "alert",
       "minutes": null,
       "record": "unmeasured",
       "sample": "New; no history."

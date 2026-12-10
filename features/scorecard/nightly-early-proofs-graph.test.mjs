@@ -19,11 +19,10 @@ const images = workflow("stack-images.yml");
 // archives. The release workflow still ends only after the archives are built and bound to the final manifest, so the cut is
 // recorded (and Promote can ship it) only with verified media.
 test("The proofs and the latency run of a cut start with the image manifest, beside the media archives", () => {
-  const { proof, "start-latency": latency, "stack-images": stack, "publish-image-manifest": early, "publish-managed-manifest": final } = ci.jobs;
+  const { proof, "stack-images": stack, "publish-image-manifest": early, "publish-managed-manifest": final } = ci.jobs;
   assert.deepEqual(needsOf(proof), ["plan-managed", "publish-image-manifest", "stack-images"]);
-  assert.deepEqual(needsOf(latency), ["plan-managed", "publish-image-manifest"]);
   assert.deepEqual(needsOf(stack), [], "the SFU image builds beside the release's own builds");
-  for (const job of [proof, latency, stack]) assert.match(job.if, /inputs\.proofs != ''/, "only a caller that names proofs gets them");
+  for (const job of [proof, stack]) assert.match(job.if, /inputs\.proofs != ''/, "only a caller that names proofs gets them");
   assert.equal(proof.uses, "./.github/workflows/nightly-proofs.yml");
   assert.equal(proof.with.image_source, "manifest");
   assert.equal(proof.with.images_prebuilt, true);
@@ -102,4 +101,12 @@ test("The architectures built are the ones the lanes run on", () => {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+// A reusable workflow cannot ask for more token permission than its caller grants, and GitHub refuses the whole call at start-up when it does,
+// whether or not the job that asks would run. Promote, Hotfix and the rehearsals call this workflow and grant read, so no job of it may ask for more.
+test("No job of the release workflow asks for more than its callers grant", () => {
+  const asking = Object.entries(ci.jobs).filter(([, job]) => job.permissions?.actions === "write");
+  assert.deepEqual(asking.map(([name]) => name), [], "actions: write");
+  assert.equal(ci.jobs.proof.permissions, undefined, "the proof call takes the workflow's own permissions");
 });

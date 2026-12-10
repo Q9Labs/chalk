@@ -173,7 +173,7 @@ on:
         description: Approved scorecard override audit from Promote selection; does not bypass release checks
         type: string
       proofs:
-        description: Space-separated Nightly proofs to run on the cut. They start once the cut's images and image manifest are published, beside the media archives, and the cut's Nightly latency run starts with them
+        description: Space-separated Nightly proofs to run on the cut. They start once the cut's images and image manifest are published, beside the media archives
         type: string
         default: ""
     outputs:
@@ -1053,9 +1053,6 @@ jobs:
     # archives, so they start with the image manifest and run beside the media build; the cut is recorded only after both finish.
     needs: [plan-managed, publish-image-manifest, stack-images]
     if: ${{ !cancelled() && inputs.proofs != '' && needs.publish-image-manifest.result == 'success' && needs.stack-images.result == 'success' }}
-    permissions:
-      actions: read
-      contents: read
     uses: ./.github/workflows/nightly-proofs.yml
     with:
       release_sha: ${{ inputs.target_sha }}
@@ -1065,25 +1062,6 @@ jobs:
       manifest_artifact: release-images-${{ needs.plan-managed.outputs.release_id }}
       images_prebuilt: true
     secrets: inherit
-
-  start-latency:
-    name: Start Nightly latency on the cut
-    # The 60-cycle speed run needs the cut's published images and nothing from the proofs, so it starts with them and runs beside them in
-    # a workflow of its own: it does not hold this cut's lock, and its finished run still wakes auto-promote. Promote needs both this
-    # cut's record and the latency record.
-    needs: [plan-managed, publish-image-manifest]
-    if: ${{ !cancelled() && inputs.proofs != '' && needs.publish-image-manifest.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      actions: write
-    steps:
-      - name: Start Nightly latency on this cut's release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ inputs.target_sha }}
-          RELEASE_ID: ${{ needs.plan-managed.outputs.release_id }}
-        run: gh workflow run nightly-latency.yml --repo "$GITHUB_REPOSITORY" --ref master -f sha="$TARGET_SHA" -f release_id="$RELEASE_ID" -f release_run_id="$GITHUB_RUN_ID" -f manifest_artifact="release-images-$RELEASE_ID"
 
   deploy-managed:
     name: Deploy managed release to ${{ inputs.managed_environment }}

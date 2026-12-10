@@ -86,7 +86,7 @@ jobs:
       proofs: latency
       image_source: ${{ inputs.release_id != '' && 'manifest' || 'build' }}
       latency_samples: ${{ inputs.samples || '60' }}
-      latency_shards: ${{ inputs.shards || '2' }}
+      latency_shards: ${{ inputs.shards || (fromJSON(inputs.samples || '60') > 1 && '2' || '1') }}
     secrets: inherit
   record:
     # Slow or failed runs matter most to the trend, so this job scores whatever card exists and records the verdict.
