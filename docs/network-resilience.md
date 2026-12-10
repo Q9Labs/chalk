@@ -165,7 +165,7 @@ The same suite runs once a day in each engine ([nightly-cross-engine.yml](../.gi
 
 ## Known gaps
 
-- **Firefox cannot join through Chalk SFU in this harness.** The SFU accepts its first tracks push, and the API answers the SDK 503 `media.unavailable` ([#1976](https://github.com/Q9Labs/chalk/issues/1976)). Its nightly job runs and shows red without failing the run until that is fixed.
+- **Firefox cannot join through Chalk SFU in this harness.** The SFU accepts its first tracks push, and the API answers the SDK 503 `media.unavailable` ([#1976](https://github.com/Q9Labs/chalk/issues/1976)). Its nightly job still runs and prints every mix, and flags the failure as a warning that names this issue, but stays green until that is fixed.
 
 - **A 300 kbps downlink still conceals about 4% of audio, most of it at the join.** The SFU starts every subscriber at 1 Mbps and forwards `l` (650 kbps) and its keyframe before the first feedback shows the link is thinner, so the first second or two overflow the link's queue. Once the camera pauses, the link carries the voice and small probes. The price of small probes is a slower return once the link opens up: the top layer comes back about 10 s after a 300 kbps cap lifts, against about 5 s when every probe asked for the whole layer.
 - **Join cost grows with round trips.** At 300 ms round trip a join takes 5.3 s to first audio. With only the SFU far away (`far-sfu`, 200 ms round trip to the media port, like the Nightly latency host in sgp1) it takes 2.1 s, and 1.7 s of that is DTLS waiting: the SFU is ICE-lite and lets DTLS start only once Chrome nominates the pair, which Chrome does about a second after the first check succeeds.

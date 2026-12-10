@@ -3,9 +3,10 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { cleanupRun, runLabel } from "./cleanup.mjs";
 import { createIntegratorSession } from "./integrator-session.mjs";
+import { serverSdk } from "./sdk-bundle.mjs";
 import { installFixture } from "./fixture.mjs";
 import { check, createRun, errorEvidence, loadConfig, request, save, saveOwnership } from "./runtime.mjs";
 import { spacePayload } from "./space-fixture.mjs";
@@ -128,10 +129,8 @@ export function createIntegratorAccessSession(run, space, chalk, getAccessRefres
 async function startIntegratorServer(run, origin) {
   const { build } = createRequire(new URL("../../sdks/typescript/client/package.json", import.meta.url))("esbuild");
   const space = await createIntegratorFixture(run);
-  const serverPath = `${run.directory}/sdk-server.mjs`;
   const root = fileURLToPath(new URL("../../", import.meta.url));
-  await build({ entryPoints: [`${root}/sdks/typescript/client/src/server/index.ts`], bundle: true, outfile: serverPath, format: "esm", platform: "node", logLevel: "silent" });
-  const { createChalkServerClient, getAccessRefreshState } = await import(pathToFileURL(serverPath).href);
+  const { createChalkServerClient, getAccessRefreshState } = await serverSdk(run.directory);
   const chalk = createChalkServerClient({ apiKey: run.apiKey, tenantId: run.config.tenant_id, apiBaseURL: run.config.api_url, headers: { "User-Agent": "Chalk-Production-Proof/1.0" }, fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(30_000) }) });
   const session = createIntegratorAccessSession(run, space, chalk, getAccessRefreshState);
   const bundled = await build({

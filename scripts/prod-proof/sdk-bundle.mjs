@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 
 const { build } = createRequire(new URL("../../sdks/typescript/client/package.json", import.meta.url))("esbuild");
 
@@ -26,4 +27,18 @@ ${lobby ? "window.proofLobby=async(baseUrl,dwellMs)=>{preconnect({baseUrl,keepWa
     platform: "browser",
   });
   return result.outputFiles[0].text;
+}
+
+// The Node server SDK a run mints guests' access with, built once per run directory: scenarios that run side by side share the
+// directory, and a second build rewrote the file while the first scenario was importing it (createChalkServerClient missing).
+const servers = new Map();
+export function serverSdk(directory) {
+  const outfile = `${directory}/sdk-server.mjs`;
+  const entry = new URL("../../sdks/typescript/client/src/server/index.ts", import.meta.url).pathname;
+  if (!servers.has(outfile))
+    servers.set(
+      outfile,
+      build({ logLevel: "silent", entryPoints: [entry], bundle: true, outfile, format: "esm", platform: "node" }).then(() => import(pathToFileURL(outfile).href)),
+    );
+  return servers.get(outfile);
 }

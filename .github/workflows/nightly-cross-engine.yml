@@ -38,9 +38,6 @@ jobs:
         browser: [chromium, firefox, webkit]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    # Firefox cannot join through Chalk SFU yet (https://github.com/Q9Labs/chalk/issues/1976): its job still runs and shows
-    # red, but it does not fail the run until that is fixed.
-    continue-on-error: ${{ matrix.browser == 'firefox' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,13 +48,21 @@ jobs:
           install: "false"
 
       # bad-network-host installs the SDK's packages and the engine, builds and boots the stack, then runs the scenarios.
+      # Firefox cannot join through Chalk SFU yet (https://github.com/Q9Labs/chalk/issues/1976). Its mixes still run and print, and
+      # the step after this one warns, but its failure does not fail the job until that is fixed.
       - name: Run the mix suite
+        id: mix
+        continue-on-error: ${{ matrix.browser == 'firefox' }}
         env:
           BROWSER: ${{ matrix.browser }}
           CHALK_BAD_NETWORK_OUT: ${{ runner.temp }}/bad-network
         # bash, not the default shell, so the run fails with bad-network-host (pipefail) rather than passing with tee.
         shell: bash
         run: scripts/prod-proof/bad-network-host --scenarios mix --parallel 2 --browser "$BROWSER" | tee "$RUNNER_TEMP/bad-network.log"
+
+      - name: Warn about the known Firefox failure
+        if: steps.mix.outcome == 'failure' && matrix.browser == 'firefox'
+        run: echo "::warning title=Firefox bad network::Firefox mixes failed; known failure https://github.com/Q9Labs/chalk/issues/1976"
 
       - name: Summarize
         if: always()
