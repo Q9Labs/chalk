@@ -95,36 +95,6 @@ func (p *LocalTapPeer) Stats() LocalTapPeerStats {
 	return LocalTapPeerStats{SFUDropped: p.sfuDropped.Load(), ReceiverDropped: p.receiverDropped.Load(), SequenceGapPackets: p.sequenceGapPackets.Load(), SequenceAccountingErrors: p.sequenceErrors.Load()}
 }
 
-// drainedForEOF reports whether a track may surface EOF, which only socket
-// death causes. Every track waits until each packet it queued has been
-// released by the capture writer, so the attempt's terminal gap starts after
-// the last acknowledged frame on every track.
-func (p *LocalTapPeer) drainedForEOF() bool {
-	p.mu.Lock()
-	closed := p.connClosed
-	tracks := make([]*localTapTrack, 0, len(p.tracks))
-	for _, track := range p.tracks {
-		tracks = append(tracks, track)
-	}
-	p.mu.Unlock()
-	if !closed {
-		return true
-	}
-	for _, track := range tracks {
-		track.releaseMu.Lock()
-		pending := len(track.releases)
-		track.releaseMu.Unlock()
-		if pending != 0 {
-			return false
-		}
-	}
-	return true
-}
-func (p *LocalTapPeer) Error() error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.readErr
-}
 func (p *LocalTapPeer) Close() error {
 	p.closeOnce.Do(func() {
 		frame, err := protocol.EncodeCaptureTapStop(protocol.CaptureTapStop{TapID: p.cfg.TapID})

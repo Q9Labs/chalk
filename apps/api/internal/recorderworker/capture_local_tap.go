@@ -144,6 +144,45 @@ func (t *localTapTrack) waitDrain(timeout <-chan time.Time) error {
 		return nil
 	}
 }
+
+// drainedForEOF reports whether a track may surface EOF, which only socket
+// death causes. Every track waits until each packet it queued has been
+// released by the capture writer, so the attempt's terminal gap starts after
+// the last acknowledged frame on every track.
+func (p *LocalTapPeer) drainedForEOF() bool {
+	p.mu.Lock()
+	closed := p.connClosed
+	tracks := make([]*localTapTrack, 0, len(p.tracks))
+	for _, track := range p.tracks {
+		tracks = append(tracks, track)
+	}
+	p.mu.Unlock()
+	if !closed {
+		return true
+	}
+	for _, track := range tracks {
+		track.releaseMu.Lock()
+		pending := len(track.releases)
+		track.releaseMu.Unlock()
+		if pending != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Error reports socket death on the same terms as EOF: only once every
+// accepted packet has been released. An idle reader's read timeout checks it,
+// so it must not end the attempt while another track still holds the tail.
+func (p *LocalTapPeer) Error() error {
+	p.mu.Lock()
+	err := p.readErr
+	p.mu.Unlock()
+	if err == nil || !p.drainedForEOF() {
+		return nil
+	}
+	return err
+}
 func (t *localTapTrack) bind(begin protocol.CaptureTapTrackBegin) {
 	t.mu.Lock()
 	t.codec = localTapCodecName(begin.Codec)

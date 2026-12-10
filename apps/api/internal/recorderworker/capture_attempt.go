@@ -344,6 +344,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			return finish(runCtx.Err(), writer)
 		case event := <-events:
 			if !captureRuntimeEventMatchesReaders(event, readers) {
+				releaseCaptureRTP(event.track, event.packet)
 				continue
 			}
 			if event.err != nil {
@@ -664,6 +665,7 @@ bindPlan:
 				return bound.tracks, plan, false, bound.err
 			case event := <-runtimeEvents:
 				if !captureRuntimeEventMatchesPlannedReaders(event, currentReaders, snapshot.Tracks) {
+					releaseCaptureRTP(event.track, event.packet)
 					continue
 				}
 				if event.err != nil {
