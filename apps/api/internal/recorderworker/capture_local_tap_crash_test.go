@@ -95,6 +95,13 @@ func TestLocalTapSIGKILLAcknowledgedTailLoss(t *testing.T) {
 	const batch = 64
 	cmd := exec.Command(os.Args[0], "-test.run=TestCaptureTapCrashWriterHelper")
 	cmd.Env = append(os.Environ(), "CAPTURE_TAP_CRASH_HELPER=1", "CAPTURE_TAP_CRASH_SOCKET="+path, "CAPTURE_TAP_CRASH_BATCH="+strconv.Itoa(batch))
+	// The helper blocks on stdin, so it is still running when it is killed.
+	// Without the pipe it reads EOF and exits cleanly, which is not a crash.
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

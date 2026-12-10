@@ -20,6 +20,7 @@ import (
 type captureTapOrderRig struct {
 	registration *captureTapRegistration
 	writer       *protocol.CaptureTapWriter
+	client       *net.UnixConn
 	publications []*publication
 	frames       chan captureTapOrderFrame
 	// reading is held to stall the recorder and force writer backpressure.
@@ -58,7 +59,7 @@ func newCaptureTapOrderRig(t *testing.T, publications int) *captureTapOrderRig {
 	conn := &captureTapConn{server: &captureTapServer{}, conn: server, writer: writer}
 	rig := &captureTapOrderRig{
 		registration: &captureTapRegistration{conn: conn, tapID: 5, tenant: "tenant", episode: "episode", streams: map[captureTapStreamKey]*captureTapStream{}},
-		writer:       writer, frames: make(chan captureTapOrderFrame, 1<<16),
+		writer:       writer, client: client, frames: make(chan captureTapOrderFrame, 1<<16),
 	}
 	authority := &sourceAuthority{}
 	authority.window.Store(&leaseWindow{since: 0, until: math.MaxInt64})
@@ -111,6 +112,9 @@ func (r *captureTapOrderRig) ingest() (stop func()) {
 func (r *captureTapOrderRig) check(t *testing.T, streams int, wantEnds map[byte]int) {
 	t.Helper()
 	_ = r.writer.Close()
+	// Windows does not always wake a blocked AF_UNIX read when the peer
+	// closes, so the reader also stops at a deadline well past the drain.
+	_ = r.client.SetReadDeadline(time.Now().Add(5 * time.Second))
 	begun, ended := map[uint32]bool{}, map[uint32]bool{}
 	last, media := map[uint32]uint64{}, map[uint32]int{}
 	ends, drops := map[byte]int{}, 0
