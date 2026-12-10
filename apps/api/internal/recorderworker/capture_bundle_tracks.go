@@ -59,7 +59,7 @@ func (w *captureBundleWriter) ensureAssembler(ctx context.Context) error {
 	w.reservation = reservation
 	w.reserveOrdinal++
 	encryption := recordingbundle.EncryptionContext{Environment: w.attempt.config.Environment, TenantID: w.attempt.authority.TenantID.String(), EpisodeID: w.attempt.authority.EpisodeID.String(), RecordingID: w.attempt.authority.RecordingID.String(), JobID: w.attempt.authority.JobID.String(), BundleSchema: w.attempt.authority.Envelope.BundleSchemaVersion}
-	if encryption.BundleSchema == recordingbundle.Version {
+	if recordingbundle.BinaryBundleVersion(encryption.BundleSchema) {
 		encryption.KeyHandle = w.attempt.authority.Envelope.KeyHandle
 	}
 	assembler, err := recordingbundle.NewAssembler(recordingbundle.AssemblerConfig{RecordingID: w.attempt.authority.RecordingID.String(), CaptureEpoch: uint64(w.attempt.authority.CaptureEpoch), Sequence: reservation.Sequence, RecorderEnvelopeDigest: hex.EncodeToString(w.attempt.authority.EnvelopeDigest), Encryption: encryption, AllocationVersion: reservation.AllocationVersion})
@@ -122,7 +122,11 @@ func (w *captureBundleWriter) addPacket(ctx context.Context, track CaptureMediaT
 	// timing remains independently preserved in the normalized RTP timestamp.
 	media := max(trackMedia, w.lastMedia)
 	w.advanceClocks(mono, media)
-	input := recordingbundle.MediaPacket{Track: bundleTrack, Packet: recordingbundle.RTPPacket{SequenceNumber: packet.SequenceNumber, ExtendedSequenceNumber: clock.sequence.Extend(packet.SequenceNumber), Timestamp: normalizedTimestamp, SSRC: packet.SSRC, PayloadType: packet.PayloadType, Marker: packet.Marker, Payload: packet.Payload}, MonotonicMilliseconds: mono, MediaMilliseconds: media}
+	bundlePacket := recordingbundle.RTPPacket{SequenceNumber: packet.SequenceNumber, ExtendedSequenceNumber: clock.sequence.Extend(packet.SequenceNumber), Timestamp: normalizedTimestamp, SSRC: packet.SSRC, PayloadType: packet.PayloadType, Marker: packet.Marker, Payload: packet.Payload}
+	if w.attempt.authority.Envelope.BundleSchemaVersion == recordingbundle.VersionV3 {
+		bundlePacket.AudioLevel, bundlePacket.HasAudioLevel = capturePacketAudioLevel(track, packet)
+	}
+	input := recordingbundle.MediaPacket{Track: bundleTrack, Packet: bundlePacket, MonotonicMilliseconds: mono, MediaMilliseconds: media}
 	var err error
 	for attempt := range 2 {
 		if err = w.ensureAssembler(ctx); err != nil {

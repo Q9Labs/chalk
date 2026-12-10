@@ -88,7 +88,7 @@ func NewRecorderJobAuthority(job Job, facts ClaimFacts, claimRequestID utilities
 	if job.Kind == JobKindCapture && facts.BundleSchemaVersion != "" {
 		bundleSchemaVersion = facts.BundleSchemaVersion
 	}
-	if bundleSchemaVersion != LegacyRecordingBundleSchema && bundleSchemaVersion != RecordingBundleSchema {
+	if !KnownBundleSchema(bundleSchemaVersion) {
 		return JobAuthority{}, ErrInvalidEnvelope
 	}
 	envelope := RecorderJobEnvelope{
@@ -186,7 +186,7 @@ func DecodeRecorderJobEnvelope(envelopeBytes, envelopeDigest []byte) (RecorderJo
 	} else {
 		return RecorderJobEnvelope{}, ErrInvalidEnvelope
 	}
-	if (envelope.BundleSchemaVersion != RecordingBundleSchema && envelope.BundleSchemaVersion != LegacyRecordingBundleSchema) || envelope.LayoutProfile != RecordingLayoutProfile || envelope.InitialPlanRevision != RecorderInitialPlanRevision || envelope.ParticipantLimit != MaximumEpisodeParticipants || envelope.InputBitrateBPS != MaximumInputBitrateBPS || envelope.AudioCodec != "opus" || len(envelope.VideoCodecs) != 2 || envelope.VideoCodecs[0] != "vp8" || envelope.VideoCodecs[1] != "h264" {
+	if !KnownBundleSchema(envelope.BundleSchemaVersion) || envelope.LayoutProfile != RecordingLayoutProfile || envelope.InitialPlanRevision != RecorderInitialPlanRevision || envelope.ParticipantLimit != MaximumEpisodeParticipants || envelope.InputBitrateBPS != MaximumInputBitrateBPS || envelope.AudioCodec != "opus" || len(envelope.VideoCodecs) != 2 || envelope.VideoCodecs[0] != "vp8" || envelope.VideoCodecs[1] != "h264" {
 		return RecorderJobEnvelope{}, ErrInvalidEnvelope
 	}
 	return envelope, nil
@@ -194,4 +194,14 @@ func DecodeRecorderJobEnvelope(envelopeBytes, envelopeDigest []byte) (RecorderJo
 
 func EnvelopeDigestHex(digest []byte) string {
 	return hex.EncodeToString(digest)
+}
+
+// DirectOpusRecordingBundleSchema is the binary bundle that also keeps each
+// packet's RFC 6464 audio level. Readers accept it; capture still writes
+// RecordingBundleSchema until direct Opus transcription is switched on.
+const DirectOpusRecordingBundleSchema = "recording_bundle.v3"
+
+// KnownBundleSchema reports whether a signed envelope may name this bundle schema.
+func KnownBundleSchema(schema string) bool {
+	return schema == LegacyRecordingBundleSchema || schema == RecordingBundleSchema || schema == DirectOpusRecordingBundleSchema
 }

@@ -202,8 +202,8 @@ func (s Service) Finalize(ctx context.Context, input FinalizeInput) (AllocationR
 		return AllocationResult{}, fmt.Errorf("load recording object bundle schema: %w", err)
 	}
 	if (schema == recordingpipeline.LegacyRecordingBundleSchema && input.ContentType != "application/vnd.chalk.recording-bundle+json") ||
-		(schema == recordingpipeline.RecordingBundleSchema && input.ContentType != "application/vnd.chalk.recording-bundle") ||
-		(schema != recordingpipeline.LegacyRecordingBundleSchema && schema != recordingpipeline.RecordingBundleSchema) {
+		(schema != recordingpipeline.LegacyRecordingBundleSchema && input.ContentType != "application/vnd.chalk.recording-bundle") ||
+		!recordingpipeline.KnownBundleSchema(schema) {
 		return AllocationResult{}, ErrAuthorityMismatch
 	}
 	allocation, err := s.repository.GetAllocation(ctx, input.AllocationID)

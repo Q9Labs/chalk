@@ -31,6 +31,7 @@ interface ManifestChunk {
   objectEtag: string;
   byteSize: number;
   sha256: string;
+  contentType: "audio/flac" | "audio/ogg";
 }
 
 /** Parse the speaker-turn manifest and prove it describes the assigned chunk. */
@@ -45,8 +46,8 @@ export function validateSpeakerTurnManifest(value: unknown, assignment: Transcri
   if (manifest.timebase !== "recording_relative_ms") throw new AssignmentError("manifest timebase is invalid");
   const presentationSha256 = checksum(manifest.presentation_sha256, "manifest presentation checksum");
   checkProducer(manifest.producer);
-  const maxDurationMs = parseChunkPolicy(manifest.chunk_policy);
-  const chunks = parseChunks(manifest.chunks, durationMs, maxDurationMs);
+  const policy = parseChunkPolicy(manifest.chunk_policy);
+  const chunks = parseChunks(manifest.chunks, durationMs, policy);
 
   if (tenantId !== assignment.tenantId || recordingId !== assignment.recordingId || episodeId !== assignment.episodeId || presentationSha256 !== assignment.presentationSha256) {
     throw new AssignmentError("manifest source authority does not match the assignment");
@@ -82,23 +83,29 @@ function checkProducer(value: unknown): void {
   checksum(producer.envelope_sha256, "manifest envelope checksum");
 }
 
-/** Returns the longest chunk the policy allows. */
-function parseChunkPolicy(value: unknown): number {
+interface ChunkPolicy {
+  maxDurationMs: number;
+  contentType: "audio/flac" | "audio/ogg";
+}
+
+/** Returns the longest chunk the policy allows and its authenticated audio shape. */
+function parseChunkPolicy(value: unknown): ChunkPolicy {
   const policy = exactRow(value, "manifest chunk policy", POLICY_KEYS);
   text(policy.version, "manifest chunk policy version", 128);
   const maxDurationMs = positiveInteger(policy.max_duration_ms, "manifest maximum chunk duration");
   const contextMs = nonnegative(policy.context_ms, "manifest chunk context");
-  const supportedAudio = policy.codec === "flac" && policy.sample_rate_hz === 16_000 && policy.channels === 1;
-  if (maxDurationMs > MAX_CHUNK_DURATION_MS || contextMs > maxDurationMs || !supportedAudio) throw new AssignmentError("manifest chunk policy is invalid");
-  return maxDurationMs;
+  const flac = policy.codec === "flac" && policy.sample_rate_hz === 16_000 && policy.channels === 1;
+  const opus = policy.codec === "opus" && policy.sample_rate_hz === 48_000 && policy.channels === 1;
+  if (maxDurationMs > MAX_CHUNK_DURATION_MS || contextMs > maxDurationMs || (!flac && !opus)) throw new AssignmentError("manifest chunk policy is invalid");
+  return { maxDurationMs, contentType: flac ? "audio/flac" : "audio/ogg" };
 }
 
-function parseChunks(value: unknown, durationMs: number, maxDurationMs: number): ManifestChunk[] {
+function parseChunks(value: unknown, durationMs: number, policy: ChunkPolicy): ManifestChunk[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_CHUNKS) throw new AssignmentError("manifest chunks are invalid");
   const chunkIds = new Set<string>();
   const allocationIds = new Set<string>();
   return value.map((item, index) => {
-    const chunk = parseChunk(item, index, durationMs, maxDurationMs);
+    const chunk = parseChunk(item, index, durationMs, policy.maxDurationMs, policy.contentType);
     if (chunkIds.has(chunk.chunkId)) throw new AssignmentError("manifest chunk IDs are duplicated");
     chunkIds.add(chunk.chunkId);
     if (allocationIds.has(chunk.allocationId)) throw new AssignmentError("manifest allocation IDs are duplicated");
@@ -107,7 +114,7 @@ function parseChunks(value: unknown, durationMs: number, maxDurationMs: number):
   });
 }
 
-function parseChunk(item: unknown, index: number, durationMs: number, maxDurationMs: number): ManifestChunk {
+function parseChunk(item: unknown, index: number, durationMs: number, maxDurationMs: number, contentType: "audio/flac" | "audio/ogg"): ManifestChunk {
   const chunk = exactRow(item, `manifest chunk ${index}`, CHUNK_KEYS);
   const chunkId = text(chunk.chunk_id, "manifest chunk ID");
   if (integer(chunk.chunk_index, "manifest chunk index") !== index) throw new AssignmentError("manifest chunk order is invalid");
@@ -125,20 +132,20 @@ function parseChunk(item: unknown, index: number, durationMs: number, maxDuratio
   const lengthMs = endMs - startMs;
   if (lengthMs <= 0 || endMs > durationMs || sourceEndMs - sourceStartMs !== lengthMs || lengthMs > maxDurationMs) throw new AssignmentError("manifest chunk timing is invalid");
   if (typeof chunk.overlap !== "boolean") throw new AssignmentError("manifest overlap is invalid");
-  const storage = parseStorage(chunk.storage);
+  const storage = parseStorage(chunk.storage, contentType);
   return { chunkId, chunkIndex: index, generation, participantRef, participantGeneration, displayNameSnapshot, trackId, trackEpoch, startMs, endMs, sourceStartMs, sourceEndMs, overlap: chunk.overlap, ...storage };
 }
 
-function parseStorage(value: unknown) {
+function parseStorage(value: unknown, expectedContentType: "audio/flac" | "audio/ogg") {
   const storage = exactRow(value, "manifest chunk storage", STORAGE_KEYS);
   const allocationId = text(storage.allocation_id, "manifest allocation ID");
   const objectKey = text(storage.object_key, "manifest object key", 1_024);
   const objectVersion = optionalText(storage.object_version, "manifest object version", 256);
   const objectEtag = text(storage.etag, "manifest object ETag", 256);
-  if (storage.content_type !== "audio/flac") throw new AssignmentError("manifest source content type is invalid");
+  if (storage.content_type !== expectedContentType) throw new AssignmentError("manifest source content type is invalid");
   const byteSize = positiveInteger(storage.byte_size, "manifest source size");
   const sha256 = checksum(storage.sha256, "manifest source checksum");
-  return { allocationId, objectKey, objectVersion, objectEtag, byteSize, sha256 };
+  return { allocationId, objectKey, objectVersion, objectEtag, byteSize, sha256, contentType: expectedContentType };
 }
 
 /** Every fact the manifest holds about the chunk must equal what the control plane assigned. */
@@ -162,7 +169,7 @@ function describesChunk(selected: ManifestChunk, assigned: ChunkAssignment): boo
     [selected.objectEtag, assigned.objectEtag],
     [selected.byteSize, assigned.inputSizeBytes],
     [selected.sha256, assigned.inputSha256],
-    [assigned.inputContentType, "audio/flac"],
+    [selected.contentType, assigned.inputContentType],
     [assigned.sourceTrackClass, "microphone"],
   ];
   return pairs.every(([left, right]) => left === right);

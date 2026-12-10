@@ -419,7 +419,7 @@ func validateBundleAuthority(request Request, file BundleFile, bundle recordingb
 		context.Environment != request.Environment || context.TenantID != request.TenantID ||
 		context.EpisodeID != request.EpisodeID || context.RecordingID != request.RecordingID ||
 		context.JobID != file.CaptureJobID || context.BundleSchema != file.BundleSchema || bundle.Version != file.BundleSchema ||
-		(file.BundleSchema == recordingbundle.Version && manifest.Encryption.KeyHandle != file.KeyHandle) {
+		(recordingbundle.BinaryBundleVersion(file.BundleSchema) && manifest.Encryption.KeyHandle != file.KeyHandle) {
 		return fmt.Errorf("%w: sequence %d authority mismatch", ErrInvalidBundle, file.Sequence)
 	}
 	return nil

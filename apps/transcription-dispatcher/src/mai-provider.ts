@@ -83,7 +83,7 @@ interface Options {
 }
 
 function checkRequest(request: ProviderRequest, policy: ProviderPolicy): void {
-  if (request.contentType !== "audio/flac" || !request.audio.length || request.audio.length > policy.maxAudioBytes) throw providerSchemaError("invalid MAI audio source", "audio", "bounded renderer FLAC", undefined);
+  if ((request.contentType !== "audio/flac" && request.contentType !== "audio/ogg") || !request.audio.length || request.audio.length > policy.maxAudioBytes) throw providerSchemaError("invalid MAI audio source", "audio", "bounded renderer FLAC or direct Ogg Opus", undefined);
 }
 
 function exceedsOutputBounds(policy: ProviderPolicy, output: { readonly segments: number; readonly words: number; readonly text: string }): boolean {
@@ -97,7 +97,7 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
   async transcribe(request: ProviderRequest): Promise<ProviderResult> {
     const { policy } = this.options;
     checkRequest(request, policy);
-    const prepared = await prepareSpeechAudio(request.audio, policy.maxAudioSeconds);
+    const prepared = await prepareSpeechAudio(request.audio, policy.maxAudioSeconds, request.contentType);
     const segments: ProviderResult["segments"] = [];
     const words: NonNullable<ProviderResult["words"]> = [];
     const texts: string[] = [];
@@ -126,7 +126,7 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
       "audio/transcriptions",
       {
         model: MODEL,
-        input_audio: { data: Buffer.from(batch.audio).toString("base64"), format: "wav" },
+        input_audio: { data: Buffer.from(batch.audio).toString("base64"), format: batch.format },
         ...(fixedLanguage && MAI_LANGUAGES.has(fixedLanguage) ? { language: fixedLanguage } : {}),
         response_format: "verbose_json",
         timestamp_granularities: ["segment", "word"],

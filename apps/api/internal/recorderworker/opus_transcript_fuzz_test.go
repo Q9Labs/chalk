@@ -1,0 +1,63 @@
+package recorderworker
+
+import (
+	"math"
+	"testing"
+
+	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
+)
+
+// FuzzOpusTranscriptChunker feeds attacker-controlled packet sizes, levels,
+// timing holes, and Opus bytes through the pure-Go packer. Valid results must
+// remain inside the provider's hard 60-second batch bound and monotonic span
+// invariants; malformed Opus may be rejected but must never panic or produce
+// impossible output.
+func FuzzOpusTranscriptChunker(f *testing.F) {
+	seed := []byte{1, 30, 0, 72}
+	seed = append(seed, opusTranscriptSpeechFrame...)
+	f.Add(seed)
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 4096 {
+			return
+		}
+		packets := make([]OpusTranscriptPacket, 0, 16)
+		position := 0
+		var at int64
+		for index := 0; position+4 <= len(data) && index < 16; index++ {
+			gap := int64(data[position]) * 20
+			level := data[position+1]
+			payloadLength := int(data[position+2])<<8 | int(data[position+3])
+			position += 4
+			if payloadLength > len(data)-position {
+				payloadLength = len(data) - position
+			}
+			payload := append([]byte(nil), data[position:position+payloadLength]...)
+			position += payloadLength
+			at += gap
+			packets = append(packets, OpusTranscriptPacket{
+				RTP:        recordingbundle.RTPPacket{SequenceNumber: uint16(index + 1), ExtendedSequenceNumber: uint64(index + 1), Timestamp: uint32(at * 48), SSRC: 7, PayloadType: 111, Payload: payload},
+				AudioLevel: level, HasAudioLevel: true, RecordingRelativeMilliseconds: at,
+			})
+			at += 20
+		}
+		batches, err := ChunkOpusTranscript(packets)
+		if err != nil {
+			return
+		}
+		for _, batch := range batches {
+			if len(batch.Audio) == 0 || batch.DurationSeconds <= 0 || batch.DurationSeconds > 60+0.000001 || math.IsNaN(batch.DurationSeconds) {
+				t.Fatalf("invalid batch duration/bytes: bytes=%d duration=%f", len(batch.Audio), batch.DurationSeconds)
+			}
+			previousPacked := int64(0)
+			for _, span := range batch.Spans {
+				if span.SourceStartOpusTicks < 0 || span.SourceEndOpusTicks <= span.SourceStartOpusTicks || span.PackedStartOpusTicks < previousPacked {
+					t.Fatalf("invalid span %+v", span)
+				}
+				previousPacked = span.PackedStartOpusTicks + span.SourceEndOpusTicks - span.SourceStartOpusTicks
+			}
+			if _, err := batch.SourceSeconds(0, OpusTranscriptEdgeStart); err != nil {
+				t.Fatalf("zero timestamp does not map: %v", err)
+			}
+		}
+	})
+}

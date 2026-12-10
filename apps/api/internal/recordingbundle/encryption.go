@@ -54,7 +54,7 @@ func Encrypt(key []byte, bundle Bundle) ([]byte, error) {
 }
 
 func encryptWithRandom(key []byte, bundle Bundle, random io.Reader) ([]byte, error) {
-	if bundle.Version == Version {
+	if BinaryBundleVersion(bundle.Version) {
 		return encryptBinary(key, bundle, random)
 	}
 	return encryptLegacy(key, bundle, random)
