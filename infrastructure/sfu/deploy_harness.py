@@ -68,6 +68,14 @@ elif tool == 'ssh':
         sys.exit(1)
     elif 'grep' in command and 'SFU_CAPTURE_TAP_PATH' in command:
         sys.exit(0 if os.environ.get('MOCK_CAPTURE_TAP') else 1)
+    elif 'chalk-tap' in command:
+        # Once the tap directory belongs to the containers' mapped 65532, the host user may no longer chmod or chown
+        # it: only a command inside `podman unshare`, whose root owns that mapped id, can.
+        owned, host_side = Path(root, 'tap-dir-owned-by-65532'), command.split('podman unshare')[0]
+        if owned.exists() and re.search(r'\bch(mod|own)\b', host_side):
+            sys.exit('chmod: changing permissions of .local/state/chalk-tap: Operation not permitted')
+        if 'chown 65532:65532' in command:
+            owned.touch()
 '''
 
 CERTS = '''#!/bin/sh

@@ -242,7 +242,8 @@ elif ! $capture_on && [[ -n "${SFU_FROM_CI:-}" ]] && as_sfu grep -qs "'^SFU_CAPT
 fi
 tap_volume="# The local capture tap is off: capture.conf does not set CAPTURE_TAP=on."
 if $capture_tap; then
-  as_sfu sh -c "'mkdir -p ${tap_dir} && chmod 0700 ${tap_dir} && podman unshare chown 65532:65532 ${tap_dir}'"
+  # Once chowned the directory belongs to a mapped id, so every step runs where that id is owned: inside podman unshare.
+  as_sfu podman unshare sh -c "'mkdir -p ${tap_dir} && chmod 0700 ${tap_dir} && chown 65532:65532 ${tap_dir}'"
   tap_volume="Volume=%h/${tap_dir}:${tap_socket%/*}"
 fi
 {

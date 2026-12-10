@@ -154,8 +154,15 @@ class DeployBranchesTest(DeployHarness):
         self.assert_capture_tap(sfu_on=True, worker_on=True)
         calls = self.read('ssh-calls')
         directory = '.local/state/chalk-tap'
-        self.assertIn(f'mkdir -p {directory} && chmod 0700 {directory} && podman unshare chown 65532:65532 {directory}', calls)
-        self.assertLess(calls.index('podman unshare chown'), calls.index('cat > .config/containers/systemd/chalk-sfu.container'), 'the directory exists before the SFU unit mounts it')
+        self.assertIn(f"podman unshare sh -c 'mkdir -p {directory} && chmod 0700 {directory} && chown 65532:65532 {directory}'", calls)
+        self.assertLess(calls.index('podman unshare'), calls.index('cat > .config/containers/systemd/chalk-sfu.container'), 'the directory exists before the SFU unit mounts it')
+
+    def test_capture_tap_redeploys_after_the_first_deploy_gave_the_directory_to_the_containers(self):
+        # The first deploy chowns the directory to the mapped 65532, so the host user cannot chmod it again.
+        self.operator_files('production', 'otlp-headers', 'otlp-log-headers', 'otlp-trace-headers', capture=True, tap=True)
+        for _ in range(2):
+            self.assert_reached_restart(self.run_deploy('production'))
+            self.assert_capture_tap(sfu_on=True, worker_on=True)
 
     def test_capture_tap_needs_the_colocated_worker(self):
         self.operator_files('staging')
