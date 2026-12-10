@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
-from deploy_harness import TABLE
+from deploy_harness import TABLE, DeployHarness
 
 DEPLOY = Path(__file__).with_name('deploy')
 
@@ -247,6 +247,20 @@ esac
                     self.assertEqual((secrets / f'chalk-capture-{secret}').read_bytes(), (bench / file).read_bytes())
                 issued.append((bench / 'capture-worker.crt').read_bytes())
             self.assertNotEqual(issued[0], issued[1])
+
+
+class CaptureTapReleaseTest(DeployHarness):
+    def test_a_release_run_keeps_the_tap_exactly_when_the_worker_on_the_node_reads_it(self):
+        # A release run has no capture.conf, so the node's capture.env is the only record of the tap.
+        for worker_reads_tap in (False, True):
+            with self.subTest(worker_reads_tap=worker_reads_tap):
+                self.setUp()
+                self.operator_files('staging')
+                extra = {'MOCK_CAPTURE_TAP': '1'} if worker_reads_tap else {}
+                result = self.run_deploy('staging', SFU_FROM_CI='1', **extra)
+                self.assert_reached_restart(result)
+                self.assert_capture_tap(sfu_on=worker_reads_tap, worker_on=False)
+                self.assertIn("grep -qs '^SFU_CAPTURE_TAP_PATH=' .config/chalk-sfu/capture.env", self.read('ssh-calls'))
 
 
 if __name__ == '__main__':

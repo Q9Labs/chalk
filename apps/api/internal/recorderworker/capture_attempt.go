@@ -50,6 +50,7 @@ type PionCaptureAttemptFactory struct {
 	bundles   CaptureBundleSink
 	lifecycle CaptureLifecyclePort
 	peer      func(pion.Config) (CapturePeer, error)
+	tapPath   string
 	coord     recordercapture.Config
 	config    CaptureAttemptConfig
 }
@@ -58,15 +59,18 @@ type PionCaptureAttemptFactory struct {
 // peer factory is provided when NewPeer is nil; all storage and lifecycle
 // edges remain explicit ports until their authority routes are wired.
 type PionCaptureAttemptFactoryConfig struct {
-	Signaling   recordercapture.SignalingPort
-	Plans       recordercapture.PlanSource
-	Keys        CaptureKeyPort
-	Objects     CaptureObjectPort
-	Bundles     CaptureBundleSink
-	Lifecycle   CaptureLifecyclePort
-	NewPeer     func(pion.Config) (CapturePeer, error)
-	Coordinator recordercapture.Config
-	Attempt     CaptureAttemptConfig
+	Signaling recordercapture.SignalingPort
+	Plans     recordercapture.PlanSource
+	Keys      CaptureKeyPort
+	Objects   CaptureObjectPort
+	Bundles   CaptureBundleSink
+	Lifecycle CaptureLifecyclePort
+	NewPeer   func(pion.Config) (CapturePeer, error)
+	// CaptureTapPath, when set, captures from the colocated SFU's local tap
+	// socket instead of a WebRTC capture connection (see capture_attempt_tap.go).
+	CaptureTapPath string
+	Coordinator    recordercapture.Config
+	Attempt        CaptureAttemptConfig
 }
 
 func NewPionCaptureAttemptFactory(config PionCaptureAttemptFactoryConfig) (*PionCaptureAttemptFactory, error) {
@@ -90,6 +94,7 @@ func NewPionCaptureAttemptFactory(config PionCaptureAttemptFactoryConfig) (*Pion
 		bundles:   config.Bundles,
 		lifecycle: config.Lifecycle,
 		peer:      config.NewPeer,
+		tapPath:   config.CaptureTapPath,
 		coord:     config.Coordinator,
 		config:    config.Attempt.normalized(),
 	}, nil
@@ -105,20 +110,9 @@ func (f *PionCaptureAttemptFactory) NewCaptureAttempt(ctx context.Context, claim
 	if err != nil {
 		return nil, fmt.Errorf("build recorder capture authority: %w", err)
 	}
-	peer, err := f.peer(pion.Config{CaptureEpoch: authority.CaptureEpoch})
+	peer, coordinator, err := f.transport(authority)
 	if err != nil {
-		return nil, fmt.Errorf("create capture peer for epoch %d: %w", authority.CaptureEpoch, err)
-	}
-	if peer == nil || peer.Epoch() != authority.CaptureEpoch {
-		if peer != nil {
-			_ = peer.Close()
-		}
-		return nil, fmt.Errorf("%w: peer epoch does not match server epoch", ErrInvalidCaptureAttempt)
-	}
-	coordinator, err := recordercapture.NewCoordinator(authority, f.signaling, peer, f.coord)
-	if err != nil {
-		_ = peer.Close()
-		return nil, fmt.Errorf("create capture coordinator: %w", err)
+		return nil, err
 	}
 	attempt := &PionCaptureAttempt{
 		authority:   authority,
@@ -350,6 +344,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			return finish(runCtx.Err(), writer)
 		case event := <-events:
 			if !captureRuntimeEventMatchesReaders(event, readers) {
+				releaseCaptureRTP(event.track, event.packet)
 				continue
 			}
 			if event.err != nil {
@@ -670,6 +665,7 @@ bindPlan:
 				return bound.tracks, plan, false, bound.err
 			case event := <-runtimeEvents:
 				if !captureRuntimeEventMatchesPlannedReaders(event, currentReaders, snapshot.Tracks) {
+					releaseCaptureRTP(event.track, event.packet)
 					continue
 				}
 				if event.err != nil {

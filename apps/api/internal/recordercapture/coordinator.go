@@ -96,25 +96,15 @@ func NewCoordinator(authority AttemptAuthority, signaling SignalingPort, peer Pe
 	if signaling == nil || peer == nil {
 		return nil, fmt.Errorf("%w: signaling and peer are required", ErrInvalidAuthority)
 	}
-	if err := authority.commandAuthority().Validate(); err != nil {
-		return nil, fmt.Errorf("%w: lease: %w", ErrInvalidAuthority, err)
-	}
 	if err := authority.SignalingHandle.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: signaling handle: %w", ErrInvalidAuthority, err)
-	}
-	if authority.CaptureEpoch == 0 || authority.PlanHandle == "" {
-		return nil, fmt.Errorf("%w: attempt fence", ErrInvalidAuthority)
 	}
 	if config.MaxNegotiationRounds > MaxNegotiationRounds {
 		return nil, fmt.Errorf("%w: maximum negotiation rounds is %d", ErrInvalidNegotiation, MaxNegotiationRounds)
 	}
 	now := config.now()
-	observedAt := now().UTC()
-	if err := authority.Lease.ValidateAt(observedAt); err != nil {
-		return nil, fmt.Errorf("%w: lease: %w", ErrInvalidAuthority, err)
-	}
-	if authority.EndsAt().IsZero() || !authority.EndsAt().After(observedAt) {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidAuthority, ErrDeadlineExpired)
+	if err := authority.validateAttemptAt(now().UTC()); err != nil {
+		return nil, err
 	}
 	return &Coordinator{
 		authority: authority,
@@ -312,23 +302,7 @@ func (c *Coordinator) RenewLease(lease capturesignaling.WorkerLease) error {
 func (c *Coordinator) RenewLeaseAt(lease capturesignaling.WorkerLease, now time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	if lease.Owner != c.authority.Lease.Owner || lease.Token != c.authority.Lease.Token {
-		return ErrLeaseRenewal
-	}
-	if err := lease.ValidateAt(now.UTC()); err != nil {
-		return fmt.Errorf("%w: %w", ErrLeaseRenewal, err)
-	}
-	if lease.ExpiresAt.Before(c.authority.Lease.ExpiresAt) {
-		return ErrLeaseRenewal
-	}
-	if lease.ExpiresAt.Equal(c.authority.Lease.ExpiresAt) {
-		return nil
-	}
-	c.authority.Lease = capturesignaling.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt.UTC()}
-	return nil
+	return c.authority.renewLease(lease, now)
 }
 
 // UpdateLease is an explicit alias for callers that model renewal as a state
@@ -338,8 +312,12 @@ func (c *Coordinator) UpdateLease(lease capturesignaling.WorkerLease) error {
 }
 
 func (c *Coordinator) snapshotLocked() Snapshot {
-	tracks := make([]captureplane.PulledCaptureTrack, 0, len(c.tracks))
-	for _, track := range c.tracks {
+	return Snapshot{Connection: c.connection, PlanRevision: c.plan.Revision(), Tracks: sortedTracks(c.tracks), PendingTracks: c.retryUnavailable}
+}
+
+func sortedTracks(active map[string]captureplane.PulledCaptureTrack) []captureplane.PulledCaptureTrack {
+	tracks := make([]captureplane.PulledCaptureTrack, 0, len(active))
+	for _, track := range active {
 		tracks = append(tracks, track)
 	}
 	sort.Slice(tracks, func(left, right int) bool {
@@ -349,7 +327,7 @@ func (c *Coordinator) snapshotLocked() Snapshot {
 		}
 		return tracks[left].MID < tracks[right].MID
 	})
-	return Snapshot{Connection: c.connection, PlanRevision: c.plan.Revision(), Tracks: tracks, PendingTracks: c.retryUnavailable}
+	return tracks
 }
 
 func (c *Coordinator) reconcileLocked(ctx context.Context, plan captureplan.Plan) (Snapshot, error) {

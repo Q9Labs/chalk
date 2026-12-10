@@ -134,6 +134,9 @@ class DeployBranchesTest(DeployHarness):
         certs = self.read('certs-calls')
         self.assertIn(f'{environment} capture-worker sfu-1', certs)
         self.assertIn(f'{environment} capture-worker-check sfu-1', certs)
+        self.assert_capture_tap(sfu_on=False, worker_on=False)
+        self.assertIn('# The local capture tap is off', unit)
+        self.assertNotIn('chalk-tap', self.read('ssh-calls'))
 
     def test_staging_with_the_capture_worker_and_metrics_on(self):
         self.deploy_with_everything_on('staging')
@@ -143,6 +146,29 @@ class DeployBranchesTest(DeployHarness):
 
     def test_bench_with_the_capture_worker_metrics_and_a_packet_budget(self):
         self.deploy_with_everything_on('bench')
+
+    def test_capture_tap_on_shares_a_private_socket_directory_between_the_sfu_and_the_worker(self):
+        self.operator_files('production', 'otlp-headers', 'otlp-log-headers', 'otlp-trace-headers', capture=True, tap=True)
+        result = self.run_deploy('production')
+        self.assert_reached_restart(result)
+        self.assert_capture_tap(sfu_on=True, worker_on=True)
+        calls = self.read('ssh-calls')
+        directory = '.local/state/chalk-tap'
+        self.assertIn(f"podman unshare sh -c 'mkdir -p {directory} && chmod 0700 {directory} && chown 65532:65532 {directory}'", calls)
+        self.assertLess(calls.index('podman unshare'), calls.index('cat > .config/containers/systemd/chalk-sfu.container'), 'the directory exists before the SFU unit mounts it')
+
+    def test_capture_tap_redeploys_after_the_first_deploy_gave_the_directory_to_the_containers(self):
+        # The first deploy chowns the directory to the mapped 65532, so the host user cannot chmod it again.
+        self.operator_files('production', 'otlp-headers', 'otlp-log-headers', 'otlp-trace-headers', capture=True, tap=True)
+        for _ in range(2):
+            self.assert_reached_restart(self.run_deploy('production'))
+            self.assert_capture_tap(sfu_on=True, worker_on=True)
+
+    def test_capture_tap_needs_the_colocated_worker(self):
+        self.operator_files('staging')
+        result = self.run_deploy('staging')
+        self.assert_reached_restart(result)
+        self.assert_capture_tap(sfu_on=False, worker_on=False)
 
     def test_without_capture_or_metrics_the_worker_is_removed_and_one_image_builds(self):
         self.operator_files('staging')

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -23,7 +24,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/recordingobjects"
 )
 
-func runWorker(environment, controlPlaneURL, workerCertificate, workerKey, serverCA, serverName, keyFrameInterval, captureSlots, claimPoll string) error {
+func runWorker(environment, controlPlaneURL, workerCertificate, workerKey, serverCA, serverName, keyFrameInterval, captureSlots, claimPoll, captureTapPath string) error {
 	if strings.TrimSpace(environment) == "" {
 		return errors.New("--environment or CHALK_RECORDER_ENVIRONMENT is required")
 	}
@@ -42,6 +43,10 @@ func runWorker(environment, controlPlaneURL, workerCertificate, workerKey, serve
 	if err != nil {
 		return err
 	}
+	tapPath, err := parseCaptureTapPath(captureTapPath)
+	if err != nil {
+		return err
+	}
 	controlTransport, err := mtls.NewReloadingClientTransport(workerCertificate, workerKey, serverCA, serverName)
 	if err != nil {
 		return fmt.Errorf("load recorder worker mTLS config: %w", err)
@@ -57,13 +62,14 @@ func runWorker(environment, controlPlaneURL, workerCertificate, workerKey, serve
 	}
 	control := ports.authority
 	factory, err := recorderworker.NewPionCaptureAttemptFactory(recorderworker.PionCaptureAttemptFactoryConfig{
-		Signaling: control,
-		Plans:     control,
-		Keys:      ports,
-		Objects:   ports,
-		Bundles:   ports,
-		Lifecycle: ports,
-		Attempt:   recorderworker.CaptureAttemptConfig{Environment: environment, KeyFrameInterval: interval},
+		Signaling:      control,
+		Plans:          control,
+		Keys:           ports,
+		Objects:        ports,
+		Bundles:        ports,
+		Lifecycle:      ports,
+		CaptureTapPath: tapPath,
+		Attempt:        recorderworker.CaptureAttemptConfig{Environment: environment, KeyFrameInterval: interval},
 	})
 	if err != nil {
 		return fmt.Errorf("create recorder capture factory: %w", err)
@@ -231,6 +237,16 @@ var _ recorderworker.CaptureLifecyclePort = (*httpRecorderPorts)(nil)
 // parseKeyFrameInterval reads the periodic keyframe request interval. Empty or
 // zero turns it off; anything shorter than two seconds would mostly add
 // sender bandwidth, so it is rejected.
+// parseCaptureTapPath reads SFU_CAPTURE_TAP_PATH. Empty keeps WebRTC capture;
+// a set path must be absolute, because it names a socket on a mount the SFU shares.
+func parseCaptureTapPath(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value != "" && !filepath.IsAbs(value) {
+		return "", fmt.Errorf("--capture-tap-path or SFU_CAPTURE_TAP_PATH must be an absolute socket path, got %q", value)
+	}
+	return value, nil
+}
+
 func parseKeyFrameInterval(value string) (time.Duration, error) {
 	value = strings.TrimSpace(value)
 	if value == "" || value == "0" {

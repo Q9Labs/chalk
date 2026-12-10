@@ -5,8 +5,8 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +14,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 type localTapTestServer struct {
@@ -30,11 +31,7 @@ type capturedTapControl struct {
 
 func startLocalTapTestServer(t *testing.T) (string, *localTapTestServer) {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "localtap")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	dir := taptest.SocketDir(t, "localtap")
 	path := filepath.Join(dir, "tap.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
@@ -181,7 +178,7 @@ func TestLocalTapPeerReceivesTailThenEOFAndSendsKeyframeControl(t *testing.T) {
 	}
 }
 
-func TestLocalTapPeerSendsKeyframeControl(t *testing.T) {
+func TestLocalTapPeerSendsKeyframeAndStopControl(t *testing.T) {
 	path, server := startLocalTapTestServer(t)
 	peer, err := NewLocalTapPeer(LocalTapPeerConfig{SocketPath: path, TapID: 10, TenantID: "tenant", EpisodeID: "episode", Epoch: 4})
 	if err != nil {
@@ -211,9 +208,15 @@ func TestLocalTapPeerSendsKeyframeControl(t *testing.T) {
 	if err := peer.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if stop := waitLocalTapControl(t, server, protocol.CaptureTapFrameStop); stop.stop.TapID != 10 {
+		t.Fatalf("stop control %+v", stop.stop)
+	}
 }
 
 func TestLocalTapEOFFlushesFinalBundleWithoutTailLoss(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not always wake a blocked AF_UNIX read when the peer closes, and the tap runs only on Linux SFU hosts")
+	}
 	path, server := startLocalTapTestServer(t)
 	peer, err := NewLocalTapPeer(LocalTapPeerConfig{SocketPath: path, TapID: 11, TenantID: "tenant", EpisodeID: "episode", Epoch: 5, QueuePackets: 32})
 	if err != nil {

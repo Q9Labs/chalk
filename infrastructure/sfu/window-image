@@ -58,6 +58,7 @@ render_templates() {
   sed -e "s|__IMAGE__|${image_id}|" \
     -e "s|^__OTLP_HEADERS_SECRET__\$|# Metrics export is off: a window image carries no ingest token.|" \
     -e "s|^__OTLP_LOG_HEADERS_SECRET__\$|# Log export is off: a window image carries no ingest token.|" \
+    -e "s|^__CAPTURE_TAP_VOLUME__\$|# The local capture tap is off: a window node runs no recorder beside it.|" \
     -e '/^\[Install\]$/,$d' "${node_dir}/chalk-sfu.container.in" >"${out}/chalk-sfu.container.template"
 }
 

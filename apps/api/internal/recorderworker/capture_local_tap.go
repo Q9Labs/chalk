@@ -42,14 +42,14 @@ type localTapPacket struct {
 	packet *rtp.Packet
 }
 type localTapTrack struct {
-	peer    *LocalTapPeer
-	capture captureplane.PulledCaptureTrack
+	peer     *LocalTapPeer
+	capture  captureplane.PulledCaptureTrack
+	selector protocol.CaptureTapTrackSelector
 
 	mu    sync.Mutex
 	codec string
 	rid   string
 	bound bool
-	ended bool
 
 	boundCh   chan struct{}
 	done      chan struct{}
@@ -144,6 +144,45 @@ func (t *localTapTrack) waitDrain(timeout <-chan time.Time) error {
 		return nil
 	}
 }
+
+// drainedForEOF reports whether a track may surface EOF, which only socket
+// death causes. Every track waits until each packet it queued has been
+// released by the capture writer, so the attempt's terminal gap starts after
+// the last acknowledged frame on every track.
+func (p *LocalTapPeer) drainedForEOF() bool {
+	p.mu.Lock()
+	closed := p.connClosed
+	tracks := make([]*localTapTrack, 0, len(p.tracks))
+	for _, track := range p.tracks {
+		tracks = append(tracks, track)
+	}
+	p.mu.Unlock()
+	if !closed {
+		return true
+	}
+	for _, track := range tracks {
+		track.releaseMu.Lock()
+		pending := len(track.releases)
+		track.releaseMu.Unlock()
+		if pending != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Error reports socket death on the same terms as EOF: only once every
+// accepted packet has been released. An idle reader's read timeout checks it,
+// so it must not end the attempt while another track still holds the tail.
+func (p *LocalTapPeer) Error() error {
+	p.mu.Lock()
+	err := p.readErr
+	p.mu.Unlock()
+	if err == nil || !p.drainedForEOF() {
+		return nil
+	}
+	return err
+}
 func (t *localTapTrack) bind(begin protocol.CaptureTapTrackBegin) {
 	t.mu.Lock()
 	t.codec = localTapCodecName(begin.Codec)
@@ -189,9 +228,6 @@ func (t *localTapTrack) enqueue(media protocol.CaptureTapMedia, pool *localTapPa
 }
 func (t *localTapTrack) close() {
 	t.closeOnce.Do(func() {
-		t.mu.Lock()
-		t.ended = true
-		t.mu.Unlock()
 		close(t.done)
 	})
 }
@@ -240,44 +276,3 @@ func NewLocalTapPeer(cfg LocalTapPeerConfig) (*LocalTapPeer, error) {
 	return peer, nil
 }
 func (p *LocalTapPeer) Epoch() captureplane.CaptureEpoch { return p.cfg.Epoch }
-func (p *LocalTapPeer) RegisterTracks(tracks []captureplane.PulledCaptureTrack) error {
-	if len(tracks) == 0 {
-		return nil
-	}
-	selectors := make([]protocol.CaptureTapTrackSelector, 0, len(tracks))
-	pending := make([]*localTapTrack, 0, len(tracks))
-	for _, pulled := range tracks {
-		selector, err := localTapSelector(pulled)
-		if err != nil {
-			return err
-		}
-		selectors = append(selectors, selector)
-		key := localTapStreamKey{owner: selector.Owner, track: selector.Track}
-		queueSize := p.cfg.QueuePackets
-		if queueSize <= 0 {
-			queueSize = 256
-		}
-		track := &localTapTrack{peer: p, capture: pulled, boundCh: make(chan struct{}), done: make(chan struct{}), queue: make(chan localTapPacket, queueSize), releases: map[*rtp.Packet]*localTapBuffer{}}
-		p.mu.Lock()
-		if p.closed {
-			p.mu.Unlock()
-			return io.EOF
-		}
-		if existing := p.tracks[key]; existing != nil {
-			p.mu.Unlock()
-			continue
-		}
-		p.tracks[key] = track
-		p.byMID[pulled.MID.String()] = track
-		p.mu.Unlock()
-		pending = append(pending, track)
-	}
-	if len(pending) == 0 {
-		return nil
-	}
-	frame, err := protocol.EncodeCaptureTapStart(protocol.CaptureTapStart{TapID: p.cfg.TapID, TenantID: p.cfg.TenantID, EpisodeID: p.cfg.EpisodeID, Tracks: selectors})
-	if err != nil {
-		return err
-	}
-	return p.writeControl(frame)
-}

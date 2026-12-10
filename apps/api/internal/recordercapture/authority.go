@@ -218,3 +218,41 @@ func (a AttemptAuthority) validatePlan(plan captureplan.Plan) error {
 	}
 	return nil
 }
+
+// renewLease replaces the worker lease after validating the renewal at now.
+func (a *AttemptAuthority) renewLease(lease capturesignaling.WorkerLease, now time.Time) error {
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	if lease.Owner != a.Lease.Owner || lease.Token != a.Lease.Token {
+		return ErrLeaseRenewal
+	}
+	if err := lease.ValidateAt(now.UTC()); err != nil {
+		return fmt.Errorf("%w: %w", ErrLeaseRenewal, err)
+	}
+	if lease.ExpiresAt.Before(a.Lease.ExpiresAt) {
+		return ErrLeaseRenewal
+	}
+	if lease.ExpiresAt.After(a.Lease.ExpiresAt) {
+		a.Lease = capturesignaling.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt.UTC()}
+	}
+	return nil
+}
+
+// validateAttemptAt checks what every capture transport needs before it runs:
+// a fenced attempt, a live lease and a deadline still ahead.
+func (a AttemptAuthority) validateAttemptAt(now time.Time) error {
+	if err := a.commandAuthority().Validate(); err != nil {
+		return fmt.Errorf("%w: lease: %w", ErrInvalidAuthority, err)
+	}
+	if a.CaptureEpoch == 0 || a.PlanHandle == "" {
+		return fmt.Errorf("%w: attempt fence", ErrInvalidAuthority)
+	}
+	if err := a.Lease.ValidateAt(now); err != nil {
+		return fmt.Errorf("%w: lease: %w", ErrInvalidAuthority, err)
+	}
+	if a.EndsAt().IsZero() || !a.EndsAt().After(now) {
+		return fmt.Errorf("%w: %w", ErrInvalidAuthority, ErrDeadlineExpired)
+	}
+	return nil
+}
