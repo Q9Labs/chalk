@@ -56,6 +56,8 @@ type publication struct {
 	layers   [maxLayers]atomic.Pointer[ingressLayer]
 	// subscribers is copied on write, so readers never lock.
 	subscribers atomic.Pointer[[]*subscription]
+	// tapStreams is the same copy-on-write fan-out for local capture taps.
+	tapStreams atomic.Pointer[[]*captureTapStream]
 
 	mu         sync.Mutex // guards attaching layers and changing subscribers
 	monitoring bool
@@ -180,6 +182,7 @@ func (p *publication) forward(layer *ingressLayer, raw []byte, repaired bool, he
 	if resumed {
 		p.reselect()
 	}
+	p.forwardTapStreams(layer, &packet, header)
 	subscribers := p.subscribers.Load()
 	if subscribers == nil {
 		return
@@ -345,6 +348,7 @@ func (p *publication) close() {
 			}
 		}
 	}
+	p.closeTapStreams()
 	p.reselect()
 }
 

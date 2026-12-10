@@ -93,6 +93,8 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 	if w.assembler == nil {
 		return nil
 	}
+	// Seal borrows the assembler's buffers. A failed attempt leaves them intact
+	// because the retry re-reads this bundle; only finishPendingObject clears them.
 	sealed, err := w.assembler.Seal()
 	if err != nil {
 		return err
@@ -104,13 +106,11 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 	pending := w.assembler.TakePendingGaps()
 	w.pendingGaps = append(w.pendingGaps, pending...)
 	if w.pendingObject != nil && (w.pendingObject.assembler != w.assembler || w.pendingObject.reservation != w.reservation.ReservationID) {
-		recordingbundle.ClearSealedBundle(&sealed)
 		return fmt.Errorf("%w: encrypted bundle retry identity mismatch", ErrInvalidCaptureAttempt)
 	}
 	if w.pendingObject == nil {
-		encoded, err := recordingbundle.Encrypt(w.key, bundle)
+		encoded, err := recordingbundle.EncryptSealed(w.key, sealed)
 		if err != nil {
-			recordingbundle.ClearSealedBundle(&sealed)
 			return err
 		}
 		w.pendingObject = &pendingCaptureObject{
@@ -130,11 +130,9 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 	if !w.pendingObject.finalized {
 		upload, err := w.attempt.bundles.Finalize(ctx, CaptureBundleFinalize{Authority: w.bundleAuthority(), Reservation: w.reservation, Bundle: bundle, ObjectSize: int64(len(encoded)), ObjectSHA256: checksum, ContentType: contentType, Codec: codec, Layer: layer})
 		if err != nil {
-			recordingbundle.ClearSealedBundle(&sealed)
 			return fmt.Errorf("finalize recording bundle: %w", err)
 		}
 		if upload.Reservation.ReservationID != w.reservation.ReservationID || strings.TrimSpace(upload.UploadToken) == "" {
-			recordingbundle.ClearSealedBundle(&sealed)
 			return fmt.Errorf("%w: finalized bundle authority mismatch", ErrInvalidCaptureAttempt)
 		}
 		w.pendingObject.upload = upload
@@ -148,7 +146,6 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 		if err := commit(); err == nil {
 			return w.finishPendingObject(&sealed)
 		} else if !errors.Is(err, ErrControlPlaneRetryable) && !bundleObjectMissing(err) {
-			recordingbundle.ClearSealedBundle(&sealed)
 			return fmt.Errorf("resume recording bundle commit: %w", err)
 		}
 	}
@@ -156,11 +153,9 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 	if uploadErr := w.uploadPendingObject(ctx, CaptureObjectUpload{Upload: w.pendingObject.upload, Body: encoded, ContentType: contentType, Checksum: checksum}); uploadErr != nil {
 		// The object never reached storage, so there is nothing to commit. The sealed bytes stay pending for
 		// a later attempt to resume.
-		recordingbundle.ClearSealedBundle(&sealed)
 		return fmt.Errorf("upload recording bundle: %w", uploadErr)
 	}
 	if err := commit(); err != nil {
-		recordingbundle.ClearSealedBundle(&sealed)
 		return fmt.Errorf("commit recording bundle: %w", err)
 	}
 	return w.finishPendingObject(&sealed)

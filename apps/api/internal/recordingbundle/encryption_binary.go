@@ -2,6 +2,7 @@ package recordingbundle
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -24,14 +25,32 @@ func encryptBinary(key []byte, bundle Bundle, random io.Reader) ([]byte, error) 
 	if !BinaryBundleVersion(bundle.Version) {
 		return nil, ErrInvalidBundle
 	}
-	if len(key) != 32 || random == nil {
-		return nil, ErrInvalidEncryptionKey
-	}
 	plaintext, decoded, err := canonicalBundle(bundle)
 	if err != nil {
 		return nil, err
 	}
 	defer clear(plaintext)
+	return encryptBinaryPlaintext(key, plaintext, decoded, random)
+}
+
+// EncryptSealed encrypts the exact canonical bytes an assembler sealed. For
+// binary versions it skips the lossless but expensive canonical decode/encode
+// round trip that Encrypt performs for caller-shaped bundles. Legacy v1
+// bundles use Encrypt's JSON envelope unchanged.
+func EncryptSealed(key []byte, sealed SealedBundle) ([]byte, error) {
+	if sealed.Bundle.Version == LegacyVersion {
+		return Encrypt(key, sealed.Bundle)
+	}
+	if !BinaryBundleVersion(sealed.Bundle.Version) || len(sealed.Bytes) == 0 || sealed.Bundle.BundleDigest == "" {
+		return nil, ErrInvalidBundle
+	}
+	return encryptBinaryPlaintext(key, sealed.Bytes, sealed.Bundle, rand.Reader)
+}
+
+func encryptBinaryPlaintext(key, plaintext []byte, decoded Bundle, random io.Reader) ([]byte, error) {
+	if len(key) != 32 || random == nil {
+		return nil, ErrInvalidEncryptionKey
+	}
 	context, err := json.Marshal(encryptionAAD(decoded))
 	if err != nil {
 		return nil, fmt.Errorf("encode bundle context: %w", err)
