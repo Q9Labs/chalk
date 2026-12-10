@@ -32,7 +32,10 @@ test("The proofs and the latency run of a cut start with the image manifest, bes
   assert.equal(proof.with.release_id, "${{ needs.plan-managed.outputs.release_id }}");
   assert.equal(proof.with.release_run_id, undefined, "the lanes read the manifest from this run");
   assert.equal(stack.with.published_cut, true);
-  assert.deepEqual(Object.keys(ci.on.workflow_call.outputs).filter((name) => name.startsWith("proof_")), ["proof_result", "proof_failure", "proof_results"]);
+  assert.deepEqual(
+    Object.keys(ci.on.workflow_call.outputs).filter((name) => name.startsWith("proof_")),
+    ["proof_result", "proof_failure", "proof_results"],
+  );
 
   assert.ok(!needsOf(early).includes("build-media"), "the image manifest does not wait for the media archives");
   assert.deepEqual(needsOf(early), ["plan-managed", "check-managed-contracts", "merge-managed-images"]);
@@ -84,7 +87,11 @@ test("The architectures built are the ones the lanes run on", () => {
   const arches = (names) => {
     rmSync(output, { force: true });
     execFileSync("bash", ["-c", images.jobs.arches.steps[0].run], { env: { ...process.env, GITHUB_OUTPUT: output, PROOFS: names }, stdio: ["ignore", "ignore", "pipe"] });
-    return JSON.parse(readFileSync(output, "utf8").trim().replace(/^arches=/, ""));
+    return JSON.parse(
+      readFileSync(output, "utf8")
+        .trim()
+        .replace(/^arches=/, ""),
+    );
   };
   try {
     assert.deepEqual(arches("camera-share long-call web-call"), ["arm64"]);
