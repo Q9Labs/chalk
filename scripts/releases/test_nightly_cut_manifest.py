@@ -13,7 +13,7 @@ class NightlyCutManifestTests(unittest.TestCase):
         # The proof lanes download release-manifest-<release_id>. A cut of 6.3.1 (SDK versions only) published none,
         # so every lane looked for "release-manifest-" and the cut failed.
         nightly = (WORKFLOWS / 'nightly.yml').read_text()
-        job = nightly[nightly.index('\n  release:'):nightly.index('\n  proof:')]
+        job = nightly[nightly.index('\n  release:'):nightly.index('\n  record:')]
         self.assertRegex(job, r'(?m)^      publish_runtime_only: true$')
         self.assertRegex(job, r'(?m)^      deploy_managed: false$')
         ci = (WORKFLOWS / 'ci.yml').read_text()

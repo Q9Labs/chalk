@@ -883,7 +883,7 @@ class GateCheckedTests(unittest.TestCase):
 
     def test_nightly_releases_exactly_the_target_its_plan_checked(self):
         nightly = (self.WORKFLOWS / 'nightly.yml').read_text()
-        job = nightly[nightly.index('\n  release:'):nightly.index('\n  proof:')]
+        job = nightly[nightly.index('\n  release:'):nightly.index('\n  record:')]
         self.assertIn('needs: plan', job)
         self.assertIn('target_sha: ${{ needs.plan.outputs.target_sha }}', job)
         self.assertIn('release.py plan', nightly)

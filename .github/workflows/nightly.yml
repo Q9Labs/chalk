@@ -56,7 +56,9 @@ jobs:
           python3 scripts/releases/release.py plan "${args[@]}"
   release:
     # Builds the cut once: the API and Sync images, the media archives and both web archives. Nothing is deployed; the proof
-    # lanes run these images on a throwaway stack, and Promote ships the same bytes.
+    # lanes run these images on a throwaway stack, and Promote ships the same bytes. The proof lanes (the gate: every lane, the web
+    # call included) start inside this call as soon as the images and their manifest are published, beside the media archives, so the
+    # cut is recorded when the archives, the web archives and the proofs have all finished.
     permissions:
       contents: read
       actions: read
@@ -82,40 +84,45 @@ jobs:
       stable_manifest_run_id: ${{ needs.plan.outputs.baseline_run_id }}
       stable_manifest_artifact_id: ${{ needs.plan.outputs.baseline_artifact_id }}
       enable_recorder_control: ${{ needs.plan.outputs.recorder_control == 'true' }}
-    secrets: inherit
-  proof:
-    # The gate. Each proof is a lane on its own runner with its own throwaway stack (scripts/nightly-stack), so the lanes
-    # run side by side and the first failed lane cancels the rest. The web call proof is one of them.
-    permissions:
-      actions: read
-      contents: read
-    needs: [plan, release]
-    uses: ./.github/workflows/nightly-proofs.yml
-    with:
-      release_sha: ${{ needs.plan.outputs.target_sha }}
-      release_id: ${{ needs.release.outputs.release_id }}
       proofs: camera-share long-call chat-upload leave-chalk-sfu latency-smoke web-call
-      image_source: manifest
     secrets: inherit
   start-latency:
-    # The 60-cycle speed run needs the cut's published images and nothing from the proofs, so it starts when the release
-    # publishes and runs beside them in a workflow of its own: it does not hold this cut's lock, and its finished run still wakes
-    # auto-promote. Promote needs both this cut's record and the latency record.
-    needs: [plan, release]
+    # The 60-cycle speed run needs the cut's published images and nothing from the proofs, so it starts as soon as the release has
+    # published its image manifest (the release-images-<release id> artifact, uploaded while the media archives still build) and runs
+    # beside the proofs in a workflow of its own: it does not hold this cut's lock, and its finished run still wakes auto-promote.
+    # Promote needs both this cut's record and the latency record. A release that fails before it publishes the manifest starts none.
+    needs: plan
     if: needs.plan.outputs.should_cut == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       actions: write
     steps:
-      - name: Start Nightly latency on this cut's release
+      - name: Start Nightly latency when the cut's image manifest is published
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_SHA: ${{ needs.plan.outputs.target_sha }}
-          RELEASE_ID: ${{ needs.release.outputs.release_id }}
-        run: gh workflow run nightly-latency.yml --repo "$GITHUB_REPOSITORY" --ref master -f sha="$TARGET_SHA" -f release_id="$RELEASE_ID" -f release_run_id="$GITHUB_RUN_ID"
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # A re-run keeps the run id and its earlier attempt's artifacts, so only an artifact made after this attempt began counts.
+          began=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          for _ in $(seq 1 110); do
+            name=$(gh api --paginate "$api/artifacts" --jq ".artifacts[] | select((.name | startswith(\"release-images-\")) and .created_at >= \"$began\") | .name" | head -n 1)
+            if [ -n "$name" ]; then
+              release_id=${name#release-images-}
+              gh workflow run nightly-latency.yml --repo "$GITHUB_REPOSITORY" --ref master -f sha="$TARGET_SHA" -f release_id="$release_id" -f release_run_id="$GITHUB_RUN_ID" -f manifest_artifact="$name"
+              exit 0
+            fi
+            failed=$(gh api --paginate "$api/jobs" --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")] | length' | head -n 1)
+            # This job fails, so re-running the failed jobs of the cut runs it again once the release recovers.
+            if [ "${failed:-0}" -gt 0 ]; then echo "::error title=No latency run::The release failed before it published its image manifest, so no latency run starts; re-run the failed jobs to start it."; exit 1; fi
+            sleep 15
+          done
+          echo "::error title=No image manifest::The release did not publish an image manifest in 27 minutes, so no latency run started."
+          exit 1
   record:
-    needs: [plan, release, proof, scorecard]
+    needs: [plan, release, scorecard]
     if: always() && needs.plan.outputs.should_cut == 'true'
     runs-on: ubuntu-24.04
     env:
@@ -131,16 +138,17 @@ jobs:
           TRANSCRIBE: ${{ needs.plan.outputs.transcribe }}
           RELEASE: ${{ toJSON(needs.release.outputs) }}
           RELEASE_RESULT: ${{ needs.release.result }}
-          # The gate is the proof job: every lane, the web call included.
-          PROOF_RESULT: ${{ needs.proof.result == 'success' && needs.proof.outputs.result || 'failed' }}
-          PROOF_FAILURE: ${{ needs.proof.outputs.failure }}
-          PROOF_RESULTS: ${{ needs.proof.outputs.results }}
+          # The gate is the proof job of the release: every lane, the web call included.
+          PROOF_RESULT: ${{ needs.release.outputs.proof_result || 'failed' }}
+          PROOF_FAILURE: ${{ needs.release.outputs.proof_failure }}
+          PROOF_RESULTS: ${{ needs.release.outputs.proof_results }}
           SCORECARD_RESULT: ${{ needs.scorecard.outputs.result }}
         run: |
           python3 scripts/releases/release.py record
-          if [ "$RELEASE_RESULT" = success ] && [ "$PROOF_RESULT" != passed ]; then
-            echo "::error title=Nightly gate failed::A proof lane did not pass (${PROOF_FAILURE:-proof-failed}), so this cut is held. Results: ${PROOF_RESULTS:-none recorded}"
-            echo "Proof results: ${PROOF_RESULTS:-none recorded}" >> "$GITHUB_STEP_SUMMARY"
+          # The proofs start inside the release, so a release that failed before its images were published ran none and has no results.
+          if [ "$PROOF_RESULT" != passed ] && [ -n "$PROOF_RESULTS" ]; then
+            echo "::error title=Nightly gate failed::A proof lane did not pass (${PROOF_FAILURE:-proof-failed}), so this cut is held. Results: $PROOF_RESULTS"
+            echo "Proof results: $PROOF_RESULTS" >> "$GITHUB_STEP_SUMMARY"
           fi
           test "$RELEASE_RESULT" = success && test "$PROOF_RESULT" = passed
   github-release:
@@ -164,7 +172,7 @@ jobs:
         run: python3 scripts/releases/publish_github_release.py
   scorecard:
     # Slow or failed runs matter most to the trend, so this job runs whether or not the cut was released.
-    needs: [plan, proof]
+    needs: [plan, release]
     if: always() && needs.plan.outputs.should_cut == 'true'
     runs-on: ubuntu-24.04
     outputs:

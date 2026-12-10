@@ -172,7 +172,20 @@ on:
       promotion_audit:
         description: Approved scorecard override audit from Promote selection; does not bypass release checks
         type: string
+      proofs:
+        description: Space-separated Nightly proofs to run on the cut. They start once the cut's images and image manifest are published, beside the media archives
+        type: string
+        default: ""
     outputs:
+      proof_result:
+        description: passed when every proof lane passed, failed otherwise
+        value: ${{ jobs.proof.outputs.result }}
+      proof_failure:
+        description: proof-failed when a proof lane failed, empty otherwise
+        value: ${{ jobs.proof.outputs.failure }}
+      proof_results:
+        description: One <proof>=passed|failed|not-run entry per lane
+        value: ${{ jobs.proof.outputs.results }}
       release_id:
         value: ${{ jobs.prepare-release.outputs.release_id }}
       applied_release_id:
@@ -858,17 +871,15 @@ jobs:
           path: ${{ runner.temp }}/media.json
           retention-days: 90
 
-  publish-managed-manifest:
-    name: Publish managed release manifest
-    outputs:
-      artifact_id: ${{ steps.manifest-upload.outputs.artifact-id }}
-      media_sha256: ${{ steps.media-hash.outputs.sha256 }}
-    needs: [plan-managed, check-managed-contracts, merge-managed-images, build-media]
+  publish-image-manifest:
+    name: Publish the release's image manifest
+    # The manifest of the release without its media binding: what the images are and where they came from. The proofs of a cut and its
+    # latency run read it as soon as it exists, so they do not wait for the media archives, which only the final manifest below needs.
+    needs: [plan-managed, check-managed-contracts, merge-managed-images]
     if: >-
       always() &&
       needs.check-managed-contracts.result == 'success' &&
       needs.plan-managed.outputs.should_publish == 'true' &&
-      (needs.build-media.result == 'success' || (needs.build-media.result == 'skipped' && (inputs.managed_environment != 'nightly' || needs.plan-managed.outputs.recorder_control != 'true'))) &&
       (needs.merge-managed-images.result == 'success' || (needs.merge-managed-images.result == 'skipped' && needs.plan-managed.outputs.build_set == '[]'))
     runs-on: ubuntu-24.04
     env:
@@ -895,14 +906,6 @@ jobs:
           pattern: managed-image-*-${{ needs.plan-managed.outputs.release_id }}
           path: ${{ runner.temp }}/managed-images
           merge-multiple: true
-
-      - name: Download immutable media members
-        if: needs.build-media.result == 'success'
-        uses: ./.github/actions/download-sealed
-        with:
-          key: ${{ secrets.CHALK_RELEASE_SEAL_KEY }}
-          name: media-members-${{ needs.plan-managed.outputs.release_id }}
-          path: ${{ runner.temp }}/media-members
 
       - name: Generate component-aware manifest
         env:
@@ -949,6 +952,67 @@ jobs:
           fi
           infrastructure/managed-episode/scripts/generate-release-manifest "${args[@]}"
 
+      - name: Upload the image manifest
+        id: manifest-upload
+        uses: ./.github/actions/upload-sealed
+        with:
+          key: ${{ secrets.CHALK_RELEASE_SEAL_KEY }}
+          name: release-images-${{ needs.plan-managed.outputs.release_id }}
+          path: infrastructure/managed-episode/generated/${{ needs.plan-managed.outputs.release_id }}.json
+          retention-days: 7
+
+  publish-managed-manifest:
+    name: Publish managed release manifest
+    outputs:
+      artifact_id: ${{ steps.manifest-upload.outputs.artifact-id }}
+      media_sha256: ${{ steps.media-hash.outputs.sha256 }}
+    needs: [plan-managed, publish-image-manifest, build-media]
+    # The release manifest is the image manifest plus the binding to the media members, so it is published once the media archives are built.
+    if: >-
+      always() &&
+      needs.publish-image-manifest.result == 'success' &&
+      (needs.build-media.result == 'success' || (needs.build-media.result == 'skipped' && (inputs.managed_environment != 'nightly' || needs.plan-managed.outputs.recorder_control != 'true')))
+    runs-on: ubuntu-24.04
+    env:
+      CHALK_RELEASE_SEAL_KEY: ${{ secrets.CHALK_RELEASE_SEAL_KEY }}
+    steps:
+      - name: Checkout exact release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.target_sha }}
+
+      - name: Download release plan
+        uses: ./.github/actions/download-sealed
+        with:
+          key: ${{ secrets.CHALK_RELEASE_SEAL_KEY }}
+          pattern: managed-release-plan-${{ needs.plan-managed.outputs.release_id }}
+          path: ${{ runner.temp }}/managed-release-plan
+          merge-multiple: true
+
+      - name: Download immutable media members
+        if: needs.build-media.result == 'success'
+        uses: ./.github/actions/download-sealed
+        with:
+          key: ${{ secrets.CHALK_RELEASE_SEAL_KEY }}
+          name: media-members-${{ needs.plan-managed.outputs.release_id }}
+          path: ${{ runner.temp }}/media-members
+
+      - name: Download the image manifest
+        uses: ./.github/actions/download-sealed
+        with:
+          key: ${{ secrets.CHALK_RELEASE_SEAL_KEY }}
+          name: release-images-${{ needs.plan-managed.outputs.release_id }}
+          path: ${{ runner.temp }}/image-manifest
+
+      - name: Place the image manifest beside the media binding
+        env:
+          RELEASE_ID: ${{ needs.plan-managed.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          destination="infrastructure/managed-episode/generated/$RELEASE_ID.json"
+          mkdir -p "$(dirname "$destination")"
+          cp "$RUNNER_TEMP/image-manifest/$RELEASE_ID.json" "$destination"
+
       - name: Bind media members to the backend artifact
         if: needs.plan-managed.outputs.recorder_control == 'true'
         id: media-hash
@@ -971,6 +1035,33 @@ jobs:
           name: release-manifest-${{ needs.plan-managed.outputs.release_id }}
           path: infrastructure/managed-episode/generated/${{ needs.plan-managed.outputs.release_id }}*.json
           retention-days: 90
+
+  stack-images:
+    name: Build the proofs' stack images
+    # The Chalk SFU of the cut, built beside the release's own builds so the proof lanes find it ready instead of each building it.
+    if: ${{ inputs.proofs != '' }}
+    uses: ./.github/workflows/stack-images.yml
+    with:
+      release_sha: ${{ inputs.target_sha }}
+      proofs: ${{ inputs.proofs }}
+      published_cut: true
+
+  proof:
+    name: Prove the cut
+    # The gate. Each proof is a lane on its own runner with its own throwaway stack (scripts/nightly-stack), so the lanes run side by
+    # side and the first failed lane cancels the rest. They run the cut's published API and Sync images and need nothing from the media
+    # archives, so they start with the image manifest and run beside the media build; the cut is recorded only after both finish.
+    needs: [plan-managed, publish-image-manifest, stack-images]
+    if: ${{ !cancelled() && inputs.proofs != '' && needs.publish-image-manifest.result == 'success' && needs.stack-images.result == 'success' }}
+    uses: ./.github/workflows/nightly-proofs.yml
+    with:
+      release_sha: ${{ inputs.target_sha }}
+      release_id: ${{ needs.plan-managed.outputs.release_id }}
+      proofs: ${{ inputs.proofs }}
+      image_source: manifest
+      manifest_artifact: release-images-${{ needs.plan-managed.outputs.release_id }}
+      images_prebuilt: true
+    secrets: inherit
 
   deploy-managed:
     name: Deploy managed release to ${{ inputs.managed_environment }}

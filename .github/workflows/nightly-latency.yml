@@ -7,8 +7,9 @@ name: Nightly latency
 # A run starts only when no passed latency record covers the cut: a record covers a cut whose SHA descends from the measured
 # one with no latency path changed since (features.json `media`, the latency kit and the stack; see release.py latency_paths).
 # Promote reads the record and refuses a cut with changed latency paths and no covering record (chalk_sfu_proof_result=latency-missing).
-# Cost: one s-2vcpu-2gb DigitalOcean host for about 30 minutes, about 0.03 USD, plus about 30 free runner minutes. With shards, each
-# shard has a host for its share of the time, so the cost stays about the same and the wall time falls with the shard count.
+# Cost: s-2vcpu-2gb DigitalOcean hosts for about 30 minutes in total, about 0.03 USD, plus about 30 free runner minutes. The cycles are
+# split across two hosts by default (run 48436546514 judged 60 of 60 cycles in about 17 minutes where one host takes about 25); each
+# host runs its share of the cycles, so the cost stays about the same and the wall time falls with the shard count.
 on:
   workflow_dispatch:
     inputs:
@@ -17,9 +18,9 @@ on:
         type: string
         default: "60"
       shards:
-        description: Hosts the cycles are split across, 1 to 4. Each shard runs on its own runner and SFU host, and one merge judges all the cycles, so the card is the one a single host would write in less wall time
+        description: Hosts the cycles are split across, 1 to 4. Each shard runs on its own runner and SFU host, and one merge judges all the cycles, so the card is the one a single host would write in less wall time. Two hosts take about 17 minutes where one takes about 25
         type: string
-        default: "1"
+        default: "2"
       sha:
         description: Cut to measure, set by the cut itself; leave empty to measure the newest held cut
         type: string
@@ -30,6 +31,10 @@ on:
         default: ""
       release_run_id:
         description: Cut run that published the release manifest, set by the cut itself
+        type: string
+        default: ""
+      manifest_artifact:
+        description: Artifact of that run that holds the release manifest, set by the cut itself; empty reads the published release-manifest-<release_id>
         type: string
         default: ""
 
@@ -77,10 +82,11 @@ jobs:
       release_sha: ${{ needs.target.outputs.sha }}
       release_id: ${{ inputs.release_id }}
       release_run_id: ${{ inputs.release_run_id }}
+      manifest_artifact: ${{ inputs.manifest_artifact }}
       proofs: latency
       image_source: ${{ inputs.release_id != '' && 'manifest' || 'build' }}
       latency_samples: ${{ inputs.samples || '60' }}
-      latency_shards: ${{ inputs.shards || '1' }}
+      latency_shards: ${{ inputs.shards || (fromJSON(inputs.samples || '60') > 1 && '2' || '1') }}
     secrets: inherit
   record:
     # Slow or failed runs matter most to the trend, so this job scores whatever card exists and records the verdict.

@@ -1,0 +1,98 @@
+name: Stack images
+
+# Builds the images that a Nightly proof stack runs from the cut's own source, once for the whole run instead of once in every lane:
+# the Chalk SFU always, and with `build_api_sync` the API and Sync as well (a run that has no release to pull them from). Each
+# architecture is built natively on its own runner and saved as one artifact, `stack-images-<arch>`, that the lanes of the same run
+# load. The proof lanes run on arm except latency, whose runner is x86 because its SFU host is.
+on:
+  workflow_call:
+    inputs:
+      release_sha:
+        description: Full commit SHA of the cut, whose source the images are built from
+        required: true
+        type: string
+      proofs:
+        description: Space-separated proofs the run will run. Latency lanes run on x86 (amd64) and every other lane on arm (arm64), so this names the architectures to build
+        required: true
+        type: string
+      build_api_sync:
+        description: Build the API and Sync images too (image_source build)
+        default: false
+        type: boolean
+      published_cut:
+        description: The revision is a cut that was merged to master, so refuse a branch run and a revision that is not on master
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  arches:
+    name: List the architectures
+    runs-on: ubuntu-24.04
+    outputs:
+      arches: ${{ steps.arches.outputs.arches }}
+    steps:
+      - id: arches
+        env:
+          PROOFS: ${{ inputs.proofs }}
+        run: |
+          set -euo pipefail
+          [[ "$PROOFS" =~ ^[a-z-]+( [a-z-]+)*$ ]]
+          echo "arches=$(jq -cn --arg proofs "$PROOFS" '[$proofs | split(" ")[] | if . == "latency" then "amd64" else "arm64" end] | unique')" >> "$GITHUB_OUTPUT"
+  build:
+    name: Build ${{ matrix.arch }} stack images
+    needs: arches
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix:
+        arch: ${{ fromJSON(needs.arches.outputs.arches) }}
+    env:
+      BUILD_API_SYNC: ${{ inputs.build_api_sync }}
+      PUBLISHED_CUT: ${{ inputs.published_cut }}
+    steps:
+      - name: Refuse a pull of published images outside master
+        if: env.PUBLISHED_CUT == 'true'
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+        run: test "$WORKFLOW_REF" = refs/heads/master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the revision to be merged before building its code
+        if: env.PUBLISHED_CUT == 'true'
+        run: git merge-base --is-ancestor HEAD origin/master
+      - name: Build the images
+        run: |
+          set -euo pipefail
+          images=(stack-sfu)
+          pids=()
+          # The Chalk SFU is built from the cut, so the proof runs its code. With build_api_sync, API and Sync are built too.
+          docker build -q -f infrastructure/sfu/Dockerfile -t stack-sfu features/media/sfu > /dev/null &
+          pids+=($!)
+          if [ "$BUILD_API_SYNC" = true ]; then
+            images+=(stack-api stack-sync)
+            docker build -q --build-context api_source=apps/api --build-context protocol_source=features/media/sfu/protocol \
+              -f infrastructure/managed-episode/images/api.Dockerfile -t stack-api infrastructure/managed-episode > /dev/null &
+            pids+=($!)
+            docker build -q --build-context sync_source=apps/sync -f infrastructure/managed-episode/images/sync.Dockerfile \
+              -t stack-sync infrastructure/managed-episode > /dev/null &
+            pids+=($!)
+          fi
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          mkdir -p "$RUNNER_TEMP/stack-images"
+          docker save "${images[@]}" | gzip -1 > "$RUNNER_TEMP/stack-images/images.tar.gz"
+          ls -l "$RUNNER_TEMP/stack-images/images.tar.gz"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: stack-images-${{ matrix.arch }}
+          path: ${{ runner.temp }}/stack-images/images.tar.gz
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1

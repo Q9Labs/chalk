@@ -888,6 +888,36 @@
       "sample": "0 failures in the audit sample."
     },
     {
+      "id": "workflow:ci.yml#publish-image-manifest",
+      "owner": "Release chain",
+      "catches": "An image manifest that cannot be published, so neither the cut's proofs nor its release manifest can start.",
+      "runs": ["cut", "promote"],
+      "blocks": "release",
+      "minutes": 0.1,
+      "record": "unmeasured",
+      "sample": "New; no history."
+    },
+    {
+      "id": "workflow:ci.yml#stack-images",
+      "owner": "Real-call proofs",
+      "catches": "The cut's Chalk SFU not building for the proof lanes.",
+      "runs": ["cut"],
+      "blocks": "release",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New; no history."
+    },
+    {
+      "id": "workflow:ci.yml#proof",
+      "owner": "Real-call proofs",
+      "catches": "A proof of the cut failing: the proof lanes on throwaway stacks, run through nightly-proofs.yml as soon as the cut's images are published, beside the media archives.",
+      "runs": ["cut"],
+      "blocks": "release",
+      "minutes": 27.7,
+      "record": "unmeasured",
+      "sample": "1 of 8 cut runs failed; the cause was not reviewed."
+    },
+    {
       "id": "workflow:ci.yml#deploy-managed",
       "owner": "Release chain",
       "catches": "A managed deploy that fails to start, drain or become healthy on the target host.",
@@ -1156,20 +1186,20 @@
       "sample": "Counted in the ci.yml jobs."
     },
     {
-      "id": "workflow:nightly.yml#proof",
-      "owner": "Real-call proofs",
-      "catches": "A proof of the cut failing: the proof lanes on throwaway stacks, run through nightly-proofs.yml.",
-      "runs": ["cut"],
-      "blocks": "release",
-      "minutes": 27.7,
-      "record": "unmeasured",
-      "sample": "1 of 8 cut runs failed; the cause was not reviewed."
-    },
-    {
       "id": "workflow:nightly-proofs.yml#prepare",
       "owner": "Real-call proofs",
       "catches": "Lists the proof lanes a run asked for.",
       "runs": ["cut"],
+      "blocks": "release",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New; no history."
+    },
+    {
+      "id": "workflow:nightly-proofs.yml#images",
+      "owner": "Real-call proofs",
+      "catches": "Builds the stack images once for every lane of a run that was not given them, instead of once in each lane.",
+      "runs": ["cut", "manual"],
       "blocks": "release",
       "minutes": null,
       "record": "unmeasured",
@@ -1200,6 +1230,26 @@
       "owner": "Real-call proofs",
       "catches": "Collects the lanes into one pass or fail for the cut.",
       "runs": ["cut"],
+      "blocks": "release",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New; no history."
+    },
+    {
+      "id": "workflow:stack-images.yml#arches",
+      "owner": "Real-call proofs",
+      "catches": "Lists the architectures the proof lanes of a run need images for.",
+      "runs": ["cut", "manual"],
+      "blocks": "release",
+      "minutes": null,
+      "record": "unmeasured",
+      "sample": "New; no history."
+    },
+    {
+      "id": "workflow:stack-images.yml#build",
+      "owner": "Real-call proofs",
+      "catches": "The Chalk SFU, and API and Sync for a run that has no release to pull, not building from the cut's source.",
+      "runs": ["cut", "manual"],
       "blocks": "release",
       "minutes": null,
       "record": "unmeasured",
@@ -1268,10 +1318,10 @@
     {
       "id": "workflow:nightly.yml#start-latency",
       "owner": "Release chain",
-      "catches": "Starts Nightly latency on the cut's published release the moment it publishes, so the speed run does not wait for the proofs.",
+      "catches": "Starts Nightly latency on the cut's published images as soon as its image manifest exists, so the speed run does not wait for the media archives or the proofs.",
       "runs": ["cut"],
       "blocks": "alert",
-      "minutes": 0.1,
+      "minutes": null,
       "record": "unmeasured",
       "sample": "New; no history."
     },
