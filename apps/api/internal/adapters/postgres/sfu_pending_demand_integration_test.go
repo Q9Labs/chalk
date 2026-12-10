@@ -17,9 +17,9 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-// A booking wakes the window controller, and a class the Chalk SFU refuses for room becomes one pending row for its
+// A booking wakes the window controller, and an Episode the Chalk SFU refuses for room becomes one pending row for its
 // Space, sized by its booking, that the controller reads for two minutes. Any other error records nothing.
-func TestRefusedClassBecomesPendingWindowDemand(t *testing.T) {
+func TestRefusedEpisodeBecomesPendingWindowDemand(t *testing.T) {
 	if testing.Short() {
 		t.Skip("postgres integration")
 	}
@@ -78,7 +78,7 @@ func TestRefusedClassBecomesPendingWindowDemand(t *testing.T) {
 	now := time.Now().UTC()
 	exec(`insert into scheduled_episodes(tenant_id, space_id, id, starts_at, expected_ends_at, expected_participants)
 		values ($1, $2, $3, $4, $5, to_jsonb($6::text[]))`,
-		tenant.Bytes(), space.Bytes(), newTestID(t).Bytes(), now.Add(5*time.Minute), now.Add(time.Hour), slices.Repeat([]string{"student"}, 9))
+		tenant.Bytes(), space.Bytes(), newTestID(t).Bytes(), now.Add(5*time.Minute), now.Add(time.Hour), slices.Repeat([]string{"participant"}, 9))
 	if !notified() {
 		t.Fatal("a new booking did not wake the controller")
 	}
@@ -89,7 +89,7 @@ func TestRefusedClassBecomesPendingWindowDemand(t *testing.T) {
 			t.Fatalf("the refusal came back as %v", err)
 		}
 		if !notified() {
-			t.Fatal("a refused class did not wake the controller")
+			t.Fatal("a refused Episode did not wake the controller")
 		}
 	}
 	unavailable := errors.New("database unavailable")
@@ -109,7 +109,7 @@ func TestRefusedClassBecomesPendingWindowDemand(t *testing.T) {
 		return sizes
 	}
 	if got := pending(time.Now()); !slices.Equal(got, []int32{9}) {
-		t.Fatalf("pending demand %v, want one class of 9", got)
+		t.Fatalf("pending demand %v, want one Episode of 9", got)
 	}
 	if got := pending(time.Now().Add(3 * time.Minute)); len(got) != 0 {
 		t.Fatalf("pending demand three minutes on %v, want none", got)
