@@ -135,6 +135,18 @@ func (c *batchConn) isVideo(b []byte) bool {
 	return video
 }
 
+const peerBuckets = 256
+
+// peerBucket is one open-addressed slot in the writer's grouping table. The
+// table replaces sorting every flush: packets of one peer form a linked list in
+// arrival order, while the order between peers remains irrelevant.
+type peerBucket struct {
+	addr netip.AddrPort
+	head int32
+	tail int32
+	used bool
+}
+
 // batchConn is an IPv4 UDP socket with batched reads and writes. It implements
 // net.PacketConn and Pion's AddrPortReaderWriter. Reads are for one goroutine,
 // as the ICE mux's read worker is.
@@ -157,6 +169,9 @@ type batchConn struct {
 	stalled func()
 	entries []*queued
 	order   []int32
+	next    [batchRing]int32
+	buckets [peerBuckets]peerBucket
+	touched []int
 	iov     [batchRing]unix.Iovec
 	names   [batchRing]unix.RawSockaddrInet4
 	control [batchRing][unix.SizeofCmsghdr + 8]byte
@@ -191,7 +206,7 @@ func newMediaConn(conn *net.UDPConn) net.PacketConn {
 		return conn
 	}
 	c := &batchConn{UDPConn: conn, raw: raw, pending: newSendQueue(), sending: newSendQueue(), video: map[uint32]struct{}{},
-		entries: make([]*queued, 0, batchRing), wake: make(chan struct{}, 1), done: make(chan struct{})}
+		entries: make([]*queued, 0, batchRing), touched: make([]int, 0, peerBuckets), wake: make(chan struct{}, 1), done: make(chan struct{})}
 	c.gso = supportsSegmentation(raw)
 	for i := range c.rxHdr {
 		c.rxIov[i] = unix.Iovec{Base: &c.rxBufs[i][0]}
@@ -403,19 +418,70 @@ func (c *batchConn) sendEach(message *unix.Mmsghdr) {
 	}
 }
 
+func peerBucketIndex(addr netip.AddrPort) int {
+	ip := addr.Addr().As4()
+	x := binary.LittleEndian.Uint32(ip[:]) ^ uint32(addr.Port())*0x9e3779b1
+	x ^= x >> 16
+	return int(x & (peerBuckets - 1))
+}
+
 // plan fills c.out with one message per run of same-size datagrams to one peer,
 // or one per datagram when segmentation is off, and returns the message count.
 func (c *batchConn) plan(entries []*queued) int {
 	c.order = c.order[:0]
+	c.touched = c.touched[:0]
+	full := false
 	for i := range entries {
-		c.order = append(c.order, int32(i))
-	}
-	slices.SortStableFunc(c.order, func(a, b int32) int {
-		if byIP := entries[a].addr.Addr().Compare(entries[b].addr.Addr()); byIP != 0 {
-			return byIP
+		c.next[i] = -1
+		addr := entries[i].addr
+		bucket := peerBucketIndex(addr)
+		placed := false
+		for probes := 0; probes < peerBuckets; probes++ {
+			slot := &c.buckets[bucket]
+			if !slot.used {
+				*slot = peerBucket{addr: addr, head: int32(i), tail: int32(i), used: true}
+				c.touched = append(c.touched, bucket)
+				placed = true
+				break
+			}
+			if slot.addr == addr {
+				c.next[slot.tail] = int32(i)
+				slot.tail = int32(i)
+				placed = true
+				break
+			}
+			bucket = (bucket + 1) & (peerBuckets - 1)
 		}
-		return cmp.Compare(entries[a].addr.Port(), entries[b].addr.Port())
-	})
+		if !placed {
+			full = true
+			break
+		}
+	}
+	if !full {
+		for _, index := range c.touched {
+			slot := &c.buckets[index]
+			for at := slot.head; at >= 0; at = c.next[at] {
+				c.order = append(c.order, at)
+			}
+			slot.used = false
+		}
+	} else {
+		for _, index := range c.touched {
+			c.buckets[index].used = false
+		}
+	}
+	if len(c.order) != len(entries) {
+		c.order = c.order[:0]
+		for i := range entries {
+			c.order = append(c.order, int32(i))
+		}
+		slices.SortStableFunc(c.order, func(a, b int32) int {
+			if byIP := entries[a].addr.Addr().Compare(entries[b].addr.Addr()); byIP != 0 {
+				return byIP
+			}
+			return cmp.Compare(entries[a].addr.Port(), entries[b].addr.Port())
+		})
+	}
 	for i, index := range c.order {
 		c.iov[i] = unix.Iovec{Base: &entries[index].buf[0]}
 		c.iov[i].SetLen(entries[index].n)
