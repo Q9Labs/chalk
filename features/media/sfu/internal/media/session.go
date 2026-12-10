@@ -154,6 +154,8 @@ func (s *Session) onTrack(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiv
 	if !pub.video() {
 		layer.redPayloadType = redPayloadTypeOf(receiver.GetParameters().Codecs)
 	}
+	s.node.captureTapAttachPublication(pub)
+	pub.captureTapKeyframeForLayer(layer)
 	if (monitor && !s.node.track(pub.monitor)) || !s.node.track(func() { pub.read(layer) }) {
 		pub.close()
 	}

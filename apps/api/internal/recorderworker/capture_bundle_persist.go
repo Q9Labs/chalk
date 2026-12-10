@@ -108,7 +108,7 @@ func (w *captureBundleWriter) persist(ctx context.Context) error {
 		return fmt.Errorf("%w: encrypted bundle retry identity mismatch", ErrInvalidCaptureAttempt)
 	}
 	if w.pendingObject == nil {
-		encoded, err := recordingbundle.Encrypt(w.key, bundle)
+		encoded, err := recordingbundle.EncryptSealed(w.key, sealed)
 		if err != nil {
 			recordingbundle.ClearSealedBundle(&sealed)
 			return err

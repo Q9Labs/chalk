@@ -102,11 +102,15 @@ func startCaptureReader(ctx context.Context, peer CapturePeer, mid string, track
 					receivedAt = firstPacketAt
 				}
 			}
+			// Every packet that does not become an event goes back to its track,
+			// so transports with pooled storage (the local tap) never leak it.
 			if !packetWindow.accept(packet.SSRC, packet.SequenceNumber) {
+				releaseCaptureRTP(track, packet)
 				continue
 			}
 			if video && lossFeedback.Observe(packet.SSRC, packet.SequenceNumber, receivedAt) {
 				if err := peer.RequestKeyFrame(captureplane.ProviderReference(mid)); err != nil {
+					releaseCaptureRTP(track, packet)
 					sendCaptureRuntimeEvent(readerCtx, events, captureRuntimeEvent{mid: mid, track: track, err: fmt.Errorf("request keyframe after RTP loss for capture MID %s: %w", mid, err)})
 					return
 				}
@@ -114,9 +118,11 @@ func startCaptureReader(ctx context.Context, peer CapturePeer, mid string, track
 			// Observe transport continuity before discarding media replays, so
 			// their sequence numbers do not create artificial loss feedback.
 			if video && !replayWindow.accept(packet, packet.SequenceNumber == packetWindow.sequence.last) {
+				releaseCaptureRTP(track, packet)
 				continue
 			}
 			if err := sendCaptureRuntimeEvent(readerCtx, events, captureRuntimeEvent{mid: mid, track: track, packet: packet, at: receivedAt.UTC()}); err != nil {
+				releaseCaptureRTP(track, packet)
 				return
 			}
 		}

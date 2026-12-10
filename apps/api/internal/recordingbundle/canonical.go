@@ -182,7 +182,7 @@ func decodeLegacy(encoded []byte) (Bundle, error) {
 	normalized.ManifestDigest = manifestDigest
 	normalized.ContentDigest = contentDigest
 	normalized.BundleDigest = bundle.BundleDigest
-	return cloneBundle(normalized), nil
+	return cloneBundleShallow(normalized), nil
 }
 
 // CanonicalBytes is a method form useful at worker call sites.

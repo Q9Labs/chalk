@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -97,6 +96,8 @@ type Node struct {
 	closing atomic.Int64
 	// refusals counts refused joins and screen shares by reason. n.mu guards it.
 	refusals map[string]uint64
+	// captureTap is nil unless SFU_CAPTURE_TAP_PATH enabled the node-local recorder tap.
+	captureTap *captureTapServer
 }
 
 // NewNode binds the shared UDP socket and builds the Pion API.
@@ -165,6 +166,9 @@ func NewNode(cfg config.Config, log *slog.Logger) (*Node, error) {
 		retired:       newOrderedTable[episodeKey, retirement](retiredLimit),
 		outcomes:      newOrderedTable[episodeKey, outcomeLog](outcomeEpisodeLimit),
 	}
+	if err := n.startCaptureTap(log, tcpMux, mux, conn); err != nil {
+		return nil, err
+	}
 	n.wg.Go(n.run)
 	return n, nil
 }
@@ -189,50 +193,6 @@ func (n *Node) Budget() (budget, reserved int) {
 	defer n.mu.Unlock()
 	return n.cfg.PacketBudget, n.reservedPackets()
 }
-
-// Host reports the host-health guard and the node's measured media for readiness.
-func (n *Node) Host() protocol.HostState {
-	health := n.guard.snapshot()
-	state := protocol.HostState{
-		AdmissionReason:       health.AdmissionReason,
-		QueueDelayP95Ms:       milliseconds(health.QueueDelayP95),
-		SchedulerLatencyP99Ms: milliseconds(health.SchedulerLatencyP99),
-		UDPReceiveBufferBytes: n.receiveBuffer,
-		UDPSendBufferBytes:    n.sendBuffer,
-	}
-	state.Goroutines, state.HeapInuseBytes = readRuntime()
-	if state.AdmissionReason == "" {
-		n.mu.Lock()
-		if n.retirementsFull() {
-			state.AdmissionReason = reasonRetirementsFull
-		}
-		n.mu.Unlock()
-	}
-	if rss, known := ResidentBytes(); known {
-		state.RSSBytes = &rss
-	}
-	if errs, known := readUDPErrors(udpStatsPath); known {
-		state.UDPReceiveBufferErrors, state.UDPSendBufferErrors = &errs.receive, &errs.send
-	}
-	if health.StealKnown {
-		steal := round2(health.StealPercent)
-		state.StealPercent = &steal
-	}
-	if stats := n.stats.Load(); stats != nil {
-		state.PacketsPerSecond = math.Round(stats.packets)
-	}
-	return state
-}
-
-// episodeState is the Episode's state as of the latest allocation.
-func (n *Node) episodeState(key episodeKey) protocol.EpisodeState {
-	if stats := n.stats.Load(); stats != nil {
-		return stats.episodes[key]
-	}
-	return protocol.EpisodeState{}
-}
-
-func milliseconds(d time.Duration) float64 { return round2(float64(d) / float64(time.Millisecond)) }
 
 // SessionCount is the number of live sessions.
 func (n *Node) SessionCount() int {
@@ -315,6 +275,9 @@ func (n *Node) Close() {
 	n.mu.Unlock()
 	for _, session := range sessions {
 		session.CloseFor(CloseNodeShutdown)
+	}
+	if n.captureTap != nil {
+		n.captureTap.close()
 	}
 	// When a publisher sends a second SSRC under a RID it already sent, such as
 	// RTX packets that carry the RID instead of the repaired RID, Pion rebinds

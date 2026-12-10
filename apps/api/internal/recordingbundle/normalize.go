@@ -26,7 +26,7 @@ func validateCanonicalPacket(packet *RTPPacket, version string) error {
 }
 
 func normalizeBundle(input Bundle) (Bundle, error) {
-	bundle := cloneBundle(input)
+	bundle := cloneBundleShallow(input)
 	if !KnownBundleVersion(bundle.Version) {
 		return Bundle{}, fmt.Errorf("%w: bundle version %q", ErrUnknownBundleVersion, bundle.Version)
 	}
@@ -163,23 +163,6 @@ func normalizeEmpty(bundle Bundle) bool {
 func normalizeDurationExceeded(manifest Manifest) bool {
 	return manifest.MonotonicRange.EndMilliseconds-manifest.MonotonicRange.StartMilliseconds > MaxBundleDurationMilliseconds ||
 		manifest.MediaRange.EndMilliseconds-manifest.MediaRange.StartMilliseconds > MaxBundleDurationMilliseconds
-}
-
-func cloneBundle(input Bundle) Bundle {
-	output := input
-	output.Fragments = make([]RTPFragment, len(input.Fragments))
-	for index, fragment := range input.Fragments {
-		output.Fragments[index].Track = fragment.Track
-		output.Fragments[index].Packets = make([]RTPPacket, len(fragment.Packets))
-		for packetIndex, packet := range fragment.Packets {
-			output.Fragments[index].Packets[packetIndex] = packet
-			output.Fragments[index].Packets[packetIndex].Payload = append([]byte(nil), packet.Payload...)
-		}
-	}
-	output.TrackTimeline = append([]TrackTimelineEvent(nil), input.TrackTimeline...)
-	output.LayoutTimeline = append([]LayoutTimelineEvent(nil), input.LayoutTimeline...)
-	output.Gaps = append([]Gap(nil), input.Gaps...)
-	return output
 }
 
 func trackIdentityKey(track TrackIdentity) string {

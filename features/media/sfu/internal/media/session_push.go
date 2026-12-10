@@ -94,6 +94,7 @@ func (s *Session) push(ctx context.Context, request protocol.TracksRequest) (pro
 		response.Tracks = append(response.Tracks, protocol.Track{Location: protocol.LocationLocal, Mid: track.Mid, TrackName: track.TrackName, Source: track.Source})
 	}
 	s.mu.Unlock()
+	s.node.captureTapAttachSession(s)
 	// Pion has already created a transceiver for each refused section. Stop it so it carries
 	// no media, and the answer marks the section inactive.
 	for _, transceiver := range refused {

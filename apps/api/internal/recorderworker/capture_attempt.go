@@ -782,6 +782,8 @@ collect:
 			}
 			if matches(event) {
 				batch = append(batch, event)
+			} else if event.packet != nil && event.track != nil {
+				releaseCaptureRTP(event.track, event.packet)
 			}
 		}
 	}
@@ -793,7 +795,11 @@ collect:
 		if event.err != nil {
 			return errors.Join(event.err, writer.addTerminalGap(a.config.Now()))
 		}
-		if err := a.consumeAuthorizedPacket(ctx, writer, event, plan); err != nil {
+		err := a.consumeAuthorizedPacket(ctx, writer, event, plan)
+		if event.packet != nil {
+			releaseCaptureRTP(event.track, event.packet)
+		}
+		if err != nil {
 			return err
 		}
 	}
