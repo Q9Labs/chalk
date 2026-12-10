@@ -1009,8 +1009,9 @@ jobs:
           RELEASE_ID: ${{ needs.plan-managed.outputs.release_id }}
         run: |
           set -euo pipefail
-          mkdir -p infrastructure/managed-episode/generated
-          cp "$RUNNER_TEMP/image-manifest/$RELEASE_ID.json" "infrastructure/managed-episode/generated/$RELEASE_ID.json"
+          destination="infrastructure/managed-episode/generated/$RELEASE_ID.json"
+          mkdir -p "$(dirname "$destination")"
+          cp "$RUNNER_TEMP/image-manifest/$RELEASE_ID.json" "$destination"
 
       - name: Bind media members to the backend artifact
         if: needs.plan-managed.outputs.recorder_control == 'true'
