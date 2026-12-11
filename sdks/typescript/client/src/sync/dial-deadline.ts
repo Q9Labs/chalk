@@ -8,3 +8,13 @@ export function scheduleSyncDialDeadline(clock: Pick<SyncClock, "setTimeout" | "
   const timer = clock.setTimeout(onTimeout, allowance);
   return () => clock.clearTimeout(timer);
 }
+
+/**
+ * Starts the Sync token fetch while the socket dials instead of after it opens: on a slow link a refresh after open could outlast Sync's
+ * hello deadline. A dial that fails never reads the result, so its rejection is held here; the next dial asks again.
+ */
+export function prefetchDialToken(token: () => string | Promise<string>): Promise<string> {
+  const pending = Promise.resolve().then(token);
+  pending.catch(() => undefined);
+  return pending;
+}

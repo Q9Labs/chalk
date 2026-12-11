@@ -42,8 +42,8 @@ type ClientPhase = "idle" | "connecting" | "authenticating" | "live" | "stopped"
 type CloseStep = "step-down" | "retry-hello" | "reconnect" | "fail";
 /**
  * What a close before welcome means. Every Sync closes with 1009 on a hello it can't decode, such as one with an
- * unknown extension, so only that steps the hello down. A 1008 rejects the token or the participant, or says the
- * hello came too late, and any of those can clear up on the next try. Other closes reconnect, or fail when terminal.
+ * unknown extension, so only that steps the hello down. A 1008 rejects the token or says the hello came too late, and either can
+ * clear up; a 1008 "policy violation" found no active seat for the token, which never does. Other closes reconnect, or fail when terminal.
  */
 const CLOSE_STEPS: Readonly<Partial<Record<number, Partial<Record<ClientPhase, CloseStep>>>>> = {
   1008: { connecting: "retry-hello", authenticating: "retry-hello" },
@@ -476,7 +476,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     socket.onmessage = (event) => {
       this.#inbound = this.#inbound.then(() => this.#receive(socket, event.data));
     };
-    socket.onclose = (event) => this.#disconnected(socket, event.code);
+    socket.onclose = (event) => this.#disconnected(socket, event.code, event.reason);
     socket.onerror = () => socket.close(CLIENT_RESTART_CLOSE_CODE, "whiteboard transport error");
   }
 
@@ -972,12 +972,12 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#operationRetryTimers.set(operationId, timer);
   }
 
-  #disconnected(socket: SyncSocket, closeCode: number): void {
+  #disconnected(socket: SyncSocket, closeCode: number, reason?: string): void {
     if (socket !== this.#socket) return;
     const phase = this.#phase;
     this.#resetDisconnectedState();
     if (!this.#started || !this.#transportAvailable) return;
-    const step = CLOSE_STEPS[closeCode]?.[phase] ?? (terminalCloseCode(closeCode) ? "fail" : "reconnect");
+    const step = closeCode === 1008 && reason === "policy violation" ? "fail" : (CLOSE_STEPS[closeCode]?.[phase] ?? (terminalCloseCode(closeCode) ? "fail" : "reconnect"));
     if (this.#takeCloseStep(step, phase)) this.#scheduleReconnect();
     else this.#failRejectedConnection(closeCode);
   }

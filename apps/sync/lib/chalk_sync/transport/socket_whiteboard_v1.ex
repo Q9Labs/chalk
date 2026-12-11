@@ -20,7 +20,8 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1 do
   alias ChalkSync.WhiteboardV1.Fanout
   alias ChalkSync.WhiteboardV1.OutboundQueue
   alias ChalkSync.WhiteboardV1.Protocol
-  @hello_timeout_ms 5000
+  # Matches the Sync socket: a slow link can take longer than 5 s to fetch the token and deliver the hello.
+  @hello_timeout_ms 15_000
   @operations [
     :submit_update,
     :submit_update_part,

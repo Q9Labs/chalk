@@ -37,6 +37,14 @@ defmodule ChalkSync.Transport.Socket.Lifecycle do
      %{state | terminal: %{close_code: close_code, reason: reason}}}
   end
 
+  # The closed span names which bound the queue hit, so a weak link (age_limit) reads apart from a burst (event_limit).
+  def delivery_overflow(state, overflow) do
+    {:stop, reason, close, state} =
+      stop(state, 1012, "delivery recovery required", :delivery_failure)
+
+    {:stop, reason, close, put_in(state.terminal[:overflow], overflow)}
+  end
+
   def merge_hello_observability(state, correlation) when is_map(correlation) do
     observability =
       Observability.merge(state.observability, Observability.context(correlation))

@@ -161,6 +161,27 @@ describe("V1SyncClient", () => {
     await settle();
     expect(sockets).toHaveLength(1);
   });
+  // 35 sockets on 3G and high-latency links closed with 1008 hello timeout: the token refresh only began once the
+  // socket opened, and its round trip outlasted Sync's hello deadline.
+  it("fetches the token while dialing, so the hello leaves as soon as the socket opens", async () => {
+    let tokenRequests = 0;
+    let deliverToken: (token: string) => void = () => undefined;
+    const { client, sockets } = recordingClient({
+      token: () => {
+        tokenRequests += 1;
+        return new Promise<string>((resolve) => (deliverToken = resolve));
+      },
+    });
+    await client.start();
+    await settle();
+    expect(tokenRequests).toBe(1);
+    deliverToken("token");
+    await settle();
+    sockets[0]!.open();
+    await settle();
+    expect(sockets[0]!.frames()[0]).toMatchObject({ type: "hello", token: "token" });
+    expect(tokenRequests).toBe(1);
+  });
   it("redials when the token is only unavailable", async () => {
     let calls = 0;
     const { client, clock, sockets } = recordingClient({
