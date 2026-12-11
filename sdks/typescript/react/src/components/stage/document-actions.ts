@@ -5,6 +5,9 @@ export interface DocumentActions {
   readonly presentAnother?: () => void;
 }
 
+/** People who can't present get no file picker on someone else's file. */
+export const NO_DOCUMENT_ACTIONS: DocumentActions = {};
+
 export const DocumentActionsContext = createContext<DocumentActions>({});
 
 export function useDocumentActions(): DocumentActions {

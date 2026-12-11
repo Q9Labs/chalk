@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 import { QuietSpace } from "../participant-grid/ParticipantGrid";
 import { Stage, type StageLayout, type StageTileRenderContext } from "./Stage";
+import { useDocumentActions } from "./document-actions";
 import { buildStageItems, type ContentItem, type StageItem } from "./stage-items";
 import { usePresenting, useSelf } from "../../bindings/hooks";
 import type { SpaceViewWhiteboard } from "../space-view/SpaceView";
@@ -30,13 +31,13 @@ export interface SpaceStageProps {
   readonly onChangeShare?: (options: ScreenShareOptions) => Promise<void>;
   readonly colorScheme?: "light" | "dark";
   readonly onCloseBoard?: () => void;
-  /** Opens the file picker that puts a file on the Board. */
-  readonly onAddFile?: () => void;
   readonly className?: string;
 }
 /** One keyed renderer for people, the live board and each screen, in both layouts. */
-export function SpaceStage({ pinnedId, onPinnedChange, tiles, layout, onLayoutChange, generatedAvatars = true, whiteboard, onOverflowClick, shareCapture, screenAnnotation, onStopSharing, onChangeShare, colorScheme = "dark", onCloseBoard, onAddFile, className }: SpaceStageProps): React.JSX.Element {
+export function SpaceStage({ pinnedId, onPinnedChange, tiles, layout, onLayoutChange, generatedAvatars = true, whiteboard, onOverflowClick, shareCapture, screenAnnotation, onStopSharing, onChangeShare, colorScheme = "dark", onCloseBoard, className }: SpaceStageProps): React.JSX.Element {
   const presenting = usePresenting();
+  // The Board menu offers Add a file to the people who may present, the same picker the file menu uses.
+  const { presentAnother: onAddFile } = useDocumentActions();
   const self = useSelf();
   const documents = useMemo(
     () =>

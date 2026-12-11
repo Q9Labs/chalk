@@ -41,10 +41,10 @@ import { useCallLink } from "../call-limbo/useCallLink";
 import { mediaFailureToast } from "../toast-stack/call-events";
 import { blockedAudioPlaybackToasts } from "../toast-stack/audio-playback-toast";
 import { ToastStack, type Toast } from "../toast-stack/ToastStack";
-import { DocumentActionsContext, type DocumentActions } from "../stage/document-actions";
+import { DocumentActionsContext, NO_DOCUMENT_ACTIONS } from "../stage/document-actions";
 import { useFilePresenting } from "./use-file-presenting";
 import { spaceViewControlBarButtons } from "./control-bar-buttons";
-import { boardButtonAction, spaceViewControlBarActions } from "./control-bar-actions";
+import { spaceViewControlBarActions } from "./control-bar-actions";
 import { spaceViewStageSlots } from "./space-view-stage-overlay";
 import { MediaRequestDialog } from "../media-request-dialog/MediaRequestDialog";
 import { NoticeButton } from "../toast-stack/NoticeButton";
@@ -52,13 +52,10 @@ import { BoardToastContext } from "@q9labsai/chalk-whiteboard/react";
 import { CallCard } from "../call-card/CallCard";
 import { SpacePresentation } from "./SpacePresentation";
 import { SpaceStage, type StageScreenAnnotation } from "../stage/SpaceStage";
-import { boardDocument, documentItemId } from "../stage/stage-items";
 import { DRAWER_EXIT_MS, useDrawerPresence } from "./useDrawerPresence";
 import type { WhiteboardViewProps } from "../whiteboard-view/WhiteboardView";
 
 // The knock notice is not needed to start a call, so it loads when the first request arrives.
-/** People who can't present get no file picker on someone else's file. */
-const NO_DOCUMENT_ACTIONS: DocumentActions = {};
 const KnockNotice = lazy(() => import("../admission-panel/KnockNotice").then((module) => ({ default: module.KnockNotice })));
 
 export type SpacePanel = "chat" | "participants" | "admission";
@@ -200,9 +197,6 @@ export function SpaceView({
   }
   const [isReactionPickerOpen, setReactionPickerOpen] = useState(false);
   const presenting = usePresenting();
-  // While a file is on the Board, the Board button brings the Board to the front instead of opening a blank board behind the file.
-  const boardFile = boardDocument(presenting.documents);
-  const ownFiles = useMemo(() => presenting.documents.filter((document) => document.presenterId === self.participantId).map((document) => document.documentId), [presenting.documents, self.participantId]);
   // The tray unmounts when the call leaves live, so its open flag must not survive to the next live call.
   if (isReactionPickerOpen && connection.status !== "live") setReactionPickerOpen(false);
   const [commandError, setCommandError] = useState<string | ClientFailure | null>(null);
@@ -228,7 +222,8 @@ export function SpaceView({
     chatEnabled: feature("chat"),
     presentingAvailable: presenting.available,
     formats: presenting.formats,
-    ownFiles,
+    documents: presenting.documents,
+    selfId: self.participantId,
     pickChatFiles,
     openChat: () => setActivePanel("chat"),
   });
@@ -407,7 +402,6 @@ export function SpaceView({
                     generatedAvatars={generatedAvatars}
                     whiteboard={whiteboard}
                     onCloseBoard={whiteboard?.isOpen ? onToggleWhiteboard : undefined}
-                    onAddFile={buttons.includes("presenting") ? () => void filePresenting.choosePresentFiles() : undefined}
                     colorScheme={colorScheme}
                     onOverflowClick={feature("participants") ? () => setActivePanel("participants") : undefined}
                     shareCapture={media.screenShare.capture}
@@ -437,15 +431,18 @@ export function SpaceView({
                       activePanel={activePanel === "chat" || activePanel === "participants" ? activePanel : null}
                       onToggleChat={() => setActivePanel((current) => (current === "chat" ? null : "chat"))}
                       onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
-                      onToggleWhiteboard={boardButtonAction({
-                        showFile: boardFile ? () => setPinnedId(documentItemId(boardFile.documentId)) : undefined,
-                        toggleBoard: onToggleWhiteboard,
-                        canDraw: buttons.includes("whiteboard"),
-                        choosePresentFiles: buttons.includes("presenting") ? () => void filePresenting.choosePresentFiles() : undefined,
-                      })}
-                      isWhiteboardOpen={whiteboard?.isOpen === true || presenting.documents.length > 0}
                       presentHint={filePresenting.presentHint}
-                      {...spaceViewControlBarActions({ choosePresentFiles: filePresenting.choosePresentFiles, setReactionPickerOpen, documents: presenting.documents, selfId: self.participantId })}
+                      {...spaceViewControlBarActions({
+                        choosePresentFiles: filePresenting.choosePresentFiles,
+                        setReactionPickerOpen,
+                        documents: presenting.documents,
+                        selfId: self.participantId,
+                        showItem: setPinnedId,
+                        toggleBoard: onToggleWhiteboard,
+                        whiteboardOpen: whiteboard?.isOpen === true,
+                        canDraw: buttons.includes("whiteboard"),
+                        canPresent: buttons.includes("presenting"),
+                      })}
                       reactionsOpen={isReactionPickerOpen}
                       onCommandError={onCommandError}
                       onLeaveRequest={leaveCall}

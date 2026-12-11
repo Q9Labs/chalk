@@ -51,6 +51,11 @@ export function buildStageItems(participants: readonly Participant[], whiteboard
   return items;
 }
 
+/** The items drawn on the Board surface: the blank board and a file on it. */
+export function isBoardItem(item: StageItem): boolean {
+  return item.kind === "whiteboard" || item.kind === "document";
+}
+
 export function isContentItem(item: StageItem): boolean {
   return item.kind !== "participant";
 }

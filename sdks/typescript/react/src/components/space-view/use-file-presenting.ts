@@ -21,8 +21,9 @@ export interface FilePresentingOptions {
   readonly chatEnabled: boolean;
   readonly presentingAvailable: boolean;
   readonly formats: readonly PresentingFormatId[];
-  /** This person's files already on the Board; a new file replaces them. */
-  readonly ownFiles?: readonly string[];
+  /** The files on the Board; this person's own are replaced by a new file. */
+  readonly documents?: readonly { readonly documentId: string; readonly presenterId: string }[];
+  readonly selfId?: string | null;
   readonly pickChatFiles?: () => Promise<readonly ChatUploadFile[]>;
   readonly openChat: () => void;
 }
@@ -40,7 +41,8 @@ function dropZoneAt(event: DragEvent): DropZone | null {
 }
 
 /** Owns the Present file flow: the picker, window drop routing, the Stage upload placeholder and its failure card. */
-export function useFilePresenting({ client, notify, live, chatOpen, chatEnabled, presentingAvailable, formats, ownFiles, pickChatFiles, openChat }: FilePresentingOptions) {
+export function useFilePresenting({ client, notify, live, chatOpen, chatEnabled, presentingAvailable, formats, documents, selfId, pickChatFiles, openChat }: FilePresentingOptions) {
+  const ownFiles = useMemo(() => (documents ?? []).filter((document) => document.presenterId === selfId).map((document) => document.documentId), [documents, selfId]);
   const presentAccept = presentableAccept(formats);
   const [stageUpload, setStageUpload] = useState<StageUpload | null>(null);
   const [dropActive, setDropActive] = useState(false);

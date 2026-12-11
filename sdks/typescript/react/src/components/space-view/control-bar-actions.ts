@@ -1,15 +1,28 @@
 import type { Dispatch, SetStateAction } from "react";
+import { boardDocument, documentItemId, type StageDocument } from "../stage/stage-items";
 
 export interface SpaceViewControlBarActionOptions {
   readonly choosePresentFiles: () => Promise<void>;
   readonly setReactionPickerOpen: Dispatch<SetStateAction<boolean>>;
-  readonly documents: readonly { readonly presenterId: string }[];
+  readonly documents: readonly StageDocument[];
   readonly selfId: string | null;
+  /** Brings a Stage item to the front. */
+  readonly showItem: (itemId: string) => void;
+  readonly toggleBoard?: () => void;
+  readonly whiteboardOpen: boolean;
+  readonly canDraw: boolean;
+  readonly canPresent: boolean;
 }
 
-/** Present opens the file picker straight away and closes the reaction tray; Present reads as active while this participant presents. */
-export function spaceViewControlBarActions({ choosePresentFiles, setReactionPickerOpen, documents, selfId }: SpaceViewControlBarActionOptions) {
+/**
+ * Present opens the file picker straight away and closes the reaction tray; Present reads as active while this participant presents.
+ * The Board button brings a file on the Board to the front, and reads as active while the blank board or a file is up.
+ */
+export function spaceViewControlBarActions({ choosePresentFiles, setReactionPickerOpen, documents, selfId, showItem, toggleBoard, whiteboardOpen, canDraw, canPresent }: SpaceViewControlBarActionOptions) {
+  const file = boardDocument(documents);
   return {
+    onToggleWhiteboard: boardButtonAction({ showFile: file ? () => showItem(documentItemId(file.documentId)) : undefined, toggleBoard, canDraw, choosePresentFiles: canPresent ? () => void choosePresentFiles() : undefined }),
+    isWhiteboardOpen: whiteboardOpen || documents.length > 0,
     onPresent: () => {
       setReactionPickerOpen(false);
       void choosePresentFiles();
