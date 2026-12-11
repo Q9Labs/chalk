@@ -22,11 +22,11 @@ func TestNodeConnectsOnTheFirstCheckBeforeTheNomination(t *testing.T) {
 	}
 	mux := ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: socket})
 	t.Cleanup(func() { _ = mux.Close() })
-	factory, err := newPeerFactory(config.Config{IncludeLoopback: true}, mux, nil)
+	factory, err := newPeerFactory(config.Config{IncludeLoopback: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := factory.newPeer(&transport{})
+	node, err := factory.newPeer(&udpShard{mux: mux}, &transport{})
 	if err != nil {
 		t.Fatal(err)
 	}
