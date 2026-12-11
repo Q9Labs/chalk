@@ -41,7 +41,7 @@ import { useCallLink } from "../call-limbo/useCallLink";
 import { mediaFailureToast } from "../toast-stack/call-events";
 import { blockedAudioPlaybackToasts } from "../toast-stack/audio-playback-toast";
 import { ToastStack, type Toast } from "../toast-stack/ToastStack";
-import { DocumentActionsContext } from "../stage/document-actions";
+import { DocumentActionsContext, NO_DOCUMENT_ACTIONS } from "../stage/document-actions";
 import { useFilePresenting } from "./use-file-presenting";
 import { spaceViewControlBarButtons } from "./control-bar-buttons";
 import { spaceViewControlBarActions } from "./control-bar-actions";
@@ -222,6 +222,8 @@ export function SpaceView({
     chatEnabled: feature("chat"),
     presentingAvailable: presenting.available,
     formats: presenting.formats,
+    documents: presenting.documents,
+    selfId: self.participantId,
     pickChatFiles,
     openChat: () => setActivePanel("chat"),
   });
@@ -340,7 +342,7 @@ export function SpaceView({
       <BoardToastContext.Provider value={showBoardToast}>
         <FrozenFramesContext.Provider value={connectionPhase.kind === "reconnecting" || connectionPhase.kind === "failed"}>
           <CallLimboContext.Provider value={limbo}>
-            <DocumentActionsContext.Provider value={filePresenting.documentActions}>
+            <DocumentActionsContext.Provider value={buttons.includes("presenting") ? filePresenting.documentActions : NO_DOCUMENT_ACTIONS}>
               <SpacePresentation
                 connectionTrouble={connectionPhase.kind === "failed" ? "lost" : connectionPhase.kind === "reconnecting" ? "reconnecting" : undefined}
                 colorScheme={colorScheme}
@@ -429,10 +431,8 @@ export function SpaceView({
                       activePanel={activePanel === "chat" || activePanel === "participants" ? activePanel : null}
                       onToggleChat={() => setActivePanel((current) => (current === "chat" ? null : "chat"))}
                       onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
-                      onToggleWhiteboard={onToggleWhiteboard}
-                      isWhiteboardOpen={whiteboard?.isOpen}
                       presentHint={filePresenting.presentHint}
-                      {...spaceViewControlBarActions({ choosePresentFiles: filePresenting.choosePresentFiles, setReactionPickerOpen, documents: presenting.documents, selfId: self.participantId })}
+                      {...spaceViewControlBarActions({ choosePresentFiles: filePresenting.choosePresentFiles, setReactionPickerOpen, documents: presenting.documents, selfId: self.participantId, buttons, showItem: setPinnedId, toggleBoard: onToggleWhiteboard, whiteboardOpen: whiteboard?.isOpen })}
                       reactionsOpen={isReactionPickerOpen}
                       onCommandError={onCommandError}
                       onLeaveRequest={leaveCall}

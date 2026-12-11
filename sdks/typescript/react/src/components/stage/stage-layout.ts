@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 /** Deterministic geometry shared by the live call and recording projection. */
 export interface StageBox {
   readonly width: number;
@@ -241,4 +242,18 @@ export function fitSpotlight(box: StageBox, primaryId: string, stripIds: readonl
     ...people,
     frames: [{ id: primaryId, role: "primary", page: 0, x: 0, y: 0, ...main }, ...people.frames.map((frame) => ({ ...frame, role: "strip" as const, x: frame.x + (beside ? main.width + options.gap : 0), y: frame.y + (beside ? 0 : main.height + options.gap) }))],
   };
+}
+
+export function frameStyle(frame: StageFrame): CSSProperties {
+  return { position: "absolute", left: 0, top: 0, transform: `translate(${frame.x}px, ${frame.y}px)`, width: frame.width, height: frame.height, zIndex: frame.role === "primary" ? 1 : 2 };
+}
+
+/** How far down the floating faces reach, so the primary tile's content can keep its page clear of them. */
+export function floatClearanceBelow(frames: readonly StageFrame[]): number {
+  return frames.reduce((bottom, frame) => (frame.role === "float" ? Math.max(bottom, frame.y + frame.height) : bottom), 0);
+}
+
+/** The clearance as a render-context field, on the primary tile only and only when faces float. */
+export function primaryClearance(frame: StageFrame | undefined, clearance: number): { readonly floatClearance?: number } {
+  return frame?.role === "primary" && clearance ? { floatClearance: clearance } : {};
 }

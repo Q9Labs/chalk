@@ -1,4 +1,4 @@
-import { Chalk, type SpaceLayout } from "@q9labsai/chalk-react";
+import { Chalk, type ScreenAnnotationSetup, type SpaceLayout } from "@q9labsai/chalk-react";
 import type { SpaceSnapshot } from "@q9labsai/chalk-client";
 import { useEffect, useState } from "react";
 import { readThemePreference, persistThemePreference } from "../lib/theme";
@@ -13,7 +13,12 @@ export function Live({
   width,
   height,
   spaceName = SPACE_NAME,
+  prepare,
+  annotation,
 }: {
+  /** Runs once on the new client before the first render, for sessions the call reads while rendering. */
+  readonly prepare?: (client: CallStateClient) => void;
+  readonly annotation?: ScreenAnnotationSetup;
   readonly initialColorScheme?: "light" | "dark";
   readonly snapshot: SpaceSnapshot;
   readonly layout?: SpaceLayout;
@@ -23,7 +28,11 @@ export function Live({
   readonly height?: number;
   readonly spaceName?: string;
 }) {
-  const [client] = useState(() => createCallStateClient(snapshot, board));
+  const [client] = useState(() => {
+    const created = createCallStateClient(snapshot, board);
+    prepare?.(created);
+    return created;
+  });
   const [colorScheme, setColorScheme] = useState(() => initialColorScheme ?? readThemePreference(document.cookie));
   const [step] = useState(() => onReady);
   useEffect(() => {
@@ -43,6 +52,7 @@ export function Live({
         displayName={SELF_NAME}
         spaceName={spaceName}
         layout={layout}
+        screenAnnotation={annotation}
         onLeft={() => undefined}
         onHome={() => undefined}
       />

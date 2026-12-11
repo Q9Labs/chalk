@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import type { ChatUploadFile, SpaceClient } from "@q9labsai/chalk-client";
 import { prepareChatAttachmentBatch } from "../composite/chat-upload-file";
 import { presentableAccept, presentableFilesHint, presentableMimeTypes, presentFiles, presentingFileProblem, splitPresentingFiles } from "./presenting-files";
+import { boardDocument, type StageDocument } from "./stage-items";
 
 function file(name: string, type = "application/pdf", byteLength = 1024): ChatUploadFile {
   return new File([new Uint8Array(byteLength)], name, { type }) as ChatUploadFile;
@@ -179,4 +180,112 @@ it("derives the picker's accept list and hint from the accepted formats", () => 
   expect(presentableMimeTypes(["txt"]).has("text/plain")).toBe(true);
   expect(presentableAccept(["pdf", "docx"])).toBe("application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx");
   expect(presentableFilesHint(["pdf", "pptx", "docx", "xlsx"])).toBe("PDF, slides, documents or spreadsheets, up to 25 MB");
+});
+
+type Preparation = "ready" | "failed" | "preparing";
+
+/** One Board shared by two people: present adds a file for its presenter, stop removes one, and the newest file shows. Each file's pages prepare as the test says. */
+function sharedBoard(preparation: (documentId: string) => Preparation = () => "ready") {
+  let documents: StageDocument[] = [];
+  let clock = 0;
+  const listeners = new Set<() => void>();
+  const manifests = new Map<string, Preparation>();
+  const notify = () => listeners.forEach((listener) => listener());
+  const clientFor = (presenterId: string, upload: "ok" | "fails" = "ok") =>
+    ({
+      getSnapshot: () => ({ presenting: { documents, manifests: Object.fromEntries([...manifests].map(([id, status]) => [id, { status }])) } }),
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      chat: {
+        files: {
+          upload: async (uploaded: ChatUploadFile) => {
+            if (upload === "fails") throw new Error("upload failed");
+            return { attachmentId: (uploaded as File).name };
+          },
+        },
+      },
+      presenting: {
+        present: async (attachmentId: string) => {
+          documents = [...documents, { documentId: attachmentId, presenterId, page: 1, zoom: 100, startedAtMs: ++clock }];
+          manifests.set(attachmentId, "preparing");
+          return { kind: "accepted", revision: clock, documentId: attachmentId } as const;
+        },
+        stop: async (documentId: string) => {
+          documents = documents.filter((document) => document.documentId !== documentId);
+          manifests.delete(documentId);
+          notify();
+          return { kind: "accepted", revision: ++clock } as const;
+        },
+      },
+    }) as unknown as SpaceClient;
+  const own = (presenterId: string) => documents.filter((document) => document.presenterId === presenterId).map((document) => document.documentId);
+  /** The renderer finishes the file: it reports ready or failed to every watcher. */
+  const finishPreparing = (documentId: string) => {
+    if (manifests.has(documentId)) manifests.set(documentId, preparation(documentId));
+    notify();
+  };
+  return { clientFor, own, finishPreparing, shown: () => boardDocument(documents)?.documentId, all: () => documents.map((document) => document.documentId) };
+}
+
+async function settle() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+it("replaces the presenter's own file once the new one is up, so removing it never brings the old one back", async () => {
+  const board = sharedBoard();
+  await presentFiles([file("a.pdf")], board.clientFor("nora"), { replaces: board.own("nora") });
+  board.finishPreparing("a.pdf");
+  await presentFiles([file("b.pdf")], board.clientFor("nora"), { replaces: board.own("nora") });
+  board.finishPreparing("b.pdf");
+  await settle();
+  expect(board.all()).toEqual(["b.pdf"]);
+
+  // Malik puts his own file up instead; Nora's stays underneath and returns when he removes his.
+  await presentFiles([file("m.pdf")], board.clientFor("malik"), { replaces: board.own("malik") });
+  board.finishPreparing("m.pdf");
+  expect(board.shown()).toBe("m.pdf");
+  await board.clientFor("malik").presenting.stop("m.pdf");
+  expect(board.shown()).toBe("b.pdf");
+
+  // Nora removes hers and the Board is blank again: no replaced file comes back, and none counts toward the file limit.
+  await board.clientFor("nora").presenting.stop("b.pdf");
+  expect(board.shown()).toBeUndefined();
+  expect(board.all()).toEqual([]);
+});
+
+it("keeps the file on the Board when its replacement fails to upload", async () => {
+  const board = sharedBoard();
+  await presentFiles([file("a.pdf")], board.clientFor("nora"), { replaces: board.own("nora") });
+  const result = await presentFiles([file("b.pdf")], board.clientFor("nora", "fails"), { replaces: board.own("nora") });
+  expect(result.stageFailure?.failure.reason).toBe("failed");
+  expect(board.all()).toEqual(["a.pdf"]);
+});
+
+it("keeps the working file until the replacement's pages are ready", async () => {
+  const board = sharedBoard();
+  await presentFiles([file("a.pdf")], board.clientFor("nora"), { replaces: board.own("nora") });
+  board.finishPreparing("a.pdf");
+  await presentFiles([file("b.pdf")], board.clientFor("nora"), { replaces: board.own("nora") });
+  await settle();
+  // The new file is up and still preparing, so the working one has not been touched.
+  expect(board.all()).toEqual(["a.pdf", "b.pdf"]);
+  board.finishPreparing("b.pdf");
+  await settle();
+  expect(board.all()).toEqual(["b.pdf"]);
+});
+
+it("keeps the working file when the replacement is accepted but then fails to prepare, like a locked PDF", async () => {
+  const board = sharedBoard((documentId) => (documentId === "locked.pdf" ? "failed" : "ready"));
+  await presentFiles([file("worksheet.pdf")], board.clientFor("nora"), { replaces: board.own("nora") });
+  board.finishPreparing("worksheet.pdf");
+  const result = await presentFiles([file("locked.pdf")], board.clientFor("nora"), { replaces: board.own("nora") });
+  expect(result.presented).toBe("locked.pdf");
+  board.finishPreparing("locked.pdf");
+  await settle();
+  expect(board.all()).toEqual(["worksheet.pdf", "locked.pdf"]);
+  // Dismissing the failed file brings the worksheet back.
+  await board.clientFor("nora").presenting.stop("locked.pdf");
+  expect(board.shown()).toBe("worksheet.pdf");
 });

@@ -12,6 +12,7 @@ import { applyTool, boardImage, placeNote, pressHistory, readCamera, restyleSele
 import {
   ISLAND_PLACES,
   SURFACES,
+  SURFACE_KEY,
   TOOL_KEYS,
   cameraForView,
   clampZoom,
@@ -39,6 +40,7 @@ import { BoardCursors, rememberCursor, type RemoteCursor } from "./BoardCursors"
 import { BoardIcon } from "./BoardIcon";
 import { useClearBoard } from "./BoardClear";
 import { BoardIsland } from "./BoardIsland";
+import { BoardHint } from "./BoardHint";
 import { BoardMenu } from "./BoardMenu";
 import type { WhoCanDraw } from "./board-draw-policy";
 import { WHITEBOARD_CURSOR_TTL_MS, WHITEBOARD_VIEW_PEOPLE_MAX } from "../../collab/wire-limits";
@@ -71,9 +73,10 @@ export type BoardProps = {
   readonly sendView?: (view: ChalkWhiteboardView) => boolean | Promise<boolean>;
   readonly downloadLabel?: string;
   readonly onClose?: () => void;
+  /** Puts a file on the Board; the Board menu offers it first. */
+  readonly onAddFile?: () => void;
 };
 
-const SURFACE_KEY = "chalk.board.surface";
 const ISLAND_KEY = "chalk.board.island";
 const COMPACT_BELOW_PX = 1060;
 const VIEW_SEND_MS = 150;
@@ -307,6 +310,7 @@ export function Board({
   downloadLabel,
   presentation = "web",
   landscapeControlsVisible = false,
+  onAddFile,
 }: BoardProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const offline = connectionStatus === "reconnecting";
@@ -670,7 +674,7 @@ export function Board({
           Opening board
         </div>
       ) : null}
-      {primary && ready && empty ? <BoardHint canDraw={canDraw} touch={touch} /> : null}
+      {primary && ready && empty ? <BoardHint canDraw={canDraw} touch={touch} files={onAddFile !== undefined} /> : null}
       {primary && tool === "note" && canDraw ? <div className="chalk-board-note-layer" aria-hidden="true" onPointerDown={placeNoteAt} /> : null}
       {primary ? <BoardCursors cursorsRef={cursors} cameraRef={camera.cameraRef} colorFor={colorFor} hidden={offline} renderAvatar={renderCursorAvatar} /> : null}
       {primary && ready ? (
@@ -712,6 +716,7 @@ export function Board({
               onBring={isHost && sendView ? bring : undefined}
               onClear={isHost ? clearBoard.ask : undefined}
               onClose={onClose}
+              onAddFile={onAddFile}
             />
           </div>
           {phone && empty ? null : (
@@ -767,35 +772,6 @@ export function Board({
           {clearBoard.dialog}
         </>
       ) : null}
-    </div>
-  );
-}
-
-function BoardHint({ canDraw, touch }: { readonly canDraw: boolean; readonly touch: boolean }) {
-  if (!canDraw)
-    return (
-      <div className="chalk-board-hint">
-        <p>Nothing here yet. When someone draws, it shows up here.</p>
-      </div>
-    );
-  return (
-    <div className="chalk-board-hint">
-      <p>An empty board. Draw, type or add a sticky note.</p>
-      {touch ? (
-        <p>Draw with one finger. Use two fingers to move or zoom.</p>
-      ) : (
-        <ul>
-          <li>
-            <kbd>P</kbd> Pen
-          </li>
-          <li>
-            <kbd>T</kbd> Text
-          </li>
-          <li>
-            <kbd>N</kbd> Sticky note
-          </li>
-        </ul>
-      )}
     </div>
   );
 }

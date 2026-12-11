@@ -73,9 +73,8 @@ test("one person presents a PDF and it lands on both stages", async () => {
   try {
     const [a, b] = await joinTwo(contexts);
 
-    // Presenting a file lives in the Share menu, and its entry opens the file picker.
-    await a.getByRole("button", { name: "Share options", exact: true }).click();
-    const [fileChooser] = await Promise.all([a.waitForEvent("filechooser"), a.getByRole("menuitem", { name: /^A file/ }).click()]);
+    // A file goes on the Board: open the Board, and its Add a file tool opens the file picker.
+    const [fileChooser] = await addFileFromBoard(a);
     await fileChooser.setFiles({ name: "product-plan.pdf", mimeType: "application/pdf", buffer: Buffer.from(PDF_BYTES) });
 
     // Both stages gain the document item: the presenter sees their tile, the viewer the same document.
@@ -142,7 +141,21 @@ async function stroke(page: Page, from: readonly [number, number], to: readonly 
   await page.mouse.up();
 }
 
-const drawButton = (page: Page) => page.locator("[data-document-viewer]").getByRole("button", { name: "Draw", exact: true });
+/** Anyone who may draw finds the Board's tools already out; anyone else gets the Draw entry. */
+async function openTools(page: Page): Promise<void> {
+  const tools = page.getByRole("toolbar", { name: "Drawing tools" });
+  const draw = page.locator("[data-document-viewer]").getByRole("button", { name: "Draw", exact: true });
+  // The tools arrive once the page's annotation state has loaded, a moment after the page itself, so wait for either before choosing.
+  await tools.or(draw).first().waitFor();
+  if (!(await tools.isVisible())) await draw.click();
+  await tools.waitFor();
+}
+
+async function addFileFromBoard(page: Page) {
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await page.getByRole("button", { name: "Board menu", exact: true }).click({ timeout: 30_000 });
+  return Promise.all([page.waitForEvent("filechooser"), page.getByRole("menuitem", { name: "Add a file" }).click()]);
+}
 
 const shots = new URL("../.private/web-proof/e2e/document-annotation/", import.meta.url);
 
@@ -152,16 +165,13 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
   for (const context of contexts) await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
   try {
     const [nora, malik] = await joinTwo(contexts.slice(0, 2));
-    await nora.getByRole("button", { name: "Share options", exact: true }).click();
-    const [fileChooser] = await Promise.all([nora.waitForEvent("filechooser"), nora.getByRole("menuitem", { name: /^A file/ }).click()]);
+    const [fileChooser] = await addFileFromBoard(nora);
     await fileChooser.setFiles({ name: "two-pages.pdf", mimeType: "application/pdf", buffer: blankPdf(2) });
     for (const page of [nora, malik]) await page.getByRole("img", { name: "two-pages.pdf, page 1" }).waitFor({ timeout: 60_000 });
 
     // The presenter draws on page 1 in their own colour.
-    await drawButton(nora).click();
-    await nora.getByRole("toolbar", { name: "Drawing tools" }).waitFor();
+    await openTools(nora);
     await stroke(nora, [0.2, 0.2], [0.8, 0.3]);
-    await nora.getByRole("button", { name: "Done", exact: true }).click();
     for (const page of [nora, malik]) await expect.poll(() => inkPixels(page), { timeout: 10_000 }).toBeGreaterThan(0);
     const noraInk = await inkPixels(nora);
 
@@ -173,13 +183,12 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
     for (const page of [nora, malik]) await expect.poll(() => inkPixels(page), { timeout: 10_000 }).toBeGreaterThan(0);
 
     // A viewer draws too, and their Clear removes only their own marks.
-    await drawButton(malik).click();
+    await openTools(malik);
     await stroke(malik, [0.2, 0.7], [0.8, 0.8]);
     await expect.poll(() => inkPixels(nora), { timeout: 10_000 }).toBeGreaterThan(noraInk);
     await nora.screenshot({ path: new URL("presenter-both-marks.png", shots).pathname });
     await malik.screenshot({ path: new URL("viewer-both-marks.png", shots).pathname });
-    await malik.getByRole("toolbar", { name: "Drawing tools" }).getByRole("button", { name: "More", exact: true }).click();
-    await malik.getByRole("menuitem", { name: "Clear my marks" }).click();
+    await malik.getByRole("toolbar", { name: "Drawing tools" }).getByRole("button", { name: "Clear my marks", exact: true }).click();
     await expect.poll(() => inkPixels(nora), { timeout: 10_000 }).toBe(noraInk);
 
     // Someone who joins now sees the presenter's marks on page 1.
@@ -193,9 +202,47 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
   }
 });
 
+async function fromFileOptions(page: Page, item: string) {
+  await page.getByRole("button", { name: "File options", exact: true }).click();
+  return Promise.all([page.waitForEvent("filechooser"), page.getByRole("menuitem", { name: item }).click()]);
+}
+
+test("Replace file retires the old file, and a second presenter's file gives the Board back when removed", async () => {
+  const browser = await chromium.launch();
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  for (const context of contexts) await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
+  const shows = async (pages: Page[], name: string) => {
+    for (const page of pages) await page.getByRole("img", { name: `${name}, page 1` }).waitFor({ timeout: 60_000 });
+  };
+  try {
+    const [nora, malik] = await joinTwo(contexts);
+    const [first] = await addFileFromBoard(nora);
+    await first.setFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: blankPdf(1) });
+    await shows([nora, malik], "a.pdf");
+
+    const [replacement] = await fromFileOptions(nora, "Replace file");
+    await replacement.setFiles({ name: "b.pdf", mimeType: "application/pdf", buffer: blankPdf(1) });
+    await shows([nora, malik], "b.pdf");
+
+    // Malik puts his own file up over Nora's, then removes it: Nora's current file comes back, never the one she replaced.
+    const [own] = await fromFileOptions(malik, "Show my file instead");
+    await own.setFiles({ name: "m.pdf", mimeType: "application/pdf", buffer: blankPdf(1) });
+    await shows([nora, malik], "m.pdf");
+    await malik.getByRole("button", { name: "File options", exact: true }).click();
+    await malik.getByRole("menuitem", { name: "Remove from board" }).click();
+    await shows([nora, malik], "b.pdf");
+
+    await nora.getByRole("button", { name: "File options", exact: true }).click();
+    await nora.getByRole("menuitem", { name: "Remove from board" }).click();
+    for (const page of [nora, malik]) await expect.poll(() => page.locator('[data-stage-item^="document:"]').count(), { timeout: 15_000 }).toBe(0);
+  } finally {
+    await browser.close();
+  }
+});
+
 // Last in the file: Sync reads the switch once a second and trusts it for 1.5 s (Presenting.Availability), so a call
 // joined right after this test could still be refused Presenting.
-test("Present a file is hidden from the Share menu when Sync does not offer Presenting", async () => {
+test("Add a file is hidden from the Board menu when Sync does not offer Presenting", async () => {
   await presentingEnabled(false);
   let browser: Browser | undefined;
   try {
@@ -207,9 +254,10 @@ test("Present a file is hidden from the Share menu when Sync does not offer Pres
     await page.getByLabel("Your name", { exact: true }).fill("Nora");
     await page.getByRole("button", { name: "Join call", exact: true }).click();
     await page.getByRole("button", { name: "Video tile for Nora", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Share options", exact: true }).click();
+    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await page.getByRole("button", { name: "Board menu", exact: true }).click({ timeout: 30_000 });
     await page.getByRole("menu").waitFor();
-    await expect.poll(async () => page.getByRole("menuitem", { name: /^(A|Another) file/ }).count(), { timeout: 5_000 }).toBe(0);
+    await expect.poll(async () => page.getByRole("menuitem", { name: "Add a file" }).count(), { timeout: 5_000 }).toBe(0);
   } finally {
     await browser?.close();
     await presentingEnabled(true);

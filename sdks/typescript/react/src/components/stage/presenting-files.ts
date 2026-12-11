@@ -89,7 +89,41 @@ export type PresentFilesOptions = PresentingFileOptions & {
   /** Called as soon as a Stage candidate is found, before any bytes move, so the Stage can acknowledge the file at once. */
   readonly onStageFile?: (fileName: string) => void;
   readonly onProgress?: (fraction: number) => void;
+  /** The presenter's files already on the Board. A Board holds one file per person, so these leave once the new file's pages are ready; a cancelled upload, a failed present, or a file that fails to prepare (a locked PDF) keeps them. */
+  readonly replaces?: readonly string[];
 };
+
+const RETIRE_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * Stops the replaced files once the replacement's pages are ready. Presenting only creates the document; the renderer prepares it afterwards
+ * and can still fail (a locked or damaged PDF), so the working file stays until the replacement is usable. It also stays when the replacement
+ * is removed first or never shows. A replaced file that fails to stop only stays hidden behind the new one until that one is removed.
+ */
+function retireWhenReady(client: SpaceClient, documentId: string, replaces: readonly string[]): void {
+  let seen = false;
+  let finished = false;
+  let unsubscribe = () => {};
+  const timer = setTimeout(() => finish(false), RETIRE_TIMEOUT_MS);
+  const finish = (retire: boolean) => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    unsubscribe();
+    if (retire) void Promise.allSettled(replaces.map((replaced) => client.presenting.stop(replaced)));
+  };
+  const check = () => {
+    const { documents, manifests } = client.getSnapshot().presenting;
+    const present = documents.some((document) => document.documentId === documentId);
+    if (!present) return seen ? finish(false) : undefined;
+    seen = true;
+    const status = manifests[documentId]?.status;
+    if (status === "ready") finish(true);
+    else if (status === "failed") finish(false);
+  };
+  unsubscribe = client.subscribe(check);
+  check();
+}
 
 /**
  * Attempts the Stage candidate and returns the other sendable files, which wait in the composer instead of being sent.
@@ -103,7 +137,10 @@ export async function presentFiles(files: readonly ChatUploadFile[], client: Spa
   try {
     const attachment = await client.chat.files.upload(stageFile, { onProgress: options.onProgress });
     const result = await client.presenting.present(attachment.attachmentId);
-    if (result.kind === "accepted") return { presented: fileName, chatFiles, chatOverflow, failures };
+    if (result.kind === "accepted") {
+      if (options.replaces?.length) retireWhenReady(client, result.documentId, options.replaces);
+      return { presented: fileName, chatFiles, chatOverflow, failures };
+    }
   } catch {
     // The upload or the present command failed; both read as this file's failure below.
   }

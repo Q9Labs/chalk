@@ -7,8 +7,8 @@ import type { ParticipantGradientPreference } from "../../utils/colorGenerator";
 import { ChalkSheet } from "../chalk-ui";
 import { useStageDimensions } from "./useStageDimensions";
 import { ParticipantTile } from "../participant-tile/ParticipantTile";
-import { DEFAULT_GRID_OPTIONS, DEFAULT_SPOTLIGHT_OPTIONS, EMPTY_GEOMETRY, fitGrid, fitSpotlight, type StageBox, type StageFrame, type StageGeometry, MORE_TILE_ID } from "./stage-layout";
-import { buildStageItems, choosePrimary, floatingSpeakerId, gridOrder, speakingParticipantId, isContentItem, stabilizeOrder, type ContentItem, type StageItem, type StageLayout } from "./stage-items";
+import { DEFAULT_GRID_OPTIONS, DEFAULT_SPOTLIGHT_OPTIONS, EMPTY_GEOMETRY, fitGrid, fitSpotlight, floatClearanceBelow, frameStyle, primaryClearance, type StageBox, type StageFrame, type StageGeometry, MORE_TILE_ID } from "./stage-layout";
+import { buildStageItems, choosePrimary, floatingSpeakerId, gridOrder, speakingParticipantId, isBoardItem, isContentItem, stabilizeOrder, type ContentItem, type StageItem, type StageLayout } from "./stage-items";
 import { StageMotion } from "./StageMotion";
 import { StageContentTile, StageContentTileSurface } from "./StageContentTile";
 
@@ -22,6 +22,8 @@ export interface StageTileRenderContext {
   readonly style: CSSProperties | undefined;
   readonly onClick: (() => void) | undefined;
   readonly onDoubleClick: (() => void) | undefined;
+  /** On the primary tile: how far down the floating faces reach, so content can keep its page clear of them. */
+  readonly floatClearance?: number;
 }
 
 export interface StageProps {
@@ -105,10 +107,6 @@ function PersistentStageContent({ placement, children }: { readonly placement: R
       {host && createPortal(children, host)}
     </>
   );
-}
-
-function frameStyle(frame: StageFrame): CSSProperties {
-  return { position: "absolute", left: 0, top: 0, transform: `translate(${frame.x}px, ${frame.y}px)`, width: frame.width, height: frame.height, zIndex: frame.role === "primary" ? 1 : 2 };
 }
 
 /**
@@ -211,16 +209,17 @@ export function Stage({
         ...DEFAULT_SPOTLIGHT_OPTIONS,
         primaryAspect: aspect,
         content: primary.kind !== "participant",
-        floatingPhonePeople: primary.kind === "whiteboard",
+        floatingPhonePeople: isBoardItem(primary),
         speakerId,
         localId,
         ownDeviceIds: remaining.filter((item) => item.kind === "participant" && item.participant.isOwnDevice).map((item) => item.id),
-        wideIds: primary.kind === "screen-share" ? ordered.filter((item) => item.kind === "whiteboard").map((item) => item.id) : wideIds,
+        wideIds: primary.kind === "screen-share" ? ordered.filter(isBoardItem).map((item) => item.id) : wideIds,
         maxPerPage,
       },
     );
   }, [activePinnedId, box, interactive, layout, maxPerPage, minTileWidth, ordered, primary, shareAspects]);
   const framesById = useMemo(() => new Map(geometry.frames.map((frame) => [frame.id, frame])), [geometry.frames]);
+  const floatClearance = floatClearanceBelow(geometry.frames);
   const foldedContent = ordered.filter((item): item is ContentItem => item.kind !== "participant" && !framesById.has(item.id));
   const renderContent = (item: ContentItem, context: StageTileRenderContext, primaryRenderer: boolean) => {
     if (primaryRenderer && renderPrimaryContent) return <StageContentTileSurface item={item} {...context} mediaVisible media={renderPrimaryContent(item)} />;
@@ -335,7 +334,7 @@ export function Stage({
             const handlers = handlersById.get(item.id);
             const click = handlers?.onClick;
             const doubleClick = handlers?.onDoubleClick;
-            const renderContext: StageTileRenderContext = { active: onPage, primary: frame?.role === "primary", pinned, hidden: !frame, style, onClick: click, onDoubleClick: doubleClick };
+            const renderContext: StageTileRenderContext = { active: onPage, primary: frame?.role === "primary", pinned, hidden: !frame, style, onClick: click, onDoubleClick: doubleClick, ...primaryClearance(frame, floatClearance) };
             let content: ReactNode;
             if (item.kind === "participant") {
               content = renderParticipant ? (

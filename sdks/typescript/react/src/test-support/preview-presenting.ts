@@ -2,7 +2,7 @@ import { presentingFormatIdsFor, type SpaceClient, type SpaceSnapshot } from "@q
 
 export function createPreviewPresenting(): SpaceClient["presenting"] {
   return {
-    present: async () => ({ kind: "unavailable" }),
+    present: async () => ({ kind: "unavailable", documentId: "" }),
     setPage: async () => ({ kind: "unavailable" }),
     setZoom: async () => ({ kind: "unavailable" }),
     stop: async () => ({ kind: "unavailable" }),

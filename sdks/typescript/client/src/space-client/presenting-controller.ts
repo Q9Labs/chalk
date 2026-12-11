@@ -9,7 +9,8 @@ import { SpaceStore } from "./store";
 import { foreign, normalizeClientError, type ClientEffect } from "./errors";
 
 export type PresentingControllerEffects = {
-  readonly present: (attachmentId: string) => ClientEffect<PresentingCommandResult>;
+  /** Creates the document and presents it. The result names the new document, whose pages may still be preparing. */
+  readonly present: (attachmentId: string) => ClientEffect<PresentingCommandResult & { readonly documentId: string }>;
   readonly setPage: (documentId: string, page: number) => ClientEffect<PresentingCommandResult>;
   readonly setZoom: (documentId: string, zoom: number) => ClientEffect<PresentingCommandResult>;
   readonly stop: (documentId: string) => ClientEffect<PresentingCommandResult>;
@@ -55,12 +56,13 @@ class PresentingControllerRuntime implements PresentingControllerEffects {
     this.#publish();
   }
 
-  present = (attachmentId: string): ClientEffect<PresentingCommandResult> =>
+  present = (attachmentId: string): ClientEffect<PresentingCommandResult & { readonly documentId: string }> =>
     this.#connection
       .runCommand(({ sync }) =>
         foreign(async () => {
           const created = await this.#request<{ readonly documentId: string; readonly status: string }>(apiUrls.presentingDocuments(this.#apiBaseUrl), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ attachmentId }) });
-          return sync.presenting ? await sync.presenting.present(created.documentId) : ({ kind: "unavailable" } as const);
+          const result = sync.presenting ? await sync.presenting.present(created.documentId) : ({ kind: "unavailable" } as const);
+          return { ...result, documentId: created.documentId };
         }),
       )
       .pipe(Effect.mapError(normalizeClientError));

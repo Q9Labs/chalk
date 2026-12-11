@@ -76,7 +76,7 @@ it("creates the renderer document then presents it through sync", async () => {
       Effect.gen(function* () {
         const controller = yield* makePresentingController({ connection, store, apiBaseUrl: "https://api.example", fetch: recordingFetch });
         const result = yield* controller.present("attachment-1");
-        expect(result).toEqual({ kind: "accepted", revision: 2 });
+        expect(result).toEqual({ kind: "accepted", revision: 2, documentId });
         expect(presented).toEqual([documentId]);
         expect(requests).toContain("POST https://api.example/v1/presenting/documents");
       }),

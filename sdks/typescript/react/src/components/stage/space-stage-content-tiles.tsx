@@ -45,9 +45,10 @@ export interface DocumentContentTileOptions {
   readonly tiles: readonly Participant[];
   /** Present when the app offers drawing on shared content. */
   readonly annotation?: Pick<StageScreenAnnotation, "fontUrl">;
+  readonly colorScheme: "light" | "dark";
 }
 
-export function renderDocumentContentTile({ item, context, tiles, annotation }: DocumentContentTileOptions): React.JSX.Element {
+export function renderDocumentContentTile({ item, context, tiles, annotation, colorScheme }: DocumentContentTileOptions): React.JSX.Element {
   return (
     <StageContentTileSurface
       item={item}
@@ -55,8 +56,14 @@ export function renderDocumentContentTile({ item, context, tiles, annotation }: 
       mediaVisible
       media={
         <div className={cn("h-full", !context.primary && "pointer-events-none")} inert={!context.primary || undefined}>
-          <Suspense fallback={<div className="grid h-full place-items-center bg-[var(--chalk-app-tile-base)] text-sm text-[var(--chalk-on-overlay)] opacity-70">Opening document</div>}>
-            <DocumentView document={item.document} people={tiles} primary={context.primary} interactive={context.active} annotation={annotation} />
+          <Suspense
+            fallback={
+              <div role="status" className="grid h-full place-items-center bg-[var(--chalk-canvas)] text-sm text-[var(--chalk-muted-text)]">
+                Opening file
+              </div>
+            }
+          >
+            <DocumentView document={item.document} people={tiles} primary={context.primary} interactive={context.active} annotation={annotation} colorScheme={colorScheme} floatClearance={context.floatClearance} />
           </Suspense>
         </div>
       }
@@ -121,10 +128,11 @@ export interface BoardContentTileOptions {
   readonly follow: (id: string | null) => void;
   readonly canFollow: boolean;
   readonly onCloseBoard?: () => void;
+  readonly onAddFile?: () => void;
   readonly colorScheme: "light" | "dark";
 }
 
-export function renderBoardContentTile({ item, context, whiteboard, tiles, followed, follow, canFollow, onCloseBoard, colorScheme }: BoardContentTileOptions): React.JSX.Element {
+export function renderBoardContentTile({ item, context, whiteboard, tiles, followed, follow, canFollow, onCloseBoard, onAddFile, colorScheme }: BoardContentTileOptions): React.JSX.Element {
   const boardProps = whiteboard?.props;
   return (
     <StageContentTileSurface
@@ -135,7 +143,7 @@ export function renderBoardContentTile({ item, context, whiteboard, tiles, follo
         boardProps ? (
           <div className={cn("h-full", !context.primary && "pointer-events-none")} inert={!context.primary || undefined}>
             <Suspense fallback={<BoardOpening />}>
-              <Board board={boardProps} primary={context.primary} visible={context.active} colorScheme={colorScheme} people={tiles} following={followed} onFollow={follow} sendView={canFollow ? whiteboard?.sendView : undefined} onClose={onCloseBoard} />
+              <Board board={boardProps} primary={context.primary} visible={context.active} colorScheme={colorScheme} people={tiles} following={followed} onFollow={follow} sendView={canFollow ? whiteboard?.sendView : undefined} onClose={onCloseBoard} onAddFile={onAddFile} />
             </Suspense>
           </div>
         ) : null

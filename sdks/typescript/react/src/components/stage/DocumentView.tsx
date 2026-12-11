@@ -2,11 +2,14 @@
 
 import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { documentAnnotationFor, type ChatAttachment, type PresentingDocumentManifest, type SpaceClient } from "@q9labsai/chalk-client";
+import { storedSurfaceColors } from "@q9labsai/chalk-whiteboard/surface";
 import { usePresenting, useSelf, useSpaceClient } from "../../bindings/hooks";
+import { usePhoneCall } from "../../internal/call-width";
 import type { Participant } from "../participant-grid/ParticipantGrid";
-import { DocumentPageArea, DocumentPageStrip, DocumentThumbnail } from "./DocumentPages";
+import { DocumentPageArea, DocumentThumbnail } from "./DocumentPages";
 import { DocumentToolbar } from "./DocumentToolbar";
 import { useDocumentActions } from "./document-actions";
+import { leave, shownView, type AwayView } from "./document-follow";
 import type { StageDocument } from "./stage-items";
 
 const DocumentAnnotationSurface = lazy(() => import("../screen-annotation/DocumentAnnotationSurface"));
@@ -18,6 +21,9 @@ export interface DocumentViewProps {
   readonly interactive: boolean;
   /** Present when the app offers drawing on shared content. */
   readonly annotation?: { readonly fontUrl?: string };
+  readonly colorScheme?: "light" | "dark";
+  /** How far down the phone's floating faces reach over the Board. */
+  readonly floatClearance?: number;
 }
 
 export function documentSourceAttachment(manifest: PresentingDocumentManifest): ChatAttachment {
@@ -49,7 +55,7 @@ export function documentKeyTurnEvent(event: Pick<KeyboardEvent, "key" | "target"
 }
 
 /** The lazy Document renderer. Sync owns the presenter's page; browsing away is local viewer state. */
-export function DocumentView({ document, people, primary, interactive, annotation }: DocumentViewProps): React.JSX.Element {
+export function DocumentView({ document, people, primary, interactive, annotation, colorScheme = "dark", floatClearance = 0 }: DocumentViewProps): React.JSX.Element {
   const client = useSpaceClient();
   const self = useSelf();
   const { presentAnother: onPresentAnother } = useDocumentActions();
@@ -57,14 +63,16 @@ export function DocumentView({ document, people, primary, interactive, annotatio
   const manifest = presenting.manifests[document.documentId] as PresentingDocumentManifest | undefined;
   const presenter = people.find((person) => person.id === document.presenterId);
   const mine = self.participantId === document.presenterId;
-  const [ownPage, setOwnPage] = useState<number | null>(null);
-  const [thumbnails, setThumbnails] = useState(false);
-  const [localZoom, setLocalZoom] = useState(document.zoom);
+  // A student follows the presenter's page and zoom until they turn, zoom or pan away; the presenter is always where they are.
+  const [away, setAway] = useState<AwayView>(null);
+  const [returns, setReturns] = useState(0);
+  const presenterView = { page: document.page, zoom: document.zoom };
+  const shown = shownView(presenterView, mine ? null : away);
   const pageCount = manifest?.pageCount ?? document.pageCount ?? Math.max(1, document.page);
-  const page = ownPage ?? document.page;
+  const page = shown.page;
   const ready = manifest?.status === "ready";
   const pageInfo = manifest?.pages.find((candidate) => candidate.page === page);
-  const zoom = mine ? document.zoom : localZoom;
+  const zoom = shown.zoom;
   const fileName = manifest?.fileName ?? document.fileName ?? "Document";
   const presenterName = presenter?.displayName ?? "Presenter";
 
@@ -77,18 +85,27 @@ export function DocumentView({ document, people, primary, interactive, annotatio
     (next: number) => {
       const bounded = Math.max(1, Math.min(pageCount, next));
       if (mine) void client.presenting.setPage(document.documentId, bounded);
-      else setOwnPage(bounded);
+      else setAway((current) => leave({ page: document.page, zoom: document.zoom }, current, { page: bounded }));
     },
-    [client, document.documentId, mine, pageCount],
+    [client, document.documentId, document.page, document.zoom, mine, pageCount],
   );
 
   const zoomTo = useCallback(
     (next: number) => {
       if (mine) void client.presenting.setZoom(document.documentId, next);
-      else setLocalZoom(next);
+      else setAway((current) => leave({ page: document.page, zoom: document.zoom }, current, { zoom: next }));
     },
-    [client, document.documentId, mine],
+    [client, document.documentId, document.page, document.zoom, mine],
   );
+
+  const pan = useCallback(() => {
+    if (!mine) setAway((current) => (current?.panned ? current : leave({ page: document.page, zoom: document.zoom }, current, { panned: true })));
+  }, [document.page, document.zoom, mine]);
+
+  const backToPresenter = useCallback(() => {
+    setAway(null);
+    setReturns((count) => count + 1);
+  }, []);
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Arrow keys are the presenter-only page-turn shortcut while the Document is primary; removed with the tile.
   useEffect(() => {
@@ -111,6 +128,8 @@ export function DocumentView({ document, people, primary, interactive, annotatio
   return (
     <PrimaryDocument
       draw={interactive && ready ? drawing(annotation, self, people) : undefined}
+      colorScheme={colorScheme}
+      floatClearance={floatClearance}
       documentId={document.documentId}
       manifest={manifest}
       fileName={fileName}
@@ -121,13 +140,12 @@ export function DocumentView({ document, people, primary, interactive, annotatio
       mine={mine}
       ready={ready}
       interactive={interactive}
-      thumbnails={thumbnails}
-      following={ownPage === null || ownPage === document.page}
+      following={shown.following}
       presenterName={presenterName}
-      presenterPage={document.page}
-      onThumbnails={() => setThumbnails((open) => !open)}
-      onReturn={() => setOwnPage(null)}
-      onPresentAnother={mine ? onPresentAnother : undefined}
+      viewKey={returns}
+      onPan={mine ? undefined : pan}
+      onReturn={backToPresenter}
+      onPresentAnother={onPresentAnother}
       onClose={() => void client.presenting.stop(document.documentId)}
       onTurn={turn}
       onZoom={zoomTo}
@@ -150,6 +168,8 @@ function drawing(annotation: DocumentViewProps["annotation"], self: ReturnType<t
 
 interface PrimaryDocumentProps {
   readonly draw?: Drawing;
+  readonly colorScheme: "light" | "dark";
+  readonly floatClearance: number;
   readonly documentId: string;
   readonly manifest: PresentingDocumentManifest | undefined;
   readonly fileName: string;
@@ -160,29 +180,56 @@ interface PrimaryDocumentProps {
   readonly mine: boolean;
   readonly ready: boolean;
   readonly interactive: boolean;
-  readonly thumbnails: boolean;
   readonly following: boolean;
   readonly presenterName: string;
-  readonly presenterPage: number;
   readonly onPresentAnother?: () => void;
   readonly onClose: () => void;
   readonly onDownload: () => Promise<void>;
-  readonly onThumbnails: () => void;
+  /** Changes when a student goes back to the presenter, so a panned page returns to its start. */
+  readonly viewKey: number;
+  readonly onPan?: () => void;
   readonly onReturn: () => void;
   readonly onTurn: (page: number) => void;
   readonly onZoom: (zoom: number) => void;
 }
 
-/** The Document as the Stage's primary tile: control header, optional page rail, and the page. */
+/** The page keeps this much air below the chrome and faces over it. */
+const AIR = 16;
+/** Chrome rows start 12px in and the tallest, a touch control, is 44px. */
+const CHROME_BOTTOM = 56;
+/** A phone stacks the page pill and the way back in the top-left corner: 12 + 54 + 8 + 46. */
+const PHONE_CHROME_BOTTOM = 120;
+
+/** The file on the Board: the page sits on this person's board surface, with floating chrome over it and ink pinned to each page. */
 function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
   const client = useSpaceClient();
+  const phone = usePhoneCall();
   const pages = props.manifest?.pages ?? [];
   const [inkHost, setInkHost] = useState<HTMLElement | null>(null);
   const [entryHost, setEntryHost] = useState<HTMLElement | null>(null);
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const draw = props.draw;
+  const pill = props.interactive && props.ready && props.pageCount > 1;
+  const surface = storedSurfaceColors(props.colorScheme);
+  // On a phone the floating faces sit over the Board's top-right corner, so the page starts below them as well as below the chrome.
+  const room = { top: Math.max(phone ? PHONE_CHROME_BOTTOM : CHROME_BOTTOM, props.floatClearance) + AIR, below: Boolean(draw) || (pill && !phone) };
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--chalk-app-tile-base)] text-[var(--chalk-on-overlay)]" data-document-viewer data-document-id={props.documentId}>
+    <div className="relative h-full w-full overflow-hidden" style={{ backgroundColor: surface.fill, color: surface.ink }} data-document-viewer data-document-id={props.documentId} data-part="board-file">
+      <DocumentPageArea
+        manifest={props.manifest}
+        fileName={props.fileName}
+        page={props.page}
+        imageUrl={props.pageImageUrl}
+        zoom={props.zoom}
+        mine={props.mine}
+        presenterName={props.presenterName}
+        room={room}
+        viewKey={props.viewKey}
+        onPan={props.onPan}
+        onClose={props.onClose}
+        onChooseAnother={props.mine ? props.onPresentAnother : undefined}
+        inkRef={draw ? setInkHost : undefined}
+      />
       {props.interactive ? (
         <DocumentToolbar
           documentId={props.documentId}
@@ -190,19 +237,17 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
           ready={props.ready}
           page={props.page}
           pageCount={props.pageCount}
+          pages={pages}
           zoom={props.zoom}
-          thumbnails={props.thumbnails}
-          fileName={props.fileName}
           presenterName={props.presenterName}
-          presenterPage={props.presenterPage}
           browsing={!props.following}
           onDownload={props.onDownload}
-          onThumbnails={props.onThumbnails}
           onTurn={props.onTurn}
           onZoom={props.onZoom}
           onReturn={props.onReturn}
           onPresentAnother={props.onPresentAnother}
           annotationSlot={draw ? setEntryHost : undefined}
+          toolsSlot={draw ? setDockHost : undefined}
         />
       ) : null}
       {draw ? (
@@ -216,28 +261,11 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
             actorName={draw.actorName}
             people={draw.people}
             fontUrl={draw.fontUrl}
+            zoomed={props.zoom !== 100}
             hosts={{ ink: inkHost, entry: entryHost, dock: dockHost }}
           />
         </Suspense>
       ) : null}
-      <div className="relative flex min-h-0 flex-1">
-        {props.thumbnails && props.ready ? <DocumentPageStrip pages={pages} page={props.page} onSelect={props.onTurn} /> : null}
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          <DocumentPageArea
-            manifest={props.manifest}
-            fileName={props.fileName}
-            page={props.page}
-            imageUrl={props.pageImageUrl}
-            zoom={props.zoom}
-            mine={props.mine}
-            presenterName={props.presenterName}
-            onClose={props.onClose}
-            onChooseAnother={props.onPresentAnother}
-            inkRef={draw ? setInkHost : undefined}
-            dockRef={draw ? setDockHost : undefined}
-          />
-        </div>
-      </div>
     </div>
   );
 }

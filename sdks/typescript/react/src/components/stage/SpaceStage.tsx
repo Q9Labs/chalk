@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 import { QuietSpace } from "../participant-grid/ParticipantGrid";
 import { Stage, type StageLayout, type StageTileRenderContext } from "./Stage";
+import { useDocumentActions } from "./document-actions";
 import { buildStageItems, type ContentItem, type StageItem } from "./stage-items";
 import { usePresenting, useSelf } from "../../bindings/hooks";
 import type { SpaceViewWhiteboard } from "../space-view/SpaceView";
@@ -35,6 +36,8 @@ export interface SpaceStageProps {
 /** One keyed renderer for people, the live board and each screen, in both layouts. */
 export function SpaceStage({ pinnedId, onPinnedChange, tiles, layout, onLayoutChange, generatedAvatars = true, whiteboard, onOverflowClick, shareCapture, screenAnnotation, onStopSharing, onChangeShare, colorScheme = "dark", onCloseBoard, className }: SpaceStageProps): React.JSX.Element {
   const presenting = usePresenting();
+  // The Board menu offers Add a file to the people who may present, the same picker the file menu uses.
+  const { presentAnother: onAddFile } = useDocumentActions();
   const self = useSelf();
   const documents = useMemo(
     () =>
@@ -87,11 +90,11 @@ export function SpaceStage({ pinnedId, onPinnedChange, tiles, layout, onLayoutCh
   );
   const renderContentTile = useCallback(
     (item: ContentItem, context: StageTileRenderContext) => {
-      if (item.kind === "document") return renderDocumentContentTile({ item, context, tiles, annotation: screenAnnotation });
+      if (item.kind === "document") return renderDocumentContentTile({ item, context, tiles, annotation: screenAnnotation, colorScheme });
       if (item.kind === "screen-share") return renderScreenShareContentTile({ item, context, shares, shareCapture, screenAnnotation, onStopSharing, onChangeShare, setPin, setSelectedShare });
-      return renderBoardContentTile({ item, context, whiteboard, tiles, followed, follow, canFollow, onCloseBoard, colorScheme });
+      return renderBoardContentTile({ item, context, whiteboard, tiles, followed, follow, canFollow, onCloseBoard, onAddFile, colorScheme });
     },
-    [follow, whiteboard, shares, shareCapture, screenAnnotation, onStopSharing, onChangeShare, colorScheme, tiles, followed, canFollow, onCloseBoard],
+    [follow, whiteboard, shares, shareCapture, screenAnnotation, onStopSharing, onChangeShare, colorScheme, tiles, followed, canFollow, onCloseBoard, onAddFile],
   );
   const focusContent = useCallback(
     (item: StageItem) => {

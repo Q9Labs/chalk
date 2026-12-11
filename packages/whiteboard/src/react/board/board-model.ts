@@ -86,6 +86,9 @@ export function surfaceInk(surface: BoardSurface, theme: CallTheme): string {
   return theme === "dark" ? "#ececee" : "#18181b";
 }
 
+/** Where each person keeps their own board surface. */
+export const SURFACE_KEY = "chalk.board.surface";
+
 /** The fill behind the drawing, also used as the background of an exported image. */
 export function surfaceFill(surface: BoardSurface, theme: CallTheme): string {
   if (surface === "chalkboard") return "#1c2622";
@@ -213,4 +216,10 @@ export function writeStored(key: string, value: string): void {
   } catch {
     // Private windows can refuse storage; the choice still applies until the page closes.
   }
+}
+
+/** The surface this person chose for the Board, as fill and ink, so a file on the Board sits on the same surface as the blank board. */
+export function storedSurfaceColors(theme: CallTheme): { readonly fill: string; readonly ink: string } {
+  const surface = readStored(SURFACE_KEY, SURFACES, "chalkboard");
+  return { fill: surfaceFill(surface, theme), ink: surfaceInk(surface, theme) };
 }

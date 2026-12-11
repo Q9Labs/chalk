@@ -11,6 +11,10 @@ const ANNOTATION_CSS = `
 .chalk-ann-dock{position:absolute;inset:var(--space-2);z-index:30;pointer-events:none;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:var(--space-2);container-type:inline-size;}
 .chalk-ann-dock[data-local]{justify-content:flex-start;}
 .chalk-ann-dock>*{pointer-events:auto;max-width:100%;min-width:0;}
+/* The Board file's bottom row holds the dock as one more item: it shows only when it has tools and shrinks to the row. */
+.chalk-ann-row-slot{display:none;min-width:0;max-width:100%;pointer-events:none;}
+.chalk-ann-row-slot:has(.chalk-ann-float:not(:empty)){display:flex;}
+.chalk-ann-row-slot>.chalk-ann-dock{position:static;container-type:normal;}
 .chalk-ann-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--space-1-5);}
 .chalk-ann-chip{background:var(--chalk-popover);color:var(--chalk-text);border:1px solid var(--chalk-line-strong);font-size:var(--type-caption);line-height:1.3;}
 .chalk-hd-tools{display:flex;align-items:center;gap:var(--space-0-5);min-width:0;}
