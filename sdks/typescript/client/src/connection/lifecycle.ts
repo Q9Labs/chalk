@@ -1397,7 +1397,8 @@ function failureFromCause(cause: unknown, code: LifecycleFailureCode, message: s
   if (cause instanceof ConnectionAccessFailure) return accessFailure(cause);
   if (cause instanceof AccessGrantError || connectionSuperseded(cause)) return accessFailure(new ConnectionAccessFailure({ code: "access.invalid", cause }));
   if (cause instanceof ConnectionError) return lifecycleFailure(cause.code, cause.recoverable, cause.message, cause);
-  if (cause instanceof DOMException && cause.name === "NotAllowedError") return lifecycleFailure("permission_denied", true, "Media permission was denied", cause);
+  // Only the person can undo a refusal, so recovery must not run it again.
+  if (cause instanceof DOMException && cause.name === "NotAllowedError") return lifecycleFailure("permission_denied", false, "Media permission was denied", cause);
   return lifecycleFailure(code, true, message, cause);
 }
 function accessRejected(cause: unknown): boolean {
