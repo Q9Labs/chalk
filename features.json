@@ -119,6 +119,7 @@
         "apps/api/internal/httpapi/media_capacity_wait_test.go",
         "apps/api/internal/httpapi/participant_media_auth.go",
         "apps/api/internal/httpapi/sfu_signal.go",
+        "apps/api/internal/httpapi/sfu_publish_references.go",
         "apps/api/internal/httpapi/sfu_publish_refusal_test.go",
         "apps/api/internal/httpapi/sfu_signaling.go",
         "apps/api/internal/mediaplaneproviders",
