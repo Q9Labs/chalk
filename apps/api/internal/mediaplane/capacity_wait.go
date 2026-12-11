@@ -6,12 +6,13 @@ import (
 	"time"
 )
 
-// ErrCapacityWait marks a refusal while the window controller adds room: the call should wait and ask again.
-var ErrCapacityWait = errors.New("no Chalk SFU node has room yet, and more is starting")
+// ErrCapacityWait marks a refusal for room the call should wait out and then ask again: a placement while the
+// window controller adds room, or a join the Episode's node refused while it is full.
+var ErrCapacityWait = errors.New("no Chalk SFU room for this call yet")
 
-// CapacityWaitError is a placement refusal that a call should wait out. It is the refusal it wraps, so it still
-// records the call's demand and maps like any refusal where a caller does not know to wait, and it also matches
-// ErrCapacityWait.
+// CapacityWaitError is a refusal for room that a call should wait out. It is the refusal it wraps, so a placement
+// refusal still records the call's demand, a node's refusal keeps its status and reason for the request log, and
+// either maps like any refusal where a caller does not know to wait. It also matches ErrCapacityWait.
 type CapacityWaitError struct {
 	// RetryAfter is how long the call should wait before it asks again.
 	RetryAfter time.Duration

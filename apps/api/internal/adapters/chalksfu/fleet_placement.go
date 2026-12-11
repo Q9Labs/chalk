@@ -9,19 +9,22 @@ import (
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
-// Place picks the node for a new Episode by best fit: of the nodes with room for the class at its
-// expected size, the one with the least room left, so classes pack onto busy nodes and a large
-// class still finds a node with room for it. Room is the node's packet budget less what it reserves
-// at its last probe and less what this process placed there since (see charged). A class is sized
-// at request.ExpectedSize() Participants with the node's own episodePackets table. Ties go to the
-// earlier node in placement order: standing nodes in configuration order, then accepting window
-// nodes, so window nodes empty first.
+// Place picks the node for a new Episode from the nodes with room for the class at its expected
+// size. A booked class takes the best fit, the node with the least room left, so known classes pack
+// onto busy nodes and a large booked class still finds a whole node. An unbooked class's size is a
+// guess, so it takes the node with the most room: packed onto the busiest node, classes that grow
+// past the guess are refused there while another node sits empty. It takes a window node only when
+// no standing node holds it, so idle window nodes still empty and drain. Room is the node's packet
+// budget less what it reserves at its last probe and less what this process placed there since (see
+// charged). A class is sized at request.ExpectedSize() Participants with the node's own
+// episodePackets table. Ties go to the earlier node in placement order: standing nodes in
+// configuration order, then accepting window nodes, so window nodes empty first.
 //
 // Only a node whose last answer showed a wire protocol of at least minNodeProtocol, that answered
 // within probeFreshness, is not draining and whose host guard is open is a candidate.
 //
-// When no candidate has room for the expected size, the class starts on the best fit for its first
-// join, as before sizing existed, and the placement is short: the caller logs it and the window
+// When no candidate has room for the expected size, the class starts where its first join fits,
+// picked the same way, and the placement is short: the caller logs it and the window
 // controller sizes its fleet from the live class's expected size. When no candidate has room even
 // for a first join, room is false, no node is named, and the caller refuses the Episode. The reason
 // says why: a node that takes new Episodes was full, else a node's host guard refused them (spare
@@ -46,7 +49,7 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	expected := request.ExpectedSize()
-	selection := f.selectPlacement(expected)
+	selection := f.selectPlacement(expected, request.Expected == 0)
 	if selection.node == nil {
 		return f.refusal(selection, time.Now()), false
 	}
@@ -89,24 +92,39 @@ type placementSelection struct {
 	load    nodeLoad
 	free    int
 	short   bool // the selection fits only a first join, not the expected size
+	window  bool // the selection is a window node
 	full    bool
 	guarded bool
 	answer  bool
 	tooOld  bool
 }
 
-func (f *Fleet) selectPlacement(expected int) placementSelection {
+// selectPlacement finds the node for a class of expected Participants, by best fit, or by most room
+// for an unbooked class (see Place). It holds f.mu.
+func (f *Fleet) selectPlacement(expected int, unbooked bool) placementSelection {
 	var selection, fallback placementSelection
-	for _, node := range f.placementOrder {
+	// better reports whether a node with room beats the pick so far. Standing nodes come first in
+	// placement order, so an unbooked class keeps a standing pick over any window node.
+	better := func(pick placementSelection, room int, window bool) bool {
+		switch {
+		case pick.node == nil:
+			return true
+		case !unbooked:
+			return room < pick.free
+		}
+		return room > pick.free && (pick.window || !window)
+	}
+	for index, node := range f.placementOrder {
 		load, free, growth, ok := f.candidate(node, &selection)
 		if !ok {
 			continue
 		}
-		if fit := free - growth; load.holds(expected) && fit >= load.reservation(expected) && (selection.node == nil || fit < selection.free) {
-			selection.node, selection.load, selection.free = node, load, fit
+		window := index >= len(f.nodes)
+		if fit := free - growth; load.holds(expected) && fit >= load.reservation(expected) && better(selection, fit, window) {
+			selection.node, selection.load, selection.free, selection.window = node, load, fit, window
 		}
-		if free >= load.episode && (fallback.node == nil || free < fallback.free) {
-			fallback.node, fallback.load, fallback.free = node, load, free
+		if free >= load.episode && better(fallback, free, window) {
+			fallback.node, fallback.load, fallback.free, fallback.window = node, load, free, window
 		}
 		if free < load.episode {
 			selection.full = true

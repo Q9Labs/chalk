@@ -2799,6 +2799,12 @@ export const AdmitEpisodeParticipant429ResponseHeadersSchema = /* @__PURE__ */ (
   }))();
 export type AdmitEpisodeParticipant429ResponseHeaders = typeof AdmitEpisodeParticipant429ResponseHeadersSchema.Type;
 
+export const AdmitEpisodeParticipant503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type AdmitEpisodeParticipant503ResponseHeaders = typeof AdmitEpisodeParticipant503ResponseHeadersSchema.Type;
+
 export const ApproveMCPConsentRequestRequestBodySchema = /* @__PURE__ */ (() => MCPConsentApprovalSchema)();
 export type ApproveMCPConsentRequestRequestBody = typeof ApproveMCPConsentRequestRequestBodySchema.Type;
 
@@ -3933,6 +3939,12 @@ export const IssueAccessGrant429ResponseHeadersSchema = /* @__PURE__ */ (() =>
     "X-RateLimit-Remaining": RateLimitRemainingHeaderSchema,
   }))();
 export type IssueAccessGrant429ResponseHeaders = typeof IssueAccessGrant429ResponseHeadersSchema.Type;
+
+export const IssueAccessGrant503ResponseHeadersSchema = /* @__PURE__ */ (() =>
+  Schema.Struct({
+    "Retry-After": Schema.optional(RetryAfterHeaderSchema),
+  }))();
+export type IssueAccessGrant503ResponseHeaders = typeof IssueAccessGrant503ResponseHeadersSchema.Type;
 
 export const IssueEpisodeParticipantSyncTokenPathParamsSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
@@ -7905,6 +7917,7 @@ export const AdmitEpisodeParticipantErrorSchema = Schema.Union([
   EpisodeNotFoundErrorSchema,
   IdentityKindConflictErrorSchema,
   IdentityKindForbiddenErrorSchema,
+  MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaUnavailableErrorSchema,
   ParticipantDescriptionForbiddenErrorSchema,
@@ -8736,6 +8749,7 @@ export const IssueAccessGrantErrorSchema = Schema.Union([
   AccessForbiddenErrorSchema,
   AccessUnauthenticatedErrorSchema,
   EpisodeInvalidIdErrorSchema,
+  MediaCapacityWaitErrorSchema,
   MediaClientUnsupportedErrorSchema,
   MediaTokenExpiredErrorSchema,
   MediaTokenInvalidAudienceErrorSchema,

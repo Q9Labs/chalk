@@ -10574,6 +10574,7 @@ export interface operations {
       /** @description Service Unavailable */
       503: {
         headers: {
+          "Retry-After"?: number;
           [name: string]: unknown;
         };
         content: {
@@ -10689,6 +10690,7 @@ export interface operations {
       /** @description Service Unavailable */
       503: {
         headers: {
+          "Retry-After"?: number;
           [name: string]: unknown;
         };
         content: {

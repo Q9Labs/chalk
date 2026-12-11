@@ -387,7 +387,7 @@ func (a *Adapter) CreateJoin(ctx context.Context, input mediaplane.CreateJoinInp
 	var created protocol.CreateSessionResponse
 	request := protocol.CreateSessionRequest{OperationID: operationID, Scope: wireScopeOf(input.Scope), AllocationGeneration: a.allocation}
 	if err := a.call(ctx, protocol.RouteSessions, request, &created); err != nil {
-		return mediaplane.Join{}, a.explainStale(ctx, err)
+		return mediaplane.Join{}, a.explainStale(ctx, waitForRoom(err))
 	}
 	if err := a.checkIncarnation(created.NodeIncarnation); err != nil {
 		return mediaplane.Join{}, a.discardStaleSession(ctx, created.ConnectionID, wireScopeOf(input.Scope), err)
