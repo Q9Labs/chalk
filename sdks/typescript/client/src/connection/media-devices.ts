@@ -15,7 +15,8 @@ export function createBrowserMediaDevices(mediaDevices: MediaDevices | undefined
       latch.rejectIfRefused(wanted);
       if (!mediaDevices?.getUserMedia || globalThis.isSecureContext === false) throw new ConnectionError({ code: "unsupported_environment", action: null, recoverable: false, message: "Browser media capture is unavailable. Use a supported browser over HTTPS." });
       try {
-        return await processMicrophoneStream(await processCameraStream(await mediaDevices.getUserMedia({ ...constraints, audio: microphoneConstraints(constraints.audio) }), signal), signal);
+        const stream = await processCameraStream(await mediaDevices.getUserMedia({ ...constraints, audio: microphoneConstraints(constraints.audio) }), signal);
+        return await processMicrophoneStream(stream, { signal, capture: (again) => mediaDevices.getUserMedia(again) });
       } catch (error) {
         markMediaFailure(error, "local_capture");
         latch.noteFailure(wanted, error);

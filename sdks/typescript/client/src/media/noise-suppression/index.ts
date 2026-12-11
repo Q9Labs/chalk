@@ -77,8 +77,15 @@ function trackPlain(track: MediaStreamTrack): void {
   };
 }
 
+export type MicrophoneProcessing = {
+  readonly signal?: AbortSignal;
+  /** Captures the microphone again, for a browser that cannot change its own suppressor on a live track. */
+  readonly capture: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+  readonly load?: () => Promise<typeof import("./pipeline")>;
+};
+
 /** Capture boundary: the processed microphone replaces the raw one before preview or the SFU sees it. */
-export async function processMicrophoneStream(stream: MediaStream, signal?: AbortSignal, load: () => Promise<typeof import("./pipeline")> = () => import("./pipeline")): Promise<MediaStream> {
+export async function processMicrophoneStream(stream: MediaStream, { signal, capture, load = () => import("./pipeline") }: MicrophoneProcessing): Promise<MediaStream> {
   const source = stream.getAudioTracks?.()[0];
   if (!source) return stream;
   reportNoiseSuppression({ engine: state.enabled ? "browser_dsp" : "off" });
@@ -89,7 +96,7 @@ export async function processMicrophoneStream(stream: MediaStream, signal?: Abor
   try {
     const pipeline = await load();
     signal?.throwIfAborted();
-    const session = await pipeline.createSuppressedMicrophone(source, assets, { register: (live) => sessions.add(live), release: (live) => sessions.delete(live), report: reportNoiseSuppression });
+    const session = await pipeline.createSuppressedMicrophone(source, assets, { register: (live) => sessions.add(live), release: (live) => sessions.delete(live), report: reportNoiseSuppression }, capture);
     if (!session) {
       trackPlain(source);
       return stream;
@@ -106,6 +113,8 @@ export async function processMicrophoneStream(stream: MediaStream, signal?: Abor
       stopAll(stream);
       throw cause;
     }
+    // A microphone the pipeline already swapped out is gone, so this is a failed capture.
+    if (source.readyState === "ended") throw cause;
     // The browser's suppressor is still on, because the pipeline turns it off only once the model runs.
     trackPlain(source);
     reportNoiseSuppression({ engine: "browser_dsp" });

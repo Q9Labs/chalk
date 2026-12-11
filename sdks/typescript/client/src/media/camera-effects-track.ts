@@ -104,7 +104,7 @@ export async function createCameraEffectsTrack(
   source.addEventListener("ended", ended, { once: true });
   output.stop = stop;
   output.getSettings = () => ({ ...source.getSettings(), width: canvas.width, height: canvas.height, frameRate: background === "none" ? 30 : 24 });
-  const releaseBindings = bindCameraEffectLifecycle(source, output);
+  const releaseBindings = bindCameraEffectLifecycle(source, output).release;
   const draw = (input: VideoFrame) => {
     const time = input.timestamp / 1000;
     if (time < lastFrame) return;

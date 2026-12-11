@@ -1,5 +1,9 @@
-/** Canvas tracks must retain the camera's mute and enabled semantics, including private previews. */
-export function bindCameraEffectLifecycle(source: MediaStreamTrack, output: MediaStreamTrack): () => void {
+/**
+ * Canvas tracks must retain the camera's mute and enabled semantics, including private previews. `retarget` moves
+ * the binding to a new source under the same output, as when the microphone is captured again mid-call.
+ */
+export function bindCameraEffectLifecycle(initial: MediaStreamTrack, output: MediaStreamTrack): { readonly release: () => void; readonly retarget: (next: MediaStreamTrack) => void } {
+  let source = initial;
   const tracks = new Set<MediaStreamTrack>();
   const clones = new Map<MediaStreamTrack, () => void>();
   const prototype = typeof MediaStreamTrack === "undefined" ? undefined : MediaStreamTrack.prototype;
@@ -50,13 +54,27 @@ export function bindCameraEffectLifecycle(source: MediaStreamTrack, output: Medi
   const forward = (event: Event) => {
     for (const track of tracks) track.dispatchEvent(new Event(event.type));
   };
-  source.addEventListener("mute", forward);
-  source.addEventListener("unmute", forward);
-  return () => {
-    source.removeEventListener("mute", forward);
-    source.removeEventListener("unmute", forward);
-    for (const stop of clones.values()) stop();
-    clones.clear();
-    tracks.clear();
+  const listen = (track: MediaStreamTrack) => {
+    track.addEventListener("mute", forward);
+    track.addEventListener("unmute", forward);
+  };
+  const unlisten = (track: MediaStreamTrack) => {
+    track.removeEventListener("mute", forward);
+    track.removeEventListener("unmute", forward);
+  };
+  listen(source);
+  return {
+    release: () => {
+      unlisten(source);
+      for (const stop of clones.values()) stop();
+      clones.clear();
+      tracks.clear();
+    },
+    retarget: (next) => {
+      unlisten(source);
+      source = next;
+      listen(next);
+      sync();
+    },
   };
 }

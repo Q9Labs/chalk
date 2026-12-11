@@ -6,8 +6,8 @@ import { createDeviceCapability } from "../../device-tier/device-tier";
 import { setDeviceCapability } from "../../device-tier/shared";
 import { SuppressorCore, type FrameEngine } from "./suppressor-core";
 import { configureNoiseSuppression, getNoiseSuppression, microphoneConstraints, processMicrophoneStream, setNoiseSuppression } from "./index";
+import { RATE, fan, rms, speechInFan } from "./signals.test.helpers";
 
-const RATE = 48_000;
 const QUANTUM = 128;
 let gtcrn: GtcrnModule;
 
@@ -29,75 +29,6 @@ function render(core: SuppressorCore, input: Float32Array, at?: (quantum: number
     core.process(input.subarray(offset, offset + QUANTUM), output.subarray(offset, offset + QUANTUM));
   }
   return output;
-}
-
-let seed = 7;
-const random = () => ((seed = (seed * 1_664_525 + 1_013_904_223) >>> 0) / 2 ** 32) * 2 - 1;
-const rms = (signal: Float32Array, from = 0, to = signal.length) => {
-  let sum = 0;
-  for (let i = from; i < to; i++) sum += signal[i]! * signal[i]!;
-  return Math.sqrt(sum / (to - from));
-};
-
-/** Voiced syllables from a source-filter model: a glottal pulse train with a moving pitch through three vowel formants. */
-function speech(seconds: number): Float32Array {
-  const vowels = [
-    [730, 1090, 2440],
-    [270, 2290, 3010],
-    [300, 870, 2240],
-    [530, 1840, 2480],
-    [570, 840, 2410],
-  ] as const;
-  const out = new Float32Array(RATE * seconds);
-  const syllable = 0.22;
-  const gap = 0.08;
-  let phase = 0;
-  let current = -1;
-  let filters: { a1: number; a2: number; g: number; y1: number; y2: number }[] = [];
-  for (let i = 0; i < out.length; i++) {
-    const t = i / RATE;
-    const index = Math.floor(t / (syllable + gap));
-    const within = t - index * (syllable + gap);
-    if (index !== current) {
-      current = index;
-      filters = vowels[index % vowels.length]!.map((frequency, n) => {
-        const r = Math.exp((-Math.PI * [80, 100, 140][n]!) / RATE);
-        return { a1: 2 * r * Math.cos((2 * Math.PI * frequency) / RATE), a2: -r * r, g: 1 - r, y1: 0, y2: 0 };
-      });
-    }
-    phase += (120 + 25 * Math.sin(2 * Math.PI * 0.7 * t) + 10 * Math.sin(2 * Math.PI * 5 * t)) / RATE;
-    let pulse = 0.02 * random();
-    if (phase >= 1) {
-      phase -= 1;
-      pulse += 1;
-    }
-    const excitation = pulse * (within < syllable ? Math.sin((Math.PI * within) / syllable) ** 0.6 : 0);
-    let sample = 0;
-    for (const filter of filters) {
-      const y = filter.g * excitation + filter.a1 * filter.y1 + filter.a2 * filter.y2;
-      filter.y2 = filter.y1;
-      filter.y1 = y;
-      sample += y;
-    }
-    out[i] = sample;
-  }
-  const level = rms(out);
-  return out.map((sample) => (sample * 0.1) / level);
-}
-
-/** A ceiling or laptop fan: steady broadband rumble, a hiss, and the motor's 120 Hz hum with a harmonic. */
-function fan(length: number): Float32Array {
-  const out = new Float32Array(length);
-  let low = 0;
-  let mid = 0;
-  for (let i = 0; i < length; i++) {
-    const white = random();
-    low += 0.05 * (white - low);
-    mid += 0.3 * (white - mid);
-    const t = i / RATE;
-    out[i] = 1.8 * low + 0.25 * mid + 0.15 * white + 0.05 * Math.sin(2 * Math.PI * 120 * t) + 0.03 * Math.sin(2 * Math.PI * 360 * t);
-  }
-  return out;
 }
 
 /** Scale-invariant signal-to-distortion ratio of `estimate` against `reference`, in dB. */
@@ -133,11 +64,7 @@ function delayOf(output: Float32Array, clean: Float32Array): number {
 
 describe("GTCRN through the AudioWorklet core", () => {
   it("removes steady fan noise and keeps synthetic speech, measured at 5 dB input SNR", () => {
-    const clean = speech(4);
-    const noise = fan(clean.length);
-    const scale = rms(clean) / rms(noise) / 10 ** (5 / 20);
-    for (let i = 0; i < noise.length; i++) noise[i]! *= scale;
-    const noisy = clean.map((sample, i) => sample + noise[i]!);
+    const { clean, noise, noisy } = speechInFan(4, 5);
 
     const core = new SuppressorCore({ clock: () => performance.now(), sampleRate: RATE });
     core.use(engine());
@@ -204,6 +131,7 @@ describe("GTCRN through the AudioWorklet core", () => {
 });
 
 describe("the capture boundary", () => {
+  const capture = () => Promise.reject(new Error("These tests never capture the microphone again"));
   afterEach(() => {
     setDeviceCapability(undefined);
     vi.unstubAllGlobals();
@@ -236,7 +164,7 @@ describe("the capture boundary", () => {
     vi.stubGlobal("AudioWorkletNode", class {});
     configureNoiseSuppression({ workletUrl: "/worklet.js", gtcrnWasmUrl: "/gtcrn.wasm" });
     const { stream, constraints } = microphone();
-    const result = await processMicrophoneStream(stream, undefined, () => Promise.reject(new Error("CSP blocked the chunk")));
+    const result = await processMicrophoneStream(stream, { capture, load: () => Promise.reject(new Error("CSP blocked the chunk")) });
     expect(result).toBe(stream);
     expect(getNoiseSuppression()).toMatchObject({ enabled: true, engine: "browser_dsp" });
     await setNoiseSuppression(false);
@@ -258,15 +186,15 @@ describe("the capture boundary", () => {
     vi.stubGlobal("AudioWorkletNode", class {});
     setDeviceCapability(createDeviceCapability({ hints: { cores: 2, mobile: true }, appVersion: "test" }));
     const low = microphone();
-    expect(await processMicrophoneStream(low.stream, undefined, load)).toBe(low.stream);
+    expect(await processMicrophoneStream(low.stream, { capture, load })).toBe(low.stream);
     expect(getNoiseSuppression()).toEqual({ enabled: true, engine: "browser_dsp", tier: "low" });
     expect(loads).toBe(1);
     setDeviceCapability(createDeviceCapability({ hints: { cores: 10, mobile: false }, appVersion: "test" }));
     await setNoiseSuppression(false);
-    await processMicrophoneStream(microphone().stream, undefined, load);
+    await processMicrophoneStream(microphone().stream, { capture, load });
     await setNoiseSuppression(true);
     vi.stubGlobal("AudioWorkletNode", undefined);
-    await processMicrophoneStream(microphone().stream, undefined, load);
+    await processMicrophoneStream(microphone().stream, { capture, load });
     expect(loads).toBe(1);
   });
 
@@ -292,7 +220,7 @@ describe("the capture boundary", () => {
             return { track: { stop: () => {} }, setEnabled: async () => {} };
           },
         }) as unknown as typeof import("./pipeline");
-      await expect(processMicrophoneStream(stream, leave.signal, load)).rejects.toThrow();
+      await expect(processMicrophoneStream(stream, { signal: leave.signal, capture, load })).rejects.toThrow();
       expect(tracks.map((track) => track.readyState)).toEqual(["ended", "ended"]);
     }
   });

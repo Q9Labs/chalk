@@ -7,6 +7,7 @@ const CACHE_NAME = "chalk-noise-suppression-v1";
 const RESUME_TIMEOUT_MS = 1_500;
 const MODEL_TIMEOUT_MS = 8_000;
 
+type Capture = (constraints: MediaStreamConstraints) => Promise<MediaStream>;
 type Registry = {
   readonly register: (session: NoiseSuppressionSession) => void;
   readonly release: (session: NoiseSuppressionSession) => void;
@@ -40,19 +41,43 @@ function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
 }
 
 /**
+ * Captures the microphone again with the browser's suppressor set as asked, after stopping `track`. Chromium
+ * accepts `applyConstraints({ noiseSuppression })` on a live track but keeps processing as captured, so a
+ * capture is the only way to change its suppressor mid-call. The old capture must stop first: while it
+ * holds the device, Chromium gives a new capture the device's processing, or no echo cancellation at all.
+ */
+async function recaptureMicrophone(capture: Capture, track: MediaStreamTrack, noiseSuppression: boolean): Promise<MediaStreamTrack> {
+  const deviceId = track.getSettings().deviceId;
+  const audio = { ...track.getConstraints(), ...(deviceId ? { deviceId: { exact: deviceId } } : {}), noiseSuppression };
+  track.stop();
+  const stream = await capture({ audio });
+  const [next, ...extra] = stream.getTracks();
+  for (const other of extra) other.stop();
+  if (next?.kind !== "audio") {
+    next?.stop();
+    throw new Error("Capture returned no microphone");
+  }
+  return next;
+}
+
+/**
  * Returns `null` on a `low` tier device. Otherwise builds mic → AudioWorklet (GTCRN) → MediaStreamDestination, and returns the destination track as the
  * microphone. The browser's suppressor stays on until the model is running, and comes back whenever
- * the tier drops to `low` or the model fails, so suppression never lapses. The returned track owns the
- * source: stopping it stops the microphone and closes the AudioContext.
+ * the tier drops to `low` or the model fails, so suppression never lapses. GTCRN runs on the raw
+ * microphone, never on top of the browser's suppressor: where the browser cannot change its suppressor
+ * live, the microphone is captured again and swapped in under the worklet, and the sent track stays the
+ * same. The returned track owns the source: stopping it stops the microphone and closes the AudioContext.
  */
-export async function createSuppressedMicrophone(source: MediaStreamTrack, assets: NoiseSuppressionAssets, registry: Registry): Promise<(NoiseSuppressionSession & { readonly track: MediaStreamTrack }) | null> {
+export async function createSuppressedMicrophone(initial: MediaStreamTrack, assets: NoiseSuppressionAssets, registry: Registry, capture: Capture): Promise<(NoiseSuppressionSession & { readonly track: MediaStreamTrack }) | null> {
   const capability = deviceCapability();
   capability.measure();
   registry.report({ tier: capability.getState().tier });
   // A low tier device keeps the browser's suppressor: no AudioContext, no model download.
   if (capability.getState().tier === "low") return null;
   const context = new AudioContext({ sampleRate: 48_000, latencyHint: "interactive" });
+  let source = initial;
   let node: AudioWorkletNode | undefined;
+  let input: MediaStreamAudioSourceNode | undefined;
   let unsubscribe = () => {};
   const close = () => {
     unsubscribe();
@@ -60,11 +85,40 @@ export async function createSuppressedMicrophone(source: MediaStreamTrack, asset
     node?.disconnect();
     void context.close().catch(() => {});
   };
+  // Set once the processed track is handed out.
+  let lifecycle: ReturnType<typeof bindCameraEffectLifecycle> | undefined;
+  let stopped = false;
+  let onEnded = () => {};
+  const ended = () => onEnded();
+  /**
+   * Sets the browser's suppressor on the microphone that feeds the worklet. Where the browser cannot change it
+   * live, the microphone is captured again and swapped in under the same sent track. If that capture fails,
+   * the microphone is gone: the sent track ends, as it would when the device is unplugged.
+   */
+  const browserSuppression = async (enabled: boolean) => {
+    await applyBrowserSuppression(source, enabled);
+    const actual = source.getSettings().noiseSuppression;
+    if (actual === undefined || actual === enabled || !node) return;
+    const previous = source;
+    const previousInput = input;
+    previous.removeEventListener("ended", ended);
+    const next = await recaptureMicrophone(capture, previous, enabled).catch((cause: unknown) => {
+      onEnded();
+      throw cause;
+    });
+    if (stopped) return next.stop();
+    source = next;
+    input = context.createMediaStreamSource(new MediaStream([next]));
+    input.connect(node);
+    previousInput?.disconnect();
+    next.addEventListener("ended", ended, { once: true });
+    lifecycle?.retarget(next);
+  };
   try {
     const [wasm] = await Promise.all([cachedAsset(assets.gtcrnWasmUrl), context.audioWorklet.addModule(assets.workletUrl)]);
     node = new AudioWorkletNode(context, NOISE_SUPPRESSOR_PROCESSOR, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: "explicit" });
     const worklet = node;
-    const input = context.createMediaStreamSource(new MediaStream([source]));
+    input = context.createMediaStreamSource(new MediaStream([source]));
     const destination = context.createMediaStreamDestination();
     input.connect(worklet).connect(destination);
     if (context.state !== "running") await within(context.resume(), RESUME_TIMEOUT_MS, "AudioContext resume");
@@ -76,8 +130,9 @@ export async function createSuppressedMicrophone(source: MediaStreamTrack, asset
     const useBrowser = async () => {
       neural = false;
       send({ type: "enabled", enabled: false });
-      await applyBrowserSuppression(source, enabled);
       registry.report({ engine: enabled ? "browser_dsp" : "off" });
+      // A failed capture has already ended the sent track, which tells the caller the microphone is gone.
+      await browserSuppression(enabled).catch(() => {});
     };
     const ready = new Promise<void>((resolve, reject) => {
       worklet.port.onmessage = (event: MessageEvent<WorkletEvent>) => {
@@ -85,15 +140,17 @@ export async function createSuppressedMicrophone(source: MediaStreamTrack, asset
         if (message.type === "ready") resolve();
         else if (message.type === "load") capability.reportLoad(message.load);
         else {
+          // Before the model runs, the caller falls back to the untouched microphone.
           reject(new Error(message.message));
-          void useBrowser();
+          if (neural) void useBrowser();
         }
       };
     });
     send({ type: "load", wasm, baseUrl: new URL(assets.workletUrl, globalThis.location?.href).href }, [wasm]);
     await within(ready, MODEL_TIMEOUT_MS, "Noise suppression model");
+    // GTCRN must hear the raw microphone. Behind the browser's suppressor it hears a different signal, and the browser's gain control lifts the lowered floor.
+    await browserSuppression(false);
     neural = true;
-    await applyBrowserSuppression(source, false);
     registry.report({ engine: "gtcrn", tier: capability.getState().tier });
     unsubscribe = capability.subscribe((tier) => {
       registry.report({ tier: tier.tier });
@@ -102,7 +159,6 @@ export async function createSuppressedMicrophone(source: MediaStreamTrack, asset
 
     const output = destination.stream.getAudioTracks()[0];
     if (!output) throw new Error("AudioContext returned no track");
-    let stopped = false;
     const session: NoiseSuppressionSession & { readonly track: MediaStreamTrack } = {
       track: output,
       async setEnabled(next) {
@@ -110,23 +166,24 @@ export async function createSuppressedMicrophone(source: MediaStreamTrack, asset
         if (neural) {
           send({ type: "enabled", enabled: next });
           registry.report({ engine: next ? "gtcrn" : "off" });
-        } else await applyBrowserSuppression(source, next);
+        } else await browserSuppression(next);
       },
     };
-    const releaseBindings = bindCameraEffectLifecycle(source, output);
+    const bindings = bindCameraEffectLifecycle(source, output);
+    lifecycle = bindings;
     const stopOutput = output.stop.bind(output);
     const stop = () => {
       if (stopped) return;
       stopped = true;
       registry.release(session);
       source.removeEventListener("ended", ended);
-      releaseBindings();
+      bindings.release();
       close();
       source.stop();
       // The destination track must end too, or a microphone switch would reuse a dead track as live.
       stopOutput();
     };
-    const ended = () => {
+    onEnded = () => {
       stop();
       output.dispatchEvent(new Event("ended"));
     };
@@ -134,11 +191,14 @@ export async function createSuppressedMicrophone(source: MediaStreamTrack, asset
     output.stop = stop;
     output.getSettings = () => source.getSettings();
     output.getConstraints = () => source.getConstraints();
-    output.applyConstraints = (constraints) => source.applyConstraints(neural && enabled ? { ...constraints, noiseSuppression: false } : constraints);
+    // While GTCRN owns suppression, the browser's stays off whatever the caller asks.
+    output.applyConstraints = (constraints) => source.applyConstraints(neural ? { ...constraints, noiseSuppression: false } : constraints);
     registry.register(session);
     return session;
   } catch (cause) {
     close();
+    // A microphone captured here belongs to the pipeline. The caller still owns the one it passed in, unless it was swapped out.
+    if (source !== initial) source.stop();
     throw cause;
   }
 }
