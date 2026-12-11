@@ -205,27 +205,8 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 	defer func() {
 		resultErr = errors.Join(resultErr, closeOutput())
 	}()
-	for index, segment := range segments {
-		pcmPath := filepath.Join(segmentDirectory, "segment-"+strconv.Itoa(index)+".pcm")
-		if err := runFFmpeg(ctx, runner, ffmpegPath,
-			"-hide_banner", "-nostdin", "-y", "-loglevel", "error",
-			"-i", segment.oggPath, "-map", "0:a:0", "-ac", "1", "-ar", "48000",
-			"-c:a", "pcm_s16le", "-f", "s16le", pcmPath,
-		); err != nil {
-			return Source{}, nil, err
-		}
-		segmentStartMS := ticksToMillisecondsFloor(segment.startTicks, opusClockRate)
-		offsetSamples := int64(segment.startTicks) - startMS*int64(opusClockRate)/1_000
-		maximumSamples := int64(segment.endTicks - segment.startTicks)
-		if segmentStartMS >= endMS || offsetSamples >= samplesPerChannel {
-			continue
-		}
-		if maximum := samplesPerChannel - offsetSamples; maximumSamples > maximum {
-			maximumSamples = maximum
-		}
-		if err := copyPCM(output, pcmPath, wavHeaderBytes+offsetSamples*2, maximumSamples*2); err != nil {
-			return Source{}, nil, err
-		}
+	if err := placeOpusSegments(ctx, runner, ffmpegPath, segmentDirectory, output, segments, startMS, endMS, samplesPerChannel); err != nil {
+		return Source{}, nil, err
 	}
 	if err := output.Sync(); err != nil {
 		return Source{}, nil, fmt.Errorf("sync microphone WAV: %w", err)
@@ -241,6 +222,34 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 	sampleRate, channels := int(opusClockRate), 1
 	source.SampleRateHz, source.Channels = &sampleRate, &channels
 	return source, resultDiscontinuities, nil
+}
+
+// placeOpusSegments decodes each segment and writes its PCM into output at the segment's
+// own timestamp, so the silence between segments stays where it was.
+func placeOpusSegments(ctx context.Context, runner CommandRunner, ffmpegPath, segmentDirectory string, output *os.File, segments []audioSegment, startMS, endMS, samplesPerChannel int64) error {
+	for index, segment := range segments {
+		pcmPath := filepath.Join(segmentDirectory, "segment-"+strconv.Itoa(index)+".pcm")
+		if err := runFFmpeg(ctx, runner, ffmpegPath,
+			"-hide_banner", "-nostdin", "-y", "-loglevel", "error",
+			"-i", segment.oggPath, "-map", "0:a:0", "-ac", "1", "-ar", "48000",
+			"-c:a", "pcm_s16le", "-f", "s16le", pcmPath,
+		); err != nil {
+			return err
+		}
+		segmentStartMS := ticksToMillisecondsFloor(segment.startTicks, opusClockRate)
+		offsetSamples := int64(segment.startTicks) - startMS*int64(opusClockRate)/1_000
+		maximumSamples := int64(segment.endTicks - segment.startTicks)
+		if segmentStartMS >= endMS || offsetSamples >= samplesPerChannel {
+			continue
+		}
+		if maximum := samplesPerChannel - offsetSamples; maximumSamples > maximum {
+			maximumSamples = maximum
+		}
+		if err := copyPCM(output, pcmPath, wavHeaderBytes+offsetSamples*2, maximumSamples*2); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func copyPCM(output *os.File, inputPath string, outputOffset, maximumBytes int64) (resultErr error) {
