@@ -105,13 +105,21 @@ type Event struct {
 	Action           string         `json:"action,omitempty"`
 	DeviceKind       string         `json:"device_kind,omitempty"`
 	PermissionState  string         `json:"permission_state,omitempty"`
-	RenderCause      string         `json:"render_cause,omitempty"`
-	ErrorName        string         `json:"error_name,omitempty"`
-	PlatformState    string         `json:"platform_state,omitempty"`
-	EndReason        string         `json:"end_reason,omitempty"`
-	LeaveInitiator   string         `json:"leave_initiator,omitempty"`
-	PageState        string         `json:"page_state,omitempty"`
-	Stats            *StatsWindow   `json:"stats,omitempty"`
+	// ErrorMessage is the browser's message for a refused device, sorted into a closed list so no free text
+	// reaches a log row. It tells an operating-system block ("Permission denied by system") from a browser one.
+	ErrorMessage string `json:"error_message,omitempty"`
+	// PermissionQueryState is what navigator.permissions.query answered right after a refusal, or unknown
+	// where the browser cannot be asked. "granted" with a refusal points at the system or an embedding page.
+	PermissionQueryState string `json:"permission_query_state,omitempty"`
+	// InIframe says the page ran inside another page's frame, whose allow attribute can refuse the device.
+	InIframe       *bool        `json:"in_iframe,omitempty"`
+	RenderCause    string       `json:"render_cause,omitempty"`
+	ErrorName      string       `json:"error_name,omitempty"`
+	PlatformState  string       `json:"platform_state,omitempty"`
+	EndReason      string       `json:"end_reason,omitempty"`
+	LeaveInitiator string       `json:"leave_initiator,omitempty"`
+	PageState      string       `json:"page_state,omitempty"`
+	Stats          *StatsWindow `json:"stats,omitempty"`
 	// EffectiveType is the browser's effective connection type, or absent where it exposes none.
 	EffectiveType string `json:"effective_type,omitempty"`
 	// Online is navigator.onLine when a Sync dial failed or closed.
