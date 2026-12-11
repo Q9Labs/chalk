@@ -7,6 +7,7 @@ export const sourceAliases = [
   { find: /^@q9labsai\/chalk-whiteboard\/embedded$/, replacement: fileURLToPath(new URL("../../packages/whiteboard/src/embedded/index.ts", import.meta.url)) },
   { find: /^@q9labsai\/chalk-whiteboard\/annotation$/, replacement: fileURLToPath(new URL("../../packages/whiteboard/src/annotation/index.ts", import.meta.url)) },
   { find: /^@q9labsai\/chalk-whiteboard\/assets$/, replacement: fileURLToPath(new URL("../../packages/whiteboard/src/assets.ts", import.meta.url)) },
+  { find: /^@q9labsai\/chalk-client\/noise-suppression-worklet$/, replacement: fileURLToPath(new URL("../../sdks/typescript/client/src/media/noise-suppression/worklet.ts", import.meta.url)) },
   { find: /^@q9labsai\/chalk-client\/camera-effects$/, replacement: fileURLToPath(new URL("../../sdks/typescript/client/src/camera-effects.ts", import.meta.url)) },
   { find: /^@q9labsai\/chalk-client\/effect$/, replacement: fileURLToPath(new URL("../../sdks/typescript/client/src/effect.ts", import.meta.url)) },
   { find: /^@q9labsai\/chalk-client$/, replacement: fileURLToPath(new URL("../../sdks/typescript/client/src/index.ts", import.meta.url)) },

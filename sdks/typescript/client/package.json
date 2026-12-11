@@ -82,6 +82,11 @@
       "import": "./dist/camera-effects.js",
       "default": "./dist/camera-effects.js"
     },
+    "./noise-suppression-worklet": {
+      "types": "./dist/media/noise-suppression/worklet.d.ts",
+      "import": "./dist/media/noise-suppression/worklet.js",
+      "default": "./dist/media/noise-suppression/worklet.js"
+    },
     "./media": {
       "types": "./dist/media/index.d.ts",
       "react-native": "./dist/media/index.js",
@@ -220,7 +225,7 @@
   },
   "scripts": {
     "test": "node ../../../scripts/test/run.mjs pnpm exec vitest run",
-    "build": "pnpm run generate:webhooks && node ../../../scripts/fs.mjs rm ./dist && tsup ./src/index.ts ./src/effect.ts ./src/camera-effects.ts ./src/media/index.ts ./src/sync/index.ts ./src/public-invites/index.ts --format esm --out-dir ./dist --platform browser --external effect && tsup ./src/node.ts --format esm --out-dir ./dist --platform node --external effect && tsup ./src/webhooks/index.ts ./src/webhooks/test.ts ./src/webhooks/server-only.ts --format esm,cjs --out-dir ./dist/webhooks --platform neutral && tsup ./src/server/index.ts ./src/server/server-only.ts --format esm,cjs --out-dir ./dist/server --platform node && pnpm run build:types && pnpm run build:webhooks:cjs-types",
+    "build": "pnpm run generate:webhooks && node ../../../scripts/fs.mjs rm ./dist && tsup ./src/index.ts ./src/effect.ts ./src/camera-effects.ts ./src/media/index.ts ./src/media/noise-suppression/worklet.ts ./src/sync/index.ts ./src/public-invites/index.ts --format esm --out-dir ./dist --platform browser --external effect && tsup ./src/node.ts --format esm --out-dir ./dist --platform node --external effect && tsup ./src/webhooks/index.ts ./src/webhooks/test.ts ./src/webhooks/server-only.ts --format esm,cjs --out-dir ./dist/webhooks --platform neutral && tsup ./src/server/index.ts ./src/server/server-only.ts --format esm,cjs --out-dir ./dist/server --platform node && pnpm run build:types && pnpm run build:webhooks:cjs-types",
     "build:types": "node ../../../scripts/fs.mjs rm tsconfig.tsbuildinfo && tsc --build tsconfig.json",
     "build:webhooks:cjs-types": "node ./scripts/generate-webhook-cjs-types.mjs",
     "dev": "tsup ./src/index.ts ./src/effect.ts ./src/camera-effects.ts ./src/media/index.ts ./src/sync/index.ts --format esm --out-dir ./dist --platform browser --external effect --watch",
@@ -234,6 +239,7 @@
   "dependencies": {
     "@mediapipe/tasks-vision": "1.1.1",
     "@noble/hashes": "2.3.0",
+    "@sapphi-red/gtcrn-wasm": "0.0.3",
     "effect": "4.0.0-beta.102"
   },
   "devDependencies": {
