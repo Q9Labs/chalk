@@ -52,7 +52,7 @@ export function DocumentToolbar(props: DocumentToolbarProps): React.JSX.Element 
   const first = props.presenterName.split(/\s+/)[0] ?? props.presenterName;
   const pill = props.ready && props.pageCount > 1 ? <PagePill {...props} gridSide={phone ? "bottom" : "top"} /> : null;
   const back = props.browsing ? (
-    <button type="button" className={cn(boardFloat, "flex h-9 items-center gap-1.5 rounded-full pl-2.5 pr-3.5 text-(length:--type-caption) font-semibold transition-transform active:scale-[0.97] [@media(pointer:coarse)]:h-11")} onClick={props.onReturn}>
+    <button type="button" className={cn(boardFloat, "flex h-9 items-center gap-1.5 rounded-full pl-2.5 pr-3.5 text-(length:--type-caption) font-semibold transition-transform active:scale-[0.96] [@media(pointer:coarse)]:h-11")} onClick={props.onReturn}>
       <StageIcon name="chevron-left" size={16} />
       Back to {first}
     </button>
