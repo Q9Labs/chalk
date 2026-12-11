@@ -7,15 +7,16 @@
  * failure (no AudioWorklet, no WebAssembly SIMD, a blocked download, a suspended AudioContext) leaves the
  * browser's suppressor on instead, so the microphone is never worse than before.
  */
-import { applyBrowserSuppression, type NoiseSuppressionAssets, type NoiseSuppressionSession, type NoiseSuppressionState } from "./session";
+import type { MicrophoneProcessing, NoiseSuppressionAssets, NoiseSuppressionState } from "./session";
 
 export type { NoiseSuppressionAssets, NoiseSuppressionEngine, NoiseSuppressionState } from "./session";
 
 let assets: NoiseSuppressionAssets | undefined;
 let state: NoiseSuppressionState = { enabled: true, engine: "browser_dsp" };
 const listeners = new Set<() => void>();
-const sessions = new Set<NoiseSuppressionSession>();
-const plainTracks = new Set<MediaStreamTrack>();
+/** The capture boundary, loaded with the first microphone. Until then no microphone is live. */
+let boundary: Promise<typeof import("./microphone") | undefined> | undefined;
+const loadBoundary = () => (boundary ??= import("./microphone").catch(() => undefined));
 
 /** Call before creating a browser Space client. Without assets the browser's suppressor is used. */
 export function configureNoiseSuppression(next: NoiseSuppressionAssets): void {
@@ -28,84 +29,29 @@ export function subscribeNoiseSuppression(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-export function reportNoiseSuppression(next: Partial<NoiseSuppressionState>): void {
-  const merged = { ...state, ...next };
-  if (merged.enabled === state.enabled && merged.engine === state.engine && merged.tier === state.tier) return;
-  state = merged;
+function report(next: Partial<NoiseSuppressionState>): void {
+  state = { ...state, ...next };
   for (const listener of listeners) listener();
 }
 
-/** Turns suppression on or off for every live microphone and for the next capture. */
+/** Turns suppression on or off for every live microphone and for the next capture. A microphone running GTCRN reports it back. */
 export async function setNoiseSuppression(enabled: boolean): Promise<void> {
-  reportNoiseSuppression({ enabled, ...(enabled ? {} : { engine: "off" as const }) });
-  await Promise.all([...[...sessions].map((session) => session.setEnabled(enabled)), ...[...plainTracks].map((track) => applyBrowserSuppression(track, enabled))]);
-  if (enabled && sessions.size === 0) reportNoiseSuppression({ engine: "browser_dsp" });
+  report({ enabled, engine: enabled ? "browser_dsp" : "off" });
+  await (await boundary)?.switchLive(enabled);
 }
 
-/** Keeps echo cancellation and gain control on, and the caller's device choice, whatever suppression does. */
+/**
+ * Keeps echo cancellation and gain control on, and the caller's device choice, whatever suppression does. Asking for a
+ * microphone also starts loading the capture boundary, so it downloads while the browser opens the device.
+ */
 export function microphoneConstraints(audio: MediaStreamConstraints["audio"]): MediaStreamConstraints["audio"] {
   if (!audio) return audio;
+  void loadBoundary();
   return { echoCancellation: true, autoGainControl: true, ...(audio === true ? {} : audio), noiseSuppression: state.enabled };
 }
 
-function stopAll(stream: MediaStream): void {
-  for (const track of stream.getTracks()) if (track.readyState !== "ended") track.stop();
-}
-
-function trackPlain(track: MediaStreamTrack): void {
-  plainTracks.add(track);
-  track.addEventListener?.("ended", () => plainTracks.delete(track), { once: true });
-  const stop = track.stop.bind(track);
-  track.stop = () => {
-    plainTracks.delete(track);
-    stop();
-  };
-}
-
-export type MicrophoneProcessing = {
-  readonly signal?: AbortSignal;
-  /** Captures the microphone again, for a browser that cannot change its own suppressor on a live track. */
-  readonly capture: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
-  readonly load?: () => Promise<typeof import("./pipeline")>;
-};
-
-/** Capture boundary: the processed microphone replaces the raw one before preview or the SFU sees it. */
-export async function processMicrophoneStream(stream: MediaStream, { signal, capture, load = () => import("./pipeline") }: MicrophoneProcessing): Promise<MediaStream> {
-  const source = stream.getAudioTracks?.()[0];
-  if (!source) return stream;
-  reportNoiseSuppression({ engine: state.enabled ? "browser_dsp" : "off" });
-  if (!assets || !state.enabled || typeof globalThis.AudioWorkletNode !== "function") {
-    trackPlain(source);
-    return stream;
-  }
-  try {
-    const pipeline = await load();
-    signal?.throwIfAborted();
-    const session = await pipeline.createSuppressedMicrophone(source, assets, { register: (live) => sessions.add(live), release: (live) => sessions.delete(live), report: reportNoiseSuppression }, capture);
-    if (!session) {
-      trackPlain(source);
-      return stream;
-    }
-    if (signal?.aborted) {
-      session.track.stop();
-      stopAll(stream);
-      signal.throwIfAborted();
-    }
-    return new MediaStream([...stream.getTracks().filter((track) => track !== source), session.track]);
-  } catch (cause) {
-    if (signal?.aborted) {
-      // A caller who left during setup must not keep a live microphone or camera.
-      stopAll(stream);
-      throw cause;
-    }
-    // A microphone the pipeline already swapped out is gone, so this is a failed capture, and nothing captured with it may stay on.
-    if (source.readyState === "ended") {
-      stopAll(stream);
-      throw cause;
-    }
-    // The browser's suppressor is still on, because the pipeline turns it off only once the model runs.
-    trackPlain(source);
-    reportNoiseSuppression({ engine: "browser_dsp" });
-    return stream;
-  }
+/** Capture boundary: the processed microphone replaces the raw one before preview or the SFU sees it. Without the boundary chunk the microphone keeps the suppressor it was captured with. */
+export async function processMicrophoneStream(stream: MediaStream, processing: MicrophoneProcessing): Promise<MediaStream> {
+  const microphones = await loadBoundary();
+  return microphones ? microphones.processMicrophone(stream, processing, assets, state.enabled, report) : stream;
 }
