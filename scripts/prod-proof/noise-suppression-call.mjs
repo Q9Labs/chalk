@@ -13,11 +13,12 @@ import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { check, errorEvidence, loadConfig, publicFailure, save } from "./runtime.mjs";
+import { check, errorEvidence, loadConfig, publicFailure, save, waitFor } from "./runtime.mjs";
 import { cleanupRun, startRun, sweptRun } from "./cleanup.mjs";
 import { launchGuests } from "./media.mjs";
 import { createSpace, episodeEnd, prepareIntegration } from "./proofs.mjs";
 import { startTrackedEpisode } from "./tracked-episode.mjs";
+import { playIncomingAudio } from "../web-proof/media.mjs";
 import { speechInFan, wav } from "../../sdks/typescript/client/src/media/noise-suppression/signals.test.helpers.ts";
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -133,6 +134,9 @@ window.proofNoiseSuppression = { get: getNoiseSuppression, set: setNoiseSuppress
       const [sender, listener] = guests.pages;
       await listener.evaluate(installReceiveMeter);
       for (const [index, page] of guests.pages.entries()) await page.evaluate(({ slug, api, name }) => window.proofJoin(slug, api, name), { slug: space.slug, api: run.config.api_url, name: `Proof guest ${index + 1}` });
+      // Chromium fills inbound audioLevel and totalAudioEnergy only while an unmuted element plays the received track.
+      await waitFor("guest 2 receives guest 1's microphone", () => listener.evaluate(() => window.proofClient.getSnapshot().media.remote.some((entry) => entry.track.kind === "audio")), 30_000);
+      await listener.evaluate(playIncomingAudio);
       const engine = () => sender.evaluate(() => window.proofNoiseSuppression.get());
       const marks = { start: Date.now() };
       await sleep(3_000);
@@ -154,6 +158,8 @@ window.proofNoiseSuppression = { get: getNoiseSuppression, set: setNoiseSuppress
       marks.switch = Date.now();
       await sender.evaluate((deviceId) => window.proofClient.media.selectMicrophone(deviceId), next);
       marks.switched = Date.now();
+      // A switch may arrive as a new received track, which the app would bind to a new element too.
+      await listener.evaluate(playIncomingAudio);
       await sleep(6_000);
       marks.end = Date.now();
       states.switched = await engine();
