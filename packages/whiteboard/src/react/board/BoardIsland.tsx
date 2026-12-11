@@ -26,8 +26,6 @@ export type IslandProps = {
   /** An empty phone board shows one launcher in place of the full island. */
   readonly idle?: boolean;
   readonly primaryToolsFirst?: boolean;
-  /** Puts a PDF, slides or an image on the Board. Absent when this person cannot add files. */
-  readonly onAddFile?: () => void;
 };
 
 const DRAG_START_PX = 4;
@@ -203,21 +201,7 @@ function HistoryButtons({ canUndo, canRedo, onUndo, onRedo }: Pick<IslandProps, 
   );
 }
 
-function AddFileButton({ onAddFile }: Pick<IslandProps, "onAddFile">) {
-  if (!onAddFile) return null;
-  return (
-    <>
-      <Separator />
-      <Tip label="Add a file">
-        <button type="button" className="chalk-board-tool" aria-label="Add a file" onClick={onAddFile}>
-          <BoardIcon name="addFile" />
-        </button>
-      </Tip>
-    </>
-  );
-}
-
-function ToolRow({ tool, shape, onTool, place, canUndo, canRedo, onUndo, onRedo, primaryToolsFirst, color, width, surface, theme, onColor, onWidth, onAddFile }: IslandProps) {
+function ToolRow({ tool, shape, onTool, place, canUndo, canRedo, onUndo, onRedo, primaryToolsFirst, color, width, surface, theme, onColor, onWidth }: IslandProps) {
   const primaryTools = ["pen", "text", "note", "eraser"];
   const entries = TOOL_GROUPS.flat();
   const stroke = <StrokeChip tool={tool} color={color} width={width} surface={surface} theme={theme} onColor={onColor} onWidth={onWidth} side={place === "top" ? "bottom" : "top"} />;
@@ -262,7 +246,6 @@ function ToolRow({ tool, shape, onTool, place, canUndo, canRedo, onUndo, onRedo,
           {stroke}
         </>
       )}
-      <AddFileButton onAddFile={onAddFile} />
     </>
   );
 }
@@ -372,7 +355,6 @@ export function BoardIsland(props: IslandProps) {
             <StrokeChip tool={props.tool} color={props.color} width={props.width} surface={props.surface} theme={props.theme} onColor={props.onColor} onWidth={props.onWidth} side="top" />
             <Separator />
             <HistoryButtons canUndo={props.canUndo} canRedo={props.canRedo} onUndo={props.onUndo} onRedo={props.onRedo} />
-            <AddFileButton onAddFile={props.onAddFile} />
           </>
         ) : (
           <>

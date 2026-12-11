@@ -28,6 +28,8 @@ export interface DocumentAnnotationSurfaceProps {
   /** Names for Ask first requests. */
   readonly people: readonly Pick<AnnotationPerson, "id" | "name">[];
   readonly fontUrl?: string;
+  /** The page is zoomed past fit, so a swipe has to scroll it. */
+  readonly zoomed?: boolean;
   readonly hosts: DocumentAnnotationHosts;
 }
 
@@ -67,6 +69,7 @@ function PageAnnotation({
   actorName,
   people,
   fontUrl,
+  zoomed = false,
   hosts,
 }: Omit<DocumentAnnotationSurfaceProps, "documentId" | "page"> & {
   readonly state: DocumentAnnotationState;
@@ -80,10 +83,17 @@ function PageAnnotation({
   const { width, height } = state.layer.frame;
   const media = useMemo((): AnnotationMedia => ({ kind: "page", frame: { width, height } }), [width, height]);
   const actions = useAnnotationCommand(client, state);
+  // A swipe on a zoomed page moves it, so ink there takes picking a tool first and a scroll never leaves marks by accident.
+  const [moving, setMoving] = useState(zoomed);
+  const [wasZoomed, setWasZoomed] = useState(zoomed);
+  if (zoomed !== wasZoomed) {
+    setWasZoomed(zoomed);
+    setMoving(zoomed);
+  }
   const drawing = toolsOpen && canDraw(state, actorId);
   const run = (command: ScreenAnnotationCommand) => void actions.command(command);
   const actor = { participant_id: actorId, display_name: actorName, color: state.access.default_color };
-  const input = drawing ? { actor, brush, onCommandError: actions.onError } : undefined;
+  const input = drawing && !(zoomed && moving) ? { actor, brush, onCommandError: actions.onError } : undefined;
   return (
     <>
       {hosts.ink ? createPortal(<AnnotationInk client={client} state={state} presence={presence} fontUrl={fontUrl} media={media} fit="fit" viewerId={actorId} input={input} />, hosts.ink) : null}
@@ -106,7 +116,7 @@ function PageAnnotation({
               ) : null}
               {drawing ? (
                 <div className="chalk-ann-float" onKeyDown={(event) => event.key === "Escape" && setToolsOpen(false)}>
-                  <ScreenAnnotationToolbar brush={brush} defaultColor={state.access.default_color} phone={phone} onBrushChange={setBrush} onCommand={run} />
+                  <ScreenAnnotationToolbar variant="board" move={zoomed ? { active: moving, onChange: setMoving } : undefined} brush={brush} defaultColor={state.access.default_color} phone={phone} onBrushChange={setBrush} onCommand={run} />
                 </div>
               ) : null}
             </AnnotationDock>,

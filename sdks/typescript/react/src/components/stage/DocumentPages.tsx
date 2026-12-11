@@ -21,13 +21,12 @@ export function DocumentPageArea({
   zoom,
   mine,
   presenterName,
-  roomForPill = false,
+  room,
   viewKey,
   onPan,
   onClose,
   onChooseAnother,
   inkRef,
-  dockRef,
 }: {
   readonly manifest?: PresentingDocumentManifest;
   readonly fileName: string;
@@ -36,26 +35,23 @@ export function DocumentPageArea({
   readonly zoom: number;
   readonly mine: boolean;
   readonly presenterName: string;
-  /** Keep the page clear of the floating page pill. */
-  readonly roomForPill?: boolean;
+  /** Keep the page clear of the floating chrome: the top inset in px, and whether a row of tools or the page pill sits below. */
+  readonly room: { readonly top: number; readonly below: boolean };
   /** A new key starts the zoomed page from its top again. */
   readonly viewKey?: number;
   /** The person moved a zoomed page. The page never scrolls itself (a new key starts at the top), so every scroll is theirs. */
   readonly onPan?: () => void;
   readonly onClose: () => void;
   readonly onChooseAnother?: () => void;
-  /** Receive the box over the page image, and the page area, for drawing. */
+  /** Receive the box over the page image, for drawing. */
   readonly inkRef?: (element: HTMLElement | null) => void;
-  readonly dockRef?: (element: HTMLElement | null) => void;
 }): React.JSX.Element {
   const content = <PageContent page={page} imageUrl={imageUrl} fileName={fileName} zoom={zoom} inkRef={inkRef} />;
-  // The sheet keeps clear of the corner menu above, and of the page pill and drawing tools stacked below it.
-  const below = (roomForPill ? 1 : 0) + (dockRef ? 1 : 0);
-  const inset = cn("px-4 pt-16 sm:px-16", below === 2 ? "pb-[calc(var(--space-16)+var(--space-14))]" : below === 1 ? "pb-16" : "pb-6");
+  // The sheet keeps clear of the chrome and faces above it, and of the one row of tools and page pill below it.
+  const inset = cn("px-4 sm:px-16", room.below ? "pb-[calc(var(--space-16)+var(--space-3))]" : "pb-6");
+  const top = { paddingTop: room.top };
   return (
     <div className="absolute inset-0">
-      {/* The drawing tools float at the bottom, just above the page pill. */}
-      {dockRef ? <div ref={dockRef} className={cn("pointer-events-none absolute inset-x-0 top-0 z-30", roomForPill ? "bottom-14" : "bottom-1")} data-part="document-tools" /> : null}
       {manifest?.status === "preparing" || !manifest ? (
         <DocumentPreparing manifest={manifest} fileName={fileName} mine={mine} presenterName={presenterName} />
       ) : manifest.status === "failed" ? (
@@ -63,7 +59,7 @@ export function DocumentPageArea({
           <div role="alert" className="flex max-w-80 flex-col items-center gap-1.5 text-center">
             <StageIcon name="info" size={22} />
             <h3 className="mt-1.5 text-sm font-semibold" style={{ letterSpacing: "normal" }}>{`Couldn't open ${fileName}`}</h3>
-            <p className="text-(length:--type-caption) text-[var(--chalk-muted-text)]">{manifest.failure?.message ?? "It may be password protected or damaged."}</p>
+            <p className="text-(length:--type-caption) opacity-70">{manifest.failure?.message ?? "It may be password protected or damaged."}</p>
             <div className="mt-2.5 flex gap-2">
               <button type="button" className="flex h-9 items-center rounded-full bg-[var(--chalk-hover)] px-3.5 text-(length:--type-caption) font-medium" onClick={onClose}>
                 Remove from board
@@ -77,9 +73,11 @@ export function DocumentPageArea({
           </div>
         </div>
       ) : zoom === 100 ? (
-        <div className={cn("absolute inset-0 flex items-center justify-center", inset)}>{content}</div>
+        <div className={cn("absolute inset-0 flex items-center justify-center", inset)} style={top}>
+          {content}
+        </div>
       ) : (
-        <div key={viewKey} className={cn("absolute inset-0 overflow-auto", inset)} data-part="document-zoomed" onScroll={onPan}>
+        <div key={viewKey} className={cn("absolute inset-0 overflow-auto", inset)} style={top} data-part="document-zoomed" onScroll={onPan}>
           {content}
         </div>
       )}

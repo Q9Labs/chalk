@@ -62,3 +62,15 @@ it("keeps Raise hand in the dock while the reactions button is disabled for a re
   expect(raised).toBe(1);
   act(() => root.unmount());
 });
+
+it("offers the Board to someone who may present even when drawing is limited to hosts", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let opened = 0;
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => root.render(<ControlBarSurface buttons={["presenting"]} detectDevices={false} onToggleWhiteboard={() => void opened++} />));
+  const board = document.querySelector<HTMLButtonElement>("[data-part=dock] [aria-label='Board']");
+  expect(board, "Board in the dock").toBeTruthy();
+  act(() => board?.click());
+  expect(opened).toBe(1);
+  act(() => root.unmount());
+});

@@ -22,6 +22,8 @@ export interface StageTileRenderContext {
   readonly style: CSSProperties | undefined;
   readonly onClick: (() => void) | undefined;
   readonly onDoubleClick: (() => void) | undefined;
+  /** On the primary tile: how far down the floating faces reach, so content can keep its page clear of them. */
+  readonly floatClearance?: number;
 }
 
 export interface StageProps {
@@ -221,6 +223,7 @@ export function Stage({
     );
   }, [activePinnedId, box, interactive, layout, maxPerPage, minTileWidth, ordered, primary, shareAspects]);
   const framesById = useMemo(() => new Map(geometry.frames.map((frame) => [frame.id, frame])), [geometry.frames]);
+  const floatClearance = geometry.frames.reduce((bottom, frame) => (frame.role === "float" ? Math.max(bottom, frame.y + frame.height) : bottom), 0);
   const foldedContent = ordered.filter((item): item is ContentItem => item.kind !== "participant" && !framesById.has(item.id));
   const renderContent = (item: ContentItem, context: StageTileRenderContext, primaryRenderer: boolean) => {
     if (primaryRenderer && renderPrimaryContent) return <StageContentTileSurface item={item} {...context} mediaVisible media={renderPrimaryContent(item)} />;
@@ -335,7 +338,7 @@ export function Stage({
             const handlers = handlersById.get(item.id);
             const click = handlers?.onClick;
             const doubleClick = handlers?.onDoubleClick;
-            const renderContext: StageTileRenderContext = { active: onPage, primary: frame?.role === "primary", pinned, hidden: !frame, style, onClick: click, onDoubleClick: doubleClick };
+            const renderContext: StageTileRenderContext = { active: onPage, primary: frame?.role === "primary", pinned, hidden: !frame, style, onClick: click, onDoubleClick: doubleClick, ...(frame?.role === "primary" && floatClearance ? { floatClearance } : {}) };
             let content: ReactNode;
             if (item.kind === "participant") {
               content = renderParticipant ? (

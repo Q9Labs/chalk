@@ -38,6 +38,7 @@
       "@q9labsai/facehash/react-native": ["./packages/facehash/src/index.native.ts"],
       "@q9labsai/chalk-whiteboard": ["./packages/whiteboard/src/index.ts"],
       "@q9labsai/chalk-whiteboard/react": ["./packages/whiteboard/src/react/index.ts"],
+      "@q9labsai/chalk-whiteboard/surface": ["./packages/whiteboard/src/surface.ts"],
       "@q9labsai/chalk-client": ["./sdks/typescript/client/src/index.ts"],
       "@q9labsai/chalk-client/camera-effects": ["./sdks/typescript/client/src/camera-effects.ts"],
       "@q9labsai/chalk-react": ["./sdks/typescript/react/src/index.ts"],

@@ -45,9 +45,10 @@ export interface DocumentContentTileOptions {
   readonly tiles: readonly Participant[];
   /** Present when the app offers drawing on shared content. */
   readonly annotation?: Pick<StageScreenAnnotation, "fontUrl">;
+  readonly colorScheme: "light" | "dark";
 }
 
-export function renderDocumentContentTile({ item, context, tiles, annotation }: DocumentContentTileOptions): React.JSX.Element {
+export function renderDocumentContentTile({ item, context, tiles, annotation, colorScheme }: DocumentContentTileOptions): React.JSX.Element {
   return (
     <StageContentTileSurface
       item={item}
@@ -62,7 +63,7 @@ export function renderDocumentContentTile({ item, context, tiles, annotation }: 
               </div>
             }
           >
-            <DocumentView document={item.document} people={tiles} primary={context.primary} interactive={context.active} annotation={annotation} />
+            <DocumentView document={item.document} people={tiles} primary={context.primary} interactive={context.active} annotation={annotation} colorScheme={colorScheme} floatClearance={context.floatClearance} />
           </Suspense>
         </div>
       }

@@ -37,6 +37,8 @@ export const ControlBarSurface = React.memo((props: ControlBarSurfaceProps) => {
   useEffect(() => setCanCaptureDisplay(typeof navigator.mediaDevices?.getDisplayMedia === "function"), []);
   const has = (button: (typeof buttonsToRender)[number]) => buttonsToRender.includes(button);
   const canShareScreen = has("screenshare") && canCaptureDisplay;
+  // Files go up on the Board, so someone who may present gets the Board button even when drawing is limited to hosts.
+  const board = has("whiteboard") || has("presenting");
   const iconButton = (label: string, icon: React.ReactNode, onClick?: () => void, active?: boolean, badge = 0) => (
     <ChalkTooltip
       trigger={
@@ -134,7 +136,7 @@ export const ControlBarSurface = React.memo((props: ControlBarSurfaceProps) => {
       ) : null}
       {reactions}
       {(!reactions || props.reactionsDisabled) && has("handraise") ? iconButton(props.isHandRaised ? "Lower hand" : "Raise hand", <HandIcon />, props.onToggleHandRaise, props.isHandRaised) : null}
-      {has("whiteboard") && (props.onToggleWhiteboard || props.displayOnly) ? <span className="chalk-shell-desktop">{iconButton("Board", <ShellIcon name="pen" />, props.onToggleWhiteboard, props.isWhiteboardOpen)}</span> : null}
+      {board && (props.onToggleWhiteboard || props.displayOnly) ? <span className="chalk-shell-desktop">{iconButton("Board", <ShellIcon name="pen" />, props.onToggleWhiteboard, props.isWhiteboardOpen)}</span> : null}
       {has("record") && (props.onToggleRecording || props.displayOnly) ? (
         <span className="chalk-shell-record chalk-shell-desktop" data-pending={props.isRecordingPending || undefined}>
           {iconButton(props.isRecording ? "Stop recording" : "Record", <ShellIcon name="rec" />, props.isRecordingPending ? undefined : props.onToggleRecording, props.isRecording)}
@@ -179,7 +181,7 @@ export const ControlBarSurface = React.memo((props: ControlBarSurfaceProps) => {
               <span>{props.isScreenSharing ? "Stop sharing" : "Share screen"}</span>
             </button>
           ) : null}
-          {has("whiteboard") ? (
+          {board && props.onToggleWhiteboard ? (
             <button type="button" className="chalk-sheet-row" onClick={props.onToggleWhiteboard}>
               <ShellIcon name="pen" />
               <span>Board</span>

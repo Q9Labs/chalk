@@ -89,6 +89,8 @@ export type PresentFilesOptions = PresentingFileOptions & {
   /** Called as soon as a Stage candidate is found, before any bytes move, so the Stage can acknowledge the file at once. */
   readonly onStageFile?: (fileName: string) => void;
   readonly onProgress?: (fraction: number) => void;
+  /** The presenter's files already on the Board. A Board holds one file per person, so these leave once the new file is up; a cancelled or failed upload keeps them. */
+  readonly replaces?: readonly string[];
 };
 
 /**
@@ -103,7 +105,11 @@ export async function presentFiles(files: readonly ChatUploadFile[], client: Spa
   try {
     const attachment = await client.chat.files.upload(stageFile, { onProgress: options.onProgress });
     const result = await client.presenting.present(attachment.attachmentId);
-    if (result.kind === "accepted") return { presented: fileName, chatFiles, chatOverflow, failures };
+    if (result.kind === "accepted") {
+      // The new file already shows, so a replaced file that fails to stop only stays hidden behind it until the new one is removed.
+      await Promise.allSettled((options.replaces ?? []).map((documentId) => client.presenting.stop(documentId)));
+      return { presented: fileName, chatFiles, chatOverflow, failures };
+    }
   } catch {
     // The upload or the present command failed; both read as this file's failure below.
   }

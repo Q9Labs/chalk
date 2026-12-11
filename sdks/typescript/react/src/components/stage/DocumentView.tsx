@@ -2,7 +2,9 @@
 
 import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { documentAnnotationFor, type ChatAttachment, type PresentingDocumentManifest, type SpaceClient } from "@q9labsai/chalk-client";
+import { storedSurfaceColors } from "@q9labsai/chalk-whiteboard/surface";
 import { usePresenting, useSelf, useSpaceClient } from "../../bindings/hooks";
+import { usePhoneCall } from "../../internal/call-width";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 import { DocumentPageArea, DocumentThumbnail } from "./DocumentPages";
 import { DocumentToolbar } from "./DocumentToolbar";
@@ -19,6 +21,9 @@ export interface DocumentViewProps {
   readonly interactive: boolean;
   /** Present when the app offers drawing on shared content. */
   readonly annotation?: { readonly fontUrl?: string };
+  readonly colorScheme?: "light" | "dark";
+  /** How far down the phone's floating faces reach over the Board. */
+  readonly floatClearance?: number;
 }
 
 export function documentSourceAttachment(manifest: PresentingDocumentManifest): ChatAttachment {
@@ -50,7 +55,7 @@ export function documentKeyTurnEvent(event: Pick<KeyboardEvent, "key" | "target"
 }
 
 /** The lazy Document renderer. Sync owns the presenter's page; browsing away is local viewer state. */
-export function DocumentView({ document, people, primary, interactive, annotation }: DocumentViewProps): React.JSX.Element {
+export function DocumentView({ document, people, primary, interactive, annotation, colorScheme = "dark", floatClearance = 0 }: DocumentViewProps): React.JSX.Element {
   const client = useSpaceClient();
   const self = useSelf();
   const { presentAnother: onPresentAnother } = useDocumentActions();
@@ -123,6 +128,8 @@ export function DocumentView({ document, people, primary, interactive, annotatio
   return (
     <PrimaryDocument
       draw={interactive && ready ? drawing(annotation, self, people) : undefined}
+      colorScheme={colorScheme}
+      floatClearance={floatClearance}
       documentId={document.documentId}
       manifest={manifest}
       fileName={fileName}
@@ -138,7 +145,7 @@ export function DocumentView({ document, people, primary, interactive, annotatio
       viewKey={returns}
       onPan={mine ? undefined : pan}
       onReturn={backToPresenter}
-      onPresentAnother={mine ? onPresentAnother : undefined}
+      onPresentAnother={onPresentAnother}
       onClose={() => void client.presenting.stop(document.documentId)}
       onTurn={turn}
       onZoom={zoomTo}
@@ -161,6 +168,8 @@ function drawing(annotation: DocumentViewProps["annotation"], self: ReturnType<t
 
 interface PrimaryDocumentProps {
   readonly draw?: Drawing;
+  readonly colorScheme: "light" | "dark";
+  readonly floatClearance: number;
   readonly documentId: string;
   readonly manifest: PresentingDocumentManifest | undefined;
   readonly fileName: string;
@@ -184,17 +193,28 @@ interface PrimaryDocumentProps {
   readonly onZoom: (zoom: number) => void;
 }
 
-/** The file on the Board: the page sits on the board surface, with floating chrome over it and ink pinned to each page. */
+/** The page keeps this much air below the chrome and faces over it. */
+const AIR = 16;
+/** Chrome rows start 12px in and the tallest, a touch control, is 44px. */
+const CHROME_BOTTOM = 56;
+/** A phone stacks the page pill and the way back in the top-left corner: 12 + 54 + 8 + 46. */
+const PHONE_CHROME_BOTTOM = 120;
+
+/** The file on the Board: the page sits on this person's board surface, with floating chrome over it and ink pinned to each page. */
 function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
   const client = useSpaceClient();
+  const phone = usePhoneCall();
   const pages = props.manifest?.pages ?? [];
   const [inkHost, setInkHost] = useState<HTMLElement | null>(null);
   const [entryHost, setEntryHost] = useState<HTMLElement | null>(null);
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const draw = props.draw;
   const pill = props.interactive && props.ready && props.pageCount > 1;
+  const surface = storedSurfaceColors(props.colorScheme);
+  // On a phone the floating faces sit over the Board's top-right corner, so the page starts below them as well as below the chrome.
+  const room = { top: Math.max(phone ? PHONE_CHROME_BOTTOM : CHROME_BOTTOM, props.floatClearance) + AIR, below: Boolean(draw) || (pill && !phone) };
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[var(--chalk-raised)] text-[var(--chalk-text)]" data-document-viewer data-document-id={props.documentId} data-part="board-file">
+    <div className="relative h-full w-full overflow-hidden" style={{ backgroundColor: surface.fill, color: surface.ink }} data-document-viewer data-document-id={props.documentId} data-part="board-file">
       <DocumentPageArea
         manifest={props.manifest}
         fileName={props.fileName}
@@ -203,13 +223,12 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
         zoom={props.zoom}
         mine={props.mine}
         presenterName={props.presenterName}
-        roomForPill={pill}
+        room={room}
         viewKey={props.viewKey}
         onPan={props.onPan}
         onClose={props.onClose}
-        onChooseAnother={props.onPresentAnother}
+        onChooseAnother={props.mine ? props.onPresentAnother : undefined}
         inkRef={draw ? setInkHost : undefined}
-        dockRef={draw ? setDockHost : undefined}
       />
       {props.interactive ? (
         <DocumentToolbar
@@ -228,6 +247,7 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
           onReturn={props.onReturn}
           onPresentAnother={props.onPresentAnother}
           annotationSlot={draw ? setEntryHost : undefined}
+          toolsSlot={draw ? setDockHost : undefined}
         />
       ) : null}
       {draw ? (
@@ -241,6 +261,7 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
             actorName={draw.actorName}
             people={draw.people}
             fontUrl={draw.fontUrl}
+            zoomed={props.zoom !== 100}
             hosts={{ ink: inkHost, entry: entryHost, dock: dockHost }}
           />
         </Suspense>

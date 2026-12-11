@@ -150,7 +150,8 @@ async function openTools(page: Page): Promise<void> {
 
 async function addFileFromBoard(page: Page) {
   await page.getByRole("button", { name: "Board", exact: true }).click();
-  return Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Add a file", exact: true }).click({ timeout: 30_000 })]);
+  await page.getByRole("button", { name: "Board menu", exact: true }).click({ timeout: 30_000 });
+  return Promise.all([page.waitForEvent("filechooser"), page.getByRole("menuitem", { name: "Add a file" }).click()]);
 }
 
 const shots = new URL("../.private/web-proof/e2e/document-annotation/", import.meta.url);
@@ -184,8 +185,7 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
     await expect.poll(() => inkPixels(nora), { timeout: 10_000 }).toBeGreaterThan(noraInk);
     await nora.screenshot({ path: new URL("presenter-both-marks.png", shots).pathname });
     await malik.screenshot({ path: new URL("viewer-both-marks.png", shots).pathname });
-    await malik.getByRole("toolbar", { name: "Drawing tools" }).getByRole("button", { name: "More", exact: true }).click();
-    await malik.getByRole("menuitem", { name: "Clear my marks" }).click();
+    await malik.getByRole("toolbar", { name: "Drawing tools" }).getByRole("button", { name: "Clear my marks", exact: true }).click();
     await expect.poll(() => inkPixels(nora), { timeout: 10_000 }).toBe(noraInk);
 
     // Someone who joins now sees the presenter's marks on page 1.
@@ -194,6 +194,44 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
     await late.getByRole("img", { name: "two-pages.pdf, page 1" }).waitFor({ timeout: 30_000 });
     await expect.poll(() => inkPixels(late), { timeout: 15_000 }).toBeGreaterThan(0);
     await late.screenshot({ path: new URL("late-joiner.png", shots).pathname });
+  } finally {
+    await browser.close();
+  }
+});
+
+async function fromFileOptions(page: Page, item: string) {
+  await page.getByRole("button", { name: "File options", exact: true }).click();
+  return Promise.all([page.waitForEvent("filechooser"), page.getByRole("menuitem", { name: item }).click()]);
+}
+
+test("Replace file retires the old file, and a second presenter's file gives the Board back when removed", async () => {
+  const browser = await chromium.launch();
+  const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  for (const context of contexts) await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
+  const shows = async (pages: Page[], name: string) => {
+    for (const page of pages) await page.getByRole("img", { name: `${name}, page 1` }).waitFor({ timeout: 60_000 });
+  };
+  try {
+    const [nora, malik] = await joinTwo(contexts);
+    const [first] = await addFileFromBoard(nora);
+    await first.setFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: blankPdf(1) });
+    await shows([nora, malik], "a.pdf");
+
+    const [replacement] = await fromFileOptions(nora, "Replace file");
+    await replacement.setFiles({ name: "b.pdf", mimeType: "application/pdf", buffer: blankPdf(1) });
+    await shows([nora, malik], "b.pdf");
+
+    // Malik puts his own file up over Nora's, then removes it: Nora's current file comes back, never the one she replaced.
+    const [own] = await fromFileOptions(malik, "Show my file instead");
+    await own.setFiles({ name: "m.pdf", mimeType: "application/pdf", buffer: blankPdf(1) });
+    await shows([nora, malik], "m.pdf");
+    await malik.getByRole("button", { name: "File options", exact: true }).click();
+    await malik.getByRole("menuitem", { name: "Remove from board" }).click();
+    await shows([nora, malik], "b.pdf");
+
+    await nora.getByRole("button", { name: "File options", exact: true }).click();
+    await nora.getByRole("menuitem", { name: "Remove from board" }).click();
+    for (const page of [nora, malik]) await expect.poll(() => page.locator('[data-stage-item^="document:"]').count(), { timeout: 15_000 }).toBe(0);
   } finally {
     await browser.close();
   }

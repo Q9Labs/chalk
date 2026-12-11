@@ -21,6 +21,8 @@ export type BoardMenuProps = {
   readonly onBring?: () => void;
   readonly onClear?: () => void;
   readonly onClose?: () => void;
+  /** Puts a PDF, slides or an image on the Board; offered to people who can present. */
+  readonly onAddFile?: () => void;
 };
 
 function SurfacePreview({ surface }: { readonly surface: BoardSurface }) {
@@ -122,8 +124,8 @@ function WhoCanDrawSection({ policy, people, onPolicy, onPick }: WhoCanDraw) {
   );
 }
 
-/** The board's own menu: export, the person's own appearance, and the host's board actions. */
-export function BoardMenu({ surface, onSurface, place, onPlace, onDownload, onCopy, whoCanDraw, onBring, onClear, onClose, downloadLabel = "Download as PNG", presentation = "web" }: BoardMenuProps) {
+/** The board's own menu: a file for the Board, export, the person's own appearance, and the host's board actions. */
+export function BoardMenu({ surface, onSurface, place, onPlace, onDownload, onCopy, whoCanDraw, onBring, onClear, onClose, onAddFile, downloadLabel = "Download as PNG", presentation = "web" }: BoardMenuProps) {
   const list = presentation === "mobile";
   const appearance = (
     <>
@@ -142,6 +144,15 @@ export function BoardMenu({ surface, onSurface, place, onPlace, onDownload, onCo
         </button>
       }
     >
+      {onAddFile ? (
+        <>
+          <ChalkMenuItem onClick={onAddFile}>
+            <BoardIcon name="addFile" size={18} />
+            Add a file
+          </ChalkMenuItem>
+          <Menu.Separator className="chalk-board-menu-rule" />
+        </>
+      ) : null}
       {list ? (
         <>
           {appearance}
