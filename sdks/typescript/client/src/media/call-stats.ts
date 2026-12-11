@@ -130,10 +130,7 @@ function summarise(report: RTCStatsReport, baseline: Baseline, windowMs: number,
   };
 }
 
-/**
- * The window's bitrate, rounded up. A silent microphone with Opus DTX sends a few bytes every 400 ms, well under 1 kbps, and
- * rounding that to 0 would read as a sender that stopped, which the call diagnostics report as silence. Only no bytes at all is 0.
- */
+/** The window's bitrate, rounded up so a DTX-silent microphone's few bytes per 400 ms read as sending, not as stopped; only no bytes is 0. */
 function kbps(bytes: number | null, windowMs: number): number | undefined {
   return bytes === null ? undefined : Math.min(100000, Math.max(0, Math.ceil((bytes * 8) / windowMs)));
 }
