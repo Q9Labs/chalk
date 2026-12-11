@@ -111,10 +111,134 @@ function localOnlyErrors(root, files) {
     .map((file) => failure("local-only-e2e-tag", file, "reads .private/chalk-dev/seed.json, so it must say `@localOnly` and why (for example in a header comment)"));
 }
 
+const goImports = (source) => [...source.matchAll(/^\s*(?:import\s+)?(?:[\w.]+\s+)?"([^"\s]+)"\s*$/gmu)].map((match) => match[1]);
+const importsPion = (source) => goImports(source).some((imported) => imported.startsWith("github.com/pion/"));
+
+// The API is the media control plane. Only the recorder's capture and decode packages join a call as a WebRTC peer; every
+// other API package stays out of the RTP packet plane, and no API code reaches into the SFU's data plane.
+const apiMediaPeerPackages = ["apps/api/internal/adapters/pion/", "apps/api/internal/recorderworker/", "apps/api/internal/recordingdecode/"];
+function apiPacketPlaneErrors(root, files) {
+  const errors = [];
+  const goFiles = files.filter((file) => file.startsWith("apps/api/") && file.endsWith(".go"));
+  for (const file of goFiles) {
+    const peer = apiMediaPeerPackages.some((prefix) => file.startsWith(prefix));
+    for (const imported of goImports(read(root, file))) {
+      if (imported.includes("features/media/sfu/internal")) errors.push(failure("api-no-rtp-packet-plane", file, `the API must not import the SFU data plane (${imported})`));
+      else if (!peer && imported.startsWith("github.com/pion/")) errors.push(failure("api-no-rtp-packet-plane", file, `only the recorder's media peer packages may import ${imported}; the API controls media and never handles packets`));
+    }
+  }
+  for (const prefix of apiMediaPeerPackages.filter((prefix) => goFiles.some((file) => file.startsWith(prefix)) && !goFiles.some((file) => file.startsWith(prefix) && importsPion(read(root, file))))) {
+    errors.push(failure("api-no-rtp-packet-plane", prefix, "no longer imports pion, so remove it from apiMediaPeerPackages"));
+  }
+  return errors;
+}
+
+const sfuDatabaseImport = /^(?:database\/sql(?:\/|$)|github\.com\/jackc\/pg|github\.com\/lib\/pq(?:\/|$)|github\.com\/q9labs\/chalk\/apps\/api\/internal\/adapters\/postgres)/u;
+function sfuDatabaseErrors(root, files) {
+  const errors = [];
+  for (const file of files.filter((file) => file.startsWith("features/media/sfu/") && (file.endsWith(".go") || path.posix.basename(file) === "go.mod"))) {
+    const source = read(root, file);
+    const imports = file.endsWith(".go") ? goImports(source) : [...source.matchAll(/^\s*(?:require\s+)?(\S+)\s+v\S+/gmu)].map((match) => match[1]);
+    const database = imports.find((imported) => sfuDatabaseImport.test(imported));
+    if (database) errors.push(failure("sfu-no-database", file, `the SFU never reads Postgres, so it must not depend on ${database}`));
+  }
+  return errors;
+}
+
+// SFU fleet topology is the standing node list, control addresses, hosts and regions. Only the API knows it.
+const sfuTopologyName = /\b(?:[A-Z][A-Z0-9]*_)*SFU_(?:NODES?|CONTROL|HOSTS?|REGIONS?)[A-Z0-9_]*\b/u;
+// Literal SFU control-API paths from features/media/sfu/protocol/routes.go. Sync's own /readyz route is not one.
+const sfuControlPath = /["'](?:\/v1)?\/(?:sessions(?:\/|["'])|episodes\/(?:end|reserve|retire|sources)|drain|undrain)/u;
+function syncDirectSfuErrors(root, files) {
+  const errors = [];
+  for (const file of files.filter((file) => /^apps\/sync\/(?:lib|config)\/.+\.exs?$/u.test(file))) {
+    const source = read(root, file);
+    const found = source.match(sfuTopologyName) ?? source.match(sfuControlPath);
+    if (found) errors.push(failure("sync-no-direct-sfu", file, `${found[0]} is SFU topology or an SFU control path; Sync reaches media only through the API`));
+  }
+  return errors;
+}
+
+const clientSource = (file) => /^(?:sdks\/typescript\/[^/]+\/src|apps\/web\/src|apps\/mobile\/src)\//u.test(file) && /\.[cm]?[jt]sx?$/u.test(file) && !/\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file);
+const clientNodeSelection = /\b(?:select|pick|choose)Sfu(?:Node|Host|Region)s?\b|\bsfu(?:Nodes|NodeList|Hosts|Regions)\b/u;
+function clientSfuSelectionErrors(root, files) {
+  const errors = [];
+  for (const file of files.filter(clientSource)) {
+    const source = read(root, file);
+    const found = source.match(sfuTopologyName) ?? source.match(clientNodeSelection);
+    if (found) errors.push(failure("client-no-sfu-node-selection", file, `${found[0]} names or picks SFU nodes; a client connects only to the SFU endpoint and token the API issues`));
+  }
+  return errors;
+}
+
+/** The text between the bracket at `open` and its match. */
+function balanced(source, open) {
+  const close = { "(": ")", "{": "}" }[source[open]];
+  let depth = 0;
+  for (let index = open; index < source.length; index += 1) {
+    if (source[index] === source[open]) depth += 1;
+    else if (source[index] === close && --depth === 0) return source.slice(open + 1, index);
+  }
+  return source.slice(open + 1);
+}
+
+// A permission change, a device change or a recovery watch says a device may work again. The callback may clear the
+// refusal, but turning the device on is the person's choice, so it never enables a device or replays the failed command.
+const recoveryRegistration = /\baddEventListener\(\s*["'](?:change|devicechange)["']\s*,|\bwatch(?:Recovery)?\(/gu;
+const deviceTurnOn = /\bset(?:Microphone|Camera)Enabled\(\s*true\b|\benable(?:Microphone|Camera)\s*\(|\.retry\(/u;
+// Shrink-only: files that still replay the refused command on recovery until #1996 lands. Never add to it.
+const permissionAutoUnmuteBaseline = new Set(["sdks/typescript/react/src/components/device-access/store.ts"]);
+function recoveryCallbacks(source) {
+  const callbacks = [];
+  for (const match of source.matchAll(recoveryRegistration)) {
+    const callArguments = balanced(source, source.indexOf("(", match.index));
+    callbacks.push(callArguments);
+    // A handler passed by name is checked where this file defines it.
+    const handler = callArguments.match(/(?:^|,)\s*([A-Za-z_][\w]*)\s*$/u)?.[1];
+    const definition = handler ? source.search(new RegExp(String.raw`\bfunction\s+${handler}\b|\b${handler}\s*=(?!=)`, "u")) : -1;
+    if (definition >= 0) callbacks.push(balanced(source, source.indexOf("{", definition)));
+  }
+  return callbacks;
+}
+function permissionAutoUnmuteErrors(root, files) {
+  const errors = [];
+  const violating = new Set();
+  for (const file of files.filter(clientSource)) {
+    const turnOn = recoveryCallbacks(read(root, file))
+      .map((callback) => callback.match(deviceTurnOn))
+      .find(Boolean);
+    if (!turnOn) continue;
+    violating.add(file);
+    if (!permissionAutoUnmuteBaseline.has(file)) errors.push(failure("client-no-permission-auto-unmute", file, `${turnOn[0]} runs from a permission, device-change or recovery callback; mark the device ready and let the person turn it on`));
+  }
+  for (const file of [...permissionAutoUnmuteBaseline].filter((file) => files.includes(file) && !violating.has(file))) {
+    errors.push(failure("client-no-permission-auto-unmute", file, "no longer turns a device on from a recovery callback, so remove it from permissionAutoUnmuteBaseline"));
+  }
+  return errors;
+}
+
 /** Repository invariants too small for their own Gate lane. Each error names its rule. */
 export function repositoryRuleErrors(root = repositoryRoot) {
   const files = trackedFiles(root);
-  return [migrationErrors, mcptoolsErrors, pgtypeErrors, syncRedisErrors, mobilePublicEnvErrors, recordingDurationErrors, sfuSensitiveLogErrors, budgetFileErrors, backdropFilterErrors, scorecardWriterErrors, fixtureSizeErrors, localOnlyErrors].flatMap((check) => check(root, files));
+  return [
+    migrationErrors,
+    mcptoolsErrors,
+    pgtypeErrors,
+    syncRedisErrors,
+    mobilePublicEnvErrors,
+    recordingDurationErrors,
+    sfuSensitiveLogErrors,
+    budgetFileErrors,
+    backdropFilterErrors,
+    scorecardWriterErrors,
+    fixtureSizeErrors,
+    localOnlyErrors,
+    apiPacketPlaneErrors,
+    sfuDatabaseErrors,
+    syncDirectSfuErrors,
+    clientSfuSelectionErrors,
+    permissionAutoUnmuteErrors,
+  ].flatMap((check) => check(root, files));
 }
 
 if (import.meta.main) {
