@@ -9,6 +9,7 @@
 
 ## Unreleased
 
+- `join()` now enters with the microphone and camera off unless you pass `microphone: true` or `camera: true` (#1996). Before, a join that named neither device opened both.
 - A refused microphone or camera's `device_failed` event says which kind of refusal message the browser gave (`error_message`, such as `permission_denied_by_system`), what the browser's permission answered right after (`permission_query_state`), and whether the page ran inside another page's frame (`in_iframe`). A join that fails on a permission refusal is no longer marked recoverable, since only the person can undo it.
 - A Sync socket that closes within 10 s of going live no longer resets the reconnect backoff, so a crowd of clients that Sync accepts and then closes backs off (500 ms, 1 s, 2 s, up to 5 s) instead of redialing every 250 ms. A socket that stayed live, as before a Sync deploy, still redials after 250 ms. Call-level Sync recovery retries after 250, 500, 1000 and 2000 ms with ±30% jitter instead of 100, 250 and 500 ms in lockstep.
 - A participant on Android who asks for desktop sites, or a premium Android tablet whose Chrome does so by default, is now an Android phone or tablet in the device kind, read from the touch screen and the screen size, instead of a Linux computer.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Calls start muted with the camera off: `<Chalk>` `defaults` and `usePreJoinDevices` default both devices to off, and the pre-join step remembers only the chosen devices, not whether they were on (#1996). A browser permission granted while a device card is open now only closes the card; the device stays off until the person turns it on, so one grant no longer unmutes every open tab.
+
 ## 6.5.0
 
 - A call that has to wait for room to start shows a calm waiting state instead of a refusal (#1971). Presented Documents can be drawn on (#1818).
