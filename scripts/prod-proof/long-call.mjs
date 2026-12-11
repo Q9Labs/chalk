@@ -2,6 +2,7 @@ import { launchGuests } from "./media.mjs";
 import { hearAfterUnmute } from "./audio-decode.mjs";
 import { createEpisode, createSpace } from "./proofs.mjs";
 import { baselineToggles, bounds, callDurationMs, evidenceLine, judgeLongCall, planRefreshToggles, refreshIntervalMs, refreshWindowMs, signalLimitBytesForGuests, toggleSchedule, unreachableSample } from "./long-call-criteria.mjs";
+import { failedSignalingRequests } from "./long-call-failures.mjs";
 import { check, mediaPlane, save } from "./runtime.mjs";
 
 const guestCount = Number(process.env.LONG_CALL_GUESTS ?? 3);
@@ -102,12 +103,13 @@ export async function longCallProof(run, receiver) {
   await Promise.all([sampling, toggling]);
   const heard = await Promise.all(hearings);
   const networkEvents = guests.networks.flat();
-  const signalingRequestFailures = networkEvents.filter((event) => event.type === "request-failed").length;
+  const failedRequests = failedSignalingRequests(guests.networks, startedAtMs);
+  const signalingRequestFailures = failedRequests.length;
   const signaling400Responses = networkEvents.filter((event) => event.type === "signaling-response" && event.status === 400).length;
   const budgetReplacementEvidence = guests.budgetReplacements.map((atMs, guest) => ({ guest: guest + 1, count: atMs.length, causes: atMs.map(() => "section_budget"), atMs }));
   const hearingVerdicts = heard.flatMap((hearing) => hearing.verdicts);
   const hearingPasses = hearingVerdicts.filter((verdict) => verdict.pass).length;
-  if (signalingRequestFailures) failures.push(`${signalingRequestFailures} signaling request(s) failed`);
+  if (signalingRequestFailures) failures.push(`${signalingRequestFailures} signaling request(s) failed: ${failedRequests.join(", ")}`);
   if (signaling400Responses) failures.push(`${signaling400Responses} signaling request(s) returned HTTP 400`);
 
   const judged = judgeLongCall({ ticks, participants: guests.participants, refreshes: guests.refreshes, toggles: ran, hearings: heard, startedAtMs, signalBytes: guests.signalBytes, budgetReplacements: guests.budgetReplacements });
