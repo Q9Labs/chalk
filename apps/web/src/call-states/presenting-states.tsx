@@ -13,6 +13,8 @@ export const PRESENTING_STATES: readonly CallState[] = [
   { id: "board-file-page-4", title: "Board: page 4 keeps its own (empty) ink", actions: [{ click: "Next page" }, { wait: 400 }], render: () => <BoardFileState /> },
   { id: "board-file-viewer", title: "Board: a student following the tutor's file", render: () => <BoardFileState presenter="nora" /> },
   { id: "board-file-viewer-away", title: "Board: a student browsing away from the tutor", actions: [{ click: "Next page" }, { wait: 300 }], render: () => <BoardFileState presenter="nora" /> },
+  { id: "board-file-viewer-follows-zoom", title: "Board: the tutor zooms in and the student's Board follows", render: () => <BoardFileState presenter="nora" zoom={100} zoomTo={175} /> },
+  { id: "board-file-viewer-panned", title: "Board: a student pans a zoomed page and gets Back to the tutor", render: () => <BoardFileState presenter="nora" zoom={175} /> },
   { id: "presenting-share-menu", title: "Presenting: Share menu with Present a file", actions: [{ click: "Share options" }, { wait: 400 }], render: () => <Live snapshot={liveSnapshot({ others: [nora] })} /> },
   { id: "presenting-presenter", title: "Presenting: presenter view", render: () => <PresenterState /> },
   { id: "presenting-presenter-thumbnails", title: "Presenting: presenter with thumbnails", actions: [{ click: "Show pages" }, { wait: 300 }], render: () => <PresenterState /> },

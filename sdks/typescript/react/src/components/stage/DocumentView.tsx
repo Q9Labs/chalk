@@ -7,6 +7,7 @@ import type { Participant } from "../participant-grid/ParticipantGrid";
 import { DocumentPageArea, DocumentThumbnail } from "./DocumentPages";
 import { DocumentToolbar } from "./DocumentToolbar";
 import { useDocumentActions } from "./document-actions";
+import { leave, shownView, type AwayView } from "./document-follow";
 import type { StageDocument } from "./stage-items";
 
 const DocumentAnnotationSurface = lazy(() => import("../screen-annotation/DocumentAnnotationSurface"));
@@ -57,13 +58,16 @@ export function DocumentView({ document, people, primary, interactive, annotatio
   const manifest = presenting.manifests[document.documentId] as PresentingDocumentManifest | undefined;
   const presenter = people.find((person) => person.id === document.presenterId);
   const mine = self.participantId === document.presenterId;
-  const [ownPage, setOwnPage] = useState<number | null>(null);
-  const [localZoom, setLocalZoom] = useState(document.zoom);
+  // A student follows the presenter's page and zoom until they turn, zoom or pan away; the presenter is always where they are.
+  const [away, setAway] = useState<AwayView>(null);
+  const [returns, setReturns] = useState(0);
+  const presenterView = { page: document.page, zoom: document.zoom };
+  const shown = shownView(presenterView, mine ? null : away);
   const pageCount = manifest?.pageCount ?? document.pageCount ?? Math.max(1, document.page);
-  const page = ownPage ?? document.page;
+  const page = shown.page;
   const ready = manifest?.status === "ready";
   const pageInfo = manifest?.pages.find((candidate) => candidate.page === page);
-  const zoom = mine ? document.zoom : localZoom;
+  const zoom = shown.zoom;
   const fileName = manifest?.fileName ?? document.fileName ?? "Document";
   const presenterName = presenter?.displayName ?? "Presenter";
 
@@ -76,18 +80,27 @@ export function DocumentView({ document, people, primary, interactive, annotatio
     (next: number) => {
       const bounded = Math.max(1, Math.min(pageCount, next));
       if (mine) void client.presenting.setPage(document.documentId, bounded);
-      else setOwnPage(bounded);
+      else setAway((current) => leave({ page: document.page, zoom: document.zoom }, current, { page: bounded }));
     },
-    [client, document.documentId, mine, pageCount],
+    [client, document.documentId, document.page, document.zoom, mine, pageCount],
   );
 
   const zoomTo = useCallback(
     (next: number) => {
       if (mine) void client.presenting.setZoom(document.documentId, next);
-      else setLocalZoom(next);
+      else setAway((current) => leave({ page: document.page, zoom: document.zoom }, current, { zoom: next }));
     },
-    [client, document.documentId, mine],
+    [client, document.documentId, document.page, document.zoom, mine],
   );
+
+  const pan = useCallback(() => {
+    if (!mine) setAway((current) => (current?.panned ? current : leave({ page: document.page, zoom: document.zoom }, current, { panned: true })));
+  }, [document.page, document.zoom, mine]);
+
+  const backToPresenter = useCallback(() => {
+    setAway(null);
+    setReturns((count) => count + 1);
+  }, []);
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Arrow keys are the presenter-only page-turn shortcut while the Document is primary; removed with the tile.
   useEffect(() => {
@@ -120,9 +133,11 @@ export function DocumentView({ document, people, primary, interactive, annotatio
       mine={mine}
       ready={ready}
       interactive={interactive}
-      following={ownPage === null || ownPage === document.page}
+      following={shown.following}
       presenterName={presenterName}
-      onReturn={() => setOwnPage(null)}
+      viewKey={returns}
+      onPan={mine ? undefined : pan}
+      onReturn={backToPresenter}
       onPresentAnother={mine ? onPresentAnother : undefined}
       onClose={() => void client.presenting.stop(document.documentId)}
       onTurn={turn}
@@ -161,6 +176,9 @@ interface PrimaryDocumentProps {
   readonly onPresentAnother?: () => void;
   readonly onClose: () => void;
   readonly onDownload: () => Promise<void>;
+  /** Changes when a student goes back to the presenter, so a panned page returns to its start. */
+  readonly viewKey: number;
+  readonly onPan?: () => void;
   readonly onReturn: () => void;
   readonly onTurn: (page: number) => void;
   readonly onZoom: (zoom: number) => void;
@@ -186,6 +204,8 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
         mine={props.mine}
         presenterName={props.presenterName}
         roomForPill={pill}
+        viewKey={props.viewKey}
+        onPan={props.onPan}
         onClose={props.onClose}
         onChooseAnother={props.onPresentAnother}
         inkRef={draw ? setInkHost : undefined}

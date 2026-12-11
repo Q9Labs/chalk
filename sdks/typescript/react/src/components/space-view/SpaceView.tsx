@@ -52,6 +52,7 @@ import { BoardToastContext } from "@q9labsai/chalk-whiteboard/react";
 import { CallCard } from "../call-card/CallCard";
 import { SpacePresentation } from "./SpacePresentation";
 import { SpaceStage, type StageScreenAnnotation } from "../stage/SpaceStage";
+import { boardDocument, documentItemId } from "../stage/stage-items";
 import { DRAWER_EXIT_MS, useDrawerPresence } from "./useDrawerPresence";
 import type { WhiteboardViewProps } from "../whiteboard-view/WhiteboardView";
 
@@ -197,6 +198,8 @@ export function SpaceView({
   }
   const [isReactionPickerOpen, setReactionPickerOpen] = useState(false);
   const presenting = usePresenting();
+  // While a file is on the Board, the Board button brings the Board to the front instead of opening a blank board behind the file.
+  const boardFile = boardDocument(presenting.documents);
   // The tray unmounts when the call leaves live, so its open flag must not survive to the next live call.
   if (isReactionPickerOpen && connection.status !== "live") setReactionPickerOpen(false);
   const [commandError, setCommandError] = useState<string | ClientFailure | null>(null);
@@ -430,7 +433,7 @@ export function SpaceView({
                       activePanel={activePanel === "chat" || activePanel === "participants" ? activePanel : null}
                       onToggleChat={() => setActivePanel((current) => (current === "chat" ? null : "chat"))}
                       onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
-                      onToggleWhiteboard={onToggleWhiteboard}
+                      onToggleWhiteboard={boardFile ? () => setPinnedId(documentItemId(boardFile.documentId)) : onToggleWhiteboard}
                       isWhiteboardOpen={whiteboard?.isOpen === true || presenting.documents.length > 0}
                       presentHint={filePresenting.presentHint}
                       {...spaceViewControlBarActions({ choosePresentFiles: filePresenting.choosePresentFiles, setReactionPickerOpen, documents: presenting.documents, selfId: self.participantId })}
