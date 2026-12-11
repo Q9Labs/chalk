@@ -13,9 +13,9 @@
 import { participantHash } from "../rows.mjs";
 import { timeMs as ms } from "./sweep-read.mjs";
 
-/** @typedef {import("./sweep-read.mjs").SweepSeat} SweepSeat */
-/** @typedef {import("./sweep-read.mjs").SweepSeatTelemetry} SweepSeatTelemetry */
-/** @typedef {import("./sweep.mjs").SweepFinding} SweepFinding */
+/** @typedef {import("../seats.mjs").Seat} SweepSeat */
+/** @typedef {import("../seat-telemetry.mjs").SeatTelemetry} SweepSeatTelemetry */
+/** @typedef {{ level: string, code: string, who: string, at_ms: number, detail: string }} SweepFinding a finding as the person rules make it (signals.mjs turns it into the engine's) */
 
 /** What a WebSocket close code says, for the codes a Sync socket closes with in production. */
 const CLOSE_MEANING = {

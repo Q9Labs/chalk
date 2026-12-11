@@ -91,6 +91,7 @@ const fakeStores = (ledger = { tenant_id: TENANT, episode_id: EPISODE, sources: 
   declaration: async ({ episode }) => (episode === EPISODE ? DB : null),
   ledger: async () => ledger,
   rows: async () => ROWS,
+  database: async () => ({ rows: [], gaps: [] }),
 });
 
 test("a seq gap starts at the source's last row before it and ends at its first row at or after its end", () => {

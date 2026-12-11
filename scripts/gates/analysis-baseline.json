@@ -346,7 +346,6 @@
     "scripts/prod-proof/chalk-sfu-spaces-run.test.mjs": [21],
     "scripts/deploy/deploy-web-release.mjs": [21],
     "sdks/typescript/react-native/src/callkit/resolve-space-callkit-options.ts": [22],
-    "scripts/diagnose-call/join.mjs": [21],
     "scripts/dev/cli.mjs": [53],
     "scripts/dev/supervisor.mjs": [26, 24],
     "scripts/dev/config.mjs": [30, 23],

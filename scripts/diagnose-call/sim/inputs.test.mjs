@@ -74,7 +74,7 @@ describe("layer 2: Axiom failures reach `call` as blocking gaps", () => {
     const result = await read(corrupt);
     assert.ok(result.rows.length > 0);
   });
-  it("an Episode with more rows than one spread can hold does not overflow the stack", { todo: "sources.mjs spreads every row time into Math.min (audit 17)" }, async () => {
+  it("an Episode with more rows than one spread can hold does not overflow the stack", async () => {
     const many = Array.from({ length: 4999 }, (_, at) => ({ _time: new Date(built.start + at).toISOString(), _rowId: `many-${at}`, attributes: { event: "sdk.telemetry", type: "call_stats", episode_id: built.episodeId, connection_id: `conn-${at}` } }));
     const answer = async () => legacy(many.map((row, at) => ({ ...row, _rowId: `${row._rowId}-${Math.random()}`, attributes: { ...row.attributes, connection_id: `conn-${at}` } })));
     await assert.doesNotReject(read(answer, { deadlineMs: 120_000 }));
@@ -126,12 +126,16 @@ describe("layer 2: store failures behind --live and sweep exit 69 with a fixed m
     assert.equal(answer.code, 69);
     assert.match(answer.err, /partial/u);
   });
-  it("sweep fails when Axiom's aggregate is cut off at its row cap", async () => {
-    fake("psql", "echo '[]'");
-    const capped = json({ status: {}, tables: [{ fields: [{ name: "participant" }], columns: [Array.from({ length: 5000 }, (_, at) => `p${at}`)] }], matches: [] });
-    const answer = await run(["sweep", "--live", "--since", "30m"], { stores: realStores(withPath, async () => capped), now: judgedAt(built) });
+  it("sweep fails when even a 1 ms slice of its window comes back at Axiom's row cap", async () => {
+    fake("psql", "exit 0");
+    let asked = 0;
+    const capped = async () => {
+      asked += 1;
+      return legacy(Array.from({ length: 5000 }, (_, at) => ({ _time: new Date(built.start).toISOString(), _rowId: `capped-${asked}-${at}`, attributes: { event: "sdk.telemetry", episode_id: built.episodeId } })));
+    };
+    const answer = await run(["sweep", "--live", "--since", "30m"], { stores: realStores(withPath, capped), now: judgedAt(built) });
     assert.equal(answer.code, 69);
-    assert.match(answer.err, /more seats sent telemetry/u);
+    assert.match(answer.err, /more rows than Axiom returns in one answer within 1 ms/u);
   });
 });
 
@@ -160,7 +164,7 @@ describe("layer 2: rows the rules did not expect", () => {
       base.findings.map((finding) => finding.kind),
     );
   });
-  it("stats with no window_ms still measure a long silence", { todo: "runsOf gives a sample without window_ms zero width, so no run can pass a threshold (audit 24)" }, () => {
+  it("stats with no window_ms still measure a long silence", () => {
     const { s } = healthyCall(["host", "guest"], { media: { guest: () => ({ ...HEALTHY, recv_bitrate_kbps: 0 }) } });
     const silent = s.build();
     const unwindowed = { ...silent, logs: silent.logs.map((row) => (row.attributes.type === "call_stats" ? { ...row, attributes: { ...row.attributes, window_ms: undefined } } : row)) };

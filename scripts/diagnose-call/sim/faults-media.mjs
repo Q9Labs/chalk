@@ -9,16 +9,12 @@ export const MEDIA_FAULTS = [
     class: "media",
     build: () => call({ media: { host: during(100, 200, { send_bitrate_kbps: 0 }) } }).s.build(),
     expect: [{ kind: "publisher_silent", level: "broken", who: "host" }],
-    catches: ["call", "sweep"],
-    todo: { sweep: "sweep reads no media stats (audit 3)" },
   },
   {
     name: "media: receiver never took media",
     class: "media",
     build: () => call({ media: { guest: () => ({ ...HEALTHY, recv_bitrate_kbps: 0 }) } }).s.build(),
     expect: [{ kind: "media_silence", level: "broken", who: "guest" }],
-    catches: ["call", "sweep"],
-    todo: { sweep: "sweep reads no media stats (audit 3)" },
   },
   {
     name: "media: video flows but the audio is silent",
@@ -35,8 +31,6 @@ export const MEDIA_FAULTS = [
         },
       }).s.build(),
     expect: [{ kind: "audio_silent", level: "broken", who: "guest", stage: "receiving" }],
-    catches: ["call", "sweep"],
-    todo: { call: "recv_bitrate_kbps sums audio and video; audio_energy is never read (audit 7)", sweep: "sweep reads no media stats (audit 3)" },
   },
   {
     name: "media: unmute slow on the node",
@@ -48,8 +42,6 @@ export const MEDIA_FAULTS = [
       return s.build();
     },
     expect: [{ kind: "unmute_slow", level: "degraded", who: "host", side: "SFU" }],
-    catches: ["call", "sweep"],
-    todo: { call: "a slow unmute is ranked broken, not degraded (audit 14)", sweep: "sweep reads no unmute legs (audit 3)" },
   },
   {
     name: "media: slow speaker after unmute is no fault",
@@ -62,16 +54,12 @@ export const MEDIA_FAULTS = [
     },
     expect: [],
     mustNot: ["unmute_slow"],
-    catches: ["call", "sweep"],
-    todo: { call: "unmute.mjs applies the budget to a leg that includes the speaker's own pause (audit 6)" },
   },
   {
     name: "media: downlink loss",
     class: "media",
     build: () => call({ media: { guest: during(100, 200, { recv_bitrate_kbps: 60, recv_loss_pct: 11, rtt_ms: 420, available_incoming_kbps: 250, recv_height: 360 }) } }).s.build(),
     expect: [{ kind: "congested_viewer", level: "degraded", who: "guest", side: "client" }],
-    catches: ["call", "sweep"],
-    todo: { call: "a congested viewer is ranked broken, not degraded (audit 14)", sweep: "sweep reads no media stats (audit 3)" },
   },
   {
     name: "media: hidden tab is no fault",
@@ -79,8 +67,6 @@ export const MEDIA_FAULTS = [
     build: () => call({ media: { guest: during(100, 220, { recv_bitrate_kbps: 20, recv_hidden_videos: 1 }) } }).s.build(),
     expect: [{ kind: "viewer_hid_video", level: "note", who: "guest" }],
     mustNot: ["media_silence", "starved_viewer"],
-    catches: ["call", "sweep"],
-    todo: { sweep: "sweep reads no media stats (audit 3)" },
   },
   {
     name: "media: a retired 1 s session does not mask a long silence",
@@ -96,8 +82,6 @@ export const MEDIA_FAULTS = [
       { kind: "retired", level: "note", who: "guest", recovered: true },
     ],
     headline: "media_silence",
-    catches: ["call", "sweep"],
-    todo: { call: "verdict.mjs ranks by KINDS order, so a 1 s retired session leads (audit 14)", sweep: "sweep reads no media stats or session closes (audit 3)" },
   },
 
   // Browser
@@ -110,7 +94,6 @@ export const MEDIA_FAULTS = [
       return s.build();
     },
     expect: [{ kind: "autoplay_blocked", level: "broken", who: "guest", side: "client" }],
-    catches: ["call", "sweep"],
   },
   {
     name: "browser: Sync closes 1008 then reconnects",
@@ -123,8 +106,6 @@ export const MEDIA_FAULTS = [
       return s.build();
     },
     expect: [{ kind: "sync_socket_closed", level: "degraded", who: "guest" }],
-    catches: ["call", "sweep"],
-    todo: { call: "call reads no Sync close codes (audit 3, engines disagree)" },
   },
   {
     name: "browser: Sync age limit 1012 is expected",
@@ -138,8 +119,6 @@ export const MEDIA_FAULTS = [
     },
     expect: [],
     mustNot: ["sync_socket_closed"],
-    catches: ["call", "sweep"],
-    todo: { sweep: "every close code but 1000 and 1001 is degraded, even Sync's planned age-limit restart" },
   },
 
   // Recording and platform
@@ -158,8 +137,6 @@ export const MEDIA_FAULTS = [
     },
     expect: [{ kind: "nobody_published", level: "note", who: null }],
     mustNot: ["recording_failed"],
-    catches: ["call", "sweep"],
-    todo: { call: "call does not judge Recordings (audit 3)", sweep: "a capture stopped before any claim is read as a failed Recording" },
   },
   {
     name: "recording: capture empty",
@@ -171,8 +148,6 @@ export const MEDIA_FAULTS = [
       return s.build();
     },
     expect: [{ kind: "recording_failed", level: "broken", who: null }],
-    catches: ["call", "sweep"],
-    todo: { call: "call does not judge Recordings (audit 3)" },
   },
   {
     name: "recording: no recorder claimed the capture in time",
@@ -183,8 +158,6 @@ export const MEDIA_FAULTS = [
       return s.build();
     },
     expect: [{ kind: "recording_failed", level: "broken", who: null }],
-    catches: ["call", "sweep"],
-    todo: { call: "call does not judge Recordings (audit 3)" },
   },
 ];
 

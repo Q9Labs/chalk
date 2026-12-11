@@ -94,7 +94,7 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
   const connections = ids((row) => [row.connection]);
   const links = ids((row) => [row.journey, row.trace]);
 
-  const second = [];
+  let second = [];
   const reachedBy = (label, fields, list, only = `not (${MEDIA_STATS})`) =>
     tolerate(
       label,
@@ -116,9 +116,9 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
       },
       [],
     );
-  second.push(...(await reachedBy("The rows named by connection ids", [["connection_id"], ["provider_session_id"]], connections)).map((row) => normalizeRow(row)));
-  second.push(...(await reachedBy("The rows named by journey ids", [["journey_id"]], links)).map((row) => normalizeRow(row)));
-  second.push(...(await reachedBy("The node's media stats named by connection ids", [["connection_id"]], connections, MEDIA_STATS)).map((row) => normalizeRow(row)));
+  second = second.concat((await reachedBy("The rows named by connection ids", [["connection_id"], ["provider_session_id"]], connections)).map((row) => normalizeRow(row)));
+  second = second.concat((await reachedBy("The rows named by journey ids", [["journey_id"]], links)).map((row) => normalizeRow(row)));
+  second = second.concat((await reachedBy("The node's media stats named by connection ids", [["connection_id"]], connections, MEDIA_STATS)).map((row) => normalizeRow(row)));
   if (links.length > 0) {
     const spans = await tolerate(
       "The spans named by the trace ids",
@@ -130,11 +130,12 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
       },
       [],
     );
-    second.push(...spans.map((row) => normalizeRow(row, "sync")));
+    second = second.concat(spans.map((row) => normalizeRow(row, "sync")));
   }
 
+  // Folds and concat, not spreads: an Episode's rows can outnumber the arguments one call may take.
   const times = [...first, ...second].map((row) => row.time).filter(Number.isFinite);
-  const window = { start: Math.min(...times) - 60_000, end: Math.max(...times) + 60_000 };
+  const window = times.reduce((span, time) => ({ start: Math.min(span.start, time - 60_000), end: Math.max(span.end, time + 60_000) }), { start: Infinity, end: -Infinity });
   const noIds = (present) =>
     ["episode_id", "connection_id", "provider_session_id", "journey_id"]
       .filter((name) => present.has(name))
