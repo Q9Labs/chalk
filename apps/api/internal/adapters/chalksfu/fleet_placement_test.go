@@ -11,8 +11,9 @@ import (
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
-// sizes is the episodePackets table a production SFU (config.Load's defaults: one camera per
-// Participant) publishes on a 36,000 packets/s node, for 1 to 16 Participants.
+// sizes is the episodePackets table production SFUs published on a 36,000 packets/s node, for 1 to 16
+// Participants, before measured admission charged a class only its mandatory media: each class's
+// whole peak. Placement treats any table the same way, and the incidents below ran on this one.
 var sizes = []int{2100, 2100, 4200, 7000, 10500, 11520, 12250, 15120, 18270, 21700, 25410, 29400, 33670, 36000, 36000, 36000}
 
 type testNode struct {
@@ -22,6 +23,8 @@ type testNode struct {
 	window   bool
 	guarded  bool
 	oldNode  bool  // predates episodePackets
+	admit    int   // the measured line it reports, zero on a node that predates measured admission
+	actual   int   // the packets/s it forwards
 	table    []int // the node's episodePackets when not the default table
 }
 
@@ -62,7 +65,7 @@ func placementFleet(t *testing.T, nodes ...testNode) (*Fleet, *holds) {
 func (f *Fleet) probe(node testNode, at time.Time) {
 	ready := protocol.ReadyResponse{
 		Protocol: protocol.WireProtocol, NodeIncarnation: "0a1b2c3d", PacketBudget: node.budget, ReservedPackets: node.reserved,
-		NewEpisodePackets: sizes[0], EpisodePackets: sizes,
+		NewEpisodePackets: sizes[0], EpisodePackets: sizes, AdmitPackets: node.admit, ActualPackets: node.actual,
 	}
 	if node.table != nil {
 		ready.EpisodePackets = node.table
@@ -120,6 +123,25 @@ func TestASmallEpisodeGoesToTheFullestNodeThatHoldsIt(t *testing.T) {
 	}
 }
 
+// A node admits only while what it forwards plus a new Episode's charge stays under its measured
+// line, so placement reads that line beside the charges. sfu-a has charged little but forwards near
+// its line, so a booked class of four (7,000) goes to sfu-b although best fit on charges alone would
+// pick the fuller sfu-a. A node that reports no line is placed on its charges, as before.
+func TestPlacementReadsTheMeasuredLine(t *testing.T) {
+	fleet, _ := placementFleet(t,
+		testNode{id: "sfu-a", budget: 36000, reserved: 10000, admit: 32400, actual: 31000},
+		testNode{id: "sfu-b", budget: 36000, reserved: 5000, admit: 32400, actual: 5000})
+	if got := place(t, fleet, 4).Node; got != "sfu-b" {
+		t.Fatalf("Episode of 4 went to %s, want sfu-b, the node under its measured line", got)
+	}
+	fleet, _ = placementFleet(t,
+		testNode{id: "sfu-a", budget: 36000, reserved: 10000},
+		testNode{id: "sfu-b", budget: 36000, reserved: 5000})
+	if got := place(t, fleet, 4).Node; got != "sfu-a" {
+		t.Fatalf("Episode of 4 went to %s, want the fuller sfu-a on charges alone", got)
+	}
+}
+
 // Each node's budget comes from its own /readyz, so a smaller node first in order is skipped for a
 // Episode only the larger node holds.
 func TestPlacementReadsEachNodesOwnBudget(t *testing.T) {
@@ -128,8 +150,86 @@ func TestPlacementReadsEachNodesOwnBudget(t *testing.T) {
 		t.Fatalf("Episode of 12 (29,400) went to %s, want sfu-large", got)
 	}
 	if got := place(t, fleet, 0).Node; got != "sfu-small" {
-		t.Fatalf("unbooked Episode went to %s, want sfu-small, the fuller fit", got)
+		t.Fatalf("unbooked Episode went to %s, want sfu-small, the node with the most room once sfu-large holds the 12", got)
 	}
+}
+
+// A booked class packs onto the fullest node that holds it, but an unbooked class's size is a
+// guess, so it goes to the standing node with the most room.
+func TestAnUnbookedEpisodeGoesToTheStandingNodeWithTheMostRoom(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000, reserved: 24000}, testNode{id: "sfu-b", budget: 36000, reserved: 4000})
+	if got := place(t, fleet, 0).Node; got != "sfu-b" {
+		t.Fatalf("unbooked Episode went to %s, want sfu-b, the node with the most room", got)
+	}
+	if got := place(t, fleet, 3).Node; got != "sfu-a" {
+		t.Fatalf("Episode of 3 went to %s, want sfu-a, the fullest node that holds it", got)
+	}
+}
+
+// An unbooked class takes a window node only when no standing node holds it, so an idle window node
+// still empties and drains while a standing node has room; among window nodes it takes the most room.
+func TestAnUnbookedEpisodeTakesAWindowNodeOnlyWhenNoStandingNodeHoldsIt(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000, reserved: 20000}, testNode{id: "window-a", budget: 36000, window: true})
+	if got := place(t, fleet, 0).Node; got != "sfu-a" {
+		t.Fatalf("unbooked Episode went to %s, want the standing sfu-a over the idle window node", got)
+	}
+	full, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000, reserved: 32000},
+		testNode{id: "window-a", budget: 36000, reserved: 20000, window: true}, testNode{id: "window-b", budget: 36000, reserved: 10000, window: true})
+	if got := place(t, full, 0).Node; got != "window-b" {
+		t.Fatalf("unbooked Episode went to %s, want window-b, the window node with the most room", got)
+	}
+}
+
+// The 10 December evening peak: seven unbooked classes, 31 people, started together on two idle
+// 36,000 packets/s standing nodes. Best fit put five on one node, whose people were refused for
+// node_full while the other node carried two. Placed by most room, every join fits.
+func TestTheEveningPeakSpreadsUnbookedClassesAcrossTheStandingNodes(t *testing.T) {
+	classes := []int{6, 5, 5, 4, 4, 4, 3}
+	refused := func(unbooked bool) (refusals int, reserved map[string]int) {
+		fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000}, testNode{id: "sfu-b", budget: 36000})
+		nodes := make([]string, len(classes))
+		fleet.mu.Lock()
+		for i := range classes {
+			// What Place does for an unbooked class, with the comparator under test.
+			selection := fleet.selectPlacement(mediaplane.DefaultExpectedParticipants, unbooked)
+			nodes[i] = selection.node.node
+			first := selection.load.episode
+			fleet.inflight[nodes[i]] = append(fleet.inflight[nodes[i]], &charge{at: time.Now(), packets: first, firstJoin: first, growth: selection.load.reservation(mediaplane.DefaultExpectedParticipants) - first})
+		}
+		fleet.mu.Unlock()
+		// People arrive in turn across the classes; a node admits a join while its reservations fit its budget.
+		counts := make([]int, len(classes))
+		reservation := func(node string) (total int) {
+			for i, count := range counts {
+				if nodes[i] == node && count > 0 {
+					total += sizes[count-1]
+				}
+			}
+			return total
+		}
+		for round := range 6 {
+			for i, size := range classes {
+				if round >= size {
+					continue
+				}
+				counts[i]++
+				if reservation(nodes[i]) > 36000 {
+					counts[i]--
+					refusals++
+				}
+			}
+		}
+		return refusals, map[string]int{"sfu-a": reservation("sfu-a"), "sfu-b": reservation("sfu-b")}
+	}
+	before, packed := refused(false)
+	if before == 0 {
+		t.Fatalf("best fit refused no join (%v); the scenario no longer reproduces the evening peak", packed)
+	}
+	after, spread := refused(true)
+	if after != 0 || spread["sfu-a"] == 0 || spread["sfu-b"] == 0 {
+		t.Fatalf("most room refused %d joins with reservations %v, want none and both nodes carrying classes", after, spread)
+	}
+	t.Logf("best fit refused %d joins (reserved %v); most room refused %d (reserved %v)", before, packed, after, spread)
 }
 
 // On a tie a standing node wins, so window nodes empty first.

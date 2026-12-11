@@ -32,8 +32,8 @@ func TestReadinessEpisodePacketsIsWhatAHoldCharges(t *testing.T) {
 	}
 }
 
-// A node whose ceiling cannot carry a class's mandatory media refuses that class whatever it has
-// free, so its table ends before that size and the API never counts the node as a full fit for it.
+// A node that cannot carry a class's mandatory media refuses that class whatever it has free, so its
+// table ends before that size and the API never counts the node as a full fit for it.
 // The node runs production's cost model (config.Load's defaults) on the 1 vCPU budget, with the
 // Participant cap lifted so the table can end on mandatory media rather than on the cap: a hold of the
 // table's last size is admitted and a hold of one more is refused.
@@ -72,21 +72,30 @@ func TestReadinessEpisodePacketsEndsAtTheLargestClassTheNodeAdmits(t *testing.T)
 	if status := hold("one-more", largest+1); status < 300 {
 		t.Fatalf("a hold of %d, past the table, was admitted", largest+1)
 	}
+	// A class can grow past the table one join at a time on a quiet node. Recovering it restores
+	// traffic the fleet already carried, so a recovery hold of that size, replacing the largest
+	// class's hold, meets only the budget.
+	allocation := int64(1)
+	status, _ := svc.call(t, protocol.RouteEpisodesReserve, protocol.ReserveEpisodeRequest{
+		OperationID: "recover-one-more", TenantID: scopeA.TenantID, EpisodeID: "largest", Generation: 1, AllocationGeneration: &allocation,
+		Shape: protocol.EpisodeShape{Participants: largest + 1, CamerasPerParticipant: production.CamerasPerParticipant, ScreenShare: true}, TTLSeconds: 60,
+	}, &protocol.ReserveEpisodeResponse{})
+	if status >= 300 {
+		t.Fatalf("recovering a class of %d, within the budget, got status %d", largest+1, status)
+	}
 }
 
-// /readyz splits what the node reserves: mandatoryPackets is the part the plan can never lower, so a
-// held class's mandatory media counts in full and its camera downlinks do not, and actualPackets is
-// what the node forwards, nothing on an idle node however much it reserves.
-func TestReadinessSeparatesMandatoryFromReservedPackets(t *testing.T) {
+// /readyz says what measured admission reads: a held class is charged its mandatory media (16
+// microphone hops, four camera uplinks and one screen share at startService's costs), a join may take
+// what the node forwards to admitPackets, nine tenths of the budget, and an idle node forwards nothing.
+func TestReadinessReportsWhatMeasuredAdmissionReads(t *testing.T) {
 	svc := startService(t, newAuthority(t, "chalk test CA"))
 	svc.mustCall(t, protocol.RouteEpisodesReserve, protocol.ReserveEpisodeRequest{
 		OperationID: "hold-four", TenantID: scopeA.TenantID, EpisodeID: scopeA.EpisodeID, Generation: 1,
 		Shape: protocol.EpisodeShape{Participants: 4, CamerasPerParticipant: 1}, TTLSeconds: 60,
 	}, &protocol.ReserveEpisodeResponse{})
 	_, ready := svc.ready(t)
-	// startService's costs: 16 microphone hops of 50 and four camera uplinks of 150.
-	want := 16*50 + 4*150
-	if ready.MandatoryPackets != want || ready.MandatoryPackets >= ready.ReservedPackets || ready.ActualPackets != 0 {
-		t.Fatalf("mandatoryPackets %d, reservedPackets %d, actualPackets %d: want %d mandatory, below reserved, and nothing forwarded", ready.MandatoryPackets, ready.ReservedPackets, ready.ActualPackets, want)
+	if want := 16*50 + 4*150 + 4*(210+50); ready.ReservedPackets != want || ready.AdmitPackets != ready.PacketBudget*9/10 || ready.ActualPackets != 0 {
+		t.Fatalf("reservedPackets %d, admitPackets %d of %d, actualPackets %d: want %d charged, nine tenths admitted and nothing forwarded", ready.ReservedPackets, ready.AdmitPackets, ready.PacketBudget, ready.ActualPackets, want)
 	}
 }

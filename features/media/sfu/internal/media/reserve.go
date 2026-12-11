@@ -210,17 +210,24 @@ func (n *Node) ReserveEpisode(request protocol.ReserveEpisodeRequest) (protocol.
 	// Live capture subscriptions already reserve part of the shape's capture bound, so the new
 	// hold keeps only the rest and the Episode is not counted twice for them.
 	liveCapture := n.capturePackets(key)
-	current := n.episodeReservation(max(live, n.heldParticipants(key))) + liveCapture
+	current := n.episodeCharge(max(live, n.heldParticipants(key))) + liveCapture
 	if existing != nil {
 		current += existing.capture
 	}
 	captureHold := max(0, n.captureBound(shape)-liveCapture)
-	reserved := n.episodeReservation(participants) + liveCapture + captureHold
+	reserved := n.episodeCharge(participants) + liveCapture + captureHold
 	budget := n.cfg.PacketBudget
 	if request.PacketCeiling > 0 {
 		budget = min(budget, request.PacketCeiling)
 	}
-	if total-current+reserved > budget {
+	// A hold is room the node promises before anyone joins, so its growth meets the measured line
+	// as a join's does. A recovery (AllocationGeneration set) restores a class the fleet already
+	// carried, which may have grown past the line one join at a time, so it meets only the budget.
+	growth := reserved - current
+	if request.AllocationGeneration != nil {
+		growth = 0
+	}
+	if total-current+reserved > budget || growth > 0 && n.actualPackets()+growth > n.AdmitPackets() {
 		return protocol.ReserveEpisodeResponse{}, n.refuseEpisode(key, RefusedNodeFull, errNodeFull)
 	}
 	if request.AllocationGeneration != nil {

@@ -2,27 +2,33 @@ package media
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
-// An Episode reserves its supported peak. Each Participant publishes up to
-// CamerasPerParticipant simulcast cameras and one microphone, and receives every other
-// Participant's cameras at their top layer and microphone, and one screen share with its audio
-// runs. A camera costs u packets/s on its uplink, because the publisher sends every layer, and
-// d to each subscriber, one layer. With m cameras, audio a and a screen share of s per hop, n
+// Admission is measured. An Episode's supported peak is what it sends when each Participant
+// publishes up to CamerasPerParticipant simulcast cameras and one microphone, and receives every
+// other Participant's cameras at their top layer and microphone, and one screen share with its audio
+// runs. A camera costs u packets/s on its uplink, because the publisher sends every layer, and d to
+// each subscriber, one layer. With m cameras, audio a and a screen share of s per hop, n
 // Participants need
 //
 //	n·(m·u + a) (uplinks) + n·(n-1)·(m·d + a) (downlinks) + n·(s + a) (the screen share's
 //	uplink and its n-1 downlinks, audio included) packets/s.
 //
-// The allocator holds every Episode under its packet ceiling by lowering and pausing camera
-// downlinks, so an Episode reserves the lower of that peak and the ceiling. Admission keeps the
-// mandatory part, which the allocator cannot lower, under the ceiling, so the allocator never
-// has to pause a camera the reservation promised. An Episode needs room for two Participants
-// from its first join, so a lone Participant reserves what two would. A join is refused when it
-// would push the sum above the node budget.
+// That peak, capped at the Episode's packet ceiling, is only what the Episode may use
+// (episodeReservation). Real cameras send well below the top layer's cost and most viewers are not
+// sent every camera at it, so a node that reserved the peak turned people away for node_full while
+// it forwarded a fifth of its budget. The node charges an Episode only its mandatory media instead
+// (episodeCharge): every microphone hop, every camera uplink and one screen share, which the plan
+// can never lower. Camera downlinks are elastic: when the Episodes together would forward more than
+// the budget, each tick shares what the mandatory media leaves among them (shareBudget), and the plan
+// lowers and pauses cameras to fit. A join is refused when the charges would pass the budget, or when
+// what the node forwards now plus the join's new charge would pass admitShare of it, so the node
+// admits only into room it measurably has. An Episode needs room for two Participants from its first
+// join, so a lone Participant is charged what two would be.
 //
 // A call of more than LargeCallParticipants shows its Participants as small tiles, which the SDK
 // asks at the low layer, so a subscriber's camera downlinks are reserved at SmallTileStreamCost,
@@ -81,31 +87,66 @@ func (n *Node) mandatoryPackets(participants int, screen bool) int {
 	return packets
 }
 
+// admitShare is the most of the budget a join may take the node's measured packets to: what it
+// forwards now plus the join's new charge. The rest absorbs traffic that rises between ticks, such as
+// cameras coming back after a pause.
+const admitShare = 0.9
+
+// episodeCharge is what an Episode of that many Participants charges against the node budget: the
+// mandatory media of at least two Participants with one screen share running, never more than its
+// packet ceiling.
+func (n *Node) episodeCharge(participants int) int {
+	if participants <= 0 {
+		return 0
+	}
+	return min(n.mandatoryPackets(max(participants, 2), true), n.episodeCeiling(participants))
+}
+
+// AdmitPackets is the most packets/s the node lets a join take what it forwards to (see admitShare).
+func (n *Node) AdmitPackets() int { return int(admitShare * float64(n.cfg.PacketBudget)) }
+
+// actualPackets is what the node forwarded over the last second, from the control loop's latest tick.
+func (n *Node) actualPackets() int {
+	if stats := n.stats.Load(); stats != nil {
+		return int(math.Round(stats.packets))
+	}
+	return 0
+}
+
+// fits reports whether the node takes a change that brings its charges to total and adds growth to
+// them: the charges stay within the budget, and growth, when there is any, still fits under
+// AdmitPackets on top of what the node forwards now. A change that adds no charge, such as a join a
+// hold already promised, needs only the first. The caller holds n.mu.
+func (n *Node) fits(total, growth int) bool {
+	return total <= n.cfg.PacketBudget && (growth <= 0 || n.actualPackets()+growth <= n.AdmitPackets())
+}
+
 type episodeKey struct{ tenant, episode string }
 
 func episodeOf(scope protocol.Scope) episodeKey { return episodeKey{scope.TenantID, scope.EpisodeID} }
 
-// NewEpisodePackets is the reservation of an Episode's first join: room for two Participants.
-func (n *Node) NewEpisodePackets() int { return n.episodeReservation(1) }
+// NewEpisodePackets is the charge of an Episode's first join: room for two Participants.
+func (n *Node) NewEpisodePackets() int { return n.episodeCharge(1) }
 
-// EpisodePackets lists what an Episode reserves at each size: entry i is the reservation for i+1
+// EpisodePackets lists what an Episode is charged at each size: entry i is the charge for i+1
 // Participants, up to the largest Episode the node admits. It is the same table admission charges, so
 // the API sizes a placement with the node's own numbers.
 func (n *Node) EpisodePackets() []int {
 	sizes := make([]int, 0, max(n.cfg.MaxEpisodeParticipants, 0))
 	for participants := 1; participants <= n.cfg.MaxEpisodeParticipants; participants++ {
 		// The table ends at the largest Episode the node admits: past it, mandatory media alone
-		// outgrows the Episode's ceiling and admit refuses the join whatever the node has free.
-		if n.mandatoryPackets(participants, false) > n.episodeCeiling(participants) {
+		// outgrows the Episode's ceiling and admit refuses the join whatever the node has free, or
+		// its charge passes the measured line, so even an idle node cannot hold it.
+		if n.mandatoryPackets(participants, false) > n.episodeCeiling(participants) || n.episodeCharge(participants) > n.AdmitPackets() {
 			break
 		}
-		sizes = append(sizes, n.episodeReservation(participants))
+		sizes = append(sizes, n.episodeCharge(participants))
 	}
 	return sizes
 }
 
-// reservations sums the Episodes' reservations, leaving out one session that is about to be
-// replaced. An Episode reserves for the larger of
+// reservations sums the Episodes' charges, leaving out one session that is about to be
+// replaced. An Episode is charged for the larger of
 // its live sessions and the Participants its hold promised (see ReserveEpisode), so a join into a
 // held Episode replaces the hold and never counts twice. A hold's capture packets add to the total
 // until a capture session takes them. A capture session adds what its accepted subscriptions
@@ -121,34 +162,14 @@ func (n *Node) reservations(leaving *Session) int {
 			held = rec.hold.participants
 			total += rec.hold.capture
 		}
-		total += rec.captureReserved(leaving) + n.episodeReservation(max(rec.count(true, leaving, 0), held))
+		total += rec.captureReserved(leaving) + n.episodeCharge(max(rec.count(true, leaving, 0), held))
 	}
 	return total
 }
 
-// reservedPackets is the sum of every live Episode's reservation. The caller holds n.mu.
+// reservedPackets is the sum of every live Episode's charge. The caller holds n.mu.
 func (n *Node) reservedPackets() int {
 	return n.reservations(nil)
-}
-
-// mandatoryReserved is the part of reservedPackets the allocator can never lower: each Episode's
-// mandatory media, and what its captures reserve. The rest is camera downlinks the plan may lower or
-// pause. A live screen share is priced at the live count, where admission approved it, and a hold's
-// Participants without one, so a share never counts at a size the node did not admit it at. The
-// caller holds n.mu.
-func (n *Node) mandatoryReserved() int {
-	n.expireHolds()
-	total := 0
-	for key, rec := range n.episodes {
-		held := 0
-		if rec.hold != nil {
-			held = rec.hold.participants
-			total += rec.hold.capture
-		}
-		live := n.mandatoryPackets(rec.count(true, nil, 0), n.screenOf(key) != nil)
-		total += rec.captureReserved(nil) + max(live, n.mandatoryPackets(held, false))
-	}
-	return total
 }
 
 // admit checks that one more Participant fits in its Episode and on the node. replacing is the
@@ -172,8 +193,14 @@ func (n *Node) admit(scope protocol.Scope, replacing *Session) error {
 		return n.refuseFor(scope, RefusedMandatoryMedia, errMandatoryMedia)
 	}
 	held := n.heldParticipants(key)
-	grown := total - n.episodeReservation(max(count, held)) + n.episodeReservation(max(count+1, held))
-	if grown > n.cfg.PacketBudget {
+	growth := n.episodeCharge(max(count+1, held)) - n.episodeCharge(max(count, held))
+	// A replacement takes back its own Participant's seat, so it brings the node no new traffic and
+	// meets only the budget.
+	measured := growth
+	if replacing != nil {
+		measured = 0
+	}
+	if !n.fits(total+growth, measured) {
 		return n.refuseFor(scope, RefusedNodeFull, errNodeFull)
 	}
 	return nil
@@ -234,6 +261,8 @@ func (n *Node) reserveCapture(s *Session, cost int) (*captureLease, error) {
 	if hold != nil {
 		held = min(cost, hold.capture)
 	}
+	// A capture's tracks are mandatory and its recording already admitted, so it meets only the
+	// budget, never the measured line: the plan lowers viewers' cameras to make room for it.
 	if total-held+cost > n.cfg.PacketBudget {
 		return nil, n.refuseFor(s.scope, RefusedNodeFull, errNodeFull)
 	}
