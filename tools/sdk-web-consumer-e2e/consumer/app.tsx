@@ -124,12 +124,14 @@ const joinActions: Partial<Record<HarnessConnection["status"], JoinAction>> = {
   failed: (_nextClient, connection) => failJoin(connection.lastError),
 };
 
+/** Joins enter muted with the camera off; the journey proves media flows, so it turns both on as an app would. */
+const devicesOn = { microphone: true, camera: true } as const;
+
 async function joinFromHarness(nextClient: SpaceClient): Promise<void> {
   const connection = nextClient.getSnapshot().connection;
   const action = joinActions[connection.status];
   if (action) return action(nextClient, connection);
-  // join() enters muted with the camera off; the journey proves media flows, so it turns both on as an app would.
-  await nextClient.join({ microphone: true, camera: true });
+  await nextClient.join(devicesOn);
 }
 
 async function failJoin(lastError: HarnessConnection["lastError"]): Promise<void> {
@@ -161,7 +163,7 @@ createRoot(document.getElementById("root")!).render(
   new URL(location.href).searchParams.get("fixture") === "toast-layering" ? (
     <ToastLayeringFixture />
   ) : (
-    <Chalk client={client} displayName={fixtureUser ?? "Packed user"} spaceName="Packed SDK consumer" features={{ chat: true, participants: true, screenShare: true, reactions: true, handRaise: true }} />
+    <Chalk client={client} defaults={devicesOn} displayName={fixtureUser ?? "Packed user"} spaceName="Packed SDK consumer" features={{ chat: true, participants: true, screenShare: true, reactions: true, handRaise: true }} />
   ),
 );
 
