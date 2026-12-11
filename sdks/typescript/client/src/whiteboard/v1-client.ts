@@ -26,6 +26,7 @@ import { BARE_HELLO, FIRST_HELLO, helloFrame, nextHelloLevel, type HelloLevel } 
 import { WhiteboardV1UpdateAssembler, whiteboardV1OperationFrames, type WhiteboardV1LogicalOperationFrame } from "./v1-multipart";
 import { WhiteboardV1Watchdog, type WhiteboardV1WatchdogReplacement } from "./v1-watchdog";
 import { compareChalkWhiteboardV1PendingOperations, InMemoryChalkWhiteboardV1PendingOperationStore } from "./v1-persistence";
+import { type ClientPhase, type CloseStep, closeStepFor, isSeatEndedClose } from "./v1-close-steps";
 
 const CLIENT_RESTART_CLOSE_CODE = 4000;
 const DEPENDENCY_UNAVAILABLE_CLOSE_CODE = 1012;
@@ -38,16 +39,6 @@ function reconnectDelay(configuredDelay: number | undefined, attempt: number, ra
 }
 /** Matches the retries the hello ladder used to give a rejected token, so a key rotation or clock skew still clears up. */
 const MAX_REJECTED_HELLO_RETRIES = 4;
-type ClientPhase = "idle" | "connecting" | "authenticating" | "live" | "stopped";
-type CloseStep = "step-down" | "retry-hello" | "reconnect" | "fail";
-/**
- * What a close before welcome means. Sync closes a hello it can't decode (an unknown extension) with 1009, the one close that steps the hello down.
- * A 1008 at hello can clear up (a stale token, a seat still joining), but a live board's 1008 "policy violation" lost its seat for good.
- */
-const CLOSE_STEPS: Readonly<Partial<Record<number, Partial<Record<ClientPhase, CloseStep>>>>> = {
-  1008: { connecting: "retry-hello", authenticating: "retry-hello" },
-  1009: { authenticating: "step-down" },
-};
 const encoder = new TextEncoder();
 
 type Deferred<T> = {
@@ -1240,18 +1231,6 @@ function retryableOperationCode(code: ServerFrame<"operation_error">["code"]): b
 
 function policyUnavailable(): ChalkWhiteboardV1Failure {
   return failure("set_draw_policy", "unavailable", true, "The call-wide drawing policy is unavailable on this Sync server.");
-}
-
-function terminalCloseCode(closeCode: number): boolean {
-  return closeCode === 1008 || closeCode === 1009;
-}
-
-function isSeatEndedClose(phase: ClientPhase, closeCode: number, reason?: string): boolean {
-  return phase === "live" && closeCode === 1008 && reason === "policy violation";
-}
-
-function closeStepFor(phase: ClientPhase, closeCode: number): CloseStep {
-  return CLOSE_STEPS[closeCode]?.[phase] ?? (terminalCloseCode(closeCode) ? "fail" : "reconnect");
 }
 
 function mapErrorCode(code: ServerFrame<"operation_error">["code"]): ChalkWhiteboardV1Failure["code"] {
