@@ -57,7 +57,7 @@ func (n *Node) logTelemetry() {
 	}
 	attributes := []any{
 		"sessions", n.SessionCount(), "episodes", len(stats.episodes),
-		"packetsPerSecond", math.Round(stats.packets), "packetBudget", load.Budget, "reservedPackets", load.Reserved, "mandatoryPackets", load.Mandatory,
+		"packetsPerSecond", math.Round(stats.packets), "packetBudget", load.Budget, "reservedPackets", load.Reserved, "admitPackets", load.Admit,
 		"repairPerSecond", math.Round(stats.repair),
 		"probePerSecond", math.Round(stats.probe), "congestionPaused", stats.congested, "plannerPaused", stats.plannerPaused,
 		"cappedCameras", capped, "pausedCameras", paused,

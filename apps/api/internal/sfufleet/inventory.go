@@ -85,7 +85,8 @@ type Health struct {
 	Draining           bool
 	Allocations        int
 	CleanupDebt        int
-	// Budget and Reserved are the node's packets/s budget and what it reserves now, and Sizes its episodePackets table.
+	// Budget and Reserved are the node's packets/s budget and what of it a new class cannot use now
+	// (protocol.ReadyResponse.Taken), and Sizes its episodePackets table.
 	Budget   int
 	Reserved int
 	Sizes    []int

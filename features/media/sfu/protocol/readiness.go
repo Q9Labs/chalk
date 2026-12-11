@@ -8,20 +8,21 @@ type ReadyResponse struct {
 	Revision        string `json:"revision,omitempty"`
 	NodeIncarnation string `json:"nodeIncarnation"`
 	Sessions        int    `json:"sessions"`
-	// PacketBudget is the node's packets/s budget and ReservedPackets the part
-	// that live Episodes reserve. Admission refuses a join that would exceed it.
+	// PacketBudget is the node's packets/s budget and ReservedPackets what live Episodes are charged
+	// against it: their mandatory media (every microphone hop, camera uplink, one screen share and
+	// every capture), which the node never lowers. Camera downlinks are not charged; the node lowers
+	// them to share the budget. A join is refused when it would take ReservedPackets past
+	// PacketBudget, or ActualPackets, what the node forwarded over the last second, plus its new
+	// charge past AdmitPackets. A node that predates measured admission omits AdmitPackets and
+	// ActualPackets and charges every Episode its whole peak instead.
 	PacketBudget    int `json:"packetBudget"`
 	ReservedPackets int `json:"reservedPackets"`
-	// MandatoryPackets is the part of ReservedPackets the node can never lower (every microphone hop,
-	// camera uplink, screen share and capture); the rest is camera downlinks its plan lowers or
-	// pauses under load. ActualPackets is what the node forwarded over the last second. Both are
-	// informational: admission reads ReservedPackets. A node that predates them omits both.
-	MandatoryPackets int `json:"mandatoryPackets,omitempty"`
-	ActualPackets    int `json:"actualPackets,omitempty"`
-	// NewEpisodePackets is what a new Episode reserves at its first join. The API
+	AdmitPackets    int `json:"admitPackets,omitempty"`
+	ActualPackets   int `json:"actualPackets,omitempty"`
+	// NewEpisodePackets is what a new Episode is charged at its first join. The API
 	// places a new Episode only on a node with at least this much budget left.
 	NewEpisodePackets int `json:"newEpisodePackets"`
-	// EpisodePackets is what an Episode reserves at each size: entry i is the reservation for i+1
+	// EpisodePackets is what an Episode is charged at each size: entry i is the charge for i+1
 	// Participants, up to the largest Episode the node admits (its per-Episode limit, or less on a
 	// node whose ceiling cannot carry a bigger class's mandatory media). The API places a class
 	// where its expected size fits, not only its first join. A node that predates the field omits it.
@@ -36,6 +37,17 @@ type ReadyResponse struct {
 	// predates the field omits it, so a caller reads absence as unknown, never as off.
 	LogsExport *bool `json:"logsExport,omitempty"`
 	DrainState
+}
+
+// Taken is the packets/s of the node's budget a new charge cannot use now: what live Episodes are
+// charged, and on a node with measured admission at least what the measured line leaves no room for,
+// so a caller that places by PacketBudget - Taken() places only where the node admits. A node that
+// predates measured admission is judged by ReservedPackets alone.
+func (r ReadyResponse) Taken() int {
+	if r.AdmitPackets <= 0 {
+		return r.ReservedPackets
+	}
+	return max(r.ReservedPackets, r.PacketBudget-(r.AdmitPackets-r.ActualPackets))
 }
 
 // DrainState is what a restart waits on. The drain and undrain requests answer with it and

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -173,20 +172,17 @@ func (n *Node) Incarnation() string { return n.incarnation }
 // UDPPort is the first shard's media port.
 func (n *Node) UDPPort() int { return n.UDPPorts()[0] }
 
-// PacketLoad is the node's packet budget and what uses it: what live Episodes reserve, the part of
-// that the allocator can never lower, and the packets/s the node forwarded over the last second.
-type PacketLoad struct{ Budget, Reserved, Mandatory, Actual int }
+// PacketLoad is what admission reads: the node's packet budget and what live Episodes are charged
+// against it, the measured line a join may not take the node past, and the packets/s the node
+// forwarded over the last second.
+type PacketLoad struct{ Budget, Reserved, Admit, Actual int }
 
 // PacketLoad reads the node's packet budget and load. Actual comes from the control loop's latest
 // tick, so it costs nothing on the packet path.
 func (n *Node) PacketLoad() PacketLoad {
 	n.mu.Lock()
-	load := PacketLoad{Budget: n.cfg.PacketBudget, Reserved: n.reservedPackets(), Mandatory: n.mandatoryReserved()}
-	n.mu.Unlock()
-	if stats := n.stats.Load(); stats != nil {
-		load.Actual = int(math.Round(stats.packets))
-	}
-	return load
+	defer n.mu.Unlock()
+	return PacketLoad{Budget: n.cfg.PacketBudget, Reserved: n.reservedPackets(), Admit: n.AdmitPackets(), Actual: n.actualPackets()}
 }
 
 // SessionCount is the number of live sessions.
