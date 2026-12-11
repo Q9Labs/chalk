@@ -96,6 +96,7 @@ func createSpaceParams(input spaces.CreateSpaceInput) sqlc.CreateSpaceParams {
 		RecordingPolicy:               policyText(string(input.RecordingPolicy), input.RecordingPolicySet),
 		TranscriptionPolicy:           policyText(string(input.TranscriptionPolicy), input.TranscriptionPolicySet),
 		TranscriptLanguage:            text(optionalLanguageString(input.TranscriptLanguage)),
+		ExpectedSizeTier:              sizeTierText(input.ExpectedSizeTier),
 		Focus:                         createFocusJSON(input.Focus),
 		DefaultEpisodeDurationSeconds: input.DefaultEpisodeDurationSeconds,
 		MaximumEpisodeDurationSeconds: input.MaximumEpisodeDurationSeconds,
@@ -169,6 +170,25 @@ func policyText(value string, set bool) pgtype.Text {
 	return pgtype.Text{String: value, Valid: true}
 }
 
+// nullableSizeTier reads a stored size tier; the column's check admits only known tiers.
+func nullableSizeTier(value pgtype.Text) *mediaplane.SizeTier {
+	if !value.Valid {
+		return nil
+	}
+	tier, ok := mediaplane.ParseSizeTier(value.String)
+	if !ok {
+		return nil
+	}
+	return &tier
+}
+
+func sizeTierText(tier *mediaplane.SizeTier) pgtype.Text {
+	if tier == nil {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: string(*tier), Valid: true}
+}
+
 func mapSpace(space sqlc.Space) spaces.Space {
 	return spaces.Space{
 		ID:                            utilities.IDFromBytes(space.ID.Bytes),
@@ -180,6 +200,7 @@ func mapSpace(space sqlc.Space) spaces.Space {
 		RecordingPolicy:               artifactpolicy.RecordingMode(space.RecordingPolicy),
 		TranscriptionPolicy:           artifactpolicy.TranscriptionMode(space.TranscriptionPolicy),
 		TranscriptLanguage:            nullableTranscriptLanguage(space.TranscriptLanguage),
+		ExpectedSizeTier:              nullableSizeTier(space.ExpectedSizeTier),
 		Metadata:                      jsonRaw(space.Metadata),
 		RecurringPolicy:               jsonRaw(space.RecurringPolicy),
 		AdmissionPolicy:               jsonRaw(space.AdmissionPolicy),
@@ -205,6 +226,7 @@ func mapCreatedSpace(space sqlc.CreateSpaceRow) spaces.Space {
 		RecordingPolicy:               artifactpolicy.RecordingMode(space.RecordingPolicy),
 		TranscriptionPolicy:           artifactpolicy.TranscriptionMode(space.TranscriptionPolicy),
 		TranscriptLanguage:            nullableTranscriptLanguage(space.TranscriptLanguage),
+		ExpectedSizeTier:              nullableSizeTier(space.ExpectedSizeTier),
 		Metadata:                      jsonRaw(space.Metadata),
 		RecurringPolicy:               jsonRaw(space.RecurringPolicy),
 		AdmissionPolicy:               jsonRaw(space.AdmissionPolicy),

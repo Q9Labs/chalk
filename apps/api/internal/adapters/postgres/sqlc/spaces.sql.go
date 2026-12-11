@@ -80,7 +80,8 @@ returning
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at
+    archived_at,
+    expected_size_tier
 `
 
 type ArchiveTenantSpaceParams struct {
@@ -114,6 +115,7 @@ func (q *Queries) ArchiveTenantSpace(ctx context.Context, arg ArchiveTenantSpace
 		&i.UpdatedAt,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.ExpectedSizeTier,
 	)
 	return i, err
 }
@@ -294,7 +296,8 @@ insert into spaces (
     default_episode_duration_seconds,
     maximum_episode_duration_seconds,
     linger_window_seconds,
-    created_by_user_id
+    created_by_user_id,
+    expected_size_tier
 )
 select
     $2,
@@ -314,9 +317,10 @@ select
     $14,
     $15,
     $16,
-    $17
+    $17,
+    $18::text
 from tenant_facts
-returning id, name, tenant_id, slug, media_plane, media_plane_setting_written, media_plane_setting_against, media_plane_setting, metadata, recurring_policy, admission_policy, recording_policy, transcription_policy, transcript_language, focus, default_episode_duration_seconds, maximum_episode_duration_seconds, linger_window_seconds, created_by_user_id, updated_at, created_at, archived_at
+returning id, name, tenant_id, slug, media_plane, media_plane_setting_written, media_plane_setting_against, media_plane_setting, metadata, recurring_policy, admission_policy, recording_policy, transcription_policy, transcript_language, focus, default_episode_duration_seconds, maximum_episode_duration_seconds, linger_window_seconds, created_by_user_id, updated_at, created_at, archived_at, expected_size_tier
 ), seeded as (
     insert into space_roles (id, tenant_id, space_id, name, capabilities)
     select
@@ -360,7 +364,7 @@ returning id, name, tenant_id, slug, media_plane, media_plane_setting_written, m
     select
         inserted.tenant_id,
         inserted.id,
-        $18,
+        $19,
         1,
         1,
         true,
@@ -393,7 +397,8 @@ select
     inserted.created_by_user_id,
     inserted.updated_at,
     inserted.created_at,
-    inserted.archived_at
+    inserted.archived_at,
+    inserted.expected_size_tier
 from inserted
 `
 
@@ -415,6 +420,7 @@ type CreateSpaceParams struct {
 	MaximumEpisodeDurationSeconds int32       `json:"maximum_episode_duration_seconds"`
 	LingerWindowSeconds           int32       `json:"linger_window_seconds"`
 	CreatedByUserID               pgtype.UUID `json:"created_by_user_id"`
+	ExpectedSizeTier              pgtype.Text `json:"expected_size_tier"`
 	PublicInviteHandle            []byte      `json:"public_invite_handle"`
 }
 
@@ -441,6 +447,7 @@ type CreateSpaceRow struct {
 	UpdatedAt                     pgtype.Timestamptz `json:"updated_at"`
 	CreatedAt                     pgtype.Timestamptz `json:"created_at"`
 	ArchivedAt                    pgtype.Timestamptz `json:"archived_at"`
+	ExpectedSizeTier              pgtype.Text        `json:"expected_size_tier"`
 }
 
 func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (CreateSpaceRow, error) {
@@ -462,6 +469,7 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (Creat
 		arg.MaximumEpisodeDurationSeconds,
 		arg.LingerWindowSeconds,
 		arg.CreatedByUserID,
+		arg.ExpectedSizeTier,
 		arg.PublicInviteHandle,
 	)
 	var i CreateSpaceRow
@@ -488,6 +496,7 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (Creat
 		&i.UpdatedAt,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.ExpectedSizeTier,
 	)
 	return i, err
 }
@@ -665,7 +674,8 @@ select
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at
+    archived_at,
+    expected_size_tier
 from spaces
 where
     tenant_id = $1
@@ -703,6 +713,7 @@ func (q *Queries) GetTenantSpace(ctx context.Context, arg GetTenantSpaceParams) 
 		&i.UpdatedAt,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.ExpectedSizeTier,
 	)
 	return i, err
 }
@@ -860,7 +871,8 @@ select
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at
+    archived_at,
+    expected_size_tier
 from spaces
 where
     tenant_id = $1
@@ -930,6 +942,7 @@ func (q *Queries) ListTenantSpaces(ctx context.Context, arg ListTenantSpacesPara
 			&i.UpdatedAt,
 			&i.CreatedAt,
 			&i.ArchivedAt,
+			&i.ExpectedSizeTier,
 		); err != nil {
 			return nil, err
 		}
@@ -942,7 +955,7 @@ func (q *Queries) ListTenantSpaces(ctx context.Context, arg ListTenantSpacesPara
 }
 
 const listTenantSpacesByActivity = `-- name: ListTenantSpacesByActivity :many
-select s.id, s.name, s.tenant_id, s.slug, s.media_plane, s.media_plane_setting_written, s.media_plane_setting_against, s.media_plane_setting, s.metadata, s.recurring_policy, s.admission_policy, s.recording_policy, s.transcription_policy, s.transcript_language, s.focus, s.default_episode_duration_seconds, s.maximum_episode_duration_seconds, s.linger_window_seconds, s.created_by_user_id, s.updated_at, s.created_at, s.archived_at, a.active_at
+select s.id, s.name, s.tenant_id, s.slug, s.media_plane, s.media_plane_setting_written, s.media_plane_setting_against, s.media_plane_setting, s.metadata, s.recurring_policy, s.admission_policy, s.recording_policy, s.transcription_policy, s.transcript_language, s.focus, s.default_episode_duration_seconds, s.maximum_episode_duration_seconds, s.linger_window_seconds, s.created_by_user_id, s.updated_at, s.created_at, s.archived_at, s.expected_size_tier, a.active_at
 from space_activity a
 join spaces s on s.tenant_id = a.tenant_id and s.id = a.space_id
 where
@@ -1018,6 +1031,7 @@ func (q *Queries) ListTenantSpacesByActivity(ctx context.Context, arg ListTenant
 			&i.Space.UpdatedAt,
 			&i.Space.CreatedAt,
 			&i.Space.ArchivedAt,
+			&i.Space.ExpectedSizeTier,
 			&i.ActiveAt,
 		); err != nil {
 			return nil, err
@@ -1100,7 +1114,8 @@ returning
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at
+    archived_at,
+    expected_size_tier
 `
 
 type RestoreTenantSpaceParams struct {
@@ -1134,6 +1149,7 @@ func (q *Queries) RestoreTenantSpace(ctx context.Context, arg RestoreTenantSpace
 		&i.UpdatedAt,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.ExpectedSizeTier,
 	)
 	return i, err
 }
@@ -1283,27 +1299,28 @@ set
         else recording_policy
     end,
     transcript_language = case when $17::boolean then $18::text else transcript_language end,
-    focus = case when $19::boolean then $20::jsonb else focus end,
+    expected_size_tier = case when $19::boolean then $20::text else expected_size_tier end,
+    focus = case when $21::boolean then $22::jsonb else focus end,
     transcription_policy = case
-        when $21::boolean then $22::text
+        when $23::boolean then $24::text
         else transcription_policy
     end,
     default_episode_duration_seconds = case
-        when $23::boolean then $24::integer
+        when $25::boolean then $26::integer
         else default_episode_duration_seconds
     end,
     maximum_episode_duration_seconds = case
-        when $25::boolean then $26::integer
+        when $27::boolean then $28::integer
         else maximum_episode_duration_seconds
     end,
     linger_window_seconds = case
-        when $27::boolean then $28::integer
+        when $29::boolean then $30::integer
         else linger_window_seconds
     end,
     updated_at = now()
 where
-    tenant_id = $29
-    and id = $30
+    tenant_id = $31
+    and id = $32
 returning
     id,
     name,
@@ -1326,7 +1343,8 @@ returning
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at
+    archived_at,
+    expected_size_tier
 `
 
 type UpdateTenantSpaceParams struct {
@@ -1348,6 +1366,8 @@ type UpdateTenantSpaceParams struct {
 	RecordingPolicy                  string      `json:"recording_policy"`
 	TranscriptLanguageSet            bool        `json:"transcript_language_set"`
 	TranscriptLanguage               pgtype.Text `json:"transcript_language"`
+	ExpectedSizeTierSet              bool        `json:"expected_size_tier_set"`
+	ExpectedSizeTier                 pgtype.Text `json:"expected_size_tier"`
 	FocusSet                         bool        `json:"focus_set"`
 	Focus                            []byte      `json:"focus"`
 	TranscriptionPolicySet           bool        `json:"transcription_policy_set"`
@@ -1382,6 +1402,8 @@ func (q *Queries) UpdateTenantSpace(ctx context.Context, arg UpdateTenantSpacePa
 		arg.RecordingPolicy,
 		arg.TranscriptLanguageSet,
 		arg.TranscriptLanguage,
+		arg.ExpectedSizeTierSet,
+		arg.ExpectedSizeTier,
 		arg.FocusSet,
 		arg.Focus,
 		arg.TranscriptionPolicySet,
@@ -1419,6 +1441,7 @@ func (q *Queries) UpdateTenantSpace(ctx context.Context, arg UpdateTenantSpacePa
 		&i.UpdatedAt,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.ExpectedSizeTier,
 	)
 	return i, err
 }

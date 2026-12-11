@@ -17,6 +17,10 @@ var spaceChangedFieldTable = []spaceChangedField{
 	{"default_episode_duration_seconds", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
 		return optionalInt32Changed(i.DefaultEpisodeDurationSeconds, b.DefaultEpisodeDurationSeconds)
 	}, false},
+	// Held back like recording_policy below: SDK 6.3.2 rejects a changed_fields name it does not list.
+	{"expected_size_tier", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
+		return optionalDeepEqualChanged(i.ExpectedSizeTier.Set, i.ExpectedSizeTier.Value, b.ExpectedSizeTier)
+	}, true},
 	{"linger_window_seconds", func(b spaces.Space, i spaces.UpdateSpaceInput) bool {
 		return optionalInt32Changed(i.LingerWindowSeconds, b.LingerWindowSeconds)
 	}, false},

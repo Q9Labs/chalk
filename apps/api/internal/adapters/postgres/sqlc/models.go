@@ -1310,6 +1310,7 @@ type Space struct {
 	UpdatedAt                     pgtype.Timestamptz `json:"updated_at"`
 	CreatedAt                     pgtype.Timestamptz `json:"created_at"`
 	ArchivedAt                    pgtype.Timestamptz `json:"archived_at"`
+	ExpectedSizeTier              pgtype.Text        `json:"expected_size_tier"`
 }
 
 type SpaceActivity struct {

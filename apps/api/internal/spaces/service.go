@@ -133,6 +133,8 @@ type Space struct {
 	RecordingPolicy               artifactpolicy.RecordingMode
 	TranscriptLanguage            *artifactpolicy.TranscriptLanguage
 	TranscriptionPolicy           artifactpolicy.TranscriptionMode
+	// ExpectedSizeTier sizes a class that has no booked headcount; nil leaves it unbooked.
+	ExpectedSizeTier              *mediaplane.SizeTier
 	DefaultEpisodeDurationSeconds int32
 	MaximumEpisodeDurationSeconds int32
 	LingerWindowSeconds           int32
@@ -231,6 +233,7 @@ type CreateSpaceInput struct {
 	TranscriptLanguage            *artifactpolicy.TranscriptLanguage
 	TranscriptionPolicy           artifactpolicy.TranscriptionMode
 	TranscriptionPolicySet        bool
+	ExpectedSizeTier              *mediaplane.SizeTier
 	DefaultEpisodeDurationSeconds int32
 	MaximumEpisodeDurationSeconds int32
 	LingerWindowSeconds           int32
@@ -254,6 +257,7 @@ type UpdateSpaceInput struct {
 	RecordingPolicy               OptionalRecordingPolicy
 	TranscriptLanguage            artifactpolicy.OptionalTranscriptLanguage
 	TranscriptionPolicy           OptionalTranscriptionPolicy
+	ExpectedSizeTier              OptionalSizeTier
 	DefaultEpisodeDurationSeconds OptionalInt32
 	MaximumEpisodeDurationSeconds OptionalInt32
 	LingerWindowSeconds           OptionalInt32
@@ -263,6 +267,12 @@ type UpdateSpaceInput struct {
 type OptionalMediaPlaneSetting struct {
 	Set   bool
 	Value *mediaplane.Provider
+}
+
+// OptionalSizeTier is an omitted, cleared (Value nil) or concrete size tier.
+type OptionalSizeTier struct {
+	Set   bool
+	Value *mediaplane.SizeTier
 }
 
 // OptionalInt32 preserves omitted, explicit null, and concrete numeric JSON
@@ -692,6 +702,7 @@ type createFingerprintInput struct {
 	TranscriptLanguage            *artifactpolicy.TranscriptLanguage `json:"transcript_language,omitempty"`
 	TranscriptionPolicy           artifactpolicy.TranscriptionMode   `json:"transcription_policy"`
 	TranscriptionPolicySet        bool                               `json:"transcription_policy_set"`
+	ExpectedSizeTier              *mediaplane.SizeTier               `json:"expected_size_tier,omitempty"`
 	DefaultEpisodeDurationSeconds int32                              `json:"default_episode_duration_seconds"`
 	MaximumEpisodeDurationSeconds int32                              `json:"maximum_episode_duration_seconds"`
 	LingerWindowSeconds           int32                              `json:"linger_window_seconds"`
@@ -705,6 +716,7 @@ func createFingerprint(input CreateSpaceInput) ([32]byte, error) {
 		Focus:               input.Focus,
 		TranscriptionPolicy: input.TranscriptionPolicy, TranscriptionPolicySet: input.TranscriptionPolicySet,
 		TranscriptLanguage:            input.TranscriptLanguage,
+		ExpectedSizeTier:              input.ExpectedSizeTier,
 		DefaultEpisodeDurationSeconds: input.DefaultEpisodeDurationSeconds, MaximumEpisodeDurationSeconds: input.MaximumEpisodeDurationSeconds,
 		LingerWindowSeconds: input.LingerWindowSeconds,
 	})

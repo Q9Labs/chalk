@@ -300,6 +300,8 @@ create table spaces (
     updated_at timestamptz not null default now(),
     created_at timestamptz not null default now(),
     archived_at timestamptz,
+    -- The class size the Space expects when no booking names a headcount; null places unbooked classes by guess.
+    expected_size_tier text constraint spaces_expected_size_tier_check check (expected_size_tier in ('small', 'medium', 'large')),
     unique (tenant_id, slug),
     unique (tenant_id, id),
     check (default_episode_duration_seconds between 60 and 604800),

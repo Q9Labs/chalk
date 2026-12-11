@@ -44,6 +44,8 @@ func updateTenantSpaceParams(tenantID, spaceID utilities.ID, input spaces.Update
 		TranscriptionPolicySet:           input.TranscriptionPolicy.Set,
 		TranscriptLanguageSet:            input.TranscriptLanguage.Set,
 		TranscriptLanguage:               text(optionalLanguageString(input.TranscriptLanguage.Value)),
+		ExpectedSizeTierSet:              input.ExpectedSizeTier.Set,
+		ExpectedSizeTier:                 sizeTierText(input.ExpectedSizeTier.Value),
 		FocusSet:                         input.Focus.Set,
 		Focus:                            optionalFocusJSON(input.Focus),
 		TranscriptionPolicy:              optionalTranscriptionPolicy(input.TranscriptionPolicy),

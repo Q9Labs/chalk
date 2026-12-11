@@ -47,7 +47,8 @@ insert into spaces (
     default_episode_duration_seconds,
     maximum_episode_duration_seconds,
     linger_window_seconds,
-    created_by_user_id
+    created_by_user_id,
+    expected_size_tier
 )
 select
     sqlc.arg(id),
@@ -67,7 +68,8 @@ select
     sqlc.arg(default_episode_duration_seconds),
     sqlc.arg(maximum_episode_duration_seconds),
     sqlc.arg(linger_window_seconds),
-    sqlc.narg(created_by_user_id)
+    sqlc.narg(created_by_user_id),
+    sqlc.narg(expected_size_tier)::text
 from tenant_facts
 returning *
 ), seeded as (
@@ -146,7 +148,8 @@ select
     inserted.created_by_user_id,
     inserted.updated_at,
     inserted.created_at,
-    inserted.archived_at
+    inserted.archived_at,
+    inserted.expected_size_tier
 from inserted;
 
 -- name: SeedDefaultSpaceRoles :exec
@@ -224,7 +227,8 @@ select
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at
+    archived_at,
+    expected_size_tier
 from spaces
 where
     tenant_id = sqlc.arg(tenant_id)
@@ -253,7 +257,8 @@ select
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at
+    archived_at,
+    expected_size_tier
 from spaces
 where
     tenant_id = sqlc.arg(tenant_id)
@@ -335,6 +340,7 @@ set
         else recording_policy
     end,
     transcript_language = case when sqlc.arg(transcript_language_set)::boolean then sqlc.narg(transcript_language)::text else transcript_language end,
+    expected_size_tier = case when sqlc.arg(expected_size_tier_set)::boolean then sqlc.narg(expected_size_tier)::text else expected_size_tier end,
     focus = case when sqlc.arg(focus_set)::boolean then sqlc.narg(focus)::jsonb else focus end,
     transcription_policy = case
         when sqlc.arg(transcription_policy_set)::boolean then sqlc.arg(transcription_policy)::text
@@ -378,7 +384,8 @@ returning
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at;
+    archived_at,
+    expected_size_tier;
 
 -- name: ArchiveTenantSpace :one
 update spaces
@@ -409,7 +416,8 @@ returning
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at;
+    archived_at,
+    expected_size_tier;
 
 -- name: RestoreTenantSpace :one
 update spaces
@@ -440,7 +448,8 @@ returning
     created_by_user_id,
     updated_at,
     created_at,
-    archived_at;
+    archived_at,
+    expected_size_tier;
 
 -- name: CreateEpisode :one
 insert into episodes (
