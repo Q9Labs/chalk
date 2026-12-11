@@ -15,6 +15,7 @@ import { CATALOGUE, RULES } from "./proof/catalogue.mjs";
 import { standing, statusOf } from "./proof/check.mjs";
 import { openWorld } from "./proof/fixture-world.mjs";
 import { StoreError, openLive, realStores } from "./live/stores.mjs";
+import { engineLines, withEngine } from "./live/engine-view.mjs";
 import { runSweep } from "./live/sweep-text.mjs";
 import { renderJson } from "./output/json.mjs";
 import { UsageError } from "./output/page.mjs";
@@ -81,9 +82,9 @@ async function answer(argv, { cwd, stores, now, checks }) {
   // A live read without --store keeps nothing, so its head says so and no line claims a verdict retained from an earlier run.
   const fresh = live !== null && query.options.store === null;
   const selector = worldSelector(live, query.options);
-  const view = { ...dispatched, head: fresh ? { ...dispatched.head, read: /** @type {const} */ ("fresh") } : dispatched.head, next: dispatched.next.map((command) => `${command} ${selector}`) };
+  const view = withEngine({ ...dispatched, head: fresh ? { ...dispatched.head, read: /** @type {const} */ ("fresh") } : dispatched.head, next: dispatched.next.map((command) => `${command} ${selector}`) }, "engine" in opened ? opened.engine : undefined);
   const notes = [...opened.notes, ...(fresh ? ["fresh read: without --store nothing is retained across runs, so no verdict here rests on history"] : [])];
-  return { code: exitCode(view, query), out: query.options.json ? renderJson(view) : renderText(view), err: notes.map((note) => `diagnose: live: ${note}\n`).join("") };
+  return { code: exitCode(view, query), out: query.options.json ? renderJson(view) : renderText(view) + engineLines(view), err: notes.map((note) => `diagnose: live: ${note}\n`).join("") };
 }
 
 /**

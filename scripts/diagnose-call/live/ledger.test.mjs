@@ -43,7 +43,7 @@ const worldOf = (rows) => liveWorld({ db: DB, ledger: LEDGER, rows, asof_ms: NOW
 const markOf = (live, key) => live.world.evidence[EPISODE].watermarks.find((w) => `${w.source}|${w.subject}` === key);
 
 /** @param {readonly object[]} [rows] @returns {Stores} */
-const stores = (rows = ROWS) => ({ declaration: async () => DB, ledger: async () => LEDGER, rows: async () => [...rows] });
+const stores = (rows = ROWS) => ({ declaration: async () => DB, ledger: async () => LEDGER, rows: async () => [...rows], database: async () => ({ rows: [], gaps: [] }) });
 
 test("a server source with no ledger is not read, however recent its latest row", () => {
   const live = liveWorld(/** @type {any} */ ({ db: DB, ledger: LEDGER, rows: ROWS, latest: { "chalk-api": NOW, "chalk-sync": NOW, "chalk-sfu": NOW }, asof_ms: NOW }));

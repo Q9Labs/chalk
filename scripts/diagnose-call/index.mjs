@@ -10,7 +10,15 @@ import { gapsOf } from "./gaps.mjs";
 import { joinByIds } from "./join.mjs";
 import { render } from "./render.mjs";
 import { normalizeRow } from "./rows.mjs";
+import { audioSilence } from "./audio.mjs";
+import { outcomeOf, ranked } from "./kinds.mjs";
+import { covered } from "./live/arrival.mjs";
+import { recordingFindings } from "./recordings.mjs";
+import { attr } from "./rows.mjs";
+import { capacityOf } from "./capacity.mjs";
 import { findingsOf } from "./rules.mjs";
+import { personKey, seatsOf } from "./seats.mjs";
+import { signalFindings } from "./signals.mjs";
 import { readSources } from "./sources.mjs";
 import { timelines } from "./timeline.mjs";
 import { unmuteLines, unmutesOf } from "./unmute.mjs";
@@ -27,14 +35,40 @@ environment:
   CHALK_DATABASE_URL     a read-only database URL; without it Participants, leave reasons, leases and the durable media session outcomes are a missing source
 --strict exits 3 when a bad call is found, 2 when evidence is missing and nothing bad was found, and 0 otherwise.`;
 
-/** Diagnoses one Episode from already-read rows; the command and the tests share it. */
-export function diagnoseRows(episodeId, rows, sourceGaps = []) {
+/**
+ * The one engine: diagnoses one Episode from already-read rows. `diagnose call`, `diagnose sweep` (once per Episode of its window)
+ * and the tests all call it, so they cannot disagree about the same rows. `read` is the span the rows were read over; a rule that
+ * judges an absence (a person no browser ever sent telemetry for) judges it only when the span covers the person's whole time.
+ * @param {string} episodeId
+ * @param {any[]} rows
+ * @param {{ source: string, blocks: boolean, what: string }[]} [sourceGaps]
+ * @param {{ now?: number, read?: { from_ms: number, to_ms: number } }} [options]
+ */
+export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(), read = { from_ms: -Infinity, to_ms: Infinity } } = {}) {
   const { joined, unjoined, stats } = joinByIds(episodeId, rows);
   const call = buildCall(joined);
-  const findings = findingsOf(call, thresholds);
+  const seats = seatsOf(joined);
+  const episode = { ended_at: call.episode ? (attr(call.episode, "ended_at") ?? null) : null };
+  const found = [...findingsOf(call, thresholds), ...audioSilence(call, thresholds), ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers: covered(episode, read, now) }), ...recordingFindings(call, now)];
+  // A ghost seat never joins and sends nothing by definition, so its person did arrive: the ghost note says all there is to say.
+  const ghosts = new Set(found.filter((finding) => finding.kind === "ghost_seat").map((finding) => finding.participant));
+  const findings = ranked(
+    found.filter((finding) => finding.kind !== "never_arrived" || !ghosts.has(finding.participant)),
+    (finding) => recoveredAfter(call, seats, finding),
+  );
   const gaps = gapsOf(call, sourceGaps, unjoined.length);
   const unmutes = unmutesOf(call);
-  return { episodeId, plane: mediaPlane(call), unmutes, unmuteSummary: unmuteLines(unmutes, thresholds), verdict: verdictLine(findings, gaps, call), findings, gaps, stats, timeline: timelines(call, findings), unjoined };
+  return { episodeId, outcome: outcomeOf(findings, gaps), plane: mediaPlane(call), capacity: capacityOf(call, seats), unmutes, unmuteSummary: unmuteLines(unmutes, thresholds), verdict: verdictLine(findings, gaps, call), findings, gaps, stats, seats, timeline: timelines(call, findings), unjoined };
+}
+
+/**
+ * Whether the person a finding names got back in after it ended: one of their seats' clients went live, or the node saw one of their
+ * sessions connect, after the finding's end.
+ */
+function recoveredAfter(call, seats, finding) {
+  const person = seats.find((seat) => seat.hash === finding.participant);
+  const hashes = new Set([finding.participant, ...seats.filter((seat) => person && personKey(seat) === personKey(person)).map((seat) => seat.hash)]);
+  return call.rows.some((row) => row.time > finding.to && hashes.has(row.participant) && ((row.event === "sfu.ice.state" && attr(row, "state") === "connected") || (row.event === "sdk.telemetry" && attr(row, "type") === "state_changed" && attr(row, "state") === "live")));
 }
 
 /** 3 when a bad call was found, 2 when something that could hide one is missing, else 0. */
@@ -43,18 +77,38 @@ export function strictCode({ findings, gaps }) {
   return gaps.some((gap) => gap.blocks) ? 2 : 0;
 }
 
+/**
+ * The command line, read strictly: exactly one Episode id, `--fixture <file>` and `--strict`, each at most once. Anything else is a
+ * usage error, so `call --tenant <uuid> <episode>` never diagnoses the tenant id as if it were an Episode.
+ * @returns {{ episodeId: string, fixture: string | undefined, strict: boolean } | string} the parsed line, or why it is wrong
+ */
+export function parseCall(argv) {
+  const ids = [];
+  let fixture;
+  let strict = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--strict" && !strict) strict = true;
+    else if (arg === "--fixture" && fixture === undefined && argv[index + 1] !== undefined && !argv[index + 1].startsWith("--")) fixture = argv[(index += 1)];
+    else if (!arg.startsWith("-")) ids.push(arg);
+    else return `call does not take ${arg} there`;
+  }
+  if (ids.length !== 1 || !EPISODE_ID.test(ids[0])) return ids.length > 1 ? `call takes one Episode id, not ${ids.length}` : "call takes an Episode id";
+  return { episodeId: ids[0], fixture, strict };
+}
+
 export async function main(argv, env = process.env) {
   const started = Date.now();
-  const fixtureAt = argv.indexOf("--fixture");
-  const episodeId = argv.find((arg, at) => !arg.startsWith("--") && (fixtureAt < 0 || at !== fixtureAt + 1));
-  if (!episodeId || !EPISODE_ID.test(episodeId)) {
-    console.error(USAGE);
+  const parsed = parseCall(argv);
+  if (typeof parsed === "string") {
+    console.error(`${parsed}\n${USAGE}`);
     return 64;
   }
-  const source = fixtureAt >= 0 ? { rows: JSON.parse(await readFile(argv[fixtureAt + 1], "utf8")).map((row) => normalizeRow(row)), gaps: [] } : await readSources({ episodeId, env, databaseDays: thresholds.database_window_days, axiomDays: thresholds.axiom_retention_days });
+  const { episodeId, fixture, strict } = parsed;
+  const source = fixture !== undefined ? { rows: JSON.parse(await readFile(fixture, "utf8")).map((row) => normalizeRow(row)), gaps: [] } : await readSources({ episodeId, env, databaseDays: thresholds.database_window_days, axiomDays: thresholds.axiom_retention_days });
   const result = diagnoseRows(episodeId, source.rows, source.gaps);
   console.log(render({ ...result, elapsedMs: Date.now() - started }));
-  return argv.includes("--strict") ? strictCode(result) : 0;
+  return strict ? strictCode(result) : 0;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

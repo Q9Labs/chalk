@@ -6,22 +6,20 @@
  *   `diagnose call --fixture` runs. Every row of every scenario in the world is offered, the way the real reader also reaches rows
  *   of other Episodes through shared ids, so the join decides what belongs.
  * - `live`: `diagnose --live --tenant --episode --json` through `run` with stores that answer from the scenario.
- * - `sweep`: `diagnose sweep --live --json` through `run` with stores whose Axiom answers are sweep-eval.mjs over the same rows.
+ * - `sweep`: `diagnose sweep --live --json` through `run` with stores that answer from the same rows through the sweep's offline
+ *   reader (live/sweep-read.mjs `fileSweep`).
  *
- * `kind` is the canonical fault name. The engines name the same fault differently today (`join_failed` in the sweep is
- * `failed_join` in a call), so each engine's names are mapped once here.
+ * `kind` is the canonical fault name: `call` and `sweep` run one engine and share its names; the `--live` proof kernel names its
+ * symptoms in its own registry (`join.sync_unreachable`), mapped once here.
  */
 import { run } from "../diagnose.mjs";
 import { diagnoseRows, strictCode } from "../index.mjs";
 import { normalizeRow } from "../rows.mjs";
 import { dedupe } from "../sources.mjs";
-import { withMediaLoads } from "../live/sweep-read.mjs";
-import { evalMedia, evalReports, evalTelemetry } from "./sweep-eval.mjs";
+import { fileSweep } from "../live/sweep-read.mjs";
 
-/** Each engine's names for a fault, mapped to the canonical name. A name not listed is canonical already. */
+/** The proof kernel's names for a fault, mapped to the engine's. A name not listed is the engine's already. */
 const ALIASES = {
-  call: {},
-  sweep: { join_failed: "failed_join", media_start_failed: "failed_join", media_recovery_exhausted: "connection_lost", audio_receive_stuck: "audio_stuck", media_projection_mismatch: "projection_mismatch", chat_upload_failed: "chat_send_failed" },
   live: {
     "join.sync_unreachable": "failed_join",
     "audio.not_heard": "audio_not_heard",
@@ -45,13 +43,34 @@ function databaseRows(built) {
   const { db, episodeId } = built;
   const short = (id) => id.slice(0, 8);
   return [
-    { _rowId: `db:episodes:${short(episodeId)}`, _time: db.episode.created_at, event: "db.episode", episode_id: episodeId, status: db.episode.status, started_at: db.episode.started_at, ended_at: db.episode.ended_at, end_reason: db.episode.end_reason },
+    {
+      _rowId: `db:episodes:${short(episodeId)}`,
+      _time: db.episode.created_at,
+      event: "db.episode",
+      episode_id: episodeId,
+      tenant_id: db.tenant.id,
+      tenant_name: db.tenant.name,
+      space_id: db.episode.space,
+      status: db.episode.status,
+      started_at: db.episode.started_at,
+      ended_at: db.episode.ended_at,
+      end_reason: db.episode.end_reason,
+      media_plane_node: "sfu-sim-1",
+      placement_reason: "packed",
+      expected_participants: String(db.seats.length),
+    },
     ...db.seats.map((seat) => ({
       _rowId: `db:participants:${seat.participant.slice(-8)}`,
       _time: seat.joined_at ?? seat.created_at,
       event: "db.participant",
       episode_id: episodeId,
       participant_id: seat.participant,
+      name: seat.name,
+      metadata: seat.metadata,
+      identity_id: seat.identity.id,
+      identity_kind: seat.identity.kind,
+      account_id: null,
+      created_at: seat.created_at,
       role: seat.role,
       status: seat.left_at ? "left" : seat.joined_at ? "joined" : "created",
       generation: seat.generation,
@@ -78,7 +97,18 @@ function databaseRows(built) {
       outage_ms: one.outage_ms,
     })),
     ...db.journeys.map((one, index) => ({ _rowId: `db:journey:${short(episodeId)}${index}`, _time: one.occurred_at, event: "db.journey_event", episode_id: episodeId, journey_name: one.name, participant_id_hash: one.seat.hash, ...one.fields })),
-    ...db.recordings.map((one) => ({ _rowId: `db:recording:${short(one.id)}`, _time: one.created_at, event: "db.recording", episode_id: episodeId, status: one.status, failure_code: one.failure_code })),
+    ...db.recordings.map((one) => ({
+      _rowId: `db:recording:${short(one.id)}`,
+      _time: one.created_at,
+      event: "db.recording",
+      episode_id: episodeId,
+      recording_id: one.id,
+      status: one.status,
+      failure_code: one.failure_code,
+      pipeline_state: one.pipeline_state,
+      render_mode: one.render_mode,
+      jobs: one.jobs,
+    })),
   ];
 }
 
@@ -92,23 +122,14 @@ function personOf(world, text) {
   return text ?? null;
 }
 
-/**
- * `diagnose call` over the scenario. A non-benign finding is broken; a benign one is a note. With no bad finding the outcome is
- * `clean` when no gap blocks and `unknown` when one does.
- * @param {object} built the scenario
- * @param {{ others?: object[], rows?: (rows: object[]) => object[], sourceGaps?: object[] }} [options] `rows` transforms the normalized rows
- */
-export function runCall(built, { others = [], rows: transform = (rows) => rows, sourceGaps = [] } = {}) {
+/** `diagnose call` over the scenario, through the engine `diagnose call --fixture` runs. */
+export function runCall(built, { others = [], rows: transform = (rows) => rows, sourceGaps = [], now = judgedAt(built) } = {}) {
   const world = [built, ...others];
   // The reader's own dedupe runs before the rules, as it does after readSources reads every source.
   const raw = dedupe(world.flatMap((one) => [...one.logs.map((row) => normalizeRow(structuredClone(row))), ...databaseRows(one).map((row) => normalizeRow(row, "db"))]));
-  const result = diagnoseRows(built.episodeId, transform(raw), sourceGaps);
-  // A call names an autoplay block an audio_stuck whose cause is the browser's refusal; the sweep names it on its own.
-  const kindOf = (finding) => (finding.kind === "audio_stuck" && finding.cause.includes("NotAllowedError") ? "autoplay_blocked" : canonical("call", finding.kind));
-  const findings = result.findings.map((finding) => ({ kind: kindOf(finding), level: finding.benign ? "note" : "broken", who: personOf(world, finding.participant), stage: finding.stage, side: finding.side, raw: finding }));
-  const bad = findings.some((finding) => finding.level === "broken");
-  const blocking = result.gaps.filter((gap) => gap.blocks);
-  return { engine: "call", outcome: bad ? "broken" : blocking.length > 0 ? "unknown" : "clean", findings, gaps: result.gaps, code: strictCode(result), verdict: result.verdict, result };
+  const result = diagnoseRows(built.episodeId, transform(raw), sourceGaps, { now });
+  const findings = result.findings.map((finding) => ({ kind: finding.kind, level: finding.level, recovered: finding.recovered, who: personOf(world, finding.participant), stage: finding.stage, side: finding.side, raw: finding }));
+  return { engine: "call", outcome: result.outcome, findings, gaps: result.gaps, code: strictCode(result), verdict: result.verdict, result };
 }
 
 /** Stores that answer `--live` and `sweep` from simulated scenarios. */
@@ -138,6 +159,10 @@ export function simStores(world, { logs = world.flatMap((one) => one.logs) } = {
         })),
       };
     },
+    async database({ episode }) {
+      const built = byEpisode.get(episode);
+      return { rows: built ? databaseRows(built) : [], gaps: [] };
+    },
     async ledger({ episode }) {
       return byEpisode.get(episode)?.ledger ?? { unavailable: "no ledger for this Episode" };
     },
@@ -151,20 +176,8 @@ export function simStores(world, { logs = world.flatMap((one) => one.logs) } = {
       return [];
     },
     async sweep(window) {
-      const episodes = world
-        .filter((one) => (window.tenant === null || one.tenant === window.tenant) && Date.parse(one.db.episode.created_at) < window.to_ms && (one.ended ?? Infinity) >= window.from_ms)
-        .map(({ db }) => ({
-          id: db.episode.id,
-          tenant: db.episode.tenant,
-          tenant_name: db.tenant.name,
-          space: db.episode.space,
-          created_at: db.episode.created_at,
-          ended_at: db.episode.ended_at,
-          end_reason: db.episode.end_reason,
-          seats: db.seats.map((seat) => ({ participant: seat.participant, name: seat.name, role: seat.role, metadata: seat.metadata, identity: seat.identity.id, account: null, created_at: seat.created_at, joined_at: seat.joined_at, left_at: seat.left_at, left_reason: seat.reason })),
-          recordings: db.recordings.map((one) => ({ id: one.id, status: one.status, failure_code: one.failure_code, render_mode: one.render_mode, pipeline_state: one.pipeline_state, jobs: one.jobs })),
-        }));
-      return { episodes, reports: evalReports(logs, window), telemetry: withMediaLoads(evalTelemetry(logs, window), evalMedia(logs, window)) };
+      // The sweep's offline path over the world's Postgres rows and log rows, the same file shape CHALK_LOG_FILE takes.
+      return fileSweep([...world.flatMap((one) => databaseRows(one)), ...logs.map((row) => structuredClone(row))], window);
     },
   };
 }
@@ -175,7 +188,9 @@ export async function runLive(built, { others = [], now = judgedAt(built), store
   const answer = await run(["--live", "--tenant", built.tenant, "--episode", built.episodeId, "--json"], { stores: stores ?? simStores(world), now });
   if (answer.code !== 0) return { engine: "live", outcome: "error", findings: [], gaps: [], code: answer.code, err: answer.err };
   const view = JSON.parse(answer.out);
-  const findings = liveFindings(view).map((finding) => ({ kind: canonical("live", finding.code), level: finding.outcome, who: personOf(world, finding.who), raw: finding }));
+  const kernel = liveFindings(view).map((finding) => ({ kind: canonical("live", finding.code), level: finding.outcome, who: personOf(world, finding.who), raw: finding }));
+  const engine = (view.engine?.findings ?? []).map((finding) => ({ kind: finding.kind, level: finding.level, recovered: finding.recovered, who: personOf(world, finding.who), side: finding.side, stage: finding.stage, raw: finding }));
+  const findings = [...engine, ...kernel];
   return { engine: "live", outcome: view.head?.outcome ?? "unknown", findings, gaps: view.head?.coverage?.missing ?? [], code: answer.code, view };
 }
 
@@ -201,6 +216,6 @@ export async function runSweep(built, { others = [], now = judgedAt(built), from
   const sweep = JSON.parse(answer.out);
   const episode = sweep.episodes.find((one) => one.id === built.episodeId);
   if (!episode) return { engine: "sweep", outcome: "missing", findings: [], gaps: [], code: answer.code, sweep };
-  const findings = episode.findings.map((finding) => ({ kind: canonical("sweep", finding.code), level: finding.level, who: personOf(world, finding.who), raw: finding }));
+  const findings = episode.findings.map((finding) => ({ kind: finding.code, level: finding.level, recovered: finding.recovered, who: personOf(world, finding.who), side: finding.side, stage: finding.stage, raw: finding }));
   return { engine: "sweep", outcome: episode.outcome, findings, gaps: episode.gaps ?? [], code: answer.code, sweep, episode };
 }

@@ -2,9 +2,9 @@
 // A seat whose browser reloaded and resumed it: two client sessions, each with its own clock. Every id and name is made up.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { participantHash } from "../rows.mjs";
+import { normalizeRow, participantHash } from "../rows.mjs";
+import { seatTelemetry } from "../seat-telemetry.mjs";
 import { seatStories } from "./seat-story.mjs";
-import { mediaApl, withMediaLoads } from "./sweep-read.mjs";
 
 const iso = (/** @type {string} */ clock) => `2026-12-07T${clock}Z`;
 const seat = (/** @type {string} */ tail, /** @type {Record<string, unknown>} */ extra) => ({ participant: `5f000000-0000-4000-8000-${tail.padStart(12, "0")}`, name: "Guest", role: "participant", metadata: null, identity: null, account: null, left_reason: null, ...extra });
@@ -93,22 +93,21 @@ test("a failed join's media evidence says what the media path did, and names no 
   assert.doesNotMatch(story.detail, /Sync socket failed/u, "Sync may have connected; media startup failed");
 });
 
-test("a long earlier page load cannot crowd a failed join's media out: the sweep sums media per page load, with no cap", () => {
-  const apl = mediaApl(null);
-  assert.match(apl, /\| where sample\n\| summarize samples=count\(\), flowing=countif\(flowing\), answered=countif\(isnotnull\(rtt\)\), rtt=percentile\(rtt, 50\)\n.*by tenant=.*, episode_id, participant, source$/su);
+test("a long earlier page load cannot crowd a failed join's media out: the sums are per page load, with no cap", () => {
   const first = seat("h1", { created_at: iso("08:00:00"), joined_at: iso("08:00:01"), left_at: iso("08:35:00") });
   const failed = seat("h2", { created_at: iso("08:35:10"), joined_at: null, left_at: iso("08:35:40") });
-  const participant = participantHash(failed.participant);
-  const at = { tenant: "t", episode_id: "e", participant };
-  const [row] = withMediaLoads(
-    /** @type {any} */ ([{ ...at, stats: 212, failed_at: iso("08:35:41"), failed_codes: ["sync_start_failed"], failed_sources: ["b"] }]),
-    [
-      { ...at, ...load("a", 210, 210, 210, 40) },
-      { ...at, ...load("b", 2, 1, 2, 84) },
-      { ...at, participant: "other", ...load("b", 5, 5, 5, 9) },
-    ],
-  );
-  assert.deepEqual(row.media_loads, [load("a", 210, 210, 210, 40), load("b", 2, 1, 2, 84)], "another seat's sums stay with that seat");
-  const [, story] = seatStories(/** @type {any} */ ([first, failed]), [row], /** @type {any} */ (finding));
+  const stats = (/** @type {string} */ source, /** @type {number} */ count, /** @type {number} */ flowing, /** @type {number} */ rtt, participant = failed.participant) =>
+    Array.from({ length: count }, (_, index) =>
+      normalizeRow({
+        _time: iso("08:35:30"),
+        _rowId: `${participant}-${source}-${index}`,
+        attributes: { event: "sdk.telemetry", type: "call_stats", participant_id_hash: participantHash(participant), source_id: source, seq: index, state: "joining", rtt_ms: rtt, send_bitrate_kbps: index < flowing ? 30 : 0 },
+      }),
+    );
+  const joinFailed = normalizeRow({ _time: iso("08:35:41"), _rowId: "failed", attributes: { event: "sdk.telemetry", type: "connection_failed", state: "joining", code: "sync_start_failed", participant_id_hash: participantHash(failed.participant), source_id: "b", seq: 99 } });
+  const telemetry = seatTelemetry([...stats("a", 210, 210, 40), ...stats("b", 2, 1, 84), ...stats("b", 5, 5, 9, first.participant), joinFailed]);
+  const row = telemetry.find((one) => one.participant === participantHash(failed.participant));
+  assert.deepEqual(row?.media_loads, [load("a", 210, 210, 210, 40), load("b", 2, 1, 2, 84)], "another seat's sums stay with that seat");
+  const [, story] = seatStories(/** @type {any} */ ([first, failed]), /** @type {any} */ (telemetry), /** @type {any} */ (finding));
   assert.match(story.detail, /its media flowed with the SFU \(1 stats sample with media bytes, round trip 84 ms\)/u);
 });

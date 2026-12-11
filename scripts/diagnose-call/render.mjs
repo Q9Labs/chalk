@@ -1,5 +1,6 @@
 import { SOURCES } from "./join.mjs";
 import { clock, short } from "./call.mjs";
+import { capacityLine } from "./capacity.mjs";
 import { attr } from "./rows.mjs";
 
 const proofOf = ({ ids, total }) => `[${ids.join(", ")}${total > ids.length ? `, ... ${total} rows in all` : ""}]`;
@@ -30,20 +31,22 @@ function planeLines({ provider, selectedBy, proof, changes }) {
 }
 
 /** The summary, one timeline per Participant, and the list of what the diagnosis could not see. */
-export function render({ episodeId, plane, unmuteSummary, verdict, findings, gaps, stats, timeline, elapsedMs }) {
-  const out = [`Episode ${episodeId}`, "", `VERDICT: ${verdict}`, ""];
+export function render({ episodeId, outcome, plane, capacity, unmuteSummary, verdict, findings, gaps, stats, timeline, elapsedMs }) {
+  const out = [`Episode ${episodeId}`, "", `VERDICT: ${verdict}`, `OUTCOME: ${outcome}`, ""];
+  const subject = (finding) => (finding.participant ? `Participant ${short(finding.participant)}` : (finding.who ?? "The call"));
   const bad = findings.filter((finding) => !finding.benign);
   out.push("Summary");
   out.push("  Timeline columns: time UTC, stage, side, what happened, ids of the rows that prove it. ▶ marks a finding, · a note.");
   out.push(`  Rows by source: ${SOURCES.map((source) => `${source} ${stats[source].rows}`).join(", ")}`);
   if (plane) out.push(...planeLines(plane));
+  if (capacity) out.push(`  Capacity: ${capacityLine(capacity)}`);
   out.push(...unmuteSummary.map((line) => `  ${line}`));
   if (bad.length === 0) out.push("  Findings: none that fail the call");
   for (const finding of bad) {
-    out.push(`  Finding: Participant ${short(finding.participant)} ${finding.experience} at ${clock(finding.from)} UTC [${finding.stage}/${finding.side}] ${finding.cause} ${proofOf(finding.proof)}`);
+    out.push(`  Finding (${finding.level}${finding.recovered ? ", recovered" : ""}): ${subject(finding)} ${finding.experience} at ${clock(finding.from)} UTC [${finding.stage}/${finding.side}] ${finding.cause} ${proofOf(finding.proof)}`);
     out.push(...finding.notes.map((note) => `    Note: ${note}`));
   }
-  for (const finding of findings.filter((candidate) => candidate.benign)) out.push(`  Note: Participant ${short(finding.participant)} ${finding.experience} [${finding.stage}/${finding.side}]`);
+  for (const finding of findings.filter((candidate) => candidate.benign)) out.push(`  Note: ${subject(finding)} ${finding.experience} [${finding.stage}/${finding.side}]`);
   for (const one of timeline.participants) {
     out.push("", header(one));
     out.push(...one.steps.map(stepLine));

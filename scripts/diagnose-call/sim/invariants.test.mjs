@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { run } from "../diagnose.mjs";
 import { main } from "../index.mjs";
-import { KINDS } from "../rules.mjs";
+import { KINDS } from "../kinds.mjs";
 import { readSources } from "../sources.mjs";
 import { runCall, runLive, runSweep, judgedAt } from "./engines.mjs";
 import { FAULTS } from "./faults.mjs";
@@ -26,9 +26,11 @@ describe("layer 0: the engine's own source", () => {
     assert.deepEqual(missing, [], `kinds produced but not ranked in KINDS: ${JSON.stringify(missing)}`);
   });
 
-  it("every sweep finding code maps to a ranked kind", { todo: "the sweep names findings in its own vocabulary (audit 1, three engines)" }, () => {
-    const text = readFileSync(new URL("../live/sweep.mjs", import.meta.url), "utf8") + readFileSync(new URL("../live/arrival.mjs", import.meta.url), "utf8");
-    const codes = [...text.matchAll(/finding\("(?:broken|degraded|note)", (?:autoplay \? "autoplay_blocked" : )?"([a-z_]+)"/gu)].map((match) => match[1]);
+  it("every kind the client-signal, Recording and audio rules name is ranked in KINDS", () => {
+    const files = ["../signals.mjs", "../recordings.mjs", "../audio.mjs", "../live/arrival.mjs", "../live/seat-story.mjs"];
+    const text = files.map((file) => readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
+    const codes = [...text.matchAll(/(?:finding|make)\((?:"(?:broken|degraded|note)", )?"([a-z_]+)"/gu)].map((match) => match[1]);
+    assert.ok(codes.length >= 10, `found only ${codes.length} kinds; the pattern no longer matches how the rules name them`);
     assert.deepEqual(
       codes.filter((code) => !KINDS.includes(code)),
       [],
@@ -59,7 +61,6 @@ describe("layer 0: the engine's own source", () => {
 
 /** An engine's verdict as a comparable value: the outcome and each finding's kind, level and person. */
 const verdictOf = (result) => ({ outcome: result.outcome, findings: [...new Set(result.findings.map((finding) => `${finding.kind}|${finding.level}|${finding.who}`))].sort() });
-const SWEEP_SPLIT = "the sweep's Axiom aggregates count every replayed upload again (audit 1)";
 
 describe("layer 0: metamorphic invariants over the fault library", () => {
   for (const fault of FAULTS) {
@@ -80,17 +81,14 @@ describe("layer 0: metamorphic invariants over the fault library", () => {
       assert.deepEqual(verdictOf(await runLive(moved, { now: judgedAt(built) + delta })), verdictOf(await runLive(built)), "live changed its verdict when every time moved");
     });
 
-    it(`${fault.name}: another Episode's rows never change this one's verdict`, { todo: "join.mjs follows a shared journey or trace id into another Episode (audit 4)" }, async () => {
+    it(`${fault.name}: another Episode's rows never change this one's verdict`, async () => {
       const own = sharingIds(built);
       const other = foreignEpisode();
       for (const engine of [runCall, runSweep, runLive]) assert.deepEqual(verdictOf(await engine(own, { others: [other] })), verdictOf(await engine(own)), `${engine.name} took rows of another Episode that shares a journey or trace id`);
     });
 
-    for (const [engine, todo] of [
-      [runCall, undefined],
-      [runSweep, "sweep names no gap for a source it did not read (audit 3)"],
-    ]) {
-      it(`${fault.name}: dropping a source never turns a bad call clean in ${engine.name} without naming a gap`, async (t) => {
+    for (const engine of [runCall, runSweep]) {
+      it(`${fault.name}: dropping a source never turns a bad call clean in ${engine.name} without naming a gap`, async () => {
         const base = await engine(built);
         if (base.outcome !== "broken" && base.outcome !== "degraded") return;
         const cleared = [];
@@ -98,12 +96,11 @@ describe("layer 0: metamorphic invariants over the fault library", () => {
           const thinned = await engine(without(built, source));
           if (["clean", "healthy"].includes(thinned.outcome) && !thinned.gaps.some((gap) => gap.blocks !== false)) cleared.push(source);
         }
-        if (cleared.length > 0 && todo) t.todo(todo);
         assert.deepEqual(cleared, [], `${engine.name} called a ${base.outcome} call clean without these sources and named no gap`);
       });
     }
   }
-  it("the sweep counts a replayed upload once", { todo: SWEEP_SPLIT }, async () => {
+  it("the sweep counts a replayed upload once", async () => {
     const fault = FAULTS.find((one) => one.name.startsWith("browser: Sync closes 1008"));
     const built = fault.build();
     const once = await runSweep(built);
@@ -157,13 +154,13 @@ describe("layer 0: the command-line contract", () => {
     }
   };
   it("call with no Episode id exits 64", async () => assert.equal(await silenced(() => main([], {})), 64));
-  it("call with a flag it does not take exits 64 before it reads anything", { todo: "index.mjs ignores unknown flags such as --json (audit 5)" }, async () => {
+  it("call with a flag it does not take exits 64 before it reads anything", async () => {
     assert.equal(await silenced(() => main([EPISODE, "--json"], {}).catch(() => "threw")), 64);
   });
-  it("call with an argument in the wrong place exits 64 instead of diagnosing the tenant id", { todo: "index.mjs takes the first bare argument, here the tenant uuid (audit 5)" }, async () => {
+  it("call with an argument in the wrong place exits 64 instead of diagnosing the tenant id", async () => {
     assert.equal(await silenced(() => main(["--tenant", TENANT, EPISODE], {}).catch(() => "threw")), 64);
   });
-  it("call with two Episode ids exits 64", { todo: "index.mjs takes the first bare argument and ignores the rest (audit 5)" }, async () => {
+  it("call with two Episode ids exits 64", async () => {
     assert.equal(await silenced(() => main([EPISODE, TENANT], {}).catch(() => "threw")), 64);
   });
   it("sweep with a flag it does not take exits 64", async () => {
