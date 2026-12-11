@@ -34,6 +34,9 @@
       "camera-effects": [
         "./dist/camera-effects.d.ts"
       ],
+      "noise-suppression-worklet": [
+        "./dist/media/noise-suppression/worklet.d.ts"
+      ],
       "media": [
         "./dist/media/index.d.ts"
       ],

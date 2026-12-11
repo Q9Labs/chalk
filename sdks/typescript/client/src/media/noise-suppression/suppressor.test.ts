@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { GtcrnProcessor, loadGtcrnModule, type GtcrnModule } from "@sapphi-red/gtcrn-wasm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDeviceCapability } from "../../device-tier/device-tier";
-import { setDeviceCapability } from "../../device-tier/web";
+import { setDeviceCapability } from "../../device-tier/shared";
 import { SuppressorCore, type FrameEngine } from "./suppressor-core";
 import { configureNoiseSuppression, getNoiseSuppression, microphoneConstraints, processMicrophoneStream, setNoiseSuppression } from "./index";
 
@@ -238,7 +238,7 @@ describe("the capture boundary", () => {
     const { stream, constraints } = microphone();
     const result = await processMicrophoneStream(stream, undefined, () => Promise.reject(new Error("CSP blocked the chunk")));
     expect(result).toBe(stream);
-    expect(getNoiseSuppression()).toEqual({ enabled: true, engine: "browser_dsp", tier: "high" });
+    expect(getNoiseSuppression()).toMatchObject({ enabled: true, engine: "browser_dsp" });
     await setNoiseSuppression(false);
     expect(constraints.at(-1)).toEqual({ deviceId: "mic-1", noiseSuppression: false });
     expect(getNoiseSuppression().engine).toBe("off");
@@ -247,19 +247,26 @@ describe("the capture boundary", () => {
     expect(getNoiseSuppression().engine).toBe("browser_dsp");
   });
 
-  it("never loads the pipeline on a low tier device, with suppression off, or without AudioWorklet", async () => {
+  it("never builds an AudioContext or downloads the model on a low tier device, with suppression off, or without AudioWorklet", async () => {
     configureNoiseSuppression({ workletUrl: "/worklet.js", gtcrnWasmUrl: "/gtcrn.wasm" });
-    const load = vi.fn(() => Promise.reject(new Error("must not load")));
+    let loads = 0;
+    const load = () => {
+      loads++;
+      return import("./pipeline");
+    };
+    // Node has no AudioContext or fetch of these URLs: reaching either would throw and report a fallback.
     vi.stubGlobal("AudioWorkletNode", class {});
     setDeviceCapability(createDeviceCapability({ hints: { cores: 2, mobile: true }, appVersion: "test" }));
-    await processMicrophoneStream(microphone().stream, undefined, load);
-    expect(getNoiseSuppression().tier).toBe("low");
+    const low = microphone();
+    expect(await processMicrophoneStream(low.stream, undefined, load)).toBe(low.stream);
+    expect(getNoiseSuppression()).toEqual({ enabled: true, engine: "browser_dsp", tier: "low" });
+    expect(loads).toBe(1);
     setDeviceCapability(createDeviceCapability({ hints: { cores: 10, mobile: false }, appVersion: "test" }));
     await setNoiseSuppression(false);
     await processMicrophoneStream(microphone().stream, undefined, load);
     await setNoiseSuppression(true);
     vi.stubGlobal("AudioWorkletNode", undefined);
     await processMicrophoneStream(microphone().stream, undefined, load);
-    expect(load).not.toHaveBeenCalled();
+    expect(loads).toBe(1);
   });
 });

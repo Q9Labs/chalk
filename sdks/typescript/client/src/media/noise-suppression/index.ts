@@ -1,17 +1,17 @@
 /**
  * Microphone noise suppression, on by default behind the one Noise suppression switch.
  *
- * The engine follows the device tier: `medium` and `high` run GTCRN in an AudioWorklet between the
+ * The engine follows the device tier, which the pipeline chunk measures: `medium` and `high` run GTCRN in an AudioWorklet between the
  * microphone and the sender, and `low` keeps the browser's own suppressor. Nothing heavy loads with the
  * page: the pipeline chunk and the model load only when a microphone starts with suppression on. Any
  * failure (no AudioWorklet, no WebAssembly SIMD, a blocked download, a suspended AudioContext) leaves the
  * browser's suppressor on instead, so the microphone is never worse than before.
  */
-import { deviceCapability } from "../../device-tier/web";
 import type { DeviceTier } from "../../device-tier/device-tier";
 
 export type NoiseSuppressionEngine = "gtcrn" | "browser_dsp" | "off";
-export type NoiseSuppressionState = { readonly enabled: boolean; readonly engine: NoiseSuppressionEngine; readonly tier: DeviceTier };
+/** `tier` is absent until a microphone has started with suppression on, because only then is the device measured. */
+export type NoiseSuppressionState = { readonly enabled: boolean; readonly engine: NoiseSuppressionEngine; readonly tier?: DeviceTier };
 export type NoiseSuppressionAssets = {
   /** The bundled `noise-suppression/worklet` entry. */
   readonly workletUrl: string;
@@ -22,7 +22,7 @@ export type NoiseSuppressionAssets = {
 export type NoiseSuppressionSession = { readonly setEnabled: (enabled: boolean) => Promise<void> };
 
 let assets: NoiseSuppressionAssets | undefined;
-let state: NoiseSuppressionState = { enabled: true, engine: "browser_dsp", tier: "medium" };
+let state: NoiseSuppressionState = { enabled: true, engine: "browser_dsp" };
 const listeners = new Set<() => void>();
 const sessions = new Set<NoiseSuppressionSession>();
 const plainTracks = new Set<MediaStreamTrack>();
@@ -77,18 +77,19 @@ function trackPlain(track: MediaStreamTrack): void {
 export async function processMicrophoneStream(stream: MediaStream, signal?: AbortSignal, load: () => Promise<typeof import("./pipeline")> = () => import("./pipeline")): Promise<MediaStream> {
   const source = stream.getAudioTracks?.()[0];
   if (!source) return stream;
-  const capability = deviceCapability();
-  capability.measure();
-  const tier = capability.getState().tier;
-  reportNoiseSuppression({ tier, engine: state.enabled ? "browser_dsp" : "off" });
-  if (!assets || !state.enabled || tier === "low" || typeof globalThis.AudioWorkletNode !== "function") {
+  reportNoiseSuppression({ engine: state.enabled ? "browser_dsp" : "off" });
+  if (!assets || !state.enabled || typeof globalThis.AudioWorkletNode !== "function") {
     trackPlain(source);
     return stream;
   }
   try {
     const pipeline = await load();
     signal?.throwIfAborted();
-    const session = await pipeline.createSuppressedMicrophone(source, assets, capability, { register: (live) => sessions.add(live), release: (live) => sessions.delete(live), report: reportNoiseSuppression });
+    const session = await pipeline.createSuppressedMicrophone(source, assets, { register: (live) => sessions.add(live), release: (live) => sessions.delete(live), report: reportNoiseSuppression });
+    if (!session) {
+      trackPlain(source);
+      return stream;
+    }
     if (signal?.aborted) {
       session.track.stop();
       signal.throwIfAborted();

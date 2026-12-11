@@ -1,4 +1,4 @@
-import type { DeviceCapability } from "../../device-tier/device-tier";
+import { deviceCapability } from "../../device-tier/web";
 import { bindCameraEffectLifecycle } from "../camera-effect-lifecycle";
 import { applyBrowserSuppression, type NoiseSuppressionAssets, type NoiseSuppressionSession, type NoiseSuppressionState } from "./index";
 import { NOISE_SUPPRESSOR_PROCESSOR, type WorkletCommand, type WorkletEvent } from "./worklet-protocol";
@@ -40,12 +40,17 @@ function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
 }
 
 /**
- * Builds mic → AudioWorklet (GTCRN) → MediaStreamDestination, and returns the destination track as the
+ * Returns `null` on a `low` tier device. Otherwise builds mic → AudioWorklet (GTCRN) → MediaStreamDestination, and returns the destination track as the
  * microphone. The browser's suppressor stays on until the model is running, and comes back whenever
  * the tier drops to `low` or the model fails, so suppression never lapses. The returned track owns the
  * source: stopping it stops the microphone and closes the AudioContext.
  */
-export async function createSuppressedMicrophone(source: MediaStreamTrack, assets: NoiseSuppressionAssets, capability: DeviceCapability, registry: Registry): Promise<NoiseSuppressionSession & { readonly track: MediaStreamTrack }> {
+export async function createSuppressedMicrophone(source: MediaStreamTrack, assets: NoiseSuppressionAssets, registry: Registry): Promise<(NoiseSuppressionSession & { readonly track: MediaStreamTrack }) | null> {
+  const capability = deviceCapability();
+  capability.measure();
+  registry.report({ tier: capability.getState().tier });
+  // A low tier device keeps the browser's suppressor: no AudioContext, no model download.
+  if (capability.getState().tier === "low") return null;
   const context = new AudioContext({ sampleRate: 48_000, latencyHint: "interactive" });
   let node: AudioWorkletNode | undefined;
   let unsubscribe = () => {};
