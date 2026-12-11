@@ -4,6 +4,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
 	"github.com/q9labs/chalk/apps/api/internal/httpapi"
+	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/recordings"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 )
@@ -23,6 +24,8 @@ func fieldEnum(schemaName string, fieldName string) []string {
 	switch fieldName {
 	case "transcript_language":
 		return artifactpolicy.TranscriptLanguageValues()
+	case "expected_size_tier":
+		return mediaplane.SizeTierValues()
 	case "recording_render_mode":
 		return []string{"on_demand", "automatic"}
 	case "admission":

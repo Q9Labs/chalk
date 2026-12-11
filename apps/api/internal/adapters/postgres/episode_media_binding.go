@@ -38,7 +38,8 @@ func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Conte
 	if err != nil {
 		return nil, err
 	}
-	// The class is sized by its booking, read in this transaction like the policy above.
+	// The class is sized by its booking, read in this transaction like the policy above, else by
+	// its Space's size tier.
 	booked, err := queries.ReadSFUPlacementBookedSize(ctx, sqlc.ReadSFUPlacementBookedSizeParams{
 		TenantID: uuid(tenantID), SpaceID: space.ID, ObservedAt: timestamptzValue(time.Now()),
 		LookaheadSeconds: sfufleet.Lookahead.Seconds(),
@@ -46,7 +47,8 @@ func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Conte
 	if err != nil {
 		return nil, fmt.Errorf("read the booked class size: %w", err)
 	}
-	request := mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: int(booked)}
+	expected := mediaplane.ExpectedParticipants(int(booked), nullableSizeTier(space.ExpectedSizeTier))
+	request := mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: expected}
 	binding, err := r.mediaBindingResolver.ResolveBinding(spaces.WithNewEpisodesPaused(ctx, paused), tenant, mapSpace(space), clients, request)
 	if err != nil {
 		return nil, err
@@ -78,7 +80,12 @@ func (r EpisodeLifecycleRepository) withRefusedSFUDemand(ctx context.Context, te
 		if err != nil {
 			return err
 		}
-		size := mediaplane.PlacementRequest{Expected: int(booked)}.ExpectedSize()
+		space, err := queries.GetTenantSpace(record, sqlc.GetTenantSpaceParams{TenantID: uuid(tenantID), ID: uuid(spaceID)})
+		if err != nil {
+			return err
+		}
+		expected := mediaplane.ExpectedParticipants(int(booked), nullableSizeTier(space.ExpectedSizeTier))
+		size := mediaplane.PlacementRequest{Expected: expected}.ExpectedSize()
 		if err := queries.RecordSFUPendingDemand(record, sqlc.RecordSFUPendingDemandParams{TenantID: uuid(tenantID), SpaceID: uuid(spaceID), ExpectedSize: int32(min(size, 64))}); err != nil {
 			return err
 		}

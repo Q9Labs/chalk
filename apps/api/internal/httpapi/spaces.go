@@ -61,6 +61,7 @@ type spaceResponse struct {
 	EffectiveMediaPlane           *string                          `json:"effective_media_plane"`
 	RecordingPolicy               artifactpolicy.RecordingMode     `json:"recording_policy"`
 	TranscriptionPolicy           artifactpolicy.TranscriptionMode `json:"transcription_policy"`
+	ExpectedSizeTier              *mediaplane.SizeTier             `json:"expected_size_tier"`
 	Metadata                      any                              `json:"metadata"`
 	RecurringPolicy               any                              `json:"recurring_policy"`
 	AdmissionPolicy               any                              `json:"admission_policy"`
@@ -95,6 +96,7 @@ type createSpaceRequest struct {
 	LingerWindowSeconds           int32                                     `json:"linger_window_seconds"`
 	RecordingPolicy               utilities.OptionalString                  `json:"recording_policy"`
 	TranscriptionPolicy           utilities.OptionalString                  `json:"transcription_policy"`
+	ExpectedSizeTier              utilities.OptionalString                  `json:"expected_size_tier"`
 }
 
 type updateSpaceRequest struct {
@@ -111,6 +113,7 @@ type updateSpaceRequest struct {
 	LingerWindowSeconds           spaces.OptionalInt32                      `json:"linger_window_seconds"`
 	RecordingPolicy               utilities.OptionalString                  `json:"recording_policy"`
 	TranscriptionPolicy           utilities.OptionalString                  `json:"transcription_policy"`
+	ExpectedSizeTier              utilities.OptionalString                  `json:"expected_size_tier"`
 }
 
 type createSpaceEndpointRequest struct {
@@ -438,6 +441,7 @@ func newSpaceResponse(space spaces.Space) spaceResponse {
 		RecordingPolicy:               space.RecordingPolicy,
 		TranscriptionPolicy:           space.TranscriptionPolicy,
 		TranscriptLanguage:            transcriptLanguageString(space.TranscriptLanguage),
+		ExpectedSizeTier:              space.ExpectedSizeTier,
 		Metadata:                      rawJSONValue(space.Metadata),
 		RecurringPolicy:               rawJSONValue(space.RecurringPolicy),
 		AdmissionPolicy:               rawJSONValue(space.AdmissionPolicy),
@@ -467,6 +471,10 @@ func (request createSpaceRequest) toCreateInput(tenantID utilities.ID, userID ut
 	if err != nil {
 		return spaces.CreateSpaceInput{}, err
 	}
+	sizeTier, err := parseSizeTier(request.ExpectedSizeTier)
+	if err != nil {
+		return spaces.CreateSpaceInput{}, err
+	}
 	var recordingPolicyValue artifactpolicy.RecordingMode
 	if recordingPolicy != nil {
 		recordingPolicyValue = *recordingPolicy
@@ -493,6 +501,7 @@ func (request createSpaceRequest) toCreateInput(tenantID utilities.ID, userID ut
 		TranscriptionPolicy:           transcriptionPolicyValue,
 		TranscriptLanguage:            request.TranscriptLanguage.Value,
 		TranscriptionPolicySet:        transcriptionPolicySet,
+		ExpectedSizeTier:              sizeTier,
 		CreatedByUserID:               userID,
 		RequestKey:                    requestKey,
 	}, nil
@@ -504,6 +513,10 @@ func (request updateSpaceRequest) toUpdateInput() (spaces.UpdateSpaceInput, erro
 		return spaces.UpdateSpaceInput{}, err
 	}
 	transcriptionPolicy, transcriptionPolicySet, err := parseTranscriptionPolicy(request.TranscriptionPolicy)
+	if err != nil {
+		return spaces.UpdateSpaceInput{}, err
+	}
+	sizeTier, err := parseSizeTier(request.ExpectedSizeTier)
 	if err != nil {
 		return spaces.UpdateSpaceInput{}, err
 	}
@@ -521,7 +534,20 @@ func (request updateSpaceRequest) toUpdateInput() (spaces.UpdateSpaceInput, erro
 		RecordingPolicy:               spaces.OptionalRecordingPolicy{Set: recordingPolicySet, Value: recordingPolicy},
 		TranscriptionPolicy:           spaces.OptionalTranscriptionPolicy{Set: transcriptionPolicySet, Value: transcriptionPolicy},
 		TranscriptLanguage:            request.TranscriptLanguage,
+		ExpectedSizeTier:              spaces.OptionalSizeTier{Set: request.ExpectedSizeTier.Set, Value: sizeTier},
 	}, nil
+}
+
+// parseSizeTier reads an optional size tier; omitted and null both leave it unset.
+func parseSizeTier(value utilities.OptionalString) (*mediaplane.SizeTier, error) {
+	if value.Value == nil {
+		return nil, nil
+	}
+	tier, ok := mediaplane.ParseSizeTier(strings.TrimSpace(*value.Value))
+	if !ok {
+		return nil, spaces.ErrInvalidSpaceField
+	}
+	return &tier, nil
 }
 
 func parseRecordingPolicy(value utilities.OptionalString) (*artifactpolicy.RecordingMode, bool, error) {

@@ -2105,7 +2105,7 @@ func (q *Queries) LockTenantExternalOperationForRequest(ctx context.Context, arg
 }
 
 const lockTenantSpaceForUpdate = `-- name: LockTenantSpaceForUpdate :one
-select id, name, tenant_id, slug, media_plane, media_plane_setting_written, media_plane_setting_against, media_plane_setting, metadata, recurring_policy, admission_policy, recording_policy, transcription_policy, transcript_language, focus, default_episode_duration_seconds, maximum_episode_duration_seconds, linger_window_seconds, created_by_user_id, updated_at, created_at, archived_at
+select id, name, tenant_id, slug, media_plane, media_plane_setting_written, media_plane_setting_against, media_plane_setting, metadata, recurring_policy, admission_policy, recording_policy, transcription_policy, transcript_language, focus, default_episode_duration_seconds, maximum_episode_duration_seconds, linger_window_seconds, created_by_user_id, updated_at, created_at, archived_at, expected_size_tier
 from spaces
 where
     tenant_id = $1
@@ -2144,6 +2144,7 @@ func (q *Queries) LockTenantSpaceForUpdate(ctx context.Context, arg LockTenantSp
 		&i.UpdatedAt,
 		&i.CreatedAt,
 		&i.ArchivedAt,
+		&i.ExpectedSizeTier,
 	)
 	return i, err
 }
