@@ -53,7 +53,7 @@ func run() error {
 		return err
 	}
 	server.ReportLogsExport(diag.LogsExport())
-	log.Info("sfu listening", "control", server.Addr().String(), "udpPort", server.UDPPort())
+	log.Info("sfu listening", "control", server.Addr().String(), "udpPorts", server.UDPPorts())
 	exporter, err := telemetry.Start(context.Background(), cfg.Telemetry, server.Incarnation(), server.Telemetry, diag, log)
 	if err != nil {
 		return errors.Join(err, stopServer(server))

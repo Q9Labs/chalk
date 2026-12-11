@@ -121,7 +121,7 @@ func (s *Session) subscribe(track protocol.Track, staged []*subscription) (*subs
 			return nil, protocol.TrackCodeLimitExceeded, "the node packet budget is reserved"
 		}
 	}
-	egress := newEgressTrack(pub, s.transport)
+	egress := newEgressTrack(pub, s)
 	transceiver, err := s.pc.AddTransceiverFromTrack(egress, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendonly})
 	if err != nil {
 		if lease != nil {

@@ -19,8 +19,12 @@ type Config struct {
 	// ControlAddr is the mutual-TLS control listener. It defaults to all
 	// interfaces: the listener is public, and mutual TLS plus a firewall guard it.
 	ControlAddr string
-	// UDPAddr is the single UDP socket every WebRTC peer shares.
+	// UDPAddr is the first UDP media port. The node binds UDPShards ports from it, one socket
+	// each, and pins every session to the shard with the fewest; port 0 binds free ports.
 	UDPAddr string
+	// UDPShards is how many UDP media ports, each with its own socket and packet loops, the node
+	// spreads its sessions over. The host and cloud firewalls must open every one of them.
+	UDPShards int
 	// TCPAddrs are the TCP listeners that carry media for a peer whose network blocks UDP (ICE-TCP).
 	// Empty turns them off, and then such a peer can reach the node only through a TURN relay.
 	TCPAddrs []string
@@ -200,6 +204,7 @@ func Load(lookup Lookup) (Config, error) {
 		Incarnation:                newIncarnation(),
 		ControlAddr:                r.text("SFU_CONTROL_ADDR", fmt.Sprintf(":%d", nodes.Ports.Control)),
 		UDPAddr:                    r.text("SFU_UDP_ADDR", fmt.Sprintf(":%d", nodes.Ports.Media)),
+		UDPShards:                  r.integer("SFU_UDP_SHARDS", 1, 1, 64),
 		TCPAddrs:                   tcpAddrs(r),
 		AnnounceIPs:                r.list("SFU_ANNOUNCE_IPS"),
 		IncludeLoopback:            r.boolean("SFU_ICE_LOOPBACK", false),

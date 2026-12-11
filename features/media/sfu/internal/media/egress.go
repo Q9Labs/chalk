@@ -45,14 +45,16 @@ type egressBinding struct {
 	redPayloadType uint8
 }
 
-func newEgressTrack(pub *publication, transport *transport) *egressTrack {
+// newEgressTrack is the subscriber's outgoing track of pub. Its video is classed on the
+// subscriber's own UDP shard, the socket that sends it.
+func newEgressTrack(pub *publication, subscriber *Session) *egressTrack {
 	codec := vp8Capability
 	if !pub.video() {
 		codec = opusCapability
 	}
-	track := &egressTrack{id: pub.name, streamID: pub.session.id, codec: codec, kind: pub.kind, transport: transport}
-	if node := pub.session.node; node != nil && pub.video() {
-		track.video, _ = node.media.(interface{ markVideo(ssrc uint32, on bool) })
+	track := &egressTrack{id: pub.name, streamID: pub.session.id, codec: codec, kind: pub.kind, transport: subscriber.transport}
+	if subscriber.shard != nil && pub.video() {
+		track.video, _ = subscriber.shard.media.(interface{ markVideo(ssrc uint32, on bool) })
 	}
 	return track
 }

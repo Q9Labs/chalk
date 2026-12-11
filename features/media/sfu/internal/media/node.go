@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,15 +51,13 @@ const CloseWait = 5 * time.Second
 // iceTCPReadBuffer is the datagram queue each ICE-TCP connection may hold unread.
 const iceTCPReadBuffer = 32
 
-// Node is one SFU process. All its peers share one UDP socket.
+// Node is one SFU process. Its peers share its UDP shards, each session pinned to one.
 type Node struct {
 	cfg         config.Config
 	log         *slog.Logger
 	incarnation string
 	peers       *peerFactory
-	conn        *net.UDPConn
-	media       net.PacketConn // conn, or the batching wrapper around it
-	mux         io.Closer
+	shards      []*udpShard
 	tcpMux      io.Closer // nil when the node has no TCP listener
 	guard       *guard
 	pressure    hostPressure  // the control loop's
@@ -100,7 +97,7 @@ type Node struct {
 	captureTap *captureTapServer
 }
 
-// NewNode binds the shared UDP socket and builds the Pion API.
+// NewNode binds the UDP shards and builds the Pion API.
 func NewNode(cfg config.Config, log *slog.Logger) (*Node, error) {
 	// A call that shrinks to the threshold takes the class ceiling back, so a class at the threshold
 	// must fit it with a screen share, or its admitted media would outgrow its reservation. When
@@ -111,31 +108,21 @@ func NewNode(cfg config.Config, log *slog.Logger) (*Node, error) {
 	if mandatory, ceiling := limits.mandatoryPackets(cfg.LargeCallParticipants, true), limits.episodeCeiling(cfg.LargeCallParticipants); crossable && mandatory > ceiling {
 		return nil, fmt.Errorf("SFU_LARGE_CALL_PARTICIPANTS: %d Participants need %d mandatory packets/s with a screen share but the Episode ceiling is %d", cfg.LargeCallParticipants, mandatory, ceiling)
 	}
-	address, err := net.ResolveUDPAddr("udp4", cfg.UDPAddr)
+	shards, receiveBuffer, sendBuffer, err := listenShards(cfg.UDPAddr, max(cfg.UDPShards, 1), cfg.UDPReceiveBuffer, cfg.UDPSendBuffer, log)
 	if err != nil {
-		return nil, fmt.Errorf("resolve UDP address %q: %w", cfg.UDPAddr, err)
-	}
-	conn, err := net.ListenUDP("udp4", address)
-	if err != nil {
-		return nil, fmt.Errorf("listen on UDP %q: %w", cfg.UDPAddr, err)
-	}
-	receiveBuffer := receiveSocketBuffer.size(conn, cfg.UDPReceiveBuffer, log)
-	sendBuffer := sendSocketBuffer.size(conn, cfg.UDPSendBuffer, log)
-	media := newMediaConn(conn)
-	mux := webrtc.NewICEUDPMux(nil, media)
-	tcpMux, err := listenTCPMux(cfg.TCPAddrs, log)
-	if err != nil {
-		_ = mux.Close()
-		_ = conn.Close()
 		return nil, err
 	}
-	peers, err := newPeerFactory(cfg, mux, tcpMux)
+	tcpMux, err := listenTCPMux(cfg.TCPAddrs, log)
+	if err != nil {
+		closeShards(shards)
+		return nil, err
+	}
+	peers, err := newPeerFactory(cfg, tcpMux)
 	if err != nil {
 		if tcpMux != nil {
 			_ = tcpMux.Close()
 		}
-		_ = mux.Close()
-		_ = conn.Close()
+		closeShards(shards)
 		return nil, err
 	}
 	n := &Node{
@@ -143,9 +130,7 @@ func NewNode(cfg config.Config, log *slog.Logger) (*Node, error) {
 		log:           log,
 		incarnation:   cmp.Or(cfg.Incarnation, randomHex(4)),
 		peers:         peers,
-		conn:          conn,
-		media:         media,
-		mux:           mux,
+		shards:        shards,
 		tcpMux:        tcpMux,
 		guard:         newGuard(cfg.Guard, log),
 		receiveBuffer: receiveBuffer,
@@ -166,7 +151,7 @@ func NewNode(cfg config.Config, log *slog.Logger) (*Node, error) {
 		retired:       newOrderedTable[episodeKey, retirement](retiredLimit),
 		outcomes:      newOrderedTable[episodeKey, outcomeLog](outcomeEpisodeLimit),
 	}
-	if err := n.startCaptureTap(log, tcpMux, mux, conn); err != nil {
+	if err := n.startCaptureTap(log, tcpMux, closerFunc(func() error { closeShards(shards); return nil })); err != nil {
 		return nil, err
 	}
 	n.wg.Go(n.run)
@@ -184,8 +169,8 @@ func randomHex(bytes int) string {
 // Incarnation identifies this process boot. Connection IDs from another boot are gone.
 func (n *Node) Incarnation() string { return n.incarnation }
 
-// UDPPort is the bound shared media port.
-func (n *Node) UDPPort() int { return n.conn.LocalAddr().(*net.UDPAddr).Port }
+// UDPPort is the first shard's media port.
+func (n *Node) UDPPort() int { return n.UDPPorts()[0] }
 
 // Budget reports the node's packet budget and the part live Episodes reserve.
 func (n *Node) Budget() (budget, reserved int) {
@@ -261,7 +246,7 @@ func (n *Node) track(fn func()) bool {
 	return true
 }
 
-// Close refuses new work, closes every session and releases the UDP socket.
+// Close refuses new work, closes every session and releases the UDP shards.
 func (n *Node) Close() {
 	n.mu.Lock()
 	if !n.stopped {
@@ -296,6 +281,10 @@ func (n *Node) Close() {
 	if n.tcpMux != nil {
 		_ = n.tcpMux.Close()
 	}
-	_ = n.mux.Close()
-	_ = n.conn.Close()
+	closeShards(n.shards)
 }
+
+// closerFunc adapts a function to io.Closer.
+type closerFunc func() error
+
+func (f closerFunc) Close() error { return f() }

@@ -25,12 +25,13 @@ type peerFactory struct {
 	settings webrtc.SettingEngine
 }
 
-// newPeer builds a peer connection whose RTCP stream buffers hand every
-// transport-wide feedback report to feedback. Each peer connection gets its own
-// API because the buffer factory is the only place Pion passes every stream's
-// RTCP through, and it has no other way to tell peer connections apart.
-func (f *peerFactory) newPeer(feedback *transport) (*webrtc.PeerConnection, error) {
+// newPeer builds a peer connection on one UDP shard's ICE mux whose RTCP stream buffers hand
+// every transport-wide feedback report to feedback. Each peer connection gets its own API
+// because the buffer factory is the only place Pion passes every stream's RTCP through, and it
+// has no other way to tell peer connections apart.
+func (f *peerFactory) newPeer(shard *udpShard, feedback *transport) (*webrtc.PeerConnection, error) {
 	settings := f.settings
+	settings.SetICEUDPMux(shard.mux)
 	settings.BufferFactory = func(packetType packetio.BufferPacketType, ssrc uint32) io.ReadWriteCloser {
 		buffer := boundedBuffer(packetType, ssrc)
 		if packetType != packetio.RTCPBufferPacket {
@@ -59,7 +60,7 @@ func selectFirstCheckedPair() func(*stun.Message, ice.Candidate, ice.Candidate, 
 
 // newPeerFactory negotiates only the codecs the node forwards: Opus, Opus in RED, and VP8.
 // Feedback is limited to the keyframe requests the node relays to the publisher.
-func newPeerFactory(cfg config.Config, mux ice.UDPMux, tcpMux ice.TCPMux) (*peerFactory, error) {
+func newPeerFactory(cfg config.Config, tcpMux ice.TCPMux) (*peerFactory, error) {
 	engine := &webrtc.MediaEngine{}
 	opus := webrtc.RTPCodecParameters{RTPCodecCapability: opusCapability, PayloadType: opusPayloadType}
 	vp8 := webrtc.RTPCodecParameters{RTPCodecCapability: vp8Capability, PayloadType: vp8PayloadType}
@@ -114,7 +115,6 @@ func newPeerFactory(cfg config.Config, mux ice.UDPMux, tcpMux ice.TCPMux) (*peer
 	}
 
 	settings := webrtc.SettingEngine{}
-	settings.SetICEUDPMux(mux)
 	settings.SetLite(true)
 	networkTypes := []webrtc.NetworkType{webrtc.NetworkTypeUDP4}
 	if tcpMux != nil {
