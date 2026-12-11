@@ -17,7 +17,7 @@ const more = "More options";
 const dock = (id, label, state, click, via, ready) => ({ id, label, state, steps: [{ click, ...(via ? { via } : {}), ...(ready ? { ready } : {}) }, { key: "Escape" }] });
 
 export const JOURNEYS = [
-  { id: "pre-join", label: "Device check before joining", page: "pre-join-states.html", state: "prejoin-default", steps: [{ click: "Microphone: MacBook Air Microphone" }, { key: "Escape" }, { click: "Turn off camera" }] },
+  { id: "pre-join", label: "Device check before joining", page: "pre-join-states.html", state: "prejoin-default", steps: [{ click: "Microphone: MacBook Air Microphone" }, { key: "Escape" }, { click: "Turn on camera" }] },
   { id: "pre-join-blocked", label: "Device check, camera blocked", page: "pre-join-states.html", state: "prejoin-blocked", steps: [] },
   { id: "pre-join-no-mic", label: "Device check, no microphone", page: "pre-join-states.html", state: "prejoin-no-mic", steps: [] },
   { id: "pre-join-joining", label: "Joining", page: "pre-join-states.html", state: "prejoin-joining", steps: [] },

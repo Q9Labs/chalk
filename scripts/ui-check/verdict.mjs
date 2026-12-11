@@ -15,6 +15,30 @@ const ACCEPTED_FINDINGS = [
     key: "button[Video tile for Alex]",
     reason: "The open microphone menu lies over the self-view tile at tablet width. The dock lost its Present button (Present moved into the Share menu), so it re-centered and the menu moved 26px right.",
   },
+  {
+    frame: "pre-join@desktop-dark.1",
+    check: "control-covered",
+    key: "button[Turn on microphone]",
+    reason: "The pre-join step now starts with the microphone and camera off, so the preview shows its Turn on buttons, and the open microphone menu lies over them as it lies over the rest of the preview.",
+  },
+  {
+    frame: "pre-join@desktop-dark.1",
+    check: "control-covered",
+    key: "button[Turn on camera]",
+    reason: "The pre-join step now starts with the microphone and camera off, so the preview shows its Turn on buttons, and the open microphone menu lies over them as it lies over the rest of the preview.",
+  },
+  {
+    frame: "pre-join@desktop-light.1",
+    check: "control-covered",
+    key: "button[Turn on microphone]",
+    reason: "The pre-join step now starts with the microphone and camera off, so the preview shows its Turn on buttons, and the open microphone menu lies over them as it lies over the rest of the preview.",
+  },
+  {
+    frame: "pre-join@desktop-light.1",
+    check: "control-covered",
+    key: "button[Turn on camera]",
+    reason: "The pre-join step now starts with the microphone and camera off, so the preview shows its Turn on buttons, and the open microphone menu lies over them as it lies over the rest of the preview.",
+  },
 ];
 
 const accepted = (frame, finding) => ACCEPTED_FINDINGS.some((entry) => entry.frame === frame && entry.check === finding.check && entry.key === finding.key);
