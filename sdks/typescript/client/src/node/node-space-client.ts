@@ -79,7 +79,7 @@ export function nodeSpaceClientComposition(options: SpaceClientOptions, platform
   const apiBaseUrl = normalizeBaseUrl(platform.apiBaseUrl ?? options.baseUrl ?? DEFAULT_API_BASE_URL);
   const lifecycle = alwaysActiveLifecycle();
   const dependencies: Partial<ConnectionDependencies> = {
-    telemetry: new TelemetryOutbox({ platform: createNodeTelemetryPlatform(), endpoint: (tenantId) => apiUrls.telemetry(apiBaseUrl, tenantId) }),
+    telemetry: new TelemetryOutbox({ platform: createNodeTelemetryPlatform(), endpoint: (tenantId) => apiUrls.telemetry(apiBaseUrl, tenantId), build: { platform: "node" } }),
     clock: defaultClock,
     mediaDevices: {
       getUserMedia: async (constraints) => {

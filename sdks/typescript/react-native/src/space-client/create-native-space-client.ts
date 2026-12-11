@@ -46,6 +46,8 @@ export type NativeSpaceClientOptions = {
   readonly camera?: boolean;
   readonly syncStartupTimeoutMs?: number;
   readonly storage?: ReactNativeAsyncStorage;
+  /** The host app's own version, stamped on this client's telemetry next to the SDK version. */
+  readonly appVersion?: string;
 };
 let installedSession: NativeSession | undefined;
 /** Starts the app's session and attaches it to every Chalk request; call once at launch. Later calls return the same session. */
@@ -67,7 +69,8 @@ export function createNativeSpaceClient(options: NativeSpaceClientOptions): Spac
   const callLifecycle = Platform.OS === "android" || Platform.OS === "ios" ? createNativeCallSyncLifecycle(AppState, () => client) : lifecycle;
   const webSocket = createReactNativeWebSocketFactory(globalThis.WebSocket as unknown as ReactNativeWebSocketConstructor);
   const syncWebSocket = options.syncDirectUrl ? createDirectFirstWebSocketFactory({ directUrl: options.syncDirectUrl, inner: webSocket }) : webSocket;
-  const telemetry = new TelemetryOutbox({ platform: createNativeTelemetryPlatform({ appState: AppState, fetch }), endpoint: (tenantId) => apiUrls.telemetry(apiBaseURL, tenantId) });
+  const build = { platform: Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web", ...(options.appVersion ? { app_version: options.appVersion } : {}) } as const;
+  const telemetry = new TelemetryOutbox({ platform: createNativeTelemetryPlatform({ appState: AppState, fetch }), endpoint: (tenantId) => apiUrls.telemetry(apiBaseURL, tenantId), build });
   const annotationCapture = createNativeAnnotationCapture();
   const dependencies: PlatformDependencies = {
     telemetry,

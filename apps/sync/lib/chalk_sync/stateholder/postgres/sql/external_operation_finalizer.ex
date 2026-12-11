@@ -94,7 +94,7 @@ defmodule ChalkSync.Stateholder.Postgres.SQL.ExternalOperationFinalizer do
     set status = 'left', left_at = case when $6::boolean then (
       select created_at from sync_external_operations
       where tenant_id=$1 and space_id=$2 and episode_id=$3 and external_operation_id=$8
-    ) else now() end, last_left_reason = 'left', updated_at = now()
+    ) else now() end, last_left_reason = $9, updated_at = now()
     where tenant_id = $1 and space_id = $2 and episode_id = $3
       and id = $4 and generation = $5 and status = 'leaving'
       and (not $6::boolean or not exists (

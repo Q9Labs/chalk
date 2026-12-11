@@ -364,14 +364,14 @@ function planVersionBump(files, fromVersion, toVersion) {
   if (toVersion === fromVersion) throw new Error(`Release version is already ${fromVersion}`);
   const changes = new Map();
   for (const [relativePath, text] of files) {
-    const next = bumpManifestText(text, fromVersion, toVersion);
+    const next = relativePath.endsWith(".json") ? bumpManifestText(text, fromVersion, toVersion) : text.replace(`"${fromVersion}"`, `"${toVersion}"`);
     if (next !== text) changes.set(relativePath, next);
   }
   return changes;
 }
 
 function readVersionBumpFiles() {
-  const manifests = gitLines(["ls-files", "--", "package.json", "**/package.json"]);
+  const manifests = [...gitLines(["ls-files", "--", "package.json", "**/package.json"]), "sdks/typescript/client/src/version.ts"];
   return new Map(manifests.map((relativePath) => [relativePath, readFileSync(path.join(repositoryRoot, relativePath), "utf8")]));
 }
 
