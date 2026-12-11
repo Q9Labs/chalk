@@ -13,16 +13,18 @@ defmodule ChalkSync.PresenceExpiredLeaveReasonPostgresTest do
   @database_url System.get_env("CHALK_SYNC_TEST_DATABASE_URL") ||
                   System.get_env("CHALK_DATABASE_URL")
 
-  setup do
-    [connection | _] = connections = SyncPostgres.start_connections(@database_url)
+  if is_nil(@database_url), do: @moduletag(skip: "set CHALK_SYNC_TEST_DATABASE_URL")
+
+  setup_all do
+    connections = SyncPostgres.start_connections(@database_url)
+    on_exit(fn -> Enum.each(connections, &TestProcess.stop/1) end)
+    {:ok, connection: hd(connections)}
+  end
+
+  setup %{connection: connection} do
     seed = SyncPostgres.seed_episode(connection, 2)
-
-    on_exit(fn ->
-      SyncPostgres.cleanup(connection, seed.episode)
-      Enum.each(connections, &TestProcess.stop/1)
-    end)
-
-    %{connection: connection, seed: seed}
+    on_exit(fn -> SyncPostgres.cleanup(connection, seed.episode) end)
+    {:ok, seed: seed}
   end
 
   for {request_key, reason} <- [
