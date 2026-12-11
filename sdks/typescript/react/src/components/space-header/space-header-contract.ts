@@ -1,5 +1,15 @@
 import type { ReactNode } from "react";
+import type { DataSaverMode } from "@q9labsai/chalk-client";
 import type { CallNetwork } from "./call-network";
+
+/** This person's Data Saver: what their own downlink holds back. Nobody else's call changes. */
+export interface CallDataSaver {
+  readonly mode: DataSaverMode;
+  /** The link has stayed weak and Data Saver is off: the connection chip offers it once. */
+  readonly suggested: boolean;
+  readonly onChange: (mode: DataSaverMode) => void;
+  readonly onDismissSuggestion: () => void;
+}
 
 /** The call-wide controls a host sees in the call menu. A control that is missing here is not shown. */
 export interface CallHostControls {
@@ -32,6 +42,8 @@ export interface SpaceHeaderProps {
   videoOn?: boolean;
   /** The "Turn off video" action of the connection chip. The video stays off until the person turns it back on. */
   onTurnOffVideo?: () => void;
+  /** Data Saver: a row in the call menu, a pill while it is on, and the chip's offer. Without it none of them show. */
+  dataSaver?: CallDataSaver;
   onReportProblem?: (report: { readonly description: string; readonly diagnostics?: string }) => void | Promise<void>;
   reportUnavailableReason?: string;
   onOpenReportProblem?: () => void;

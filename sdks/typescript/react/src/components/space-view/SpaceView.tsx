@@ -362,6 +362,7 @@ export function SpaceView({
                   network: { live: connection.status === "live", samples: media.callStats, link: media.link },
                   videoOn: media.local.camera.state === "enabled",
                   onTurnOffVideo: () => void runCommand(() => client.media.setCameraEnabled(false), "camera", "stop"),
+                  dataSaver: { mode: media.dataSaver, suggested: media.dataSaverSuggested === true, onChange: (mode) => void runCommand(() => client.media.setDataSaver(mode), "camera", "stop"), onDismissSuggestion: () => client.media.dismissDataSaverSuggestion() },
                   shortcuts: {
                     isMuted: media.local.microphone.state !== "enabled",
                     onToggleMute: microphoneTarget === undefined ? undefined : () => void runCommand(() => client.media.setMicrophoneEnabled(microphoneTarget), "microphone", microphoneTarget ? "start" : "stop"),

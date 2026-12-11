@@ -103,10 +103,14 @@ export class FakePeerConnection extends EventTarget {
   getReceivers(): RTCRtpReceiver[] {
     return [...this.#receivers.values()];
   }
+  /** The RFC 6464 level the latest received packet of a track carried, by track id: what `getSynchronizationSources` reports. */
+  readonly sentLevels = new Map<string, number>();
+  /** Rows the next stats reads add to the candidate pair, such as received audio. */
+  extraStats: readonly RTCStats[] = [];
   getStats(): Promise<RTCStatsReport> {
     const stat: RTCStats = { id: "candidate-pair", timestamp: 0, type: "candidate-pair" };
     Object.assign(stat, { selected: true, state: "succeeded", availableOutgoingBitrate: this.availableOutgoingBitrate });
-    const stats = new Map<string, RTCStats>([["candidate-pair", stat]]);
+    const stats = new Map<string, RTCStats>([["candidate-pair", stat], ...this.extraStats.map((row): [string, RTCStats] => [row.id, row])]);
     return Promise.resolve(stats);
   }
   readonly descriptionLog: string[] = [];
@@ -190,7 +194,11 @@ export class FakePeerConnection extends EventTarget {
       this.dispatchEvent(event);
       return;
     }
-    this.#receivers.set(mid, { track, getParameters: () => ({ codecs: [{ mimeType: "audio/opus", sdpFmtpLine: this.receiveDTX ? "useinbandfec=1;usedtx=1" : "useinbandfec=1" }] }) } as unknown as RTCRtpReceiver);
+    this.#receivers.set(mid, {
+      track,
+      getSynchronizationSources: () => (this.sentLevels.has(track.id) ? [{ audioLevel: this.sentLevels.get(track.id) }] : []),
+      getParameters: () => ({ codecs: [{ mimeType: "audio/opus", sdpFmtpLine: this.receiveDTX ? "useinbandfec=1;usedtx=1" : "useinbandfec=1" }] }),
+    } as unknown as RTCRtpReceiver);
     this.#sectionMids.push(mid);
     const transceiver = {
       mid,

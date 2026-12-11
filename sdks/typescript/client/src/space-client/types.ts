@@ -1,8 +1,6 @@
 import type { MediaSlice } from "./media-types";
 import type { ChalkChatAttachment, ChalkChatMessage, ChalkChatReadReceipt, ChalkReaction, ChalkReactionEvent } from "../collaboration/types";
 import type { ChalkWhiteboardDrawPermission, ChalkWhiteboardDrawPolicy, ChalkWhiteboardV1Failure } from "../whiteboard/types";
-import type { AccessGrant } from "../access/grant";
-import type { V1Capability } from "../sync/v1-types";
 import type { ChatControllerEffects } from "./chat-controller";
 import type { CallEvent } from "./call-events";
 import type { MediaControllerEffects } from "./media-controller";
@@ -22,7 +20,7 @@ import type { AccessContext, AccessReason } from "../access/context";
 import type { AppTelemetry } from "../telemetry/app";
 export type { AccessContext, AccessReason };
 /** What `getAccess` resolves with: the server-minted grant, as the `Response` that carries it or its decoded JSON. */
-export type AccessGrantSource = AccessGrant | Response | object;
+export type AccessGrantSource = import("../access/grant").AccessGrant | Response | object;
 export type GetAccess = (context: AccessContext) => Promise<AccessGrantSource>;
 export type Logger = { readonly [Level in "debug" | "info" | "warn" | "error"]?: (message: string, attributes?: Readonly<Record<string, unknown>>) => void };
 export type SpaceClientOptions = {
@@ -41,9 +39,11 @@ export type JoinOptions = {
   readonly microphoneDeviceId?: string;
   readonly cameraDeviceId?: string;
   readonly speakerDeviceId?: string;
+  /** Joins with Data Saver already on, so the first pull asks for no more video than it allows. */
+  readonly dataSaver?: import("../media").DataSaverMode;
 };
 export type ConnectionStatus = "idle" | "joining" | "live" | "reconnecting" | "leaving" | "left" | "failed";
-export type Capability = V1Capability;
+export type Capability = import("../sync/v1-types").V1Capability;
 export type ErrorCode =
   | "access.invalid"
   | "access.unavailable"

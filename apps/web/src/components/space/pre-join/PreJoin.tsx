@@ -1,4 +1,5 @@
-import { LobbyParticipants, usePreJoinDevices, type LobbyParticipant, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
+import type { JoinOptions } from "@q9labsai/chalk-client";
+import { ChalkToggle, LobbyParticipants, usePreJoinDevices, type LobbyParticipant, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
 import { ShellStyles } from "@q9labsai/chalk-react/utils";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMediaQuery } from "../../../lib/use-media-query";
@@ -34,13 +35,16 @@ function joinNote({ microphone, camera }: PreJoinJoinOptions): ReactNode {
   return null;
 }
 
+/** What Join hands the call: the devices, and Data Saver when the visitor turned it on. */
+export type PreJoinChoices = PreJoinJoinOptions & Pick<JoinOptions, "dataSaver">;
+
 export type PreJoinProps = {
   readonly spaceName?: string;
   readonly displayName: string;
   readonly onDisplayNameChange: (name: string) => void;
   /** The visitor pressed Join: fields lock and the preview keeps running until the call replaces this step. */
   readonly joining: boolean;
-  readonly onJoin: (devices: PreJoinJoinOptions) => void;
+  readonly onJoin: (choices: PreJoinChoices) => void;
   readonly participants?: readonly LobbyParticipant[];
   /** Reload recovery seeds the toggles with the devices the visitor had when the page went away. */
   readonly initialDevices?: Pick<PreJoinJoinOptions, "microphone" | "camera">;
@@ -55,6 +59,7 @@ function Lobby({ participants }: { readonly participants?: readonly LobbyPartici
 /** The step before the call: see yourself, hear yourself, press Join. */
 export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, onJoin, participants, initialDevices }: PreJoinProps) {
   const devices = usePreJoinDevices({ initialDevices });
+  const [dataSaver, setDataSaver] = useState(false);
   const stacked = useMediaQuery(STACKED);
   const [dismissed, setDismissed] = useState(false);
   const { access } = devices;
@@ -94,7 +99,7 @@ export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, 
       className="grid gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (ready) onJoin(devices.commit());
+        if (ready) onJoin({ ...devices.commit(), ...(dataSaver ? { dataSaver: "low_video" as const } : {}) });
       }}
     >
       <label htmlFor="join-display-name" className="text-(length:--type-body-sm) font-semibold">
@@ -109,6 +114,22 @@ export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, 
         onChange={(event) => onDisplayNameChange(event.target.value)}
         className={`h-12 w-full rounded-xl border border-[var(--chalk-app-line-strong)] bg-[var(--chalk-app-panel)] px-4 text-(length:--type-body-lg) ${joining ? "text-[var(--chalk-muted-text)]" : "text-[var(--chalk-app-text)]"} outline-none focus-visible:ring-2 focus-visible:ring-[var(--chalk-app-control-active-line)]`}
       />
+      <div className="flex min-h-11 items-center gap-3">
+        <span id="join-data-saver" className="grid min-w-0 flex-1">
+          <span className="text-(length:--type-body-sm) font-semibold">Data Saver</span>
+          <small className="text-(length:--type-caption) leading-snug text-[var(--chalk-muted-text)]">For a weak or metered connection: only the speaker&rsquo;s video, in low quality</small>
+        </span>
+        <ChalkToggle
+          aria-labelledby="join-data-saver"
+          disabled={joining}
+          pressed={dataSaver}
+          onPressedChange={(on) => {
+            setDataSaver(on);
+            // Sending video costs a weak link the most, so Data Saver starts with the camera off; the toggle above turns it back on.
+            if (on && devices.cameraOn) devices.setCameraOn(false);
+          }}
+        />
+      </div>
       <div className={stacked ? "sticky bottom-0 -mx-5 grid gap-2 bg-[var(--chalk-app-canvas)] px-5 pt-3" : "grid gap-2"} style={stacked ? SAFE_BOTTOM : undefined}>
         <button ref={joinButton} type="submit" data-part="pill-button" data-chalk-variant="solid" data-chalk-tone="neutral" className="chalk-pill-button mt-1 w-full" style={{ height: "var(--space-12)", fontSize: "var(--type-lead)" }} disabled={!ready} aria-busy={joining || undefined}>
           {joining ? (

@@ -5,6 +5,7 @@ import { ReceiveStallRecovery } from "./receive-stall";
 import { AudioReceiveHealth } from "./audio-receive-health";
 import { CameraUplinkPolicy, cameraUplinkBitrate } from "./camera-uplink";
 import { ViewerLayerSelector, type ViewerLayerChange } from "./viewer-layer";
+import { DataSaver, type DataSaverMode } from "./data-saver";
 import { UNREPORTED_TILE_WAIT_MS, VideoTileSubscriptions } from "./video-tile-visibility";
 import { resolveMediaTarget } from "./target";
 import { comparePublicationCursor, parseSFUPublicationID, publicationKey, requireDescription, requireSFUDescription, validatePublicationSnapshot, waitFor } from "./tracks";
@@ -99,6 +100,7 @@ export class SFUClient implements ClientMediaPlane {
     run: (source) => void this.#runLocalRecovery(source),
   });
   readonly #pulls = new RemotePullScheduler();
+  readonly #dataSaver = new DataSaver(() => (this.#publishSnapshot(), this.#reconcileVideoTiles()));
   readonly #poll = new PollScheduler({
     intervalMs: () => this.#pollIntervalMs,
     canPoll: () => !this.#stopped && (this.#started || this.#receivingInitial),
@@ -241,6 +243,7 @@ export class SFUClient implements ClientMediaPlane {
     if (!state || !state.desiredEnabled || this.#locals.tracks.get(state.source) !== state) return;
     this.#recovery.begin(state, publicationId, false);
   }
+  setDataSaver = (mode: DataSaverMode): void => this.#dataSaver.set(mode);
   remoteParticipantsChanged(participantIds: readonly string[]): void {
     this.#pulls.setRemoteParticipants(participantIds);
     this.#pulls.noteInputChanged();
@@ -420,9 +423,7 @@ export class SFUClient implements ClientMediaPlane {
     // The listing that follows retires them, as it does for a reconcile.
     this.#queueDroppedReceivers(dropped);
   }
-  // The registry drops a publication when listeners keep failing to pull it.
-  // A publisher that still believes it is sending must publish again, so
-  // listeners get a new publication ID instead of retrying a dead one.
+  // The registry drops a publication when listeners keep failing to pull it. A publisher that still believes it is sending must publish again, so listeners get a new publication ID instead of retrying a dead one.
   #republishUnlistedLocalPublications(authoritative: SFUPublicationSnapshot): void {
     const unlisted = [...this.#locals.tracks.values()].filter((state) => state.enabled && state.desiredEnabled && state.providerPublicationId !== null && !authoritative.publications.some((publication) => publication.publicationId === state.providerPublicationId));
     for (const state of unlisted) this.#recovery.begin(state, state.providerPublicationId, true);
@@ -1303,13 +1304,13 @@ export class SFUClient implements ClientMediaPlane {
     // Nothing is reconciled yet: this is the join's first pull, which must not hold the video back behind the report wait.
     const { wanted, wakeAt } = this.#videoTiles.select(Date.now(), video, pulled, this.#cursor === null);
     this.#wakeForVideoTiles(wakeAt);
-    // A video in picture-in-picture is on screen even while its tab is hidden or its tile is off screen.
+    // A video in picture-in-picture is on screen even while its tab is hidden or its tile is off screen. Data Saver outranks both.
     const floating = new Set(pictureInPictureTracks());
     const isFloating = (key: string, publicationId: string) => {
       const track = this.#remoteTracks.get(key);
       return track?.publicationId === publicationId && floating.has(track.track);
     };
-    return new Map([...advertised].filter(([key, publication]) => !isVideoPublication(publication) || wanted.has(publication.publicationId) || isFloating(key, publication.publicationId)));
+    return new Map([...advertised].filter(([key, publication]) => !isVideoPublication(publication) || (this.#dataSaver.allows(publication) && (wanted.has(publication.publicationId) || isFloating(key, publication.publicationId)))));
   }
   /** The SFU can stop an off-screen video without renegotiating, so scrolling back costs one update instead of a pull. */
   #pausesInPlace(): boolean {
@@ -1617,9 +1618,8 @@ export class SFUClient implements ClientMediaPlane {
             location: "remote",
             sessionId: reference.connectionId,
             trackName: reference.trackName,
-            // h sorts before l: prefer full camera quality, but keep video flowing
-            // when the publisher pauses h. Do not silently downgrade a live h layer.
-            ...(publication.source === "camera" ? { simulcast: { preferredRid: "h", priorityOrdering: "none", ridNotAvailable: "asciibetical" } as const } : {}),
+            // h sorts before l: prefer full camera quality (l under Data Saver), but keep video flowing when the publisher pauses h.
+            ...(publication.source === "camera" ? { simulcast: { preferredRid: this.#dataSaver.layer, priorityOrdering: "none", ridNotAvailable: "asciibetical" } as const } : {}),
           };
         });
         const response = await this.#signal(() => this.#addTracks({ connectionId, tracks: requested, allowPartialRemoteTracks: true }), { generation, connectionId });
@@ -1743,7 +1743,7 @@ export class SFUClient implements ClientMediaPlane {
     const now = performance.now();
     // A layer update also resumes, so a camera paused in place gets none, but the selector keeps its ceiling.
     const cameras = [...this.#remoteTracks.values()].filter(({ source, track }) => source === "camera" && track.readyState === "live");
-    this.#queueViewerLayers(selector.sample(now, report, cameras, this.#viewerPaused));
+    this.#queueViewerLayers(selector.sample(now, report, cameras, this.#viewerPaused, this.#dataSaver.layer));
     if (this.#viewerLayerUpdating || now < this.#viewerLayerUpdateAt) return;
     const batch = [...this.#viewerLayerPending.values()]
       .filter((change) => !this.#viewerPaused.has(change.publicationId))
@@ -1968,6 +1968,7 @@ export class SFUClient implements ClientMediaPlane {
         const report = await connection.getStats();
         if (!current() || connection.signalingState !== "stable") return;
         this.#observeReceiveProgress(connection, report, current);
+        this.#dataSaver.observe(report, connection.getReceivers(), this.#remoteTracks.values());
         this.#adaptViewerLayers(connection, report, viewerLayers, current);
         this.#callStats.observe(report, { hiddenVideos: this.#hiddenVideos, playout: (trackId) => this.#receiveHealth.playout(trackId), ...(this.#readsSubscriptions() ? { pausedVideos: this.#delivery.pausedForNetwork } : {}) });
         this.#publishCallStats();
@@ -2180,7 +2181,7 @@ export class SFUClient implements ClientMediaPlane {
             }),
           )
         : EMPTY_LOCAL,
-      remoteTracks: this.#remoteTracks.size ? [...this.#remoteTracks.values()] : EMPTY_REMOTE,
+      remoteTracks: this.#remoteTracks.size ? this.#dataSaver.mark([...this.#remoteTracks.values()]) : EMPTY_REMOTE,
       receiveStalls: this.#receiveProgress.observations,
       remoteDelivery: this.#delivery.deliveries,
       callStats: this.#callStats.recent(),

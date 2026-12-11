@@ -8,6 +8,7 @@ import { connectionQuality } from "./call-network";
 import { CallMenuStyles } from "./CallMenuStyles";
 import { HostControlRows } from "./HostControlRows";
 import { RowIcon } from "./RowIcon";
+import { DataSaverRow } from "./DataSaverRow";
 import { detailsTitle, type SpaceHeaderProps } from "./space-header-contract";
 
 // The charts load when the connection section first opens, so a call that never looks at them never downloads them.
@@ -31,7 +32,8 @@ export function CallDetails({
   hideShortcuts = false,
   revealQr,
   hostControls,
-}: Pick<SpaceHeaderProps, "spaceName" | "shareUrl" | "hostControls" | "diagnostics" | "network" | "people" | "isRecording" | "colorScheme" | "onColorSchemeChange" | "onReportProblem"> & {
+  dataSaver,
+}: Pick<SpaceHeaderProps, "spaceName" | "shareUrl" | "hostControls" | "diagnostics" | "network" | "people" | "isRecording" | "colorScheme" | "onColorSchemeChange" | "onReportProblem" | "dataSaver"> & {
   /** Phones have no keyboard, so the phone sheet leaves the shortcuts row out. */
   readonly hideShortcuts?: boolean;
   readonly onClose: () => void;
@@ -127,6 +129,7 @@ export function CallDetails({
           </div>
         </>
       ) : null}
+      <DataSaverRow dataSaver={dataSaver} />
       <div className="chalk-shell-sep" />
       <div className="chalk-details-row">
         <span className="chalk-shell-detail-lead">

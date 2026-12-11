@@ -39,7 +39,7 @@ type SpaceIntegration =
     };
 export type ChalkProps = SpaceIntegration &
   SpaceEventCallbacks & {
-    readonly defaults?: Pick<JoinOptions, "microphone" | "camera" | "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
+    readonly defaults?: Pick<JoinOptions, "microphone" | "camera" | "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId" | "dataSaver">;
     readonly displayName?: string;
     readonly features?: ChalkFeatures;
     /** Enables annotation UI only on an exactly matched, negotiated screen publication. */

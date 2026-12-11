@@ -148,6 +148,8 @@
         "sdks/typescript/client/src/media",
         "sdks/typescript/client/src/space-client/audio-playback.ts",
         "sdks/typescript/client/src/space-client/capacity-wait.test.ts",
+        "sdks/typescript/client/src/space-client/data-saver-choice.ts",
+        "sdks/typescript/client/src/space-client/data-saver.test.ts",
         "sdks/typescript/client/src/space-client/denied-capture.test.ts",
         "sdks/typescript/client/src/space-client/media-capture.ts",
         "sdks/typescript/client/src/space-client/media-controller.ts",

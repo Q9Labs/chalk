@@ -17,6 +17,7 @@ export function createSnapshot(capabilities: readonly Capability[] = ["sendChat"
       screenShare: { source: "screen", state: "disabled", track: null },
       incomingRequests: [],
       audioPlayback: { blocked: false },
+      dataSaver: "off",
     },
     chat: { status: "idle", messages: [], pendingSends: [], readReceipts: [], unreadCount: 0, pagination: { cursor: null, hasOlder: false, historyTruncated: false }, lastError: null },
     reactions: { active: [] },

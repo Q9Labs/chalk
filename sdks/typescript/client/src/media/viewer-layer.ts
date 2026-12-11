@@ -265,8 +265,8 @@ export class ViewerLayerSelector {
     this.#followsNetwork = options.followsNetwork ?? true;
   }
 
-  /** A camera in `paused` keeps its view, so its resume starts from the ceiling the SFU still holds, and gets no change. */
-  sample(now: number, report: RTCStatsReport, cameras: readonly ViewerLayerCamera[], paused: ReadonlySet<string> = NOTHING_PAUSED): readonly ViewerLayerChange[] {
+  /** A camera in `paused` keeps its view, so its resume starts from the ceiling the SFU still holds, and gets no change. `ceiling` caps every camera (Data Saver), and lifting it returns each to its policy's pick. */
+  sample(now: number, report: RTCStatsReport, cameras: readonly ViewerLayerCamera[], paused: ReadonlySet<string> = NOTHING_PAUSED, ceiling: ViewerLayer = "h"): readonly ViewerLayerChange[] {
     const rows = [...report.values()] as ViewerStatsRow[];
     const active = new Set(cameras.map((camera) => camera.publicationId));
     for (const [publicationId, view] of this.#views) {
@@ -275,10 +275,10 @@ export class ViewerLayerSelector {
         this.#views.delete(publicationId);
       }
     }
-    return cameras.flatMap((camera) => this.#change(now, rows, camera, paused.has(camera.publicationId)) ?? []);
+    return cameras.flatMap((camera) => this.#change(now, rows, camera, paused.has(camera.publicationId), ceiling) ?? []);
   }
 
-  #change(now: number, rows: readonly ViewerStatsRow[], camera: ViewerLayerCamera, paused: boolean): ViewerLayerChange | undefined {
+  #change(now: number, rows: readonly ViewerStatsRow[], camera: ViewerLayerCamera, paused: boolean, ceiling: ViewerLayer): ViewerLayerChange | undefined {
     const view = this.#view(camera);
     // Its counters stand still while paused, so the reader takes a new baseline after the resume.
     if (paused) {
@@ -289,7 +289,7 @@ export class ViewerLayerSelector {
     if (!stats) return undefined;
     // Do not learn from l until the switch actually reached the receiver.
     const tileHeight = videoRenderSize(camera.track)?.height;
-    const layer = view.policy.layer === view.applied ? view.policy.sample({ ...stats, tileHeight }) : view.policy.sampleUnappliedTile(tileHeight);
+    const layer = ceiling === "l" ? ceiling : view.policy.layer === view.applied ? view.policy.sample({ ...stats, tileHeight }) : view.policy.sampleUnappliedTile(tileHeight);
     return layer !== view.applied && now >= view.retryAt ? { ...camera, layer } : undefined;
   }
 

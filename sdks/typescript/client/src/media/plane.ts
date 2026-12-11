@@ -32,6 +32,8 @@ export type ConnectionMediaLocalTrack = Pick<MediaPublication, "source" | "enabl
 export type ConnectionMediaRemoteTrack = Pick<MediaPublication, "participantId" | "source"> & {
   readonly publicationId: string;
   readonly track: MediaStreamTrack;
+  /** Data Saver holds this camera back: it sends no frames, so a tile shows the person instead of a frozen picture. */
+  readonly heldForDataSaver?: true;
 };
 
 export type ConnectionMediaSnapshot = {
@@ -97,4 +99,6 @@ export type ClientMediaPlane = {
   readonly remoteParticipantsChanged?: (participantIds: readonly string[]) => void;
   readonly remotePublicationResumed?: (publicationId: string) => void;
   readonly localPublicationWithdrawn?: (publicationId: string) => void;
+  /** Sets what this person's downlink holds back to save data. It changes nothing anyone else receives. */
+  readonly setDataSaver?: (mode: import("./data-saver").DataSaverMode) => void;
 };
