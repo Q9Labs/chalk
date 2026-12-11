@@ -976,8 +976,8 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     const phase = this.#phase;
     this.#resetDisconnectedState();
     if (!this.#started || !this.#transportAvailable) return;
-    const seatEnded = phase === "live" && closeCode === 1008 && reason === "policy violation";
-    const step = seatEnded ? "fail" : (CLOSE_STEPS[closeCode]?.[phase] ?? (terminalCloseCode(closeCode) ? "fail" : "reconnect"));
+    const seatEnded = isSeatEndedClose(phase, closeCode, reason);
+    const step = seatEnded ? "fail" : closeStepFor(phase, closeCode);
     if (this.#takeCloseStep(step, phase)) this.#scheduleReconnect();
     else this.#failRejectedConnection(closeCode, seatEnded);
   }
@@ -1244,6 +1244,14 @@ function policyUnavailable(): ChalkWhiteboardV1Failure {
 
 function terminalCloseCode(closeCode: number): boolean {
   return closeCode === 1008 || closeCode === 1009;
+}
+
+function isSeatEndedClose(phase: ClientPhase, closeCode: number, reason?: string): boolean {
+  return phase === "live" && closeCode === 1008 && reason === "policy violation";
+}
+
+function closeStepFor(phase: ClientPhase, closeCode: number): CloseStep {
+  return CLOSE_STEPS[closeCode]?.[phase] ?? (terminalCloseCode(closeCode) ? "fail" : "reconnect");
 }
 
 function mapErrorCode(code: ServerFrame<"operation_error">["code"]): ChalkWhiteboardV1Failure["code"] {
