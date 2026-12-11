@@ -76,7 +76,7 @@ export function DocumentToolbar(props: DocumentToolbarProps): React.JSX.Element 
         <div className="absolute inset-x-0 bottom-3 flex flex-wrap items-center justify-center gap-2 px-3" data-part="board-file-bottom">
           {props.toolsSlot ? (
             // The annotation dock is built to cover its host; here it sits in the row as one more item.
-            <div ref={props.toolsSlot} className="pointer-events-none hidden min-w-0 max-w-full has-[.chalk-ann-float:not(:empty)]:flex [&>.chalk-ann-dock]:static! [&>.chalk-ann-dock]:[container-type:normal]!" data-part="document-tools" />
+            <div ref={props.toolsSlot} className="chalk-ann-row-slot" data-part="document-tools" />
           ) : null}
           {bottomPill}
         </div>
