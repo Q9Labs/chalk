@@ -113,6 +113,9 @@ function documentAnnotations(): DocumentAnnotationClient {
 
 const prepare = (client: CallStateClient) => registerAnnotationSession(client, documentAnnotations() as never, documentAnnotations());
 
-export function BoardFileState({ page = 3, presenter = "self" }: { readonly page?: number; readonly presenter?: "self" | "nora" }) {
-  return <Live snapshot={presentingSnapshot({ presenter, page })} prepare={prepare} annotation={webAnnotation} />;
+/** The presenter zooms after the student joined: the student's Board follows. */
+const presenterZooms = (zoom: number) => (client: CallStateClient) => client.updateSnapshot((current) => ({ ...current, presenting: { ...current.presenting, documents: current.presenting.documents.map((document) => ({ ...document, zoom })) } }));
+
+export function BoardFileState({ page = 3, presenter = "self", zoom, zoomTo }: { readonly page?: number; readonly presenter?: "self" | "nora"; readonly zoom?: number; readonly zoomTo?: number }) {
+  return <Live snapshot={presentingSnapshot({ presenter, page, zoom })} prepare={prepare} annotation={webAnnotation} step={zoomTo ? presenterZooms(zoomTo) : undefined} />;
 }

@@ -22,6 +22,8 @@ export function DocumentPageArea({
   mine,
   presenterName,
   roomForPill = false,
+  viewKey,
+  onPan,
   onClose,
   onChooseAnother,
   inkRef,
@@ -36,6 +38,10 @@ export function DocumentPageArea({
   readonly presenterName: string;
   /** Keep the page clear of the floating page pill. */
   readonly roomForPill?: boolean;
+  /** A new key starts the zoomed page from its top again. */
+  readonly viewKey?: number;
+  /** The person moved a zoomed page. The page never scrolls itself (a new key starts at the top), so every scroll is theirs. */
+  readonly onPan?: () => void;
   readonly onClose: () => void;
   readonly onChooseAnother?: () => void;
   /** Receive the box over the page image, and the page area, for drawing. */
@@ -73,7 +79,9 @@ export function DocumentPageArea({
       ) : zoom === 100 ? (
         <div className={cn("absolute inset-0 flex items-center justify-center", inset)}>{content}</div>
       ) : (
-        <div className={cn("absolute inset-0 overflow-auto", inset)}>{content}</div>
+        <div key={viewKey} className={cn("absolute inset-0 overflow-auto", inset)} data-part="document-zoomed" onScroll={onPan}>
+          {content}
+        </div>
       )}
     </div>
   );
