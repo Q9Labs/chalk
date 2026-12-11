@@ -44,10 +44,19 @@ export type DeviceCapability = {
   readonly measure: () => void;
   /** A consumer's processing load: busy time over its real-time budget for the window just ended (0.7 = 70%). */
   readonly reportLoad: (load: number) => void;
-  /** WebRTC's `qualityLimitationReason` for the local video sender, from each stats window. */
-  readonly reportQualityLimitation: (reason: string | undefined) => void;
+  /** Each call stats poll, read for WebRTC's `qualityLimitationReason` on the local video sender. */
+  readonly reportCallStats: (report: RTCStatsReport) => void;
   readonly reportThermal: (state: ThermalState) => void;
 };
+
+/** "cpu" when any local video layer is CPU-limited, otherwise the first layer's reason. */
+export function qualityLimitationReason(report: RTCStatsReport): string | undefined {
+  const reasons: string[] = [];
+  report.forEach((stat: Record<string, unknown>) => {
+    if (stat.type === "outbound-rtp" && (stat.kind ?? stat.mediaType) === "video" && typeof stat.qualityLimitationReason === "string") reasons.push(stat.qualityLimitationReason);
+  });
+  return reasons.includes("cpu") ? "cpu" : reasons[0];
+}
 
 const TIERS: readonly DeviceTier[] = ["low", "medium", "high"];
 const rank = (tier: DeviceTier) => TIERS.indexOf(tier);
@@ -169,9 +178,9 @@ export function createDeviceCapability(options: DeviceTierOptions): DeviceCapabi
       overrunSince ??= at;
       if (at - overrunSince >= OVERRUN_MS) downgrade("overrun");
     },
-    reportQualityLimitation(reason) {
+    reportCallStats(report) {
       const at = now();
-      if (reason !== "cpu" || at - settledAt < SETTLE_MS) {
+      if (qualityLimitationReason(report) !== "cpu" || at - settledAt < SETTLE_MS) {
         cpuLimitedSince = undefined;
         return;
       }

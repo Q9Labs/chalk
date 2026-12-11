@@ -91,20 +91,14 @@ export async function createCameraEffectsTrack(
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    source.removeEventListener("ended", ended);
-    releaseBindings();
+    bindings.release();
     segmenter?.close();
     pipeline.stop();
     source.stop();
   };
-  const ended = () => {
-    stop();
-    output.dispatchEvent(new Event("ended"));
-  };
-  source.addEventListener("ended", ended, { once: true });
   output.stop = stop;
   output.getSettings = () => ({ ...source.getSettings(), width: canvas.width, height: canvas.height, frameRate: background === "none" ? 30 : 24 });
-  const releaseBindings = bindCameraEffectLifecycle(source, output);
+  const bindings = bindCameraEffectLifecycle(source, output, stop);
   const draw = (input: VideoFrame) => {
     const time = input.timestamp / 1000;
     if (time < lastFrame) return;
@@ -165,14 +159,14 @@ export async function createCameraEffectsTrack(
   const pump = async () => {
     while (!stopped) {
       const { value: input, done } = await pipeline.reader.read();
-      if (done) return stopped ? undefined : ended();
+      if (done) return stopped ? undefined : bindings.end();
       await writeFrame(input);
     }
   };
   pump().catch(() => {
     if (stopped) return;
     onFailure(output);
-    ended();
+    bindings.end();
   });
   return {
     track: output,

@@ -167,7 +167,6 @@ class MediaControllerRuntime implements MediaControllerEffects {
   readonly #fork: ScopedFork<Clock.Clock>;
   readonly #tracks = new Map<MediaSource, MediaStreamTrack>();
   #microphoneSwitchRevision: number | undefined;
-  #microphoneNoiseSuppression: MediaTrackConstraints["noiseSuppression"];
   readonly #idleReleases = new Map<"microphone" | "camera", unknown>();
   readonly #sources: Record<MediaSource, SourceWorker> = { microphone: sourceWorker(false), camera: sourceWorker(false), screen: sourceWorker(false) };
   #syncLive = false;
@@ -279,7 +278,6 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #releaseSelectedMicrophone(): void {
     const track = this.#track("microphone");
     if (!track) return;
-    this.#microphoneNoiseSuppression = track.getConstraints?.().noiseSuppression ?? this.#microphoneNoiseSuppression;
     this.#selection.releaseTrack(track);
   }
   selectCamera = (deviceId: string): ClientEffect<void> =>
@@ -1375,8 +1373,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
     );
   }
   #captureSource(source: "microphone" | "camera", signal?: AbortSignal): Effect.Effect<MediaStreamTrack, unknown> {
-    const noiseSuppression = this.#microphoneNoiseSuppression;
-    const audio = source === "microphone" && (noiseSuppression === undefined ? true : { noiseSuppression });
+    const audio = source === "microphone";
     return this.#captureStream(
       (captureSignal) => this.#selection.getUserMedia({ audio, video: source === "camera" }, captureSignal).catch((cause: unknown) => failCapture(this.#connection.telemetry, cause, source)),
       (stream) =>

@@ -1,12 +1,12 @@
 import { mergeDevices, withSelectedDeviceFallback, type MediaDevice } from "./control-bar-devices";
 import { DEFAULT_CONTROL_BAR_BUTTONS, type ConnectedControlBarProps, type ControlBarButtonName, type ControlBarSurfaceProps } from "./control-bar-props";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type React from "react";
 
 import { commandFailure, recordingFailure, type MediaCommandSource, type MediaCommandAction } from "./command-failure";
 import { mediaToggleTarget } from "./media-toggle";
 import { useMirrorSetting } from "../../internal/useMirrorSetting";
-import type { ClientFailure } from "@q9labsai/chalk-client";
+import { getNoiseSuppression, setNoiseSuppression, subscribeNoiseSuppression, type ClientFailure } from "@q9labsai/chalk-client";
 import { useCan, useCanDrawWhiteboard, useConnection, useChat, useMedia, useParticipants, useRecording, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { NO_DETECTED_DEVICES, watchMediaDevices } from "../../internal/media-devices";
 import { playSpeakerTestTone } from "../../internal/speaker-test";
@@ -116,7 +116,7 @@ export function useConnectedControlBarBehavior(props: ConnectedControlBarProps):
   const recordingStatus = recording.current?.status;
   const isRecording = recordingStatus === "recording" || recordingStatus === "stopping";
   const isRecordingPending = recordingStatus === "starting" || recordingStatus === "stopping";
-  const [noiseSuppression, setNoiseSuppression] = useState(true);
+  const noiseSuppression = useSyncExternalStore(subscribeNoiseSuppression, () => getNoiseSuppression().enabled);
   const [commandError, setCommandError] = useState<ClientFailure | null>(null);
   const [commandSource, setCommandSource] = useState<MediaCommandSource>();
   const [commandAction, setCommandAction] = useState<MediaCommandAction>();
@@ -187,13 +187,7 @@ export function useConnectedControlBarBehavior(props: ConnectedControlBarProps):
     microphoneWarning: media.local.microphone.state === "failed" || media.local.microphone.state === "unavailable",
     cameraWarning: media.local.camera.state === "failed" || media.local.camera.state === "unavailable",
     noiseSuppression,
-    onNoiseSuppressionChange: media.local.microphone.track
-      ? (enabled) =>
-          void run(async () => {
-            await media.local.microphone.track?.applyConstraints({ noiseSuppression: enabled });
-            setNoiseSuppression(enabled);
-          }, "microphone")
-      : undefined,
+    onNoiseSuppressionChange: (enabled) => void run(() => setNoiseSuppression(enabled), "microphone"),
     onStartScreenShare: (options) =>
       void run(
         async () => {

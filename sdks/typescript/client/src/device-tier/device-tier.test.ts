@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { classifyBenchmark, classifyHints, createDeviceCapability, type DeviceTierOptions, type DeviceTierState, type DeviceTierStorage } from "./device-tier";
-import { qualityLimitationReason } from "./shared";
+import { classifyBenchmark, classifyHints, createDeviceCapability, qualityLimitationReason, type DeviceTierOptions, type DeviceTierState, type DeviceTierStorage } from "./device-tier";
 import { browserHints, runDspProbe } from "./web";
+
+const report = (...stats: Record<string, unknown>[]) => new Map(stats.map((stat, index) => [String(index), stat])) as unknown as RTCStatsReport;
 
 function memoryStorage(initial: Record<string, string> = {}): DeviceTierStorage & { readonly values: Record<string, string> } {
   const values = { ...initial };
@@ -146,12 +147,12 @@ describe("live downgrade watchdog", () => {
     const { capability, advance } = harness();
     advance(10_000);
     for (let i = 0; i < 10; i++) {
-      capability.reportQualityLimitation("bandwidth");
+      capability.reportCallStats(report({ type: "outbound-rtp", kind: "video", qualityLimitationReason: "bandwidth" }));
       advance(1_000);
     }
     expect(capability.getState().tier).toBe("high");
     for (let i = 0; i < 4; i++) {
-      capability.reportQualityLimitation("cpu");
+      capability.reportCallStats(report({ type: "outbound-rtp", kind: "video", qualityLimitationReason: "cpu" }));
       advance(1_000);
     }
     expect(capability.getState()).toEqual({ tier: "medium", reason: "cpu_limited" });
@@ -192,8 +193,6 @@ describe("live downgrade watchdog", () => {
 });
 
 describe("the WebRTC quality limitation the watchdog reads", () => {
-  const report = (...stats: Record<string, unknown>[]) => new Map(stats.map((stat, index) => [String(index), stat])) as unknown as RTCStatsReport;
-
   it("says cpu when any local video layer is CPU-limited, and nothing when no video is sent", () => {
     expect(qualityLimitationReason(report({ type: "outbound-rtp", kind: "video", qualityLimitationReason: "bandwidth" }, { type: "outbound-rtp", kind: "video", qualityLimitationReason: "cpu" }))).toBe("cpu");
     expect(qualityLimitationReason(report({ type: "outbound-rtp", kind: "video", qualityLimitationReason: "none" }, { type: "outbound-rtp", kind: "audio" }))).toBe("none");

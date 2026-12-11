@@ -12,3 +12,5 @@ export { setVideoTileVisibility } from "./video-tile-visibility";
 export type { VideoRenderSize } from "./video-render-size";
 export { browserHints, classifyBenchmark, classifyHints, createDeviceCapability, deviceCapability, peekDeviceCapability, qualityLimitationReason, runDspProbe, setDeviceCapability } from "../device-tier";
 export type { DeviceCapability, DeviceHints, DeviceTier, DeviceTierReason, DeviceTierState, DeviceTierStorage, ThermalState } from "../device-tier";
+export { configureNoiseSuppression, getNoiseSuppression, setNoiseSuppression, subscribeNoiseSuppression } from "./noise-suppression";
+export type { NoiseSuppressionAssets, NoiseSuppressionEngine, NoiseSuppressionState } from "./noise-suppression";

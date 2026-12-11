@@ -1,5 +1,10 @@
-/** Canvas tracks must retain the camera's mute and enabled semantics, including private previews. */
-export function bindCameraEffectLifecycle(source: MediaStreamTrack, output: MediaStreamTrack): () => void {
+/**
+ * Canvas tracks must retain the camera's mute, enabled and ended semantics, including private previews. When the source
+ * ends, `stop` runs and the output fires `ended` as a captured track would; `end` does the same on demand. `retarget` moves
+ * the binding to a new source under the same output, as when the microphone is captured again mid-call.
+ */
+export function bindCameraEffectLifecycle(initial: MediaStreamTrack, output: MediaStreamTrack, stop: () => void): { readonly release: () => void; readonly retarget: (next: MediaStreamTrack) => void; readonly end: () => void } {
+  let source = initial;
   const tracks = new Set<MediaStreamTrack>();
   const clones = new Map<MediaStreamTrack, () => void>();
   const prototype = typeof MediaStreamTrack === "undefined" ? undefined : MediaStreamTrack.prototype;
@@ -47,16 +52,37 @@ export function bindCameraEffectLifecycle(source: MediaStreamTrack, output: Medi
   };
   output.enabled = source.enabled;
   decorate(output);
+  const end = () => {
+    stop();
+    output.dispatchEvent(new Event("ended"));
+  };
   const forward = (event: Event) => {
     for (const track of tracks) track.dispatchEvent(new Event(event.type));
   };
-  source.addEventListener("mute", forward);
-  source.addEventListener("unmute", forward);
-  return () => {
-    source.removeEventListener("mute", forward);
-    source.removeEventListener("unmute", forward);
-    for (const stop of clones.values()) stop();
-    clones.clear();
-    tracks.clear();
+  const listen = (track: MediaStreamTrack) => {
+    track.addEventListener("mute", forward);
+    track.addEventListener("unmute", forward);
+    track.addEventListener("ended", end, { once: true });
+  };
+  const unlisten = (track: MediaStreamTrack) => {
+    track.removeEventListener("mute", forward);
+    track.removeEventListener("unmute", forward);
+    track.removeEventListener("ended", end);
+  };
+  listen(source);
+  return {
+    release: () => {
+      unlisten(source);
+      for (const stop of clones.values()) stop();
+      clones.clear();
+      tracks.clear();
+    },
+    retarget: (next) => {
+      unlisten(source);
+      source = next;
+      listen(next);
+      sync();
+    },
+    end,
   };
 }
