@@ -9,12 +9,16 @@ import (
 // in the first region of the country's nearestRegions entry ranks 0, the next 1, and so on; a node in
 // a region the entry does not name ranks after those, and a node with no region, such as a window
 // node, last. A caller whose country is unknown, or missing from the table, counts as near the first
-// standing node's region, the fleet's home, so placement stays where it was before regions. When no
-// node names a region every node ranks the same, and placement is exactly what it was.
+// standing node's region, the fleet's home, so placement stays where it was before regions. When that
+// caller has no home region to be near, because the first standing node has none, or no node names a
+// region, every node ranks the same, and placement is exactly what it was.
 func (f *Fleet) regionRanks(country string) func(*Adapter) int {
 	near, known := nearestRegions[country]
 	if !known && len(f.nodes) > 0 && f.nodes[0].region != "" {
 		near = []string{f.nodes[0].region}
+	}
+	if len(near) == 0 {
+		return func(*Adapter) int { return 0 }
 	}
 	return func(node *Adapter) int {
 		if node.region == "" {
@@ -51,16 +55,18 @@ var regionGroups = map[string]string{
 	"AE OM BH": "sgp1 fra1 blr1 ams3 lon1",
 	// Qatar reaches Bangalore fastest, then Frankfurt.
 	"QA": "blr1 fra1 ams3 lon1 sgp1",
-	// Saudi Arabia, Kuwait, the Levant, Iraq and Iran.
-	"SA KW YE IQ JO LB SY PS IL IR": "fra1 ams3 lon1 blr1 sgp1",
+	// Saudi Arabia, the Levant, Iraq and Iran.
+	"SA YE IQ JO LB SY PS IL IR": "fra1 ams3 lon1 blr1 sgp1",
+	// Kuwait and Turkey reach Singapore before Bangalore (158 and 191 ms against 220 and 238).
+	"KW TR": "fra1 ams3 lon1 sgp1 blr1",
 	// Egypt and the rest of Africa.
 	"EG LY SD MA DZ TN NG GH CI SN CM KE ET TZ UG RW ZA ZW ZM MZ AO BW NA MU": "fra1 ams3 lon1 blr1 sgp1",
 	// The British Isles.
 	"GB IE": "lon1 ams3 fra1 nyc3",
 	// The Low Countries.
 	"NL BE LU": "ams3 fra1 lon1",
-	// The rest of Europe, Turkey, the Caucasus and Central Asia.
-	"DE AT CH FR IT ES PT DK SE NO FI IS PL CZ SK HU SI HR BA RS ME MK AL GR BG RO MD UA BY LT LV EE RU TR CY MT GE AM AZ KZ UZ TM KG TJ": "fra1 ams3 lon1 blr1 sgp1",
+	// The rest of Europe, the Caucasus and Central Asia.
+	"DE AT CH FR IT ES PT DK SE NO FI IS PL CZ SK HU SI HR BA RS ME MK AL GR BG RO MD UA BY LT LV EE RU CY MT GE AM AZ KZ UZ TM KG TJ": "fra1 ams3 lon1 blr1 sgp1",
 	// North America.
 	"US CA": "nyc3 nyc1 tor1 atl1 sfo3 lon1 ams3 fra1",
 	// Latin America.

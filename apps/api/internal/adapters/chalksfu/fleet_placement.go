@@ -15,7 +15,8 @@ import (
 // never refuses a call another region has room for. Within a region, a booked class takes the best fit, the node with the least room left, so known classes pack
 // onto busy nodes and a large booked class still finds a whole node. An unbooked class's size is a
 // guess, so it takes the node with the most room: packed onto the busiest node, classes that grow
-// past the guess are refused there while another node sits empty. It takes a window node only when
+// past the guess are refused there while another node sits empty. Its region preference holds only
+// while the node keeps spareRoom after the guess; a nearer node past that ranks with the rest, by room. It takes a window node only when
 // no standing node holds it, so idle window nodes still empty and drain. Room is the node's packet
 // budget less what it reserves at its last probe and less what this process placed there since (see
 // charged). A class is sized at request.ExpectedSize() Participants with the node's own
@@ -110,12 +111,16 @@ func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter)
 	// placement order, so an unbooked class keeps a standing pick over any window node.
 	better := func(pick placementSelection, near, room int, window bool) bool {
 		switch {
-		case pick.node == nil || near != pick.rank:
-			return pick.node == nil || near < pick.rank
+		case pick.node == nil:
+			return true
+		case unbooked && window != pick.window:
+			return pick.window
+		case near != pick.rank:
+			return near < pick.rank
 		case !unbooked:
 			return room < pick.free
 		}
-		return room > pick.free && (pick.window || !window)
+		return room > pick.free
 	}
 	for index, node := range f.placementOrder {
 		load, free, growth, ok := f.candidate(node, &selection)
@@ -123,8 +128,15 @@ func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter)
 			continue
 		}
 		window, near := index >= len(f.nodes), rank(node)
-		if fit := free - growth; load.holds(expected) && fit >= load.reservation(expected) && better(selection, near, fit, window) {
-			selection.node, selection.load, selection.free, selection.window, selection.rank = node, load, fit, window, near
+		fit := free - growth
+		// An unbooked class may grow past its guess, so its region preference holds only while the
+		// node keeps room to spare: past that, every node ranks alike and most room decides.
+		spread := near
+		if unbooked && fit-load.reservation(expected) < load.spareRoom() {
+			spread = noRegionPreference
+		}
+		if load.holds(expected) && fit >= load.reservation(expected) && better(selection, spread, fit, window) {
+			selection.node, selection.load, selection.free, selection.window, selection.rank = node, load, fit, window, spread
 		}
 		if free >= load.episode && better(fallback, near, free, window) {
 			fallback.node, fallback.load, fallback.free, fallback.window, fallback.rank = node, load, free, window, near
@@ -240,6 +252,17 @@ func (f *Fleet) charged(node string, load nodeLoad) (packets, growth int) {
 		}
 	}
 	return packets, growth
+}
+
+// noRegionPreference ranks a node behind every region (see regionRanks), so that nodes ranked this
+// way compare by room alone.
+const noRegionPreference = 1 << 20
+
+// spareRoom is the room an unbooked class's node must keep after the class's estimate for its region
+// to count: half the largest Episode the node admits, which is as much again as the typical
+// small call is guessed to need.
+func (load nodeLoad) spareRoom() int {
+	return load.reservation(load.maxParticipants()) / 2
 }
 
 // reservation is what an Episode of that many Participants reserves on the node, from the node's

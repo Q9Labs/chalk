@@ -132,3 +132,68 @@ func TestEachCountryHasOneRegionList(t *testing.T) {
 		t.Fatalf("%d countries listed but %d in the table: a country is in two groups", listed, len(nearestRegions))
 	}
 }
+
+// An unbooked call's size is a guess, so a region's preference never packs it onto a node that has
+// little room left to grow while another standing node has plenty: Singapore holds the estimate of
+// four here but would refuse the call's fifth person, while Frankfurt is idle. A booked call of the
+// same estimate knows its size, so it still takes the nearer node.
+func TestAnUnbookedCallLeavesTheNearestRegionWhenItHasLittleRoomToGrow(t *testing.T) {
+	pool := func() *Fleet {
+		fleet, _ := placementFleet(t, testNode{id: "sfu-a", region: "sgp1", budget: 36000, reserved: 25000}, testNode{id: "sfu-b", region: "fra1", budget: 36000})
+		return fleet
+	}
+	if got := placeFrom(t, pool(), "PK", 0); got.Node != "sfu-b" {
+		t.Errorf("an unbooked call from PK went to %s, want sfu-b: Singapore has no room to grow it", got.Node)
+	}
+	if got := placeFrom(t, pool(), "PK", 4); got.Node != "sfu-a" {
+		t.Errorf("a booked call of 4 from PK went to %s, want sfu-a, the nearest region that holds it", got.Node)
+	}
+}
+
+// The 10 December evening peak, with the pool split across regions and every caller in Pakistan:
+// seven unbooked classes must still spread over both nodes, not pack onto Singapore.
+func TestTheEveningPeakFromOneCountrySpreadsOverTheTaggedNodes(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", region: "sgp1", budget: 36000}, testNode{id: "sfu-b", region: "fra1", budget: 36000})
+	classes := []int{6, 5, 5, 4, 4, 4, 3}
+	nodes := make([]string, len(classes))
+	for i := range classes {
+		nodes[i] = placeFrom(t, fleet, "PK", 0).Node
+	}
+	reservation := func(node string) (total int) {
+		for i, size := range classes {
+			if nodes[i] == node {
+				total += sizes[size-1]
+			}
+		}
+		return total
+	}
+	for _, node := range []string{"sfu-a", "sfu-b"} {
+		if total := reservation(node); total > 36000 || total == 0 {
+			t.Errorf("%s carries %d packets/s when the classes fill out, want some, within its 36,000 (placed on %v)", node, total, nodes)
+		}
+	}
+}
+
+// A fleet whose first node has no region has no home region to favour: a call with no country, or
+// one the table lacks, is placed as it was before regions, not pushed to the tagged node.
+func TestACountrylessCallStaysOnAnUntaggedHomeNode(t *testing.T) {
+	for _, country := range []string{"", "XX"} {
+		for _, expected := range []int{0, 6} {
+			fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000}, testNode{id: "sfu-c", region: "fra1", budget: 36000})
+			if got := placeFrom(t, fleet, country, expected); got.Node != "sfu-a" {
+				t.Errorf("an Episode of %d from %q went to %s, want the untagged home node sfu-a", expected, country, got.Node)
+			}
+		}
+	}
+}
+
+// Singapore is nearer than Bangalore for Kuwait and Turkey (158 and 191 ms against 220 and 238), so
+// when Frankfurt cannot take the call, Singapore takes it even though Bangalore is listed before it.
+func TestKuwaitAndTurkeyFallBackToSingaporeBeforeBangalore(t *testing.T) {
+	for _, country := range []string{"KW", "TR"} {
+		fleet, _ := placementFleet(t, testNode{id: "sfu-a", region: "blr1", budget: 36000}, testNode{id: "sfu-b", region: "sgp1", budget: 36000}, testNode{id: "sfu-c", region: "fra1", budget: 36000, reserved: 35000})
+		if got := placeFrom(t, fleet, country, 6); got.Region != "sgp1" {
+			t.Errorf("an Episode from %s with Frankfurt full went to %q, want sgp1", country, got.Region)
+		}
+	}
+}
