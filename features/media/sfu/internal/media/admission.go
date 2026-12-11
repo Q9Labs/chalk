@@ -132,8 +132,10 @@ func (n *Node) reservedPackets() int {
 }
 
 // mandatoryReserved is the part of reservedPackets the allocator can never lower: each Episode's
-// mandatory media at the size it reserves for, and what its captures reserve. The rest is camera
-// downlinks the plan may lower or pause. The caller holds n.mu.
+// mandatory media, and what its captures reserve. The rest is camera downlinks the plan may lower or
+// pause. A live screen share is priced at the live count, where admission approved it, and a hold's
+// Participants without one, so a share never counts at a size the node did not admit it at. The
+// caller holds n.mu.
 func (n *Node) mandatoryReserved() int {
 	n.expireHolds()
 	total := 0
@@ -143,7 +145,8 @@ func (n *Node) mandatoryReserved() int {
 			held = rec.hold.participants
 			total += rec.hold.capture
 		}
-		total += rec.captureReserved(nil) + n.mandatoryPackets(max(rec.count(true, nil, 0), held), n.screenOf(key) != nil)
+		live := n.mandatoryPackets(rec.count(true, nil, 0), n.screenOf(key) != nil)
+		total += rec.captureReserved(nil) + max(live, n.mandatoryPackets(held, false))
 	}
 	return total
 }
