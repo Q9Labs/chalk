@@ -1,5 +1,6 @@
 import { installFixture } from "../prod-proof/fixture.mjs";
 import { installAgreementProbe } from "./agreement.mjs";
+import { speech, wav } from "../../sdks/typescript/client/src/media/noise-suppression/signals.test.helpers.ts";
 
 // Keep fake capture in the browser, while the real app owns joining and playback.
 // The camera and microphone permission behaves like a browser's: it starts as "prompt" and becomes "granted" once capture succeeds,
@@ -13,6 +14,11 @@ export function focusNoticeSeen() {
     localStorage.setItem("chalk.focus.notice.v1", "seen");
   } catch {}
 }
+
+// The web app's microphone is voice, not a tone: its noise suppression (GTCRN, on by default in Chromium) removes a steady sine as
+// noise, which silenced the page's audio for every listener. The same seeded syllables the suppression's own proofs use pass it.
+let voice;
+const voiceWav = () => (voice ??= Buffer.from(wav(speech(2))).toString("base64"));
 
 export function webMediaFixture(guest, { permission = "prompt", camera = { width: 1280, height: 720 }, encodings = "fixture" } = {}) {
   return `(() => {
@@ -33,7 +39,7 @@ export function webMediaFixture(guest, { permission = "prompt", camera = { width
       { deviceId: "proof-camera", groupId: "proof", kind: "videoinput", label: "Proof camera", toJSON() { return {}; } },
       { deviceId: "proof-microphone", groupId: "proof", kind: "audioinput", label: "Proof microphone", toJSON() { return {}; } }
     ];
-    (${installFixture.toString()})({ speech: "", guest: ${guest}, tones: true, camera: ${JSON.stringify(camera)}, encodings: ${JSON.stringify(encodings)} });
+    (${installFixture.toString()})({ speech: ${JSON.stringify(voiceWav())}, guest: ${guest}, voiceGain: 1, camera: ${JSON.stringify(camera)}, encodings: ${JSON.stringify(encodings)} });
     let permission = ${JSON.stringify(permission)};
     const watchers = [];
     const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);

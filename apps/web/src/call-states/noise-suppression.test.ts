@@ -6,7 +6,7 @@ import { chromium, firefox, webkit, type Browser, type BrowserType, type Page } 
 import { build, preview, type PreviewServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sourceAliases } from "../../vite.aliases";
-import { speechInFan, wav } from "../../../../sdks/typescript/client/src/media/noise-suppression/signals.test.helpers";
+import { speech, speechInFan, wav } from "../../../../sdks/typescript/client/src/media/noise-suppression/signals.test.helpers";
 import type { CallMeasurement, Measurement, ProofInput } from "./noise-suppression-fixture";
 
 /**
@@ -39,6 +39,9 @@ beforeAll(async () => {
   const { noise, noisy } = speechInFan(SECONDS, 5);
   await writeFile(join(outDir, "fan.wav"), wav(noise));
   await writeFile(join(outDir, "speech-fan.wav"), wav(noisy));
+  // The web proof's fake microphone is `speech(2)` (scripts/web-proof/media.mjs). A steady sine is what its tone used to be.
+  await writeFile(join(outDir, "proof-voice.wav"), wav(speech(2)));
+  await writeFile(join(outDir, "proof-tone.wav"), wav(Float32Array.from({ length: 96_000 }, (_, i) => 0.15 * Math.sin((2 * Math.PI * 440 * i) / 48_000))));
   server = await preview({ root, configFile: false, logLevel: "warn", build: { outDir }, preview: { host: "127.0.0.1", port: 0, strictPort: false } });
   origin = server.resolvedUrls?.local[0]?.replace(/\/$/, "") ?? "";
   expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -147,6 +150,25 @@ describe.skipIf(process.platform === "win32")("GTCRN noise suppression in a real
       }
     }
   }, 180_000);
+
+  it("Chromium: the web proof's voice reaches the listener's agreement threshold through GTCRN, and a steady tone does not", async () => {
+    const browser = await launch("chromium");
+    try {
+      const { page, errors } = await open(browser);
+      // scripts/web-proof/agreement.mjs calls a microphone audible above this mean-square energy.
+      const AUDIBLE = 0.00001;
+      const energy = async (wavUrl: string) => {
+        const measurement = await measure(page, { input: "synthetic", wavUrl, suppression: true });
+        expectNeural(measurement);
+        return measurement.output.rms ** 2;
+      };
+      expect(await energy("/proof-voice.wav")).toBeGreaterThan(AUDIBLE);
+      expect(await energy("/proof-tone.wav")).toBeLessThan(AUDIBLE);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 120_000);
 
   it("Chromium: a blocked model keeps the raw microphone with the browser's suppressor on, and audio still flows", async () => {
     const browser = await launch("chromium", join(directory, "site", "speech-fan.wav"));
