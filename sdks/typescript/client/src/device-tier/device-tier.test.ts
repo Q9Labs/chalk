@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyBenchmark, classifyHints, createDeviceCapability, type DeviceTierOptions, type DeviceTierState, type DeviceTierStorage } from "./device-tier";
-import { browserHints, runDspProbe } from "./web";
+import { browserHints, qualityLimitationReason, runDspProbe } from "./web";
 
 function memoryStorage(initial: Record<string, string> = {}): DeviceTierStorage & { readonly values: Record<string, string> } {
   const values = { ...initial };
@@ -187,5 +187,15 @@ describe("live downgrade watchdog", () => {
     stop();
     capability.reportThermal("critical");
     expect(seen).toEqual(["medium"]);
+  });
+});
+
+describe("the WebRTC quality limitation the watchdog reads", () => {
+  const report = (...stats: Record<string, unknown>[]) => new Map(stats.map((stat, index) => [String(index), stat])) as unknown as RTCStatsReport;
+
+  it("says cpu when any local video layer is CPU-limited, and nothing when no video is sent", () => {
+    expect(qualityLimitationReason(report({ type: "outbound-rtp", kind: "video", qualityLimitationReason: "bandwidth" }, { type: "outbound-rtp", kind: "video", qualityLimitationReason: "cpu" }))).toBe("cpu");
+    expect(qualityLimitationReason(report({ type: "outbound-rtp", kind: "video", qualityLimitationReason: "none" }, { type: "outbound-rtp", kind: "audio" }))).toBe("none");
+    expect(qualityLimitationReason(report({ type: "outbound-rtp", kind: "audio" }))).toBeUndefined();
   });
 });

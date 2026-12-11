@@ -55,6 +55,22 @@ export function runDspProbe(now: () => number = () => performance.now(), budgetM
   return operations / 1000 / elapsed;
 }
 
+/** "cpu" when any local video layer is CPU-limited, otherwise the first layer's reason. */
+export function qualityLimitationReason(report: RTCStatsReport): string | undefined {
+  const reasons = outboundVideo(report)
+    .map((stat) => stat.qualityLimitationReason)
+    .filter((reason): reason is string => typeof reason === "string");
+  return reasons.includes("cpu") ? "cpu" : reasons[0];
+}
+
+function outboundVideo(report: RTCStatsReport): Record<string, unknown>[] {
+  const found: Record<string, unknown>[] = [];
+  report.forEach((stat: Record<string, unknown>) => {
+    if (stat.type === "outbound-rtp" && (stat.kind ?? stat.mediaType) === "video") found.push(stat);
+  });
+  return found;
+}
+
 function browserStorage(): DeviceTierStorage | undefined {
   try {
     return globalThis.localStorage ?? undefined;

@@ -47,8 +47,8 @@ export type CallStatsOptions = {
   readonly record: (draft: TelemetryDraft) => void;
   /** Why the platform may have stopped the poll, to name a gap. */
   readonly interruption: (withinMs: number) => "offline" | "hidden" | null;
-  /** The local video sender's `qualityLimitationReason` from every report, for the device tier watchdog. */
-  readonly qualityLimitation?: (reason: string | undefined) => void;
+  /** Every report, for readers that watch each poll rather than the closed windows. */
+  readonly report?: (report: RTCStatsReport) => void;
   readonly now?: () => number;
 };
 
@@ -83,7 +83,7 @@ export function createCallStatsCollector(options: CallStatsOptions): CallStatsCo
       delivery = observed;
       baseline ??= readBaseline(report, at);
       addGauges(report, gauges);
-      options.qualityLimitation?.(qualityLimitationReason(report));
+      options.report?.(report);
       if (at - baseline.at >= CALL_STATS_WINDOW_MS) closeWindow(at);
     },
     flush: () => closeWindow(now()),
@@ -133,14 +133,6 @@ function summarise(report: RTCStatsReport, baseline: Baseline, windowMs: number,
 /** `value * factor` as a whole number within `0..max`; undefined when nothing was measured. */
 function scaled(value: number | null, factor: number, max: number): number | undefined {
   return value === null ? undefined : clampInt(value * factor, max);
-}
-
-/** "cpu" when any local video layer is CPU-limited, otherwise the first layer's reason. */
-function qualityLimitationReason(report: RTCStatsReport): string | undefined {
-  const reasons = stats(report, "outbound-rtp", "video")
-    .map((stat) => stat.qualityLimitationReason)
-    .filter((reason): reason is string => typeof reason === "string");
-  return reasons.includes("cpu") ? "cpu" : reasons[0];
 }
 
 function stats(report: RTCStatsReport, type: string, kind?: string): Stat[] {
