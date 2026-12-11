@@ -10,7 +10,7 @@
     "module": "sync",
     "name": "sync.episode.ended",
     "platform": "server",
-    "schema_ver": "2637fcfa1f33",
+    "schema_ver": "54d3abd5f50b",
     "seq": 1,
     "source_id": "e1000000-0000-4000-8000-000000000001",
     "space_id": "d1000000-0000-4000-8000-000000000001",
