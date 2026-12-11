@@ -69,3 +69,14 @@ it("keeps the drawing tools and the page pill in one bottom row", () => {
   expect(row?.querySelector("[data-part=document-page-pill]")).toBeTruthy();
   expect(document.querySelectorAll("[data-part=document-page-pill]")).toHaveLength(1);
 });
+
+it("opens the page grid from the page number and turns to the chosen page", async () => {
+  const turned: number[] = [];
+  render({ onTurn: (page) => void turned.push(page) });
+  await act(async () => document.querySelector<HTMLButtonElement>("[aria-label='Page 3 of 12, show all pages']")?.click());
+  const grid = document.querySelector("[role=group][aria-label=Pages]");
+  expect(grid?.querySelectorAll("[role=menuitem]")).toHaveLength(12);
+  expect(grid?.querySelector("[aria-current=page]")?.getAttribute("aria-label")).toBe("Page 3");
+  await act(async () => document.querySelector<HTMLElement>("[role=menuitem][aria-label='Page 7']")?.click());
+  expect(turned).toEqual([7]);
+});

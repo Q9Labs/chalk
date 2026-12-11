@@ -3,7 +3,7 @@ import type { PresentingDocumentManifest } from "@q9labsai/chalk-client";
 import { useSelf, useSpaceClient } from "../../bindings/hooks";
 import { usePhoneCall } from "../../internal/call-width";
 import { cn } from "../../utils/cn";
-import { ChalkMenu, ChalkMenuItem, ChalkPopover } from "../chalk-ui";
+import { ChalkMenu, ChalkMenuItem, ChalkMenuPrimitive } from "../chalk-ui";
 import { StageIcon } from "./StageIcon";
 
 /** Floating Board chrome shares the drawing tools' material: the popover colour, a strong hairline and the raised shadow. */
@@ -43,7 +43,8 @@ function useRemove(documentId: string, mine: boolean) {
 
 /**
  * The file's chrome on the Board: drawing entry and one menu in the top-right corner, and the drawing tools with the page pill in one
- * bottom row. A phone moves the page pill and the way back to the top-left corner, opposite the menu, so the bottom holds only the tools.
+ * bottom row, which wraps the pill under the tools when the Board is too narrow for both. A phone moves the page pill and the way back to the
+ * top-left corner, opposite the menu, so the bottom holds only the tools.
  */
 export function DocumentToolbar(props: DocumentToolbarProps): React.JSX.Element {
   const remove = useRemove(props.documentId, props.mine);
@@ -72,10 +73,10 @@ export function DocumentToolbar(props: DocumentToolbarProps): React.JSX.Element 
         {props.ready ? <DocumentMore {...props} remove={remove} /> : null}
       </div>
       {props.toolsSlot || bottomPill ? (
-        <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-2 px-3" data-part="board-file-bottom">
+        <div className="absolute inset-x-0 bottom-3 flex flex-wrap items-center justify-center gap-2 px-3" data-part="board-file-bottom">
           {props.toolsSlot ? (
             // The annotation dock is built to cover its host; here it sits in the row as one more item.
-            <div ref={props.toolsSlot} className="pointer-events-none hidden min-w-0 has-[.chalk-ann-float:not(:empty)]:flex [&>.chalk-ann-dock]:static! [&>.chalk-ann-dock]:[container-type:normal]!" data-part="document-tools" />
+            <div ref={props.toolsSlot} className="pointer-events-none hidden min-w-0 max-w-full has-[.chalk-ann-float:not(:empty)]:flex [&>.chalk-ann-dock]:static! [&>.chalk-ann-dock]:[container-type:normal]!" data-part="document-tools" />
           ) : null}
           {bottomPill}
         </div>
@@ -92,8 +93,7 @@ function PagePill({ page, pageCount, pages, onTurn, gridSide }: DocumentToolbarP
         <button type="button" className={iconButton} aria-label="Previous page" disabled={page <= 1} onClick={() => onTurn(page - 1)}>
           <StageIcon name="chevron-left" size={18} />
         </button>
-        <ChalkPopover
-          label="Pages"
+        <ChalkMenu
           side={gridSide}
           trigger={
             <button
@@ -106,7 +106,7 @@ function PagePill({ page, pageCount, pages, onTurn, gridSide }: DocumentToolbarP
           }
         >
           <PageGrid pages={pages} page={page} onSelect={onTurn} />
-        </ChalkPopover>
+        </ChalkMenu>
         <button type="button" className={iconButton} aria-label="Next page" disabled={page >= pageCount} onClick={() => onTurn(page + 1)}>
           <StageIcon name="chevron-right" size={18} />
         </button>
@@ -119,9 +119,8 @@ function PageGrid({ pages, page, onSelect }: { readonly pages: readonly Document
   return (
     <div className="grid max-h-[min(60vh,420px)] w-[min(80vw,344px)] grid-cols-3 gap-2 overflow-y-auto p-1" role="group" aria-label="Pages">
       {pages.map((candidate) => (
-        <button
+        <ChalkMenuPrimitive.Item
           key={candidate.page}
-          type="button"
           onClick={() => onSelect(candidate.page)}
           aria-label={`Page ${candidate.page}`}
           aria-current={candidate.page === page ? "page" : undefined}
@@ -131,7 +130,7 @@ function PageGrid({ pages, page, onSelect }: { readonly pages: readonly Document
             {candidate.thumbnailUrl ? <img src={candidate.thumbnailUrl} alt="" draggable={false} className="block aspect-[8.5/11] w-full bg-[var(--chalk-paper)] object-contain" /> : <span className="block aspect-[8.5/11] w-full bg-[var(--chalk-hover)]" />}
           </span>
           {candidate.page}
-        </button>
+        </ChalkMenuPrimitive.Item>
       ))}
     </div>
   );
