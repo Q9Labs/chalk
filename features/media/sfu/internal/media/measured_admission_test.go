@@ -146,3 +146,26 @@ func TestTheBudgetIsSharedInProportionToCameraDemand(t *testing.T) {
 		t.Fatalf("with no room left the ceiling is %.0f, want the base 15,000 so every camera pauses", got)
 	}
 }
+
+// A reconnect replaces its Participant's own session, so the class does not grow and the node
+// takes it back however busy it is, while a new Participant past the measured line is refused.
+func TestAReconnectIgnoresTheMeasuredLine(t *testing.T) {
+	n := productionNode(t)
+	key := episodeKey{"tenant", "class"}
+	rec := n.record(key)
+	var seat *Session
+	for range 3 {
+		seat = &Session{kind: ParticipantSession}
+		rec.sessions[seat] = struct{}{}
+	}
+	n.forward(float64(n.AdmitPackets()))
+	scope := protocol.Scope{TenantID: "tenant", EpisodeID: "class", ParticipantID: "p", Generation: 2}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if err := n.admit(scope, seat); err != nil {
+		t.Fatalf("a reconnect on a node at its measured line was refused: %v", err)
+	}
+	if err := n.admit(scope, nil); err == nil {
+		t.Fatal("a new Participant past the measured line was admitted")
+	}
+}

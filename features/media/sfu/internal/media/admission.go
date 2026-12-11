@@ -194,7 +194,13 @@ func (n *Node) admit(scope protocol.Scope, replacing *Session) error {
 	}
 	held := n.heldParticipants(key)
 	growth := n.episodeCharge(max(count+1, held)) - n.episodeCharge(max(count, held))
-	if !n.fits(total+growth, growth) {
+	// A replacement takes back its own Participant's seat, so it brings the node no new traffic and
+	// meets only the budget.
+	measured := growth
+	if replacing != nil {
+		measured = 0
+	}
+	if !n.fits(total+growth, measured) {
 		return n.refuseFor(scope, RefusedNodeFull, errNodeFull)
 	}
 	return nil

@@ -221,8 +221,13 @@ func (n *Node) ReserveEpisode(request protocol.ReserveEpisodeRequest) (protocol.
 		budget = min(budget, request.PacketCeiling)
 	}
 	// A hold is room the node promises before anyone joins, so its growth meets the measured line
-	// as a join's does.
-	if total-current+reserved > budget || reserved > current && n.actualPackets()+reserved-current > n.AdmitPackets() {
+	// as a join's does. A recovery (AllocationGeneration set) restores a class the fleet already
+	// carried, which may have grown past the line one join at a time, so it meets only the budget.
+	growth := reserved - current
+	if request.AllocationGeneration != nil {
+		growth = 0
+	}
+	if total-current+reserved > budget || growth > 0 && n.actualPackets()+growth > n.AdmitPackets() {
 		return protocol.ReserveEpisodeResponse{}, n.refuseEpisode(key, RefusedNodeFull, errNodeFull)
 	}
 	if request.AllocationGeneration != nil {

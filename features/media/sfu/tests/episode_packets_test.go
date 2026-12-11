@@ -72,6 +72,17 @@ func TestReadinessEpisodePacketsEndsAtTheLargestClassTheNodeAdmits(t *testing.T)
 	if status := hold("one-more", largest+1); status < 300 {
 		t.Fatalf("a hold of %d, past the table, was admitted", largest+1)
 	}
+	// A class can grow past the table one join at a time on a quiet node. Recovering it restores
+	// traffic the fleet already carried, so a recovery hold of that size, replacing the largest
+	// class's hold, meets only the budget.
+	allocation := int64(1)
+	status, _ := svc.call(t, protocol.RouteEpisodesReserve, protocol.ReserveEpisodeRequest{
+		OperationID: "recover-one-more", TenantID: scopeA.TenantID, EpisodeID: "largest", Generation: 1, AllocationGeneration: &allocation,
+		Shape: protocol.EpisodeShape{Participants: largest + 1, CamerasPerParticipant: production.CamerasPerParticipant, ScreenShare: true}, TTLSeconds: 60,
+	}, &protocol.ReserveEpisodeResponse{})
+	if status >= 300 {
+		t.Fatalf("recovering a class of %d, within the budget, got status %d", largest+1, status)
+	}
 }
 
 // /readyz says what measured admission reads: a held class is charged its mandatory media (16
