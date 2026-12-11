@@ -26,7 +26,8 @@ export async function runSweep(argv, { stores, now = Date.now() }) {
   const { window, json, strict } = parseSweep(argv, now);
   const sweep = judgeSweep(await stores.sweep(window), window, now);
   // --strict exits like `diagnose call --strict`: 3 when a call is broken or degraded, 2 when a missing source could hide one, else 0.
-  const outcomes = new Set(sweep.episodes.map((episode) => episode.outcome));
+  // Folded traffic (synthetic Tenants, bursts) counts only when --tenant asks for its Tenant.
+  const outcomes = new Set(sweep.episodes.filter((episode) => sweep.window.tenant !== null || episode.traffic === "real").map((episode) => episode.outcome));
   const code = !strict ? 0 : outcomes.has("broken") || outcomes.has("degraded") ? 3 : outcomes.has("unknown") ? 2 : 0;
   if (json) return { code, out: `${JSON.stringify({ version: 1, ...sweep })}\n`, err: "" };
   return { code, out: `${renderSweep(sweep).map(visible).join("\n")}\n`, err: "" };
@@ -34,23 +35,27 @@ export async function runSweep(argv, { stores, now = Date.now() }) {
 
 /**
  * The head line, every real Episode (flagged ones with their people, findings and next: lines, clean ones as one line), then one line
- * per synthetic Tenant. A synthetic Tenant's Episodes print in full when `--tenant` names it.
+ * per synthetic Tenant and per burst Tenant, with the finding codes of a burst. Their Episodes print in full when `--tenant` names it.
  * @param {Sweep} sweep
  */
 function renderSweep({ window, asof, episodes }) {
   const span = `${stamp(window.from_ms)}..${stamp(window.to_ms)}`;
   const shown = window.tenant === null ? episodes.filter((episode) => episode.traffic === "real") : episodes;
-  const synthetic = episodes.filter((episode) => !shown.includes(episode));
+  const folded = episodes.filter((episode) => !shown.includes(episode));
   const count = (/** @type {JudgedEpisode[]} */ list, /** @type {string} */ outcome) => list.filter((episode) => episode.outcome === outcome).length;
   const counts = (/** @type {JudgedEpisode[]} */ list) => ["broken", "degraded", "unknown", "clean"].map((outcome) => `${outcome}=${count(list, outcome)}`).join(" ");
   const excluded = window.exclude.length > 0 ? ` excluded=${window.exclude.length}` : "";
   const lines = [
-    `sweep window=${span} tenant=${window.tenant ?? "all"}${excluded} episodes=${shown.length} ${counts(shown)} synthetic=${synthetic.length} read=fresh asof=${asof.slice(0, 19)}Z`,
+    `sweep window=${span} tenant=${window.tenant ?? "all"}${excluded} episodes=${shown.length} ${counts(shown)} synthetic=${folded.filter((episode) => episode.traffic === "synthetic").length} burst=${folded.filter((episode) => episode.traffic === "burst").length} read=fresh asof=${asof.slice(0, 19)}Z`,
     "note: client reports are reported, not ledger-checked; clean means the rules found nothing in the rows read, not that every second was fine",
   ];
   for (const episode of shown) lines.push(...(episode.outcome === "clean" && episode.findings.length === 0 ? [episodeLine(episode)] : episodeBlock(episode)));
-  for (const [tenant, list] of Map.groupBy(synthetic, (episode) => episode.tenant)) {
-    lines.push(`synthetic tenant=${quoted(list[0].tenant_name ?? tenant)} episodes=${list.length} ${counts(list)}${UUID.test(tenant) ? ` next: diagnose sweep --live --tenant ${tenant}` : ""}`);
+  for (const list of Map.groupBy(folded, (episode) => `${episode.traffic} ${episode.tenant}`).values()) {
+    const { traffic, tenant, tenant_name } = list[0];
+    const starts = list.map((episode) => Date.parse(episode.created_at));
+    const span = ` from=${stamp(starts.reduce((a, b) => Math.min(a, b)))} to=${stamp(starts.reduce((a, b) => Math.max(a, b)))}`;
+    const codes = traffic === "burst" ? ` codes=${[...new Set(list.flatMap((episode) => episode.findings.map((finding) => finding.code)))].join(",") || "none"}${span}` : "";
+    lines.push(`${traffic} tenant=${quoted(tenant_name ?? tenant)} episodes=${list.length} ${counts(list)}${codes}${UUID.test(tenant) ? ` next: diagnose sweep --live --tenant ${tenant}` : ""}`);
   }
   if (episodes.length === 0) lines.push("none: no Episode was open in the window");
   return lines;
@@ -59,7 +64,7 @@ function renderSweep({ window, asof, episodes }) {
 /** @param {JudgedEpisode} episode */
 function episodeLine(episode) {
   const ended = episode.ended_at ? `${stamp(Date.parse(episode.ended_at))}(${episode.end_reason ?? "?"})` : "open";
-  return `episode ${episode.id} outcome=${episode.outcome} tenant=${quoted(episode.tenant_name ?? episode.tenant)}${episode.traffic === "synthetic" ? " traffic=synthetic" : ""} seats=${episode.seats} people=${episode.people.length} start=${stamp(Date.parse(episode.created_at))} end=${ended}`;
+  return `episode ${episode.id} outcome=${episode.outcome} tenant=${quoted(episode.tenant_name ?? episode.tenant)}${episode.traffic === "real" ? "" : ` traffic=${episode.traffic}`} seats=${episode.seats} people=${episode.people.length} start=${stamp(Date.parse(episode.created_at))} end=${ended}`;
 }
 
 /** @param {JudgedEpisode} episode */
