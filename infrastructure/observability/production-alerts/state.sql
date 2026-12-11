@@ -9,10 +9,17 @@ WITH failures AS (
   LEFT JOIN episodes ON episodes.id = jobs.episode_id
   WHERE (jobs.kind = 'capture' AND jobs.state = 'terminal_failure'
       AND jobs.terminal_at >= now() - interval '15 minutes'
-      AND (jobs.error_code IS DISTINCT FROM 'capture_empty'
-        OR EXISTS (SELECT 1 FROM participant_media_sessions sessions
-          WHERE sessions.tenant_id = jobs.tenant_id AND sessions.episode_id = jobs.episode_id
-            AND sessions.connected)))
+      -- A call nobody brought media into has nothing to record, so its capture failing is not a lost class.
+      AND NOT ((jobs.error_code IS NOT DISTINCT FROM 'capture_empty'
+          AND NOT EXISTS (SELECT 1 FROM participant_media_sessions sessions
+            WHERE sessions.tenant_id = jobs.tenant_id AND sessions.episode_id = jobs.episode_id
+              AND sessions.connected))
+        -- Since #1966 a capture is claimable only after a confirmed publication, so a stop before the claim with no
+        -- publication is a silent call. One with a publication means no recorder claimed in time, and that pages.
+        OR (jobs.error_detail IS NOT DISTINCT FROM 'stage=capture_start outcome=stopped_before_claim error_class=none'
+          AND NOT EXISTS (SELECT 1 FROM sync_publication_grant_reservations published
+            WHERE published.tenant_id = jobs.tenant_id AND published.episode_id = jobs.episode_id
+              AND published.status = 'confirmed' AND published.control_revision IS NOT NULL))))
     OR (jobs.kind = 'render' AND (
       (jobs.state = 'terminal_failure' AND jobs.terminal_at >= now() - interval '15 minutes')
       OR (jobs.state IN ('pending', 'leased', 'retryable_failure')

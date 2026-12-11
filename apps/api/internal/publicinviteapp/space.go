@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
 	"github.com/q9labs/chalk/apps/api/internal/calllength"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 	"github.com/q9labs/chalk/apps/api/internal/publicinvites"
@@ -97,7 +98,13 @@ func (a spacePort) CreatePublicSpace(ctx context.Context, input publicinvites.Cr
 		Metadata:             json.RawMessage(`{}`),
 		AdmissionPolicy:      json.RawMessage(`{"mode":"open"}`),
 		// A quick call is not a class, so it skips the Focus notice every new Space now shows.
-		Focus:                         &spaces.FocusSettings{Enabled: false},
+		Focus: &spaces.FocusSettings{Enabled: false},
+		// Nobody records a quick call unless its starter asks. The database default is automatic, which recorded and
+		// alerted on every anonymous and Play pre-launch test call that joined and never published media.
+		RecordingPolicy:               artifactpolicy.RecordingManual,
+		RecordingPolicySet:            true,
+		TranscriptionPolicy:           artifactpolicy.TranscriptionDisabled,
+		TranscriptionPolicySet:        true,
 		DefaultEpisodeDurationSeconds: calllength.Anonymous.DefaultSeconds,
 		MaximumEpisodeDurationSeconds: calllength.Anonymous.MaximumSeconds,
 		LingerWindowSeconds:           calllength.Anonymous.LingerSeconds,

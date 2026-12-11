@@ -36,6 +36,7 @@ var (
 const (
 	publicInviteTokenHeader  = "X-Chalk-Arrival-Handle"
 	publicClientHeader       = "X-Chalk-Client"
+	publicTrafficHeader      = "X-Chalk-Traffic"
 	publicInviteFormatHeader = "X-Chalk-Invite-Format"
 	publicGuestScheme        = "ChalkGuest"
 	publicGuestCookiePrefix  = "__Host-chalk_space_guest_"
@@ -595,8 +596,10 @@ func publicInviteTelemetry(operation string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tracer := otel.Tracer("github.com/q9labs/chalk/apps/api/internal/httpapi/public_invites")
+			traffic := publicTraffic(r)
 			ctx, span := tracer.Start(r.Context(), "public_invite."+operation, trace.WithAttributes(
 				attribute.String("chalk.public_invite.operation", operation),
+				attribute.String("chalk.public_invite.traffic", traffic),
 			))
 			recorder := &publicInviteResponseRecorder{ResponseWriter: w}
 			next.ServeHTTP(recorder, r.WithContext(ctx))
@@ -613,13 +616,16 @@ func publicInviteTelemetry(operation string) func(http.Handler) http.Handler {
 			if outcome != "succeeded" {
 				span.SetStatus(codes.Error, reason)
 			}
-			slog.Default().Log(ctx, publicInviteLogLevel(outcome), "public invite request",
+			attrs := append([]any{
 				"event", "public_invite.request",
 				"operation", operation,
 				"outcome", outcome,
 				"reason", reason,
 				"status", status,
-			)
+				"traffic", traffic,
+				"native", isNativePublicRequest(r),
+			}, telemetryOrigin(r)...)
+			slog.Default().Log(ctx, publicInviteLogLevel(outcome), "public invite request", attrs...)
 			span.End()
 		})
 	}
@@ -688,6 +694,15 @@ func principalUserID(ctx context.Context) utilities.ID {
 		return utilities.ID{}
 	}
 	return principal.UserID
+}
+
+// publicTraffic is "synthetic" when the client says an automated tester sent the request, such as Google Play's
+// pre-launch robot on a Firebase Test Lab device, and "user" otherwise. It only labels telemetry; nothing trusts it.
+func publicTraffic(r *http.Request) string {
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get(publicTrafficHeader)), "synthetic") {
+		return "synthetic"
+	}
+	return "user"
 }
 
 func isNativePublicRequest(r *http.Request) bool {
