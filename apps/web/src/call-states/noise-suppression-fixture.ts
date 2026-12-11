@@ -8,10 +8,10 @@ import { getNoiseSuppression, setNoiseSuppression, type NoiseSuppressionState } 
 import { createBrowserMediaDevices } from "../../../../sdks/typescript/client/src/connection/media-devices";
 import { createDeviceCapability } from "../../../../sdks/typescript/client/src/device-tier/device-tier";
 import { peekDeviceCapability, setDeviceCapability } from "../../../../sdks/typescript/client/src/device-tier/shared";
+import { audioState, level, recorder, series, sleep, syntheticMicrophone, type Level } from "./noise-suppression-audio";
 
 /** `device` captures the browser's microphone (Chromium plays a WAV file as one). `synthetic` plays `wavUrl` through a page AudioContext as the microphone, in any engine. */
 export type ProofInput = { readonly input: "device" | "synthetic"; readonly wavUrl?: string; readonly audio?: MediaTrackConstraints };
-export type Level = { readonly rms: number; readonly peak: number; readonly clipped: number };
 export type Measurement = {
   readonly state: NoiseSuppressionState;
   /** Whether the SDK replaced the raw microphone with the processed track. */
@@ -49,94 +49,7 @@ export type CallMeasurement = {
 const capability = createDeviceCapability({ hints: { cores: 4, memoryGb: 8, mobile: false, wasmSimd: true }, appVersion: "noise-suppression-proof" });
 setDeviceCapability({ ...capability, reportLoad: () => {} });
 
-const RECORDER = `registerProcessor("proof-recorder", class extends AudioWorkletProcessor {
-  constructor() { super(); this.on = false; this.port.onmessage = (event) => { this.on = event.data; }; }
-  process(inputs) {
-    if (this.on) this.port.postMessage(inputs.map((input) => (input[0] ? input[0].slice() : new Float32Array(128))));
-    return true;
-  }
-});`;
-
-const level = (blocks: readonly Float32Array[]): Level => {
-  let sum = 0;
-  let count = 0;
-  let peak = 0;
-  let clipped = 0;
-  for (const block of blocks)
-    for (const sample of block) {
-      sum += sample * sample;
-      count++;
-      const magnitude = Math.abs(sample);
-      peak = Math.max(peak, magnitude);
-      if (magnitude >= 0.999) clipped++;
-    }
-  return { rms: Math.sqrt(sum / Math.max(1, count)), peak, clipped };
-};
-
-function series(blocks: readonly Float32Array[], perPoint: number): number[] {
-  const points: number[] = [];
-  for (let start = 0; start + perPoint <= blocks.length; start += perPoint) points.push(level(blocks.slice(start, start + perPoint)).rms);
-  return points;
-}
-
 const pick = (settings: MediaTrackSettings): Measurement["settings"] => ({ noiseSuppression: settings.noiseSuppression, autoGainControl: settings.autoGainControl, echoCancellation: settings.echoCancellation });
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Records several tracks in one AudioContext, so every track's window covers the same moments. */
-async function recorder(tracks: readonly MediaStreamTrack[]) {
-  const context = new AudioContext({ sampleRate: 48_000 });
-  await context.resume();
-  await context.audioWorklet.addModule(URL.createObjectURL(new Blob([RECORDER], { type: "text/javascript" })));
-  const node = new AudioWorkletNode(context, "proof-recorder", { numberOfInputs: tracks.length, numberOfOutputs: 1 });
-  const sources = tracks.map((track, index) => {
-    const source = context.createMediaStreamSource(new MediaStream([track]));
-    source.connect(node, 0, index);
-    return source;
-  });
-  const silent = context.createGain();
-  silent.gain.value = 0;
-  node.connect(silent).connect(context.destination);
-  const blocks: Float32Array[][] = tracks.map(() => []);
-  node.port.onmessage = (event: MessageEvent<Float32Array[]>) => event.data.forEach((block, index) => blocks[index]?.push(block));
-  return {
-    blocks,
-    start: () => node.port.postMessage(true),
-    stop: async () => {
-      node.port.postMessage(false);
-      for (const source of sources) source.disconnect();
-      node.disconnect();
-      await context.close();
-    },
-  };
-}
-
-/** A looping WAV played as a microphone track, for engines whose fake capture device cannot play a file. */
-async function syntheticMicrophone(wavUrl: string): Promise<MediaStream> {
-  const context = new AudioContext({ sampleRate: 48_000 });
-  await context.resume();
-  // The proof writes 16-bit mono PCM at 48 kHz. Reading it here avoids decodeAudioData, which never settles in Playwright's Firefox.
-  const pcm = new DataView(await (await fetch(wavUrl)).arrayBuffer(), 44);
-  const buffer = context.createBuffer(1, pcm.byteLength / 2, 48_000);
-  const samples = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) samples[i] = pcm.getInt16(i * 2, true) / 32_768;
-  const source = context.createBufferSource();
-  source.buffer = buffer;
-  source.loop = true;
-  const destination = context.createMediaStreamDestination();
-  source.connect(destination);
-  source.start();
-  const stream = destination.stream;
-  const track = stream.getAudioTracks()[0];
-  const stop = track?.stop.bind(track);
-  if (track && stop)
-    track.stop = () => {
-      stop();
-      source.stop();
-      void context.close();
-    };
-  return stream;
-}
 
 /** The SDK's capture boundary, with the raw microphone it was given kept for comparison. */
 async function capture(options: ProofInput) {
@@ -274,15 +187,6 @@ async function fallback() {
   const result = { engine: getNoiseSuppression().engine, processed: output !== raw, live: output.readyState === "live" };
   output.stop();
   return result;
-}
-
-/** Whether this browser can run an AudioContext at all, within three seconds. */
-async function audioState(): Promise<AudioContextState> {
-  const context = new AudioContext();
-  await Promise.race([context.resume(), sleep(3000)]);
-  const state = context.state;
-  await context.close();
-  return state;
 }
 
 declare global {
