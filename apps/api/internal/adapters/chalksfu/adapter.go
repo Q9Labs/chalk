@@ -387,7 +387,7 @@ func (a *Adapter) CreateJoin(ctx context.Context, input mediaplane.CreateJoinInp
 	var created protocol.CreateSessionResponse
 	request := protocol.CreateSessionRequest{OperationID: operationID, Scope: wireScopeOf(input.Scope), AllocationGeneration: a.allocation}
 	if err := a.call(ctx, protocol.RouteSessions, request, &created); err != nil {
-		return mediaplane.Join{}, a.explainStale(ctx, err)
+		return mediaplane.Join{}, a.explainStale(ctx, waitForRoom(err))
 	}
 	if err := a.checkIncarnation(created.NodeIncarnation); err != nil {
 		return mediaplane.Join{}, a.discardStaleSession(ctx, created.ConnectionID, wireScopeOf(input.Scope), err)
@@ -402,6 +402,23 @@ func (a *Adapter) CreateJoin(ctx context.Context, input mediaplane.CreateJoinInp
 		participantRef = input.ParticipantName
 	}
 	return a.join(input.Episode.Ref, participantRef, created.ConnectionID, a.iceServersFor(ctx, input.Scope.EpisodeID, input.AllowRelay)), nil
+}
+
+// joinRoomWait is how long a join the node refused for room waits before it asks again. The Episode
+// lives on that node, so room comes back only as people leave or a hold lapses, never from a new node.
+const joinRoomWait = 15 * time.Second
+
+// waitForRoom turns a node's capacity_exceeded refusal of a join (node_full, episode_full, a closed
+// host guard and the like) into a capacity wait, so the caller's SDK shows the call getting ready and
+// asks again instead of failing with an opaque media.unavailable. The refusal stays wrapped, so the
+// request log keeps the node's status, code and reason (upstream_status, upstream_code,
+// error_detail); the node itself logs and alerts on the refusal (sfu.admission.refused).
+func waitForRoom(err error) error {
+	upstream, ok := mediaplane.UpstreamOf(err)
+	if !ok || upstream.UpstreamStatus() != http.StatusTooManyRequests || upstream.UpstreamCode() != protocol.CodeCapacityExceeded {
+		return err
+	}
+	return &mediaplane.CapacityWaitError{RetryAfter: joinRoomWait, Err: err}
 }
 
 // explainStale turns a node's stale-generation refusal of a create into the binding's retry error
