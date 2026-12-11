@@ -268,10 +268,15 @@ func (p *publication) stop() { p.stopSending(); p.senders.Wait() }
 // sending known RTP on both, as the SDK does.
 func publishKnownMedia(t *testing.T, svc *service, conn string, scope protocol.Scope, configure ...func(*webrtc.SettingEngine)) *publication {
 	t.Helper()
-	return publishKnownMediaWithAnswer(t, svc, conn, scope, nil, configure...)
+	return publishKnownMediaWithSDP(t, svc, conn, scope, sdpEdits{}, configure...)
 }
 
-func publishKnownMediaWithAnswer(t *testing.T, svc *service, conn string, scope protocol.Scope, answerSDP func(string) string, configure ...func(*webrtc.SettingEngine)) *publication {
+// sdpEdits rewrites what one side sends, to stand for a browser whose SDP differs from Pion's.
+type sdpEdits struct {
+	offer, answer func(string) string
+}
+
+func publishKnownMediaWithSDP(t *testing.T, svc *service, conn string, scope protocol.Scope, edits sdpEdits, configure ...func(*webrtc.SettingEngine)) *publication {
 	t.Helper()
 	alice := newPeer(t, configure...)
 	audio, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "mic", scope.ParticipantID)
@@ -292,6 +297,9 @@ func publishKnownMediaWithAnswer(t *testing.T, svc *service, conn string, scope 
 		t.Fatal(err)
 	}
 	pushOffer := alice.complete(t, offer)
+	if edits.offer != nil {
+		pushOffer.SDP = edits.offer(pushOffer.SDP)
+	}
 	audioMid, videoMid := alice.mid(t, audio), alice.mid(t, video)
 
 	var pushed protocol.TracksResponse
@@ -307,8 +315,8 @@ func publishKnownMediaWithAnswer(t *testing.T, svc *service, conn string, scope 
 		t.Fatalf("push response: %+v", pushed)
 	}
 	sdp := pushed.SessionDescription.SDP
-	if answerSDP != nil {
-		sdp = answerSDP(sdp)
+	if edits.answer != nil {
+		sdp = edits.answer(sdp)
 	}
 	if err := alice.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sdp}); err != nil {
 		t.Fatal(err)
