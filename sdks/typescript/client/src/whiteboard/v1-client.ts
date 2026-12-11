@@ -26,6 +26,7 @@ import { BARE_HELLO, FIRST_HELLO, helloFrame, nextHelloLevel, type HelloLevel } 
 import { WhiteboardV1UpdateAssembler, whiteboardV1OperationFrames, type WhiteboardV1LogicalOperationFrame } from "./v1-multipart";
 import { WhiteboardV1Watchdog, type WhiteboardV1WatchdogReplacement } from "./v1-watchdog";
 import { compareChalkWhiteboardV1PendingOperations, InMemoryChalkWhiteboardV1PendingOperationStore } from "./v1-persistence";
+import { type ClientPhase, type CloseStep, closeStepFor, isSeatEndedClose } from "./v1-close-steps";
 
 const CLIENT_RESTART_CLOSE_CODE = 4000;
 const DEPENDENCY_UNAVAILABLE_CLOSE_CODE = 1012;
@@ -38,17 +39,6 @@ function reconnectDelay(configuredDelay: number | undefined, attempt: number, ra
 }
 /** Matches the retries the hello ladder used to give a rejected token, so a key rotation or clock skew still clears up. */
 const MAX_REJECTED_HELLO_RETRIES = 4;
-type ClientPhase = "idle" | "connecting" | "authenticating" | "live" | "stopped";
-type CloseStep = "step-down" | "retry-hello" | "reconnect" | "fail";
-/**
- * What a close before welcome means. Every Sync closes with 1009 on a hello it can't decode, such as one with an
- * unknown extension, so only that steps the hello down. A 1008 rejects the token or the participant, or says the
- * hello came too late, and any of those can clear up on the next try. Other closes reconnect, or fail when terminal.
- */
-const CLOSE_STEPS: Readonly<Partial<Record<number, Partial<Record<ClientPhase, CloseStep>>>>> = {
-  1008: { connecting: "retry-hello", authenticating: "retry-hello" },
-  1009: { authenticating: "step-down" },
-};
 const encoder = new TextEncoder();
 
 type Deferred<T> = {
@@ -476,7 +466,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     socket.onmessage = (event) => {
       this.#inbound = this.#inbound.then(() => this.#receive(socket, event.data));
     };
-    socket.onclose = (event) => this.#disconnected(socket, event.code);
+    socket.onclose = (event) => this.#disconnected(socket, event.code, event.reason);
     socket.onerror = () => socket.close(CLIENT_RESTART_CLOSE_CODE, "whiteboard transport error");
   }
 
@@ -972,14 +962,15 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#operationRetryTimers.set(operationId, timer);
   }
 
-  #disconnected(socket: SyncSocket, closeCode: number): void {
+  #disconnected(socket: SyncSocket, closeCode: number, reason?: string): void {
     if (socket !== this.#socket) return;
     const phase = this.#phase;
     this.#resetDisconnectedState();
     if (!this.#started || !this.#transportAvailable) return;
-    const step = CLOSE_STEPS[closeCode]?.[phase] ?? (terminalCloseCode(closeCode) ? "fail" : "reconnect");
+    const seatEnded = isSeatEndedClose(phase, closeCode, reason);
+    const step = seatEnded ? "fail" : closeStepFor(phase, closeCode);
     if (this.#takeCloseStep(step, phase)) this.#scheduleReconnect();
-    else this.#failRejectedConnection(closeCode);
+    else this.#failRejectedConnection(closeCode, seatEnded);
   }
 
   /** Returns false when the step has nothing left to try, so the connection fails. */
@@ -1019,9 +1010,9 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#publishSummary("recovering", failure("start_scene_subscription", "unavailable", true, "Whiteboard connection interrupted."));
   }
 
-  #failRejectedConnection(closeCode: number): void {
+  #failRejectedConnection(closeCode: number, seatEnded: boolean): void {
     this.#removeVisibilityListener();
-    const terminalFailure = failure("start_scene_subscription", closeCode === 1008 ? "permission_denied" : "invalid_payload", false, "Whiteboard connection was rejected.");
+    const terminalFailure = failure("start_scene_subscription", closeCode === 1008 ? "permission_denied" : "invalid_payload", closeCode === 1008 && !seatEnded, "Whiteboard connection was rejected.");
     this.#started = false;
     this.#publishSummary("failed", terminalFailure);
     if (this.#initialSnapshot) rejectDeferred(this.#initialSnapshot, error(terminalFailure));
@@ -1240,10 +1231,6 @@ function retryableOperationCode(code: ServerFrame<"operation_error">["code"]): b
 
 function policyUnavailable(): ChalkWhiteboardV1Failure {
   return failure("set_draw_policy", "unavailable", true, "The call-wide drawing policy is unavailable on this Sync server.");
-}
-
-function terminalCloseCode(closeCode: number): boolean {
-  return closeCode === 1008 || closeCode === 1009;
 }
 
 function mapErrorCode(code: ServerFrame<"operation_error">["code"]): ChalkWhiteboardV1Failure["code"] {

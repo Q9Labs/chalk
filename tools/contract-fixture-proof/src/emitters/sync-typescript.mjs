@@ -64,9 +64,10 @@ function renderTypeScript(contract) {
     'import { Schema } from "effect";',
     "",
     `export const SyncProtocolVersion = ${contract.protocol.value} as const;`,
-    `export const SyncProtocolMetadata = ${stableJson(metadata)} as const;`,
-    "export const SyncProtocolLimits = SyncProtocolMetadata.limits;",
-    "export const SyncCloseCodes = SyncProtocolMetadata.closeCodes;",
+    // Limits and close codes are their own constants, so a bundle that reads only them drops the rest of the metadata.
+    `export const SyncProtocolLimits = ${stableJson(limits)} as const;`,
+    `export const SyncCloseCodes = ${stableJson(contract.closeCodes)} as const;`,
+    `export const SyncProtocolMetadata = { ...${stableJson(metadata)}, limits: SyncProtocolLimits, closeCodes: SyncCloseCodes } as const;`,
     `export const SyncStateDigestMetadata = ${stableJson(contract.stateDigest)} as const;`,
     "",
     "const textEncoder = new TextEncoder();",

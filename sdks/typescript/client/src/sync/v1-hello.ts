@@ -1,7 +1,7 @@
 import type { V1ControlState } from "./v1-types";
 
-/** The hello a Sync socket opens with: its access token, trace context, and where the control stream resumes. */
-export function v1Hello(token: string, control: V1ControlState | null, traceparent: string | undefined, baggage: string | undefined) {
+/** The hello a Sync socket opens with: its access token, trace context, where the control stream resumes, and any collaboration extension. */
+export function v1Hello<Extension>(token: string, control: V1ControlState | null, traceparent: string | undefined, baggage: string | undefined, extension: Extension | null = null) {
   return {
     type: "hello",
     protocol: 1,
@@ -14,5 +14,6 @@ export function v1Hello(token: string, control: V1ControlState | null, tracepare
       presence: { cursor: null },
       requests: { cursor: null },
     },
+    ...(extension ? { extensions: [extension] } : {}),
   } as const;
 }
