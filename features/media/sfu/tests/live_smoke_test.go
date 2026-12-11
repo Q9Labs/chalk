@@ -31,7 +31,7 @@ const (
 	liveTenant = "live-smoke"
 	// liveChunk is the payload bytes per video packet, near a browser's MTU.
 	liveChunk = 1100
-	// liveScreenKbps is a detailed screen share; the SDK leaves its bitrate to the browser.
+	// liveScreenKbps is a detailed screen share; the SDK caps it at 1.2 Mbps, older builds don't.
 	liveScreenKbps = 1500
 	// liveStall is the gap between frames, or between microphone packets, that a viewer sees as a freeze.
 	liveStall = 500 * time.Millisecond
