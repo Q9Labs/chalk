@@ -1,5 +1,6 @@
 import { ClockEstimator } from "../obs/clock";
 import { createKernel, type BuildInfo, type Kernel, type KernelMode, type ObsRecord } from "../obs/kernel";
+import { SDK_BUILD } from "../version";
 import { startOperation } from "./operation";
 import { entryOf } from "./queue";
 import { newStream, type Stream } from "./stream";
@@ -23,13 +24,11 @@ export type TelemetryOutboxOptions = {
   readonly trace?: (step: DeliveryStep) => void;
   /** Internal: replaces the realm-wide set of live source ids. A test uses a fresh set to stand for a new page. */
   readonly liveSources?: Set<string>;
-  /** What the kernel stamps as the build. An SDK build that knows its version and Chalk environment passes them. */
-  readonly build?: BuildInfo;
+  /** What the kernel stamps as the build, over the SDK's own module, version and web platform. A native host passes its platform and app version. */
+  readonly build?: Partial<BuildInfo>;
   /** The kernel's mode: open (the default) counts a registry violation and still sends the record, closed throws. */
   readonly obsMode?: KernelMode;
 };
-
-const DEFAULT_BUILD: BuildInfo = { module: "sdk", env: "production", platform: "web" };
 
 /**
  * Everything the client tells the server about a call goes through here. One outbox belongs to one SDK client and lives from before its first join until the client is disposed.
@@ -71,7 +70,7 @@ export class TelemetryOutbox implements TelemetrySink {
     this.traceparent = `00-${hex(platform.uuid())}-${hex(platform.uuid()).slice(0, 16)}-01`;
     this.#clientSessionId = platform.uuid();
     const clock = new ClockEstimator({ mono: platform.now, wall: platform.wall ?? Date.now });
-    this.obs = createKernel({ sink: (record) => this.#take(record), build: options.build ?? DEFAULT_BUILD, clock, trail: () => ({ client_session_id: this.#clientSessionId }), mode: options.obsMode ?? "open", uuid: platform.uuid });
+    this.obs = createKernel({ sink: (record) => this.#take(record), build: { ...SDK_BUILD, ...options.build }, clock, trail: () => ({ client_session_id: this.#clientSessionId }), mode: options.obsMode ?? "open", uuid: platform.uuid });
     this.#startedAt = platform.now();
     const shared = { platform, disposed: () => this.#disposed, step: (step: DeliveryStep) => this.#step(step) };
     this.#journal = new StreamJournal({ ...shared, streams: () => this.#streams(), forget: (stream) => this.#forget(stream) });

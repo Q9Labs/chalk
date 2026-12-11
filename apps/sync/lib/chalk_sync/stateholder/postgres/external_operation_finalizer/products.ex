@@ -177,7 +177,8 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.Products do
           external.target_participant_generation,
           external.name == :participant_leave,
           external.payload["entryGeneration"],
-          Scope.uuid(external.external_operation_id)
+          Scope.uuid(external.external_operation_id),
+          Facts.leave_reason(external)
         ]
 
     case Postgrex.query!(connection, SQL.complete_external_participant(), params).rows do

@@ -61,6 +61,8 @@
         "sdks/typescript/client/src/space-client/call-length.ts",
         "sdks/typescript/client/src/space-client/preconnect.ts",
         "sdks/typescript/client/src/telemetry",
+        "sdks/typescript/client/src/version.test.ts",
+        "sdks/typescript/client/src/version.ts",
         "sdks/typescript/react-native/android/src/main",
         "sdks/typescript/react-native/ios",
         "sdks/typescript/react-native/src/android",
