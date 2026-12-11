@@ -117,7 +117,7 @@ function PagePill({ page, pageCount, pages, onTurn, gridSide }: DocumentToolbarP
 
 function PageGrid({ pages, page, onSelect }: { readonly pages: readonly DocumentPage[]; readonly page: number; readonly onSelect: (page: number) => void }): React.JSX.Element {
   return (
-    <div className="grid max-h-[min(60vh,420px)] w-[min(80vw,344px)] grid-cols-3 gap-2 overflow-y-auto p-1" role="group" aria-label="Pages">
+    <div className="grid w-[min(80vw,344px)] grid-cols-3 gap-2 p-1" role="group" aria-label="Pages">
       {pages.map((candidate) => (
         <ChalkMenuPrimitive.Item
           key={candidate.page}
