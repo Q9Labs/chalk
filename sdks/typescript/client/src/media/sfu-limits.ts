@@ -14,6 +14,7 @@ export const CONNECTION_TIMEOUT_MS = 8000;
 // Each participant may spend 60 call-control writes per minute; viewer-layer adaptation budgets at most 12.
 export const CALL_CONTROL_WRITES_PER_MINUTE = 60;
 export const ADAPTATION_WRITE_BUDGET_PER_MINUTE = 12;
+// The Chalk SFU waits 40 s for an answer to its offer (SFU_NEGOTIATION_TIMEOUT), longer than this whole operation may take.
 export const NEGOTIATION_TIMEOUT_MS = 35000;
 export const PEER_OPERATION_TIMEOUT_MS = 8000;
 // The SFU rejects a request of more than 16 tracks.
