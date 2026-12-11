@@ -22,6 +22,11 @@ func TestASilentCallsCaptureFailureDoesNotAlert(t *testing.T) {
 		}
 	}
 	capture := func(episode, code string) { failCapture(episode, code, "") }
+	recordingMode := func(episode, mode string) {
+		if _, err := conn.Exec(ctx, `INSERT INTO episodes(id, config_snapshot) VALUES ($1, jsonb_build_object('artifact_policy', jsonb_build_object('recording', jsonb_build_object('mode', $2::text))))`, episode, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
 	forget := func(episode string) {
 		if _, err := conn.Exec(ctx, "DELETE FROM recording_jobs WHERE episode_id = $1", episode); err != nil {
 			t.Fatal(err)
@@ -33,6 +38,7 @@ func TestASilentCallsCaptureFailureDoesNotAlert(t *testing.T) {
 		otherFailure    = "00000000-0000-0000-0000-0000000000a3"
 		silentUnclaimed = "00000000-0000-0000-0000-0000000000a4"
 		mediaUnclaimed  = "00000000-0000-0000-0000-0000000000a5"
+		manualUnclaimed = "00000000-0000-0000-0000-0000000000a6"
 		// The exact marker recovery writes for a capture stopped before any recorder claimed it.
 		stoppedBeforeClaim = "stage=capture_start outcome=stopped_before_claim error_class=none"
 	)
@@ -52,6 +58,7 @@ func TestASilentCallsCaptureFailureDoesNotAlert(t *testing.T) {
 	}
 	forget(emptyWithMedia)
 	// A pending publication never reached the media plane, so the call is still silent.
+	recordingMode(silentUnclaimed, "automatic")
 	failCapture(silentUnclaimed, "capture_stopped_before_completion", stoppedBeforeClaim)
 	if _, err := conn.Exec(ctx, "INSERT INTO sync_publication_grant_reservations VALUES ($1, $2, 'pending', NULL)", tenant, silentUnclaimed); err != nil {
 		t.Fatal(err)
@@ -59,6 +66,7 @@ func TestASilentCallsCaptureFailureDoesNotAlert(t *testing.T) {
 	if got := recordingAlerts(); got != 0 {
 		t.Fatalf("a capture stopped before its claim in a call nobody published in must not alert: %d", got)
 	}
+	recordingMode(mediaUnclaimed, "automatic")
 	failCapture(mediaUnclaimed, "capture_stopped_before_completion", stoppedBeforeClaim)
 	if _, err := conn.Exec(ctx, "INSERT INTO sync_publication_grant_reservations VALUES ($1, $2, 'confirmed', 3)", tenant, mediaUnclaimed); err != nil {
 		t.Fatal(err)
@@ -67,6 +75,13 @@ func TestASilentCallsCaptureFailureDoesNotAlert(t *testing.T) {
 		t.Fatalf("a published call whose capture no recorder claimed must alert: %d", got)
 	}
 	forget(mediaUnclaimed)
+	// A recording someone asked for is claimable at once, publication or not, so its going unclaimed pages.
+	recordingMode(manualUnclaimed, "manual")
+	failCapture(manualUnclaimed, "capture_stopped_before_completion", stoppedBeforeClaim)
+	if got := recordingAlerts(); got != 1 {
+		t.Fatalf("a requested recording no recorder claimed must alert even in a silent call: %d", got)
+	}
+	forget(manualUnclaimed)
 	failCapture(otherFailure, "capture_stopped_before_completion", "stage=capture_stop outcome=unconfirmed error_class=unknown")
 	if got := recordingAlerts(); got != 1 {
 		t.Fatalf("a capture stopped after its claim must alert even with no media: %d", got)

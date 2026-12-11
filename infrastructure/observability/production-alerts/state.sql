@@ -14,9 +14,11 @@ WITH failures AS (
           AND NOT EXISTS (SELECT 1 FROM participant_media_sessions sessions
             WHERE sessions.tenant_id = jobs.tenant_id AND sessions.episode_id = jobs.episode_id
               AND sessions.connected))
-        -- Since #1966 a capture is claimable only after a confirmed publication, so a stop before the claim with no
-        -- publication is a silent call. One with a publication means no recorder claimed in time, and that pages.
+        -- Since #1966 an automatic capture is claimable only after a confirmed publication, so its stop before the
+        -- claim with no publication is a silent call. A manual capture is claimable at once, and an automatic one
+        -- with a publication should have been claimed, so those still page.
         OR (jobs.error_detail IS NOT DISTINCT FROM 'stage=capture_start outcome=stopped_before_claim error_class=none'
+          AND episodes.config_snapshot->'artifact_policy'->'recording'->>'mode' IS NOT DISTINCT FROM 'automatic'
           AND NOT EXISTS (SELECT 1 FROM sync_publication_grant_reservations published
             WHERE published.tenant_id = jobs.tenant_id AND published.episode_id = jobs.episode_id
               AND published.status = 'confirmed' AND published.control_revision IS NOT NULL))))
