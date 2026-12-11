@@ -18,7 +18,6 @@ import { cleanupRun, startRun, sweptRun } from "./cleanup.mjs";
 import { launchGuests } from "./media.mjs";
 import { createSpace, episodeEnd, prepareIntegration } from "./proofs.mjs";
 import { startTrackedEpisode } from "./tracked-episode.mjs";
-import { playIncomingAudio } from "../web-proof/media.mjs";
 import { speechInFan, wav } from "../../sdks/typescript/client/src/media/noise-suppression/signals.test.helpers.ts";
 
 const repo = fileURLToPath(new URL("../..", import.meta.url));
@@ -51,6 +50,26 @@ async function suppressionAssets() {
       gtcrnWasmUrl: URL.createObjectURL(new Blob([model], { type: "application/wasm" })),
     };
   })()`;
+}
+
+/**
+ * Plays each received audio track once in an unmuted element: Chromium fills inbound audioLevel and totalAudioEnergy only
+ * while one plays the track, and a second element on the same track doubles the level it reports. Returns how many it added.
+ */
+async function playReceivedAudio() {
+  window.proofPlayed ??= new Set();
+  const tracks = window.proofClient
+    .getSnapshot()
+    .media.remote.map((entry) => entry.track)
+    .filter((track) => track.kind === "audio" && !window.proofPlayed.has(track.id));
+  for (const track of tracks) {
+    window.proofPlayed.add(track.id);
+    const audio = document.createElement("audio");
+    audio.srcObject = new MediaStream([track]);
+    document.body.append(audio);
+    await audio.play();
+  }
+  return tracks.length;
 }
 
 /** Guest 2's received audio every 100 ms: packets, concealment, and the level from totalAudioEnergy over totalSamplesDuration. */
@@ -134,9 +153,7 @@ window.proofNoiseSuppression = { get: getNoiseSuppression, set: setNoiseSuppress
       const [sender, listener] = guests.pages;
       await listener.evaluate(installReceiveMeter);
       for (const [index, page] of guests.pages.entries()) await page.evaluate(({ slug, api, name }) => window.proofJoin(slug, api, name), { slug: space.slug, api: run.config.api_url, name: `Proof guest ${index + 1}` });
-      // Chromium fills inbound audioLevel and totalAudioEnergy only while an unmuted element plays the received track.
-      await waitFor("guest 2 receives guest 1's microphone", () => listener.evaluate(() => window.proofClient.getSnapshot().media.remote.some((entry) => entry.track.kind === "audio")), 30_000);
-      await listener.evaluate(playIncomingAudio);
+      await waitFor("guest 2 receives guest 1's microphone", () => listener.evaluate(playReceivedAudio), 30_000);
       const engine = () => sender.evaluate(() => window.proofNoiseSuppression.get());
       const marks = { start: Date.now() };
       await sleep(3_000);
@@ -159,7 +176,7 @@ window.proofNoiseSuppression = { get: getNoiseSuppression, set: setNoiseSuppress
       await sender.evaluate((deviceId) => window.proofClient.media.selectMicrophone(deviceId), next);
       marks.switched = Date.now();
       // A switch may arrive as a new received track, which the app would bind to a new element too.
-      await listener.evaluate(playIncomingAudio);
+      const newTracks = await listener.evaluate(playReceivedAudio);
       await sleep(6_000);
       marks.end = Date.now();
       states.switched = await engine();
@@ -175,11 +192,13 @@ window.proofNoiseSuppression = { get: getNoiseSuppression, set: setNoiseSuppress
         across_switch: phase(all, marks.switch, marks.switched + 1_000),
         after_switch: phase(all, marks.switched + 1_000, marks.end),
       };
-      result = { states, local, switched_to: next, switch_ms: marks.switched - marks.switch, phases, received_off_vs_gtcrn_db: db(phases.off.median_level / phases.gtcrn.median_level) };
+      result = { states, local, switched_to: next, switch_ms: marks.switched - marks.switch, received_tracks_added_by_switch: newTracks, phases, received_off_vs_gtcrn_db: db(phases.off.median_level / phases.gtcrn.median_level) };
       check(["off"].includes(states.off.engine) && states.onAgain.engine === "gtcrn" && states.switched.engine === "gtcrn", `Engines ${JSON.stringify(states)}`, "noise-suppression");
       check(local.microphone === "enabled" && local.selection === next, `Guest 1 microphone after the switch: ${JSON.stringify(local)}`, "noise-suppression");
       check(result.received_off_vs_gtcrn_db > 2, `Turning suppression off raised the received level by only ${result.received_off_vs_gtcrn_db} dB`, "noise-suppression");
       for (const name of ["gtcrn", "off", "gtcrn_again", "after_switch"]) check(phases[name].longest_gap_ms <= MAX_GAP_MS && phases[name].min_level > 0, `Guest 2's audio broke during ${name}: ${JSON.stringify(phases[name])}`, "noise-suppression");
+      // The switch must not change what guest 2 hears: the same suppressed level as before it.
+      check(Math.abs(db(phases.after_switch.median_level / phases.gtcrn_again.median_level)) < 2, `Guest 2's level moved ${db(phases.after_switch.median_level / phases.gtcrn_again.median_level)} dB across the switch`, "noise-suppression");
       check(phases.across_switch.longest_gap_ms <= MAX_SWITCH_GAP_MS, `Guest 2's audio stopped for ${phases.across_switch.longest_gap_ms} ms across the switch`, "noise-suppression");
     } finally {
       await ending.end().catch((error) => console.warn(`end Episode: ${error instanceof Error ? error.message : String(error)}`));

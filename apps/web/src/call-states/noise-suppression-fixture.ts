@@ -6,7 +6,8 @@
 import "../lib/noise-suppression";
 import { getNoiseSuppression, setNoiseSuppression, type NoiseSuppressionState } from "@q9labsai/chalk-client";
 import { createBrowserMediaDevices } from "../../../../sdks/typescript/client/src/connection/media-devices";
-import { peekDeviceCapability } from "../../../../sdks/typescript/client/src/device-tier/shared";
+import { createDeviceCapability } from "../../../../sdks/typescript/client/src/device-tier/device-tier";
+import { peekDeviceCapability, setDeviceCapability } from "../../../../sdks/typescript/client/src/device-tier/shared";
 
 /** `device` captures the browser's microphone (Chromium plays a WAV file as one). `synthetic` plays `wavUrl` through a page AudioContext as the microphone, in any engine. */
 export type ProofInput = { readonly input: "device" | "synthetic"; readonly wavUrl?: string; readonly audio?: MediaTrackConstraints };
@@ -41,6 +42,12 @@ export type CallMeasurement = {
   readonly outboundPackets: number;
   readonly firstTrackEnded: boolean;
 };
+
+// The proof measures audio, not the tier classifier: a loaded test machine benchmarks as `low`, or overruns, and keeps the
+// browser's suppressor. So the page is a fixed `medium` device whose load reports are dropped. The downgrade case drives the
+// watchdog itself, through its thermal path.
+const capability = createDeviceCapability({ hints: { cores: 4, memoryGb: 8, mobile: false, wasmSimd: true }, appVersion: "noise-suppression-proof" });
+setDeviceCapability({ ...capability, reportLoad: () => {} });
 
 const RECORDER = `registerProcessor("proof-recorder", class extends AudioWorkletProcessor {
   constructor() { super(); this.on = false; this.port.onmessage = (event) => { this.on = event.data; }; }
