@@ -136,7 +136,7 @@ func TestCaptureAttemptOverLocalTapRecordsWithoutWebRTC(t *testing.T) {
 }
 
 // checkTapTestBundles decrypts every committed object and feeds Alice's
-// packets, in capture order, to the transcript builder.
+// packets, in capture order, to the transcript streamer.
 func checkTapTestBundles(t *testing.T, storage *captureTestStorage, alice captureplane.PulledCaptureTrack) {
 	t.Helper()
 	storage.mu.Lock()
@@ -145,8 +145,7 @@ func checkTapTestBundles(t *testing.T, storage *captureTestStorage, alice captur
 	if len(uploads) == 0 {
 		t.Fatal("tap capture committed no bundle")
 	}
-	var builder *OpusTranscriptBundleSourceBuilder
-	var batches []OpusTranscriptBatch
+	var fragments []recordingbundle.RTPFragment
 	packets := 0
 	for _, upload := range uploads {
 		bundle, err := recordingbundle.Decrypt(storage.key, upload.Body)
@@ -156,14 +155,9 @@ func checkTapTestBundles(t *testing.T, storage *captureTestStorage, alice captur
 		if bundle.Version != recordingbundle.VersionV3 {
 			t.Fatalf("bundle version %q, want %q", bundle.Version, recordingbundle.VersionV3)
 		}
-		carries := false
 		for _, fragment := range bundle.Fragments {
 			if fragment.Track.TrackID != alice.TrackReference.String() {
 				continue
-			}
-			carries = true
-			if builder == nil {
-				builder = NewOpusTranscriptBundleSourceBuilder(fragment.Track, func(batch OpusTranscriptBatch) error { batches = append(batches, batch); return nil })
 			}
 			for _, packet := range fragment.Packets {
 				if !packet.HasAudioLevel || packet.AudioLevel != 30 {
@@ -171,17 +165,14 @@ func checkTapTestBundles(t *testing.T, storage *captureTestStorage, alice captur
 				}
 				packets++
 			}
-		}
-		if carries {
-			if err := builder.AddBundle(bundle); err != nil {
-				t.Fatal(err)
-			}
+			fragments = append(fragments, fragment)
 		}
 	}
-	if builder == nil || packets < 100 {
+	if packets < 100 {
 		t.Fatalf("bundles carried %d of alice's levelled packets, want at least 100", packets)
 	}
-	if _, err := builder.Close(); err != nil {
+	batches, err := chunkStoredOpusTranscript(fragments, alice.TrackReference.String())
+	if err != nil {
 		t.Fatal(err)
 	}
 	if len(batches) == 0 || len(batches[0].Audio) == 0 {

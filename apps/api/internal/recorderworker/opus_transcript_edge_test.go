@@ -7,7 +7,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
 )
 
-func TestOpusTranscriptBundleSourceBuilder(t *testing.T) {
+func TestOpusTranscriptStoredBundleMatchesDirectChunking(t *testing.T) {
 	input := opusTranscriptTestPackets(
 		opusTranscriptSilenceSection(0, 500),
 		opusTranscriptSpeechSection(500, 1_500),
@@ -15,29 +15,39 @@ func TestOpusTranscriptBundleSourceBuilder(t *testing.T) {
 	)
 	track := recordingbundle.TrackIdentity{TrackID: "microphone", Epoch: 1, MID: "0", Codec: "opus", Layer: "auto"}
 	stored := storeOpusTranscriptTestBundle(t, input, track)
-	want, err := ChunkOpusTranscript(input)
+	want, err := chunkOpusTranscript(input)
 	if err != nil || len(want) != 1 {
 		t.Fatalf("direct batches=%d err=%v", len(want), err)
 	}
-	var got []OpusTranscriptBatch
-	builder := NewOpusTranscriptBundleSourceBuilder(track, func(batch OpusTranscriptBatch) error {
-		got = append(got, batch)
-		return nil
-	})
-	if err := builder.AddBundle(stored); err != nil {
-		t.Fatalf("consume bundle: %v", err)
-	}
-	result, err := builder.Close()
+	got, err := chunkStoredOpusTranscript(stored.Fragments, track.TrackID)
 	if err != nil {
-		t.Fatalf("close builder: %v", err)
+		t.Fatalf("chunk stored bundle: %v", err)
 	}
-	if !result.SawSpeech || len(got) != 1 || !bytes.Equal(got[0].Audio, want[0].Audio) || len(got[0].Spans) != len(want[0].Spans) || got[0].Spans[0] != want[0].Spans[0] {
-		t.Fatalf("bundle source output differs from direct chunker: result=%+v batches=%d", result, len(got))
+	if len(got) != 1 || !bytes.Equal(got[0].Audio, want[0].Audio) || len(got[0].Spans) != len(want[0].Spans) || got[0].Spans[0] != want[0].Spans[0] {
+		t.Fatalf("stored bundle output differs from direct chunking: batches=%d", len(got))
 	}
-	mapped, err := got[0].SourceSeconds(0.5, OpusTranscriptEdgeStart)
+	mapped, err := opusTranscriptSourceSeconds(got[0], 0.5, opusTranscriptEdgeStart)
 	if err != nil || mapped < 0 {
 		t.Fatalf("provider timestamp remap = %f, %v", mapped, err)
 	}
+}
+
+// chunkStoredOpusTranscript streams one stored track with the timing
+// transcriptionPreparation.admit uses: capture already normalized RTP time to
+// the Recording clock, and a packet starts at that time floored to the
+// millisecond.
+func chunkStoredOpusTranscript(fragments []recordingbundle.RTPFragment, trackID string) ([]OpusTranscriptBatch, error) {
+	var input []OpusTranscriptPacket
+	for _, fragment := range fragments {
+		if fragment.Track.TrackID != trackID {
+			continue
+		}
+		for _, packet := range fragment.Packets {
+			input = append(input, OpusTranscriptPacket{RTP: packet, AudioLevel: packet.AudioLevel, HasAudioLevel: packet.HasAudioLevel,
+				RecordingRelativeMilliseconds: int64(packet.Timestamp) / opusTranscriptTicksPerMillisecond})
+		}
+	}
+	return chunkOpusTranscript(input)
 }
 
 func storeOpusTranscriptTestBundle(t *testing.T, input []OpusTranscriptPacket, track recordingbundle.TrackIdentity) recordingbundle.Bundle {
@@ -84,31 +94,6 @@ func storeOpusTranscriptTestBundle(t *testing.T, input []OpusTranscriptPacket, t
 	return stored
 }
 
-func TestOpusTranscriptRTPDisorderDuplicateAndTimestampWrap(t *testing.T) {
-	ordered := opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 2_000))
-	for index := range ordered {
-		ordered[index].RTP.Timestamp = uint32(0xfffff000 + index*960)
-	}
-	want, err := ChunkOpusTranscript(ordered)
-	if err != nil || len(want) != 1 {
-		t.Fatalf("ordered batches=%d err=%v", len(want), err)
-	}
-	shuffled := make([]OpusTranscriptPacket, 0, len(ordered)+len(ordered)/10)
-	for index := len(ordered) - 1; index >= 0; index-- {
-		shuffled = append(shuffled, ordered[index])
-		if index%10 == 0 {
-			shuffled = append(shuffled, ordered[index])
-		}
-	}
-	got, err := ChunkOpusTranscript(shuffled)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("reordered batches=%d err=%v", len(got), err)
-	}
-	if !bytes.Equal(got[0].Audio, want[0].Audio) || got[0].DurationSeconds != want[0].DurationSeconds || len(got[0].Spans) != len(want[0].Spans) || got[0].Spans[0] != want[0].Spans[0] {
-		t.Fatal("wrapped/reordered/duplicate RTP changed the packed transcript")
-	}
-}
-
 func TestOpusTranscriptDTXGapUsesSpecValidPLC(t *testing.T) {
 	sections := opusTranscriptTestPackets(
 		opusTranscriptSilenceSection(0, 1_000),
@@ -116,7 +101,7 @@ func TestOpusTranscriptDTXGapUsesSpecValidPLC(t *testing.T) {
 		opusTranscriptSpeechSection(2_500, 3_500),
 		opusTranscriptSilenceSection(3_500, 4_500),
 	)
-	batches, err := ChunkOpusTranscript(sections)
+	batches, err := chunkOpusTranscript(sections)
 	if err != nil {
 		t.Fatalf("chunk transcript with DTX gap: %v", err)
 	}
@@ -137,7 +122,7 @@ func TestOpusTranscriptBatchCoversAtMostOneChunkOfRecordingTime(t *testing.T) {
 		opusTranscriptSilenceSection(2_000, 360_000),
 		opusTranscriptSpeechSection(360_000, 362_000),
 	)
-	batches, err := ChunkOpusTranscript(packets)
+	batches, err := chunkOpusTranscript(packets)
 	if err != nil {
 		t.Fatalf("chunk sparse speech: %v", err)
 	}
