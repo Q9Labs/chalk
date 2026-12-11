@@ -5,7 +5,7 @@
 //
 //   scripts/prod-proof/bad-network-host --scenarios clean        # on a fresh Linux machine: boots the throwaway stack once
 //   set -a; . ~/.cache/chalk-bad-network-stack/proof.env; set +a
-//   node scripts/prod-proof/noise-suppression-call.mjs
+//   pnpm prod:noise-suppression
 //
 // The result is printed and saved to .private/prod-proof/<run>/noise-suppression-call.json. It fails when guest 1 does not run
 // GTCRN, when suppression does not lower the received fan, or when guest 2's audio stops for longer than the limits below.

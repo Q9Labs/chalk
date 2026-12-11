@@ -7,19 +7,9 @@
  * failure (no AudioWorklet, no WebAssembly SIMD, a blocked download, a suspended AudioContext) leaves the
  * browser's suppressor on instead, so the microphone is never worse than before.
  */
-import type { DeviceTier } from "../../device-tier/device-tier";
+import { applyBrowserSuppression, type NoiseSuppressionAssets, type NoiseSuppressionSession, type NoiseSuppressionState } from "./session";
 
-export type NoiseSuppressionEngine = "gtcrn" | "browser_dsp" | "off";
-/** `tier` is absent until a microphone has started with suppression on, because only then is the device measured. */
-export type NoiseSuppressionState = { readonly enabled: boolean; readonly engine: NoiseSuppressionEngine; readonly tier?: DeviceTier };
-export type NoiseSuppressionAssets = {
-  /** The bundled `noise-suppression/worklet` entry. */
-  readonly workletUrl: string;
-  /** The pinned `@sapphi-red/gtcrn-wasm` model binary. */
-  readonly gtcrnWasmUrl: string;
-};
-/** A live processed microphone: the pipeline chunk implements it. */
-export type NoiseSuppressionSession = { readonly setEnabled: (enabled: boolean) => Promise<void> };
+export type { NoiseSuppressionAssets, NoiseSuppressionEngine, NoiseSuppressionState } from "./session";
 
 let assets: NoiseSuppressionAssets | undefined;
 let state: NoiseSuppressionState = { enabled: true, engine: "browser_dsp" };
@@ -56,11 +46,6 @@ export async function setNoiseSuppression(enabled: boolean): Promise<void> {
 export function microphoneConstraints(audio: MediaStreamConstraints["audio"]): MediaStreamConstraints["audio"] {
   if (!audio) return audio;
   return { echoCancellation: true, autoGainControl: true, ...(audio === true ? {} : audio), noiseSuppression: state.enabled };
-}
-
-export function applyBrowserSuppression(track: MediaStreamTrack, enabled: boolean): Promise<void> {
-  if (track.readyState === "ended" || !track.applyConstraints) return Promise.resolve();
-  return track.applyConstraints({ ...track.getConstraints?.(), noiseSuppression: enabled }).catch(() => {});
 }
 
 function stopAll(stream: MediaStream): void {

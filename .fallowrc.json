@@ -131,7 +131,8 @@
     "../dist/index.js",
     "../../sdks/typescript/client/dist/index.js",
     "../../sdks/typescript/client/dist/server/index.js",
-    "../../sdks/typescript/client/dist/webhooks/index.js"
+    "../../sdks/typescript/client/dist/webhooks/index.js",
+    "@q9labsai/chalk-client/noise-suppression-worklet?worker&url"
   ],
   "ignoreDependencies": [
     "@ast-grep/cli",

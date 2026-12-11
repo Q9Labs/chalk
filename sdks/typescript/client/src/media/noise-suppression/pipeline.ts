@@ -1,6 +1,6 @@
 import { deviceCapability } from "../../device-tier/web";
 import { bindCameraEffectLifecycle } from "../camera-effect-lifecycle";
-import { applyBrowserSuppression, type NoiseSuppressionAssets, type NoiseSuppressionSession, type NoiseSuppressionState } from "./index";
+import { applyBrowserSuppression, type NoiseSuppressionAssets, type NoiseSuppressionSession, type NoiseSuppressionState } from "./session";
 import { NOISE_SUPPRESSOR_PROCESSOR, type WorkletCommand, type WorkletEvent } from "./worklet-protocol";
 
 const CACHE_NAME = "chalk-noise-suppression-v1";
@@ -91,8 +91,6 @@ export async function createSuppressedMicrophone(initial: MediaStreamTrack, asse
   // Set once the processed track is handed out.
   let lifecycle: ReturnType<typeof bindCameraEffectLifecycle> | undefined;
   let stopped = false;
-  let onEnded = () => {};
-  const ended = () => onEnded();
   /**
    * Sets the browser's suppressor on the microphone that feeds the worklet. Where the browser cannot change it
    * live, the microphone is captured again and swapped in under the same sent track. If that capture fails,
@@ -102,11 +100,9 @@ export async function createSuppressedMicrophone(initial: MediaStreamTrack, asse
     await applyBrowserSuppression(source, enabled);
     const actual = source.getSettings().noiseSuppression;
     if (actual === undefined || actual === enabled || !node) return;
-    const previous = source;
     const previousInput = input;
-    previous.removeEventListener("ended", ended);
-    const next = await recaptureMicrophone(capture, previous, enabled).catch((cause: unknown) => {
-      onEnded();
+    const next = await recaptureMicrophone(capture, source, enabled).catch((cause: unknown) => {
+      lifecycle?.end();
       throw cause;
     });
     if (stopped) return next.stop();
@@ -114,7 +110,6 @@ export async function createSuppressedMicrophone(initial: MediaStreamTrack, asse
     input = context.createMediaStreamSource(new MediaStream([next]));
     input.connect(node);
     previousInput?.disconnect();
-    next.addEventListener("ended", ended, { once: true });
     lifecycle?.retarget(next);
   };
   try {
@@ -172,25 +167,18 @@ export async function createSuppressedMicrophone(initial: MediaStreamTrack, asse
         } else await browserSuppression(next);
       },
     };
-    const bindings = bindCameraEffectLifecycle(source, output);
-    lifecycle = bindings;
     const stopOutput = output.stop.bind(output);
     const stop = () => {
       if (stopped) return;
       stopped = true;
       registry.release(session);
-      source.removeEventListener("ended", ended);
-      bindings.release();
+      lifecycle?.release();
       close();
       source.stop();
       // The destination track must end too, or a microphone switch would reuse a dead track as live.
       stopOutput();
     };
-    onEnded = () => {
-      stop();
-      output.dispatchEvent(new Event("ended"));
-    };
-    source.addEventListener("ended", ended, { once: true });
+    lifecycle = bindCameraEffectLifecycle(source, output, stop);
     output.stop = stop;
     output.getSettings = () => source.getSettings();
     output.getConstraints = () => source.getConstraints();

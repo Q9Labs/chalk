@@ -50,10 +50,13 @@ class ChalkNoiseSuppressor extends AudioWorkletProcessor {
         this.#apply();
       }
     } catch (cause) {
-      this.#failed = true;
-      this.#core.use(null);
-      this.#send({ type: "failed", message: cause instanceof Error ? cause.message : String(cause) });
+      this.#fail(cause);
     }
+  }
+  #fail(cause: unknown): void {
+    this.#failed = true;
+    this.#core.use(null);
+    this.#send({ type: "failed", message: cause instanceof Error ? cause.message : String(cause) });
   }
   #apply(): void {
     const wanted = this.#enabled && this.#module !== undefined;
@@ -66,21 +69,19 @@ class ChalkNoiseSuppressor extends AudioWorkletProcessor {
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const input = inputs[0]?.[0];
     const output = outputs[0]?.[0];
-    if (!output) return true;
-    if (!input || this.#failed) {
-      if (input) output.set(input);
-      return true;
-    }
+    if (input && output) this.#render(input, output);
+    return true;
+  }
+  #render(input: Float32Array, output: Float32Array): void {
+    if (this.#failed) return output.set(input);
     try {
       const load = this.#core.process(input, output);
       if (load !== undefined) this.#send({ type: "load", load });
     } catch (cause) {
       // A model that throws mid-call must not silence the microphone: pass the signal through from now on.
-      this.#failed = true;
       output.set(input);
-      this.#send({ type: "failed", message: cause instanceof Error ? cause.message : String(cause) });
+      this.#fail(cause);
     }
-    return true;
   }
 }
 

@@ -23,7 +23,7 @@ export type Measurement = {
   readonly outputSeries: readonly number[];
   readonly rawSeries: readonly number[];
 };
-export type DowngradeMeasurement = {
+type DowngradeMeasurement = {
   readonly before: NoiseSuppressionState;
   readonly after: NoiseSuppressionState;
   readonly settingsBefore: Measurement["settings"];

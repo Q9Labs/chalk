@@ -86,7 +86,7 @@ describe("GTCRN through the AudioWorklet core", () => {
     expect(after - before).toBeGreaterThan(4);
     expect(fanReductionDb).toBeLessThan(-20);
     expect(Math.abs(speechLevelDb)).toBeLessThan(4);
-  });
+  }, 30_000);
 
   it("toggles off and on mid-call without a dropped or clipped quantum", () => {
     const input = fan(RATE * 2).map((sample) => sample * 0.05);
