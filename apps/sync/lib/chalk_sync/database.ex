@@ -125,7 +125,16 @@ defmodule ChalkSync.Database do
          types: ChalkSync.PostgresTypes,
          # Postgres ends a session whose transaction sits idle this long, so a stuck process cannot keep
          # holding row locks. Sync transactions time out after 3 s, far inside this bound.
-         parameters: [application_name: "chalk-sync", idle_in_transaction_session_timeout: "60s"]
+         parameters: [
+           application_name: "chalk-sync",
+           idle_in_transaction_session_timeout: "60s",
+           # Postgres frees a session's connection slot only when it sees the peer die, and without probes a
+           # killed or vanished Sync stays "connected" for the server default of 7200 s, which starves the
+           # next Sync of slots at a deploy cutover. These probes make that 30 + 3 * 10 = 60 seconds.
+           tcp_keepalives_idle: "30",
+           tcp_keepalives_interval: "10",
+           tcp_keepalives_count: "3"
+         ]
        ] ++ ssl_options}
     else
       _ -> {:error, :invalid_database_url}
