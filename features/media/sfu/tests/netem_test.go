@@ -181,7 +181,7 @@ func newMediaPeer(t *testing.T, through *link, browserRTX bool) *peer {
 
 // newPeerThrough is newMediaPeer, and without transport-wide feedback it is a client that
 // offers none: it answers without the TWCC extension and sends NACKs and receiver reports only.
-func newPeerThrough(t *testing.T, through *link, browserRTX, transportWide bool) *peer {
+func newPeerThrough(t *testing.T, through net.PacketConn, browserRTX, transportWide bool) *peer {
 	t.Helper()
 	engine := &webrtc.MediaEngine{}
 	if err := engine.RegisterDefaultCodecs(); err != nil {

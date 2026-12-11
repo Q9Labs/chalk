@@ -58,6 +58,8 @@ type publishing struct {
 	frameBytes [3]int
 	// screenChunk is the screen's payload bytes per packet; 0 is 160.
 	screenChunk int
+	// stamp writes each packet's send time into its payload (see writeStamp), for the bench.
+	stamp bool
 }
 
 // cameraTrack names a participant's camera by its index.
@@ -80,7 +82,7 @@ func (p *participant) publish(t *testing.T, svc *service, what publishing) {
 	var video []sender
 	for index := range what.cameras {
 		camera := &simulcastPublisher{fixtures: [2]layerFixture{{rid: "h", frames: high}, {rid: "l", frames: low}}, enabled: [2]bool{true, true}, chunks: what.chunks,
-			frameBytes: [2]int{what.frameBytes[0], what.frameBytes[1]}, sent: &p.sent}
+			frameBytes: [2]int{what.frameBytes[0], what.frameBytes[1]}, sent: &p.sent, stamp: what.stamp}
 		for layer, fixture := range camera.fixtures {
 			track, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000}, cameraTrack(index), p.name, webrtc.WithRTPStreamID(fixture.rid))
 			if err != nil {
@@ -99,7 +101,7 @@ func (p *participant) publish(t *testing.T, svc *service, what publishing) {
 	}
 	if what.screen {
 		screen := &simulcastPublisher{fixtures: [2]layerFixture{{frames: high}}, enabled: [2]bool{true}, chunks: [2]int{cmp.Or(what.screenChunk, 160)},
-			frameBytes: [2]int{what.frameBytes[2]}, sent: &p.sent}
+			frameBytes: [2]int{what.frameBytes[2]}, sent: &p.sent, stamp: what.stamp}
 		p.screen = screen
 		track, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000}, screenName, p.name)
 		if err != nil {
@@ -154,7 +156,7 @@ func (p *participant) publish(t *testing.T, svc *service, what publishing) {
 		}
 		v.publisher.run(ctx, &sending)
 	}
-	sending.Go(func() { sendMic(ctx, mic, &p.sent) })
+	sending.Go(func() { sendMic(ctx, mic, &p.sent, what.stamp) })
 	// Pion's interceptors answer NACKs only for RTCP someone reads, as a
 	// browser always does. ReadRTCP reads the first encoding; each further
 	// simulcast encoding has its own RTCP stream.
@@ -175,7 +177,7 @@ func drainRTCP(read func() error) {
 	}
 }
 
-func sendMic(ctx context.Context, track *webrtc.TrackLocalStaticRTP, sent *atomic.Int64) {
+func sendMic(ctx context.Context, track *webrtc.TrackLocalStaticRTP, sent *atomic.Int64, stamp bool) {
 	ticker := time.NewTicker(time.Second / micRate)
 	defer ticker.Stop()
 	for index := 0; ; index++ {
@@ -187,6 +189,9 @@ func sendMic(ctx context.Context, track *webrtc.TrackLocalStaticRTP, sent *atomi
 		packet := &rtp.Packet{
 			Header:  rtp.Header{Version: 2, PayloadType: 111, SequenceNumber: uint16(index), Timestamp: uint32(index * 960), Marker: true},
 			Payload: make([]byte, 80),
+		}
+		if stamp {
+			writeStamp(packet.Payload)
 		}
 		if err := track.WriteRTP(packet); err != nil {
 			return
@@ -274,6 +279,7 @@ type simulcastPublisher struct {
 	chunks     [2]int        // payload bytes per packet of each layer; 0 is vp8Chunk
 	frameBytes [2]int        // pads each layer's frames to at least this size; 0 keeps them
 	sent       *atomic.Int64 // counts every packet written, when set
+	stamp      bool          // writes each packet's send time into its payload (see writeStamp)
 
 	mu      sync.Mutex
 	enabled [2]bool
@@ -343,6 +349,9 @@ func (p *simulcastPublisher) send(ctx context.Context, layer int) {
 		}
 		if p.on(layer) {
 			for _, packet := range packets {
+				if p.stamp {
+					writeStamp(packet.Payload)
+				}
 				if err := p.tracks[layer].WriteRTP(packet); err != nil {
 					return
 				}
