@@ -3,6 +3,8 @@ package recorderworker
 import (
 	"bytes"
 	"fmt"
+
+	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
 )
 
 func opusTranscriptExplicitSilence(payload []byte) bool {
@@ -75,35 +77,16 @@ func opusTranscriptFlushBatch(builder *opusTranscriptBatchBuilder, batches *[]Op
 	return nil
 }
 
-var opusTranscriptPLCConfigurations = []struct {
-	samples int64
-	toc     byte
-}{
-	{samples: 960, toc: 0xf8},
-	{samples: 480, toc: 0xf0},
-	{samples: 240, toc: 0xe8},
-	{samples: 120, toc: 0xe0},
-}
-
 func opusTranscriptPLCPackets(startOpusTicks, endOpusTicks int64) ([]opusTranscriptOutputPacket, error) {
-	remaining := endOpusTicks - startOpusTicks
-	if remaining <= 0 || remaining%120 != 0 {
+	frames, ok := recordingbundle.OpusConcealment(endOpusTicks - startOpusTicks)
+	if !ok {
 		return nil, fmt.Errorf("%w: interior audio gap is not representable in Opus frames", errInvalidOpusTranscript)
 	}
-	count := remaining / 120
-	packets := make([]opusTranscriptOutputPacket, 0, count/8+1)
+	packets := make([]opusTranscriptOutputPacket, 0, len(frames))
 	at := startOpusTicks
-	for remaining > 0 {
-		configuration := opusTranscriptPLCConfigurations[len(opusTranscriptPLCConfigurations)-1]
-		for _, candidate := range opusTranscriptPLCConfigurations {
-			if candidate.samples <= remaining {
-				configuration = candidate
-				break
-			}
-		}
-		packets = append(packets, opusTranscriptOutputPacket{payload: []byte{configuration.toc}, startOpusTicks: at, endOpusTicks: at + configuration.samples, samples: uint64(configuration.samples)})
-		at += configuration.samples
-		remaining -= configuration.samples
+	for _, frame := range frames {
+		packets = append(packets, opusTranscriptOutputPacket{payload: frame.Payload, startOpusTicks: at, endOpusTicks: at + frame.Samples, samples: uint64(frame.Samples)})
+		at += frame.Samples
 	}
 	return packets, nil
 }

@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -116,6 +117,62 @@ func TestOpusInREDReachesEachSubscriberAsItNegotiated(t *testing.T) {
 			t.Fatalf("Opus subscriber got payload type %d, %x; want 111 and the primary frame %x", packet.PayloadType, packet.Payload, want)
 		}
 	}
+}
+
+// TestPublisherAnswerAsksForDTX publishes a microphone with and without RED, as Chrome and
+// Firefox do, and shared tab audio: a microphone's answer must ask the browser for in-band
+// FEC, DTX and a 28 kbps voice, because a browser configures its encoder from the answer,
+// not its offer, while tab audio keeps the offer's parameters so music is not capped.
+func TestPublisherAnswerAsksForDTX(t *testing.T) {
+	svc := startService(t, newAuthority(t, "chalk test CA"))
+	svc.grantSources(t, scopeA)
+	for _, tc := range []struct {
+		source string
+		red    bool
+		fmtp   string
+	}{
+		{"microphone", true, "minptime=10;useinbandfec=1;usedtx=1;maxaveragebitrate=28000"},
+		{"microphone", false, "minptime=10;useinbandfec=1;usedtx=1;maxaveragebitrate=28000"},
+		{"screen_audio", true, "minptime=10;useinbandfec=1"},
+	} {
+		name := tc.source + "-" + strconv.FormatBool(tc.red)
+		alice := newAudioPeer(t, tc.red)
+		track, err := webrtc.NewTrackLocalStaticRTP(opusCodec, "audio", scopeA.ParticipantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := alice.pc.AddTrack(track); err != nil {
+			t.Fatal(err)
+		}
+		offer, err := alice.pc.CreateOffer(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pushOffer := alice.complete(t, offer)
+		var pushed protocol.TracksResponse
+		svc.mustCall(t, "/v1/sessions/"+svc.createSession(t, "create-dtx-publisher-"+name, scopeA)+"/tracks", protocol.TracksRequest{OperationID: op(), Scope: scopeA, SessionDescription: &pushOffer,
+			Tracks: []protocol.Track{{Location: protocol.LocationLocal, Mid: alice.mid(t, track), TrackName: audioName + "-" + name, Source: tc.source}},
+		}, &pushed)
+		if pushed.SessionDescription == nil || len(pushed.Tracks) != 1 {
+			t.Fatalf("%s push response: %+v", name, pushed)
+		}
+		if fmtp := audioFmtp(pushed.SessionDescription.SDP, "111"); fmtp != tc.fmtp {
+			t.Fatalf("%s answer's Opus parameters are %q, want %q", name, fmtp, tc.fmtp)
+		}
+		if formats := audioFormats(pushed.SessionDescription.SDP); tc.red != (len(formats) > 0 && formats[0] == "63") {
+			t.Fatalf("%s answer's audio formats are %v", name, formats)
+		}
+	}
+}
+
+// audioFmtp is the fmtp parameters of payloadType in sdp, or "".
+func audioFmtp(sdp, payloadType string) string {
+	for line := range strings.Lines(sdp) {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "a=fmtp:"+payloadType+" "); ok {
+			return rest
+		}
+	}
+	return ""
 }
 
 // frameIndex reads the index of the last frame in payload (see payloadFor), or -1.

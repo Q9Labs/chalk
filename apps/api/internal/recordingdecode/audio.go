@@ -92,6 +92,15 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 		if endTicks < startTicks {
 			return fmt.Errorf("%w: Opus timestamp overflow", ErrDecode)
 		}
+		if started && !lost && startTicks > previousEnd && startTicks-previousEnd <= opusDTXBridgeTicks {
+			bridged, err := concealOpusGap(writer, packet, previousEnd, startTicks)
+			if err != nil {
+				return err
+			}
+			if bridged {
+				previousEnd = startTicks
+			}
+		}
 		newSegment := !started || lost || startTicks != previousEnd
 		if started && startTicks < previousEnd {
 			return fmt.Errorf("%w: overlapping Opus timestamps", ErrDecode)
@@ -171,27 +180,8 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 	defer func() {
 		resultErr = errors.Join(resultErr, closeOutput())
 	}()
-	for index, segment := range segments {
-		pcmPath := filepath.Join(segmentDirectory, "segment-"+strconv.Itoa(index)+".pcm")
-		if err := runFFmpeg(ctx, runner, ffmpegPath,
-			"-hide_banner", "-nostdin", "-y", "-loglevel", "error",
-			"-i", segment.oggPath, "-map", "0:a:0", "-ac", "1", "-ar", "48000",
-			"-c:a", "pcm_s16le", "-f", "s16le", pcmPath,
-		); err != nil {
-			return Source{}, nil, err
-		}
-		segmentStartMS := ticksToMillisecondsFloor(segment.startTicks, opusClockRate)
-		offsetSamples := int64(segment.startTicks) - startMS*int64(opusClockRate)/1_000
-		maximumSamples := int64(segment.endTicks - segment.startTicks)
-		if segmentStartMS >= endMS || offsetSamples >= samplesPerChannel {
-			continue
-		}
-		if maximum := samplesPerChannel - offsetSamples; maximumSamples > maximum {
-			maximumSamples = maximum
-		}
-		if err := copyPCM(output, pcmPath, wavHeaderBytes+offsetSamples*2, maximumSamples*2); err != nil {
-			return Source{}, nil, err
-		}
+	if err := placeOpusSegments(ctx, runner, ffmpegPath, segmentDirectory, output, segments, startMS, endMS, samplesPerChannel); err != nil {
+		return Source{}, nil, err
 	}
 	if err := output.Sync(); err != nil {
 		return Source{}, nil, fmt.Errorf("sync microphone WAV: %w", err)
