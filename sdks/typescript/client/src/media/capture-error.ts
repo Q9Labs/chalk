@@ -48,14 +48,17 @@ export function deviceFailedEvent(cause: unknown, deviceKind: NonNullable<Teleme
   const errorName = errorNameOf(cause);
   const event = { type: "device_failed", error_name: errorName, device_kind: deviceKind, permission_state: "unknown" } as const;
   if (errorName !== "NotAllowedError") return event;
-  const message = refusalOf(cause)?.message.trim().toLowerCase() ?? "";
   const page = globalThis.window;
-  return {
-    ...event,
-    permission_state: "denied",
-    error_message: !message ? "empty" : message.includes("by system") ? "permission_denied_by_system" : message.includes("dismissed") ? "permission_dismissed" : message.includes("user agent") ? "not_allowed_by_user_agent" : message === "permission denied" ? "permission_denied" : "other",
-    ...(page && { in_iframe: page.self !== page.top }),
-  };
+  return { ...event, permission_state: "denied", error_message: refusalLabel(refusalOf(cause)?.message.trim().toLowerCase()), ...(page && { in_iframe: page.self !== page.top }) };
+}
+
+/** Sorts a browser's refusal message into a closed label, so the text itself never crosses. */
+function refusalLabel(message = ""): NonNullable<TelemetryEvent["error_message"]> {
+  if (!message) return "empty";
+  if (message.includes("by system")) return "permission_denied_by_system";
+  if (message.includes("dismissed")) return "permission_dismissed";
+  if (message.includes("user agent")) return "not_allowed_by_user_agent";
+  return message === "permission denied" ? "permission_denied" : "other";
 }
 
 const repeatedRefusals = new WeakSet<object>();
