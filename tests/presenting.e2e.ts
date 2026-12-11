@@ -144,7 +144,10 @@ async function stroke(page: Page, from: readonly [number, number], to: readonly 
 /** Anyone who may draw finds the Board's tools already out; anyone else gets the Draw entry. */
 async function openTools(page: Page): Promise<void> {
   const tools = page.getByRole("toolbar", { name: "Drawing tools" });
-  if (!(await tools.isVisible().catch(() => false))) await page.locator("[data-document-viewer]").getByRole("button", { name: "Draw", exact: true }).click();
+  const draw = page.locator("[data-document-viewer]").getByRole("button", { name: "Draw", exact: true });
+  // The tools arrive once the page's annotation state has loaded, a moment after the page itself, so wait for either before choosing.
+  await tools.or(draw).first().waitFor();
+  if (!(await tools.isVisible())) await draw.click();
   await tools.waitFor();
 }
 
