@@ -177,29 +177,6 @@ func drainRTCP(read func() error) {
 	}
 }
 
-func sendMic(ctx context.Context, track *webrtc.TrackLocalStaticRTP, sent *atomic.Int64, stamp bool) {
-	ticker := time.NewTicker(time.Second / micRate)
-	defer ticker.Stop()
-	for index := 0; ; index++ {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		packet := &rtp.Packet{
-			Header:  rtp.Header{Version: 2, PayloadType: 111, SequenceNumber: uint16(index), Timestamp: uint32(index * 960), Marker: true},
-			Payload: make([]byte, 80),
-		}
-		if stamp {
-			writeStamp(packet.Payload)
-		}
-		if err := track.WriteRTP(packet); err != nil {
-			return
-		}
-		sent.Add(1)
-	}
-}
-
 // pull subscribes the participant to the given remote tracks and answers the SFU's offer.
 func (p *participant) pull(t *testing.T, svc *service, tracks []protocol.Track) {
 	t.Helper()
