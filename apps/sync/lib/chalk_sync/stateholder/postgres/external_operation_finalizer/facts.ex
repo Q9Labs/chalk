@@ -129,6 +129,13 @@ defmodule ChalkSync.Stateholder.Postgres.ExternalOperationFinalizer.Facts do
 
   def end_reason(%{name: :maximum_duration_expired}), do: "maximum_duration"
 
+  @doc """
+  Why a seat left, as the participant row stores it. The API's presence sweep files its leave under a
+  `presence_expired_` request key (participant_presence.go), so a lapsed connection reads apart from a choice to leave.
+  """
+  def leave_reason(%{request_key: "presence_expired_" <> _}), do: "presence_expired"
+  def leave_reason(_external), do: "left"
+
   # Deployed clients validate the three reasons Sync v1 published, so a linger that ran out is
   # told to them as the Tenant ending the call. The Episode row keeps the precise reason.
   defp wire_end_reason("linger_expired"), do: "tenant_recovery"
