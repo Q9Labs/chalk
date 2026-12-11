@@ -36,6 +36,8 @@ type Session struct {
 	captureLeases   []*captureLease
 	node            *Node
 	pc              *webrtc.PeerConnection
+	// shard is the UDP shard the session's media uses, fixed at creation.
+	shard *udpShard
 
 	// opMu serializes AddTracks, Renegotiate, UpdateTracks and CloseTracks. It also guards ops.
 	opMu sync.Mutex
@@ -78,13 +80,14 @@ type Session struct {
 // newSession builds a session and starts its pacer. The caller holds n.mu.
 func (n *Node) newSession(id, operationID string, scope protocol.Scope, kind *SessionKind) (*Session, error) {
 	transport := newTransport(&n.guard.delays, n.cfg.Memory.PacerQueueBytes, n.done)
-	pc, err := n.peers.newPeer(transport)
+	shard := n.pickShard()
+	pc, err := n.peers.newPeer(shard, transport)
 	if err != nil {
 		transport.close()
 		return nil, fmt.Errorf("create peer connection: %w", err)
 	}
 	s := &Session{
-		id: id, createOperation: operationID, scope: scope, kind: kind, node: n, pc: pc,
+		id: id, createOperation: operationID, scope: scope, kind: kind, node: n, pc: pc, shard: shard,
 		published:  map[string]*publication{},
 		subscribed: map[string]*subscription{},
 		retired:    map[string]bool{},

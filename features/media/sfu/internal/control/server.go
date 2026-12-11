@@ -93,6 +93,9 @@ func (s *Server) Addr() net.Addr { return s.listener.Addr() }
 // UDPPort is the shared media port.
 func (s *Server) UDPPort() int { return s.node.UDPPort() }
 
+// UDPPorts are the bound media ports, one per UDP shard.
+func (s *Server) UDPPorts() []int { return s.node.UDPPorts() }
+
 // Incarnation identifies this process boot.
 func (s *Server) Incarnation() string { return s.node.Incarnation() }
 
