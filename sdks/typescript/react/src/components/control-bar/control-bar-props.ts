@@ -69,7 +69,7 @@ export interface ControlBarSurfaceProps {
   onPresent?: () => void;
   /** One of this person's Documents is on the Stage. */
   isPresenting?: boolean;
-  /** What the Stage accepts, shown beside Present a file. */
+  /** What the Board accepts as a file. */
   presentHint?: string;
   onOpenReactions?: () => void;
   /** The reactions tray is open; the button reports it with aria-expanded. */

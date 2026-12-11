@@ -75,7 +75,8 @@ function PageAnnotation({
   const phone = usePhoneCall();
   // Marks on a page stay until someone erases them, so turning pages back finds them.
   const [brush, setBrush] = useState({ ...defaultBrush, keep: true });
-  const [toolsOpen, setToolsOpen] = useState(false);
+  // The Board offers its tools straight away to anyone who may draw, as the blank board does.
+  const [toolsOpen, setToolsOpen] = useState(() => canDraw(state, actorId));
   const { width, height } = state.layer.frame;
   const media = useMemo((): AnnotationMedia => ({ kind: "page", frame: { width, height } }), [width, height]);
   const actions = useAnnotationCommand(client, state);
@@ -89,7 +90,7 @@ function PageAnnotation({
       {hosts.entry
         ? createPortal(
             <>
-              {state.access.can_moderate ? <WhoCanDrawMenu state={state} command={run} /> : null}
+              {state.access.can_moderate ? <WhoCanDrawMenu state={state} command={run} compact /> : null}
               {drawing ? null : <DrawEntry client={client} state={state} actorId={actorId} sharerName={presenterName} onDraw={() => setToolsOpen(true)} onRequest={() => run({ kind: "request_draw" })} />}
             </>,
             hosts.entry,
@@ -105,7 +106,7 @@ function PageAnnotation({
               ) : null}
               {drawing ? (
                 <div className="chalk-ann-float" onKeyDown={(event) => event.key === "Escape" && setToolsOpen(false)}>
-                  <ScreenAnnotationToolbar brush={brush} defaultColor={state.access.default_color} phone={phone} onBrushChange={setBrush} onCommand={run} onDone={() => setToolsOpen(false)} />
+                  <ScreenAnnotationToolbar brush={brush} defaultColor={state.access.default_color} phone={phone} onBrushChange={setBrush} onCommand={run} />
                 </div>
               ) : null}
             </AnnotationDock>,

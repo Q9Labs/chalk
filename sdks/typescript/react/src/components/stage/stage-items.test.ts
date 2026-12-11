@@ -32,7 +32,7 @@ it("puts a Document on the stage without turning it into a screen share", () => 
   expect(items.some((item) => item.kind === "screen-share")).toBe(false);
 });
 
-it("leads with the newest of a screen share and a Document, before the board", () => {
+it("leads with the newest of a screen share and the file on the Board", () => {
   const items = buildStageItems(
     [
       { id: "me", displayName: "Alex", isLocal: true, isScreenSharing: true },
@@ -48,5 +48,20 @@ it("leads with the newest of a screen share and a Document, before the board", (
   ]);
   expect(choosePrimary(items, { ...context, seenAt })?.id).toBe("document:doc");
   expect(choosePrimary(items, { ...context, seenAt: new Map([...seenAt, ["screen-share:me", 4]]) })?.id).toBe("screen-share:me");
-  expect(choosePrimary(items, { ...context, pinnedId: "whiteboard", seenAt })?.id).toBe("whiteboard");
+  // A file on the Board is the Board, so an old pin on the blank board no longer has a tile to lead with.
+  expect(choosePrimary(items, { ...context, pinnedId: "whiteboard", seenAt })?.id).toBe("document:doc");
+});
+
+it("keeps one Board on the Stage: the newest file replaces the blank board, and removing it brings the board back", () => {
+  const people = [{ id: "me", displayName: "Alex", isLocal: true }];
+  const older = { documentId: "old", presenterId: "nora", page: 2, zoom: 100, startedAtMs: 1 };
+  const newer = { documentId: "new", presenterId: "me", page: 1, zoom: 100, startedAtMs: 5 };
+  const board = (open: boolean, documents: Parameters<typeof buildStageItems>[2]) =>
+    buildStageItems(people, open, documents)
+      .filter((item) => item.kind !== "participant")
+      .map((item) => item.id);
+  expect(board(true, [older, newer])).toEqual(["document:new"]);
+  expect(board(false, [older])).toEqual(["document:old"]);
+  expect(board(true, [])).toEqual(["whiteboard"]);
+  expect(board(false, [])).toEqual([]);
 });

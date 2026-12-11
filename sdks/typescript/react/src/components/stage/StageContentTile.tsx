@@ -32,7 +32,7 @@ const BOARD_ACCENT = "var(--chalk-app-line-strong, currentColor)";
 
 export function contentTileLabel(item: ContentItem): string {
   if (item.kind === "whiteboard") return "Whiteboard tile";
-  if (item.kind === "document") return `Document tile ${item.document.fileName ?? item.document.documentId}`;
+  if (item.kind === "document") return `Board tile with ${item.document.fileName ?? "a file"}`;
   return `Screen share tile for ${item.participant.displayName}`;
 }
 

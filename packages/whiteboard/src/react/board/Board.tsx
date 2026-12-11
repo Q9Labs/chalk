@@ -71,6 +71,8 @@ export type BoardProps = {
   readonly sendView?: (view: ChalkWhiteboardView) => boolean | Promise<boolean>;
   readonly downloadLabel?: string;
   readonly onClose?: () => void;
+  /** Puts a file on the Board; the island offers it beside the tools. */
+  readonly onAddFile?: () => void;
 };
 
 const SURFACE_KEY = "chalk.board.surface";
@@ -307,6 +309,7 @@ export function Board({
   downloadLabel,
   presentation = "web",
   landscapeControlsVisible = false,
+  onAddFile,
 }: BoardProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const offline = connectionStatus === "reconnecting";
@@ -670,7 +673,7 @@ export function Board({
           Opening board
         </div>
       ) : null}
-      {primary && ready && empty ? <BoardHint canDraw={canDraw} touch={touch} /> : null}
+      {primary && ready && empty ? <BoardHint canDraw={canDraw} touch={touch} files={onAddFile !== undefined} /> : null}
       {primary && tool === "note" && canDraw ? <div className="chalk-board-note-layer" aria-hidden="true" onPointerDown={placeNoteAt} /> : null}
       {primary ? <BoardCursors cursorsRef={cursors} cameraRef={camera.cameraRef} colorFor={colorFor} hidden={offline} renderAvatar={renderCursorAvatar} /> : null}
       {primary && ready ? (
@@ -759,6 +762,7 @@ export function Board({
               compact={compact}
               idle={phone && empty}
               primaryToolsFirst={presentation === "mobile"}
+              onAddFile={onAddFile}
             />
           ) : null}
           <div className="chalk-board-announcer" aria-live="polite">
@@ -771,7 +775,7 @@ export function Board({
   );
 }
 
-function BoardHint({ canDraw, touch }: { readonly canDraw: boolean; readonly touch: boolean }) {
+function BoardHint({ canDraw, touch, files }: { readonly canDraw: boolean; readonly touch: boolean; readonly files: boolean }) {
   if (!canDraw)
     return (
       <div className="chalk-board-hint">
@@ -780,7 +784,7 @@ function BoardHint({ canDraw, touch }: { readonly canDraw: boolean; readonly tou
     );
   return (
     <div className="chalk-board-hint">
-      <p>An empty board. Draw, type or add a sticky note.</p>
+      <p>{files ? "An empty board. Draw, type or drop a file here." : "An empty board. Draw, type or add a sticky note."}</p>
       {touch ? (
         <p>Draw with one finger. Use two fingers to move or zoom.</p>
       ) : (

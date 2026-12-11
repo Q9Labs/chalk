@@ -92,10 +92,10 @@ export function DrawEntry({
   );
 }
 
-/** The sharer's "Who can draw" pill and its menu. */
-export function WhoCanDrawMenu({ state, command }: { readonly state: AnnotationLayerState; readonly command: (command: ScreenAnnotationCommand) => void }) {
+/** The sharer's "Who can draw" pill and its menu. Compact keeps only the icon, for chrome that floats over the content. */
+export function WhoCanDrawMenu({ state, command, compact = false }: { readonly state: AnnotationLayerState; readonly command: (command: ScreenAnnotationCommand) => void; readonly compact?: boolean }) {
   const policy = state.access.draw_policy;
-  const phone = usePhoneCall();
+  const phone = usePhoneCall() || compact;
   return (
     <ChalkMenu
       side="bottom"

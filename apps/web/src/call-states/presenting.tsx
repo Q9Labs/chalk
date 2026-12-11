@@ -38,9 +38,11 @@ type PresentingFixtureOptions = {
   readonly screenShare?: boolean;
 };
 
-function presentingSnapshot(options: PresentingFixtureOptions): SpaceSnapshot {
+export const DOCUMENT_ID = "018f2f65-2a77-7a44-8e9a-5b0b6f8d4c21";
+
+export function presentingSnapshot(options: PresentingFixtureOptions): SpaceSnapshot {
   const presenterId = options.presenter === "self" ? "you" : nora.id;
-  const documentId = "018f2f65-2a77-7a44-8e9a-5b0b6f8d4c21";
+  const documentId = DOCUMENT_ID;
   const status = options.status ?? "ready";
   const pageCount = 12;
   const base = liveSnapshot({
