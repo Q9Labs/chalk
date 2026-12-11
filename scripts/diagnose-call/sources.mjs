@@ -153,7 +153,8 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
   return { rows: dedupe([...first, ...second, ...probe.map((row) => normalizeRow(row))]), gaps };
 }
 
-function dedupe(rows) {
+/** One copy of each row: a row read twice by two queries counts once, and so does a client upload replayed under the same source and seq. */
+export function dedupe(rows) {
   const seen = new Set();
   return rows.filter((row) => {
     const tenant = attr(row, "tenant_id");
