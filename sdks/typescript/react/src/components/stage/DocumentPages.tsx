@@ -1,6 +1,6 @@
 import React from "react";
 import type { PresentingDocumentManifest } from "@q9labsai/chalk-client";
-import { cn } from "../../utils/cn";
+import { BoardFileStyles } from "./BoardFileStyles";
 import { FileTypeBadge } from "./FileTypeBadge";
 import { StageIcon } from "./StageIcon";
 
@@ -48,10 +48,10 @@ export function DocumentPageArea({
 }): React.JSX.Element {
   const content = <PageContent page={page} imageUrl={imageUrl} fileName={fileName} zoom={zoom} inkRef={inkRef} />;
   // The sheet keeps clear of the chrome and faces above it, and of the one row of tools and page pill below it.
-  const inset = cn("px-4 sm:px-16", room.below ? "pb-[calc(var(--space-16)+var(--space-3))]" : "pb-6");
   const top = { paddingTop: room.top };
   return (
     <div className="absolute inset-0">
+      <BoardFileStyles />
       {manifest?.status === "preparing" || !manifest ? (
         <DocumentPreparing manifest={manifest} fileName={fileName} mine={mine} presenterName={presenterName} />
       ) : manifest.status === "failed" ? (
@@ -65,7 +65,7 @@ export function DocumentPageArea({
                 Remove from board
               </button>
               {onChooseAnother ? (
-                <button type="button" className="flex h-9 items-center rounded-full bg-[var(--chalk-text)] px-3.5 text-(length:--type-caption) font-medium text-[var(--chalk-canvas)]" onClick={onChooseAnother}>
+                <button type="button" className="flex h-9 items-center rounded-full bg-[var(--chalk-text)] px-3.5 text-(length:--type-caption) font-medium" style={{ color: "var(--chalk-canvas)" }} onClick={onChooseAnother}>
                   Choose another file
                 </button>
               ) : null}
@@ -73,11 +73,11 @@ export function DocumentPageArea({
           </div>
         </div>
       ) : zoom === 100 ? (
-        <div className={cn("absolute inset-0 flex items-center justify-center", inset)} style={top}>
+        <div className="chalk-file-sheet absolute inset-0 flex items-center justify-center" data-below={room.below || undefined} style={top}>
           {content}
         </div>
       ) : (
-        <div key={viewKey} className={cn("absolute inset-0 overflow-auto", inset)} style={top} data-part="document-zoomed" onScroll={onPan}>
+        <div key={viewKey} className="chalk-file-sheet absolute inset-0 overflow-auto" data-below={room.below || undefined} style={top} data-part="document-zoomed" onScroll={onPan}>
           {content}
         </div>
       )}
@@ -89,7 +89,7 @@ function DocumentPreparing({ manifest, fileName, mine, presenterName }: { readon
   const percent = preparedPercent(manifest);
   const first = presenterName.split(/\s+/)[0] ?? presenterName;
   return (
-    <div className="absolute inset-0 flex items-center justify-center px-4 pb-6 pt-16 sm:px-16">
+    <div className="chalk-file-sheet absolute inset-0 flex items-center justify-center" data-preparing="">
       <div className="relative h-full max-w-full overflow-hidden rounded-sm bg-[var(--chalk-surface)]" style={{ aspectRatio: "850 / 1100" }} aria-hidden="true">
         {[12, 20, 28, 36, 44, 52, 60, 68].map((top) => (
           <i key={top} className="absolute left-[12%] right-[12%] h-2.5 animate-pulse rounded-full bg-[var(--chalk-hover)]" style={{ top: `${top}%` }} />
@@ -97,11 +97,11 @@ function DocumentPreparing({ manifest, fileName, mine, presenterName }: { readon
       </div>
       <div className="absolute inset-0 grid place-items-center">
         <div role="status" className="flex max-w-[80%] flex-col items-center gap-2.5 rounded-2xl bg-[var(--chalk-popover)] px-5 py-4 text-center text-[var(--chalk-text)] shadow-[var(--chalk-shadow)]">
-          <span className="h-[22px] w-[22px] animate-spin rounded-full border-[2.5px] border-[var(--chalk-line)] border-t-[var(--chalk-text)] motion-reduce:animate-none" aria-hidden="true" />
+          <span className="h-[22px] w-[22px] animate-spin rounded-full border-[2.5px] border-[var(--chalk-text)] border-b-transparent border-l-transparent motion-reduce:animate-none" aria-hidden="true" />
           <b className="text-sm font-semibold">{mine ? "Preparing your file" : `${first} is opening a file`}</b>
           <span className="text-(length:--type-caption) text-[var(--chalk-muted-text)]">{fileName}</span>
           {mine ? (
-            <div className="h-1 w-44 overflow-hidden rounded-full bg-[var(--chalk-line)]">
+            <div className="h-1 w-44 overflow-hidden rounded-full bg-[var(--chalk-hover)]">
               <div className="h-full rounded-full bg-[var(--chalk-text)] transition-[width]" style={{ width: `${Math.max(8, percent ?? 8)}%` }} />
             </div>
           ) : null}
@@ -123,7 +123,7 @@ function PageContent({ page, imageUrl, fileName, zoom, inkRef }: { readonly page
   // The ink box is the image box, so the fitted page maps the same way in both.
   return (
     <div className={fit ? "relative h-full w-full" : "relative shrink-0"} style={fit ? undefined : { width: `${zoom}%` }}>
-      <img src={imageUrl} alt={`${fileName}, page ${page}`} draggable={false} className={fit ? "h-full w-full object-contain drop-shadow-xl" : "block w-full drop-shadow-xl"} />
+      <img src={imageUrl} alt={`${fileName}, page ${page}`} draggable={false} className={fit ? "chalk-file-page h-full w-full object-contain" : "chalk-file-page block w-full"} />
       {inkRef ? <div ref={inkRef} className="absolute inset-0" data-part="document-annotation-ink" /> : null}
     </div>
   );

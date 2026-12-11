@@ -1,4 +1,5 @@
 import React from "react";
+import { BoardFileStyles } from "./BoardFileStyles";
 import type { PresentingDocumentManifest } from "@q9labsai/chalk-client";
 import { useSelf, useSpaceClient } from "../../bindings/hooks";
 import { usePhoneCall } from "../../internal/call-width";
@@ -8,8 +9,7 @@ import { StageIcon } from "./StageIcon";
 
 /** Floating Board chrome shares the drawing tools' material: the popover colour, a strong hairline and the raised shadow. */
 export const boardFloat = "pointer-events-auto border border-[var(--chalk-line-strong)] bg-[var(--chalk-popover)] text-[var(--chalk-text)] shadow-[var(--chalk-shadow)]";
-const iconButton =
-  "relative grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--chalk-text)] transition-colors duration-150 [@media(hover:hover)]:hover:bg-[var(--chalk-hover)] active:scale-[0.96] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--chalk-focus)] disabled:pointer-events-none disabled:opacity-35 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11";
+const iconButton = "relative grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--chalk-text)] transition-colors duration-150 focus-visible:outline focus-visible:outline-2 disabled:pointer-events-none chalk-file-btn chalk-file-icon";
 
 type DocumentPage = PresentingDocumentManifest["pages"][number];
 
@@ -52,7 +52,7 @@ export function DocumentToolbar(props: DocumentToolbarProps): React.JSX.Element 
   const first = props.presenterName.split(/\s+/)[0] ?? props.presenterName;
   const pill = props.ready && props.pageCount > 1 ? <PagePill {...props} gridSide={phone ? "bottom" : "top"} /> : null;
   const back = props.browsing ? (
-    <button type="button" className={cn(boardFloat, "flex h-9 items-center gap-1.5 rounded-full pl-2.5 pr-3.5 text-(length:--type-caption) font-semibold transition-transform active:scale-[0.96] [@media(pointer:coarse)]:h-11")} onClick={props.onReturn}>
+    <button type="button" className={cn(boardFloat, "flex h-9 items-center gap-1.5 rounded-full pl-2.5 pr-3 text-(length:--type-caption) font-semibold transition-transform chalk-file-btn")} onClick={props.onReturn}>
       <StageIcon name="chevron-left" size={16} />
       Back to {first}
     </button>
@@ -60,6 +60,7 @@ export function DocumentToolbar(props: DocumentToolbarProps): React.JSX.Element 
   const bottomPill = phone ? null : pill;
   return (
     <div className="pointer-events-none absolute inset-0 z-20" role="toolbar" aria-label="File on the board">
+      <BoardFileStyles />
       {phone ? (
         <div className="absolute left-3 top-3 flex flex-col items-start gap-2">
           {pill}
@@ -69,7 +70,7 @@ export function DocumentToolbar(props: DocumentToolbarProps): React.JSX.Element 
         <div className="absolute inset-x-0 top-3 flex justify-center px-3">{back}</div>
       ) : null}
       <div className="absolute right-3 top-3 flex items-center gap-2">
-        {props.annotationSlot ? <div ref={props.annotationSlot} className="pointer-events-auto flex shrink-0 items-center gap-1.5 empty:hidden" data-part="document-annotation-entry" /> : null}
+        {props.annotationSlot ? <div ref={props.annotationSlot} className="chalk-file-entry pointer-events-auto flex shrink-0 items-center gap-1.5" data-part="document-annotation-entry" /> : null}
         {props.ready ? <DocumentMore {...props} remove={remove} /> : null}
       </div>
       {props.toolsSlot || bottomPill ? (
@@ -96,11 +97,7 @@ function PagePill({ page, pageCount, pages, onTurn, gridSide }: DocumentToolbarP
         <ChalkMenu
           side={gridSide}
           trigger={
-            <button
-              type="button"
-              className="h-9 min-w-16 rounded-full px-2 text-center text-(length:--type-caption) font-semibold tabular-nums transition-colors [@media(hover:hover)]:hover:bg-[var(--chalk-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--chalk-focus)] [@media(pointer:coarse)]:h-11"
-              aria-label={`Page ${page} of ${pageCount}, show all pages`}
-            >
+            <button type="button" className="h-9 rounded-full px-2 text-center text-(length:--type-caption) font-semibold tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 chalk-file-btn chalk-file-count" aria-label={`Page ${page} of ${pageCount}, show all pages`}>
               <span aria-live="polite">{page}</span> <span className="font-normal text-[var(--chalk-muted-text)]">/ {pageCount}</span>
             </button>
           }
@@ -117,17 +114,17 @@ function PagePill({ page, pageCount, pages, onTurn, gridSide }: DocumentToolbarP
 
 function PageGrid({ pages, page, onSelect }: { readonly pages: readonly DocumentPage[]; readonly page: number; readonly onSelect: (page: number) => void }): React.JSX.Element {
   return (
-    <div className="grid w-[min(80vw,344px)] grid-cols-3 gap-2 p-1" role="group" aria-label="Pages">
+    <div className="chalk-file-grid gap-2 p-1" role="group" aria-label="Pages">
       {pages.map((candidate) => (
         <ChalkMenuPrimitive.Item
           key={candidate.page}
           onClick={() => onSelect(candidate.page)}
           aria-label={`Page ${candidate.page}`}
           aria-current={candidate.page === page ? "page" : undefined}
-          className="group flex flex-col items-center gap-1 rounded-(--corner-md) p-1 text-(length:--type-caption) tabular-nums text-[var(--chalk-muted-text)] transition-colors [@media(hover:hover)]:hover:bg-[var(--chalk-hover)] aria-[current=page]:text-[var(--chalk-text)]"
+          className="chalk-file-item flex flex-col items-center gap-1 rounded-(--corner-md) p-1 text-(length:--type-caption) tabular-nums text-[var(--chalk-muted-text)] transition-colors"
         >
-          <span className="block w-full overflow-hidden rounded-(--corner-sm) ring-1 ring-[var(--chalk-line)] group-aria-[current=page]:ring-2 group-aria-[current=page]:ring-[var(--chalk-text)]">
-            {candidate.thumbnailUrl ? <img src={candidate.thumbnailUrl} alt="" draggable={false} className="block aspect-[8.5/11] w-full bg-[var(--chalk-paper)] object-contain" /> : <span className="block aspect-[8.5/11] w-full bg-[var(--chalk-hover)]" />}
+          <span className="chalk-file-thumb block w-full overflow-hidden">
+            {candidate.thumbnailUrl ? <img src={candidate.thumbnailUrl} alt="" draggable={false} className="block aspect-[8.5/11] w-full object-contain" /> : <span className="block aspect-[8.5/11] w-full bg-[var(--chalk-hover)]" />}
           </span>
           {candidate.page}
         </ChalkMenuPrimitive.Item>
