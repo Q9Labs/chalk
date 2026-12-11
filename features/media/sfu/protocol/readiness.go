@@ -12,6 +12,12 @@ type ReadyResponse struct {
 	// that live Episodes reserve. Admission refuses a join that would exceed it.
 	PacketBudget    int `json:"packetBudget"`
 	ReservedPackets int `json:"reservedPackets"`
+	// MandatoryPackets is the part of ReservedPackets the node can never lower (every microphone hop,
+	// camera uplink, screen share and capture); the rest is camera downlinks its plan lowers or
+	// pauses under load. ActualPackets is what the node forwarded over the last second. Both are
+	// informational: admission reads ReservedPackets. A node that predates them omits both.
+	MandatoryPackets int `json:"mandatoryPackets,omitempty"`
+	ActualPackets    int `json:"actualPackets,omitempty"`
 	// NewEpisodePackets is what a new Episode reserves at its first join. The API
 	// places a new Episode only on a node with at least this much budget left.
 	NewEpisodePackets int `json:"newEpisodePackets"`

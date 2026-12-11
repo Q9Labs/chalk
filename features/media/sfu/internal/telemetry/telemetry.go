@@ -126,6 +126,7 @@ func Register(meter metric.Meter, read Read, diag *Diagnostics) error {
 	admission := gauge("chalk.sfu.admission.closed", "1", "1 while host health refuses new Episodes, else 0. The reason attribute says why.")
 	budget := gauge("chalk.sfu.packet_budget", "{packet}/s", "The node's admission budget, ingress plus egress.")
 	reserved := gauge("chalk.sfu.packets.reserved", "{packet}/s", "The part of the budget live Episodes reserve.")
+	mandatory := gauge("chalk.sfu.packets.mandatory", "{packet}/s", "The part of the reserved packets the node can never lower: audio, camera uplinks, screen shares and captures.")
 	packetRate := ratio("chalk.sfu.packet_rate", "{packet}/s", "Media packets per second over the last second.")
 	bitrate := ratio("chalk.sfu.bitrate", "bit/s", "Media bits per second over the last second.")
 	queueDelay := ratio("chalk.sfu.pacer.queue_delay.p95", "s", "95th percentile of pacer queue delay over the guard window.")
@@ -173,6 +174,7 @@ func Register(meter metric.Meter, read Read, diag *Diagnostics) error {
 		o.ObserveInt64(admission, flag(t.Health.AdmissionReason != ""), metric.WithAttributes(attribute.String(keyAdmission, reason)))
 		o.ObserveInt64(budget, int64(t.PacketBudget))
 		o.ObserveInt64(reserved, int64(t.ReservedPackets))
+		o.ObserveInt64(mandatory, int64(t.MandatoryPackets))
 		observeFlows(o, "in", t.In, packetRate, bitrate, packets, bytes)
 		observeFlows(o, "out", t.Out, packetRate, bitrate, packets, bytes)
 		o.ObserveFloat64(queueDelay, t.Health.QueueDelayP95.Seconds())
@@ -214,7 +216,7 @@ func Register(meter metric.Meter, read Read, diag *Diagnostics) error {
 			o.ObserveInt64(rss, count(resident))
 		}
 		return nil
-	}, sessions, episodes, draining, admission, budget, reserved, packetRate, bitrate, queueDelay, scheduler,
+	}, sessions, episodes, draining, admission, budget, reserved, mandatory, packetRate, bitrate, queueDelay, scheduler,
 		steal, busy, paused, plannerPaused, capped, pausedCameras, rss, cpu, packets, bytes, drops, cut, nacks, keyframes, rtx,
 		switches, refusals, udpErrors, udpSendErrors, sendRefused, sendDropped, receiveTruncated, logsExport, dropped, exportErrors)
 	if err != nil {

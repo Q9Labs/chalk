@@ -73,3 +73,20 @@ func TestReadinessEpisodePacketsEndsAtTheLargestClassTheNodeAdmits(t *testing.T)
 		t.Fatalf("a hold of %d, past the table, was admitted", largest+1)
 	}
 }
+
+// /readyz splits what the node reserves: mandatoryPackets is the part the plan can never lower, so a
+// held class's mandatory media counts in full and its camera downlinks do not, and actualPackets is
+// what the node forwards, nothing on an idle node however much it reserves.
+func TestReadinessSeparatesMandatoryFromReservedPackets(t *testing.T) {
+	svc := startService(t, newAuthority(t, "chalk test CA"))
+	svc.mustCall(t, protocol.RouteEpisodesReserve, protocol.ReserveEpisodeRequest{
+		OperationID: "hold-four", TenantID: scopeA.TenantID, EpisodeID: scopeA.EpisodeID, Generation: 1,
+		Shape: protocol.EpisodeShape{Participants: 4, CamerasPerParticipant: 1}, TTLSeconds: 60,
+	}, &protocol.ReserveEpisodeResponse{})
+	_, ready := svc.ready(t)
+	// startService's costs: 16 microphone hops of 50 and four camera uplinks of 150.
+	want := 16*50 + 4*150
+	if ready.MandatoryPackets != want || ready.MandatoryPackets >= ready.ReservedPackets || ready.ActualPackets != 0 {
+		t.Fatalf("mandatoryPackets %d, reservedPackets %d, actualPackets %d: want %d mandatory, below reserved, and nothing forwarded", ready.MandatoryPackets, ready.ReservedPackets, ready.ActualPackets, want)
+	}
+}

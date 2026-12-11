@@ -49,7 +49,7 @@ func (n *Node) logTelemetry() {
 	if stats == nil {
 		return
 	}
-	host := n.Host()
+	host, load := n.Host(), n.PacketLoad()
 	capped, paused := 0, 0
 	for _, episode := range stats.episodes {
 		capped += episode.CappedCameras
@@ -57,7 +57,8 @@ func (n *Node) logTelemetry() {
 	}
 	attributes := []any{
 		"sessions", n.SessionCount(), "episodes", len(stats.episodes),
-		"packetsPerSecond", math.Round(stats.packets), "repairPerSecond", math.Round(stats.repair),
+		"packetsPerSecond", math.Round(stats.packets), "packetBudget", load.Budget, "reservedPackets", load.Reserved, "mandatoryPackets", load.Mandatory,
+		"repairPerSecond", math.Round(stats.repair),
 		"probePerSecond", math.Round(stats.probe), "congestionPaused", stats.congested, "plannerPaused", stats.plannerPaused,
 		"cappedCameras", capped, "pausedCameras", paused,
 		"queueDelayP95Ms", host.QueueDelayP95Ms, "schedulerLatencyP99Ms", host.SchedulerLatencyP99Ms,
