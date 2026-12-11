@@ -9,20 +9,20 @@ export interface SpaceViewControlBarActionOptions {
   /** Brings a Stage item to the front. */
   readonly showItem: (itemId: string) => void;
   readonly toggleBoard?: () => void;
-  readonly whiteboardOpen: boolean;
-  readonly canDraw: boolean;
-  readonly canPresent: boolean;
+  readonly whiteboardOpen?: boolean;
+  /** The dock's buttons: the Board opens for people with the whiteboard button, the file picker for people with the presenting one. */
+  readonly buttons: readonly string[];
 }
 
 /**
  * Present opens the file picker straight away and closes the reaction tray; Present reads as active while this participant presents.
  * The Board button brings a file on the Board to the front, and reads as active while the blank board or a file is up.
  */
-export function spaceViewControlBarActions({ choosePresentFiles, setReactionPickerOpen, documents, selfId, showItem, toggleBoard, whiteboardOpen, canDraw, canPresent }: SpaceViewControlBarActionOptions) {
+export function spaceViewControlBarActions({ choosePresentFiles, setReactionPickerOpen, documents, selfId, buttons, showItem, toggleBoard, whiteboardOpen }: SpaceViewControlBarActionOptions) {
   const file = boardDocument(documents);
   return {
-    onToggleWhiteboard: boardButtonAction({ showFile: file ? () => showItem(documentItemId(file.documentId)) : undefined, toggleBoard, canDraw, choosePresentFiles: canPresent ? () => void choosePresentFiles() : undefined }),
-    isWhiteboardOpen: whiteboardOpen || documents.length > 0,
+    onToggleWhiteboard: boardButtonAction({ showFile: file ? () => showItem(documentItemId(file.documentId)) : undefined, toggleBoard, canDraw: buttons.includes("whiteboard"), choosePresentFiles: buttons.includes("presenting") ? () => void choosePresentFiles() : undefined }),
+    isWhiteboardOpen: whiteboardOpen === true || documents.length > 0,
     onPresent: () => {
       setReactionPickerOpen(false);
       void choosePresentFiles();

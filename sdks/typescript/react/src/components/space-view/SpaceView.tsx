@@ -432,17 +432,7 @@ export function SpaceView({
                       onToggleChat={() => setActivePanel((current) => (current === "chat" ? null : "chat"))}
                       onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
                       presentHint={filePresenting.presentHint}
-                      {...spaceViewControlBarActions({
-                        choosePresentFiles: filePresenting.choosePresentFiles,
-                        setReactionPickerOpen,
-                        documents: presenting.documents,
-                        selfId: self.participantId,
-                        showItem: setPinnedId,
-                        toggleBoard: onToggleWhiteboard,
-                        whiteboardOpen: whiteboard?.isOpen === true,
-                        canDraw: buttons.includes("whiteboard"),
-                        canPresent: buttons.includes("presenting"),
-                      })}
+                      {...spaceViewControlBarActions({ choosePresentFiles: filePresenting.choosePresentFiles, setReactionPickerOpen, documents: presenting.documents, selfId: self.participantId, buttons, showItem: setPinnedId, toggleBoard: onToggleWhiteboard, whiteboardOpen: whiteboard?.isOpen })}
                       reactionsOpen={isReactionPickerOpen}
                       onCommandError={onCommandError}
                       onLeaveRequest={leaveCall}
