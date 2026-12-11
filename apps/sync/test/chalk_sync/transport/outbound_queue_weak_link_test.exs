@@ -14,7 +14,10 @@ defmodule ChalkSync.Transport.OutboundQueueWeakLinkTest do
     %{queue: queue, advance: fn ms -> :counters.add(clock, 1, ms) end}
   end
 
-  test "a frame acknowledged 10 s after it was queued keeps the socket", %{queue: queue, advance: advance} do
+  test "a frame acknowledged 10 s after it was queued keeps the socket", %{
+    queue: queue,
+    advance: advance
+  } do
     :ok = OutboundQueue.push(queue, "frame", revision: 1, state_digest: "digest-1")
     {:ok, _entry} = OutboundQueue.pop(queue)
     advance.(10_000)
@@ -32,7 +35,10 @@ defmodule ChalkSync.Transport.OutboundQueueWeakLinkTest do
     assert :ok = OutboundQueue.push(queue, "next", revision: 2, state_digest: "digest-2")
   end
 
-  test "a late acknowledgement that leaves an older frame waiting still overflows", %{queue: queue, advance: advance} do
+  test "a late acknowledgement that leaves an older frame waiting still overflows", %{
+    queue: queue,
+    advance: advance
+  } do
     :ok = OutboundQueue.push(queue, "first", revision: 1, state_digest: "digest-1")
     :ok = OutboundQueue.push(queue, "second", revision: 2, state_digest: "digest-2")
     {:ok, _first} = OutboundQueue.pop(queue)
