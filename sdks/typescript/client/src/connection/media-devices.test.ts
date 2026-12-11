@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { recordDeviceFailure } from "../media/capture-error";
 import { createBrowserMediaDevices, displayMediaConstraints, requireDisplayVideoTrack } from "./media-devices";
 
@@ -63,7 +63,7 @@ describe("browser media devices after a refusal", () => {
     const records: unknown[] = [];
     const telemetry = { record: (event: unknown) => void records.push(event) };
     for (let attempt = 0; attempt < 4; attempt++) await devices.getUserMedia({ audio: true }).catch((cause: unknown) => recordDeviceFailure(telemetry, cause, "microphone"));
-    expect(records).toHaveLength(1);
+    await vi.waitFor(() => expect(records).toHaveLength(1));
   });
 });
 
