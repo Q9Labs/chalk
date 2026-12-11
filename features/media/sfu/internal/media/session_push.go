@@ -206,7 +206,7 @@ func (s *Session) registerPublication(track protocol.Track, sections map[string]
 		}
 	}
 	s.published[track.Mid] = pub
-	if err := preferPublisherAudio(transceiver); err != nil {
+	if err := preferPublisherAudio(transceiver, track.Source); err != nil {
 		s.node.log.Warn("prefer publisher audio", "connection_id", s.id, "mid", track.Mid, "error", err)
 	}
 	return transceiver, "", ""

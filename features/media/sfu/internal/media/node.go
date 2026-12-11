@@ -27,9 +27,7 @@ const (
 )
 
 var (
-	// Publishers get these Opus parameters in their answer (see preferPublisherAudio): in-band FEC,
-	// DTX while nobody speaks, and a 28 kbps voice.
-	opusCapability = webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1;usedtx=1;maxaveragebitrate=28000"}
+	opusCapability = webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1"}
 	// A subscriber reports lost video packets with generic NACK, and the node
 	// resends them from the publisher's shared history (see subscription.retransmit).
 	// A receiver that sends no transport-wide feedback may send REMB, but only when the
