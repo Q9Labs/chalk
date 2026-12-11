@@ -97,25 +97,17 @@ test("clients never read SFU topology or pick an SFU node", () => {
   }
 });
 
-const autoUnmuteBaseline = { "sdks/typescript/react/src/components/device-access/store.ts": "pending.stop = watch(() => void this.retry(device));\n" };
-
 test("a permission, device-change or recovery callback never turns a device on", () => {
   const clear = 'status.addEventListener("change", () => setRefusal(undefined));\nconst stop = watchRecovery(ports, "camera", reason, observed, () => markReady("camera"));\nbutton.onclick = () => client.media.setMicrophoneEnabled(true);\n';
-  assert.deepEqual(errorsFor({ ...autoUnmuteBaseline, "apps/web/src/call/devices.ts": clear }), []);
+  assert.deepEqual(errorsFor({ "apps/web/src/call/devices.ts": clear }), []);
   for (const text of [
     'status.addEventListener("change", () => {\n  if (status.state === "granted") void client.media.setMicrophoneEnabled(true);\n});\n',
     'navigator.mediaDevices.addEventListener("devicechange", changed);\nfunction changed() {\n  void media.setCameraEnabled( true);\n}\n',
     "const stop = watchRecovery(ports, device, reason, observed, () => enableCamera());\n",
     "issue.watch(() => void store.retry(device));\n",
   ]) {
-    const errors = errorsFor({ ...autoUnmuteBaseline, "sdks/typescript/react/src/pre-join/devices.ts": text });
+    const errors = errorsFor({ "sdks/typescript/react/src/pre-join/devices.ts": text });
     assert.equal(errors.length, 1, text);
     assert.match(errors[0], /pre-join\/devices\.ts: client-no-permission-auto-unmute/u);
   }
-});
-
-test("the auto-unmute baseline only shrinks", () => {
-  const errors = errorsFor({ "sdks/typescript/react/src/components/device-access/store.ts": "pending.stop = watch(() => this.markReady(device));\n" });
-  assert.equal(errors.length, 1);
-  assert.match(errors[0], /remove it from permissionAutoUnmuteBaseline/u);
 });

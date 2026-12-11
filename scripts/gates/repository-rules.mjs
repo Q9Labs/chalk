@@ -186,8 +186,6 @@ function balanced(source, open) {
 // refusal, but turning the device on is the person's choice, so it never enables a device or replays the failed command.
 const recoveryRegistration = /\baddEventListener\(\s*["'](?:change|devicechange)["']\s*,|\bwatch(?:Recovery)?\(/gu;
 const deviceTurnOn = /\bset(?:Microphone|Camera)Enabled\(\s*true\b|\benable(?:Microphone|Camera)\s*\(|\.retry\(/u;
-// Shrink-only: files that still replay the refused command on recovery until #1996 lands. Never add to it.
-const permissionAutoUnmuteBaseline = new Set([]);
 function recoveryCallbacks(source) {
   const callbacks = [];
   for (const match of source.matchAll(recoveryRegistration)) {
@@ -202,17 +200,12 @@ function recoveryCallbacks(source) {
 }
 function permissionAutoUnmuteErrors(root, files) {
   const errors = [];
-  const violating = new Set();
   for (const file of files.filter(clientSource)) {
     const turnOn = recoveryCallbacks(read(root, file))
       .map((callback) => callback.match(deviceTurnOn))
       .find(Boolean);
     if (!turnOn) continue;
-    violating.add(file);
-    if (!permissionAutoUnmuteBaseline.has(file)) errors.push(failure("client-no-permission-auto-unmute", file, `${turnOn[0]} runs from a permission, device-change or recovery callback; mark the device ready and let the person turn it on`));
-  }
-  for (const file of [...permissionAutoUnmuteBaseline].filter((file) => files.includes(file) && !violating.has(file))) {
-    errors.push(failure("client-no-permission-auto-unmute", file, "no longer turns a device on from a recovery callback, so remove it from permissionAutoUnmuteBaseline"));
+    errors.push(failure("client-no-permission-auto-unmute", file, `${turnOn[0]} runs from a permission, device-change or recovery callback; mark the device ready and let the person turn it on`));
   }
   return errors;
 }
