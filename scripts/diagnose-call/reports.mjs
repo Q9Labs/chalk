@@ -55,7 +55,7 @@ function stuckAudio(_call, report, events) {
         ? [`the browser blocked playback until the viewer clicks the page (play() refused with NotAllowedError, receive state ${stuck.receive_state ?? "not logged"})`, "client"]
         : (RECEIVE_STOPS[stuck.receive_state] ?? [`the furthest receive state was ${stuck.receive_state ?? "not logged"}`, "unknown"]);
       const detail = [stuck.media_error_kind && stuck.media_error_kind !== "unknown" ? `error ${stuck.media_error_kind}` : undefined, stuck.media_error_step ? `at ${stuck.media_error_step}` : undefined].filter(Boolean).join(" ");
-      return finding("audio_stuck", report.participant, report.time, report.time, `could not hear the ${stuck.source.replace("_", " ")} for ${seconds(stuck.duration_ms ?? 0)} s`, cause(`${stop}${detail ? ` (${detail})` : ""}`, "receiving", side), [report]);
+      return finding(autoplay ? "autoplay_blocked" : "audio_stuck", report.participant, report.time, report.time, `could not hear the ${stuck.source.replace("_", " ")} for ${seconds(stuck.duration_ms ?? 0)} s`, cause(`${stop}${detail ? ` (${detail})` : ""}`, "receiving", side), [report]);
     });
 }
 

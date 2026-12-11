@@ -92,7 +92,6 @@
     "sdk.telemetry:recovery_succeeded": "an SDK telemetry type no engine reads yet",
     "sdk.telemetry:render_crashed": "an SDK telemetry type no engine reads yet",
     "sdk.telemetry:sync_heartbeat_gap": "an SDK telemetry type no engine reads yet",
-    "sdk.telemetry:sync_socket_open": "an SDK telemetry type no engine reads yet",
     "sdk.telemetry:telemetry_dropped": "an SDK telemetry type no engine reads yet",
     "sfu.source_lease_node_failed": "the node failing to keep a source lease: no engine reads it yet",
     "sfu.source_lease_renewal_failed": "the node failing to keep a source lease: no engine reads it yet",

@@ -249,40 +249,9 @@ function expiries(call) {
     });
 }
 
-/** Everything the thresholds call bad about the call, worst first. */
-export const KINDS = [
-  "failed_join",
-  "session_refused",
-  "admission_refused",
-  "never_connected",
-  "dropped",
-  "peer_failed",
-  "negotiation_failed",
-  "control_failed",
-  "drop_needed_rejoin",
-  "node_shutdown",
-  "retired",
-  "connection_lost",
-  "audio_stuck",
-  "projection_mismatch",
-  "chat_send_failed",
-  "media_silence",
-  "publisher_silent",
-  "starved_viewer",
-  "uplink_degraded",
-  "node_dropping",
-  "downlink_degraded",
-  "congested_viewer",
-  "unmute_slow",
-  "early_replacement",
-  "ghost_seat",
-  "connection_expired",
-  "recovered_drop",
-  "viewer_hid_video",
-];
-
+/** Every finding the media and session rules make; kinds.mjs ranks them with the rest of the engine's. */
 export function findingsOf(call, thresholds) {
-  const found = withGhostSeats(call, [
+  return withGhostSeats(call, [
     ...clientReports(call),
     ...sessions(call),
     ...mediaSilence(call, thresholds),
@@ -294,5 +263,4 @@ export function findingsOf(call, thresholds) {
     ...hiddenVideo(call, thresholds),
     ...expiries(call),
   ]);
-  return found.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.from - b.from);
 }

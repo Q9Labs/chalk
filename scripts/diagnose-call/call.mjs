@@ -15,6 +15,7 @@ export function cite(rows) {
 /**
  * The call_stats row's time is when the upload arrived and one upload carries several samples, so a sample's own
  * time is the connection's media start plus `elapsed_ms`. The start is the earliest `time - elapsed_ms` of the connection.
+ * A sample measures the `window_ms` before it; one that does not say (an older SDK) measured since the connection's sample before it.
  */
 function samplesOf(rows) {
   const stats = rows.filter((row) => row.event === "sdk.call_stats" && row.connection);
@@ -23,10 +24,14 @@ function samplesOf(rows) {
     const start = row.time - Number(attr(row, "elapsed_ms") ?? 0);
     origin.set(row.connection, Math.min(origin.get(row.connection) ?? Infinity, start));
   }
-  return stats
-    .map((row) => {
-      const end = origin.get(row.connection) + Number(attr(row, "elapsed_ms") ?? 0);
-      return { row, participant: row.participant, connection: row.connection, end, start: end - Number(attr(row, "window_ms") ?? 0) };
+  const ended = stats.map((row) => ({ row, participant: row.participant, connection: row.connection, end: origin.get(row.connection) + Number(attr(row, "elapsed_ms") ?? 0) })).sort((a, b) => a.end - b.end);
+  const previous = new Map();
+  return ended
+    .map((sample) => {
+      const windowMs = number(sample.row, "window_ms");
+      const start = Number.isFinite(windowMs) ? sample.end - windowMs : (previous.get(sample.connection) ?? sample.end);
+      previous.set(sample.connection, sample.end);
+      return { ...sample, start };
     })
     .sort((a, b) => a.start - b.start);
 }

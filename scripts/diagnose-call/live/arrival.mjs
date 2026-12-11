@@ -13,9 +13,9 @@
  */
 import { participantHash } from "../rows.mjs";
 
-/** @typedef {import("./sweep-read.mjs").SweepSeat} SweepSeat */
-/** @typedef {import("./sweep-read.mjs").SweepSeatTelemetry} SweepSeatTelemetry */
-/** @typedef {import("./sweep.mjs").SweepFinding} SweepFinding */
+/** @typedef {import("../seats.mjs").Seat} SweepSeat */
+/** @typedef {import("../seat-telemetry.mjs").SeatTelemetry} SweepSeatTelemetry */
+/** @typedef {{ level: string, code: string, who: string, at_ms: number, detail: string }} SweepFinding a finding as the person rules make it (signals.mjs turns it into the engine's) */
 /** @typedef {(level: SweepFinding["level"], code: string, who: string, at_ms: number, detail: string) => SweepFinding} MakeFinding */
 
 /** A seat this young may still be loading, so its silence says nothing yet. */

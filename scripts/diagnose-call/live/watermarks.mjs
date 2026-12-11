@@ -62,11 +62,12 @@ export function sourceCoverage(source, rows, { start_ms }) {
     reported.has(`rejected|${range.from}|${range.to}`) ? [] : [{ source_id: source.source_id, from_seq: range.from, to_seq: range.to, cause: "rejected", status: /** @type {const} */ (source.watermark.end === null ? "open" : "final") }],
   );
   const evidence_gaps = [...source.gaps, ...unreadRanges(source, read), ...rejected].sort((a, b) => a.from_seq - b.from_seq).map((gap) => place(gap.from_seq, gap.to_seq, `${gap.cause}${gap.drop_reason ? `(${gap.drop_reason})` : ""} seq ${gap.from_seq}..${gap.to_seq ?? "?"} ${gap.status}`));
-  const from_ms = timed.length === 0 ? null : Math.min(...timed.map((row) => row.from));
+  // Folds, not spreads: a source can hold more rows than one call may take as arguments.
+  const from_ms = timed.length === 0 ? null : timed.reduce((low, row) => Math.min(low, row.from), Infinity);
   if (source.watermark.end === "closed") {
     const received = source.watermark.last_received_at === undefined ? NaN : Date.parse(source.watermark.last_received_at);
     const ends = [...timed.map((row) => row.to), ...(Number.isNaN(received) ? [] : [received])];
-    return { complete_to_ms: ends.length === 0 ? null : Math.max(...ends), evidence_gaps, from_ms, closed: true };
+    return { complete_to_ms: ends.length === 0 ? null : ends.reduce((high, end) => Math.max(high, end), -Infinity), evidence_gaps, from_ms, closed: true };
   }
   const stored = source.watermark.stored ?? [];
   const highest = stored.length === 0 ? null : Math.max(...stored.map((range) => range.to - 1));

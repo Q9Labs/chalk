@@ -13,9 +13,12 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { axiom, axiomTable, quote } from "../axiom.mjs";
-import { connectionEnv } from "../database.mjs";
-import { mediaApl, reportsApl, sweepSql, telemetryApl, withMediaLoads } from "./sweep-read.mjs";
+import { axiom, quote } from "../axiom.mjs";
+import { connectionEnv, readDatabase } from "../database.mjs";
+import { diagnoseRows } from "../index.mjs";
+import { normalizeRow } from "../rows.mjs";
+import { dedupe } from "../sources.mjs";
+import { SWEEP_GAPS, fileSweep, readSpan, sweepQueries } from "./sweep-read.mjs";
 import { liveWorld, recordingWorld } from "./world.mjs";
 
 /** @typedef {import("./world.mjs").DbEpisode} DbEpisode */
@@ -27,6 +30,7 @@ import { liveWorld, recordingWorld } from "./world.mjs";
 /**
  * @typedef {{
  *   declaration(target: EpisodeTarget): Promise<DbEpisode | null>,
+ *   database(target: EpisodeTarget): Promise<{ rows: Record<string, any>[], gaps: { source: string, blocks: boolean, what: string }[] }>,
  *   ledger(target: EpisodeTarget): Promise<Ledger>,
  *   rows(episode: string, window: { from_ms: number, to_ms: number }): Promise<Readonly<Record<string, any>>[]>,
  *   recording(target: RecordingTarget): Promise<RecordingEvidence | null>,
@@ -61,8 +65,10 @@ export async function openLive(target, stores, { now = Date.now() }) {
   // Query by ingest time through now, so late uploads can fill seqs. The
   // proof rules select witnesses by their event intervals, including clock error.
   const window = { from_ms: Date.parse(db.episode.created_at), to_ms: now };
-  const [ledger, rows] = await Promise.all([stores.ledger(target), stores.rows(target.episode, window)]);
-  return liveWorld({ db, ledger, rows, asof_ms: now });
+  const [ledger, rows, database] = await Promise.all([stores.ledger(target), stores.rows(target.episode, window), stores.database(target)]);
+  // The same engine `diagnose call` and `diagnose sweep` run, over the same Postgres and log rows, so the three cannot disagree.
+  const engine = diagnoseRows(target.episode, dedupe([...database.rows.map((row) => normalizeRow(row, "db")), ...rows.map((row) => normalizeRow(row))]), database.gaps, { now });
+  return { ...liveWorld({ db, ledger, rows, asof_ms: now }), engine };
 }
 
 /**
@@ -70,11 +76,12 @@ export async function openLive(target, stores, { now = Date.now() }) {
  * printed, the way telemetry-watermarks redacts the same failure. psql exits 2 when the connection fails (authentication included)
  * and 3 when the query fails under ON_ERROR_STOP.
  * @param {{ code?: unknown }} error
+ * @param {string} [read] which read failed
  */
-export function psqlFailure(error) {
+export function psqlFailure(error, read = "declaration") {
   if (error.code === "ENOENT") return "psql is not installed";
-  if (error.code === 2) return "connect to the declaration database failed";
-  if (error.code === 3) return "the declaration query failed";
+  if (error.code === 2) return `connect to the ${read} database failed`;
+  if (error.code === 3) return `the ${read} query failed`;
   return `psql failed (exit ${String(error.code)})`;
 }
 
@@ -110,6 +117,11 @@ export function realStores(env, fetchImpl = fetch) {
       const parsed = JSON.parse(stdout.trim());
       return parsed.episode === null ? null : parsed;
     },
+    async database({ episode }) {
+      return readDatabase({ url: databaseUrl(), episodeId: episode, signal: AbortSignal.timeout(60_000), env }).catch((error) => {
+        throw new StoreError(`Postgres refused the Episode read: ${psqlFailure(error, "Episode")}`);
+      });
+    },
     async ledger({ tenant, episode }) {
       try {
         const { stdout } = await run("go", ["-C", API_DIR, "run", "./cmd/telemetry-watermarks", "--tenant", tenant, "--episode", episode], { env: { ...env, CHALK_DATABASE_URL: databaseUrl() }, maxBuffer: 64 << 20 });
@@ -140,17 +152,13 @@ export function realStores(env, fetchImpl = fetch) {
       return readAll((part) => ask(`where ['attributes.recording_id'] == ${quote(recording)}`, part), window);
     },
     async sweep(window) {
-      if (env.CHALK_LOG_FILE) throw new StoreError("sweep reads Axiom with the connection-report alert's query; CHALK_LOG_FILE cannot answer it");
-      const psql = run("psql", ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", sweepSql(window)], { env: connectionEnv(databaseUrl(), env), maxBuffer: 64 << 20 }).catch((error) => {
-        throw new StoreError(`Postgres refused the sweep read: ${psqlFailure(error)}`);
+      if (env.CHALK_LOG_FILE) return fileSweep(await fileLines(env.CHALK_LOG_FILE), window);
+      const db = await readDatabase({ url: databaseUrl(), window, signal: AbortSignal.timeout(120_000), env }).catch((error) => {
+        throw new StoreError(`Postgres refused the sweep read: ${psqlFailure(error, "sweep")}`);
       });
-      const whole = (/** @type {string} */ apl) =>
-        ask(apl, window, axiomTable).then(({ rows, truncated }) => {
-          if (truncated) throw new StoreError("more seats sent telemetry in the window than Axiom returns in one answer; pass --tenant or a shorter --since");
-          return /** @type {any[]} */ (rows);
-        });
-      const [{ stdout }, reports, seats, loads] = await Promise.all([psql, readAll((part) => ask(reportsApl(window.tenant), part), window), whole(telemetryApl(window.tenant)), whole(mediaApl(window.tenant))]);
-      return { episodes: JSON.parse(stdout.trim() || "[]"), reports: /** @type {any} */ (reports), telemetry: withMediaLoads(seats, loads) };
+      const read = readSpan(window, db.rows);
+      const logs = await Promise.all(sweepQueries(window).map((apl) => readAll((part) => ask(apl, part), read)));
+      return { db: db.rows, logs: logs.flat(), read, gaps: [...SWEEP_GAPS, ...db.gaps] };
     },
   };
 }
@@ -163,14 +171,18 @@ export function realStores(env, fetchImpl = fetch) {
  * @returns {Promise<Record<string, any>[]>}
  */
 async function fileRows(path, field, id) {
+  return (await fileLines(path)).filter((row) => (row.attributes ?? row)[field] === id);
+}
+
+/** Every row of a JSON-lines file. @param {string} path @returns {Promise<Record<string, any>[]>} */
+async function fileLines(path) {
   const text = await readFile(path, "utf8").catch(() => {
     throw new StoreError(`CHALK_LOG_FILE ${path} cannot be read`);
   });
   return text
     .split("\n")
     .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line))
-    .filter((row) => (row.attributes ?? row)[field] === id);
+    .map((line) => JSON.parse(line));
 }
 
 /**

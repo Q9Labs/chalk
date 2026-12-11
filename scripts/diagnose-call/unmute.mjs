@@ -12,7 +12,7 @@ const CLIENT_LEGS = [
 ];
 
 /** The nearest-rank percentile of a list of milliseconds, or undefined for an empty list. */
-export function percentile(values, share) {
+function percentile(values, share) {
   if (values.length === 0) return undefined;
   const sorted = values.toSorted((a, b) => a - b);
   return sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)];
@@ -117,34 +117,30 @@ export function unmuteGaps(report) {
 }
 
 /**
- * The call's p95 for hearing an unmute against its budget. The node's total is a part of what the listener waits for, so a total over the
- * budget proves the call missed it. The first leg also holds the time the speaker took to start speaking, so the finding says which leg took the time.
+ * The node's own leg of hearing an unmute against its budget. The held-to-voiced leg also holds the time the speaker took to start
+ * speaking after they unmuted, so it can never prove the call slow: a person who unmutes and talks 3 s later is not a fault. Only the
+ * node's forwarding leg, from the first voiced packet it received to the first it sent, is the call's own, so only that leg over the
+ * budget at p95 is `unmute_slow`.
  */
 export function unmuteFindings(call, thresholds) {
   const report = unmutesOf(call);
-  const total = report.p95.heldToForwarded;
-  if (total === undefined || total <= thresholds.unmute_audible_p95_ms) return [];
-  const slow = overBudget(report, thresholds);
-  const worstOne = slow[0];
+  const budget = thresholds.unmute_audible_p95_ms;
   const forwarding = report.p95.voicedToForwarded;
-  const voicing = report.p95.heldToVoiced;
-  const node = forwarding !== undefined && forwarding >= (voicing ?? 0);
+  if (forwarding === undefined || forwarding <= budget) return [];
+  const slow = report.unmutes.flatMap((unmute) => unmute.forwards.filter((forward) => forward.forwardMs > budget).map((forward) => ({ unmute, forward }))).sort((a, b) => b.forward.forwardMs - a.forward.forwardMs);
+  const worstOne = slow[0];
   const notes = [
-    `${slow.length} of ${report.legs.heldToForwarded.length} first-forwarded lines were over ${ms(thresholds.unmute_audible_p95_ms)}; the worst was ${ms(worstOne.forward.totalMs)}`,
-    ...(node ? [] : [`held to first voiced (${ms(voicing ?? NaN)} at p95) includes the time the speaker took to start speaking, so it is not all the node's`]),
+    `${slow.length} of ${report.legs.voicedToForwarded.length} forwarding legs were over ${ms(budget)}; the worst was ${ms(worstOne.forward.forwardMs)}`,
     ...(report.missingClientLegs.length > 0 ? [`the client legs (${report.missingClientLegs.join(", ")}) are missing data and would add to this`] : []),
   ];
-  const text = node
-    ? `the node's own forwarding leg took ${ms(forwarding)} at p95, from receiving the first voiced packet to sending it, longer than the ${ms(voicing ?? NaN)} from the unmute to that packet`
-    : `the time from the node applying the unmute to the first voiced packet taking ${ms(voicing ?? NaN)} at p95 dominates; the node forwarded it in ${forwarding === undefined ? "an unmeasured time" : `${ms(forwarding)} at p95`}`;
   return [
     finding(
       "unmute_slow",
       worstOne.unmute.publisher,
       worstOne.unmute.at,
-      worstOne.unmute.at + worstOne.forward.totalMs,
-      `was heard ${ms(total)} after unmuting at p95 on the node alone, over the ${ms(thresholds.unmute_audible_p95_ms)} budget`,
-      cause(text, node ? "forwarding" : "publishing", node ? "SFU" : "unknown", notes),
+      worstOne.unmute.at + (worstOne.forward.totalMs ?? worstOne.forward.forwardMs),
+      `was heard late after unmuting: the node took ${ms(forwarding)} at p95 to forward the first voiced packet, over the ${ms(budget)} budget`,
+      cause(`the node's own forwarding leg took ${ms(forwarding)} at p95, from receiving the first voiced packet to sending it`, "forwarding", "SFU", notes),
       slow.flatMap(({ unmute, forward }) => [unmute.held, ...(unmute.voiced ? [unmute.voiced] : []), forward.row]),
     ),
   ];

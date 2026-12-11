@@ -2,7 +2,7 @@ export const SOURCES = ["client", "api", "sync", "sfu", "recorder", "db"];
 
 /**
  * Reaches every row of a call by id and by nothing else. A row belongs to the Episode when it names the Episode, or
- * names a connection id or a journey or trace id that a row of the Episode names. Time never decides.
+ * names no Episode and a connection id or a journey or trace id that a row of the Episode names. Time never decides.
  * The result keeps the rows of the Episode in time order and counts, for each source, how each row was reached.
  * A row that names no id at all is `unjoined`: the call may need it, but nothing links it.
  */
@@ -15,7 +15,7 @@ export function joinByIds(episodeId, rows) {
     grew = false;
     for (const row of rows) {
       if (via.has(row)) continue;
-      const reached = row.episode === episodeId ? "episode" : row.connection && connections.has(row.connection) ? "connection" : (row.journey && links.has(row.journey)) || (row.trace && links.has(row.trace)) ? "journey" : undefined;
+      const reached = reachedBy(row, episodeId, connections, links);
       if (!reached) continue;
       via.set(row, reached);
       grew = true;
@@ -47,6 +47,16 @@ export function joinByIds(episodeId, rows) {
 }
 
 /**
+ * How a row is reached, or undefined. A row that names another Episode is that Episode's, whatever ids it shares: a journey can span
+ * Episodes (registry `journey_id` has no scope), so only rows that name no Episode are reached through a connection, journey or trace id.
+ */
+function reachedBy(row, episodeId, connections, links) {
+  if (row.episode) return row.episode === episodeId ? "episode" : undefined;
+  if (row.connection && connections.has(row.connection)) return "connection";
+  return (row.journey && links.has(row.journey)) || (row.trace && links.has(row.trace)) ? "journey" : undefined;
+}
+
+/**
  * A row that names a connection or a journey but no Participant (a media replacement, a lease line) takes the Participant
  * that other rows of the same connection or journey name, when exactly one Participant does. This is an id join, not a time join.
  */
@@ -66,9 +76,4 @@ function inferParticipants(rows) {
       if (candidates?.size === 1) row.participant = [...candidates][0];
     }
   }
-}
-
-/** Share of a source's rows that were reached by id, 1 when the source has none. */
-export function joinedShare(stat) {
-  return stat.rows === 0 ? 1 : (stat.episode + stat.connection + stat.journey) / stat.rows;
 }

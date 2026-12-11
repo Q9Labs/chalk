@@ -27,8 +27,8 @@ async function refusedField(response) {
   return field ? `: invalid field: "attributes.${field}"` : "";
 }
 
-async function post(format, { token, org, dataset, apl, start, end, signal }, fetchImpl) {
-  const response = await fetchImpl(`https://api.axiom.co/v1/datasets/_apl?format=${format}`, {
+async function post({ token, org, dataset, apl, start, end, signal }, fetchImpl) {
+  const response = await fetchImpl("https://api.axiom.co/v1/datasets/_apl?format=legacy", {
     method: "POST",
     signal,
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(org ? { "x-axiom-org-id": org } : {}) },
@@ -42,17 +42,22 @@ async function post(format, { token, org, dataset, apl, start, end, signal }, fe
 }
 
 export async function axiom(query, fetchImpl) {
-  const body = await post("legacy", query, fetchImpl);
-  const rows = (body.matches ?? []).map((match) => unpackEvidence({ _time: match._time, _rowId: match._rowId, ...match.data }));
+  const body = await post(query, fetchImpl);
+  const rows = (body.matches ?? []).map((match) => unpackEvidence({ _time: match._time, _rowId: match._rowId, ...compact(match.data) }));
   return { rows, truncated: rows.length >= ROW_CAP };
 }
 
-/** A query that ends in `summarize`: the legacy format puts aggregates in buckets, not matches, so this reads the tabular format's first table. */
-export async function axiomTable(query, fetchImpl) {
-  const table = (await post("tabular", query, fetchImpl)).tables?.[0];
-  const names = (table?.fields ?? []).map((field) => field.name);
-  const rows = (table?.columns?.[0] ?? []).map((_, at) => Object.fromEntries(names.map((name, column) => [name, table.columns[column][at]])));
-  return { rows, truncated: rows.length >= ROW_CAP };
+/**
+ * A row without its empty fields. Axiom gives every row every column of the dataset, mostly null (an SFU stats row is 8 KB, 393
+ * fields), and the readers treat null and "" as absent (rows.mjs `field`), so dropping them changes no verdict and keeps a day's
+ * sweep in memory.
+ */
+function compact(value) {
+  if (Array.isArray(value) || value === null || typeof value !== "object") return value;
+  const kept = Object.entries(value)
+    .map(([key, inner]) => [key, compact(inner)])
+    .filter(([, inner]) => inner !== null && inner !== undefined && inner !== "" && !(typeof inner === "object" && !Array.isArray(inner) && Object.keys(inner).length === 0));
+  return Object.fromEntries(kept);
 }
 
 function unpackEvidence(logRow) {
