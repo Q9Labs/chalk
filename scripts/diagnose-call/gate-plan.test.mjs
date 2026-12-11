@@ -20,6 +20,15 @@ test("the call diagnosis runs when the code that writes the rows it reads change
     "apps/api/internal/observability/media_replacement.go",
     "sdks/typescript/client/src/connection/report.ts",
     "scripts/diagnose-call/rules.mjs",
+    "infrastructure/observability/production-alerts/connection-reports.apl",
+    "apps/api/db/schema.sql",
+    "apps/api/db/migrations/20261018120000_participant_attendance.sql",
+    "apps/api/cmd/telemetry-watermarks/main.go",
+    "apps/api/cmd/recording-evidence/main.go",
+    "sdks/typescript/client/src/telemetry/events.ts",
+    "sdks/typescript/client/src/connection/diagnostics.ts",
+    "apps/sync/lib/chalk_sync/transport/socket.ex",
+    "contract/generated/openapi.json",
   ]) {
     assert.ok(selected([file], "pull_request").includes("diagnose-call"), file);
   }

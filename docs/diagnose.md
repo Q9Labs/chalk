@@ -124,3 +124,14 @@ A check's declaration lives in its area file under `observability/registry/areas
 4. Leave `scripts/diagnose-call/fixtures/nov18.mjs` and the goldens alone. Only a change to the CLI's output or a foundation check rewrites them: `DIAGNOSE_GOLDEN=write node --test scripts/diagnose-call/output/output.test.mjs`, then `uv run -q --no-project --with tiktoken python scripts/diagnose-call/golden/count_tokens.py`.
 
 Any edit to the kernel, a registry fact or a rule file (even a comment) changes the `rules=` hash, so stored verdicts read as stale until `check` reruns them.
+
+## Simulate a fault
+
+`scripts/diagnose-call/sim/` runs every engine (`call`, `--live`, `sweep`) over the same simulated Episodes, so the three can't disagree unnoticed. `node --test scripts/diagnose-call/sim/` runs it in a few seconds, and the diagnose lane runs it on every PR that touches a producer.
+
+- `scripts/diagnose-call/sim/timeline.mjs` writes one Episode as a timeline (seats, client telemetry, SFU, API and Sync lines, durable outcomes, Recordings) and builds every store from it: the Axiom rows, the Postgres state and the telemetry ledger. `scripts/diagnose-call/sim/engines.mjs` feeds each engine the way its real reader does.
+- `scripts/diagnose-call/sim/faults.mjs` is the fault library. Each fault says which findings it must produce (kind, level, person), which kinds it rules out, and which engines must name it. Add a fault there when production shows a new failure, before you fix the rule.
+- `scripts/diagnose-call/sim/invariants.test.mjs` checks properties that hold whatever the call: every produced kind is ranked, every field a rule reads is produced, every emitted event is read or listed in `scripts/diagnose-call/sim/unread-events.json`, and shuffling, replaying, time-shifting or adding another Episode's rows never changes a verdict.
+- `scripts/diagnose-call/sim/inputs.test.mjs` fails Axiom, psql and the ledger command the ways they really fail, and expects a blocking gap or exit 69, never a clean verdict.
+
+An assertion a known flaw breaks is a `todo` that names the flaw, so the suite stays green while it lists what is still wrong. Fixing the flaw means deleting its `todo`.

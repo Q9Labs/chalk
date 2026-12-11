@@ -250,7 +250,7 @@ function expiries(call) {
 }
 
 /** Everything the thresholds call bad about the call, worst first. */
-const KINDS = [
+export const KINDS = [
   "failed_join",
   "session_refused",
   "admission_refused",
