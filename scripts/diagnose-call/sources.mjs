@@ -34,6 +34,8 @@ function episodeWindow(dbRows, read) {
  * durable tables outlive Axiom), then Axiom by the Episode id, then by the connection, journey and trace ids those rows name, then a probe
  * for call events that name no id at all. An Episode older than Axiom's retention is read from the database alone, and says so. The probe only counts rows that cannot be joined; it never joins by time. One deadline covers every request
  * and the database read. A source that fails, is not configured, or is cut off by a cap is a gap in `gaps`, never a silent omission.
+ * `logs` is the span the log rows cover in full, or null when they cover none of it (past retention, a failed or capped read), so a
+ * rule that reads an absence of rows as a fact knows whether it may.
  */
 export async function readSources({ episodeId, env, fetchImpl = fetch, now = Date.now(), deadlineMs = DEADLINE_MS, databaseDays, axiomDays, readDb = readDatabase }) {
   const gaps = [];
@@ -59,7 +61,7 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
   const whole = episodeWindow(db.rows, read);
   if (whole.end < axiomStart) {
     gaps.push({ source: "axiom", blocks: false, what: `the Episode ended before ${new Date(axiomStart).toISOString().slice(0, 10)}, past the ${axiomDays} days Axiom keeps, so only the database was read: the client, API, node, Sync and recorder rows are gone` });
-    return { rows: dedupe(dbRows), gaps };
+    return { rows: dedupe(dbRows), gaps, logs: null };
   }
   const span = { start: Math.max(whole.start, axiomStart), end: whole.end };
   if (span.start > whole.start && db.rows.some((row) => row.event === "db.episode")) gaps.push({ source: "axiom", blocks: false, what: `the Episode began before ${new Date(axiomStart).toISOString().slice(0, 10)}, past the ${axiomDays} days Axiom keeps, so its first part was not read from Axiom` });
@@ -151,7 +153,9 @@ export async function readSources({ episodeId, env, fetchImpl = fetch, now = Dat
           [],
         );
 
-  return { rows: dedupe([...first, ...second, ...probe.map((row) => normalizeRow(row))]), gaps };
+  // The client and node rows cover the span only when the log dataset answered in full; a failed or capped read covers nothing.
+  const covered = gaps.some((gap) => gap.blocks && (gap.source === "axiom" || gap.source === "sfu")) ? null : { from_ms: span.start, to_ms: span.end };
+  return { rows: dedupe([...first, ...second, ...probe.map((row) => normalizeRow(row))]), gaps, logs: covered };
 }
 
 /** One copy of each row: a row read twice by two queries counts once, and so does a client upload replayed under the same source and seq. */

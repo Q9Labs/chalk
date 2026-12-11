@@ -81,7 +81,7 @@ export function telemetryRow({ episode, tenant, participant, at, type, event = "
  * One row each from the API, the SFU node and Sync for an Episode, so a fixture call has every source the engine expects.
  * @param {string} episode @param {string} tenant @param {string} at
  */
-export function serverRows(episode, tenant, at) {
+function serverRows(episode, tenant, at) {
   return ["chalk-api", "chalk-sfu", "chalk-sync"].map((service) => {
     rowId += 1;
     return { _time: at, _rowId: `fixture-${rowId}`, service: { name: service }, attributes: { event: `${service.slice("chalk-".length)}.fixture`, tenant_id: tenant, episode_id: episode } };
@@ -98,3 +98,23 @@ export const sweepStores = (rows, asked = []) => /** @type {import("./stores.mjs
       (asked.push(window), fileSweep(rows, window)),
   })
 );
+
+/** The ids, clock and shorthands the sweep tests share. */
+export const TENANT = "5e000000-0000-4000-8000-000000000001";
+export const PROBER = "5e000000-0000-4000-8000-0000000000fb";
+export const id = (/** @type {string} */ tail) => `5e000000-0000-4000-8000-${tail.padStart(12, "0")}`;
+export const NOW = Date.parse("2026-12-07T15:00:00Z");
+export const at = (/** @type {number} */ minutes) => new Date(NOW - minutes * 60_000).toISOString();
+
+/** @param {string} participant @param {string} name @param {Partial<FixtureSeat>} [extra] @returns {FixtureSeat} */
+export const seat = (participant, name, extra = {}) => ({ participant, name, role: "collaborator", metadata: null, identity: null, account: null, created_at: at(28), joined_at: at(28), left_at: at(5), left_reason: "left", ...extra });
+/** @param {string} episode @param {FixtureSeat[]} seats @param {object[]} [recordings] @param {object} [extra] */
+export const episode = (episode, seats, recordings = [], extra = {}) => [
+  ...episodeRows({ id: episode, tenant: TENANT, tenant_name: "Customer", created_at: at(29), ended_at: at(4), end_reason: "linger_expired", seats, recordings: /** @type {any} */ (recordings), ...extra }),
+  ...serverRows(episode, TENANT, at(25)),
+];
+/** A client row of one seat. @param {string} episode @param {string} participant @param {number} minutes @param {string} type @param {Record<string, unknown>} [fields] */
+export const sent = (episode, participant, minutes, type, fields = {}) => telemetryRow({ episode, tenant: TENANT, participant, at: at(minutes), type, ...fields });
+/** Five call_stats samples of a seat. @param {string} episode @param {string} participant @param {Record<string, unknown>} fields */
+export const stats = (episode, participant, fields) =>
+  [20, 18, 16, 14, 12].map((minutes) => sent(episode, participant, minutes, "call_stats", { connection_id: `conn-${participant.slice(-4)}`, window_ms: 10_000, elapsed_ms: (30 - minutes) * 60_000, send_bitrate_kbps: 30, recv_bitrate_kbps: 30, available_incoming_kbps: 5000, ...fields }));

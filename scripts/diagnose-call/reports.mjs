@@ -85,6 +85,16 @@ function failedChatSend(_call, row) {
   return [finding("chat_send_failed", row.participant, row.time, row.time, `could not send a chat message${files}`, why, [row])];
 }
 
+/**
+ * A chat attachment that did not upload, so its message never sent: the SDK reports the failure's kind (a CORS block, storage out of
+ * reach, a refused size) and the HTTP status when there was one. The production alert classifies the same event.
+ */
+function failedChatUpload(_call, row) {
+  const status = number(row, "http_status");
+  const why = cause(`the upload failed with ${attr(row, "upload_failure") ?? "a kind not logged"}${status ? ` (HTTP ${status})` : ""}`, "chat", "client");
+  return [finding("chat_upload_failed", row.participant, row.time, row.time, "could not upload a chat attachment", why, [row])];
+}
+
 /** What a connection report says went wrong, by its trigger. */
 const REPORT_RULES = { join_failed: failedJoin, audio_receive_stuck: stuckAudio, media_projection_mismatch: projectionMismatch, connection_lost: lostConnection, recovery_exhausted: lostConnection };
 
@@ -122,6 +132,7 @@ const EVENT_RULES = {
   audio_receive_stuck: stuckAudio,
   media_projection_mismatch: projectionMismatch,
   chat_send: failedChatSend,
+  chat_upload_failed: failedChatUpload,
 };
 
 /** An SDK from before client telemetry replays earlier events in every report, so a row counts only when its report was sent for that kind of event. */
@@ -131,6 +142,7 @@ const LEGACY_TRIGGER_TYPES = {
   recovery_exhausted: ["connection_failed", "recovery_exhausted"],
   audio_receive_stuck: ["audio_receive_stuck"],
   media_projection_mismatch: ["media_projection_mismatch"],
+  upload_failed: ["chat_upload_failed"],
 };
 
 function telemetryReports(call) {

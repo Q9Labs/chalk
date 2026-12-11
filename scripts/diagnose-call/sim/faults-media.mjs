@@ -96,6 +96,16 @@ export const MEDIA_FAULTS = [
     expect: [{ kind: "autoplay_blocked", level: "broken", who: "guest", side: "client" }],
   },
   {
+    name: "browser: chat attachment upload failed",
+    class: "browser",
+    build() {
+      const { s, seats } = call();
+      s.client(seats.guest, 80, "chat_upload_failed", { upload_failure: "storage_unreachable", http_status: 503 });
+      return s.build();
+    },
+    expect: [{ kind: "chat_upload_failed", level: "broken", who: "guest", side: "client" }],
+  },
+  {
     name: "browser: Sync closes 1008 then reconnects",
     class: "browser",
     build() {

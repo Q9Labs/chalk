@@ -44,11 +44,13 @@ const at = (/** @type {number} */ ms) => `${quote(new Date(ms).toISOString())}::
 
 /**
  * The Episodes a read covers: one Episode by id (`episodeId`, made after `since`), or every Episode open at some point of a window
- * (`window`), of one Tenant or all but some. One shape for both, so `diagnose call` and `diagnose sweep` read the same rows.
- * @param {{ episodeId: string, since: number } | { window: { from_ms: number, to_ms: number, tenant: string | null, exclude?: string[] } }} scope
+ * (`window`), of one Tenant or all but some, or the Episodes a sweep's log rows named that the window did not hold (`ids`). One shape
+ * for all, so `diagnose call` and `diagnose sweep` read the same rows.
+ * @param {{ episodeId: string, since: number } | { window: { from_ms: number, to_ms: number, tenant: string | null, exclude?: string[] } } | { ids: string[] }} scope
  */
 function episodesWhere(scope) {
   if ("episodeId" in scope) return `id = ${quote(scope.episodeId)}::uuid and created_at >= ${at(scope.since)}`;
+  if ("ids" in scope) return `id in (${scope.ids.map((id) => `${quote(id)}::uuid`).join(", ")})`;
   const { from_ms, to_ms, tenant, exclude = [] } = scope.window;
   const tenants = [...(tenant === null ? [] : [`tenant_id = ${quote(tenant)}::uuid`]), ...(exclude.length === 0 ? [] : [`tenant_id not in (${exclude.map((id) => `${quote(id)}::uuid`).join(", ")})`])];
   return [`created_at < ${at(to_ms)}`, `created_at >= ${at(from_ms - LOOKBACK_MS)}`, `coalesce(ended_at, now()) >= ${at(from_ms)}`, ...tenants].join(" and ");
@@ -175,15 +177,15 @@ async function readOptional({ url, sql, signal, env, table, why }) {
  * `env` is where psql is found and what it inherits (PATH, HOME, PG*).
  * @param {{ url?: string, episodeId?: string, since?: number, window?: { from_ms: number, to_ms: number, tenant: string | null, exclude?: string[] }, signal?: AbortSignal, env?: NodeJS.ProcessEnv }} options
  */
-export async function readDatabase({ url, episodeId, since = 0, window, signal, env = process.env }) {
+export async function readDatabase({ url, episodeId, since = 0, window, ids, signal, env = process.env }) {
   if (!url) return { rows: [], gaps: [{ source: "db", blocks: true, what: "CHALK_DATABASE_URL is not set, so the Episode, its Participants, leave reasons, leases, debts and Sync pauses were not read" }] };
-  const scope = window ? { window } : { episodeId: String(episodeId), since };
+  const scope = ids ? { ids } : window ? { window } : { episodeId: String(episodeId), since };
   const [rows, sessions, planes] = await Promise.all([
     query(url, episodeSql(scope), signal, env),
     readOptional({ url, sql: sessionsSql(scope), signal, env, table: "participant_media_sessions", why: "how each media session ended is known only from the node's log lines" }),
     readOptional({ url, sql: planesSql(scope), signal, env, table: "media_plane_changes", why: "changes to the media plane setting during the Episode are not known" }),
   ]);
-  const found = window !== undefined || rows.some((row) => row.event === "db.episode");
+  const found = window !== undefined || ids !== undefined || rows.some((row) => row.event === "db.episode");
   const missing = [{ source: "db", blocks: true, what: `the database has no Episode ${episodeId} inside the read window (it starts ${new Date(since).toISOString().slice(0, 10)}), so its Participants were not read` }];
   if (!found) return { rows, gaps: missing };
   return { rows: [...rows, ...sessions.rows, ...planes.rows], gaps: [...sessions.gaps, ...planes.gaps] };

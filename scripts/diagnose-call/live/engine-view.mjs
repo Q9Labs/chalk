@@ -15,7 +15,8 @@ const worse = (kernel, engine) => (SEVERITY.includes(engine) && (kernel === null
 
 /**
  * @template {{ head: { outcome: string | null } }} V
- * @param {V} view @param {ReturnType<typeof import("../index.mjs").diagnoseRows> | undefined} engine none for a view that is not one Episode
+ * @param {V} view @param {ReturnType<typeof import("../index.mjs").diagnoseRows> | undefined} engine none for a view that is not the
+ *   Episode itself: an `evidence` or `finding` view heads one finding, which the whole call's outcome must not replace
  */
 export function withEngine(view, engine) {
   if (!engine) return view;

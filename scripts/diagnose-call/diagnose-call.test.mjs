@@ -5,7 +5,8 @@ import { EPISODE, at, fixture, hashOf, neverConnectedCall, scenarios } from "./s
 import { normalizeRow, participantHash } from "./rows.mjs";
 
 const normalized = (rows) => rows.map((row) => normalizeRow(row));
-const diagnose = (rows, gaps = []) => diagnoseRows(EPISODE, normalized(rows), gaps);
+// A fixture holds every row of its call, so its log rows cover the whole Episode.
+const diagnose = (rows, gaps = [], read = { from_ms: -Infinity, to_ms: Infinity }) => diagnoseRows(EPISODE, normalized(rows), gaps, { read });
 
 test("a never_connected session is named with what the node saw, the side it cannot prove, and the rows that prove it", () => {
   const result = diagnose(neverConnectedCall());
@@ -70,6 +71,13 @@ test("a seat still joining right after a Leave is not a ghost seat, and one no b
   const f = fixture();
   const result = diagnose([...f.cast(), ...f.flow(), ...f.healthyViewing(), ...f.nodeStart(), f.db(302, "db.participant", "participants:ghost001", { participant_id: ghost, role: "viewer", status: "joining", generation: 1, joined_at: null, left_at: null })]);
   assert.deepEqual(kindsOf(result), ["never_arrived"]);
+});
+
+test("with no log span the reader read in full, a seat no browser sent telemetry for is not called a no-show", () => {
+  const f = fixture();
+  // A call past log retention, or one whose log read failed: the reader says its rows cover nothing.
+  const result = diagnose([...f.cast(), ...f.flow(), ...f.healthyViewing(), ...f.nodeStart(), f.db(302, "db.participant", "participants:ghost001", { participant_id: ghost, role: "viewer", status: "joining", generation: 1, joined_at: null, left_at: null })], [], null);
+  assert.deepEqual(kindsOf(result), []);
 });
 
 test("a ghost seat that an admission retry reopened keeps its connection failures, which the row cannot tell apart", () => {

@@ -127,7 +127,7 @@ export function runCall(built, { others = [], rows: transform = (rows) => rows, 
   const world = [built, ...others];
   // The reader's own dedupe runs before the rules, as it does after readSources reads every source.
   const raw = dedupe(world.flatMap((one) => [...one.logs.map((row) => normalizeRow(structuredClone(row))), ...databaseRows(one).map((row) => normalizeRow(row, "db"))]));
-  const result = diagnoseRows(built.episodeId, transform(raw), sourceGaps, { now });
+  const result = diagnoseRows(built.episodeId, transform(raw), sourceGaps, { now, read: { from_ms: -Infinity, to_ms: Infinity } });
   const findings = result.findings.map((finding) => ({ kind: finding.kind, level: finding.level, recovered: finding.recovered, who: personOf(world, finding.participant), stage: finding.stage, side: finding.side, raw: finding }));
   return { engine: "call", outcome: result.outcome, findings, gaps: result.gaps, code: strictCode(result), verdict: result.verdict, result };
 }

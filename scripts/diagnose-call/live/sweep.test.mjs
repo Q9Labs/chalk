@@ -5,30 +5,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { run } from "../diagnose.mjs";
 import { roleOf } from "../seats.mjs";
-import { episodeRows, serverRows, sweepStores, telemetryRow } from "./sweep-fixture.mjs";
+import { NOW, PROBER, TENANT, at, episode, episodeRows, id, seat, sent, stats, sweepStores, telemetryRow } from "./sweep-fixture.mjs";
 import { realStores } from "./stores.mjs";
 import { sweepQueries, timeMs } from "./sweep-read.mjs";
 
 /** @typedef {import("./sweep-fixture.mjs").FixtureSeat} FixtureSeat */
-
-const TENANT = "5e000000-0000-4000-8000-000000000001";
-const PROBER = "5e000000-0000-4000-8000-0000000000fb";
-const id = (/** @type {string} */ tail) => `5e000000-0000-4000-8000-${tail.padStart(12, "0")}`;
-const NOW = Date.parse("2026-12-07T15:00:00Z");
-const at = (/** @type {number} */ minutes) => new Date(NOW - minutes * 60_000).toISOString();
-
-/** @param {string} participant @param {string} name @param {Partial<FixtureSeat>} [extra] @returns {FixtureSeat} */
-const seat = (participant, name, extra = {}) => ({ participant, name, role: "collaborator", metadata: null, identity: null, account: null, created_at: at(28), joined_at: at(28), left_at: at(5), left_reason: "left", ...extra });
-/** @param {string} episode @param {FixtureSeat[]} seats @param {object[]} [recordings] @param {object} [extra] */
-const episode = (episode, seats, recordings = [], extra = {}) => [
-  ...episodeRows({ id: episode, tenant: TENANT, tenant_name: "Customer", created_at: at(29), ended_at: at(4), end_reason: "linger_expired", seats, recordings: /** @type {any} */ (recordings), ...extra }),
-  ...serverRows(episode, TENANT, at(25)),
-];
-/** A client row of one seat. @param {string} episode @param {string} participant @param {number} minutes @param {string} type @param {Record<string, unknown>} [fields] */
-const sent = (episode, participant, minutes, type, fields = {}) => telemetryRow({ episode, tenant: TENANT, participant, at: at(minutes), type, ...fields });
-/** Five call_stats samples of a seat. @param {string} episode @param {string} participant @param {Record<string, unknown>} fields */
-const stats = (episode, participant, fields) =>
-  [20, 18, 16, 14, 12].map((minutes) => sent(episode, participant, minutes, "call_stats", { connection_id: `conn-${participant.slice(-4)}`, window_ms: 10_000, elapsed_ms: (30 - minutes) * 60_000, send_bitrate_kbps: 30, recv_bitrate_kbps: 30, available_incoming_kbps: 5000, ...fields }));
 
 const TEACHER = id("a1");
 const ADMIN = id("a2");
@@ -265,16 +246,4 @@ test("a time reads the same from Postgres text and from Axiom's epoch nanosecond
   assert.equal(timeMs(Date.parse(text) * 1e6), Date.parse(text));
   assert.equal(timeMs(text), Date.parse(text));
   assert.ok(Number.isNaN(timeMs(null)));
-});
-
-test("a run of one-seat Episodes of one Tenant folds into a burst line, and --strict ignores it", async () => {
-  const visitor = (/** @type {number} */ n) => episodeRows({ id: id(`b${n}`), tenant: id("99"), tenant_name: "Public Spaces", created_at: at(40 - n * 2), ended_at: at(30 - n * 2), seats: [seat(id(`v${n}`), `visitor${n}`, { joined_at: null })] });
-  const rows = [...READ, ...[1, 2, 3, 4, 5].flatMap(visitor)];
-  const { out, code } = await run(["sweep", "--live", "--strict"], { stores: sweepStores(rows), now: NOW });
-  assert.match(out.split("\n")[0], / synthetic=0 burst=5 /u);
-  assert.match(out, new RegExp(`^burst tenant="Public Spaces" episodes=5 .* codes=\\S+ from=\\S+ to=\\S+ next: diagnose sweep --live --tenant ${id("99")}$`, "mu"));
-  assert.doesNotMatch(out, new RegExp(`^episode ${id("b1")}`, "mu"));
-  assert.equal(code, (await run(["sweep", "--live", "--strict"], { stores: sweepStores(READ), now: NOW })).code);
-  const four = await run(["sweep", "--live"], { stores: sweepStores([...READ, ...[1, 2, 3, 4].flatMap(visitor)]), now: NOW });
-  assert.match(four.out, new RegExp(`^episode ${id("b1")} `, "mu"));
 });

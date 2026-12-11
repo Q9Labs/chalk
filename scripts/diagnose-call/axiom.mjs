@@ -43,9 +43,16 @@ async function post({ token, org, dataset, apl, start, end, signal }, fetchImpl)
 
 export async function axiom(query, fetchImpl) {
   const body = await post(query, fetchImpl);
-  const rows = (body.matches ?? []).map((match) => unpackEvidence({ _time: match._time, _rowId: match._rowId, ...compact(match.data) }));
+  const rows = (body.matches ?? []).map((match) => logRow({ _time: match._time, _rowId: match._rowId, ...match.data }));
   return { rows, truncated: rows.length >= ROW_CAP };
 }
+
+/**
+ * One log row as every reader takes it, from Axiom or from a file of exported rows: its empty fields dropped and a relayed record's
+ * evidence body unpacked, so an offline read judges the same row a live one does.
+ * @param {Record<string, any>} raw
+ */
+export const logRow = (raw) => unpackEvidence(compact(raw));
 
 /**
  * A row without its empty fields. Axiom gives every row every column of the dataset, mostly null (an SFU stats row is 8 KB, 393

@@ -44,12 +44,14 @@ environment:
  * @param {{ source: string, blocks: boolean, what: string }[]} [sourceGaps]
  * @param {{ now?: number, read?: { from_ms: number, to_ms: number } }} [options]
  */
-export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(), read = { from_ms: -Infinity, to_ms: Infinity } } = {}) {
+export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(), read = null } = {}) {
   const { joined, unjoined, stats } = joinByIds(episodeId, rows);
   const call = buildCall(joined);
   const seats = seatsOf(joined);
   const episode = { ended_at: call.episode ? (attr(call.episode, "ended_at") ?? null) : null };
-  const found = [...findingsOf(call, thresholds), ...audioSilence(call, thresholds), ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers: covered(episode, read, now) }), ...recordingFindings(call, now)];
+  // An absence of rows is evidence only over the span the reader says its log rows cover in full; with no span, nothing is absent.
+  const covers = read === null ? () => false : covered(episode, read, now);
+  const found = [...findingsOf(call, thresholds), ...audioSilence(call, thresholds), ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers }), ...recordingFindings(call, now, covers)];
   // A ghost seat never joins and sends nothing by definition, so its person did arrive: the ghost note says all there is to say.
   const ghosts = new Set(found.filter((finding) => finding.kind === "ghost_seat").map((finding) => finding.participant));
   const findings = ranked(
@@ -105,8 +107,11 @@ export async function main(argv, env = process.env) {
     return 64;
   }
   const { episodeId, fixture, strict } = parsed;
-  const source = fixture !== undefined ? { rows: JSON.parse(await readFile(fixture, "utf8")).map((row) => normalizeRow(row)), gaps: [] } : await readSources({ episodeId, env, databaseDays: thresholds.database_window_days, axiomDays: thresholds.axiom_retention_days });
-  const result = diagnoseRows(episodeId, source.rows, source.gaps);
+  const source =
+    fixture !== undefined
+      ? { rows: JSON.parse(await readFile(fixture, "utf8")).map((row) => normalizeRow(row)), gaps: [], logs: { from_ms: -Infinity, to_ms: Infinity } }
+      : await readSources({ episodeId, env, databaseDays: thresholds.database_window_days, axiomDays: thresholds.axiom_retention_days });
+  const result = diagnoseRows(episodeId, source.rows, source.gaps, { read: source.logs });
   console.log(render({ ...result, elapsedMs: Date.now() - started }));
   return strict ? strictCode(result) : 0;
 }

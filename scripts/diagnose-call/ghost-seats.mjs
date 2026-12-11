@@ -1,6 +1,7 @@
 import { clock, seconds, short } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
 import { attr } from "./rows.mjs";
+import { seatsOf } from "./seats.mjs";
 
 /** How soon after a Leave a seat that never joined counts as that Leave's ghost. */
 const GHOST_WINDOW_MS = 10_000;
@@ -18,16 +19,34 @@ const leftForReal = (seat, expiries) => Boolean(attr(seat, "joined_at")) && attr
 /** A host who denied a waiting-room request, or a request that timed out, also ends a seat that never joined: that is no ghost. */
 const refused = (seat) => ["denied", "expired"].includes(attr(seat, "admission"));
 
-/** The latest real Leave of another seat in the window before `seat` opened. */
+/**
+ * Who a seat row says its person is: the identity or account, else the Tenant's metadata, else the name, or null for a seat that
+ * carries none of them.
+ */
+function whoOf(row) {
+  const [seat] = seatsOf([row]);
+  if (!seat) return null;
+  const metadata = seat.metadata && Object.keys(seat.metadata).length > 0 ? `${seat.name}|${JSON.stringify(seat.metadata)}` : null;
+  return seat.identity ?? seat.account ?? metadata ?? (seat.name ? `name:${seat.name}` : null);
+}
+
+/** The app seats the leaving person again, so a seat that says who it is must say the same person as the Leave. */
+const samePerson = (a, b) => {
+  const [left, opened] = [whoOf(a), whoOf(b)];
+  return left === null || opened === null || left === opened;
+};
+
+/** The latest real Leave of the same person in the window before `seat` opened. */
 function leaveBefore(leaves, seat) {
-  return leaves.filter((other) => other !== seat && leftAt(other) <= seat.time && seat.time - leftAt(other) <= GHOST_WINDOW_MS).sort((a, b) => leftAt(b) - leftAt(a))[0];
+  return leaves.filter((other) => other !== seat && leftAt(other) <= seat.time && seat.time - leftAt(other) <= GHOST_WINDOW_MS && samePerson(other, seat)).sort((a, b) => leftAt(b) - leftAt(a))[0];
 }
 
 /**
  * A seat that ended without ever joining, opened seconds after another seat's Leave in the same Episode. The leaving client asked its app for access
  * after Leave, and the app answered by seating the person again, so the seat's media session closes never_connected and its presence
  * expires: both are this finding, not a network fault. A seat still joining has no left_at yet, so it is never a ghost. Timing is the
- * only link to the Leave, so the finding says likely and shows the Leave and the gap.
+ * link to the Leave besides the person (a seat that says who it is must be the person who left), so the finding says likely and shows
+ * the Leave and the gap.
  */
 function ghostSeats(call) {
   const seats = call.rows.filter((row) => row.event === "db.participant");

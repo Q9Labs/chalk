@@ -45,6 +45,22 @@ export function sweepQueries({ tenant, exclude }) {
   return [`${named} and not (${MEDIA_STATS})`, `${named} and ${MEDIA_STATS}`];
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+/** The Episode a log row names, flat or nested. @param {Record<string, any>} row */
+const episodeOf = (row) => row.attributes?.episode_id ?? row["attributes.episode_id"];
+
+/**
+ * Episodes the log rows name inside the window that the database read did not return: a call that ended before the window and whose
+ * client reported after it (a stuck-audio report uploads late). The sweep reads their durable rows by id and judges them too.
+ * Only rows inside the asked window count, not the earlier span read for long Episodes.
+ * @param {SweepWindow} window @param {readonly Record<string, any>[]} db @param {readonly Record<string, any>[]} logs
+ */
+export function lateEpisodes(window, db, logs) {
+  const known = new Set(db.filter((row) => row.event === "db.episode").map((row) => row.episode_id));
+  const named = logs.filter((row) => timeMs(row._time) >= window.from_ms && timeMs(row._time) <= window.to_ms).map(episodeOf);
+  return [...new Set(named)].filter((id) => typeof id === "string" && UUID.test(id) && !known.has(id));
+}
+
 /**
  * The window's rows from a file of JSON lines (a local stack's log, or a fixture of raw Axiom rows and database.mjs rows), so the
  * sweep runs offline on the same rows it reads live.
@@ -56,8 +72,15 @@ export function fileSweep(rows, window) {
   const wanted = (/** @type {Record<string, any>} */ row) => (window.tenant === null || tenantOf(row) === window.tenant) && !window.exclude.includes(tenantOf(row));
   const database = rows.filter((row) => String(row.event ?? "").startsWith("db."));
   const open = new Set(database.filter((row) => row.event === "db.episode" && wanted(row) && Date.parse(row._time) < window.to_ms && (row.ended_at ? Date.parse(row.ended_at) : Infinity) >= window.from_ms).map((row) => row.episode_id));
+  const logRows = rows.filter((row) => !String(row.event ?? "").startsWith("db.") && wanted(row));
+  for (const id of lateEpisodes(
+    window,
+    database.filter((row) => open.has(row.episode_id)),
+    logRows,
+  ))
+    open.add(id);
   const db = database.filter((row) => open.has(row.episode_id));
   const read = readSpan(window, db);
-  const logs = rows.filter((row) => !String(row.event ?? "").startsWith("db.") && wanted(row) && Date.parse(row._time) >= read.from_ms && Date.parse(row._time) <= read.to_ms);
+  const logs = logRows.filter((row) => Date.parse(row._time) >= read.from_ms && Date.parse(row._time) <= read.to_ms);
   return { db, logs, read, gaps: SWEEP_GAPS };
 }

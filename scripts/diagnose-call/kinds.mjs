@@ -31,6 +31,7 @@ const LEVELS = {
   audio_stuck: "broken",
   projection_mismatch: "broken",
   chat_send_failed: "broken",
+  chat_upload_failed: "broken",
   media_silence: "broken",
   publisher_silent: "broken",
   audio_silent: "broken",

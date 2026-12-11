@@ -13,12 +13,12 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { axiom, quote } from "../axiom.mjs";
+import { axiom, logRow, quote } from "../axiom.mjs";
 import { connectionEnv, readDatabase } from "../database.mjs";
 import { diagnoseRows } from "../index.mjs";
 import { normalizeRow } from "../rows.mjs";
 import { dedupe } from "../sources.mjs";
-import { SWEEP_GAPS, fileSweep, readSpan, sweepQueries } from "./sweep-read.mjs";
+import { SWEEP_GAPS, fileSweep, lateEpisodes, readSpan, sweepQueries } from "./sweep-read.mjs";
 import { liveWorld, recordingWorld } from "./world.mjs";
 
 /** @typedef {import("./world.mjs").DbEpisode} DbEpisode */
@@ -67,7 +67,7 @@ export async function openLive(target, stores, { now = Date.now() }) {
   const window = { from_ms: Date.parse(db.episode.created_at), to_ms: now };
   const [ledger, rows, database] = await Promise.all([stores.ledger(target), stores.rows(target.episode, window), stores.database(target)]);
   // The same engine `diagnose call` and `diagnose sweep` run, over the same Postgres and log rows, so the three cannot disagree.
-  const engine = diagnoseRows(target.episode, dedupe([...database.rows.map((row) => normalizeRow(row, "db")), ...rows.map((row) => normalizeRow(row))]), database.gaps, { now });
+  const engine = diagnoseRows(target.episode, dedupe([...database.rows.map((row) => normalizeRow(row, "db")), ...rows.map((row) => normalizeRow(row))]), database.gaps, { now, read: window });
   return { ...liveWorld({ db, ledger, rows, asof_ms: now }), engine };
 }
 
@@ -157,8 +157,16 @@ export function realStores(env, fetchImpl = fetch) {
         throw new StoreError(`Postgres refused the sweep read: ${psqlFailure(error, "sweep")}`);
       });
       const read = readSpan(window, db.rows);
-      const logs = await Promise.all(sweepQueries(window).map((apl) => readAll((part) => ask(apl, part), read)));
-      return { db: db.rows, logs: logs.flat(), read, gaps: [...SWEEP_GAPS, ...db.gaps] };
+      const logs = (await Promise.all(sweepQueries(window).map((apl) => readAll((part) => ask(apl, part), read)))).flat();
+      // A call that ended before the window but reported inside it is judged too: its durable rows are read by id.
+      const late = lateEpisodes(window, db.rows, logs);
+      const extra =
+        late.length === 0
+          ? { rows: [], gaps: [] }
+          : await readDatabase({ url: databaseUrl(), ids: late, signal: AbortSignal.timeout(120_000), env }).catch((error) => {
+              throw new StoreError(`Postgres refused the sweep read: ${psqlFailure(error, "sweep")}`);
+            });
+      return { db: [...db.rows, ...extra.rows], logs, read, gaps: [...SWEEP_GAPS, ...db.gaps, ...extra.gaps] };
     },
   };
 }
@@ -182,7 +190,7 @@ async function fileLines(path) {
   return text
     .split("\n")
     .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line));
+    .map((line) => logRow(JSON.parse(line)));
 }
 
 /**

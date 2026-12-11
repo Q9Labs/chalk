@@ -180,3 +180,14 @@ test("a guest name pasted with no-break spaces is found by any whole word, typed
     assert.match(found.out, /^participant pt_\w+\(/u, `${query}: ${found.out}`);
   }
 });
+
+test("the engine's whole-call verdict joins the Episode's own view only, never a view that heads one finding or person", async () => {
+  // A failed Recording is an Episode failure the engine reports as broken.
+  const failed = { _rowId: "db:recording:1", _time: new Date(START).toISOString(), event: "db.recording", episode_id: EPISODE, recording_id: "0e200000-0000-4000-8000-000000000001", status: "failed", failure_code: "render_failed", jobs: [] };
+  const live = { ...stores(), database: async () => ({ rows: [failed], gaps: [] }) };
+  const episode = await run(["--live", "--tenant", TENANT, "--episode", EPISODE, "episode", EPISODE], { stores: live, now: NOW });
+  assert.match(episode.out, /^engine outcome=broken /mu);
+  const person = await run(["--live", "--tenant", TENANT, "--episode", EPISODE, String(DB.seats[0].name).split(" ")[0]], { stores: live, now: NOW });
+  assert.equal(person.code, 0, person.err);
+  assert.doesNotMatch(person.out, /^engine outcome=/mu, person.out);
+});
