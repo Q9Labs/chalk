@@ -43,7 +43,7 @@ PodmanArgs=--stop-timeout=15
 [Service]
 Restart=on-failure
 RestartSec=5s
-TimeoutStartSec=120
+TimeoutStartSec=210
 TimeoutStopSec=25
 
 [Install]

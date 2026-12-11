@@ -16,4 +16,24 @@ defmodule ChalkSync.DatabaseConnectionOptionsTest do
 
     assert Keyword.fetch!(options, :port) == 6543
   end
+
+  test "every Sync connection probes a dead peer within 60 s, set after connecting" do
+    {:ok, options} =
+      Database.connection_options(ChalkSync.SyncPostgres.database_url!())
+
+    assert Database.keepalive_settings() == [
+             {"tcp_keepalives_idle", "30"},
+             {"tcp_keepalives_interval", "10"},
+             {"tcp_keepalives_count", "3"}
+           ]
+
+    refute Keyword.has_key?(Keyword.fetch!(options, :parameters), :tcp_keepalives_idle)
+
+    connection = start_supervised!({Postgrex, options})
+
+    for {name, value} <- Database.keepalive_settings() do
+      assert %{rows: [[shown]]} = Postgrex.query!(connection, "show #{name}", [])
+      assert String.trim_trailing(shown, "s") == value
+    end
+  end
 end
