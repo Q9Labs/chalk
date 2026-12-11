@@ -29,7 +29,7 @@ else if (operation === "table") {
       : operation === "deploy"
         ? ["tsx", "releases/deploy.ts", target.stackName, stage.name]
         : operation === "bootstrap"
-          ? ["tsx", "releases/bootstrap-renderer.ts", target.stackName, stage.name]
+          ? ["tsx", target.directory === "sfu" ? "releases/bootstrap-sfu.ts" : "releases/bootstrap-renderer.ts", target.stackName, stage.name]
           : operation === "destroy"
             ? ["tsx", "releases/destroy-stage.ts", target.stackName, stage.name]
             : operation === "prove"

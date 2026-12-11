@@ -29,6 +29,7 @@ export default Alchemy.Stack(
     Schema.decodeUnknownSync(productionStageName)(stage);
     const config = yield* Effect.tryPromise(loadConfig);
     if (config.environment !== (stage === "nightly" ? "staging" : "production")) return yield* Effect.die("SFU environment must match the Alchemy stage (nightly maps to staging).");
+    if (stack === "sfu-fra1" && config.region !== "fra1") return yield* Effect.die("The sfu-fra1 stack runs in fra1; set region to fra1 in its inputs.");
     credential("DIGITALOCEAN_TOKEN");
     const keys = yield* DO.listSshKeys.items({ per_page: 200 }).pipe(Stream.runCollect);
     const matches = keys.filter((key) => key.name === config.ssh_key_name);
