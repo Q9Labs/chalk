@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# bench-forwarding measures the node's CPU per forwarded packet at each node core count, on one Linux
+# host: the node runs pinned to the first cores, and the load generator (TestForwardingBench) takes the
+# rest. The load grows with the cores, so a flat cost per packet means linear scaling. Run it on an
+# amd64 Instabox machine (box run --size 8x16), never a laptop.
+#
+#   features/media/sfu/scripts/bench-forwarding <output dir> [label]
+#
+# SFU_BENCH_CORES (default "1 2 4") lists the node core counts. SFU_BENCH_CLASSES_PER_CORE (default 8)
+# scales the load, and SFU_BENCH_NODE_ENV passes node settings, such as SFU_UDP_SHARDS. Each run
+# writes result-<cores>.json, cpu-<cores>.pb.gz and node-<cores>.log into the output directory.
+set -euo pipefail
+sfu="$(cd "$(dirname "$0")/.." && pwd)"
+out="${1:?usage: bench-forwarding <output dir> [label]}"
+label="${2:-}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+(cd "$sfu" && go build -o "$out/sfu" ./cmd/sfu && go test -c -o "$out/tests.test" ./tests)
+total="$(nproc)"
+for cores in ${SFU_BENCH_CORES:-1 2 4}; do
+  (( cores < total )) || { echo "bench-forwarding: ${cores} node cores leave none of ${total} for the load" >&2; exit 1; }
+  classes=$(( ${SFU_BENCH_CLASSES_PER_CORE:-8} * cores ))
+  echo "==> ${cores} node cores, ${classes} classes"
+  (cd "$sfu/tests" && SFU_BENCH_BIN="$out/sfu" SFU_BENCH_CPUS="0-$((cores - 1))" SFU_BENCH_CLASSES="$classes" \
+    SFU_BENCH_LABEL="$label" SFU_BENCH_RESULT="$out/result-${cores}.json" SFU_BENCH_PROFILE="$out/cpu-${cores}.pb.gz" \
+    SFU_BENCH_NODE_LOG="$out/node-${cores}.log" \
+    taskset -c "${cores}-$((total - 1))" "$out/tests.test" -test.run '^TestForwardingBench$' -test.count=1 -test.v -test.timeout 30m)
+done
+jq -s 'map({cores, classes, egressPps, usPerEgressPacket, usPerPacket, egressPpsPerCore, nodeCpuShare, loadCpuShare, audioLatencyUs, videoLatencyUs})' "$out"/result-*.json
