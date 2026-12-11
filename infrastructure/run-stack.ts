@@ -43,7 +43,7 @@ else if (operation === "table") {
                     : ["alchemy", operation ?? "", "--config", entryFile(target), "--stage", stage.name, "--no-input"];
 }
 if (command) {
-  const result = spawnSync("pnpm", ["exec", ...command], { cwd, stdio: "inherit", env: { ...process.env, ...(name === "sfu" || name === "sfu-standby" ? { CHALK_SFU_STACK: name } : {}) } });
+  const result = spawnSync("pnpm", ["exec", ...command], { cwd, stdio: "inherit", env: { ...process.env, ...(name === "sfu" || name?.startsWith("sfu-") ? { CHALK_SFU_STACK: name } : {}) } });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 }

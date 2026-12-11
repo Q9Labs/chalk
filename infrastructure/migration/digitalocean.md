@@ -105,7 +105,7 @@ the moving `main` branch. The checked-out source is outside the public repositor
 SFU: set `CHALK_INFRA_INPUTS` to private JSON with `environment`,
 `control_addresses`, and optional `size`, `region`, `ssh_key_name`, and
 `ssh_addresses`. Historical `nightly` mapped to legacy `staging`; both are retired, never deployable. Set `CHALK_SFU_STACK` to
-`sfu` or `sfu-standby`; the default is `sfu`. Keep the same credential source as
+`sfu`, `sfu-standby` or `sfu-fra1`; the default is `sfu`. Keep the same credential source as
 the old root: `DIGITALOCEAN_TOKEN` from `doctl auth token`.
 
 Recorder: set `CHALK_INFRA_INPUTS` to private JSON using the existing

@@ -14,8 +14,10 @@ import { SfuDroplet, sfuClient, sfuDropletProvider } from "../providers/digitalo
 import { loadConfig, firewallConfig, renderCloudInit, stackOutput } from "./config.ts";
 
 const digitalocean = DigitalOcean.providers();
+// Each stack is one standing node; sfu-fra1 is the Frankfurt node that takes over from sfu-standby.
+const sfuStacks = ["sfu", "sfu-standby", "sfu-fra1"];
 const stack = process.env.CHALK_SFU_STACK ?? "sfu";
-if (stack !== "sfu" && stack !== "sfu-standby") throw new Error("CHALK_SFU_STACK must be sfu or sfu-standby.");
+if (!sfuStacks.includes(stack)) throw new Error(`CHALK_SFU_STACK must be one of ${sfuStacks.join(", ")}.`);
 export default Alchemy.Stack(
   stack,
   {
@@ -32,7 +34,7 @@ export default Alchemy.Stack(
     const matches = keys.filter((key) => key.name === config.ssh_key_name);
     const key = matches[0];
     if (matches.length !== 1 || !key) return yield* Effect.die("Expected exactly one existing operator SSH key; the stack never owns or creates it.");
-    const name = `chalk-sfu-${config.environment}${stack === "sfu-standby" ? "-standby" : ""}`;
+    const name = `chalk-sfu-${config.environment}${stack.slice("sfu".length)}`;
     const node = yield* SfuDroplet("Node", {
       name,
       region: config.region,
