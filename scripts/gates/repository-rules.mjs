@@ -187,7 +187,7 @@ function balanced(source, open) {
 const recoveryRegistration = /\baddEventListener\(\s*["'](?:change|devicechange)["']\s*,|\bwatch(?:Recovery)?\(/gu;
 const deviceTurnOn = /\bset(?:Microphone|Camera)Enabled\(\s*true\b|\benable(?:Microphone|Camera)\s*\(|\.retry\(/u;
 // Shrink-only: files that still replay the refused command on recovery until #1996 lands. Never add to it.
-const permissionAutoUnmuteBaseline = new Set(["sdks/typescript/react/src/components/device-access/store.ts"]);
+const permissionAutoUnmuteBaseline = new Set([]);
 function recoveryCallbacks(source) {
   const callbacks = [];
   for (const match of source.matchAll(recoveryRegistration)) {
