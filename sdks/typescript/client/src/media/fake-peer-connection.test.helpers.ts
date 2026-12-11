@@ -38,7 +38,7 @@ export class FakePeerConnection extends EventTarget {
   }
   addTransceiver(track: MediaStreamTrack, init: RTCRtpTransceiverInit = {}): RTCRtpTransceiver {
     this.transceiverInits.push(init);
-    if (this.refuseSimulcast && init.sendEncodings) throw new DOMException("Simulcast unsupported", "NotSupportedError");
+    if (this.refuseSimulcast && (init.sendEncodings?.length ?? 0) > 1) throw new DOMException("Simulcast unsupported", "NotSupportedError");
     let senderTrack: MediaStreamTrack | null = track;
     let parameters: Pick<RTCRtpSendParameters, "encodings" | "degradationPreference"> = { encodings: init.sendEncodings ?? [{}] };
     const sender = {
