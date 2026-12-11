@@ -107,21 +107,6 @@ type placementSelection struct {
 // for an unbooked class (see Place). It holds f.mu.
 func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter) int) placementSelection {
 	var selection, fallback placementSelection
-	// better reports whether a node with room beats the pick so far. Standing nodes come first in
-	// placement order, so an unbooked class keeps a standing pick over any window node.
-	better := func(pick placementSelection, near, room int, window bool) bool {
-		switch {
-		case pick.node == nil:
-			return true
-		case unbooked && window != pick.window:
-			return pick.window
-		case near != pick.rank:
-			return near < pick.rank
-		case !unbooked:
-			return room < pick.free
-		}
-		return room > pick.free
-	}
 	for index, node := range f.placementOrder {
 		load, free, growth, ok := f.candidate(node, &selection)
 		if !ok {
@@ -129,26 +114,50 @@ func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter)
 		}
 		window, near := index >= len(f.nodes), rank(node)
 		fit := free - growth
-		// An unbooked class may grow past its guess, so its region preference holds only while the
-		// node keeps room to spare: past that, every node ranks alike and most room decides.
-		spread := near
-		if unbooked && fit-load.reservation(expected) < load.spareRoom(expected) {
-			spread = noRegionPreference
+		if load.holds(expected) && fit >= load.reservation(expected) {
+			if spread := load.regionRank(near, fit, expected, unbooked); beats(unbooked, selection, spread, fit, window) {
+				selection.pick(node, load, fit, window, spread)
+			}
 		}
-		if load.holds(expected) && fit >= load.reservation(expected) && better(selection, spread, fit, window) {
-			selection.node, selection.load, selection.free, selection.window, selection.rank = node, load, fit, window, spread
+		if free >= load.episode && beats(unbooked, fallback, near, free, window) {
+			fallback.pick(node, load, free, window, near)
 		}
-		if free >= load.episode && better(fallback, near, free, window) {
-			fallback.node, fallback.load, fallback.free, fallback.window, fallback.rank = node, load, free, window, near
-		}
-		if free < load.episode {
-			selection.full = true
-		}
+		selection.full = selection.full || free < load.episode
 	}
 	if selection.node == nil && fallback.node != nil {
 		selection.node, selection.load, selection.free, selection.short = fallback.node, fallback.load, fallback.free, true
 	}
 	return selection
+}
+
+// beats reports whether a node with room beats the pick so far. Standing nodes come first in
+// placement order, so an unbooked class keeps a standing pick over any window node.
+func beats(unbooked bool, pick placementSelection, near, room int, window bool) bool {
+	switch {
+	case pick.node == nil:
+		return true
+	case unbooked && window != pick.window:
+		return pick.window
+	case near != pick.rank:
+		return near < pick.rank
+	case !unbooked:
+		return room < pick.free
+	}
+	return room > pick.free
+}
+
+func (selection *placementSelection) pick(node *Adapter, load nodeLoad, free int, window bool, rank int) {
+	selection.node, selection.load, selection.free, selection.window, selection.rank = node, load, free, window, rank
+}
+
+// regionRank is the rank a node's region gives it for a class. An unbooked class may grow past its
+// guess, so its region preference holds only while the node keeps room to spare: past that, every
+// node ranks alike and most room decides.
+func (load nodeLoad) regionRank(near, fit, expected int, unbooked bool) int {
+	if unbooked && fit-load.reservation(expected) < load.spareRoom(expected) {
+		return noRegionPreference
+	}
+	return near
 }
 
 // candidate reads a node's last probe, its room after this process's recent placements and the
