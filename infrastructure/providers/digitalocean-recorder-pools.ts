@@ -9,15 +9,40 @@ import * as Layer from "effect/Layer";
 
 const client = digitalOceanClient;
 
+// The API's recorder fleet attaches each pool node to its pool firewall while it runs (RecorderFleet.ensureFirewall), so the
+// firewall's Droplets belong to the runtime, not to this stack. Drift keeps the recorded list, and a deploy keeps the live one.
+export const keepRecordedDroplets = <Live extends { readonly dropletIds?: readonly number[] | undefined }>(live: Live | undefined, recorded: readonly number[] | undefined) => {
+  if (live?.dropletIds === undefined || recorded === undefined) return live;
+  const result = { ...live, dropletIds: [...recorded] };
+  return Unowned.is(live) ? Unowned(result) : result;
+};
+
+const liveDroplets = (firewallId: string | undefined) =>
+  firewallId === undefined
+    ? Effect.undefined
+    : DO.getFirewall({ firewall_id: firewallId }).pipe(
+        Effect.map((response) => response.firewall.droplet_ids ?? []),
+        Effect.catchTag("NotFound", () => Effect.undefined),
+      );
+
 const firewallService = (role: "CAPTURE" | "RENDER") =>
   Effect.gen(function* () {
     const upstream = yield* Provider.findProvider(DigitalOcean.Firewall);
     return {
       stables: upstream.stables ?? [],
       list: () => upstream.list().pipe(Effect.provide(client(role))),
-      read: (input: Parameters<NonNullable<Provider.ProviderService<DigitalOcean.Firewall>["read"]>>[0]) => (upstream.read ? upstream.read(input).pipe(Effect.provide(client(role))) : Effect.undefined),
-
-      reconcile: (input: Parameters<Provider.ProviderService<DigitalOcean.Firewall>["reconcile"]>[0]) => upstream.reconcile(input).pipe(Effect.provide(client(role))),
+      read: (input: Parameters<NonNullable<Provider.ProviderService<DigitalOcean.Firewall>["read"]>>[0]) =>
+        upstream.read
+          ? upstream.read(input).pipe(
+              Effect.map((live) => keepRecordedDroplets(live, input.output?.dropletIds)),
+              Effect.provide(client(role)),
+            )
+          : Effect.undefined,
+      reconcile: (input: Parameters<Provider.ProviderService<DigitalOcean.Firewall>["reconcile"]>[0]) =>
+        liveDroplets(input.output?.firewallId).pipe(
+          Effect.flatMap((dropletIds) => upstream.reconcile(dropletIds === undefined ? input : { ...input, news: { ...input.news, dropletIds } })),
+          Effect.provide(client(role)),
+        ),
       delete: (input: Parameters<Provider.ProviderService<DigitalOcean.Firewall>["delete"]>[0]) => upstream.delete(input).pipe(Effect.provide(client(role))),
     };
   });
