@@ -117,7 +117,7 @@ it("starts muted with the camera off, even when an older visit saved both on", a
 
   expect(devices().access).toBe("granted");
   expect(devices().joinOptions).toEqual({ microphone: false, camera: false, microphoneDeviceId: "microphone", cameraDeviceId: "camera" });
-  expect(vi.mocked(navigator.mediaDevices.getUserMedia)).not.toHaveBeenCalled();
+  expect(devices().cameraTrack).toBeNull();
 });
 
 it("hands a returning visitor's automatic join only devices, never an old on state", async () => {
@@ -149,7 +149,8 @@ it("keeps a reload's devices on without remembering them", async () => {
 it("never turns an input on when the browser permission turns granted", async () => {
   restoreNavigator();
   const statuses = ["camera", "microphone"].map(() => Object.assign(new EventTarget(), { state: "prompt" as PermissionState }));
-  const getUserMedia = vi.fn(async () => new FakeMediaStream([]) as unknown as MediaStream);
+  const requests: MediaStreamConstraints[] = [];
+  const getUserMedia = async (constraints: MediaStreamConstraints) => (requests.push(constraints), new FakeMediaStream([]) as unknown as MediaStream);
   restoreNavigator = defineNavigatorProperties([
     ["mediaDevices", { addEventListener: () => undefined, removeEventListener: () => undefined, enumerateDevices: vi.fn(async () => [mediaDevice("audioinput", "microphone"), mediaDevice("videoinput", "camera")]), getUserMedia } as unknown as MediaDevices],
     ["permissions", { query: vi.fn(async ({ name }: PermissionDescriptor) => statuses[name === "camera" ? 0 : 1]) }],
@@ -161,7 +162,8 @@ it("never turns an input on when the browser permission turns granted", async ()
   await flush();
   expect(devices().access).toBe("granted");
   expect(devices().joinOptions).toMatchObject({ microphone: false, camera: false });
-  expect(getUserMedia).not.toHaveBeenCalled();
+  expect(requests).toEqual([]);
+  expect(devices().cameraTrack).toBeNull();
 });
 
 it("asks for both inputs when access is requested, then leaves both off", async () => {
@@ -216,10 +218,7 @@ it("does not prompt an unset input when the other input permission is denied", a
   restoreNavigator();
   const permissionState = { camera: "prompt", microphone: "denied" };
   const requests: MediaStreamConstraints[] = [];
-  const getUserMedia = async (constraints: MediaStreamConstraints) => {
-    requests.push(constraints);
-    return new FakeMediaStream([]) as unknown as MediaStream;
-  };
+  const getUserMedia = async (constraints: MediaStreamConstraints) => (requests.push(constraints), new FakeMediaStream([]) as unknown as MediaStream);
   restoreNavigator = defineNavigatorProperties([
     [
       "mediaDevices",

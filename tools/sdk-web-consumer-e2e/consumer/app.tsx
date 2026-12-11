@@ -128,7 +128,8 @@ async function joinFromHarness(nextClient: SpaceClient): Promise<void> {
   const connection = nextClient.getSnapshot().connection;
   const action = joinActions[connection.status];
   if (action) return action(nextClient, connection);
-  await nextClient.join();
+  // join() enters muted with the camera off; the journey proves media flows, so it turns both on as an app would.
+  await nextClient.join({ microphone: true, camera: true });
 }
 
 async function failJoin(lastError: HarnessConnection["lastError"]): Promise<void> {
