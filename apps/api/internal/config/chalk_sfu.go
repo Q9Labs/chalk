@@ -32,10 +32,12 @@ const (
 )
 
 // ChalkSFUNode is one standing SFU node. ID is the stable name Episode bindings record;
-// ControlURL may change when the node's host changes.
+// ControlURL may change when the node's host changes. Region names where the node runs, such as
+// sgp1 or fra1, so placement can put a call on a node near its caller; empty means unknown.
 type ChalkSFUNode struct {
 	ID         string
 	ControlURL string
+	Region     string
 }
 
 // ChalkSFUConfig points the API at the Chalk SFU. It is off by default: while
@@ -54,8 +56,9 @@ type ChalkSFUConfig struct {
 	// stays the same when hosts or certificates rotate.
 	ApplicationID string
 	// Nodes are the standing SFU nodes of the pool. Every node is an equal peer: placement
-	// reads each node's budget from its /readyz. An Episode's binding names its node, so
-	// adding a node needs no migration and never moves a live Episode.
+	// reads each node's budget from its /readyz and prefers the nodes in the region nearest the
+	// caller. An Episode's binding names its node, so adding a node needs no migration and never
+	// moves a live Episode.
 	Nodes          []ChalkSFUNode
 	ServerName     string
 	CAFile         string
@@ -183,10 +186,11 @@ func ParseChalkSFUNodes(raw string) ([]ChalkSFUNode, error) {
 	return parseChalkSFUNodes(entries)
 }
 
-// parseChalkSFUNodes reads "id=https://host:port" entries. IDs must be unique and valid
-// binding node names, and every URL absolute https without query or fragment. A legacy
-// "standby:" or "primary:" role prefix is read and dropped, so a deploy does not have to
-// wait for the stored CHALK_SFU_NODES value to lose it: every node is an equal peer.
+// parseChalkSFUNodes reads "id=https://host:port" or "id@region=https://host:port" entries. IDs
+// must be unique and valid binding node names, regions lowercase slugs, and every URL absolute https
+// without query or fragment. A legacy "standby:" or "primary:" role prefix is read and dropped, so a
+// deploy does not have to wait for the stored CHALK_SFU_NODES value to lose it: every node is an
+// equal peer.
 func parseChalkSFUNodes(entries []string) ([]ChalkSFUNode, error) {
 	nodes := make([]ChalkSFUNode, 0, len(entries))
 	seen := map[string]bool{}
@@ -199,8 +203,12 @@ func parseChalkSFUNodes(entries []string) ([]ChalkSFUNode, error) {
 			}
 			id = rest
 		}
+		id, region, hasRegion := strings.Cut(id, "@")
+		if hasRegion && !validRegion(region) {
+			return nil, fmt.Errorf("%s node %q must name its region as a lowercase slug, such as sfu-b@fra1", ChalkSFUNodes, id)
+		}
 		if !found || !mediaplane.ValidNodeID(id) {
-			return nil, fmt.Errorf("%s entry %q must be id=https://host:port with a lowercase id", ChalkSFUNodes, entry)
+			return nil, fmt.Errorf("%s entry %q must be id=https://host:port or id@region=https://host:port with a lowercase id", ChalkSFUNodes, entry)
 		}
 		if seen[id] {
 			return nil, fmt.Errorf("%s names node %q twice", ChalkSFUNodes, id)
@@ -210,9 +218,15 @@ func parseChalkSFUNodes(entries []string) ([]ChalkSFUNode, error) {
 		if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.RawQuery != "" || parsed.Fragment != "" {
 			return nil, fmt.Errorf("%s node %q must have an absolute https URL without query or fragment", ChalkSFUNodes, id)
 		}
-		nodes = append(nodes, ChalkSFUNode{ID: id, ControlURL: controlURL})
+		nodes = append(nodes, ChalkSFUNode{ID: id, ControlURL: controlURL, Region: region})
 	}
 	return nodes, nil
+}
+
+// validRegion accepts a provider's region name: 1 to 32 lowercase letters, digits or '-', starting
+// with a letter, such as sgp1, fra1 or me-dubai-1.
+func validRegion(region string) bool {
+	return len(region) <= 32 && mediaplane.ValidNodeID(region)
 }
 
 // directSignalingURL accepts empty (off) or an https origin: the SDK appends the route path to it.

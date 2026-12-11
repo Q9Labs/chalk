@@ -29,3 +29,31 @@ func TestChalkSFUNodesReadLegacyRolePrefixAsEqualPeers(t *testing.T) {
 		t.Fatal("an unknown prefix parsed")
 	}
 }
+
+// A node may name its region after its ID, and a value without regions still parses as before, so
+// regions roll out one node at a time.
+func TestChalkSFUNodesReadAnOptionalRegion(t *testing.T) {
+	nodes, err := ParseChalkSFUNodes("sfu-a@sgp1=https://10.0.0.1:7443, standby:sfu-b@fra1=https://10.0.0.2:7443,sfu-c=https://10.0.0.3:7443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ChalkSFUNode{
+		{ID: "sfu-a", ControlURL: "https://10.0.0.1:7443", Region: "sgp1"},
+		{ID: "sfu-b", ControlURL: "https://10.0.0.2:7443", Region: "fra1"},
+		{ID: "sfu-c", ControlURL: "https://10.0.0.3:7443"},
+	}
+	if !slices.Equal(nodes, want) {
+		t.Fatalf("parsed to %+v, want %+v", nodes, want)
+	}
+	for _, raw := range []string{
+		"sfu-a@=https://10.0.0.1:7443",
+		"sfu-a@FRA1=https://10.0.0.1:7443",
+		"sfu-a@fra1@ams3=https://10.0.0.1:7443",
+		"@fra1=https://10.0.0.1:7443",
+		"sfu-a@1fra=https://10.0.0.1:7443",
+	} {
+		if _, err := ParseChalkSFUNodes(raw); err == nil {
+			t.Fatalf("%q parsed", raw)
+		}
+	}
+}

@@ -46,7 +46,7 @@ func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Conte
 	if err != nil {
 		return nil, fmt.Errorf("read the booked class size: %w", err)
 	}
-	request := mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: int(booked)}
+	request := mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: int(booked), Country: mediaplane.CallerCountry(ctx)}
 	binding, err := r.mediaBindingResolver.ResolveBinding(spaces.WithNewEpisodesPaused(ctx, paused), tenant, mapSpace(space), clients, request)
 	if err != nil {
 		return nil, err

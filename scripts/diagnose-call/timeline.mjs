@@ -28,6 +28,7 @@ const step = (stage, side, text) => ({ stage, side, text });
 const STEPS = {
   "sfu.session.registered": (row) => step("connecting", "SFU", said("the node registered the session", row, ["session_kind", "allocation"])),
   "media_plane.selected": (row) => step("joining", "API", said("the API chose the media plane", row, ["provider", "selected_by"])),
+  "chalk_sfu.placed": (row) => step("joining", "API", said("the API placed the call on a media node", row, ["node", "sfu_region", "caller_country", "expected", "short"])),
   "sfu.session.refused": (row) => step("joining", "SFU", said("the node refused the session", row, ["code"])),
   "sfu.admission.refused": (row) => step("joining", "SFU", said("the node refused admission", row, ["reason", "sessions"])),
   "sfu.session.closed": (row) => step(endedNormally(row) ? "leaving" : "connecting", "SFU", said("the node closed the session", row, SESSION_FIELDS)),

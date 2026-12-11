@@ -1,16 +1,20 @@
 package mediaplane
 
+import "context"
+
 // DefaultExpectedParticipants sizes a class with no booking. With one camera per Participant four
 // reserve 7,000 packets/s on a production node, room for a typical small call to grow.
 const DefaultExpectedParticipants = 4
 
 // PlacementRequest is a new Episode asking for a node. Expected is its booked headcount, zero
 // when unbooked; placement picks an unbooked class's node at DefaultExpectedParticipants but
-// holds only its first join.
+// holds only its first join. Country is the ISO 3166 code of the person whose request starts the
+// Episode, empty when unknown; placement prefers the nodes in the region nearest it.
 type PlacementRequest struct {
 	TenantID  string
 	EpisodeID string
 	Expected  int
+	Country   string
 }
 
 // ExpectedSize is the class size a placement is charged at: the booked headcount, or
@@ -20,4 +24,19 @@ func (request PlacementRequest) ExpectedSize() int {
 		return request.Expected
 	}
 	return DefaultExpectedParticipants
+}
+
+type callerCountryKey struct{}
+
+// WithCallerCountry records the country of the person behind a request, so an Episode the request
+// starts is placed near them. Only a request from that person's own device should carry it: a
+// Tenant's server calls from wherever it is hosted.
+func WithCallerCountry(ctx context.Context, country string) context.Context {
+	return context.WithValue(ctx, callerCountryKey{}, country)
+}
+
+// CallerCountry is the country WithCallerCountry recorded, or empty.
+func CallerCountry(ctx context.Context) string {
+	country, _ := ctx.Value(callerCountryKey{}).(string)
+	return country
 }
