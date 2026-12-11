@@ -21134,6 +21134,10 @@
                   "enum": ["left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"],
                   "type": "string"
                 },
+                "error_message": {
+                  "enum": ["permission_denied", "permission_denied_by_system", "permission_dismissed", "not_allowed_by_user_agent", "empty", "other"],
+                  "type": "string"
+                },
                 "error_name": {
                   "enum": ["NotAllowedError", "NotReadableError", "NotFoundError", "OverconstrainedError", "AbortError", "SecurityError", "InvalidStateError", "OperationError", "NotSupportedError", "TypeError", "unknown"],
                   "type": "string"
@@ -21162,6 +21166,9 @@
                 "ice_state": {
                   "enum": ["new", "checking", "connected", "completed", "disconnected", "failed", "closed"],
                   "type": "string"
+                },
+                "in_iframe": {
+                  "type": ["boolean", "null"]
                 },
                 "leave_initiator": {
                   "enum": ["user", "app", "close"],
@@ -21200,6 +21207,10 @@
                 },
                 "page_state": {
                   "enum": ["visible", "hidden", "exiting"],
+                  "type": "string"
+                },
+                "permission_query_state": {
+                  "enum": ["granted", "denied", "prompt", "unknown"],
                   "type": "string"
                 },
                 "permission_state": {

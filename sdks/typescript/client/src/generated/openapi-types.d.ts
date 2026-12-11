@@ -3102,6 +3102,8 @@ export interface components {
         /** @enum {string} */
         end_reason?: "left" | "episode_ended" | "time_limit" | "removed" | "connection_lost" | "join_failed" | "page_closed";
         /** @enum {string} */
+        error_message?: "permission_denied" | "permission_denied_by_system" | "permission_dismissed" | "not_allowed_by_user_agent" | "empty" | "other";
+        /** @enum {string} */
         error_name?: "NotAllowedError" | "NotReadableError" | "NotFoundError" | "OverconstrainedError" | "AbortError" | "SecurityError" | "InvalidStateError" | "OperationError" | "NotSupportedError" | "TypeError" | "unknown";
         event_id?: components["schemas"]["UUID"];
         /** @enum {string} */
@@ -3112,6 +3114,7 @@ export interface components {
         http_status?: number | null;
         /** @enum {string} */
         ice_state?: "new" | "checking" | "connected" | "completed" | "disconnected" | "failed" | "closed";
+        in_iframe?: boolean | null;
         /** @enum {string} */
         leave_initiator?: "user" | "app" | "close";
         /** @enum {string} */
@@ -3129,6 +3132,8 @@ export interface components {
         outcome?: "started" | "succeeded" | "failed" | "cancelled";
         /** @enum {string} */
         page_state?: "visible" | "hidden" | "exiting";
+        /** @enum {string} */
+        permission_query_state?: "granted" | "denied" | "prompt" | "unknown";
         /** @enum {string} */
         permission_state?: "granted" | "denied" | "prompt" | "unknown";
         /** @enum {string} */

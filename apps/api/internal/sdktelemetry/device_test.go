@@ -80,3 +80,21 @@ func TestARecordCannotCarryTheDevice(t *testing.T) {
 		t.Fatal("a record that names client_device was accepted")
 	}
 }
+
+// A refused device says why in closed labels only: the sorted browser message, the permission the browser
+// reported afterwards, and whether the page was framed. Free text in error_message is refused.
+func TestDeviceFailedCarriesItsRefusalContext(t *testing.T) {
+	framed := true
+	event := Event{Type: "device_failed", ErrorName: "NotAllowedError", DeviceKind: "microphone", ErrorMessage: "permission_denied_by_system", PermissionQueryState: "granted", InIframe: &framed}
+	if reason := event.Check(); reason != "" {
+		t.Fatalf("Check() = %q, want accepted", reason)
+	}
+	event.ErrorMessage = "Permission denied for Studio AirPods"
+	if reason := event.Check(); reason == "" {
+		t.Fatal("Check() accepted free text in error_message")
+	}
+	event.ErrorMessage, event.Type = "", "media_state"
+	if reason := event.Check(); reason == "" {
+		t.Fatal("Check() accepted in_iframe on an event that is not device_failed")
+	}
+}
