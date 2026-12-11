@@ -41,9 +41,8 @@ const MAX_REJECTED_HELLO_RETRIES = 4;
 type ClientPhase = "idle" | "connecting" | "authenticating" | "live" | "stopped";
 type CloseStep = "step-down" | "retry-hello" | "reconnect" | "fail";
 /**
- * What a close before welcome means. Every Sync closes with 1009 on a hello it can't decode, such as one with an
- * unknown extension, so only that steps the hello down. A 1008 rejects the token or says the hello came too late, and either can
- * clear up; a 1008 "policy violation" found no active seat for the token, which never does. Other closes reconnect, or fail when terminal.
+ * What a close before welcome means. Sync closes a hello it can't decode (an unknown extension) with 1009, the one close that steps the hello down.
+ * A 1008 at hello can clear up (a stale token, a seat still joining), but a live board's 1008 "policy violation" lost its seat for good.
  */
 const CLOSE_STEPS: Readonly<Partial<Record<number, Partial<Record<ClientPhase, CloseStep>>>>> = {
   1008: { connecting: "retry-hello", authenticating: "retry-hello" },
@@ -977,9 +976,10 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     const phase = this.#phase;
     this.#resetDisconnectedState();
     if (!this.#started || !this.#transportAvailable) return;
-    const step = closeCode === 1008 && reason === "policy violation" ? "fail" : (CLOSE_STEPS[closeCode]?.[phase] ?? (terminalCloseCode(closeCode) ? "fail" : "reconnect"));
+    const seatEnded = phase === "live" && closeCode === 1008 && reason === "policy violation";
+    const step = seatEnded ? "fail" : (CLOSE_STEPS[closeCode]?.[phase] ?? (terminalCloseCode(closeCode) ? "fail" : "reconnect"));
     if (this.#takeCloseStep(step, phase)) this.#scheduleReconnect();
-    else this.#failRejectedConnection(closeCode);
+    else this.#failRejectedConnection(closeCode, seatEnded);
   }
 
   /** Returns false when the step has nothing left to try, so the connection fails. */
@@ -1019,9 +1019,9 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#publishSummary("recovering", failure("start_scene_subscription", "unavailable", true, "Whiteboard connection interrupted."));
   }
 
-  #failRejectedConnection(closeCode: number): void {
+  #failRejectedConnection(closeCode: number, seatEnded: boolean): void {
     this.#removeVisibilityListener();
-    const terminalFailure = failure("start_scene_subscription", closeCode === 1008 ? "permission_denied" : "invalid_payload", false, "Whiteboard connection was rejected.");
+    const terminalFailure = failure("start_scene_subscription", closeCode === 1008 ? "permission_denied" : "invalid_payload", closeCode === 1008 && !seatEnded, "Whiteboard connection was rejected.");
     this.#started = false;
     this.#publishSummary("failed", terminalFailure);
     if (this.#initialSnapshot) rejectDeferred(this.#initialSnapshot, error(terminalFailure));

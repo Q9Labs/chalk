@@ -31,29 +31,63 @@ function whiteboard() {
   return { client, sockets, summaries };
 }
 
-async function refuseHello(reason: string) {
+const welcome = JSON.stringify({
+  type: "welcome",
+  protocol: "whiteboard-v1",
+  participant_id: "11111111-1111-4111-8111-111111111111",
+  participant_generation: 1,
+  capabilities: ["drawWhiteboard"],
+  participant_capabilities: ["drawWhiteboard"],
+  scene_id: "22222222-2222-4222-8222-222222222222",
+  revision: "0",
+  can_draw: true,
+});
+
+async function settle(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await flush();
+}
+
+async function openBoard() {
   const board = whiteboard();
   const started = board.client.startSceneSubscription().catch((cause: unknown) => cause);
   await flush();
   board.sockets[0]!.onopen?.();
   await flush();
-  board.sockets[0]!.onclose?.({ code: 1008, reason });
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  await flush();
   return { ...board, started };
 }
 
+// Sync publishes live before the entered admission commits, so on a slow join the board's hello can find the seat still
+// joining and be refused with the same policy violation an ended seat gets. That refusal must not end the board.
+it("comes up once Sync admits the seat after refusing a hello that arrived while it was still joining", async () => {
+  const board = await openBoard();
+  board.sockets[0]!.onclose?.({ code: 1008, reason: "policy violation" });
+  await settle();
+  expect(board.sockets).toHaveLength(2);
+  board.sockets[1]!.onopen?.();
+  await flush();
+  board.sockets[1]!.onmessage?.({ data: welcome });
+  await flush();
+  expect(board.summaries.at(-1)).toMatchObject({ status: "loading", error: null });
+  await board.client.stopSceneSubscription();
+});
+
 // A Participant whose seat ended (left, removed, presence expired) kept redialing the whiteboard with the same token,
 // and the call surface restarted that ladder three more times: one ended seat logged up to 20 refusals.
-it("stops at the first refusal that found no active seat", async () => {
-  const board = await refuseHello("policy violation");
+it("stops when Sync closes a live board because its seat ended", async () => {
+  const board = await openBoard();
+  board.sockets[0]!.onmessage?.({ data: welcome });
+  await flush();
+  board.sockets[0]!.onclose?.({ code: 1008, reason: "policy violation" });
+  await settle();
   expect(board.sockets).toHaveLength(1);
   expect(board.summaries.at(-1)).toMatchObject({ status: "failed", error: { code: "permission_denied", recoverable: false } });
-  await expect(board.started).resolves.toMatchObject({ code: "permission_denied" });
 });
 
 it("still retries a hello whose token was rejected, as after a key rotation", async () => {
-  const board = await refuseHello("invalid token");
+  const board = await openBoard();
+  board.sockets[0]!.onclose?.({ code: 1008, reason: "invalid token" });
+  await settle();
   expect(board.sockets).toHaveLength(2);
   await board.client.stopSceneSubscription();
 });
