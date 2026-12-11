@@ -30,10 +30,12 @@ export interface SpaceStageProps {
   readonly onChangeShare?: (options: ScreenShareOptions) => Promise<void>;
   readonly colorScheme?: "light" | "dark";
   readonly onCloseBoard?: () => void;
+  /** Opens the file picker that puts a file on the Board. */
+  readonly onAddFile?: () => void;
   readonly className?: string;
 }
 /** One keyed renderer for people, the live board and each screen, in both layouts. */
-export function SpaceStage({ pinnedId, onPinnedChange, tiles, layout, onLayoutChange, generatedAvatars = true, whiteboard, onOverflowClick, shareCapture, screenAnnotation, onStopSharing, onChangeShare, colorScheme = "dark", onCloseBoard, className }: SpaceStageProps): React.JSX.Element {
+export function SpaceStage({ pinnedId, onPinnedChange, tiles, layout, onLayoutChange, generatedAvatars = true, whiteboard, onOverflowClick, shareCapture, screenAnnotation, onStopSharing, onChangeShare, colorScheme = "dark", onCloseBoard, onAddFile, className }: SpaceStageProps): React.JSX.Element {
   const presenting = usePresenting();
   const self = useSelf();
   const documents = useMemo(
@@ -89,9 +91,9 @@ export function SpaceStage({ pinnedId, onPinnedChange, tiles, layout, onLayoutCh
     (item: ContentItem, context: StageTileRenderContext) => {
       if (item.kind === "document") return renderDocumentContentTile({ item, context, tiles, annotation: screenAnnotation });
       if (item.kind === "screen-share") return renderScreenShareContentTile({ item, context, shares, shareCapture, screenAnnotation, onStopSharing, onChangeShare, setPin, setSelectedShare });
-      return renderBoardContentTile({ item, context, whiteboard, tiles, followed, follow, canFollow, onCloseBoard, colorScheme });
+      return renderBoardContentTile({ item, context, whiteboard, tiles, followed, follow, canFollow, onCloseBoard, onAddFile, colorScheme });
     },
-    [follow, whiteboard, shares, shareCapture, screenAnnotation, onStopSharing, onChangeShare, colorScheme, tiles, followed, canFollow, onCloseBoard],
+    [follow, whiteboard, shares, shareCapture, screenAnnotation, onStopSharing, onChangeShare, colorScheme, tiles, followed, canFollow, onCloseBoard, onAddFile],
   );
   const focusContent = useCallback(
     (item: StageItem) => {

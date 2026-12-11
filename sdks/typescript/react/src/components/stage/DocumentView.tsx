@@ -4,7 +4,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { documentAnnotationFor, type ChatAttachment, type PresentingDocumentManifest, type SpaceClient } from "@q9labsai/chalk-client";
 import { usePresenting, useSelf, useSpaceClient } from "../../bindings/hooks";
 import type { Participant } from "../participant-grid/ParticipantGrid";
-import { DocumentPageArea, DocumentPageStrip, DocumentThumbnail } from "./DocumentPages";
+import { DocumentPageArea, DocumentThumbnail } from "./DocumentPages";
 import { DocumentToolbar } from "./DocumentToolbar";
 import { useDocumentActions } from "./document-actions";
 import type { StageDocument } from "./stage-items";
@@ -58,7 +58,6 @@ export function DocumentView({ document, people, primary, interactive, annotatio
   const presenter = people.find((person) => person.id === document.presenterId);
   const mine = self.participantId === document.presenterId;
   const [ownPage, setOwnPage] = useState<number | null>(null);
-  const [thumbnails, setThumbnails] = useState(false);
   const [localZoom, setLocalZoom] = useState(document.zoom);
   const pageCount = manifest?.pageCount ?? document.pageCount ?? Math.max(1, document.page);
   const page = ownPage ?? document.page;
@@ -121,11 +120,8 @@ export function DocumentView({ document, people, primary, interactive, annotatio
       mine={mine}
       ready={ready}
       interactive={interactive}
-      thumbnails={thumbnails}
       following={ownPage === null || ownPage === document.page}
       presenterName={presenterName}
-      presenterPage={document.page}
-      onThumbnails={() => setThumbnails((open) => !open)}
       onReturn={() => setOwnPage(null)}
       onPresentAnother={mine ? onPresentAnother : undefined}
       onClose={() => void client.presenting.stop(document.documentId)}
@@ -160,20 +156,17 @@ interface PrimaryDocumentProps {
   readonly mine: boolean;
   readonly ready: boolean;
   readonly interactive: boolean;
-  readonly thumbnails: boolean;
   readonly following: boolean;
   readonly presenterName: string;
-  readonly presenterPage: number;
   readonly onPresentAnother?: () => void;
   readonly onClose: () => void;
   readonly onDownload: () => Promise<void>;
-  readonly onThumbnails: () => void;
   readonly onReturn: () => void;
   readonly onTurn: (page: number) => void;
   readonly onZoom: (zoom: number) => void;
 }
 
-/** The Document as the Stage's primary tile: control header, optional page rail, and the page. */
+/** The file on the Board: the page sits on the board surface, with floating chrome over it and ink pinned to each page. */
 function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
   const client = useSpaceClient();
   const pages = props.manifest?.pages ?? [];
@@ -181,8 +174,23 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
   const [entryHost, setEntryHost] = useState<HTMLElement | null>(null);
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const draw = props.draw;
+  const pill = props.interactive && props.ready && props.pageCount > 1;
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--chalk-app-tile-base)] text-[var(--chalk-on-overlay)]" data-document-viewer data-document-id={props.documentId}>
+    <div className="relative h-full w-full overflow-hidden bg-[var(--chalk-raised)] text-[var(--chalk-text)]" data-document-viewer data-document-id={props.documentId} data-part="board-file">
+      <DocumentPageArea
+        manifest={props.manifest}
+        fileName={props.fileName}
+        page={props.page}
+        imageUrl={props.pageImageUrl}
+        zoom={props.zoom}
+        mine={props.mine}
+        presenterName={props.presenterName}
+        roomForPill={pill}
+        onClose={props.onClose}
+        onChooseAnother={props.onPresentAnother}
+        inkRef={draw ? setInkHost : undefined}
+        dockRef={draw ? setDockHost : undefined}
+      />
       {props.interactive ? (
         <DocumentToolbar
           documentId={props.documentId}
@@ -190,14 +198,11 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
           ready={props.ready}
           page={props.page}
           pageCount={props.pageCount}
+          pages={pages}
           zoom={props.zoom}
-          thumbnails={props.thumbnails}
-          fileName={props.fileName}
           presenterName={props.presenterName}
-          presenterPage={props.presenterPage}
           browsing={!props.following}
           onDownload={props.onDownload}
-          onThumbnails={props.onThumbnails}
           onTurn={props.onTurn}
           onZoom={props.onZoom}
           onReturn={props.onReturn}
@@ -220,24 +225,6 @@ function PrimaryDocument(props: PrimaryDocumentProps): React.JSX.Element {
           />
         </Suspense>
       ) : null}
-      <div className="relative flex min-h-0 flex-1">
-        {props.thumbnails && props.ready ? <DocumentPageStrip pages={pages} page={props.page} onSelect={props.onTurn} /> : null}
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          <DocumentPageArea
-            manifest={props.manifest}
-            fileName={props.fileName}
-            page={props.page}
-            imageUrl={props.pageImageUrl}
-            zoom={props.zoom}
-            mine={props.mine}
-            presenterName={props.presenterName}
-            onClose={props.onClose}
-            onChooseAnother={props.onPresentAnother}
-            inkRef={draw ? setInkHost : undefined}
-            dockRef={draw ? setDockHost : undefined}
-          />
-        </div>
-      </div>
     </div>
   );
 }

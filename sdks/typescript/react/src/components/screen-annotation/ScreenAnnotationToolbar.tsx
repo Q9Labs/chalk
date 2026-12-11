@@ -47,7 +47,8 @@ export interface ScreenAnnotationToolbarProps {
   readonly onCommand: (command: ScreenAnnotationCommand) => void;
   readonly onSave?: () => void;
   readonly onDownload?: () => void;
-  readonly onDone: () => void;
+  /** Absent on the Board, where the tools stay out like the blank board's. */
+  readonly onDone?: () => void;
 }
 
 const widths = [
@@ -172,9 +173,11 @@ export function ScreenAnnotationToolbar({ brush, defaultColor, phone, busy, onBr
           </Menu.Item>
         ) : null}
       </ChalkMenu>
-      <button type="button" className="chalk-ann-btn" data-tone="primary" onClick={onDone}>
-        Done
-      </button>
+      {onDone ? (
+        <button type="button" className="chalk-ann-btn" data-tone="primary" onClick={onDone}>
+          Done
+        </button>
+      ) : null}
     </div>
   );
 }

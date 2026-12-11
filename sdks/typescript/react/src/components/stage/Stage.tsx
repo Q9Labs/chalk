@@ -211,11 +211,11 @@ export function Stage({
         ...DEFAULT_SPOTLIGHT_OPTIONS,
         primaryAspect: aspect,
         content: primary.kind !== "participant",
-        floatingPhonePeople: primary.kind === "whiteboard",
+        floatingPhonePeople: primary.kind === "whiteboard" || primary.kind === "document",
         speakerId,
         localId,
         ownDeviceIds: remaining.filter((item) => item.kind === "participant" && item.participant.isOwnDevice).map((item) => item.id),
-        wideIds: primary.kind === "screen-share" ? ordered.filter((item) => item.kind === "whiteboard").map((item) => item.id) : wideIds,
+        wideIds: primary.kind === "screen-share" ? ordered.filter((item) => item.kind === "whiteboard" || item.kind === "document").map((item) => item.id) : wideIds,
         maxPerPage,
       },
     );

@@ -400,6 +400,7 @@ export function SpaceView({
                     generatedAvatars={generatedAvatars}
                     whiteboard={whiteboard}
                     onCloseBoard={whiteboard?.isOpen ? onToggleWhiteboard : undefined}
+                    onAddFile={buttons.includes("presenting") ? () => void filePresenting.choosePresentFiles() : undefined}
                     colorScheme={colorScheme}
                     onOverflowClick={feature("participants") ? () => setActivePanel("participants") : undefined}
                     shareCapture={media.screenShare.capture}
@@ -430,7 +431,7 @@ export function SpaceView({
                       onToggleChat={() => setActivePanel((current) => (current === "chat" ? null : "chat"))}
                       onToggleParticipants={() => setActivePanel((current) => (current === "participants" ? null : "participants"))}
                       onToggleWhiteboard={onToggleWhiteboard}
-                      isWhiteboardOpen={whiteboard?.isOpen}
+                      isWhiteboardOpen={whiteboard?.isOpen === true || presenting.documents.length > 0}
                       presentHint={filePresenting.presentHint}
                       {...spaceViewControlBarActions({ choosePresentFiles: filePresenting.choosePresentFiles, setReactionPickerOpen, documents: presenting.documents, selfId: self.participantId })}
                       reactionsOpen={isReactionPickerOpen}

@@ -73,9 +73,8 @@ test("one person presents a PDF and it lands on both stages", async () => {
   try {
     const [a, b] = await joinTwo(contexts);
 
-    // Presenting a file lives in the Share menu, and its entry opens the file picker.
-    await a.getByRole("button", { name: "Share options", exact: true }).click();
-    const [fileChooser] = await Promise.all([a.waitForEvent("filechooser"), a.getByRole("menuitem", { name: /^A file/ }).click()]);
+    // A file goes on the Board: open the Board, and its Add a file tool opens the file picker.
+    const [fileChooser] = await addFileFromBoard(a);
     await fileChooser.setFiles({ name: "product-plan.pdf", mimeType: "application/pdf", buffer: Buffer.from(PDF_BYTES) });
 
     // Both stages gain the document item: the presenter sees their tile, the viewer the same document.
@@ -142,7 +141,17 @@ async function stroke(page: Page, from: readonly [number, number], to: readonly 
   await page.mouse.up();
 }
 
-const drawButton = (page: Page) => page.locator("[data-document-viewer]").getByRole("button", { name: "Draw", exact: true });
+/** Anyone who may draw finds the Board's tools already out; anyone else gets the Draw entry. */
+async function openTools(page: Page): Promise<void> {
+  const tools = page.getByRole("toolbar", { name: "Drawing tools" });
+  if (!(await tools.isVisible().catch(() => false))) await page.locator("[data-document-viewer]").getByRole("button", { name: "Draw", exact: true }).click();
+  await tools.waitFor();
+}
+
+async function addFileFromBoard(page: Page) {
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  return Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Add a file", exact: true }).click({ timeout: 30_000 })]);
+}
 
 const shots = new URL("../.private/web-proof/e2e/document-annotation/", import.meta.url);
 
@@ -152,16 +161,13 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
   for (const context of contexts) await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
   try {
     const [nora, malik] = await joinTwo(contexts.slice(0, 2));
-    await nora.getByRole("button", { name: "Share options", exact: true }).click();
-    const [fileChooser] = await Promise.all([nora.waitForEvent("filechooser"), nora.getByRole("menuitem", { name: /^A file/ }).click()]);
+    const [fileChooser] = await addFileFromBoard(nora);
     await fileChooser.setFiles({ name: "two-pages.pdf", mimeType: "application/pdf", buffer: blankPdf(2) });
     for (const page of [nora, malik]) await page.getByRole("img", { name: "two-pages.pdf, page 1" }).waitFor({ timeout: 60_000 });
 
     // The presenter draws on page 1 in their own colour.
-    await drawButton(nora).click();
-    await nora.getByRole("toolbar", { name: "Drawing tools" }).waitFor();
+    await openTools(nora);
     await stroke(nora, [0.2, 0.2], [0.8, 0.3]);
-    await nora.getByRole("button", { name: "Done", exact: true }).click();
     for (const page of [nora, malik]) await expect.poll(() => inkPixels(page), { timeout: 10_000 }).toBeGreaterThan(0);
     const noraInk = await inkPixels(nora);
 
@@ -173,7 +179,7 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
     for (const page of [nora, malik]) await expect.poll(() => inkPixels(page), { timeout: 10_000 }).toBeGreaterThan(0);
 
     // A viewer draws too, and their Clear removes only their own marks.
-    await drawButton(malik).click();
+    await openTools(malik);
     await stroke(malik, [0.2, 0.7], [0.8, 0.8]);
     await expect.poll(() => inkPixels(nora), { timeout: 10_000 }).toBeGreaterThan(noraInk);
     await nora.screenshot({ path: new URL("presenter-both-marks.png", shots).pathname });
