@@ -11,8 +11,9 @@ import (
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
-// sizes is the episodePackets table a production SFU (config.Load's defaults: one camera per
-// Participant) publishes on a 36,000 packets/s node, for 1 to 16 Participants.
+// sizes is the episodePackets table production SFUs published on a 36,000 packets/s node, for 1 to 16
+// Participants, before measured admission charged a class only its mandatory media: each class's
+// whole peak. Placement treats any table the same way, and the incidents below ran on this one.
 var sizes = []int{2100, 2100, 4200, 7000, 10500, 11520, 12250, 15120, 18270, 21700, 25410, 29400, 33670, 36000, 36000, 36000}
 
 type testNode struct {
@@ -22,6 +23,8 @@ type testNode struct {
 	window   bool
 	guarded  bool
 	oldNode  bool  // predates episodePackets
+	admit    int   // the measured line it reports, zero on a node that predates measured admission
+	actual   int   // the packets/s it forwards
 	table    []int // the node's episodePackets when not the default table
 }
 
@@ -62,7 +65,7 @@ func placementFleet(t *testing.T, nodes ...testNode) (*Fleet, *holds) {
 func (f *Fleet) probe(node testNode, at time.Time) {
 	ready := protocol.ReadyResponse{
 		Protocol: protocol.WireProtocol, NodeIncarnation: "0a1b2c3d", PacketBudget: node.budget, ReservedPackets: node.reserved,
-		NewEpisodePackets: sizes[0], EpisodePackets: sizes,
+		NewEpisodePackets: sizes[0], EpisodePackets: sizes, AdmitPackets: node.admit, ActualPackets: node.actual,
 	}
 	if node.table != nil {
 		ready.EpisodePackets = node.table
@@ -117,6 +120,25 @@ func TestASmallEpisodeGoesToTheFullestNodeThatHoldsIt(t *testing.T) {
 	}
 	if got := place(t, fleet, 8).Node; got != "sfu-a" {
 		t.Fatalf("Episode of 8 went to %s, want sfu-a, the only node it fits", got)
+	}
+}
+
+// A node admits only while what it forwards plus a new Episode's charge stays under its measured
+// line, so placement reads that line beside the charges. sfu-a has charged little but forwards near
+// its line, so a booked class of four (7,000) goes to sfu-b although best fit on charges alone would
+// pick the fuller sfu-a. A node that reports no line is placed on its charges, as before.
+func TestPlacementReadsTheMeasuredLine(t *testing.T) {
+	fleet, _ := placementFleet(t,
+		testNode{id: "sfu-a", budget: 36000, reserved: 10000, admit: 32400, actual: 31000},
+		testNode{id: "sfu-b", budget: 36000, reserved: 5000, admit: 32400, actual: 5000})
+	if got := place(t, fleet, 4).Node; got != "sfu-b" {
+		t.Fatalf("Episode of 4 went to %s, want sfu-b, the node under its measured line", got)
+	}
+	fleet, _ = placementFleet(t,
+		testNode{id: "sfu-a", budget: 36000, reserved: 10000},
+		testNode{id: "sfu-b", budget: 36000, reserved: 5000})
+	if got := place(t, fleet, 4).Node; got != "sfu-a" {
+		t.Fatalf("Episode of 4 went to %s, want the fuller sfu-a on charges alone", got)
 	}
 }
 

@@ -53,10 +53,11 @@ func TestPlanPricesEachClassOnTheNodeItLandsOn(t *testing.T) {
 			t.Fatalf("supply %s first: got %+v, want 4 new nodes", supply[0].Boot.Node, got)
 		}
 	}
-	// A 22,000 node with room never takes a class of 15, which it would refuse on mandatory media.
+	// A 22,000 node with room never takes a class of 15, which it would refuse on mandatory media, so the
+	// class goes to a window node priced by the default table while no window-size node has answered.
 	room := standingNode("small", 22000, 0)
 	room.Sizes = small.Sizes
-	if got := plan(Demand{Pending: []int{15}}, room); got.Shortfall != nodeTable[14] {
+	if got := plan(Demand{Pending: []int{15}}, room); got.Shortfall != defaultSizes[14] {
 		t.Fatalf("a class of 15: got %+v, want it on a window node", got)
 	}
 }

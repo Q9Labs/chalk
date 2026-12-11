@@ -39,7 +39,7 @@ func (c WindowControl) StandingSupply(ctx context.Context) []sfufleet.Supply {
 		answered := err == nil && ready.Draining != nil && mediaplane.ValidIncarnation(ready.NodeIncarnation)
 		entry := sfufleet.Supply{Boot: sfufleet.NodeBoot{Node: node.node}, Answered: answered}
 		if answered {
-			entry.Boot.Incarnation, entry.Budget, entry.Reserved, entry.Sizes = ready.NodeIncarnation, ready.PacketBudget, ready.ReservedPackets, ready.EpisodePackets
+			entry.Boot.Incarnation, entry.Budget, entry.Reserved, entry.Sizes = ready.NodeIncarnation, ready.PacketBudget, ready.Taken(), ready.EpisodePackets
 			entry.Admitting = status == http.StatusOK && !*ready.Draining && ready.Host.AdmissionReason == "" && ready.Protocol >= minNodeProtocol
 		}
 		supply = append(supply, entry)

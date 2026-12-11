@@ -100,9 +100,9 @@ func verdictOf(version int) verdict {
 // nodeLoad is a node's last answered probe. A silent node has none. A draining node has one with
 // Draining set, so placement skips it, and is told apart from a silent node.
 type nodeLoad struct {
-	room        int   // packets/s of budget left at the probe
-	episode     int   // packets/s a new Episode reserves at its first join
-	sizes       []int // packets/s an Episode reserves at each size (episodePackets); empty on an older node
+	room        int   // packets/s of budget a new charge may use at the probe (PacketBudget - Taken)
+	episode     int   // packets/s a new Episode is charged at its first join
+	sizes       []int // packets/s an Episode is charged at each size (episodePackets); empty on an older node
 	hostGuard   bool  // the node's host guard refuses new Episodes, whatever budget is left
 	incarnation string
 	NodeHealth
@@ -336,7 +336,7 @@ func (f *Fleet) loadOf(ready protocol.ReadyResponse, at time.Time) nodeLoad {
 		incarnation = "" // a malformed value must not fail Episode creation
 	}
 	return nodeLoad{
-		room:        ready.PacketBudget - ready.ReservedPackets,
+		room:        ready.PacketBudget - ready.Taken(),
 		episode:     ready.NewEpisodePackets,
 		sizes:       ready.EpisodePackets,
 		hostGuard:   ready.Host.AdmissionReason != "",
