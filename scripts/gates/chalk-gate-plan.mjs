@@ -656,6 +656,9 @@ const rootLaneGroups = {
   sfu: { lanes: ["sfu"], timeoutMinutes: 15, browser: false },
   ...Object.fromEntries(Array.from({ length: CALL_LEAK_SHARDS }, (_, index) => [`call-leaks-${index + 1}`, { lanes: ["call-leaks"], timeoutMinutes: 15, browser: true }])),
   build: { lanes: ["call-performance", "build", "publint", "attw"], timeoutMinutes: 18, browser: true },
+  // The merge queue runs the leak journeys as this one job, so it pays for one runner start, install and browser setup instead of three.
+  // Pull requests keep the shards. The timeout is the three shards' lane time plus one setup.
+  "call-leaks": { lanes: ["call-leaks"], timeoutMinutes: 30, browser: true },
 };
 const groupNames = Object.keys(rootLaneGroups);
 
@@ -672,7 +675,9 @@ export function laneGroupLanes(lanes, group) {
 // The checks group always runs; the other root groups and the service gates run only when the plan selects them.
 export function ciJobs(files, options = {}) {
   const plan = createGatePlan(files, { scope: "merge base to HEAD", services: "external", ...options });
-  const groups = groupNames.filter((group) => plan.full || plan.tasks.some((task) => task.selected && rootLaneGroups[group].lanes.includes(task.id)));
+  const queue = options.event === "merge_group";
+  const eventGroups = groupNames.filter((group) => (group === "call-leaks" ? queue : !(queue && group.startsWith("call-leaks-"))));
+  const groups = eventGroups.filter((group) => plan.full || plan.tasks.some((task) => task.selected && rootLaneGroups[group].lanes.includes(task.id)));
   return { api: plan.services.api, sync: plan.services.sync, rootGroups: ["checks", ...groups], planFull: plan.full };
 }
 
@@ -688,16 +693,15 @@ function changedFiles(base) {
 
 // A merge queue group repeats the checks its pull request's own Gate run passed. A group is skipped when that run
 // proved it and nothing master gained since (the drift) is an input of it. The drift is selected by input, with test
-// files counting, so a change that only the queue's wider rules would have run is still run. The checks group, the
-// leak shards (all three or none, because the Root gate checks their reports together), any drift that changes the
-// Gate itself and any group that holds more than one pull request are never skipped.
+// files counting, so a change that only the queue's wider rules would have run is still run. The checks group, any drift
+// that changes the Gate itself and any group that holds more than one pull request are never skipped. The queue's one
+// leak job is skipped only when all three of the pull request's leak shards passed and none of them drifted.
 export function shareProvenGroups(jobs, proof, drift) {
   if (jobs.full || jobs.planFull || drift.planFull || drift.entries !== 1) return { ...jobs, shared: [] };
   const proven = new Set(proof.rootGroups);
   const reusable = (group) => proven.has(group) && !drift.rootGroups.includes(group);
-  const leakShards = jobs.rootGroups.filter((group) => group.startsWith("call-leaks-"));
-  const leaksReusable = leakShards.length > 0 && leakShards.every(reusable);
-  const skipped = (group) => group !== "checks" && (group.startsWith("call-leaks-") ? leaksReusable : reusable(group));
+  const leaksReusable = Array.from({ length: CALL_LEAK_SHARDS }, (_, index) => `call-leaks-${index + 1}`).every(reusable);
+  const skipped = (group) => group !== "checks" && (group.startsWith("call-leaks") ? leaksReusable : reusable(group));
   const sharedApi = jobs.api && proof.api && !drift.api;
   const sharedSync = jobs.sync && proof.sync && !drift.sync;
   return {

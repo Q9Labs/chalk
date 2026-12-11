@@ -2,7 +2,7 @@
 
 The UI check stops visible breakage from reaching master. For a pull request that changes a UI path, it walks the same short journeys on the branch and on the base, and fails only on a problem that the branch adds.
 
-The workflow is `.github/workflows/ui-check.yml`. Its job is named **UI check** and is a required status check. A pull request with no UI path passes it in seconds without walking anything. `ui-paths.mjs` holds the list of UI paths.
+The workflow is `.github/workflows/ui-check.yml`. Its job is named **UI check** and is advisory, not a required status check. A pull request with no UI path does not start the workflow, so it spends no runner. `ui-paths.mjs` holds the list of UI paths; the workflow's `paths` filter repeats it and a test keeps the two equal.
 
 ## What it walks
 

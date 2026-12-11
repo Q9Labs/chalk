@@ -4,6 +4,7 @@ export const selfTestFiles = [
   "features/scorecard/metric-registry.test.mjs",
   "scripts/gates/analysis.test.mjs",
   "scripts/gates/ast-grep.test.mjs",
+  "scripts/gates/chalk-gate-plan-queue.test.mjs",
   "scripts/gates/chalk-gate-plan-release.test.mjs",
   "scripts/gates/chalk-gate-plan.test.mjs",
   "scripts/gates/ci-timings.test.mjs",

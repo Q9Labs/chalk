@@ -1662,7 +1662,7 @@
       "minutes": 5.2,
       "record": "unmeasured",
       "sample": "Four hosted runs on its own pull request took 304 to 375 seconds and found no false alarm; no history on other pull requests yet.",
-      "reason": "Not a required context yet: it becomes required after it has run on 10 UI-changing pull requests with 0 false alarms. It always reports, and a pull request that changes no UI path passes it in seconds, so requiring it later cannot hold such a pull request in expected."
+      "reason": "Not a required context yet: it becomes required after it has run on 10 UI-changing pull requests with 0 false alarms. A pull request that changes no UI path does not start it, because the workflow filters on the UI paths, so making it required would need an always-reporting wrapper first."
     },
     {
       "id": "workflow:ui-check.yml#report",
