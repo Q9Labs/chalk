@@ -9,7 +9,7 @@ import { StageIcon } from "./StageIcon";
 /** Floating Board chrome shares the drawing tools' material: the popover colour, a strong hairline and the raised shadow. */
 export const boardFloat = "pointer-events-auto border border-[var(--chalk-line-strong)] bg-[var(--chalk-popover)] text-[var(--chalk-text)] shadow-[var(--chalk-shadow)]";
 const iconButton =
-  "relative grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--chalk-text)] transition-[background-color,opacity] duration-150 [@media(hover:hover)]:hover:bg-[var(--chalk-hover)] active:scale-[0.96] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--chalk-focus)] disabled:pointer-events-none disabled:opacity-35 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11";
+  "relative grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--chalk-text)] transition-colors duration-150 [@media(hover:hover)]:hover:bg-[var(--chalk-hover)] active:scale-[0.96] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--chalk-focus)] disabled:pointer-events-none disabled:opacity-35 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11";
 
 type DocumentPage = PresentingDocumentManifest["pages"][number];
 
