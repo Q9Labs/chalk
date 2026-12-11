@@ -25,9 +25,12 @@ export function describeMediaCaptureError(cause: unknown) {
 
 /** Chrome reports an operating-system refusal as a NotAllowedError whose message ends "by system". Other browsers give no such signal, so absence means unknown, not browser. */
 export function permissionBlockOf(cause: unknown): "system" | undefined {
-  for (let depth = 0, current = cause; depth < 4 && current instanceof Error; depth++, current = current.cause) {
-    if (current.name === "NotAllowedError" && /by system/i.test(current.message)) return "system";
-  }
+  return /by system/i.test(refusalOf(cause)?.message ?? "") ? "system" : undefined;
+}
+
+/** The first NotAllowedError in a chain of causes. */
+function refusalOf(cause: unknown): Error | undefined {
+  for (let depth = 0, current = cause; depth < 4 && current instanceof Error; depth++, current = current.cause) if (current.name === "NotAllowedError") return current;
   return undefined;
 }
 
@@ -36,10 +39,26 @@ const ERROR_NAMES: readonly ErrorName[] = ["NotAllowedError", "NotReadableError"
 /** Names older browsers still throw. */
 const ERROR_ALIASES: Readonly<Record<string, ErrorName>> = { PermissionDeniedError: "NotAllowedError", DevicesNotFoundError: "NotFoundError", TrackStartError: "NotReadableError", ConstraintNotSatisfiedError: "OverconstrainedError" };
 
-/** A device that would not open. Only the error's name crosses, never its message, a device label or an id. */
+/**
+ * A device that would not open. Only the error's name and closed labels cross, never its message, a device label or an id.
+ * A refusal also sorts the browser's message into a label and says whether the page ran inside another page's frame,
+ * whose `allow` attribute can refuse a device the browser itself permits.
+ */
 export function deviceFailedEvent(cause: unknown, deviceKind: NonNullable<TelemetryEvent["device_kind"]>): TelemetryDraft {
   const errorName = errorNameOf(cause);
-  return { type: "device_failed", error_name: errorName, device_kind: deviceKind, permission_state: errorName === "NotAllowedError" ? "denied" : "unknown" };
+  const event = { type: "device_failed", error_name: errorName, device_kind: deviceKind, permission_state: "unknown" } as const;
+  if (errorName !== "NotAllowedError") return event;
+  const page = globalThis.window;
+  return { ...event, permission_state: "denied", error_message: refusalLabel(refusalOf(cause)?.message.trim().toLowerCase()), ...(page && { in_iframe: page.self !== page.top }) };
+}
+
+/** Sorts a browser's refusal message into a closed label, so the text itself never crosses. */
+function refusalLabel(message = ""): NonNullable<TelemetryEvent["error_message"]> {
+  if (!message) return "empty";
+  if (message.includes("by system")) return "permission_denied_by_system";
+  if (message.includes("dismissed")) return "permission_dismissed";
+  if (message.includes("user agent")) return "not_allowed_by_user_agent";
+  return message === "permission denied" ? "permission_denied" : "other";
 }
 
 const repeatedRefusals = new WeakSet<object>();
@@ -52,10 +71,21 @@ export function repeatedRefusal(original: unknown): DOMException {
   return repeat;
 }
 
-/** Records a device that would not open, unless the SDK only repeated an earlier refusal. */
+/**
+ * Records a device that would not open, unless the SDK only repeated an earlier refusal.
+ * A refused microphone or camera waits for the browser's permission answer first, because "granted" next to a refusal
+ * points at the operating system or an embedding page rather than the browser setting.
+ */
 export function recordDeviceFailure(telemetry: Pick<TelemetrySink, "record"> | undefined, cause: unknown, device: NonNullable<TelemetryEvent["device_kind"]>): void {
-  if (typeof cause === "object" && cause !== null && repeatedRefusals.has(cause)) return;
-  telemetry?.record(deviceFailedEvent(cause, device));
+  if (!telemetry || (typeof cause === "object" && cause !== null && repeatedRefusals.has(cause))) return;
+  const event = deviceFailedEvent(cause, device);
+  if (event.error_name !== "NotAllowedError" || device === "screen" || device === "speaker") return telemetry.record(event);
+  void Promise.resolve(globalThis.navigator?.permissions?.query({ name: device as PermissionName }))
+    .then(
+      (status) => status?.state ?? "unknown",
+      () => "unknown" as const,
+    )
+    .then((state) => telemetry.record({ ...event, permission_query_state: state }));
 }
 
 /** Records a device that would not open, then rethrows the cause unchanged. */
