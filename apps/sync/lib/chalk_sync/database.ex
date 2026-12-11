@@ -106,6 +106,31 @@ defmodule ChalkSync.Database do
   @spec alternate_connection(EpisodeKey.t()) :: GenServer.server()
   def alternate_connection(%EpisodeKey{} = episode), do: connection(episode, 1)
 
+  # Postgres frees a session's connection slot only when it sees the peer die, and without probes a killed
+  # or vanished Sync stays "connected" for the server default of 7200 s, which starves the next Sync of
+  # slots at a deploy cutover. These probes make that 30 + 3 * 10 = 60 seconds. They are set after
+  # connecting, not as startup parameters, because a pooler in front of Postgres may reject unknown
+  # startup parameters while `set_config` always works.
+  @keepalive_settings [
+    {"tcp_keepalives_idle", "30"},
+    {"tcp_keepalives_interval", "10"},
+    {"tcp_keepalives_count", "3"}
+  ]
+
+  @doc false
+  @spec keepalive_settings() :: [{String.t(), String.t()}]
+  def keepalive_settings, do: @keepalive_settings
+
+  @doc "Runs on every pooled connection right after it connects; the presence session calls it too."
+  @spec apply_keepalives(DBConnection.conn()) :: :ok
+  def apply_keepalives(connection) do
+    for {name, value} <- @keepalive_settings do
+      Postgrex.query!(connection, "select set_config($1, $2, false)", [name, value])
+    end
+
+    :ok
+  end
+
   @spec connection_options(String.t()) :: {:ok, keyword()} | {:error, atom()}
   def connection_options(url) when is_binary(url) do
     uri = URI.parse(url)
@@ -125,16 +150,8 @@ defmodule ChalkSync.Database do
          types: ChalkSync.PostgresTypes,
          # Postgres ends a session whose transaction sits idle this long, so a stuck process cannot keep
          # holding row locks. Sync transactions time out after 3 s, far inside this bound.
-         parameters: [
-           application_name: "chalk-sync",
-           idle_in_transaction_session_timeout: "60s",
-           # Postgres frees a session's connection slot only when it sees the peer die, and without probes a
-           # killed or vanished Sync stays "connected" for the server default of 7200 s, which starves the
-           # next Sync of slots at a deploy cutover. These probes make that 30 + 3 * 10 = 60 seconds.
-           tcp_keepalives_idle: "30",
-           tcp_keepalives_interval: "10",
-           tcp_keepalives_count: "3"
-         ]
+         parameters: [application_name: "chalk-sync", idle_in_transaction_session_timeout: "60s"],
+         after_connect: &apply_keepalives/1
        ] ++ ssl_options}
     else
       _ -> {:error, :invalid_database_url}

@@ -11,13 +11,15 @@ defmodule ChalkSync.Stateholder.Postgres.PresenceRuntime do
     {:ok, connection_options} =
       ChalkSync.Database.connection_options(Keyword.fetch!(options, :url))
 
-    Postgrex.start_link(connection_options ++ [after_connect: &connected/1])
+    Postgrex.start_link(Keyword.put(connection_options, :after_connect, &connected/1))
   end
 
   # The witness lock lives as long as this session. Postgres frees it when it sees the peer die, and the
-  # keepalive probes every Sync session starts with (`ChalkSync.Database.connection_options/1`) make
-  # that 60 seconds instead of the server default of about two hours.
+  # keepalive probes `ChalkSync.Database.apply_keepalives/1` sets make that 60 seconds instead of the
+  # server default of about two hours.
   defp connected(connection) do
+    :ok = ChalkSync.Database.apply_keepalives(connection)
+
     {:ok, :ok} =
       Postgrex.transaction(connection, fn transaction ->
         Postgrex.query!(
