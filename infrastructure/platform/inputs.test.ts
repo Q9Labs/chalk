@@ -54,5 +54,5 @@ test("production-only entry boundary refuses legacy and ephemeral Nightly before
   const production = Schema.decodeUnknownSync(productionStageName);
   assert.equal(production("production"), "production");
   for (const stage of ["nightly", "nightly-test"]) assert.throws(() => production(stage));
-  for (const stack of ["sfu", "sfu-standby", "recorder"]) assert.throws(() => selectStack(stack, "nightly-test"));
+  for (const stack of ["sfu", "sfu-standby", "sfu-fra1", "recorder"]) assert.throws(() => selectStack(stack, "nightly-test"));
 });

@@ -29,7 +29,7 @@ else if (operation === "table") {
       : operation === "deploy"
         ? ["tsx", "releases/deploy.ts", target.stackName, stage.name]
         : operation === "bootstrap"
-          ? ["tsx", "releases/bootstrap-renderer.ts", target.stackName, stage.name]
+          ? ["tsx", target.directory === "sfu" ? "releases/bootstrap-sfu.ts" : "releases/bootstrap-renderer.ts", target.stackName, stage.name]
           : operation === "destroy"
             ? ["tsx", "releases/destroy-stage.ts", target.stackName, stage.name]
             : operation === "prove"
@@ -43,7 +43,7 @@ else if (operation === "table") {
                     : ["alchemy", operation ?? "", "--config", entryFile(target), "--stage", stage.name, "--no-input"];
 }
 if (command) {
-  const result = spawnSync("pnpm", ["exec", ...command], { cwd, stdio: "inherit", env: { ...process.env, ...(name === "sfu" || name === "sfu-standby" ? { CHALK_SFU_STACK: name } : {}) } });
+  const result = spawnSync("pnpm", ["exec", ...command], { cwd, stdio: "inherit", env: { ...process.env, ...(name === "sfu" || name?.startsWith("sfu-") ? { CHALK_SFU_STACK: name } : {}) } });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 }

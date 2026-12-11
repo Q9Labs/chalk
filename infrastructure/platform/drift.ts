@@ -21,7 +21,7 @@ const named = (value: string) => (plain.test(value) ? value : "unnamed");
 export const driftSummary = (resources: readonly Alchemist.Drift.DriftedResource[]): string[] => resources.filter(({ status }) => status !== "in-sync").map(({ status, resourceType, logicalId }) => `${status} ${named(resourceType)} ${named(logicalId)}`);
 
 // These stacks evaluate their program from a private inputs JSON (no credentials), which the workflow passes as a secret.
-const inputSecrets = { sfu: "CHALK_SFU_INPUTS", "sfu-standby": "CHALK_SFU_STANDBY_INPUTS", recorder: "CHALK_RECORDER_INPUTS" } as const;
+const inputSecrets = { sfu: "CHALK_SFU_INPUTS", "sfu-standby": "CHALK_SFU_STANDBY_INPUTS", "sfu-fra1": "CHALK_SFU_FRA1_INPUTS", recorder: "CHALK_RECORDER_INPUTS" } as const;
 
 // The environment for one stack's drift child: only its own inputs, as a mode-0600 file in `directory`.
 // `missing` names the secret a stack needs but the workflow did not provide.

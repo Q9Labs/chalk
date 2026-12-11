@@ -6,16 +6,16 @@ component. Runtime assets under `sfu`, `recorder` and `managed-episode` stay put
 
 ## Vocabulary
 
-| Name                         | What it is for                                                                                             |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `recorder-runtime-downloads` | Delivers signed recorder software bundles to recorder hosts, **not finished user recordings**.             |
-| `recorder-control-endpoint`  | Gives a recorder controller a stable public network endpoint.                                              |
-| `sync-direct-access`         | Connects clients directly to a Sync host without its tunnel.                                               |
-| `media-relay-access`         | Supplies credentials for relaying media when direct connectivity fails.                                    |
-| `sfu` / `sfu-standby`        | Runs a standing media forwarding server; both are equal peers (`standby` is the historical stack name).    |
-| `recorder`                   | Provisions capture and render workers and recording storage.                                               |
-| `transcription-dispatcher`   | Dispatches transcription work and reconciles stalled jobs.                                                 |
-| `transcription-storage`      | Defines temporary transcription-object cleanup; it is an unused reusable declaration, not an eighth stack. |
+| Name                               | What it is for                                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `recorder-runtime-downloads`       | Delivers signed recorder software bundles to recorder hosts, **not finished user recordings**.                            |
+| `recorder-control-endpoint`        | Gives a recorder controller a stable public network endpoint.                                                             |
+| `sync-direct-access`               | Connects clients directly to a Sync host without its tunnel.                                                              |
+| `media-relay-access`               | Supplies credentials for relaying media when direct connectivity fails.                                                   |
+| `sfu` / `sfu-standby` / `sfu-fra1` | Runs a standing media forwarding server; all are equal peers (`standby` is the historical stack name, `fra1` the region). |
+| `recorder`                         | Provisions capture and render workers and recording storage.                                                              |
+| `transcription-dispatcher`         | Dispatches transcription work and reconciles stalled jobs.                                                                |
+| `transcription-storage`            | Defines temporary transcription-object cleanup; it is an unused reusable declaration, not an eighth stack.                |
 
 The download name follows [recorder release keys](../scripts/recorder/README.md)
 (`recorder/<role>/<sha256>.tar.gz`) and the recorder fleet's signed-bundle adapter.
@@ -54,6 +54,7 @@ this checked table. Run `pnpm infra table` after changing it.
 | transcription-dispatcher   | production (persistent)                 | alchemy           | Production: seeded from its former OpenTofu state; releases run through the guarded driver and OpenTofu holds no records of it                                                                                                                                                       | [transcription-dispatcher/alchemy.run.ts](transcription-dispatcher/alchemy.run.ts)     |
 | sfu                        | production (persistent)                 | alchemy           | Production: primary SFU host and firewall, seeded from OpenTofu on 2026-11-20; hosts are never replaced by a deploy                                                                                                                                                                  | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
 | sfu-standby                | production (persistent)                 | alchemy           | Production: standby SFU host and firewall, seeded from OpenTofu on 2026-11-20; hosts are never replaced by a deploy                                                                                                                                                                  | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
+| sfu-fra1                   | production (persistent)                 | none              | Not yet bootstrapped: the Frankfurt SFU host and firewall that take over from sfu-standby. After `pnpm infra bootstrap sfu-fra1 production` succeeds, mark it Alchemy-seeded                                                                                                         | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
 | recorder                   | production (persistent)                 | alchemy           | Production: recording KMS key, R2 bucket and recorder pool firewalls, seeded from OpenTofu on 2026-11-20                                                                                                                                                                             | [recorder/alchemy.run.ts](recorder/alchemy.run.ts)                                     |
 | recorder-runtime-downloads | production (persistent)                 | alchemy           | Production: CloudFront serves signed recorder software bundles to production (ProductionDownloads, from the production releases bucket) and Nightly (Archive, from the Nightly artifacts bucket); the CHALK_RECORDER_FLEET_ARCHIVE_CDN settings of each environment name one of them | [recorder-runtime-downloads/alchemy.run.ts](recorder-runtime-downloads/alchemy.run.ts) |
 | media-relay-access         | production (persistent)                 | none              | Ported, deliberately not deployed; TURN key creation/adoption not authorized                                                                                                                                                                                                         | [media-relay-access/alchemy.run.ts](media-relay-access/alchemy.run.ts)                 |
