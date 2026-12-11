@@ -1,3 +1,4 @@
+import { peekDeviceCapability, setDeviceCapability } from "./shared";
 import { createDeviceCapability, type DeviceCapability, type DeviceHints, type DeviceTierStorage } from "./device-tier";
 
 /** The smallest module that uses a v128 instruction: it validates only where WebAssembly SIMD runs. */
@@ -55,22 +56,6 @@ export function runDspProbe(now: () => number = () => performance.now(), budgetM
   return operations / 1000 / elapsed;
 }
 
-/** "cpu" when any local video layer is CPU-limited, otherwise the first layer's reason. */
-export function qualityLimitationReason(report: RTCStatsReport): string | undefined {
-  const reasons = outboundVideo(report)
-    .map((stat) => stat.qualityLimitationReason)
-    .filter((reason): reason is string => typeof reason === "string");
-  return reasons.includes("cpu") ? "cpu" : reasons[0];
-}
-
-function outboundVideo(report: RTCStatsReport): Record<string, unknown>[] {
-  const found: Record<string, unknown>[] = [];
-  report.forEach((stat: Record<string, unknown>) => {
-    if (stat.type === "outbound-rtp" && (stat.kind ?? stat.mediaType) === "video") found.push(stat);
-  });
-  return found;
-}
-
 function browserStorage(): DeviceTierStorage | undefined {
   try {
     return globalThis.localStorage ?? undefined;
@@ -79,15 +64,11 @@ function browserStorage(): DeviceTierStorage | undefined {
   }
 }
 
-let shared: DeviceCapability | undefined;
-
 /** The page's one device capability. Every consumer reads and reports to this instance. */
 export function deviceCapability(appVersion = "web"): DeviceCapability {
-  shared ??= createDeviceCapability({ hints: browserHints(), storage: browserStorage(), appVersion, benchmark: () => runDspProbe() });
-  return shared;
-}
-
-/** Replaces the shared instance, for a native platform adapter or a test. */
-export function setDeviceCapability(next: DeviceCapability | undefined): void {
-  shared = next;
+  const existing = peekDeviceCapability();
+  if (existing) return existing;
+  const created = createDeviceCapability({ hints: browserHints(), storage: browserStorage(), appVersion, benchmark: () => runDspProbe() });
+  setDeviceCapability(created);
+  return created;
 }

@@ -69,7 +69,7 @@ import type { SFUBootstrap, SFUClientOptions, SFUFailureCode, SFULocalOfferDiagn
 import type { PublicationCursor } from "./tracks";
 import { expectedOfferAddition, measureOffer, shouldReplaceForOfferSize } from "./offer-size";
 import { watchBrowserNetwork } from "./network-change";
-import { deviceCapability, qualityLimitationReason } from "../device-tier/web";
+import { peekDeviceCapability, qualityLimitationReason } from "../device-tier/shared";
 export class SFUClient implements ClientMediaPlane {
   readonly #localListeners = new Set<(publications: readonly MediaPublication[]) => void>();
   readonly #onError: SFUClientOptions["onError"];
@@ -201,7 +201,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#telemetry = options.telemetry;
     this.#onDiagnostic = options.onDiagnostic;
     this.#onReceiveHealth = options.onReceiveHealth;
-    this.#callStats = createCallStatsCollector({ record: (draft) => options.telemetry?.record(draft), interruption: (withinMs) => options.telemetry?.interruption(withinMs) ?? null, report: (report) => deviceCapability().reportQualityLimitation(qualityLimitationReason(report)) });
+    this.#callStats = createCallStatsCollector({ record: (draft) => options.telemetry?.record(draft), interruption: (withinMs) => options.telemetry?.interruption(withinMs) ?? null, report: (report) => peekDeviceCapability()?.reportQualityLimitation(qualityLimitationReason(report)) });
     this.#onRemoteTrack = options.onRemoteTrack;
     this.#onScreenEnded = options.onScreenEnded;
     this.#peerConnectionFactory = options.peerConnectionFactory;

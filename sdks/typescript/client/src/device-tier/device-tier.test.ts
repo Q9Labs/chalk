@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classifyBenchmark, classifyHints, createDeviceCapability, type DeviceTierOptions, type DeviceTierState, type DeviceTierStorage } from "./device-tier";
-import { browserHints, qualityLimitationReason, runDspProbe } from "./web";
+import { qualityLimitationReason } from "./shared";
+import { browserHints, runDspProbe } from "./web";
 
 function memoryStorage(initial: Record<string, string> = {}): DeviceTierStorage & { readonly values: Record<string, string> } {
   const values = { ...initial };
