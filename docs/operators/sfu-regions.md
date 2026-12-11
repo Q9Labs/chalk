@@ -93,14 +93,23 @@ A region change replaces the Droplet: the SFU provider refuses to move a live
 node, and protection blocks replacing it in place. Move a node by adding the new
 one before removing the old, so the pool never shrinks and no live call moves.
 
-1. Create the new node from its own stack with `region` set in its inputs, deploy
-   the SFU to it (with a `capture.conf` naming the new node ID when colocated
-   capture is on), and check `/readyz` shows `draining: false` and no
+1. Create the new node from its own stack with `region` set in its inputs: run
+   `pnpm infra bootstrap <stack> production` with
+   `CHALK_SFU_PRODUCTION_BOOTSTRAP=approved` set. Then deploy the SFU to it with
+   `infrastructure/sfu/deploy production <address>` and a `capture.conf` naming the
+   new node ID when colocated capture is on. A brand-new node has no SFU yet, so
+   `scripts/releases/sfu_nodes.py` cannot take it: it reads `/readyz` first and
+   fails. After the deploy, check `/readyz` shows `draining: false` and no
    `host.admissionReason`.
-2. Add it to `CHALK_SFU_NODES` under a new node ID with its region, keep the old
-   node listed, and restart the API. Add its address to the deploy bundle's
-   `nodes` and `known_hosts` and run `ci-secret publish production`, so releases
-   upgrade it.
+2. Add the new node's address to the deploy bundle's `nodes` (last) and
+   `known_hosts` and run `infrastructure/sfu/ci-secret publish production`, so
+   releases upgrade it. Add it to `CHALK_SFU_NODES` under a new node ID with its
+   region in both SSM SecureStrings that hold the list (`api.env` and
+   `sfu-window-controller/controller.env` under the production parameter prefix),
+   keep the old node listed, and ship a managed release (Promote). The API reads
+   the list only when a release with a different release ID deploys, so
+   re-running the active release or restarting the API by hand changes nothing.
+   A failed Promote rolls back to the exact earlier SSM versions.
 3. Open a test Episode from a country the new region serves and check its
    `chalk_sfu.placed` row and that a second person receives media.
 4. Drain the old node with `POST /v1/drain` through the operator tunnel, as
@@ -108,8 +117,17 @@ one before removing the old, so the pool never shrinks and no live call moves.
    `/readyz` shows zero `allocations` and `cleanupDebt`. Keep it in
    `CHALK_SFU_NODES` until then: an Episode bound to a node the API no longer
    lists cannot reach it.
-5. Remove the old node from `CHALK_SFU_NODES`, the bundle and its stack, restart
-   the API, then destroy the old Droplet.
+5. Remove the old node from the bundle first (`nodes` and `known_hosts`, then
+   `ci-secret publish production`), then from both SSM values, and ship a managed
+   release. A draining node still in the bundle is treated as behind, so the next
+   release's node deploy reopens it. Once the live API no longer lists the node and
+   it shows zero `allocations` and `cleanupDebt`, destroy its Droplet and firewall
+   through its stack.
 
-Rollback before step 5 is removing the new node from `CHALK_SFU_NODES` and
-undraining the old one. After step 5 it is the same procedure in reverse.
+The registry row of a new node's stack stays `seeded: false` until the drift role's
+state policy covers its stage partition: marking it seeded adds it to the daily drift
+check, and the role cannot read a stage it was not granted.
+
+Rollback before step 5 is writing the earlier SSM versions back (SSM parameter
+history keeps them), shipping a release, and undraining the old node with
+`POST /v1/undrain`. After step 5 it is the same procedure in reverse.
