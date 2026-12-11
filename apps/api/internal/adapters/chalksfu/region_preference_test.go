@@ -197,3 +197,17 @@ func TestKuwaitAndTurkeyFallBackToSingaporeBeforeBangalore(t *testing.T) {
 		}
 	}
 }
+
+// On a fleet with no regions, an unbooked call goes to the node with the most room whatever its size:
+// the 36,000 node here has 24,000 free and the 22,000 node 22,000, and the same estimate costs 7,000
+// on both, so the larger node must not be set aside because its largest Episode is larger.
+func TestAnUnbookedCallTakesTheRoomierNodeWhateverItsSize(t *testing.T) {
+	small := make([]int, len(sizes))
+	for i, packets := range sizes {
+		small[i] = min(packets, 22000)
+	}
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 22000, table: small}, testNode{id: "sfu-b", budget: 36000, reserved: 12000})
+	if got := placeFrom(t, fleet, "", 0); got.Node != "sfu-b" {
+		t.Errorf("an unbooked call went to %s, want sfu-b, the node with the most room", got.Node)
+	}
+}

@@ -132,7 +132,7 @@ func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter)
 		// An unbooked class may grow past its guess, so its region preference holds only while the
 		// node keeps room to spare: past that, every node ranks alike and most room decides.
 		spread := near
-		if unbooked && fit-load.reservation(expected) < load.spareRoom() {
+		if unbooked && fit-load.reservation(expected) < load.spareRoom(expected) {
 			spread = noRegionPreference
 		}
 		if load.holds(expected) && fit >= load.reservation(expected) && better(selection, spread, fit, window) {
@@ -259,10 +259,10 @@ func (f *Fleet) charged(node string, load nodeLoad) (packets, growth int) {
 const noRegionPreference = 1 << 20
 
 // spareRoom is the room an unbooked class's node must keep after the class's estimate for its region
-// to count: half the largest Episode the node admits, which is as much again as the typical
-// small call is guessed to need.
-func (load nodeLoad) spareRoom() int {
-	return load.reservation(load.maxParticipants()) / 2
+// to count: three times the estimate, so a call can grow to four times its guess. It does not depend on
+// the node's size, so a roomier node never ranks behind a smaller one with less room.
+func (load nodeLoad) spareRoom(expected int) int {
+	return 3 * load.reservation(expected)
 }
 
 // reservation is what an Episode of that many Participants reserves on the node, from the node's
