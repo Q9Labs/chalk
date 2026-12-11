@@ -91,9 +91,7 @@ class GitHub:
         self.timeout = timeout
 
     def _call(self, command, route, data=None):
-        # Reads and deployment statuses are safe to replay. Another POST may already have created a deployment,
-        # but a repeated status only appends the same state, and readers take the newest status.
-        replayable = data is None or route.endswith('/statuses')
+        # Reads and deployment statuses replay safely (a repeated status appends the same state; readers take the newest), but another POST may already have created a deployment.
         # Four 60-second attempts plus at most 21 seconds of backoff: 261 seconds,
         # plus bounded process-group cleanup on each timeout.
         for attempt in range(1, 5):
@@ -144,9 +142,8 @@ class GitHub:
                 transient = timed_out or (500 <= int(status[1]) < 600 if status else
                              any(text in message.lower() for text in
                                  ('error connecting', 'dial tcp', 'connection reset', 'connection refused',
-                                  'timeout', 'timed out', 'deadline exceeded', 'unexpected eof',
-                                  'unexpected end of json input')))
-                if not replayable or not transient or attempt == 4:
+                                  'timeout', 'timed out', 'deadline exceeded', 'unexpected eof', 'unexpected end of json input')))
+                if (data is not None and not route.endswith('/statuses')) or not transient or attempt == 4:
                     raise error
                 print(f'GitHub retry {route}: attempt {attempt + 1}/4', file=sys.stderr)
                 backoff_sleep(random.uniform(0, 3 * 2 ** (attempt - 1)))
