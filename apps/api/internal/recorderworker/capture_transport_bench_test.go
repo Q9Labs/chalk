@@ -166,10 +166,6 @@ func reportCaptureBenchResult(b *testing.B, result captureBenchResult) {
 // separate SFU and capture processes. Both write the same 8-class media shape
 // into the same real bundle assembly, AES-256-GCM encryption and HTTPS upload
 // path. Run with -benchtime=1x; each measurement supplies its own duration.
-// BenchmarkCaptureTransport compares the two colocated capture transports in
-// separate SFU and capture processes. Both write the same 8-class media shape
-// into the same real bundle assembly, AES-256-GCM encryption and HTTPS upload
-// path. Run with -benchtime=1x; each measurement supplies its own duration.
 func BenchmarkCaptureTransport(b *testing.B) {
 	if testing.Short() {
 		b.Skip("capture transport benchmark")
