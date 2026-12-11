@@ -44,7 +44,10 @@ function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
  * Captures the microphone again with the browser's suppressor set as asked, after stopping `track`. Chromium
  * accepts `applyConstraints({ noiseSuppression })` on a live track but keeps processing as captured, so a
  * capture is the only way to change its suppressor mid-call. The old capture must stop first: while it
- * holds the device, Chromium gives a new capture the device's processing, or no echo cancellation at all.
+ * holds the device, Chromium gives a new capture the device's processing, or with `exact` no echo
+ * cancellation at all. So the sent track carries silence while the device reopens. That happens once when
+ * the model starts, before the track is sent. Mid-call it happens only once the browser's suppressor has taken
+ * over (the tier dropped to `low` or the model failed), and again each time the switch changes after that.
  */
 async function recaptureMicrophone(capture: Capture, track: MediaStreamTrack, noiseSuppression: boolean): Promise<MediaStreamTrack> {
   const deviceId = track.getSettings().deviceId;

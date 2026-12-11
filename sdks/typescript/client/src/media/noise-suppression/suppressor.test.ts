@@ -198,6 +198,26 @@ describe("the capture boundary", () => {
     expect(loads).toBe(1);
   });
 
+  it("stops the camera too when the microphone the pipeline swapped out cannot be captured again", async () => {
+    configureNoiseSuppression({ workletUrl: "/worklet.js", gtcrnWasmUrl: "/gtcrn.wasm" });
+    vi.stubGlobal("AudioWorkletNode", class {});
+    const tracks = ["audio", "video"].map((kind) => {
+      const track = { kind, readyState: "live", getConstraints: () => ({}), applyConstraints: async () => {}, addEventListener: () => {}, stop: () => void (track.readyState = "ended") };
+      return track;
+    });
+    const stream = { getAudioTracks: () => tracks.filter((track) => track.kind === "audio"), getTracks: () => tracks } as unknown as MediaStream;
+    // The pipeline stopped the microphone to capture it again with other processing, and that capture failed.
+    const load = async () =>
+      ({
+        createSuppressedMicrophone: async () => {
+          tracks[0]!.stop();
+          throw new Error("NotReadableError");
+        },
+      }) as unknown as typeof import("./pipeline");
+    await expect(processMicrophoneStream(stream, { capture, load })).rejects.toThrow("NotReadableError");
+    expect(tracks.map((track) => track.readyState)).toEqual(["ended", "ended"]);
+  });
+
   it("stops every captured track when the caller leaves during setup, whether setup fails or finishes", async () => {
     configureNoiseSuppression({ workletUrl: "/worklet.js", gtcrnWasmUrl: "/gtcrn.wasm" });
     vi.stubGlobal("AudioWorkletNode", class {});

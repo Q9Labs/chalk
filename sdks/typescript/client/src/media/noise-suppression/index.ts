@@ -113,8 +113,11 @@ export async function processMicrophoneStream(stream: MediaStream, { signal, cap
       stopAll(stream);
       throw cause;
     }
-    // A microphone the pipeline already swapped out is gone, so this is a failed capture.
-    if (source.readyState === "ended") throw cause;
+    // A microphone the pipeline already swapped out is gone, so this is a failed capture, and nothing captured with it may stay on.
+    if (source.readyState === "ended") {
+      stopAll(stream);
+      throw cause;
+    }
     // The browser's suppressor is still on, because the pipeline turns it off only once the model runs.
     trackPlain(source);
     reportNoiseSuppression({ engine: "browser_dsp" });

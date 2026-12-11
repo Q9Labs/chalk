@@ -15,7 +15,7 @@ export type Measurement = {
   readonly state: NoiseSuppressionState;
   /** Whether the SDK replaced the raw microphone with the processed track. */
   readonly processed: boolean;
-  readonly settings: { readonly noiseSuppression?: boolean; readonly autoGainControl?: boolean; readonly echoCancellation?: boolean };
+  readonly settings: Pick<MediaTrackSettings, "noiseSuppression" | "autoGainControl" | "echoCancellation">;
   readonly raw: Level;
   readonly output: Level;
   /** Output RMS per half second, to show the level holding steady. */
