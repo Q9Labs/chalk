@@ -10276,7 +10276,15 @@
               }
             },
             "description": "Service Unavailable",
-            "x-chalk-error-codes": ["media.unavailable", "service.unavailable"]
+            "headers": {
+              "Retry-After": {
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "x-chalk-error-codes": ["media.capacity_wait", "media.unavailable", "service.unavailable"]
           }
         },
         "security": [
@@ -10489,7 +10497,15 @@
               }
             },
             "description": "Service Unavailable",
-            "x-chalk-error-codes": ["media.unavailable", "service.unavailable"]
+            "headers": {
+              "Retry-After": {
+                "required": false,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "x-chalk-error-codes": ["media.capacity_wait", "media.unavailable", "service.unavailable"]
           }
         },
         "security": [
