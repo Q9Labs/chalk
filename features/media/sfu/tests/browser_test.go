@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/q9labs/chalk/features/media/sfu/internal/config"
 	"github.com/q9labs/chalk/features/media/sfu/internal/dataplane"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
@@ -19,7 +20,7 @@ import (
 // TestBrowserCall runs a real browser against the node: one page publishes its fake camera and
 // microphone as alice and receives them back as bob, so the node decrypts the browser's SRTP and
 // the browser decrypts the node's. SFU_BROWSER names a Chromium or Firefox binary; the test
-// skips without it.
+// skips without it, and SFU_SRTP_FAST_PATH=false runs it on Pion's SRTP session instead.
 //
 //	SFU_BROWSER=$(find ~/.cache/ms-playwright -name chrome -type f | head -1) go test -run TestBrowserCall ./tests
 func TestBrowserCall(t *testing.T) {
@@ -27,7 +28,8 @@ func TestBrowserCall(t *testing.T) {
 	if browser == "" {
 		t.Skip("SFU_BROWSER is not set")
 	}
-	svc := startService(t, newAuthority(t, "chalk test CA"))
+	fastPath := os.Getenv("SFU_SRTP_FAST_PATH") != "false"
+	svc := startService(t, newAuthority(t, "chalk test CA"), func(cfg *config.Config) { cfg.SRTPFastPath = fastPath })
 	svc.grantSources(t, scopeA)
 	connA, connB := svc.createSession(t, op(), scopeA), svc.createSession(t, op(), scopeB)
 	activated := dataplane.Activations()
@@ -120,7 +122,7 @@ func TestBrowserCall(t *testing.T) {
 	if result.AudioPackets < 200 || result.VideoFrames < 60 {
 		t.Fatalf("bob received %d audio packets and decoded %d video frames in the window", result.AudioPackets, result.VideoFrames)
 	}
-	if dataplane.Activations() == activated {
+	if fastPath && dataplane.Activations() == activated {
 		t.Fatal("the node's SRTP sender never took over from Pion")
 	}
 }
@@ -136,6 +138,9 @@ type browserResult struct {
 	AudioPackets int    `json:"audioPackets"`
 	VideoPackets int    `json:"videoPackets"`
 	VideoFrames  int    `json:"videoFrames"`
+	Alice        string `json:"alice"`
+	Bob          string `json:"bob"`
+	AliceSent    int    `json:"aliceSent"`
 }
 
 // browserCommand starts Chromium or Firefox headless with a fake camera and microphone.
@@ -184,7 +189,8 @@ async function run() {
   await gathered(bob);
   await post("/answer", {sdp: bob.localDescription.sdp});
   await new Promise((done) => setTimeout(done, 8000));
-  const result = {audioPackets: 0, videoPackets: 0, videoFrames: 0};
+  const result = {audioPackets: 0, videoPackets: 0, videoFrames: 0, alice: alice.connectionState, bob: bob.connectionState, aliceSent: 0};
+  (await alice.getStats()).forEach((r) => { if (r.type === "outbound-rtp") result.aliceSent += r.packetsSent || 0; });
   (await bob.getStats()).forEach((r) => {
     if (r.type !== "inbound-rtp") return;
     if (r.kind === "audio") result.audioPackets += r.packetsReceived || 0;
