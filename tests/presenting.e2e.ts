@@ -239,7 +239,7 @@ test("Replace file retires the old file, and a second presenter's file gives the
 
 // Last in the file: Sync reads the switch once a second and trusts it for 1.5 s (Presenting.Availability), so a call
 // joined right after this test could still be refused Presenting.
-test("Present a file is hidden from the Share menu when Sync does not offer Presenting", async () => {
+test("Add a file is hidden from the Board menu when Sync does not offer Presenting", async () => {
   await presentingEnabled(false);
   let browser: Browser | undefined;
   try {
@@ -251,9 +251,10 @@ test("Present a file is hidden from the Share menu when Sync does not offer Pres
     await page.getByLabel("Your name", { exact: true }).fill("Nora");
     await page.getByRole("button", { name: "Join call", exact: true }).click();
     await page.getByRole("button", { name: "Video tile for Nora", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Share options", exact: true }).click();
+    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await page.getByRole("button", { name: "Board menu", exact: true }).click({ timeout: 30_000 });
     await page.getByRole("menu").waitFor();
-    await expect.poll(async () => page.getByRole("menuitem", { name: /^(A|Another) file/ }).count(), { timeout: 5_000 }).toBe(0);
+    await expect.poll(async () => page.getByRole("menuitem", { name: "Add a file" }).count(), { timeout: 5_000 }).toBe(0);
   } finally {
     await browser?.close();
     await presentingEnabled(true);
