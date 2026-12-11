@@ -36,10 +36,27 @@ const ERROR_NAMES: readonly ErrorName[] = ["NotAllowedError", "NotReadableError"
 /** Names older browsers still throw. */
 const ERROR_ALIASES: Readonly<Record<string, ErrorName>> = { PermissionDeniedError: "NotAllowedError", DevicesNotFoundError: "NotFoundError", TrackStartError: "NotReadableError", ConstraintNotSatisfiedError: "OverconstrainedError" };
 
-/** A device that would not open. Only the error's name crosses, never its message, a device label or an id. */
+type RefusalMessage = NonNullable<TelemetryEvent["error_message"]>;
+type PermissionQueryState = NonNullable<TelemetryEvent["permission_query_state"]>;
+/** Browser refusal messages, matched to closed labels so a message never crosses as text. */
+const REFUSAL_MESSAGES: ReadonlyArray<readonly [RegExp, RefusalMessage]> = [
+  [/by system/i, "permission_denied_by_system"],
+  [/dismissed/i, "permission_dismissed"],
+  [/not allowed by the user agent/i, "not_allowed_by_user_agent"],
+  [/^permission denied$/i, "permission_denied"],
+];
+const PERMISSION_QUERY_TIMEOUT_MS = 1000;
+
+/**
+ * A device that would not open. Only the error's name and closed labels cross, never its message, a device label or an id.
+ * A refusal also says which kind of message the browser gave and whether the page ran inside another page's frame,
+ * whose `allow` attribute can refuse a device the browser itself permits.
+ */
 export function deviceFailedEvent(cause: unknown, deviceKind: NonNullable<TelemetryEvent["device_kind"]>): TelemetryDraft {
   const errorName = errorNameOf(cause);
-  return { type: "device_failed", error_name: errorName, device_kind: deviceKind, permission_state: errorName === "NotAllowedError" ? "denied" : "unknown" };
+  if (errorName !== "NotAllowedError") return { type: "device_failed", error_name: errorName, device_kind: deviceKind, permission_state: "unknown" };
+  const framed = inIframe();
+  return { type: "device_failed", error_name: errorName, device_kind: deviceKind, permission_state: "denied", error_message: refusalMessageOf(cause), ...(framed === undefined ? {} : { in_iframe: framed }) };
 }
 
 const repeatedRefusals = new WeakSet<object>();
@@ -52,10 +69,51 @@ export function repeatedRefusal(original: unknown): DOMException {
   return repeat;
 }
 
-/** Records a device that would not open, unless the SDK only repeated an earlier refusal. */
+/**
+ * Records a device that would not open, unless the SDK only repeated an earlier refusal.
+ * A refused microphone or camera waits for the browser's permission answer first, because "granted" next to a refusal
+ * points at the operating system or an embedding page rather than the browser setting.
+ */
 export function recordDeviceFailure(telemetry: Pick<TelemetrySink, "record"> | undefined, cause: unknown, device: NonNullable<TelemetryEvent["device_kind"]>): void {
-  if (typeof cause === "object" && cause !== null && repeatedRefusals.has(cause)) return;
-  telemetry?.record(deviceFailedEvent(cause, device));
+  if (!telemetry || (typeof cause === "object" && cause !== null && repeatedRefusals.has(cause))) return;
+  const event = deviceFailedEvent(cause, device);
+  const permissions = globalThis.navigator?.permissions;
+  if (event.error_name !== "NotAllowedError" || (device !== "microphone" && device !== "camera")) return telemetry.record(event);
+  if (!permissions) return telemetry.record({ ...event, permission_query_state: "unknown" });
+  void queryPermission(permissions, device).then((state) => telemetry.record({ ...event, permission_query_state: state }));
+}
+
+async function queryPermission(permissions: Permissions, device: "microphone" | "camera"): Promise<PermissionQueryState> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"unknown">((resolve) => (timer = setTimeout(() => resolve("unknown"), PERMISSION_QUERY_TIMEOUT_MS)));
+  try {
+    const state = await Promise.race([
+      permissions.query({ name: device as PermissionName }).then(
+        (status) => status.state,
+        () => "unknown" as const,
+      ),
+      timeout,
+    ]);
+    return state === "granted" || state === "denied" || state === "prompt" ? state : "unknown";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function refusalMessageOf(cause: unknown): RefusalMessage {
+  for (let depth = 0, current = cause; depth < 4 && current instanceof Error; depth++, current = current.cause) {
+    if (current.name !== "NotAllowedError" && current.name !== "PermissionDeniedError") continue;
+    const message = current.message.trim();
+    if (message === "") return "empty";
+    return REFUSAL_MESSAGES.find(([pattern]) => pattern.test(message))?.[1] ?? "other";
+  }
+  return "other";
+}
+
+/** Undefined outside a browser page, such as in the Node client. */
+function inIframe(): boolean | undefined {
+  const page = globalThis.window;
+  return page === undefined ? undefined : page.self !== page.top;
 }
 
 /** Records a device that would not open, then rethrows the cause unchanged. */
