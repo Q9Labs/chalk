@@ -319,8 +319,3 @@ export function evidenceLine({ guests, durationSeconds, refreshesSeen, toggles, 
   const perGuest = signalBytesByGuest.map((bytes, guest) => `G${guest + 1} ${bytes}/${signalLimitBytes} (target 48 KiB / ${signalTargetBytes} B; over by ${signalOverTargetBytesByGuest[guest]} B)`).join(", ");
   return `Long call: ${guests} guests, ${durationSeconds}s, ${refreshesSeen} access refreshes seen, ${toggles} mic/camera toggles, signaling requests (bytes/gate) ${perGuest} (max ${maxSignalBytes}), ${failureCount} failures`;
 }
-
-/** Each failed signaling request as `G<guest> <operation> <browser error> at +<s>s`. The network records are sealed evidence, so this line is often all a public log can say about a failure. */
-export function failedSignalingRequests(networks, startedAtMs) {
-  return networks.flatMap((network, guest) => network.filter((event) => event.type === "request-failed").map((event) => `G${guest + 1} ${event.operation} ${event.error} at +${Math.round((Date.parse(event.at) - startedAtMs) / 1000)}s`));
-}
