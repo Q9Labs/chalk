@@ -150,6 +150,7 @@
         "infrastructure/sfu",
         "sdks/typescript/client/src/camera-effects-provider.ts",
         "sdks/typescript/client/src/camera-effects.ts",
+        "sdks/typescript/client/src/device-tier",
         "sdks/typescript/client/src/media",
         "sdks/typescript/client/src/space-client/audio-playback.ts",
         "sdks/typescript/client/src/space-client/capacity-wait.test.ts",

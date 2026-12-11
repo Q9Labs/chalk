@@ -47,6 +47,8 @@ export type CallStatsOptions = {
   readonly record: (draft: TelemetryDraft) => void;
   /** Why the platform may have stopped the poll, to name a gap. */
   readonly interruption: (withinMs: number) => "offline" | "hidden" | null;
+  /** Every report, for readers that watch each poll rather than the closed windows. */
+  readonly report?: (report: RTCStatsReport) => void;
   readonly now?: () => number;
 };
 
@@ -81,6 +83,7 @@ export function createCallStatsCollector(options: CallStatsOptions): CallStatsCo
       delivery = observed;
       baseline ??= readBaseline(report, at);
       addGauges(report, gauges);
+      options.report?.(report);
       if (at - baseline.at >= CALL_STATS_WINDOW_MS) closeWindow(at);
     },
     flush: () => closeWindow(now()),
