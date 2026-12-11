@@ -25,6 +25,9 @@ type Config struct {
 	// UDPShards is how many UDP media ports, each with its own socket and packet loops, the node
 	// spreads its sessions over. The host and cloud firewalls must open every one of them.
 	UDPShards int
+	// SRTPFastPath has the node encrypt and send its outgoing RTP on UDP itself, with keys
+	// exported from Pion's DTLS handshake, instead of through Pion's SRTP session and ICE conn.
+	SRTPFastPath bool
 	// TCPAddrs are the TCP listeners that carry media for a peer whose network blocks UDP (ICE-TCP).
 	// Empty turns them off, and then such a peer can reach the node only through a TURN relay.
 	TCPAddrs []string
@@ -205,6 +208,7 @@ func Load(lookup Lookup) (Config, error) {
 		ControlAddr:                r.text("SFU_CONTROL_ADDR", fmt.Sprintf(":%d", nodes.Ports.Control)),
 		UDPAddr:                    r.text("SFU_UDP_ADDR", fmt.Sprintf(":%d", nodes.Ports.Media)),
 		UDPShards:                  r.integer("SFU_UDP_SHARDS", 1, 1, 64),
+		SRTPFastPath:               r.boolean("SFU_SRTP_FAST_PATH", true),
 		TCPAddrs:                   tcpAddrs(r),
 		AnnounceIPs:                r.list("SFU_ANNOUNCE_IPS"),
 		IncludeLoopback:            r.boolean("SFU_ICE_LOOPBACK", false),

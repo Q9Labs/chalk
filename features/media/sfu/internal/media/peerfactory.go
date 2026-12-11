@@ -3,6 +3,7 @@ package media
 import (
 	"fmt"
 	"io"
+	"net/netip"
 	"sync/atomic"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/pion/webrtc/v4"
 
 	"github.com/q9labs/chalk/features/media/sfu/internal/config"
+	"github.com/q9labs/chalk/features/media/sfu/internal/dataplane"
 )
 
 // peerFactory builds each session's peer connection from settings every
@@ -23,6 +25,8 @@ type peerFactory struct {
 	engine   *webrtc.MediaEngine
 	registry *interceptor.Registry
 	settings webrtc.SettingEngine
+	// fastPath sends outgoing RTP through a dataplane.Sender (config.Config.SRTPFastPath).
+	fastPath bool
 }
 
 // newPeer builds a peer connection on one UDP shard's ICE mux whose RTCP stream buffers hand
@@ -40,8 +44,44 @@ func (f *peerFactory) newPeer(shard *udpShard, feedback *transport) (*webrtc.Pee
 		return feedbackBuffer{packetBuffer: buffer, transport: feedback}
 	}
 	settings.SetICEBindingRequestHandler(selectFirstCheckedPair())
-	api := webrtc.NewAPI(webrtc.WithMediaEngine(f.engine), webrtc.WithInterceptorRegistry(f.registry), webrtc.WithSettingEngine(settings))
-	return api.NewPeerConnection(webrtc.Configuration{})
+	registry := &interceptor.Registry{}
+	var sender *dataplane.Sender
+	if conn, ok := shard.media.(dataplane.AddrPortWriter); ok && f.fastPath {
+		export := &dataplane.KeyExport{}
+		export.Configure(&settings)
+		sender = dataplane.NewSender(export, conn)
+		registry.Add(sender.Factory())
+	}
+	registry.Add(sharedInterceptors{f.registry})
+	api := webrtc.NewAPI(webrtc.WithMediaEngine(f.engine), webrtc.WithInterceptorRegistry(registry), webrtc.WithSettingEngine(settings))
+	pc, err := api.NewPeerConnection(webrtc.Configuration{})
+	if err != nil || sender == nil {
+		return pc, err
+	}
+	pc.SCTP().Transport().ICETransport().OnSelectedCandidatePairChange(func(pair *webrtc.ICECandidatePair) {
+		sender.SetRemote(udpRemote(pair))
+	})
+	return pc, nil
+}
+
+// sharedInterceptors builds the factory's interceptors for each peer, after its sender.
+type sharedInterceptors struct{ *interceptor.Registry }
+
+func (s sharedInterceptors) NewInterceptor(id string) (interceptor.Interceptor, error) {
+	return s.Build(id)
+}
+
+// udpRemote is the remote address of a UDP pair, or nil for a TCP pair the sender cannot use.
+func udpRemote(pair *webrtc.ICECandidatePair) *netip.AddrPort {
+	if pair == nil || pair.Remote == nil || pair.Remote.Protocol != webrtc.ICEProtocolUDP {
+		return nil
+	}
+	addr, err := netip.ParseAddr(pair.Remote.Address)
+	if err != nil {
+		return nil
+	}
+	remote := netip.AddrPortFrom(addr.Unmap(), pair.Remote.Port)
+	return &remote
 }
 
 // selectFirstCheckedPair returns a binding request handler that selects the
@@ -130,7 +170,7 @@ func newPeerFactory(cfg config.Config, tcpMux ice.TCPMux) (*peerFactory, error) 
 	if err := settings.SetAnsweringDTLSRole(webrtc.DTLSRoleServer); err != nil {
 		return nil, fmt.Errorf("set DTLS answering role: %w", err)
 	}
-	return &peerFactory{engine: engine, registry: registry, settings: settings}, nil
+	return &peerFactory{engine: engine, registry: registry, settings: settings, fastPath: cfg.SRTPFastPath}, nil
 }
 
 // boundedBuffer replaces Pion's per-stream buffer, which allows 1 MB of RTP, with a smaller limit.

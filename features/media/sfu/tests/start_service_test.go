@@ -26,6 +26,7 @@ func startServiceLogging(t *testing.T, ca *authority, logger func(local slog.Han
 	cfg := config.Config{
 		ControlAddr:           "127.0.0.1:0",
 		UDPAddr:               "127.0.0.1:0",
+		SRTPFastPath:          true,
 		AnnounceIPs:           []string{"127.0.0.1"},
 		IncludeLoopback:       true,
 		TLSCertFile:           writeFile(t, dir, "server.pem", serverCert),
