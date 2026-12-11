@@ -24,5 +24,6 @@ it("counts panning on the presenter's own page and zoom as away, until the stude
 it("follows again when a student lands back exactly where the presenter is", () => {
   const away: AwayView = leave(presenter, null, { page: 4 });
   expect(leave(presenter, away, { page: 3 })).toBeNull();
-  expect(leave(presenter, leave(presenter, null, { panned: true }), { page: 3 })).toBeNull();
+  const pannedThenTurned = leave(presenter, leave(presenter, null, { panned: true }), { page: 4 });
+  expect(leave(presenter, pannedThenTurned, { page: 3 })).toBeNull();
 });

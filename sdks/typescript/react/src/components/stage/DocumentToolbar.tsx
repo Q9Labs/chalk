@@ -44,7 +44,7 @@ export function DocumentToolbar(props: DocumentToolbarProps): React.JSX.Element 
   return (
     <div className="pointer-events-none absolute inset-0 z-20" role="toolbar" aria-label="File on the board">
       {props.browsing ? (
-        <div className="absolute inset-x-0 top-3 flex justify-center">
+        <div className="absolute inset-x-0 top-3 flex justify-start px-3 sm:justify-center">
           <button type="button" className={cn(boardFloat, "flex h-9 items-center gap-1.5 rounded-full pl-2.5 pr-3.5 text-(length:--type-caption) font-semibold transition-transform active:scale-[0.97] [@media(pointer:coarse)]:h-11")} onClick={props.onReturn}>
             <StageIcon name="chevron-left" size={16} />
             Back to {first}
