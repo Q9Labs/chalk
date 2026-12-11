@@ -136,6 +136,7 @@
         "apps/web/public/camera-effects",
         "apps/web/src/lib/camera-effect-assets.ts",
         "apps/web/src/lib/camera-effects.ts",
+        "docs/architecture",
         "docs/network-resilience.md",
         "docs/operators/sfu-window-capacity.md",
         "features/media/sfu",
