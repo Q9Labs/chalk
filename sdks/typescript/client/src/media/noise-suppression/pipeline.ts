@@ -90,7 +90,7 @@ export async function createSuppressedMicrophone(source: MediaStreamTrack, asset
         }
       };
     });
-    send({ type: "load", wasm }, [wasm]);
+    send({ type: "load", wasm, baseUrl: new URL(assets.workletUrl, globalThis.location?.href).href }, [wasm]);
     await within(ready, MODEL_TIMEOUT_MS, "Noise suppression model");
     neural = true;
     await applyBrowserSuppression(source, false);
@@ -114,6 +114,7 @@ export async function createSuppressedMicrophone(source: MediaStreamTrack, asset
       },
     };
     const releaseBindings = bindCameraEffectLifecycle(source, output);
+    const stopOutput = output.stop.bind(output);
     const stop = () => {
       if (stopped) return;
       stopped = true;
@@ -122,6 +123,8 @@ export async function createSuppressedMicrophone(source: MediaStreamTrack, asset
       releaseBindings();
       close();
       source.stop();
+      // The destination track must end too, or a microphone switch would reuse a dead track as live.
+      stopOutput();
     };
     const ended = () => {
       stop();

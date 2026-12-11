@@ -63,6 +63,10 @@ export function applyBrowserSuppression(track: MediaStreamTrack, enabled: boolea
   return track.applyConstraints({ ...track.getConstraints?.(), noiseSuppression: enabled }).catch(() => {});
 }
 
+function stopAll(stream: MediaStream): void {
+  for (const track of stream.getTracks()) if (track.readyState !== "ended") track.stop();
+}
+
 function trackPlain(track: MediaStreamTrack): void {
   plainTracks.add(track);
   track.addEventListener?.("ended", () => plainTracks.delete(track), { once: true });
@@ -92,11 +96,16 @@ export async function processMicrophoneStream(stream: MediaStream, signal?: Abor
     }
     if (signal?.aborted) {
       session.track.stop();
+      stopAll(stream);
       signal.throwIfAborted();
     }
     return new MediaStream([...stream.getTracks().filter((track) => track !== source), session.track]);
   } catch (cause) {
-    if (signal?.aborted) throw cause;
+    if (signal?.aborted) {
+      // A caller who left during setup must not keep a live microphone or camera.
+      stopAll(stream);
+      throw cause;
+    }
     // The browser's suppressor is still on, because the pipeline turns it off only once the model runs.
     trackPlain(source);
     reportNoiseSuppression({ engine: "browser_dsp" });

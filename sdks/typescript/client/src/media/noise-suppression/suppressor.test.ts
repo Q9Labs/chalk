@@ -269,4 +269,31 @@ describe("the capture boundary", () => {
     await processMicrophoneStream(microphone().stream, undefined, load);
     expect(loads).toBe(1);
   });
+
+  it("stops every captured track when the caller leaves during setup, whether setup fails or finishes", async () => {
+    configureNoiseSuppression({ workletUrl: "/worklet.js", gtcrnWasmUrl: "/gtcrn.wasm" });
+    vi.stubGlobal("AudioWorkletNode", class {});
+    const captured = () => {
+      const tracks = ["audio", "video"].map((kind) => {
+        const track = { kind, readyState: "live", getConstraints: () => ({}), applyConstraints: async () => {}, addEventListener: () => {}, stop: () => void (track.readyState = "ended") };
+        return track;
+      });
+      const stream = { getAudioTracks: () => tracks.filter((track) => track.kind === "audio"), getTracks: () => tracks } as unknown as MediaStream;
+      return { tracks, stream };
+    };
+    for (const finishes of [false, true]) {
+      const leave = new AbortController();
+      const { tracks, stream } = captured();
+      const load = async () =>
+        ({
+          createSuppressedMicrophone: async () => {
+            leave.abort();
+            if (!finishes) throw new Error("AudioContext closed");
+            return { track: { stop: () => {} }, setEnabled: async () => {} };
+          },
+        }) as unknown as typeof import("./pipeline");
+      await expect(processMicrophoneStream(stream, leave.signal, load)).rejects.toThrow();
+      expect(tracks.map((track) => track.readyState)).toEqual(["ended", "ended"]);
+    }
+  });
 });

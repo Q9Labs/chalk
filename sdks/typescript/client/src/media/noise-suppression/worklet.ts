@@ -13,6 +13,16 @@ declare class AudioWorkletProcessor {
 }
 declare function registerProcessor(name: string, processor: new () => AudioWorkletProcessor): void;
 
+/**
+ * A classic-script worker build (Vite's `?worker&url`) rewrites the glue's `import.meta.url` to
+ * `self.location.href`, and AudioWorkletGlobalScope has neither. The main thread sends the worklet URL.
+ */
+function provideLocation(baseUrl: string): void {
+  const scope = globalThis as { self?: unknown; location?: unknown };
+  scope.self ??= globalThis;
+  scope.location ??= { href: baseUrl };
+}
+
 function gtcrnEngine(module: GtcrnModule): FrameEngine {
   const processor = new GtcrnProcessor(module, { sampleRate: 48_000 });
   return { frameSize: processor.frameSize, process: (frame) => processor.process(frame), destroy: () => processor.destroy() };
@@ -30,7 +40,9 @@ class ChalkNoiseSuppressor extends AudioWorkletProcessor {
   async #command(command: WorkletCommand): Promise<void> {
     try {
       if (command.type === "load") {
-        this.#module = await loadGtcrnModule({ wasmBinary: command.wasm });
+        provideLocation(command.baseUrl);
+        // `locateFile` keeps the glue from building a URL: AudioWorkletGlobalScope has no `URL` either.
+        this.#module = await loadGtcrnModule({ wasmBinary: command.wasm, locateFile: (path) => path });
         this.#apply();
         this.#send({ type: "ready" });
       } else {
