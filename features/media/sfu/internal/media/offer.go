@@ -64,8 +64,16 @@ func parseOffer(raw string) (map[string]offerSection, error) {
 	return sections, nil
 }
 
+// rejected reports whether the client turned the section down. Port 0 rejects a section unless it also says
+// a=bundle-only: under max-bundle Firefox offers every section after the BUNDLE tag that way (RFC 8843 section 6),
+// and Pion accepts it, so reading port 0 alone refused every Firefox camera publish.
+func rejected(media *sdp.MediaDescription) bool {
+	_, bundleOnly := media.Attribute("bundle-only")
+	return media.MediaName.Port.Value == 0 && !bundleOnly
+}
+
 func receivesOnly(media *sdp.MediaDescription) bool {
-	if media.MediaName.Port.Value == 0 {
+	if rejected(media) {
 		return false
 	}
 	receiveOnly := false
@@ -82,7 +90,7 @@ func receivesOnly(media *sdp.MediaDescription) bool {
 
 // sendsMedia reports whether the client sends in the section. A missing direction means sendrecv.
 func sendsMedia(media *sdp.MediaDescription) bool {
-	if media.MediaName.Port.Value == 0 {
+	if rejected(media) {
 		return false
 	}
 	for _, attribute := range media.Attributes {

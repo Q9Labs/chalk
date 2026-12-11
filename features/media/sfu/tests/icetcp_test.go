@@ -82,7 +82,7 @@ func TestICETCPSecondListenerCarriesMediaForATCPOnlyPeer(t *testing.T) {
 		}
 		return filtered.String()
 	}
-	alice := publishKnownMediaWithAnswer(t, svc, connA, scopeA, onlySecondListener, func(settings *webrtc.SettingEngine) {
+	alice := publishKnownMediaWithSDP(t, svc, connA, scopeA, sdpEdits{answer: onlySecondListener}, func(settings *webrtc.SettingEngine) {
 		settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeTCP4})
 	})
 	defer alice.stop()
