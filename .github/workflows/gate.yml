@@ -384,6 +384,8 @@ jobs:
         with:
           node-version-file: .tool-versions
 
+      # The merge queue plans one `call-leaks` job that checks its own journeys, so its group name has no trailing hyphen and
+      # the two leak steps below stay skipped; only planned shards (`call-leaks-1` to `-3`) leave reports to check.
       - name: Download leak shard reports
         if: needs.changes.outputs.fatal != 'true' && (needs.changes.result != 'success' || contains(needs.changes.outputs.root_groups || '', 'call-leaks-'))
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

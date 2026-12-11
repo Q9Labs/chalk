@@ -1,6 +1,8 @@
 name: UI check
 
-# Required status check: "UI check". It always reports; a pull request that changes no UI path passes it in seconds.
+# Advisory, not a required status check: a pull request that touches no UI path does not start this workflow at all, so it
+# spends no hosted runner. The `paths` list below is a prefilter of UI_PATHS in scripts/ui-check/ui-paths.mjs (a test keeps
+# them equal); the "Select UI paths" step then applies the exact rule, which also leaves out docs and test files.
 # For a UI change it walks the call journeys on the branch and on the base, fails on a layout problem that only the
 # branch has, and posts one sticky comment. scripts/ui-check/README.md explains the check and how to run it locally.
 # Master's walk is cached by master's commit and the check's code, so most runs walk only the branch.
@@ -9,6 +11,24 @@ name: UI check
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - apps/web/src/**
+      - apps/web/public/**
+      - apps/web/call-states.html
+      - apps/web/pre-join-states.html
+      - apps/web/vite.aliases.ts
+      - apps/web/vite.call-states.config.ts
+      - packages/ui/**
+      - packages/assets/**
+      - packages/facehash/**
+      - packages/whiteboard/**
+      - packages/transcript-language/**
+      - packages/recording-presentation/**
+      - sdks/typescript/react/**
+      - sdks/typescript/client/src/**
+      - scripts/ui-check/**
+      - pnpm-lock.yaml
+      - .github/workflows/ui-check.yml
   workflow_dispatch:
 
 permissions:
