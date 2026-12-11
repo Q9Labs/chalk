@@ -76,7 +76,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
       return "";
     }
   });
-  // A visitor who already chose devices in this browser skips the device step and joins with that choice.
+  // A visitor who already chose devices in this browser skips the device step and joins with those devices, muted and with the camera off.
   const [rememberedDevices] = useState(() => readRememberedDevices());
   const [autoplayEntry] = useState(() => {
     const decision = automaticEntryDecision(Boolean(reloadMarker), automaticName, Boolean(rememberedDevices), takeAfterCallReload());
@@ -206,7 +206,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   useEffect(() => {
     if (!rememberedAutoArrival || !rememberedDevices || autoArrivalAttempted.current) return;
     autoArrivalAttempted.current = true;
-    void listedRememberedDevices(rememberedDevices).then((devices) => start({ ...devices, displayName: automaticName }));
+    void listedRememberedDevices(rememberedDevices).then((devices) => start({ ...devicesOff, ...devices, displayName: automaticName }));
   }, [automaticName, rememberedAutoArrival, rememberedDevices, start]);
   const waiting = entrance.phase === "waiting" && !entrance.cancelling ? entrance.waiting : undefined;
   const waitingAttempt = entrance.attempt;

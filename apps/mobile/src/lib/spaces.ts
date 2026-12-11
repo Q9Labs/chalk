@@ -45,7 +45,7 @@ export async function createPublicSpaceRoute({ apiBaseURL, displayName, onOperat
     const spaceName = callName(created.space.name, invite);
     onOperation?.("create", "succeeded");
     return {
-      arrival: { access, credential: arrival, defaults: { camera: true, microphone: true }, displayName, spaceName },
+      arrival: { access, credential: arrival, defaults: { camera: false, microphone: false }, displayName, spaceName },
       route: { ...invite, space: created.space.slug, source: "created-space", spaceName },
     };
   } catch (cause) {
@@ -119,7 +119,7 @@ function arrivalStep(value: PublicSpaceArrival, { route, displayName, credential
   const step = entranceStep(value);
   if (step.state === "admitted") {
     onOperation?.("arrive", "succeeded");
-    return { state: "admitted", arrival: { access: step.access, credential, defaults: { camera: true, microphone: true }, displayName, spaceName } };
+    return { state: "admitted", arrival: { access: step.access, credential, defaults: { camera: false, microphone: false }, displayName, spaceName } };
   }
   if (step.state === "pending") {
     onOperation?.("pending", "observed");

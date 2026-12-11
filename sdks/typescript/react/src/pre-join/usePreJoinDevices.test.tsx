@@ -3,6 +3,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { listedRememberedDevices, readRememberedDevices } from "./remembered-devices";
 import { usePreJoinDevices, type PreJoinDevices } from "./usePreJoinDevices";
 
 const roots: ReturnType<typeof createRoot>[] = [];
@@ -110,34 +111,83 @@ async function mountDevices(options?: { readonly initialDevices?: { readonly mic
   };
 }
 
-it("keeps an untouched reload's temporary device state out of the remembered choice", async () => {
-  const saved = { microphone: true, camera: true };
-  localStorage.setItem("chalk.prejoin-devices", JSON.stringify(saved));
-  const devices = await mountDevices({ initialDevices: { microphone: false, camera: true } });
+it("starts muted with the camera off, even when an older visit saved both on", async () => {
+  localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: true, camera: true, microphoneDeviceId: "microphone", cameraDeviceId: "camera" }));
+  const devices = await mountDevices();
 
   expect(devices().access).toBe("granted");
-  expect(devices().commit()).toMatchObject({ microphone: false, camera: true });
-  expect(JSON.parse(localStorage.getItem("chalk.prejoin-devices") ?? "{}")).toMatchObject(saved);
+  expect(devices().joinOptions).toEqual({ microphone: false, camera: false, microphoneDeviceId: "microphone", cameraDeviceId: "camera" });
+  expect(vi.mocked(navigator.mediaDevices.getUserMedia)).not.toHaveBeenCalled();
 });
 
-it("keeps mic and camera preferences when only the speaker changes before rejoining", async () => {
-  const saved = { microphone: true, camera: true };
-  localStorage.setItem("chalk.prejoin-devices", JSON.stringify(saved));
-  const devices = await mountDevices({ initialDevices: { microphone: false, camera: true } });
-
-  await act(async () => devices().selectSpeaker("speaker"));
-  devices().commit();
-  expect(JSON.parse(localStorage.getItem("chalk.prejoin-devices") ?? "{}")).toMatchObject({ ...saved, speakerDeviceId: "speaker" });
+it("hands a returning visitor's automatic join only devices, never an old on state", async () => {
+  // SpacePage joins a returning visitor with these devices on top of mic and camera off.
+  localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: true, camera: true, microphoneDeviceId: "microphone", speakerDeviceId: "gone" }));
+  const remembered = readRememberedDevices();
+  expect(remembered).toEqual({ microphoneDeviceId: "microphone", speakerDeviceId: "gone" });
+  expect(await listedRememberedDevices(remembered ?? {})).toEqual({ microphoneDeviceId: "microphone" });
 });
 
-it("remembers an input the visitor changes before rejoining", async () => {
-  localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: true, camera: true }));
-  const devices = await mountDevices({ initialDevices: { microphone: false, camera: true } });
+it("remembers the chosen devices but not whether they were on", async () => {
+  const devices = await mountDevices();
 
   await act(async () => devices().setMicrophoneOn(true));
+  await act(async () => devices().selectMicrophone("microphone"));
+  await act(async () => devices().selectSpeaker("speaker"));
   await flush();
-  devices().commit();
-  expect(JSON.parse(localStorage.getItem("chalk.prejoin-devices") ?? "{}")).toMatchObject({ microphone: true, camera: true });
+  expect(devices().commit()).toMatchObject({ microphone: true, camera: false });
+  expect(JSON.parse(localStorage.getItem("chalk.prejoin-devices") ?? "{}")).toEqual({ microphoneDeviceId: "microphone", speakerDeviceId: "speaker" });
+});
+
+it("keeps a reload's devices on without remembering them", async () => {
+  const devices = await mountDevices({ initialDevices: { microphone: true, camera: false } });
+
+  expect(devices().commit()).toMatchObject({ microphone: true, camera: false });
+  expect(JSON.parse(localStorage.getItem("chalk.prejoin-devices") ?? "{}")).not.toHaveProperty("microphone");
+});
+
+it("never turns an input on when the browser permission turns granted", async () => {
+  restoreNavigator();
+  const statuses = ["camera", "microphone"].map(() => Object.assign(new EventTarget(), { state: "prompt" as PermissionState }));
+  const getUserMedia = vi.fn(async () => new FakeMediaStream([]) as unknown as MediaStream);
+  restoreNavigator = defineNavigatorProperties([
+    ["mediaDevices", { addEventListener: () => undefined, removeEventListener: () => undefined, enumerateDevices: vi.fn(async () => [mediaDevice("audioinput", "microphone"), mediaDevice("videoinput", "camera")]), getUserMedia } as unknown as MediaDevices],
+    ["permissions", { query: vi.fn(async ({ name }: PermissionDescriptor) => statuses[name === "camera" ? 0 : 1]) }],
+  ]);
+  const devices = await mountDevices();
+  expect(devices().access).toBe("ask");
+  // Another tab, or the site settings, grants access.
+  for (const status of statuses) await act(async () => void Object.assign(status, { state: "granted" }).dispatchEvent(new Event("change")));
+  await flush();
+  expect(devices().access).toBe("granted");
+  expect(devices().joinOptions).toMatchObject({ microphone: false, camera: false });
+  expect(getUserMedia).not.toHaveBeenCalled();
+});
+
+it("asks for both inputs when access is requested, then leaves both off", async () => {
+  restoreNavigator();
+  const requests: MediaStreamConstraints[] = [];
+  const stopped: string[] = [];
+  const prompt = { state: "prompt", addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as PermissionStatus;
+  const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+    requests.push(constraints);
+    const tracks = [mediaTrack("audio", "microphone"), mediaTrack("video", "camera")];
+    for (const track of tracks) vi.mocked(track.stop).mockImplementation(() => void stopped.push(track.kind));
+    return new FakeMediaStream(tracks) as unknown as MediaStream;
+  });
+  restoreNavigator = defineNavigatorProperties([
+    ["mediaDevices", { addEventListener: () => undefined, removeEventListener: () => undefined, enumerateDevices: vi.fn(async () => [mediaDevice("audioinput", "microphone"), mediaDevice("videoinput", "camera")]), getUserMedia } as unknown as MediaDevices],
+    ["permissions", { query: vi.fn(async () => prompt) }],
+  ]);
+  const devices = await mountDevices();
+  expect(devices().access).toBe("ask");
+
+  await act(async () => devices().requestAccess());
+  await flush();
+  expect(requests).toEqual([{ audio: true, video: true }]);
+  expect(devices().access).toBe("granted");
+  expect(devices().joinOptions).toMatchObject({ microphone: false, camera: false });
+  expect(stopped.sort()).toEqual(["audio", "video"]);
 });
 
 it("opens the working input when the other input permission is denied", async () => {

@@ -19,7 +19,7 @@ export type PreJoinJoinOptions = Required<Pick<JoinOptions, "microphone" | "came
 
 export type PreJoinDevices = {
   readonly access: PreJoinAccess;
-  /** Asks the browser for camera and microphone together and turns both on. Also the retry after `blocked`. */
+  /** Asks the browser for camera and microphone together without turning either on. Also the retry after `blocked`. */
   readonly requestAccess: () => void;
   readonly microphones: readonly MediaDeviceInfo[];
   readonly cameras: readonly MediaDeviceInfo[];
@@ -48,16 +48,20 @@ export type PreJoinDevices = {
   /** Plays the test tone through the chosen speaker. Never rejects: a tone the browser refuses leaves nothing for the visitor to fix. */
   readonly testSpeaker: () => Promise<void>;
   readonly joinOptions: PreJoinJoinOptions;
-  /** Remembers the choice, so the next visit can skip this step, and returns what to join with. */
+  /** Remembers the chosen devices, so the next visit can skip this step, and returns what to join with. */
   readonly commit: () => PreJoinJoinOptions;
 };
 
+/** The visitor's choice on this step: remembered devices, and whether each input is on. */
+type DeviceChoice = RememberedDevices & { readonly microphone: boolean; readonly camera: boolean };
+
 /**
- * Owns the one preview stream shown before joining: it opens the camera and microphone the visitor wants, follows device changes,
- * remembers the choice per browser, and stops every track when the component unmounts, so the camera light goes off.
+ * Owns the one preview stream shown before joining: it opens the camera and microphone the visitor turns on, follows device changes,
+ * remembers the chosen devices per browser, and stops every track when the component unmounts, so the camera light goes off.
+ * Both inputs start off. Only the visitor's own toggle turns one on; `initialDevices` restores the state a reload interrupted.
  */
-export function usePreJoinDevices(options: { readonly initialDevices?: Pick<RememberedDevices, "microphone" | "camera"> } = {}): PreJoinDevices {
-  const [choice, setChoice] = useState<RememberedDevices>(() => ({ ...(readRememberedDevices() ?? { microphone: true, camera: true }), ...options.initialDevices }));
+export function usePreJoinDevices(options: { readonly initialDevices?: Pick<DeviceChoice, "microphone" | "camera"> } = {}): PreJoinDevices {
+  const [choice, setChoice] = useState<DeviceChoice>(() => ({ ...readRememberedDevices(), microphone: false, camera: false, ...options.initialDevices }));
   const [devices, setDevices] = useState<DetectedMediaDevices | null>(null);
   const [captureAttempts, setCaptureAttempts] = useState(0);
   const [speakerTesting, setSpeakerTesting] = useState(false);
@@ -66,16 +70,10 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
   const { access, setAccess, inputPermissions } = useInputPermissions();
 
   const latestChoice = useRef(choice);
-  const inputChoiceTouched = useRef(false);
-  const speakerChoiceTouched = useRef(false);
-  const update = (change: Partial<RememberedDevices>) => {
+  const update = (change: Partial<DeviceChoice>) => {
     const next = { ...latestChoice.current, ...change };
     latestChoice.current = next;
     setChoice(next);
-  };
-  const updateInput = (change: Partial<RememberedDevices>) => {
-    inputChoiceTouched.current = true;
-    update(change);
   };
 
   const microphones = devices?.audioinput ?? NO_DETECTED_DEVICES.audioinput;
@@ -144,7 +142,6 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
     requestAccess: () => {
       setAccess("requesting");
       setCaptureAttempts((count) => count + 1);
-      updateInput({ microphone: true, camera: true });
     },
     microphones,
     cameras,
@@ -156,14 +153,11 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
     cameraOn,
     microphoneMissing,
     cameraMissing,
-    setMicrophoneOn: (on) => updateInput({ microphone: on }),
-    setCameraOn: (on) => updateInput({ camera: on }),
-    selectMicrophone: (deviceId) => updateInput({ microphoneDeviceId: deviceId }),
-    selectCamera: (deviceId) => updateInput({ cameraDeviceId: deviceId }),
-    selectSpeaker: (deviceId) => {
-      speakerChoiceTouched.current = true;
-      update({ speakerDeviceId: deviceId });
-    },
+    setMicrophoneOn: (on) => update({ microphone: on }),
+    setCameraOn: (on) => update({ camera: on }),
+    selectMicrophone: (deviceId) => update({ microphoneDeviceId: deviceId }),
+    selectCamera: (deviceId) => update({ cameraDeviceId: deviceId }),
+    selectSpeaker: (deviceId) => update({ speakerDeviceId: deviceId }),
     cameraTrack: cameraOn ? capture.camera : null,
     microphoneLevel,
     mirrored,
@@ -172,30 +166,24 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Reme
     testSpeaker,
     joinOptions,
     commit: () => {
-      rememberCommitChoice(latestChoice.current, granted, Boolean(options.initialDevices), inputChoiceTouched.current, speakerChoiceTouched.current);
+      if (granted) {
+        const { microphoneDeviceId, cameraDeviceId, speakerDeviceId } = latestChoice.current;
+        rememberDevices({ ...(microphoneDeviceId ? { microphoneDeviceId } : {}), ...(cameraDeviceId ? { cameraDeviceId } : {}), ...(speakerDeviceId ? { speakerDeviceId } : {}) });
+      }
       return joinOptions;
     },
   };
 }
 
-function captureWants(access: PreJoinAccess, choice: RememberedDevices, permissions: InputPermissions): { readonly microphone: boolean; readonly camera: boolean } {
-  return {
-    microphone: choice.microphone && (access === "requesting" || inputPermitted("microphone", access, permissions)),
-    camera: choice.camera && (access === "requesting" || inputPermitted("camera", access, permissions)),
-  };
+// Asking for access opens both inputs once so the browser prompts for them; when the answer comes, only the inputs the visitor turned on stay open.
+function captureWants(access: PreJoinAccess, choice: DeviceChoice, permissions: InputPermissions): { readonly microphone: boolean; readonly camera: boolean } {
+  if (access === "requesting") return { microphone: true, camera: true };
+  return { microphone: choice.microphone && inputPermitted("microphone", access, permissions), camera: choice.camera && inputPermitted("camera", access, permissions) };
 }
 
 // A prompt or denial for one input must not stop an input the browser already granted from opening.
 function inputPermitted(input: "microphone" | "camera", access: PreJoinAccess, permissions: InputPermissions): boolean {
   return permissions[input] === "granted" || (permissions[input] === undefined && access === "granted");
-}
-
-function rememberCommitChoice(choice: RememberedDevices, granted: boolean, seeded: boolean, inputTouched: boolean, speakerTouched: boolean): void {
-  if (!granted) return;
-  if (!seeded || inputTouched) return rememberDevices(choice);
-  if (!speakerTouched) return;
-  const saved = readRememberedDevices() ?? { microphone: true, camera: true };
-  rememberDevices({ ...saved, ...(choice.speakerDeviceId ? { speakerDeviceId: choice.speakerDeviceId } : {}) });
 }
 
 /** A remembered device only counts while the browser still lists it. */

@@ -43,9 +43,9 @@ export function AccessCard({ reason, requesting, onDismiss, onAllow }: { readonl
         </span>
         <div className="min-w-0">
           <h3 id="access-card-title" className="text-(length:--type-body-lg) font-semibold leading-snug">
-            {blocked ? "Camera and microphone are blocked" : "Turn on camera and microphone?"}
+            {blocked ? "Camera and microphone are blocked" : "Allow camera and microphone?"}
           </h3>
-          <p className="mt-0.5 text-(length:--type-body-sm) leading-[1.4] text-[var(--chalk-muted-text)]">{blocked ? `Allow them for this site in ${isChrome() ? "Chrome" : "your browser"}.` : "Your browser asks next. Only you see the preview until you join."}</p>
+          <p className="mt-0.5 text-(length:--type-body-sm) leading-[1.4] text-[var(--chalk-muted-text)]">{blocked ? `Allow them for this site in ${isChrome() ? "Chrome" : "your browser"}.` : "Your browser asks next. Both stay off until you turn them on."}</p>
         </div>
       </div>
       {blocked && isChrome() ? <ChromeSteps /> : null}
@@ -54,7 +54,7 @@ export function AccessCard({ reason, requesting, onDismiss, onAllow }: { readonl
           Not now
         </button>
         <button type="button" data-part="pill-button" data-chalk-variant="solid" data-chalk-tone="neutral" className="chalk-pill-button flex-1" style={{ height: "var(--space-10)" }} onClick={onAllow} disabled={requesting} aria-busy={requesting || undefined}>
-          {requesting ? <Spinner size={16} /> : blocked ? "Try again" : "Turn on"}
+          {requesting ? <Spinner size={16} /> : blocked ? "Try again" : "Allow"}
         </button>
       </div>
     </div>

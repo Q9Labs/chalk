@@ -215,7 +215,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             catch: (cause) => cause,
           }),
         initialMediaIntent: null,
-        intent: { microphone: options.initialMicrophoneEnabled ?? true, camera: options.initialCameraEnabled ?? true },
+        intent: { microphone: options.initialMicrophoneEnabled ?? false, camera: options.initialCameraEnabled ?? false },
         episodeEndConfirmed: false,
         episodeEndReason: undefined,
         removedByHost: false,

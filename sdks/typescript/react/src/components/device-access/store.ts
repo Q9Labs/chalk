@@ -17,7 +17,7 @@ export interface DeviceAccessSnapshot {
   readonly unavailable: boolean;
 }
 
-/** What one device is waiting on: the newest report, the command to run again, and the listener that fixes it. */
+/** What one device is waiting on: the newest report, the command the person can run again, and the listener that clears the card once the cause is gone. */
 interface Pending {
   attempt: number;
   retry?: () => Promise<unknown>;
@@ -27,7 +27,8 @@ interface Pending {
 }
 
 /**
- * Which device access problem each dock button has, and the listeners that fix it without a click.
+ * Which device access problem each dock button has, and the listeners that notice when it is fixed.
+ * A fix only clears the card: the device stays off until the person turns it on, because a permission granted in one tab reaches every tab.
  * Browser permission changes are only watched while something is subscribed.
  */
 export class DeviceAccessStore {
@@ -72,11 +73,11 @@ export class DeviceAccessStore {
     const { reason, label, watch } = resolved;
     pending.stop?.();
     pending.retry = retry;
-    pending.stop = watch(() => void this.retry(device));
+    pending.stop = watch(() => this.clear(device));
     this.#set({ issues: { ...this.#snapshot.issues, [device]: { reason, label, open: true, stillBlocked: pending.retried === true } }, unavailable: false });
   }
 
-  /** The command worked, or something else turned the device on. */
+  /** The command worked, something else turned the device on, or the cause went away. */
   clear(device: DeviceKind): void {
     const pending = this.#entry(device);
     pending.attempt++;

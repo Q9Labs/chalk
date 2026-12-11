@@ -254,7 +254,7 @@ function SpaceExperience(
 }
 function defaultJoinOptions(props: ChalkProps): JoinOptions {
   const displayName = props.displayName?.trim();
-  return { ...(displayName ? { displayName } : {}), ...props.defaults, microphone: props.defaults?.microphone ?? true, camera: props.defaults?.camera ?? true };
+  return { ...(displayName ? { displayName } : {}), ...props.defaults, microphone: props.defaults?.microphone ?? false, camera: props.defaults?.camera ?? false };
 }
 function useClientEvents(client: SpaceClient, callbacks: SpaceEventCallbacks): void {
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Forward participantJoined events to the current host callback; unsubscribe on replacement.
