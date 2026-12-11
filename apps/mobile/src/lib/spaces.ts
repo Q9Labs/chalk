@@ -1,5 +1,6 @@
 import type { AccessGrant, GetAccess, PublicSpaceArrival } from "@q9labsai/chalk-client";
 import { arrivalErrorCode, arriveRetryingEndingEpisode, createChalkPublicClient, createPublicSpaceSession, entranceStep, isTerminalArrivalError } from "@q9labsai/chalk-client/invites";
+import { isTestLab } from "../../modules/test-lab";
 import { clearArrival, loadArrival, persistArrival, type StoredSpaceArrival } from "./arrival-store";
 import { parseSpaceLink, type SpaceRoute } from "./space-link";
 
@@ -163,8 +164,12 @@ export async function retireSpaceArrival({ apiBaseURL, credential }: { readonly 
   await cleanupSpaceArrival({ apiBaseURL, credential }).catch(() => clearArrival(credential));
 }
 
+// Google Play's pre-launch robot taps "Start a call" against production. Marking its calls lets the API logs tell them
+// apart from people.
+const trafficHeaders: Record<string, string> = isTestLab ? { "X-Chalk-Traffic": "synthetic" } : {};
+
 function publicClient(apiBaseURL: string, guestCredential?: string) {
-  return createChalkPublicClient({ baseUrl: apiBaseURL, guestCredential, headers: { "X-Chalk-Invite-Format": "code" }, runtime: "react-native" });
+  return createChalkPublicClient({ baseUrl: apiBaseURL, guestCredential, headers: { "X-Chalk-Invite-Format": "code", ...trafficHeaders }, runtime: "react-native" });
 }
 
 function storedArrival(value: PublicSpaceArrival, route: SpaceInvite, guestCredential?: string): StoredSpaceArrival {

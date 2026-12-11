@@ -1,0 +1,19 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'ai.q9labs.chalk'
+version = '1.0.0'
+
+expoModule {
+  canBePublished false
+}
+
+android {
+  namespace "ai.q9labs.chalk.testlab"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}

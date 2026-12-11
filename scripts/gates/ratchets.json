@@ -57,7 +57,7 @@
     "apps/api/internal/httpapi/endpoint.go": 382,
     "apps/api/internal/httpapi/episode_lifecycle.go": 563,
     "apps/api/internal/httpapi/provider_operations.go": 373,
-    "apps/api/internal/httpapi/public_invites.go": 868,
+    "apps/api/internal/httpapi/public_invites.go": 773,
     "apps/api/internal/httpapi/recorder_fleet_controller.go": 374,
     "apps/api/internal/httpapi/recorder_worker.go": 613,
     "apps/api/internal/httpapi/recorder_worker_render_authority.go": 456,

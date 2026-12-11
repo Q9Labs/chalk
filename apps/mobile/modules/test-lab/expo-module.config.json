@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["ai.q9labs.chalk.testlab.TestLabModule"]
+  }
+}
