@@ -131,6 +131,23 @@ func (n *Node) reservedPackets() int {
 	return n.reservations(nil)
 }
 
+// mandatoryReserved is the part of reservedPackets the allocator can never lower: each Episode's
+// mandatory media at the size it reserves for, and what its captures reserve. The rest is camera
+// downlinks the plan may lower or pause. The caller holds n.mu.
+func (n *Node) mandatoryReserved() int {
+	n.expireHolds()
+	total := 0
+	for key, rec := range n.episodes {
+		held := 0
+		if rec.hold != nil {
+			held = rec.hold.participants
+			total += rec.hold.capture
+		}
+		total += rec.captureReserved(nil) + n.mandatoryPackets(max(rec.count(true, nil, 0), held), n.screenOf(key) != nil)
+	}
+	return total
+}
+
 // admit checks that one more Participant fits in its Episode and on the node. replacing is the
 // older generation of the same Participant that the new session replaces, if any, so a
 // reconnect does not count twice. The caller holds n.mu.

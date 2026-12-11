@@ -45,7 +45,9 @@ type Telemetry struct {
 	Sessions, Episodes            int
 	Draining                      bool
 	PacketBudget, ReservedPackets int
-	Health                        HostHealth
+	// MandatoryPackets is the part of ReservedPackets the plan can never lower.
+	MandatoryPackets int
+	Health           HostHealth
 	// UDPReceiveErrors and UDPSendErrors are the host's counts of UDP datagrams dropped for a full
 	// receive or send buffer, valid only where UDPErrorsKnown.
 	UDPReceiveErrors, UDPSendErrors uint64
@@ -129,7 +131,7 @@ func (n *Node) Telemetry() Telemetry {
 	n.mu.Lock()
 	telemetry := Telemetry{
 		Sessions: len(n.sessions), Draining: n.draining || n.stopped,
-		PacketBudget: n.cfg.PacketBudget, ReservedPackets: n.reservedPackets(),
+		PacketBudget: n.cfg.PacketBudget, ReservedPackets: n.reservedPackets(), MandatoryPackets: n.mandatoryReserved(),
 		Refusals: maps.Clone(n.refusals),
 	}
 	retirementsFull := n.retirementsFull()
