@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,8 +17,8 @@ import (
 
 // TestBrowserCall runs a real browser against the node: one page publishes its fake camera and
 // microphone as alice and receives them back as bob, so the node decrypts the browser's SRTP and
-// the browser decrypts the node's. SFU_BROWSER names a Chromium or Firefox binary; the test
-// skips without it, and SFU_SRTP_FAST_PATH=false runs it on Pion's SRTP session instead.
+// the browser decrypts the node's. SFU_BROWSER names a Chromium binary; the test skips without
+// it, and SFU_SRTP_FAST_PATH=false runs it on Pion's SRTP session instead.
 //
 //	SFU_BROWSER=$(find ~/.cache/ms-playwright -name chrome -type f | head -1) go test -run TestBrowserCall ./tests
 func TestBrowserCall(t *testing.T) {
@@ -113,9 +111,9 @@ func TestBrowserCall(t *testing.T) {
 	select {
 	case result = <-results:
 	case <-ctx.Done():
-		t.Fatalf("%s reported nothing in time", filepath.Base(browser))
+		t.Fatal("Chromium reported nothing in time")
 	}
-	t.Logf("%s received %+v", filepath.Base(browser), result)
+	t.Logf("Chromium received %+v", result)
 	if result.Error != "" {
 		t.Fatalf("the page failed: %s", result.Error)
 	}
@@ -143,21 +141,9 @@ type browserResult struct {
 	AliceSent    int    `json:"aliceSent"`
 }
 
-// browserCommand starts Chromium or Firefox headless with a fake camera and microphone.
+// browserCommand starts Chromium headless with a fake camera and microphone.
 func browserCommand(ctx context.Context, t *testing.T, binary, url string) *exec.Cmd {
-	profile := t.TempDir()
-	if strings.Contains(filepath.Base(binary), "firefox") {
-		prefs := `user_pref("media.navigator.streams.fake", true);
-user_pref("media.navigator.permission.disabled", true);
-user_pref("media.peerconnection.ice.loopback", true);
-user_pref("media.peerconnection.ice.obfuscate_host_addresses", false);
-`
-		if err := os.WriteFile(filepath.Join(profile, "user.js"), []byte(prefs), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return exec.CommandContext(ctx, binary, "--headless", "--no-remote", "--profile", profile, url)
-	}
-	return exec.CommandContext(ctx, binary, "--headless=new", "--no-sandbox", "--no-first-run", "--user-data-dir="+profile,
+	return exec.CommandContext(ctx, binary, "--headless=new", "--no-sandbox", "--no-first-run", "--user-data-dir="+t.TempDir(),
 		"--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
 		"--disable-features=WebRtcHideLocalIpsWithMdns", url)
 }
