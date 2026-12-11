@@ -1,7 +1,7 @@
 // Turns the samples a guest page took of its own call into the numbers a recovery run reports. Pure functions: the page-side sampler
 // is installRecoverySampler (recovery.mjs), and recovery-analysis.test.mjs pins these against hand-made sample lists.
 
-/** A gap in the flow longer than this is an interruption. Audio arrives every 20 ms and video every 33 ms, so 2 s is not jitter. */
+/** A gap in the flow longer than this is an interruption. Audio arrives every 20 ms (every 400 ms under DTX) and video every 33 ms, so 2 s is not jitter. */
 export const INTERRUPTION_MS = 2000;
 
 /**
