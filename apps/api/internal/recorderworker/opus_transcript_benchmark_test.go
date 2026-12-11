@@ -16,7 +16,7 @@ func BenchmarkOpusTranscriptClass(b *testing.B) {
 	var batchCount int
 	for iteration := 0; iteration < b.N; iteration++ {
 		for _, speaker := range corpus {
-			batches, err := ChunkOpusTranscript(speaker)
+			batches, err := chunkOpusTranscript(speaker)
 			if err != nil {
 				b.Fatal(err)
 			}

@@ -18,83 +18,6 @@ func opusTranscriptExplicitSilence(payload []byte) bool {
 	return bytes.Equal(payload, []byte{0xf8, 0xff, 0xfe})
 }
 
-func opusTranscriptSpeechRanges(frames []opusTranscriptFrame) []opusTranscriptRange {
-	var runs []opusTranscriptRun
-	for index, frame := range frames {
-		if !frame.speech {
-			continue
-		}
-		last := len(runs) - 1
-		if last < 0 || frame.startOpusTicks-runs[last].endOpusTicks >= opusTranscriptBridgeGapTicks {
-			runs = append(runs, opusTranscriptRun{startOpusTicks: frame.startOpusTicks, endOpusTicks: frame.endOpusTicks, firstFrame: index, lastFrame: index})
-			continue
-		}
-		runs[last].endOpusTicks = frame.endOpusTicks
-		runs[last].lastFrame = index
-	}
-	if len(runs) == 0 {
-		quiet := false
-		for _, frame := range frames {
-			if !frame.explicitlySilent {
-				quiet = true
-				break
-			}
-		}
-		if !quiet {
-			return nil
-		}
-		// Low level alone does not prove digital silence. Preserve the full
-		// nonzero track, as the PCM pipeline does.
-		return []opusTranscriptRange{{firstFrame: 0, endFrame: len(frames)}}
-	}
-
-	ranges := make([]opusTranscriptRange, 0, len(runs))
-	for _, run := range runs {
-		paddedStart := max(int64(0), run.startOpusTicks-opusTranscriptPaddingTicks)
-		paddedEnd := run.endOpusTicks + opusTranscriptPaddingTicks
-		first := run.firstFrame
-		for first > 0 && frames[first-1].endOpusTicks > paddedStart {
-			first--
-		}
-		end := run.lastFrame + 1
-		for end < len(frames) && frames[end].startOpusTicks < paddedEnd {
-			end++
-		}
-		ranges = append(ranges, opusTranscriptRange{firstFrame: first, endFrame: end})
-	}
-	return ranges
-}
-
-func packOpusTranscriptRanges(frames []opusTranscriptFrame, ranges []opusTranscriptRange) ([]OpusTranscriptBatch, error) {
-	batches := make([]OpusTranscriptBatch, 0, 1)
-	builder := opusTranscriptBatchBuilder{}
-	for _, frameRange := range ranges {
-		previousEnd := int64(-1)
-		for index := frameRange.firstFrame; index < frameRange.endFrame; index++ {
-			frame := frames[index]
-			if previousEnd >= 0 && frame.startOpusTicks > previousEnd {
-				fillers, err := opusTranscriptPLCPackets(previousEnd, frame.startOpusTicks)
-				if err != nil {
-					return nil, err
-				}
-				for _, filler := range fillers {
-					if err := opusTranscriptAddPacket(&builder, &batches, filler); err != nil {
-						return nil, err
-					}
-				}
-			}
-			if err := opusTranscriptAddPacket(&builder, &batches, opusTranscriptOutputPacket{payload: frame.payload, startOpusTicks: frame.startOpusTicks, endOpusTicks: frame.endOpusTicks, samples: frame.samples}); err != nil {
-				return nil, err
-			}
-			previousEnd = frame.endOpusTicks
-		}
-	}
-	if err := opusTranscriptFlushBatch(&builder, &batches); err != nil {
-		return nil, err
-	}
-	return batches, nil
-}
-
 type opusTranscriptBatchBuilder struct {
 	packets         []opusTranscriptOutputPacket
 	spans           []OpusTranscriptSpan
@@ -146,7 +69,7 @@ func opusTranscriptFlushBatch(builder *opusTranscriptBatchBuilder, batches *[]Op
 	*batches = append(*batches, OpusTranscriptBatch{
 		Audio: audio, DurationSeconds: float64(durationTicks) / opusTranscriptClockRate,
 		SourceStartMillis: sourceStartMillis, SourceEndMillis: opusTranscriptCeilMillis(builder.lastSourceEnd),
-		Spans: spans, durationOpusTicks: durationTicks,
+		Spans: spans,
 	})
 	*builder = opusTranscriptBatchBuilder{packets: builder.packets[:0], spans: builder.spans[:0]}
 	return nil

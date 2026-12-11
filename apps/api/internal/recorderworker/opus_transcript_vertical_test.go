@@ -27,16 +27,9 @@ func TestOpusTranscriptVerticalFixture(t *testing.T) {
 	)
 	track := recordingbundle.TrackIdentity{TrackID: "microphone", Epoch: 1, MID: "0", Codec: "opus", Layer: "auto"}
 	stored := storeOpusTranscriptTestBundle(t, input, track)
-	var batches []OpusTranscriptBatch
-	builder := NewOpusTranscriptBundleSourceBuilder(track, func(batch OpusTranscriptBatch) error {
-		batches = append(batches, batch)
-		return nil
-	})
-	if err := builder.AddBundle(stored); err != nil {
-		t.Fatalf("consume stored bundle: %v", err)
-	}
-	if _, err := builder.Close(); err != nil {
-		t.Fatalf("close bundle builder: %v", err)
+	batches, err := chunkStoredOpusTranscript(stored.Fragments, track.TrackID)
+	if err != nil {
+		t.Fatalf("chunk stored bundle: %v", err)
 	}
 	if len(batches) != 1 {
 		t.Fatalf("batches=%d, want 1", len(batches))
@@ -47,11 +40,11 @@ func TestOpusTranscriptVerticalFixture(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "batch-0.ogg"), batches[0].Audio, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sourceStart, err := batches[0].SourceSeconds(0.5, OpusTranscriptEdgeStart)
+	sourceStart, err := opusTranscriptSourceSeconds(batches[0], 0.5, opusTranscriptEdgeStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceEnd, err := batches[0].SourceSeconds(1.5, OpusTranscriptEdgeEnd)
+	sourceEnd, err := opusTranscriptSourceSeconds(batches[0], 1.5, opusTranscriptEdgeEnd)
 	if err != nil {
 		t.Fatal(err)
 	}

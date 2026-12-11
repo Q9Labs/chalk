@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -76,16 +75,12 @@ type Snapshot struct {
 // its immutable recorder attempt authority.
 type Coordinator struct {
 	mu sync.Mutex
+	planGate
 
-	authority        AttemptAuthority
 	signaling        SignalingPort
 	peer             PeerPort
 	maxRounds        int
-	now              func() time.Time
-	bootstrapped     bool
-	closed           bool
 	connection       captureplane.CaptureConnection
-	plan             captureplan.Plan
 	cleanupRevision  captureplane.PlanRevision
 	tracks           map[string]captureplane.PulledCaptureTrack
 	retryUnavailable bool
@@ -107,11 +102,10 @@ func NewCoordinator(authority AttemptAuthority, signaling SignalingPort, peer Pe
 		return nil, err
 	}
 	return &Coordinator{
-		authority: authority,
+		planGate:  planGate{authority: authority, now: now},
 		signaling: signaling,
 		peer:      peer,
 		maxRounds: config.maxNegotiationRounds(),
-		now:       now,
 		tracks:    make(map[string]captureplane.PulledCaptureTrack),
 	}, nil
 }
@@ -121,26 +115,12 @@ func NewCoordinator(authority AttemptAuthority, signaling SignalingPort, peer Pe
 func (c *Coordinator) Bootstrap(ctx context.Context, plan captureplan.Plan) (Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed {
-		return Snapshot{}, ErrCaptureClosed
-	}
-	if err := c.checkDeadlineLocked(); err != nil {
-		return Snapshot{}, err
-	}
-	if err := c.authority.adoptPlan(plan); err != nil {
-		return Snapshot{}, err
+	replay, err := c.admit(plan, true)
+	if err != nil || replay {
+		return c.snapshotOrError(err)
 	}
 	if c.bootstrapped {
-		if c.plan.Revision() == plan.Revision() && stringFingerprint(c.plan) == stringFingerprint(plan) {
-			return c.snapshotLocked(), nil
-		}
-		if plan.Revision() <= c.plan.Revision() {
-			return Snapshot{}, staleOrConflict(c.plan, plan)
-		}
 		return c.reconcileLocked(ctx, plan)
-	}
-	if plan.Revision() != captureplane.PlanRevision(c.authority.Envelope.InitialPlanRevision) {
-		return Snapshot{}, fmt.Errorf("%w: bootstrap revision %d", ErrStalePlan, plan.Revision())
 	}
 
 	requested, err := tracksForPlan(plan)
@@ -193,17 +173,9 @@ func (c *Coordinator) Bootstrap(ctx context.Context, plan captureplan.Plan) (Sna
 func (c *Coordinator) Reconcile(ctx context.Context, plan captureplan.Plan) (Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed {
-		return Snapshot{}, ErrCaptureClosed
-	}
-	if err := c.checkDeadlineLocked(); err != nil {
-		return Snapshot{}, err
-	}
-	if err := c.authority.adoptPlan(plan); err != nil {
-		return Snapshot{}, err
-	}
-	if !c.bootstrapped {
-		return Snapshot{}, ErrNotBootstrapped
+	replay, err := c.admit(plan, false)
+	if err != nil || (replay && !c.retryUnavailable) {
+		return c.snapshotOrError(err)
 	}
 	return c.reconcileLocked(ctx, plan)
 }
@@ -212,13 +184,9 @@ func (c *Coordinator) Reconcile(ctx context.Context, plan captureplan.Plan) (Sna
 // reconciles it against the coordinator's active snapshot.
 func (c *Coordinator) WaitAndReconcile(ctx context.Context, source PlanSource, maxWait time.Duration) (Snapshot, error) {
 	c.mu.Lock()
-	if c.closed {
+	if err := c.ready(); err != nil {
 		c.mu.Unlock()
-		return Snapshot{}, ErrCaptureClosed
-	}
-	if !c.bootstrapped {
-		c.mu.Unlock()
-		return Snapshot{}, ErrNotBootstrapped
+		return Snapshot{}, err
 	}
 	remaining := c.authority.EndsAt().Sub(c.now().UTC())
 	if remaining < captureplan.MinimumWait {
@@ -244,11 +212,12 @@ func (c *Coordinator) WaitAndReconcile(ctx context.Context, source PlanSource, m
 func (c *Coordinator) Snapshot() (Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed {
-		return Snapshot{}, ErrCaptureClosed
-	}
-	if !c.bootstrapped {
-		return Snapshot{}, ErrNotBootstrapped
+	return c.snapshotOrError(c.ready())
+}
+
+func (c *Coordinator) snapshotOrError(err error) (Snapshot, error) {
+	if err != nil {
+		return Snapshot{}, err
 	}
 	return c.snapshotLocked(), nil
 }
@@ -294,21 +263,9 @@ func (c *Coordinator) Close(ctx context.Context, force bool) error {
 // RenewLease replaces the mutable worker lease after validating the renewal.
 // It performs no background work; callers control when renewals happen.
 func (c *Coordinator) RenewLease(lease capturesignaling.WorkerLease) error {
-	return c.RenewLeaseAt(lease, c.now())
-}
-
-// RenewLeaseAt is the deterministic form used by tests and callers with a
-// trusted clock.
-func (c *Coordinator) RenewLeaseAt(lease capturesignaling.WorkerLease, now time.Time) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.authority.renewLease(lease, now)
-}
-
-// UpdateLease is an explicit alias for callers that model renewal as a state
-// update rather than a heartbeat operation.
-func (c *Coordinator) UpdateLease(lease capturesignaling.WorkerLease) error {
-	return c.RenewLease(lease)
+	return c.authority.renewLease(lease, c.now())
 }
 
 func (c *Coordinator) snapshotLocked() Snapshot {
@@ -331,18 +288,6 @@ func sortedTracks(active map[string]captureplane.PulledCaptureTrack) []capturepl
 }
 
 func (c *Coordinator) reconcileLocked(ctx context.Context, plan captureplan.Plan) (Snapshot, error) {
-	if plan.Revision() < c.plan.Revision() {
-		return Snapshot{}, ErrStalePlan
-	}
-	if plan.Revision() == c.plan.Revision() {
-		if stringFingerprint(c.plan) != stringFingerprint(plan) {
-			return Snapshot{}, ErrPlanConflict
-		}
-		if !c.retryUnavailable {
-			return c.snapshotLocked(), nil
-		}
-	}
-
 	desired, err := tracksForPlan(plan)
 	if err != nil {
 		return Snapshot{}, err
@@ -480,7 +425,7 @@ func (c *Coordinator) executeCloseTracks(ctx context.Context, metadata capturepl
 
 func (c *Coordinator) execute(ctx context.Context, operation captureplane.OperationKind, revision captureplane.PlanRevision, key string, input capturesignaling.CommandInput) (capturesignaling.Execution, error) {
 	if operation != captureplane.OperationCloseCaptureConnection {
-		if err := c.checkDeadlineLocked(); err != nil {
+		if err := c.checkDeadline(); err != nil {
 			return capturesignaling.Execution{}, err
 		}
 	}
@@ -503,13 +448,6 @@ func (c *Coordinator) execute(ctx context.Context, operation captureplane.Operat
 		return capturesignaling.Execution{}, fmt.Errorf("%w: command key mismatch", ErrProtocol)
 	}
 	return execution, nil
-}
-
-func (c *Coordinator) checkDeadlineLocked() error {
-	if c.authority.EndsAt().IsZero() || !c.now().UTC().Before(c.authority.EndsAt()) {
-		return ErrDeadlineExpired
-	}
-	return nil
 }
 
 func (c *Coordinator) validatePulledTracks(result captureplane.PullCaptureTracksResult, metadata captureplane.OperationMetadata, requested []captureplane.CaptureTrack) error {
@@ -558,7 +496,7 @@ func (c *Coordinator) settleNegotiation(ctx context.Context, revision capturepla
 		return fmt.Errorf("%w: %w", ErrInvalidNegotiation, err)
 	}
 	for exchanges := 0; ; {
-		if err := c.checkDeadlineLocked(); err != nil {
+		if err := c.checkDeadline(); err != nil {
 			return err
 		}
 		switch negotiation.Requirement {
@@ -719,12 +657,60 @@ func stableIdempotencyKey(epoch captureplane.CaptureEpoch, revision captureplane
 
 func stringFingerprint(plan captureplan.Plan) string { return plan.FingerprintHex() }
 
-func staleOrConflict(active, next captureplan.Plan) error {
-	if active.Revision() > next.Revision() {
-		return ErrStalePlan
+// planGate is the plan state both coordinators share: one attempt authority,
+// deadline and lease, bootstrap only at the envelope's initial revision, an
+// identical replay is idempotent, an older revision is stale, and the same
+// revision with different contents is a conflict.
+type planGate struct {
+	authority    AttemptAuthority
+	now          func() time.Time
+	bootstrapped bool
+	closed       bool
+	plan         captureplan.Plan
+}
+
+func (g *planGate) checkDeadline() error {
+	if g.authority.EndsAt().IsZero() || !g.now().UTC().Before(g.authority.EndsAt()) {
+		return ErrDeadlineExpired
 	}
-	if active.Revision() == next.Revision() && stringFingerprint(active) != stringFingerprint(next) {
-		return ErrPlanConflict
+	return nil
+}
+
+func (g *planGate) ready() error {
+	if g.closed {
+		return ErrCaptureClosed
 	}
-	return errors.New("capture plan did not advance")
+	if !g.bootstrapped {
+		return ErrNotBootstrapped
+	}
+	return nil
+}
+
+// admit fences plan for Bootstrap (bootstrap true) or Reconcile. replay
+// reports that plan repeats the adopted one; otherwise a nil error means plan
+// is the bootstrap plan or a newer revision to apply.
+func (g *planGate) admit(plan captureplan.Plan, bootstrap bool) (replay bool, err error) {
+	if g.closed {
+		return false, ErrCaptureClosed
+	}
+	if err := g.checkDeadline(); err != nil {
+		return false, err
+	}
+	if err := g.authority.adoptPlan(plan); err != nil {
+		return false, err
+	}
+	switch {
+	case !g.bootstrapped && !bootstrap:
+		return false, ErrNotBootstrapped
+	case !g.bootstrapped && plan.Revision() != captureplane.PlanRevision(g.authority.Envelope.InitialPlanRevision):
+		return false, fmt.Errorf("%w: bootstrap revision %d", ErrStalePlan, plan.Revision())
+	case !g.bootstrapped || plan.Revision() > g.plan.Revision():
+		return false, nil
+	case plan.Revision() < g.plan.Revision():
+		return false, ErrStalePlan
+	case stringFingerprint(g.plan) != stringFingerprint(plan):
+		return false, ErrPlanConflict
+	default:
+		return true, nil
+	}
 }

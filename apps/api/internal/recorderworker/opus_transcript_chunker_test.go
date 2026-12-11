@@ -1,9 +1,9 @@
 package recorderworker
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
+	"fmt"
 	"math"
 	"os"
 	"os/exec"
@@ -67,7 +67,7 @@ func TestOpusTranscriptSpeechPackingSourceMapAndOggValidity(t *testing.T) {
 		opusTranscriptSpeechSection(4_500, 5_500),
 		opusTranscriptSilenceSection(5_500, 6_500),
 	)
-	batches, err := ChunkOpusTranscript(packets)
+	batches, err := chunkOpusTranscript(packets)
 	if err != nil {
 		t.Fatalf("chunk transcript: %v", err)
 	}
@@ -95,72 +95,31 @@ func TestOpusTranscriptSpeechPackingSourceMapAndOggValidity(t *testing.T) {
 	if math.Abs(batch.DurationSeconds-2.64) > 0.000001 {
 		t.Fatalf("duration = %fs, want 2.64s", batch.DurationSeconds)
 	}
-	assertSource := func(packed float64, edge OpusTranscriptEdge, want float64) {
+	assertSource := func(packed float64, edge opusTranscriptEdge, want float64) {
 		t.Helper()
-		got, err := batch.SourceSeconds(packed, edge)
+		got, err := opusTranscriptSourceSeconds(batch, packed, edge)
 		if err != nil || math.Abs(got-want) > 0.000001 {
 			t.Fatalf("sourceSeconds(%f,%s) = %f, %v; want %f", packed, edge, got, err, want)
 		}
 	}
-	assertSource(0, OpusTranscriptEdgeStart, 0)
-	assertSource(0.5, OpusTranscriptEdgeStart, 0.5)
-	assertSource(1.32, OpusTranscriptEdgeEnd, 1.32)
-	assertSource(1.32, OpusTranscriptEdgeStart, 3.5)
-	assertSource(1.34, OpusTranscriptEdgeStart, 3.52)
-	assertSource(2.64, OpusTranscriptEdgeEnd, 4.82)
+	assertSource(0, opusTranscriptEdgeStart, 0)
+	assertSource(0.5, opusTranscriptEdgeStart, 0.5)
+	assertSource(1.32, opusTranscriptEdgeEnd, 1.32)
+	assertSource(1.32, opusTranscriptEdgeStart, 3.5)
+	assertSource(1.34, opusTranscriptEdgeStart, 3.52)
+	assertSource(2.64, opusTranscriptEdgeEnd, 4.82)
 	verifyOpusTranscriptOgg(t, batch, 2_640)
-}
-
-func TestOpusTranscriptStreamerMatchesBatchChunker(t *testing.T) {
-	packets := opusTranscriptTestPackets(
-		opusTranscriptSilenceSection(0, 1_000),
-		opusTranscriptSpeechSection(1_000, 2_000),
-		opusTranscriptSilenceSection(2_000, 4_500),
-		opusTranscriptSpeechSection(4_500, 5_500),
-		opusTranscriptSilenceSection(5_500, 6_500),
-	)
-	want, err := ChunkOpusTranscript(packets)
-	if err != nil {
-		t.Fatalf("chunk transcript: %v", err)
-	}
-	var got []OpusTranscriptBatch
-	streamer := NewOpusTranscriptStreamer(func(batch OpusTranscriptBatch) error {
-		got = append(got, batch)
-		return nil
-	})
-	for _, packet := range packets {
-		if err := streamer.AddPacket(packet); err != nil {
-			t.Fatalf("stream packet: %v", err)
-		}
-	}
-	result, err := streamer.Close()
-	if err != nil {
-		t.Fatalf("close streamer: %v", err)
-	}
-	if !result.SawSpeech || len(got) != len(want) {
-		t.Fatalf("stream result=%+v batches=%d, want %d", result, len(got), len(want))
-	}
-	for index := range want {
-		if !bytes.Equal(got[index].Audio, want[index].Audio) || got[index].DurationSeconds != want[index].DurationSeconds || len(got[index].Spans) != len(want[index].Spans) {
-			t.Fatalf("stream batch %d differs from batch chunker", index)
-		}
-		for spanIndex := range want[index].Spans {
-			if got[index].Spans[spanIndex] != want[index].Spans[spanIndex] {
-				t.Fatalf("stream span %d/%d = %+v, want %+v", index, spanIndex, got[index].Spans[spanIndex], want[index].Spans[spanIndex])
-			}
-		}
-	}
 }
 
 func TestOpusTranscriptSilenceQuietAndMissingAudioLevel(t *testing.T) {
 	silent := opusTranscriptTestPackets(opusTranscriptTestSection{startMS: 0, endMS: 2_000, payload: opusTranscriptSilenceFrame, level: 127, hasLevel: true})
-	batches, err := ChunkOpusTranscript(silent)
+	batches, err := chunkOpusTranscript(silent)
 	if err != nil || len(batches) != 0 {
 		t.Fatalf("all-silent batches = %d, err=%v; want no batches", len(batches), err)
 	}
 
 	quiet := opusTranscriptTestPackets(opusTranscriptTestSection{startMS: 0, endMS: 2_000, payload: opusTranscriptSpeechFrame, level: 100, hasLevel: true})
-	batches, err = ChunkOpusTranscript(quiet)
+	batches, err = chunkOpusTranscript(quiet)
 	if err != nil || len(batches) != 1 {
 		t.Fatalf("all-quiet batches = %d, err=%v; want one fallback batch", len(batches), err)
 	}
@@ -169,18 +128,18 @@ func TestOpusTranscriptSilenceQuietAndMissingAudioLevel(t *testing.T) {
 	}
 
 	thresholdSpeech := opusTranscriptTestPackets(opusTranscriptTestSection{startMS: 0, endMS: 200, payload: opusTranscriptSilenceFrame, level: 45, hasLevel: true})
-	batches, err = ChunkOpusTranscript(thresholdSpeech)
+	batches, err = chunkOpusTranscript(thresholdSpeech)
 	if err != nil || len(batches) != 1 {
 		t.Fatalf("-45 dBov boundary batches = %d, err=%v; want speech", len(batches), err)
 	}
 	thresholdSilence := opusTranscriptTestPackets(opusTranscriptTestSection{startMS: 0, endMS: 200, payload: opusTranscriptSilenceFrame, level: 46, hasLevel: true})
-	batches, err = ChunkOpusTranscript(thresholdSilence)
+	batches, err = chunkOpusTranscript(thresholdSilence)
 	if err != nil || len(batches) != 0 {
 		t.Fatalf("one-step-below-threshold batches = %d, err=%v; want silence", len(batches), err)
 	}
 
 	missingLevel := opusTranscriptTestPackets(opusTranscriptTestSection{startMS: 0, endMS: 1_000, payload: opusTranscriptSilenceFrame, hasLevel: false})
-	batches, err = ChunkOpusTranscript(missingLevel)
+	batches, err = chunkOpusTranscript(missingLevel)
 	if err != nil || len(batches) != 1 {
 		t.Fatalf("missing-audioLevel batches = %d, err=%v; want one conservative batch", len(batches), err)
 	}
@@ -190,7 +149,7 @@ func TestOpusTranscriptSilenceQuietAndMissingAudioLevel(t *testing.T) {
 }
 
 func TestOpusTranscriptSixtySecondBatching(t *testing.T) {
-	batches, err := ChunkOpusTranscript(opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 130_000)))
+	batches, err := chunkOpusTranscript(opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 130_000)))
 	if err != nil {
 		t.Fatalf("chunk long transcript: %v", err)
 	}
@@ -212,14 +171,70 @@ func TestOpusTranscriptRejectsInvalidInput(t *testing.T) {
 	valid := opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 40))
 	invalid := append([]OpusTranscriptPacket(nil), valid...)
 	invalid[1].RecordingRelativeMilliseconds = 0
-	if _, err := ChunkOpusTranscript(invalid); err == nil {
+	if _, err := chunkOpusTranscript(invalid); err == nil {
 		t.Fatal("overlapping packet media time was accepted")
 	}
 
 	badFrameCount := []OpusTranscriptPacket{{RTP: recordingbundle.RTPPacket{Payload: []byte{0x03, 0x00}}, HasAudioLevel: true, AudioLevel: 30}}
-	if _, err := ChunkOpusTranscript(badFrameCount); err == nil {
+	if _, err := chunkOpusTranscript(badFrameCount); err == nil {
 		t.Fatal("zero-frame-count Opus packet was accepted")
 	}
+}
+
+// chunkOpusTranscript drives the production streamer over one ordered
+// microphone, with the passthrough replay transcriptionPreparation runs when a
+// first pass saw only quiet (not explicitly silent) audio.
+func chunkOpusTranscript(input []OpusTranscriptPacket) ([]OpusTranscriptBatch, error) {
+	batches, result, err := streamOpusTranscript(input, true)
+	if err != nil || result.SawSpeech || !result.SawQuiet {
+		return batches, err
+	}
+	batches, _, err = streamOpusTranscript(input, false)
+	return batches, err
+}
+
+func streamOpusTranscript(input []OpusTranscriptPacket, levels bool) ([]OpusTranscriptBatch, OpusTranscriptStreamResult, error) {
+	var batches []OpusTranscriptBatch
+	streamer := NewOpusTranscriptStreamer(func(batch OpusTranscriptBatch) error {
+		batches = append(batches, batch)
+		return nil
+	})
+	for _, packet := range input {
+		packet.HasAudioLevel = packet.HasAudioLevel && levels
+		if err := streamer.AddPacket(packet); err != nil {
+			return nil, OpusTranscriptStreamResult{}, err
+		}
+	}
+	result, err := streamer.Close()
+	return batches, result, err
+}
+
+type opusTranscriptEdge string
+
+const (
+	opusTranscriptEdgeStart opusTranscriptEdge = "start"
+	opusTranscriptEdgeEnd   opusTranscriptEdge = "end"
+)
+
+// opusTranscriptSourceSeconds is the Go oracle for the dispatcher's span
+// mapping: it maps a packed provider timestamp back to seconds after the
+// batch's SourceStartMillis. An end timestamp on a span boundary belongs to the
+// span that just ended.
+func opusTranscriptSourceSeconds(batch OpusTranscriptBatch, seconds float64, edge opusTranscriptEdge) (float64, error) {
+	if len(batch.Spans) == 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 || seconds > batch.DurationSeconds+0.05 {
+		return 0, fmt.Errorf("%w: provider timestamp outside packed speech", errInvalidOpusTranscript)
+	}
+	packedEnd := func(span OpusTranscriptSpan) int64 {
+		return span.PackedStartOpusTicks + span.SourceEndOpusTicks - span.SourceStartOpusTicks
+	}
+	packed := min(packedEnd(batch.Spans[len(batch.Spans)-1]), int64(math.Round(seconds*opusTranscriptClockRate)))
+	for index, span := range batch.Spans {
+		end := packedEnd(span)
+		if packed < end || (edge == opusTranscriptEdgeEnd && packed == end) || index == len(batch.Spans)-1 {
+			return float64(span.SourceStartOpusTicks+packed-span.PackedStartOpusTicks) / opusTranscriptClockRate, nil
+		}
+	}
+	return 0, fmt.Errorf("%w: provider timestamp has no source span", errInvalidOpusTranscript)
 }
 
 func verifyOpusTranscriptOgg(t *testing.T, batch OpusTranscriptBatch, expectedDurationMS int64) {
@@ -235,13 +250,9 @@ func verifyOpusTranscriptOgg(t *testing.T, batch OpusTranscriptBatch, expectedDu
 		t.Fatalf("write Ogg fixture: %v", err)
 	}
 	runner := ExecCommandRunner{}
-	probeOutput, err := runner.Run(context.Background(), "ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path)
+	facts, err := probeMediaFacts(context.Background(), runner, path)
 	if err != nil {
-		t.Fatalf("ffprobe rejected Ogg: %v\n%s", err, probeOutput)
-	}
-	facts, err := decodeMediaFacts(probeOutput)
-	if err != nil {
-		t.Fatalf("decode ffprobe facts: %v", err)
+		t.Fatalf("ffprobe rejected Ogg: %v", err)
 	}
 	if len(facts.Streams) != 1 || facts.Streams[0].CodecType != "audio" || facts.Streams[0].CodecName != "opus" || facts.Streams[0].SampleRate != "48000" || facts.Streams[0].Channels != 1 {
 		t.Fatalf("unexpected ffprobe streams: %+v", facts.Streams)

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sync"
-	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
@@ -26,14 +25,10 @@ type TapPeer interface {
 // when its publication's media arrives.
 type TapCoordinator struct {
 	mu sync.Mutex
+	planGate
 
-	authority    AttemptAuthority
-	peer         TapPeer
-	now          func() time.Time
-	bootstrapped bool
-	closed       bool
-	plan         captureplan.Plan
-	tracks       map[string]captureplane.PulledCaptureTrack
+	peer   TapPeer
+	tracks map[string]captureplane.PulledCaptureTrack
 }
 
 func NewTapCoordinator(authority AttemptAuthority, peer TapPeer, config Config) (*TapCoordinator, error) {
@@ -44,62 +39,39 @@ func NewTapCoordinator(authority AttemptAuthority, peer TapPeer, config Config) 
 	if err := authority.validateAttemptAt(now().UTC()); err != nil {
 		return nil, err
 	}
-	return &TapCoordinator{authority: authority, peer: peer, now: now, tracks: map[string]captureplane.PulledCaptureTrack{}}, nil
+	return &TapCoordinator{planGate: planGate{authority: authority, now: now}, peer: peer, tracks: map[string]captureplane.PulledCaptureTrack{}}, nil
 }
 
 // Bootstrap selects the initial plan's tracks. A repeat of the bootstrap plan
 // is idempotent and a newer plan reconciles, as with Coordinator.
 func (c *TapCoordinator) Bootstrap(_ context.Context, plan captureplan.Plan) (Snapshot, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.admitLocked(plan); err != nil {
-		return Snapshot{}, err
-	}
-	if c.bootstrapped {
-		if plan.Revision() > c.plan.Revision() {
-			return c.selectLocked(plan)
-		}
-		if plan.Revision() == c.plan.Revision() && stringFingerprint(c.plan) == stringFingerprint(plan) {
-			return c.snapshotLocked(), nil
-		}
-		return Snapshot{}, staleOrConflict(c.plan, plan)
-	}
-	if plan.Revision() != captureplane.PlanRevision(c.authority.Envelope.InitialPlanRevision) {
-		return Snapshot{}, fmt.Errorf("%w: bootstrap revision %d", ErrStalePlan, plan.Revision())
-	}
-	return c.selectLocked(plan)
+	return c.apply(plan, true)
 }
 
 // Reconcile replaces the selection with a newer plan's tracks.
 func (c *TapCoordinator) Reconcile(_ context.Context, plan captureplan.Plan) (Snapshot, error) {
+	return c.apply(plan, false)
+}
+
+func (c *TapCoordinator) apply(plan captureplan.Plan, bootstrap bool) (Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.admitLocked(plan); err != nil {
-		return Snapshot{}, err
-	}
-	if !c.bootstrapped {
-		return Snapshot{}, ErrNotBootstrapped
-	}
+	replay, err := c.admit(plan, bootstrap)
 	switch {
-	case plan.Revision() < c.plan.Revision():
-		return Snapshot{}, ErrStalePlan
-	case plan.Revision() > c.plan.Revision():
-		return c.selectLocked(plan)
-	case stringFingerprint(c.plan) != stringFingerprint(plan):
-		return Snapshot{}, ErrPlanConflict
-	default:
+	case err != nil:
+		return Snapshot{}, err
+	case replay:
 		return c.snapshotLocked(), nil
+	default:
+		return c.selectLocked(plan)
 	}
 }
 
 func (c *TapCoordinator) Snapshot() (Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed {
-		return Snapshot{}, ErrCaptureClosed
-	}
-	if !c.bootstrapped {
-		return Snapshot{}, ErrNotBootstrapped
+	if err := c.ready(); err != nil {
+		return Snapshot{}, err
 	}
 	return c.snapshotLocked(), nil
 }
@@ -118,16 +90,6 @@ func (c *TapCoordinator) RenewLease(lease capturesignaling.WorkerLease) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.authority.renewLease(lease, c.now())
-}
-
-func (c *TapCoordinator) admitLocked(plan captureplan.Plan) error {
-	if c.closed {
-		return ErrCaptureClosed
-	}
-	if c.authority.EndsAt().IsZero() || !c.now().UTC().Before(c.authority.EndsAt()) {
-		return ErrDeadlineExpired
-	}
-	return c.authority.adoptPlan(plan)
 }
 
 func (c *TapCoordinator) selectLocked(plan captureplan.Plan) (Snapshot, error) {

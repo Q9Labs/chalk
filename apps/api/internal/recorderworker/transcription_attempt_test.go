@@ -253,9 +253,9 @@ func opusTranscriptSpanSeconds(t *testing.T, audio []byte, packedSeconds float64
 	if len(spans) == 0 {
 		return 0, errors.New("chunk Ogg has no source spans")
 	}
-	end := spans[len(spans)-1].packedEndOpusTicks()
-	batch := OpusTranscriptBatch{Spans: spans, DurationSeconds: float64(end) / opusTranscriptClockRate, durationOpusTicks: end}
-	return batch.SourceSeconds(packedSeconds, OpusTranscriptEdgeStart)
+	last := spans[len(spans)-1]
+	duration := float64(last.PackedStartOpusTicks+last.SourceEndOpusTicks-last.SourceStartOpusTicks) / opusTranscriptClockRate
+	return opusTranscriptSourceSeconds(OpusTranscriptBatch{Spans: spans, DurationSeconds: duration}, packedSeconds, opusTranscriptEdgeStart)
 }
 
 // writeTranscriptionVerticalFixture hands the committed chunk, its manifest

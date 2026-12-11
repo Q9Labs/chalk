@@ -40,7 +40,7 @@ func FuzzOpusTranscriptChunker(f *testing.F) {
 			})
 			at += 20
 		}
-		batches, err := ChunkOpusTranscript(packets)
+		batches, err := chunkOpusTranscript(packets)
 		if err != nil {
 			return
 		}
@@ -55,7 +55,7 @@ func FuzzOpusTranscriptChunker(f *testing.F) {
 				}
 				previousPacked = span.PackedStartOpusTicks + span.SourceEndOpusTicks - span.SourceStartOpusTicks
 			}
-			if _, err := batch.SourceSeconds(0, OpusTranscriptEdgeStart); err != nil {
+			if _, err := opusTranscriptSourceSeconds(batch, 0, opusTranscriptEdgeStart); err != nil {
 				t.Fatalf("zero timestamp does not map: %v", err)
 			}
 		}

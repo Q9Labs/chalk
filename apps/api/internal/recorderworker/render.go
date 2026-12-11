@@ -111,14 +111,6 @@ func VerifyMediaWithExpectedDuration(ctx context.Context, runner CommandRunner, 
 	return facts, nil
 }
 
-func decodeMediaFacts(output []byte) (MediaFacts, error) {
-	var facts MediaFacts
-	if err := json.Unmarshal(output, &facts); err != nil {
-		return MediaFacts{}, err
-	}
-	return facts, nil
-}
-
 func probeMediaFacts(ctx context.Context, runner CommandRunner, path string) (MediaFacts, error) {
 	output, err := runner.Run(ctx, "ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path)
 	if err != nil {

@@ -12,7 +12,7 @@ import (
 
 func TestOpusTranscriptPreservesCompressedFrameSequenceAcrossBatchBoundary(t *testing.T) {
 	input := opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 130_000))
-	batches, err := ChunkOpusTranscript(input)
+	batches, err := chunkOpusTranscript(input)
 	if err != nil {
 		t.Fatalf("chunk continuous speech: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestOpusTranscriptValidFrameSizes(t *testing.T) {
 	} {
 		t.Run(test.name+"ms", func(t *testing.T) {
 			input := opusTranscriptValidFrameInput(t, test.name, test.frameSamples, 1_200)
-			batches, err := ChunkOpusTranscript(input)
+			batches, err := chunkOpusTranscript(input)
 			if err != nil || len(batches) != 1 {
 				t.Fatalf("batches=%d err=%v", len(batches), err)
 			}
