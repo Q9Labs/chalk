@@ -17,6 +17,7 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 (cd "$sfu" && go build -o "$out/sfu" ./cmd/sfu && go test -c -o "$out/tests.test" ./tests)
 total="$(nproc)"
+results=()
 for cores in ${SFU_BENCH_CORES:-1 2 4}; do
   (( cores < total )) || { echo "bench-forwarding: ${cores} node cores leave none of ${total} for the load" >&2; exit 1; }
   classes=$(( ${SFU_BENCH_CLASSES_PER_CORE:-8} * cores ))
@@ -25,5 +26,6 @@ for cores in ${SFU_BENCH_CORES:-1 2 4}; do
     SFU_BENCH_LABEL="$label" SFU_BENCH_RESULT="$out/result-${cores}.json" SFU_BENCH_PROFILE="$out/cpu-${cores}.pb.gz" \
     SFU_BENCH_NODE_LOG="$out/node-${cores}.log" \
     taskset -c "${cores}-$((total - 1))" "$out/tests.test" -test.run '^TestForwardingBench$' -test.count=1 -test.v -test.timeout 30m)
+  results+=("$out/result-${cores}.json")
 done
-jq -s 'map({cores, classes, egressPps, usPerEgressPacket, usPerPacket, egressPpsPerCore, nodeCpuShare, loadCpuShare, audioLatencyUs, videoLatencyUs})' "$out"/result-*.json
+jq -s 'map({label, cores, classes, egressPps, usPerEgressPacket, usPerPacket, egressPpsPerCore, nodeCpuShare, loadCpuShare, audioLatencyUs, videoLatencyUs})' "${results[@]}"

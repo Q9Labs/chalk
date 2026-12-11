@@ -27,7 +27,7 @@ type benchClass struct {
 	receivers []*benchReceiver
 }
 
-func joinBenchClass(t *testing.T, svc *service, load benchLoad, index int, latency *benchLatency) *benchClass {
+func joinBenchClass(t *testing.T, svc *service, grants *benchGrants, load benchLoad, index int, latency *benchLatency) *benchClass {
 	t.Helper()
 	class := &benchClass{}
 	episode := fmt.Sprintf("bench-%d", index)
@@ -45,6 +45,7 @@ func joinBenchClass(t *testing.T, svc *service, load benchLoad, index int, laten
 		svc.mustCall(t, "/v1/sessions", protocol.CreateSessionRequest{OperationID: op(), Scope: p.scope}, &created)
 		p.conn = created.ConnectionID
 		svc.grantSources(t, p.scope)
+		grants.add(p.scope)
 		p.publish(t, svc, what)
 		class.people = append(class.people, p)
 	}

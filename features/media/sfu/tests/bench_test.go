@@ -113,10 +113,12 @@ func TestForwardingBench(t *testing.T) {
 	load := benchLoadFromEnv(t)
 	node := startBenchNode(t, binary, load)
 	latency := &benchLatency{}
+	grants := renewBenchGrants(node.svc)
 	var classes []*benchClass
 	for index := range load.classes {
-		classes = append(classes, joinBenchClass(t, node.svc, load, index, latency))
+		classes = append(classes, joinBenchClass(t, node.svc, grants, load, index, latency))
 	}
+	t.Cleanup(grants.stop)
 	t.Logf("%d classes of %d joined from CPUs %q; warming up %s", load.classes, load.people, readCPUList(), load.warmup)
 	time.Sleep(load.warmup)
 
@@ -128,6 +130,9 @@ func TestForwardingBench(t *testing.T) {
 	}
 	time.Sleep(load.window)
 	end := node.sample(t, classes)
+	if err := grants.finish(); err != nil {
+		t.Fatalf("source grants lapsed during the run: %v", err)
+	}
 	if load.profile != "" {
 		if err := <-profiled; err != nil {
 			t.Errorf("profile: %v", err)
