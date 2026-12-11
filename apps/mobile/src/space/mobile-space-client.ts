@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Constants from "expo-constants";
 import type { GetAccess, SpaceClient } from "@q9labsai/chalk-client";
 import { createNativeSpaceClient, type NativeSpaceClientOptions } from "@q9labsai/chalk-react-native/client";
 
@@ -17,5 +18,6 @@ export function createMobileSpaceClient({ apiBaseURL, defaults, getAccess, space
     microphone: defaults.microphone,
     space,
     storage: AsyncStorage,
+    ...(Constants.expoConfig?.version ? { appVersion: Constants.expoConfig.version } : {}),
   });
 }
