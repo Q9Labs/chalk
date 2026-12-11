@@ -10,7 +10,9 @@ import (
 )
 
 // Place picks the node for a new Episode from the nodes with room for the class at its expected
-// size. A booked class takes the best fit, the node with the least room left, so known classes pack
+// size, in the region nearest the caller's country first (see regionRanks): when no node there holds
+// the class, or none there is a candidate, the next nearest region is tried, so a full or failed region
+// never refuses a call another region has room for. Within a region, a booked class takes the best fit, the node with the least room left, so known classes pack
 // onto busy nodes and a large booked class still finds a whole node. An unbooked class's size is a
 // guess, so it takes the node with the most room: packed onto the busiest node, classes that grow
 // past the guess are refused there while another node sits empty. It takes a window node only when
@@ -49,11 +51,11 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	expected := request.ExpectedSize()
-	selection := f.selectPlacement(expected, request.Expected == 0)
+	selection := f.selectPlacement(expected, request.Expected == 0, f.regionRanks(request.Country))
 	if selection.node == nil {
 		return f.refusal(selection, time.Now()), false
 	}
-	placement = mediaplane.Placement{Node: selection.node.node, Incarnation: selection.load.incarnation, Reason: mediaplane.PlacementPrimary, Expected: expected}
+	placement = mediaplane.Placement{Node: selection.node.node, Incarnation: selection.load.incarnation, Reason: mediaplane.PlacementPrimary, Expected: expected, Region: selection.node.region}
 	placement.Short = selection.short
 	entry := &charge{at: time.Now(), packets: selection.load.episode, firstJoin: selection.load.episode}
 	f.inflight[placement.Node] = append(f.inflight[placement.Node], entry)
@@ -91,6 +93,7 @@ type placementSelection struct {
 	node    *Adapter
 	load    nodeLoad
 	free    int
+	rank    int  // how far the node's region is from the caller (see regionRanks)
 	short   bool // the selection fits only a first join, not the expected size
 	window  bool // the selection is a window node
 	full    bool
@@ -101,14 +104,14 @@ type placementSelection struct {
 
 // selectPlacement finds the node for a class of expected Participants, by best fit, or by most room
 // for an unbooked class (see Place). It holds f.mu.
-func (f *Fleet) selectPlacement(expected int, unbooked bool) placementSelection {
+func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter) int) placementSelection {
 	var selection, fallback placementSelection
 	// better reports whether a node with room beats the pick so far. Standing nodes come first in
 	// placement order, so an unbooked class keeps a standing pick over any window node.
-	better := func(pick placementSelection, room int, window bool) bool {
+	better := func(pick placementSelection, near, room int, window bool) bool {
 		switch {
-		case pick.node == nil:
-			return true
+		case pick.node == nil || near != pick.rank:
+			return pick.node == nil || near < pick.rank
 		case !unbooked:
 			return room < pick.free
 		}
@@ -119,12 +122,12 @@ func (f *Fleet) selectPlacement(expected int, unbooked bool) placementSelection 
 		if !ok {
 			continue
 		}
-		window := index >= len(f.nodes)
-		if fit := free - growth; load.holds(expected) && fit >= load.reservation(expected) && better(selection, fit, window) {
-			selection.node, selection.load, selection.free, selection.window = node, load, fit, window
+		window, near := index >= len(f.nodes), rank(node)
+		if fit := free - growth; load.holds(expected) && fit >= load.reservation(expected) && better(selection, near, fit, window) {
+			selection.node, selection.load, selection.free, selection.window, selection.rank = node, load, fit, window, near
 		}
-		if free >= load.episode && better(fallback, free, window) {
-			fallback.node, fallback.load, fallback.free, fallback.window = node, load, free, window
+		if free >= load.episode && better(fallback, near, free, window) {
+			fallback.node, fallback.load, fallback.free, fallback.window, fallback.rank = node, load, free, window, near
 		}
 		if free < load.episode {
 			selection.full = true

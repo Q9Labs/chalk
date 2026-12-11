@@ -154,10 +154,10 @@ else
   [[ "$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_VPC_UUID)" =~ $uuid_pattern ]] || fail "CHALK_SFU_WINDOW_VPC_UUID must be a UUID"
   [[ "$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_FIREWALL_ID)" =~ $uuid_pattern ]] || fail "CHALK_SFU_WINDOW_FIREWALL_ID must be a UUID"
   # The controller plans on the standing nodes' live /readyz headroom, so it needs them as the API lists them.
-  standing_pattern='^((standby|primary):)?[a-z][a-z0-9-]{0,63}=https://[^,?#[:space:]]+$'
+  standing_pattern='^((standby|primary):)?[a-z][a-z0-9-]{0,63}(@[a-z][a-z0-9-]{0,31})?=https://[^,?#[:space:]]+$'
   IFS=',' read -r -a standing_nodes <<<"$(env_value "$sfu_window_env" CHALK_SFU_NODES)"
   for standing_node in "${standing_nodes[@]}"; do
-    [[ "$standing_node" =~ $standing_pattern ]] || fail "CHALK_SFU_NODES must list the standing nodes as id=https://host:port"
+    [[ "$standing_node" =~ $standing_pattern ]] || fail "CHALK_SFU_NODES must list the standing nodes as id=https://host:port or id@region=https://host:port"
   done
   budget_count="$(awk 'index($0, "CHALK_SFU_WINDOW_BUDGET_NODE_HOURS=") == 1 { count++ } END { print count + 0 }' "$sfu_window_env")"
   [[ "$budget_count" -le 1 ]] || fail "CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must occur at most once"

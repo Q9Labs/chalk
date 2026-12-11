@@ -514,6 +514,8 @@
         "apps/api/internal/httpapi/mcp_episodes.go",
         "apps/api/internal/httpapi/mcp_oauth.go",
         "apps/api/internal/httpapi/mcp_oauth_connections.go",
+        "apps/api/internal/httpapi/caller_country.go",
+        "apps/api/internal/httpapi/caller_country_test.go",
         "apps/api/internal/httpapi/mcp_spaces.go",
         "apps/api/internal/httpapi/mcp_tenants.go",
         "apps/api/internal/httpapi/mcp_webhooks.go",
@@ -665,6 +667,8 @@
       "name": "invite-codes",
       "summary": "Creates and accepts public Invite codes for joining a Space.",
       "paths": [
+        "apps/api/internal/httpapi/caller_country.go",
+        "apps/api/internal/httpapi/caller_country_test.go",
         "apps/api/internal/httpapi/mcp_spaces.go",
         "apps/api/internal/httpapi/public_invites.go",
         "apps/api/internal/httpapi/public_starter.go",

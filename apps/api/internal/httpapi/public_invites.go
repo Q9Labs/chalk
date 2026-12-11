@@ -319,7 +319,7 @@ func createPublicSpaceEndpoint(service PublicInviteService, origin func(http.Han
 		Parameters(idempotencyKeyParameter(), mediaProvidersParameter()).RequestBody("CreatePublicSpaceRequest", struct {
 		DisplayName string `json:"display_name"`
 	}{}).Responds(http.StatusCreated, "PublicSpaceCreated", publicSpaceCreatedResponse{}).
-		Errors(publicInvitePublicErrors()...).ErrorRules(publicInviteRules).WriteWith(writePublicSpaceCreated).Middleware(noStoreResponses, publicInviteTelemetry("public.create"))
+		Errors(publicInvitePublicErrors()...).ErrorRules(publicInviteRules).WriteWith(writePublicSpaceCreated).Middleware(noStoreResponses, publicInviteTelemetry("public.create"), callerCountry)
 	if origin != nil {
 		endpoint = endpoint.Middleware(origin)
 	}
@@ -338,7 +338,7 @@ func arriveByPublicInviteEndpoint(service PublicInviteService, origin func(http.
 		SpaceInviteToken string `json:"space_invite_token"`
 		DisplayName      string `json:"display_name"`
 	}{}).Responds(http.StatusCreated, "PublicSpaceArrival", publicSpaceArrivalResponse{}).
-		Errors(publicInvitePublicErrors()...).ErrorRules(publicInviteRules).WriteWith(writePublicArrival).Middleware(noStoreResponses, publicInviteTelemetry("public.arrive"))
+		Errors(publicInvitePublicErrors()...).ErrorRules(publicInviteRules).WriteWith(writePublicArrival).Middleware(noStoreResponses, publicInviteTelemetry("public.arrive"), callerCountry)
 	if origin != nil {
 		endpoint = endpoint.Middleware(origin)
 	}
@@ -354,7 +354,7 @@ func publicInviteArrivalStatusEndpoint(service PublicInviteService) Endpoint[pub
 		return newPublicSpaceArrivalResponse(arrival), nil
 	}).Needs(service).RateLimit(authenticatedReadRateLimit).
 		Parameters(APIParameterContract{Name: publicInviteTokenHeader, In: "header", Type: "string", Required: true}, mediaProvidersParameter()).Responds(http.StatusOK, "PublicSpaceArrival", publicSpaceArrivalResponse{}).
-		Errors(publicInvitePublicErrors()...).ErrorRules(publicInviteRules).Middleware(noStoreResponses, publicInviteTelemetry("public.status"))
+		Errors(publicInvitePublicErrors()...).ErrorRules(publicInviteRules).Middleware(noStoreResponses, publicInviteTelemetry("public.status"), callerCountry)
 }
 
 func refreshPublicInviteAccessEndpoint(service PublicInviteService, origin func(http.Handler) http.Handler) Endpoint[publicInviteRefreshRequest, publicAccessGrantResponse] {
@@ -369,7 +369,7 @@ func refreshPublicInviteAccessEndpoint(service PublicInviteService, origin func(
 		MediaProof             string `json:"media_proof"`
 		ReplaceMediaConnection bool   `json:"replace_media_connection"`
 	}{}).Responds(http.StatusCreated, "AccessGrant", publicAccessGrantResponse{}).
-		Errors(publicInviteRefreshErrors()...).ErrorRules(publicInviteRules).Middleware(noStoreResponses, publicInviteTelemetry("public.refresh"))
+		Errors(publicInviteRefreshErrors()...).ErrorRules(publicInviteRules).Middleware(noStoreResponses, publicInviteTelemetry("public.refresh"), callerCountry)
 	if origin != nil {
 		endpoint = endpoint.Middleware(origin)
 	}

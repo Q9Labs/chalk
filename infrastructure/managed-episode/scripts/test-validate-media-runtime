@@ -24,7 +24,7 @@ CHALK_SFU_WINDOW_REVISION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 CHALK_SFU_WINDOW_REGION=sgp1
 CHALK_SFU_WINDOW_VPC_UUID=123e4567-e89b-42d3-a456-426614174000
 CHALK_SFU_WINDOW_FIREWALL_ID=123e4567-e89b-42d3-a456-426614174001
-CHALK_SFU_NODES=standby:sfu-a=https://sfu-a.example:7443,sfu-b=https://sfu-b.example:7443
+CHALK_SFU_NODES=standby:sfu-a=https://sfu-a.example:7443,sfu-b@fra1=https://sfu-b.example:7443
 EOF
 chmod 600 "$fixture/controller.env"
 check_refusal() {
@@ -100,6 +100,8 @@ check_refusal 'CHALK_SFU_CA_FILE must use the managed controller CA path'
 grep -v '^CHALK_SFU_NODES=' "$fixture/controller.valid" > "$fixture/controller.env"
 check_refusal 'CHALK_SFU_NODES must occur'
 sed 's|^CHALK_SFU_NODES=.*|CHALK_SFU_NODES=sfu-a=http://sfu-a.example:7443|' "$fixture/controller.valid" > "$fixture/controller.env"
+check_refusal 'CHALK_SFU_NODES must list the standing nodes'
+sed 's|^CHALK_SFU_NODES=.*|CHALK_SFU_NODES=sfu-a@FRA1=https://sfu-a.example:7443|' "$fixture/controller.valid" > "$fixture/controller.env"
 check_refusal 'CHALK_SFU_NODES must list the standing nodes'
 cp "$fixture/controller.valid" "$fixture/controller.env"
 printf 'CHALK_SFU_WINDOW_BUDGET_NODE_HOURS=014881\n' >> "$fixture/controller.env"
