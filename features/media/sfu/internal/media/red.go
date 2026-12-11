@@ -28,13 +28,18 @@ func redPayloadTypeOf(codecs []webrtc.RTPCodecParameters) uint8 {
 	return 0
 }
 
+// voiceOpusFmtp is what a microphone's answer asks of its Opus encoder: in-band FEC, DTX
+// while nobody speaks, and a 28 kbps voice.
+const voiceOpusFmtp = "minptime=10;useinbandfec=1;usedtx=1;maxaveragebitrate=28000"
+
 // preferPublisherAudio shapes the answer to a publisher's audio section. RED goes first
 // when the publisher offered it, because a browser sends the first codec of the answer
-// it supports. Opus carries opusCapability's parameters, because a browser configures
-// its encoder from the answer's: usedtx=1 lets it send a keep-alive every 400 ms
-// instead of 50 packets a second while nobody speaks, and maxaveragebitrate caps the
-// voice. Pion would otherwise echo the offer's parameters.
-func preferPublisherAudio(transceiver *webrtc.RTPTransceiver) error {
+// it supports. A microphone's Opus carries voiceOpusFmtp, because a browser configures
+// its encoder from the answer's parameters: usedtx=1 lets it send a keep-alive every
+// 400 ms instead of 50 packets a second while nobody speaks, and maxaveragebitrate caps
+// the voice. Pion would otherwise echo the offer's parameters, which shared tab audio
+// keeps, so music is not squeezed into a voice's bitrate.
+func preferPublisherAudio(transceiver *webrtc.RTPTransceiver, source string) error {
 	if transceiver.Kind() != webrtc.RTPCodecTypeAudio || transceiver.Receiver() == nil {
 		return nil
 	}
@@ -45,8 +50,8 @@ func preferPublisherAudio(transceiver *webrtc.RTPTransceiver) error {
 		codecs = slices.Delete(slices.Clone(codecs), red, red+1)
 	}
 	for _, codec := range codecs {
-		if strings.EqualFold(codec.MimeType, webrtc.MimeTypeOpus) {
-			codec.SDPFmtpLine = opusCapability.SDPFmtpLine
+		if source == sourceMicrophone && strings.EqualFold(codec.MimeType, webrtc.MimeTypeOpus) {
+			codec.SDPFmtpLine = voiceOpusFmtp
 		}
 		preferred = append(preferred, codec)
 	}
