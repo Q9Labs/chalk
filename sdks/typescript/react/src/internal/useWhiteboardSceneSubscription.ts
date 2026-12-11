@@ -5,15 +5,17 @@ type WhiteboardSceneSubscription = { readonly status: "closed" | "loading" } | {
 
 const errorMessage = (cause: unknown): Error => (cause instanceof Error ? cause : new Error("Whiteboard could not connect."));
 const summaryError = (summary: ChalkWhiteboardSummary): Error => (summary.error ? new Error(summary.error.message) : errorMessage(undefined));
+const isFinalRefusal = (cause: unknown): boolean => typeof cause === "object" && cause !== null && "recoverable" in cause && cause.recoverable === false;
 const MAX_RECOVERY_ATTEMPTS = 3;
 const recoveryDelayMs = (attempt: number): number => 250 * 2 ** attempt;
 
-export function useWhiteboardSceneSubscription(transport: ChalkWhiteboardV1Transport | null, active: boolean): WhiteboardSceneSubscription {
+/** Subscribes while `seat` names a Participant that reached live; a new seat starts a new subscription. */
+export function useWhiteboardSceneSubscription(transport: ChalkWhiteboardV1Transport | null, active: boolean, seat: string | null): WhiteboardSceneSubscription {
   const [subscription, setSubscription] = useState<WhiteboardSceneSubscription>({ status: "closed" });
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Own scene subscription startup and bounded recovery; cancel recovery, unsubscribe summaries and stop the scene on cleanup.
   useEffect(() => {
-    if (!active || !transport) {
+    if (!active || !transport || seat === null) {
       setSubscription({ status: "closed" });
       return;
     }
@@ -33,9 +35,10 @@ export function useWhiteboardSceneSubscription(transport: ChalkWhiteboardV1Trans
       recoveryTimer = undefined;
     };
 
-    const recover = (cause: unknown): void => {
+    const recover = (cause: unknown, recoverable = true): void => {
       if (disposed || recoveryTimer !== undefined || starting) return;
-      if (recoveryAttempts >= MAX_RECOVERY_ATTEMPTS) {
+      // A refusal the transport marks final (the seat ended) is refused again on every restart.
+      if (!recoverable || recoveryAttempts >= MAX_RECOVERY_ATTEMPTS) {
         setSubscription({ status: "failed", error: errorMessage(cause) });
         return;
       }
@@ -70,7 +73,7 @@ export function useWhiteboardSceneSubscription(transport: ChalkWhiteboardV1Trans
       if (summary.status === "failed") {
         starting = false;
         setSubscription({ status: "loading" });
-        recover(summaryError(summary));
+        recover(summaryError(summary), !isFinalRefusal(summary.error));
       }
     };
 
@@ -95,7 +98,7 @@ export function useWhiteboardSceneSubscription(transport: ChalkWhiteboardV1Trans
           },
           (cause: unknown) => {
             starting = false;
-            if (!disposed && observesSummary) recover(cause);
+            if (!disposed && observesSummary) recover(cause, !isFinalRefusal(cause));
             else if (!disposed) setSubscription({ status: "failed", error: errorMessage(cause) });
           },
         );
@@ -111,7 +114,7 @@ export function useWhiteboardSceneSubscription(transport: ChalkWhiteboardV1Trans
       unsubscribeSummary?.();
       void Promise.resolve(transport.stopSceneSubscription());
     };
-  }, [active, transport]);
+  }, [active, transport, seat]);
 
   return subscription;
 }

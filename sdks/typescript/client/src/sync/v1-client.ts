@@ -5,7 +5,7 @@ import type { TransportDiagnostic } from "../transport-diagnostics";
 import { safeSyncCloseReason, syncDialHost, type SyncConnectDiagnostic } from "./connect-diagnostics";
 import { V1SocketCloseLog } from "./v1-socket-close-log";
 import { SYNC_HEALTH_BUDGET, V1SyncHealth } from "./v1-health";
-import { scheduleSyncDialDeadline } from "./dial-deadline";
+import { prefetchDialToken, scheduleSyncDialDeadline } from "./dial-deadline";
 import { LinkWatch, type LinkJudge } from "./link-watch";
 import { SyncProtocolLimits, type SyncV1ClientFrame, type SyncV1ServerFrame } from "../generated/sync";
 import type { ClientMediaPlane } from "../media/plane";
@@ -474,6 +474,7 @@ export class V1SyncClient implements V1CollaborationClient {
     }
     const connectionGeneration = ++this.#connectionGeneration;
     this.#socket = socket;
+    const token = prefetchDialToken(() => this.#options.token());
     this.#cancelDial = scheduleSyncDialDeadline(
       this.#clock(),
       () => {
@@ -490,7 +491,7 @@ export class V1SyncClient implements V1CollaborationClient {
       this.#opened = true;
       this.#diagnostic({ event: "sync_socket_open", attempt: this.#connectAttemptCount, duration_ms: this.#clock().now() - socketStartedAt });
       this.#connectFailure = undefined;
-      void this.#authenticate(socket);
+      void this.#authenticate(socket, token);
     };
     socket.onmessage = (event) => {
       this.#inbound = this.#inbound.then(() => this.#receive(socket, event.data));
@@ -530,16 +531,15 @@ export class V1SyncClient implements V1CollaborationClient {
       });
     }, 0);
   }
-  async #authenticate(socket: V1Socket): Promise<void> {
+  async #authenticate(socket: V1Socket, pendingToken: Promise<string>): Promise<void> {
     try {
-      const token = await this.#options.token();
+      const token = await pendingToken;
       if (socket !== this.#socket) return;
       this.#phase = { phase: "recovering" };
       const baggage = baggageRejectingServers.has(this.#options.url) ? undefined : sessionBaggage();
-      const hello = v1Hello(token, this.#control, this.#options.traceparent, baggage);
-      const collaborationExtension = this.#collaborationState.helloExtension;
+      const hello = v1Hello(token, this.#control, this.#options.traceparent, baggage, this.#collaborationState.helloExtension);
       this.#baggageHelloSocket = baggage ? socket : null;
-      this.#send(collaborationExtension ? { ...hello, extensions: [collaborationExtension] } : hello);
+      this.#send(hello);
       this.#emit();
     } catch (error) {
       // Access refused for good (the Episode is over, or the seat was replaced) cannot connect again. Stop here so the call

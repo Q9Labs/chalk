@@ -6,7 +6,9 @@ defmodule ChalkSync.Transport.Socket.State do
   alias ChalkSync.Observability
   alias ChalkSync.Transport.CollaborationQueue, as: CollaborationQueue
 
-  @hello_timeout_ms 5_000
+  # The client sends its hello once its Sync token is in hand, which on a reconnect can mean an access refresh over
+  # the same slow link; 5 s closed 3G and high-latency clients with 1008 before their hello arrived.
+  @hello_timeout_ms 15_000
 
   def awaiting_hello(opts, direct) do
     timer = Process.send_after(self(), :hello_timeout, @hello_timeout_ms)

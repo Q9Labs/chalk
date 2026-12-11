@@ -196,7 +196,7 @@ defmodule ChalkSync.Transport.SocketV1 do
 
   def handle_info({:sync_outbound_overflow, reason, _last_revision}, state) do
     Logger.warning("sync v1 delivery recovery required: reason=#{reason}")
-    Lifecycle.stop(state, 1012, "delivery recovery required", :delivery_failure)
+    Lifecycle.delivery_overflow(state, reason)
   end
 
   def handle_info({:sync_server_drained, coordinator}, %{coordinator: coordinator} = state) do

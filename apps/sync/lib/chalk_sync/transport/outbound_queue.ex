@@ -19,7 +19,8 @@ defmodule ChalkSync.Transport.OutboundQueue do
 
   @event_limit 256
   @byte_limit 1_048_576
-  @max_age_ms 5_000
+  # Oldest frame's wait for its ack: a 1 MiB replay over 3G or a 2-3 s round trip outlasts 5 s (1012 on 10 Dec).
+  @max_age_ms 15_000
   @replay_page_limit 5
 
   @enforce_keys [:entries, :state, :owner, :clock]
@@ -132,9 +133,9 @@ defmodule ChalkSync.Transport.OutboundQueue do
           | {:error, :not_owner | :closed | :unknown_ack | :digest_mismatch | {:overflow, atom()}}
   def ack(queue, revision, state_digest)
       when is_integer(revision) and revision >= 1 and is_binary(state_digest) do
+    # The ack releases its frames before the age check, so a late but live client survives its own acknowledgement.
     with :ok <- owner_open?(queue),
          {:ok, state} <- state(queue),
-         :ok <- expire_if_needed(queue, state),
          {:ok, sequence, acknowledged} <- find_sent_revision(queue, state, revision),
          :ok <- matching_digest(acknowledged, state_digest) do
       released = entries_through(queue, sequence)
@@ -150,7 +151,7 @@ defmodule ChalkSync.Transport.OutboundQueue do
       }
 
       put_state(queue, next)
-      {:ok, stats(queue, next)}
+      with :ok <- expire_if_needed(queue, next), do: {:ok, stats(queue, next)}
     end
   end
 
@@ -163,7 +164,6 @@ defmodule ChalkSync.Transport.OutboundQueue do
       when is_integer(revision) and revision >= 0 and is_binary(state_digest) do
     with :ok <- owner_open?(queue),
          {:ok, state} <- state(queue),
-         :ok <- expire_if_needed(queue, state),
          sequence when sequence != :"$end_of_table" <- :ets.first(queue.entries),
          true <- sequence < state.next_unsent_sequence,
          acknowledged = entry(sequence, queue),
@@ -179,7 +179,7 @@ defmodule ChalkSync.Transport.OutboundQueue do
       }
 
       put_state(queue, next)
-      {:ok, stats(queue, next)}
+      with :ok <- expire_if_needed(queue, next), do: {:ok, stats(queue, next)}
     else
       {:error, reason} -> {:error, reason}
       _ -> {:error, :unknown_ack}

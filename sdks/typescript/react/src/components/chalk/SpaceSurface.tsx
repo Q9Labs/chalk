@@ -77,7 +77,11 @@ export function SpaceSurface(
   useEffect(() => {
     if (whiteboardAvailable) preloadWhiteboardStylesheet();
   }, [whiteboardAvailable]);
-  const whiteboardSubscription = useWhiteboardSceneSubscription(whiteboardTransport, whiteboardAvailable);
+  // The board socket is refused until Sync has seated this Participant, and refused for good once that seat ends, so it
+  // opens only for a seat that reached live and reopens for the next one.
+  const [liveSeat, setLiveSeat] = useState<string | null>(null);
+  if (connection.status === "live" && self.participantId !== null && self.participantId !== liveSeat) setLiveSeat(self.participantId);
+  const whiteboardSubscription = useWhiteboardSceneSubscription(whiteboardTransport, whiteboardAvailable, liveSeat);
   const setWhiteboardPresentation = whiteboardSubscription.status === "ready" ? bindWhiteboardPresentation(whiteboardSubscription.transport) : undefined;
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Reconcile whiteboard loading/failure into command-error state without overriding a later command error on unrelated renders.
   useEffect(() => {
