@@ -37,14 +37,23 @@ describe("a refused microphone", () => {
     expect(retries).toHaveLength(0);
   });
 
-  it("is retried once when the browser permission turns granted", async () => {
+  it("loses its card but stays off when the browser permission turns granted, in every tab", async () => {
+    // One permission change reaches every open Chalk tab; none of them may open a live microphone without a click.
     const { devicePorts, status } = ports("denied");
     const retries: number[] = [];
     const retry = async () => void retries.push(retries.length);
-    await reported(devicePorts, retry);
+    const tabs = [await reported(devicePorts, retry), await reported(devicePorts, retry), await reported(devicePorts, retry)];
+    for (const tab of tabs) expect(tab.getSnapshot().issues.microphone?.reason.kind).toBe("blocked-browser");
     status.state = "granted";
     status.dispatchEvent(new Event("change"));
-    await vi.waitFor(() => expect(retries).toHaveLength(1));
+    await vi.waitFor(() => {
+      for (const tab of tabs) expect(tab.getSnapshot().issues.microphone).toBeUndefined();
+    });
+    expect(retries).toHaveLength(0);
+    // The person's own click still runs the command, once the card is back.
+    await tabs[0]?.report("microphone", denied, retry);
+    await tabs[0]?.retry("microphone");
+    expect(retries).toHaveLength(1);
   });
 
   it("says it is still blocked only after a retry that failed", async () => {

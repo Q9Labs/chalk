@@ -1,7 +1,8 @@
-/** What a visitor picked on the pre-join step, kept per browser so the next visit is one click. */
+/**
+ * Which devices a visitor picked on the pre-join step, kept per browser so the next visit is one click.
+ * Whether the microphone and camera were on is not kept: every join starts muted with the camera off until the visitor turns them on.
+ */
 export type RememberedDevices = {
-  readonly microphone: boolean;
-  readonly camera: boolean;
   readonly microphoneDeviceId?: string;
   readonly cameraDeviceId?: string;
   readonly speakerDeviceId?: string;
@@ -34,9 +35,8 @@ export async function listedRememberedDevices(devices: RememberedDevices): Promi
     const ofKind = listed.filter((device) => device.kind === kind && device.deviceId !== "");
     return id !== undefined && (ofKind.length === 0 || ofKind.some((device) => device.deviceId === id));
   };
-  const { microphoneDeviceId, cameraDeviceId, speakerDeviceId, ...toggles } = devices;
+  const { microphoneDeviceId, cameraDeviceId, speakerDeviceId } = devices;
   return {
-    ...toggles,
     ...(present(microphoneDeviceId, "audioinput") ? { microphoneDeviceId } : {}),
     ...(present(cameraDeviceId, "videoinput") ? { cameraDeviceId } : {}),
     ...(present(speakerDeviceId, "audiooutput") ? { speakerDeviceId } : {}),
@@ -50,9 +50,6 @@ function parseRememberedDevices(value: unknown): RememberedDevices | null {
     const candidate = field(key);
     return typeof candidate === "string" && candidate !== "" ? candidate : undefined;
   };
-  const microphone = field("microphone");
-  const camera = field("camera");
-  if (typeof microphone !== "boolean" || typeof camera !== "boolean") return null;
   const [microphoneDeviceId, cameraDeviceId, speakerDeviceId] = [id("microphoneDeviceId"), id("cameraDeviceId"), id("speakerDeviceId")];
-  return { microphone, camera, ...(microphoneDeviceId ? { microphoneDeviceId } : {}), ...(cameraDeviceId ? { cameraDeviceId } : {}), ...(speakerDeviceId ? { speakerDeviceId } : {}) };
+  return { ...(microphoneDeviceId ? { microphoneDeviceId } : {}), ...(cameraDeviceId ? { cameraDeviceId } : {}), ...(speakerDeviceId ? { speakerDeviceId } : {}) };
 }

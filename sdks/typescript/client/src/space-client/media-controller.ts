@@ -169,7 +169,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #microphoneSwitchRevision: number | undefined;
   #microphoneNoiseSuppression: MediaTrackConstraints["noiseSuppression"];
   readonly #idleReleases = new Map<"microphone" | "camera", unknown>();
-  readonly #sources: Record<MediaSource, SourceWorker> = { microphone: sourceWorker(true), camera: sourceWorker(true), screen: sourceWorker(false) };
+  readonly #sources: Record<MediaSource, SourceWorker> = { microphone: sourceWorker(false), camera: sourceWorker(false), screen: sourceWorker(false) };
   #syncLive = false;
   readonly #link: LinkTracker;
   #reportedTier: LinkTier = "good";

@@ -56,7 +56,7 @@ export function webMediaFixture(guest, { permission = "prompt", camera = { width
       };
     }
     try {
-      if (permission === "granted" && localStorage.getItem("chalk.prejoin-devices") === null) localStorage.setItem("chalk.prejoin-devices", JSON.stringify({ microphone: false, camera: false }));
+      if (permission === "granted" && localStorage.getItem("chalk.prejoin-devices") === null) localStorage.setItem("chalk.prejoin-devices", JSON.stringify({}));
     } catch {}
   })();`;
 }

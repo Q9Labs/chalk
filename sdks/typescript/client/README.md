@@ -171,7 +171,7 @@ Show the same guidance for `connection.sync_hello_timeout` as for `connection.sy
 
 ### Join capture errors
 
-`join()` requests the microphone and camera by default. If a requested device fails, Chalk tries the devices separately and enters with the working ones; the unavailable device is off. A capture warning does not reject `join()`. It arrives as one recoverable `client.on("error")` event (React: `onError`), also available as `connection.lastError`, and its message names the failing device.
+`join()` enters with the microphone and camera off unless you pass `microphone: true` or `camera: true`. If a requested device fails, Chalk tries the devices separately and enters with the working ones; the unavailable device is off. A capture warning does not reject `join()`. It arrives as one recoverable `client.on("error")` event (React: `onError`), also available as `connection.lastError`, and its message names the failing device.
 
 | Capture problem                     | Public error code                 |
 | ----------------------------------- | --------------------------------- |

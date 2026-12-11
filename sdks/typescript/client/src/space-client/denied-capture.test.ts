@@ -43,3 +43,31 @@ it("asks the browser once for a refused microphone however often the call recove
     client.dispose();
   }
 });
+
+it("joins muted with the camera off when join() names neither device", async () => {
+  const platform = createCoreTestPlatform();
+  const requests: MediaStreamConstraints[] = [];
+  const client = createSpaceClientForPlatform(
+    { space: "space-1", getAccess: async () => opaqueAccessGrant("test") },
+    {
+      ...platform,
+      dependencies: {
+        ...platform.dependencies,
+        mediaDevices: {
+          ...platform.dependencies.mediaDevices,
+          getUserMedia: (constraints) => {
+            requests.push(constraints);
+            return platform.dependencies.mediaDevices.getUserMedia(constraints);
+          },
+        },
+      },
+    },
+  );
+  try {
+    await client.join();
+    expect(requests).toEqual([]);
+    expect(client.getSnapshot().media.local).toMatchObject({ microphone: { state: "disabled" }, camera: { state: "disabled" } });
+  } finally {
+    client.dispose();
+  }
+});

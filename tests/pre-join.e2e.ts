@@ -32,8 +32,10 @@ test("a tablet visitor who was never asked allows the camera and joins the call"
       .toBe(true);
     const sheet = page.getByRole("dialog", { name: "Camera and microphone" });
     await sheet.waitFor();
-    await sheet.getByRole("button", { name: "Turn on", exact: true }).click();
+    await sheet.getByRole("button", { name: "Allow", exact: true }).click();
     await expect.poll(() => sheet.count()).toBe(0);
+    // Allowing access never turns an input on: the visitor joins muted with the camera off unless they turn one on.
+    await expect(page.getByRole("status").filter({ hasText: "mic and camera off" })).toBeVisible();
     await join.click();
     const stage = page.getByRole("region", { name: "Space stage", exact: true });
     await stage.waitFor({ timeout: 30_000 });

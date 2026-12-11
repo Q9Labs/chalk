@@ -93,18 +93,18 @@ export function detectPlatform(userAgent: string, touchPoints = 0): Platform {
 
 const KIND_OF = { microphone: "audioinput", camera: "videoinput" } as const;
 
-/** When each device last looked for an input that was plugged in while its card was loading. One look per window stops a device that is listed but still refused from retrying forever. */
+/** When each device last looked for an input that was plugged in while its card was loading. One look per window stops a device that is listed but still refused from losing its card again and again. */
 const lastLook: Partial<Record<DeviceKind, number>> = {};
 const LOOK_WINDOW_MS = 10_000;
 
 /**
- * Calls `recovered` when the cause of a blocked device has probably gone away, so the failed command can run again without a click.
- * The browser setting fires a permission change and a plugged-in device fires devicechange. A system setting fires neither, so the person retries it with a click; a window focus event is not a fix and would repeat the refusal.
+ * Calls `recovered` when the cause of a blocked device has probably gone away, so its card can close. The device itself stays off until the person turns it on.
+ * The browser setting fires a permission change and a plugged-in device fires devicechange. A system setting fires neither, so the person retries it with a click; a window focus event is not a fix.
  */
 export function watchRecovery(ports: DevicePorts, device: DeviceKind, reason: DeviceAccessReason, observed: PermissionAnswer, recovered: () => void): () => void {
   if (device === "screen") return () => {};
   if (reason.kind === "blocked-browser" || reason.kind === "blocked-app") {
-    // `observed` is the answer when the capture failed. Moving to "granted" from anything else counts, even if it happened before this watch began. A refusal with the permission already granted would retry forever.
+    // `observed` is the answer when the capture failed. Moving to "granted" from anything else counts, even if it happened before this watch began. A refusal with the permission already granted would close the card at once.
     let before = observed;
     return watchPermission(ports, device, (answer) => {
       if (answer === "granted" && before !== "granted") recovered();
