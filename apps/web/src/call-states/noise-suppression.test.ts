@@ -208,6 +208,15 @@ describe.skipIf(process.platform === "win32")("GTCRN noise suppression in a real
       const browser = await launch(name);
       try {
         const { page, errors } = await open(browser);
+        // Firefox on a Linux machine with no sound server never starts an AudioContext. There is no audio clock to measure
+        // against, so what is left to prove is the fallback: the raw microphone, live, under the browser's suppressor.
+        if ((await page.evaluate(() => window.noiseSuppressionProof.audioState())) !== "running") {
+          const fallback = await page.evaluate(() => window.noiseSuppressionProof.fallback());
+          report[name] = { fallback };
+          expect(fallback).toMatchObject({ engine: "browser_dsp", processed: false, live: true });
+          expect(errors).toEqual([]);
+          return;
+        }
         const results: Record<string, unknown> = {};
         for (const file of ["fan.wav", "speech-fan.wav"]) {
           const on = await measure(page, { input: "synthetic", wavUrl: `/${file}`, suppression: true });

@@ -7,6 +7,7 @@
  * failure (no AudioWorklet, no WebAssembly SIMD, a blocked download, a suspended AudioContext) leaves the
  * browser's suppressor on instead, so the microphone is never worse than before.
  */
+import { loadCaptureOperations } from "../camera-effects";
 import type { MicrophoneProcessing, NoiseSuppressionAssets, NoiseSuppressionState } from "./session";
 
 export type { NoiseSuppressionAssets, NoiseSuppressionEngine, NoiseSuppressionState } from "./session";
@@ -15,8 +16,8 @@ let assets: NoiseSuppressionAssets | undefined;
 let state: NoiseSuppressionState = { enabled: true, engine: "browser_dsp" };
 const listeners = new Set<() => void>();
 /** The capture boundary, loaded with the first microphone. Until then no microphone is live. */
-let boundary: Promise<typeof import("./microphone") | undefined> | undefined;
-const loadBoundary = () => (boundary ??= import("./microphone").catch(() => undefined));
+let boundary: Promise<typeof import("../capture-operations") | undefined> | undefined;
+const loadBoundary = () => (boundary ??= loadCaptureOperations().catch(() => undefined));
 
 /** Call before creating a browser Space client. Without assets the browser's suppressor is used. */
 export function configureNoiseSuppression(next: NoiseSuppressionAssets): void {

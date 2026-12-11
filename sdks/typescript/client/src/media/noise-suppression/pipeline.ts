@@ -1,6 +1,6 @@
 import { deviceCapability } from "../../device-tier/web";
 import { bindCameraEffectLifecycle } from "../camera-effect-lifecycle";
-import { applyBrowserSuppression, type NoiseSuppressionAssets, type NoiseSuppressionSession, type NoiseSuppressionState } from "./session";
+import type { NoiseSuppressionAssets, NoiseSuppressionSession, NoiseSuppressionState } from "./session";
 import { NOISE_SUPPRESSOR_PROCESSOR, type WorkletCommand, type WorkletEvent } from "./worklet-protocol";
 
 const CACHE_NAME = "chalk-noise-suppression-v1";
@@ -97,7 +97,7 @@ export async function createSuppressedMicrophone(initial: MediaStreamTrack, asse
    * the microphone is gone: the sent track ends, as it would when the device is unplugged.
    */
   const browserSuppression = async (enabled: boolean) => {
-    await applyBrowserSuppression(source, enabled);
+    await source.applyConstraints({ ...source.getConstraints(), noiseSuppression: enabled }).catch(() => {});
     const actual = source.getSettings().noiseSuppression;
     if (actual === undefined || actual === enabled || !node) return;
     const previousInput = input;

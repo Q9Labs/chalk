@@ -37,10 +37,15 @@ export function configureCameraEffectProvider(next: CameraEffectsAssets, createS
   provider = createSegmenter;
 }
 
-/** Preferences, support detection and presets load when a camera starts or the background picker opens. */
-export function loadCameraBackgroundControls() {
-  return import("./camera-effect-operations");
+/**
+ * Camera background preferences, support detection and presets, and the microphone capture boundary, in one chunk: it loads
+ * when a camera or microphone starts or the background picker opens. One chunk, because each lazy chunk the page-load chunk
+ * can reach adds an entry to its preload map.
+ */
+export function loadCaptureOperations() {
+  return import("./capture-operations");
 }
+export const loadCameraBackgroundControls = loadCaptureOperations;
 /** A failed controls chunk must not leave the camera on: the caller owns the tracks until the controls load. */
 export function loadControlsOwning(tracks: readonly MediaStreamTrack[], load: typeof loadCameraBackgroundControls = loadCameraBackgroundControls) {
   return load().catch((error: unknown) => {

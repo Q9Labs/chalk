@@ -267,9 +267,35 @@ async function call(options: ProofInput & { readonly secondInput: ProofInput; re
   }
 }
 
+/** The device microphone through the capture boundary, for a browser that cannot run Web Audio: it must come back raw and live. */
+async function fallback() {
+  await setNoiseSuppression(true);
+  const { raw, output } = await capture({ input: "device" });
+  const result = { engine: getNoiseSuppression().engine, processed: output !== raw, live: output.readyState === "live" };
+  output.stop();
+  return result;
+}
+
+/** Whether this browser can run an AudioContext at all, within three seconds. */
+async function audioState(): Promise<AudioContextState> {
+  const context = new AudioContext();
+  await Promise.race([context.resume(), sleep(3000)]);
+  const state = context.state;
+  await context.close();
+  return state;
+}
+
 declare global {
   interface Window {
-    noiseSuppressionProof: { readonly measure: typeof measure; readonly call: typeof call; readonly downgrade: typeof downgrade; readonly state: typeof getNoiseSuppression; readonly devices: () => Promise<{ deviceId: string; label: string }[]> };
+    noiseSuppressionProof: {
+      readonly measure: typeof measure;
+      readonly call: typeof call;
+      readonly downgrade: typeof downgrade;
+      readonly audioState: typeof audioState;
+      readonly fallback: typeof fallback;
+      readonly state: typeof getNoiseSuppression;
+      readonly devices: () => Promise<{ deviceId: string; label: string }[]>;
+    };
   }
 }
 
@@ -277,6 +303,8 @@ window.noiseSuppressionProof = {
   measure,
   call,
   downgrade,
+  audioState,
+  fallback,
   state: getNoiseSuppression,
   devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "audioinput").map(({ deviceId, label }) => ({ deviceId, label })),
 };

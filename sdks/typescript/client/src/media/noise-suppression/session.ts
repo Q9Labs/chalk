@@ -1,4 +1,4 @@
-/** What the page-load module and the lazily loaded microphone and pipeline chunks share, kept apart so none of them imports another. */
+/** The types the page-load module and the lazily loaded microphone and pipeline chunks share. Only types: a shared value would make a shared chunk, which the page-load chunk then lists. */
 import type { DeviceTier } from "../../device-tier/device-tier";
 
 export type NoiseSuppressionEngine = "gtcrn" | "browser_dsp" | "off";
@@ -16,11 +16,5 @@ export type MicrophoneProcessing = {
   readonly signal?: AbortSignal;
   /** Captures the microphone again, for a browser that cannot change its own suppressor on a live track. */
   readonly capture: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
-  readonly load?: () => Promise<typeof import("./pipeline")>;
+  readonly load?: () => Promise<Pick<typeof import("./pipeline"), "createSuppressedMicrophone">>;
 };
-
-/** Asks the browser's own suppressor for `enabled`. Some browsers resolve this without changing the live track, so callers read `getSettings()` back. */
-export function applyBrowserSuppression(track: MediaStreamTrack, enabled: boolean): Promise<void> {
-  if (track.readyState === "ended" || !track.applyConstraints) return Promise.resolve();
-  return track.applyConstraints({ ...track.getConstraints?.(), noiseSuppression: enabled }).catch(() => {});
-}
