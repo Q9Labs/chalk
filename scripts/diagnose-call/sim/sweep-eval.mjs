@@ -40,52 +40,31 @@ const minOf = (values) => (values.length === 0 ? null : Math.min(...values));
 const maxOf = (values) => (values.length === 0 ? null : Math.max(...values));
 const setOf = (values, cap) => [...new Set(values.filter((value) => value !== ""))].slice(0, cap);
 
-/** connection-reports.apl up to its legacy_route step, then reportsApl's projection. */
-export function evalReports(rows, window) {
-  const out = [];
-  for (const row of rows.filter(within(window))) {
-    const { attributes, text } = fieldsOf(row);
-    if (service(row) !== "chalk-api" || attributes.event !== "sdk.telemetry") continue;
-    if (window.tenant && attributes.tenant_id !== window.tenant) continue;
-    const type = text("type");
-    const code = text("code");
-    const state = text("state");
-    const source = text("source");
-    const publication = text("publication_state");
-    const projection = text("projection_state");
-    const failure =
-      type === "chat_upload_failed"
-        ? "chat_upload_failed"
-        : type === "audio_receive_stuck" && ["microphone", "screen_audio"].includes(source)
-          ? "audio_receive_stuck"
-          : type === "media_projection_mismatch" && ["microphone", "camera"].includes(source) && ((publication === "on" && projection === "off") || (publication === "off" && projection === "on"))
-            ? "media_projection_mismatch"
-            : ["space_join_span", "connection_failed"].includes(type) && code === "media_start_failed"
-              ? "media_start_failed"
-              : type === "connection_failed" && state === "joining"
-                ? "join_failed"
-                : type === "recovery_exhausted" && code === "media_recovery_exhausted"
-                  ? "media_recovery_exhausted"
-                  : "";
-    if (failure === "") continue;
-    const trigger = failure === "chat_upload_failed" ? "upload_failed" : ["media_start_failed", "join_failed"].includes(failure) ? "join_failed" : failure === "media_recovery_exhausted" ? "recovery_exhausted" : failure;
-    if (text("legacy_route") !== "" && text("trigger") !== trigger) continue;
-    out.push({
-      _time: row._time,
-      tenant: String(attributes.tenant_id ?? ""),
-      episode_id: String(attributes.episode_id ?? ""),
-      participant: text("participant_id_hash"),
-      failure,
-      source,
-      receive_state: text("receive_state"),
-      play_result: text("play_result"),
-      media_error_kind: text("media_error_kind"),
-      media_error_step: text("media_error_step"),
-      duration_ms: text("duration_ms"),
-    });
-  }
-  return out;
+/** The alert's `failure=case(...)`: the failure a report names, or "" for a row the alert does not count. */
+const FAILURES = [
+  ["chat_upload_failed", ({ type }) => type === "chat_upload_failed"],
+  ["audio_receive_stuck", ({ type, source }) => type === "audio_receive_stuck" && ["microphone", "screen_audio"].includes(source)],
+  ["media_projection_mismatch", ({ type, source, publication, projection }) => type === "media_projection_mismatch" && ["microphone", "camera"].includes(source) && publication !== projection && [publication, projection].every((one) => one === "on" || one === "off")],
+  ["media_start_failed", ({ type, code }) => ["space_join_span", "connection_failed"].includes(type) && code === "media_start_failed"],
+  ["join_failed", ({ type, state }) => type === "connection_failed" && state === "joining"],
+  ["media_recovery_exhausted", ({ type, code }) => type === "recovery_exhausted" && code === "media_recovery_exhausted"],
+];
+/** The trigger a legacy report must have been sent for, by failure, from the alert's legacy_route step. */
+const TRIGGERS = { chat_upload_failed: "upload_failed", media_start_failed: "join_failed", join_failed: "join_failed", media_recovery_exhausted: "recovery_exhausted" };
+
+/** One report row as reportsApl projects it, or null when the alert's steps drop it. */
+function reportRow(row, window) {
+  const { attributes, text } = fieldsOf(row);
+  if (service(row) !== "chalk-api" || attributes.event !== "sdk.telemetry" || (window.tenant && attributes.tenant_id !== window.tenant)) return null;
+  const facts = { type: text("type"), code: text("code"), state: text("state"), source: text("source"), publication: text("publication_state"), projection: text("projection_state") };
+  const failure = FAILURES.find(([, test]) => test(facts))?.[0];
+  if (failure === undefined || (text("legacy_route") !== "" && text("trigger") !== (TRIGGERS[failure] ?? failure))) return null;
+  const projected = Object.fromEntries(["receive_state", "play_result", "media_error_kind", "media_error_step", "duration_ms"].map((name) => [name, text(name)]));
+  return { _time: row._time, tenant: String(attributes.tenant_id ?? ""), episode_id: String(attributes.episode_id ?? ""), participant: text("participant_id_hash"), failure, source: facts.source, ...projected };
 }
+
+/** connection-reports.apl up to its legacy_route step, then reportsApl's projection. */
+export const evalReports = (rows, window) => rows.filter(within(window)).flatMap((row) => reportRow(row, window) ?? []);
 
 /** The client fields telemetryApl reads, by the name it gives each. */
 const TEXT = {
