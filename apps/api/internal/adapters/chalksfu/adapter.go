@@ -70,7 +70,7 @@ const (
 
 // Adapter is the media plane of one SFU node. Fleet builds one per configured node.
 type Adapter struct {
-	node          string
+	node, region  string // region is where the node runs, empty for a window node or when unknown
 	base          *url.URL
 	client        *http.Client
 	applicationID string
@@ -169,7 +169,7 @@ func newAdapter(config runtimeconfig.ChalkSFUConfig, node runtimeconfig.ChalkSFU
 		return nil, fmt.Errorf("%w: node ID %q", ErrMissingConfig, node.ID)
 	}
 	return &Adapter{
-		node:               node.ID,
+		node: node.ID, region: node.Region,
 		base:               base,
 		client:             client,
 		applicationID:      config.ApplicationID,

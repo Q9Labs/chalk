@@ -21,6 +21,8 @@ type testNode struct {
 	reserved int
 	window   bool
 	guarded  bool
+	draining bool
+	region   string
 	oldNode  bool  // predates episodePackets
 	table    []int // the node's episodePackets when not the default table
 }
@@ -45,7 +47,7 @@ func placementFleet(t *testing.T, nodes ...testNode) (*Fleet, *holds) {
 		},
 	}
 	for _, node := range nodes {
-		adapter := &Adapter{node: node.id}
+		adapter := &Adapter{node: node.id, region: node.region}
 		if node.window {
 			fleet.windows = append(fleet.windows, windowAdapter{Route: sfufleet.Route{ID: node.id, Accepting: true}, adapter: adapter})
 		} else {
@@ -70,6 +72,7 @@ func (f *Fleet) probe(node testNode, at time.Time) {
 	if node.oldNode {
 		ready.EpisodePackets = nil
 	}
+	ready.Draining = node.draining
 	if node.guarded {
 		ready.Host.AdmissionReason = "cpu_steal"
 	}
@@ -169,7 +172,7 @@ func TestTheEveningPeakSpreadsUnbookedClassesAcrossTheStandingNodes(t *testing.T
 		fleet.mu.Lock()
 		for i := range classes {
 			// What Place does for an unbooked class, with the comparator under test.
-			selection := fleet.selectPlacement(mediaplane.DefaultExpectedParticipants, unbooked)
+			selection := fleet.selectPlacement(mediaplane.DefaultExpectedParticipants, unbooked, fleet.regionRanks(""))
 			nodes[i] = selection.node.node
 			first := selection.load.episode
 			fleet.inflight[nodes[i]] = append(fleet.inflight[nodes[i]], &charge{at: time.Now(), packets: first, firstJoin: first, growth: selection.load.reservation(mediaplane.DefaultExpectedParticipants) - first})

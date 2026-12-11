@@ -40,6 +40,10 @@ func (r Registry) ResolveBinding(ctx context.Context, tenant tenants.Tenant, spa
 	if !room {
 		return nil, placement.Refusal()
 	}
+	// The region beside the caller's country shows how often a call lands near its first person.
+	slog.InfoContext(ctx, "chalk sfu placed an episode", "event", "chalk_sfu.placed", "episode_id", request.EpisodeID,
+		"tenant_id", request.TenantID, "node", placement.Node, "sfu_region", placement.Region, "caller_country", request.Country,
+		"expected", placement.Expected, "short", placement.Short)
 	binding, err := r.DeploymentBinding()
 	if err != nil {
 		return nil, err
