@@ -114,11 +114,11 @@ function summarise(report: RTCStatsReport, baseline: Baseline, windowMs: number,
     remote_candidate_type: candidateType(remote),
     relay_protocol: relayProtocol(local),
     rtt_ms: scaled(mean(gauges.rtt), 1000, 60000),
-    send_bitrate_kbps: scaled(delta("outbound-rtp", "bytesSent"), 8 / windowMs, 100000),
+    send_bitrate_kbps: kbps(delta("outbound-rtp", "bytesSent"), windowMs),
     send_loss_pct: lossPct(delta("remote-inbound-rtp", "packetsLost"), delta("outbound-rtp", "packetsSent")),
     send_jitter_ms: scaled(mean(gauges.sendJitter), 1000, 60000),
     send_layer: sendLayer(report, baseline),
-    recv_bitrate_kbps: scaled(delta("inbound-rtp", "bytesReceived"), 8 / windowMs, 100000),
+    recv_bitrate_kbps: kbps(delta("inbound-rtp", "bytesReceived"), windowMs),
     recv_loss_pct: lossPct(recvLost, sum(recvLost, delta("inbound-rtp", "packetsReceived"))),
     recv_jitter_ms: scaled(mean(gauges.recvJitter), 1000, 60000),
     recv_height: scaled(recvHeight(report), 1, 4320),
@@ -128,6 +128,14 @@ function summarise(report: RTCStatsReport, baseline: Baseline, windowMs: number,
     recv_hidden_videos: scaled(delivery?.hiddenVideos ?? null, 1, 64),
     tracks: trackWindows(report, baseline, delivery),
   };
+}
+
+/**
+ * The window's bitrate, rounded up. A silent microphone with Opus DTX sends a few bytes every 400 ms, well under 1 kbps, and
+ * rounding that to 0 would read as a sender that stopped, which the call diagnostics report as silence. Only no bytes at all is 0.
+ */
+function kbps(bytes: number | null, windowMs: number): number | undefined {
+  return bytes === null ? undefined : Math.min(100000, Math.max(0, Math.ceil((bytes * 8) / windowMs)));
 }
 
 /** `value * factor` as a whole number within `0..max`; undefined when nothing was measured. */

@@ -10,7 +10,7 @@ import (
 
 // RED (RFC 2198) wraps Opus so each packet also carries the previous packet's frame,
 // and a subscriber's decoder rebuilds a single lost packet. Browsers send it only
-// when the answer prefers it (see preferRED).
+// when the answer prefers it (see preferPublisherAudio).
 const (
 	mimeTypeRED    = "audio/red"
 	redPayloadType = 63
@@ -28,19 +28,29 @@ func redPayloadTypeOf(codecs []webrtc.RTPCodecParameters) uint8 {
 	return 0
 }
 
-// preferRED puts RED first in an audio section the publisher offered it in, so the answer
-// asks the browser to send it: a browser sends the first codec of the answer it supports.
-func preferRED(transceiver *webrtc.RTPTransceiver) error {
+// preferPublisherAudio shapes the answer to a publisher's audio section. RED goes first
+// when the publisher offered it, because a browser sends the first codec of the answer
+// it supports. Opus carries opusCapability's parameters, because a browser configures
+// its encoder from the answer's: usedtx=1 lets it send a keep-alive every 400 ms
+// instead of 50 packets a second while nobody speaks, and maxaveragebitrate caps the
+// voice. Pion would otherwise echo the offer's parameters.
+func preferPublisherAudio(transceiver *webrtc.RTPTransceiver) error {
 	if transceiver.Kind() != webrtc.RTPCodecTypeAudio || transceiver.Receiver() == nil {
 		return nil
 	}
 	codecs := transceiver.Receiver().GetParameters().Codecs
-	red := slices.IndexFunc(codecs, func(codec webrtc.RTPCodecParameters) bool { return strings.EqualFold(codec.MimeType, mimeTypeRED) })
-	if red <= 0 {
-		return nil
+	preferred := make([]webrtc.RTPCodecParameters, 0, len(codecs))
+	if red := slices.IndexFunc(codecs, func(codec webrtc.RTPCodecParameters) bool { return strings.EqualFold(codec.MimeType, mimeTypeRED) }); red > 0 {
+		preferred = append(preferred, codecs[red])
+		codecs = slices.Delete(slices.Clone(codecs), red, red+1)
 	}
-	preferred := append([]webrtc.RTPCodecParameters{codecs[red]}, codecs[:red]...)
-	return transceiver.SetCodecPreferences(append(preferred, codecs[red+1:]...))
+	for _, codec := range codecs {
+		if strings.EqualFold(codec.MimeType, webrtc.MimeTypeOpus) {
+			codec.SDPFmtpLine = opusCapability.SDPFmtpLine
+		}
+		preferred = append(preferred, codec)
+	}
+	return transceiver.SetCodecPreferences(preferred)
 }
 
 // redLayout reads a RED payload's block headers: the length of the header section and

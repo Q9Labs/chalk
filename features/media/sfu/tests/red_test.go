@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -116,6 +117,52 @@ func TestOpusInREDReachesEachSubscriberAsItNegotiated(t *testing.T) {
 			t.Fatalf("Opus subscriber got payload type %d, %x; want 111 and the primary frame %x", packet.PayloadType, packet.Payload, want)
 		}
 	}
+}
+
+// TestPublisherAnswerAsksForDTX publishes with and without RED, as Chrome and Firefox do:
+// either way the answer's Opus parameters must ask the browser for in-band FEC, DTX and a
+// 28 kbps voice, because a browser configures its encoder from the answer, not its offer.
+func TestPublisherAnswerAsksForDTX(t *testing.T) {
+	svc := startService(t, newAuthority(t, "chalk test CA"))
+	svc.grantSources(t, scopeA)
+	for _, red := range []bool{true, false} {
+		alice := newAudioPeer(t, red)
+		mic, err := webrtc.NewTrackLocalStaticRTP(opusCodec, "mic", scopeA.ParticipantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := alice.pc.AddTrack(mic); err != nil {
+			t.Fatal(err)
+		}
+		offer, err := alice.pc.CreateOffer(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pushOffer := alice.complete(t, offer)
+		var pushed protocol.TracksResponse
+		svc.mustCall(t, "/v1/sessions/"+svc.createSession(t, "create-dtx-publisher-"+strconv.FormatBool(red), scopeA)+"/tracks", protocol.TracksRequest{OperationID: op(), Scope: scopeA, SessionDescription: &pushOffer,
+			Tracks: []protocol.Track{{Location: protocol.LocationLocal, Mid: alice.mid(t, mic), TrackName: audioName + "-" + strconv.FormatBool(red), Source: "microphone"}},
+		}, &pushed)
+		if pushed.SessionDescription == nil || len(pushed.Tracks) != 1 {
+			t.Fatalf("push response with RED %v: %+v", red, pushed)
+		}
+		if fmtp := audioFmtp(pushed.SessionDescription.SDP, "111"); fmtp != "minptime=10;useinbandfec=1;usedtx=1;maxaveragebitrate=28000" {
+			t.Fatalf("with RED %v the answer's Opus parameters are %q", red, fmtp)
+		}
+		if formats := audioFormats(pushed.SessionDescription.SDP); red != (len(formats) > 0 && formats[0] == "63") {
+			t.Fatalf("with RED %v the answer's audio formats are %v", red, formats)
+		}
+	}
+}
+
+// audioFmtp is the fmtp parameters of payloadType in sdp, or "".
+func audioFmtp(sdp, payloadType string) string {
+	for line := range strings.Lines(sdp) {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "a=fmtp:"+payloadType+" "); ok {
+			return rest
+		}
+	}
+	return ""
 }
 
 // frameIndex reads the index of the last frame in payload (see payloadFor), or -1.

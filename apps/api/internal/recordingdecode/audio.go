@@ -17,6 +17,31 @@ import (
 
 const opusClockRate uint64 = 48_000
 
+// opusDTXBridgeTicks is the longest timestamp gap, with no packet missing, that decodes
+// as concealed audio inside one segment. Opus DTX sends a packet at least every 400 ms
+// while nobody speaks, so its silence stays one segment with no discontinuity, while a
+// longer gap, such as a publisher the SFU paused, is still a source gap of its own.
+const opusDTXBridgeTicks = opusClockRate
+
+// concealOpusGap writes TOC-only Opus frames that cover from to to, so the segment's
+// decoded audio keeps its length across DTX silence. It reports false, and writes
+// nothing, when the gap is not a whole number of Opus frames.
+func concealOpusGap(writer *oggwriter.OggWriter, next recordingbundle.RTPPacket, from, to uint64) (bool, error) {
+	frames, ok := recordingbundle.OpusConcealment(int64(to - from))
+	if !ok {
+		return false, nil
+	}
+	at := from
+	for _, frame := range frames {
+		filler := rtp.Packet{Header: rtp.Header{Version: 2, Timestamp: uint32(at), SSRC: next.SSRC, PayloadType: next.PayloadType}, Payload: frame.Payload}
+		if err := writer.WriteRTP(&filler); err != nil {
+			return false, fmt.Errorf("%w: write Opus concealment: %v", ErrDecode, err)
+		}
+		at += uint64(frame.Samples)
+	}
+	return true, nil
+}
+
 type audioSegment struct {
 	oggPath    string
 	startTicks uint64
@@ -91,6 +116,15 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 		endTicks := startTicks + samples
 		if endTicks < startTicks {
 			return fmt.Errorf("%w: Opus timestamp overflow", ErrDecode)
+		}
+		if started && !lost && startTicks > previousEnd && startTicks-previousEnd <= opusDTXBridgeTicks {
+			bridged, err := concealOpusGap(writer, packet, previousEnd, startTicks)
+			if err != nil {
+				return err
+			}
+			if bridged {
+				previousEnd = startTicks
+			}
 		}
 		newSegment := !started || lost || startTicks != previousEnd
 		if started && startTicks < previousEnd {

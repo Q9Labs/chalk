@@ -39,3 +39,35 @@ func OpusPacketSamples(payload []byte) (uint64, error) {
 	}
 	return samples, nil
 }
+
+// OpusConcealmentFrame is one TOC-only Opus payload and the 48 kHz samples it covers.
+type OpusConcealmentFrame struct {
+	Payload []byte
+	Samples int64
+}
+
+// opusConcealmentFrames are TOC-only payloads, largest first. A TOC-only payload is a
+// zero-length frame, which an Ogg Opus decoder conceals as lost audio for the frame's
+// length. Their payloads are shared and must not be changed.
+var opusConcealmentFrames = []OpusConcealmentFrame{
+	{Payload: []byte{0xf8}, Samples: 960},
+	{Payload: []byte{0xf0}, Samples: 480},
+	{Payload: []byte{0xe8}, Samples: 240},
+	{Payload: []byte{0xe0}, Samples: 120},
+}
+
+// OpusConcealment covers ticks of missing 48 kHz audio with TOC-only Opus payloads, so a
+// gap such as DTX silence decodes to exactly its own length. ok is false unless ticks is
+// a positive whole number of 2.5 ms frames.
+func OpusConcealment(ticks int64) (frames []OpusConcealmentFrame, ok bool) {
+	if ticks <= 0 || ticks%120 != 0 {
+		return nil, false
+	}
+	frames = make([]OpusConcealmentFrame, 0, ticks/960+3)
+	for _, frame := range opusConcealmentFrames {
+		for ; ticks >= frame.Samples; ticks -= frame.Samples {
+			frames = append(frames, frame)
+		}
+	}
+	return frames, true
+}
