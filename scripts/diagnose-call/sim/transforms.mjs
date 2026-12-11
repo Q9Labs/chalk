@@ -75,7 +75,7 @@ export function foreignEpisode() {
 }
 
 /** Which rows each source is, the way the call engine names sources. */
-export const SOURCES_OF = {
+const SOURCES_OF = {
   client: (row) => String(row.attributes?.event ?? "").startsWith("sdk.") || String(row.attributes?.name ?? "").startsWith("client."),
   api: (row) => row.service?.name === "chalk-api" && !SOURCES_OF.client(row),
   sfu: (row) => row.service?.name === "chalk-sfu",

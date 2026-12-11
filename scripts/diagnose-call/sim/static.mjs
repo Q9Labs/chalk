@@ -7,11 +7,11 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const DIAGNOSE = join(ROOT, "scripts/diagnose-call");
 
 /** Every file under `dir` whose name passes `keep`, skipping dependencies and generated output. */
-export function filesUnder(dir, keep) {
+function filesUnder(dir, keep) {
   const out = [];
   const walk = (at) => {
     for (const name of readdirSync(at)) {
@@ -29,7 +29,7 @@ const read = (path) => readFileSync(path, "utf8");
 const test = (name) => /\.test\.|_test\.|test\.helpers|\.test-|fixtures?\//u.test(name);
 
 /** The diagnosis's engine sources: every module but tests, goldens, fixtures and this simulation. */
-export const engineFiles = () => filesUnder("scripts/diagnose-call", (name, path) => name.endsWith(".mjs") && !test(name) && !/\/(sim|golden|fixtures)\//u.test(path)).concat(filesUnder("observability/rules", (name) => name.endsWith(".mjs")));
+const engineFiles = () => filesUnder("scripts/diagnose-call", (name, path) => name.endsWith(".mjs") && !test(name) && !/\/(sim|golden|fixtures)\//u.test(path)).concat(filesUnder("observability/rules", (name) => name.endsWith(".mjs")));
 
 /** The kinds the engine's rules can produce: every literal a `finding(` call names first, and the outcome map's kinds. */
 export function producedKinds() {

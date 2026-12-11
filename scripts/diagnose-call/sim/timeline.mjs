@@ -12,9 +12,9 @@
  */
 import { participantHash } from "../rows.mjs";
 
-export const T0 = Date.parse("2026-12-01T10:00:00Z");
-export const TENANT = "5e000000-0000-4000-8000-00000000000a";
-export const TENANT_NAME = "Sim School";
+const T0 = Date.parse("2026-12-01T10:00:00Z");
+const TENANT = "5e000000-0000-4000-8000-00000000000a";
+const TENANT_NAME = "Sim School";
 const SPACE = "5e000000-0000-4000-8000-00000000000b";
 
 /** A uuid made of a fixed prefix and a counter, so every id is valid and stable. */

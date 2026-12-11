@@ -13,13 +13,13 @@
  */
 import { run } from "../diagnose.mjs";
 import { diagnoseRows, strictCode } from "../index.mjs";
-import { normalizeRow, participantHash } from "../rows.mjs";
+import { normalizeRow } from "../rows.mjs";
 import { dedupe } from "../sources.mjs";
 import { withMediaLoads } from "../live/sweep-read.mjs";
 import { evalMedia, evalReports, evalTelemetry } from "./sweep-eval.mjs";
 
 /** Each engine's names for a fault, mapped to the canonical name. A name not listed is canonical already. */
-export const ALIASES = {
+const ALIASES = {
   call: {},
   sweep: { join_failed: "failed_join", media_start_failed: "failed_join", media_recovery_exhausted: "connection_lost", audio_receive_stuck: "audio_stuck", media_projection_mismatch: "projection_mismatch", chat_upload_failed: "chat_send_failed" },
   live: {
@@ -41,7 +41,7 @@ const iso = (ms) => (ms === null || ms === undefined ? null : new Date(ms).toISO
 export const judgedAt = (built) => (built.ended ?? built.start + 600_000) + 30 * 60_000;
 
 /** The Postgres state of one scenario as database.mjs's queries return it, one JSON object per durable fact. */
-export function databaseRows(built) {
+function databaseRows(built) {
   const { db, episodeId } = built;
   const short = (id) => id.slice(0, 8);
   return [
@@ -204,10 +204,3 @@ export async function runSweep(built, { others = [], now = judgedAt(built), from
   const findings = episode.findings.map((finding) => ({ kind: canonical("sweep", finding.code), level: finding.level, who: personOf(world, finding.who), raw: finding }));
   return { engine: "sweep", outcome: episode.outcome, findings, gaps: episode.gaps ?? [], code: answer.code, sweep, episode };
 }
-
-/** Every engine over one scenario. */
-export async function runAll(built, options = {}) {
-  return { call: runCall(built, options), live: await runLive(built, options), sweep: await runSweep(built, options) };
-}
-
-export { participantHash };
