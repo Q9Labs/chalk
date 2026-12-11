@@ -266,3 +266,15 @@ test("a time reads the same from Postgres text and from Axiom's epoch nanosecond
   assert.equal(timeMs(text), Date.parse(text));
   assert.ok(Number.isNaN(timeMs(null)));
 });
+
+test("a run of one-seat Episodes of one Tenant folds into a burst line, and --strict ignores it", async () => {
+  const visitor = (/** @type {number} */ n) => episodeRows({ id: id(`b${n}`), tenant: id("99"), tenant_name: "Public Spaces", created_at: at(40 - n * 2), ended_at: at(30 - n * 2), seats: [seat(id(`v${n}`), `visitor${n}`, { joined_at: null })] });
+  const rows = [...READ, ...[1, 2, 3, 4, 5].flatMap(visitor)];
+  const { out, code } = await run(["sweep", "--live", "--strict"], { stores: sweepStores(rows), now: NOW });
+  assert.match(out.split("\n")[0], / synthetic=0 burst=5 /u);
+  assert.match(out, new RegExp(`^burst tenant="Public Spaces" episodes=5 .* codes=\\S+ from=\\S+ to=\\S+ next: diagnose sweep --live --tenant ${id("99")}$`, "mu"));
+  assert.doesNotMatch(out, new RegExp(`^episode ${id("b1")}`, "mu"));
+  assert.equal(code, (await run(["sweep", "--live", "--strict"], { stores: sweepStores(READ), now: NOW })).code);
+  const four = await run(["sweep", "--live"], { stores: sweepStores([...READ, ...[1, 2, 3, 4].flatMap(visitor)]), now: NOW });
+  assert.match(four.out, new RegExp(`^episode ${id("b1")} `, "mu"));
+});

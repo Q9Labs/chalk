@@ -6,7 +6,9 @@
  * disagree about an Episode. Each flagged Episode shows its people (role, device, browser, country, round trip) and its findings.
  *
  * A Tenant whose name says it is a prober, a load test or a bot, or an Episode whose every seat is an agent identity, is synthetic
- * traffic: the text view folds it into one line per Tenant, so a burst of synthetic calls never hides a customer's broken one.
+ * traffic: the text view folds it into one line per Tenant, so a burst of synthetic calls never hides a customer's broken one. A
+ * burst is the same for traffic no name gives away: at least BURST_SIZE one-seat Episodes of one Tenant, each starting within
+ * BURST_GAP_MS of the one before (an app store's pre-launch devices opening a public Space every minute, say).
  */
 import { diagnoseRows } from "../index.mjs";
 import { normalizeRow } from "../rows.mjs";
@@ -26,7 +28,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 const LEVELS = ["broken", "degraded", "unknown"];
 /** A Tenant name that says its calls are made by a machine, not a customer. */
-const SYNTHETIC_TENANT = /\b(synthetic|prober?|probes?|load[ _-]?test|smoke|canary|bots?)\b/iu;
+const SYNTHETIC_TENANT = /\b(synthetic|prober?|probes?|proof|load[ _-]?test|smoke|canary|bots?)\b/iu;
+const BURST_SIZE = 5;
+const BURST_GAP_MS = 10 * 60_000;
 
 const FLAGS = new Set(["--live", "--json", "--strict"]);
 const VALUES = new Set(["--tenant", "--exclude-tenant", "--since", "--from", "--to"]);
@@ -136,7 +140,7 @@ function judgeEpisode(episode, rows, read, now) {
     id,
     tenant: String(episode.tenant_id ?? "unknown"),
     tenant_name: episode.tenant_name ?? null,
-    traffic: trafficOf(episode.tenant_name ?? null, result.seats),
+    traffic: /** @type {"real" | "synthetic" | "burst"} */ (trafficOf(episode.tenant_name ?? null, result.seats)),
     space: episode.space_id ?? "unknown",
     created_at: episode._time,
     ended_at: episode.ended_at ?? null,
@@ -151,6 +155,24 @@ function judgeEpisode(episode, rows, read, now) {
 }
 
 /**
+ * Runs of one-seat Episodes of one Tenant, each starting within BURST_GAP_MS of the one before, at least BURST_SIZE long.
+ * @param {ReturnType<typeof judgeEpisode>[]} episodes
+ */
+function bursts(episodes) {
+  const single = episodes.filter((episode) => episode.traffic === "real" && episode.seats === 1);
+  const runs = [];
+  for (const list of Map.groupBy(single, (episode) => episode.tenant).values()) {
+    let run = [];
+    for (const episode of list.toSorted((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+      if (run.length > 0 && Date.parse(episode.created_at) - Date.parse(run.at(-1).created_at) > BURST_GAP_MS) run = [];
+      if (run.length === 0) runs.push(run);
+      run.push(episode);
+    }
+  }
+  return runs.filter((run) => run.length >= BURST_SIZE);
+}
+
+/**
  * Every Episode of the window, judged, flagged ones first.
  * @param {SweepRead} read
  * @param {SweepWindow} window
@@ -161,9 +183,8 @@ export function judgeSweep(read, window, now) {
   const byEpisode = Map.groupBy(rows, (row) => row.episode);
   const rank = (/** @type {string} */ outcome) => (LEVELS.includes(outcome) ? LEVELS.indexOf(outcome) : LEVELS.length);
   const time = (/** @type {string} */ at) => Date.parse(at) || 0;
-  const episodes = read.db
-    .filter((row) => row.event === "db.episode")
-    .map((episode) => judgeEpisode(episode, byEpisode.get(episode.episode_id) ?? [], read, now))
-    .sort((a, b) => rank(a.outcome) - rank(b.outcome) || time(a.created_at) - time(b.created_at) || a.id.localeCompare(b.id));
+  const judged = read.db.filter((row) => row.event === "db.episode").map((episode) => judgeEpisode(episode, byEpisode.get(episode.episode_id) ?? [], read, now));
+  for (const burst of bursts(judged)) for (const episode of burst) episode.traffic = "burst";
+  const episodes = judged.sort((a, b) => rank(a.outcome) - rank(b.outcome) || time(a.created_at) - time(b.created_at) || a.id.localeCompare(b.id));
   return { window, asof: new Date(now).toISOString(), read: read.read, episodes };
 }
