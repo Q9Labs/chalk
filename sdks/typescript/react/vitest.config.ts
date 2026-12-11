@@ -14,6 +14,7 @@ export default defineConfig({
       { find: "@q9labsai/chalk-ui/reactions", replacement: source("../../../packages/ui/src/reactions.ts") },
       { find: "@q9labsai/chalk-ui", replacement: source("../../../packages/ui/src/index.ts") },
       { find: "@q9labsai/chalk-whiteboard/react", replacement: source("../../../packages/whiteboard/src/react/index.ts") },
+      { find: "@q9labsai/chalk-whiteboard/surface", replacement: source("../../../packages/whiteboard/src/surface.ts") },
       { find: "@q9labsai/facehash/react", replacement: source("../../../packages/facehash/src/react.ts") },
     ],
   },

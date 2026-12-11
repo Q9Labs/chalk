@@ -13,6 +13,8 @@ const RED = "#e23240";
 const ORANGE = "#c15a10";
 // token-ratchet-ignore: fixture ink is a wire-format color, not a UI theme color.
 const BLUE = "#1f7ad6";
+// token-ratchet-ignore: fixture ink is a wire-format color, not a UI theme color.
+const GREEN = "#1f9d55";
 
 const at = (x: number, y: number) => ({ x: Math.round(x * 65535), y: Math.round(y * 65535) });
 const pen = (id: string, color: string, points: readonly (readonly [number, number])[], width = 220): ScreenAnnotationDraft => ({ mark_id: id, lifetime: "keep", color, width, shape: { kind: "pen", points: points.map(([x, y]) => at(x, y)) } });
@@ -32,7 +34,7 @@ function loop(cx: number, cy: number, rx: number, ry: number): (readonly [number
   });
 }
 
-/** Handwritten "x = 5" on the first answer line, a highlight on the second problem and a loop around the third, all on page 3. */
+/** Page 3: handwritten "x = 5" on the first answer line, a highlight on the second problem and a loop around the third. Page 4: its own green loop, tick and sketched line. */
 const PAGE_MARKS: Readonly<Record<number, readonly ScreenAnnotationDraft[]>> = {
   3: [
     highlight("hl-2", ORANGE, [0.178, 0.324], [0.342, 0.324]),
@@ -68,6 +70,28 @@ const PAGE_MARKS: Readonly<Record<number, readonly ScreenAnnotationDraft[]>> = {
       [0.49, 0.25],
     ]),
     pen("loop-3", RED, loop(0.245, 0.425, 0.1, 0.028), 200),
+  ],
+  4: [
+    pen("loop-4", GREEN, loop(0.235, 0.223, 0.085, 0.026), 200),
+    pen(
+      "tick-4",
+      GREEN,
+      [
+        [0.3, 0.268],
+        [0.316, 0.29],
+        [0.352, 0.248],
+      ],
+      260,
+    ),
+    pen(
+      "line-4",
+      GREEN,
+      [
+        [0.19, 0.985],
+        [0.32, 0.83],
+      ],
+      260,
+    ),
   ],
 };
 

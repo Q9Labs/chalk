@@ -19,7 +19,8 @@
       "@q9labsai/chalk-ui/reactions": ["../../../packages/ui/src/reactions.ts"],
       "@q9labsai/chalk-whiteboard": ["../../../packages/whiteboard/src/index.ts"],
       "@q9labsai/chalk-whiteboard/annotation": ["../../../packages/whiteboard/src/annotation/index.ts"],
-      "@q9labsai/chalk-whiteboard/react": ["../../../packages/whiteboard/src/react/index.ts"]
+      "@q9labsai/chalk-whiteboard/react": ["../../../packages/whiteboard/src/react/index.ts"],
+      "@q9labsai/chalk-whiteboard/surface": ["../../../packages/whiteboard/src/surface.ts"]
     }
   }
 }

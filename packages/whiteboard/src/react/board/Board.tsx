@@ -12,6 +12,7 @@ import { applyTool, boardImage, placeNote, pressHistory, readCamera, restyleSele
 import {
   ISLAND_PLACES,
   SURFACES,
+  SURFACE_KEY,
   TOOL_KEYS,
   cameraForView,
   clampZoom,
@@ -71,11 +72,10 @@ export type BoardProps = {
   readonly sendView?: (view: ChalkWhiteboardView) => boolean | Promise<boolean>;
   readonly downloadLabel?: string;
   readonly onClose?: () => void;
-  /** Puts a file on the Board; the island offers it beside the tools. */
+  /** Puts a file on the Board; the Board menu offers it first. */
   readonly onAddFile?: () => void;
 };
 
-const SURFACE_KEY = "chalk.board.surface";
 const ISLAND_KEY = "chalk.board.island";
 const COMPACT_BELOW_PX = 1060;
 const VIEW_SEND_MS = 150;
@@ -715,6 +715,7 @@ export function Board({
               onBring={isHost && sendView ? bring : undefined}
               onClear={isHost ? clearBoard.ask : undefined}
               onClose={onClose}
+              onAddFile={onAddFile}
             />
           </div>
           {phone && empty ? null : (
@@ -762,7 +763,6 @@ export function Board({
               compact={compact}
               idle={phone && empty}
               primaryToolsFirst={presentation === "mobile"}
-              onAddFile={onAddFile}
             />
           ) : null}
           <div className="chalk-board-announcer" aria-live="polite">
