@@ -9,6 +9,7 @@
 
 ## Unreleased
 
+- When the browser blocks call audio until the person interacts, their next tap, click or key anywhere on the page now resumes it, as the toast's button does. The listeners exist only while audio is blocked and are removed when it plays or the call closes.
 - A Sync socket that closes within 10 s of going live no longer resets the reconnect backoff, so a crowd of clients that Sync accepts and then closes backs off (500 ms, 1 s, 2 s, up to 5 s) instead of redialing every 250 ms. A socket that stayed live, as before a Sync deploy, still redials after 250 ms. Call-level Sync recovery retries after 250, 500, 1000 and 2000 ms with ±30% jitter instead of 100, 250 and 500 ms in lockstep.
 - A participant on Android who asks for desktop sites, or a premium Android tablet whose Chrome does so by default, is now an Android phone or tablet in the device kind, read from the touch screen and the screen size, instead of a Linux computer.
 - A failed or closed Sync dial (`sync_connect_failed`, `sync_dial_timeout`, `sync_socket_close`, `connection_failed`) reports the host it dialled (`sync_host`), the socket attempt, whether the browser thought it was online (`online`), and the connection type and effective type from the Network Information API. A browser without that API, such as Firefox or Safari, reports `absent`, so "not exposed" never reads as "not recorded".

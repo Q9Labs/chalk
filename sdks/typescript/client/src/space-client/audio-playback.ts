@@ -32,13 +32,19 @@ type AudioPlaybackOptions = {
 };
 
 const UNBLOCKED: AudioPlaybackSlice = Object.freeze({ blocked: false });
+/** Events that count as the person's activation for autoplay. A touch activates on its pointerup, not its pointerdown. */
+const GESTURES = ["pointerdown", "pointerup", "keydown"] as const;
 
-/** Browser output evidence for the call's audio elements and AudioContexts. */
+/**
+ * Browser output evidence for the call's audio elements and AudioContexts.
+ * While the browser blocks playback, the person's next tap, click or key anywhere on the page resumes it, as the toast button does.
+ */
 export class AudioPlayback {
   readonly #options: AudioPlaybackOptions;
   readonly #elements = new Map<PlaybackElement, ElementEntry>();
   readonly #contexts = new Set<ContextEntry>();
   #snapshot: AudioPlaybackSlice = UNBLOCKED;
+  readonly #onGesture = () => void this.resume();
 
   constructor(options: AudioPlaybackOptions) {
     this.#options = options;
@@ -144,7 +150,17 @@ export class AudioPlayback {
     const blocked = [...this.#elements.values()].some((entry) => entry.blocked) || [...this.#contexts].some((entry) => entry.blocked);
     if (blocked === this.#snapshot.blocked) return;
     this.#snapshot = Object.freeze({ blocked });
+    this.#watchGestures(blocked);
     this.#options.changed();
+  }
+
+  #watchGestures(watch: boolean): void {
+    const page = globalThis.document;
+    if (!page) return;
+    for (const gesture of GESTURES) {
+      if (watch) page.addEventListener(gesture, this.#onGesture, { capture: true, passive: true });
+      else page.removeEventListener(gesture, this.#onGesture, { capture: true });
+    }
   }
 }
 
