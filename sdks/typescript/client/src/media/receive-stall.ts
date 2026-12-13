@@ -82,6 +82,9 @@ export class ReceiveStallRecovery {
   // Re-pulled but not yet restored. Retired receivers vanish from stats, so this cannot depend on detector samples.
   readonly #awaiting = new Set<string>();
   readonly #identities = new Map<string, SFURemoteTrack>();
+  // Publications the SFU found gone at their publisher (track_not_found). Sync can advertise them a while longer, but publication ids are
+  // versioned per connection and never come back, so they expect no packets until their identity is withdrawn and forgotten.
+  readonly #gone = new Set<string>();
   #expected = new Set<string>();
   #screens = new Set<string>();
   #stalled = new Set<string>();
@@ -141,6 +144,20 @@ export class ReceiveStallRecovery {
     this.#repulled.add(id);
     this.#awaiting.add(id);
     return true;
+  }
+
+  /** A stalled publication's re-pull found no such track at the publisher, so this silence is the publisher's, not a receive stall. */
+  gone(id: string): void {
+    // Only a re-pull counts: a first pull can miss a republished track the provider has not taken yet.
+    if (!this.#awaiting.has(id)) return;
+    this.#gone.add(id);
+    this.restarted(id);
+  }
+
+  /** Whether a re-pull that did not restore this publication leaves media missing: not once it is gone at its publisher or withdrawn. */
+  owes(id: string): boolean {
+    const publication = this.#identities.get(this.#sources.get(id) ?? "");
+    return publication?.publicationId === id && this.#isExpected(publication);
   }
 
   restarted(id: string): void {
@@ -203,6 +220,7 @@ export class ReceiveStallRecovery {
   }
 
   #isExpected(publication: SFURemoteTrack): boolean {
+    if (this.#gone.has(publication.publicationId)) return false;
     return publication.source === "screen_audio" ? this.#screens.has(publication.participantId) : this.#expected.has(publication.publicationId);
   }
 
@@ -215,6 +233,7 @@ export class ReceiveStallRecovery {
   }
 
   #forget(id: string): void {
+    this.#gone.delete(id);
     this.#detector.forget(id);
     this.#stalled.delete(id);
     this.#awaiting.delete(id);

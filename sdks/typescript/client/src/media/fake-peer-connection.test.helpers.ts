@@ -103,10 +103,16 @@ export class FakePeerConnection extends EventTarget {
   getReceivers(): RTCRtpReceiver[] {
     return [...this.#receivers.values()];
   }
+  /** Packets received so far on each remote track, by track id; each entry reports as an inbound-rtp row. */
+  readonly inboundPackets = new Map<string, number>();
   getStats(): Promise<RTCStatsReport> {
     const stat: RTCStats = { id: "candidate-pair", timestamp: 0, type: "candidate-pair" };
     Object.assign(stat, { selected: true, state: "succeeded", availableOutgoingBitrate: this.availableOutgoingBitrate });
     const stats = new Map<string, RTCStats>([["candidate-pair", stat]]);
+    for (const [trackIdentifier, packetsReceived] of this.inboundPackets) {
+      const id = `inbound-${trackIdentifier}`;
+      stats.set(id, Object.assign({ id, timestamp: 0, type: "inbound-rtp" }, { kind: "video", trackIdentifier, packetsReceived }) as RTCStats);
+    }
     return Promise.resolve(stats);
   }
   readonly descriptionLog: string[] = [];
