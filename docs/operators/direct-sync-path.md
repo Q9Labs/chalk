@@ -35,8 +35,10 @@ target.
 ## Host pieces
 
 Code and config live in `infrastructure/managed-episode/direct-sync/`: a Caddy
-TLS proxy with an nftables connection cap, and an Alchemy v2 stack for the security
-group and DNS. Sync enforces connection bounds for proxied requests in
+TLS proxy with an nftables connection cap. No stack declares the security group
+and DNS any more: the never-deployed Alchemy declaration was deleted with the
+retired Nightly trial, so `git log -- infrastructure/sync-direct-access` finds it
+if this path comes back. Sync enforces connection bounds for proxied requests in
 `apps/sync/lib/chalk_sync/transport/direct_limits.ex`. No hostname, address or
 account identifier is stored in Git.
 
@@ -49,11 +51,10 @@ token.
 
 ## Turn it on (nightly only)
 
-The Alchemy stack accepts only `--stage nightly`, and `build-web` passes
-the direct URL to the nightly build only. Staging or production need a reviewed
-change to both.
+`build-web` passes the direct URL to the nightly build only. Staging or
+production need a reviewed change to it.
 
-1. Follow the [network stack cutover](../../infrastructure/managed-episode/direct-sync/README.md) with a stable public IPv4 address (for example an Elastic IP). Adoption is currently blocked: the interface saved in Nightly state no longer exists. Do not deploy against empty Alchemy state or recreate the attachment as part of adoption.
+1. Restore or rewrite the network stack (security group on the host's interface and an unproxied DNS record) as a registered Alchemy stack, with a stable public IPv4 address (for example an Elastic IP). First remove the [old trial's residue](../../infrastructure/managed-episode/direct-sync/README.md) so two tools never own the same resources.
 2. Install the proxy on the host as root with
    `CHALK_DIRECT_SYNC_HOST=<hostname> direct-sync-proxy install` and confirm
    `direct-sync-proxy status` shows a valid certificate. Do this before the flag:
@@ -77,7 +78,7 @@ Production keeps running on the Tunnel until someone does all of this, each step
 needing the owner's go-ahead because DNS and the production security group
 change:
 
-1. Widen the `environment` validation in `infrastructure/platform/config.ts` and the direct-sync stack (it accepts only `nightly`) in a reviewed change, plan and deploy the stack for production and install the proxy.
+1. Register a production stage for the network stack in a reviewed change, plan and deploy it for production and install the proxy.
 2. Check from outside the VPC that 443 answers, a Sync upgrade and an SFU
    preflight succeed, and every other path returns 404.
 3. Pass a nightly trial first: at least 30 joins per arm from at least 2 Pakistani
@@ -122,16 +123,6 @@ trial measured the same latency over IPv4 and IPv6. Add an AAAA record only afte
 the whole chain works (VPC and subnet IPv6, a default route, an address on the
 host that persists across stop and start) and you confirmed reachability from
 outside, because an unreachable AAAA delays every first attempt.
-
-## Infrastructure migration
-
-The AWS and Cloudflare providers are pinned to `2.0.0-beta.87`. Direct-sync uses
-the shared `AWS.state()` store in `ap-southeast-1`; DNS remains unproxied, and
-the custom interface resource preserves all other security groups. Private
-inputs, seeding, the stop-on-create plan gate, before/after proof and rollback
-are documented in the [stack README](../../infrastructure/managed-episode/direct-sync/README.md).
-The original OpenTofu files and state remain while stale-state adoption is
-blocked. Do not let both tools write the same resources.
 
 ## Not proved
 

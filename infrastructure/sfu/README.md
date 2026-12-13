@@ -4,7 +4,7 @@ This is the operator guide for the SFU fleet. Script names, firewall details, ce
 
 ## Ownership
 
-Alchemy owns production infrastructure changes through the repository's infrastructure tooling. OpenTofu state remains the rollback path until one more clean release has proved the Alchemy path. Do not mix the two in one incident except as a deliberate migration step.
+Alchemy owns production infrastructure changes through the repository's infrastructure tooling.
 
 A node is disposable infrastructure; the control-plane certificates and placement data are not. Rebuilding a node must never require inventing new authority or weakening firewall rules. Widen access only for the moment an install needs it, then narrow it again.
 

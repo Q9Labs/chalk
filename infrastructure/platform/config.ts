@@ -13,7 +13,6 @@ import * as Schema from "effect/Schema";
 
 export const environmentName = stageName;
 export const environment = Effect.map(Stage, Schema.decodeUnknownSync(environmentName));
-export const retiredStage = Effect.die("This persistent Nightly stack is retired; use the migration retirement command, never deploy it");
 
 const defaultRegion = "ap-southeast-1";
 const awsEnvironmentForRegion = (region: string) => {

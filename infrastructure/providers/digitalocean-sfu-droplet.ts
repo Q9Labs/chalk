@@ -65,8 +65,8 @@ export const sfuDropletProvider = Provider.effect(
           const action = yield* DO.postDropletAction({ droplet_id: current.id, body: { type: "resize", size: input.news.size, disk: false } });
           yield* DigitalOcean.waitForAction(current.id, action.action.id);
         }
-        // Bootstrap fields are deliberately ignored after first creation, just as
-        // in OpenTofu; DO cannot read user_data or SSH keys back from the Droplet.
+        // Bootstrap fields are deliberately ignored after first creation: DO cannot
+        // read user_data or SSH keys back from the Droplet.
         const { userData: _userData, sshKeys: _sshKeys, ...desired } = input.news;
         const news = { ...desired, image: current.image.id ?? input.news.image, ...(input.olds?.userData === undefined ? {} : { userData: input.olds.userData }), ...(input.olds?.sshKeys === undefined ? {} : { sshKeys: input.olds.sshKeys }) };
         return yield* upstream.reconcile({ ...input, news });

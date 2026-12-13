@@ -140,8 +140,8 @@ type Guard struct {
 	Window                time.Duration
 }
 
-// nodes is the table of node sizes, ports and guard limits. The deploy scripts and the OpenTofu
-// module read the same file, so a node is described once. A size's packet budget admits only as many
+// nodes is the table of node sizes, ports and guard limits. The deploy scripts and the infrastructure
+// stack read the same file, so a node is described once. A size's packet budget admits only as many
 // classes as keep the node's own CPU under about 65% of what its vCPUs deliver at the worst steal
 // seen (52% over 10 s): a recorded 3-person class with one camera each reserves 5510 packets/s and
 // costs about 8% of one vCPU, so 22000 admits 3 on 1 vCPU and 36000 admits 6 on 2 (docs/plans/sfu-capacity-calibration.md).

@@ -39,7 +39,7 @@ every reported object independently before it commits completion.
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Durable control facts precede external work                           | A retry, crash or provider timeout cannot invent or lose acknowledged Episode state.                                          |
 | Jobs use generation, fence, lease and compare-and-set completion      | Late or replaced workers cannot overwrite newer truth.                                                                        |
-| Provider inventory is reconciled outside OpenTofu                     | Pools scale and replace nodes quickly, while OpenTofu keeps owning immutable policy, caps, firewalls and image contracts.     |
+| Provider inventory is reconciled outside the infrastructure stack     | Pools scale and replace nodes quickly, while the Alchemy recorder stack keeps owning immutable policy, caps and firewalls.    |
 | Workers get one-time bootstrap and job-scoped authority               | A compromised media worker cannot create infrastructure, list a bucket or decrypt another Recording.                          |
 | Capture stores encrypted sequenced bundles, with explicit gap bundles | Work resumes after a handoff, and a pause, absent track or handoff stays on the timeline instead of silently shortening it.   |
 | Presentation facts and the UI build hash are frozen before render     | A retry renders the same layout and assets, not whatever the web release serves now.                                          |
@@ -166,7 +166,7 @@ unauthorized.
 
 `scripts/deploy/deploy-managed-release.mjs` moves the dispatcher binding forward
 after the host controller proves a healthy deploy. For a changed API component it
-needs a clean OpenTofu drift plan and a version-pinned source ZIP whose bytes
+needs a clean drift plan and a version-pinned source ZIP whose bytes
 match the recorded SHA-256. It then allows only the Lambda release, configuration
 digest, artifact location and matching tags to change, and requires a zero-drift
 plan and a Lambda health, code digest and release readback afterwards.

@@ -9,7 +9,6 @@ on:
     paths:
       - .github/workflows/**
       - .github/actionlint.yaml
-      - .github/actions/setup-opentofu/**
       - .github/actions/setup-doctl/**
       - scripts/releases/**
       - scripts/deploy/**
@@ -74,16 +73,6 @@ jobs:
         with:
           cache: "false"
           install: "false"
-      - uses: ./.github/actions/setup-opentofu
-      - name: Restore OpenTofu providers
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.terraform.d/plugin-cache
-          key: tofu-providers-${{ runner.os }}-${{ hashFiles('infrastructure/recorder/.terraform.lock.hcl') }}
-      - name: Use the OpenTofu provider cache
-        run: |
-          mkdir -p ~/.terraform.d/plugin-cache
-          echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
       - name: Restore pinned workflow lint
         id: actionlint-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

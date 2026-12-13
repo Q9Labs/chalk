@@ -73,7 +73,7 @@ operator_cidr() {
   host_cidr "${WINDOW_IMAGE_OPERATOR_ADDRESS:-$(curl --silent --fail --max-time 10 -4 https://api.ipify.org)}"
 }
 
-# render_cloud_init renders node/cloud-init.yaml.tftpl the way OpenTofu does, for its two loops. The ports and the
+# render_cloud_init renders cloud-init.yaml.tftpl the way sfu/config.ts does, for its two loops. The ports and the
 # UDP buffer come from the node table. It is the production bootstrap, unchanged.
 render_cloud_init() {
   awk -v control="$1" -v ssh="$2" -v control_port="$control_port" -v media_port="$media_port" -v media_tcp_port="$media_tcp_port" -v udp_buffer="$udp_buffer" '
@@ -84,7 +84,7 @@ render_cloud_init() {
       looping = 0; next
     }
     { gsub(/\$\{control_port\}/, control_port); gsub(/\$\{media_port\}/, media_port); gsub(/\$\{media_tcp_port\}/, media_tcp_port); gsub(/\$\{udp_buffer\}/, udp_buffer); if (looping) body = body $0 "\n"; else print }
-  ' "${node_dir}/node/cloud-init.yaml.tftpl"
+  ' "${node_dir}/cloud-init.yaml.tftpl"
 }
 
 need() {

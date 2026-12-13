@@ -41,7 +41,7 @@ export type SfuConfig = ReturnType<typeof parseConfig>;
 export const loadConfig = () => loadInputs("sfu", parseConfig);
 
 export const renderCloudInit = async (config: Pick<SfuConfig, "control_addresses" | "ssh_addresses">): Promise<string> => {
-  const template = await readFile(new URL("node/cloud-init.yaml.tftpl", import.meta.url), "utf8");
+  const template = await readFile(new URL("cloud-init.yaml.tftpl", import.meta.url), "utf8");
   return template
     .replace(/%\{ for address in (control_addresses|ssh_addresses) ~\}\n([\s\S]*?)%\{ endfor ~\}\n/g, (_match: string, list: string, body: string) => (list === "control_addresses" ? config.control_addresses : config.ssh_addresses).map((address) => body.replaceAll("${address}", address)).join(""))
     .replaceAll("${udp_buffer}", String(nodeTable.udpBufferBytes))

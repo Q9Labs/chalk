@@ -14,18 +14,16 @@ from deploy_harness import BENCH, EIGHT_MIB, INFRA, REPO, SFU, TABLE, DeployHarn
 
 
 class CloudInitParity(unittest.TestCase):
-    def test_alchemy_user_data_is_byte_identical_to_tofu(self):
+    def test_the_shell_render_of_cloud_init_is_byte_identical_to_the_alchemy_render(self):
+        """bench and window-image render the template with awk; a node they boot must match the one Alchemy creates."""
         for control, ssh in [(['192.0.2.10/32'], ['0.0.0.0/0', '::/0']), (['192.0.2.1/32', '2001:db8::1/128'], [])]:
             with self.subTest(control=control, ssh=ssh), tempfile.TemporaryDirectory() as directory:
-                config = {'environment': 'staging', 'control_addresses': control, 'ssh_addresses': ssh}
                 path = Path(directory, 'config.json')
-                path.write_text(json.dumps(config))
-                values = {'control_addresses': control, 'ssh_addresses': ssh, 'control_port': TABLE['ports']['control'], 'media_port': TABLE['ports']['media'], 'media_tcp_port': TABLE['ports']['mediaTcp'], 'udp_buffer': TABLE['udpBufferBytes']}
-                expression = 'jsonencode(templatefile(' + json.dumps(str(INFRA / 'node/cloud-init.yaml.tftpl')) + ', ' + json.dumps(values) + '))'
-                original = subprocess.check_output(['tofu', '-chdir=' + directory, 'console', '-no-color'], input=expression.encode())
-                expected = json.loads(json.loads(original))
-                actual = subprocess.check_output(['pnpm', '--silent', '--dir', str(REPO / 'infrastructure'), 'exec', 'tsx', 'sfu/render-cloud-init.ts'], env={**os.environ, 'CHALK_INFRA_INPUTS': str(path)})
-                self.assertEqual(actual, expected.encode(), 'Changed cloud-init replaces the Droplet')
+                path.write_text(json.dumps({'environment': 'staging', 'control_addresses': control, 'ssh_addresses': ssh}))
+                alchemy = subprocess.check_output(['pnpm', '--silent', '--dir', str(REPO / 'infrastructure'), 'exec', 'tsx', 'sfu/render-cloud-init.ts'], env={**os.environ, 'CHALK_INFRA_INPUTS': str(path)})
+                shell = subprocess.run(['bash', '-c', 'source "$1" && render_cloud_init "$2" "$3"', 'bench', str(BENCH), ','.join(control), ','.join(ssh)],
+                                       env={**os.environ, 'CHALK_SFU_PRIVATE_DIR': directory}, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=True).stdout
+                self.assertEqual(shell, alchemy, 'Changed cloud-init replaces the Droplet')
 
 
 def dockerfile_steps(path):
@@ -47,17 +45,6 @@ def go_replacements(go_mod):
 
 
 class TemplateTest(unittest.TestCase):
-    def test_main_tf_passes_exactly_the_variables_each_template_uses(self):
-        main = (INFRA / 'node/main.tf').read_text()
-        for template in (INFRA / 'node').glob('*.tftpl'):
-            call = re.search(r'templatefile\("\$\{path\.module\}/' + re.escape(template.name) + r'", \{(.*?)\n  \}\)', main, re.S)
-            self.assertIsNotNone(call, f'main.tf does not render {template.name}')
-            passed = set(re.findall(r'^\s*(\w+)\s*=', call.group(1), re.M))
-            text = template.read_text()
-            loop_locals = set(re.findall(r'%\{\s*for (\w+) in', text))
-            used = set(re.findall(r'\$\{(\w+)', text)) | set(re.findall(r'%\{\s*for \w+ in (\w+)', text))
-            self.assertEqual(used - loop_locals, passed, template.name)
-
     def test_the_bench_render_of_cloud_init_fills_every_placeholder(self):
         with tempfile.TemporaryDirectory() as private:
             env = {**os.environ, 'CHALK_SFU_PRIVATE_DIR': private}
