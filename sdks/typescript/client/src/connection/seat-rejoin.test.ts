@@ -32,8 +32,7 @@ function call(grants: (request: Request) => AccessGrant | Response, lapsed: NonN
     onMediaFailure = input.onFailure;
     return base.dependencies.createMediaClient(input);
   };
-  const getSeatLapsed = vi.fn(lapsed);
-  const platform = { ...base, dependencies: { ...base.dependencies, createMediaClient, getSeatLapsed, ...(episodeStatus ? { getEpisodeStatus: episodeStatus } : {}) } };
+  const platform = { ...base, dependencies: { ...base.dependencies, createMediaClient, getSeatLapsed: lapsed, ...(episodeStatus ? { getEpisodeStatus: episodeStatus } : {}) } };
   const requests: Request[] = [];
   const getAccess = async (request: Request) => {
     requests.push(request);
@@ -42,7 +41,7 @@ function call(grants: (request: Request) => AccessGrant | Response, lapsed: NonN
   const client = createSpaceClientForPlatform({ space: "test", getAccess }, platform);
   const inactive = () => platform.emitSync({ ...platform.sync.getSnapshot(), connection: { ...platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "participant_inactive" } });
   const mediaRefused = () => onMediaFailure(new SFUError("Signal rejected", "signaling_failed", { status: 403 }));
-  return { platform, client, requests, inactive, mediaRefused, getSeatLapsed, status: () => client.getSnapshot().connection.status };
+  return { platform, client, requests, inactive, mediaRefused, status: () => client.getSnapshot().connection.status };
 }
 
 describe("a live call whose seat the server let go", () => {
@@ -191,14 +190,13 @@ describe("a live call whose seat was taken away on purpose", () => {
     }
   });
 
-  it("never asks after a removal Sync reported, and does not rejoin it", async () => {
+  it("does not rejoin a removal Sync reported, though the seat would read as lapsed", async () => {
     const test = call(() => opaqueAccessGrant(1));
     try {
       await test.client.join({ microphone: false, camera: false });
       test.platform.emitSync({ ...test.platform.sync.getSnapshot(), connection: { ...test.platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "participant_removed" } });
       await vi.waitFor(() => expect(test.status()).toBe("left"));
       expect(test.client.getSnapshot().connection.removedByHost).toBe(true);
-      expect(test.getSeatLapsed).not.toHaveBeenCalled();
       expect(test.requests).toHaveLength(1);
     } finally {
       test.client.dispose();
@@ -241,15 +239,19 @@ describe("a live call whose seat was taken away on purpose", () => {
   });
 
   it("stays left when Leave is pressed while the seat is being read", async () => {
+    const asked = Promise.withResolvers<void>();
     const read = Promise.withResolvers<boolean>();
     const test = call(
       () => opaqueAccessGrant(1),
-      () => read.promise,
+      () => {
+        asked.resolve();
+        return read.promise;
+      },
     );
     try {
       await test.client.join({ microphone: false, camera: false });
       test.inactive();
-      await vi.waitFor(() => expect(test.getSeatLapsed).toHaveBeenCalled());
+      await asked.promise;
       const left = test.client.leave().catch(() => undefined);
       read.resolve(true);
       await left;

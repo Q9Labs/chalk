@@ -23,9 +23,12 @@ test.each([
   [{ status: "active" }, 200, false], // an API that predates the field
   [{ error: { code: "unauthenticated" } }, 401, false],
 ])("reads a seat as lapsed only when the API says so about a running Episode: %j %i", async (body, status, lapsed) => {
-  const fetch = vi.fn(async () => Response.json(body, { status }));
+  // An API that answers only the participant's own status read, with the telemetry token.
+  const fetch = async (url: string | URL | Request, init?: RequestInit) => {
+    const own = String(url).includes("/participants/p/episode-status") && new Headers(init?.headers).get("Authorization") === "Bearer telemetry-token";
+    return own ? Response.json(body, { status }) : new Response(null, { status: 404 });
+  };
   vi.stubGlobal("fetch", fetch);
   const dependencies = createDefaultConnectionDependencies({ apiBaseURL: "https://api.test", syncURL: "wss://sync.test" });
   await expect(dependencies.getSeatLapsed?.(seat, new AbortController().signal)).resolves.toBe(lapsed);
-  expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/participants/p/episode-status"), expect.objectContaining({ headers: { Authorization: "Bearer telemetry-token" } }));
 });

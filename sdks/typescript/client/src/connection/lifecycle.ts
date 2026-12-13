@@ -18,8 +18,8 @@ import { streamFromTracks } from "./media-devices";
 import { classifyMediaFailure, grantedMediaFromStream, type GrantedMedia } from "../media/failure-diagnostics";
 import { episodeNoLongerActive, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
 import { createMediaStateReporter } from "./media-state-report";
-import { SeatRejoinBudget, seatLapsed } from "./seat-rejoin";
-import { episodeFor, subjectFor, transportPhase } from "./snapshot-fields";
+import { refusedByLapsedSeat, SeatRejoinBudget, seatLapsed } from "./seat-rejoin";
+import { episodeEnded, episodeFor, needsEpisodeCheck, subjectFor, syncSubjectMismatched, transportPhase } from "./snapshot-fields";
 import { createDefaultConnectionDependencies } from "./production";
 import { callEndReason, createOutageClock, makeLeaveCause, telemetryCredential } from "./telemetry";
 import type { TelemetrySink } from "../telemetry/types";
@@ -517,6 +517,10 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             Effect.andThen(trace("wait_for_sync_live", waitForSyncLive(sync, boundedInteger(options.syncStartupTimeoutMs, START_TIMEOUT_MS, 1, 60000)))),
           ),
         );
+      const endFailedJoin = (lostSeat: boolean): Effect.Effect<void> => {
+        if (lostSeat) Object.assign(model, { failure: null, timedOut: true }); // a refused rejoin ends where a lost seat ends
+        return transition(lostSeat ? "left" : "failed");
+      };
       const failJoin = (cause: unknown, stream: MediaStream | null, span: ReturnType<typeof diagnostics.startSpan>, retried: boolean, lostSeat: boolean): Effect.Effect<void, ConnectionLifecycleFailure> =>
         Effect.gen(function* () {
           yield* releaseLocalTracks(platform.mediaDevices, liveTracks(stream));
@@ -538,8 +542,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           model.admissionCleanupConfirmed = yield* cancelPendingAdmission();
           yield* stopPorts();
           if (retry) return yield* performJoin(model.admissionCleanupConfirmed ? "join" : "access_retry", true, lostSeat);
-          if (lostSeat) Object.assign(model, { failure: null, timedOut: true }); // a refused rejoin ends where a lost seat ends
-          yield* transition(lostSeat ? "left" : "failed");
+          yield* endFailedJoin(lostSeat);
           return yield* Effect.fail(failure);
         });
       const performJoin = (reason: "join" | "access_retry" = "join", retried = false, lostSeat = false): Effect.Effect<void, ConnectionLifecycleFailure> =>
@@ -993,18 +996,14 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           return true;
         });
       const isCurrentSyncSnapshot = (sync: ConnectionSyncClient, snapshot: V1EpisodeSnapshot): boolean => sync === model.sync && snapshot !== model.syncSnapshot;
-      const syncSubjectMismatched = (subject: NonNullable<ReturnType<typeof access.currentUnsafe>>["subject"] | null, snapshot: V1EpisodeSnapshot): boolean =>
-        subject !== null && snapshot.participantId !== null && (subject.participantId !== snapshot.participantId || subject.participantGeneration !== snapshot.participantGeneration);
-      const episodeEnded = (snapshot: V1EpisodeSnapshot): boolean => snapshot.control?.status === "ended" || snapshot.connection.terminalReason === "episode_ended";
+      const userActed = (): boolean => model.joinCancelled || joinDeferred !== null; // a Leave or a Join is waiting
       const rejoinLostSeat = (): Effect.Effect<boolean> =>
         Effect.gen(function* () {
           const grant = access.currentUnsafe();
-          // joinCancelled on a running call means a Leave is already queued behind this.
-          if (!grant || !active(model) || joinDeferred || model.joinCancelled) return false;
+          if (!grant || !active(model) || userActed()) return false;
           const lapsed = yield* seatLapsed(platform.getSeatLapsed, grant);
           if (model.closed) return true; // closing has already left
-          // A Leave or a Join pressed during the read wins.
-          if (!lapsed || model.joinCancelled || joinDeferred || !seatRejoins.take(platform.clock.now())) return false;
+          if (!lapsed || userActed() || !seatRejoins.take(platform.clock.now())) return false; // pressed during the read
           diagnostics.record({ event: "access_retry", state: model.state, epoch: model.epoch, code: "invalid_access" });
           model.epoch += 1; // fences the lost seat's failures that are already queued
           yield* stopPorts();
@@ -1033,7 +1032,6 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           model.episodeEndReason = model.syncSnapshot?.control?.endReason;
           yield* finishTerminalSnapshot();
         });
-      const needsEpisodeCheck = (failure: ConnectionLifecycleFailure) => failure.code === "invalid_access" || (failure.cause instanceof SFUError && failure.cause.options.status === 410);
       const episodeHasEnded = () => {
         const snapshot = model.sync?.getSnapshot();
         return model.episodeEndConfirmed || snapshot?.control?.status === "ended" || snapshot?.connection.terminalReason === "episode_ended";
@@ -1064,10 +1062,9 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             const result = yield* readEpisodeStatus(platform.getEpisodeStatus, grant, rejectedToken);
             yield* waitForPendingEpisodeEnd;
             if (episodeHasEnded() || statusIsEnded(result.status)) return episodeEndedFailure();
-            if (result.status === "active") return failure;
+            if (result.status === "active" || (yield* refusedByLapsedSeat(statusCredentialsRejected(result.cause), platform.getSeatLapsed, grant))) return failure; // no point waiting on a dead seat
             const error = result.cause;
             if (statusCredentialsRejected(error)) {
-              if (yield* seatLapsed(platform.getSeatLapsed, grant)) return failure; // no point waiting on a dead seat
               rejectedToken = grant.media.token;
               if (!refreshedAfterAuthRejection) {
                 refreshedAfterAuthRejection = true;

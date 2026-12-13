@@ -22,6 +22,9 @@ export const seatLapsed = (read: ConnectionDependencies["getSeatLapsed"], grant:
       )
     : Effect.succeed(false);
 
+/** Whether a refused credential is down to a lapsed seat. The seat is only asked about after a refusal. */
+export const refusedByLapsedSeat = (refused: boolean, read: ConnectionDependencies["getSeatLapsed"], grant: ParsedAccessGrant): Effect.Effect<boolean> => (refused ? seatLapsed(read, grant) : Effect.succeed(false));
+
 /** Spaces a call's lost-seat rejoins: `take` allows one and starts the spacing, or refuses inside it. */
 export class SeatRejoinBudget {
   #lastAt: number | null = null;

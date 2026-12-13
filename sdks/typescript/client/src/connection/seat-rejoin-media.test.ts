@@ -9,7 +9,11 @@ afterEach(() => vi.unstubAllGlobals());
 // A lost seat means minutes without contact, and after a long drop nothing sends again until the person taps.
 it("rejoins a lost seat with the microphone and camera off, capturing neither", async () => {
   const base = createCoreTestPlatform();
-  const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => stream([...(constraints.audio ? [track("audio")] : []), ...(constraints.video ? [track("video")] : [])]));
+  const captures: MediaStreamConstraints[] = [];
+  const getUserMedia = async (constraints: MediaStreamConstraints) => {
+    captures.push(constraints);
+    return stream([...(constraints.audio ? [track("audio")] : []), ...(constraints.video ? [track("video")] : [])]);
+  };
   const started: string[][] = [];
   const start = base.dependencies.createMediaClient;
   const createMediaClient: typeof start = (input) => {
@@ -27,14 +31,14 @@ it("rejoins a lost seat with the microphone and camera off, capturing neither", 
   try {
     await client.join({ microphone: true, camera: true });
     expect(started).toEqual([["audio", "video"]]);
-    const captures = getUserMedia.mock.calls.length;
+    const capturedAtJoin = captures.length;
 
     base.emitSync({ ...base.sync.getSnapshot(), connection: { ...base.sync.getSnapshot().connection, phase: "terminal", terminalReason: "participant_inactive" } });
     await vi.waitFor(() => expect(started).toHaveLength(2));
     await vi.waitFor(() => expect(client.getSnapshot().connection.status).toBe("live"));
 
     expect(started[1]).toEqual([]);
-    expect(getUserMedia).toHaveBeenCalledTimes(captures);
+    expect(captures).toHaveLength(capturedAtJoin);
   } finally {
     client.dispose();
   }
