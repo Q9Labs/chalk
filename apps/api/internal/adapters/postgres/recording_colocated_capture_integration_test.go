@@ -287,31 +287,40 @@ func TestColocatedCaptureClaimedEvent(t *testing.T) {
 }
 
 // A capture attempt on the colocated worker ends when its node dies, its process dies or it
-// reports a failure. The next attempt goes to the fleet at once and never back to the colocated
-// worker, whatever its health, so a worker that reports ready but cannot capture cannot use up the
-// job's attempts alone.
-func TestColocatedCaptureFailedAttemptGoesToFleet(t *testing.T) {
-	failFirst := func(t *testing.T, s colocatedScenario) {
+// reports a failure. The worker beside the node retries it, up to three attempts in all, while the
+// fleet waits; then the fleet takes the next attempt at once and never hands it back, whatever the
+// worker's health, so a worker that reports ready but cannot capture cannot use up the job's
+// attempts alone. A node that stops reporting hands its failed capture to the fleet straight away.
+func TestColocatedCaptureRetriesOnItsWorkerThenGoesToFleet(t *testing.T) {
+	failColocated := func(t *testing.T, s colocatedScenario, times int) {
 		t.Helper()
-		claimed, err := s.claim(t, s.worker, colocatedTestGrace)
-		if err != nil {
-			t.Fatalf("colocated claim: %v", err)
+		for range times {
+			claimed, err := s.claim(t, s.worker, colocatedTestGrace)
+			if err != nil {
+				t.Fatalf("colocated claim: %v", err)
+			}
+			s.failAttempt(t, claimed, s.worker)
 		}
-		s.failAttempt(t, claimed, s.worker)
 	}
-	t.Run("worker still reports ready: the fleet takes the next attempt without waiting for the grace", func(t *testing.T) {
+	t.Run("worker still reports ready: it retries and the fleet waits", func(t *testing.T) {
 		s := newColocatedScenario(t)
-		failFirst(t, s)
+		failColocated(t, s, 1)
+		s.wantNoClaim(t, fleetTestWorker, colocatedTestGrace)
+		s.wantClaim(t, s.worker, colocatedTestGrace)
+	})
+	t.Run("three colocated attempts spent: the fleet takes the next without waiting for the grace", func(t *testing.T) {
+		s := newColocatedScenario(t)
+		failColocated(t, s, 3)
 		s.wantNoClaim(t, s.worker, colocatedTestGrace)
 		s.wantClaim(t, fleetTestWorker, colocatedTestGrace)
 	})
 	t.Run("node died: reports stopped and the fleet takes it", func(t *testing.T) {
 		s := newColocatedScenario(t)
-		failFirst(t, s)
+		failColocated(t, s, 1)
 		s.reportWorker(t, "now()-interval '2 minutes'", true)
 		s.wantClaim(t, fleetTestWorker, colocatedTestGrace)
 	})
-	t.Run("the failed attempt's job counts as fleet demand again", func(t *testing.T) {
+	t.Run("a failed attempt counts as fleet demand only once the colocated retries are spent", func(t *testing.T) {
 		s := newColocatedScenario(t)
 		demand := func() int32 {
 			row, err := s.queries.GetRecordingFleetDemand(t.Context(), sqlc.GetRecordingFleetDemandParams{
@@ -324,14 +333,18 @@ func TestColocatedCaptureFailedAttemptGoesToFleet(t *testing.T) {
 			return row.QueuedJobs
 		}
 		held := demand()
-		failFirst(t, s)
+		failColocated(t, s, 1)
+		if after := demand(); after != held {
+			t.Errorf("queued jobs %d→%d: a capture the colocated worker will retry must not start a fleet Droplet", held, after)
+		}
+		failColocated(t, s, 2)
 		if after := demand(); after != held+1 {
-			t.Errorf("queued jobs %d→%d: a capture the colocated worker failed must count for the fleet", held, after)
+			t.Errorf("queued jobs %d→%d: a capture whose colocated retries are spent must count for the fleet", held, after)
 		}
 	})
 	t.Run("a repeat failure on the fleet leaves the retries with the fleet", func(t *testing.T) {
 		s := newColocatedScenario(t)
-		failFirst(t, s)
+		failColocated(t, s, 3)
 		claimed, err := s.claim(t, fleetTestWorker, colocatedTestGrace)
 		if err != nil {
 			t.Fatalf("fleet claim: %v", err)

@@ -289,7 +289,7 @@ with reservation_demand as (
     where state = 'reserved'
       and ends_at > $2::timestamptz
       and coalesce(starts_at, created_at) <= $2::timestamptz + interval '5 minutes'
-      and not ($1::text = 'capture' and recording_capture_colocated(recording_id, $3::integer))
+      and not ($1::text = 'capture' and recording_capture_held_colocated(recording_id, $3::integer))
 ),
 job_demand as (
     select
@@ -305,7 +305,7 @@ job_demand as (
           or state = 'leased'
           or available_at <= $2::timestamptz
       )
-      and not (kind = 'capture' and recording_capture_colocated(recording_id, $3::integer))
+      and not (kind = 'capture' and recording_capture_held_colocated(recording_id, $3::integer))
 ),
 preparation_demand as (
     select count(*)::integer as count, max(preparation.updated_at) as revision
