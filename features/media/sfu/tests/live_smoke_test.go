@@ -501,7 +501,7 @@ func joinClass(t *testing.T, svc *service, load liveLoad, run int64, index int) 
 		p.conn = created.ConnectionID
 		svc.grantSources(t, p.scope)
 		what.screen = person == 0
-		p.publish(t, svc, what)
+		p.publishListed(t, svc, what)
 		class.people = append(class.people, p)
 		class.receivers = append(class.receivers, receiver)
 	}

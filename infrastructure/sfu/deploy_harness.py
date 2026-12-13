@@ -81,7 +81,7 @@ elif tool == 'ssh':
 CERTS = '''#!/bin/sh
 echo "$@" >> "$MOCK_ROOT/certs-calls"
 case "$2" in
-  capture-worker) touch "$CHALK_SFU_PRIVATE_DIR/$1/capture-worker.crt" "$CHALK_SFU_PRIVATE_DIR/$1/capture-worker.key" ;;
+  capture-worker) touch "$CHALK_SFU_PRIVATE_DIR/$1/capture-worker-$3.crt" "$CHALK_SFU_PRIVATE_DIR/$1/capture-worker-$3.key" ;;
 esac
 '''
 
@@ -117,7 +117,8 @@ class DeployHarness(unittest.TestCase):
         for name in ('ca.crt', 'server.crt', 'server.key', *names):
             (directory / name).write_text('x')
         if capture:
-            (directory / 'capture.conf').write_text('NODE_ID=sfu-1\nCONTROL_PLANE_URL=https://api.example.test\nSERVER_NAME=api.example.test\nSLOTS=3\n' + ('CAPTURE_TAP=on\n' if tap else ''))
+            (directory / 'capture.conf').write_text('CONTROL_PLANE_URL=https://api.example.test\nSERVER_NAME=api.example.test\nSLOTS=3\n' + ('CAPTURE_TAP=on\n' if tap else ''))
+            (directory / 'nodes').write_text('192.0.2.9 sfu-9  # another node\n192.0.2.1 sfu-1\n')
             (directory / 'capture-ca.crt').write_text('x')
             (directory / 'bridge-ca.crt').write_text('x')
 

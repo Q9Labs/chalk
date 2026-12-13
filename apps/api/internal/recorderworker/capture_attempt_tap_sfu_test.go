@@ -17,6 +17,9 @@ import (
 // before its TrackEnd is written, as the SFU's stream lock guarantees.
 type tapTestSFU struct {
 	path string
+	// realTime paces each stream at one 20 ms Opus frame per 20 ms, so media time is wall time; otherwise a test
+	// second carries four seconds of speech.
+	realTime bool
 
 	mu       sync.Mutex
 	writer   *protocol.CaptureTapWriter
@@ -34,9 +37,12 @@ type tapTestStream struct {
 }
 
 func startTapTestSFU(t *testing.T) *tapTestSFU {
+	return startPacedTapTestSFU(t, false)
+}
+func startPacedTapTestSFU(t *testing.T, realTime bool) *tapTestSFU {
 	t.Helper()
 	dir := taptest.SocketDir(t, "taprun")
-	sfu := &tapTestSFU{path: filepath.Join(dir, "capture.sock"), streams: map[localTapStreamKey]*tapTestStream{}, done: make(chan struct{})}
+	sfu := &tapTestSFU{path: filepath.Join(dir, "capture.sock"), realTime: realTime, streams: map[localTapStreamKey]*tapTestStream{}, done: make(chan struct{})}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: sfu.path, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +129,11 @@ func (s *tapTestSFU) begin(tapID uint32, selector protocol.CaptureTapTrackSelect
 func (s *tapTestSFU) publish(tapID uint32, stream *tapTestStream) {
 	defer close(stream.done)
 	speech := opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 2_000))
-	ticker := time.NewTicker(5 * time.Millisecond)
+	interval := 5 * time.Millisecond
+	if s.realTime {
+		interval = 20 * time.Millisecond
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	dropped := uint32(0)
 	for index := 0; ; index++ {

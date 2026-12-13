@@ -122,7 +122,7 @@ class PublicTCPProbeTest(unittest.TestCase):
 class ReadyzTest(unittest.TestCase):
     """readyz prints the body of a ready node and of a draining one, which answers 503, and refuses any other status."""
 
-    def run_readyz(self, status):
+    def run_readyz(self, status, worker='{"installed":true,"revision":"abc","state":"failed"}'):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             (root / 'private' / 'production').mkdir(parents=True)
@@ -131,7 +131,9 @@ class ReadyzTest(unittest.TestCase):
             fake = root / 'bin'
             fake.mkdir()
             # The fake ssh opens the forwarded port the way the tunnel would, and the fake curl answers as the node does.
+            # Without a forward it is the call that reads the capture worker's unit.
             (fake / 'ssh').write_text('#!/bin/sh\nfor a in "$@"; do case "$a" in *:127.0.0.1:*) port="${a%%:*}";; esac; done\n'
+                                      f'[ -n "$port" ] || {{ cat >/dev/null; echo \'{worker}\'; exit 0; }}\n'
                                       'exec python3 -c "import socket,sys,time\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind((\'127.0.0.1\',int(sys.argv[1])));s.listen();time.sleep(30)" "$port"\n')
             (fake / 'curl').write_text(f'#!/bin/sh\nprintf \'{{"protocol":2,"revision":"abc"}}\\n{status}\'\n')
             for tool in ('ssh', 'curl'):
@@ -145,6 +147,10 @@ class ReadyzTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)['protocol'], 2)
 
+    def test_the_capture_worker_the_unit_runs_is_reported_even_when_it_is_down(self):
+        self.assertEqual(json.loads(self.run_readyz(200).stdout)['captureWorker'], {'installed': True, 'revision': 'abc', 'state': 'failed'})
+        self.assertIsNone(json.loads(self.run_readyz(200, worker='not json').stdout)['captureWorker'])
+
     def test_any_other_status_fails(self):
         result = self.run_readyz(502)
         self.assertEqual(result.returncode, 1)
@@ -156,40 +162,53 @@ class CaptureWorkerCertificateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             env = {**os.environ, 'CHALK_SFU_PRIVATE_DIR': directory}
             certs = DEPLOY.with_name('certs')
-            for command in (['capture-ca'], ['capture-worker', 'sfu-1']):
+            for command in (['capture-ca'], ['capture-worker', 'sfu-1', '90']):
                 subprocess.run([str(certs), 'bench', *command], env=env, check=True, capture_output=True, timeout=60)
             bench = Path(directory) / 'bench'
-            names = subprocess.run(['openssl', 'x509', '-in', str(bench / 'capture-worker.crt'), '-noout', '-ext', 'subjectAltName'],
+            names = subprocess.run(['openssl', 'x509', '-in', str(bench / 'capture-worker-sfu-1.crt'), '-noout', '-ext', 'subjectAltName'],
                                    check=True, capture_output=True, text=True).stdout
             # apps/api/internal/workeridentity/colocated_test.go pins the same value.
             self.assertIn('URI:spiffe://chalkmeet.com/environment/bench/capture/5bf8647d-4fac-8dd9-86a0-411de7850d79', names)
-            subprocess.run(['openssl', 'verify', '-CAfile', str(bench / 'capture-ca.crt'), str(bench / 'capture-worker.crt')], check=True, capture_output=True)
+            subprocess.run(['openssl', 'verify', '-CAfile', str(bench / 'capture-ca.crt'), str(bench / 'capture-worker-sfu-1.crt')], check=True, capture_output=True)
+            # A release's identity lasts 90 days: it outlives 89 and not 91.
+            for days, lasts in ((89, 0), (91, 1)):
+                checked = subprocess.run(['openssl', 'x509', '-in', str(bench / 'capture-worker-sfu-1.crt'), '-noout', '-checkend', str(days * 86400)], capture_output=True)
+                self.assertEqual(checked.returncode, lasts, days)
+
+    def test_a_node_id_that_is_not_one_never_names_a_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {**os.environ, 'CHALK_SFU_PRIVATE_DIR': directory}
+            result = subprocess.run([str(DEPLOY.with_name('certs')), 'bench', 'capture-worker', '../sfu-1'], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('is not an SFU node ID', result.stderr)
 
     def test_check_refuses_an_identity_that_is_not_the_nodes_or_is_about_to_lapse(self):
         with tempfile.TemporaryDirectory() as directory:
             env = {**os.environ, 'CHALK_SFU_PRIVATE_DIR': directory}
             certs = str(DEPLOY.with_name('certs'))
+            bench = Path(directory) / 'bench'
 
             def run(*command):
                 return subprocess.run([certs, 'bench', *command], env=env, capture_output=True, text=True, timeout=60)
 
             self.assertEqual(run('capture-ca').returncode, 0)
             self.assertEqual(run('capture-worker', 'sfu-1').returncode, 0)
+            self.assertEqual(run('capture-worker-check', 'sfu-2').returncode, 1, 'sfu-2 has no identity of its own')
+            (bench / 'capture-worker-sfu-2.crt').write_bytes((bench / 'capture-worker-sfu-1.crt').read_bytes())
+            (bench / 'capture-worker-sfu-2.key').write_bytes((bench / 'capture-worker-sfu-1.key').read_bytes())
             self.assertEqual(run('capture-worker-check', 'sfu-1').returncode, 0)
             other = run('capture-worker-check', 'sfu-2')
             self.assertNotEqual(other.returncode, 0)
             self.assertIn('does not carry exactly the identity', other.stderr)
-
-            bench = Path(directory) / 'bench'
             # A short-lived certificate from the same CA must be refused for its remaining lifetime.
             short = Path(directory) / 'short'
             short.mkdir()
-            subprocess.run(['openssl', 'req', '-new', '-key', str(bench / 'capture-worker.key'), '-subj', '/CN=short', '-out', str(short / 'w.csr')], check=True, capture_output=True)
-            ext = subprocess.run(['openssl', 'x509', '-in', str(bench / 'capture-worker.crt'), '-noout', '-ext', 'subjectAltName'], check=True, capture_output=True, text=True).stdout
+            subprocess.run(['openssl', 'req', '-new', '-key', str(bench / 'capture-worker-sfu-1.key'), '-subj', '/CN=short', '-out', str(short / 'w.csr')], check=True, capture_output=True)
+            ext = subprocess.run(['openssl', 'x509', '-in', str(bench / 'capture-worker-sfu-1.crt'), '-noout', '-ext', 'subjectAltName'], check=True, capture_output=True, text=True).stdout
             uri = ext.split('URI:')[1].strip()
             (short / 'w.ext').write_text(f'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\nsubjectAltName=URI:{uri}\n')
             subprocess.run(['openssl', 'x509', '-req', '-in', str(short / 'w.csr'), '-CA', str(bench / 'capture-ca.crt'), '-CAkey', str(bench / 'capture-ca.key'),
-                            '-set_serial', '7', '-days', '3', '-sha256', '-extfile', str(short / 'w.ext'), '-out', str(bench / 'capture-worker.crt')], check=True, capture_output=True)
+                            '-set_serial', '7', '-days', '3', '-sha256', '-extfile', str(short / 'w.ext'), '-out', str(bench / 'capture-worker-sfu-1.crt')], check=True, capture_output=True)
             lapsing = run('capture-worker-check', 'sfu-1')
             self.assertNotEqual(lapsing.returncode, 0)
             self.assertIn('expires within 14 days', lapsing.stderr)
@@ -233,7 +252,8 @@ esac
             (root / 'home').mkdir()
             for name in ('ca.crt', 'server.crt', 'server.key', 'bridge-ca.crt'):
                 (bench / name).write_text('x')
-            (bench / 'capture.conf').write_text('NODE_ID=sfu-1\nCONTROL_PLANE_URL=https://control.invalid\nSERVER_NAME=control.invalid\n')
+            (bench / 'capture.conf').write_text('CONTROL_PLANE_URL=https://control.invalid\nSERVER_NAME=control.invalid\n')
+            (bench / 'nodes').write_text('192.0.2.1 sfu-1\n')
             env = {**os.environ, 'PATH': f'{fake}:{os.environ["PATH"]}', 'HOME': str(root / 'home'),
                    'CHALK_SFU_PRIVATE_DIR': str(private), 'SFU_SSH_KEY': str(root / 'key')}
             subprocess.run([str(DEPLOY.with_name('certs')), 'bench', 'capture-ca'], env=env, check=True, capture_output=True, timeout=60)
@@ -243,9 +263,9 @@ esac
                 # Exit 97 is the fake node's daemon-reload, so every secret was created before it.
                 result = subprocess.run([str(DEPLOY), 'bench', '192.0.2.1'], env=env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
                 self.assertEqual(result.returncode, 97, result.stderr)
-                for secret, file in (('worker-cert', 'capture-worker.crt'), ('worker-key', 'capture-worker.key')):
+                for secret, file in (('worker-cert', 'capture-worker-sfu-1.crt'), ('worker-key', 'capture-worker-sfu-1.key')):
                     self.assertEqual((secrets / f'chalk-capture-{secret}').read_bytes(), (bench / file).read_bytes())
-                issued.append((bench / 'capture-worker.crt').read_bytes())
+                issued.append((bench / 'capture-worker-sfu-1.crt').read_bytes())
             self.assertNotEqual(issued[0], issued[1])
 
 

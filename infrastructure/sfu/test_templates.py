@@ -118,6 +118,10 @@ class DeployBranchesTest(DeployHarness):
             self.assertIn(f'Secret=chalk-sfu-{secret},type=env,target=OTEL_EXPORTER_OTLP_{variable}_HEADERS', unit)
         self.assertIn('Image=sha256:mock', installed['.config/containers/systemd/chalk-recorder-capture.container'])
         self.assertIn('RestartPreventExitStatus=78', unit)
+        capture_memory = int(TABLE['sizes'][next(iter(TABLE['sizes']))]['capture']['memory'].removesuffix('m'))
+        self.assertIn(f'MemoryHigh={capture_memory * 9 // 10}M', unit)
+        self.assertIn('OOMScoreAdjust=1000', unit)
+        self.assertIn('PodmanArgs=--oom-score-adj=1000', unit)
         certs = self.read('certs-calls')
         self.assertIn(f'{environment} capture-worker sfu-1', certs)
         self.assertIn(f'{environment} capture-worker-check sfu-1', certs)
@@ -174,7 +178,7 @@ class DeployBranchesTest(DeployHarness):
         self.operator_files('staging')
         result = self.run_deploy('staging', SFU_FROM_CI='1')
         self.assert_reached_restart(result)
-        self.assertIn('the capture worker stays as the last operator run left it', result.stdout)
+        self.assertIn('the capture worker stays as the last run left it', result.stdout)
         self.assertNotIn('chalk-recorder-capture', self.read('ssh-calls') + ' '.join(self.installed()))
 
     def test_the_capture_worker_exports_telemetry_only_with_all_three_header_files(self):
@@ -209,6 +213,27 @@ class DeployBranchesTest(DeployHarness):
         result = self.run_deploy('staging')
         self.assertEqual(result.returncode, 1)
         self.assertIn('bridge-ca.crt is missing', result.stderr)
+
+    def test_capture_conf_for_a_node_the_node_list_does_not_name_is_refused(self):
+        self.operator_files('staging', capture=True)
+        (self.private / 'staging/nodes').write_text('192.0.2.1\n')
+        result = self.run_deploy('staging')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('has no line "192.0.2.1 <node ID>"', result.stderr)
+        self.assertEqual(self.builds(), [])
+
+    def test_a_release_run_with_capture_conf_installs_the_bundles_worker_identity_without_issuing_one(self):
+        self.operator_files('production', 'otlp-headers', 'otlp-log-headers', 'otlp-trace-headers', capture=True, tap=True)
+        for suffix in ('crt', 'key'):
+            (self.private / f'production/capture-worker-sfu-1.{suffix}').write_text(suffix)
+        result = self.run_deploy('production', SFU_FROM_CI='1')
+        self.assert_reached_restart(result)
+        self.assertEqual(self.read('certs-calls').splitlines(), ['production capture-worker-check sfu-1'])
+        self.assertEqual(len(self.builds()), 2)
+        installed = self.installed()
+        self.assertIn('CHALK_RECORDER_CONTROL_PLANE_URL=https://api.example.test', installed['.config/chalk-sfu/capture.env'])
+        self.assertIn('Secret=chalk-sfu-otlp-trace-headers', installed['.config/containers/systemd/chalk-recorder-capture.container'])
+        self.assert_capture_tap(sfu_on=True, worker_on=True)
 
 
 if __name__ == '__main__':

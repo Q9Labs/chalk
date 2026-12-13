@@ -96,14 +96,17 @@ one before removing the old, so the pool never shrinks and no live call moves.
 1. Create the new node from its own stack with `region` set in its inputs: run
    `pnpm infra bootstrap <stack> production` with
    `CHALK_SFU_PRODUCTION_BOOTSTRAP=approved` set. Then deploy the SFU to it with
-   `infrastructure/sfu/deploy production <address>` and a `capture.conf` naming the
-   new node ID when colocated capture is on. A brand-new node has no SFU yet, so
+   `infrastructure/sfu/deploy production <address>`. When colocated capture is on,
+   first add the line `<address> <node ID>` to the bundle's `nodes`: the deploy
+   reads the node's ID from it to issue and install its capture worker identity.
+   A brand-new node has no SFU yet, so
    `scripts/releases/sfu_nodes.py` cannot take it: it reads `/readyz` first and
    fails. After the deploy, check `/readyz` shows `draining: false` and no
    `host.admissionReason`.
-2. Add the new node's address to the deploy bundle's `nodes` (last) and
-   `known_hosts` and run `infrastructure/sfu/ci-secret publish production`, so
-   releases upgrade it. Add it to `CHALK_SFU_NODES` under a new node ID with its
+2. Add the new node's `<address> <node ID>` line to the deploy bundle's `nodes`
+   (last) if step 1 did not, add its host key to `known_hosts`, and run
+   `infrastructure/sfu/ci-secret publish production`, so releases upgrade it and
+   its capture worker. Add it to `CHALK_SFU_NODES` under a new node ID with its
    region in both SSM SecureStrings that hold the list (`api.env` and
    `sfu-window-controller/controller.env` under the production parameter prefix),
    keep the old node listed, and ship a managed release (Promote). The API reads

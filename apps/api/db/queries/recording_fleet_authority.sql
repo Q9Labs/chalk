@@ -11,7 +11,7 @@ with reservation_demand as (
     where state = 'reserved'
       and ends_at > sqlc.arg(observed_at)::timestamptz
       and coalesce(starts_at, created_at) <= sqlc.arg(observed_at)::timestamptz + interval '5 minutes'
-      and not (sqlc.arg(role)::text = 'capture' and recording_capture_colocated(recording_id, sqlc.arg(colocated_grace_seconds)::integer))
+      and not (sqlc.arg(role)::text = 'capture' and recording_capture_held_colocated(recording_id, sqlc.arg(colocated_grace_seconds)::integer))
 ),
 job_demand as (
     select
@@ -27,7 +27,7 @@ job_demand as (
           or state = 'leased'
           or available_at <= sqlc.arg(observed_at)::timestamptz
       )
-      and not (kind = 'capture' and recording_capture_colocated(recording_id, sqlc.arg(colocated_grace_seconds)::integer))
+      and not (kind = 'capture' and recording_capture_held_colocated(recording_id, sqlc.arg(colocated_grace_seconds)::integer))
 ),
 preparation_demand as (
     select count(*)::integer as count, max(preparation.updated_at) as revision

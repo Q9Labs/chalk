@@ -80,7 +80,7 @@ func normalizeCollectionBounds(bundle *Bundle) error {
 }
 
 func normalizeFragments(bundle *Bundle) error {
-	seenTracks := make(map[string]struct{}, len(bundle.Fragments))
+	seenTracks := make(map[TrackIdentity]struct{}, len(bundle.Fragments))
 	packetCount := 0
 	contentBytes := 0
 	for index := range bundle.Fragments {
@@ -88,11 +88,10 @@ func normalizeFragments(bundle *Bundle) error {
 		if err := fragment.Track.validate(); err != nil {
 			return err
 		}
-		trackKey := trackIdentityKey(fragment.Track)
-		if _, exists := seenTracks[trackKey]; exists {
+		if _, exists := seenTracks[fragment.Track]; exists {
 			return fmt.Errorf("%w: duplicate track fragment", ErrInvalidBundle)
 		}
-		seenTracks[trackKey] = struct{}{}
+		seenTracks[fragment.Track] = struct{}{}
 		if len(fragment.Packets) == 0 {
 			return fmt.Errorf("%w: empty track fragment", ErrInvalidBundle)
 		}
@@ -109,7 +108,6 @@ func normalizeFragments(bundle *Bundle) error {
 			if contentBytes > int(MaxContentBytes) {
 				return fmt.Errorf("%w: payload bytes=%d limit=%d", ErrContentLimit, contentBytes, MaxContentBytes)
 			}
-			packet.Payload = append([]byte(nil), packet.Payload...)
 		}
 		sort.SliceStable(fragment.Packets, func(i, j int) bool {
 			return packetLess(fragment.Packets[i], fragment.Packets[j])
@@ -163,10 +161,6 @@ func normalizeEmpty(bundle Bundle) bool {
 func normalizeDurationExceeded(manifest Manifest) bool {
 	return manifest.MonotonicRange.EndMilliseconds-manifest.MonotonicRange.StartMilliseconds > MaxBundleDurationMilliseconds ||
 		manifest.MediaRange.EndMilliseconds-manifest.MediaRange.StartMilliseconds > MaxBundleDurationMilliseconds
-}
-
-func trackIdentityKey(track TrackIdentity) string {
-	return track.TrackID + "\x00" + fmt.Sprintf("%020d", track.Epoch) + "\x00" + track.MID + "\x00" + track.Codec + "\x00" + track.Layer
 }
 
 func trackIdentityLess(left, right TrackIdentity) bool {

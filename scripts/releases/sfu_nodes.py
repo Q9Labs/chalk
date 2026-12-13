@@ -9,8 +9,15 @@ release (a rollback, or an older held release) stays, because an older API place
   sfu_nodes.py check  --environment production --target-sha SHA   reads every node, changes nothing; fails if one cannot be read
   sfu_nodes.py deploy --environment production --target-sha SHA   deploys the nodes that are behind, then requires none is
 
-The node list is `nodes` in $CHALK_SFU_PRIVATE_DIR/<environment>: one address per line, `#` comments, in the
-order to upgrade (primary first). A node reports the commit it was built from on /readyz as `revision`."""
+The node list is `nodes` in $CHALK_SFU_PRIVATE_DIR/<environment>: one address per line, optionally followed by the
+node's ID, `#` comments, in the order to upgrade (primary first). A node reports the commit it was built from on
+/readyz as `revision`.
+
+When that directory holds capture.conf, the capture worker beside each node is part of the node: a node whose worker
+is missing, or whose worker image predates the last commit that changed the worker's source, is behind too, and its
+deploy installs the worker at the release. The worker's source is every package of this repository that
+apps/api/cmd/recorder-capture builds from, read at the target, so an API change the worker does not build from
+restarts nothing."""
 import argparse
 import json
 import os
@@ -30,6 +37,11 @@ SFU_NOT_SOURCE = [f':(exclude){SFU_SOURCE}/scripts', ':(exclude,glob)**/*_test.g
 FLEET_SOURCE = 'apps/api/internal/adapters/chalksfu/fleet.go'
 MIN_PROTOCOL = re.compile(r'^\s*minNodeProtocol\s*=\s*(\d+)\s*$', re.MULTILINE)
 COMMIT = re.compile(r'[0-9a-f]{40}')
+# The Go modules of this repository that the capture worker builds from, and where each lives.
+MODULES = {'github.com/q9labs/chalk/apps/api': 'apps/api', 'github.com/q9labs/chalk/features/media/sfu/protocol': 'features/media/sfu/protocol'}
+WORKER_MAIN = 'apps/api/cmd/recorder-capture'
+WORKER_BUILD = ['apps/api/go.mod', 'apps/api/go.sum', 'features/media/sfu/protocol/go.mod', 'infrastructure/sfu/Dockerfile.capture']
+GO_IMPORT = re.compile(r'^\s*(?:import\s+)?(?:[\w.]+\s+)?"(github\.com/q9labs/chalk/[^"]+)"\s*$')
 # The deploy waits for the node to drain on its own; this bounds the run, not the drain.
 READYZ_SECONDS = 90
 
@@ -56,6 +68,38 @@ def source_commit(repository, target_sha):
     commit = git(repository, 'log', '-1', '--format=%H', target_sha, '--', SFU_SOURCE, *SFU_NOT_SOURCE).stdout.strip()
     if not commit:
         raise NodeError(f'{target_sha} has no commit that touches {SFU_SOURCE}')
+    return commit
+
+
+def worker_packages(repository, target_sha):
+    """The directories of the packages recorder-capture builds from at the target: its main package and every package of
+    this repository it imports, directly or not, read from the import lines of the non-test Go files."""
+    imports = {}
+    found = git(repository, 'grep', '-I', '--no-color', '-E', '"github\\.com/q9labs/chalk/', target_sha, '--', '*.go', ':(exclude,glob)**/*_test.go', check=False)
+    for line in found.stdout.splitlines():
+        path, _, text = line.removeprefix(f'{target_sha}:').partition(':')
+        found_import = GO_IMPORT.match(text)
+        if found_import:
+            imports.setdefault(os.path.dirname(path), set()).add(found_import[1])
+    packages, pending = set(), [WORKER_MAIN]
+    while pending:
+        directory = pending.pop()
+        if directory in packages:
+            continue
+        packages.add(directory)
+        for imported in imports.get(directory, ()):
+            for module, root in MODULES.items():
+                if imported == module or imported.startswith(module + '/'):
+                    pending.append(root + imported[len(module):])
+    return sorted(packages)
+
+
+def worker_source_commit(repository, target_sha):
+    """The last commit at or before the target that changed what the capture worker image is built from."""
+    paths = [f':(glob){directory}/*' for directory in worker_packages(repository, target_sha)] + WORKER_BUILD
+    commit = git(repository, 'log', '-1', '--format=%H', target_sha, '--', *paths, ':(exclude,glob)**/*_test.go', ':(exclude,glob)**/*.md').stdout.strip()
+    if not commit:
+        raise NodeError(f'{target_sha} has no commit that touches the capture worker')
     return commit
 
 
@@ -86,6 +130,22 @@ def assess(repository, source, minimum, ready):
         return Verdict(False, 'the node is draining and takes no new Episodes')
     if protocol < minimum:
         return Verdict(False, f'wire protocol {protocol} is below the release minimum {minimum}')
+    return has_source(repository, source, revision)
+
+
+def assess_worker(repository, source, ready):
+    """Whether the node runs a capture worker built with the release's worker source. Only the installed image counts: a
+    worker whose registration was revoked is down on purpose, and a release must not fail on it."""
+    worker = ready.get('captureWorker')
+    if not isinstance(worker, dict):
+        return Verdict(False, 'the node did not say which capture worker it runs')
+    if not worker.get('installed'):
+        return Verdict(False, 'no capture worker is installed')
+    verdict = has_source(repository, source, worker.get('revision', ''), 'worker source')
+    return Verdict(verdict.current, f'capture worker {verdict.why}')
+
+
+def has_source(repository, source, revision, what='SFU source'):
     if not COMMIT.fullmatch(revision):
         return Verdict(False, f'build {revision or "(none)"} is not a commit')
     known = git(repository, 'cat-file', '-e', f'{revision}^{{commit}}', check=False)
@@ -94,14 +154,14 @@ def assess(repository, source, minimum, ready):
     ancestor = git(repository, 'merge-base', '--is-ancestor', source, revision, check=False)
     if ancestor.returncode == 0:
         return Verdict(True, f'build {revision[:12]} has {source[:12]}')
-    return Verdict(False, f'build {revision[:12]} predates SFU source {source[:12]}')
+    return Verdict(False, f'build {revision[:12]} predates {what} {source[:12]}')
 
 
 def read_nodes(path):
+    """The node addresses in upgrade order. A line may name the node's ID after its address; deploy reads it."""
     if not path.is_file():
         raise NodeError(f'no node list at {path}; it holds one SFU node address per line')
-    nodes = [line.split('#')[0].strip() for line in path.read_text().splitlines()]
-    nodes = [node for node in nodes if node]
+    nodes = [fields[0] for fields in (line.split('#')[0].split() for line in path.read_text().splitlines()) if fields]
     if not nodes:
         raise NodeError(f'{path} lists no node')
     return nodes
@@ -133,8 +193,17 @@ def public_key(openssl, kind, path):
 
 def check_certificates(directory, openssl='openssl'):
     """Fails while the node deploy would still work, so an expiring certificate is a Promote refusal and not an outage.
-    A certificate that does not match its key fails too: the deploy installs the pair and the node would not start."""
-    for name, days in (('operator.crt', 3), ('server.crt', 14)):
+    A certificate that does not match its key fails too: the deploy installs the pair and the node would not start.
+    With capture.conf every node's worker identity counts too, a day before the deploy itself would refuse it."""
+    expiring = [('operator.crt', 3), ('server.crt', 14)]
+    if (directory / 'capture.conf').is_file():
+        nodes = directory / 'nodes'
+        for fields in (line.split('#')[0].split() for line in (nodes.read_text().splitlines() if nodes.is_file() else [])):
+            if len(fields) == 1:
+                raise NodeError('capture.conf needs every line of nodes to name its node ID after its address; fix nodes and run infrastructure/sfu/ci-secret publish production')
+            if fields:
+                expiring.append((f'capture-worker-{fields[1]}.crt', 15))
+    for name, days in expiring:
         certificate = directory / name
         if not certificate.is_file():
             raise NodeError(f'missing {certificate}; run infrastructure/sfu/ci-secret publish production')
@@ -155,12 +224,25 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
     source = source_commit(repository, target_sha)
     minimum = minimum_protocol(repository, target_sha)
     lines = [f'release {target_sha[:12]} ships SFU source {source[:12]}, wire protocol at least {minimum}']
+    worker_source = None
+    if (directory / 'capture.conf').is_file():
+        worker_source = worker_source_commit(repository, target_sha)
+        lines.append(f'release {target_sha[:12]} ships capture worker source {worker_source[:12]}')
+
+    def verdict_of(address, label):
+        ready = read_ready(readyz, environment, address, label)
+        verdict = assess(repository, source, minimum, ready)
+        if worker_source is None:
+            return verdict
+        worker = assess_worker(repository, worker_source, ready)
+        return Verdict(verdict.current and worker.current, f'{verdict.why}; {worker.why}')
+
     if os.environ.get('GITHUB_ACTIONS'):
         for address in nodes:
             print(f'::add-mask::{address}', flush=True)
     for position, address in enumerate(nodes, 1):
         label = f'node {position}'
-        verdict = assess(repository, source, minimum, read_ready(readyz, environment, address, label))
+        verdict = verdict_of(address, label)
         lines.append(f'{label}: {"current" if verdict.current else "behind"}: {verdict.why}')
         if verdict.current or command == 'check':
             continue
@@ -170,7 +252,7 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
             raise NodeRefused(f'{label}: classes are live, so the node was not drained; the API was not deployed')
         if result.returncode != 0:
             raise NodeError(f'{label}: deploy failed ({result.returncode}); the API was not deployed')
-        verdict = assess(repository, source, minimum, read_ready(readyz, environment, address, label))
+        verdict = verdict_of(address, label)
         if not verdict.current:
             raise NodeError(f'{label}: still behind after the deploy: {verdict.why}')
         lines.append(f'{label}: current: {verdict.why}')
@@ -184,7 +266,7 @@ def main(argv=None):
     parser.add_argument('--target-sha', required=True)
     parser.add_argument('--repository', type=Path, default=REPOSITORY, help='a checkout with full history that holds the target; the release job passes its checkout of the target')
     parser.add_argument('--force', action='store_true', help='restart a node that is behind without waiting for its calls to end')
-    parser.add_argument('--require-certificates', action='store_true', help='refuse when the operator or server certificate is close to expiry')
+    parser.add_argument('--require-certificates', action='store_true', help='refuse when the operator, server or a capture worker certificate is close to expiry')
     args = parser.parse_args(argv)
     try:
         if args.require_certificates:

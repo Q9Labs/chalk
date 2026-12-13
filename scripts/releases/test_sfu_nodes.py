@@ -7,42 +7,7 @@ from pathlib import Path
 
 import sfu_nodes
 from sfu_nodes import NodeError
-
-
-def git(root, *args):
-    return subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True, check=True).stdout.strip()
-
-
-class Repository:
-    """A history shaped like master: commits that touch the SFU source between commits that do not."""
-
-    def __init__(self, root):
-        self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
-        git(self.root, 'init', '-q', '-b', 'master')
-        git(self.root, 'config', 'user.email', 'test@example.com')
-        git(self.root, 'config', 'user.name', 'test')
-        (self.root / 'apps/api/internal/adapters/chalksfu').mkdir(parents=True)
-        (self.root / 'features/media/sfu').mkdir(parents=True)
-        self.n = 0
-
-    def commit(self, path, text=None):
-        self.n += 1
-        target = self.root / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text if text is not None else f'change {self.n}\n')
-        git(self.root, 'add', '-A')
-        git(self.root, 'commit', '-q', '-m', f'change {self.n}')
-        return git(self.root, 'rev-parse', 'HEAD')
-
-    def sfu(self):
-        return self.commit('features/media/sfu/internal/offer.go')
-
-    def other(self):
-        return self.commit('apps/web/page.ts')
-
-    def fleet(self, minimum):
-        return self.commit(sfu_nodes.FLEET_SOURCE, f'const (\n\tminNodeProtocol = {minimum}\n)\n')
+from sfu_nodes_harness import Repository, RunHarness, issue_certificate
 
 
 class AssessTest(unittest.TestCase):
@@ -107,47 +72,7 @@ class AssessTest(unittest.TestCase):
         self.assertEqual(sfu_nodes.minimum_protocol(self.repo.root, self.head), 2)
 
 
-class RunTest(unittest.TestCase):
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        self.repo = Repository(self.root / 'repo')
-        self.repo.fleet(2)
-        self.old = self.repo.sfu()
-        self.new = self.repo.sfu()
-        self.head = self.repo.other()
-        self.private = self.root / 'private'
-        self.private.mkdir()
-        self.state = self.root / 'state'
-        self.state.mkdir()
-        self.calls = self.root / 'calls'
-        # The fake readyz reads the node's state from a file; the fake deploy records the call and, unless told to fail, moves the node to the release.
-        self.readyz = self.script('readyz', f'#!/bin/sh\nf={self.state}/"$2"\n[ -f "$f" ] || {{ echo "tunnel closed" >&2; exit 1; }}\ncat "$f"\n')
-        self.deploy = self.script(
-            'deploy',
-            f'#!/bin/sh\necho "$@" >> {self.calls}\n[ -f {self.state}/refuse-deploy ] && exit 75\n[ -f {self.state}/fail-deploy ] && exit 7\n[ -f {self.state}/stuck ] && exit 0\n'
-            f'printf \'{{"revision":"{self.head}","protocol":2}}\' > {self.state}/"$2"\n',
-        )
-
-    def script(self, name, body):
-        path = self.root / name
-        path.write_text(body)
-        path.chmod(0o755)
-        return str(path)
-
-    def node(self, address, revision, protocol=2):
-        (self.state / address).write_text(json.dumps({'revision': revision, 'protocol': protocol}))
-
-    def nodes(self, text):
-        (self.private / 'nodes').write_text(text)
-
-    def run_command(self, command, **options):
-        return sfu_nodes.run(command, 'production', self.head, repository=self.repo.root, directory=self.private, readyz=self.readyz, deploy=self.deploy, **options)
-
-    def deployed(self):
-        return self.calls.read_text().splitlines() if self.calls.exists() else []
-
+class RunTest(RunHarness):
     def test_only_the_node_that_is_behind_is_deployed_and_the_primary_goes_first(self):
         self.nodes('# primary first\n10.0.0.1\n10.0.0.2  # standby\n10.0.0.3\n')
         self.node('10.0.0.1', self.old)
@@ -221,12 +146,7 @@ class RunTest(unittest.TestCase):
 
 
 class CertificateTest(unittest.TestCase):
-    def issue(self, directory, name, days):
-        subprocess.run(
-            ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-subj', '/CN=test', '-days', str(days), '-keyout', str(directory / name.replace('.crt', '.key')), '-out', str(directory / name)],
-            check=True,
-            capture_output=True,
-        )
+    issue = staticmethod(issue_certificate)
 
     def test_a_certificate_close_to_expiry_refuses_with_the_command_that_fixes_it(self):
         with tempfile.TemporaryDirectory() as name:

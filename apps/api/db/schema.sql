@@ -4882,8 +4882,8 @@ returns boolean language sql stable as $$
     );
 $$;
 
--- True when an earlier attempt of the capture job ran on a colocated worker. That attempt ended in
--- a failure or a lapsed lease, so the next one goes to the fleet instead of back to the same worker.
+-- Read only by releases before the colocated retry (20261213100000), which send every attempt after
+-- a colocated one to the fleet. True when an earlier attempt of the capture job ran on a colocated worker.
 -- The placement of every attempt is already recorded in recording_job_attempt_authorities.
 CREATE FUNCTION recording_capture_colocated_attempted(target_job_id uuid)
 returns boolean language sql stable as $$
@@ -4894,10 +4894,8 @@ returns boolean language sql stable as $$
     );
 $$;
 
--- True while the Recording's capture is the colocated worker's: leased by one, or waiting no
--- longer than the grace for the healthy one beside the Episode's own-SFU node, for an attempt no
--- colocated worker has failed yet. After the grace, when that worker is not healthy, or once it
--- has failed an attempt, the fleet may claim the job and its demand counts again.
+-- Read only by releases before the colocated retry (20261213100000); recording_capture_held_colocated
+-- replaces it. True while the Recording's capture is the colocated worker's and no colocated attempt failed.
 CREATE FUNCTION recording_capture_colocated(target_recording_id uuid, grace_seconds integer)
 returns boolean language sql stable as $$
     select grace_seconds > 0 and exists (
@@ -4911,6 +4909,44 @@ returns boolean language sql stable as $$
                   and job.available_at + grace_seconds * interval '1 second' > clock_timestamp()
                   and episodes.config_snapshot->'media_plane_binding'->>'provider' = 'chalk_sfu'
                   and not recording_capture_colocated_attempted(job.id)
+                  and recording_colocated_worker_healthy(episodes.config_snapshot->'media_plane_binding'->>'node'))
+          )
+    );
+$$;
+
+CREATE FUNCTION recording_capture_colocated_attempts(target_job_id uuid)
+returns integer language sql stable as $$
+    select count(*)::integer
+    from recording_job_attempt_authorities authority
+    join recording_colocated_capture_workers worker on worker.worker_id::text = authority.lease_owner
+    where authority.job_id = target_job_id and authority.kind = 'capture';
+$$;
+
+-- True while the colocated worker may take another attempt of the capture job: fewer than three
+-- attempts ran on one. The bound leaves the job's later attempts to the fleet, so a worker that
+-- reports ready but cannot capture cannot spend all of them.
+CREATE FUNCTION recording_capture_colocated_retry_open(target_job_id uuid)
+returns boolean language sql stable as $$
+    select recording_capture_colocated_attempts(target_job_id) < 3;
+$$;
+
+-- True while the Recording's capture is the colocated worker's: leased by one, or waiting no
+-- longer than the grace past its retry time for the healthy one beside the Episode's own-SFU node,
+-- while that worker may still retry it. After the grace, when that worker is not healthy, or once
+-- its attempts are spent, the fleet may claim the job and its demand counts again. Only a Chalk SFU
+-- binding names a node, and only Chalk SFU nodes have workers, so the node alone finds the worker.
+CREATE FUNCTION recording_capture_held_colocated(target_recording_id uuid, grace_seconds integer)
+returns boolean language sql stable as $$
+    select grace_seconds > 0 and exists (
+        select 1 from recording_jobs job
+        join episodes on episodes.id = job.episode_id
+        where job.recording_id = target_recording_id and job.kind = 'capture'
+          and (
+              (job.state = 'leased' and exists (
+                  select 1 from recording_colocated_capture_workers worker where worker.worker_id::text = job.lease_owner))
+              or (job.state in ('pending', 'retryable_failure')
+                  and job.available_at + grace_seconds * interval '1 second' > clock_timestamp()
+                  and recording_capture_colocated_retry_open(job.id)
                   and recording_colocated_worker_healthy(episodes.config_snapshot->'media_plane_binding'->>'node'))
           )
     );

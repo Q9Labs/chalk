@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 const (
@@ -85,22 +86,45 @@ func encodeBinary(bundle Bundle) ([]byte, error) {
 		LayoutTimeline: normalized.LayoutTimeline,
 		Gaps:           normalized.Gaps,
 	}
+	size := 0
 	for _, fragment := range normalized.Fragments {
 		content.Fragments = append(content.Fragments, binaryFragment{Track: fragment.Track, PacketCount: len(fragment.Packets)})
+		for _, packet := range fragment.Packets {
+			size += 4 + format.packetHeaderBytes + len(packet.Payload)
+		}
 	}
-	packets := encodeBinaryPackets(normalized.Fragments, format)
 	contentBytes, err := json.Marshal(content)
 	if err != nil {
 		return nil, fmt.Errorf("encode binary content metadata: %w", err)
 	}
-	contentDigest := binaryDigest(contentBytes, packets)
-	normalized.Manifest.ContentSHA256 = contentDigest
-	manifestBytes, err := json.Marshal(normalized.Manifest)
+	// The packet records are written once, straight into the bundle behind its header. Every digest is 64 hex
+	// characters, so the header's length is known before the records it digests are written.
+	placeholder := strings.Repeat("0", 2*sha256.Size)
+	normalized.Manifest.ContentSHA256 = placeholder
+	wire := binaryHeader{Version: normalized.Version, Manifest: normalized.Manifest, Content: content,
+		ManifestDigest: placeholder, ContentDigest: placeholder, BundleDigest: placeholder}
+	sized, err := json.Marshal(wire)
+	if err != nil {
+		return nil, fmt.Errorf("encode binary header: %w", err)
+	}
+	if len(sized) > maxBinaryHeader || len(sized)+size+8 > maxCanonicalBytes {
+		return nil, fmt.Errorf("%w: binary bundle exceeds limit", ErrContentLimit)
+	}
+	encoded := make([]byte, 8+len(sized), 8+len(sized)+size)
+	for _, fragment := range normalized.Fragments {
+		for _, packet := range fragment.Packets {
+			encoded = appendBinaryPacket(encoded, packet, format)
+		}
+	}
+	packets := encoded[8+len(sized):]
+	wire.ContentDigest = binaryDigest(contentBytes, packets)
+	wire.Manifest.ContentSHA256 = wire.ContentDigest
+	manifestBytes, err := json.Marshal(wire.Manifest)
 	if err != nil {
 		return nil, fmt.Errorf("encode binary manifest: %w", err)
 	}
-	wire := binaryHeader{Version: normalized.Version, Manifest: normalized.Manifest, Content: content,
-		ManifestDigest: digestHex(manifestBytes), ContentDigest: contentDigest}
+	wire.ManifestDigest = digestHex(manifestBytes)
+	wire.BundleDigest = ""
 	unsignedHeader, err := json.Marshal(wire)
 	if err != nil {
 		return nil, fmt.Errorf("encode binary header: %w", err)
@@ -110,32 +134,13 @@ func encodeBinary(bundle Bundle) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode binary header: %w", err)
 	}
-	if len(headerBytes) > maxBinaryHeader || len(headerBytes)+len(packets)+8 > maxCanonicalBytes {
-		return nil, fmt.Errorf("%w: binary bundle exceeds limit", ErrContentLimit)
+	if len(headerBytes) != len(sized) {
+		return nil, fmt.Errorf("%w: binary header is %d bytes, sized for %d", ErrInvalidBundle, len(headerBytes), len(sized))
 	}
-	encoded := make([]byte, 8, 8+len(headerBytes)+len(packets))
 	copy(encoded, format.magic)
 	binary.BigEndian.PutUint32(encoded[4:8], uint32(len(headerBytes)))
-	encoded = append(encoded, headerBytes...)
-	return append(encoded, packets...), nil
-}
-
-// encodeBinaryPackets sizes the record area once so large bundles are written
-// with a single allocation instead of repeated buffer growth.
-func encodeBinaryPackets(fragments []RTPFragment, format binaryFormat) []byte {
-	size := 0
-	for _, fragment := range fragments {
-		for _, packet := range fragment.Packets {
-			size += 4 + format.packetHeaderBytes + len(packet.Payload)
-		}
-	}
-	packets := make([]byte, 0, size)
-	for _, fragment := range fragments {
-		for _, packet := range fragment.Packets {
-			packets = appendBinaryPacket(packets, packet, format)
-		}
-	}
-	return packets
+	copy(encoded[8:], headerBytes)
+	return encoded, nil
 }
 
 func appendBinaryPacket(dst []byte, packet RTPPacket, format binaryFormat) []byte {

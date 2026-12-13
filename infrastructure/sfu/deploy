@@ -18,9 +18,11 @@
 # turns on when that directory holds `otlp-headers`: the OTLP headers value, token and dataset,
 # which the node gets as a Podman secret. SFU_OTLP_ENDPOINT overrides the default endpoint.
 # The capture worker beside the SFU is installed when the directory also holds capture.conf
-# (NODE_ID, CONTROL_PLANE_URL, SERVER_NAME), capture-ca.crt (certs capture-ca) and bridge-ca.crt.
-# Each deploy issues the node's worker identity (certs capture-worker) and checks it before use.
-# Without capture.conf the deploy removes the worker, except in a release run, which leaves it as it is. It starts after the SFU is ready.
+# (CONTROL_PLANE_URL, SERVER_NAME), capture-ca.crt (certs capture-ca), bridge-ca.crt and `nodes`, whose
+# line for this address names the node's ID after it. An operator run issues the node's worker identity
+# (certs capture-worker); a release installs the one ci-secret publish put in the bundle. Both check it
+# before use. Without capture.conf the deploy removes the worker, except in a release run, which leaves it
+# as it is. It starts after the SFU is ready.
 # The worker exports its telemetry when the directory also holds otlp-log-headers and otlp-trace-headers.
 # CAPTURE_TAP=on in capture.conf makes the worker capture over the SFU's local tap socket instead of WebRTC.
 # A release (SFU_FROM_CI=1) runs this without 1Password, doctl or a person: the private directory comes
@@ -139,11 +141,24 @@ media_tcp_step="ufw delete allow ${media_tcp_port}/tcp >/dev/null 2>&1 || true"
 remote "ufw allow ${media_port}/tcp >/dev/null; ${media_tcp_step}"
 [[ "$mode" == --firewall-only ]] && exit 0
 
-# A release run leaves the capture worker as it is, so only an operator run with capture.conf uses the trace token.
+# Only a run that installs the capture worker uses the trace token.
 otlp_files=(otlp-headers otlp-log-headers)
-[[ -f "${dir}/capture.conf" && -z "${SFU_FROM_CI:-}" ]] && otlp_files+=(otlp-trace-headers)
+[[ -f "${dir}/capture.conf" ]] && otlp_files+=(otlp-trace-headers)
 sfu_check_otlp_tokens "$dir" "${otlp_files[@]}"
 
+# The capture worker beside the SFU is on when the directory holds capture.conf. Without it an operator
+# run removes the worker, so switching it off is deleting capture.conf and deploying again; every capture
+# then goes to the on-demand fleet. The node's ID is the second field of its line in `nodes`, the list
+# the release upgrades, and must be the ID CHALK_SFU_NODES gives it: the worker's identity derives from it.
+capture_on=false
+if [[ -f "${dir}/capture.conf" ]]; then
+  for file in capture-ca.crt bridge-ca.crt; do
+    [[ -f "${dir}/${file}" ]] || { echo "capture.conf is present but ${dir}/${file} is missing; see certs ... capture-ca" >&2; exit 1; }
+  done
+  node_id="$(awk -v host="$host" '{ sub(/#.*/, "") } $1 == host { print $2; exit }' "${dir}/nodes" 2>/dev/null || true)"
+  [[ -n "$node_id" ]] || { echo "capture.conf is present but ${dir}/nodes has no line \"${host} <node ID>\"; the ID is the node's in CHALK_SFU_NODES" >&2; exit 1; }
+  capture_on=true
+fi
 # A node created before the send buffer was configured lacks its sysctl. Setting it again is harmless.
 # The low-port boundary follows the target SFU source, so a rollback to a binary without TCP 443
 # restores the default instead of leaving every unprivileged process able to claim 443-1023.
@@ -220,20 +235,10 @@ if [[ -n "${SFU_MAX_EPISODE_PARTICIPANTS:-}" && "$environment" != bench ]]; then
   echo "SFU_MAX_EPISODE_PARTICIPANTS applies to the bench environment only" >&2
   exit 2
 fi
-# The capture worker beside the SFU is on when the operator directory holds capture.conf and the
-# worker identity. Without them the deploy removes the worker, so switching it off is deleting
-# those files and deploying again; every capture then goes to the on-demand fleet.
-capture_on=false
-if [[ -f "${dir}/capture.conf" ]]; then
-  for file in capture-ca.crt bridge-ca.crt; do
-    [[ -f "${dir}/${file}" ]] || { echo "capture.conf is present but ${dir}/${file} is missing; see certs ... capture-ca" >&2; exit 1; }
-  done
-  capture_on=true
-fi
 # CAPTURE_TAP=on in capture.conf has that worker read decrypted RTP from the SFU's local capture tap,
 # a Unix socket in a 0700 host directory owned by the containers' user (65532) and mounted into both
 # units, instead of a WebRTC subscription. Removing the line and deploying again turns it off. A release
-# run has no capture.conf, so it keeps the tap exactly when the worker on the node still reads it.
+# run without capture.conf keeps the tap exactly when the worker on the node still reads it.
 capture_tap=false tap_dir=.local/state/chalk-tap tap_socket=/run/chalk-tap/capture.sock
 if $capture_on && [[ "$(sed -n 's/^CAPTURE_TAP=//p' "${dir}/capture.conf")" == on ]]; then
   capture_tap=true
@@ -273,14 +278,13 @@ if $capture_on; then
   capture_image_id="$(as_sfu podman image inspect --format '{{.Id}}' "chalk-recorder-capture:${revision}")"
   loaded="$(as_sfu podman image inspect --format "'{{index .Labels \"org.opencontainers.image.revision\"}}'" "$capture_image_id")"
   [[ "$loaded" == "$revision" ]] || { echo "node image ${capture_image_id} is revision ${loaded}, want ${revision}" >&2; exit 1; }
-  # capture.conf holds NODE_ID (this node's ID in CHALK_SFU_NODES), CONTROL_PLANE_URL, SERVER_NAME and
-  # optionally SLOTS; no secrets. Every deploy issues the node's worker identity afresh, so it never
-  # lapses, and refuses to install one that is not this node's, from the capture CA, with 14 days left.
-  node_id="$(sed -n 's/^NODE_ID=//p' "${dir}/capture.conf")"
-  [[ -n "$node_id" ]] || { echo "${dir}/capture.conf needs NODE_ID=" >&2; exit 1; }
-  "${node_dir}/certs" "$environment" capture-worker "$node_id" >/dev/null
+  # capture.conf holds CONTROL_PLANE_URL, SERVER_NAME and optionally SLOTS; no secrets. Every operator
+  # run issues the node's worker identity afresh; a release has no capture CA key and installs the
+  # 90-day one from the bundle, which the release refuses to start with fewer than 14 days left. Both
+  # refuse to install one that is not this node's, from the capture CA, with 14 days left.
+  [[ -n "${SFU_FROM_CI:-}" ]] || "${node_dir}/certs" "$environment" capture-worker "$node_id" >/dev/null
   "${node_dir}/certs" "$environment" capture-worker-check "$node_id" >/dev/null
-  for pair in worker-cert:capture-worker.crt worker-key:capture-worker.key server-ca:bridge-ca.crt; do
+  for pair in "worker-cert:capture-worker-${node_id}.crt" "worker-key:capture-worker-${node_id}.key" server-ca:bridge-ca.crt; do
     name="chalk-capture-${pair%%:*}"
     replace=()
     as_sfu podman secret inspect "$name" >/dev/null 2>&1 && replace=(--replace)
@@ -291,8 +295,11 @@ if $capture_on; then
   slots="$(sed -n 's/^SLOTS=//p' "${dir}/capture.conf")"
   [[ -n "$control_plane_url" && -n "$server_name" ]] || { echo "${dir}/capture.conf needs CONTROL_PLANE_URL= and SERVER_NAME=" >&2; exit 1; }
   # The worker gets a share the SFU was not admitted against: a quarter of the vCPUs and of the
-  # memory. The measured per-recording cost in the PR keeps well inside it.
+  # memory. The measured per-recording cost in the PR keeps well inside it. Its cgroup starts reclaiming
+  # at nine tenths of the ceiling (memory.high), so it slows before the kernel would kill it.
   capture_memory="$(node_table --arg size "$node_size" '.sizes[$size].capture.memory')"
+  [[ "$capture_memory" =~ ^([0-9]+)m$ ]] || { echo "capture memory ${capture_memory} in ${sfu_table} is not in megabytes (<n>m)" >&2; exit 1; }
+  capture_memory_high="$((BASH_REMATCH[1] * 9 / 10))M"
   capture_gomemlimit="$(node_table --arg size "$node_size" '.sizes[$size].capture.goMemLimit')"
   capture_cpus="$(node_table --arg size "$node_size" '.sizes[$size].capture.cpus')"
   # The worker exports logs, traces and metrics together, and an exporter without its header is
@@ -311,14 +318,13 @@ if $capture_on; then
     if $capture_tap; then echo "SFU_CAPTURE_TAP_PATH=${tap_socket}"; fi
   } |
     as_sfu sh -c "'umask 077 && cat > .config/chalk-sfu/capture.env'"
-  sed -e "s|__IMAGE__|${capture_image_id}|" -e "s|__MEMORY_LIMIT__|${capture_memory}|" -e "s|__CPU_LIMIT__|${capture_cpus}|" \
+  sed -e "s|__IMAGE__|${capture_image_id}|" -e "s|__MEMORY_LIMIT__|${capture_memory}|" -e "s|__MEMORY_HIGH__|${capture_memory_high}|" -e "s|__CPU_LIMIT__|${capture_cpus}|" \
     -e "s|^__OTLP_HEADERS_SECRET__$|${otlp_secret}|" -e "s|^__OTLP_LOG_HEADERS_SECRET__$|${otlp_log_secret}|" -e "s|^__OTLP_TRACE_HEADERS_SECRET__$|${otlp_trace_secret}|" \
     -e "s|^__CAPTURE_TAP_VOLUME__$|${tap_volume}|" "${node_dir}/chalk-recorder-capture.container.in" |
     as_sfu sh -c "'cat > .config/containers/systemd/chalk-recorder-capture.container'"
 elif [[ -n "${SFU_FROM_CI:-}" ]]; then
-  # The bundle carries no capture CA key, so a release cannot issue the worker identity. It leaves a running worker alone
-  # rather than read the missing config as "capture off"; an operator run changes capture.
-  echo "==> release run: the capture worker stays as the last operator run left it"
+  # A bundle without capture.conf leaves a running worker alone rather than read the missing config as "capture off".
+  echo "==> release run: the capture worker stays as the last run left it"
 else
   echo "==> no capture.conf: the capture worker is off on this node"
   remote systemctl --user -M chalk-sfu@ stop chalk-recorder-capture >/dev/null 2>&1 || true

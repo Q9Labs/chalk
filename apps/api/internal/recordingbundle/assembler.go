@@ -3,7 +3,6 @@ package recordingbundle
 import (
 	"errors"
 	"fmt"
-	"sort"
 	"sync"
 )
 
@@ -46,8 +45,8 @@ type Assembler struct {
 	closeErr     error
 	sealed       *SealedBundle
 
-	fragments     map[string]*RTPFragment
-	trackBindings map[string]TrackIdentity
+	fragments     map[TrackIdentity]*RTPFragment
+	trackBindings map[trackEpoch]TrackIdentity
 	trackEpochs   map[string]uint64
 	trackEvents   []TrackTimelineEvent
 	layoutEvents  []LayoutTimelineEvent
@@ -78,8 +77,8 @@ func NewAssembler(config AssemblerConfig) (*Assembler, error) {
 	config.InitialGaps = append([]Gap(nil), config.InitialGaps...)
 	assembler := &Assembler{
 		cfg:           config,
-		fragments:     make(map[string]*RTPFragment),
-		trackBindings: make(map[string]TrackIdentity),
+		fragments:     make(map[TrackIdentity]*RTPFragment),
+		trackBindings: make(map[trackEpoch]TrackIdentity),
 		trackEpochs:   make(map[string]uint64),
 	}
 	for _, gap := range config.InitialGaps {
@@ -170,7 +169,7 @@ func (a *Assembler) AddPacket(input MediaPacket) error {
 		return err
 	}
 	a.touchTimeLocked(input.MonotonicMilliseconds, input.MediaMilliseconds)
-	key := trackIdentityKey(input.Track)
+	key := input.Track
 	fragment := a.fragments[key]
 	if fragment == nil {
 		if len(a.fragments) == a.cfg.MaxTracks {
@@ -193,8 +192,14 @@ func (a *Assembler) AddPacket(input MediaPacket) error {
 	return nil
 }
 
+// trackEpoch keys one epoch of a track. Struct map keys cost every packet no allocation.
+type trackEpoch struct {
+	trackID string
+	epoch   uint64
+}
+
 func (a *Assembler) validateTrackBindingLocked(track TrackIdentity) error {
-	identityKey := track.TrackID + "\x00" + fmt.Sprintf("%020d", track.Epoch)
+	identityKey := trackEpoch{track.TrackID, track.Epoch}
 	if previous, exists := a.trackBindings[identityKey]; exists && previous != track {
 		return ErrTrackIdentityMutation
 	}
@@ -281,8 +286,7 @@ func (a *Assembler) AddTrackEvent(event TrackTimelineEvent) error {
 	a.touchTimeLocked(event.MonotonicMilliseconds, event.MediaMilliseconds)
 	a.trackEvents = append(a.trackEvents, event)
 	if event.Kind == TrackEventEpochChanged {
-		identityKey := event.Track.TrackID + "\x00" + fmt.Sprintf("%020d", event.Track.Epoch)
-		a.trackBindings[identityKey] = event.Track
+		a.trackBindings[trackEpoch{event.Track.TrackID, event.Track.Epoch}] = event.Track
 	}
 	if len(a.trackEvents) > MaxTimelineEvents {
 		return a.failLimitLocked(ErrContentLimit)
@@ -523,17 +527,4 @@ func (a *Assembler) TakePendingGaps() []Gap {
 	gaps := append([]Gap(nil), a.pendingGaps...)
 	a.pendingGaps = nil
 	return gaps
-}
-
-// Fragments returns no mutable internal state. It is useful for diagnostics
-// before a bundle is sealed without exposing caller-owned payload buffers.
-func (a *Assembler) Fragments() []RTPFragment {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	fragments := make([]RTPFragment, 0, len(a.fragments))
-	for _, fragment := range a.fragments {
-		fragments = append(fragments, RTPFragment{Track: fragment.Track, Packets: append([]RTPPacket(nil), fragment.Packets...)})
-	}
-	sort.Slice(fragments, func(i, j int) bool { return trackIdentityLess(fragments[i].Track, fragments[j].Track) })
-	return fragments
 }

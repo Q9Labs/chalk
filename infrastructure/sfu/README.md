@@ -22,6 +22,8 @@ The API reaches nodes through mutually authenticated provider-bridge identity. T
 
 Keep production capture off until recording parity evidence says otherwise. A capture failure must never cost the underlying call.
 
+The colocated capture worker ships with the SFU. A bundle with a `capture.conf` makes each release install the worker and the node's identity from the bundle, and the worker container is the node's first OOM victim, so a capture can never cost the SFU its memory. Its rollout, readiness and both rollbacks are in [Rollout and rollback](../../docs/recording-transcription.md#rollout-and-rollback).
+
 ## Certificates and secrets
 
 The deploy bundle is operational authority. Keep certificate private keys out of Git and treat expiry as a release blocker, not a surprise discovered during deployment. Refresh the bundle from an operator machine after changing node inventory, host keys, SSH keys or telemetry headers.

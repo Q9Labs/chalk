@@ -90,7 +90,6 @@ type CaptureDaemon struct {
 	factory         CaptureAttemptFactory
 	config          CaptureDaemonConfig
 	running         atomic.Bool
-	retired         atomic.Int32
 	draining        atomic.Bool
 	drain           chan struct{}
 	admissionClosed atomic.Bool
@@ -137,14 +136,9 @@ func (d *CaptureDaemon) Run(ctx context.Context) error {
 	if d.config.Slots == 1 {
 		return d.runLoop(ctx, claimCtx)
 	}
-	capacity := d.ReadyCapacity()
-	if capacity == 0 {
-		return errCaptureSlotRetired
-	}
 	var slots sync.WaitGroup
-	allRetired := make(chan struct{})
-	results := make(chan error, capacity)
-	for range capacity {
+	results := make(chan error, d.config.Slots)
+	for range d.config.Slots {
 		slots.Go(func() {
 			for ctx.Err() == nil && !d.admissionClosed.Load() {
 				err := captureOperation(func() error { return d.runLoop(ctx, claimCtx) })
@@ -153,15 +147,11 @@ func (d *CaptureDaemon) Run(ctx context.Context) error {
 					return
 				}
 				if errors.Is(err, errCaptureSlotRetired) {
-					slog.ErrorContext(ctx, "recorder capture slot retired after cleanup failure", "error", err)
-					if d.retired.Add(1) == int32(d.config.Slots) {
-						close(allRetired)
-					}
-					select {
-					case <-ctx.Done():
-					case <-d.admissionStop:
-					case <-allRetired:
-					}
+					// A Close that failed cannot prove the attempt freed its sockets, goroutines and memory, and
+					// nothing short of the process exiting can. So the worker takes no more captures, lets its
+					// other slots finish theirs, and returns; it exits and its unit starts a clean one.
+					slog.ErrorContext(ctx, "recorder capture slot cleanup failed; the worker restarts once its other captures finish", "error", err)
+					d.CloseAdmission()
 					results <- err
 					return
 				}
@@ -195,12 +185,12 @@ func (d *CaptureDaemon) Run(ctx context.Context) error {
 	return result
 }
 
-// ReadyCapacity includes busy slots, but never slots with failed cleanup.
+// ReadyCapacity includes busy slots. It is zero once admission closed, which a slot whose cleanup failed does too.
 func (d *CaptureDaemon) ReadyCapacity() int {
 	if d.admissionClosed.Load() {
 		return 0
 	}
-	return d.config.Slots - int(d.retired.Load())
+	return d.config.Slots
 }
 
 func captureOperation(operation func() error) (err error) {
@@ -552,7 +542,7 @@ func (d *CaptureDaemon) reportAttemptFailure(ctx context.Context, lease recordin
 	if cause == nil {
 		cause = errors.New("capture attempt failed without a cause")
 	}
-	availableAt := d.config.Now().UTC().Add(d.config.AttemptRetryDelay)
+	availableAt := d.config.Now().UTC().Add(captureRetryDelay(d.config.AttemptRetryDelay, lease.AttemptCount))
 	_, reportErr := d.control.Fail(ctx, captureFailureInput(lease, availableAt, cause))
 	if reportErr != nil {
 		return fmt.Errorf("report recorder capture failure: %w", errors.Join(cause, reportErr))
