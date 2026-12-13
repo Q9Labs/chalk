@@ -20,6 +20,11 @@ A Chalk client keeps two links alive: Sync (the call state) and media (audio and
 | `NoRestartWhileLeaving` | Once Leave has started, no recovery attempt asks for a new Sync token or a new media connection.                                 | A Leave that waits for its acknowledgement keeps spending access requests and opening media connections. |
 | `ExpiredGrantNotLive`   | A grant that ran out because the refresh kept failing never leaves the Connection live.                                          | The Connection claims to be live and shows no failure, while the next command that needs access fails.   |
 
+Two more rules cover the automatic rejoin after a lost seat:
+
+- `TakenSeatStaysOut`: the client joins again by itself only on a seat whose lease ran out, never on one a host removed or someone left. Breaking it puts a removed person back in the call.
+- `OldSeatCannotEndRejoin`: once a rejoin is queued, nothing left over from the old seat ends the call before it runs.
+
 `TypeOK` also runs on every state.
 
 ## Findings, fixed
@@ -51,6 +56,7 @@ All paths are under `sdks/typescript/client/src/`.
 - `Active`: `sdks/typescript/client/src/connection/lifecycle.ts` (`active`).
 - `UserJoin`, `ProcessJoin`, `JoinSucceeds`, `JoinFails`: `performJoin`. The model keeps only the new epoch, the new clients and the media recovery that `join` starts when media is not live.
 - `UserLeave`, `ProcessLeave`, `LeaveEnds`: `performLeave` and `leaveIsConfirmed`. The model ends Leave in `left` and does not distinguish a confirmed from an unconfirmed Leave.
+- `CanRejoin`, `Ends`, `ProcessRejoin`: `rejoinLostSeat`, its two callers (`commitSnapshotFailure`, `settleTerminalSnapshot`), `offerJoin` and `sdks/typescript/client/src/connection/seat-rejoin.ts`. `SeatEnds` and `SeatAfter` are the server: what `seat_lapsed` would answer.
 - `StopPorts`: `stopPorts`, which clears `recoveryQueued`, closes the scope (this ends the recovery and refresh fibers), stops the clients and clears the grant.
 - `ProcessSnapS`: `handleSyncSnapshot`, `settleTerminalSnapshot`, `finishTerminalSnapshot`, `syncTerminalFailure`, `syncNeedsRecovery`.
 - `ProcessSnapM`: `handleMediaSnapshot`, `mediaNeedsRecovery`.
@@ -121,7 +127,8 @@ Never weaken a rule or drop a variant to make the check pass. A rule that fails 
 ## What the model leaves out
 
 - Time. Backoff, the 250 ms quiet period, the 60 second budget and the Leave timeout are all "any time later". A recovery try may run out only after it has restarted a failed media or a terminal Sync that may recover, and not while both links are live.
-- One join. `MaxEpoch = 1` in every row, so a rejoin after Leave, after a failure or after the call ends is not checked. `epoch` still guards stale queue items.
+- One join by the person. `MaxEpoch = 1` in every row, so their own rejoin after Leave, after a failure or after the call ends is not checked. `epoch` still guards stale queue items.
+- The automatic rejoin's spacing is time, so a run rejoins at most once. The seat read is one atomic step of the actor, and a rejoin that fails ends like any failed join, not on the timed-out screen.
 - What happens inside the Sync client and the media client. The model sees their phase only. Sync's own reconnect, receipts, and the SFU are left out. A Sync that dies for good is a switch (`SyncMayDie`).
 - The access grant is a four-step age (`fresh`, `stale`, `expired`, `revoked`). The contents of tokens, media connection replacement (`replaceMediaConnection`, the 409 superseded path, `refreshAfterRejection`) and automatic media replacement are not modeled. A grant can expire only after a refresh failed, because the refresh fiber wakes before the window closes.
 - The join path. `JoinFails` happens at any time, and `access_retry`, `cancelPendingAdmission`, the Episode status check and the initial media start are not modeled.

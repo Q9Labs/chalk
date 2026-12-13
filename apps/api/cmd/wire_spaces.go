@@ -132,6 +132,7 @@ func (w *apiWiring) wireParticipantAccess() error {
 	w.telemetryLedger = postgres.NewTelemetryLedger(w.pool)
 	w.options.TelemetryLedger = w.telemetryLedger
 	w.options.ParticipantMediaActive = participantActiveAuthorizer
+	w.options.ParticipantSeats = w.episodeRepository
 	w.options.ParticipantGeneration = participantActiveAuthorizer
 	return nil
 }

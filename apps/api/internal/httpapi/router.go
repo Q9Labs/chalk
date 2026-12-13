@@ -87,6 +87,7 @@ type Options struct {
 	// TelemetryLedger stores which seqs of each telemetry source the server has settled.
 	TelemetryLedger        TelemetryLedger
 	ParticipantMediaActive ActiveParticipantAuthorizer
+	ParticipantSeats       ParticipantSeats
 	ParticipantGeneration  ParticipantGenerationAuthorizer
 
 	Memberships     MembershipService

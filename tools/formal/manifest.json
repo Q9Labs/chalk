@@ -10,7 +10,7 @@
       "timeoutMinutes": 15,
       "ci": "matrix",
       "skill": ".agents/skills/client-recovery-formal/SKILL.md",
-      "paths": ["sdks/typescript/client/src/access/manager.ts", "sdks/typescript/client/src/connection/lifecycle.ts", "sdks/typescript/client/src/media/client.ts", "sdks/typescript/client/src/sync/v1-client.ts"]
+      "paths": ["sdks/typescript/client/src/access/manager.ts", "sdks/typescript/client/src/connection/lifecycle.ts", "sdks/typescript/client/src/connection/seat-rejoin.ts", "sdks/typescript/client/src/media/client.ts", "sdks/typescript/client/src/sync/v1-client.ts"]
     },
     {
       "id": "episode-lifecycle",

@@ -133,4 +133,24 @@ func TestJoiningParticipantMediaConnectionReplacementIsTokenKeyedAndReplayed(t *
 	if err := pool.QueryRow(ctx, `select media_connection_id from participants where id = $1`, participantID.Bytes()).Scan(&bound); err != nil || bound != "sfu-new" {
 		t.Fatalf("bound connection = %q, err = %v, want sfu-new", bound, err)
 	}
+
+	// Only a lease that ran out reads as lapsed: a Leave and a host removal both record 'left'.
+	for _, seat := range []struct {
+		status, reason string
+		generation     int64
+		lapsed         bool
+	}{
+		{"joining", "", generation, false},
+		{"left", "left", generation, false},
+		{"left", "episode_ended", generation, false},
+		{"left", "presence_expired", generation, true},
+		{"left", "presence_expired", generation + 1, false},
+	} {
+		if _, err := pool.Exec(ctx, `update participants set status = $2, last_left_reason = nullif($3, '') where id = $1`, participantID.Bytes(), seat.status, seat.reason); err != nil {
+			t.Fatalf("set seat %s/%s: %v", seat.status, seat.reason, err)
+		}
+		if lapsed, err := repository.ParticipantSeatLapsed(ctx, key, seat.generation); err != nil || lapsed != seat.lapsed {
+			t.Fatalf("seat %s/%s generation %d lapsed = %v, err = %v, want %v", seat.status, seat.reason, seat.generation, lapsed, err, seat.lapsed)
+		}
+	}
 }

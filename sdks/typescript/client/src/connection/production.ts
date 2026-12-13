@@ -45,6 +45,18 @@ export function createDefaultConnectionDependencies(options: {
       if (typeof body === "object" && body !== null && "status" in body && (body.status === "active" || body.status === "ending" || body.status === "ended")) return body.status;
       throw new TypeError("Invalid Episode status");
     },
+    getSeatLapsed: async (access, signal) => {
+      // The telemetry credential outlives the media one, which has often expired by the time a frozen page returns.
+      const response = await apiFetch(apiUrls.episodeStatus(options.apiBaseURL, access.subject), {
+        headers: { Authorization: `Bearer ${access.telemetry?.token ?? access.media.token}` },
+        signal,
+        cache: "no-store",
+        credentials: "omit",
+      });
+      if (!response.ok) return false;
+      const body: unknown = await response.json();
+      return typeof body === "object" && body !== null && "status" in body && body.status === "active" && "seat_lapsed" in body && body.seat_lapsed === true;
+    },
     cancelPendingAdmission: async (access, signal) => {
       const response = await apiFetch(apiUrls.cancelJoin(options.apiBaseURL, access.subject), {
         method: "POST",

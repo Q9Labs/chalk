@@ -53,7 +53,7 @@ func v1RouteGroups(options Options) []routeGroup {
 		{endpoints: helperNativeEndpoints(options.HelperAccess)},
 		{
 			endpoints: append([]RouteEndpoint{
-				participantEpisodeStatusEndpoint(options.Episodes, options.ParticipantMediaVerify),
+				participantEpisodeStatusEndpoint(options.Episodes, options.ParticipantSeats, options.TelemetryVerify, options.ParticipantMediaVerify),
 				participantLobbyEndpoint(options.Episodes, options.ParticipantMediaVerify),
 				telemetryEndpoint(options.TelemetryVerify, options.ParticipantMediaVerify, options.TelemetryLedger),
 				cancelParticipantJoinEndpoint(options.ParticipantJoins, options.ParticipantMediaVerify),

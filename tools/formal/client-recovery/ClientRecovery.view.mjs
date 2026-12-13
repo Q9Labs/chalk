@@ -52,6 +52,8 @@ export const colors = { joining: "blue", inCall: "teal", recovering: "yellow", l
 const labels = {
   UserJoin: "you press Join",
   ProcessJoin: "you join the call",
+  ProcessRejoin: "your seat had lapsed, so you join again",
+  SeatEnds: "the server lets your seat go or a host takes it",
   JoinSucceeds: "joining finishes",
   JoinFails: "joining fails",
   UserLeave: "you press Leave",
