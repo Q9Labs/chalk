@@ -76,7 +76,7 @@ it("names the failure when the join fails on its own", async () => {
   );
   const event = telemetry[0]?.fields;
   expect(telemetry[0]?.flushed).toBe(true);
-  expect(event).toMatchObject({ abandon_reason: "failed", code: expect.any(String) });
+  expect(event).toMatchObject({ abandon_reason: "failed", join_step: "access_initialize", code: expect.any(String) });
   expect(event).not.toHaveProperty("leave_initiator");
 });
 

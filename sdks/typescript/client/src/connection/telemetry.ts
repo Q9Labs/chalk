@@ -65,10 +65,10 @@ export function makeLeaveCause(telemetry: { pageState(): PageState } | undefined
  * The join attempt in flight. One that ends without the call going live records why, who and at which step
  * (client.join_abandoned) and sends it at once, so an attempt given up mid-join never reads as a socket closing with no caller.
  */
-export function makeJoinAttempt(input: { readonly telemetry: TelemetryOutbox | undefined; readonly now: () => number; readonly lastSpan: () => ConnectionJoinTraceEvent | undefined }) {
-  let attempt: { readonly startedAt: number; readonly before: ConnectionJoinTraceEvent | undefined; leftBy: LeaveInitiator | null } | null = null;
+export function makeJoinAttempt(input: { readonly telemetry: TelemetryOutbox | undefined; readonly now: () => number; readonly trace: () => readonly ConnectionJoinTraceEvent[] }) {
+  let attempt: { readonly startedAt: number; leftBy: LeaveInitiator | null } | null = null;
   return {
-    begin: (): void => void (attempt = { startedAt: input.now(), before: input.lastSpan(), leftBy: null }),
+    begin: (): void => void (attempt = { startedAt: input.now(), leftBy: null }),
     /** The first Leave during the attempt names who gave it up. */
     leave: (initiator: LeaveInitiator): void => void (attempt && (attempt.leftBy ??= initiator)),
     end: (exit: Exit.Exit<void, ConnectionLifecycleFailure>): void => {
@@ -76,18 +76,21 @@ export function makeJoinAttempt(input: { readonly telemetry: TelemetryOutbox | u
       attempt = null;
       const { telemetry } = input;
       if (!ended || !telemetry || Exit.isSuccess(exit)) return;
-      // Only a Leave or the client's own teardown interrupts a join, so an interrupt no Leave named is close().
-      const leftBy = ended.leftBy ?? (Exit.hasInterrupts(exit) ? "close" : null);
-      const failure = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
-      const last = input.lastSpan();
-      telemetry.obs.fact("client.join_abandoned", {
-        client_session_id: telemetry.clientSessionId,
-        abandon_reason: leftBy ? (leftBy === "close" ? leftBy : "leave") : "failed",
-        join_step: last && last !== ended.before ? last.step : "join",
-        join_elapsed_ms: input.now() - ended.startedAt,
-        ...(leftBy ? { leave_initiator: leftBy } : failure ? { code: failure.code } : {}),
-      });
+      telemetry.obs.fact("client.join_abandoned", { client_session_id: telemetry.clientSessionId, join_elapsed_ms: input.now() - ended.startedAt, ...abandonment(exit.cause, ended.leftBy, input.trace(), ended.startedAt) });
       void telemetry.flush();
     },
   };
+}
+
+/** Why, who and at which step a join attempt that never went live gave out. */
+function abandonment(cause: Cause.Cause<ConnectionLifecycleFailure>, leftByLeave: LeaveInitiator | null, trace: readonly ConnectionJoinTraceEvent[], startedAt: number) {
+  // Only a Leave or the client's own teardown interrupts a join, so an interrupt no Leave named is close().
+  const leftBy = leftByLeave ?? (Cause.hasInterrupts(cause) ? "close" : null);
+  const failure = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return {
+    abandon_reason: leftBy === "close" ? leftBy : leftBy ? "leave" : "failed",
+    // The last step this attempt ended, not the outer join span a failure ends after it.
+    join_step: trace.reduce((step, span) => (span.step !== "join" && span.timestamp >= startedAt ? span.step : step), "join"),
+    ...(leftBy ? { leave_initiator: leftBy } : failure && { code: failure.code }),
+  } as const;
 }

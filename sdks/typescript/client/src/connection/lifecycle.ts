@@ -79,7 +79,7 @@ export type ConnectionLifecycleCapability = {
       microphone?: boolean;
       camera?: boolean;
     }>,
-  ) => Effect.Effect<void, ConnectionLifecycleFailure>;
+  ) => Effect.Effect<boolean, ConnectionLifecycleFailure>;
   readonly getSyncToken: () => Effect.Effect<string, ConnectionLifecycleFailure>;
   readonly confirmEpisodeEnded: Effect.Effect<void>;
   readonly runEpisodeEnd: <E>(operation: Effect.Effect<unknown, E>) => Effect.Effect<void, E>;
@@ -180,7 +180,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           options.diagnostics?.onEvent?.(event);
         },
       });
-      const joinAttempt = makeJoinAttempt({ telemetry, now: () => clock.currentTimeMillisUnsafe(), lastSpan: () => diagnostics.joinTrace().at(-1) });
+      const joinAttempt = makeJoinAttempt({ telemetry, now: () => clock.currentTimeMillisUnsafe(), trace: () => diagnostics.joinTrace() });
       const onTransportDiagnostic = (event: TransportDiagnostic) => telemetry?.record(transportEvent(event));
       const onTransportPath = (transport: import("../direct-path").TransportPath) => diagnostics.record({ event: "transport_path", state: model.state, epoch: model.epoch, transport });
       const snapshotRef = yield* SubscriptionRef.make<ConnectionLifecycleSnapshot>(idleSnapshot());
@@ -1201,9 +1201,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       const offerJoin = (lostSeat = false) =>
         Effect.suspend(() => {
           // The latch is set synchronously, so a join() arriving at any later point awaits this attempt instead of starting its own.
-          const deferred = Deferred.makeUnsafe<void, ConnectionLifecycleFailure>();
+          const deferred = (joinDeferred = Deferred.makeUnsafe<void, ConnectionLifecycleFailure>());
           if (!lostSeat) model.joinCancelled = false; // nothing the lifecycle starts may clear a Leave
-          joinDeferred = deferred;
           return Queue.offer(queue, { effect: performJoin("join", false, lostSeat), deferred, join: true } as Work).pipe(Effect.as(deferred));
         });
       const process = (work: Work): Effect.Effect<void> =>
@@ -1272,10 +1271,11 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           }),
         configureJoin: (intent) =>
           Effect.sync(() => {
-            if (joinDeferred || model.state === "live") return; // a second join() shares the first one's attempt and intent
+            if (joinDeferred || model.state === "live") return true; // shared: the join in flight or live keeps its intent
             if (model.state !== "idle" && model.state !== "left" && model.state !== "failed") throw lifecycleFailure("invalid_state", false, `Cannot configure Join while ${model.state}`);
             if (intent.microphone !== undefined) model.intent.microphone = intent.microphone;
             if (intent.camera !== undefined) model.intent.camera = intent.camera;
+            return false;
           }),
         getSyncToken: () => access.getSyncToken().pipe(Effect.mapError(accessFailure)),
         confirmEpisodeEnded: Effect.sync(() => {
