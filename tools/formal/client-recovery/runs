@@ -9,10 +9,12 @@ real-leave           | 1 1 0 0 1 | FALSE | syncWins | stops | failsOnExpiry | no
 real-terminal        | 0 1 1 0 0 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
 real-grant           | 0 0 0 1 0 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
 real-recovery-ends   | 1 1 0 0 0 | TRUE  | syncWins | stops | failsOnExpiry | none | RecoveryEnds | pass
+real-leave-ends      | 1 1 0 0 1 | TRUE  | syncWins | stops | failsOnExpiry | none | LeaveEndsCall | pass
 # A lost seat: Sync ends it while a recovery runs, with Leave in play, and with a Sync that never returns.
 real-lost-seat       | 1 0 1 0 0 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
 real-lost-seat-leave | 0 0 1 0 1 | FALSE | syncWins | stops | failsOnExpiry | none | safety       | pass
 real-lost-seat-ends  | 1 0 1 0 0 | TRUE  | syncWins | stops | failsOnExpiry | none | RecoveryEnds | pass
+real-lost-seat-leave-ends | 0 0 1 0 1 | FALSE | syncWins | stops | failsOnExpiry | none | LeaveEndsCall | pass
 
 # The three findings, kept as variants of the code from before the fixes: each must break the rule it names.
 # F1: a media blip overwrites a queued Sync recovery, so a Sync that is gone for good never fails the Connection.
@@ -34,3 +36,4 @@ break-refresh_invalid_retries | 0 0 0 1 0 | FALSE | syncWins | stops | failsOnEx
 break-guesses_lapsed | 0 0 1 0 0 | FALSE | syncWins | stops | failsOnExpiry | guesses_lapsed | TakenSeatStaysOut | violated
 break-rejoin_unfenced | 1 0 1 0 0 | FALSE | syncWins | stops | failsOnExpiry | rejoin_unfenced | OldSeatCannotEndRejoin | violated
 break-rejoin_ignores_leave | 0 0 1 0 1 | FALSE | syncWins | stops | failsOnExpiry | rejoin_ignores_leave | LeaveNotUndone | violated
+break-leave_ignored | 0 0 1 0 1 | FALSE | syncWins | stops | failsOnExpiry | leave_ignored | LeaveEndsCall | violated

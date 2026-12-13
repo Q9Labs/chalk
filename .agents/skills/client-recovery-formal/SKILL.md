@@ -12,7 +12,7 @@ A Chalk client keeps two links alive: Sync (the call state) and media (audio and
 | Rule                    | Plain sentence                                                                                                                   | Harm when it breaks                                                                                      |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `LeaveNotUndone`        | Once Leave has started, the Connection stays leaving or left until the next join.                                                | A late recovery pulls a person back into a call they left.                                               |
-| `NoAbandonedRecovery`   | Whenever the lifecycle has handled everything it was told and Sync or media is down, a recovery is pending.                      | The call sits "live" with a dead link and nothing tries to heal it.                                      |
+| `NoAbandonedRecovery`   | Whenever the lifecycle has handled everything it was told and Sync or media is down, a recovery or a Leave is pending.           | The call sits "live" with a dead link and nothing tries to heal it.                                      |
 | `EndingIsFinal`         | A terminal `episode_ended` or removal frame ends the call at once: left, nothing running, nothing to reconnect.                  | A client that was removed or whose call ended keeps dialing Sync and media.                              |
 | `RemovalReported`       | A removal the lifecycle saw is reported as `removedByHost`, whichever way the call ended.                                        | The app tells a removed person that the network failed.                                                  |
 | `RevokedGrantNotLive`   | A grant the server rejected never leaves the client live.                                                                        | The client keeps a call it no longer has access to.                                                      |
@@ -20,10 +20,11 @@ A Chalk client keeps two links alive: Sync (the call state) and media (audio and
 | `NoRestartWhileLeaving` | Once Leave has started, no recovery attempt asks for a new Sync token or a new media connection.                                 | A Leave that waits for its acknowledgement keeps spending access requests and opening media connections. |
 | `ExpiredGrantNotLive`   | A grant that ran out because the refresh kept failing never leaves the Connection live.                                          | The Connection claims to be live and shows no failure, while the next command that needs access fails.   |
 
-Two more rules cover the automatic rejoin after a lost seat:
+Three more rules cover the automatic rejoin after a lost seat:
 
 - `TakenSeatStaysOut`: the client joins again by itself only on a seat whose lease ran out, never on one a host removed or someone left. Breaking it puts a removed person back in the call.
 - `OldSeatCannotEndRejoin`: once a rejoin is queued, nothing left over from the old seat ends the call before it runs.
+- `LeaveEndsCall`: a queued Leave always ends the call. A Leave that cancels a rejoin leaves the call reconnecting with only the Leave queued, so `NoAbandonedRecovery` counts it as pending, and this rule is why it may.
 
 `TypeOK` also runs on every state.
 

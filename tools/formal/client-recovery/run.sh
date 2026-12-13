@@ -12,6 +12,7 @@ source "$here/../tla2tools.sh"
 jar="$(tla2tools_jar)"
 out="${FORMAL_OUT:-$(mktemp -d)}"
 failures=0
+liveness() { [[ "$1" == RecoveryEnds || "$1" == LeaveEndsCall ]]; }
 
 fail() { echo "FAIL $*"; failures=$((failures + 1)); }
 squash() { tr -s '[:space:]' ' '; }
@@ -40,7 +41,7 @@ tlc() {
     -e "s/Break = \"[a-z_]*\"/Break = \"$7\"/" "$here/ClientRecovery.cfg" >"$dir/ClientRecovery.cfg"
   if [[ "$rule" != safety ]]; then
     sed -i.all -e '/^INVARIANTS/,$d' "$dir/ClientRecovery.cfg"
-    if [[ "$rule" == RecoveryEnds ]]; then
+    if liveness "$rule"; then
       sed -i.spec -e 's/^SPECIFICATION.*/SPECIFICATION LiveSpec/' "$dir/ClientRecovery.cfg"
       echo "PROPERTY $rule" >>"$dir/ClientRecovery.cfg"
     else
@@ -69,7 +70,7 @@ while IFS='|' read -r name faults die rq leave grant break rule expect; do
   verdict="$(tlc "$name" "$faults" "$die" "$rq" "$leave" "$grant" "$break" "$rule")"
   if [[ "$expect" == pass ]]; then
     want="No error has been found"
-  elif [[ "$rule" == RecoveryEnds ]]; then
+  elif liveness "$rule"; then
     want="Temporal properties were violated"
   else
     want="Invariant $rule is violated"

@@ -272,7 +272,7 @@ ProcessLeave ==
     /\ CanTake("leave")
     /\ q' = Tail(q)
     /\ UNCHANGED <<epoch, worldV, accV, budV, endObserved, removalSeen, removedByHost, restartInLeave>>
-    /\ IF conn \in {"idle", "left"}
+    /\ IF conn \in {"idle", "left"} \/ (Break = "leave_ignored" /\ conn = "reconnecting")
        THEN UNCHANGED <<conn, busy, recV, leaveRan>>
        ELSE /\ conn' = "leaving" /\ busy' = "leave" /\ leaveRan' = TRUE
             /\ IF LeaveRule = "stops" THEN (rq' = "none" /\ FibIdle) ELSE UNCHANGED recV   \* stopRecovery
@@ -508,7 +508,9 @@ LeaveNotUndone == leaveRan => conn \in {"leaving", "left"}
 NoRestartWhileLeaving == ~restartInLeave
 
 \* Whenever the lifecycle has handled everything it was told and Sync or media is down, a recovery is pending.
-Pending == busy # "none" \/ \E i \in 1..Len(q) : q[i].t \in {"snapS", "snapM", "fin", "fail", "exh", "rec", "rest", "rejoin"}
+\* A queued Leave is not handled yet, and LeaveEndsCall shows that it ends the call: a cancelled rejoin
+\* leaves "reconnecting" with nothing but the Leave queued.
+Pending == busy # "none" \/ \E i \in 1..Len(q) : q[i].t \in {"snapS", "snapM", "fin", "fail", "exh", "rec", "rest", "rejoin", "leave"}
 NoAbandonedRecovery == (Active /\ ~Pending /\ (syncP # "live" \/ mediaP # "live")) => rq # "none"
 
 \* A terminal episode_ended or removal frame ends the call at once: left, nothing running, nothing to reconnect.
@@ -530,4 +532,7 @@ OldSeatCannotEndRejoin == Has("rejoin") => conn \in {"reconnecting", "leaving", 
 \* A recovery that is under way ends: live again, failed, or left. With SyncMayDie this says that a Sync
 \* that never comes back ends the Connection, whichever transport complained last.
 RecoveryEnds == (conn = "reconnecting") ~> (conn # "reconnecting")
+
+\* A queued Leave always ends the call, whatever was queued or running around it.
+LeaveEndsCall == Has("leave") ~> (conn \in {"idle", "left"})
 =============================================================================
