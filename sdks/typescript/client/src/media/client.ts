@@ -1482,7 +1482,8 @@ export class SFUClient implements ClientMediaPlane {
     const retired = await this.#retireStalledReceivers(stalled, generation);
     if (!retired.length) return [];
     const pulled = await this.#pullInRequests(retired, generation, (batch) => this.#pullBatch(batch, generation));
-    if (pulled?.length !== retired.length) throw new SFUError("Stalled receive subscriptions were not restored", "media_failed");
+    // A publication the SFU found gone at its publisher is the publisher's silence, which a fresh connection here cannot end.
+    if (pulled === null || retired.some(({ publicationId }) => !this.#receiveProgress.isGone(publicationId) && !pulled.some((track) => track.publicationId === publicationId))) throw new SFUError("Stalled receive subscriptions were not restored", "media_failed");
     for (const publication of retired) this.#receiveProgress.restarted(publication.publicationId);
     return pulled;
   }
@@ -1726,9 +1727,9 @@ export class SFUClient implements ClientMediaPlane {
     for (const failure of failures) {
       const publication = requested.get(trackKey(failure.connectionId, failure.trackName));
       if (!publication) throw new SFUError("Chalk SFU returned an unrequested remote track error", "invalid_publication");
-      // A republished track can be discovered before the provider can pull it.
-      // Keep its backoff independent of polls restarted by unrelated presence.
+      // A republished track can be discovered before the provider can pull it; its backoff ignores polls restarted by unrelated presence.
       this.#pulls.backoff(publication.publicationId);
+      if (failure.code === "track_not_found") this.#receiveProgress.gone(publication.publicationId);
       this.#receiveHealth.pullFailed(publication.publicationId, "SFUError");
       this.#reportError(new SFUError(`Chalk SFU remote track failed: ${failure.code}`, "media_failed", { providerCode: failure.code }));
     }

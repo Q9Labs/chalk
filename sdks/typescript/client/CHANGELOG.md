@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Recovery: when a remote publisher's connection drops before Sync withdraws its publications, a stalled receiver no longer replaces this client's own healthy media connection. The SFU's `track_not_found` answer marks the publication gone at its publisher until Sync withdraws it.
+
 ## 6.5.0
 
 - Recovery: a phone or tablet that changes network restarts ICE at once (#1903, #1909); the client keeps recovering until the server lets the seat go (#1948), keeps backing off when Sync closes a socket soon after it went live (#1928), keeps a brief Sync deploy drain out of the call UI (#1890), and opens a fresh media session when a device returns after its session expired (#1870).

@@ -82,6 +82,9 @@ export class ReceiveStallRecovery {
   // Re-pulled but not yet restored. Retired receivers vanish from stats, so this cannot depend on detector samples.
   readonly #awaiting = new Set<string>();
   readonly #identities = new Map<string, SFURemoteTrack>();
+  // Publications the SFU found gone at their publisher (track_not_found). Sync can advertise them a while longer, but publication ids are
+  // versioned per connection and never come back, so they expect no packets until Sync withdraws them.
+  readonly #gone = new Set<string>();
   #expected = new Set<string>();
   #screens = new Set<string>();
   #stalled = new Set<string>();
@@ -116,6 +119,7 @@ export class ReceiveStallRecovery {
   #pruneWithdrawn(publications: readonly MediaPublication[]): void {
     const advertised = new Set(publications.map((publication) => publication.publicationId));
     const screens = new Set(publications.filter((publication) => publication.source === "screen").map((publication) => publication.participantId));
+    for (const id of this.#gone) if (!advertised.has(id)) this.#gone.delete(id);
     for (const [key, publication] of this.#identities) {
       if (advertised.has(publication.publicationId) || (publication.source === "screen_audio" && screens.has(publication.participantId))) continue;
       this.#forget(publication.publicationId);
@@ -141,6 +145,18 @@ export class ReceiveStallRecovery {
     this.#repulled.add(id);
     this.#awaiting.add(id);
     return true;
+  }
+
+  /** A stalled publication's re-pull found no such track at the publisher, so this silence is the publisher's, not a receive stall. */
+  gone(id: string): void {
+    // Only a re-pull counts: a first pull can miss a republished track the provider has not taken yet.
+    if (!this.#awaiting.has(id)) return;
+    this.#gone.add(id);
+    this.restarted(id);
+  }
+
+  isGone(id: string): boolean {
+    return this.#gone.has(id);
   }
 
   restarted(id: string): void {
@@ -203,6 +219,7 @@ export class ReceiveStallRecovery {
   }
 
   #isExpected(publication: SFURemoteTrack): boolean {
+    if (this.#gone.has(publication.publicationId)) return false;
     return publication.source === "screen_audio" ? this.#screens.has(publication.participantId) : this.#expected.has(publication.publicationId);
   }
 
