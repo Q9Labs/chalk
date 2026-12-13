@@ -243,7 +243,7 @@
     "@mediapipe/tasks-vision": "1.1.1",
     "@noble/hashes": "2.3.0",
     "@sapphi-red/gtcrn-wasm": "0.0.3",
-    "effect": "4.0.0-beta.102"
+    "effect": "4.0.0-beta.103"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

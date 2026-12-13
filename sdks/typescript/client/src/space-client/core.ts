@@ -1,6 +1,6 @@
 import { AnnotationSession } from "../screen-annotation/session";
 import { DocumentAnnotationSession } from "../screen-annotation/document-session";
-import { Clock, Context, Duration, Effect, Layer } from "effect";
+import { Context, Effect, Layer } from "effect";
 import type { DirectPathMode } from "../direct-path";
 import { requireParsedAccessGrant, type AccessGrant } from "../access/grant";
 import { ConnectionLifecycleService, makeConnectionLifecycleLayer, type ConnectionLifecycleCapability } from "../connection";
@@ -9,6 +9,7 @@ import type { ConnectionDiagnostic } from "../connection/diagnostics";
 import type { LeaveInitiator } from "../connection/types";
 import { createDefaultConnectionDependencies, type ProductionMediaPlatform, type ProductionSyncPlatform } from "../connection/production";
 import * as apiUrls from "../api-urls";
+import { makeInjectedClockLayer } from "../connection/clock-layer";
 import { appTelemetry, type AppTelemetry } from "../telemetry/app";
 import { TelemetryOutbox } from "../telemetry/outbox";
 import { createWebTelemetryPlatform } from "../telemetry/web-platform";
@@ -72,7 +73,7 @@ export const makeSpaceClientCoreLayer = (options: SpaceClientOptions, platform: 
       },
     },
   });
-  return makeSpaceClientCoreLayerFromServices(options, platform).pipe(Layer.provideMerge(Layer.mergeAll(makeSpaceStoreLayer, lifecycle, makeConnectionPlatformLayer(dependencies), liveClock(dependencies)))) as Layer.Layer<SpaceClientCoreService, never>;
+  return makeSpaceClientCoreLayerFromServices(options, platform).pipe(Layer.provideMerge(Layer.mergeAll(makeSpaceStoreLayer, lifecycle, makeConnectionPlatformLayer(dependencies), makeInjectedClockLayer(dependencies.clock)))) as Layer.Layer<SpaceClientCoreService, never>;
 };
 /** Composes the core from replaceable native lifecycle/platform/store Layers. */
 export const makeSpaceClientCoreLayerFromServices = (options: SpaceClientOptions, platform: SpaceClientPlatform = {}) =>
@@ -248,19 +249,6 @@ function sameFocus(left: Participant["focus"], right: Participant["focus"]): boo
   return FOCUS_KEYS.every((key) => left?.[key] === right?.[key]);
 }
 
-function liveClock(dependencies: ConnectionDependencies) {
-  return Layer.succeed(Clock.Clock, {
-    currentTimeMillisUnsafe: dependencies.clock.now,
-    currentTimeMillis: Effect.sync(dependencies.clock.now),
-    currentTimeNanosUnsafe: () => BigInt(dependencies.clock.now()) * 1000000n,
-    currentTimeNanos: Effect.sync(() => BigInt(dependencies.clock.now()) * 1000000n),
-    sleep: (duration: Duration.Duration) =>
-      Effect.callback((resume) => {
-        const handle = dependencies.clock.setTimeout(() => resume(Effect.void), Duration.toMillis(duration));
-        return Effect.sync(() => dependencies.clock.clearTimeout(handle));
-      }),
-  });
-}
 async function fetchAccessGrant(input: { readonly request?: ConnectionAccessRequest; readonly options: SpaceClientOptions; readonly platform: SpaceClientPlatform }): Promise<unknown> {
   if (input.platform.connectionAccess) return input.platform.connectionAccess(input.request);
   return input.options.getAccess({
