@@ -346,6 +346,9 @@ type Querier interface {
 	InsertWebhookEvent(ctx context.Context, arg InsertWebhookEventParams) (WebhookEvent, error)
 	IsAdmissionRequestExpiryDue(ctx context.Context, arg IsAdmissionRequestExpiryDueParams) (bool, error)
 	IsSFUWindowNodeGone(ctx context.Context, arg IsSFUWindowNodeGoneParams) (bool, error)
+	// A node stays bound while an Episode on it is live, and after it ends while a capture of one of its Episodes holds a
+	// lease: the colocated worker on the node is still sealing and uploading the last bundle, which deleting the Droplet
+	// would lose. A lease only lives while its worker heartbeats, so a dead capture stops holding the node once it lapses.
 	IsSFUWindowNodeUnbound(ctx context.Context, arg IsSFUWindowNodeUnboundParams) (bool, error)
 	LinkAPIKeyMutation(ctx context.Context, arg LinkAPIKeyMutationParams) error
 	// Separate pending expiry from admitted cleanup. The lateral lookup starts
@@ -627,6 +630,9 @@ type Querier interface {
 	// unavailable after row loss uses explicit tombstone placeholders; it can never
 	// authorize a worker or be activated as a bootstrap reservation.
 	RevokeRecordingFleetNode(ctx context.Context, arg RevokeRecordingFleetNodeParams) (string, error)
+	// A deleted window node's capture worker may never claim again, although its certificate has days left. This is
+	// apps/api/db/operator/revoke-colocated-capture-worker.sql.
+	RevokeSFUWindowCaptureWorker(ctx context.Context, arg RevokeSFUWindowCaptureWorkerParams) error
 	RevokeTenantHandoverAPIKeys(ctx context.Context, arg RevokeTenantHandoverAPIKeysParams) (int64, error)
 	RevokeTenantMCPOAuthGrant(ctx context.Context, arg RevokeTenantMCPOAuthGrantParams) (int64, error)
 	RotateActiveAPIKey(ctx context.Context, arg RotateActiveAPIKeyParams) (RotateActiveAPIKeyRow, error)

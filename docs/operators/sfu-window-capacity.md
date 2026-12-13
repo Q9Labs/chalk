@@ -102,8 +102,12 @@ Grant the controller role (`chalk_sfu_window_controller` in production)
 `SELECT` on `scheduled_episodes`, `spaces`, `episodes`, `participants` and
 `sfu_pending_demand`, and on the `id` and
 `media_plane_provider_config` columns of `tenants`. Give it `SELECT`, `INSERT`,
-`UPDATE`, and `DELETE` on `sfu_window_nodes`. It does not need the database
-owner password. The Chalk API has no DigitalOcean credentials.
+`UPDATE`, and `DELETE` on `sfu_window_nodes`. The migrations grant the rest when
+the role exists: `SELECT` on the `episode_id`, `kind`, `state` and
+`lease_expires_at` columns of `recording_jobs`, for the delete check, and
+`SELECT`, `INSERT` and `UPDATE` on `recording_colocated_capture_workers`. It
+does not need the database owner password. The Chalk API has no DigitalOcean
+credentials.
 
 | Setting                                                                                                 | Value                                                                                                                   |
 | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -118,10 +122,31 @@ owner password. The Chalk API has no DigitalOcean credentials.
 | `CHALK_SFU_WINDOW_FIREWALL_ID`                                                                          | ID of the pre-created firewall targeting the environment's window firewall tag                                          |
 | `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 3,000 node-hours, at most 14,880 (20 nodes for 31 days)                           |
 | `CHALK_SFU_NODES`                                                                                       | The standing nodes, exactly as the API lists them; the plan reads their live headroom every pass                        |
+| `CHALK_SFU_WINDOW_CAPTURE_CA_CERT_FILE`, `CHALK_SFU_WINDOW_CAPTURE_CA_KEY_FILE`                         | Optional, both or neither: the environment's capture CA (`certs <env> capture-ca`), so each node gets a capture worker  |
 
 The journal records the firewall ID with each launch. Retire all nodes using
 the old firewall before changing that ID. A replacement snapshot must support
 the drain incarnation precondition reported by `/readyz`.
+
+### Capture beside a window node
+
+A snapshot built with `capture.conf` in the environment's private directory
+carries the capture worker's image and templates and the bridge CA, and turns
+the SFU's local capture tap on when `capture.conf` says `CAPTURE_TAP=on`. It
+never carries a worker identity. With the capture CA settings above, the
+controller registers the node's worker in `recording_colocated_capture_workers`
+in the transaction that reserves the node, signs a 7-day certificate for
+`workeridentity.ColocatedWorkerID(<environment>, <node ID>)` and sends it with
+the Droplet, which writes it to `/run/chalk-window-capture`. `window-boot`
+checks that it names this Droplet, installs it as the worker's Podman secrets,
+renders the worker's limits for the node's size (`GOMEMLIMIT`, `MemoryHigh`,
+`MemoryMax` and `OOMScoreAdjust=1000`, as on a standing node) and starts the
+worker after the SFU. A node created without an identity, or with one for
+another node, serves calls and the fleet takes its captures. Deleting the node
+revokes its worker in the same transaction that marks it deleted. To take
+captures off every window node, remove the two capture CA settings and ship a
+managed release; to take them off one node, revoke its worker with
+`apps/api/db/operator/revoke-colocated-capture-worker.sql`.
 
 A window node runs the build its snapshot was made at, so Promote rebuilds the
 snapshot when a release moves the SFU on. Its `sfu-window-image` job reads the
@@ -225,7 +250,11 @@ Controller replacement is deliberately independent of API/Sync rollback because 
    controller environment and run the managed release. The controller then runs
    until all known window Droplets are gone. It fences bindings before drain,
    waits for no live Episode binding and two empty observations on the same
-   boot, then deletes by verified provider ID. Do not roll back to an API that
+   boot, then deletes by verified provider ID. A node whose Episodes have all
+   ended also stays while a capture of one of them holds a lease, because the
+   worker beside it is still sealing and uploading the last bundle; a lease
+   lapses 90 s after its worker stops, so a dead capture cannot keep a Droplet.
+   Do not roll back to an API that
    only knows standing nodes while any live Episode is bound to a window node.
    Stop the controller after retirement and leave the additive schema in
    place when rolling back the binaries. Production migrations are

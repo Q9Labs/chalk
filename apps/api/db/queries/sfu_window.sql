@@ -32,12 +32,21 @@ set provider_id = sqlc.narg(provider_id),
 where id = sqlc.arg(id) and phase = sqlc.arg(from_phase);
 
 -- name: IsSFUWindowNodeUnbound :one
-select not exists (
+-- A node stays bound while an Episode on it is live, and after it ends while a capture of one of its Episodes holds a
+-- lease: the colocated worker on the node is still sealing and uploading the last bundle, which deleting the Droplet
+-- would lose. A lease only lives while its worker heartbeats, so a dead capture stops holding the node once it lapses.
+select (not exists (
     select 1 from episodes
     where status in ('active', 'ending')
       and config_snapshot -> 'media_plane_binding' ->> 'provider' = sqlc.arg(provider)::text
       and config_snapshot -> 'media_plane_binding' ->> 'node' = sqlc.arg(node_id)::text
-) as unbound;
+) and not exists (
+    select 1 from recording_jobs job
+    join episodes on episodes.id = job.episode_id
+    where job.kind = 'capture' and job.state = 'leased' and job.lease_expires_at > clock_timestamp()
+      and episodes.config_snapshot -> 'media_plane_binding' ->> 'provider' = sqlc.arg(provider)::text
+      and episodes.config_snapshot -> 'media_plane_binding' ->> 'node' = sqlc.arg(node_id)::text
+))::boolean as unbound;
 
 -- name: ReadSFUWindowNodeSeconds :one
 select coalesce(sum(extract(epoch from
@@ -124,3 +133,10 @@ select coalesce((
     select max(node.created_at) from sfu_window_nodes node
     where node.application_id = sqlc.arg(application_id) and node.deleted_at is null and node.phase = 'starting'
 )::timestamptz as newest_start;
+
+-- name: RevokeSFUWindowCaptureWorker :exec
+-- A deleted window node's capture worker may never claim again, although its certificate has days left. This is
+-- apps/api/db/operator/revoke-colocated-capture-worker.sql.
+update recording_colocated_capture_workers
+set state = 'revoked', revoked_at = coalesce(revoked_at, now()), ready = false, admission_open = false, ready_capacity = 0, updated_at = now()
+where environment = sqlc.arg(environment) and sfu_node = sqlc.arg(sfu_node);

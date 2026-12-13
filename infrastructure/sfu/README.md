@@ -42,7 +42,7 @@ A window node is prebuilt capacity for predictable demand. Its image must boot w
 
 While a window is open its empty nodes take every new Episode, so a window without log export leaves those calls with no SFU rows. The controller says at start whether its nodes will export logs and metrics and turns export off, rather than stopping, when its settings cannot work. The first-boot install stops before restarting the node when the snapshot's templates do not take an edit, and the API marks a node whose logs stay local when it enters placement. The headers travel in the Droplet's user data, which its metadata service serves for the node's life; they never appear in a log line.
 
-Sealing an image is a security boundary. Do not bake in a capture worker, SSH key, host key or token that the runtime node is supposed to receive later.
+Sealing an image is a security boundary. Do not bake in a capture worker identity, SSH key, host key or token that the runtime node is supposed to receive later. A window image may carry the capture worker's image; the controller issues each node its worker identity when it creates the Droplet ([Capture beside a window node](../../docs/operators/sfu-window-capacity.md#capture-beside-a-window-node)).
 
 ## Watching the cohort
 

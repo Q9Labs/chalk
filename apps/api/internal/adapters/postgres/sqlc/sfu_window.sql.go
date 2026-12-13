@@ -44,12 +44,18 @@ func (q *Queries) IsSFUWindowNodeGone(ctx context.Context, arg IsSFUWindowNodeGo
 }
 
 const isSFUWindowNodeUnbound = `-- name: IsSFUWindowNodeUnbound :one
-select not exists (
+select (not exists (
     select 1 from episodes
     where status in ('active', 'ending')
       and config_snapshot -> 'media_plane_binding' ->> 'provider' = $1::text
       and config_snapshot -> 'media_plane_binding' ->> 'node' = $2::text
-) as unbound
+) and not exists (
+    select 1 from recording_jobs job
+    join episodes on episodes.id = job.episode_id
+    where job.kind = 'capture' and job.state = 'leased' and job.lease_expires_at > clock_timestamp()
+      and episodes.config_snapshot -> 'media_plane_binding' ->> 'provider' = $1::text
+      and episodes.config_snapshot -> 'media_plane_binding' ->> 'node' = $2::text
+))::boolean as unbound
 `
 
 type IsSFUWindowNodeUnboundParams struct {
@@ -57,6 +63,9 @@ type IsSFUWindowNodeUnboundParams struct {
 	NodeID   string `json:"node_id"`
 }
 
+// A node stays bound while an Episode on it is live, and after it ends while a capture of one of its Episodes holds a
+// lease: the colocated worker on the node is still sealing and uploading the last bundle, which deleting the Droplet
+// would lose. A lease only lives while its worker heartbeats, so a dead capture stops holding the node once it lapses.
 func (q *Queries) IsSFUWindowNodeUnbound(ctx context.Context, arg IsSFUWindowNodeUnboundParams) (bool, error) {
 	row := q.db.QueryRow(ctx, isSFUWindowNodeUnbound, arg.Provider, arg.NodeID)
 	var unbound bool
@@ -389,6 +398,24 @@ func (q *Queries) ReserveSFUWindowNode(ctx context.Context, arg ReserveSFUWindow
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeSFUWindowCaptureWorker = `-- name: RevokeSFUWindowCaptureWorker :exec
+update recording_colocated_capture_workers
+set state = 'revoked', revoked_at = coalesce(revoked_at, now()), ready = false, admission_open = false, ready_capacity = 0, updated_at = now()
+where environment = $1 and sfu_node = $2
+`
+
+type RevokeSFUWindowCaptureWorkerParams struct {
+	Environment string `json:"environment"`
+	SfuNode     string `json:"sfu_node"`
+}
+
+// A deleted window node's capture worker may never claim again, although its certificate has days left. This is
+// apps/api/db/operator/revoke-colocated-capture-worker.sql.
+func (q *Queries) RevokeSFUWindowCaptureWorker(ctx context.Context, arg RevokeSFUWindowCaptureWorkerParams) error {
+	_, err := q.db.Exec(ctx, revokeSFUWindowCaptureWorker, arg.Environment, arg.SfuNode)
+	return err
 }
 
 const setSFUWindowNodePhase = `-- name: SetSFUWindowNodePhase :execrows

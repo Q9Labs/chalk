@@ -2,7 +2,6 @@ package digitalocean
 
 import (
 	_ "embed"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -92,22 +91,19 @@ func NewSFUWindowTelemetry(endpoint, metricsHeaders, logsHeaders string) (SFUWin
 	return t, state
 }
 
-// userData renders the cloud-config that installs the telemetry, or "" when export is off.
-func (t SFUWindowTelemetry) userData() string {
+// files are the telemetry's endpoint, headers and install script, none when export is off.
+func (t SFUWindowTelemetry) files() []sfuWindowFile {
 	if !t.enabled() {
-		return ""
+		return nil
 	}
-	var out strings.Builder
-	out.WriteString("#cloud-config\nwrite_files:\n")
-	for _, file := range []struct{ name, mode, content string }{
+	var files []sfuWindowFile
+	for _, file := range []sfuWindowFile{
 		{"endpoint", "0600", t.Endpoint}, {"metrics-headers", "0600", t.MetricsHeaders},
 		{"log-headers", "0600", t.LogsHeaders}, {"install", "0700", sfuWindowTelemetryScript},
 	} {
-		if file.content == "" {
-			continue
+		if file.content != "" {
+			files = append(files, sfuWindowFile{"/run/chalk-window-telemetry/" + file.path, file.mode, file.content})
 		}
-		fmt.Fprintf(&out, "  - path: /run/chalk-window-telemetry/%s\n    permissions: '%s'\n    encoding: b64\n    content: %s\n", file.name, file.mode, base64.StdEncoding.EncodeToString([]byte(file.content)))
 	}
-	out.WriteString("runcmd:\n  - [/bin/bash, /run/chalk-window-telemetry/install]\n")
-	return out.String()
+	return files
 }

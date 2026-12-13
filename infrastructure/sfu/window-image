@@ -5,7 +5,7 @@
 #
 #   window-image build <staging|production> --revision <sha> --control-addresses <cidr,...> [--region sgp1] [--size s-2vcpu-2gb] [--keep-builder]
 #   window-image verify <staging|production> <snapshot id> [--region sgp1] [--size s-2vcpu-2gb] [--revision <sha>]
-#   window-image templates <directory> <staging|production> <revision> <image id>
+#   window-image templates <directory> <staging|production> <revision> <image id> [<capture image id>]
 #
 # build makes a clean Ubuntu 24.04 builder with the production cloud-init, loads the SFU image built at the
 # pinned revision into its rootless Podman, installs the environment's window server certificate as Podman
@@ -13,6 +13,10 @@
 # snapshots it and deletes it. verify boots a clone from the snapshot with the user data a controller would
 # send and checks the node answers. Neither command deploys to production or changes any running node; the
 # snapshot becomes the fleet's image only when an operator puts its ID in the controller's settings.
+#
+# With capture.conf in the environment's directory the snapshot also holds the capture worker's image, its templates
+# and the bridge CA it trusts, and the SFU's local capture tap follows CAPTURE_TAP as in a deploy. It never holds a
+# worker identity: the controller issues each node's when it creates it, and window-boot installs it.
 #
 # The snapshot holds the SFU image, the server certificate and key and the CA, and nothing else that opens a door:
 # no SSH key, no host key, no operator certificate, no metrics token and no cloud token. The certificate comes
@@ -47,19 +51,45 @@ environment_values() {
   identity="spiffe://chalkmeet.com/environment/${spiffe_environment}/api"
 }
 
-# render_templates <directory> <revision> <image id> writes the two templates a snapshot carries. What only a
-# running Droplet knows stays a placeholder for window-boot: the announce address, the node size and its memory.
-# The unit has no [Install] section, so only window-boot starts the node, after it has written the settings.
+# render_templates <directory> <revision> <image id> [<capture image id>] writes the templates a snapshot carries.
+# What only a running Droplet knows stays a placeholder for window-boot: the announce address, the node size and its
+# memory, and the capture worker's share of it. The units have no [Install] section, so only window-boot starts them,
+# after it has written the settings. A capture image ID adds the worker's two templates, from capture.conf.
+tap_dir=.local/state/chalk-tap tap_socket=/run/chalk-tap/capture.sock
 render_templates() {
-  local out="$1" revision="$2" image_id="$3"
-  sed -e "s|__MEDIA_PORT__|${media_port}|" -e "s|__MEDIA_TCP_PORT__|${media_tcp_port}|" -e "s|__CLIENT_IDENTITY__|${identity}|" -e "s|__UDP_BUFFER__|${udp_buffer}|" \
-    -e "s|__ENVIRONMENT__|${sfu_environment}|" -e "s|__REVISION__|${revision}|" -e "s|__OTLP_ENDPOINT__||" \
-    "${node_dir}/sfu.env.in" >"${out}/sfu.env.template"
+  local out="$1" revision="$2" image_id="$3" capture_image_id="${4:-}"
+  local tap_volume="# The local capture tap is off: a window node runs no recorder beside it." tap_setting=""
+  if [[ -n "$capture_image_id" && "$(sed -n 's/^CAPTURE_TAP=//p' "${dir}/capture.conf")" == on ]]; then
+    tap_volume="Volume=%h/${tap_dir}:${tap_socket%/*}" tap_setting="SFU_CAPTURE_TAP_PATH=${tap_socket}"
+  fi
+  {
+    sed -e "s|__MEDIA_PORT__|${media_port}|" -e "s|__MEDIA_TCP_PORT__|${media_tcp_port}|" -e "s|__CLIENT_IDENTITY__|${identity}|" -e "s|__UDP_BUFFER__|${udp_buffer}|" \
+      -e "s|__ENVIRONMENT__|${sfu_environment}|" -e "s|__REVISION__|${revision}|" -e "s|__OTLP_ENDPOINT__||" \
+      "${node_dir}/sfu.env.in"
+    [[ -z "$tap_setting" ]] || echo "$tap_setting"
+  } >"${out}/sfu.env.template"
   sed -e "s|__IMAGE__|${image_id}|" \
     -e "s|^__OTLP_HEADERS_SECRET__\$|# Metrics export is off: a window image carries no ingest token.|" \
     -e "s|^__OTLP_LOG_HEADERS_SECRET__\$|# Log export is off: a window image carries no ingest token.|" \
-    -e "s|^__CAPTURE_TAP_VOLUME__\$|# The local capture tap is off: a window node runs no recorder beside it.|" \
+    -e "s|^__CAPTURE_TAP_VOLUME__\$|${tap_volume}|" \
     -e '/^\[Install\]$/,$d' "${node_dir}/chalk-sfu.container.in" >"${out}/chalk-sfu.container.template"
+  [[ -n "$capture_image_id" ]] || return 0
+  local control_plane_url server_name slots
+  control_plane_url="$(sed -n 's/^CONTROL_PLANE_URL=//p' "${dir}/capture.conf")"
+  server_name="$(sed -n 's/^SERVER_NAME=//p' "${dir}/capture.conf")"
+  slots="$(sed -n 's/^SLOTS=//p' "${dir}/capture.conf")"
+  [[ -n "$control_plane_url" && -n "$server_name" ]] || die "${dir}/capture.conf needs CONTROL_PLANE_URL= and SERVER_NAME="
+  {
+    sed -e "s|__ENVIRONMENT__|${spiffe_environment}|" -e "s|__CONTROL_PLANE_URL__|${control_plane_url}|" -e "s|__SERVER_NAME__|${server_name}|" \
+      -e "s|__SLOTS__|${slots:-2}|" -e "s|__OTLP_ENDPOINT__||" "${node_dir}/capture.env.in"
+    [[ -z "$tap_setting" ]] || echo "$tap_setting"
+  } >"${out}/capture.env.template"
+  sed -e "s|__IMAGE__|${capture_image_id}|" \
+    -e "s|^__OTLP_HEADERS_SECRET__\$|# Metrics export is off: a window image carries no ingest token.|" \
+    -e "s|^__OTLP_LOG_HEADERS_SECRET__\$|# Log export is off: a window image carries no ingest token.|" \
+    -e "s|^__OTLP_TRACE_HEADERS_SECRET__\$|# Trace export is off: a window image carries no ingest token.|" \
+    -e "s|^__CAPTURE_TAP_VOLUME__\$|${tap_volume}|" \
+    -e '/^\[Install\]$/,$d' "${node_dir}/chalk-recorder-capture.container.in" >"${out}/chalk-recorder-capture.container.template"
 }
 
 host_cidr() {
@@ -150,9 +180,16 @@ build() {
   environment_values "$environment"
   dir="${CHALK_SFU_PRIVATE_DIR}/${environment}"
   check_certificate
+  local capture_on=false repo_root
+  repo_root="$(git -C "$sfu_root" rev-parse --show-toplevel)"
+  if [[ -f "${dir}/capture.conf" ]]; then
+    [[ -f "${dir}/bridge-ca.crt" ]] || die "capture.conf is present but ${dir}/bridge-ca.crt is missing; see certs ... capture-ca"
+    capture_on=true
+  fi
   # The image is the revision named here, built from a clean checkout of it, and a commit the project has accepted.
   [[ "$(git -C "$sfu_root" rev-parse HEAD)" == "$revision" ]] || die "the checkout is not at ${revision}; check it out, since the image is built from it"
   [[ -z "$(git -C "$sfu_root" status --porcelain -- .)" ]] || die "features/media/sfu has uncommitted changes; the image must match ${revision}"
+  ! $capture_on || [[ -z "$(git -C "$repo_root" status --porcelain -- apps/api)" ]] || die "apps/api has uncommitted changes; the capture image must match ${revision}"
   git -C "$sfu_root" fetch --quiet origin master
   git -C "$sfu_root" merge-base --is-ancestor "$revision" origin/master || die "${revision} is not on origin/master"
 
@@ -168,6 +205,12 @@ build() {
   echo "==> building chalk-sfu at ${revision}"
   docker buildx build --quiet --platform linux/amd64 --build-arg "SOURCE_REVISION=${revision}" \
     --file "${node_dir}/Dockerfile" --tag "chalk-sfu:${revision}" --load "$sfu_root" >/dev/null
+  if $capture_on; then
+    echo "==> building chalk-recorder-capture at ${revision}"
+    docker buildx build --quiet --platform linux/amd64 --build-arg "SOURCE_REVISION=${revision}" \
+      --build-context "api=${repo_root}/apps/api" --build-context "protocol=${sfu_root}/protocol" \
+      --file "${node_dir}/Dockerfile.capture" --tag "chalk-recorder-capture:${revision}" --load "$node_dir" >/dev/null
+  fi
 
   work="$(mktemp -d)"
   chmod 700 "$work"
@@ -218,6 +261,13 @@ build() {
   image_id="$(as_sfu podman image inspect --format '{{.Id}}' "chalk-sfu:${revision}")"
   loaded="$(as_sfu podman image inspect --format "'{{index .Labels \"org.opencontainers.image.revision\"}}'" "$image_id")"
   [[ "$loaded" == "$revision" ]] || die "builder image ${image_id} is revision ${loaded}, want ${revision}"
+  local capture_image_id=""
+  if $capture_on; then
+    docker save "chalk-recorder-capture:${revision}" | as_sfu podman load --quiet >/dev/null
+    capture_image_id="$(as_sfu podman image inspect --format '{{.Id}}' "chalk-recorder-capture:${revision}")"
+    loaded="$(as_sfu podman image inspect --format "'{{index .Labels \"org.opencontainers.image.revision\"}}'" "$capture_image_id")"
+    [[ "$loaded" == "$revision" ]] || die "builder capture image ${capture_image_id} is revision ${loaded}, want ${revision}"
+  fi
 
   echo "==> installing the certificate, the templates and the boot unit"
   as_sfu mkdir -p .config/chalk-sfu .config/containers/systemd
@@ -225,16 +275,24 @@ build() {
   for pair in server-cert:window-server.crt server-key:window-server.key client-ca:ca.crt; do
     as_sfu podman secret create "chalk-sfu-${pair%%:*}" - <"${dir}/${pair#*:}" >/dev/null
   done
+  if $capture_on; then
+    as_sfu podman secret create chalk-capture-server-ca - <"${dir}/bridge-ca.crt" >/dev/null
+    # The tap directory is the trust boundary between the two containers, owned by their user, as a deploy makes it.
+    as_sfu podman unshare sh -c "'mkdir -p ${tap_dir} && chmod 0700 ${tap_dir} && chown 65532:65532 ${tap_dir}'"
+  fi
   mkdir "${work}/templates"
-  render_templates "${work}/templates" "$revision" "$image_id"
+  render_templates "${work}/templates" "$revision" "$image_id" "$capture_image_id"
   local not_after
   not_after="$("$openssl" x509 -in "${dir}/window-server.crt" -noout -enddate | sed 's/^notAfter=//')"
   jq -n --arg environment "$environment" --arg revision "$revision" --arg image_id "$image_id" --arg not_after "$not_after" \
-    '{schema: "chalk_sfu_window_image.v1", environment: $environment, revision: $revision, image_id: $image_id, certificate_not_after: $not_after}' \
+    --arg capture_image_id "$capture_image_id" --arg capture_environment "$spiffe_environment" \
+    '{schema: "chalk_sfu_window_image.v1", environment: $environment, revision: $revision, image_id: $image_id, certificate_not_after: $not_after}
+      + if $capture_image_id == "" then {} else {capture_image_id: $capture_image_id, capture_environment: $capture_environment} end' \
     >"${work}/templates/window-image.json"
   remote "install -d -m 0755 /etc/chalk-sfu"
-  local file
-  for file in sfu.env.template chalk-sfu.container.template window-image.json; do
+  local file files=(sfu.env.template chalk-sfu.container.template window-image.json)
+  $capture_on && files+=(capture.env.template chalk-recorder-capture.container.template)
+  for file in "${files[@]}"; do
     remote "cat > /etc/chalk-sfu/${file}" <"${work}/templates/${file}"
   done
   remote "cat > /etc/chalk-sfu/node.json" <"$sfu_table"
@@ -388,7 +446,8 @@ case "$command" in
   templates)
     out="${1:?$usage}" environment="${2:?$usage}" revision="${3:?$usage}" image_id="${4:?$usage}"
     environment_values "$environment"
-    render_templates "$out" "$revision" "$image_id"
+    dir="${CHALK_SFU_PRIVATE_DIR}/${environment}"
+    render_templates "$out" "$revision" "$image_id" "${5:-}"
     ;;
   *) die "$usage" ;;
 esac
