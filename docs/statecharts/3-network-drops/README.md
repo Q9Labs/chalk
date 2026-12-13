@@ -22,4 +22,4 @@ The mute rule holds in the model: a microphone the student turned off stays an o
 
 ## What the chart hides and leaves out
 
-It hides no step except the closing no-op at the end states. It leaves out the stage where Sync is back but the video is still reconnecting, the episode ending while the student is away, the automatic rejoin after a lapsed seat (`tools/formal/client-recovery` checks it), and the Rejoin button. It also leaves out a Sync database blip: the sweep then ignores leases for 120 seconds, so a seat can outlive a recovery that gave up, and that student still needs Rejoin.
+It hides no step except the closing no-op at the end states. It leaves out the stage where Sync is back but the video is still reconnecting, the episode ending while the student is away, the automatic rejoin after a lapsed seat, which comes back with microphone, camera and screen share off (`tools/formal/client-recovery` checks the rejoin), and the Rejoin button. It also leaves out a Sync database blip: the sweep then ignores leases for 120 seconds, so a seat can outlive a recovery that gave up, and that student still needs Rejoin.

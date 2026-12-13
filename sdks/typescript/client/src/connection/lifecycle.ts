@@ -61,6 +61,7 @@ export type ConnectionLifecycleCapability = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly subscribePorts: (listener: (ports: ConnectionPorts | null) => void) => () => void;
   readonly subscribeScreenEnded: (listener: () => void) => () => void;
+  readonly subscribeSeatLost: (listener: () => void) => () => void;
   readonly getDiagnostics: () => readonly ConnectionDiagnostic[];
   readonly getJoinTrace: () => readonly ConnectionJoinTraceEvent[];
   /** Where controllers say what happened to the call. Absent when the platform has no outbox. */
@@ -186,6 +187,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       const listeners = new Set<() => void>();
       const portListeners = new Set<(ports: ConnectionPorts | null) => void>();
       const screenEndedListeners = new Set<() => void>();
+      const seatLostListeners = new Set<() => void>();
       let joinDeferred: Deferred.Deferred<void, ConnectionLifecycleFailure> | null = null;
       let activeJoin: Fiber.Fiber<void, ConnectionLifecycleFailure> | null = null;
       const seatRejoins = new SeatRejoinBudget();
@@ -1007,6 +1009,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           model.epoch += 1; // fences the lost seat's failures that are already queued
           yield* stopPorts();
           yield* transition("reconnecting");
+          notifyObservers(seatLostListeners); // before the join captures
           yield* offerJoin(true);
           return true;
         });
@@ -1254,6 +1257,10 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         subscribeScreenEnded: (listener) => {
           screenEndedListeners.add(listener);
           return () => screenEndedListeners.delete(listener);
+        },
+        subscribeSeatLost: (listener) => {
+          seatLostListeners.add(listener);
+          return () => seatLostListeners.delete(listener);
         },
         getDiagnostics: () => diagnostics.snapshot(),
         getJoinTrace: () => diagnostics.joinTrace(),

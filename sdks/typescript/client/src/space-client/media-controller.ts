@@ -191,6 +191,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #unsubscribeSync: (() => void) | null = null;
   #unsubscribeConnection: (() => void) | null = null;
   #unsubscribeScreenEnded: (() => void) | null = null;
+  #unsubscribeSeatLost: (() => void) | null = null;
   #unsubscribePorts: (() => void) | null = null;
   #microphoneWatch: { readonly track: MediaStreamTrack; readonly unsubscribe: () => void } | null = null;
   readonly #projection: MediaProjectionMonitor;
@@ -222,6 +223,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
     this.#unsubscribeConnection = connection.subscribe(() => this.#handleConnectionChange());
     this.#unsubscribeScreenEnded = connection.subscribeScreenEnded(() => this.#handleScreenEnded());
     this.#unsubscribePorts = connection.subscribePorts((ports) => this.#bind(ports));
+    this.#unsubscribeSeatLost = connection.subscribeSeatLost(() => this.#turnOffForLostSeat());
   }
   configure(
     intent: Readonly<{
@@ -392,6 +394,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
     for (const unsubscribe of [this.#unsubscribeMedia, this.#unsubscribeRequests, this.#unsubscribePause, this.#unsubscribeSync]) unsubscribe?.();
     this.#unsubscribeConnection?.();
     this.#unsubscribeScreenEnded?.();
+    this.#unsubscribeSeatLost?.();
     this.#unsubscribePorts?.();
     this.#unsubscribeMedia = null;
     this.#unsubscribeRequests = null;
@@ -399,6 +402,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
     this.#unsubscribeSync = null;
     this.#unsubscribeConnection = null;
     this.#unsubscribeScreenEnded = null;
+    this.#unsubscribeSeatLost = null;
     this.#unsubscribePorts = null;
     this.#ports = null;
     this.#playback.dispose();
@@ -1575,6 +1579,11 @@ class MediaControllerRuntime implements MediaControllerEffects {
     const state = this.#sources[source];
     state.serverSequence = Math.max(state.serverSequence, stopRevision);
     this.#pausePublication(ports, source, state.desired.revision, "moderation_pause");
+  }
+  // A seat lapses only after minutes without contact, so everything on goes off, as after any long drop.
+  #turnOffForLostSeat(): void {
+    for (const source of MEDIA_SOURCES) if (this.#sources[source].desired.enabled) this.#turnOffLikeATap(source);
+    this.#publish();
   }
   // The intent becomes off exactly as a tap makes it, so the UI shows it off and the user can tap to turn it on.
   #turnOffLikeATap(source: MediaSource): void {
