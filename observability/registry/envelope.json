@@ -77,6 +77,12 @@
         { "name": "app_version", "type": "string", "sensitivity": null, "doc": "The host app's version." },
         { "name": "app_build", "type": "string", "sensitivity": null, "doc": "The host app's build number." },
         { "name": "sdk_version", "type": "string", "sensitivity": null, "doc": "The Chalk SDK version inside the host app." },
+        {
+          "name": "host_app_id",
+          "type": "string",
+          "sensitivity": null,
+          "doc": "The native host app's iOS bundle ID or Android package name, such as com.chalkmeet.app, because a native User-Agent is bare CFNetwork or okhttp. The API stamps it from the request's baggage; a record never carries it."
+        },
         { "name": "platform", "type": "enum", "values_from": "core.platforms", "sensitivity": null, "doc": "Where the program runs." },
         {
           "name": "client_device",

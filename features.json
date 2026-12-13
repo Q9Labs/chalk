@@ -13,6 +13,7 @@
         "apps/api/internal/calllength",
         "apps/api/internal/httpapi/telemetry.go",
         "apps/api/internal/httpapi/telemetry_access_test.go",
+        "apps/api/internal/httpapi/telemetry_client_build_test.go",
         "apps/api/internal/httpapi/telemetry_ledger_test.go",
         "apps/api/internal/httpapi/telemetry_test.go",
         "apps/api/internal/sdktelemetry",

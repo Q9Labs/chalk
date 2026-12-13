@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/q9labs/chalk/apps/api/internal/accessgrants"
+	"github.com/q9labs/chalk/apps/api/internal/obs"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/ratelimit"
 	"github.com/q9labs/chalk/apps/api/internal/sdktelemetry"
@@ -32,8 +33,10 @@ type telemetryRequest struct {
 	TenantID utilities.ID
 	Batch    sdktelemetry.Request
 	// Bytes is what the request costs the budget, even when its frame is wrong.
-	Bytes  int
-	Origin []any
+	Bytes int
+	// Origin is where the call came from, for a legacy row. HostApp is the host app the client named in
+	// baggage, for a kernel record, which already carries its app and SDK versions from its own build.
+	Origin, HostApp []any
 	// Frame is why the whole batch was refused, or empty.
 	Frame string
 }
@@ -52,7 +55,7 @@ func decodeTelemetry(r *http.Request) (telemetryRequest, error) {
 	if err != nil {
 		return telemetryRequest{}, err
 	}
-	request := telemetryRequest{TenantID: tenantID, Origin: telemetryOrigin(r)}
+	request := telemetryRequest{TenantID: tenantID, Origin: telemetryOrigin(r), HostApp: hostApp(r)}
 	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, sdktelemetry.BodyLimit))
 	request.Bytes = len(body)
 	if err != nil {
@@ -107,7 +110,7 @@ func telemetryEndpoint(telemetry TelemetryVerifier, media ParticipantMediaVerifi
 			if err := liveTelemetry(ctx, ledger, subject); err != nil {
 				return sdktelemetry.Response{}, refuseTelemetry(ctx, subject, request.Batch, err)
 			}
-			return logTelemetry(ctx, subject, request.Batch, request.Origin), nil
+			return logTelemetry(ctx, subject, request), nil
 		}).Auth(APIAuthParticipantTelemetry).Middleware(requireTelemetryCredential(telemetry, media)).Needs(ledger).RateLimitFor(telemetryBudget, telemetryCharge).
 		Parameters(tenantIDParameter()).
 		RequestBodyWithLimit("TelemetryRequest", sdktelemetry.Request{}, sdktelemetry.BodyLimit).
@@ -118,7 +121,7 @@ func telemetryEndpoint(telemetry TelemetryVerifier, media ParticipantMediaVerifi
 // admitTelemetry acknowledges only once the ledger has committed both the ranges and the new payload.
 func admitTelemetry(ctx context.Context, ledger TelemetryLedger, subject accessgrants.Subject, request telemetryRequest) (sdktelemetry.Response, error) {
 	received := time.Now()
-	stamp := request.Batch.Stamp(telemetryStamp(subject, request.Origin), recordStamp(subject))
+	stamp := request.stamp(subject)
 	if span := trace.SpanContextFromContext(ctx); span.IsValid() {
 		stamp.Legacy = append(stamp.Legacy, "trace_id", span.TraceID().String(), "span_id", span.SpanID().String())
 	}
@@ -179,9 +182,12 @@ func refuseTelemetry(ctx context.Context, subject accessgrants.Subject, batch sd
 // logTelemetry writes the rows of a batch. The credential names the tenant, Space, Episode,
 // participant and provider; the client names nothing of that. provider and provider_session_id
 // join a row to the media plane's own logs for the same connection.
-func logTelemetry(ctx context.Context, subject accessgrants.Subject, batch sdktelemetry.Request, origin []any) sdktelemetry.Response {
-	stamp := batch.Stamp(telemetryStamp(subject, origin), recordStamp(subject))
-	return sdktelemetry.Log(ctx, observability.RequestLogger(ctx), batch, time.Now(), stamp)
+func logTelemetry(ctx context.Context, subject accessgrants.Subject, request telemetryRequest) sdktelemetry.Response {
+	return sdktelemetry.Log(ctx, observability.RequestLogger(ctx), request.Batch, time.Now(), request.stamp(subject))
+}
+
+func (request telemetryRequest) stamp(subject accessgrants.Subject) sdktelemetry.Stamp {
+	return request.Batch.Stamp(telemetryStamp(subject, request.Origin), append(recordStamp(subject), request.HostApp...))
 }
 
 // recordStamp is the credential's trail on a kernel record's row, under registry field names. A
@@ -222,14 +228,24 @@ func rejectTelemetry(ctx context.Context, subject accessgrants.Subject, reason s
 var countryCode = regexp.MustCompile(`^[A-Z]{2}$`)
 
 // telemetryOrigin names where the call came from without an address: the edge's
-// country code and coarse browser and OS families from the User-Agent.
+// country code and coarse browser and OS families from the User-Agent, and the host app and versions a
+// native client names in baggage, since its User-Agent is bare CFNetwork or okhttp.
 func telemetryOrigin(r *http.Request) []any {
 	country := r.Header.Get("CF-IPCountry")
 	if !countryCode.MatchString(country) {
 		country = "unknown"
 	}
 	family, system := clientFamilies(r.UserAgent())
-	return []any{"country", country, "client_family", family, "client_os", system}
+	return append([]any{"country", country, "client_family", family, "client_os", system}, observability.ClientBuild(r.Context())...)
+}
+
+// hostApp is the host app alone, for a kernel record.
+func hostApp(r *http.Request) []any {
+	build := observability.ClientBuild(r.Context())
+	if len(build) > 1 && build[0] == obs.FieldHostAppID {
+		return build[:2]
+	}
+	return nil
 }
 
 type userAgentMarker struct {

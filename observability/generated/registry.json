@@ -1,5 +1,5 @@
 {
-  "schema_ver": "18e6c164ac0c",
+  "schema_ver": "0c02a77bc0cf",
   "kinds": ["op", "transition", "decision", "surface", "fact"],
   "outcomes": ["ok", "expected", "error"],
   "surface_states": ["shown", "dismissed"],
@@ -408,7 +408,7 @@
     },
     {
       "group": "build",
-      "fields": ["module", "env", "release_sha", "app_version", "app_build", "sdk_version", "platform", "client_device", "schema_ver"]
+      "fields": ["module", "env", "release_sha", "app_version", "app_build", "sdk_version", "host_app_id", "platform", "client_device", "schema_ver"]
     },
     {
       "group": "flags",
@@ -538,6 +538,15 @@
     }
   ],
   "fields": [
+    {
+      "name": "abandon_reason",
+      "type": "enum",
+      "values": ["leave", "close", "failed"],
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/join",
+      "doc": "Why a join attempt ended before the call went live: leave when the app or person called leave(), close when the host tore the client down with close(), failed when the attempt failed on its own (access refused, Sync or media timing out)."
+    },
     {
       "name": "admission_request_id",
       "type": "id",
@@ -901,6 +910,14 @@
       "doc": "Whether the node had parked the publication, because its owner muted it."
     },
     {
+      "name": "host_app_id",
+      "type": "string",
+      "required": false,
+      "sensitivity": null,
+      "owner": "envelope.build",
+      "doc": "The native host app's iOS bundle ID or Android package name, such as com.chalkmeet.app, because a native User-Agent is bare CFNetwork or okhttp. The API stamps it from the request's baggage; a record never carries it."
+    },
+    {
       "name": "item_count",
       "type": "int",
       "required": false,
@@ -934,6 +951,22 @@
       "sensitivity": null,
       "owner": "areas/recording",
       "doc": "A recording job's state (recording_jobs.state)."
+    },
+    {
+      "name": "join_elapsed_ms",
+      "type": "int",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/join",
+      "doc": "Milliseconds from the start of a join attempt to the record."
+    },
+    {
+      "name": "join_step",
+      "type": "string",
+      "required": false,
+      "sensitivity": null,
+      "owner": "areas/join",
+      "doc": "The join step a join attempt was in, from the SDK's join trace (ConnectionJoinTraceStep, such as access_initialize or wait_for_sync_live); join means no step had started yet."
     },
     {
       "name": "journey_id",
@@ -1532,6 +1565,42 @@
         "received": true
       },
       "doc": "The SDK gave up on a join or a recovery, with the code that says which layer failed (sync_start_failed when Sync startup never completed, media_start_failed when media startup failed). An SDK sends it as an sdk.telemetry row with no est_server_ms, so the kernel places it by when the API received it, as for client.sync_connect_failed."
+    },
+    {
+      "name": "client.join_abandoned",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "client",
+      "modules": ["sdk"],
+      "area": "join",
+      "test_only": false,
+      "fields": {
+        "client_session_id": {
+          "required": true
+        },
+        "abandon_reason": {
+          "required": true
+        },
+        "join_step": {
+          "required": true
+        },
+        "leave_initiator": {
+          "required": false
+        },
+        "code": {
+          "required": false
+        },
+        "join_elapsed_ms": {
+          "required": true
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "sdks/typescript/client/src/connection/lifecycle.ts",
+          "literal": "\"client.join_abandoned\""
+        }
+      ],
+      "doc": "A join attempt ended before the call went live, with why, who and where: an attempt left or closed mid-join otherwise looks like a socket closing with no caller. The client kernel records it as the attempt ends and flushes it at once. leave_initiator names who left, code names the failure, join_elapsed_ms is the time since the attempt started."
     },
     {
       "name": "client.sync_connect_failed",

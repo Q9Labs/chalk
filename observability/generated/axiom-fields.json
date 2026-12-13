@@ -1,15 +1,19 @@
 {
   "doc": "Generated: the Axiom datasets, the log dataset's field limit and evidence columns, and the field schema of each event family. Envelope fields are in every family.",
-  "schema_ver": "18e6c164ac0c",
+  "schema_ver": "0c02a77bc0cf",
   "log_dataset": "chalk-api-prod",
   "trace_dataset": "chalk-prod-traces",
   "field_limit": 1024,
-  "registry_fields": 95,
+  "registry_fields": 99,
   "evidence_columns": ["episode_id", "tenant_id", "event", "provider_session_id", "journey_id", "trace_id", "type", "phase", "ice_state", "network_type", "http_status", "media_error_kind", "media_connection_id", "connection_id"],
   "families": [
     {
       "family": "lifecycle",
       "fields": [
+        {
+          "name": "abandon_reason",
+          "type": "string"
+        },
         {
           "name": "admission_request_id",
           "type": "string"
@@ -167,6 +171,10 @@
           "type": "boolean"
         },
         {
+          "name": "host_app_id",
+          "type": "string"
+        },
+        {
           "name": "job_id",
           "type": "string"
         },
@@ -176,6 +184,14 @@
         },
         {
           "name": "job_state",
+          "type": "string"
+        },
+        {
+          "name": "join_elapsed_ms",
+          "type": "integer"
+        },
+        {
+          "name": "join_step",
           "type": "string"
         },
         {
@@ -488,6 +504,10 @@
           "type": "integer"
         },
         {
+          "name": "host_app_id",
+          "type": "string"
+        },
+        {
           "name": "job_id",
           "type": "string"
         },
@@ -743,6 +763,10 @@
         {
           "name": "held",
           "type": "boolean"
+        },
+        {
+          "name": "host_app_id",
+          "type": "string"
         },
         {
           "name": "job_id",
@@ -1018,6 +1042,10 @@
           "type": "integer"
         },
         {
+          "name": "host_app_id",
+          "type": "string"
+        },
+        {
           "name": "job_id",
           "type": "string"
         },
@@ -1265,6 +1293,10 @@
         {
           "name": "generation",
           "type": "integer"
+        },
+        {
+          "name": "host_app_id",
+          "type": "string"
         },
         {
           "name": "job_id",

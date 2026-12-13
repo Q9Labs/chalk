@@ -3,6 +3,8 @@
  * OpenTelemetry attribute `session.id` and travels with the trace context as W3C baggage on every Chalk API request and
  * Sync connection. It is unrelated to an Episode and to Cloudflare track or dashboard login `sessionId`s.
  */
+import { CHALK_SDK_VERSION } from "../version";
+
 export const SESSION_ID_KEY = "session.id";
 const STORAGE_KEY = "chalk.session.id";
 const TAB_KEY = "chalk.session.tab";
@@ -74,12 +76,36 @@ export function sessionBaggage(): string | undefined {
   return sessionId ? `${SESSION_ID_KEY}=${sessionId}` : undefined;
 }
 
+const CLIENT_BUILD_VALUE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+let build: readonly (readonly [string, string])[] = [];
+let buildBaggage = "";
+
+/**
+ * A native host names its app once at startup, because a native User-Agent is bare CFNetwork or okhttp. The app and
+ * versions then ride every API request's baggage under their registry field names, and the native client adds them to its
+ * Sync entry query; Sync's hello baggage stays the session alone. A value outside a bundle ID or version alphabet is left out.
+ */
+export function setClientBuild(app: { readonly hostAppId?: string; readonly appVersion?: string }): void {
+  const fields = [
+    ["host_app_id", app.hostAppId],
+    ["app_version", app.appVersion],
+    ["sdk_version", CHALK_SDK_VERSION],
+  ] as const;
+  build = fields.flatMap(([key, value]) => (value && CLIENT_BUILD_VALUE.test(value) ? [[key, value] as const] : []));
+  buildBaggage = build.map(([key, value]) => `,${key}=${value}`).join("");
+}
+
+/** The host app and versions set by `setClientBuild`, as registry field names and values; empty until a native host sets them. */
+export function clientBuild(): readonly (readonly [string, string])[] {
+  return build;
+}
+
 /** `baggage` and a fresh `traceparent` for one Chalk API request; empty where there is no app session. */
 export function requestContextHeaders(): Record<string, string> {
   const baggage = sessionBaggage();
   if (!baggage) return {};
   const trace = newSessionId().replaceAll("-", "");
-  return { baggage, traceparent: `00-${trace}-${trace.slice(16)}-01` };
+  return { baggage: baggage + buildBaggage, traceparent: `00-${trace}-${trace.slice(16)}-01` };
 }
 
 const JOURNEY_HEADER = "x-chalk-journey-id";

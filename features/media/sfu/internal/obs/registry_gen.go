@@ -3,13 +3,14 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "18e6c164ac0c"
+const SchemaVer = "0c02a77bc0cf"
 
 // Event names.
 const (
 	EventClientCallEnded           = "client.call_ended"
 	EventClientCallStats           = "client.call_stats"
 	EventClientConnectionFailed    = "client.connection_failed"
+	EventClientJoinAbandoned       = "client.join_abandoned"
 	EventClientSyncConnectFailed   = "client.sync_connect_failed"
 	EventObsClockJump              = "obs.clock_jump"
 	EventObsFlagsSnapshot          = "obs.flags_snapshot"
@@ -48,6 +49,7 @@ const (
 
 // Field names.
 const (
+	FieldAbandonReason      = "abandon_reason"
 	FieldAdmissionRequestID = "admission_request_id"
 	FieldAgentID            = "agent_id"
 	FieldAppBuild           = "app_build"
@@ -91,10 +93,13 @@ const (
 	FieldGeneration         = "generation"
 	FieldHeartbeatGapMs     = "heartbeat_gap_ms"
 	FieldHeld               = "held"
+	FieldHostAppID          = "host_app_id"
 	FieldItemCount          = "item_count"
 	FieldJobID              = "job_id"
 	FieldJobKind            = "job_kind"
 	FieldJobState           = "job_state"
+	FieldJoinElapsedMs      = "join_elapsed_ms"
+	FieldJoinStep           = "join_step"
 	FieldJourneyID          = "journey_id"
 	FieldJumpMs             = "jump_ms"
 	FieldKind               = "kind"
@@ -150,6 +155,7 @@ const (
 )
 
 var registryFields = map[string]fieldSpec{
+	"abandon_reason":       {typ: "enum", group: "event", required: false, values: []string{"leave", "close", "failed"}},
 	"admission_request_id": {typ: "id", group: "trail", required: false},
 	"agent_id":             {typ: "id", group: "trail", required: false},
 	"app_build":            {typ: "string", group: "build", required: false},
@@ -193,10 +199,13 @@ var registryFields = map[string]fieldSpec{
 	"generation":           {typ: "int", group: "trail", required: false},
 	"heartbeat_gap_ms":     {typ: "int", group: "event", required: false},
 	"held":                 {typ: "bool", group: "event", required: false},
+	"host_app_id":          {typ: "string", group: "build", required: false},
 	"item_count":           {typ: "int", group: "event", required: false},
 	"job_id":               {typ: "id", group: "trail", required: false},
 	"job_kind":             {typ: "enum", group: "event", required: false, values: []string{"capture", "render", "transcription"}},
 	"job_state":            {typ: "enum", group: "event", required: false, values: []string{"pending", "leased", "succeeded", "retryable_failure", "terminal_failure", "cancelled"}},
+	"join_elapsed_ms":      {typ: "int", group: "event", required: false},
+	"join_step":            {typ: "string", group: "event", required: false},
 	"journey_id":           {typ: "id", group: "trail", required: false},
 	"jump_ms":              {typ: "int", group: "event", required: false},
 	"kind":                 {typ: "enum", group: "record", required: true, values: []string{"op", "transition", "decision", "surface", "fact"}},
@@ -255,6 +264,7 @@ var registryEvents = map[string]eventSpec{
 	"client.call_ended":            {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"client_session_id": {required: true}, "end_reason": {required: true, values: []string{"left", "episode_ended", "time_limit", "removed", "connection_lost", "join_failed", "page_closed"}}, "leave_initiator": {required: false}, "page_state": {required: false}}},
 	"client.call_stats":            {kind: "fact", dataset: "media-stats", side: "client", testOnly: false, fields: map[string]fieldRule{"rtt_ms": {required: false}}},
 	"client.connection_failed":     {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"code": {required: true}}},
+	"client.join_abandoned":        {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"client_session_id": {required: true}, "abandon_reason": {required: true}, "join_step": {required: true}, "leave_initiator": {required: false}, "code": {required: false}, "join_elapsed_ms": {required: true}}},
 	"client.sync_connect_failed":   {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"code": {required: true}, "close_code": {required: false}}},
 	"obs.clock_jump":               {kind: "fact", dataset: "lifecycle", side: "client", testOnly: false, fields: map[string]fieldRule{"jump_ms": {required: true}}},
 	"obs.flags_snapshot":           {kind: "fact", dataset: "infra", side: "any", testOnly: false, fields: map[string]fieldRule{"flags": {required: true}}},

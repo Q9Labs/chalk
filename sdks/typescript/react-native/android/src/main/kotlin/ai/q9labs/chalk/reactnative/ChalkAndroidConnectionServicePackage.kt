@@ -10,6 +10,7 @@ class ChalkAndroidConnectionServicePackage : ReactPackage {
     return listOf(
       ChalkAndroidConnectionServiceModule(reactContext),
       ChalkAudioRouteModule(reactContext),
+      ChalkHostAppModule(reactContext),
       ChalkCallServiceModule(reactContext),
       ChalkAnnotationFramesModule(reactContext),
       ChalkAnnotationOverlayModule(reactContext),

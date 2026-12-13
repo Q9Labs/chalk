@@ -11,6 +11,8 @@ import {
   createV1SyncClient,
   mediaBootstrap,
   TelemetryOutbox,
+  clientBuild,
+  setClientBuild,
   setSessionSource,
   type GetAccess,
   type ReactNativeWebSocketConstructor,
@@ -22,6 +24,7 @@ import { RTCPeerConnection, mediaDevices } from "@cloudflare/react-native-webrtc
 import { AppState, Platform } from "react-native";
 import { toNativeCaptureError } from "../media/native-capture-error";
 import { nativeDeviceKind } from "../platform/device-kind";
+import { nativeHostApp, watchNativeNetwork } from "../platform/host-app";
 import { createNativeAnnotationCapture } from "../screen-annotation/native-annotation-capture";
 import { observeNativeFocus } from "./focus-native";
 import { createNativeCallSyncLifecycle } from "./native-call-sync-lifecycle";
@@ -46,8 +49,12 @@ export type NativeSpaceClientOptions = {
   readonly camera?: boolean;
   readonly syncStartupTimeoutMs?: number;
   readonly storage?: ReactNativeAsyncStorage;
-  /** The host app's own version, stamped on this client's telemetry next to the SDK version. */
+  /** The host app's own version, stamped on this client's telemetry next to the SDK version. Read from the native app when unset. */
   readonly appVersion?: string;
+  /** The host app's iOS bundle ID or Android package name, which names it on Chalk's API and Sync logs. Read from the native app when unset. */
+  readonly hostAppId?: string;
+  /** Calls its listener when the device moves to another network; returns the unsubscribe. Defaults to the SDK's native network path watcher. */
+  readonly watchNetwork?: (onChange: () => void) => () => void;
 };
 let installedSession: NativeSession | undefined;
 /** Starts the app's session and attaches it to every Chalk request; call once at launch. Later calls return the same session. */
@@ -63,13 +70,15 @@ export function createNativeSpaceClient(options: NativeSpaceClientOptions): Spac
   const { storage } = options;
   const syncDialTimeoutMs = options.syncStartupTimeoutMs ?? 30000;
   const apiBaseURL = options.baseUrl ?? DEFAULT_API_BASE_URL;
-  const syncURL = options.syncUrl ?? defaultSyncUrl(apiBaseURL);
+  const hostApp = { ...nativeHostApp(), ...(options.hostAppId ? { hostAppId: options.hostAppId } : {}), ...(options.appVersion ? { appVersion: options.appVersion } : {}) };
+  setClientBuild(hostApp);
+  const syncURL = withClientBuild(options.syncUrl ?? defaultSyncUrl(apiBaseURL));
   const fetch = globalThis.fetch;
   const lifecycle = createReactNativeSyncLifecycle({ appState: AppState });
   const callLifecycle = Platform.OS === "android" || Platform.OS === "ios" ? createNativeCallSyncLifecycle(AppState, () => client) : lifecycle;
   const webSocket = createReactNativeWebSocketFactory(globalThis.WebSocket as unknown as ReactNativeWebSocketConstructor);
-  const syncWebSocket = options.syncDirectUrl ? createDirectFirstWebSocketFactory({ directUrl: options.syncDirectUrl, inner: webSocket }) : webSocket;
-  const build = { platform: Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web", ...(options.appVersion ? { app_version: options.appVersion } : {}) } as const;
+  const syncWebSocket = options.syncDirectUrl ? createDirectFirstWebSocketFactory({ directUrl: withClientBuild(options.syncDirectUrl), inner: webSocket }) : webSocket;
+  const build = { platform: Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web", ...(hostApp.appVersion ? { app_version: hostApp.appVersion } : {}) } as const;
   const telemetry = new TelemetryOutbox({ platform: createNativeTelemetryPlatform({ appState: AppState, fetch }), endpoint: (tenantId) => apiUrls.telemetry(apiBaseURL, tenantId), build });
   const annotationCapture = createNativeAnnotationCapture();
   const dependencies: PlatformDependencies = {
@@ -91,7 +100,7 @@ export function createNativeSpaceClient(options: NativeSpaceClientOptions): Spac
       releaseTrack: annotationCapture.releaseTrack,
       verifiedAnnotationCapture: annotationCapture.verifiedAnnotationCapture,
     },
-    createMediaClient: (input) => createMediaClient(apiBaseURL, input, fetch),
+    createMediaClient: (input) => createMediaClient(apiBaseURL, input, fetch, options.watchNetwork ?? watchNativeNetwork),
     createSyncClient: (input) => createSyncClient(syncURL, input, callLifecycle, syncWebSocket, storage, syncDialTimeoutMs),
     createChatFileTransport: (input) => createChatFileTransport(apiBaseURL, input, fetch),
     createWhiteboardClient: options.whiteboardURL === null ? undefined : (input) => createWhiteboardClient(apiBaseURL, options.whiteboardURL ?? whiteboardURL(syncURL), input, fetch, lifecycle, webSocket, syncDialTimeoutMs),
@@ -129,7 +138,7 @@ export function createNativeSpaceClient(options: NativeSpaceClientOptions): Spac
   });
 }
 const CALL_OPEN_STATUSES: ReadonlySet<string> = new Set(["joining", "live", "reconnecting", "leaving"]);
-function createMediaClient(apiBaseURL: string, input: MediaFactoryInput, fetch: typeof globalThis.fetch): NativeMediaClient {
+function createMediaClient(apiBaseURL: string, input: MediaFactoryInput, fetch: typeof globalThis.fetch, watchNetwork: (onChange: () => void) => () => void): NativeMediaClient {
   const { subject } = input.access;
   const replaceMediaConnection = input.replaceMediaConnection;
   const bootstrap = mediaBootstrap(input.access.media);
@@ -156,6 +165,8 @@ function createMediaClient(apiBaseURL: string, input: MediaFactoryInput, fetch: 
     onError: input.onFailure,
     onScreenEnded: input.onScreenEnded,
     telemetry: input.telemetry,
+    // The browser's network events never fire in React Native.
+    watchNetwork,
   });
   return createSFUConnectionMediaClient(client);
 }
@@ -217,6 +228,12 @@ function createWhiteboardClient(apiBaseURL: string, url: string, input: Whiteboa
       input.onSummary(summary);
     },
   });
+}
+/** Names the host app and versions on the Sync entry query, for Sync's socket evidence. Previous Sync ignores them. */
+export function withClientBuild(value: string): string {
+  const url = new URL(value);
+  for (const [key, value] of clientBuild()) url.searchParams.set(key, value);
+  return url.toString();
 }
 function whiteboardURL(syncURL: string): string {
   const url = new URL(syncURL);

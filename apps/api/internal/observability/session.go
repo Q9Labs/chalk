@@ -25,13 +25,40 @@ func SessionIDFromContext(ctx context.Context) (string, bool) {
 	return value, sessionIDPattern.MatchString(value)
 }
 
-// sessionSpanProcessor copies the session ID onto every span started under a
-// request, including database and provider spans, not only the server span.
+// clientBuildKeys are the baggage members a native SDK names its host app and
+// versions with, because its User-Agent is bare CFNetwork or okhttp. They are
+// the registry's build field names (obs.FieldHostAppID, FieldAppVersion,
+// FieldSDKVersion), which this package sits below. Older clients send none.
+var clientBuildKeys = []string{"host_app_id", "app_version", "sdk_version"}
+
+var clientBuildValue = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+
+// ClientBuild returns the client's host app and versions from `baggage` as
+// key/value pairs. A value outside a short bundle ID or version alphabet is
+// dropped, so clients cannot inject free text into spans or logs.
+func ClientBuild(ctx context.Context) []any {
+	members := baggage.FromContext(ctx)
+	var fields []any
+	for _, key := range clientBuildKeys {
+		if value := members.Member(key).Value(); clientBuildValue.MatchString(value) {
+			fields = append(fields, key, value)
+		}
+	}
+	return fields
+}
+
+// sessionSpanProcessor copies the session ID and the client build onto every
+// span started under a request, including database and provider spans, not
+// only the server span.
 type sessionSpanProcessor struct{}
 
 func (sessionSpanProcessor) OnStart(ctx context.Context, span trace.ReadWriteSpan) {
 	if sessionID, ok := SessionIDFromContext(ctx); ok {
 		span.SetAttributes(attribute.String(SessionIDKey, sessionID))
+	}
+	build := ClientBuild(ctx)
+	for i := 0; i+1 < len(build); i += 2 {
+		span.SetAttributes(attribute.String(build[i].(string), build[i+1].(string)))
 	}
 }
 

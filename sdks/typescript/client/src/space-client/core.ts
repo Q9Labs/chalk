@@ -1,9 +1,9 @@
 import { AnnotationSession } from "../screen-annotation/session";
 import { DocumentAnnotationSession } from "../screen-annotation/document-session";
-import { Context, Effect, Layer } from "effect";
+import { Context, Deferred, Effect, Layer } from "effect";
 import type { DirectPathMode } from "../direct-path";
 import { requireParsedAccessGrant, type AccessGrant } from "../access/grant";
-import { ConnectionLifecycleService, makeConnectionLifecycleLayer, type ConnectionLifecycleCapability } from "../connection";
+import { ConnectionLifecycleService, makeConnectionLifecycleLayer, type ConnectionLifecycleCapability, type ConnectionLifecycleFailure } from "../connection";
 import { ConnectionPlatformService, makeConnectionPlatformLayer, type ConnectionAccessReason, type ConnectionAccessRequest, type ConnectionDependencies } from "../connection/dependencies";
 import type { ConnectionDiagnostic } from "../connection/diagnostics";
 import type { LeaveInitiator } from "../connection/types";
@@ -118,6 +118,7 @@ export class SpaceClientCore {
   } = { participantJoined: new Set(), participantLeft: new Set(), focusChanged: new Set(), episodeEnded: new Set(), screenShareStarted: new Set(), screenShareStopped: new Set(), error: new Set(), callEvent: new Set() };
   #disposed = false;
   #episodeEnded = false;
+  #joining: Deferred.Deferred<boolean, SpaceClientError | ConnectionLifecycleFailure> | null = null;
   #previous: SpaceSnapshot;
   #unsubscribeConnection: (() => void) | null = null;
   #unsubscribeStore: (() => void) | null = null;
@@ -146,24 +147,35 @@ export class SpaceClientCore {
   }
   subscribe = (listener: () => void): (() => void) => this.#store.subscribe(listener);
   join(options: JoinOptions = {}): ClientEffect<void> {
-    return Effect.sync(() => this.#requireActive()).pipe(
-      Effect.andThen(this.#connection.configureJoin(options)),
-      Effect.tap(() => Effect.sync(() => this.controllers.media.configure(options))),
-      Effect.andThen(this.#selectDevices(options)),
-      Effect.andThen(this.#connection.join()),
-      Effect.andThen(options.displayName === undefined ? Effect.void : this.controllers.participants.renameSelf(options.displayName)),
-      Effect.catchTag("ConnectionLifecycleFailure", (failure) => Effect.fail(failure.code === "episode_ended" ? new SpaceClientError({ code: "episode.ended", recoverable: failure.recoverable, message: failure.message }) : failure)),
-      Effect.mapError(normalizeClientError),
-    );
+    return Effect.suspend(() => {
+      if (this.#disposed) throw new SpaceClientError({ code: "connection.invalid_state", recoverable: false, message: "The SpaceClient has been disposed. Rejoin the call." });
+      // The first join() owns setup until the call is live. A repeat awaits it, and one sharing a live or lifecycle-owned join skips setup, so neither reconfigures media.
+      const claim = this.#joining;
+      const owner = (this.#joining ??= Deferred.makeUnsafe());
+      const ready = claim
+        ? Deferred.await(claim)
+        : this.#connection.configureJoin(options).pipe(
+            Effect.tap((shared) => (shared ? this.#connection.join() : this.#setUpAndJoin(options))),
+            Effect.onExit((exit) => ((this.#joining = null), Deferred.done(owner, exit))),
+          );
+      return ready.pipe(
+        Effect.flatMap((shared) => (claim || shared || options.displayName === undefined ? Effect.void : this.controllers.participants.renameSelf(options.displayName))),
+        Effect.mapError(normalizeClientError),
+      );
+    });
   }
-  #selectDevices({ microphoneDeviceId, cameraDeviceId, speakerDeviceId }: JoinOptions): ClientEffect<void> {
+  /** Sets the join's media intent and the devices it names, then joins. */
+  #setUpAndJoin(options: JoinOptions) {
     const { media } = this.controllers;
+    const { microphoneDeviceId, cameraDeviceId, speakerDeviceId } = options;
     return Effect.all([
+      Effect.sync(() => media.configure(options)),
       microphoneDeviceId ? media.selectMicrophone(microphoneDeviceId) : Effect.void,
       cameraDeviceId ? media.selectCamera(cameraDeviceId) : Effect.void,
       // A runtime without output selection keeps the system speaker; that never blocks joining.
       speakerDeviceId ? media.selectSpeaker(speakerDeviceId).pipe(Effect.ignore) : Effect.void,
-    ]).pipe(Effect.asVoid);
+      this.#connection.join(),
+    ]);
   }
   leave(initiator?: LeaveInitiator): ClientEffect<void> {
     return this.#connection.leave(initiator).pipe(Effect.mapError(normalizeClientError));
@@ -239,9 +251,6 @@ export class SpaceClientCore {
       } catch {
         /* consumer handlers never own lifecycle */
       }
-  }
-  #requireActive(): void {
-    if (this.#disposed) throw new SpaceClientError({ code: "connection.invalid_state", recoverable: false, message: "The SpaceClient has been disposed. Rejoin the call." });
   }
 }
 const FOCUS_KEYS = ["appState", "windowed", "steppedAway", "allowed"] as const;
