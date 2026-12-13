@@ -2,7 +2,8 @@ import { episodeEndedNow, episodeStatusRetryDelay, readEpisodeStatus, statusCred
 import { formatSyncConnectDiagnostic, syncConnectFailureCode } from "../sync/connect-diagnostics";
 import { scheduleForegroundDeadline } from "../foreground-deadline";
 import { screenAwakeWhileInCall } from "./screen-wake-lock";
-import { Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Queue, Scope, SubscriptionRef } from "effect";
+import { makeInjectedClockLayer } from "./clock-layer";
+import { Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, SubscriptionRef } from "effect";
 import { SFUError, type ConnectionMediaSnapshot } from "../media";
 import { V1SyncError, type V1EpisodeSnapshot } from "../sync";
 import { ConnectionAccessFailure, ConnectionAccessService, makeConnectionAccessLayer } from "../access/manager";
@@ -143,20 +144,7 @@ export const makeConnectionLifecycleLayer = (options: ConnectionOptions) => {
       }),
     options.accessRefreshWindowMs,
   );
-  const clock = Layer.succeed(Clock.Clock, {
-    currentTimeMillisUnsafe: platform.clock.now,
-    currentTimeMillis: Effect.sync(platform.clock.now),
-    currentTimeNanosUnsafe: () => BigInt(platform.clock.now()) * 1000000n,
-    currentTimeNanos: Effect.sync(() => BigInt(platform.clock.now()) * 1000000n),
-    // The injected clock is the only time source, so elapsed time follows it too (and a test clock drives both).
-    monotonicTimeNanosUnsafe: () => BigInt(platform.clock.now()) * 1000000n,
-    monotonicTimeNanos: Effect.sync(() => BigInt(platform.clock.now()) * 1000000n),
-    sleep: (duration) =>
-      Effect.callback((resume) => {
-        const handle = platform.clock.setTimeout(() => resume(Effect.void), Duration.toMillis(duration));
-        return Effect.sync(() => platform.clock.clearTimeout(handle));
-      }),
-  });
+  const clock = makeInjectedClockLayer(platform.clock);
   const lifecycle = makeConnectionLifecycleLayerFromServices(options)
     .pipe(Layer.provide(Layer.mergeAll(access, makeConnectionPlatformLayer(platform))))
     .pipe(Layer.provide(clock));
