@@ -11,9 +11,10 @@ import (
 const ReserveStarts = 2
 
 // defaultSizes is the episodePackets table a production SFU (one camera per Participant) publishes
-// on the 36,000 packets/s window node size, for 1 to 16 Participants. The plan prices classes with
+// on the 36,000 packets/s window node size, for 1 to 16 Participants: what each class size is
+// charged under measured admission, its mandatory media with one screen share. The plan prices classes with
 // the nodes' own tables and falls back to this only while no node of the window size has answered.
-var defaultSizes = []int{2100, 2100, 4200, 7000, 10500, 11520, 12250, 15120, 18270, 21700, 25410, 29400, 33670, 36000, 36000, 36000}
+var defaultSizes = []int{1500, 1500, 2400, 3400, 4500, 5700, 7000, 8400, 9900, 11500, 13200, 15000, 16900, 18900, 21000, 23200}
 
 // Supply is one node as the planner sees it. A standing or serving window node comes from its last
 // /readyz; a booting window node counts at the window node budget with nothing reserved. A node

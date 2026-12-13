@@ -52,6 +52,8 @@ func TestACallFallsBackToTheNextRegionWhenItsOwnCannotTakeIt(t *testing.T) {
 		"draining":               {draining: true},
 		"guarded":                {guarded: true},
 		"too full for the class": {reserved: 30000},
+		// Little charged, but forwarding near its measured line.
+		"past its measured line": {reserved: 5000, admit: 32400, actual: 31000},
 	}
 	for name, fra1 := range cases {
 		for _, country := range []string{"SA", "GB"} {
@@ -170,6 +172,25 @@ func TestTheEveningPeakFromOneCountrySpreadsOverTheTaggedNodes(t *testing.T) {
 	for _, node := range []string{"sfu-a", "sfu-b"} {
 		if total := reservation(node); total > 36000 || total == 0 {
 			t.Errorf("%s carries %d packets/s when the classes fill out, want some, within its 36,000 (placed on %v)", node, total, nodes)
+		}
+	}
+}
+
+// Measured admission charges a class only its mandatory media, so the guess itself is small: six
+// unbooked classes from one country must still leave each node room for them to fill out.
+func TestUnbookedCallsSpreadOnMeasuredAdmissionCharges(t *testing.T) {
+	charges := []int{1500, 1500, 2400, 3400, 4500, 5700, 7000, 8400, 9900, 11500, 13200, 15000, 16900, 18900, 21000, 23200}
+	node := testNode{budget: 36000, admit: 32400, table: charges}
+	near, far := node, node
+	near.id, near.region, far.id, far.region = "sfu-a", "sgp1", "sfu-b", "fra1"
+	fleet, _ := placementFleet(t, near, far)
+	filled := map[string]int{}
+	for _, size := range []int{7, 6, 7, 6, 6, 6} {
+		filled[placeFrom(t, fleet, "PK", 0).Node] += charges[size-1]
+	}
+	for _, id := range []string{"sfu-a", "sfu-b"} {
+		if total := filled[id]; total > 36000 || total == 0 {
+			t.Errorf("%s is charged %d packets/s when the classes fill out, want some, within its 36,000 (%v)", id, total, filled)
 		}
 	}
 }

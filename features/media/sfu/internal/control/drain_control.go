@@ -16,7 +16,7 @@ func (s *Server) ready(w http.ResponseWriter, _ *http.Request) error {
 	if state.Draining {
 		status = http.StatusServiceUnavailable
 	}
-	writeJSON(w, status, protocol.ReadyResponse{Protocol: protocol.WireProtocol, Revision: s.cfg.Telemetry.Version, NodeIncarnation: s.node.Incarnation(), Sessions: s.node.SessionCount(), PacketBudget: load.Budget, ReservedPackets: load.Reserved, MandatoryPackets: load.Mandatory, ActualPackets: load.Actual, NewEpisodePackets: s.node.NewEpisodePackets(), EpisodePackets: s.node.EpisodePackets(), Host: s.node.Host(), SessionKinds: s.node.SessionKinds(), DrainIfMatch: true, LogsExport: s.logsExport.Load(), DrainState: state})
+	writeJSON(w, status, protocol.ReadyResponse{Protocol: protocol.WireProtocol, Revision: s.cfg.Telemetry.Version, NodeIncarnation: s.node.Incarnation(), Sessions: s.node.SessionCount(), PacketBudget: load.Budget, ReservedPackets: load.Reserved, AdmitPackets: load.Admit, ActualPackets: load.Actual, NewEpisodePackets: s.node.NewEpisodePackets(), EpisodePackets: s.node.EpisodePackets(), Host: s.node.Host(), SessionKinds: s.node.SessionKinds(), DrainIfMatch: true, LogsExport: s.logsExport.Load(), DrainState: state})
 	return nil
 }
 

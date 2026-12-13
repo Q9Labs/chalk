@@ -54,7 +54,7 @@ func (c WindowControl) Observe(ctx context.Context, address netip.Addr) (sfuflee
 		Incompatible: incompatible,
 		Revision:     boundedRevision(ready.Revision), ControllerRevision: c.revision,
 		Draining: *ready.Draining, Allocations: *ready.Allocations, CleanupDebt: *ready.CleanupDebt,
-		Budget: ready.PacketBudget, Reserved: ready.ReservedPackets, Sizes: ready.EpisodePackets,
+		Budget: ready.PacketBudget, Reserved: ready.Taken(), Sizes: ready.EpisodePackets,
 	}, nil
 }
 

@@ -206,21 +206,10 @@ func (n *Node) ReserveEpisode(request protocol.ReserveEpisodeRequest) (protocol.
 	if slots > n.cfg.MaxSessions {
 		return protocol.ReserveEpisodeResponse{}, n.refuseEpisode(key, RefusedSessions, ErrCapacityExceeded)
 	}
-	// The new hold replaces the Episode's current reservation, its old hold included.
-	// Live capture subscriptions already reserve part of the shape's capture bound, so the new
-	// hold keeps only the rest and the Episode is not counted twice for them.
-	liveCapture := n.capturePackets(key)
-	current := n.episodeReservation(max(live, n.heldParticipants(key))) + liveCapture
-	if existing != nil {
-		current += existing.capture
-	}
-	captureHold := max(0, n.captureBound(shape)-liveCapture)
-	reserved := n.episodeReservation(participants) + liveCapture + captureHold
-	budget := n.cfg.PacketBudget
-	if request.PacketCeiling > 0 {
-		budget = min(budget, request.PacketCeiling)
-	}
-	if total-current+reserved > budget {
+	// The hold is priced from the shape the floor above may have raised, capture bandwidth included.
+	request.Shape = shape
+	reserved, captureHold, fits := n.holdFits(key, request, total, max(live, n.heldParticipants(key)), participants, existing)
+	if !fits {
 		return protocol.ReserveEpisodeResponse{}, n.refuseEpisode(key, RefusedNodeFull, errNodeFull)
 	}
 	if request.AllocationGeneration != nil {
@@ -236,6 +225,33 @@ func (n *Node) ReserveEpisode(request protocol.ReserveEpisodeRequest) (protocol.
 	response := protocol.ReserveEpisodeResponse{NodeIncarnation: n.incarnation, ReservedPackets: reserved, ExpiresAt: expires}
 	n.reserves.Remember(request.OperationID, reserveRecord{digest: digest, response: response})
 	return response, nil
+}
+
+// holdFits prices a hold of that many Participants and reports whether the node takes it in place of
+// the Episode's current reservation, its old hold included. Live capture subscriptions already reserve
+// part of the shape's capture bound, so the new hold keeps only the rest (captureHold) and the Episode
+// is not counted twice for them. The caller holds n.mu.
+func (n *Node) holdFits(key episodeKey, request protocol.ReserveEpisodeRequest, total, counted, participants int, existing *episodeHold) (reserved, captureHold int, fits bool) {
+	liveCapture := n.capturePackets(key)
+	current := n.episodeCharge(counted) + liveCapture
+	if existing != nil {
+		current += existing.capture
+	}
+	captureHold = max(0, n.captureBound(request.Shape)-liveCapture)
+	reserved = n.episodeCharge(participants) + liveCapture + captureHold
+	budget := n.cfg.PacketBudget
+	if request.PacketCeiling > 0 {
+		budget = min(budget, request.PacketCeiling)
+	}
+	// A hold is room the node promises before anyone joins, so its growth meets the measured line
+	// as a join's does. A recovery (AllocationGeneration set) restores a class the fleet already
+	// carried, which may have grown past the line one join at a time, so it meets only the budget.
+	growth := reserved - current
+	if request.AllocationGeneration != nil {
+		growth = 0
+	}
+	fits = total-current+reserved <= budget && (growth <= 0 || n.actualPackets()+growth <= n.AdmitPackets())
+	return reserved, captureHold, fits
 }
 
 // newerSession reports whether a live Participant of the Episode holds a newer generation than the

@@ -154,7 +154,7 @@ func (selection *placementSelection) pick(node *Adapter, load nodeLoad, free int
 // guess, so its region preference holds only while the node keeps room to spare: past that, every
 // node ranks alike and most room decides.
 func (load nodeLoad) regionRank(near, fit, expected int, unbooked bool) int {
-	if unbooked && fit-load.reservation(expected) < load.spareRoom(expected) {
+	if unbooked && fit-load.reservation(expected) < spareRoom {
 		return noRegionPreference
 	}
 	return near
@@ -267,12 +267,12 @@ func (f *Fleet) charged(node string, load nodeLoad) (packets, growth int) {
 // way compare by room alone.
 const noRegionPreference = 1 << 20
 
-// spareRoom is the room an unbooked class's node must keep after the class's estimate for its region
-// to count: three times the estimate, so a call can grow to four times its guess. It does not depend on
-// the node's size, so a roomier node never ranks behind a smaller one with less room.
-func (load nodeLoad) spareRoom(expected int) int {
-	return 3 * load.reservation(expected)
-}
+// spareRoom is the packets/s an unbooked class's node must keep free after the class's estimate for
+// its region to count: room for the call to grow to about 15 people, four times its guess, on measured
+// admission's charges. It is one number for every node, so a roomier node never ranks behind a smaller
+// one with less room, and it does not shrink with the charge for the guess: at three times that charge,
+// six calls from one country packed onto one node and were refused as they filled out.
+const spareRoom = 21000
 
 // reservation is what an Episode of that many Participants reserves on the node, from the node's
 // own episodePackets table. A node that predates the table reports only its first join, which is
