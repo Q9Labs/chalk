@@ -6,8 +6,7 @@ installer on each host verifies the bundle's SHA256, and the host holds no AWS
 credentials: the fleet controller hands it a signed CloudFront link.
 
 **This is a production stack**, the `production` stage of
-`recorder-runtime-downloads`, and `pnpm infra retire recorder-runtime-downloads`
-refuses. It holds one CloudFront distribution per environment, each in front of
+`recorder-runtime-downloads`. It holds one CloudFront distribution per environment, each in front of
 that environment's bucket, and one signing key that both trust:
 
 | Distribution (logical ID) | Serves     | Origin                                                 | Why that bucket                                                                                       |
