@@ -19,6 +19,7 @@ defmodule ChalkSync.Transport.SocketV1 do
   alias ChalkSync.Transport.Socket.Collaboration
   alias ChalkSync.Transport.Socket.Commands
   alias ChalkSync.Transport.Socket.DocumentAnnotation
+  alias ChalkSync.Transport.Socket.Evidence
   alias ChalkSync.Transport.Socket.Frames
   alias ChalkSync.Transport.Socket.Hello
   alias ChalkSync.Transport.Socket.Lifecycle
@@ -225,7 +226,7 @@ defmodule ChalkSync.Transport.SocketV1 do
       |> Map.merge(Lifecycle.heartbeat_attributes(state))
     )
 
-    :ok
+    Evidence.closed(state, reason)
   end
 
   defp handle_frame(
