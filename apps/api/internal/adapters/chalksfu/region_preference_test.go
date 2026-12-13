@@ -52,6 +52,8 @@ func TestACallFallsBackToTheNextRegionWhenItsOwnCannotTakeIt(t *testing.T) {
 		"draining":               {draining: true},
 		"guarded":                {guarded: true},
 		"too full for the class": {reserved: 30000},
+		// Little charged, but forwarding near its measured line.
+		"past its measured line": {reserved: 5000, admit: 32400, actual: 31000},
 	}
 	for name, fra1 := range cases {
 		for _, country := range []string{"SA", "GB"} {
