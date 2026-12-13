@@ -10,7 +10,9 @@ type CallState = {
  * audio and VoIP background modes, Android through the call service, and the media connection stays up. Closing Sync anyway cost a
  * reconnect on every app switch, dropped the Focus report that the app went to the background, and let the presence lease, which
  * only Sync renews, lapse after about two minutes, so the server removed a person who was still listening. Outside a call the app
- * suspends Sync in the background, as before.
+ * suspends Sync in the background, as before. Android pauses JavaScript timers in the background, so there the socket stays open but
+ * sends no pings: a short app switch keeps it, and after about 100 s Sync closes it for missed heartbeats, as early as the old
+ * close let the lease lapse.
  */
 export function createNativeCallSyncLifecycle(appState: ReactNativeAppState, getClient: () => CallState): ReturnType<typeof createReactNativeSyncLifecycle> {
   return {
