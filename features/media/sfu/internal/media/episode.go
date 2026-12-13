@@ -200,10 +200,7 @@ func (n *Node) allocate() {
 		}
 	}
 
-	for _, episode := range episodes {
-		n.price(episode, now)
-	}
-	n.shareBudget(episodes, stats.captured)
+	n.priceAndShare(episodes, stats.captured, now)
 	for key, episode := range episodes {
 		n.plan(key, episode, now)
 		for _, session := range episode.sessions {
@@ -314,6 +311,14 @@ func (n *Node) price(episode *episodeTick, now int64) {
 		}
 	}
 	episode.ceiling = float64(n.episodeReservation(len(episode.sessions)))
+}
+
+// priceAndShare prices every Episode's media and then sets each one's ceiling for this tick.
+func (n *Node) priceAndShare(episodes map[episodeKey]*episodeTick, captured float64, now int64) {
+	for _, episode := range episodes {
+		n.price(episode, now)
+	}
+	n.shareBudget(episodes, captured)
 }
 
 // shareBudget holds the node under its packet budget. Admission charges an Episode only the media
