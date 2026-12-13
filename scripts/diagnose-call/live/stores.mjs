@@ -71,6 +71,14 @@ export async function openLive(target, stores, { now = Date.now() }) {
   return { ...liveWorld({ db, ledger, rows, asof_ms: now }), engine };
 }
 
+const AXIOM_DEADLINE_MS = 60_000;
+
+/** What went wrong on the way to Axiom: a timeout says so, and anything else names its error and network code, never a header. */
+function axiomFailure(error) {
+  if (error?.name === "TimeoutError") return `no answer within ${AXIOM_DEADLINE_MS / 1000} s; ask again or narrow the window`;
+  return [error?.name, error?.cause?.code, String(error?.message ?? error).slice(0, 160)].filter(Boolean).join(": ");
+}
+
 /**
  * A fixed message for a failed psql run. psql's stderr names the database user, host and port when it cannot connect, so it is never
  * printed, the way telemetry-watermarks redacts the same failure. psql exits 2 when the connection fails (authentication included)
@@ -98,7 +106,7 @@ export function realStores(env, fetchImpl = fetch) {
   };
   const databaseUrl = () => need("CHALK_DATABASE_URL");
   const once = (/** @type {string} */ apl, /** @type {{ from_ms: number, to_ms: number }} */ window, read = axiom) =>
-    read({ token: need("AXIOM_TOKEN"), org: env.AXIOM_ORG_ID, dataset: need("CHALK_LOG_DATASET"), apl, start: window.from_ms, end: window.to_ms, signal: AbortSignal.timeout(60_000) }, fetchImpl);
+    read({ token: need("AXIOM_TOKEN"), org: env.AXIOM_ORG_ID, dataset: need("CHALK_LOG_DATASET"), apl, start: window.from_ms, end: window.to_ms, signal: AbortSignal.timeout(AXIOM_DEADLINE_MS) }, fetchImpl);
   // Axiom answers a sound query with a passing 5xx now and then, so a 5xx is asked once more before it fails the read.
   const ask = (/** @type {string} */ apl, /** @type {{ from_ms: number, to_ms: number }} */ window, read = axiom) =>
     once(apl, window, read)
@@ -107,7 +115,7 @@ export function realStores(env, fetchImpl = fetch) {
         if (error instanceof StoreError) throw error;
         const status = error instanceof Error ? /^Axiom answered HTTP (\d{3})\b/u.exec(error.message)?.[1] : null;
         const partial = error instanceof Error && error.message === "Axiom returned a partial result";
-        throw new StoreError(status ? `Axiom refused the read (HTTP ${status})` : partial ? "Axiom returned a partial result; ask again or narrow the window" : "Axiom log read failed");
+        throw new StoreError(status ? `Axiom refused the read (HTTP ${status})` : partial ? "Axiom returned a partial result; ask again or narrow the window" : `Axiom log read failed (${axiomFailure(error)})`);
       });
   return {
     async declaration({ tenant, episode }) {

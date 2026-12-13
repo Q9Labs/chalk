@@ -11,6 +11,21 @@ export const MEDIA_FAULTS = [
     expect: [{ kind: "publisher_silent", level: "broken", who: "host" }],
   },
   {
+    // Seen in a production class: a student muted the microphone and turned the camera off for three minutes. Nothing was owed,
+    // so neither the muted publisher nor the viewer it stopped sending to counts as broken. The mute lands inside the publisher's last
+    // sending stats window, which still overlaps the start of the viewer's silence, as the two clients' windows are offset.
+    name: "media: a publisher who mutes everything is no fault",
+    class: "media",
+    build() {
+      const { s, seats } = call({ media: { host: during(100, 300, { send_bitrate_kbps: 0 }), guest: during(95, 300, { recv_bitrate_kbps: 0 }) } });
+      s.sfu(94, "sfu.publication.held", seats.host, { source: "microphone", media_kind: "audio", held: true });
+      s.sfu(300, "sfu.publication.held", seats.host, { source: "microphone", media_kind: "audio", held: false });
+      return s.build();
+    },
+    expect: [],
+    mustNot: ["publisher_silent", "media_silence"],
+  },
+  {
     name: "media: receiver never took media",
     class: "media",
     build: () => call({ media: { guest: () => ({ ...HEALTHY, recv_bitrate_kbps: 0 }) } }).s.build(),

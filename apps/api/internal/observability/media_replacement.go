@@ -16,9 +16,18 @@ func MediaReplacementCauses() []string {
 	}
 }
 
-func LogMediaConnectionReplacement(ctx context.Context, cause string) {
+// LogMediaConnectionReplacement names the Episode, Participant and new connection, so a reader that joins rows by those ids, as
+// diagnose does, can tell whose connection was replaced and why.
+func LogMediaConnectionReplacement(ctx context.Context, cause, tenantID, episodeID, participantID, connectionID string) {
 	if !slices.Contains(MediaReplacementCauses(), cause) {
 		return
 	}
-	RequestLogger(ctx).InfoContext(ctx, "media connection replacement", "event", "media.connection_replacement", "replacement_cause", cause)
+	RequestLogger(ctx).InfoContext(ctx, "media connection replacement",
+		"event", "media.connection_replacement",
+		"replacement_cause", cause,
+		"tenant_id", tenantID,
+		"episode_id", episodeID,
+		"participant_id", participantID,
+		"connection_id", connectionID,
+	)
 }

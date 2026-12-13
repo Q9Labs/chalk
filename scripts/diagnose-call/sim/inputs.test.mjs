@@ -120,6 +120,22 @@ describe("layer 2: store failures behind --live and sweep exit 69 with a fixed m
     assert.equal(asked, 2);
     assert.match(answer.err, /HTTP 502/u);
   });
+  it("Axiom not answering in time fails a live read with exit 69 and says it timed out", async () => {
+    const stores = realStores(ENV, async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    });
+    const answer = await run(["--live", "--tenant", built.tenant, "--episode", built.episodeId], { stores: { ...simStores([built]), rows: stores.rows }, now: judgedAt(built) });
+    assert.equal(answer.code, 69);
+    assert.match(answer.err, /no answer within 60 s/u);
+  });
+  it("a network failure reaching Axiom fails a live read with exit 69 and names the failure", async () => {
+    const stores = realStores(ENV, async () => {
+      throw new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND api.axiom.co"), { code: "ENOTFOUND" }) });
+    });
+    const answer = await run(["--live", "--tenant", built.tenant, "--episode", built.episodeId], { stores: { ...simStores([built]), rows: stores.rows }, now: judgedAt(built) });
+    assert.equal(answer.code, 69);
+    assert.match(answer.err, /ENOTFOUND/u);
+  });
   it("Axiom's partial answer fails a live read with exit 69", async () => {
     const stores = realStores(ENV, async () => json({ status: { isPartial: true }, matches: [] }));
     const answer = await run(["--live", "--tenant", built.tenant, "--episode", built.episodeId], { stores: { ...simStores([built]), rows: stores.rows }, now: judgedAt(built) });

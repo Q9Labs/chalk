@@ -3,13 +3,35 @@ import { cause, finding } from "./finding.mjs";
 import { withGhostSeats } from "./ghost-seats.mjs";
 import { qualityFindings, senderUplinkCause, viewerLinkClean, viewerLinkCause } from "./quality.mjs";
 import { clientReports } from "./reports.mjs";
-import { attr, number, participantHash } from "./rows.mjs";
+import { attr, flag, number, participantHash } from "./rows.mjs";
 import { sessions } from "./sessions.mjs";
 import { unmuteFindings } from "./unmute.mjs";
 
-/** Participants other than `run`'s whose samples overlap it with a sender above zero. */
+const PUBLICATION_EVENTS = new Set(["sfu.publication.started", "sfu.publication.stopped", "sfu.publication.held"]);
+
+/**
+ * True when the node held (muted) every publication the Participant still had when `run` began, and released none of them before
+ * the run's last stats window began: that window can still be silent from before the release. Such a Participant owes no media, so
+ * its silence, and its viewers' silence, is what the person chose.
+ */
+function heldThrough(call, participant, run) {
+  const at = run.from;
+  const until = run.samples.at(-1)?.start ?? run.to;
+  const latest = new Map();
+  for (const row of call.rows) {
+    if (row.participant !== participant || row.time > at || !PUBLICATION_EVENTS.has(row.event)) continue;
+    const key = `${attr(row, "source")}/${attr(row, "media_kind")}`;
+    if ((latest.get(key)?.time ?? -Infinity) <= row.time) latest.set(key, row);
+  }
+  const live = [...latest.values()].filter((row) => row.event !== "sfu.publication.stopped");
+  if (live.length === 0 || !live.every((row) => row.event === "sfu.publication.held" && flag(row, "held"))) return false;
+  return !call.rows.some((row) => row.participant === participant && row.event === "sfu.publication.held" && flag(row, "held") === false && row.time > at && row.time < until);
+}
+
+/** Participants other than `run`'s whose samples overlap it with a sender above zero, leaving out any who held everything they published. */
 function sendersDuring(call, run) {
-  return new Set(call.samples.filter((sample) => sample.participant !== run.participant && sample.end > run.from && sample.start < run.to && number(sample.row, "send_bitrate_kbps") > 0).map((sample) => sample.participant));
+  const sending = call.samples.filter((sample) => sample.participant !== run.participant && sample.end > run.from && sample.start < run.to && number(sample.row, "send_bitrate_kbps") > 0);
+  return new Set(sending.map((sample) => sample.participant).filter((participant) => !heldThrough(call, participant, run)));
 }
 
 /** True when the Participant took media on any connection before the run, so the run is a stop and not a connection that never carried media. */
@@ -77,7 +99,7 @@ function publisherSilent(call, thresholds) {
   const found = [];
   for (const run of runsOf(call.samples, (row) => number(row, "send_bitrate_kbps") === 0)) {
     const someoneElse = call.samples.some((sample) => sample.participant !== run.participant && sample.end > run.from && sample.start < run.to);
-    if (run.to - run.from <= thresholds.silence_ms || !someoneElse) continue;
+    if (run.to - run.from <= thresholds.silence_ms || !someoneElse || heldThrough(call, run.participant, run)) continue;
     const events = call.nodeEvents(run.connection);
     const stopped = events.findLast((row) => row.event === "sfu.publication.stopped" && row.time <= run.to);
     const why = stopped
