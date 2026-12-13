@@ -25,7 +25,9 @@ function heldThrough(call, participant, run) {
   }
   const live = [...latest.values()].filter((row) => row.event !== "sfu.publication.stopped");
   if (live.length === 0 || !live.every((row) => row.event === "sfu.publication.held" && flag(row, "held"))) return false;
-  return !call.rows.some((row) => row.participant === participant && row.event === "sfu.publication.held" && flag(row, "held") === false && row.time > at && row.time < until);
+  // Unholding a publication or starting a new one, such as a screen share, ends the exemption.
+  const resumed = (row) => row.event === "sfu.publication.started" || (row.event === "sfu.publication.held" && flag(row, "held") === false);
+  return !call.rows.some((row) => row.participant === participant && row.time > at && row.time < until && resumed(row));
 }
 
 /** Participants other than `run`'s whose samples overlap it with a sender above zero, leaving out any who held everything they published. */

@@ -13,7 +13,7 @@ import { FAULTS } from "./faults.mjs";
 import { HEALTHY, healthyCall } from "./timeline.mjs";
 
 const built = FAULTS.find((fault) => fault.name === "media: receiver never took media").build();
-const ENV = { AXIOM_TOKEN: "token", CHALK_LOG_DATASET: "logs", CHALK_DATABASE_URL: "postgres://reader:secret@127.0.0.1:1/chalk" };
+const ENV = { AXIOM_TOKEN: "xaat-sim-secret", CHALK_LOG_DATASET: "logs", CHALK_DATABASE_URL: "postgres://reader:secret@127.0.0.1:1/chalk" };
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 const legacy = (rows) => json({ status: {}, matches: rows.map((row) => ({ _time: row._time, _rowId: row._rowId, data: { attributes: row.attributes, service: row.service } })) });
 
@@ -127,6 +127,15 @@ describe("layer 2: store failures behind --live and sweep exit 69 with a fixed m
     const answer = await run(["--live", "--tenant", built.tenant, "--episode", built.episodeId], { stores: { ...simStores([built]), rows: stores.rows }, now: judgedAt(built) });
     assert.equal(answer.code, 69);
     assert.match(answer.err, /no answer within 60 s/u);
+  });
+  it("a rejected Axiom header never prints the token", async () => {
+    const stores = realStores(ENV, async () => {
+      throw new TypeError(`Headers.append: "Bearer ${ENV.AXIOM_TOKEN}\n" is an invalid header value.`);
+    });
+    const answer = await run(["--live", "--tenant", built.tenant, "--episode", built.episodeId], { stores: { ...simStores([built]), rows: stores.rows }, now: judgedAt(built) });
+    assert.equal(answer.code, 69);
+    assert.match(answer.err, /invalid header value/u);
+    assert.doesNotMatch(answer.err, new RegExp(ENV.AXIOM_TOKEN, "u"));
   });
   it("a network failure reaching Axiom fails a live read with exit 69 and names the failure", async () => {
     const stores = realStores(ENV, async () => {

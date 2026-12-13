@@ -26,6 +26,18 @@ export const MEDIA_FAULTS = [
     mustNot: ["publisher_silent", "media_silence"],
   },
   {
+    // A muted publisher who starts sharing the screen is sending again, so a viewer who still receives nothing is broken.
+    name: "media: a muted publisher who starts a screen share owes media again",
+    class: "media",
+    build() {
+      const { s, seats } = call({ media: { host: during(90, 140, { send_bitrate_kbps: 0 }), guest: during(95, 300, { recv_bitrate_kbps: 0 }) } });
+      s.sfu(89, "sfu.publication.held", seats.host, { source: "microphone", media_kind: "audio", held: true });
+      s.sfu(140, "sfu.publication.started", seats.host, { source: "screen", media_kind: "video" });
+      return s.build();
+    },
+    expect: [{ kind: "media_silence", level: "broken", who: "guest" }],
+  },
+  {
     name: "media: receiver never took media",
     class: "media",
     build: () => call({ media: { guest: () => ({ ...HEALTHY, recv_bitrate_kbps: 0 }) } }).s.build(),

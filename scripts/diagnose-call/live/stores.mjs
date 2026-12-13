@@ -73,10 +73,18 @@ export async function openLive(target, stores, { now = Date.now() }) {
 
 const AXIOM_DEADLINE_MS = 60_000;
 
-/** What went wrong on the way to Axiom: a timeout says so, and anything else names its error and network code, never a header. */
-function axiomFailure(error) {
+/**
+ * What went wrong on the way to Axiom: a timeout says so, and anything else names its error and network code. Fetch can echo a
+ * rejected header value in its message, so the token is cut out before anything is printed.
+ * @param {any} error
+ * @param {string} token
+ */
+function axiomFailure(error, token) {
   if (error?.name === "TimeoutError") return `no answer within ${AXIOM_DEADLINE_MS / 1000} s; ask again or narrow the window`;
-  return [error?.name, error?.cause?.code, String(error?.message ?? error).slice(0, 160)].filter(Boolean).join(": ");
+  const message = String(error?.message ?? error)
+    .replaceAll(token, "[token]")
+    .slice(0, 160);
+  return [error?.name, error?.cause?.code, message].filter(Boolean).join(": ");
 }
 
 /**
@@ -115,7 +123,7 @@ export function realStores(env, fetchImpl = fetch) {
         if (error instanceof StoreError) throw error;
         const status = error instanceof Error ? /^Axiom answered HTTP (\d{3})\b/u.exec(error.message)?.[1] : null;
         const partial = error instanceof Error && error.message === "Axiom returned a partial result";
-        throw new StoreError(status ? `Axiom refused the read (HTTP ${status})` : partial ? "Axiom returned a partial result; ask again or narrow the window" : `Axiom log read failed (${axiomFailure(error)})`);
+        throw new StoreError(status ? `Axiom refused the read (HTTP ${status})` : partial ? "Axiom returned a partial result; ask again or narrow the window" : `Axiom log read failed (${axiomFailure(error, need("AXIOM_TOKEN"))})`);
       });
   return {
     async declaration({ tenant, episode }) {
