@@ -2,6 +2,7 @@ defmodule ChalkSync.Transport.SocketContext do
   @moduledoc "Bounded request and verified identity fields for socket lifecycle evidence."
   alias ChalkSync.Observability
   alias ChalkSync.Stateholder.Identity
+  alias Plug.Conn.Query
 
   def request(conn) do
     edge_ip = conn |> Plug.Conn.get_req_header("cf-connecting-ip") |> List.first()
@@ -19,6 +20,24 @@ defmodule ChalkSync.Transport.SocketContext do
       user_agent: if(agent && String.valid?(agent), do: String.slice(agent, 0, 512)),
       close_code: nil
     }
+    |> Map.merge(client_build(conn.query_string))
+  end
+
+  # A native SDK names its host app and versions in the entry query, since its User-Agent is bare
+  # CFNetwork or okhttp. Older SDKs send none; a malformed value is dropped, never logged.
+  @client_build ~w(host_app_id app_version sdk_version)a
+  @client_value ~r/\A[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\z/
+
+  def client_build(query_string) do
+    query = Query.decode(query_string || "", %{}, true)
+
+    for field <- @client_build,
+        value = query[Atom.to_string(field)],
+        is_binary(value) and value =~ @client_value,
+        into: %{},
+        do: {field, value}
+  rescue
+    Plug.Conn.InvalidQueryError -> %{}
   end
 
   def authenticated(state, %Identity{} = identity) do

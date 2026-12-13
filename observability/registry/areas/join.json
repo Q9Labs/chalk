@@ -21,6 +21,25 @@
       "type": "number",
       "sensitivity": null,
       "doc": "The mean round trip on the selected ICE candidate pair over a call_stats window. Only a STUN answer sets it, so it proves the ICE path worked."
+    },
+    {
+      "name": "abandon_reason",
+      "type": "enum",
+      "values": ["leave", "close", "failed"],
+      "sensitivity": null,
+      "doc": "Why a join attempt ended before the call went live: leave when the app or person called leave(), close when the host tore the client down with close(), failed when the attempt failed on its own (access refused, Sync or media timing out)."
+    },
+    {
+      "name": "join_step",
+      "type": "string",
+      "sensitivity": null,
+      "doc": "The join step a join attempt was in, from the SDK's join trace (ConnectionJoinTraceStep, such as access_initialize or wait_for_sync_live); join means no step had started yet."
+    },
+    {
+      "name": "join_elapsed_ms",
+      "type": "int",
+      "sensitivity": null,
+      "doc": "Milliseconds from the start of a join attempt to the record."
     }
   ],
   "events": [
@@ -104,6 +123,40 @@
         },
         "received": true
       }
+    },
+    {
+      "name": "client.join_abandoned",
+      "kind": "fact",
+      "dataset": "lifecycle",
+      "side": "client",
+      "modules": ["sdk"],
+      "doc": "A join attempt ended before the call went live, with why, who and where: an attempt left or closed mid-join otherwise looks like a socket closing with no caller. The client kernel records it as the attempt ends and flushes it at once. leave_initiator names who left, code names the failure, join_elapsed_ms is the time since the attempt started.",
+      "fields": {
+        "client_session_id": {
+          "required": true
+        },
+        "abandon_reason": {
+          "required": true
+        },
+        "join_step": {
+          "required": true
+        },
+        "leave_initiator": {
+          "required": false
+        },
+        "code": {
+          "required": false
+        },
+        "join_elapsed_ms": {
+          "required": true
+        }
+      },
+      "emit_sites": [
+        {
+          "path": "sdks/typescript/client/src/connection/lifecycle.ts",
+          "literal": "\"client.join_abandoned\""
+        }
+      ]
     }
   ],
   "reasons": [],

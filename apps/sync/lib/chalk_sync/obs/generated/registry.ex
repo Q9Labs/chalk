@@ -2,7 +2,7 @@
 defmodule ChalkSync.Obs.Registry do
   @moduledoc "The observability registry tables. See observability/registry/README.md."
 
-  @schema_ver "18e6c164ac0c"
+  @schema_ver "0c02a77bc0cf"
 
   @events %{
     "client.call_ended" => %{
@@ -44,6 +44,32 @@ defmodule ChalkSync.Obs.Registry do
       "decisions" => [],
       "fields" => %{
         "code" => %{
+          "required" => true
+        }
+      }
+    },
+    "client.join_abandoned" => %{
+      "kind" => "fact",
+      "dataset" => "lifecycle",
+      "test_only" => false,
+      "decisions" => [],
+      "fields" => %{
+        "client_session_id" => %{
+          "required" => true
+        },
+        "abandon_reason" => %{
+          "required" => true
+        },
+        "join_step" => %{
+          "required" => true
+        },
+        "leave_initiator" => %{
+          "required" => false
+        },
+        "code" => %{
+          "required" => false
+        },
+        "join_elapsed_ms" => %{
           "required" => true
         }
       }
@@ -385,6 +411,12 @@ defmodule ChalkSync.Obs.Registry do
   }
 
   @fields %{
+    "abandon_reason" => %{
+      "type" => "enum",
+      "group" => "event",
+      "required" => false,
+      "values" => ["leave", "close", "failed"]
+    },
     "admission_request_id" => %{
       "type" => "id",
       "group" => "trail",
@@ -643,6 +675,12 @@ defmodule ChalkSync.Obs.Registry do
       "required" => false,
       "values" => nil
     },
+    "host_app_id" => %{
+      "type" => "string",
+      "group" => "build",
+      "required" => false,
+      "values" => nil
+    },
     "item_count" => %{
       "type" => "int",
       "group" => "event",
@@ -666,6 +704,18 @@ defmodule ChalkSync.Obs.Registry do
       "group" => "event",
       "required" => false,
       "values" => ["pending", "leased", "succeeded", "retryable_failure", "terminal_failure", "cancelled"]
+    },
+    "join_elapsed_ms" => %{
+      "type" => "int",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
+    },
+    "join_step" => %{
+      "type" => "string",
+      "group" => "event",
+      "required" => false,
+      "values" => nil
     },
     "journey_id" => %{
       "type" => "id",

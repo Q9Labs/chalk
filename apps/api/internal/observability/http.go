@@ -195,6 +195,7 @@ func RequestMiddleware(logger *slog.Logger, configs ...RequestLogConfig) func(ht
 				attrs = append(attrs, "forbidden_reason", recorder.forbidden)
 			}
 			attrs = append(attrs, recorder.upstream...)
+			attrs = append(attrs, ClientBuild(r.Context())...)
 			switch {
 			case IsExpectedRefusal(recorder.errorCode):
 				logger.InfoContext(r.Context(), "http request", attrs...)

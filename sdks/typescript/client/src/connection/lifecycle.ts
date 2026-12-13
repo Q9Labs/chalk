@@ -21,7 +21,7 @@ import { createMediaStateReporter } from "./media-state-report";
 import { refusedByLapsedSeat, SeatRejoinBudget, seatLapsed } from "./seat-rejoin";
 import { episodeEnded, episodeFor, needsEpisodeCheck, subjectFor, syncSubjectMismatched, transportPhase } from "./snapshot-fields";
 import { createDefaultConnectionDependencies } from "./production";
-import { callEndReason, createOutageClock, makeLeaveCause, telemetryCredential } from "./telemetry";
+import { callEndReason, createOutageClock, makeJoinAttempt, makeLeaveCause, telemetryCredential } from "./telemetry";
 import type { TelemetrySink } from "../telemetry/types";
 import { diagnosticEvent, transportEvent } from "../telemetry/events";
 import type { TransportDiagnostic } from "../transport-diagnostics";
@@ -180,6 +180,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           options.diagnostics?.onEvent?.(event);
         },
       });
+      const joinAttempt = makeJoinAttempt({ telemetry, now: () => clock.currentTimeMillisUnsafe(), lastSpan: () => diagnostics.joinTrace().at(-1) });
       const onTransportDiagnostic = (event: TransportDiagnostic) => telemetry?.record(transportEvent(event));
       const onTransportPath = (transport: import("../direct-path").TransportPath) => diagnostics.record({ event: "transport_path", state: model.state, epoch: model.epoch, transport });
       const snapshotRef = yield* SubscriptionRef.make<ConnectionLifecycleSnapshot>(idleSnapshot());
@@ -1198,17 +1199,18 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           if (active(model)) notifyObservers(screenEndedListeners);
         });
       const offerJoin = (lostSeat = false) =>
-        Effect.gen(function* () {
-          const deferred = yield* Deferred.make<void, ConnectionLifecycleFailure>();
+        Effect.suspend(() => {
+          // The latch is set synchronously, so a join() arriving at any later point awaits this attempt instead of starting its own.
+          const deferred = Deferred.makeUnsafe<void, ConnectionLifecycleFailure>();
           if (!lostSeat) model.joinCancelled = false; // nothing the lifecycle starts may clear a Leave
           joinDeferred = deferred;
-          yield* Queue.offer(queue, { effect: performJoin("join", false, lostSeat), deferred, join: true } as Work);
-          return deferred;
+          return Queue.offer(queue, { effect: performJoin("join", false, lostSeat), deferred, join: true } as Work).pipe(Effect.as(deferred));
         });
       const process = (work: Work): Effect.Effect<void> =>
         work.join
           ? Effect.gen(function* () {
-              const fiber = yield* Effect.forkIn(work.effect as Effect.Effect<void, ConnectionLifecycleFailure>, serviceScope);
+              const attempt = Effect.sync(joinAttempt.begin).pipe(Effect.andThen(work.effect as Effect.Effect<void, ConnectionLifecycleFailure>));
+              const fiber = yield* Effect.forkIn(attempt.pipe(Effect.onExit((exit) => Effect.sync(() => joinAttempt.end(exit)))), serviceScope);
               activeJoin = fiber;
               const exit = yield* Effect.exit(Fiber.join(fiber));
               activeJoin = null;
@@ -1270,6 +1272,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           }),
         configureJoin: (intent) =>
           Effect.sync(() => {
+            if (joinDeferred || model.state === "live") return; // a second join() shares the first one's attempt and intent
             if (model.state !== "idle" && model.state !== "left" && model.state !== "failed") throw lifecycleFailure("invalid_state", false, `Cannot configure Join while ${model.state}`);
             if (intent.microphone !== undefined) model.intent.microphone = intent.microphone;
             if (intent.camera !== undefined) model.intent.camera = intent.camera;
@@ -1306,6 +1309,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         leave: (initiator = "app") =>
           Effect.gen(function* () {
             model.joinCancelled = true;
+            joinAttempt.leave(initiator);
             if (activeJoin) yield* Fiber.interrupt(activeJoin);
             return yield* enqueue(performLeave(initiator));
           }),

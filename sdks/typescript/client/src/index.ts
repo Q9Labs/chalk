@@ -35,7 +35,7 @@ export type { AppTelemetry } from "./telemetry/app";
 export { TelemetryOutbox } from "./telemetry/outbox";
 export { postTelemetry } from "./telemetry/send";
 export type { DeliveryStep, PlatformChange, TelemetryJournal, TelemetryPlatform } from "./telemetry/types";
-export { currentSessionId, lastFailedRequest, newSessionId, requestContextHeaders, SESSION_ID_KEY, sessionBaggage, setSessionSource, withRequestContext, type FailedRequest, type SessionSource } from "./session";
+export { currentSessionId, lastFailedRequest, newSessionId, requestContextHeaders, SESSION_ID_KEY, sessionBaggage, clientBuild, setClientBuild, setSessionSource, withRequestContext, type FailedRequest, type SessionSource } from "./session";
 
 export { formatFailureReference, formatSyncConnectDiagnostic } from "./sync/connect-diagnostics";
 export { getConnectionFailureDetail, getRecordingFailureDetail } from "./space-client/failure-detail";

@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Telemetry batches declare the device the app runs on (iPhone, iPad, Mac or the Android form factor), the same kind the app declares to Sync.
+- A move to another network (Wi-Fi to cellular, a new interface or address) restarts ICE about 300 ms after it settles, from a new native network path watcher, instead of waiting about 7 s for ICE consent to run out. `watchNetwork` on `createNativeSpaceClient` overrides it.
+- The SDK reads the host app's bundle ID or package name and version natively and names them, with the SDK version, on Chalk API requests and the Sync connection, so server logs identify the app behind a bare CFNetwork or okhttp User-Agent. `hostAppId` and `appVersion` override what it reads. Android apps get the `ACCESS_NETWORK_STATE` permission from the SDK's manifest.
 
 ## 6.4.0
 

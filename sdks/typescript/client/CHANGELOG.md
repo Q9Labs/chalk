@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A second `join()` while a join is in flight or live shares that attempt instead of failing with `invalid_state` or starting another, so a double-mounted call screen joins once.
+- A join given up before the call goes live (Leave, `close()`, or its own failure) records `client.join_abandoned` with why, who, the join step and the time since it started, and sends it at once.
 - Recovery: when a remote publisher's connection drops before Sync withdraws its publications, a stalled receiver no longer replaces this client's own healthy media connection. The SFU's `track_not_found` answer marks the publication gone at its publisher until Sync withdraws it.
 
 ## 6.5.0
