@@ -206,6 +206,8 @@ func (n *Node) ReserveEpisode(request protocol.ReserveEpisodeRequest) (protocol.
 	if slots > n.cfg.MaxSessions {
 		return protocol.ReserveEpisodeResponse{}, n.refuseEpisode(key, RefusedSessions, ErrCapacityExceeded)
 	}
+	// The hold is priced from the shape the floor above may have raised, capture bandwidth included.
+	request.Shape = shape
 	reserved, captureHold, fits := n.holdFits(key, request, total, max(live, n.heldParticipants(key)), participants, existing)
 	if !fits {
 		return protocol.ReserveEpisodeResponse{}, n.refuseEpisode(key, RefusedNodeFull, errNodeFull)

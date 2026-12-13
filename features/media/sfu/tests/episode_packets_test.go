@@ -99,3 +99,20 @@ func TestReadinessReportsWhatMeasuredAdmissionReads(t *testing.T) {
 		t.Fatalf("reservedPackets %d, admitPackets %d of %d, actualPackets %d: want %d charged, nine tenths admitted and nothing forwarded", ready.ReservedPackets, ready.AdmitPackets, ready.PacketBudget, ready.ActualPackets, want)
 	}
 }
+
+// Two replicas can reserve the same generation from different Participant counts. The smaller one
+// keeps the Participants already held, so it must keep their capture bandwidth too.
+func TestASmallerReserveOfTheSameGenerationKeepsTheCaptureBandwidth(t *testing.T) {
+	svc := startService(t, newAuthority(t, "chalk test CA"))
+	reserve := func(operation string, participants int) int {
+		var reply protocol.ReserveEpisodeResponse
+		svc.mustCall(t, protocol.RouteEpisodesReserve, protocol.ReserveEpisodeRequest{
+			OperationID: operation, TenantID: scopeA.TenantID, EpisodeID: scopeA.EpisodeID, Generation: 1,
+			Shape: protocol.EpisodeShape{Participants: participants, CamerasPerParticipant: 1, CaptureSlots: 1}, TTLSeconds: 60,
+		}, &reply)
+		return reply.ReservedPackets
+	}
+	if first, second := reserve("hold-six", 6), reserve("hold-two", 2); second != first {
+		t.Fatalf("a smaller reserve of the same generation holds %d packets/s, the hold it replaces held %d", second, first)
+	}
+}
