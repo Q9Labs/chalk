@@ -37,6 +37,13 @@ it("keeps its own connection when the stalled publication's publisher is gone", 
   expect(rebuilt).toBe(false);
 });
 
+it("keeps the gone publication quiet through later Sync projections that still advertise it", async () => {
+  const { h } = await stallOnGonePublisher("track_not_found");
+  h.client.remotePublicationsChanged([{ ...camera, enabled: true }]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(h.peers).toHaveLength(1);
+});
+
 it("still rebuilds its connection when the SFU accepts nothing and names no reason", async () => {
   const { rebuilt, repulled } = await stallOnGonePublisher(null);
   expect(repulled).toBe(true);

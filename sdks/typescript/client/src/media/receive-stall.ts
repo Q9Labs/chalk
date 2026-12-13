@@ -83,7 +83,7 @@ export class ReceiveStallRecovery {
   readonly #awaiting = new Set<string>();
   readonly #identities = new Map<string, SFURemoteTrack>();
   // Publications the SFU found gone at their publisher (track_not_found). Sync can advertise them a while longer, but publication ids are
-  // versioned per connection and never come back, so they expect no packets until Sync withdraws them.
+  // versioned per connection and never come back, so they expect no packets until their identity is withdrawn and forgotten.
   readonly #gone = new Set<string>();
   #expected = new Set<string>();
   #screens = new Set<string>();
@@ -119,7 +119,6 @@ export class ReceiveStallRecovery {
   #pruneWithdrawn(publications: readonly MediaPublication[]): void {
     const advertised = new Set(publications.map((publication) => publication.publicationId));
     const screens = new Set(publications.filter((publication) => publication.source === "screen").map((publication) => publication.participantId));
-    for (const id of this.#gone) if (!advertised.has(id)) this.#gone.delete(id);
     for (const [key, publication] of this.#identities) {
       if (advertised.has(publication.publicationId) || (publication.source === "screen_audio" && screens.has(publication.participantId))) continue;
       this.#forget(publication.publicationId);
@@ -155,8 +154,10 @@ export class ReceiveStallRecovery {
     this.restarted(id);
   }
 
-  isGone(id: string): boolean {
-    return this.#gone.has(id);
+  /** Whether a re-pull that did not restore this publication leaves media missing: not once it is gone at its publisher or withdrawn. */
+  owes(id: string): boolean {
+    const publication = this.#identities.get(this.#sources.get(id) ?? "");
+    return publication?.publicationId === id && this.#isExpected(publication);
   }
 
   restarted(id: string): void {
@@ -232,6 +233,7 @@ export class ReceiveStallRecovery {
   }
 
   #forget(id: string): void {
+    this.#gone.delete(id);
     this.#detector.forget(id);
     this.#stalled.delete(id);
     this.#awaiting.delete(id);

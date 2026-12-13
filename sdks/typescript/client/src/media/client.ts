@@ -1482,8 +1482,8 @@ export class SFUClient implements ClientMediaPlane {
     const retired = await this.#retireStalledReceivers(stalled, generation);
     if (!retired.length) return [];
     const pulled = await this.#pullInRequests(retired, generation, (batch) => this.#pullBatch(batch, generation));
-    // A publication the SFU found gone at its publisher is the publisher's silence, which a fresh connection here cannot end.
-    if (pulled === null || retired.some(({ publicationId }) => !this.#receiveProgress.isGone(publicationId) && !pulled.some((track) => track.publicationId === publicationId))) throw new SFUError("Stalled receive subscriptions were not restored", "media_failed");
+    // Gone at its publisher or withdrawn meanwhile, a publication owes no media, and a fresh connection here could not bring it back.
+    if (pulled === null || retired.some(({ publicationId }) => this.#receiveProgress.owes(publicationId) && !pulled.some((track) => track.publicationId === publicationId))) throw new SFUError("Stalled receive subscriptions were not restored", "media_failed");
     for (const publication of retired) this.#receiveProgress.restarted(publication.publicationId);
     return pulled;
   }
