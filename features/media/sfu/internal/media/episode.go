@@ -288,68 +288,6 @@ func (n *Node) logCongestionPause(s *subscription, paused bool, now int64) {
 		"decrease_from_bps", math.Round(reading.decrease.from), "decrease_to_bps", math.Round(reading.decrease.to), "decrease_acked_bps", math.Round(reading.decrease.acked))
 }
 
-// price adds to the Episode's base what its microphones and screen share send each subscriber, and
-// prices each camera at every plan level from what each subscriber is allowed.
-func (n *Node) price(episode *episodeTick, now int64) {
-	for _, subscription := range episode.subscriptions {
-		pub := subscription.pub
-		limit := subscription.alloc.limit()
-		if !pub.video() || pub.source == sourceScreen {
-			if !pub.video() {
-				limit = serverLimit{}
-			}
-			episode.base += subscription.packetRate(limit, now)
-			continue
-		}
-		camera := episode.cameras[pub]
-		if camera == nil {
-			camera = &plannedCamera{voiced: pub.session.lastVoiced.Load(), order: pub.order, level: pub.plan}
-			episode.cameras[pub] = camera
-		}
-		for level := range planLevels {
-			camera.cost[level] += subscription.packetRate(limit.capped(level), now)
-		}
-	}
-	episode.ceiling = float64(n.episodeReservation(len(episode.sessions)))
-}
-
-// priceAndShare prices every Episode's media and then sets each one's ceiling for this tick.
-func (n *Node) priceAndShare(episodes map[episodeKey]*episodeTick, captured float64, now int64) {
-	for _, episode := range episodes {
-		n.price(episode, now)
-	}
-	n.shareBudget(episodes, captured)
-}
-
-// shareBudget holds the node under its packet budget. Admission charges an Episode only the media
-// the plan can never lower, so the Episodes' camera downlinks together may want more than the budget
-// has left. Each Episode's elastic demand is what its cameras would send at the levels the
-// subscribers' links allow, within its own ceiling; when the sum outgrows what the budget leaves
-// after every Episode's base and the captures, each Episode gets that room in proportion to its
-// demand, so every class lowers its cameras by the same share and no class pauses for another's
-// growth. With room for every demand the ceilings stay as they are.
-func (n *Node) shareBudget(episodes map[episodeKey]*episodeTick, captured float64) {
-	room := float64(n.cfg.PacketBudget) - captured
-	elastic := make(map[*episodeTick]float64, len(episodes))
-	demand := 0.0
-	for _, episode := range episodes {
-		open := episode.base
-		for _, camera := range episode.cameras {
-			open += camera.cost[planOpen]
-		}
-		elastic[episode] = max(0, min(open, episode.ceiling)-episode.base)
-		demand += elastic[episode]
-		room -= episode.base
-	}
-	if demand <= room || demand == 0 {
-		return
-	}
-	share := max(0, room) / demand
-	for _, episode := range episodes {
-		episode.ceiling = min(episode.ceiling, episode.base+elastic[episode]*share)
-	}
-}
-
 // plan moves the Episode's camera levels so its predicted packets/s, from what its publishers send
 // and what each subscriber is allowed, fit the ceiling shareBudget set.
 func (n *Node) plan(key episodeKey, episode *episodeTick, now int64) {
