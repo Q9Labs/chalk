@@ -122,7 +122,7 @@ func signalSFUTracks(ctx context.Context, request sfuTracksEndpointRequest, spac
 	if err := authorizeSFURequest(ctx, request.TenantID, request.SpaceID, request.EpisodeID, request.ParticipantID, request.Body.ConnectionID); err != nil {
 		return mediaplane.TracksResponse{}, err
 	}
-	observability.LogMediaConnectionReplacement(ctx, request.ReplacementCause)
+	observability.LogMediaConnectionReplacement(ctx, request.ReplacementCause, request.TenantID.String(), request.EpisodeID.String(), request.ParticipantID.String(), request.Body.ConnectionID)
 	subject, ok := accessgrants.SubjectFromContext(ctx)
 	if !ok {
 		return mediaplane.TracksResponse{}, apiErrorUnauthenticated
