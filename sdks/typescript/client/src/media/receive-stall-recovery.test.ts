@@ -57,10 +57,10 @@ it("still watches a publication whose first pull found it not yet published", as
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   const h = createSfuHarness({ replaceMediaConnection: async () => bootstrap("connection-9") }, (autoConnect) => new FakePeerConnection(autoConnect));
   h.transport.snapshot = { incarnation: 1, sequence: 1, publications: [camera] };
+  h.transport.failedRemoteTrackNames.set("camera", "track_not_found");
   const started = h.client.start(fakeStream());
   await vi.advanceTimersByTimeAsync(100);
   await started;
-  h.transport.failedRemoteTrackNames.set("camera", "track_not_found");
   h.client.remotePublicationsChanged([{ ...camera, enabled: true }]);
   await vi.advanceTimersByTimeAsync(100);
   expect(h.client.getSnapshot().remoteTracks).toHaveLength(0);
