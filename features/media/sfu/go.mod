@@ -1,6 +1,6 @@
 module github.com/q9labs/chalk/features/media/sfu
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/pion/ice/v4 v4.4.8
@@ -44,7 +44,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.opentelemetry.io/proto/slim/otlp v1.11.1 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/time v0.14.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )

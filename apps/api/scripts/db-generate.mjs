@@ -35,6 +35,6 @@ if (command !== "run" && command !== "check") {
 
 const childEnvironment = { ...process.env };
 if (existsSync("/usr/local/go/bin")) childEnvironment.PATH = `/usr/local/go/bin${path.delimiter}${childEnvironment.PATH ?? ""}`;
-childEnvironment.GOTOOLCHAIN = process.env.CHALK_API_GOTOOLCHAIN || "go1.26.11+auto";
+childEnvironment.GOTOOLCHAIN = process.env.CHALK_API_GOTOOLCHAIN || "go1.26.12+auto";
 
 process.exit(runCommand("go", ["tool", "sqlc", command === "check" ? "diff" : "generate"], { cwd: apiRoot, env: childEnvironment }));

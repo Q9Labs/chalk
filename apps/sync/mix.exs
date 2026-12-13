@@ -38,7 +38,7 @@ defmodule ChalkSync.MixProject do
       {:opentelemetry, "~> 1.7"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:mint_web_socket, "~> 1.0", only: :test},
-      {:mint, "~> 1.10.2", only: :test}
+      {:mint, "~> 1.12.0", only: :test}
     ]
   end
 end
