@@ -1012,7 +1012,7 @@
       "id": "workflow:listener-audio-check.yml#check",
       "owner": "Monitoring",
       "catches": "A listener who cannot hear a call: audio missing at the receiving end.",
-      "runs": ["daily"],
+      "runs": ["manual"],
       "blocks": "alert",
       "minutes": null,
       "record": "never-failed",

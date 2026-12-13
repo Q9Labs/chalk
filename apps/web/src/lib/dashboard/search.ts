@@ -8,7 +8,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
  */
 export type LegacyListSearch = { readonly spaceId?: string | undefined };
 
-export const parseLegacyListSearch = (search: Record<string, unknown>): LegacyListSearch => ({ spaceId: typeof search.spaceId === "string" && UUID.test(search.spaceId) ? search.spaceId : undefined });
+const parseLegacyListSearch = (search: Record<string, unknown>): LegacyListSearch => ({ spaceId: typeof search.spaceId === "string" && UUID.test(search.spaceId) ? search.spaceId : undefined });
 
 // Owner: web. Remove both list routes on 15 Jan 2027, once bookmarks to them have stopped arriving.
 /** The old list routes: a link filtered to one call opens that call, where its sessions, recordings and transcripts live. Others open Home.

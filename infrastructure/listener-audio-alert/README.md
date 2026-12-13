@@ -1,6 +1,6 @@
 # Listener audio check
 
-`listener-audio-check.mjs` runs every five minutes from the [listener audio workflow](../../.github/workflows/listener-audio-check.yml). It queries the last ten minutes of production API logs in Axiom and posts to Oncall when two distinct Chalk SFU participants in an Episode report stuck audio. One client can repeat or misreport. Reports without a participant hash never count as a participant.
+`listener-audio-check.mjs` runs on demand from the [listener audio workflow](../../.github/workflows/listener-audio-check.yml), during a call incident or as a drill; it has no schedule. It queries the last ten minutes of production API logs in Axiom and posts to Oncall when two distinct Chalk SFU participants in an Episode report stuck audio. One client can repeat or misreport. Reports without a participant hash never count as a participant.
 
 The signal detects stalled receive, not proof of audible audio. The SDK limits reports to eight per media session, so an Episode stops firing about ten minutes after its last report even if the problem remains.
 

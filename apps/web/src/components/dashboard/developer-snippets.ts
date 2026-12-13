@@ -35,7 +35,7 @@ export function publicPrefix(prefix: string): string {
 }
 
 /** The key as the snippet draws it: its public prefix and a row of dots. */
-export function redactedKey(prefix: string): string {
+function redactedKey(prefix: string): string {
   return `${publicPrefix(prefix)}${REDACTED_TAIL}`;
 }
 

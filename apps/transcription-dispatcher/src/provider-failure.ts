@@ -1,4 +1,4 @@
-import { isObject, parseJson, readProviderBody, valueAt } from "./provider-response.js";
+import { parseJson, readProviderBody, valueAt } from "./provider-response.js";
 import type { ProviderResult } from "./provider-types.js";
 
 // Cloudflare marks some 408 and 429 answers as transient by code; every 5xx is transient.
@@ -32,22 +32,4 @@ export async function openRouterReason(response: Response): Promise<string | und
     await response.body?.cancel().catch(() => undefined);
     return undefined;
   }
-}
-
-export function errorCodeFromBody(value: unknown): string | undefined {
-  const errors = valueAt(value, "errors");
-  const first: unknown = Array.isArray(errors) ? errors[0] : undefined;
-  const code = valueAt(isObject(first) ? first : value, "code");
-  return typeof code === "string" || typeof code === "number" ? String(code) : undefined;
-}
-
-export function ensureAbortableTimeout(timeoutMs: number, signal?: AbortSignal): AbortSignal {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  if (signal) {
-    if (signal.aborted) controller.abort();
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
-  return controller.signal;
 }
