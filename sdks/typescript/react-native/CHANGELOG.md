@@ -7,6 +7,7 @@
 
 ## 6.5.0
 
+- Keep Sync and the whiteboard connected while the app is in the background during a call. Each switch away from the app no longer shows "Reconnecting" on return, Focus hears that the app went to the background, and a person who stays away for more than two minutes while still listening is no longer removed from the call.
 - Telemetry batches declare the device the app runs on (iPhone, iPad, Mac or the Android form factor), the same kind the app declares to Sync.
 
 ## 6.4.0

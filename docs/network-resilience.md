@@ -89,6 +89,8 @@ Drops are handled at three timescales, and a network change does not wait for an
 
 A phone or tablet that locks stops answering ICE, and the SFU closes its media session about 20 s later (ICE timeouts of 5 s and 15 s, [peerfactory.go](../features/media/sfu/internal/media/peerfactory.go)). So a page that comes back after at least 15 s hidden, with its connection not up, skips the in-place ICE restart and replaces its media session at once on the seat it still holds ([hidden-page-resume.ts](../sdks/typescript/client/src/media/hidden-page-resume.ts)).
 
+A native app that goes to the background during a call keeps its Sync and whiteboard sockets open. The app keeps running then (iOS through its audio and VoIP background modes, Android through its call service) and its media stays up, so closing Sync would only cost a reconnect on every app switch, lose the Focus report that the app left the foreground, and let the presence lease lapse while the person is still listening ([native-call-sync-lifecycle.ts](../sdks/typescript/react-native/src/space-client/native-call-sync-lifecycle.ts)). Outside a call the app closes Sync in the background.
+
 Two clocks decide when a drop becomes a departure, and they are deliberately different:
 
 - **The client's Sync recovery clock is 125 s** (`SEAT_HOLD_MS`, [lifecycle.ts](../sdks/typescript/client/src/connection/lifecycle.ts)), counted from when recovery starts. After that it stops retrying and shows "Connection lost" with a Rejoin button. A media-only recovery never gives up; after 60 s (`MEDIA_RECOVERY_TIMEOUT_MS`) it says it is reconnecting in the background.

@@ -1,13 +1,17 @@
 import type { createReactNativeSyncLifecycle, ReactNativeAppState, SpaceSnapshot } from "@q9labsai/chalk-client";
 
 type CallState = {
-  getSnapshot(): {
-    connection: Pick<SpaceSnapshot["connection"], "status">;
-    media: { screenShare: Pick<SpaceSnapshot["media"]["screenShare"], "state"> };
-  };
+  getSnapshot(): { connection: Pick<SpaceSnapshot["connection"], "status"> };
   subscribe(listener: () => void): () => void;
 };
 
+/**
+ * Keeps Sync (and the whiteboard socket) open while a backgrounded app is in a call. The app keeps running then: iOS through its
+ * audio and VoIP background modes, Android through the call service, and the media connection stays up. Closing Sync anyway cost a
+ * reconnect on every app switch, dropped the Focus report that the app went to the background, and let the presence lease, which
+ * only Sync renews, lapse after about two minutes, so the server removed a person who was still listening. Outside a call the app
+ * suspends Sync in the background, as before.
+ */
 export function createNativeCallSyncLifecycle(appState: ReactNativeAppState, getClient: () => CallState): ReturnType<typeof createReactNativeSyncLifecycle> {
   return {
     subscribe(listener) {
@@ -15,12 +19,10 @@ export function createNativeCallSyncLifecycle(appState: ReactNativeAppState, get
       let deviceState = appState.currentState;
       let lastEvent: "active" | "inactive" | undefined;
       const update = () => {
-        const { connection, media } = client.getSnapshot();
-        // Android can background during projection consent. Both platforms need
-        // Sync while sharing another app, including for remote annotation updates.
-        const inCall = connection.status === "live" || connection.status === "reconnecting";
-        const sharing = media.screenShare.state === "requesting" || media.screenShare.state === "enabled";
-        const event = deviceState === "active" || (inCall && sharing) ? "active" : "inactive";
+        const { status } = client.getSnapshot().connection;
+        // The same span useAndroidCallService keeps the app alive for.
+        const inCall = status === "live" || status === "reconnecting";
+        const event = deviceState === "active" || inCall ? "active" : "inactive";
         if (lastEvent === event) return;
         lastEvent = event;
         listener(event);

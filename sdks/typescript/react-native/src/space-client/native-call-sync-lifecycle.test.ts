@@ -2,11 +2,10 @@ import type { SpaceSnapshot } from "@q9labsai/chalk-client";
 import { expect, it } from "vitest";
 import { createNativeCallSyncLifecycle } from "./native-call-sync-lifecycle";
 
-function observeCall() {
+function observeCall(initial: SpaceSnapshot["connection"]["status"] = "live") {
   let notifyDevice: ((state: string) => void) | undefined;
   let notifyCall: (() => void) | undefined;
-  let share: SpaceSnapshot["media"]["screenShare"]["state"] = "disabled";
-  let status: SpaceSnapshot["connection"]["status"] = "live";
+  let status = initial;
   const appState = {
     currentState: "active",
     addEventListener(_event: "change", listener: (state: string) => void) {
@@ -19,7 +18,7 @@ function observeCall() {
     },
   };
   const client = {
-    getSnapshot: () => ({ connection: { status }, media: { screenShare: { state: share } } }),
+    getSnapshot: () => ({ connection: { status } }),
     subscribe(listener: () => void) {
       notifyCall = listener;
       return () => {
@@ -33,10 +32,6 @@ function observeCall() {
     events,
     stop,
     device: (state: string) => notifyDevice?.(state),
-    share: (state: typeof share) => {
-      share = state;
-      notifyCall?.();
-    },
     connection: (next: typeof status) => {
       status = next;
       notifyCall?.();
@@ -44,50 +39,42 @@ function observeCall() {
   };
 }
 
-it("keeps Sync connected through projection consent, a live share and app switches", () => {
+// In a production class an iPad student switched apps 12 times; each switch closed Sync and cost a reconnect on return.
+it("keeps Sync connected while a call is in the background, through app switches and reconnects", () => {
   const call = observeCall();
-  call.share("requesting");
-  call.device("background"); // Android's projection picker is a different Activity.
-  call.share("enabled");
+  call.device("inactive"); // Control Center or the app switcher.
+  call.device("background");
+  call.connection("reconnecting");
   call.device("active");
-  call.device("background"); // The user switches to the content they want to share.
+  call.device("background");
+  call.connection("live");
   expect(call.events).toEqual(["active"]);
+});
 
-  call.share("disabled");
+it("suspends Sync in the background once the call ends, and resumes it in the foreground", () => {
+  const call = observeCall();
+  call.device("background");
+  call.connection("leaving");
   expect(call.events).toEqual(["active", "inactive"]);
   call.device("active");
   expect(call.events).toEqual(["active", "inactive", "active"]);
 });
 
-it("still suspends Sync on a cancelled Android picker or a background call without a share", () => {
-  const call = observeCall();
-  call.share("requesting");
+it("suspends Sync in the background before a call starts", () => {
+  const call = observeCall("idle");
   call.device("background");
-  call.share("failed");
-  call.device("active");
-  call.device("background");
-  expect(call.events).toEqual(["active", "inactive", "active", "inactive"]);
+  call.connection("joining");
+  expect(call.events).toEqual(["active", "inactive"]);
+  call.connection("live");
+  expect(call.events).toEqual(["active", "inactive", "active"]);
 });
 
-it("does not hold Sync open after leaving and detaches both subscriptions", () => {
+it("detaches both subscriptions", () => {
   const call = observeCall();
-  call.share("enabled");
   call.device("background");
   call.connection("leaving");
   call.stop();
   call.device("active");
   call.connection("live");
-  expect(call.events).toEqual(["active", "inactive"]);
-});
-
-it("keeps Sync active for iOS PiP until the backgrounded broadcast stops", () => {
-  const call = observeCall();
-  call.share("enabled");
-  call.device("inactive");
-  call.device("background");
-  call.connection("reconnecting");
-  expect(call.events).toEqual(["active"]);
-
-  call.share("disabled");
   expect(call.events).toEqual(["active", "inactive"]);
 });
