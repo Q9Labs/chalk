@@ -32,7 +32,7 @@ Set `net.core.rmem_max`, `rmem_default`, `wmem_max` and `wmem_default` to `udpBu
 
 `POST /v1/drain` (or SIGUSR1) drains the node and keeps it running: `/readyz` answers 503 with `draining: true`, the API places no new Episode on it, and live calls continue. `POST /v1/undrain` reopens admission for a called-off restart. A restart interrupts no call once `allocations` and `cleanupDebt` are zero. `sourceLeases` only informs, because leases are soft state a restart drops and the API keeps renewing standing grants. SIGINT or SIGTERM finishes in-flight requests and closes everything.
 
-Deployment (the OpenTofu node module, the image, the Quadlet unit, `deploy` and `certs`) lives in [`infrastructure/sfu`](../../../infrastructure/sfu), and its README is the runbook.
+Deployment (the Alchemy stack and cloud-init, the image, the Quadlet unit, `deploy` and `certs`) lives in [`infrastructure/sfu`](../../../infrastructure/sfu), and its README is the runbook.
 
 ## Tests
 

@@ -9,8 +9,6 @@ component. Runtime assets under `sfu`, `recorder` and `managed-episode` stay put
 | Name                               | What it is for                                                                                                            |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `recorder-runtime-downloads`       | Delivers signed recorder software bundles to recorder hosts, **not finished user recordings**.                            |
-| `recorder-control-endpoint`        | Gives a recorder controller a stable public network endpoint.                                                             |
-| `sync-direct-access`               | Connects clients directly to a Sync host without its tunnel.                                                              |
 | `media-relay-access`               | Supplies credentials for relaying media when direct connectivity fails.                                                   |
 | `sfu` / `sfu-standby` / `sfu-fra1` | Runs a standing media forwarding server; all are equal peers (`standby` is the historical stack name, `fra1` the region). |
 | `recorder`                         | Provisions capture and render workers and recording storage.                                                              |
@@ -26,7 +24,6 @@ Finished recording downloads are a different product capability.
 - `platform/`: shared stage, credential, input and state boundaries, plus the pinned preview-build guard.
 - `providers/`: cloud-provider-specific resources, with tests beside each provider.
 - `releases/`: check a declared plan policy and apply the same in-memory plan; also run-owned lifecycle operations.
-- `migration/`: temporary OpenTofu import, retirement and declaration-comparison tools; delete after the last cutover and retirement.
 - Component directories: one stack and its typed configuration, documentation and owned assets.
 
 There is no framework, base class or environment-specific stack entrypoint.
@@ -38,41 +35,32 @@ this checked table. Run `pnpm infra table` after changing it.
 
 <!-- stacks:start -->
 
-| Stack                      | Stage kind                              | Provisioner       | Status                                                                                                                                                                                                                                                                               | Entry                                                                                  |
-| -------------------------- | --------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| recorder-control-endpoint  | retired legacy Nightly (not deployable) | cleanup inventory | Retire: persistent Nightly host removed 2026-11-15 (PR #1432); proofs create and delete their own host                                                                                                                                                                               | [recorder-control-endpoint/alchemy.run.ts](recorder-control-endpoint/alchemy.run.ts)   |
-| sync-direct-access         | retired legacy Nightly (not deployable) | cleanup inventory | Retire: persistent Nightly host removed 2026-11-15 (PR #1432); proofs create and delete their own host                                                                                                                                                                               | [sync-direct-access/alchemy.run.ts](sync-direct-access/alchemy.run.ts)                 |
-| sfu                        | retired legacy Nightly (not deployable) | cleanup inventory | Retire: shared staging SFU removed 2026-11-15 (PR #1453); proofs use isolated run-owned SFU instances                                                                                                                                                                                | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
-| sfu-standby                | retired legacy Nightly (not deployable) | cleanup inventory | Retire: shared staging SFU removed 2026-11-15 (PR #1453); proofs use isolated run-owned SFU instances                                                                                                                                                                                | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
-| recorder                   | retired legacy Nightly (not deployable) | cleanup inventory | Retire: ported, deliberately not deployed after persistent host removal (2026-11-15, PR #1432); original Nightly state is stale                                                                                                                                                      | [recorder/alchemy.run.ts](recorder/alchemy.run.ts)                                     |
-| transcription-dispatcher   | retired legacy Nightly (not deployable) | cleanup inventory | Retire: no between-run control API or reconciliation schedule; per-run proof replaces the old release gate                                                                                                                                                                           | [transcription-dispatcher/alchemy.run.ts](transcription-dispatcher/alchemy.run.ts)     |
-| transcription-dispatcher   | nightly-<run-id> (ephemeral)            | alchemy           | Run-owned deploy/release/convergence/cleanup proof; no seed or always-on Nightly                                                                                                                                                                                                     | [transcription-dispatcher/alchemy.run.ts](transcription-dispatcher/alchemy.run.ts)     |
-| document-renderer          | nightly-<run-id> (ephemeral)            | alchemy           | Run-owned presenting renderer deploy/release/convergence/cleanup proof; no always-on Nightly                                                                                                                                                                                         | [document-renderer/alchemy.run.ts](document-renderer/alchemy.run.ts)                   |
-| document-renderer          | production (persistent)                 | alchemy           | Production: explicitly bootstrapped once, then released through the guarded driver; never destroyed                                                                                                                                                                                  | [document-renderer/alchemy.run.ts](document-renderer/alchemy.run.ts)                   |
-| document-renderer-image    | nightly-<run-id> (ephemeral)            | alchemy           | Run-owned container-image presenting renderer deploy/release/convergence/cleanup proof; no always-on Nightly                                                                                                                                                                         | [document-renderer-image/alchemy.run.ts](document-renderer-image/alchemy.run.ts)       |
-| document-renderer-image    | production (persistent)                 | none              | Not yet bootstrapped: the container-image renderer will sit next to the ZIP renderer. After `pnpm infra bootstrap document-renderer-image production` succeeds, mark it Alchemy-seeded and grant its stage to the drift role                                                         | [document-renderer-image/alchemy.run.ts](document-renderer-image/alchemy.run.ts)       |
-| transcription-dispatcher   | production (persistent)                 | alchemy           | Production: seeded from its former OpenTofu state; releases run through the guarded driver and OpenTofu holds no records of it                                                                                                                                                       | [transcription-dispatcher/alchemy.run.ts](transcription-dispatcher/alchemy.run.ts)     |
-| sfu                        | production (persistent)                 | alchemy           | Production: primary SFU host and firewall, seeded from OpenTofu on 2026-11-20; hosts are never replaced by a deploy                                                                                                                                                                  | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
-| sfu-standby                | production (persistent)                 | alchemy           | Production: standby SFU host and firewall, seeded from OpenTofu on 2026-11-20; hosts are never replaced by a deploy                                                                                                                                                                  | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
-| sfu-fra1                   | production (persistent)                 | none              | Not yet bootstrapped: the Frankfurt SFU host and firewall that take over from sfu-standby. After `pnpm infra bootstrap sfu-fra1 production` succeeds, mark it Alchemy-seeded                                                                                                         | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
-| recorder                   | production (persistent)                 | alchemy           | Production: recording KMS key, R2 bucket and recorder pool firewalls, seeded from OpenTofu on 2026-11-20                                                                                                                                                                             | [recorder/alchemy.run.ts](recorder/alchemy.run.ts)                                     |
-| recorder-runtime-downloads | production (persistent)                 | alchemy           | Production: CloudFront serves signed recorder software bundles to production (ProductionDownloads, from the production releases bucket) and Nightly (Archive, from the Nightly artifacts bucket); the CHALK_RECORDER_FLEET_ARCHIVE_CDN settings of each environment name one of them | [recorder-runtime-downloads/alchemy.run.ts](recorder-runtime-downloads/alchemy.run.ts) |
-| media-relay-access         | production (persistent)                 | none              | Ported, deliberately not deployed; TURN key creation/adoption not authorized                                                                                                                                                                                                         | [media-relay-access/alchemy.run.ts](media-relay-access/alchemy.run.ts)                 |
+| Stack                      | Stage kind                   | Provisioner | Status                                                                                                                                                                                                                                                                               | Entry                                                                                  |
+| -------------------------- | ---------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| transcription-dispatcher   | nightly-<run-id> (ephemeral) | alchemy     | Run-owned deploy/release/convergence/cleanup proof; no seed or always-on Nightly                                                                                                                                                                                                     | [transcription-dispatcher/alchemy.run.ts](transcription-dispatcher/alchemy.run.ts)     |
+| document-renderer          | nightly-<run-id> (ephemeral) | alchemy     | Run-owned presenting renderer deploy/release/convergence/cleanup proof; no always-on Nightly                                                                                                                                                                                         | [document-renderer/alchemy.run.ts](document-renderer/alchemy.run.ts)                   |
+| document-renderer          | production (persistent)      | alchemy     | Production: explicitly bootstrapped once, then released through the guarded driver; never destroyed                                                                                                                                                                                  | [document-renderer/alchemy.run.ts](document-renderer/alchemy.run.ts)                   |
+| document-renderer-image    | nightly-<run-id> (ephemeral) | alchemy     | Run-owned container-image presenting renderer deploy/release/convergence/cleanup proof; no always-on Nightly                                                                                                                                                                         | [document-renderer-image/alchemy.run.ts](document-renderer-image/alchemy.run.ts)       |
+| document-renderer-image    | production (persistent)      | none        | Not yet bootstrapped: the container-image renderer will sit next to the ZIP renderer. After `pnpm infra bootstrap document-renderer-image production` succeeds, mark it Alchemy-seeded and grant its stage to the drift role                                                         | [document-renderer-image/alchemy.run.ts](document-renderer-image/alchemy.run.ts)       |
+| transcription-dispatcher   | production (persistent)      | alchemy     | Production: seeded from its former OpenTofu state; releases run through the guarded driver and OpenTofu holds no records of it                                                                                                                                                       | [transcription-dispatcher/alchemy.run.ts](transcription-dispatcher/alchemy.run.ts)     |
+| sfu                        | production (persistent)      | alchemy     | Production: primary SFU host and firewall, seeded from OpenTofu on 2026-11-20; hosts are never replaced by a deploy                                                                                                                                                                  | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
+| sfu-standby                | production (persistent)      | alchemy     | Production: standby SFU host and firewall, seeded from OpenTofu on 2026-11-20; hosts are never replaced by a deploy                                                                                                                                                                  | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
+| sfu-fra1                   | production (persistent)      | none        | Not yet bootstrapped: the Frankfurt SFU host and firewall that take over from sfu-standby. After `pnpm infra bootstrap sfu-fra1 production` succeeds, mark it Alchemy-seeded                                                                                                         | [sfu/alchemy.run.ts](sfu/alchemy.run.ts)                                               |
+| recorder                   | production (persistent)      | alchemy     | Production: recording KMS key, R2 bucket and recorder pool firewalls, seeded from OpenTofu on 2026-11-20                                                                                                                                                                             | [recorder/alchemy.run.ts](recorder/alchemy.run.ts)                                     |
+| recorder-runtime-downloads | production (persistent)      | alchemy     | Production: CloudFront serves signed recorder software bundles to production (ProductionDownloads, from the production releases bucket) and Nightly (Archive, from the Nightly artifacts bucket); the CHALK_RECORDER_FLEET_ARCHIVE_CDN settings of each environment name one of them | [recorder-runtime-downloads/alchemy.run.ts](recorder-runtime-downloads/alchemy.run.ts) |
+| media-relay-access         | production (persistent)      | none        | Ported, deliberately not deployed; TURN key creation/adoption not authorized                                                                                                                                                                                                         | [media-relay-access/alchemy.run.ts](media-relay-access/alchemy.run.ts)                 |
 
 <!-- stacks:end -->
 
 `production` is persistent. `nightly-<run-id>` is ephemeral: a lowercase
 alphanumeric/hyphen run ID of 1–15 characters, with alphanumeric ends. Bare
-`nightly` is rejected. Retired rows are cleanup inventory, never active stages.
-The former persistent Nightly stages retire, except the recorder runtime
-downloads CDN: it serves production, so it is a production target (see below),
-never a retirement. The dispatcher gains a run-owned deployment for the
-production-cutover proof. Existing Nightly media proofs already create/delete
-their hosts and use isolated runtime assets; they do not need the retired
-address, direct Sync trial or shared SFU.
+`nightly` is rejected: the former persistent Nightly stages are retired, and
+the recorder runtime downloads CDN serves production, so it is a production
+target. Existing Nightly media proofs create and delete their own hosts and use
+isolated runtime assets.
 
 The registry discriminates ownership and seeding: a production Alchemy owner
-must be seeded; OpenTofu/not-deployed rows cannot deploy. Deploy also checks real
+must be seeded; not-deployed rows cannot deploy. Deploy also checks real
 resource/output state, so metadata cannot bypass a missing seed.
 
 ## Commands
@@ -92,7 +80,7 @@ Destroy only accepts ephemeral stages, deletes owned resources and stage state,
 and is retry-idempotent. Production deploy is refused until cut over and seeded.
 The proof command deploys, makes one checked versioned-code release, requires a
 no-op re-plan and clean drift, and destroys twice even when the proof fails.
-See [proof and retirement instructions](migration/README.md).
+See the [dispatcher release proof](releases/README.md#dispatcher-release-proof).
 
 ## One input boundary
 
@@ -141,12 +129,12 @@ The [drift workflow](platform/README.md) is gated off until its dedicated role i
 configured and checked. It follows the active, seeded production cutovers recorded in `registry.ts`. Retired Nightly schedules are deleted by
 retirement, not maintained in a permanently disabled steady state.
 
-## Migration and retained OpenTofu
+## OpenTofu
 
-Use [migration instructions](migration/README.md) for import, declaration parity,
-retirement and the new production-cutover proof. SFU, recorder and the retained
-[direct Sync trial](managed-episode/direct-sync/README.md) keep runnable OpenTofu
-roots. Never let two provisioners own one stage concurrently. Physical resource
-names and existing logical IDs are unchanged; legacy state identities remain
-explicit in the registry until retirement. The recorder runtime downloads stage
-already runs under its own production identity.
+Alchemy owns every production stack; production `sfu`, `sfu-standby` and
+`recorder` were seeded from their OpenTofu state on 2026-11-20. The OpenTofu
+state objects stay untouched in their state buckets, with dated copies under
+`backup/2026-11-20-alchemy-cutover/`, but no OpenTofu root for them remains in
+the repository. The one remaining root is the retired
+[direct Sync trial](managed-episode/direct-sync/README.md), kept until its
+residual Nightly resources are destroyed.

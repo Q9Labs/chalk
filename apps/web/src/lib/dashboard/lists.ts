@@ -15,7 +15,7 @@ export type Tone = "ok" | "acc" | "bad" | "mu" | "plain";
 export type Badge = { readonly label: string; readonly tone: Tone; readonly icon?: "check" | "spin" | "dot" };
 
 /** The video as a pill: the same words on the call page and the session page. */
-export const VIDEO_BADGE: Record<VideoGroup, Badge> = {
+const VIDEO_BADGE: Record<VideoGroup, Badge> = {
   ready: { label: "Ready", tone: "ok", icon: "check" },
   processing: { label: "Processing", tone: "acc", icon: "spin" },
   prepare: { label: "Not prepared", tone: "plain" },

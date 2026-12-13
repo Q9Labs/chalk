@@ -122,7 +122,7 @@ host_cidr() {
   echo "${address}/32"
 }
 
-# render_cloud_init renders infrastructure/sfu/node/cloud-init.yaml.tftpl the way OpenTofu does, for the two
+# render_cloud_init renders infrastructure/sfu/cloud-init.yaml.tftpl the way infrastructure/sfu/config.ts does, for the two
 # loops it has: one rule line per address in control_addresses and ssh_addresses. The ports and the UDP buffer come from the node table.
 render_cloud_init() {
   awk -v control="$1" -v ssh="$2" -v control_port="$control_port" -v media_port="$media_port" -v media_tcp_port="$media_tcp_port" -v udp_buffer="$udp_buffer" '
@@ -133,7 +133,7 @@ render_cloud_init() {
       looping = 0; next
     }
     { gsub(/\$\{control_port\}/, control_port); gsub(/\$\{media_port\}/, media_port); gsub(/\$\{media_tcp_port\}/, media_tcp_port); gsub(/\$\{udp_buffer\}/, udp_buffer); if (looping) body = body $0 "\n"; else print }
-  ' "${node_dir}/node/cloud-init.yaml.tftpl"
+  ' "${node_dir}/cloud-init.yaml.tftpl"
 }
 
 read_ready() { sfu_curl "$dir" "$1" "$control_port" --fail --max-time 5 "https://chalk-sfu:${control_port}/readyz"; }

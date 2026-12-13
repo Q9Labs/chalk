@@ -382,7 +382,7 @@
     {
       "id": "gate:recorder",
       "owner": "Recording",
-      "catches": "Recorder infrastructure or scripts that fail validation, including the OpenTofu configuration.",
+      "catches": "Recorder infrastructure or scripts that fail validation.",
       "runs": ["pull_request", "merge_queue", "weekly"],
       "blocks": "merge",
       "minutes": 0.42,
@@ -768,9 +768,9 @@
       "sample": "0 failures in the audit sample."
     },
     {
-      "id": "workflow:cache-warm.yml#tofu",
+      "id": "workflow:cache-warm.yml#doctl",
       "owner": "Gate",
-      "catches": "Recorder jobs downloading OpenTofu providers from a flaky host because master saved no cache.",
+      "catches": "Deploy and rollback jobs downloading doctl from a flaky host because master saved no cache.",
       "runs": ["push"],
       "blocks": "action",
       "minutes": 0.2,
@@ -1012,7 +1012,7 @@
       "id": "workflow:listener-audio-check.yml#check",
       "owner": "Monitoring",
       "catches": "A listener who cannot hear a call: audio missing at the receiving end.",
-      "runs": ["daily"],
+      "runs": ["manual"],
       "blocks": "alert",
       "minutes": null,
       "record": "never-failed",
@@ -1609,7 +1609,7 @@
       "minutes": 4.0,
       "record": "never-failed",
       "sample": "0 of 100 runs failed.",
-      "reason": "Release CI repeats only the plan checks, so this is the only pull request cover for these inputs. It cannot join the Gate without importing OpenTofu provider downloads, which failed 5 times with 504 in the sample."
+      "reason": "Release CI repeats only the plan checks, so this is the only pull request cover for these inputs."
     },
     {
       "id": "workflow:nightly-cross-engine.yml#target",

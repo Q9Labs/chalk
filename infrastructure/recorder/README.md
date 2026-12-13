@@ -6,20 +6,17 @@ Alchemy owns the production `recorder` stack (`alchemy.run.ts`): the pool tags
 and firewalls, the recording KMS key and alias, and the R2 bucket with its CORS
 and lifecycle rules. It keeps the KMS context restrictions, capacity bounds and
 fail-closed production inputs. Runtime Droplets stay externally owned. Plan and
-deploy it with the private inputs file and credentials described in the
-[migration reference](../migration/digitalocean.md):
+deploy it with the private inputs file named by `CHALK_INFRA_INPUTS` and
+operator credentials:
 
 ```sh
 pnpm infra plan recorder production
 pnpm infra deploy recorder production
 ```
 
-The OpenTofu root described below stays as the rollback path until one more
-clean Alchemy production release has run. Don't apply it to production meanwhile.
+The stack is policy-only for the recorder compute pools. It never creates or replaces runtime Droplets: the external recorder reconciler owns scheduled prewarm, scale-to-zero, desired capacity, fencing and replacement. Pool sizes, regions and caps are typed in `config.ts`.
 
-This OpenTofu root is policy-only for the recorder compute pools. It owns immutable pool tags, unattached outbound-only firewalls, release and image contracts, the private temporary R2 bucket lifecycle and the Singapore recording KEK. It never creates or replaces runtime Droplets: the external recorder reconciler owns scheduled prewarm, scale-to-zero, desired capacity, fencing and replacement. Pool sizes, regions, caps and the `desired_capture_nodes` formula are in `variables.tf` and `locals.tf`; capture and render both default to zero desired nodes.
-
-Direct control TLS egress on ports 8443/8444 requires the exact managed-host `control_addresses` (/32 or /128); workers accept no inbound traffic. Admission targets and caps are capacity inputs, not a claim of regional load qualification. A smaller capture or render maximum lowers the supported concurrency, so operators must lower the admission ceiling with it before launch. Render-phase pipelines do not occupy capture admission. CPU and GPU artifacts are never mixed: a GPU pool needs `render_gpu = true` with an independently qualified GPU image, region and size. Confirm current regional size availability before applying.
+Direct control TLS egress on ports 8443/8444 requires the exact managed-host `control_addresses` (/32 or /128); workers accept no inbound traffic. Admission targets and caps are capacity inputs, not a claim of regional load qualification. A smaller capture or render maximum lowers the supported concurrency, so operators must lower the admission ceiling with it before launch. Render-phase pipelines do not occupy capture admission. CPU and GPU artifacts are never mixed: a GPU pool needs `render_gpu: true` with an independently qualified GPU image, region and size. Confirm current regional size availability before applying.
 
 ## External fleet reconciliation
 
@@ -51,7 +48,7 @@ Images, user data and bootstrap carry no ingest token. A worker whose unit sets 
 
 ## Production KMS context cutover
 
-Production planning is fail-closed and requires exactly one state: an externally supplied `legacy_kms_context_key` with `episode_kms_context_cutover_complete = false`, or no legacy key with it `true` after all existing ciphertext is migrated and proved decryptable. The legacy key adds a decrypt-only (`kms:Decrypt`, `kms:DescribeKey`) statement for the control-plane role; the canonical `chalk.episode` statement stays the only key-generation path. Use private production inputs, not a tracked tfvars file.
+Production planning is fail-closed and requires exactly one state: an externally supplied `legacy_kms_context_key` with `episode_kms_context_cutover_complete = false`, or no legacy key with it `true` after all existing ciphertext is migrated and proved decryptable. The legacy key adds a decrypt-only (`kms:Decrypt`, `kms:DescribeKey`) statement for the control-plane role; the canonical `chalk.episode` statement stays the only key-generation path. Use private production inputs, not a tracked file.
 
 1. Inventory every encrypted object and its context, and switch every producer to emit `chalk.episode` before planning this revision.
 2. While legacy ciphertext remains, supply the exact legacy key and keep the cutover flag `false`.
@@ -67,7 +64,7 @@ Production R2 adoption is fail-closed: a plan must name the existing bucket, giv
 
 The private bucket also serves whiteboard and chat-upload files through short-lived presigned URLs. The managed CORS rule allows any origin for `GET` and `PUT` with the fixed headers in `whiteboard_cors_allowed_headers` (`locals.tf`). There is no origin list to maintain: the API authenticates the participant before it issues a URL, and the URL's signature is the access control, so an origin list adds nothing against a caller who holds the URL. A new tenant or portal origin needs no bucket change. The rule does not make the bucket public; keep its r2.dev and custom domains off.
 
-Today the production chat-files rule is updated by hand, not by this root. It is the rule with the production chat-files rule ID on the production file bucket, and it sits beside an unrelated rule. Both names are in the private operator inventory, not in this repository. A change to `cloudflare_r2_bucket_cors.whiteboard` in `main.tf` does not reach that rule unless an operator adopts it and applies the root with the approved plan. To update it by hand:
+Today the production chat-files rule is updated by hand, not by this stack. It is the rule with the production chat-files rule ID on the production file bucket, and it sits beside an unrelated rule. Both names are in the private operator inventory, not in this repository. A change to `cloudflare_r2_bucket_cors.whiteboard` in `main.tf` does not reach that rule unless an operator adopts it and applies the root with the approved plan. To update it by hand:
 
 1. Save the live rules, as the bare JSON array that `update` reads: `cf r2 buckets cors get <production bucket> | jq .rules > <undo file>`. The `get` command wraps the array in a `rules` key, and `update` rejects the wrapped form.
 2. Copy the file, and edit only the chat-files rule. Keep every other rule exactly as it is.
@@ -75,7 +72,7 @@ Today the production chat-files rule is updated by hand, not by this root. It is
 4. Run `pnpm prod:proof chat-upload`. It sends a preflight from an origin on no list.
 5. To undo, run the same `update` command with the undo file.
 
-No bootstrap assertion or reusable credential may enter OpenTofu state, cloud-init, logs or a tracked file.
+No bootstrap assertion or reusable credential may enter Alchemy state, cloud-init, logs or a tracked file.
 
 ## Retained boot diagnostics and cold qualification
 

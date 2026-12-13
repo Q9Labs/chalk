@@ -827,7 +827,7 @@ class RecordingChangedTests(unittest.TestCase):
         self.assertTrue(self.changed(returncode=128))
 
     def test_a_cut_that_touches_recording_paths_runs_the_recorder_proof(self):
-        self.assertTrue(self.changed('apps/web/src/routes/index.tsx', 'infrastructure/recorder/main.tf'))
+        self.assertTrue(self.changed('apps/web/src/routes/index.tsx', 'infrastructure/recorder/alchemy.run.ts'))
         self.assertTrue(self.changed('apps/api/internal/recorderfleet/pool.go'))
         self.assertTrue(self.changed('scripts/releases/media.py'))
 

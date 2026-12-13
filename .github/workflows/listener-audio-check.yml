@@ -1,8 +1,8 @@
 name: Listener audio check
 
+# Manual only: a five-minute schedule was too noisy to keep. Run it during a
+# call incident to check the last ten minutes, or as a drill.
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       drill:
@@ -13,15 +13,9 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run. Scheduled and manual runs keep their own group.
-concurrency:
-  group: listener-audio-check-${{ github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   check:
     name: Check listener audio
-    if: ${{ github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

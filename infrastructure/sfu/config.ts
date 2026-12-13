@@ -15,7 +15,7 @@ const schema = Schema.Struct({
 });
 const size = Schema.Struct({ vcpus: Schema.Number, packetBudget: Schema.Number, goMemLimit: Schema.String, containerMemory: Schema.String, capture: Schema.Struct({ memory: Schema.String, goMemLimit: Schema.String, cpus: Schema.String }) });
 const table = Schema.Struct({ ports: Schema.Struct({ control: Schema.Number, media: Schema.Number, mediaTcp: Schema.Number }), udpBufferBytes: Schema.Number, sizes: Schema.Record(Schema.String, size) });
-export const nodeTable = Schema.decodeUnknownSync(Schema.fromJsonString(table))(await readFile(new URL("../../features/media/sfu/internal/config/node.json", import.meta.url), "utf8"));
+const nodeTable = Schema.decodeUnknownSync(Schema.fromJsonString(table))(await readFile(new URL("../../features/media/sfu/internal/config/node.json", import.meta.url), "utf8"));
 
 export const cidr = (value: string): boolean => {
   const [address, bits, ...extra] = value.split("/");
@@ -23,7 +23,7 @@ export const cidr = (value: string): boolean => {
   return !!family && !extra.length && bits !== undefined && /^\d+$/.test(bits) && Number(bits) <= (family === 4 ? 32 : 128);
 };
 
-export const parseConfig = (input: unknown) => {
+const parseConfig = (input: unknown) => {
   const value = (() => {
     try {
       return Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })(input);
@@ -41,7 +41,7 @@ export type SfuConfig = ReturnType<typeof parseConfig>;
 export const loadConfig = () => loadInputs("sfu", parseConfig);
 
 export const renderCloudInit = async (config: Pick<SfuConfig, "control_addresses" | "ssh_addresses">): Promise<string> => {
-  const template = await readFile(new URL("node/cloud-init.yaml.tftpl", import.meta.url), "utf8");
+  const template = await readFile(new URL("cloud-init.yaml.tftpl", import.meta.url), "utf8");
   return template
     .replace(/%\{ for address in (control_addresses|ssh_addresses) ~\}\n([\s\S]*?)%\{ endfor ~\}\n/g, (_match: string, list: string, body: string) => (list === "control_addresses" ? config.control_addresses : config.ssh_addresses).map((address) => body.replaceAll("${address}", address)).join(""))
     .replaceAll("${udp_buffer}", String(nodeTable.udpBufferBytes))

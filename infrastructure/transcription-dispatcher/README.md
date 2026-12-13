@@ -1,6 +1,6 @@
 # Transcription dispatcher
 
-This stack serves persistent production and run-owned `nightly-<run-id>` release proofs. Bare Nightly is retired; see [retirement and proof commands](../migration/README.md). Production remains OpenTofu-owned and unseeded.
+This stack serves persistent production and run-owned `nightly-<run-id>` release proofs. Bare Nightly is retired; see the [release proof](../releases/README.md#dispatcher-release-proof). Production is seeded and Alchemy-owned.
 `@chalk/infrastructure` uses the unified [pinned preview build](../README.md#alchemy-stacks), including its AWS provider.
 The entrypoint is `infrastructure/transcription-dispatcher/alchemy.run.ts`; the stage
 selects the environment, not a different implementation.
@@ -76,7 +76,7 @@ The normal release driver acquires a state lease even for a plan dry run; it
 makes no product changes. Python pin retention reads the pinned DynamoDB output
 encoding directly, including its S3 overflow form, without installing Node,
 bootstrapping state or acquiring a lease. Do not run it against unseeded production as a probe.
-Expect all 13 (or 14) resources to plan as no-ops. The run-owned deploy/release/no-op/destroy proof ([the proof command](../migration/README.md#ephemeral-release-gate-for-production-cutover)) still guards driver changes.
+Expect all 13 (or 14) resources to plan as no-ops. The run-owned deploy/release/no-op/destroy proof ([the proof command](../releases/README.md#dispatcher-release-proof)) still guards driver changes.
 
 ## Run-owned lifecycle
 

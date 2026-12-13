@@ -52,7 +52,7 @@ export function publicAPIBaseURL(): string {
   return DEFAULT_API_BASE_URL;
 }
 
-export function publicDirectPathControl(): { readonly directPath?: "off" } {
+function publicDirectPathControl(): { readonly directPath?: "off" } {
   return new URLSearchParams(globalThis.location?.search).get("direct") === "off" ? { directPath: "off" } : {};
 }
 

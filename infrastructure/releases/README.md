@@ -45,3 +45,29 @@ checked plan, and an invalid policy cannot invoke apply. Per-run fixtures disabl
 The policy does not excuse infrastructure changes: the media release path still
 requires its supported configuration fingerprint to match. Updating that pin
 requires a separate declaration/no-op proof, not weakening the property policy.
+
+## Dispatcher release proof
+
+Create a private JSON file `{ "initial": <dispatcher inputs>, "release":
+<dispatcher inputs> }`. Both name the same fresh `nightly-<run-id>` stage; use
+`function_name=chalk-<stage>-transcription-dispatcher`,
+`scheduler_name=chalk-<stage>-transcription-reconcile`, default schedule group,
+`scheduler_state=DISABLED`, and no control-API invoker principal. The per-run
+schedule is inert because this proof tests a release, not an always-on service.
+Supply two existing, valid versioned dispatcher ZIP artifacts with different
+SHA256 values/release identities and matching private control/provider inputs.
+Borrowed buckets, objects, secrets and keys are not created or destroyed by it.
+
+```sh
+AWS_PROFILE=q9labs CHALK_INFRA_INPUTS=/private/dispatcher-release-proof.json pnpm infra prove transcription-dispatcher nightly-123456
+```
+
+This bootstraps exactly the expected create-only isolated resources, calls the
+same checked release command used by Python, confirms a no-op re-plan and clean
+drift, destroys in `finally`, repeats destroy and verifies no resource/output
+state remains. Success is one JSON result. Cloud diagnostics stay in protected
+temporary files. A failed or crashed operator process can retry cleanup directly:
+
+```sh
+AWS_PROFILE=q9labs pnpm infra destroy transcription-dispatcher nightly-123456
+```

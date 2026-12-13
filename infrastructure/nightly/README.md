@@ -14,10 +14,9 @@ credentials or restored production data.
 
 The [infrastructure registry](../README.md#stack-and-stage-registry) distinguishes
 persistent production from `nightly-<run-id>` stages. Only the transcription
-dispatcher's new release proof needs an ephemeral Alchemy stack. Its
-[proof and cleanup commands](../migration/README.md#ephemeral-release-gate-for-production-cutover)
-replace the old persistent-Nightly production-cutover prerequisite.
+dispatcher's release proof needs an ephemeral Alchemy stack; see its
+[proof and cleanup commands](../releases/README.md#dispatcher-release-proof).
 
 The direct Sync trial document describes a retired experiment, not a deployment
-instruction. [Retirement](../migration/README.md#retire-persistent-nightly-after-merge)
-is sequenced by the lead after merge; no live resource is changed by this refactor.
+instruction. Its residual Nightly resources and how to remove them are in the
+[direct Sync trial README](../managed-episode/direct-sync/README.md).

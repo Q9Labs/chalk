@@ -31,7 +31,7 @@ INPUTS = {
     'dispatcher_configuration': ('infrastructure/transcription-dispatcher/',),
 }
 # Installed releases reconstruct their root from state; this path cannot migrate root inputs.
-SUPPORTED_DISPATCHER_CONFIGURATION = '0a417c476f9f987390014507944d3d8a071e0b92490b1fa04cf89af69581dc41'
+SUPPORTED_DISPATCHER_CONFIGURATION = 'a389b489952ece43db294576b7e36f92abec5551b87b9ecdbf9294b19b109e30'
 
 
 def fingerprint(member):

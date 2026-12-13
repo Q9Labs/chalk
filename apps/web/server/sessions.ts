@@ -19,7 +19,7 @@ import { PAGE_ROWS, type RecordingsQuery, type SessionListDTO, type SessionRowDT
 /** Space reads: three pages of 100, which is also what one activity read covers (300 ids). */
 const SPACE_PAGES = 3;
 /** Calls whose Episodes one answer reads. */
-export const CALL_CAP = 40;
+const CALL_CAP = 40;
 /** Pages of one call's Episodes, of the account's recordings, and of its transcripts. */
 const WALK_PAGES = 3;
 /** The Episode list orders by creation and rows by start, and a recording or transcript is made after its Episode starts, so a walk stops one episode-length (at most a day) past the range. */

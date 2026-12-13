@@ -7,12 +7,11 @@ import * as Schema from "effect/Schema";
 import { productionStageName } from "./stages.ts";
 import { loadInputs } from "./inputs.ts";
 import { credential } from "./credentials.ts";
-import { requireDeployable, retiredTarget, selectStack } from "../registry.ts";
+import { requireDeployable, selectStack } from "../registry.ts";
 
-test("registry rejects persistent Nightly, retired deployments and unseeded production", () => {
+test("registry rejects persistent Nightly, unregistered stacks and unseeded production", () => {
   assert.throws(() => selectStack("transcription-dispatcher", "nightly"));
   assert.equal(requireDeployable(selectStack("recorder-runtime-downloads", "production").target).stageKind, "production");
-  assert.throws(() => retiredTarget("recorder-runtime-downloads"), /Retire refused for recorder-runtime-downloads: Production: .*CHALK_RECORDER_FLEET_ARCHIVE_CDN/);
   assert.throws(() => selectStack("recorder-control-endpoint", "nightly-test"), /Unsupported/);
   assert.equal(requireDeployable(selectStack("transcription-dispatcher", "production").target).stageKind, "production");
   assert.equal(requireDeployable(selectStack("sfu", "production").target).stageKind, "production");

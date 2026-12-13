@@ -13,7 +13,6 @@ import * as Schema from "effect/Schema";
 
 export const environmentName = stageName;
 export const environment = Effect.map(Stage, Schema.decodeUnknownSync(environmentName));
-export const retiredStage = Effect.die("This persistent Nightly stack is retired; use the migration retirement command, never deploy it");
 
 const defaultRegion = "ap-southeast-1";
 const awsEnvironmentForRegion = (region: string) => {
@@ -36,8 +35,6 @@ const awsEnvironmentForRegion = (region: string) => {
   ).pipe(Layer.provide(client));
 };
 
-export const awsProviders = (region: string) => AWS.providers().pipe(Layer.provide(awsEnvironmentForRegion(region)));
+const awsProviders = (region: string) => AWS.providers().pipe(Layer.provide(awsEnvironmentForRegion(region)));
 export const providers = awsProviders(defaultRegion);
-// The account and region of this run, resolved from the operator credentials.
-export const awsEnvironment = awsEnvironmentForRegion(defaultRegion);
 export const state = AWS.state({ migrateFrom: false }).pipe(Layer.provide(awsEnvironmentForRegion(defaultRegion)));
