@@ -12,13 +12,19 @@ A Chalk client keeps two links alive: Sync (the call state) and media (audio and
 | Rule                    | Plain sentence                                                                                                                   | Harm when it breaks                                                                                      |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `LeaveNotUndone`        | Once Leave has started, the Connection stays leaving or left until the next join.                                                | A late recovery pulls a person back into a call they left.                                               |
-| `NoAbandonedRecovery`   | Whenever the lifecycle has handled everything it was told and Sync or media is down, a recovery is pending.                      | The call sits "live" with a dead link and nothing tries to heal it.                                      |
+| `NoAbandonedRecovery`   | Whenever the lifecycle has handled everything it was told and Sync or media is down, a recovery or a Leave is pending.           | The call sits "live" with a dead link and nothing tries to heal it.                                      |
 | `EndingIsFinal`         | A terminal `episode_ended` or removal frame ends the call at once: left, nothing running, nothing to reconnect.                  | A client that was removed or whose call ended keeps dialing Sync and media.                              |
 | `RemovalReported`       | A removal the lifecycle saw is reported as `removedByHost`, whichever way the call ended.                                        | The app tells a removed person that the network failed.                                                  |
 | `RevokedGrantNotLive`   | A grant the server rejected never leaves the client live.                                                                        | The client keeps a call it no longer has access to.                                                      |
 | `RecoveryEnds`          | A recovery that is under way ends: live again, failed or left. With `SyncMayDie`, a Sync that never returns ends the Connection. | The app shows "reconnecting" for ever, and the person never learns to rejoin.                            |
 | `NoRestartWhileLeaving` | Once Leave has started, no recovery attempt asks for a new Sync token or a new media connection.                                 | A Leave that waits for its acknowledgement keeps spending access requests and opening media connections. |
 | `ExpiredGrantNotLive`   | A grant that ran out because the refresh kept failing never leaves the Connection live.                                          | The Connection claims to be live and shows no failure, while the next command that needs access fails.   |
+
+Three more rules cover the automatic rejoin after a lost seat:
+
+- `TakenSeatStaysOut`: the client joins again by itself only on a seat whose lease ran out, never on one a host removed or someone left. Breaking it puts a removed person back in the call.
+- `OldSeatCannotEndRejoin`: once a rejoin is queued, nothing left over from the old seat ends the call before it runs.
+- `LeaveEndsCall`: a queued Leave always ends the call. A Leave that cancels a rejoin leaves the call reconnecting with only the Leave queued, so `NoAbandonedRecovery` counts it as pending, and this rule is why it may.
 
 `TypeOK` also runs on every state.
 
@@ -51,6 +57,7 @@ All paths are under `sdks/typescript/client/src/`.
 - `Active`: `sdks/typescript/client/src/connection/lifecycle.ts` (`active`).
 - `UserJoin`, `ProcessJoin`, `JoinSucceeds`, `JoinFails`: `performJoin`. The model keeps only the new epoch, the new clients and the media recovery that `join` starts when media is not live.
 - `UserLeave`, `ProcessLeave`, `LeaveEnds`: `performLeave` and `leaveIsConfirmed`. The model ends Leave in `left` and does not distinguish a confirmed from an unconfirmed Leave.
+- `CanRejoin`, `Ends`, `ProcessRejoin`: `rejoinLostSeat`, its two callers (`commitSnapshotFailure`, `settleTerminalSnapshot`), `offerJoin` and `sdks/typescript/client/src/connection/seat-rejoin.ts`. `SeatEnds` and `SeatAfter` are the server: what `seat_lapsed` would answer.
 - `StopPorts`: `stopPorts`, which clears `recoveryQueued`, closes the scope (this ends the recovery and refresh fibers), stops the clients and clears the grant.
 - `ProcessSnapS`: `handleSyncSnapshot`, `settleTerminalSnapshot`, `finishTerminalSnapshot`, `syncTerminalFailure`, `syncNeedsRecovery`.
 - `ProcessSnapM`: `handleMediaSnapshot`, `mediaNeedsRecovery`.
@@ -121,7 +128,8 @@ Never weaken a rule or drop a variant to make the check pass. A rule that fails 
 ## What the model leaves out
 
 - Time. Backoff, the 250 ms quiet period, the 60 second budget and the Leave timeout are all "any time later". A recovery try may run out only after it has restarted a failed media or a terminal Sync that may recover, and not while both links are live.
-- One join. `MaxEpoch = 1` in every row, so a rejoin after Leave, after a failure or after the call ends is not checked. `epoch` still guards stale queue items.
+- One join by the person. `MaxEpoch = 1` in every row, so their own rejoin after Leave, after a failure or after the call ends is not checked. `epoch` still guards stale queue items.
+- The automatic rejoin's spacing is time, so a run rejoins at most once. The seat read is one atomic step of the actor, and a rejoin that fails ends like any failed join, not on the timed-out screen. The teardown before the rejoin is one step too, so a Leave that gets into the queue ahead of the rejoin is not modeled; `sdks/typescript/client/src/connection/seat-rejoin.test.ts` covers it.
 - What happens inside the Sync client and the media client. The model sees their phase only. Sync's own reconnect, receipts, and the SFU are left out. A Sync that dies for good is a switch (`SyncMayDie`).
 - The access grant is a four-step age (`fresh`, `stale`, `expired`, `revoked`). The contents of tokens, media connection replacement (`replaceMediaConnection`, the 409 superseded path, `refreshAfterRejection`) and automatic media replacement are not modeled. A grant can expire only after a refresh failed, because the refresh fiber wakes before the window closes.
 - The join path. `JoinFails` happens at any time, and `access_retry`, `cancelPendingAdmission`, the Episode status check and the initial media start are not modeled.

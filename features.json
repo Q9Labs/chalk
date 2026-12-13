@@ -21,6 +21,7 @@
         "apps/api/internal/httpapi/episode_lifecycle_transport.go",
         "apps/api/internal/httpapi/episode_live.go",
         "apps/api/internal/httpapi/participant_episode_status.go",
+        "apps/api/internal/httpapi/participant_episode_status_test.go",
         "apps/api/internal/httpapi/participant_join_seats.go",
         "apps/sync/lib/chalk_sync/device_kind.ex",
         "apps/sync/test/chalk_sync/device_kind_test.exs",

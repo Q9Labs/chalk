@@ -134,6 +134,8 @@ export type ConnectionDependencies = {
   /** One per SDK client. Every observer records into it; nothing else sends telemetry. */
   readonly telemetry?: TelemetryOutbox;
   readonly getEpisodeStatus?: (access: ParsedAccessGrant, signal: AbortSignal) => Promise<ParticipantEpisodeStatus["status"]>;
+  /** Whether this seat's presence lease ran out while its Episode goes on. Only a yes makes the call rejoin on its own. */
+  readonly getSeatLapsed?: (access: ParsedAccessGrant, signal: AbortSignal) => Promise<boolean>;
   readonly cancelPendingAdmission?: (access: ParsedAccessGrant, signal: AbortSignal) => Promise<boolean>;
   readonly mediaDevices: ConnectionMediaDevices;
   readonly createMediaClient: (input: ConnectionMediaFactoryInput) => ConnectionMediaClient;

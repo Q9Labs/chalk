@@ -18,12 +18,14 @@ import { streamFromTracks } from "./media-devices";
 import { classifyMediaFailure, grantedMediaFromStream, type GrantedMedia } from "../media/failure-diagnostics";
 import { episodeNoLongerActive, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
 import { createMediaStateReporter } from "./media-state-report";
+import { refusedByLapsedSeat, SeatRejoinBudget, seatLapsed } from "./seat-rejoin";
+import { episodeEnded, episodeFor, needsEpisodeCheck, subjectFor, syncSubjectMismatched, transportPhase } from "./snapshot-fields";
 import { createDefaultConnectionDependencies } from "./production";
 import { callEndReason, createOutageClock, makeLeaveCause, telemetryCredential } from "./telemetry";
 import type { TelemetrySink } from "../telemetry/types";
 import { diagnosticEvent, transportEvent } from "../telemetry/events";
 import type { TransportDiagnostic } from "../transport-diagnostics";
-import { ConnectionError, type ConnectionConnectionPhase, type ConnectionFailure, type ConnectionState, type LeaveInitiator } from "./types";
+import { ConnectionError, type ConnectionFailure, type ConnectionState, type LeaveInitiator } from "./types";
 // SFU negotiation can take 35s; the lifecycle waiting budget must not cancel its ownership.
 const MEDIA_RECOVERY_TIMEOUT_MS = 60000;
 type SyncRecoveryAttempt = {
@@ -59,6 +61,7 @@ export type ConnectionLifecycleCapability = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly subscribePorts: (listener: (ports: ConnectionPorts | null) => void) => () => void;
   readonly subscribeScreenEnded: (listener: () => void) => () => void;
+  readonly subscribeSeatLost: (listener: () => void) => () => void;
   readonly getDiagnostics: () => readonly ConnectionDiagnostic[];
   readonly getJoinTrace: () => readonly ConnectionJoinTraceEvent[];
   /** Where controllers say what happened to the call. Absent when the platform has no outbox. */
@@ -184,8 +187,10 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       const listeners = new Set<() => void>();
       const portListeners = new Set<(ports: ConnectionPorts | null) => void>();
       const screenEndedListeners = new Set<() => void>();
+      const seatLostListeners = new Set<() => void>();
       let joinDeferred: Deferred.Deferred<void, ConnectionLifecycleFailure> | null = null;
       let activeJoin: Fiber.Fiber<void, ConnectionLifecycleFailure> | null = null;
+      const seatRejoins = new SeatRejoinBudget();
       let fallbackIdentifier = 0;
       let emittedPorts: ConnectionPorts | null = null;
       let foregroundRecoveryDeadline = 0;
@@ -512,7 +517,11 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             Effect.andThen(trace("wait_for_sync_live", waitForSyncLive(sync, boundedInteger(options.syncStartupTimeoutMs, START_TIMEOUT_MS, 1, 60000)))),
           ),
         );
-      const failJoin = (cause: unknown, stream: MediaStream | null, span: ReturnType<typeof diagnostics.startSpan>, retried: boolean): Effect.Effect<void, ConnectionLifecycleFailure> =>
+      const endFailedJoin = (lostSeat: boolean): Effect.Effect<void> => {
+        if (lostSeat) Object.assign(model, { failure: null, timedOut: true }); // a refused rejoin ends where a lost seat ends
+        return transition(lostSeat ? "left" : "failed");
+      };
+      const failJoin = (cause: unknown, stream: MediaStream | null, span: ReturnType<typeof diagnostics.startSpan>, retried: boolean, lostSeat: boolean): Effect.Effect<void, ConnectionLifecycleFailure> =>
         Effect.gen(function* () {
           yield* releaseLocalTracks(platform.mediaDevices, liveTracks(stream));
           const originalFailure = failureFromCause(cause, "internal_error", "The Connection could not start");
@@ -532,14 +541,15 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           if (!retry) yield* recordFailure(failure);
           model.admissionCleanupConfirmed = yield* cancelPendingAdmission();
           yield* stopPorts();
-          if (retry) return yield* performJoin(model.admissionCleanupConfirmed ? "join" : "access_retry", true);
-          yield* transition("failed");
+          if (retry) return yield* performJoin(model.admissionCleanupConfirmed ? "join" : "access_retry", true, lostSeat);
+          yield* endFailedJoin(lostSeat);
           return yield* Effect.fail(failure);
         });
-      const performJoin = (reason: "join" | "access_retry" = "join", retried = false): Effect.Effect<void, ConnectionLifecycleFailure> =>
+      const performJoin = (reason: "join" | "access_retry" = "join", retried = false, lostSeat = false): Effect.Effect<void, ConnectionLifecycleFailure> =>
         Effect.gen(function* () {
           if (model.state === "live") return;
           if (model.state === "leaving" || model.closed) return yield* Effect.fail(lifecycleFailure("invalid_state", false, "Cannot join an inactive Connection"));
+          if (lostSeat && model.joinCancelled) return yield* Effect.fail(joinCancelledFailure()); // Leave won; stay where it put the call
           model.epoch += 1;
           pendingEpisodeEnd = null;
           rejectionCheck = null;
@@ -577,7 +587,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             yield* confirmSyncEntry(sync);
           }).pipe(
             Effect.matchEffect({
-              onFailure: (cause) => failJoin(cause, stream, span, retried),
+              onFailure: (cause) => failJoin(cause, stream, span, retried, lostSeat),
               onSuccess: () =>
                 Effect.gen(function* () {
                   readSnapshots();
@@ -974,6 +984,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       };
       const settleTerminalSnapshot = (snapshot: V1EpisodeSnapshot): Effect.Effect<boolean> =>
         Effect.gen(function* () {
+          if (snapshot.connection.terminalReason === "participant_inactive" && !episodeEnded(snapshot) && (yield* rejoinLostSeat())) return true;
           if (recordSeatEnd(snapshot, episodeEnded(snapshot))) {
             yield* finishTerminalSnapshot();
             return true;
@@ -985,9 +996,22 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           return true;
         });
       const isCurrentSyncSnapshot = (sync: ConnectionSyncClient, snapshot: V1EpisodeSnapshot): boolean => sync === model.sync && snapshot !== model.syncSnapshot;
-      const syncSubjectMismatched = (subject: NonNullable<ReturnType<typeof access.currentUnsafe>>["subject"] | null, snapshot: V1EpisodeSnapshot): boolean =>
-        subject !== null && snapshot.participantId !== null && (subject.participantId !== snapshot.participantId || subject.participantGeneration !== snapshot.participantGeneration);
-      const episodeEnded = (snapshot: V1EpisodeSnapshot): boolean => snapshot.control?.status === "ended" || snapshot.connection.terminalReason === "episode_ended";
+      const userActed = (): boolean => model.joinCancelled || joinDeferred !== null; // a Leave or a Join is waiting
+      const rejoinLostSeat = (): Effect.Effect<boolean> =>
+        Effect.gen(function* () {
+          const grant = access.currentUnsafe();
+          if (!grant || !active(model) || userActed()) return false;
+          const lapsed = yield* seatLapsed(platform.getSeatLapsed, grant);
+          if (model.closed) return true; // closing has already left
+          if (!lapsed || userActed() || !seatRejoins.take(platform.clock.now())) return false; // pressed during the read
+          diagnostics.record({ event: "access_retry", state: model.state, epoch: model.epoch, code: "invalid_access" });
+          model.epoch += 1; // fences the lost seat's failures that are already queued
+          yield* stopPorts();
+          yield* transition("reconnecting");
+          notifyObservers(seatLostListeners); // before the join captures
+          yield* offerJoin(true);
+          return true;
+        });
       const finishTerminalSnapshot = (): Effect.Effect<void> =>
         Effect.gen(function* () {
           model.failure = null;
@@ -1008,7 +1032,6 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           model.episodeEndReason = model.syncSnapshot?.control?.endReason;
           yield* finishTerminalSnapshot();
         });
-      const needsEpisodeCheck = (failure: ConnectionLifecycleFailure) => failure.code === "invalid_access" || (failure.cause instanceof SFUError && failure.cause.options.status === 410);
       const episodeHasEnded = () => {
         const snapshot = model.sync?.getSnapshot();
         return model.episodeEndConfirmed || snapshot?.control?.status === "ended" || snapshot?.connection.terminalReason === "episode_ended";
@@ -1039,7 +1062,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             const result = yield* readEpisodeStatus(platform.getEpisodeStatus, grant, rejectedToken);
             yield* waitForPendingEpisodeEnd;
             if (episodeHasEnded() || statusIsEnded(result.status)) return episodeEndedFailure();
-            if (result.status === "active") return failure;
+            if (result.status === "active" || (yield* refusedByLapsedSeat(statusCredentialsRejected(result.cause), platform.getSeatLapsed, grant))) return failure; // no point waiting on a dead seat
             const error = result.cause;
             if (statusCredentialsRejected(error)) {
               rejectedToken = grant.media.token;
@@ -1059,6 +1082,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       const commitSnapshotFailure = (failure: ConnectionLifecycleFailure): Effect.Effect<void> =>
         Effect.gen(function* () {
           if (failure.code === "episode_ended") return yield* finishEpisodeEnded();
+          if (yield* rejoinLostSeat()) return;
           model.failure = toFailure(failure);
           yield* recordFailure(failure);
           yield* stopPorts();
@@ -1173,6 +1197,14 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         Effect.sync(() => {
           if (active(model)) notifyObservers(screenEndedListeners);
         });
+      const offerJoin = (lostSeat = false) =>
+        Effect.gen(function* () {
+          const deferred = yield* Deferred.make<void, ConnectionLifecycleFailure>();
+          if (!lostSeat) model.joinCancelled = false; // nothing the lifecycle starts may clear a Leave
+          joinDeferred = deferred;
+          yield* Queue.offer(queue, { effect: performJoin("join", false, lostSeat), deferred, join: true } as Work);
+          return deferred;
+        });
       const process = (work: Work): Effect.Effect<void> =>
         work.join
           ? Effect.gen(function* () {
@@ -1223,6 +1255,10 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           screenEndedListeners.add(listener);
           return () => screenEndedListeners.delete(listener);
         },
+        subscribeSeatLost: (listener) => {
+          seatLostListeners.add(listener);
+          return () => seatLostListeners.delete(listener);
+        },
         getDiagnostics: () => diagnostics.snapshot(),
         getJoinTrace: () => diagnostics.joinTrace(),
         telemetry,
@@ -1265,13 +1301,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             if (model.state === "live") return Effect.void;
             if (joinDeferred) return Deferred.await(joinDeferred);
             platform.mediaDevices.allowRetry?.();
-            return Effect.gen(function* () {
-              const deferred = yield* Deferred.make<void, ConnectionLifecycleFailure>();
-              model.joinCancelled = false;
-              joinDeferred = deferred;
-              yield* Queue.offer(queue, { effect: performJoin(), deferred, join: true } as Work);
-              return yield* Deferred.await(deferred);
-            });
+            return offerJoin().pipe(Effect.flatMap(Deferred.await));
           }),
         leave: (initiator = "app") =>
           Effect.gen(function* () {
@@ -1344,18 +1374,6 @@ function snapshotFor(model: Model, access: ParsedAccessGrant | null): Connection
     ...waitingSnapshot(model.capacityWait),
   });
 }
-function subjectFor(access: ParsedAccessGrant | null): ConnectionLifecycleSnapshot["subject"] {
-  if (!access) return null;
-  return Object.freeze({ ...access.subject });
-}
-function episodeFor(access: ParsedAccessGrant | null, control: EpisodeControl | null | undefined): ConnectionLifecycleSnapshot["episode"] {
-  if (!access) return null;
-  return Object.freeze({
-    id: access.subject.episodeId,
-    startedAt: access.episodeStartedAt ?? null,
-    deadline: control ? new Date(control.deadlineAtMs).toISOString() : null,
-  });
-}
 function portsFor(model: Model): ConnectionPorts | null {
   return model.sync && model.media ? { sync: model.sync, media: model.media } : null;
 }
@@ -1400,18 +1418,6 @@ function boundedInteger(value: number | undefined, fallback: number, minimum: nu
   if (!Number.isSafeInteger(result) || result < minimum || result > maximum) throw new TypeError(`Expected an integer between ${minimum} and ${maximum}`);
   return result;
 }
-const TRANSPORT_PHASES = new Map<string | undefined, ConnectionConnectionPhase>([
-  ["live", "healthy"],
-  ["recovering", "recovering"],
-  ["terminal", "failed"],
-  ["failed", "failed"],
-  ["stopped", "stopped"],
-  ["connecting", "connecting"],
-]);
-function transportPhase(phase: string | undefined): ConnectionConnectionPhase {
-  return TRANSPORT_PHASES.get(phase) ?? "idle";
-}
-
 function syncTerminalFailure(snapshot: V1EpisodeSnapshot): ConnectionLifecycleFailure {
   const reason = snapshot.connection.terminalReason;
   if (reason === "state_digest_recovery_failed") return lifecycleFailure("state_digest_recovery_failed", false, "The Episode state could not be recovered from an authoritative snapshot");

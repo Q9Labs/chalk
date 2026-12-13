@@ -69,6 +69,7 @@ on:
       - sdks/typescript/client/src/access/grant.ts
       - sdks/typescript/client/src/access/manager.ts
       - sdks/typescript/client/src/connection/lifecycle.ts
+      - sdks/typescript/client/src/connection/seat-rejoin.ts
       - sdks/typescript/client/src/connection/telemetry.ts
       - sdks/typescript/client/src/media/client.ts
       - sdks/typescript/client/src/media/local-publications.ts

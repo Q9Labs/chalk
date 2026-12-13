@@ -6,15 +6,25 @@ import (
 
 	"github.com/q9labs/chalk/apps/api/internal/accessgrants"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
+	"github.com/q9labs/chalk/apps/api/internal/synctokens"
 )
 
 type participantEpisodeStatusResponse struct {
 	Status string `json:"status"`
+	// SeatLapsed is true when the running Episode let this seat go because its presence lease ran out,
+	// which is the one way of losing a seat that a client may answer by joining again on its own.
+	SeatLapsed bool `json:"seat_lapsed"`
 }
 
-// A signed participant may read only its own Episode lifecycle, including after
-// active-participant authorization has stopped admitting media during teardown.
-func participantEpisodeStatusEndpoint(service EpisodeLookup, verifier ParticipantMediaVerifier) Endpoint[issueSyncTokenEndpointRequest, participantEpisodeStatusResponse] {
+// ParticipantSeats says what became of a participant's own seat.
+type ParticipantSeats interface {
+	ParticipantSeatLapsed(context.Context, synctokens.SubjectKey, int64) (bool, error)
+}
+
+// A signed participant may read only its own Episode lifecycle and seat, including after
+// active-participant authorization has stopped admitting media. The telemetry token is accepted
+// because the media credential has often expired by the time a frozen page returns.
+func participantEpisodeStatusEndpoint(service EpisodeLookup, seats ParticipantSeats, telemetry TelemetryVerifier, media ParticipantMediaVerifier) Endpoint[issueSyncTokenEndpointRequest, participantEpisodeStatusResponse] {
 	return Get("/v1/tenants/{tenant_id}/spaces/{space_id}/episodes/{episode_id}/participants/{participant_id}/episode-status", "getParticipantEpisodeStatus",
 		decodeIssueSyncTokenRequest,
 		func(ctx context.Context, route issueSyncTokenEndpointRequest) (participantEpisodeStatusResponse, error) {
@@ -31,11 +41,18 @@ func participantEpisodeStatusEndpoint(service EpisodeLookup, verifier Participan
 			}
 			switch episode.Status {
 			case episodes.EpisodeStatusActive, episodes.EpisodeStatusEnding, episodes.EpisodeStatusEnded:
-				return participantEpisodeStatusResponse{Status: episode.Status}, nil
+				response := participantEpisodeStatusResponse{Status: episode.Status}
+				if episode.Status == episodes.EpisodeStatusActive && !missingService(seats) {
+					key := synctokens.SubjectKey{TenantID: subject.TenantID, SpaceID: subject.SpaceID, EpisodeID: subject.EpisodeID, ParticipantID: subject.ParticipantID}
+					if response.SeatLapsed, err = seats.ParticipantSeatLapsed(ctx, key, subject.ParticipantGeneration); err != nil {
+						return participantEpisodeStatusResponse{}, err
+					}
+				}
+				return response, nil
 			default:
 				return participantEpisodeStatusResponse{}, apiErrorServiceUnavailable
 			}
-		}).Needs(service).Auth(APIAuthParticipantMedia).Middleware(requireParticipantMediaCredential(verifier), noStoreParticipantEpisodeStatus).RateLimit(authenticatedReadRateLimit).
+		}).Needs(service).Auth(APIAuthParticipantTelemetry).Middleware(requireTelemetryCredential(telemetry, media), noStoreParticipantEpisodeStatus).RateLimit(authenticatedReadRateLimit).
 		Parameters(tenantIDParameter(), spaceIDParameter(), episodeIDParameter(), participantIDParameter()).
 		Responds(http.StatusOK, "ParticipantEpisodeStatus", participantEpisodeStatusResponse{}).
 		Errors(lifecycleReadErrors(apiErrorRateLimited, apiErrorInvalidSpaceID, apiErrorInvalidEpisodeID, apiErrorInvalidParticipantID, apiErrorEpisodeNotFound)...).

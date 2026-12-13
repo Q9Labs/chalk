@@ -1014,6 +1014,7 @@ export type MembershipList = typeof MembershipListSchema.Type;
 
 export const ParticipantEpisodeStatusSchema = /* @__PURE__ */ (() =>
   Schema.Struct({
+    seat_lapsed: Schema.Boolean,
     status: Schema.Literals(["active", "ending", "ended"]),
   }))();
 export type ParticipantEpisodeStatus = typeof ParticipantEpisodeStatusSchema.Type;

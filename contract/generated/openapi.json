@@ -10818,6 +10818,9 @@
         },
         "security": [
           {
+            "participantTelemetryBearer": []
+          },
+          {
             "participantMediaBearer": []
           }
         ],
@@ -19338,12 +19341,15 @@
       "ParticipantEpisodeStatus": {
         "additionalProperties": false,
         "properties": {
+          "seat_lapsed": {
+            "type": "boolean"
+          },
           "status": {
             "enum": ["active", "ending", "ended"],
             "type": "string"
           }
         },
-        "required": ["status"],
+        "required": ["seat_lapsed", "status"],
         "type": "object"
       },
       "ParticipantId": {

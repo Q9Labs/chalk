@@ -2451,6 +2451,7 @@ export interface components {
       page_size: number;
     };
     ParticipantEpisodeStatus: {
+      seat_lapsed: boolean;
       /** @enum {string} */
       status: "active" | "ending" | "ended";
     };
