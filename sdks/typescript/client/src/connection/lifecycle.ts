@@ -1199,7 +1199,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       const offerJoin = (lostSeat = false) =>
         Effect.gen(function* () {
           const deferred = yield* Deferred.make<void, ConnectionLifecycleFailure>();
-          model.joinCancelled = false;
+          if (!lostSeat) model.joinCancelled = false; // nothing the lifecycle starts may clear a Leave
           joinDeferred = deferred;
           yield* Queue.offer(queue, { effect: performJoin("join", false, lostSeat), deferred, join: true } as Work);
           return deferred;

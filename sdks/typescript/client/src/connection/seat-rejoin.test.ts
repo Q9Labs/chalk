@@ -233,6 +233,26 @@ describe("a live call whose seat was taken away on purpose", () => {
     }
   });
 
+  // The lost seat is being torn down by then, and the fresh join is not queued yet.
+  it("stays left when Leave is pressed as the call turns to reconnecting", async () => {
+    const test = call(() => opaqueAccessGrant(1));
+    try {
+      await test.client.join({ microphone: false, camera: false });
+      let left: Promise<unknown> | undefined;
+      test.client.subscribe(() => {
+        if (test.status() === "reconnecting") left ??= test.client.leave().catch(() => undefined);
+      });
+      test.inactive();
+      await vi.waitFor(() => expect(left).toBeDefined());
+      await left;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(test.status()).toBe("left");
+      expect(test.requests).toHaveLength(1);
+    } finally {
+      test.client.dispose();
+    }
+  });
+
   it("stays left when Leave is pressed while the seat is being read", async () => {
     const read = Promise.withResolvers<boolean>();
     const test = call(
