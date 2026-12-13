@@ -137,19 +137,6 @@ describe("a live call whose seat the server let go", () => {
       test.client.dispose();
     }
   });
-
-  it("does not rejoin a seat the host removed", async () => {
-    const test = call(() => opaqueAccessGrant(1));
-    try {
-      await test.client.join({ microphone: false, camera: false });
-      test.platform.emitSync({ ...test.platform.sync.getSnapshot(), connection: { ...test.platform.sync.getSnapshot().connection, phase: "terminal", terminalReason: "participant_removed" } });
-      await vi.waitFor(() => expect(test.status()).toBe("left"));
-      expect(test.client.getSnapshot().connection.removedByHost).toBe(true);
-      expect(test.requests).toHaveLength(1);
-    } finally {
-      test.client.dispose();
-    }
-  });
 });
 
 // A removal the client did not see (its socket was down) reads exactly like a lapsed seat: only the server can tell them apart.
@@ -204,7 +191,7 @@ describe("a live call whose seat was taken away on purpose", () => {
     }
   });
 
-  it("never asks after a removal Sync reported", async () => {
+  it("never asks after a removal Sync reported, and does not rejoin it", async () => {
     const test = call(() => opaqueAccessGrant(1));
     try {
       await test.client.join({ microphone: false, camera: false });

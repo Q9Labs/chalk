@@ -544,6 +544,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         Effect.gen(function* () {
           if (model.state === "live") return;
           if (model.state === "leaving" || model.closed) return yield* Effect.fail(lifecycleFailure("invalid_state", false, "Cannot join an inactive Connection"));
+          if (lostSeat && model.joinCancelled) return yield* Effect.fail(joinCancelledFailure()); // Leave won; stay where it put the call
           model.epoch += 1;
           pendingEpisodeEnd = null;
           rejectionCheck = null;
