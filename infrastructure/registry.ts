@@ -26,7 +26,7 @@ const targets = [
   { stackName: "media-relay-access", directory: "media-relay-access", stageKind: "production", provisioner: "none", seeded: false, reason: "Ported, deliberately not deployed; TURN key creation/adoption not authorized" },
 ] as const satisfies readonly RegisteredTarget[];
 export type Target = (typeof targets)[number];
-export const stacks = targets.filter((target, index) => targets.findIndex((candidate) => candidate.stackName === target.stackName) === index);
+const stacks = targets.filter((target, index) => targets.findIndex((candidate) => candidate.stackName === target.stackName) === index);
 export const entryFile = (stack: Target) => `${stack.directory}/alchemy.run.ts`;
 type ProductionOwnership = { readonly provisioner: "alchemy"; readonly seeded: true } | { readonly provisioner: "none"; readonly seeded: false };
 const isCutover = (target: ProductionOwnership): boolean => target.seeded === true;

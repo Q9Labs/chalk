@@ -15,7 +15,7 @@ const schema = Schema.Struct({
 });
 const size = Schema.Struct({ vcpus: Schema.Number, packetBudget: Schema.Number, goMemLimit: Schema.String, containerMemory: Schema.String, capture: Schema.Struct({ memory: Schema.String, goMemLimit: Schema.String, cpus: Schema.String }) });
 const table = Schema.Struct({ ports: Schema.Struct({ control: Schema.Number, media: Schema.Number, mediaTcp: Schema.Number }), udpBufferBytes: Schema.Number, sizes: Schema.Record(Schema.String, size) });
-export const nodeTable = Schema.decodeUnknownSync(Schema.fromJsonString(table))(await readFile(new URL("../../features/media/sfu/internal/config/node.json", import.meta.url), "utf8"));
+const nodeTable = Schema.decodeUnknownSync(Schema.fromJsonString(table))(await readFile(new URL("../../features/media/sfu/internal/config/node.json", import.meta.url), "utf8"));
 
 export const cidr = (value: string): boolean => {
   const [address, bits, ...extra] = value.split("/");
@@ -23,7 +23,7 @@ export const cidr = (value: string): boolean => {
   return !!family && !extra.length && bits !== undefined && /^\d+$/.test(bits) && Number(bits) <= (family === 4 ? 32 : 128);
 };
 
-export const parseConfig = (input: unknown) => {
+const parseConfig = (input: unknown) => {
   const value = (() => {
     try {
       return Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })(input);

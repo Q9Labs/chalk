@@ -11,8 +11,8 @@ import { digitalOceanClient } from "../platform/credentials.ts";
 
 // The upstream Droplet replaces on size changes and has no ignore_changes.
 // Keep the original SFU's CPU/RAM-only resize and first-boot-only inputs.
-export type SfuDropletProps = Pick<DigitalOcean.DropletProps, "name" | "region" | "size" | "image" | "sshKeys" | "tags" | "monitoring" | "ipv6" | "backups" | "userData">;
-export interface SfuDroplet extends Resource<"Chalk.DigitalOcean.SfuDroplet", SfuDropletProps, DigitalOcean.DropletAttributes> {}
+type SfuDropletProps = Pick<DigitalOcean.DropletProps, "name" | "region" | "size" | "image" | "sshKeys" | "tags" | "monitoring" | "ipv6" | "backups" | "userData">;
+interface SfuDroplet extends Resource<"Chalk.DigitalOcean.SfuDroplet", SfuDropletProps, DigitalOcean.DropletAttributes> {}
 export const SfuDroplet = Resource<SfuDroplet>("Chalk.DigitalOcean.SfuDroplet");
 export const sfuClient = digitalOceanClient("sfu");
 class UnsafeSfuChange extends Data.TaggedError("UnsafeSfuChange")<{ message: string }> {}
