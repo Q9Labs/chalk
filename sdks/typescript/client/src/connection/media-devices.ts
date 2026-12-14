@@ -82,10 +82,13 @@ export function requireDisplayVideoTrack(stream: MediaStream): MediaStreamTrack 
  * a window or screen (the only captures Chalk Helper binds), and never on the call's own tab. The same track
  * carries on, so the publication, viewers and recording continue. Chrome does not tell the page that the tab
  * changed, so marks on the share stay where they are, as they do when the shared tab scrolls or navigates.
+ *
+ * With no preferred surface the picker opens on tabs: only a tab share shows the marks in the sharer's own
+ * call, so it is the share that teaching starts from. The person can still pick a window or the whole screen.
  */
 export function displayMediaConstraints(options: ScreenShareOptions = {}): DisplayMediaStreamOptions & { selfBrowserSurface: "exclude"; surfaceSwitching: "include"; systemAudio: "exclude"; audio: boolean | (MediaTrackConstraints & { suppressLocalAudioPlayback: boolean }) } {
   return {
-    video: options.surface ? { displaySurface: options.surface } : true,
+    video: { displaySurface: options.surface ?? "browser" },
     audio: options.audio ? { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
     systemAudio: "exclude",
     selfBrowserSurface: "exclude",

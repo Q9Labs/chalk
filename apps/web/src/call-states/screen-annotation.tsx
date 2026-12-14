@@ -183,7 +183,7 @@ export interface ScreenAnnotationScene {
   readonly asked?: boolean;
   /** Both people have already drawn on the share. */
   readonly marks?: boolean;
-  readonly captureSurface?: "browser" | "monitor";
+  readonly captureSurface?: "browser" | "window" | "monitor";
   readonly helper?: HelperFixture;
 }
 

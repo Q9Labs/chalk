@@ -47,7 +47,8 @@ export function ShareControl({
   readonly onStart?: (options: ScreenShareOptions) => void;
 }) {
   const [split, setSplit] = useState<HTMLDivElement | null>(null);
-  const [surface, setSurface] = useState<ScreenShareSurface>("window");
+  // A tab share is the one whose marks the sharer sees in the call, so the picker opens on tabs until the person picks another source.
+  const [surface, setSurface] = useState<ScreenShareSurface>("browser");
   const [audio, setAudio] = useState(true);
   const [replace, setReplace] = useState(false);
   const accessLabel = access?.label;

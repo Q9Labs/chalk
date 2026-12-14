@@ -42,6 +42,15 @@ function useLiveRequests(client: ScreenAnnotationClient<AnnotationLayerState>, s
   return requests;
 }
 
+export function DrawButton({ onDraw }: { readonly onDraw: () => void }) {
+  return (
+    <button type="button" className="chalk-ann-draw" data-tone="solid" onClick={onDraw}>
+      <StageIcon name="pen" size={18} />
+      Draw
+    </button>
+  );
+}
+
 /** The viewer's single entry to drawing, in the share header: Draw, Ask to draw, or the pending ask. Nothing when hosts only. */
 export function DrawEntry({
   client,
@@ -60,14 +69,7 @@ export function DrawEntry({
 }) {
   const requests = useLiveRequests(client, state);
   const { access, paused } = state;
-  if (canDraw(state, actorId)) {
-    return (
-      <button type="button" className="chalk-ann-draw" data-tone="solid" onClick={onDraw}>
-        <StageIcon name="pen" size={18} />
-        Draw
-      </button>
-    );
-  }
+  if (canDraw(state, actorId)) return <DrawButton onDraw={onDraw} />;
   if (paused) {
     return (
       <span role="status" className="chalk-ann-status chalk-ann-draw" data-quiet="">
@@ -158,6 +160,8 @@ export function SharerTitle({
   people,
   helperShowing,
   command,
+  onSeeMarks,
+  marksHint,
 }: {
   readonly client: ScreenAnnotationClient<AnnotationLayerState>;
   readonly state: AnnotationLayerState;
@@ -166,6 +170,10 @@ export function SharerTitle({
   readonly people: readonly Pick<AnnotationPerson, "id" | "name">[];
   readonly helperShowing: boolean;
   readonly command: (command: ScreenAnnotationCommand) => void;
+  /** Shows the marks to a sharer whose own preview cannot, offered while someone draws. */
+  readonly onSeeMarks?: () => void;
+  /** Said after "is drawing" when nothing here can show the marks. */
+  readonly marksHint?: string;
 }) {
   const phone = usePhoneCall();
   const requests = useLiveRequests(client, state);
@@ -198,7 +206,21 @@ export function SharerTitle({
           {phone ? "On your screen" : "Marks on your screen"}
         </span>
       ) : null}
-      {drawer ? <span className="chalk-ann-muted">{firstName(drawer)} is drawing</span> : null}
+      {drawer && onSeeMarks ? (
+        <>
+          <StageIcon name="pen" size={18} />
+          <span>
+            <b>{firstName(drawer)}</b> is drawing
+          </span>
+          <button type="button" className="chalk-ann-pill" data-tone="solid" onClick={onSeeMarks}>
+            See marks
+          </button>
+        </>
+      ) : drawer ? (
+        <span className="chalk-ann-muted">
+          {firstName(drawer)} is drawing{marksHint ? ` · ${marksHint}` : ""}
+        </span>
+      ) : null}
     </div>
   );
 }
