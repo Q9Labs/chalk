@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `adoptAnnotation(wrapper, client)` gives a host's own object around a `SpaceClient` the screen and Document annotation of the client it wraps. Annotation follows the client object, so before this a wrapped client passed to `<Chalk client>` showed no drawing tools on shares or presented files.
+
 ## 6.6.2
 
 - `startScreenShare()` with no surface opens the browser's picker on tabs (`displaySurface: "browser"`), since only a tab share shows the marks in the sharer's own call. The person can still pick a window or the whole screen (#2053).

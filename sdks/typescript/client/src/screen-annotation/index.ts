@@ -79,6 +79,18 @@ export function registerAnnotationSession(client: SpaceClient, session: ScreenAn
   if (documents) documentSessions.set(client, documents);
 }
 
+/**
+ * Gives a wrapper the screen and Document annotation of the SpaceClient it wraps. Annotation follows the client object,
+ * so a host that hands Chalk its own object around a client (to log joins or swap a controller) calls this once;
+ * otherwise the wrapper has no annotation and shares show no drawing tools.
+ */
+export function adoptAnnotation(wrapper: SpaceClient, client: SpaceClient): void {
+  const session = sessions.get(client);
+  if (session) sessions.set(wrapper, session);
+  const documents = documentSessions.get(client);
+  if (documents) documentSessions.set(wrapper, documents);
+}
+
 /** Returns a stable annotation controller; older Sync servers remain unavailable. */
 export function screenAnnotationFor(client: SpaceClient): ScreenAnnotationClient {
   return sessions.get(client) ?? unavailableClient;

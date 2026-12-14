@@ -6,7 +6,7 @@ export * from "./sync";
 export * from "./whiteboard";
 export * from "./presenting";
 export * from "./agents";
-export { documentAnnotationFor, screenAnnotationFor } from "./screen-annotation";
+export { adoptAnnotation, documentAnnotationFor, screenAnnotationFor } from "./screen-annotation";
 export type {
   AnnotationLayerState,
   DocumentAnnotationClient,
