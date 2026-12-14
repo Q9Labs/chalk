@@ -84,6 +84,7 @@ export async function guestReports(c) {
         await expired.locator('[data-tour="video-grid"]').first().waitFor({ state: "visible", timeout: 45000 });
         await expired.getByRole("button", { name: "Call details", exact: true }).first().click();
         await expired.getByRole("button", { name: "Report a problem", exact: true }).click();
+        await expired.getByRole("button", { name: "Type instead", exact: true }).click();
         const input = expired.getByLabel("What went wrong?");
         await input.fill("Keep this guest draft after proof expiry");
         await input.evaluate((element) => (element.dataset.expiryDraft = "kept"));

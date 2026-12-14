@@ -47,7 +47,7 @@ export function CallDialogContent({
   readonly voiceRecorder?: VoiceRecorder | null;
 }) {
   const container = useRef<HTMLElement>(null);
-  const reportInput = useRef<HTMLTextAreaElement>(null);
+  const reportInput = useRef<HTMLElement>(null);
   const reportOpener = useRef<HTMLElement>(null);
   const [text, setText] = useState("");
   const [includeDiagnostics, setIncludeDiagnostics] = useState(false);
@@ -154,7 +154,7 @@ export function CallDialogContent({
               </div>
             ) : (
               <ReportForm
-                inputRef={reportInput}
+                focusRef={reportInput}
                 text={text}
                 onTextChange={setText}
                 showDiagnostics={Boolean(diagnostics.trim())}

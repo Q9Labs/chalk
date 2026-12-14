@@ -108,10 +108,10 @@ it("removes an attachment in one click and caps how many can be added", async ()
   await paste(shots);
   expect(document.querySelectorAll(".chalk-report-images li")).toHaveLength(4);
   expect(document.body.textContent).toContain("You can attach up to 4 images.");
-  expect(button("Attach images")?.disabled).toBe(true);
+  expect(button("Add another")).toBeUndefined();
   await press("Remove shot-0.png");
   expect(document.querySelectorAll(".chalk-report-images li")).toHaveLength(3);
-  expect(button("Attach images")?.disabled).toBe(false);
+  expect(button("Add another")).toBeDefined();
 });
 
 it("records from the call's microphone, and Send stops the take and sends the voice note", async () => {
@@ -130,7 +130,7 @@ it("shows the finished note with playback and lets the person remove it to recor
   const hand = handRecorder();
   mount({ recorder: hand.recorder });
   await press("Record a voice note");
-  await press("Stop");
+  await press("Stop recording");
   expect(button("Play voice note")).toBeDefined();
   expect(document.querySelector('input[aria-label="Voice note position"]')).not.toBeNull();
   expect(button("Record a voice note")).toBeUndefined();
@@ -167,13 +167,15 @@ it("explains a blocked microphone and keeps the rest of the form usable", async 
   act(() => hand.fail("Microphone is blocked. Allow it in your browser’s site settings, or type instead."));
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("Microphone is blocked");
   expect(button("Record a voice note")).toBeDefined();
-  expect(document.querySelector("textarea")?.disabled).toBe(false);
+  await press("Type instead");
+  expect(document.activeElement).toBe(document.querySelector("textarea"));
 });
 
 it("hides the mic where the browser cannot record", () => {
   mount({ recorder: null });
   expect(button("Record a voice note")).toBeUndefined();
-  expect(button("Attach images")).toBeDefined();
+  expect(document.querySelector("textarea")).not.toBeNull();
+  expect(button("Add screenshot")).toBeDefined();
 });
 
 it("keeps a dropped screenshot inside the report instead of letting the call present it", async () => {
@@ -182,7 +184,7 @@ it("keeps a dropped screenshot inside the report instead of letting the call pre
   const onWindow = (event: Event) => seen.push(event.type);
   for (const type of ["dragenter", "dragover", "drop"]) window.addEventListener(type, onWindow);
   const screenshot = new File(["png"], "drop.png", { type: "image/png" });
-  const popup = document.querySelector("form.chalk-shell-report textarea");
+  const popup = document.querySelector(".chalk-report-body");
   for (const type of ["dragenter", "dragover", "drop"]) {
     const event = new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], files: [screenshot], items: [] } });
@@ -194,4 +196,34 @@ it("keeps a dropped screenshot inside the report instead of letting the call pre
   for (const type of ["dragenter", "dragover", "drop"]) window.removeEventListener(type, onWindow);
   expect(seen).toEqual([]);
   expect(document.querySelector('img[alt="Attachment 1: drop.png"]')).not.toBeNull();
+});
+
+it("leads with voice: no text box until the person asks for one or starts typing", async () => {
+  const hand = handRecorder();
+  mount({ recorder: hand.recorder });
+  expect(document.querySelector("textarea")).toBeNull();
+  expect(button("Record a voice note")).toBeDefined();
+  const form = document.querySelector("form.chalk-shell-report");
+  await act(async () => form?.dispatchEvent(new KeyboardEvent("keydown", { key: "T", bubbles: true, cancelable: true })));
+  const box = document.querySelector("textarea");
+  expect(box?.value).toBe("T");
+  expect(document.activeElement).toBe(box);
+});
+
+it("sends a voice note with a typed note added after it", async () => {
+  const hand = handRecorder();
+  const reports: ProblemReport[] = [];
+  mount({ recorder: hand.recorder, onReport: (report) => void reports.push(report) });
+  await press("Record a voice note");
+  await press("Stop recording");
+  await press("Add a note");
+  const box = document.querySelector("textarea");
+  expect(box?.placeholder).toBe("Anything to add?");
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    setter?.call(box, "Only on the iPad");
+    box?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Send report");
+  expect(reports).toEqual([{ description: "Only on the iPad", diagnostics: undefined, voiceNote: hand.note.file }]);
 });

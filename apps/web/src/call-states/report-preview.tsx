@@ -27,7 +27,7 @@ export function installSpeechLikeMicrophone(): void {
     // Syllables: a seeded pattern of loud and quiet stretches, so screenshots repeat.
     let seed = 7;
     const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let at = 0; at < 120; at += 0.12) gain.gain.setValueAtTime(next() < 0.22 ? 0.02 : 0.05 + next() * 0.5, context.currentTime + at);
+    for (let at = 0; at < 120; at += 0.12) gain.gain.setValueAtTime(next() < 0.25 ? 0.004 : 0.01 + next() * 0.09, context.currentTime + at);
     const [track] = destination.stream.getAudioTracks();
     track?.addEventListener("ended", () => void context.close());
     const stop = track?.stop.bind(track);
@@ -55,7 +55,7 @@ export function ReportPreview({ report }: { readonly report: ProblemReport | und
   }, [report]);
   if (!report) return null;
   return (
-    <aside aria-label="Submission preview" className="fixed bottom-4 left-4 z-[200] w-80 rounded-2xl border border-white/15 bg-neutral-950/90 p-4 font-sans text-xs text-neutral-100 shadow-2xl">
+    <aside aria-label="Submission preview" className="fixed top-4 left-4 z-[200] w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-white/15 bg-neutral-950/90 p-4 font-sans text-xs text-neutral-100 shadow-2xl">
       <h2 className="mb-2 text-sm font-semibold">Submission preview</h2>
       <p className="mb-2 text-neutral-300">{report.description ? `“${report.description}”` : "No description (voice or images only)"}</p>
       {report.voiceNote ? <audio controls src={URL.createObjectURL(report.voiceNote)} className="mb-2 h-8 w-full" /> : null}

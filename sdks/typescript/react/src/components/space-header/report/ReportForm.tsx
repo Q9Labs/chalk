@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent, type RefObject } from "react";
-import { ChalkButton, ChalkIconButton, ChalkToggle } from "../../chalk-ui";
-import { admitImages, filesFrom, MAX_REPORT_IMAGES, prepareReportImage, type ReportImage } from "./report-attachments";
-import { ImageIcon, ImageTray, MicIcon, RecordingStrip, REPORT_MEDIA_CSS, VoiceNoteChip } from "./ReportMedia";
+import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type RefObject } from "react";
+import { ChalkButton, ChalkToggle } from "../../chalk-ui";
+import { filesFrom, MAX_REPORT_IMAGES } from "./report-attachments";
+import { useReportImages } from "./useReportImages";
+import { ImageIcon, ImageTray, MicIcon, ReportChip, REPORT_MEDIA_CSS, TypeIcon, VoiceHero, VoiceNoteChip } from "./ReportMedia";
 import { browserVoiceRecorderPlatform, createVoiceRecorder, type VoiceRecorder, type VoiceRecorderState } from "./voice-recorder";
 
 export const REPORT_MAX_CHARACTERS = 1000;
@@ -15,7 +16,8 @@ const idleVoice = () => IDLE_VOICE;
 export type ReportMediaFiles = { readonly voiceNote?: File; readonly attachments?: readonly File[] };
 
 export type ReportFormProps = {
-  readonly inputRef: RefObject<HTMLTextAreaElement | null>;
+  /** Receives the control the dialog focuses first: the record button, or the text box where voice is unavailable. */
+  readonly focusRef: RefObject<HTMLElement | null>;
   readonly text: string;
   readonly onTextChange: (text: string) => void;
   readonly showDiagnostics: boolean;
@@ -36,8 +38,9 @@ export type ReportFormProps = {
 };
 
 /**
- * The report form: a description plus an optional voice note and up to four images, any one of which is enough to send.
- * It mounts with the open dialog, and unmounting releases the microphone and every image preview, so nothing outlives the report.
+ * The report, voice first: one large record button, with typing and screenshots as quiet alternatives. Any one of a voice
+ * note, a description or an image is enough to send. The form mounts with the open dialog, and unmounting releases the
+ * microphone and every image preview, so nothing outlives the report.
  */
 export function ReportForm(props: ReportFormProps) {
   const { busy, text } = props;
@@ -45,6 +48,8 @@ export function ReportForm(props: ReportFormProps) {
   const voiceState = useSyncExternalStore(voice?.subscribe ?? noSubscribe, voice?.getState ?? idleVoice, voice?.getState ?? idleVoice);
   const images = useReportImages(busy);
   const [dragging, setDragging] = useState(0);
+  // Typing is a choice, not the default: the text box opens on request, on a typed key, or at once where voice is unavailable.
+  const [typing, setTyping] = useState(() => !voice || text.length > 0);
   const release = useCallback(
     (form: HTMLFormElement | null) => {
       if (!form) return;
@@ -55,7 +60,9 @@ export function ReportForm(props: ReportFormProps) {
     },
     [voice, images.releaseAll],
   );
+  const recording = voiceState.status === "recording";
   const canSend = Boolean(text.trim()) || images.list.length > 0 || (voiceState.status !== "idle" && voiceState.status !== "failed");
+  const filled = typing || images.list.length > 0 || voiceState.status === "recorded";
   // Each drag event stops at the form, so the call underneath never offers to present or share the file.
   const drag = (event: DragEvent, change: number) => {
     if (!event.dataTransfer.types.includes("Files")) return false;
@@ -63,6 +70,10 @@ export function ReportForm(props: ReportFormProps) {
     event.stopPropagation();
     if (change) setDragging((count) => Math.max(0, count + change));
     return true;
+  };
+  const startTyping = (first = "") => {
+    setTyping(true);
+    if (first) props.onTextChange(text + first);
   };
   return (
     <form
@@ -76,6 +87,12 @@ export function ReportForm(props: ReportFormProps) {
           const attachments = await images.settled();
           return { ...(note ? { voiceNote: note.file } : {}), ...(attachments.length ? { attachments } : {}) };
         });
+      }}
+      onKeyDown={(event) => {
+        if (!typing && !busy && startsTyping(event)) {
+          event.preventDefault();
+          startTyping(event.key);
+        }
       }}
       onPaste={(event) => {
         const files = filesFrom(event.clipboardData);
@@ -95,24 +112,23 @@ export function ReportForm(props: ReportFormProps) {
       <style href="chalk-report-media" precedence="default">
         {REPORT_MEDIA_CSS}
       </style>
-      <div className="chalk-shell-report-field" data-dragging={dragging > 0 ? "" : undefined}>
-        <textarea
-          ref={props.inputRef}
-          id="chalk-problem"
-          rows={2}
-          aria-label="What went wrong?"
-          disabled={busy}
-          value={text}
-          onChange={(event) => props.onTextChange(Array.from(event.target.value).slice(0, REPORT_MAX_CHARACTERS).join(""))}
-          placeholder="What went wrong? Type, talk, or paste a screenshot."
-        />
-        <ReportAttached voiceState={voiceState} images={images.list} busy={busy} onRemoveVoice={() => voice?.discard()} onRemoveImage={images.remove} />
-        <ReportTools voice={voice} voiceState={voiceState} microphoneId={props.microphoneId} busy={busy} imageCount={images.list.length} characters={Array.from(text).length} onFiles={images.add} />
+      <div className="chalk-report-body" data-dragging={dragging > 0 ? "" : undefined} data-filled={filled ? "" : undefined}>
+        <ReportVoice {...props} voice={voice} voiceState={voiceState} typing={typing} />
+        {typing ? <ReportText {...props} recorded={voiceState.status === "recorded"} /> : null}
+        {images.list.length ? <ImageTray images={images.list} disabled={busy} onRemove={images.remove} /> : null}
+        {recording ? null : <ReportChips voice={voice} voiceState={voiceState} microphoneId={props.microphoneId} busy={busy} typing={typing} imageCount={images.list.length} onType={() => startTyping()} onFiles={images.add} />}
+        {filled || recording || voiceState.status === "failed" ? null : <p className="chalk-report-hint">Or start typing, or paste a screenshot.</p>}
+        <ReportNotes voiceState={voiceState} microphoneLiveInCall={props.microphoneLiveInCall} notice={images.notice} />
       </div>
-      <ReportNotes voiceState={voiceState} microphoneLiveInCall={props.microphoneLiveInCall} notice={images.notice} />
-      <ReportFooter {...props} canSend={canSend} recording={voiceState.status === "recording"} />
+      <ReportFooter {...props} canSend={canSend} recording={recording} />
     </form>
   );
+}
+
+/** A printable key pressed outside a field, so typing straight into the dialog opens the text box with that key. */
+function startsTyping(event: KeyboardEvent): boolean {
+  if (event.key.length !== 1 || event.key === " " || event.metaKey || event.ctrlKey || event.altKey) return false;
+  return !(event.target instanceof HTMLElement && event.target.closest("input,textarea,select"));
 }
 
 function defaultRecorder(given: VoiceRecorder | null | undefined): VoiceRecorder | null {
@@ -121,13 +137,122 @@ function defaultRecorder(given: VoiceRecorder | null | undefined): VoiceRecorder
   return platform ? createVoiceRecorder(platform) : null;
 }
 
-function ReportAttached({ voiceState, images, busy, onRemoveVoice, onRemoveImage }: { readonly voiceState: VoiceRecorderState; readonly images: readonly ReportImage[]; readonly busy: boolean; readonly onRemoveVoice: () => void; readonly onRemoveImage: (id: string) => void }) {
-  if (voiceState.status !== "recorded" && !images.length) return null;
+/** The hero record button while nothing else is chosen or while recording, then the finished note in its place. */
+function ReportVoice(props: ReportFormProps & { readonly voice: VoiceRecorder | null; readonly voiceState: VoiceRecorderState; readonly typing: boolean }) {
+  const { voice, voiceState, busy } = props;
+  if (!voice) return null;
+  if (voiceState.status === "recorded") return <VoiceNoteChip note={voiceState.note} disabled={busy} onRemove={() => voice.discard()} />;
+  const recording = voiceState.status === "recording" ? voiceState : undefined;
+  if (props.typing && !recording) return null;
   return (
-    <div className="chalk-report-media">
-      {voiceState.status === "recorded" ? <VoiceNoteChip note={voiceState.note} disabled={busy} onRemove={onRemoveVoice} /> : null}
-      {images.length ? <ImageTray images={images} disabled={busy} onRemove={onRemoveImage} /> : null}
+    <VoiceHero
+      recording={recording}
+      requesting={voiceState.status === "requesting"}
+      disabled={busy}
+      buttonRef={(element) => {
+        if (!element) return;
+        props.focusRef.current = element;
+        // Recording started from the chip under the text box moves focus to Stop, which now holds the only way out.
+        if (recording && element.ownerDocument.activeElement === element.ownerDocument.body) element.focus();
+      }}
+      onStart={() => void voice.start(props.microphoneId)}
+      onStop={() => void voice.stop()}
+    />
+  );
+}
+
+function ReportText(props: ReportFormProps & { readonly recorded: boolean }) {
+  const characters = Array.from(props.text).length;
+  return (
+    <div className="chalk-shell-report-field">
+      <textarea
+        ref={(element) => {
+          if (!element) return;
+          props.focusRef.current = element;
+          if (element.ownerDocument.activeElement === element) return;
+          element.focus();
+          element.setSelectionRange(element.value.length, element.value.length);
+        }}
+        id="chalk-problem"
+        rows={2}
+        aria-label="What went wrong?"
+        disabled={props.busy}
+        value={props.text}
+        onChange={(event) => props.onTextChange(Array.from(event.target.value).slice(0, REPORT_MAX_CHARACTERS).join(""))}
+        placeholder={props.recorded ? "Anything to add?" : "What went wrong?"}
+      />
+      {characters >= REPORT_COUNT_FROM ? (
+        <span className="chalk-shell-report-count" aria-hidden="true">
+          {characters} / {REPORT_MAX_CHARACTERS}
+        </span>
+      ) : null}
     </div>
+  );
+}
+
+function ReportChips({
+  voice,
+  voiceState,
+  microphoneId,
+  busy,
+  typing,
+  imageCount,
+  onType,
+  onFiles,
+}: {
+  readonly voice: VoiceRecorder | null;
+  readonly voiceState: VoiceRecorderState;
+  readonly microphoneId?: string | null;
+  readonly busy: boolean;
+  readonly typing: boolean;
+  readonly imageCount: number;
+  readonly onType: () => void;
+  readonly onFiles: (files: readonly File[]) => void;
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  const canRecord = voice && typing && (voiceState.status === "idle" || voiceState.status === "failed");
+  return (
+    <div className="chalk-report-chips">
+      {typing ? null : <ReportChip icon={<TypeIcon size={16} />} label={voiceState.status === "recorded" ? "Add a note" : "Type instead"} disabled={busy} onClick={onType} />}
+      {canRecord ? <ReportChip icon={<MicIcon size={16} />} label="Record voice note" disabled={busy} onClick={() => void voice.start(microphoneId)} /> : null}
+      {imageCount < MAX_REPORT_IMAGES ? <ReportChip icon={<ImageIcon size={16} />} label={imageCount ? "Add another" : "Add screenshot"} disabled={busy} onClick={() => picker.current?.click()} /> : null}
+      <input
+        ref={picker}
+        type="file"
+        accept={IMAGE_TYPES}
+        multiple
+        hidden
+        tabIndex={-1}
+        aria-label="Choose screenshots"
+        onChange={(event) => {
+          onFiles([...(event.currentTarget.files ?? [])]);
+          event.currentTarget.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
+function ReportNotes({ voiceState, microphoneLiveInCall, notice }: { readonly voiceState: VoiceRecorderState; readonly microphoneLiveInCall: boolean; readonly notice: string }) {
+  return (
+    <>
+      {voiceState.status === "recording" && microphoneLiveInCall ? (
+        <p className="chalk-report-note" data-tone="warning">
+          <MicIcon size={14} />
+          Your mic is also on in the call, so people there can hear you.
+        </p>
+      ) : null}
+      {voiceState.status === "failed" ? (
+        <p className="chalk-report-note" role="alert">
+          {voiceState.message}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="chalk-report-note" role="status">
+          {notice}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -155,131 +280,4 @@ function ReportFooter(props: ReportFormProps & { readonly canSend: boolean; read
       </div>
     </>
   );
-}
-
-function ReportTools({
-  voice,
-  voiceState,
-  microphoneId,
-  busy,
-  imageCount,
-  characters,
-  onFiles,
-}: {
-  readonly voice: VoiceRecorder | null;
-  readonly voiceState: VoiceRecorderState;
-  readonly microphoneId?: string | null;
-  readonly busy: boolean;
-  readonly imageCount: number;
-  readonly characters: number;
-  readonly onFiles: (files: readonly File[]) => void;
-}) {
-  const picker = useRef<HTMLInputElement>(null);
-  if (voiceState.status === "recording") {
-    return (
-      <div className="chalk-report-tools">
-        <RecordingStrip elapsedMs={voiceState.elapsedMs} levels={voiceState.levels} onStop={() => void voice?.stop()} />
-      </div>
-    );
-  }
-  const requesting = voiceState.status === "requesting";
-  return (
-    <div className="chalk-report-tools">
-      {voice && voiceState.status !== "recorded" ? (
-        <ChalkIconButton size="sm" aria-label={requesting ? "Waiting for microphone access" : "Record a voice note"} title="Record a voice note" aria-busy={requesting} disabled={busy || requesting} onClick={() => void voice.start(microphoneId)}>
-          <MicIcon />
-        </ChalkIconButton>
-      ) : null}
-      <ChalkIconButton size="sm" aria-label="Attach images" title={`Attach up to ${MAX_REPORT_IMAGES} images`} disabled={busy || imageCount >= MAX_REPORT_IMAGES} onClick={() => picker.current?.click()}>
-        <ImageIcon />
-      </ChalkIconButton>
-      <input
-        ref={picker}
-        type="file"
-        accept={IMAGE_TYPES}
-        multiple
-        hidden
-        tabIndex={-1}
-        onChange={(event) => {
-          onFiles([...(event.currentTarget.files ?? [])]);
-          event.currentTarget.value = "";
-        }}
-      />
-      {characters >= REPORT_COUNT_FROM ? (
-        <span className="chalk-shell-report-count" aria-hidden="true">
-          {characters} / {REPORT_MAX_CHARACTERS}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-function ReportNotes({ voiceState, microphoneLiveInCall, notice }: { readonly voiceState: VoiceRecorderState; readonly microphoneLiveInCall: boolean; readonly notice: string }) {
-  return (
-    <>
-      {voiceState.status === "recording" && microphoneLiveInCall ? (
-        <p className="chalk-report-note" data-tone="warning">
-          <MicIcon />
-          Your mic is also on in the call, so people there can hear you.
-        </p>
-      ) : null}
-      {voiceState.status === "requesting" ? <p className="chalk-report-note">Allow microphone access to record.</p> : null}
-      {voiceState.status === "failed" ? (
-        <p className="chalk-report-note" role="alert">
-          {voiceState.message}
-        </p>
-      ) : null}
-      {notice ? (
-        <p className="chalk-report-note" role="status">
-          {notice}
-        </p>
-      ) : null}
-    </>
-  );
-}
-
-/** The attached images, their previews, and the shrinking still in flight. */
-function useReportImages(busy: boolean) {
-  const [list, setList] = useState<readonly ReportImage[]>([]);
-  const [notice, setNotice] = useState("");
-  // The source of truth, updated as each image lands, so Send reads every finished image without waiting for a render.
-  const latest = useRef<readonly ReportImage[]>(list);
-  const [pending] = useState(() => new Set<Promise<void>>());
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const commit = (next: readonly ReportImage[]) => {
-    latest.current = next;
-    setList(next);
-  };
-  const add = (files: readonly File[]) => {
-    if (!files.length || busy) return;
-    const { accepted, notice: rejected } = admitImages(latest.current.length + pending.size, files);
-    setNotice(rejected ?? "");
-    for (const file of accepted) {
-      // Images shrink one after another, so they land in the order they were pasted or picked.
-      const job: Promise<void> = queue.current
-        .then(() => prepareReportImage(file))
-        .catch(() => file)
-        .then((prepared) => {
-          if (!pending.delete(job)) return;
-          commit([...latest.current, { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file: prepared, url: URL.createObjectURL(prepared) }]);
-        });
-      pending.add(job);
-      queue.current = job;
-    }
-  };
-  const remove = (id: string) => {
-    setNotice("");
-    const gone = latest.current.find((image) => image.id === id);
-    if (gone) URL.revokeObjectURL(gone.url);
-    commit(latest.current.filter((image) => image.id !== id));
-  };
-  const releaseAll = useCallback(() => {
-    pending.clear();
-    for (const image of latest.current) URL.revokeObjectURL(image.url);
-  }, [pending]);
-  const settled = async () => {
-    await Promise.all(pending);
-    return latest.current.map((image) => image.file);
-  };
-  return { list, notice, add, remove, releaseAll, settled };
 }

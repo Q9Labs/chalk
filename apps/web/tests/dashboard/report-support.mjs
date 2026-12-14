@@ -32,8 +32,9 @@ function deliveryRecords() {
 
 export async function submit(c, tab, { name, diagnostics = true, failure = false }) {
   const { call, evidence, label, webhook } = c;
-  const dialog = tab.getByRole("dialog").filter({ has: tab.getByText("What went wrong?", { exact: true }) });
+  const dialog = tab.getByRole("dialog").filter({ has: tab.getByText("Report a problem", { exact: true }) });
   const description = `${label}: ${name}. I looked at discord.com/api/webhooks but the camera still froze. @everyone`;
+  await dialog.getByRole("button", { name: "Type instead", exact: true }).click();
   await dialog.getByLabel("What went wrong?").fill(description);
   assert.equal(await dialog.getByLabel("Include diagnostics").isChecked(), false, "Diagnostics must be opt-in");
   if (diagnostics) await dialog.getByLabel("Include diagnostics").check();

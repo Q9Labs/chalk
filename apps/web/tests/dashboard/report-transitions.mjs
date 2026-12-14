@@ -45,6 +45,7 @@ async function unavailableCheck({ check, closeReport }, { tab, role, dismissal, 
     const homeElement = await home.elementHandle();
     assert(openerElement && homeElement, "The terminal fixture needs both mounted controls");
     await opener.click();
+    await tab.getByRole("button", { name: "Type instead", exact: true }).click();
     await tab.getByLabel("What went wrong?").fill(`Skip ${unavailable} focus targets`);
     // These are deterministic DOM fixtures; the dialog and ended-call UI are real.
     // Inert on the actions parent also proves that ancestor inertness is respected.
@@ -69,6 +70,7 @@ async function openDrafts({ check, closeReport }, { owner, guest }, dismissal) {
     await tab.getByRole("button", { name: "Call details", exact: true }).first().click();
     await tab.getByRole("button", { name: "Report a problem", exact: true }).click();
     await check(`${role}: ${dismissal} while live returns to Call Details`, async () => {
+      await tab.getByRole("button", { name: "Type instead", exact: true }).click();
       await tab.getByLabel("What went wrong?").fill("Live close focus probe");
       await closeReport(tab, dismissal, tab.getByRole("button", { name: "Call details", exact: true }).first(), `live-${role}-${dismissal}`);
     });
