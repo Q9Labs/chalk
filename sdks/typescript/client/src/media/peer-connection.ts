@@ -11,11 +11,12 @@ export function connectionIsClosed(connection: RTCPeerConnection): boolean {
 
 /** Waits for the whole WebRTC transport. Each stage the path reaches for the first time (ICE checking, then a working ICE pair with
  * DTLS under way) starts a fresh stall window, so a slow link that keeps moving gets its time, up to CONNECTION_CEILING_MS, and one that
- * stops moving fails when its window ends. A timeout stays `media_failed` so remote pulls keep their retry policy; the observed ICE state
- * rides along for user-facing classification. */
-export async function waitForConnectionLive(connection: RTCPeerConnection, requireCurrent: () => void, stallMs: number, timeoutMessage = "Timed out waiting for the Chalk SFU peer connection", code: SFUFailureCode = "media_failed"): Promise<void> {
-  const ceiling = Date.now() + CONNECTION_CEILING_MS;
-  let deadline = Date.now() + stallMs;
+ * stops moving fails when its window ends. The ceiling counts from startedAt, so a caller that spent time on its offer exchange first keeps
+ * one budget. A timeout stays `media_failed` so remote pulls keep their retry policy; the observed ICE state rides along for user-facing
+ * classification. */
+export async function waitForConnectionLive(connection: RTCPeerConnection, requireCurrent: () => void, stallMs: number, timeoutMessage = "Timed out waiting for the Chalk SFU peer connection", code: SFUFailureCode = "media_failed", startedAt = Date.now()): Promise<void> {
+  const ceiling = startedAt + CONNECTION_CEILING_MS;
+  let deadline = Math.min(Date.now() + stallMs, ceiling);
   let stage = ICE_STAGES.indexOf(connection.iceConnectionState);
   await waitFor(() => {
     requireCurrent();

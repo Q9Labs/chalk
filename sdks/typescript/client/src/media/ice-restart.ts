@@ -110,13 +110,14 @@ export class IceRestartController {
   // The exchange and the reconnect each get one stall window, and the reconnect a fresh one each time ICE moves on, so a slow link
   // that is still answering keeps its session while a dead one fails as soon as nothing moves.
   async #restartWithinBudget(connection: RTCPeerConnection, generation: number, current: () => boolean, onNewNetwork: boolean): Promise<void> {
+    const startedAt = Date.now();
     const stallMs = this.#ops.stallMs();
     const message = "The ICE restart did not reconnect in time";
     await withDeadline(this.#restartIce(connection, generation, current, onNewNetwork), stallMs, () => new SFUError(message, "ice_connection_failed"));
     const requireCurrent = () => {
       if (!current()) throw staleConnection();
     };
-    await waitForConnectionLive(connection, requireCurrent, stallMs, message, "ice_connection_failed");
+    await waitForConnectionLive(connection, requireCurrent, stallMs, message, "ice_connection_failed", startedAt);
   }
   // The restart offer keeps every media section, so the SFU keeps the session's publications and subscriptions.
   async #restartIce(connection: RTCPeerConnection, generation: number, current: () => boolean, onNewNetwork: boolean): Promise<void> {
