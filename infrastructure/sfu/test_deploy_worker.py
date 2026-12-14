@@ -49,6 +49,27 @@ class WorkerOnlyDeployTest(DeployHarness):
         self.assertNotIn('restart', calls)
         self.assertEqual(self.builds(), [])
 
+    def tapped_worker_only(self, **node):
+        self.operator_files('production', 'otlp-headers', 'otlp-log-headers', 'otlp-trace-headers', capture=True, tap=True)
+        for suffix in ('crt', 'key'):
+            (self.private / 'production' / f'capture-worker-sfu-1.{suffix}').write_text('x')
+        (self.root / 'bin' / 'sleep').symlink_to('/bin/true')
+        return self.run_deploy('production', '--worker-only', SFU_FROM_CI='1', MOCK_WORKER_EXIT='0', **node)
+
+    def test_worker_only_aborts_and_leaves_the_worker_alone_when_the_running_sfu_cannot_be_inspected(self):
+        result = self.tapped_worker_only(MOCK_SFU_INSPECT_EXIT='125')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('could not inspect the running SFU', result.stderr)
+        calls = self.read('ssh-calls')
+        for touched in ('stop chalk-recorder-capture', 'restart chalk-recorder-capture', 'rm -f .config'):
+            self.assertNotIn(touched, calls)
+        self.assertNotIn('.config/containers/systemd/chalk-recorder-capture.container', self.installed())
+
+    def test_worker_only_starts_the_worker_on_an_sfu_that_opens_the_tap(self):
+        result = self.tapped_worker_only(MOCK_SFU_ENV='SFU_CAPTURE_TAP_PATH=/run/chalk-tap/capture.sock')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('restart chalk-recorder-capture', self.read('ssh-calls'))
+
     def test_a_revoked_worker_that_exits_78_after_a_new_image_is_installed_does_not_fail_the_release(self):
         result = self.release(78, '--worker-only')
         self.assertEqual(result.returncode, 0, result.stderr)

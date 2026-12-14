@@ -91,19 +91,26 @@ export async function loadConfig({ readiness = true, capabilities = true } = {})
 export const mediaProviders = { "X-Chalk-Media-Providers": "chalk_sfu" };
 export const mediaPlane = "chalk_sfu";
 export async function request(config, method, path, body, authorization = {}, extraHeaders = {}, signal) {
-  const response = await fetch(new URL(path, config.api_url), {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      "User-Agent": "Chalk-Production-Proof/1.0",
-      Origin: config.web_url,
-      "Idempotency-Key": randomUUID(),
-      ...authorization,
-      ...extraHeaders,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
-  });
+  let response;
+  try {
+    response = await fetch(new URL(path, config.api_url), {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "Chalk-Production-Proof/1.0",
+        Origin: config.web_url,
+        "Idempotency-Key": randomUUID(),
+        ...authorization,
+        ...extraHeaders,
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
+    });
+  } catch (error) {
+    // fetch's own error has no stack frames; take them here so the public line names the caller.
+    Error.captureStackTrace(error);
+    throw error;
+  }
   if (response.status === 404) {
     const error = new ProofError("api", "API resource not found");
     error.apiCode = "resource.not_found";
@@ -159,15 +166,34 @@ export async function createRun(config, directory, signal = new AbortController(
   return run;
 }
 const publicReasons = new Set(["configuration", "capability-disabled", "evidence-assertion", "timeout", "capture-slot-held", "media-plane-config", "proof-space-busy", "proof-origin-busy", "webhook-transport"]);
-const publicApiCodes = new Set(["api_key.inactive", "access.forbidden", "resource.not_found", "request.invalid", "rate_limit.exceeded", "internal.error"]);
-const publicStatuses = new Set([400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
+// An API error code is a fixed dotted name, such as episode.capacity_exceeded.
+const apiCodeShape = /^[a-z_]{1,40}\.[a-z_]{1,60}$/;
 function apiFailure(error) {
-  const status = publicStatuses.has(error.status) ? error.status : "unknown";
-  const code = publicApiCodes.has(error.apiCode) ? error.apiCode : "unknown";
+  const status = Number.isInteger(error.status) ? error.status : "unknown";
+  const code = typeof error.apiCode === "string" && apiCodeShape.test(error.apiCode) ? error.apiCode : "unknown";
   return `api:${status}:${code}`;
 }
+// Proof logs are public and an error message can hold tokens, signed URLs or addresses. An error with no public reason
+// is named only by parts that cannot: its class, a system code, message parts of a fixed shape and the proof lines that threw it.
+function messageSummary(message) {
+  if (/^(fetch failed|[a-z][a-z0-9_-]{0,30} failed \(exit (\d{1,3}|E[A-Z]{2,15}|unknown)\))$/.test(message)) return message;
+  const browser = /^((?:browserType|browser|browserContext|page|frame|locator)\.[A-Za-z]{1,40}): (?:([A-Z][A-Za-z]{0,30}Error)\b)?/.exec(message);
+  if (!browser) return "";
+  const known = /net::ERR_[A-Z_]{1,60}|Target page, context or browser has been closed|Execution context was destroyed/.exec(message);
+  return [browser[1], browser[2], known?.[0]].filter(Boolean).join(" ");
+}
+function errorSummary(error) {
+  const name = /^[A-Za-z]{0,40}Error$/.exec(error.name)?.[0];
+  const code = [error.code, error.cause?.code].find((value) => /^(E[A-Z_]{2,20}|(ERR|UND_ERR)_[A-Z0-9_]{2,60})$/.test(value));
+  const what = [name, code].filter(Boolean).join(" ");
+  if (!what) return "unknown";
+  const frames = String(error.stack).matchAll(/^\s+at .*\/scripts\/prod-proof\/([a-z0-9-]+(?:\.test)?\.mjs):(\d+):\d+\)?$/gm);
+  const where = [...frames].slice(0, 3).map(([, file, row]) => `${file}:${row}`);
+  const summary = messageSummary(String(error.message));
+  return `${what}${summary ? `: ${summary}` : ""}${where.length ? ` at ${where.join(" < ")}` : ""}`;
+}
 function nestedFailure(error, depth) {
-  if (depth >= 3 || !(error instanceof AggregateError)) return "unknown";
+  if (depth >= 3 || !(error instanceof AggregateError)) return errorSummary(error);
   return failureReason(error.errors[0] ?? {}, depth + 1);
 }
 function failureReason(error, depth = 0) {
