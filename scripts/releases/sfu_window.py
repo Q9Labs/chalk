@@ -27,7 +27,7 @@ from sfu_nodes import COMMIT, REPOSITORY, NodeError, git, source_commit, worker_
 SNAPSHOT_KEY = 'CHALK_SFU_WINDOW_SNAPSHOT_ID'
 REVISION_KEY = 'CHALK_SFU_WINDOW_REVISION'
 # Set when window nodes run the capture worker, whose image the snapshot carries.
-CAPTURE_KEY = 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT_FILE'
+CAPTURE_KEY = 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT'
 SNAPSHOT_ID = re.compile(r'[1-9][0-9]*')
 # window-image names every snapshot chalk-sfu-window-<environment>-<revision>-<stamp>; verify clones use another prefix.
 SNAPSHOT_PREFIX = 'chalk-sfu-window-{}-'

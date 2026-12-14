@@ -83,11 +83,11 @@ class PlanTest(unittest.TestCase):
         pinned = self.repo.other()
         target = self.repo.commit('apps/api/internal/recorderworker/next.go')
         self.assertEqual(self.plan(pinned, target)['build'], 'false', 'without window capture the worker is not in the snapshot')
-        outputs = self.plan(pinned, target, SETTINGS + 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT_FILE=/etc/chalk/capture-ca.crt\n')
+        outputs = self.plan(pinned, target, SETTINGS + 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT=dGhyb3dhd2F5\n')
         self.assertEqual(outputs['build'], 'true')
         self.assertIn(f'predates capture worker source {target[:12]}', outputs['reason'])
         unrelated = self.repo.other()
-        outputs = self.plan(target, unrelated, SETTINGS + 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT_FILE=/etc/chalk/capture-ca.crt\n')
+        outputs = self.plan(target, unrelated, SETTINGS + 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT=dGhyb3dhd2F5\n')
         self.assertEqual(outputs['build'], 'false', outputs['reason'])
 
     def test_a_release_older_than_the_pinned_build_keeps_it(self):

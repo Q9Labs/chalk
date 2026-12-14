@@ -109,6 +109,9 @@ check_refusal 'CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to 14880'
 cp "$fixture/controller.valid" "$fixture/controller.env"
 printf 'CHALK_SFU_WINDOW_BUDGET_NODE_HOURS=10\nCHALK_SFU_WINDOW_BUDGET_NODE_HOURS=20\n' >> "$fixture/controller.env"
 check_refusal 'CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must occur at most once'
+cp "$fixture/controller.valid" "$fixture/controller.env"
+printf 'CHALK_SFU_WINDOW_CAPTURE_CA_KEY=dGhyb3dhd2F5\n' >> "$fixture/controller.env"
+check_refusal 'set both CHALK_SFU_WINDOW_CAPTURE_CA_CERT and CHALK_SFU_WINDOW_CAPTURE_CA_KEY, or neither'
 mv "$fixture/controller.valid" "$fixture/controller.env"
 chmod 600 "$fixture/controller.env"
 echo 'PASS managed Chalk SFU runtime input contract'

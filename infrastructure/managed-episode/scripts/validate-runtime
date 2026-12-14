@@ -167,6 +167,10 @@ else
       fail "CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to 14880"
     fi
   fi
+  capture_ca=0
+  env_value "$sfu_window_env" CHALK_SFU_WINDOW_CAPTURE_CA_CERT >/dev/null && capture_ca=$((capture_ca + 1))
+  env_value "$sfu_window_env" CHALK_SFU_WINDOW_CAPTURE_CA_KEY >/dev/null && capture_ca=$((capture_ca + 1))
+  ((capture_ca != 1)) || fail "set both CHALK_SFU_WINDOW_CAPTURE_CA_CERT and CHALK_SFU_WINDOW_CAPTURE_CA_KEY, or neither"
 fi
 
 api_required=(

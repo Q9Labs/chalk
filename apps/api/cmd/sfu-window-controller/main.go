@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -195,6 +196,9 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	return windowProvider{do}, control, policy, capture, nil
 }
 
+// The capture CA's settings in controller.env.
+const captureCACertificate, captureCAKey = "CHALK_SFU_WINDOW_CAPTURE_CA_CERT", "CHALK_SFU_WINDOW_CAPTURE_CA_KEY"
+
 // windowCaptureIdentityLifetime is how long a window node's capture worker certificate lasts. Nothing renews it: a node
 // stops taking Episodes at sfufleet.MaxWindowNodeAge, a day before it expires, and its worker registration is revoked
 // when the node is deleted.
@@ -205,25 +209,25 @@ const windowCaptureIdentityLifetime = 7 * 24 * time.Hour
 const _ = uint64(windowCaptureIdentityLifetime - sfufleet.MaxWindowNodeAge - 24*time.Hour)
 
 // loadCaptureIssuer reads the capture CA the controller signs each window node's capture worker identity with, as
-// infrastructure/sfu/certs does for a standing node. Both files or neither: without them the nodes run no capture
-// worker and the fleet takes their captures.
+// infrastructure/sfu/certs does for a standing node. controller.env holds the certificate and key PEM files, each
+// base64-encoded on one line. Both or neither: without them the nodes run no capture worker and the fleet takes their
+// captures. No error quotes a value, because the key is a secret.
 func loadCaptureIssuer(env string) (*workeridentity.ColocatedIssuer, error) {
-	certificateFile, keyFile := os.Getenv("CHALK_SFU_WINDOW_CAPTURE_CA_CERT_FILE"), os.Getenv("CHALK_SFU_WINDOW_CAPTURE_CA_KEY_FILE")
-	if certificateFile == "" && keyFile == "" {
+	pair := [2][]byte{}
+	for index, name := range []string{captureCACertificate, captureCAKey} {
+		decoded, err := base64.StdEncoding.DecodeString(os.Getenv(name))
+		if err != nil {
+			return nil, fmt.Errorf("%s is not base64", name)
+		}
+		pair[index] = decoded
+	}
+	if (len(pair[0]) == 0) != (len(pair[1]) == 0) {
+		return nil, fmt.Errorf("set both %s and %s, or neither", captureCACertificate, captureCAKey)
+	}
+	if len(pair[0]) == 0 {
 		return nil, nil
 	}
-	if certificateFile == "" || keyFile == "" {
-		return nil, errors.New("set both CHALK_SFU_WINDOW_CAPTURE_CA_CERT_FILE and CHALK_SFU_WINDOW_CAPTURE_CA_KEY_FILE, or neither")
-	}
-	certificate, err := os.ReadFile(certificateFile)
-	if err != nil {
-		return nil, fmt.Errorf("read the capture CA certificate: %w", err)
-	}
-	key, err := os.ReadFile(keyFile)
-	if err != nil {
-		return nil, fmt.Errorf("read the capture CA key: %w", err)
-	}
-	issuer, err := workeridentity.NewColocatedIssuer(certificate, key, "chalkmeet.com", env, windowCaptureIdentityLifetime)
+	issuer, err := workeridentity.NewColocatedIssuer(pair[0], pair[1], "chalkmeet.com", env, windowCaptureIdentityLifetime)
 	if err != nil {
 		return nil, fmt.Errorf("configure window capture identities: %w", err)
 	}
