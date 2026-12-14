@@ -137,15 +137,23 @@ export function useFilePresenting({ client, notify, live, chatOpen, chatEnabled,
 
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Window file drops belong either to the open chat composer or to the zone under the pointer; remove the routing listeners with the call.
   useEffect(() => {
+    // A file dragged onto an open dialog (a problem report, shortcuts) belongs to that dialog, never to the Stage or chat,
+    // so a screenshot meant for a report is not presented to everyone. Its drop is still cancelled so the browser does not open the file.
+    const inDialog = (event: DragEvent) => event.target instanceof Element && event.target.closest('[role="dialog"]') !== null;
     const enter = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
+      if (inDialog(event)) return;
       dropDepth.current += 1;
       setDropActive(true);
     };
     const over = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
+      if (inDialog(event)) {
+        event.dataTransfer.dropEffect = "none";
+        return;
+      }
       setDropZone(dropZoneAt(event));
     };
     const leave = (event: DragEvent) => {
@@ -159,6 +167,7 @@ export function useFilePresenting({ client, notify, live, chatOpen, chatEnabled,
       dropDepth.current = 0;
       setDropActive(false);
       setDropZone(null);
+      if (inDialog(event)) return;
       const files = [...(event.dataTransfer?.files ?? [])];
       if (!files.length || !live) return;
       const zones = dropZonesFor(chatOpen, chatEnabled, presentingAvailable);

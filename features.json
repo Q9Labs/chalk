@@ -756,6 +756,7 @@
         "apps/api/internal/problemreports",
         "apps/web/src/lib/problem-reports.test.ts",
         "apps/web/src/lib/problem-reports.ts",
+        "apps/web/src/lib/send-problem-report.test.ts",
         "apps/web/src/lib/send-problem-report.ts"
       ]
     },

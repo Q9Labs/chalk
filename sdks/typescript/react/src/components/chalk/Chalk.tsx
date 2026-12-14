@@ -1,9 +1,9 @@
 "use client";
 import { CallLimbo } from "../call-limbo/CallLimbo";
 import { createSpaceClient, type ChatUploadFile, type GetAccess, type JoinOptions, type SpaceClient } from "@q9labsai/chalk-client";
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type JSX } from "react";
 import { ChalkProvider } from "../../bindings/context";
-import { useConnection, useRecording, useSpaceClient } from "../../bindings/hooks";
+import { useConnection, useMedia, useRecording, useSpaceClient } from "../../bindings/hooks";
 import { chalkThemeStyle, type ChalkColorScheme, type ChalkTheme } from "../../theme";
 import type { SpaceViewProps } from "../space-view/SpaceView";
 import { SpaceSurface } from "./SpaceSurface";
@@ -119,8 +119,7 @@ export function Chalk(props: ChalkProps): JSX.Element {
           {props.onReportProblem && !props.onOpenReportProblem ? (
             <>
               <ShellStyles />
-              <CallDialog
-                kind="report"
+              <ChalkReportDialog
                 open={reportOpen}
                 onClose={() => setReportOpen(false)}
                 onReportProblem={props.onReportProblem}
@@ -273,4 +272,10 @@ function useClientEvents(client: SpaceClient, callbacks: SpaceEventCallbacks): v
 /** While the call waits for room to start, say it is getting ready rather than leave a join that looks stuck. */
 function joiningCopy(spaceName: string, waitingForRoom: boolean): { readonly message: string; readonly detail?: string } {
   return waitingForRoom ? { message: "Getting your call ready…", detail: "This usually takes under a minute." } : { message: `Joining ${spaceName}…` };
+}
+
+/** The report dialog inside the call's provider, so the voice note knows whether the call hears the person and records from their chosen microphone. */
+function ChalkReportDialog(props: Omit<ComponentProps<typeof CallDialog>, "kind" | "microphoneLiveInCall" | "microphoneId">) {
+  const media = useMedia();
+  return <CallDialog kind="report" {...props} microphoneLiveInCall={media.local.microphone.state === "enabled"} microphoneId={media.selection.microphone} />;
 }

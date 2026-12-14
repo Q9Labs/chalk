@@ -15,6 +15,19 @@ export interface CallHostControls {
   };
 }
 
+/**
+ * What a person sends from "Report a problem". Any one of the description, the voice note or the attachments is
+ * enough; the description is an empty string when they only talked or attached a screenshot.
+ */
+export type ProblemReport = {
+  readonly description: string;
+  readonly diagnostics?: string;
+  /** A short recording (Opus in WebM or Ogg, or AAC in MP4 on Safari), at most 90 seconds. */
+  readonly voiceNote?: File;
+  /** Up to four images, already shrunk to at most 2560 px on the long edge. */
+  readonly attachments?: readonly File[];
+};
+
 export interface SpaceHeaderProps {
   spaceName: string;
   people?: readonly { readonly participantId: string; readonly displayName: string; readonly identityKind?: "user" | "agent" | "guest" }[];
@@ -32,7 +45,7 @@ export interface SpaceHeaderProps {
   videoOn?: boolean;
   /** The "Turn off video" action of the connection chip. The video stays off until the person turns it back on. */
   onTurnOffVideo?: () => void;
-  onReportProblem?: (report: { readonly description: string; readonly diagnostics?: string }) => void | Promise<void>;
+  onReportProblem?: (report: ProblemReport) => void | Promise<void>;
   reportUnavailableReason?: string;
   onOpenReportProblem?: () => void;
   shortcuts?: {

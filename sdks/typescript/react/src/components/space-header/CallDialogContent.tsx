@@ -1,9 +1,9 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useRef, useState, type RefObject } from "react";
-import { ChalkButton, ChalkIconButton, ChalkToggle } from "../chalk-ui";
+import { ChalkButton, ChalkIconButton } from "../chalk-ui";
+import { ReportForm, type ReportMediaFiles } from "./report/ReportForm";
+import type { VoiceRecorder } from "./report/voice-recorder";
 import type { SpaceHeaderProps } from "./space-header-contract";
-
-const REPORT_MAX_CHARACTERS = 1000;
 
 export const CALL_SHORTCUTS = [
   ["Mute or unmute", "⌘ D"],
@@ -27,6 +27,9 @@ export function CallDialogContent({
   returnFocus,
   focusScope,
   unavailableReason,
+  microphoneLiveInCall = false,
+  microphoneId,
+  voiceRecorder,
 }: {
   readonly kind: "shortcuts" | "report";
   readonly open: boolean;
@@ -36,6 +39,12 @@ export function CallDialogContent({
   readonly returnFocus?: RefObject<HTMLButtonElement | null>;
   readonly focusScope: RefObject<HTMLElement | null>;
   readonly unavailableReason?: string;
+  /** True while the person's microphone is on in the call, so the voice note can say the call hears them too. */
+  readonly microphoneLiveInCall?: boolean;
+  /** The call's chosen microphone, so the voice note records from the same device. */
+  readonly microphoneId?: string | null;
+  /** Replaces the browser recorder in tests; null hides voice notes. */
+  readonly voiceRecorder?: VoiceRecorder | null;
 }) {
   const container = useRef<HTMLElement>(null);
   const reportInput = useRef<HTMLTextAreaElement>(null);
@@ -54,6 +63,24 @@ export function CallDialogContent({
       setStatus("idle");
     }
   }
+  const send = (collect: () => Promise<ReportMediaFiles>) => {
+    if (!onReportProblem || status === "sending" || unavailableReason) return;
+    setStatus("sending");
+    setError("");
+    void collect()
+      .then((media) => {
+        const description = text.trim();
+        if (!description && !media.voiceNote && !media.attachments) return "empty" as const;
+        return Promise.resolve(onReportProblem({ description, diagnostics: includeDiagnostics && diagnostics.trim() ? diagnostics : undefined, ...media })).then(() => "sent" as const);
+      })
+      .then(
+        (outcome) => setStatus(outcome === "sent" ? "sent" : "idle"),
+        () => {
+          setStatus("idle");
+          setError("Your report could not be sent. Try again.");
+        },
+      );
+  };
   return (
     <span
       ref={(element) => {
@@ -126,49 +153,22 @@ export function CallDialogContent({
                 </ChalkButton>
               </div>
             ) : (
-              <form
-                className="chalk-shell-report"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!text.trim() || !onReportProblem || status === "sending" || unavailableReason) return;
-                  setStatus("sending");
-                  setError("");
-                  void Promise.resolve()
-                    .then(() => onReportProblem({ description: text.trim(), diagnostics: includeDiagnostics && diagnostics.trim() ? diagnostics : undefined }))
-                    .then(
-                      () => setStatus("sent"),
-                      () => {
-                        setStatus("idle");
-                        setError("Your report could not be sent. Try again.");
-                      },
-                    );
-                }}
-              >
-                <div className="chalk-shell-report-field">
-                  <textarea ref={reportInput} id="chalk-problem" rows={2} required aria-label="What went wrong?" disabled={status === "sending"} value={text} onChange={(event) => setText(Array.from(event.target.value).slice(0, REPORT_MAX_CHARACTERS).join(""))} placeholder="What went wrong?" />
-                  <span className="chalk-shell-report-count" aria-hidden="true">
-                    {Array.from(text).length} / {REPORT_MAX_CHARACTERS}
-                  </span>
-                </div>
-                {diagnostics.trim() ? (
-                  <div className="chalk-shell-report-check">
-                    <span id="chalk-report-diagnostics">
-                      Include diagnostics<small>Session, connection and devices</small>
-                    </span>
-                    <ChalkToggle aria-labelledby="chalk-report-diagnostics" disabled={status === "sending"} pressed={includeDiagnostics} onPressedChange={setIncludeDiagnostics} />
-                  </div>
-                ) : null}
-                {error ? <p role="alert">{error}</p> : null}
-                {unavailableReason ? <p role="alert">{unavailableReason}</p> : null}
-                <div className="chalk-shell-report-actions">
-                  <ChalkButton onClick={onClose} disabled={status === "sending"}>
-                    Cancel
-                  </ChalkButton>
-                  <ChalkButton type="submit" variant="solid" disabled={!text.trim() || status === "sending" || Boolean(unavailableReason)}>
-                    {status === "sending" ? "Sending…" : "Send report"}
-                  </ChalkButton>
-                </div>
-              </form>
+              <ReportForm
+                inputRef={reportInput}
+                text={text}
+                onTextChange={setText}
+                showDiagnostics={Boolean(diagnostics.trim())}
+                includeDiagnostics={includeDiagnostics}
+                onIncludeDiagnosticsChange={setIncludeDiagnostics}
+                busy={status === "sending"}
+                error={error}
+                unavailableReason={unavailableReason}
+                onCancel={onClose}
+                onSend={send}
+                microphoneLiveInCall={microphoneLiveInCall}
+                microphoneId={microphoneId}
+                voiceRecorder={voiceRecorder}
+              />
             )}
           </Dialog.Popup>
         </Dialog.Portal>

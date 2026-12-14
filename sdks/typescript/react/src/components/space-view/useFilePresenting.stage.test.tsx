@@ -73,3 +73,19 @@ it("answers a dropped file that can't be presented on the Stage instead of a sil
   });
   expect(hook()?.stageUpload).toMatchObject({ kind: "failed", fileName: "clip.mov", reason: "unsupported" });
 });
+
+it("leaves a file dropped on an open dialog to that dialog, so a report screenshot is never presented", async () => {
+  const { hook } = mount(true);
+  const dialog = document.body.appendChild(document.createElement("div"));
+  dialog.setAttribute("role", "dialog");
+  const screenshot = new File([new Uint8Array(8)], "image.png", { type: "image/png" });
+  const event = new Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], files: [screenshot] } });
+  await act(async () => {
+    dialog.dispatchEvent(event);
+    await Promise.resolve();
+  });
+  expect(event.defaultPrevented).toBe(true);
+  expect(hook()?.stageUpload).toBeNull();
+  expect(hook()?.chatDrop).toBeUndefined();
+});

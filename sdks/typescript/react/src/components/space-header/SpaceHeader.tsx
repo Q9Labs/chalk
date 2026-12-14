@@ -172,6 +172,7 @@ export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
         onClose={() => setDialog((current) => ({ ...current, open: false }))}
         onReportProblem={props.onReportProblem}
         unavailableReason={props.reportUnavailableReason}
+        microphoneLiveInCall={props.shortcuts?.isMuted === false}
         diagnostics={props.diagnostics?.map(({ label, value }) => `${label}: ${value}`).join("\n") ?? ""}
       />
     </header>

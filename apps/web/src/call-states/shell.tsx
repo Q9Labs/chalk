@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Chalk, ChalkProvider, ControlBar, SpaceHeader } from "@q9labsai/chalk-react";
 import { createCallStateClient, HOST, PEOPLE, liveSnapshot } from "./fixtures";
 import type { CallState } from "./states";
+import { installSpeechLikeMicrophone, ReportPreview } from "./report-preview";
+import type { ProblemReport } from "@q9labsai/chalk-react";
 
 type ShellOptions = { readonly browserCameras: boolean; readonly cameraOn: boolean; readonly privatePermission: boolean; readonly host: boolean; readonly network?: "steady" | "unstable"; readonly blocked: boolean; readonly paged: boolean; readonly singleCamera: boolean };
 
@@ -93,6 +95,7 @@ function ShellCall({
   privatePermission = false,
   host = false,
   report = false,
+  reportMedia = false,
   network,
   blocked = false,
   paged = false,
@@ -104,6 +107,8 @@ function ShellCall({
   readonly privatePermission?: boolean;
   readonly host?: boolean;
   readonly report?: boolean;
+  /** Shows what the web app would post for a report with a voice note or images. */
+  readonly reportMedia?: boolean;
   readonly network?: "steady" | "unstable";
   readonly blocked?: boolean;
   readonly paged?: boolean;
@@ -111,6 +116,7 @@ function ShellCall({
   readonly initialColorScheme?: ThemePreference;
 }) {
   const [command, setCommand] = useState("");
+  const [sent, setSent] = useState<ProblemReport>();
   const [colorScheme, setColorScheme] = useState(() => initialColorScheme ?? readThemePreference(document.cookie));
   const options = { browserCameras, cameraOn, privatePermission, host, network, blocked, paged, singleCamera };
   const [client] = useState(() => createShellClient(options, setCommand));
@@ -127,9 +133,10 @@ function ShellCall({
         spaceName="Team call"
         shareUrl="https://chalkmeet.com/team-call"
         onReportProblem={
-          report
-            ? async ({ description }) => {
-                setCommand(`Reported: ${description}`);
+          report || reportMedia
+            ? async (sentReport) => {
+                setCommand(`Reported: ${sentReport.description}`);
+                if (reportMedia) setSent(sentReport);
               }
             : undefined
         }
@@ -140,6 +147,7 @@ function ShellCall({
       <output className="sr-only" aria-label="Last shell command">
         {command}
       </output>
+      {reportMedia ? <ReportPreview report={sent} /> : null}
     </main>
   );
 }
@@ -191,6 +199,22 @@ export const SHELL_STATES: readonly CallState[] = [
   { id: "shell-host", title: "Shell host", render: () => <ShellCall host /> },
   { id: "shell-report", title: "Shell report callback", render: () => <ShellCall report /> },
   { id: "shell-report-light", title: "Shell report callback, Light", render: () => <ShellCall report initialColorScheme="light" /> },
+  {
+    id: "shell-report-media",
+    title: "Shell report with voice note and images",
+    render: () => {
+      installSpeechLikeMicrophone();
+      return <ShellCall reportMedia />;
+    },
+  },
+  {
+    id: "shell-report-media-light",
+    title: "Shell report with voice note and images, Light",
+    render: () => {
+      installSpeechLikeMicrophone();
+      return <ShellCall reportMedia initialColorScheme="light" />;
+    },
+  },
   { id: "shell-menu", title: "Shell call menu with connection charts", render: () => <ShellCall report network="steady" /> },
   { id: "shell-menu-light", title: "Shell call menu with connection charts, Light", render: () => <ShellCall report network="steady" initialColorScheme="light" /> },
   { id: "shell-menu-unstable", title: "Shell call menu with an unstable connection", render: () => <ShellCall report network="unstable" /> },
