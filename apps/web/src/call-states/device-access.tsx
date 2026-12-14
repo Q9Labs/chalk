@@ -5,7 +5,7 @@ import { createCallStateClient, PEOPLE, liveSnapshot } from "./fixtures";
 import type { CallState } from "./states";
 
 type Device = "microphone" | "camera" | "screen";
-type Moment = "waiting" | "browser" | "system" | "busy" | "missing" | "unavailable" | "closed" | "still";
+type Moment = "waiting" | "browser" | "system" | "busy" | "missing" | "unavailable" | "closed" | "still" | "joined";
 
 type Platform = "mac" | "windows" | "ios" | "android";
 const AGENTS = {
@@ -42,7 +42,9 @@ function DeviceAccessCall({ device, moment, browser, platform, colorScheme }: { 
   const [client] = useState(() => {
     pretendBrowser({ browser, platform, askable: browser !== "safari", permission: moment === "waiting" ? "prompt" : moment === "system" ? "granted" : "denied" });
     define(navigator, "maxTouchPoints", platform === "ios" || platform === "android" ? 5 : 0);
-    const instance = createCallStateClient(liveSnapshot({ self: { microphone: false, camera: false }, others: PEOPLE.slice(0, 3) }));
+    // "joined": the call went ahead without a device the browser had blocked, so the card opens from the join itself, not a click.
+    const joinRefusal = moment === "joined" && device !== "screen" ? { code: "media.permission_denied" as const, recoverable: true, message: `${device} permission was denied`, devices: [device] } : undefined;
+    const instance = createCallStateClient(liveSnapshot({ self: { microphone: false, camera: false }, others: PEOPLE.slice(0, 3), ...(joinRefusal ? { lastError: joinRefusal } : {}) }));
     const fail = async (source: Device) => {
       if (moment === "waiting") {
         instance.updateSnapshot((current) => ({ ...current, media: { ...current.media, local: { ...current.media.local, [source]: { ...current.media.local[source], state: "requesting" } } } }));
@@ -54,6 +56,7 @@ function DeviceAccessCall({ device, moment, browser, platform, colorScheme }: { 
     return { ...instance, media: { ...instance.media, setMicrophoneEnabled: () => fail("microphone"), setCameraEnabled: () => fail("camera"), setScreenShareEnabled: () => fail("screen") } };
   });
   useEffect(() => {
+    if (moment === "joined") return;
     const timer = setTimeout(() => {
       const part = device === "microphone" ? "mic-split" : device === "camera" ? "video-split" : "share-split";
       const main = document.querySelector<HTMLElement>(`[data-part="${part}"] .chalk-shell-main`);
@@ -78,7 +81,7 @@ function fromQuery(): { device: Device; moment: Moment; browser: keyof typeof AG
   const pick = <T extends string>(name: string, allowed: readonly T[], fallback: T): T => allowed.find((value) => value === params.get(name)) ?? fallback;
   return {
     device: pick("device", ["microphone", "camera", "screen"], "microphone"),
-    moment: pick("moment", ["waiting", "browser", "system", "busy", "missing", "unavailable", "closed", "still"], "browser"),
+    moment: pick("moment", ["waiting", "browser", "system", "busy", "missing", "unavailable", "closed", "still", "joined"], "browser"),
     browser: pick("browser", ["chrome", "safari", "firefox"], "chrome"),
     platform: pick("platform", ["mac", "windows", "ios", "android"], "mac"),
     colorScheme: pick("theme", ["dark", "light"], "dark"),
