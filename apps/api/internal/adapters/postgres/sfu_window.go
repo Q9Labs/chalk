@@ -51,6 +51,7 @@ type SFUWindowStore struct {
 	db       sfuWindowDB
 	queries  *sqlc.Queries
 	firewall pgtype.UUID
+	capture  string // worker identity environment of the window nodes' capture workers; empty when they run none
 }
 
 type sfuWindowDB interface {
@@ -231,10 +232,15 @@ func mapSFUWindowNodes(rows []sqlc.SfuWindowNode, firewall pgtype.UUID) ([]sfufl
 }
 
 func (s SFUWindowStore) Reserve(ctx context.Context, application, id string, maxNodes int) error {
-	count, err := s.queries.ReserveSFUWindowNode(ctx, sqlc.ReserveSFUWindowNodeParams{
-		ID: id, ApplicationID: application, ProviderFirewallID: s.firewall, MaxNodes: int64(maxNodes),
+	return s.inTx(ctx, func(queries *sqlc.Queries) error {
+		count, err := queries.ReserveSFUWindowNode(ctx, sqlc.ReserveSFUWindowNodeParams{
+			ID: id, ApplicationID: application, ProviderFirewallID: s.firewall, MaxNodes: int64(maxNodes),
+		})
+		if err := checkSFUWindowWrite(count, err); err != nil {
+			return err
+		}
+		return s.registerCaptureWorker(ctx, queries, id)
 	})
-	return checkSFUWindowWrite(count, err)
 }
 
 func (s SFUWindowStore) Save(ctx context.Context, id string, from sfufleet.Phase, node sfufleet.Node) error {
@@ -242,25 +248,27 @@ func (s SFUWindowStore) Save(ctx context.Context, id string, from sfufleet.Phase
 	if node.Address.IsValid() {
 		address = &node.Address
 	}
-	count, err := s.queries.SetSFUWindowNodePhase(ctx, sqlc.SetSFUWindowNodePhaseParams{
-		ID: id, FromPhase: string(from), NextPhase: string(node.Phase),
-		ProviderID:       pgtype.Int8{Int64: node.ProviderID, Valid: node.ProviderID > 0},
-		ControlAddress:   address,
-		EmptySince:       pgtype.Timestamptz{Time: node.EmptySince, Valid: !node.EmptySince.IsZero()},
-		EmptyIncarnation: pgtype.Text{String: node.EmptyIncarnation, Valid: node.EmptyIncarnation != ""},
+	return s.inTx(ctx, func(queries *sqlc.Queries) error {
+		if node.Phase == sfufleet.Deleted {
+			if err := s.revokeCaptureWorker(ctx, queries, id); err != nil {
+				return err
+			}
+		}
+		count, err := queries.SetSFUWindowNodePhase(ctx, sqlc.SetSFUWindowNodePhaseParams{
+			ID: id, FromPhase: string(from), NextPhase: string(node.Phase),
+			ProviderID:       pgtype.Int8{Int64: node.ProviderID, Valid: node.ProviderID > 0},
+			ControlAddress:   address,
+			EmptySince:       pgtype.Timestamptz{Time: node.EmptySince, Valid: !node.EmptySince.IsZero()},
+			EmptyIncarnation: pgtype.Text{String: node.EmptyIncarnation, Valid: node.EmptyIncarnation != ""},
+		})
+		return checkSFUWindowWrite(count, err)
 	})
-	return checkSFUWindowWrite(count, err)
 }
 
 func (s SFUWindowStore) Unbound(ctx context.Context, id string) (bool, error) {
 	return s.queries.IsSFUWindowNodeUnbound(ctx, sqlc.IsSFUWindowNodeUnboundParams{
 		Provider: mediaplane.ProviderChalkSFU.SettingName(), NodeID: id,
 	})
-}
-
-func (s SFUWindowStore) ForgetIntent(ctx context.Context, id string) error {
-	count, err := s.queries.ForgetSFUWindowIntent(ctx, id)
-	return checkSFUWindowWrite(count, err)
 }
 
 func (s SFUWindowStore) RecordGrowth(ctx context.Context, application string, observedAt time.Time, canGrow bool) error {

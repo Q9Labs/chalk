@@ -7,7 +7,13 @@ knows: its own public IPv4 address (from DigitalOcean's metadata service, which 
 measured node size (from the vCPU count and the SFU's node table). It renders the settings and the unit and
 starts the node. Any doubt is a failure and the node stays down: a node that announced a wrong address would
 look healthy and fail every call.
+
+A snapshot built with capture.conf also holds the capture worker's image and templates. The worker's identity is
+this node's own, so the snapshot cannot carry it: the controller issues it when it creates the Droplet and sends it
+in the Droplet's launch settings, which cloud-init writes to /run/chalk-window-capture before this runs. A worker
+problem never keeps the SFU down: without a usable identity the node serves calls and the fleet takes its captures.
 """
+import hashlib
 import ipaddress
 import json
 import os
@@ -17,19 +23,36 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
 CONFIG = Path('/etc/chalk-sfu')
 USER = 'chalk-sfu'
-METADATA = 'http://169.254.169.254/metadata/v1/interfaces/public/0/ipv4/address'
+METADATA = 'http://169.254.169.254/metadata/v1/'
 PLACEHOLDER = re.compile(r'__[A-Z_]+__')
+CAPTURE = Path('/run/chalk-window-capture')
+WINDOW_NODE = re.compile(r'window-sfu-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+TRUST_DOMAIN = 'chalkmeet.com'
 
 
-def fetch_metadata(timeout):
+def fetch_metadata(timeout, path='interfaces/public/0/ipv4/address'):
     # The metadata service is link-local, and a proxy in the environment must never sit between it and us.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(METADATA, timeout=timeout) as reply:
-        return reply.read(64).decode('ascii', 'replace')
+    with opener.open(METADATA + path, timeout=timeout) as reply:
+        return reply.read(128).decode('ascii', 'replace')
+
+
+def droplet_name():
+    """The Droplet's name, which the controller made the node's ID."""
+    return fetch_metadata(3.0, 'hostname').strip()
+
+
+def capture_worker_id(environment, node):
+    """The worker ID of the capture worker beside node, as workeridentity.ColocatedWorkerID derives it."""
+    digest = bytearray(hashlib.sha256(f'chalk-colocated-capture/v1/{environment}/{node}'.encode()).digest()[:16])
+    digest[6] = (digest[6] & 0x0F) | 0x80
+    digest[8] = (digest[8] & 0x3F) | 0x80
+    return str(uuid.UUID(bytes=bytes(digest)))
 
 
 def public_ipv4(fetch=None, budget=120.0, pause=0.25, sleep=None, clock=None):
@@ -82,6 +105,83 @@ def install(path, text, uid, gid):
     os.replace(temporary, path)
 
 
+def as_node_user(account, *command, data=None, check=True, quiet=False):
+    """Runs a command as the node user, in the user manager's session, as window-seal does."""
+    runtime = f'/run/user/{account.pw_uid}'
+    output = subprocess.DEVNULL if quiet else None
+    return subprocess.run(['runuser', '-u', USER, '--', 'env', '-i', f'HOME={account.pw_dir}', 'PATH=/usr/bin:/bin', f'XDG_RUNTIME_DIR={runtime}',
+                           f'DBUS_SESSION_BUS_ADDRESS=unix:path={runtime}/bus', *command], input=data, check=check, stdout=output, stderr=output)
+
+
+def put_secret(account, name, data):
+    """Creates the node user's Podman secret, or replaces it. Podman 4.9 refuses --replace for a secret that does not
+    exist yet, and the snapshot holds no worker identity, so the first boot creates and a later one replaces."""
+    exists = as_node_user(account, 'podman', 'secret', 'inspect', name, check=False, quiet=True).returncode == 0
+    as_node_user(account, 'podman', 'secret', 'create', *(['--replace'] if exists else []), name, '-', data=data)
+
+
+def install_capture(manifest, size, account, home):
+    """Installs the capture worker beside the SFU, and says whether it should run. A snapshot without one runs none, and
+    nothing that goes wrong here stops the SFU: the worker stays off and the fleet takes the node's captures."""
+    try:
+        return install_capture_files(manifest, size, account, home)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(f'warning: the capture worker could not be installed ({error}); it stays off and the fleet takes its captures', file=sys.stderr)
+        return False
+
+
+def install_capture_files(manifest, size, account, home):
+    unit = home / '.config/containers/systemd/chalk-recorder-capture.container'
+    template = CONFIG / 'chalk-recorder-capture.container.template'
+    if not template.exists():
+        return False
+    certificate, key = CAPTURE / 'worker.crt', CAPTURE / 'worker.key'
+    if not certificate.exists() or not key.exists():
+        # cloud-init writes the identity on the first boot only; a reboot runs what that boot installed.
+        if unit.exists():
+            return True
+        print('warning: this node was created without a capture worker identity; the fleet takes its captures', file=sys.stderr)
+        return False
+    try:
+        node = droplet_name()
+    except (OSError, ValueError) as error:
+        print(f'warning: no node ID from the metadata service ({error}); the capture worker stays off', file=sys.stderr)
+        return False
+    environment = manifest['capture_environment']
+    expected = f'URI:spiffe://{TRUST_DOMAIN}/environment/{environment}/capture/{capture_worker_id(environment, node)}'
+    names = subprocess.run(['openssl', 'x509', '-noout', '-ext', 'subjectAltName', '-in', str(certificate)], capture_output=True, text=True)
+    if not WINDOW_NODE.fullmatch(node) or names.returncode != 0 or expected not in names.stdout.split():
+        print(f'warning: the capture worker identity is not the one for node {node!r}; the capture worker stays off', file=sys.stderr)
+        return False
+
+    capture = size['capture']
+    memory = re.fullmatch(r'([0-9]+)m', capture['memory'])
+    if not memory:
+        raise ValueError(f'capture memory {capture["memory"]} in node.json is not in megabytes (<n>m)')
+    for name, path in (('chalk-capture-worker-cert', certificate), ('chalk-capture-worker-key', key)):
+        put_secret(account, name, path.read_bytes())
+        path.unlink()
+    install(home / '.config/chalk-sfu/capture.env',
+            render((CONFIG / 'capture.env.template').read_text(), {'GOMEMLIMIT': capture['goMemLimit']}), account.pw_uid, account.pw_gid)
+    install(unit, render(template.read_text(), {'MEMORY_LIMIT': capture['memory'], 'MEMORY_HIGH': f'{int(memory[1]) * 9 // 10}M', 'CPU_LIMIT': capture['cpus']}),
+            account.pw_uid, account.pw_gid)
+    print(f'capture worker installed for {node}')
+    return True
+
+
+# The metadata service also serves the Droplet's launch settings, which hold the telemetry tokens and the capture worker's
+# key. Only root needs it (cloud-init and this script), so every other user, the SFU and worker containers included, is refused.
+METADATA_BLOCK = ['OUTPUT', '-d', '169.254.169.254', '-m', 'owner', '!', '--uid-owner', '0', '-j', 'REJECT']
+
+
+def block_metadata():
+    try:
+        if subprocess.run(['iptables', '-w', '-C', *METADATA_BLOCK], capture_output=True).returncode != 0:
+            subprocess.run(['iptables', '-w', '-I', *METADATA_BLOCK], capture_output=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f'warning: the metadata service stays open to every user on the node ({error})', file=sys.stderr)
+
+
 def local_addresses():
     reply = subprocess.run(['ip', '-j', '-4', 'address', 'show'], capture_output=True, text=True, check=True)
     return {entry['local'] for link in json.loads(reply.stdout) for entry in link.get('addr_info', [])}
@@ -112,9 +212,14 @@ def main():
 
     # Linger starts the user manager at boot; starting it again waits for it and changes nothing.
     subprocess.run(['systemctl', 'start', f'user@{account.pw_uid}.service'], check=True)
+    capture = install_capture(manifest, size, account, home)
+    block_metadata()
     for command in (['daemon-reload'], ['restart', 'chalk-sfu.service']):
         subprocess.run(['systemctl', '--user', '-M', f'{USER}@', *command], check=True)
-    print(f'started chalk-sfu {manifest["revision"]} as {size_name}, announcing {address}')
+    if capture and subprocess.run(['systemctl', '--user', '-M', f'{USER}@', 'restart', 'chalk-recorder-capture.service']).returncode != 0:
+        print('warning: the capture worker did not start; the SFU serves and the fleet takes its captures', file=sys.stderr)
+        capture = False
+    print(f'started chalk-sfu {manifest["revision"]} as {size_name}, announcing {address}' + (' with its capture worker' if capture else ''))
 
 
 if __name__ == '__main__':

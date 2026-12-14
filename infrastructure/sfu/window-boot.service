@@ -1,7 +1,8 @@
 [Unit]
 Description=Start the Chalk SFU on this Droplet's public address
 Wants=network-online.target
-After=network-online.target ufw.service
+# cloud-init writes the capture worker's identity, sent with the Droplet, in its network stage.
+After=network-online.target ufw.service cloud-init.service cloud-init-network.service
 ConditionPathExists=/etc/chalk-sfu/window-image.json
 
 [Service]

@@ -82,6 +82,22 @@ func TestWindowReconcilerKeepsLiveBindingsAndConfirmsDrain(t *testing.T) {
 	}
 }
 
+// The store reports a node bound while its colocated worker holds a capture lease after the Episode ended, so a node
+// already chosen for deletion keeps its Droplet until the last bundle is persisted, then goes.
+func TestWindowReconcilerKeepsADeletingNodeWhileItIsStillBound(t *testing.T) {
+	f := newWindowFixture(t)
+	f.state.Nodes = []Node{{ID: "window-node", ProviderID: 123, Address: netip.MustParseAddr("192.0.2.9"), Phase: Deleting}}
+	f.bound = true
+	if _, err := f.reconciler.Reconcile(t.Context()); err == nil || f.destroyed != 0 {
+		t.Fatalf("err=%v destroyed=%d; a bound node must not be deleted", err, f.destroyed)
+	}
+	f.bound = false
+	f.reconcile(t, Deleted)
+	if f.destroyed != 123 {
+		t.Fatalf("deleted Droplet %d, want 123", f.destroyed)
+	}
+}
+
 func TestWindowReconcilerAdoptsAnAmbiguousCreate(t *testing.T) {
 	f := newWindowFixture(t)
 	f.state.Demand = Demand{Pending: unbooked(6), Bookings: []Booking{{StartsAt: f.state.ObservedAt.Add(time.Minute), EndsAt: f.state.ObservedAt.Add(time.Hour), Participants: 3}}}

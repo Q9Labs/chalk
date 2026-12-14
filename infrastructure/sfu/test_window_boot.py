@@ -5,6 +5,7 @@ import importlib.util
 import io
 import itertools
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -107,7 +108,7 @@ class WindowBootTest(unittest.TestCase):
                     mock.patch.object(self.boot.os, 'chown'), mock.patch.object(self.boot.os, 'sched_getaffinity', create=True, return_value={0, 1}), \
                     mock.patch.object(self.boot, 'fetch_metadata', return_value='159.89.10.20'), \
                     mock.patch.object(self.boot, 'local_addresses', return_value={'159.89.10.20'}), \
-                    mock.patch.object(self.boot.subprocess, 'run', side_effect=lambda command, **_: commands.append(command)):
+                    mock.patch.object(self.boot.subprocess, 'run', side_effect=lambda command, **_: commands.append(command) or mock.Mock(returncode=int('-C' in command))):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.boot.main()
             size = TABLE['sizes']['s-2vcpu-2gb']
@@ -115,11 +116,125 @@ class WindowBootTest(unittest.TestCase):
                              f"SFU_ANNOUNCE_IPS=159.89.10.20\nSFU_NODE_SIZE=s-2vcpu-2gb\nGOMEMLIMIT={size['goMemLimit']}\n")
             self.assertEqual((home / '.config/containers/systemd/chalk-sfu.container').read_text(), f"PodmanArgs=--memory={size['containerMemory']}\n")
             self.assertEqual((home / '.config/chalk-sfu/sfu.env').stat().st_mode & 0o777, 0o600)
+            block = ['OUTPUT', '-d', '169.254.169.254', '-m', 'owner', '!', '--uid-owner', '0', '-j', 'REJECT']
             self.assertEqual(commands, [
                 ['systemctl', 'start', 'user@1001.service'],
+                ['iptables', '-w', '-C', *block], ['iptables', '-w', '-I', *block],
                 ['systemctl', '--user', '-M', 'chalk-sfu@', 'daemon-reload'],
                 ['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-sfu.service'],
             ])
+
+    def boot_with_capture(self, node, identity=True, san=None, installed_before=False, existing=(), failing=()):
+        """Boots a node from a capture image; returns its commands, installed files, stderr and the secrets created.
+        The fake Podman behaves as 4.9 does: --replace of an absent secret and a second create without it both fail.
+        existing names secrets already on the node; a command containing a word of failing fails."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        config, home, run = root / 'etc', root / 'home', root / 'run'
+        for path in (config, home / '.config/chalk-sfu', home / '.config/containers/systemd', run):
+            path.mkdir(parents=True)
+        (config / 'window-image.json').write_text(json.dumps({'revision': REVISION, 'capture_environment': 'production'}))
+        (config / 'node.json').write_text(json.dumps(TABLE))
+        (config / 'sfu.env.template').write_text('SFU_ANNOUNCE_IPS=__ANNOUNCE_IP__\nSFU_NODE_SIZE=__NODE_SIZE__\nGOMEMLIMIT=__GOMEMLIMIT__\n')
+        (config / 'chalk-sfu.container.template').write_text('PodmanArgs=--memory=__MEMORY_LIMIT__\n')
+        (config / 'capture.env.template').write_text('GOMEMLIMIT=__GOMEMLIMIT__\n')
+        (config / 'chalk-recorder-capture.container.template').write_text('PodmanArgs=--memory=__MEMORY_LIMIT__\nPodmanArgs=--cpus=__CPU_LIMIT__\nMemoryHigh=__MEMORY_HIGH__\n')
+        if identity:
+            (run / 'worker.crt').write_text('certificate')
+            (run / 'worker.key').write_text('key')
+        if installed_before:
+            (home / '.config/containers/systemd/chalk-recorder-capture.container').write_text('installed by the first boot')
+        if san is None:
+            san = f"URI:spiffe://chalkmeet.com/environment/production/capture/{self.boot.capture_worker_id('production', node)}"
+        account = mock.Mock(pw_dir=str(home), pw_uid=1001, pw_gid=1001)
+        commands, secrets, present = [], {}, set(existing)
+
+        def run_command(command, **options):
+            commands.append(command)
+            failed = mock.Mock(returncode=125)
+            if any(word in ' '.join(command) for word in failing):
+                if options.get('check'):
+                    raise subprocess.CalledProcessError(1, command)
+                return failed
+            if command[:3] == ['iptables', '-w', '-C']:
+                return failed
+            if command[0] == 'openssl':
+                return mock.Mock(returncode=0, stdout=f'X509v3 Subject Alternative Name: \n    {san}\n')
+            if 'secret' in command and 'inspect' in command:
+                return mock.Mock(returncode=0) if command[-1] in present else failed
+            if 'secret' in command and 'create' in command:
+                name = command[-2]
+                if ('--replace' in command) != (name in present):
+                    raise subprocess.CalledProcessError(125, command)
+                present.add(name)
+                secrets[name] = options['input']
+            return mock.Mock(returncode=0)
+        stderr = io.StringIO()
+        with mock.patch.object(self.boot, 'CONFIG', config), mock.patch.object(self.boot, 'CAPTURE', run), mock.patch.object(self.boot.pwd, 'getpwnam', return_value=account), \
+                mock.patch.object(self.boot.os, 'chown'), mock.patch.object(self.boot.os, 'sched_getaffinity', create=True, return_value={0, 1}), \
+                mock.patch.object(self.boot, 'fetch_metadata', side_effect=lambda timeout, path='': node if path == 'hostname' else '159.89.10.20'), \
+                mock.patch.object(self.boot, 'local_addresses', return_value={'159.89.10.20'}), \
+                mock.patch.object(self.boot.subprocess, 'run', side_effect=run_command):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+                self.boot.main()
+        files = {str(path.relative_to(home)): path.read_text() for path in home.rglob('*') if path.is_file()}
+        return commands, files, stderr.getvalue(), secrets, run
+
+    NODE = 'window-sfu-0193b2c4-7e8a-7b1c-9d2e-3f4a5b6c7d8e'
+
+    def test_the_capture_worker_runs_with_the_identity_the_controller_issued_for_this_node(self):
+        commands, files, stderr, secrets, run = self.boot_with_capture(self.NODE)
+        capture = TABLE['sizes']['s-2vcpu-2gb']['capture']
+        self.assertEqual(secrets, {'chalk-capture-worker-cert': b'certificate', 'chalk-capture-worker-key': b'key'})
+        self.assertEqual(list(run.iterdir()), [], 'the identity leaves /run once it is a Podman secret')
+        self.assertEqual(files['.config/chalk-sfu/capture.env'], f"GOMEMLIMIT={capture['goMemLimit']}\n")
+        self.assertEqual(files['.config/containers/systemd/chalk-recorder-capture.container'],
+                         f"PodmanArgs=--memory={capture['memory']}\nPodmanArgs=--cpus={capture['cpus']}\nMemoryHigh={int(capture['memory'][:-1]) * 9 // 10}M\n")
+        secret = next(command for command in commands if 'secret' in command)
+        self.assertEqual(secret[:4], ['runuser', '-u', 'chalk-sfu', '--'])
+        self.assertEqual(commands[-3:], [
+            ['systemctl', '--user', '-M', 'chalk-sfu@', 'daemon-reload'],
+            ['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-sfu.service'],
+            ['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-recorder-capture.service'],
+        ])
+        self.assertEqual(stderr, '')
+
+    def test_a_missing_or_foreign_identity_leaves_the_worker_off_and_the_sfu_serving(self):
+        other = 'window-sfu-0193b2c4-7e8a-7b1c-9d2e-000000000000'
+        foreign = f"URI:spiffe://chalkmeet.com/environment/production/capture/{self.boot.capture_worker_id('production', other)}"
+        for name, arguments in (('no identity', {'identity': False}), ('another node', {'san': foreign}),
+                                ('another environment', {'san': foreign.replace('production', 'nightly')}),
+                                ('not a window node', {'node': 'sgp1-a'})):
+            with self.subTest(name):
+                node = arguments.pop('node', self.NODE)
+                commands, files, stderr, secrets, _ = self.boot_with_capture(node, **arguments)
+                self.assertEqual(secrets, {})
+                self.assertNotIn('.config/containers/systemd/chalk-recorder-capture.container', files)
+                self.assertIn(['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-sfu.service'], commands)
+                self.assertNotIn(['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-recorder-capture.service'], commands)
+                self.assertIn('capture', stderr)
+
+    def test_a_node_that_already_has_the_secrets_replaces_them(self):
+        _, _, stderr, secrets, _ = self.boot_with_capture(self.NODE, existing={'chalk-capture-worker-cert', 'chalk-capture-worker-key'})
+        self.assertEqual(secrets, {'chalk-capture-worker-cert': b'certificate', 'chalk-capture-worker-key': b'key'})
+        self.assertEqual(stderr, '')
+
+    def test_a_capture_install_or_start_that_fails_leaves_the_sfu_serving(self):
+        for failing in ('secret create', 'chalk-recorder-capture.service', 'iptables -w -I'):
+            with self.subTest(failing):
+                commands, _, stderr, _, _ = self.boot_with_capture(self.NODE, failing=(failing,))
+                self.assertIn(['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-sfu.service'], commands)
+                self.assertIn('warning: the metadata service' if 'iptables' in failing else 'warning: the capture worker', stderr)
+
+    def test_a_reboot_restarts_the_worker_the_first_boot_installed(self):
+        commands, files, stderr, secrets, _ = self.boot_with_capture(self.NODE, identity=False, installed_before=True)
+        self.assertEqual(secrets, {})
+        self.assertEqual(commands[-1], ['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-recorder-capture.service'])
+
+    def test_the_worker_id_is_the_one_the_api_derives(self):
+        # apps/api/internal/workeridentity/colocated_test.go and test_deploy.py pin the same value.
+        self.assertEqual(self.boot.capture_worker_id('bench', 'sfu-1'), '5bf8647d-4fac-8dd9-86a0-411de7850d79')
 
     def test_boot_starts_nothing_when_no_address_can_be_found(self):
         with tempfile.TemporaryDirectory() as directory:

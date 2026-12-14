@@ -1,4 +1,5 @@
-"""Chalk SFU window snapshot at a release: rebuild the image window nodes boot from when the release ships SFU source it lacks.
+"""Chalk SFU window snapshot at a release: rebuild the image window nodes boot from when the release ships SFU source it lacks,
+or, once the controller issues capture identities, capture worker source it lacks.
 
 A window node runs the build its snapshot was made at, and the controller launches from the snapshot its settings pin. So a
 release that moves the standing nodes leaves the window nodes behind until someone rebuilds the snapshot. Promote plans and
@@ -21,10 +22,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from sfu_nodes import COMMIT, REPOSITORY, NodeError, git, source_commit
+from sfu_nodes import COMMIT, REPOSITORY, NodeError, git, source_commit, worker_source_commit
 
 SNAPSHOT_KEY = 'CHALK_SFU_WINDOW_SNAPSHOT_ID'
 REVISION_KEY = 'CHALK_SFU_WINDOW_REVISION'
+# Set when window nodes run the capture worker, whose image the snapshot carries.
+CAPTURE_KEY = 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT'
 SNAPSHOT_ID = re.compile(r'[1-9][0-9]*')
 # window-image names every snapshot chalk-sfu-window-<environment>-<revision>-<stamp>; verify clones use another prefix.
 SNAPSHOT_PREFIX = 'chalk-sfu-window-{}-'
@@ -75,24 +78,28 @@ def with_pin(text, snapshot, revision):
     return '\n'.join(lines)
 
 
-def needs_build(repository, target_sha, pinned):
-    """Whether the pinned build lacks the SFU source the release ships, and why, in one line.
+def needs_build(repository, target_sha, pinned, capture=False):
+    """Whether the pinned build lacks the SFU source the release ships, or with capture the worker source, and why.
 
     Like a standing node, the pinned build only moves forward: one already past the release (a rollback, an older held
     release) stays. A pinned revision this checkout does not hold cannot be shown to have the source, so it is rebuilt."""
-    source = source_commit(repository, target_sha)
-    if COMMIT.fullmatch(pinned) and git(repository, 'cat-file', '-e', f'{pinned}^{{commit}}', check=False).returncode == 0:
-        if git(repository, 'merge-base', '--is-ancestor', source, pinned, check=False).returncode == 0:
-            return False, f'the pinned snapshot is build {pinned[:12]}, which has SFU source {source[:12]}'
-        return True, f'the pinned snapshot is build {pinned[:12]}, which predates SFU source {source[:12]}'
-    return True, f'the pinned revision {pinned or "(none)"} is not a commit in this repository'
+    sources = [('SFU source', source_commit(repository, target_sha))]
+    if capture:
+        sources.append(('capture worker source', worker_source_commit(repository, target_sha)))
+    if not (COMMIT.fullmatch(pinned) and git(repository, 'cat-file', '-e', f'{pinned}^{{commit}}', check=False).returncode == 0):
+        return True, f'the pinned revision {pinned or "(none)"} is not a commit in this repository'
+    for what, source in sources:
+        if git(repository, 'merge-base', '--is-ancestor', source, pinned, check=False).returncode != 0:
+            return True, f'the pinned snapshot is build {pinned[:12]}, which predates {what} {source[:12]}'
+    return False, f'the pinned snapshot is build {pinned[:12]}, which has ' + ' and '.join(f'{what} {source[:12]}' for what, source in sources)
 
 
 def plan(parameter, target_sha, repository=REPOSITORY, aws=run):
     """The outputs for the release job: build, and the pinned snapshot and revision it would replace."""
     text, _ = read_settings(parameter, aws)
     snapshot, revision = setting(text, SNAPSHOT_KEY), setting(text, REVISION_KEY)
-    build, why = needs_build(repository, target_sha, revision)
+    capture = any(line.startswith(f'{CAPTURE_KEY}=') and line.split('=', 1)[1].strip() for line in text.split('\n'))
+    build, why = needs_build(repository, target_sha, revision, capture)
     return {'build': 'true' if build else 'false', 'pinned_snapshot': snapshot, 'pinned_revision': revision, 'reason': why}
 
 

@@ -3,6 +3,7 @@ package sfufleet
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 func (r *Reconciler) ownsAddress(ctx context.Context, node Node) (bool, error) {
@@ -16,12 +17,15 @@ func (r *Reconciler) ownsAddress(ctx context.Context, node Node) (bool, error) {
 	return true, nil
 }
 
-func (r *Reconciler) observeNode(ctx context.Context, node Node) (Health, bool, error) {
+func (r *Reconciler) observeNode(ctx context.Context, node Node, now time.Time) (Health, bool, error) {
 	found, err := r.ownsAddress(ctx, node)
 	if err != nil || !found {
 		return Health{}, found, err
 	}
 	health, err := r.control.Observe(ctx, node.Address)
+	if err == nil && health.Incompatible == "" && now.Sub(node.CreatedAt) >= MaxWindowNodeAge {
+		health.Incompatible, health.Admission = DrainAge, false
+	}
 	return health, true, err
 }
 

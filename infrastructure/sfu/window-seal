@@ -5,8 +5,9 @@
 #   bash window-seal <revision> <builder address> <ssh source cidr>
 #
 # It removes the builder's way in and every trace of the builder, then checks the result. It leaves the
-# SFU image, the server certificate's Podman secrets, the templates and the boot unit. Each clone gets its
-# own identity at first boot: cloud-init runs again, and window-boot writes the address and settings.
+# SFU image, the server certificate's Podman secrets, the templates and the boot unit, and with them the capture
+# worker's image, templates and bridge CA when the image carries one. Each clone gets its own identity at first boot:
+# cloud-init runs again, and window-boot writes the address and settings and installs the worker's identity.
 set -euo pipefail
 
 revision="${1:?usage: window-seal <revision> <builder address> <ssh source cidr>}"
@@ -31,9 +32,10 @@ fail() {
 }
 
 # The smoke test ran the node on the builder's address; none of that state may survive.
-systemctl --user -M chalk-sfu@ stop chalk-sfu.service 2>/dev/null || true
+systemctl --user -M chalk-sfu@ stop chalk-recorder-capture.service chalk-sfu.service 2>/dev/null || true
 systemctl stop chalk-sfu-window.service 2>/dev/null || true
-rm -f "${sfu_home}/.config/chalk-sfu/sfu.env" "${sfu_home}/.config/containers/systemd/chalk-sfu.container"
+rm -f "${sfu_home}/.config/chalk-sfu/sfu.env" "${sfu_home}/.config/containers/systemd/chalk-sfu.container" \
+  "${sfu_home}/.config/chalk-sfu/capture.env" "${sfu_home}/.config/containers/systemd/chalk-recorder-capture.container"
 systemctl --user -M chalk-sfu@ daemon-reload
 as_sfu podman container prune --force >/dev/null
 as_sfu podman image prune --force >/dev/null
@@ -73,14 +75,22 @@ rm -f /var/lib/landscape/landscape-sysinfo.cache
 printf '%s\n' '# Networking is rendered by cloud-init and netplan at first boot.' > /etc/network/interfaces
 find /var/log -type f -not -path '/var/log/journal/*' -delete
 
-# The check: what a clone must have, and what no clone may have.
+# The check: what a clone must have, and what no clone may have. A worker identity is never in the image.
+want_secrets=chalk-sfu-client-ca,chalk-sfu-server-cert,chalk-sfu-server-key want_images=(chalk-sfu)
+files=(sfu.env.template chalk-sfu.container.template node.json window-image.json)
+if [[ -e /etc/chalk-sfu/chalk-recorder-capture.container.template ]]; then
+  want_secrets="chalk-capture-server-ca,${want_secrets}" want_images+=(chalk-recorder-capture)
+  files+=(capture.env.template chalk-recorder-capture.container.template)
+fi
 secrets="$(as_sfu podman secret ls --format '{{.Name}}' | sort | paste -sd, -)"
-[[ "$secrets" == chalk-sfu-client-ca,chalk-sfu-server-cert,chalk-sfu-server-key ]] || fail "podman secrets are ${secrets}"
+[[ "$secrets" == "$want_secrets" ]] || fail "podman secrets are ${secrets}, want ${want_secrets}"
 images="$(as_sfu podman images --format '{{.ID}}' | sort -u | wc -l)"
-[[ "$images" == 1 ]] || fail "want exactly one image, found ${images}"
-label="$(as_sfu podman image inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' "chalk-sfu:${revision}")"
-[[ "$label" == "$revision" ]] || fail "the image is revision ${label}, want ${revision}"
-for file in sfu.env.template chalk-sfu.container.template node.json window-image.json; do
+[[ "$images" == "${#want_images[@]}" ]] || fail "want exactly ${#want_images[@]} images (${want_images[*]}), found ${images}"
+for image in "${want_images[@]}"; do
+  label="$(as_sfu podman image inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' "${image}:${revision}")"
+  [[ "$label" == "$revision" ]] || fail "the ${image} image is revision ${label}, want ${revision}"
+done
+for file in "${files[@]}"; do
   [[ -s "/etc/chalk-sfu/${file}" ]] || fail "/etc/chalk-sfu/${file} is missing"
 done
 [[ "$(json_field /etc/chalk-sfu/window-image.json revision)" == "$revision" ]] || fail "the manifest names another revision"

@@ -71,6 +71,8 @@ type SFUWindowConfig struct {
 	Region      string
 	VPCUUID     string
 	Telemetry   SFUWindowTelemetry
+	// CaptureIdentity issues a node's capture worker certificate and key, sent with the Droplet; nil sends none.
+	CaptureIdentity func(node string) (certificatePEM, keyPEM []byte, err error)
 }
 
 // SFUWindowDroplet is the trusted view of one owned window node. Address is the
@@ -98,6 +100,7 @@ type SFUWindow struct {
 	region      string
 	vpcUUID     string
 	telemetry   SFUWindowTelemetry
+	capture     func(string) ([]byte, []byte, error)
 	createMu    sync.Mutex
 	retryAt     atomic.Int64
 }
@@ -117,7 +120,7 @@ func NewSFUWindow(config SFUWindowConfig) (*SFUWindow, error) {
 		baseURL: baseURL, client: newSFUWindowHTTPClient(config.HTTPClient), token: config.Token,
 		ownerTag: config.OwnerTag, firewallTag: config.FirewallTag, firewallID: config.FirewallID,
 		snapshotID: config.SnapshotID, region: config.Region, vpcUUID: config.VPCUUID,
-		telemetry: config.Telemetry,
+		telemetry: config.Telemetry, capture: config.CaptureIdentity,
 	}, nil
 }
 
@@ -209,9 +212,13 @@ func (a *SFUWindow) Create(ctx context.Context, name string) (int64, error) {
 		return 0, ErrSFUWindowExists
 	}
 
+	capture, err := a.captureFiles(name)
+	if err != nil {
+		return 0, err
+	}
 	payload := sfuWindowCreateRequest{
 		Name: name, Region: a.region, Size: SFUWindowSize, Image: a.snapshotID, Tags: a.expectedTags(), VPCUUID: a.vpcUUID,
-		UserData: a.telemetry.userData(),
+		UserData: sfuWindowUserData(a.telemetry, capture),
 	}
 	var response struct {
 		Droplet sfuWindowDropletJSON `json:"droplet"`

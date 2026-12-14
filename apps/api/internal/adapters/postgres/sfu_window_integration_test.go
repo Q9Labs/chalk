@@ -7,10 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
+	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
+	"github.com/q9labs/chalk/apps/api/internal/workeridentity"
 )
 
 func TestSFUWindowDrainFencesBindings(t *testing.T) {
@@ -116,5 +119,89 @@ func TestSFUWindowDrainFencesBindings(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, "update episodes set status = 'ending' where id = $1", episode.Bytes()); err != nil {
 		t.Fatalf("drain changed the behavior of a live Episode: %v", err)
+	}
+}
+
+// TestSFUWindowStoreRegistersAndRevokesTheNodesCaptureWorker: the worker beside a window node is registered in the
+// same transaction that reserves the node, so it can claim from its first boot, and revoked in the one that marks the
+// node deleted or forgets a refused create, so its certificate, which has days left, can never claim again.
+func TestSFUWindowStoreRegistersAndRevokesTheNodesCaptureWorker(t *testing.T) {
+	if testing.Short() {
+		t.Skip("postgres integration")
+	}
+	databaseURL := os.Getenv(config.DatabaseURL)
+	if databaseURL == "" {
+		databaseURL = config.DefaultDatabaseURL
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := pool.Ping(ctx); err != nil {
+		t.Skipf("postgres unavailable: %v", err)
+	}
+	const environment = "window-capture-test"
+	application := "window-capture-" + accountTenantIntegrationID(t).String()
+	node, refused := mediaplane.WindowNodePrefix+accountTenantIntegrationID(t).String(), mediaplane.WindowNodePrefix+accountTenantIntegrationID(t).String()
+	defer func() {
+		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		if _, err := pool.Exec(cleanup, "delete from recording_colocated_capture_workers where environment = $1 and sfu_node = any($2)", environment, []string{node, refused}); err != nil {
+			t.Errorf("remove workers: %v", err)
+		}
+		if _, err := pool.Exec(cleanup, "delete from sfu_window_nodes where application_id = $1", application); err != nil {
+			t.Errorf("remove window nodes: %v", err)
+		}
+	}()
+	store, err := NewSFUWindowStore(pool, accountTenantIntegrationID(t).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The controller whose capture CA settings were removed still revokes the workers it registered before.
+	plain, store := store, store.WithCaptureWorkers(environment)
+	worker := func(node string) (workerID, state string) {
+		t.Helper()
+		err := pool.QueryRow(ctx, "select worker_id::text, state from recording_colocated_capture_workers where environment = $1 and sfu_node = $2", environment, node).Scan(&workerID, &state)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ""
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return workerID, state
+	}
+
+	if err := store.Reserve(ctx, application, node, 1); err != nil {
+		t.Fatal(err)
+	}
+	if id, state := worker(node); id != workeridentity.ColocatedWorkerID(environment, node).String() || state != "active" {
+		t.Fatalf("the reserved node's worker is %q %q, want its derived ID, active", id, state)
+	}
+	if err := store.Reserve(ctx, application, refused, 1); err == nil {
+		t.Fatal("reserved a node over the cap")
+	}
+	if id, _ := worker(refused); id != "" {
+		t.Fatal("registered a worker for a node the cap refused")
+	}
+
+	if err := plain.Save(ctx, node, sfufleet.Starting, sfufleet.Node{ID: node, Phase: sfufleet.Deleted, ProviderID: time.Now().UnixNano()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, state := worker(node); state != "revoked" {
+		t.Fatalf("a deleted node's worker is %q, want revoked", state)
+	}
+
+	// A create the provider refused leaves no node and no worker that could claim.
+	if err := store.Reserve(ctx, application, refused, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := plain.ForgetIntent(ctx, refused); err != nil {
+		t.Fatal(err)
+	}
+	if _, state := worker(refused); state != "revoked" {
+		t.Fatalf("the worker of a node that was never created is %q, want revoked", state)
 	}
 }

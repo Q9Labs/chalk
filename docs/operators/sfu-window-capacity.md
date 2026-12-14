@@ -102,33 +102,71 @@ Grant the controller role (`chalk_sfu_window_controller` in production)
 `SELECT` on `scheduled_episodes`, `spaces`, `episodes`, `participants` and
 `sfu_pending_demand`, and on the `id` and
 `media_plane_provider_config` columns of `tenants`. Give it `SELECT`, `INSERT`,
-`UPDATE`, and `DELETE` on `sfu_window_nodes`. It does not need the database
-owner password. The Chalk API has no DigitalOcean credentials.
+`UPDATE`, and `DELETE` on `sfu_window_nodes`. The migrations grant the rest when
+the role exists: `SELECT` on the `episode_id`, `kind`, `state` and
+`lease_expires_at` columns of `recording_jobs`, for the delete check, and
+`SELECT`, `INSERT` and `UPDATE` on `recording_colocated_capture_workers`. It
+does not need the database owner password. The Chalk API has no DigitalOcean
+credentials.
 
-| Setting                                                                                                 | Value                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `CHALK_SFU_WINDOW_ENVIRONMENT`                                                                          | `nightly` or `production`, matching the database, provider account, and certificates                                    |
-| `CHALK_SFU_WINDOW_MODE`                                                                                 | `scale` for normal operation or `retire` for rollback                                                                   |
-| `CHALK_SFU_WINDOW_DATABASE_URL`                                                                         | Direct controller DB connection; use `sslmode=verify-full` for remote endpoints                                         |
-| `CHALK_SFU_APPLICATION_ID`                                                                              | Same pool identity as in the API                                                                                        |
-| `CHALK_SFU_SERVER_NAME`, `CHALK_SFU_CA_FILE`, `CHALK_SFU_CLIENT_CERT_FILE`, `CHALK_SFU_CLIENT_KEY_FILE` | Same control trust settings as in the API; the file paths are the managed paths under `/home/chalk-sfu-window/secrets/` |
-| `CHALK_SFU_WINDOW_PROVIDER_TOKEN`                                                                       | Dedicated DigitalOcean token for this environment; read Droplets and firewalls; create and delete Droplets              |
-| `CHALK_SFU_WINDOW_SNAPSHOT_ID`, `CHALK_SFU_WINDOW_REVISION`                                             | Ready-to-boot 2 vCPU snapshot and the exact SFU SHA it runs                                                             |
-| `CHALK_SFU_WINDOW_REGION`, `CHALK_SFU_WINDOW_VPC_UUID`                                                  | Window pool region and VPC                                                                                              |
-| `CHALK_SFU_WINDOW_FIREWALL_ID`                                                                          | ID of the pre-created firewall targeting the environment's window firewall tag                                          |
-| `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 3,000 node-hours, at most 14,880 (20 nodes for 31 days)                           |
-| `CHALK_SFU_NODES`                                                                                       | The standing nodes, exactly as the API lists them; the plan reads their live headroom every pass                        |
+| Setting                                                                                                 | Value                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHALK_SFU_WINDOW_ENVIRONMENT`                                                                          | `nightly` or `production`, matching the database, provider account, and certificates                                                                                                                |
+| `CHALK_SFU_WINDOW_MODE`                                                                                 | `scale` for normal operation or `retire` for rollback                                                                                                                                               |
+| `CHALK_SFU_WINDOW_DATABASE_URL`                                                                         | Direct controller DB connection; use `sslmode=verify-full` for remote endpoints                                                                                                                     |
+| `CHALK_SFU_APPLICATION_ID`                                                                              | Same pool identity as in the API                                                                                                                                                                    |
+| `CHALK_SFU_SERVER_NAME`, `CHALK_SFU_CA_FILE`, `CHALK_SFU_CLIENT_CERT_FILE`, `CHALK_SFU_CLIENT_KEY_FILE` | Same control trust settings as in the API; the file paths are the managed paths under `/home/chalk-sfu-window/secrets/`                                                                             |
+| `CHALK_SFU_WINDOW_PROVIDER_TOKEN`                                                                       | Dedicated DigitalOcean token for this environment; read Droplets and firewalls; create and delete Droplets                                                                                          |
+| `CHALK_SFU_WINDOW_SNAPSHOT_ID`, `CHALK_SFU_WINDOW_REVISION`                                             | Ready-to-boot 2 vCPU snapshot and the exact SFU SHA it runs                                                                                                                                         |
+| `CHALK_SFU_WINDOW_REGION`, `CHALK_SFU_WINDOW_VPC_UUID`                                                  | Window pool region and VPC                                                                                                                                                                          |
+| `CHALK_SFU_WINDOW_FIREWALL_ID`                                                                          | ID of the pre-created firewall targeting the environment's window firewall tag                                                                                                                      |
+| `CHALK_SFU_WINDOW_BUDGET_NODE_HOURS`                                                                    | Rolling 31-day create budget, default 3,000 node-hours, at most 14,880 (20 nodes for 31 days)                                                                                                       |
+| `CHALK_SFU_NODES`                                                                                       | The standing nodes, exactly as the API lists them; the plan reads their live headroom every pass                                                                                                    |
+| `CHALK_SFU_WINDOW_CAPTURE_CA_CERT`, `CHALK_SFU_WINDOW_CAPTURE_CA_KEY`                                   | Optional, both or neither: the environment's capture CA certificate and key (`certs <env> capture-ca`), each PEM file base64-encoded on one line (`base64 -w0`), so each node gets a capture worker |
 
 The journal records the firewall ID with each launch. Retire all nodes using
 the old firewall before changing that ID. A replacement snapshot must support
 the drain incarnation precondition reported by `/readyz`.
+
+### Capture beside a window node
+
+A snapshot built with `capture.conf` in the environment's private directory
+carries the capture worker's image and templates and the bridge CA, and turns
+the SFU's local capture tap on when `capture.conf` says `CAPTURE_TAP=on`. It
+never carries a worker identity. With the capture CA settings above, the
+controller registers the node's worker in `recording_colocated_capture_workers`
+in the transaction that reserves the node, signs a 7-day certificate for
+`workeridentity.ColocatedWorkerID(<environment>, <node ID>)` and sends it with
+the Droplet, which writes it to `/run/chalk-window-capture`. `window-boot`
+checks that it names this Droplet, installs it as the worker's Podman secrets,
+renders the worker's limits for the node's size (`GOMEMLIMIT`, `MemoryHigh`,
+`MemoryMax` and `OOMScoreAdjust=1000`, as on a standing node) and starts the
+worker after the SFU. A node created without an identity, with one for another
+node, or whose worker cannot be installed or started serves calls and the fleet
+takes its captures. Nothing renews the certificate: a window node stops taking
+Episodes at six days (`sfufleet.MaxWindowNodeAge`, drain reason `age`), a day
+before it expires, and is never reopened. Deleting the node revokes its worker
+in the same transaction that marks it deleted, also after the capture CA
+settings were removed. The identity travels in the Droplet's user data, so `window-boot`, once it
+has read what it needs, rejects the metadata service for every user but root
+(an `iptables` owner rule), the SFU and worker containers included; root keeps
+cloud-init's copy, and the controller never logs it. The capture CA's key sits in
+`controller.env` beside the provider token and the database URL, readable only by
+the controller's user and root, and the controller never logs either CA setting or
+quotes one in an error; rotating the capture CA means editing `controller.env` and
+shipping a managed release. To take
+captures off every window node, remove the two capture CA settings and ship a
+managed release; to take them off one node, revoke its worker with
+`apps/api/db/operator/revoke-colocated-capture-worker.sql`.
 
 A window node runs the build its snapshot was made at, so Promote rebuilds the
 snapshot when a release moves the SFU on. Its `sfu-window-image` job reads the
 pinned `CHALK_SFU_WINDOW_REVISION` and compares it with the release the way
 `scripts/releases/sfu_nodes.py` compares a standing node: a pinned build that
 already has the release's SFU source (`features/media/sfu`, without tests,
-scripts and notes) stays, including one past the release. Otherwise the job runs
+scripts and notes) stays, including one past the release. When the controller
+settings hold the capture CA (window nodes run the worker), the pinned build
+must also have the capture worker's source, as on a standing node. Otherwise the job runs
 `infrastructure/sfu/window-image build` and `verify` at the release commit,
 writes the new `CHALK_SFU_WINDOW_SNAPSHOT_ID` and `CHALK_SFU_WINDOW_REVISION`
 into the controller's SecureString and changes nothing else in it
@@ -171,8 +209,8 @@ hotfix, which does not run Promote, an operator runs the same two
 when SFU nodes report more than one build for most of ten minutes. The
 controller drains a node whose build differs from `CHALK_SFU_WINDOW_REVISION`,
 and every drain writes one `SFU window node draining` line
-(`event=sfu_window.drain`) with the node, `reason` (`excess`, `revision`,
-`protocol` or `packet_budget`), `node_revision`, `controller_revision` and the
+(`event=sfu_window.drain`) with the node, `reason` (`excess`, `age`,
+`revision`, `protocol` or `packet_budget`), `node_revision`, `controller_revision` and the
 node's live `allocations`; a drained node that the plan needs again writes
 `SFU window node reopened`.
 
@@ -225,7 +263,11 @@ Controller replacement is deliberately independent of API/Sync rollback because 
    controller environment and run the managed release. The controller then runs
    until all known window Droplets are gone. It fences bindings before drain,
    waits for no live Episode binding and two empty observations on the same
-   boot, then deletes by verified provider ID. Do not roll back to an API that
+   boot, then deletes by verified provider ID. A node whose Episodes have all
+   ended also stays while a capture of one of them holds a lease, because the
+   worker beside it is still sealing and uploading the last bundle; a lease
+   lapses 90 s after its worker stops, so a dead capture cannot keep a Droplet.
+   Do not roll back to an API that
    only knows standing nodes while any live Episode is bound to a window node.
    Stop the controller after retirement and leave the additive schema in
    place when rolling back the binaries. Production migrations are

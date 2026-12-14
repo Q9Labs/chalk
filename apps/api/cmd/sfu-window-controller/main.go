@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
+	"github.com/q9labs/chalk/apps/api/internal/workeridentity"
 )
 
 const controllerLease = 0x4348414c4b534655
@@ -43,7 +45,7 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	provider, control, policy, err := loadRuntime()
+	provider, control, policy, capture, err := loadRuntime()
 	if err != nil {
 		return err
 	}
@@ -55,6 +57,9 @@ func run(ctx context.Context) error {
 	store, err := postgres.NewSFUWindowStore(conn, os.Getenv("CHALK_SFU_WINDOW_FIREWALL_ID"))
 	if err != nil {
 		return err
+	}
+	if capture != "" {
+		store = store.WithCaptureWorkers(capture)
 	}
 	reconciler, err := sfufleet.NewReconciler(policy, store, provider, control)
 	if err != nil {
@@ -120,29 +125,40 @@ func verifiedDatabaseEndpoint(endpoint *pgconn.FallbackConfig) bool {
 	return address.IsLoopback() || endpoint.TLSConfig != nil && !endpoint.TLSConfig.InsecureSkipVerify
 }
 
-func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, error) {
+// loadRuntime also returns the worker identity environment of the capture workers beside window nodes, empty when the
+// controller has no capture CA and its nodes run none.
+func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, string, error) {
 	var provider windowProvider
 	var control chalksfu.WindowControl
 	var policy sfufleet.Policy
 	env := os.Getenv("CHALK_SFU_WINDOW_ENVIRONMENT")
 	if env != "nightly" && env != "production" {
-		return provider, control, policy, errors.New("CHALK_SFU_WINDOW_ENVIRONMENT must be nightly or production")
+		return provider, control, policy, "", errors.New("CHALK_SFU_WINDOW_ENVIRONMENT must be nightly or production")
+	}
+	issuer, err := loadCaptureIssuer(env)
+	if err != nil {
+		return provider, control, policy, "", err
+	}
+	var captureIdentity func(string) ([]byte, []byte, error)
+	capture := ""
+	if issuer != nil {
+		captureIdentity, capture = issuer.Issue, env
 	}
 	mode := os.Getenv("CHALK_SFU_WINDOW_MODE")
 	if mode != "scale" && mode != "retire" {
-		return provider, control, policy, errors.New("CHALK_SFU_WINDOW_MODE must be scale or retire")
+		return provider, control, policy, "", errors.New("CHALK_SFU_WINDOW_MODE must be scale or retire")
 	}
 	policy.Application = os.Getenv(config.ChalkSFUApplicationID)
 	policy.Retire = mode == "retire"
 
 	snapshot, err := readNumber("CHALK_SFU_WINDOW_SNAPSHOT_ID", 0)
 	if err != nil {
-		return provider, control, policy, err
+		return provider, control, policy, "", err
 	}
 	policy.Capacity = sfufleet.Capacity{MaxNodes: sfufleet.MaxWindowNodes, NodeBudget: chalksfu.WindowPacketBudget}
 	hours, err := readNumber("CHALK_SFU_WINDOW_BUDGET_NODE_HOURS", 3000)
 	if err != nil || hours < 1 || hours > sfufleet.MaxBudgetNodeHours {
-		return provider, control, policy, fmt.Errorf("CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to %d", sfufleet.MaxBudgetNodeHours)
+		return provider, control, policy, "", fmt.Errorf("CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to %d", sfufleet.MaxBudgetNodeHours)
 	}
 	policy.MonthlyNodeTime = time.Duration(hours) * time.Hour
 
@@ -150,17 +166,18 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 		os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS"), os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS"))
 	logWindowTelemetry(slog.Default(), state)
 	do, err := digitalocean.NewSFUWindow(digitalocean.SFUWindowConfig{
-		Token:       os.Getenv("CHALK_SFU_WINDOW_PROVIDER_TOKEN"),
-		OwnerTag:    "chalk-sfu-window-" + env,
-		FirewallTag: "chalk-sfu-window-" + env + "-firewall",
-		FirewallID:  os.Getenv("CHALK_SFU_WINDOW_FIREWALL_ID"),
-		SnapshotID:  snapshot,
-		Region:      os.Getenv("CHALK_SFU_WINDOW_REGION"),
-		VPCUUID:     os.Getenv("CHALK_SFU_WINDOW_VPC_UUID"),
-		Telemetry:   telemetry,
+		Token:           os.Getenv("CHALK_SFU_WINDOW_PROVIDER_TOKEN"),
+		OwnerTag:        "chalk-sfu-window-" + env,
+		FirewallTag:     "chalk-sfu-window-" + env + "-firewall",
+		FirewallID:      os.Getenv("CHALK_SFU_WINDOW_FIREWALL_ID"),
+		SnapshotID:      snapshot,
+		Region:          os.Getenv("CHALK_SFU_WINDOW_REGION"),
+		VPCUUID:         os.Getenv("CHALK_SFU_WINDOW_VPC_UUID"),
+		Telemetry:       telemetry,
+		CaptureIdentity: captureIdentity,
 	})
 	if err != nil {
-		return provider, control, policy, fmt.Errorf("configure SFU window provider: %w", err)
+		return provider, control, policy, "", fmt.Errorf("configure SFU window provider: %w", err)
 	}
 	sfu := config.ChalkSFUConfig{
 		ApplicationID:  policy.Application,
@@ -171,12 +188,50 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, err
 		RequestTimeout: 4 * time.Second,
 	}
 	if control, err = chalksfu.NewWindowControl(sfu, os.Getenv("CHALK_SFU_WINDOW_REVISION")); err != nil {
-		return provider, control, policy, err
+		return provider, control, policy, "", err
 	}
 	if control, err = withStanding(control, sfu, &policy); err != nil {
-		return provider, control, policy, err
+		return provider, control, policy, "", err
 	}
-	return windowProvider{do}, control, policy, nil
+	return windowProvider{do}, control, policy, capture, nil
+}
+
+// The capture CA's settings in controller.env.
+const captureCACertificate, captureCAKey = "CHALK_SFU_WINDOW_CAPTURE_CA_CERT", "CHALK_SFU_WINDOW_CAPTURE_CA_KEY"
+
+// windowCaptureIdentityLifetime is how long a window node's capture worker certificate lasts. Nothing renews it: a node
+// stops taking Episodes at sfufleet.MaxWindowNodeAge, a day before it expires, and its worker registration is revoked
+// when the node is deleted.
+const windowCaptureIdentityLifetime = 7 * 24 * time.Hour
+
+// A node must not outlive its worker's identity: this fails to compile when the identity lasts less than a day past
+// the age at which a window node drains.
+const _ = uint64(windowCaptureIdentityLifetime - sfufleet.MaxWindowNodeAge - 24*time.Hour)
+
+// loadCaptureIssuer reads the capture CA the controller signs each window node's capture worker identity with, as
+// infrastructure/sfu/certs does for a standing node. controller.env holds the certificate and key PEM files, each
+// base64-encoded on one line. Both or neither: without them the nodes run no capture worker and the fleet takes their
+// captures. No error quotes a value, because the key is a secret.
+func loadCaptureIssuer(env string) (*workeridentity.ColocatedIssuer, error) {
+	pair := [2][]byte{}
+	for index, name := range []string{captureCACertificate, captureCAKey} {
+		decoded, err := base64.StdEncoding.DecodeString(os.Getenv(name))
+		if err != nil {
+			return nil, fmt.Errorf("%s is not base64", name)
+		}
+		pair[index] = decoded
+	}
+	if (len(pair[0]) == 0) != (len(pair[1]) == 0) {
+		return nil, fmt.Errorf("set both %s and %s, or neither", captureCACertificate, captureCAKey)
+	}
+	if len(pair[0]) == 0 {
+		return nil, nil
+	}
+	issuer, err := workeridentity.NewColocatedIssuer(pair[0], pair[1], "chalkmeet.com", env, windowCaptureIdentityLifetime)
+	if err != nil {
+		return nil, fmt.Errorf("configure window capture identities: %w", err)
+	}
+	return issuer, nil
 }
 
 // withStanding watches the standing nodes, whose live /readyz headroom is the plan's first supply. They are required:

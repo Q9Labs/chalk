@@ -14,6 +14,7 @@ from pathlib import Path
 
 from deploy_harness import INFRA, TABLE, DeployHarness
 from test_window_boot import load_boot
+from window_image_mocks import MOCK, OPENSSL
 
 WINDOW_IMAGE = INFRA / 'window-image'
 REVISION = '0123456789abcdef0123456789abcdef01234567'  # what the mocked git reports as HEAD
@@ -48,88 +49,33 @@ class TemplateParityTest(DeployHarness):
             return [line for line in text.splitlines() if not line.startswith('#') and not line.startswith('[Install]') and line != 'WantedBy=default.target']
         self.assertEqual(body(unit), body(deployed['.config/containers/systemd/chalk-sfu.container']))
 
+    def test_window_capture_templates_render_to_what_deploy_installs(self):
+        """A window node's capture worker, tap and limits are the ones a deploy gives a standing node of its size."""
+        boot = load_boot()
+        self.operator_files('staging', capture=True, tap=True)
+        self.assert_reached_restart(self.run_deploy('staging'))
+        deployed = self.installed()
+        name, size = boot.node_size(TABLE, int(next(iter(TABLE['sizes'].values()))['vcpus']))
+        out = self.root / 'templates'
+        out.mkdir()
+        subprocess.run([str(WINDOW_IMAGE), 'templates', str(out), 'staging', REVISION, 'sha256:mock', 'sha256:capture'], check=True,
+                       env={**os.environ, 'HOME': str(self.root), 'CHALK_SFU_PRIVATE_DIR': str(self.private)})
 
-MOCK = r'''#!/usr/bin/env python3
-import json, os, re, socket, sys, time
-from pathlib import Path
-
-tool, args, root = os.path.basename(sys.argv[0]), sys.argv[1:], os.environ['MOCK_ROOT']
-stdin = '' if sys.stdin.isatty() else sys.stdin.read()
-log = lambda name, text: open(f'{root}/{name}', 'a').write(text + '\n')
-builder = os.environ['MOCK_BUILDER']
-
-if tool == 'git':
-    command = args[2:]
-    if command[:2] == ['rev-parse', 'HEAD']:
-        print(os.environ['MOCK_HEAD'])
-    elif command[:1] == ['status']:
-        print(os.environ.get('MOCK_DIRTY', ''), end='')
-elif tool == 'docker':
-    log('docker-calls', json.dumps(args))
-    if args[:1] == ['save']:
-        print('image')
-elif tool == 'curl':
-    if 'api.ipify.org' in ' '.join(args):
-        print(os.environ['MOCK_OPERATOR'], end='')
-    elif any(a.endswith('/readyz') for a in args):
-        print(os.environ['MOCK_READY'], end='')
-    else:
-        sys.exit(1)
-elif tool == 'doctl':
-    log('doctl-calls', ' '.join(args))
-    if args[:2] == ['compute', 'ssh-key']:
-        print(json.dumps([{'id': 4242, 'name': 'chalk-sfu-operator'}]))
-    elif args[:3] == ['compute', 'droplet', 'create']:
-        if '--user-data-file' in args:
-            Path(root, 'user-data.yaml').write_text(Path(args[args.index('--user-data-file') + 1]).read_text())
-        networks = [] if os.environ.get('MOCK_NO_ADDRESS') else [{'type': 'public', 'ip_address': builder}]
-        print(json.dumps([{'id': 777, 'networks': {'v4': networks}}]))
-    elif args[:3] == ['compute', 'snapshot', 'get'] and os.environ.get('MOCK_VERIFY'):
-        print(json.dumps([{'name': 'chalk-sfu-window-staging-mock'}]))
-    elif args[:3] == ['compute', 'firewall', 'create']:
-        print(json.dumps([{'id': 'test-firewall'}]))
-    elif args[:3] == ['compute', 'droplet', 'get']:
-        sys.exit(1)
-    elif args[:3] == ['compute', 'droplet', 'delete'] and os.environ.get('MOCK_DELETE_FAIL'):
-        sys.exit(1)
-    elif args[:3] == ['compute', 'snapshot', 'list']:
-        name = re.search(r'--snapshot-name (\S+)', Path(root, 'doctl-calls').read_text()).group(1)
-        print(json.dumps([{'id': '99001', 'name': name}]))
-elif tool == 'nc':
-    sys.exit(args[-1] == '22')
-elif tool == 'ssh':
-    if '-N' in args:  # the tunnel: listen where the script expects it, until killed
-        port = int(re.search(r'-L (\d+):', ' '.join(args)).group(1))
-        server = socket.socket()
-        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        server.bind(('127.0.0.1', port))
-        server.listen()
-        log('ssh-calls', ' '.join(args))
-        time.sleep(60)
-        sys.exit(0)
-    command = ' '.join(args[next(i for i, a in enumerate(args) if a.startswith('root@')) + 1:])
-    log('ssh-calls', ' '.join(args))
-    log('ssh-commands', command)
-    upload = re.match(r"(?:umask \d+ && )?cat > (\S+)", command)
-    if upload:
-        path = Path(root, 'node', upload.group(1).lstrip('/'))
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(stdin)
-    if os.environ.get('MOCK_SSH') == 'denied':
-        print('root@host: Permission denied (publickey).')
-        sys.exit(255)
-    if '{{.Id}}' in command:
-        print('sha256:feedface')
-    elif 'Labels' in command:
-        print(os.environ['MOCK_HEAD'])
-'''
-
-OPENSSL = '''#!/bin/sh
-case "$*" in
-  *-enddate*) echo "notAfter=Jan  1 00:00:00 2030 GMT" ;;
-  *-pubkey*|*-pubout*) echo same ;;
-esac
-'''
+        def body(text):
+            return [line for line in text.splitlines() if not line.startswith('#') and not line.startswith('[Install]') and line != 'WantedBy=default.target']
+        env_template = (out / 'capture.env.template').read_text()
+        self.assertEqual(sorted(set(re.findall(r'__[A-Z_]+__', env_template))), ['__GOMEMLIMIT__'])
+        self.assertEqual(boot.render(env_template, {'GOMEMLIMIT': size['capture']['goMemLimit']}), deployed['.config/chalk-sfu/capture.env'])
+        unit_template = (out / 'chalk-recorder-capture.container.template').read_text()
+        self.assertEqual(sorted(set(re.findall(r'__[A-Z_]+__', unit_template))), ['__CPU_LIMIT__', '__MEMORY_HIGH__', '__MEMORY_LIMIT__'])
+        unit = boot.render(unit_template, {'MEMORY_LIMIT': size['capture']['memory'], 'MEMORY_HIGH': f"{int(size['capture']['memory'][:-1]) * 9 // 10}M", 'CPU_LIMIT': size['capture']['cpus']})
+        self.assertNotIn('[Install]', unit, 'only the boot unit may start the worker')
+        self.assertNotIn('Secret=chalk-sfu-otlp', unit, 'a window image carries no ingest token')
+        self.assertEqual(body(unit.replace('sha256:capture', 'IMAGE')), body(deployed['.config/containers/systemd/chalk-recorder-capture.container'].replace('sha256:mock', 'IMAGE')))
+        sfu_env = boot.render((out / 'sfu.env.template').read_text(), {'ANNOUNCE_IP': '192.0.2.1', 'NODE_SIZE': name, 'GOMEMLIMIT': size['goMemLimit']})
+        self.assertEqual(sfu_env, deployed['.config/chalk-sfu/sfu.env'])
+        sfu_unit = boot.render((out / 'chalk-sfu.container.template').read_text(), {'MEMORY_LIMIT': size['containerMemory']})
+        self.assertEqual(body(sfu_unit), body(deployed['.config/containers/systemd/chalk-sfu.container']))
 
 
 class WindowImageBuildTest(DeployHarness):
@@ -226,6 +172,25 @@ class WindowImageBuildTest(DeployHarness):
         self.assertEqual((record['snapshot_id'], record['revision'], record['region']), ('99001', REVISION, 'sgp1'))
         self.assertIn('window-image verify staging 99001', result.stdout)
 
+    def test_a_build_with_capture_conf_bakes_in_the_worker_but_never_an_identity(self):
+        (self.private / 'staging/capture.conf').write_text('CONTROL_PLANE_URL=https://api.example.test\nSERVER_NAME=api.example.test\nCAPTURE_TAP=on\n')
+        result = self.build()
+        self.assertIn('bridge-ca.crt is missing', result.stderr)
+        (self.private / 'staging/bridge-ca.crt').write_text('x')
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        installed = {str(path.relative_to(self.root / 'node')): path.read_text() for path in (self.root / 'node').rglob('*') if path.is_file()}
+        for path in ('etc/chalk-sfu/capture.env.template', 'etc/chalk-sfu/chalk-recorder-capture.container.template'):
+            self.assertIn(path, installed)
+        manifest = json.loads(installed['etc/chalk-sfu/window-image.json'])
+        self.assertEqual((manifest['capture_environment'], manifest['capture_image_id']), ('nightly', 'sha256:feedface'))
+        self.assertIn('SFU_CAPTURE_TAP_PATH=/run/chalk-tap/capture.sock', installed['etc/chalk-sfu/sfu.env.template'])
+        commands = self.read('ssh-commands')
+        self.assertIn('podman secret create chalk-capture-server-ca -', commands)
+        self.assertIn('chown 65532:65532 .local/state/chalk-tap', commands)
+        self.assertNotIn('chalk-capture-worker', commands, 'a worker identity is issued per node, never baked into the image')
+        self.assertIn('Dockerfile.capture', self.read('docker-calls'))
+
     def test_a_node_that_is_not_ready_or_on_another_revision_is_not_snapshotted(self):
         for change in ({'revision': 'f' * 40}, {'draining': True}, {'allocations': 3}, {'packetBudget': 1}):
             with self.subTest(change=change):
@@ -294,6 +259,9 @@ class StaticChecks(unittest.TestCase):
         for name in ('window-boot', 'window-boot.service'):
             text = (INFRA / name).read_text()
             self.assertNotRegex(text, r'user.data|userdata|authorized_keys|ssh', f'{name} must not read or open anything over SSH')
+        # The one thing the controller sends a node at launch is its capture worker identity, in a tmpfs directory.
+        boot = (INFRA / 'window-boot').read_text()
+        self.assertEqual(re.findall(r"Path\('(/run/[^']+)'\)", boot), ['/run/chalk-window-capture'])
 
 
 if __name__ == '__main__':
