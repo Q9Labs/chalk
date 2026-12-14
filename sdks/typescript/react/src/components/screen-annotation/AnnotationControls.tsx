@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { usePhoneCall } from "../../internal/call-width";
 import { DrawButton, DrawEntry, SharerTitle, WhoCanDrawMenu, type AnnotationPerson } from "./AnnotationAccess";
 import { AnnotationHelperOffer } from "./AnnotationHelperOffer";
-import { AnnotationPictureInPicture, MarksWindow, usePictureInPicture } from "./AnnotationPictureInPicture";
+import { AnnotationPictureInPicture, MarksWindow, usePictureInPicture, type PictureInPicture } from "./AnnotationPictureInPicture";
 import { AnnotationStyles } from "./AnnotationStyles";
 import { AnnotationTabCue } from "./AnnotationTabCue";
 import { ScreenAnnotationToolbar } from "./ScreenAnnotationToolbar";
@@ -96,44 +96,90 @@ export function SharerControls({
   readonly canDrawHere: boolean;
   readonly helper?: ScreenAnnotationHelper;
 }) {
-  const phone = usePhoneCall();
   const pip = usePictureInPicture();
   const [helperOpen, setHelperOpen] = useState(false);
   const [helperShowing, setHelperShowing] = useState(false);
   const { client, state, presence } = presentation;
-  const { drawing, run } = tools;
-  const canPopOut = (capture?.surface === "browser" || capture?.surface === "window") && !phone;
-  const helperOffered = Boolean(helper?.installUrl) && capture?.surface !== "browser";
-  // Someone's marks are hidden from this sharer until the marks window or Chalk Helper shows them; with neither, a tab share does.
-  const marksHidden = !safePreview && !helperShowing && !pip.popup && !phone;
-  const seeMarks = !marksHidden ? undefined : canPopOut && pip.supported ? pip.show : helperOffered ? () => setHelperOpen(true) : undefined;
-  const marksHint = marksHidden && !seeMarks ? "share a tab to see marks" : undefined;
+  const reach = useMarksReach({ surface: capture?.surface, helper, safePreview, helperShowing, pip, onOpenHelper: () => setHelperOpen(true) });
   return (
     <>
       <AnnotationTabCue client={client} publicationId={state.layer.publication_id} sharerId={state.layer.sharer_id} />
       <MarksWindow {...presentation} pip={pip} viewerId={actorId} track={track} />
       {helper && noticeHost ? createPortal(<AnnotationHelperOffer client={client} state={state} actorId={actorId} helper={helper} capture={capture} open={helperOpen} onOpenChange={setHelperOpen} onShowing={setHelperShowing} />, noticeHost) : null}
-      {titleHost ? createPortal(<SharerTitle client={client} state={state} presence={presence} actorId={actorId} people={people} helperShowing={helperShowing} command={run} onSeeMarks={seeMarks} marksHint={marksHint} />, titleHost) : null}
+      {titleHost ? createPortal(<SharerTitle client={client} state={state} presence={presence} actorId={actorId} people={people} helperShowing={helperShowing} command={tools.run} onSeeMarks={reach.seeMarks} marksHint={reach.hint} />, titleHost) : null}
       {policyHost
-        ? createPortal(
-            drawing ? (
-              <HeaderTools state={state} {...tools} />
-            ) : (
-              <>
-                <WhoCanDrawMenu state={state} command={run} />
-                {canPopOut ? <AnnotationPictureInPicture pip={pip} inTab={safePreview} helperAvailable={helperOffered} /> : null}
-                {helperOffered && !helperShowing && !phone ? (
-                  <button type="button" className="chalk-ann-pill" data-helper-hide="" onClick={() => setHelperOpen(true)}>
-                    <HugeiconsIcon icon={PencilEdit02Icon} size={16} aria-hidden="true" />
-                    Show on my screen
-                  </button>
-                ) : null}
-                {canDrawHere ? <DrawButton onDraw={() => tools.onToolsOpenChange(true)} /> : null}
-              </>
-            ),
-            policyHost,
-          )
+        ? createPortal(tools.drawing ? <HeaderTools state={state} {...tools} /> : <SharerButtons state={state} pip={pip} reach={reach} safePreview={safePreview} helperShowing={helperShowing} canDrawHere={canDrawHere} onOpenHelper={() => setHelperOpen(true)} {...tools} />, policyHost)
         : null}
+    </>
+  );
+}
+
+type MarksReach = {
+  /** The marks window can pop out of this share. */
+  readonly canPopOut: boolean;
+  readonly helperOffered: boolean;
+  readonly seeMarks?: () => void;
+  readonly hint?: string;
+};
+
+/** How this sharer can see someone's marks: their own tab preview, the marks window, Chalk Helper, or, with none of these, a tab share. */
+function useMarksReach({
+  surface,
+  helper,
+  safePreview,
+  helperShowing,
+  pip,
+  onOpenHelper,
+}: {
+  readonly surface: ScreenShareCapture["surface"] | undefined;
+  readonly helper?: ScreenAnnotationHelper;
+  readonly safePreview: boolean;
+  readonly helperShowing: boolean;
+  readonly pip: PictureInPicture;
+  readonly onOpenHelper: () => void;
+}): MarksReach {
+  const phone = usePhoneCall();
+  const canPopOut = !phone && (surface === "browser" || surface === "window");
+  const helperOffered = Boolean(helper?.installUrl) && surface !== "browser";
+  const hidden = !phone && !safePreview && !helperShowing && !pip.popup;
+  if (!hidden) return { canPopOut, helperOffered };
+  if (canPopOut && pip.supported) return { canPopOut, helperOffered, seeMarks: pip.show };
+  if (helperOffered) return { canPopOut, helperOffered, seeMarks: onOpenHelper };
+  return { canPopOut, helperOffered, hint: "share a tab to see marks" };
+}
+
+/** The sharer's buttons while they are not drawing. */
+function SharerButtons({
+  state,
+  pip,
+  reach,
+  safePreview,
+  helperShowing,
+  canDrawHere,
+  onOpenHelper,
+  run,
+  onToolsOpenChange,
+}: Pick<DrawingTools, "run" | "onToolsOpenChange"> & {
+  readonly state: ScreenAnnotationState;
+  readonly pip: PictureInPicture;
+  readonly reach: MarksReach;
+  readonly safePreview: boolean;
+  readonly helperShowing: boolean;
+  readonly canDrawHere: boolean;
+  readonly onOpenHelper: () => void;
+}) {
+  const phone = usePhoneCall();
+  return (
+    <>
+      <WhoCanDrawMenu state={state} command={run} />
+      {reach.canPopOut ? <AnnotationPictureInPicture pip={pip} inTab={safePreview} helperAvailable={reach.helperOffered} /> : null}
+      {reach.helperOffered && !helperShowing && !phone ? (
+        <button type="button" className="chalk-ann-pill" data-helper-hide="" onClick={onOpenHelper}>
+          <HugeiconsIcon icon={PencilEdit02Icon} size={16} aria-hidden="true" />
+          Show on my screen
+        </button>
+      ) : null}
+      {canDrawHere ? <DrawButton onDraw={() => onToolsOpenChange(true)} /> : null}
     </>
   );
 }
