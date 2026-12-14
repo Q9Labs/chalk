@@ -134,8 +134,11 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
       request.signal,
     );
     let cost = 0;
+    let returnedWords = false;
     const parsed = await parseProviderResponse(response, policy.maxResponseBytes, (body) => {
       cost += reportedCost(body);
+      const words = valueAt(body, "words");
+      returnedWords = Array.isArray(words) && words.length > 0;
       return parseProviderResult(body, {
         provider: this.name,
         model: MODEL,
@@ -143,18 +146,20 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
         maxTextChars: policy.maxTextChars,
         maxSegments: policy.maxSegments,
         maxWords: policy.maxWords,
-        maxAudioSeconds: batch.durationSeconds + 0.05,
+        audioSeconds: batch.durationSeconds,
         onTimingRepair: request.onTimingRepair,
       });
     });
-    if (parsed.text.trim() && !parsed.words?.length) throw providerSchemaError("MAI omitted requested word timestamps", "words", "nonempty timed words for speech", undefined);
+    // Words MAI returned but the parser repaired away (blank or inverted) leave their segments on their own text below.
+    if (parsed.text.trim() && !returnedWords) throw providerSchemaError("MAI omitted requested word timestamps", "words", "nonempty timed words for speech", undefined);
     const timed = keepUntimedSegmentText(parsed);
     const converted = fixedLanguage === undefined || fixedLanguage === "ur" ? await this.convertScript(timed, request) : { result: timed, cost: 0 };
     const toSource = <Timed extends { startSeconds: number; endSeconds: number }>(item: Timed): Timed => ({ ...item, startSeconds: batch.sourceSeconds(item.startSeconds, "start"), endSeconds: batch.sourceSeconds(item.endSeconds, "end") });
     const { words } = converted.result;
+    // Mapping onto the source can still collapse a word at a span edge, so coverage is checked again on source time.
     return {
       cost: cost + converted.cost,
-      result: { ...converted.result, segments: converted.result.segments.map(toSource), ...(words ? { words: words.map(toSource) } : {}) },
+      result: keepUntimedSegmentText({ ...converted.result, segments: converted.result.segments.map(toSource), ...(words ? { words: words.map(toSource) } : {}) }),
     };
   }
 
@@ -248,13 +253,16 @@ function conversionTokens(body: unknown): string[] | undefined {
   return Array.isArray(tokens) && tokens.every((token: unknown): token is string => typeof token === "string" && token.length <= 256) ? tokens : undefined;
 }
 
-/** Partial word timestamps must not discard the rest of a provider segment: a segment whose words do not spell its text keeps its own text. */
+/**
+ * Partial word timestamps must not discard the rest of a provider segment: a segment whose words do not spell its text keeps
+ * its own text. A word with no duration left cannot place itself in a cue, so it does not count toward the spelling.
+ */
 function keepUntimedSegmentText(result: ProviderResult): ProviderResult {
   return {
     ...result,
     segments: result.segments.map((segment) => {
       const timedText = (result.words ?? [])
-        .filter((word) => word.startSeconds < segment.endSeconds && word.endSeconds > segment.startSeconds)
+        .filter((word) => word.endSeconds > word.startSeconds && word.startSeconds < segment.endSeconds && word.endSeconds > segment.startSeconds)
         .map((word) => word.word)
         .join(" ");
       return lexicalText(timedText) === lexicalText(segment.text) ? segment : { ...segment, useSegmentText: true as const };

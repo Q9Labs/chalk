@@ -40,7 +40,7 @@ async function processAssignment(assignment: TranscriptionAssignment, journey: J
         audio: audio.bytes,
         contentType: audio.contentType,
         chunkId: assignment.chunk.chunkId,
-        onTimingRepair: (repair) => logger.warn("provider_segment_timing_repaired", { ...repair }),
+        onTimingRepair: (repair) => logger.warn("provider_timing_repaired", { ...repair }),
         onScriptUnconverted: (report) => {
           logger.warn("provider_script_unconverted", { ...report });
           if (unconverted.length < 3) unconverted.push(report);
