@@ -1,4 +1,5 @@
 import { mountCallStates } from "./mount";
 import { CALL_STATES } from "./states";
+import { POP_OUT_STATES } from "./pop-out";
 
-mountCallStates(CALL_STATES);
+mountCallStates([...POP_OUT_STATES, ...CALL_STATES]);

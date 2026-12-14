@@ -20,6 +20,12 @@ const GLYPHS = {
       <path d="M6 9l6 6 6-6" />
     </>
   ),
+  popOut: (
+    <>
+      <path d="M21 11V7a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h4" />
+      <rect x="13" y="14" width="9" height="6" rx="1.5" />
+    </>
+  ),
   up2: (
     <>
       <path d="M18 15l-6-6-6 6" />

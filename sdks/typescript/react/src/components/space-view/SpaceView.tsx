@@ -54,6 +54,8 @@ import { SpacePresentation } from "./SpacePresentation";
 import { SpaceStage, type StageScreenAnnotation } from "../stage/SpaceStage";
 import { DRAWER_EXIT_MS, useDrawerPresence } from "./useDrawerPresence";
 import type { WhiteboardViewProps } from "../whiteboard-view/WhiteboardView";
+import { toggleCallFullscreen } from "./call-fullscreen";
+import { useSpaceViewPopOut } from "../call-pop-out/useSpaceViewPopOut";
 
 // The knock notice is not needed to start a call, so it loads when the first request arrives.
 const KnockNotice = lazy(() => import("../admission-panel/KnockNotice").then((module) => ({ default: module.KnockNotice })));
@@ -114,13 +116,6 @@ export interface SpaceViewProps {
   readonly onLeft?: () => void | Promise<void>;
   readonly onEndEpisode?: () => void | Promise<void>;
   readonly className?: string;
-}
-
-function toggleCallFullscreen() {
-  const frame = document.activeElement?.closest<HTMLElement>("[data-part=call-frame]") ?? document.querySelector<HTMLElement>("[data-part=call-frame]");
-  const request = document.fullscreenElement ? document.exitFullscreen() : frame?.requestFullscreen();
-  // The browser can refuse (an embedding frame without the fullscreen permission); the call stays as it is.
-  request?.catch(() => undefined);
 }
 
 export function SpaceView({
@@ -337,6 +332,7 @@ export function SpaceView({
   const microphoneTarget = mediaToggleTarget(media.local.microphone.state, connection.status === "live");
   const cameraTarget = mediaToggleTarget(media.local.camera.state, connection.status === "live");
   const folded = toasts.filter((toast) => foldedNotices.includes(toast.id));
+  const popOut = useSpaceViewPopOut({ live, colorScheme, phone, tiles, pinnedId, generatedAvatars, onLeave: leaveCall, runCommand });
   return (
     <ParticipantVolumeProvider>
       <BoardToastContext.Provider value={showBoardToast}>
@@ -384,6 +380,7 @@ export function SpaceView({
                   isRecording: recording.current?.status === "recording",
                   layout: headerLayout,
                   onLayoutChange: updateLayout,
+                  popOut: popOut.header,
                   notices:
                     selfFocus || folded.length ? (
                       <>
@@ -499,6 +496,7 @@ export function SpaceView({
                       </Suspense>
                     ) : null}
                     {overlay}
+                    {popOut.window}
                   </>
                 }
                 className={className}

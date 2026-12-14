@@ -6,27 +6,13 @@ import { ChalkTooltip } from "../chalk-ui";
 import { useVideoTrack } from "../participant-tile/useVideoTrack";
 import { ScreenAnnotationLayer, type ScreenAnnotationLayerProps } from "./ScreenAnnotationLayer";
 import { PIP_CSS } from "./AnnotationStyles";
-
-interface DocumentPiP {
-  requestWindow(options: { width: number; height: number }): Promise<Window>;
-}
-
-function hasDocumentPiP(window: Window): window is Window & { documentPictureInPicture: DocumentPiP } {
-  return "documentPictureInPicture" in window && typeof window.documentPictureInPicture === "object" && window.documentPictureInPicture !== null && "requestWindow" in window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === "function";
-}
+import { documentPiP } from "../call-pop-out/document-pip";
+import { styleWindow } from "../call-pop-out/style-window";
 
 type PictureProps = Pick<ScreenAnnotationLayerProps, "client" | "state" | "presence" | "fontUrl" | "viewerId"> & { readonly track: MediaStreamTrack };
 
 // The window has no app CSS, so it borrows the call's own token values.
 const hostTokens = ["--chalk-stage", "--chalk-overlay-strong", "--chalk-overlay-warning", "--chalk-on-overlay", "--chalk-positive", "--chalk-shadow", "--type-caption", "--space-0-5", "--space-1-5", "--space-2-5", "--space-3", "--corner-pill"] as const;
-
-function styleWindow(view: Window): void {
-  const host = getComputedStyle(document.querySelector("[data-chalk]") ?? document.documentElement);
-  for (const token of hostTokens) view.document.documentElement.style.setProperty(token, host.getPropertyValue(token));
-  const sheet = view.document.createElement("style");
-  sheet.textContent = PIP_CSS;
-  view.document.head.appendChild(sheet);
-}
 
 export interface PictureInPicture {
   /** False where the browser has no Document Picture-in-Picture. */
@@ -59,15 +45,16 @@ export function usePictureInPicture(): PictureInPicture {
     [],
   );
 
-  const supported = typeof window !== "undefined" && hasDocumentPiP(window);
+  const supported = documentPiP() !== undefined;
   const open = async () => {
-    if (pending.current || current.current || typeof window === "undefined" || !hasDocumentPiP(window)) return;
+    const pip = documentPiP();
+    if (pending.current || current.current || !pip) return;
     const attempt = new AbortController();
     pending.current = attempt;
     setOpening(true);
     setDenied(false);
     try {
-      const view = await window.documentPictureInPicture.requestWindow({ width: 480, height: 320 });
+      const view = await pip.requestWindow({ width: 480, height: 320 });
       if (attempt.signal.aborted) {
         view.close();
         return;
@@ -84,7 +71,7 @@ export function usePictureInPicture(): PictureInPicture {
         { once: true },
       );
       view.document.title = "Chalk · Shared screen";
-      styleWindow(view);
+      styleWindow(view, hostTokens, PIP_CSS);
       setPopup(view);
     } catch {
       if (!attempt.signal.aborted) setDenied(true);

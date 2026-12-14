@@ -15,6 +15,16 @@ export interface CallHostControls {
   };
 }
 
+export interface SpaceHeaderPopOut {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  /** The person is reaching for the control; start loading the window. */
+  readonly onWarm?: () => void;
+  /** Pop the call out by itself when the person switches tabs. */
+  readonly auto: boolean;
+  readonly onAutoChange: (enabled: boolean) => void;
+}
+
 export interface SpaceHeaderProps {
   spaceName: string;
   people?: readonly { readonly participantId: string; readonly displayName: string; readonly identityKind?: "user" | "agent" | "guest" }[];
@@ -55,6 +65,8 @@ export interface SpaceHeaderProps {
   isTranscribing?: boolean;
   layout?: "grid" | "focus";
   onLayoutChange?: (layout: "grid" | "focus") => void;
+  /** The floating call window. Absent where the browser cannot float the call (Safari, Firefox, phones). */
+  popOut?: SpaceHeaderPopOut;
   /** A control for notices that have no room on the stage, placed at the header's end, before the people button. */
   notices?: ReactNode;
   className?: string;

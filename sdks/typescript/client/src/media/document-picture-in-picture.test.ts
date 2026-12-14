@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import { documentPictureInPictureTracks, observeDocumentPictureInPicture, type DocumentPictureInPictureHost } from "./document-picture-in-picture";
+import { setVideoRenderSize, videoRenderSize } from "./video-render-size";
+import { setVideoTileFloating, setVideoTileVisibility, VideoTileSubscriptions } from "./video-tile-visibility";
+
+type FakeVideo = { srcObject: unknown };
+
+/** A Document Picture-in-Picture host whose window is a plain event target with a document that lists its videos. */
+function fakePictureInPicture() {
+  const host = Object.assign(new EventTarget(), { window: null as Window | null });
+  const open = (videos: FakeVideo[] = []) => {
+    const document = Object.assign(new EventTarget(), { querySelectorAll: () => videos });
+    const view = Object.assign(new EventTarget(), { document }) as unknown as Window;
+    host.window = view;
+    host.dispatchEvent(new Event("enter"));
+    return {
+      view,
+      videos,
+      draw: (video: FakeVideo) => {
+        videos.push(video);
+        document.dispatchEvent(new Event("loadstart"));
+      },
+      close: () => {
+        host.window = null;
+        view.dispatchEvent(new Event("pagehide"));
+      },
+    };
+  };
+  return { host: host as DocumentPictureInPictureHost, open };
+}
+
+const track = (id: string) => ({ id, kind: "video" }) as MediaStreamTrack;
+const stream = (...tracks: MediaStreamTrack[]) => ({ getVideoTracks: () => tracks });
+
+describe("documentPictureInPictureTracks", () => {
+  it("finds the video tracks drawn in the floating window and nothing once it closes", () => {
+    const pip = fakePictureInPicture();
+    expect(documentPictureInPictureTracks(pip.host)).toEqual([]);
+    const camera = track("camera");
+    const window = pip.open([{ srcObject: stream(camera) }, { srcObject: null }]);
+    expect(documentPictureInPictureTracks(pip.host)).toEqual([camera]);
+    window.close();
+    expect(documentPictureInPictureTracks(pip.host)).toEqual([]);
+  });
+
+  it("is empty where the browser has no Document Picture-in-Picture", () => {
+    expect(documentPictureInPictureTracks(undefined)).toEqual([]);
+  });
+});
+
+describe("observeDocumentPictureInPicture", () => {
+  it("reports the window opening, drawing a new video and closing, then stops after cleanup", () => {
+    const pip = fakePictureInPicture();
+    let changes = 0;
+    const stop = observeDocumentPictureInPicture(() => void changes++, pip.host);
+    const window = pip.open();
+    expect(changes).toBe(1);
+    window.draw({ srcObject: stream(track("speaker")) });
+    expect(changes).toBe(2);
+    window.close();
+    expect(changes).toBe(3);
+    stop();
+    pip.open().draw({ srcObject: null });
+    expect(changes).toBe(3);
+  });
+
+  it("watches a window that was already open when observation started", () => {
+    const pip = fakePictureInPicture();
+    const window = pip.open();
+    let changes = 0;
+    const stop = observeDocumentPictureInPicture(() => void changes++, pip.host);
+    window.draw({ srcObject: null });
+    window.close();
+    expect(changes).toBe(2);
+    stop();
+  });
+});
+
+describe("setVideoRenderSize", () => {
+  it("sizes the video for its largest renderer, so a small floating copy never lowers the call tile", () => {
+    const shared = track("shared");
+    const tile = {};
+    const floating = {};
+    setVideoRenderSize(shared, { width: 1280, height: 720 }, tile);
+    setVideoRenderSize(shared, { width: 480, height: 270 }, floating);
+    expect(videoRenderSize(shared)?.height).toBe(720);
+    setVideoRenderSize(shared, null, floating);
+    expect(videoRenderSize(shared)?.height).toBe(720);
+    setVideoRenderSize(shared, null, tile);
+    expect(videoRenderSize(shared)).toBeUndefined();
+  });
+
+  it("keeps the single-renderer contract for callers that pass no renderer", () => {
+    const single = track("single");
+    setVideoRenderSize(single, { width: 320, height: 180 });
+    setVideoRenderSize(single, { width: 640, height: 360 });
+    expect(videoRenderSize(single)?.height).toBe(360);
+    setVideoRenderSize(single, null);
+    expect(videoRenderSize(single)).toBeUndefined();
+  });
+});
+
+describe("setVideoTileFloating", () => {
+  it("keeps pulling a floating publication while the tab is hidden, until every window releases it", () => {
+    const now = 1_000_000;
+    const tiles = new VideoTileSubscriptions(false, now, 250);
+    setVideoTileVisibility("pub-floating", { width: 640, height: 360 });
+    setVideoTileVisibility("pub-grid", { width: 640, height: 360 });
+    tiles.page(true, now);
+    const first = setVideoTileFloating("pub-floating");
+    const second = setVideoTileFloating("pub-floating");
+    const later = now + 60_000;
+    const pulled = new Set(["pub-floating", "pub-grid"]);
+    expect([...tiles.select(later, ["pub-floating", "pub-grid"], pulled).wanted]).toEqual(["pub-floating"]);
+    first();
+    first();
+    expect(tiles.select(later, ["pub-floating"], pulled).wanted.has("pub-floating")).toBe(true);
+    second();
+    expect(tiles.select(later, ["pub-floating"], pulled).wanted.has("pub-floating")).toBe(false);
+  });
+
+  it("pulls a floating publication that the hidden tab had already closed", () => {
+    const now = 2_000_000;
+    const tiles = new VideoTileSubscriptions(true, now, 250);
+    setVideoTileVisibility("pub-late-speaker", { width: 640, height: 360 });
+    const later = now + 60_000;
+    expect(tiles.select(later, ["pub-late-speaker"], new Set()).wanted.size).toBe(0);
+    const release = setVideoTileFloating("pub-late-speaker");
+    expect(tiles.select(later, ["pub-late-speaker"], new Set()).wanted.has("pub-late-speaker")).toBe(true);
+    release();
+  });
+});

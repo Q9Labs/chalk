@@ -1,3 +1,4 @@
+import { documentPictureInPictureTracks } from "./document-picture-in-picture";
 import { requireDescription, waitFor } from "./tracks";
 import { CONNECTION_CEILING_MS, CONNECTION_TIMEOUT_MS } from "./sfu-limits";
 import { SFUError, type SFUFailureCode, type SFUSnapshot } from "./types";
@@ -98,10 +99,12 @@ export function observeConnectionState(
   if (started && peerState === "connected" && (iceState === "connected" || iceState === "completed")) return { phase: "live", failure: null };
   return null;
 }
+/** Video on screen outside the tab: a video element in picture-in-picture, and every video in a Document Picture-in-Picture window. */
 export function pictureInPictureTracks(): readonly MediaStreamTrack[] {
   if (typeof document === "undefined" || typeof HTMLVideoElement === "undefined" || typeof MediaStream === "undefined") return [];
   const video = document.pictureInPictureElement;
-  return video instanceof HTMLVideoElement && video.srcObject instanceof MediaStream ? video.srcObject.getVideoTracks() : [];
+  const element = video instanceof HTMLVideoElement && video.srcObject instanceof MediaStream ? video.srcObject.getVideoTracks() : [];
+  return [...element, ...documentPictureInPictureTracks()];
 }
 export function pageIsHidden(): boolean {
   return typeof document !== "undefined" && document.visibilityState === "hidden";

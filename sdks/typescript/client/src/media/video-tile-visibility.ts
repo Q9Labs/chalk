@@ -30,6 +30,28 @@ export function setVideoTileVisibility(publicationId: string, size: VideoRenderS
   if (flipped) for (const listener of listeners) listener();
 }
 
+// Publications drawn in a floating window, counted per window that draws them.
+const floating = new Map<string, number>();
+
+/**
+ * Marks a remote camera or screen publication as drawn in a floating window, such as a Document Picture-in-Picture call
+ * window. Its video is pulled even while the tab is hidden or its tile is off screen, so a person who starts speaking after
+ * the tab went to the background still shows video there. Returns the release; call it when the window stops drawing it.
+ */
+export function setVideoTileFloating(publicationId: string): () => void {
+  floating.set(publicationId, (floating.get(publicationId) ?? 0) + 1);
+  if (floating.get(publicationId) === 1) for (const listener of listeners) listener();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const count = (floating.get(publicationId) ?? 1) - 1;
+    if (count > 0) floating.set(publicationId, count);
+    else floating.delete(publicationId);
+    for (const listener of listeners) listener();
+  };
+}
+
 export type VideoTileSelection = {
   /** Remote video publications to keep or start pulling. */
   readonly wanted: ReadonlySet<string>;
@@ -90,6 +112,7 @@ export class VideoTileSubscriptions {
 
   /** Whether to pull one video now, and when that answer next changes on its own. */
   #choose(id: string, now: number, pulled: boolean): { readonly wanted: boolean; readonly until?: number } {
+    if (floating.has(id)) return { wanted: true };
     const report = reports.get(id);
     if (!report) {
       if (this.#unreportedHidden) return { wanted: false };

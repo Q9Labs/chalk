@@ -6,7 +6,7 @@ import { useNarrowCall } from "../../internal/call-width";
 import { useSoundsSetting } from "../../internal/useSoundsSetting";
 import { ChalkPopover, ChalkSheet } from "../chalk-ui";
 import { Avatar } from "../atomic/Avatar";
-import { LayoutMenu } from "./LayoutMenu";
+import { LayoutMenu, PopOutButton } from "./LayoutMenu";
 import { CallDialog } from "./CallDialog";
 import { useCallShortcuts } from "./useCallShortcuts";
 import { detailsTitle, formatDuration, type SpaceHeaderProps } from "./space-header-contract";
@@ -162,6 +162,7 @@ export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
             {props.knockCount ? <span className="chalk-shell-people-badge">{props.knockCount}</span> : null}
           </button>
         ) : null}
+        {props.popOut && !phone ? <PopOutButton {...props.popOut} /> : null}
         {onLayoutChange ? <LayoutMenu layout={layout} onLayoutChange={onLayoutChange} /> : null}
       </div>
       <CallDialog
