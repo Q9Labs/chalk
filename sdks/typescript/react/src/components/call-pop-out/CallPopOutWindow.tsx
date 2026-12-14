@@ -137,7 +137,9 @@ function Stage({ subject, avatar }: { readonly subject: PopOutSubject; readonly 
   const tile = subject.tile;
   const screen = subject.kind === "screen";
   const track = screen ? tile?.screenShareTrack : tile?.isVideoEnabled ? tile.videoTrack : null;
-  const publicationId = tile?.isLocal ? undefined : screen ? tile?.screenSharePublicationId : tile?.isVideoEnabled ? tile.videoPublicationId : undefined;
+  // The advertised publication, not the delivered track: a camera turned on after the tab went to the background is only
+  // pulled because the window names it here.
+  const publicationId = tile?.isLocal ? undefined : screen ? tile?.screenSharePublicationId : tile?.videoPublicationId;
   const [mirroredSetting] = useMirrorSetting();
   const status = useVideoTrack(video, track, true);
   const playing = status === "playing";

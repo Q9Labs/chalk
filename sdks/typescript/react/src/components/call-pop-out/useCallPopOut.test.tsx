@@ -108,9 +108,10 @@ describe("useCallPopOut", () => {
     expect(popOut.open).toBe(false);
   });
 
-  it("names the camera it shows, so the call keeps pulling that video while its tab is hidden", async () => {
+  it("names the camera it shows before its video arrives, so a hidden tab still pulls it", async () => {
     const { pip } = installPictureInPicture();
-    const speaker: Participant = { id: "s", displayName: "Nora", isVideoEnabled: true, videoPublicationId: "pub-nora", isSpeaking: true };
+    // A camera turned on after the tab went to the background is published but not yet delivered.
+    const speaker: Participant = { id: "s", displayName: "Nora", isVideoEnabled: false, videoPublicationId: "pub-nora", isSpeaking: true };
     function Speaking() {
       popOut = useCallPopOut({ live: true, colorScheme: "dark" });
       return <>{popOut.render({ ...content, tiles: [content.tiles[0]!, speaker] })}</>;
