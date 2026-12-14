@@ -22,7 +22,6 @@ import { IceRestartController } from "./ice-restart";
 import { HiddenPageResume } from "./hidden-page-resume";
 import {
   CAPTURE_REUSE_WINDOW_MS,
-  CONNECTION_TIMEOUT_MS,
   DEAD_CONNECTION_REPLACEMENT_DELAYS_MS,
   EMPTY_LOCAL,
   EMPTY_REMOTE,
@@ -53,6 +52,7 @@ import {
   pageIsHidden,
   pictureInPictureTracks,
   requireTransceiverMid,
+  roundTrip,
   safeStopTrack,
   safeStopTransceiver,
   transceiverOf,
@@ -107,14 +107,13 @@ export class SFUClient implements ClientMediaPlane {
     pullIncomplete: () => this.#pulls.incomplete,
     heldTrackOff: () => this.#heldTrackSyncShowsOff(),
   });
+  // Times every signaling call, so connection deadlines stretch on a slow link.
+  readonly #roundTrip = roundTrip();
   readonly #replacer = new MediaConnectionReplacer({
     requestReplacement: () => this.#replaceMediaConnection,
     observedConnectionId: () => this.#bootstrap.connectionId,
     generation: () => this.#generation,
     stopped: () => this.#stopped,
-    started: () => this.#started,
-    negotiatedGeneration: () => this.#negotiatedGeneration,
-    keepsIdleSession: () => this.#capabilities().keepsIdleSession,
     connection: () => this.#connection,
     sdpPending: () => this.#sdpPending,
     requireGeneration: (generation) => this.#requireGeneration(generation),
@@ -135,6 +134,7 @@ export class SFUClient implements ClientMediaPlane {
     generation: () => this.#generation,
     connectionEpoch: () => this.#connectionEpoch,
     connection: () => this.#connection,
+    stallMs: () => this.#roundTrip.stallMs(),
     bootstrapConnectionId: () => this.#bootstrap.connectionId,
     stopped: () => this.#stopped,
     serializeSDP: (operation) => this.#serializeSDP(operation),
@@ -509,10 +509,9 @@ export class SFUClient implements ClientMediaPlane {
    * unmute waits for the result. The node's source lease authorizes what the microphone forwards: a closed lease
    * forwards nothing, and a role change, a removal and the end of the Episode revoke it.
    * Until Sync's first result, the resumed microphone may forward under a standing lease; the caller then either runs
-   * `setLocalPublicationTarget` or undoes the resume with `cancelPreparedLocalPublicationTarget`. Otherwise this
-   * swaps a connection that never carried media for a fresh one, adds no transceiver and sends no offer. A fresh
-   * publish never goes ahead, because a new publication needs the grant. `setLocalPublicationTarget` redoes
-   * whatever this left undone, so a rejection is safe to ignore.
+   * `setLocalPublicationTarget` or undoes the resume with `cancelPreparedLocalPublicationTarget`. A fresh publish
+   * never goes ahead, because a new publication needs the grant. `setLocalPublicationTarget` redoes whatever this
+   * left undone, so a rejection is safe to ignore.
    */
   async prepareLocalPublicationTarget(target: MediaPlaneTarget): Promise<void> {
     if (!target.enabled || this.#locals.paused.has(target.source)) return;
@@ -526,22 +525,6 @@ export class SFUClient implements ClientMediaPlane {
         .finally(() => {
           if (this.#locals.headStartCancelled.get(target.operationId) === head) this.#locals.headStartCancelled.delete(target.operationId);
         });
-    }
-    await this.#replaceDormantConnectionAhead();
-  }
-  async #replaceDormantConnectionAhead(): Promise<void> {
-    const generation = this.#generation;
-    const attemptedBefore = this.#replacer.attemptedGeneration === generation;
-    try {
-      await this.#serializeSDP(async () => {
-        // A retired bundled sender rebuilds the connection and republishes other sources inside the publish itself.
-        if (this.#locals.retiredConnection === this.#connection && this.#replaceMediaConnection) return;
-        await this.#replacer.replaceDormantBeforeNegotiation(generation);
-      });
-    } catch (error) {
-      // The grant-gated publish owns the replacement now, so its own attempt must still run and report.
-      if (!attemptedBefore && this.#replacer.attemptedGeneration === generation) this.#replacer.attemptedGeneration = null;
-      throw error;
     }
   }
   /**
@@ -774,7 +757,7 @@ export class SFUClient implements ClientMediaPlane {
       return false;
     }
   }
-  // A user mute leaves the SDP alone: parked on the SFU when it can hold, else closed over the kept BUNDLE transport.
+  // A deliberate close leaves the SDP alone: a user mute parks on the SFU when it can hold, else the close keeps the BUNDLE transport.
   async #retireWithoutRenegotiation(publication: OwnedLocalPublication, phase: Extract<OwnedLocalPublication["lifecycle"], { kind: "retiring" }>, handle: LocalPublicationHandle): Promise<boolean> {
     if (
       this.#locals.canHoldOnUserPause(publication, phase, { muteInPlace: this.#capabilities().muteInPlace, updatesInPlace: this.#transport?.updateTracks !== undefined, connection: this.#connection, connectionId: this.#bootstrap.connectionId }) &&
@@ -782,7 +765,7 @@ export class SFUClient implements ClientMediaPlane {
     )
       return true;
     // The close offer carries every closed section. Past the size budget it could reach the node's cap, so close without SDP and let the next pull or publish replace the connection.
-    const keep = this.#locals.keepBundleOnUserPause(publication, connectionIsClosed(publication.connection)) || (!connectionIsClosed(publication.connection) && shouldReplaceForOfferSize(await this.#measureLocalOffer(publication.connection)));
+    const keep = this.#locals.keepsBundleTransport(publication, connectionIsClosed(publication.connection)) || (!connectionIsClosed(publication.connection) && shouldReplaceForOfferSize(await this.#measureLocalOffer(publication.connection)));
     if (keep) await this.#closeOwnedPublicationKeepingBundleTransport(publication, phase, handle);
     return keep;
   }
@@ -1062,7 +1045,6 @@ export class SFUClient implements ClientMediaPlane {
   }
   async #prepareConnectionForPublication(states: readonly LocalTrackState[], generation: number): Promise<readonly LocalTrackState[]> {
     if (this.#locals.retiredConnection !== this.#connection || !this.#replaceMediaConnection) {
-      await this.#replacer.replaceDormantBeforeNegotiation(generation);
       const additions = states.filter((state) => !state.enabled && state.transceiver === null);
       if (!(await this.#hasSpentOfferBudget(additions, true))) return states;
       await this.#replaceForOfferSize(() => this.#replacer.replace(generation, "section_budget"));
@@ -1093,7 +1075,7 @@ export class SFUClient implements ClientMediaPlane {
     try {
       for (const state of pendingStates) publications.push(await this.#prepareLocalPublication(connection, state, generation));
       await this.#negotiateLocalPublications(connection, connectionId, publications, generation);
-      if (!wasLive) await waitForConnectionLive(connection, () => this.#requireGeneration(generation), CONNECTION_TIMEOUT_MS);
+      if (!wasLive) await waitForConnectionLive(connection, () => this.#requireGeneration(generation), this.#roundTrip.stallMs());
       this.#requireGeneration(generation);
       this.#negotiatedGeneration = generation;
       this.#settleLocalPublications(publications);
@@ -1680,7 +1662,7 @@ export class SFUClient implements ClientMediaPlane {
       for (const { publication } of matched) this.#pulls.forgetUnstalled(publication.publicationId);
       await this.#completeRenegotiation(response, connection, connectionId, generation);
       if (matched.length === 0) return [];
-      await waitForConnectionLive(connection, () => this.#requireGeneration(generation), CONNECTION_TIMEOUT_MS).catch((error: unknown) => {
+      await waitForConnectionLive(connection, () => this.#requireGeneration(generation), this.#roundTrip.stallMs()).catch((error: unknown) => {
         // A connection that never went live is not a transient pull error: report it so the call recovers or fails.
         if (connection === this.#connection && this.#connectedEpoch !== this.#connectionEpoch && generation === this.#generation && !this.#stopped) this.#setFailure(error, "media_failed");
         throw error;
@@ -2041,9 +2023,7 @@ export class SFUClient implements ClientMediaPlane {
   #adoptReplacement(bootstrap: SFUBootstrap, cause: MediaConnectionReplacementCause): void {
     this.#locals.fence();
     const connectionEpoch = ++this.#connectionEpoch;
-    // A connection that never negotiated carried nothing, so swapping it is no recovery. Saying "recovering" would
-    // move the whole call to reconnecting and cut off any other enable that is running.
-    if (cause !== "dormant_connection") this.#publishSnapshot("recovering", null);
+    this.#publishSnapshot("recovering", null);
     this.#disposeConnection(false);
     this.#clearRemoteTracks();
     this.#cursor = null;
@@ -2221,8 +2201,13 @@ export class SFUClient implements ClientMediaPlane {
     }
   }
   async #signal<T>(operation: () => Promise<T>, owner = { generation: this.#generation, connectionId: this.#bootstrap.connectionId }): Promise<T> {
+    // A call that spans a hidden page may include time the page was frozen, which is no round trip.
+    const hiddenAtStart = pageIsHidden();
+    const startedAt = Date.now();
     try {
-      return await operation();
+      const result = await operation();
+      if (!hiddenAtStart && !pageIsHidden()) this.#roundTrip.observe(Date.now() - startedAt);
+      return result;
     } catch (error) {
       if (error instanceof Error) this.#failureOwners.set(error, owner);
       throw error;

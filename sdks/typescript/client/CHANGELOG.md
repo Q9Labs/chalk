@@ -4,6 +4,9 @@
 
 - A second `join()` while a join is in flight or live shares that attempt instead of failing with `invalid_state` or starting another, so a double-mounted call screen joins once.
 - A join given up before the call goes live (Leave, `close()`, or its own failure) records `client.join_abandoned` with why, who, the join step and the time since it started, and sends it at once.
+- Recovery: stopping a screen share, a failed enable or any other deliberate close of the section that carries the connection's BUNDLE transport no longer replaces a healthy media connection. The section goes inactive and the rest of the call keeps flowing.
+- Recovery: a new connection and an in-place ICE restart no longer fail at a fixed 8 s. Each ICE stage reached (checking, then a working pair) gives the path a fresh stall window of 8 s, or three retransmission timeouts of the measured signalling round trip on a slower link, up to 30 s in all, so a 1 to 2.5 s round trip that is still connecting keeps its session.
+- The `keepsIdleSession` media capability is gone from the parsed access grant: the Chalk SFU always keeps an unused connection, so the client no longer swaps a connection before its first offer.
 - Recovery: when a remote publisher's connection drops before Sync withdraws its publications, a stalled receiver no longer replaces this client's own healthy media connection. The SFU's `track_not_found` answer marks the publication gone at its publisher until Sync withdraws it.
 
 ## 6.5.0

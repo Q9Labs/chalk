@@ -147,9 +147,10 @@ export class LocalPublicationLedger {
     const bundleTag = bundleTagOf(publication.connection);
     return !bundleTag || (publication.transceiver.mid !== null && publication.transceiver.mid === bundleTag);
   }
-  keepBundleOnUserPause(publication: OwnedLocalPublication, closed: boolean): boolean {
-    const { lifecycle, state } = publication;
-    return !closed && lifecycle.kind === "retiring" && lifecycle.cause === "user_pause" && (state.source === "microphone" || state.source === "camera") && this.carriesBundle(publication);
+  /** A deliberate close (a mute, a stopped share, a failed enable) on a live connection keeps the BUNDLE tag section, inactive, so the connection stays; only a publish whose SDP failed rebuilds it. */
+  keepsBundleTransport(publication: OwnedLocalPublication, closed: boolean): boolean {
+    const { lifecycle } = publication;
+    return !closed && lifecycle.kind === "retiring" && lifecycle.cause !== "publish_failure" && this.carriesBundle(publication);
   }
   // Real SFU probe (2026-10-30): closing BUNDLE MID 0 caused 410
   // session_error; closing MID 1 kept MID 0 and the session working.

@@ -19,6 +19,13 @@ export const SCENARIOS = {
   "cap-300": { kind: "steady", holdS: 30, watchS: 30, profile: both({ rate_kbps: 300, queue_ms: 250 }), about: "300 kbps each way with a 250 ms drop-tail queue." },
   "rtt-300": { kind: "steady", holdS: 30, watchS: 15, profile: both({ delay_ms: 150, jitter_ms: 30 }), about: "300 ms round trip with 30 ms of jitter each way." },
   "far-sfu": { kind: "steady", holdS: 20, watchS: 5, profile: both({ delay_ms: 100, media_only: true }), about: "200 ms round trip to the SFU's media port only, with signalling local: the Nightly latency topology (SFU in sgp1)." },
+  "far-lossy": {
+    kind: "steady",
+    holdS: 30,
+    watchS: 15,
+    profile: both({ delay_ms: 900, jitter_ms: 300, burst: bursty(0.1, 4) }),
+    about: "A phone far from the SFU on a bad cell: 1.8 s round trip with 300 ms of jitter and 10% loss in bursts of 4 packets each way (Episode 7e903896's iPad saw 0.9 to 2.5 s).",
+  },
   "udp-blocked": { kind: "steady", holdS: 30, watchS: 10, profile: both({ block_udp: true }), about: "Every UDP packet dropped, so media must take ICE-TCP." },
   "blackout-2s": { kind: "event", settleS: 10, holdS: 2, watchS: 30, steps: [[0, { profile: blackout }]], about: "Every packet dropped for 2 s, then a clean link again." },
   "dead-zone-90s": { kind: "event", settleS: 10, holdS: 90, watchS: 60, steps: [[0, { profile: blackout, switch: true }]], about: "The browser's Wi-Fi goes away and the network it moves to carries nothing for 90 s, while the server still holds the seat." },
