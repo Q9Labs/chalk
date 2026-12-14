@@ -105,7 +105,7 @@ export function createNativeSpaceClient(options: NativeSpaceClientOptions): Spac
     createMediaClient: (input) => createMediaClient(apiBaseURL, input, fetch, options.watchNetwork ?? watchNativeNetwork),
     createSyncClient: (input) => createSyncClient(syncURL, input, callLifecycle, syncWebSocket, storage, syncDialTimeoutMs),
     createChatFileTransport: (input) => createChatFileTransport(apiBaseURL, input, fetch),
-    createWhiteboardClient: options.whiteboardURL === null ? undefined : (input) => createWhiteboardClient(apiBaseURL, options.whiteboardURL ?? whiteboardURL(syncURL), input, fetch, lifecycle, webSocket, syncDialTimeoutMs),
+    createWhiteboardClient: options.whiteboardURL === null ? undefined : (input) => createWhiteboardClient(apiBaseURL, options.whiteboardURL ?? whiteboardURL(syncURL), input, fetch, callLifecycle, webSocket, syncDialTimeoutMs),
     subscribeForeground: (listener) => {
       const subscription = AppState.addEventListener("change", (state) => {
         if (state === "active") listener();

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Keep Sync and the whiteboard connected while the app is in the background during a call. Each switch away from the app no longer shows "Reconnecting" on return, Focus hears that the app went to the background, and a person who stays away for more than two minutes while still listening is no longer removed from the call.
+
 ## 6.6.0
 
 - A move to another network (Wi-Fi to cellular, a new interface or address) restarts ICE about 300 ms after it settles, from a new native network path watcher, instead of waiting about 7 s for ICE consent to run out. `watchNetwork` on `createNativeSpaceClient` overrides it.
