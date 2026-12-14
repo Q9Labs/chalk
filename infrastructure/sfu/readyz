@@ -5,6 +5,10 @@
 #
 # The control port accepts only the API host's address, so every other caller reaches it the way
 # deploy does. Needs the same private directory and SSH key as deploy. A draining node answers 503; its body prints too.
+# It adds `captureWorker`, the capture worker beside the SFU: whether one is installed, the unit's state and last
+# exit status (78 is a worker the control plane revoked, down on purpose), and while it runs the revision of the
+# running container's image and the SHA-256 of the identity deploy started it with, and whether the running SFU opens the
+# capture tap (`sfuCaptureTap`). It is null when the node cannot say.
 set -euo pipefail
 
 usage="usage: readyz <staging|production|bench> <node address>"
@@ -25,7 +29,24 @@ sfu_wait_port "$port" || { echo "no SSH tunnel to ${host}" >&2; exit 1; }
 reply="$(sfu_curl "$dir" 127.0.0.1 "$port" --max-time 10 --write-out $'\n%{http_code}' "https://chalk-sfu:${port}/readyz")" ||
   { echo "no answer from the node's /readyz" >&2; exit 1; }
 status="${reply##*$'\n'}"
-case "$status" in
-  200 | 503) printf '%s\n' "${reply%$'\n'*}" ;;
-  *) echo "the node's /readyz answered ${status}" >&2; exit 1 ;;
-esac
+case "$status" in 200 | 503) ;; *) echo "the node's /readyz answered ${status}" >&2; exit 1 ;; esac
+worker="$(ssh "${ssh_options[@]}" "root@${host}" bash -s <<'WORKER' 2>/dev/null || true
+unit=/home/chalk-sfu/.config/containers/systemd/chalk-recorder-capture.container
+uid="$(id -u chalk-sfu)"
+podman() { (cd /home/chalk-sfu && runuser -u chalk-sfu -- env -i HOME=/home/chalk-sfu PATH=/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/${uid}" podman "$@"); }
+tap=false
+podman container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' chalk-sfu 2>/dev/null | grep -q '^SFU_CAPTURE_TAP_PATH=' && tap=true
+[ -f "$unit" ] || { echo "{\"installed\":false,\"sfuCaptureTap\":${tap}}"; exit 0; }
+state="$(systemctl --user -M chalk-sfu@ is-active chalk-recorder-capture 2>/dev/null)"
+status="$(systemctl --user -M chalk-sfu@ show --property ExecMainStatus --value chalk-recorder-capture 2>/dev/null)"
+revision="" certificate=""
+if [ "$state" = active ]; then
+  # The running container's image, not the unit's: a deploy writes the unit before it restarts the worker.
+  revision="$(podman image inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' "$(podman container inspect --format '{{.Image}}' chalk-recorder-capture 2>/dev/null)" 2>/dev/null)"
+  certificate="$(cat /home/chalk-sfu/.config/chalk-sfu/capture-worker.sha256 2>/dev/null)"
+fi
+printf '{"installed":true,"revision":"%s","state":"%s","exitStatus":%d,"certificate":"%s","sfuCaptureTap":%s}\n' "${revision//[^0-9a-z]/}" "${state//[^a-z-]/}" "${status//[^0-9]/}" "${certificate//[^0-9a-f]/}" "$tap"
+WORKER
+)"
+jq -e 'type == "object"' >/dev/null 2>&1 <<<"$worker" || worker=null
+jq --argjson worker "$worker" '. + {captureWorker: $worker}' <<<"${reply%$'\n'*}"

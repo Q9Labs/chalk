@@ -4,7 +4,7 @@ from pathlib import Path
 
 import sfu_window
 from sfu_window import WindowError
-from test_sfu_nodes import Repository
+from sfu_nodes_harness import Repository
 
 PARAMETER = '/chalk/production/managed-episode/sfu-window-controller/controller.env'
 OLD = 'fc816824dfd69ad953c4200d1731041645b9a138'

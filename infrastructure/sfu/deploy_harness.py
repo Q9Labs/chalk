@@ -63,7 +63,14 @@ elif tool == 'ssh':
     elif 'Labels' in command:
         print('0123456789abcdef0123456789abcdef01234567')
     elif command.endswith('daemon-reload'):
-        sys.exit(77)
+        sys.exit(0 if 'MOCK_WORKER_EXIT' in os.environ else 77)
+    elif 'chalk-recorder-capture' in command and 'MOCK_WORKER_EXIT' in os.environ:
+        # The worker's exit status once restarted: 0 keeps it running, 78 is the control plane revoking it.
+        status = int(os.environ['MOCK_WORKER_EXIT'])
+        if 'ExecMainStatus' in command:
+            print(status)
+        elif ' restart ' in command or 'is-active' in command:
+            sys.exit(0 if status == 0 else 3)
     elif 'secret inspect' in command:
         sys.exit(1)
     elif 'grep' in command and 'SFU_CAPTURE_TAP_PATH' in command:
@@ -81,7 +88,7 @@ elif tool == 'ssh':
 CERTS = '''#!/bin/sh
 echo "$@" >> "$MOCK_ROOT/certs-calls"
 case "$2" in
-  capture-worker) touch "$CHALK_SFU_PRIVATE_DIR/$1/capture-worker.crt" "$CHALK_SFU_PRIVATE_DIR/$1/capture-worker.key" ;;
+  capture-worker) touch "$CHALK_SFU_PRIVATE_DIR/$1/capture-worker-$3.crt" "$CHALK_SFU_PRIVATE_DIR/$1/capture-worker-$3.key" ;;
 esac
 '''
 
@@ -117,7 +124,8 @@ class DeployHarness(unittest.TestCase):
         for name in ('ca.crt', 'server.crt', 'server.key', *names):
             (directory / name).write_text('x')
         if capture:
-            (directory / 'capture.conf').write_text('NODE_ID=sfu-1\nCONTROL_PLANE_URL=https://api.example.test\nSERVER_NAME=api.example.test\nSLOTS=3\n' + ('CAPTURE_TAP=on\n' if tap else ''))
+            (directory / 'capture.conf').write_text('CONTROL_PLANE_URL=https://api.example.test\nSERVER_NAME=api.example.test\nSLOTS=3\n' + ('CAPTURE_TAP=on\n' if tap else ''))
+            (directory / 'nodes').write_text('192.0.2.9 sfu-9  # another node\n192.0.2.1 sfu-1\n')
             (directory / 'capture-ca.crt').write_text('x')
             (directory / 'bridge-ca.crt').write_text('x')
 

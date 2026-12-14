@@ -125,6 +125,8 @@ func TestCaptureBenchHelper(t *testing.T) {
 		err = runCaptureBenchTapSFU()
 	case "tap-capture":
 		err = runCaptureBenchTapCapture()
+	case "tap-live":
+		err = runCaptureBenchTapLive()
 	default:
 		err = errors.New("CAPTURE_BENCH_ROLE missing")
 	}

@@ -20,7 +20,9 @@ func (a *Assembler) closeLocked(reason CloseReason, monotonicMilliseconds, media
 	if err != nil {
 		return err
 	}
-	a.payloadArena = payloadArena{}
+	// The sealed bundle holds its own bytes, so the packets accepted into this one are dropped and their slabs reused.
+	a.fragments = nil
+	a.payloadArena.release()
 	a.closed = true
 	a.closeReason = reason
 	a.sealed = &SealedBundle{Bundle: decoded, Bytes: encoded, ContentBytes: a.contentBytes, PacketCount: a.packetCount}

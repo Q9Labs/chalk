@@ -9,10 +9,11 @@
 #   certs <staging|production> operator [days] a client certificate with the API identity, one day unless told; the release
 #                                              keeps one in the GitHub environment (see ci-secret)
 #   certs <staging|production|bench> capture-ca     the capture workers' own CA, apart from the service CA
-#   certs <staging|production|bench> capture-worker <sfu node>
-#                                              the identity of the capture worker beside that node, 30 days
+#   certs <staging|production|bench> capture-worker <sfu node> [days]
+#                                              the identity of the capture worker beside that node, capture-worker-<node>.crt and .key,
+#                                              30 days unless told; the release keeps 90-day ones in the GitHub environment (see ci-secret)
 #   certs <staging|production|bench> capture-worker-check <sfu node>
-#                                              fails unless the installed worker identity is the node's, from the capture CA, with 14 days left
+#                                              fails unless capture-worker-<node> is the node's identity, from the capture CA, with 14 days left
 #
 # The API presents its identity to the SFU, and the SFU requires it
 # (SFU_CLIENT_IDENTITY). The same certificate serves the provider bridge, so it
@@ -115,6 +116,11 @@ print(f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}")
 PY
 }
 
+# capture_node checks an SFU node ID before it names a file.
+capture_node() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] || { echo "${1@Q} is not an SFU node ID" >&2; exit 2; }
+}
+
 case "$command" in
   ca)
     create_ca ca "$ca_title" "chalk-${spiffe_environment}-service-ca"
@@ -123,30 +129,33 @@ case "$command" in
     create_ca capture-ca "$capture_ca_title" "chalk-${spiffe_environment}-capture-ca"
     ;;
   capture-worker)
-    node="${3:?usage: certs <env> capture-worker <sfu node id>}"
+    node="${3:?usage: certs <env> capture-worker <sfu node id> [days]}"
+    capture_node "$node"
     worker_id="$(capture_worker_id "$spiffe_environment" "$node")"
+    name="capture-worker-${node}"
     signer=capture-ca
-    new_key "${work}/capture-worker.key"
-    "$openssl" req -new -key "${work}/capture-worker.key" -subj "/CN=chalk-${spiffe_environment}-capture-${node}" -out "${work}/capture-worker.csr"
+    new_key "${work}/${name}.key"
+    "$openssl" req -new -key "${work}/${name}.key" -subj "/CN=chalk-${spiffe_environment}-capture-${node}" -out "${work}/${name}.csr"
     printf '%s\n' "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature" \
-      "extendedKeyUsage=clientAuth" "subjectAltName=URI:spiffe://chalkmeet.com/environment/${spiffe_environment}/capture/${worker_id}" >"${work}/capture-worker.ext"
-    sign "${work}/capture-worker.csr" "${work}/capture-worker.ext" 30 "${work}/capture-worker.crt"
-    install_pair capture-worker
+      "extendedKeyUsage=clientAuth" "subjectAltName=URI:spiffe://chalkmeet.com/environment/${spiffe_environment}/capture/${worker_id}" >"${work}/${name}.ext"
+    sign "${work}/${name}.csr" "${work}/${name}.ext" "${4:-30}" "${work}/${name}.crt"
+    install_pair "$name"
     echo "worker ${worker_id} for SFU node ${node}"
     ;;
   capture-worker-check)
     node="${3:?usage: certs <env> capture-worker-check <sfu node id>}"
+    capture_node "$node"
     worker_id="$(capture_worker_id "$spiffe_environment" "$node")"
-    cert="${dir}/capture-worker.crt"
-    [[ -f "$cert" && -f "${dir}/capture-worker.key" ]] || { echo "no worker identity in ${dir}; run: certs ${environment} capture-worker ${node}" >&2; exit 1; }
+    cert="${dir}/capture-worker-${node}.crt" key="${dir}/capture-worker-${node}.key"
+    [[ -f "$cert" && -f "$key" ]] || { echo "no worker identity for ${node} in ${dir}; run: certs ${environment} capture-worker ${node}" >&2; exit 1; }
     "$openssl" verify -purpose sslclient -CAfile "${dir}/capture-ca.crt" "$cert" >/dev/null 2>&1 \
       || { echo "${cert} does not verify against ${dir}/capture-ca.crt" >&2; exit 1; }
     names="$("$openssl" x509 -in "$cert" -noout -ext subjectAltName | tr -d ' \n')"
     [[ "$names" == *"URI:spiffe://chalkmeet.com/environment/${spiffe_environment}/capture/${worker_id}" && "$names" != *,* ]] \
       || { echo "${cert} does not carry exactly the identity of worker ${worker_id} for node ${node}" >&2; exit 1; }
     "$openssl" x509 -in "$cert" -noout -checkend 1209600 >/dev/null || { echo "${cert} expires within 14 days; run: certs ${environment} capture-worker ${node}" >&2; exit 1; }
-    [[ "$("$openssl" x509 -in "$cert" -noout -pubkey)" == "$("$openssl" pkey -in "${dir}/capture-worker.key" -pubout)" ]] \
-      || { echo "${dir}/capture-worker.key is not the key of ${cert}" >&2; exit 1; }
+    [[ "$("$openssl" x509 -in "$cert" -noout -pubkey)" == "$("$openssl" pkey -in "$key" -pubout)" ]] \
+      || { echo "${key} is not the key of ${cert}" >&2; exit 1; }
     echo "worker ${worker_id} for SFU node ${node}: $("$openssl" x509 -in "$cert" -noout -enddate)"
     ;;
   server | window-server)

@@ -61,6 +61,10 @@ The first row is an emergency stop for new Episodes, not the normal failover: a 
 
 Commands, rules and the rollback caveats are in the [SFU README](../../infrastructure/sfu/README.md#which-plane-a-new-episode-gets). To end a live call on the wrong plane, end its Episode through the API.
 
+### Move recordings off a colocated capture worker
+
+Revoke the node's worker row: `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v environment=production -v node=<node ID> -f apps/api/db/operator/revoke-colocated-capture-worker.sql`. New captures for that node go to the fleet at once, and a capture the worker held moves within its 90 s lease. No release or restart is needed, and live calls are untouched. To turn colocated capture off everywhere, set `CHALK_SFU_COLOCATED_CAPTURE=false` in the production `api.env` and ship a managed release. Both are described in [Rollout and rollback](../recording-transcription.md#rollout-and-rollback).
+
 ### Turn off screen annotation
 
 `CHALK_SCREEN_ANNOTATION_ENABLED` is the startup default for both API and Sync: off in production, on in local development, staging, nightly and Orbs. For a rollback without a restart, use the application's direct database connection with the operator role:
