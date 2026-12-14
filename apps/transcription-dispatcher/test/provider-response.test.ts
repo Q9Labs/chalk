@@ -44,10 +44,14 @@ describe("MAI response quirks are repaired and reported instead of failing the c
   });
 
   it("clamps codec padding past the audio end on segment and word ends, and a start past it too", () => {
-    const { result, repairs } = parse([
-      { start: 9, end: 11.2, word: "padded" },
-      { start: 10.4, end: 11.5, word: "beyond" },
-    ], [{ start: 8, end: 11.9, text: "padded beyond" }], { duration: 10.6 });
+    const { result, repairs } = parse(
+      [
+        { start: 9, end: 11.2, word: "padded" },
+        { start: 10.4, end: 11.5, word: "beyond" },
+      ],
+      [{ start: 8, end: 11.9, text: "padded beyond" }],
+      { duration: 10.6 },
+    );
     expect(result.segments[0]).toMatchObject({ startSeconds: 8, endSeconds: 10 });
     expect(result.words).toEqual([
       { startSeconds: 9, endSeconds: 10, word: "padded" },
@@ -75,10 +79,13 @@ describe("MAI response quirks are repaired and reported instead of failing the c
   });
 
   it("clamps a confidence just outside [0, 1]", () => {
-    const { result, repairs } = parse([
-      { start: 0, end: 1, word: "sure", confidence: 1.0000001 },
-      { start: 1, end: 2, word: "unsure", confidence: -0.01 },
-    ], [{ start: 0, end: 2, text: "sure unsure", confidence: 1.02 }]);
+    const { result, repairs } = parse(
+      [
+        { start: 0, end: 1, word: "sure", confidence: 1.0000001 },
+        { start: 1, end: 2, word: "unsure", confidence: -0.01 },
+      ],
+      [{ start: 0, end: 2, text: "sure unsure", confidence: 1.02 }],
+    );
     expect(result.segments[0]?.confidence).toBe(1);
     expect(result.words?.map((word) => word.confidence)).toEqual([1, 0]);
     expect(repairs.map((repair) => [repair.fieldPath, repair.reason])).toEqual([
@@ -89,12 +96,15 @@ describe("MAI response quirks are repaired and reported instead of failing the c
   });
 
   it("skips empty and whitespace-only word tokens", () => {
-    const { result, repairs } = parse([
-      { start: 0, end: 0.5, word: "hello" },
-      { start: 0.5, end: 0.6, word: "" },
-      { start: 0.6, end: 0.7, word: "  " },
-      { start: 0.7, end: 1, word: "there" },
-    ], [{ start: 0, end: 1, text: "hello there" }]);
+    const { result, repairs } = parse(
+      [
+        { start: 0, end: 0.5, word: "hello" },
+        { start: 0.5, end: 0.6, word: "" },
+        { start: 0.6, end: 0.7, word: "  " },
+        { start: 0.7, end: 1, word: "there" },
+      ],
+      [{ start: 0, end: 1, text: "hello there" }],
+    );
     expect(result.words?.map((word) => word.word)).toEqual(["hello", "there"]);
     expect(repairs.map((repair) => [repair.fieldPath, repair.reason])).toEqual([
       ["words[1].word", "empty_word"],
