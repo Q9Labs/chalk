@@ -42,7 +42,7 @@ export type ChalkProps = SpaceIntegration &
     readonly defaults?: Pick<JoinOptions, "microphone" | "camera" | "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
     readonly displayName?: string;
     readonly features?: ChalkFeatures;
-    /** Enables annotation UI only on an exactly matched, negotiated screen publication. */
+    /** Enables annotation UI only on an exactly matched, negotiated screen publication. A `client` you wrap needs `adoptAnnotation(wrapper, client)` from `@q9labsai/chalk-client` first. */
     readonly screenAnnotation?: ScreenAnnotationSetup;
     readonly theme?: ChalkTheme;
     readonly shareUrl?: string;
