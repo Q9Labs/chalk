@@ -71,14 +71,14 @@ export class VideoTileSubscriptions {
    */
   select(now: number, publicationIds: readonly string[], pulled: ReadonlySet<string>, joining = false, floating = documentPictureInPicturePublications()): VideoTileSelection {
     this.#list(now, publicationIds);
-    const wanted = new Set<string>();
+    // A floating window's videos are always wanted; the rest go through the report rules.
+    const wanted = new Set(publicationIds.filter((id) => floating.has(id)));
     let wakeAt: number | undefined;
     let immediate = joining ? this.#joinUnreportedLimit : 0;
-    for (const id of publicationIds) {
-      const drawnFloating = floating.has(id);
-      const skipsWait = !drawnFloating && !reports.has(id) && immediate > 0;
+    for (const id of publicationIds.filter((each) => !wanted.has(each))) {
+      const skipsWait = !reports.has(id) && immediate > 0;
       if (skipsWait) immediate--;
-      const choice = skipsWait || drawnFloating ? { wanted: true } : this.#choose(id, now, pulled.has(id));
+      const choice = skipsWait ? { wanted: true } : this.#choose(id, now, pulled.has(id));
       if (choice.wanted) wanted.add(id);
       if (choice.until !== undefined) wakeAt = Math.min(wakeAt ?? choice.until, choice.until);
     }
