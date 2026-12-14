@@ -1,11 +1,10 @@
 // The in-place ICE restart: on an SFU that supports it, a failed path first restarts
 // ICE on the same session before the whole connection is replaced. The controller owns
-// the restart record — running, succeeded or failed — and the budget that bounds the
+// the restart record — running, succeeded or failed — and the stall windows that bound the
 // attempt; the SDP work runs through the coordinator's serialized lane.
 import type { TransportDiagnostic } from "../transport-diagnostics";
-import { connectionIsLive, observeConnectionState, withDeadline } from "./peer-connection";
-import { waitFor } from "./tracks";
-import { ICE_RESTART_BUDGET_MS, ICE_RESTART_FAILURE } from "./sfu-limits";
+import { connectionIsLive, observeConnectionState, waitForConnectionLive, withDeadline } from "./peer-connection";
+import { ICE_RESTART_FAILURE } from "./sfu-limits";
 import { SFUError } from "./types";
 import type { SFUFailureCode, SFUSessionDescription, SFUSnapshot, SFUTrackRequest, SFUTracksResponse } from "./types";
 
@@ -24,6 +23,8 @@ export interface IceRestartControllerOps {
   readonly generation: () => number;
   readonly connectionEpoch: () => number;
   readonly connection: () => RTCPeerConnection;
+  /** How long one step of the restart may sit still on this link (roundTrip().stallMs). */
+  readonly stallMs: () => number;
   readonly bootstrapConnectionId: () => string;
   readonly stopped: () => boolean;
   readonly serializeSDP: <T>(operation: () => Promise<T>) => Promise<T>;
@@ -88,7 +89,7 @@ export class IceRestartController {
     const restart: IceRestart = { connection, connectionEpoch, onNewNetwork, state: "running" };
     this.#restart = restart;
     const current = () => this.#restart === restart && connection === this.#ops.connection() && connectionEpoch === this.#ops.connectionEpoch() && generation === this.#ops.generation() && !this.#ops.stopped();
-    // Once the budget fails the attempt, every later step drops its result. A path that recovered on
+    // Once a stall window fails the attempt, every later step drops its result. A path that recovered on
     // its own still applies an answer the SFU sent, so both sides keep the same ICE credentials.
     const pending = () => current() && restart.state !== "failed";
     const startedAt = Date.now();
@@ -106,8 +107,17 @@ export class IceRestartController {
       },
     );
   }
+  // The exchange and the reconnect each get one stall window, and the reconnect a fresh one each time ICE moves on, so a slow link
+  // that is still answering keeps its session while a dead one fails as soon as nothing moves.
   async #restartWithinBudget(connection: RTCPeerConnection, generation: number, current: () => boolean, onNewNetwork: boolean): Promise<void> {
-    await withDeadline(this.#restartIce(connection, generation, current, onNewNetwork), ICE_RESTART_BUDGET_MS, () => new SFUError("The ICE restart did not reconnect in time", "ice_connection_failed"));
+    const startedAt = Date.now();
+    const stallMs = this.#ops.stallMs();
+    const message = "The ICE restart did not reconnect in time";
+    await withDeadline(this.#restartIce(connection, generation, current, onNewNetwork), stallMs, () => new SFUError(message, "ice_connection_failed"));
+    const requireCurrent = () => {
+      if (!current()) throw staleConnection();
+    };
+    await waitForConnectionLive(connection, requireCurrent, stallMs, message, "ice_connection_failed", startedAt);
   }
   // The restart offer keeps every media section, so the SFU keeps the session's publications and subscriptions.
   async #restartIce(connection: RTCPeerConnection, generation: number, current: () => boolean, onNewNetwork: boolean): Promise<void> {
@@ -119,14 +129,6 @@ export class IceRestartController {
       if (connectionIsLive(connection) && !onNewNetwork) return;
       await this.#exchangeOffer(connection, { generation, connectionId }, "ice_restart", current);
     });
-    await waitFor(
-      () => {
-        if (!current()) throw staleConnection();
-        return connectionIsLive(connection);
-      },
-      ICE_RESTART_BUDGET_MS,
-      "The ICE restart did not reconnect in time",
-    );
   }
   async #exchangeOffer(connection: RTCPeerConnection, owner: IceRestartOwner, origin: TransportOffer, current: () => boolean): Promise<void> {
     try {

@@ -10,7 +10,11 @@
 import type { MediaPublicationSource } from "./plane";
 import type { SFULocalTrack, SFUPublication, SFURemoteTrack, SFUMediaCapabilities } from "./types";
 
+// A connection step (an offer exchange, ICE checks, the DTLS handshake) that has not moved for three retransmission timeouts of the
+// measured signaling round trip fails, and never sooner than CONNECTION_TIMEOUT_MS. A path that keeps moving may take up to
+// CONNECTION_CEILING_MS: a 2.5 s round trip with bursty loss needs well over 8 s to finish ICE and DTLS.
 export const CONNECTION_TIMEOUT_MS = 8000;
+export const CONNECTION_CEILING_MS = 30_000;
 // Each participant may spend 60 call-control writes per minute; viewer-layer adaptation budgets at most 12.
 export const CALL_CONTROL_WRITES_PER_MINUTE = 60;
 export const ADAPTATION_WRITE_BUDGET_PER_MINUTE = 12;
@@ -47,8 +51,6 @@ export const RECOVERY_HEALTHY_RESET_MS = 10_000;
 export const DEAD_CONNECTION_REPLACEMENT_DELAYS_MS = [0, 1000] as const;
 // Statuses that require a new session rather than retrying the same one.
 export const DEAD_SESSION_STATUSES: ReadonlySet<number | undefined> = new Set([404, 406, 410]);
-// An in-place ICE restart must reconnect within this budget, or the session is replaced.
-export const ICE_RESTART_BUDGET_MS = 8000;
 // A path that stays disconnected this long restarts ICE before the browser declares it failed.
 export const ICE_DISCONNECTED_RESTART_MS = 2000;
 // The SFU closes a session 5 s + 15 s after ICE consent stops (peerfactory.go). A page hidden at least this long is
@@ -64,7 +66,7 @@ export const VIEWER_LAYER_BATCH_SIZE = 16;
 export const VIEWER_LAYER_UPDATE_INTERVAL_MS = 5000;
 // Bound reuse for SFU nodes that do not advertise durable idle sessions.
 export const CAPTURE_REUSE_WINDOW_MS = 20_000;
-export const NO_CAPABILITIES: SFUMediaCapabilities = Object.freeze({ serverLayerAdaptation: false, subscriptionState: false, iceRestart: false, pullPublished: false, unifiedSignaling: false, muteInPlace: false, keepsIdleSession: false });
+export const NO_CAPABILITIES: SFUMediaCapabilities = Object.freeze({ serverLayerAdaptation: false, subscriptionState: false, iceRestart: false, pullPublished: false, unifiedSignaling: false, muteInPlace: false });
 export const INVALID_PUBLICATION_SIGNATURE = "\u0000invalid";
 export const EMPTY_LOCAL: readonly SFULocalTrack[] = Object.freeze([]);
 export const EMPTY_REMOTE: readonly SFURemoteTrack[] = Object.freeze([]);

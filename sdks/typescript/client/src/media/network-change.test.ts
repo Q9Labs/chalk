@@ -90,3 +90,61 @@ it("leaves a connection that never connected to its own recovery", async () => {
   await Promise.resolve();
   expect(iceRestarts(h.peers[0])).toBe(0);
 });
+
+// Episode 7e903896's iPad sat on a 0.9 to 2.5 s round trip with bursty loss. An ICE restart there needs more than 8 s, and failing
+// it costs a whole new session, which needs even longer. The restart now waits while ICE keeps moving and fails once it stops.
+it.each([
+  ["reconnects", true],
+  ["fails, once nothing moves,", false],
+] as const)("an ICE restart on a 2.5 s round trip %s", async (_outcome, moves) => {
+  vi.useFakeTimers();
+  const h = createSfuHarness({ bootstrap: { ...bootstrap("connection-1"), capabilities: { ...NO_CAPABILITIES, iceRestart: true } } }, (connects) => new FakePeerConnection(connects));
+  const addTracks = h.transport.addTracks.bind(h.transport);
+  vi.spyOn(h.transport, "addTracks").mockImplementation(async (input) => {
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    return addTracks(input);
+  });
+  const started = h.client.start(fakeStream());
+  await vi.advanceTimersByTimeAsync(3000);
+  await started;
+  const peer = h.peers[0];
+  peer.setStates("failed", "failed");
+  // The restart's exchange answers after 2.5 s; ICE starts its checks at 5 s, finds a pair at 13 s and DTLS is done at 20 s.
+  const steps = [
+    [5000, "connecting", "checking"],
+    [8000, "connecting", "connected"],
+    [7000, "connected", "connected"],
+  ] as const;
+  for (const [afterMs, connection, ice] of steps) {
+    await vi.advanceTimersByTimeAsync(afterMs);
+    if (moves || ice === "checking") peer.setStates(connection, ice);
+  }
+  await vi.advanceTimersByTimeAsync(moves ? 100 : 20_000);
+  expect(iceRestarts(peer)).toBe(1);
+  expect(h.client.getSnapshot().connection.phase).toBe(moves ? "live" : "failed");
+  expect(h.peers).toHaveLength(1);
+});
+
+it("fails an ICE restart 30 s after it starts, however long its answer took", async () => {
+  vi.useFakeTimers();
+  const h = createSfuHarness({ bootstrap: { ...bootstrap("connection-1"), capabilities: { ...NO_CAPABILITIES, iceRestart: true } } }, (connects) => new FakePeerConnection(connects));
+  const addTracks = h.transport.addTracks.bind(h.transport);
+  let calls = 0;
+  vi.spyOn(h.transport, "addTracks").mockImplementation(async (input) => {
+    await new Promise((resolve) => setTimeout(resolve, calls++ === 0 ? 2500 : 12_000));
+    return addTracks(input);
+  });
+  const started = h.client.start(fakeStream());
+  await vi.advanceTimersByTimeAsync(3000);
+  await started;
+  const peer = h.peers[0];
+  peer.setStates("failed", "failed");
+  // The answer takes 12 s, ICE starts checking a second later and never finds a pair.
+  await vi.advanceTimersByTimeAsync(13_000);
+  peer.setStates("connecting", "checking");
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(h.client.getSnapshot().connection.phase).not.toBe("failed");
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(iceRestarts(peer)).toBe(1);
+  expect(h.client.getSnapshot().connection.phase).toBe("failed");
+});

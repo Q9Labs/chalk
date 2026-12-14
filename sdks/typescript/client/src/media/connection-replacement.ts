@@ -25,9 +25,6 @@ export interface MediaConnectionReplacerOps {
   readonly observedConnectionId: () => string;
   readonly generation: () => number;
   readonly stopped: () => boolean;
-  readonly started: () => boolean;
-  readonly negotiatedGeneration: () => number | null;
-  readonly keepsIdleSession: () => boolean;
   readonly connection: () => RTCPeerConnection;
   readonly sdpPending: () => number;
   readonly requireGeneration: (generation: number) => void;
@@ -85,12 +82,6 @@ export class MediaConnectionReplacer {
     };
     void promise.then(settled, settled);
     return promise;
-  }
-  async replaceDormantBeforeNegotiation(generation: number): Promise<void> {
-    if (!this.#ops.started() || this.#ops.negotiatedGeneration() === generation || this.attemptedGeneration === generation || !this.#ops.requestReplacement()) return;
-    // The Chalk SFU keeps an unused connection until it reports it gone, and the publish recovers from that report.
-    if (this.#ops.keepsIdleSession()) return;
-    await this.replace(generation, "dormant_connection");
   }
   // The SFU answers 404 or 410 once it has dropped this session, and ICE cannot bring a dropped session back. Replace now,
   // instead of waiting for the browser to give up on the path and for the ICE restart on the dead session to fail.

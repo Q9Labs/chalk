@@ -1,5 +1,6 @@
 import { requireDescription, waitFor } from "./tracks";
-import { SFUError, type SFUSnapshot } from "./types";
+import { CONNECTION_CEILING_MS, CONNECTION_TIMEOUT_MS } from "./sfu-limits";
+import { SFUError, type SFUFailureCode, type SFUSnapshot } from "./types";
 
 export function connectionIsLive(connection: RTCPeerConnection): boolean {
   return connection.connectionState === "connected" && (connection.iceConnectionState === "connected" || connection.iceConnectionState === "completed");
@@ -8,23 +9,41 @@ export function connectionIsClosed(connection: RTCPeerConnection): boolean {
   return connection.connectionState === "closed";
 }
 
-/** Waits for the whole WebRTC transport. A timeout stays `media_failed` so remote pulls keep their retry policy; the observed ICE state rides along for user-facing classification. */
-export async function waitForConnectionLive(connection: RTCPeerConnection, requireCurrent: () => void, timeoutMs: number, timeoutMessage = "Timed out waiting for the Chalk SFU peer connection"): Promise<void> {
-  try {
-    await waitFor(
-      () => {
-        requireCurrent();
-        return connectionIsLive(connection);
-      },
-      timeoutMs,
-      timeoutMessage,
-    );
-  } catch (error) {
-    if (error instanceof SFUError && error.code === "media_failed" && error.message === timeoutMessage) {
-      throw new SFUError(timeoutMessage, "media_failed", { iceConnectionState: connection.iceConnectionState });
+/** Waits for the whole WebRTC transport. Each stage the path reaches for the first time (ICE checking, then a working ICE pair with
+ * DTLS under way) starts a fresh stall window, so a slow link that keeps moving gets its time, up to CONNECTION_CEILING_MS, and one that
+ * stops moving fails when its window ends. The ceiling counts from startedAt, so a caller that spent time on its offer exchange first keeps
+ * one budget. A timeout stays `media_failed` so remote pulls keep their retry policy; the observed ICE state rides along for user-facing
+ * classification. */
+export async function waitForConnectionLive(connection: RTCPeerConnection, requireCurrent: () => void, stallMs: number, timeoutMessage = "Timed out waiting for the Chalk SFU peer connection", code: SFUFailureCode = "media_failed", startedAt = Date.now()): Promise<void> {
+  const ceiling = startedAt + CONNECTION_CEILING_MS;
+  let deadline = Math.min(Date.now() + stallMs, ceiling);
+  let stage = ICE_STAGES.indexOf(connection.iceConnectionState);
+  await waitFor(() => {
+    requireCurrent();
+    if (connectionIsLive(connection)) return true;
+    const reached = ICE_STAGES.indexOf(connection.iceConnectionState);
+    if (reached > stage) {
+      stage = reached;
+      deadline = Math.min(Date.now() + stallMs, ceiling);
     }
-    throw error;
-  }
+    if (Date.now() >= deadline) throw new SFUError(timeoutMessage, code, { iceConnectionState: connection.iceConnectionState });
+    return false;
+  }, CONNECTION_CEILING_MS);
+}
+// How far ICE has come: checking, then a working pair (DTLS runs on it next).
+const ICE_STAGES: readonly RTCIceConnectionState[] = ["checking", "connected", "completed"];
+/** RFC 6298's round-trip estimate (SRTT, RTTVAR) over the signaling calls the client has timed. stallMs is how long a connection
+ * step may sit still: three retransmission timeouts (SRTT + 4 RTTVAR), between CONNECTION_TIMEOUT_MS and CONNECTION_CEILING_MS. */
+export function roundTrip() {
+  let srtt = 0;
+  let rttvar = 0;
+  return {
+    observe(ms: number): void {
+      rttvar = srtt ? 0.75 * rttvar + 0.25 * Math.abs(srtt - ms) : ms / 2;
+      srtt = srtt ? 0.875 * srtt + 0.125 * ms : ms;
+    },
+    stallMs: (): number => Math.min(CONNECTION_CEILING_MS, Math.max(CONNECTION_TIMEOUT_MS, 3 * (srtt + 4 * rttvar))),
+  };
 }
 // The MIDs of the sections an offer turns on: a section the SFU sends on, not one it keeps recvonly or inactive.
 export function activeOfferedMids(offerSDP: string): ReadonlySet<string> {

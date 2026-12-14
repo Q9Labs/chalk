@@ -95,3 +95,28 @@ it("reports no error when the SFU closes the BUNDLE-tag screen without an answer
   await stopScreenAsTheController(h);
   expect(errors).toEqual([]);
 });
+
+// A close on a healthy connection is a choice, not a fault: the section that holds the BUNDLE tag goes inactive and the
+// connection stays, so the other sources keep flowing (Episode 7e903896: a screen-share stop and a failed enable each froze a healthy call).
+it.each([
+  ["screen", "user_pause"],
+  ["camera", "enable_failure"],
+  ["microphone", "projection_mismatch"],
+] as const)("closes the %s that holds the BUNDLE tag (%s) without replacing a healthy connection", async (source, cause) => {
+  let replacements = 1;
+  const h = createHarness({ replaceMediaConnection: async () => bootstrap(`connection-${++replacements}`) });
+  await h.client.start(fakeStream());
+  const publish = async (name: "screen" | "camera" | "microphone", kind: "audio" | "video") => {
+    h.client.prepareLocalTrack(name, new FakeTrack(name, kind) as unknown as MediaStreamTrack);
+    await h.client.setLocalSourceIntent(name, true);
+    await expect(h.client.setLocalPublicationTarget({ operationId: `${name}-on`, participantId: "participant-1", source: name, enabled: true })).resolves.toEqual({ outcome: "confirmed", errorCode: null });
+  };
+  await publish(source, source === "microphone" ? "audio" : "video");
+  const other = source === "microphone" ? "camera" : "microphone";
+  await publish(other, other === "microphone" ? "audio" : "video");
+  const [peers, connectionId] = [h.peers.length, `connection-${replacements}`];
+  await h.client.closeForcedLocalPublication(source, cause);
+  expect([h.peers.length, `connection-${replacements}`]).toEqual([peers, connectionId]);
+  expect(h.transport.closeInputs.at(-1)).toMatchObject({ connectionId, force: true, sessionDescription: undefined });
+  expect(h.client.getSnapshot().localTracks.find((track) => track.source === other)).toMatchObject({ enabled: true });
+});
