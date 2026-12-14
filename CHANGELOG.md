@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.6.2
+
+This patch release lets the person sharing a browser tab draw on it, shows them when someone marks up a window or screen share, and keeps a React Native call connected in the background.
+
+### Screen share
+
+- On a browser tab share the sharer can draw too, with the same tools as viewers in their share header. While someone draws on a window or screen share, the sharer's header says who and offers **See marks**, which opens the marks window (or Chalk Helper on a whole screen); with neither available it says to share a tab. The Share button and `startScreenShare()` with no surface open the browser's picker on tabs, since only a tab share shows the marks in the sharer's own call; the person can still pick a window or the whole screen (#2053).
+
+### React Native
+
+- Sync and the whiteboard stay connected while the app is in the background during a call, so returning no longer shows "Reconnecting", and a person away for more than two minutes while still listening is no longer removed (#2031).
+- Creating and joining a Space, and the whiteboard availability check, name the host app on their requests (#2051).
+
 ## 6.6.1
 
 This patch release keeps a blocked microphone or camera card on screen until the device is allowed.

@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 6.6.2
 
-- Keep Sync and the whiteboard connected while the app is in the background during a call. Each switch away from the app no longer shows "Reconnecting" on return, Focus hears that the app went to the background, and a person who stays away for more than two minutes while still listening is no longer removed from the call.
+- Keep Sync and the whiteboard connected while the app is in the background during a call. Each switch away from the app no longer shows "Reconnecting" on return, Focus hears that the app went to the background, and a person who stays away for more than two minutes while still listening is no longer removed from the call (#2031).
+- Creating and joining a Space, and the whiteboard availability check, now name the host app on their requests, so a failed or abandoned first join can be traced to an app (#2051).
 
 ## 6.6.0
 
