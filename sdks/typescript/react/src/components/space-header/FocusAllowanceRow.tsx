@@ -32,13 +32,15 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
   const panelId = useId();
   const secondsLeft = useSecondsLeft(allowance.until);
   const total = allowance.until ? allowance.until.minutes * 60 : 0;
-  const value = !allowance.active ? FOCUS_COPY.allowanceOff : secondsLeft === undefined ? FOCUS_COPY.allowed : FOCUS_COPY.timeLeft(clock(secondsLeft));
-  // The choice in flight, kept until Sync shows the allowance flipped, so the row never sits on its old state looking ignored.
+  // The countdown this tab started ends the allowance here when it runs out, without waiting for Sync.
+  const active = allowance.active && secondsLeft !== 0;
+  const value = !active ? FOCUS_COPY.allowanceOff : secondsLeft === undefined ? FOCUS_COPY.allowed : FOCUS_COPY.timeLeft(clock(secondsLeft));
+  // The choice in flight, kept until the allowance shows as flipped, so the row never sits on its old state looking ignored.
   const [pending, setPending] = useState<{ readonly minutes?: number; readonly from: boolean } | null>(null);
-  if (pending && pending.from !== allowance.active) setPending(null);
+  if (pending && pending.from !== active) setPending(null);
   const run = (action: () => Promise<void>, minutes?: number) => {
     setError(null);
-    setPending({ minutes, from: allowance.active });
+    setPending({ minutes, from: active });
     action().catch((cause: unknown) => {
       setPending(null);
       setError(cause instanceof Error ? cause.message : "Couldn’t change the allowance.");
@@ -52,13 +54,13 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
           <RowIcon name="window" />
         </span>
         <span className="chalk-shell-detail-label">{FOCUS_COPY.allowOtherTabs}</span>
-        <span className="chalk-shell-detail-trail chalk-focus-allowance-value" data-active={allowance.active || undefined}>
+        <span className="chalk-shell-detail-trail chalk-focus-allowance-value" data-active={active || undefined}>
           {value}
           <ShellIcon name={open ? "up2" : "down"} size={16} />
         </span>
       </button>
       <div id={panelId} hidden={!open} className="chalk-shell-confirm chalk-focus-allowance">
-        {allowance.active ? (
+        {active ? (
           <>
             {secondsLeft === undefined ? null : (
               <div className="chalk-focus-allowance-bar" aria-hidden="true">

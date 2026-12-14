@@ -129,3 +129,13 @@ it("shows the session ID at the top level with one-click copy, and keeps it in t
   await click(rowNamed("Copy diagnostics"));
   expect(clipboard.at(-1)).toBe(`Connection: Connected\nMicrophone: Built-in Microphone\nSession: ${session}`);
 });
+
+it("turns the allowance off when the countdown this tab started runs out", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  mount({ focusAllowance: { active: true, until: { endsAtMs: 60_000, minutes: 1 }, onAllow: async () => {}, onEnd: async () => {} } });
+  expect(rowNamed("Allow other tabs")?.textContent).toContain("1:00 left");
+  await act(async () => vi.advanceTimersByTime(61_000));
+  expect(rowNamed("Allow other tabs")?.textContent).toContain("Off");
+  vi.useRealTimers();
+});

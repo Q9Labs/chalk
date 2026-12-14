@@ -80,19 +80,25 @@ it("mutes only the unmuted others", async () => {
 const FOCUS_HOST: readonly Capability[] = ["focus.manage"];
 const tracked = (participant: Participant, focus: NonNullable<Participant["focus"]> = { appState: "active" }): Participant => ({ ...participant, focus });
 
-it("offers Allow other tabs only once Focus is on for the call, so a call without Focus has no dead row", () => {
-  expect(mount(snapshot(FOCUS_HOST, roster)).controls()?.focusAllowance).toBeUndefined();
-  expect(mount(snapshot(FOCUS_HOST, [person("me", "active"), tracked(person("nora", "active"))])).controls()?.focusAllowance?.active).toBe(false);
-  expect(mount(snapshot([], [person("me", "active"), tracked(person("nora", "active"))])).controls()).toBeUndefined();
+it("offers Allow other tabs to an exempt host who is alone, though Sync sends an exempt host no Focus fields", () => {
+  expect(mount(snapshot(FOCUS_HOST, [person("me", "active")])).controls()?.focusAllowance?.active).toBe(false);
+  expect(mount(snapshot([], roster)).controls()).toBeUndefined();
 });
 
-it("shows the allowance active once Sync projects it, with the countdown this tab started", async () => {
+it("shows the allowance this tab opened as active until it runs out, with no Focus fields from Sync", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(0);
-  const { controls, client } = mount(snapshot(FOCUS_HOST, [person("me", "active"), tracked(person("nora", "active"))]));
+  const { controls, commands } = mount(snapshot(FOCUS_HOST, [person("me", "active")]));
   await act(async () => controls()?.focusAllowance?.onAllow(10));
-  expect(controls()?.focusAllowance?.active).toBe(false);
-  act(() => client.setSnapshot(snapshot(FOCUS_HOST, [tracked(person("me", "active"), { allowed: true }), tracked(person("nora", "active"), { appState: "active", allowed: true })])));
+  expect(commands.length).toBe(0);
   expect(controls()?.focusAllowance).toMatchObject({ active: true, until: { endsAtMs: 600_000, minutes: 10 } });
+  await act(async () => controls()?.focusAllowance?.onEnd());
+  expect(controls()?.focusAllowance?.active).toBe(false);
   vi.useRealTimers();
+});
+
+it("shows an allowance Sync projects, such as one another tab opened, without a countdown", () => {
+  const { controls } = mount(snapshot(FOCUS_HOST, [tracked(person("me", "active"), { allowed: true })]));
+  expect(controls()?.focusAllowance).toMatchObject({ active: true });
+  expect(controls()?.focusAllowance?.until).toBeUndefined();
 });

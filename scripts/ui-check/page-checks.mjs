@@ -174,7 +174,8 @@ export function pageChecks(options) {
 
   // control-overlap: two controls share screen area and neither sits inside the other. A menu floats over the page on
   // purpose, so a control inside one may overlap what is behind it; control-covered still catches a layer that blocks a control.
-  const floatingSelector = "[role=menu], [role=listbox], [popover]";
+  // Chalk's popovers (the call menu) are non-modal dialogs that float the same way, so they count as menus; a modal dialog does not.
+  const floatingSelector = "[role=menu], [role=listbox], [popover], [data-part=popover]";
   const floatsOver = (a, b) => {
     const layerA = a.closest(floatingSelector);
     const layerB = b.closest(floatingSelector);
