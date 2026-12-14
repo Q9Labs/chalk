@@ -9,7 +9,7 @@ type ShellOptions = { readonly browserCameras: boolean; readonly cameraOn: boole
 
 /** The fixture client for the shell checks. Its commands write what they did to the page through `setCommand`. */
 function createShellClient({ browserCameras, cameraOn, host, network, blocked, paged, singleCamera, focus }: ShellOptions, setCommand: (command: string) => void) {
-  const snapshot = liveSnapshot({ self: browserCameras ? { camera: cameraOn } : undefined, others: paged ? PEOPLE : PEOPLE.slice(0, 7), capabilities: host ? HOST : undefined, network, recording: network !== undefined, focus });
+  const snapshot = liveSnapshot({ self: browserCameras ? { camera: cameraOn } : undefined, others: paged ? PEOPLE : PEOPLE.slice(0, 7), capabilities: host ? (focus ? [...HOST, "focus.manage"] : HOST) : undefined, network, recording: network !== undefined });
   const instance = createCallStateClient({
     ...snapshot,
     media: {

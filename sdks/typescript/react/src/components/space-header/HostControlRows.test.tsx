@@ -96,7 +96,7 @@ it("shows why the allowance could not change", async () => {
   expect(rowNamed("5 min")?.disabled, "the durations are free again after a failure").toBe(false);
 });
 
-it("holds the chosen duration busy until Sync shows the allowance, then shows it active", async () => {
+it("holds the chosen duration busy while the command is in flight, then shows the allowance active", async () => {
   let resolve = () => {};
   const onAllow = () => new Promise<void>((done) => (resolve = done));
   const rerender = mount({ focusAllowance: { active: false, onAllow, onEnd: async () => {} } });
@@ -105,7 +105,7 @@ it("holds the chosen duration busy until Sync shows the allowance, then shows it
   expect(["5 min", "10 min", "20 min"].map((name) => rowNamed(name)?.disabled)).toEqual([true, true, true]);
   expect(rowNamed("10 min")?.getAttribute("aria-busy")).toBe("true");
   await act(async () => resolve());
-  expect(rowNamed("10 min")?.disabled, "still waiting for Sync after the command resolves").toBe(true);
+  expect(rowNamed("10 min")?.disabled, "free once the command lands").toBe(false);
   rerender({ focusAllowance: { active: true, until: { endsAtMs: Date.now() + 600_000, minutes: 10 }, onAllow, onEnd: async () => {} } });
   expect(rowNamed("Allow other tabs")?.textContent).toContain("10:00 left");
   expect(rowNamed("End allowance")?.disabled).toBe(false);

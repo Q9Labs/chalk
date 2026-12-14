@@ -35,16 +35,14 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
   // The countdown this tab started ends the allowance here when it runs out, without waiting for Sync.
   const active = allowance.active && secondsLeft !== 0;
   const value = !active ? FOCUS_COPY.allowanceOff : secondsLeft === undefined ? FOCUS_COPY.allowed : FOCUS_COPY.timeLeft(clock(secondsLeft));
-  // The choice in flight, kept until the allowance shows as flipped, so the row never sits on its old state looking ignored.
-  const [pending, setPending] = useState<{ readonly minutes?: number; readonly from: boolean } | null>(null);
-  if (pending && pending.from !== active) setPending(null);
-  const run = (action: () => Promise<void>, minutes?: number) => {
+  // The duration in flight (0 while ending), so a click shows at once; the hook flips the row when the command lands.
+  const [pending, setPending] = useState<number>();
+  const run = (action: () => Promise<void>, minutes = 0) => {
     setError(null);
-    setPending({ minutes, from: active });
-    action().catch((cause: unknown) => {
-      setPending(null);
-      setError(cause instanceof Error ? cause.message : "Couldn’t change the allowance.");
-    });
+    setPending(minutes);
+    action()
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Couldn’t change the allowance."))
+      .finally(() => setPending(undefined));
   };
 
   return (
@@ -69,7 +67,7 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
             )}
             <p>{FOCUS_COPY.allowanceOn}</p>
             <div className="chalk-shell-confirm-actions">
-              <ChalkButton loading={pending !== null} onClick={() => run(allowance.onEnd)}>
+              <ChalkButton loading={pending === 0} onClick={() => run(allowance.onEnd)}>
                 {FOCUS_COPY.endAllow}
               </ChalkButton>
             </div>
@@ -79,7 +77,7 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
             <p>{FOCUS_COPY.allowOtherTabsHelp}</p>
             <div className="chalk-shell-confirm-actions">
               {DURATIONS.map((minutes) => (
-                <ChalkButton key={minutes} disabled={pending !== null} loading={pending?.minutes === minutes} onClick={() => run(() => allowance.onAllow(minutes), minutes)}>
+                <ChalkButton key={minutes} disabled={pending !== undefined} loading={pending === minutes} onClick={() => run(() => allowance.onAllow(minutes), minutes)}>
                   {minutes} min
                 </ChalkButton>
               ))}

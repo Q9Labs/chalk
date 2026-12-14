@@ -3,8 +3,6 @@ export { Popover as ChalkPopoverPrimitive };
 import { useState, type ReactElement, type ReactNode } from "react";
 import { ChalkTooltip } from "./ChalkTooltip";
 
-const NO_SIDEWAYS = { fallbackAxisSide: "none" } as const;
-
 export function ChalkPopover({
   trigger,
   children,
@@ -37,7 +35,7 @@ export function ChalkPopover({
       <Popover.Root open={open} onOpenChange={onOpenChange}>
         {tooltip ? <ChalkTooltip trigger={<Popover.Trigger render={trigger} />}>{tooltip}</ChalkTooltip> : <Popover.Trigger render={trigger} />}
         <Popover.Portal container={root ?? holder}>
-          <Popover.Positioner side={side} align={align} alignOffset={alignOffset} sideOffset={8} collisionPadding={8} collisionAvoidance={NO_SIDEWAYS} collisionBoundary={root ?? undefined} className="chalk-popover-positioner">
+          <Popover.Positioner side={side} align={align} alignOffset={alignOffset} sideOffset={8} collisionPadding={8} collisionAvoidance={{ fallbackAxisSide: "none" }} collisionBoundary={root ?? undefined} className="chalk-popover-positioner">
             <Popover.Popup aria-label={label} data-part="popover" className={["chalk-menu chalk-popover", className].filter(Boolean).join(" ")} style={{ maxHeight: "var(--available-height)", maxWidth: "var(--available-width)", overflowY: "auto", overscrollBehavior: "contain" }}>
               {children}
             </Popover.Popup>

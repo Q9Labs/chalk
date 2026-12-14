@@ -69,8 +69,6 @@ export type LiveOptions = {
   readonly network?: "steady" | "unstable";
   /** The tier the call menu and the header chip show for your own link. */
   readonly link?: LinkQuality;
-  /** Focus tracking is on: everyone else reports their tab, and a host may manage Focus. */
-  readonly focus?: boolean;
 };
 
 const STEADY_RTT = [44, 43, 52, 47, 42, 41];
@@ -145,16 +143,16 @@ function liveMedia(base: SpaceSnapshot["media"], options: LiveOptions, self: Sel
 }
 
 export function liveSnapshot(options: LiveOptions = {}): SpaceSnapshot {
-  const capabilities = options.focus && options.capabilities ? [...options.capabilities, "focus.manage" as const] : (options.capabilities ?? GUEST);
+  const capabilities = options.capabilities ?? GUEST;
   const base = createSnapshot(capabilities);
   const self = { camera: true, microphone: true, ...options.self };
   const others = options.others ?? [];
   const now = Date.now();
-  const roster: Participant[] = [participant({ id: SELF_ID, name: SELF_NAME, ...self }, capabilities), ...others.map((person) => ({ ...participant(person, person.host ? HOST : GUEST), ...(options.focus ? { focus: { appState: "active" as const } } : {}) }))];
+  const roster: Participant[] = [participant({ id: SELF_ID, name: SELF_NAME, ...self }, capabilities), ...others.map((person) => participant(person, person.host ? HOST : GUEST))];
   return {
     ...base,
     connection: { status: options.status ?? "live", episode: { id: "ep_01JC9Q9TEAM", startedAt, deadline: null }, lastError: options.lastError ?? null, episodeEnded: false, removedByHost: false, timedOut: false },
-    self: { ...base.self, participantId: SELF_ID, displayName: SELF_NAME, role: options.capabilities === HOST ? "host" : "guest", handRaised: self.handRaised ?? false },
+    self: { ...base.self, participantId: SELF_ID, displayName: SELF_NAME, role: capabilities === HOST ? "host" : "guest", handRaised: self.handRaised ?? false },
     participants: {
       roster,
       admissionQueue: admissionQueue(options.admission, now),
