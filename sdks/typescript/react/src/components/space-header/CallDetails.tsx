@@ -31,7 +31,8 @@ export function CallDetails({
   hideShortcuts = false,
   revealQr,
   hostControls,
-}: Pick<SpaceHeaderProps, "spaceName" | "shareUrl" | "hostControls" | "diagnostics" | "network" | "people" | "isRecording" | "colorScheme" | "onColorSchemeChange" | "onReportProblem"> & {
+  popOut,
+}: Pick<SpaceHeaderProps, "spaceName" | "shareUrl" | "hostControls" | "diagnostics" | "network" | "people" | "isRecording" | "colorScheme" | "onColorSchemeChange" | "onReportProblem" | "popOut"> & {
   /** Phones have no keyboard, so the phone sheet leaves the shortcuts row out. */
   readonly hideShortcuts?: boolean;
   readonly onClose: () => void;
@@ -153,6 +154,7 @@ export function CallDetails({
           <span />
         </span>
       </button>
+      <PopOutSwitch popOut={popOut} />
       {hideShortcuts ? null : (
         <button type="button" className="chalk-shell-detail-action" aria-haspopup="dialog" onClick={() => onDialog("shortcuts")}>
           <span className="chalk-shell-detail-lead">
@@ -179,5 +181,21 @@ export function CallDetails({
         </>
       ) : null}
     </div>
+  );
+}
+
+/** Whether the call floats itself when the person switches tabs. */
+function PopOutSwitch({ popOut }: { readonly popOut: SpaceHeaderProps["popOut"] }) {
+  if (!popOut) return null;
+  return (
+    <button type="button" role="switch" aria-label="Pop out when I switch tabs" aria-checked={popOut.auto} className="chalk-shell-detail-action" onClick={() => popOut.onAutoChange(!popOut.auto)}>
+      <span className="chalk-shell-detail-lead">
+        <ShellIcon name="popOut" size={18} />
+      </span>
+      <span className="chalk-shell-detail-label">Pop out when I switch tabs</span>
+      <span className="chalk-switch" aria-checked={popOut.auto} aria-hidden="true">
+        <span />
+      </span>
+    </button>
   );
 }

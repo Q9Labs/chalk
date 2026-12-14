@@ -16,8 +16,8 @@ const CALL_SHELL_CSS = `.chalk-shell-dock {
   width: 100%;
   pointer-events: none;
 }
-.chalk-shell-layout.chalk-icon-button {width:40px;height:40px;background:var(--chalk-surface);}
-.chalk-shell-layout.chalk-icon-button:hover {background:var(--chalk-raised);}
+.chalk-shell-layout.chalk-icon-button:not([aria-pressed="true"]) {width:40px;height:40px;background:var(--chalk-surface);}
+.chalk-shell-layout.chalk-icon-button:not([aria-pressed="true"]):hover {background:var(--chalk-raised);}
 .chalk-shell-danger {color:var(--chalk-danger-text);}
 .chalk-sheet-label-text {
   flex: none;

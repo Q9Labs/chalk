@@ -21,3 +21,19 @@ export function LayoutMenu({ layout, onLayoutChange }: LayoutMenuProps) {
     </ChalkTooltip>
   );
 }
+
+/** Floats the call in a small always-on-top window, or brings it back. */
+export function PopOutButton({ open, onToggle, onWarm }: { readonly open: boolean; readonly onToggle: () => void; readonly onWarm?: () => void }) {
+  const label = open ? "Close pop-out" : "Pop out call";
+  return (
+    <ChalkTooltip
+      trigger={
+        <ChalkIconButton className="chalk-shell-layout" aria-label={label} aria-pressed={open} onClick={onToggle} onPointerEnter={onWarm} onFocus={onWarm}>
+          <ShellIcon name="popOut" />
+        </ChalkIconButton>
+      }
+    >
+      {label}
+    </ChalkTooltip>
+  );
+}

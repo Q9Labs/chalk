@@ -1040,7 +1040,7 @@
   --chalk-file-ppt: #b8481e;
   --chalk-shimmer: rgba(255, 255, 255, 0.4);
 }
-.chalk-icon-button[data-chalk-size="md"]:not([data-chalk-tone="danger"]) {
+.chalk-icon-button[data-chalk-size="md"]:not([data-chalk-tone="danger"], [aria-pressed="true"]) {
   width: 40px;
   height: 40px;
   background: var(--chalk-surface);

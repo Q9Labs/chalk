@@ -1,3 +1,4 @@
+import { documentPictureInPicturePublications } from "./document-picture-in-picture";
 import type { VideoRenderSize } from "./video-render-size";
 
 /** How long the UI gets to report a new video publication before it is pulled as if nobody reported. */
@@ -65,14 +66,16 @@ export class VideoTileSubscriptions {
   /**
    * An unreported publication waits briefly for its report and is then pulled, so a UI that never reports keeps every
    * video. A hidden one is not pulled, and a pulled one that goes off screen is closed after a debounce. On the join's
-   * first pull the UI has not mounted its tiles yet, so the first few unreported videos go out with the audio at once.
+   * first pull the UI has not mounted its tiles yet, so the first few unreported videos go out with the audio at once. A
+   * video drawn in a floating call window is always pulled, since someone is watching it while the tab is hidden.
    */
-  select(now: number, publicationIds: readonly string[], pulled: ReadonlySet<string>, joining = false): VideoTileSelection {
+  select(now: number, publicationIds: readonly string[], pulled: ReadonlySet<string>, joining = false, floating = documentPictureInPicturePublications()): VideoTileSelection {
     this.#list(now, publicationIds);
-    const wanted = new Set<string>();
+    // A floating window's videos are always wanted; the rest go through the report rules.
+    const wanted = new Set(publicationIds.filter((id) => floating.has(id)));
     let wakeAt: number | undefined;
     let immediate = joining ? this.#joinUnreportedLimit : 0;
-    for (const id of publicationIds) {
+    for (const id of publicationIds.filter((each) => !wanted.has(each))) {
       const skipsWait = !reports.has(id) && immediate > 0;
       if (skipsWait) immediate--;
       const choice = skipsWait ? { wanted: true } : this.#choose(id, now, pulled.has(id));

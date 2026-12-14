@@ -59,6 +59,7 @@ import {
   waitForConnectionLive,
   withDeadline,
 } from "./peer-connection";
+import { documentPictureInPictureHost, observeDocumentPictureInPicture } from "./document-picture-in-picture";
 import { createCallStatsCollector, type CallStatsCollector } from "./call-stats";
 import { SubscriptionDelivery, type DeliveredVideo } from "./subscription-delivery";
 import { SFUError } from "./types";
@@ -102,7 +103,8 @@ export class SFUClient implements ClientMediaPlane {
   readonly #poll = new PollScheduler({
     intervalMs: () => this.#pollIntervalMs,
     canPoll: () => !this.#stopped && (this.#started || this.#receivingInitial),
-    hidden: () => pageIsHidden(),
+    // A tab hidden behind its own floating call window is still being watched, so new cameras keep arriving.
+    hidden: () => pageIsHidden() && !documentPictureInPictureHost()?.window,
     run: () => this.refreshRemotePublications(),
     pullIncomplete: () => this.#pulls.incomplete,
     heldTrackOff: () => this.#heldTrackSyncShowsOff(),
@@ -2101,8 +2103,10 @@ export class SFUClient implements ClientMediaPlane {
     };
     // Capture, so the picture-in-picture events reach the document even where a browser does not bubble them.
     for (const event of PAGE_VISIBILITY_EVENTS) document.addEventListener(event, onPage, { capture: true });
+    const stopFloating = observeDocumentPictureInPicture(onPage);
     return () => {
       stopReports();
+      stopFloating();
       for (const event of PAGE_VISIBILITY_EVENTS) document.removeEventListener(event, onPage, { capture: true });
       if (this.#videoTileWake !== undefined) globalThis.clearTimeout(this.#videoTileWake);
       this.#videoTileWake = undefined;

@@ -80,6 +80,7 @@
         "sdks/typescript/react-native/src/toasts",
         "sdks/typescript/react/src/components/call-card",
         "sdks/typescript/react/src/components/call-limbo",
+        "sdks/typescript/react/src/components/call-pop-out",
         "sdks/typescript/react/src/components/control-bar",
         "sdks/typescript/react/src/components/participant-grid",
         "sdks/typescript/react/src/components/participant-tile",

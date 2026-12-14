@@ -82,4 +82,29 @@ describe("observeWebFocus", () => {
     stop();
     vi.useRealTimers();
   });
+
+  it("keeps a person watching the call in Chalk's floating window active, and reports away once it closes", () => {
+    vi.useFakeTimers();
+    const reports: FocusReport[] = [];
+    const host = Object.assign(new EventTarget(), { window: null as Window | null });
+    const fixture = environment();
+    const stop = observeWebFocus({ ...fixture.environment, pictureInPicture: host }, (report) => reports.push(report));
+    const view = new EventTarget() as unknown as Window;
+    Object.assign(view, { document: new EventTarget() });
+    host.window = view;
+    host.dispatchEvent(new Event("enter"));
+    fixture.state.hidden = true;
+    fixture.state.focused = false;
+    fixture.fireDocument("visibilitychange");
+    vi.advanceTimersByTime(5000);
+    expect(reports).toEqual([{ state: "active", windowed: false }]);
+    // Closed from its own button while the person stays in another tab: no page event fires, and Chromium still answers
+    // with the closing window while its pagehide runs.
+    view.dispatchEvent(new Event("pagehide"));
+    host.window = null;
+    vi.advanceTimersByTime(2000);
+    expect(reports.at(-1)).toEqual({ state: "background", windowed: false });
+    stop();
+    vi.useRealTimers();
+  });
 });

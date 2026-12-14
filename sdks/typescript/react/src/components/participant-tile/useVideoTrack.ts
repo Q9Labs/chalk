@@ -39,14 +39,16 @@ export function useVideoTrack(videoRef: RefObject<HTMLVideoElement | null>, trac
     track.addEventListener("mute", onMute);
     track.addEventListener("unmute", onUnmute);
     track.addEventListener("ended", onEnded);
-    // The media client picks a lower simulcast layer for a small tile.
-    const sizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? undefined
-        : new ResizeObserver(([entry]) => {
-            const scale = window.devicePixelRatio || 1;
-            if (entry) setVideoRenderSize(track, { width: entry.contentRect.width * scale, height: entry.contentRect.height * scale });
-          });
+    // The media client picks a lower simulcast layer for a small tile. A video in a floating window is measured by that
+    // window, which keeps rendering while this tab is hidden.
+    const view: (Window & typeof globalThis) | null = video.ownerDocument.defaultView;
+    const Observer = view?.ResizeObserver ?? (typeof ResizeObserver === "undefined" ? undefined : ResizeObserver);
+    const sizeObserver = Observer
+      ? new Observer(([entry]) => {
+          const scale = (view ?? window).devicePixelRatio || 1;
+          if (entry) setVideoRenderSize(track, { width: entry.contentRect.width * scale, height: entry.contentRect.height * scale }, video);
+        })
+      : undefined;
     sizeObserver?.observe(video);
     video.play().catch((cause: unknown) => {
       // AbortError: attach superseded by a newer track before playback began — the newer effect owns the element.
@@ -55,7 +57,7 @@ export function useVideoTrack(videoRef: RefObject<HTMLVideoElement | null>, trac
     });
     return () => {
       sizeObserver?.disconnect();
-      setVideoRenderSize(track, null);
+      setVideoRenderSize(track, null, video);
       video.removeEventListener("loadeddata", onLoaded);
       track.removeEventListener("mute", onMute);
       track.removeEventListener("unmute", onUnmute);
