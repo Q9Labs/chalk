@@ -7,7 +7,8 @@
 # deploy does. Needs the same private directory and SSH key as deploy. A draining node answers 503; its body prints too.
 # It adds `captureWorker`, the capture worker beside the SFU: whether one is installed, the unit's state and last
 # exit status (78 is a worker the control plane revoked, down on purpose), and while it runs the revision of the
-# running container's image and the SHA-256 of the identity deploy started it with. It is null when the node cannot say.
+# running container's image and the SHA-256 of the identity deploy started it with, and whether the running SFU opens the
+# capture tap (`sfuCaptureTap`). It is null when the node cannot say.
 set -euo pipefail
 
 usage="usage: readyz <staging|production|bench> <node address>"
@@ -31,9 +32,11 @@ status="${reply##*$'\n'}"
 case "$status" in 200 | 503) ;; *) echo "the node's /readyz answered ${status}" >&2; exit 1 ;; esac
 worker="$(ssh "${ssh_options[@]}" "root@${host}" bash -s <<'WORKER' 2>/dev/null || true
 unit=/home/chalk-sfu/.config/containers/systemd/chalk-recorder-capture.container
-[ -f "$unit" ] || { echo '{"installed":false}'; exit 0; }
 uid="$(id -u chalk-sfu)"
 podman() { (cd /home/chalk-sfu && runuser -u chalk-sfu -- env -i HOME=/home/chalk-sfu PATH=/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/${uid}" podman "$@"); }
+tap=false
+podman container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' chalk-sfu 2>/dev/null | grep -q '^SFU_CAPTURE_TAP_PATH=' && tap=true
+[ -f "$unit" ] || { echo "{\"installed\":false,\"sfuCaptureTap\":${tap}}"; exit 0; }
 state="$(systemctl --user -M chalk-sfu@ is-active chalk-recorder-capture 2>/dev/null)"
 status="$(systemctl --user -M chalk-sfu@ show --property ExecMainStatus --value chalk-recorder-capture 2>/dev/null)"
 revision="" certificate=""
@@ -42,7 +45,7 @@ if [ "$state" = active ]; then
   revision="$(podman image inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' "$(podman container inspect --format '{{.Image}}' chalk-recorder-capture 2>/dev/null)" 2>/dev/null)"
   certificate="$(cat /home/chalk-sfu/.config/chalk-sfu/capture-worker.sha256 2>/dev/null)"
 fi
-printf '{"installed":true,"revision":"%s","state":"%s","exitStatus":%d,"certificate":"%s"}\n' "${revision//[^0-9a-z]/}" "${state//[^a-z-]/}" "${status//[^0-9]/}" "${certificate//[^0-9a-f]/}"
+printf '{"installed":true,"revision":"%s","state":"%s","exitStatus":%d,"certificate":"%s","sfuCaptureTap":%s}\n' "${revision//[^0-9a-z]/}" "${state//[^a-z-]/}" "${status//[^0-9]/}" "${certificate//[^0-9a-f]/}" "$tap"
 WORKER
 )"
 jq -e 'type == "object"' >/dev/null 2>&1 <<<"$worker" || worker=null

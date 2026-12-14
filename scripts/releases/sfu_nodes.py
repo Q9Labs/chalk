@@ -13,12 +13,10 @@ The node list is `nodes` in $CHALK_SFU_PRIVATE_DIR/<environment>: one address pe
 node's ID, `#` comments, in the order to upgrade (primary first). A node reports the commit it was built from on
 /readyz as `revision`.
 
-When that directory holds capture.conf, the capture worker beside each node is reconciled too. A worker that is missing,
-not running, started with another identity than the bundle's, or built before the last commit that changed the worker's
-source is behind. When the node's SFU is current only the worker is redeployed (deploy --worker-only), so a release never
-rebuilds or restarts an SFU, newer or not, to fix its worker. The worker's source is every package of this repository
-that apps/api/cmd/recorder-capture builds from, read at the target, so an API change the worker does not build from
-restarts nothing."""
+With capture.conf the worker beside each node is reconciled too: one that is missing, not running, started with another
+identity than the bundle's, or built before the last change to its source (every package of this repository that
+apps/api/cmd/recorder-capture builds from) is behind. A current SFU gets only its worker redeployed (deploy --worker-only),
+so fixing a worker never rebuilds or restarts an SFU, unless the bundle's worker reads a capture tap the SFU lacks."""
 import hashlib
 import argparse
 import json
@@ -59,8 +57,7 @@ class NodeRefused(NodeError):
 
 # The exit status infrastructure/sfu/deploy gives when SFU_BEFORE_DRAIN refused, and the one main returns for it.
 REFUSED_STATUS = 75
-# The exit status of a worker the control plane revoked (recorderworker.ExitWorkerRevoked); its unit keeps it down.
-REVOKED_STATUS = 78
+REVOKED_STATUS = 78  # a worker the control plane revoked exits so (recorderworker.ExitWorkerRevoked) and stays down
 
 
 def git(repository, *args, check=True):
@@ -235,9 +232,10 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
     source = source_commit(repository, target_sha)
     minimum = minimum_protocol(repository, target_sha)
     lines = [f'release {target_sha[:12]} ships SFU source {source[:12]}, wire protocol at least {minimum}']
-    worker_source = None
+    worker_source, tap = None, False
     if (directory / 'capture.conf').is_file():
         worker_source = worker_source_commit(repository, target_sha)
+        tap = re.search(r'^CAPTURE_TAP=on\s*$', (directory / 'capture.conf').read_text(), re.MULTILINE) is not None
         lines.append(f'release {target_sha[:12]} ships capture worker source {worker_source[:12]}')
 
     def verdicts_of(address, node_id, label, settled=False):
@@ -249,6 +247,9 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
             if not certificate.is_file():
                 raise NodeError(f'{label}: the bundle has no capture worker identity for it; run infrastructure/sfu/ci-secret publish {environment}')
             worker = assess_worker(repository, worker_source, ready, hashlib.sha256(certificate.read_bytes()).hexdigest(), settled)
+            running = ready.get('captureWorker')
+            if sfu.current and tap and not (isinstance(running, dict) and running.get('sfuCaptureTap') is True):
+                sfu = Verdict(False, f'{sfu.why}, but it opens no capture tap and the bundle\'s worker reads one')
         return sfu, Verdict(sfu.current and worker.current, '; '.join(filter(None, (sfu.why, worker.why))))
 
     if os.environ.get('GITHUB_ACTIONS'):

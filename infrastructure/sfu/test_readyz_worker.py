@@ -14,6 +14,7 @@ RUNNING, STAGED = 'a' * 40, 'b' * 40
 PODMAN = f'''#!/bin/sh
 case "$*" in
   "container inspect --format {{{{.Image}}}} chalk-recorder-capture") [ -f "$FAKE/running" ] && echo sha256:running || exit 125 ;;
+  *"container inspect"*chalk-sfu) echo PATH=/usr/bin; [ -f "$FAKE/sfu-tap" ] && echo SFU_CAPTURE_TAP_PATH=/run/chalk-tap/capture.sock; true ;;
   *"image inspect"*sha256:running) echo {RUNNING} ;;
   *"image inspect"*sha256:staged) echo {STAGED} ;;
   *) exit 125 ;;
@@ -29,7 +30,7 @@ RUNUSER = '#!/bin/sh\nwhile [ "$1" != podman ]; do shift; done\nshift\nexec "$FA
 
 
 class ReadyzWorkerTest(unittest.TestCase):
-    def report(self, running, exit_status=0):
+    def report(self, running, exit_status=0, tap=False):
         script = re.search(r"<<'WORKER'.*?\n(.*?)\nWORKER\n", READYZ.read_text(), re.S)[1]
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
@@ -45,6 +46,8 @@ class ReadyzWorkerTest(unittest.TestCase):
                 (fake / tool).chmod(0o755)
             if running:
                 (fake / 'running').touch()
+            if tap:
+                (fake / 'sfu-tap').touch()
             (fake / 'exit-status').write_text(f'{exit_status}\n')
             result = subprocess.run(['bash', '-c', script.replace('/home/chalk-sfu', str(home))], env={'PATH': f'{fake}:/usr/bin:/bin', 'FAKE': str(fake)},
                                     capture_output=True, text=True, timeout=30)
@@ -52,10 +55,11 @@ class ReadyzWorkerTest(unittest.TestCase):
             return json.loads(result.stdout)
 
     def test_a_running_worker_reports_the_image_it_runs_and_the_identity_it_started_with(self):
-        self.assertEqual(self.report(running=True), {'installed': True, 'revision': RUNNING, 'state': 'active', 'exitStatus': 0, 'certificate': 'c' * 64})
+        self.assertEqual(self.report(running=True), {'installed': True, 'revision': RUNNING, 'state': 'active', 'exitStatus': 0, 'certificate': 'c' * 64, 'sfuCaptureTap': False})
+        self.assertTrue(self.report(running=True, tap=True)['sfuCaptureTap'], 'the running SFU opens the tap')
 
     def test_a_stopped_worker_reports_its_exit_status_and_no_revision(self):
-        self.assertEqual(self.report(running=False, exit_status=78), {'installed': True, 'revision': '', 'state': 'failed', 'exitStatus': 78, 'certificate': ''})
+        self.assertEqual(self.report(running=False, exit_status=78), {'installed': True, 'revision': '', 'state': 'failed', 'exitStatus': 78, 'certificate': '', 'sfuCaptureTap': False})
 
 
 if __name__ == '__main__':

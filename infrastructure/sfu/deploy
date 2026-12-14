@@ -84,7 +84,10 @@ for _ in $(seq 60); do
 done
 remote test -f /var/lib/chalk-sfu-bootstrapped
 
-if [[ -n "${SFU_FROM_CI:-}" ]]; then
+# --worker-only leaves the host networking to the SFU that runs: a rollback target's rules and port boundary would break it.
+if $worker_only; then
+  echo "==> worker only: the host firewall and network settings stay as the running SFU's deploy set them"
+elif [[ -n "${SFU_FROM_CI:-}" ]]; then
   echo "==> release run: control and SSH host firewall rules stay as the last operator run set them"
 else
   echo "==> matching the host firewall to the cloud firewall"
@@ -140,10 +143,9 @@ fi
 # Media firewall reconciliation is part of every deploy, including a release run. A node made before
 # ICE-TCP or TCP 443 cannot rely on first boot or ignored user_data to have it; ufw skips a rule that exists.
 # A rollback target without TCP 443 removes that host opening again.
-echo "==> opening the media TCP host firewall ports"
 media_tcp_step="ufw delete allow ${media_tcp_port}/tcp >/dev/null 2>&1 || true"
 [[ "$media_tcp_supported" == true ]] && media_tcp_step="ufw allow ${media_tcp_port}/tcp >/dev/null"
-remote "ufw allow ${media_port}/tcp >/dev/null; ${media_tcp_step}"
+$worker_only || { echo "==> opening the media TCP host firewall ports" && remote "ufw allow ${media_port}/tcp >/dev/null; ${media_tcp_step}"; }
 [[ "$mode" == --firewall-only ]] && exit 0
 
 # Only a run that installs the capture worker uses the trace token.
@@ -170,7 +172,7 @@ $capture_on || ! $worker_only || { echo "--worker-only needs capture.conf" >&2; 
 # restores the default instead of leaving every unprivileged process able to claim 443-1023.
 unprivileged_port_start=1024
 [[ "$media_tcp_supported" == true ]] && unprivileged_port_start=443
-remote "printf 'net.core.wmem_max = ${udp_buffer}\nnet.core.wmem_default = ${udp_buffer}\nnet.ipv4.ip_unprivileged_port_start = ${unprivileged_port_start}\n' > /etc/sysctl.d/91-chalk-sfu-send.conf && sysctl -q --system"
+$worker_only || remote "printf 'net.core.wmem_max = ${udp_buffer}\nnet.core.wmem_default = ${udp_buffer}\nnet.ipv4.ip_unprivileged_port_start = ${unprivileged_port_start}\n' > /etc/sysctl.d/91-chalk-sfu-send.conf && sysctl -q --system"
 
 # The node's size picks its settings from the SFU's node table (packet budget, steal limit, memory),
 # and the node reads the budget and steal limit itself from SFU_NODE_SIZE and SFU_ENVIRONMENT.
@@ -253,6 +255,11 @@ fi
 capture_tap=false tap_dir=.local/state/chalk-tap tap_socket=/run/chalk-tap/capture.sock
 if $capture_on && [[ "$(sed -n 's/^CAPTURE_TAP=//p' "${dir}/capture.conf")" == on ]]; then
   capture_tap=true
+  # The worker reads the socket the running SFU opens; --worker-only cannot give an SFU without one its tap.
+  if $worker_only && ! as_sfu podman container inspect --format "'{{range .Config.Env}}{{println .}}{{end}}'" chalk-sfu 2>/dev/null | grep -q '^SFU_CAPTURE_TAP_PATH='; then
+    echo "the running SFU has no capture tap for the worker to read; deploy the SFU too (without --worker-only)" >&2
+    exit 1
+  fi
 elif ! $capture_on && [[ -n "${SFU_FROM_CI:-}" ]] && as_sfu grep -qs "'^SFU_CAPTURE_TAP_PATH='" .config/chalk-sfu/capture.env; then
   capture_tap=true
 fi

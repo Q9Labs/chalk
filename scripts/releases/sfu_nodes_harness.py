@@ -130,7 +130,7 @@ ready['captureWorker'] = worker_running(private, node, {self.head!r}) if exit_st
 def worker_running(private, node, revision):
     """What readyz reports for a worker that runs revision with the bundle's identity for node."""
     certificate = hashlib.sha256((private / f'capture-worker-{node}.crt').read_bytes()).hexdigest()
-    return {'installed': True, 'revision': revision, 'state': 'active', 'exitStatus': 0, 'certificate': certificate}
+    return {'installed': True, 'revision': revision, 'state': 'active', 'exitStatus': 0, 'certificate': certificate, 'sfuCaptureTap': True}
 
 
 def issue_certificate(directory, name, days):

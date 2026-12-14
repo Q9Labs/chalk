@@ -69,6 +69,16 @@ class WorkerRunTest(RunHarness):
         self.assertEqual(json.loads((self.state / '10.0.0.1').read_text())['revision'], newer)
         self.assertIn('node 1: deploying the capture worker only', lines)
 
+    def test_a_current_sfu_without_the_capture_tap_the_bundle_s_worker_reads_gets_the_whole_deploy(self):
+        self.capture_on()
+        (self.private / 'capture.conf').write_text('CONTROL_PLANE_URL=https://control.invalid\nCAPTURE_TAP=on\n')
+        self.nodes('10.0.0.1 sfu-1\n10.0.0.2 sfu-2\n')
+        self.node('10.0.0.1', self.head, worker={**self.running('sfu-1', self.new), 'sfuCaptureTap': False})
+        self.node('10.0.0.2', self.head, worker={**self.running('sfu-2', self.new), 'sfuCaptureTap': True})
+        lines = '\n'.join(self.run_command('deploy'))
+        self.assertEqual(self.deployed(), ['production 10.0.0.1', 'production 10.0.0.2 --worker-only'])
+        self.assertIn('opens no capture tap', lines)
+
     def test_a_worker_running_an_older_identity_than_the_bundle_s_gets_the_new_one_without_an_sfu_restart(self):
         self.capture_on()
         self.nodes('10.0.0.1 sfu-1\n')

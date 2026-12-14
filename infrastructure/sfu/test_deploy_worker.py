@@ -29,6 +29,22 @@ class WorkerOnlyDeployTest(DeployHarness):
         identity = hashlib.sha256(b'release identity crt\n').hexdigest()
         self.assertEqual(installed['.config/chalk-sfu/capture-worker.sha256'].strip(), identity)
 
+    def test_worker_only_leaves_the_host_firewall_and_network_settings_to_the_running_sfu(self):
+        result = self.release(0, '--worker-only')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.read('ssh-calls')
+        self.assertNotIn('ufw', calls)
+        self.assertNotIn('sysctl', calls)
+
+    def test_worker_only_refuses_a_tap_the_running_sfu_does_not_open(self):
+        self.operator_files('production', 'otlp-headers', 'otlp-log-headers', 'otlp-trace-headers', capture=True, tap=True)
+        for suffix in ('crt', 'key'):
+            (self.private / 'production' / f'capture-worker-sfu-1.{suffix}').write_text('x')
+        result = self.run_deploy('production', '--worker-only', SFU_FROM_CI='1', MOCK_WORKER_EXIT='0')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('the running SFU has no capture tap', result.stderr)
+        self.assertNotIn('restart chalk-recorder-capture', self.read('ssh-calls'))
+
     def test_a_revoked_worker_that_exits_78_after_a_new_image_is_installed_does_not_fail_the_release(self):
         result = self.release(78, '--worker-only')
         self.assertEqual(result.returncode, 0, result.stderr)
