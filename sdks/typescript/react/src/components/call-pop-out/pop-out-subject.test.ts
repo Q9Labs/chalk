@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Participant } from "../participant-grid/ParticipantGrid";
+import { screenShareItemId } from "../stage/stage-items";
 import { popOutSubject } from "./pop-out-subject";
 
 const self: Participant = { id: "me", displayName: "Hasan", isLocal: true, isVideoEnabled: true };
@@ -15,6 +16,12 @@ describe("popOutSubject", () => {
   it("never shows the local person's other device as the other side of the call", () => {
     const ownTablet: Participant = { id: "me-2", displayName: "Hasan", isOwnDevice: true };
     expect(popOutSubject([self, ownTablet], null, null).kind).toBe("alone");
+  });
+
+  it("shows the shared screen the person pinned when two people share", () => {
+    const nora: Participant = { id: "n", displayName: "Nora", isScreenSharing: true, screenSharePublicationId: "pub-n" };
+    const sofia: Participant = { id: "f", displayName: "Sofia", isScreenSharing: true, screenSharePublicationId: "pub-f" };
+    expect(popOutSubject([self, nora, sofia], screenShareItemId("f"), null)).toEqual({ kind: "screen", tile: sofia });
   });
 
   it("follows the active speaker", () => {

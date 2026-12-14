@@ -10,7 +10,6 @@ export interface SpaceViewPopOutOptions {
   readonly live: boolean;
   readonly colorScheme: "dark" | "light";
   /** Phones get no pop-out: the browser there cannot float a page. */
-  readonly phone: boolean;
   readonly tiles: readonly Participant[];
   readonly pinnedId: string | null;
   readonly generatedAvatars: boolean;
@@ -20,7 +19,7 @@ export interface SpaceViewPopOutOptions {
 }
 
 /** The call view's floating window: the header control and menu switch, and the window's content. */
-export function useSpaceViewPopOut({ live, colorScheme, phone, tiles, pinnedId, generatedAvatars, onLeave, runCommand }: SpaceViewPopOutOptions): { readonly header: SpaceHeaderPopOut | undefined; readonly window: React.ReactNode } {
+export function useSpaceViewPopOut({ live, colorScheme, tiles, pinnedId, generatedAvatars, onLeave, runCommand }: SpaceViewPopOutOptions): { readonly header: SpaceHeaderPopOut | undefined; readonly window: React.ReactNode } {
   const popOut = useCallPopOut({ live, colorScheme });
   const client = useSpaceClient();
   const { local } = useMedia();
@@ -28,7 +27,7 @@ export function useSpaceViewPopOut({ live, colorScheme, phone, tiles, pinnedId, 
   const microphoneTarget = mediaToggleTarget(local.microphone.state, live);
   const cameraTarget = mediaToggleTarget(local.camera.state, live);
   return {
-    header: popOut.supported && live && !phone ? { open: popOut.open, onToggle: popOut.toggle, onWarm: popOut.warm, auto: popOut.auto, onAutoChange: popOut.setAuto } : undefined,
+    header: popOut.supported && live ? { open: popOut.open, onToggle: popOut.toggle, onWarm: popOut.warm, auto: popOut.auto, onAutoChange: popOut.setAuto } : undefined,
     window: popOut.render({
       tiles,
       pinnedId,

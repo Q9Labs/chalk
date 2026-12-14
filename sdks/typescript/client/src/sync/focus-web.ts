@@ -20,28 +20,27 @@ export function observeWebFocus(environment: WebFocusEnvironment, report: (repor
     if (timer !== null) environment.clearTimeout(timer);
     timer = null;
   };
-  const schedule = () => {
-    const next = observable(environment);
-    if (same(next, current)) {
-      clear();
-      return;
-    }
-    if (timer !== null) return;
-    timer = environment.setTimeout(() => {
-      timer = null;
-      const settled = observable(environment);
-      if (same(settled, current)) return;
-      current = settled;
-      report(current);
-    }, GRACE_MS);
+  const settle = () => {
+    timer = null;
+    const settled = observable(environment);
+    if (same(settled, current)) return;
+    current = settled;
+    report(current);
   };
-  const changed = () => schedule();
+  const arm = () => {
+    if (timer === null) timer = environment.setTimeout(settle, GRACE_MS);
+  };
+  const changed = () => {
+    if (same(observable(environment), current)) clear();
+    else arm();
+  };
   report(current);
   environment.document.addEventListener("visibilitychange", changed);
   environment.window.addEventListener("blur", changed);
   environment.window.addEventListener("focus", changed);
-  // Closing a floating window while the tab stays hidden fires no page event, so the window's own lifecycle reports it.
-  const stopFloating = observeDocumentPictureInPicture(changed, environment.pictureInPicture ?? documentPictureInPictureHost());
+  // Closing a floating window while the tab stays hidden fires no page event, so the window's own lifecycle reports it. The
+  // browser still answers with the closing window while its pagehide runs, so a floating change always re-reads after the grace.
+  const stopFloating = observeDocumentPictureInPicture(arm, environment.pictureInPicture ?? documentPictureInPictureHost());
   return () => {
     clear();
     stopFloating();

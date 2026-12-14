@@ -39,6 +39,24 @@ const ACCEPTED_FINDINGS = [
     key: "button[Turn on camera]",
     reason: "The pre-join step now starts with the microphone and camera off, so the preview shows its Turn on buttons, and the open microphone menu lies over them as it lies over the rest of the preview.",
   },
+  {
+    frame: "details@desktop-dark.1",
+    check: "control-overlap",
+    key: "button[Video tile for Nora Patel] + button[role=switch][Pop out when I switch tabs]",
+    reason: 'The call details panel gains a "Pop out when I switch tabs" switch above Keyboard shortcuts. The panel floats over the stage as it always has, so the new row lies over the speaker\'s tile the way the Sounds row above it does.',
+  },
+  {
+    frame: "details@desktop-light.1",
+    check: "control-overlap",
+    key: "button[Video tile for Nora Patel] + button[role=switch][Pop out when I switch tabs]",
+    reason: 'The call details panel gains a "Pop out when I switch tabs" switch above Keyboard shortcuts. The panel floats over the stage as it always has, so the new row lies over the speaker\'s tile the way the Sounds row above it does.',
+  },
+  {
+    frame: "details@tablet-dark.1",
+    check: "control-overlap",
+    key: "button[Video tile for Nora Patel] + button[role=switch][Pop out when I switch tabs]",
+    reason: 'The call details panel gains a "Pop out when I switch tabs" switch above Keyboard shortcuts. The panel floats over the stage as it always has, so the new row lies over the speaker\'s tile the way the Sounds row above it does.',
+  },
 ];
 
 const accepted = (frame, finding) => ACCEPTED_FINDINGS.some((entry) => entry.frame === frame && entry.check === finding.check && entry.key === finding.key);
