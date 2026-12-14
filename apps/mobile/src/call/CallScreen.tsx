@@ -1,3 +1,4 @@
+import { withRequestContext } from "@q9labsai/chalk-client";
 import { Chalk } from "@q9labsai/chalk-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RecentCall } from "../home/recent-calls";
@@ -90,7 +91,7 @@ export function CallScreen({ apiBaseURL, call, preferences, onRemember, onClose,
 
 async function whiteboardUploadsAvailable(baseUrl: string, signal: AbortSignal): Promise<boolean> {
   try {
-    const response = await fetch(new URL("/v1/whiteboard/files/availability", baseUrl).href, { signal });
+    const response = await withRequestContext()(new URL("/v1/whiteboard/files/availability", baseUrl).href, { signal });
     if (!response.ok) return false;
     const body: unknown = await response.json();
     return !!body && typeof body === "object" && "available" in body && body.available === true;

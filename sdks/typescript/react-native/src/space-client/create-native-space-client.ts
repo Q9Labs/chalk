@@ -57,12 +57,14 @@ export type NativeSpaceClientOptions = {
   readonly watchNetwork?: (onChange: () => void) => () => void;
 };
 let installedSession: NativeSession | undefined;
-/** Starts the app's session and attaches it to every Chalk request; call once at launch. Later calls return the same session. */
+/** Starts the app's session and attaches it, with the native app's identity, to every Chalk request; call once at launch. Later calls return the same session. */
 export function installNativeSession(): NativeSession {
   if (installedSession) return installedSession;
   ensureRandomUUID();
   installedSession = createNativeSession({ appState: AppState, now: () => Date.now() });
   setSessionSource(installedSession.current);
+  // Here rather than at client creation: creating and joining a Space send requests before a client exists.
+  setClientBuild(nativeHostApp());
   return installedSession;
 }
 export function createNativeSpaceClient(options: NativeSpaceClientOptions): SpaceClient {
