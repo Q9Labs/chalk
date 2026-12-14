@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `startScreenShare()` with no surface opens the browser's picker on tabs (`displaySurface: "browser"`), since only a tab share shows the marks in the sharer's own call. The person can still pick a window or the whole screen (#PR).
+
 ## 6.6.0
 
 - Calls start muted with the camera off, and a permission change never turns a device on (#1996). Blocked call audio resumes on the first tap, click or key (#2001).

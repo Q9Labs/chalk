@@ -4,9 +4,9 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { usePhoneCall } from "../../internal/call-width";
-import { DrawEntry, SharerTitle, WhoCanDrawMenu, type AnnotationPerson } from "./AnnotationAccess";
+import { DrawButton, DrawEntry, SharerTitle, WhoCanDrawMenu, type AnnotationPerson } from "./AnnotationAccess";
 import { AnnotationHelperOffer } from "./AnnotationHelperOffer";
-import { AnnotationPictureInPicture } from "./AnnotationPictureInPicture";
+import { AnnotationPictureInPicture, MarksWindow, usePictureInPicture } from "./AnnotationPictureInPicture";
 import { AnnotationStyles } from "./AnnotationStyles";
 import { AnnotationTabCue } from "./AnnotationTabCue";
 import { ScreenAnnotationToolbar } from "./ScreenAnnotationToolbar";
@@ -27,46 +27,48 @@ export function AnnotationDock({ isLocal, feedback, children }: { readonly isLoc
   );
 }
 
-export function ViewerControls({
-  host,
-  client,
-  state,
-  actorId,
-  sharerName,
-  drawing,
-  brush,
-  onBrushChange,
-  onToolsOpenChange,
-  exportActions,
-  run,
-}: {
-  readonly host?: HTMLElement | null;
-  readonly client: ScreenAnnotationClient;
-  readonly state: ScreenAnnotationState;
-  readonly actorId: string;
-  readonly sharerName: string;
+type DrawingTools = {
   readonly drawing: boolean;
   readonly brush: AnnotationBrush;
   readonly onBrushChange: (brush: AnnotationBrush) => void;
   readonly onToolsOpenChange: (open: boolean) => void;
   readonly exportActions: ReturnType<typeof useAnnotationActions>;
   readonly run: (action: ScreenAnnotationCommand) => void;
-}) {
+};
+
+/** The drawing tools in a share header. Escape or Done puts them away. */
+function HeaderTools({ state, brush, onBrushChange, onToolsOpenChange, exportActions, run }: Omit<DrawingTools, "drawing"> & { readonly state: ScreenAnnotationState }) {
   const phone = usePhoneCall();
-  if (!host) return null;
   const { busy, saveFrame, downloadFrame } = exportActions;
-  return createPortal(
+  return (
     <div className="contents" onKeyDown={(event) => event.key === "Escape" && onToolsOpenChange(false)}>
-      {drawing ? (
-        <ScreenAnnotationToolbar brush={brush} defaultColor={state.access.default_color} phone={phone} busy={busy} onBrushChange={onBrushChange} onCommand={run} onSave={saveFrame} onDownload={downloadFrame} onDone={() => onToolsOpenChange(false)} />
-      ) : (
-        <DrawEntry client={client} state={state} actorId={actorId} sharerName={sharerName} onDraw={() => onToolsOpenChange(true)} onRequest={() => run({ kind: "request_draw" })} />
-      )}
-    </div>,
-    host,
+      <ScreenAnnotationToolbar brush={brush} defaultColor={state.access.default_color} phone={phone} busy={busy} onBrushChange={onBrushChange} onCommand={run} onSave={saveFrame} onDownload={downloadFrame} onDone={() => onToolsOpenChange(false)} />
+    </div>
   );
 }
 
+export function ViewerControls({
+  host,
+  client,
+  state,
+  actorId,
+  sharerName,
+  ...tools
+}: DrawingTools & {
+  readonly host?: HTMLElement | null;
+  readonly client: ScreenAnnotationClient;
+  readonly state: ScreenAnnotationState;
+  readonly actorId: string;
+  readonly sharerName: string;
+}) {
+  if (!host) return null;
+  return createPortal(tools.drawing ? <HeaderTools state={state} {...tools} /> : <DrawEntry client={client} state={state} actorId={actorId} sharerName={sharerName} onDraw={() => tools.onToolsOpenChange(true)} onRequest={() => tools.run({ kind: "request_draw" })} />, host);
+}
+
+/**
+ * The sharer's header. A tab share shows the marks in this call, so the sharer may draw there too.
+ * A window or screen share does not, so while someone draws it offers the marks window, then Chalk Helper, then a tab share.
+ */
 export function SharerControls({
   titleHost,
   policyHost,
@@ -77,9 +79,10 @@ export function SharerControls({
   track,
   capture,
   safePreview,
+  canDrawHere,
   helper,
-  run,
-}: {
+  ...tools
+}: DrawingTools & {
   readonly titleHost?: HTMLElement | null;
   readonly policyHost?: HTMLElement | null;
   readonly noticeHost?: HTMLElement | null;
@@ -89,32 +92,45 @@ export function SharerControls({
   readonly track: MediaStreamTrack;
   readonly capture?: ScreenShareCapture;
   readonly safePreview: boolean;
+  /** The sharer may draw, and this preview is a tab share's, which shows the marks. */
+  readonly canDrawHere: boolean;
   readonly helper?: ScreenAnnotationHelper;
-  readonly run: (action: ScreenAnnotationCommand) => void;
 }) {
   const phone = usePhoneCall();
+  const pip = usePictureInPicture();
   const [helperOpen, setHelperOpen] = useState(false);
   const [helperShowing, setHelperShowing] = useState(false);
   const { client, state, presence } = presentation;
-  const canPopOut = capture?.surface === "browser" || capture?.surface === "window";
+  const { drawing, run } = tools;
+  const canPopOut = (capture?.surface === "browser" || capture?.surface === "window") && !phone;
   const helperOffered = Boolean(helper?.installUrl) && capture?.surface !== "browser";
+  // Someone's marks are hidden from this sharer until the marks window or Chalk Helper shows them; with neither, a tab share does.
+  const marksHidden = !safePreview && !helperShowing && !pip.popup && !phone;
+  const seeMarks = !marksHidden ? undefined : canPopOut && pip.supported ? pip.show : helperOffered ? () => setHelperOpen(true) : undefined;
+  const marksHint = marksHidden && !seeMarks ? "share a tab to see marks" : undefined;
   return (
     <>
       <AnnotationTabCue client={client} publicationId={state.layer.publication_id} sharerId={state.layer.sharer_id} />
+      <MarksWindow {...presentation} pip={pip} viewerId={actorId} track={track} />
       {helper && noticeHost ? createPortal(<AnnotationHelperOffer client={client} state={state} actorId={actorId} helper={helper} capture={capture} open={helperOpen} onOpenChange={setHelperOpen} onShowing={setHelperShowing} />, noticeHost) : null}
-      {titleHost ? createPortal(<SharerTitle client={client} state={state} presence={presence} actorId={actorId} people={people} helperShowing={helperShowing} command={run} />, titleHost) : null}
+      {titleHost ? createPortal(<SharerTitle client={client} state={state} presence={presence} actorId={actorId} people={people} helperShowing={helperShowing} command={run} onSeeMarks={seeMarks} marksHint={marksHint} />, titleHost) : null}
       {policyHost
         ? createPortal(
-            <>
-              <WhoCanDrawMenu state={state} command={run} />
-              {canPopOut && !phone ? <AnnotationPictureInPicture {...presentation} viewerId={actorId} track={track} inTab={safePreview} helperAvailable={helperOffered} /> : null}
-              {helperOffered && !helperShowing && !phone ? (
-                <button type="button" className="chalk-ann-pill" data-helper-hide="" onClick={() => setHelperOpen(true)}>
-                  <HugeiconsIcon icon={PencilEdit02Icon} size={16} aria-hidden="true" />
-                  Show on my screen
-                </button>
-              ) : null}
-            </>,
+            drawing ? (
+              <HeaderTools state={state} {...tools} />
+            ) : (
+              <>
+                <WhoCanDrawMenu state={state} command={run} />
+                {canPopOut ? <AnnotationPictureInPicture pip={pip} inTab={safePreview} helperAvailable={helperOffered} /> : null}
+                {helperOffered && !helperShowing && !phone ? (
+                  <button type="button" className="chalk-ann-pill" data-helper-hide="" onClick={() => setHelperOpen(true)}>
+                    <HugeiconsIcon icon={PencilEdit02Icon} size={16} aria-hidden="true" />
+                    Show on my screen
+                  </button>
+                ) : null}
+                {canDrawHere ? <DrawButton onDraw={() => tools.onToolsOpenChange(true)} /> : null}
+              </>
+            ),
             policyHost,
           )
         : null}

@@ -105,13 +105,14 @@ function ActiveAnnotationSurface({
   const [toolsOpen, setToolsOpen] = useState(false);
   const exportProof = useMemo(() => new BakedExportProof(), [state.layer.layer_id, state.fence, track]);
   const bakedFrame = useRef<HTMLCanvasElement | null>(null);
-  // A window share may be this browser window. Only an excluded call tab can host ink in-tab. The sharer sees marks and moderates; viewers draw.
+  // A window share may be this browser window. Only an excluded call tab can host ink in-tab, so the sharer draws on their own preview only for a tab share.
   const safePreview = !isLocal || capture?.surface === "browser";
-  const canExport = connected && !isLocal && canDraw(state, actorId) && safePreview;
+  const canExport = connected && canDraw(state, actorId) && safePreview;
   const drawing = primary && toolsOpen && canExport;
   const exportActions = useAnnotationActions({ client, state, actions, videoRef, track, actorId, allowExport: canExport, exportProof, bakedFrame });
   const run = (action: ScreenAnnotationCommand) => void exportActions.command(action);
   const presentation = { client, state, presence, fontUrl };
+  const tools = { drawing, brush, onBrushChange: setBrush, onToolsOpenChange: setToolsOpen, exportActions, run };
   return (
     <>
       <InkLayer
@@ -130,9 +131,9 @@ function ActiveAnnotationSurface({
       {primary && connected ? (
         <AnnotationDock isLocal={isLocal} feedback={exportActions.feedback}>
           {isLocal ? (
-            <SharerControls titleHost={titleHost} policyHost={policyHost} noticeHost={noticeHost} presentation={presentation} actorId={actorId} people={people} track={track} capture={capture} safePreview={safePreview} helper={helper} run={run} />
+            <SharerControls titleHost={titleHost} policyHost={policyHost} noticeHost={noticeHost} presentation={presentation} actorId={actorId} people={people} track={track} capture={capture} safePreview={safePreview} canDrawHere={canExport} helper={helper} {...tools} />
           ) : (
-            <ViewerControls host={headerHost} client={client} state={state} actorId={actorId} sharerName={sharerName} drawing={drawing} brush={brush} onBrushChange={setBrush} onToolsOpenChange={setToolsOpen} exportActions={exportActions} run={run} />
+            <ViewerControls host={headerHost} client={client} state={state} actorId={actorId} sharerName={sharerName} {...tools} />
           )}
         </AnnotationDock>
       ) : null}

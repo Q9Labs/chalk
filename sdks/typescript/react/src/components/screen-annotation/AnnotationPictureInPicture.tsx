@@ -28,7 +28,20 @@ function styleWindow(view: Window): void {
   view.document.head.appendChild(sheet);
 }
 
-export function AnnotationPictureInPicture({ inTab, helperAvailable, hints = false, ...props }: PictureProps & { readonly inTab: boolean; readonly helperAvailable: boolean; readonly hints?: boolean }): React.JSX.Element | null {
+export interface PictureInPicture {
+  /** False where the browser has no Document Picture-in-Picture. */
+  readonly supported: boolean;
+  readonly popup: Window | null;
+  readonly opening: boolean;
+  readonly denied: boolean;
+  /** Opens the marks window, or closes it when it is open. */
+  readonly toggle: () => void;
+  /** Opens the marks window and leaves an open one as it is. */
+  readonly show: () => void;
+}
+
+/** The marks window for one live publication. A pending or open window closes when the share ends. */
+export function usePictureInPicture(): PictureInPicture {
   const [popup, setPopup] = useState<Window | null>(null);
   const [opening, setOpening] = useState(false);
   const [denied, setDenied] = useState(false);
@@ -46,23 +59,15 @@ export function AnnotationPictureInPicture({ inTab, helperAvailable, hints = fal
     [],
   );
 
-  if (typeof window === "undefined" || !hasDocumentPiP(window)) {
-    if (!inTab && helperAvailable) return null;
-    return <span className="chalk-ann-status">{inTab ? "Marks are visible in this tab" : "Marks aren’t visible on this device"}</span>;
-  }
-  const pip = window.documentPictureInPicture;
+  const supported = typeof window !== "undefined" && hasDocumentPiP(window);
   const open = async () => {
-    if (current.current) {
-      current.current.close();
-      return;
-    }
-    if (pending.current) return;
+    if (pending.current || current.current || typeof window === "undefined" || !hasDocumentPiP(window)) return;
     const attempt = new AbortController();
     pending.current = attempt;
     setOpening(true);
     setDenied(false);
     try {
-      const view = await pip.requestWindow({ width: 480, height: 320 });
+      const view = await window.documentPictureInPicture.requestWindow({ width: 480, height: 320 });
       if (attempt.signal.aborted) {
         view.close();
         return;
@@ -88,20 +93,40 @@ export function AnnotationPictureInPicture({ inTab, helperAvailable, hints = fal
       pending.current = null;
     }
   };
+  return {
+    supported,
+    popup,
+    opening,
+    denied,
+    toggle: () => (current.current ? current.current.close() : void open()),
+    show: () => void open(),
+  };
+}
+
+/** The marks window's contents, kept apart from its button so the window stays filled while the header shows other controls. */
+export function MarksWindow({ pip, ...props }: PictureProps & { readonly pip: PictureInPicture }): React.ReactPortal | null {
+  return pip.popup ? createPortal(<Picture {...props} />, pip.popup.document.body) : null;
+}
+
+/** The button that opens and closes the marks window. Render MarksWindow beside it. */
+export function AnnotationPictureInPicture({ pip, inTab, helperAvailable, hints = false }: { readonly pip: PictureInPicture; readonly inTab: boolean; readonly helperAvailable: boolean; readonly hints?: boolean }): React.JSX.Element | null {
+  if (!pip.supported) {
+    if (!inTab && helperAvailable) return null;
+    return <span className="chalk-ann-status">{inTab ? "Marks are visible in this tab" : "Marks aren’t visible on this device"}</span>;
+  }
   return (
     <>
       <ChalkTooltipIf hint={hints ? "Pop out marks" : undefined}>
-        <button type="button" className="chalk-ann-pill" disabled={opening} onClick={() => void open()}>
+        <button type="button" className="chalk-ann-pill" disabled={pip.opening} onClick={pip.toggle}>
           <HugeiconsIcon icon={PictureInPictureOnIcon} size={16} aria-hidden="true" />
-          <span className="chalk-ann-label">{popup ? "Close marks preview" : "Pop out marks"}</span>
+          <span className="chalk-ann-label">{pip.popup ? "Close marks preview" : "Pop out marks"}</span>
         </button>
       </ChalkTooltipIf>
-      {denied ? (
+      {pip.denied ? (
         <span role="status" className="chalk-ann-status">
           {inTab ? "Couldn’t pop out. Marks are visible in this tab." : "Couldn’t pop out. Share a tab to see marks in this call."}
         </span>
       ) : null}
-      {popup ? createPortal(<Picture {...props} />, popup.document.body) : null}
     </>
   );
 }

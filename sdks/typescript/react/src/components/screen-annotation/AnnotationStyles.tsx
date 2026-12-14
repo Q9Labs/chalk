@@ -104,6 +104,8 @@ const ANNOTATION_CSS = `
 .chalk-ann-title .chalk-ann-muted{font-weight:500;color:var(--chalk-muted-text);}
 .chalk-ann-live{display:inline-flex;align-items:center;gap:var(--space-1-5);padding:var(--space-1) var(--space-2-5);border-radius:var(--corner-pill);background:var(--chalk-wash);color:var(--chalk-soft-text);font-size:var(--type-body-sm);font-weight:500;}
 .chalk-ann-live i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--chalk-positive);}
+/* While the sharer draws, the tools take their header; a draw request still shows. */
+[data-part="share-local-overlay"]:has([data-part="screen-annotation-toolbar"]) [data-part="sharer-title"]:not([data-request]){display:none;}
 [data-phone] .chalk-share-name:has(~ .chalk-hd-slot .chalk-hd-tools),[data-phone] .chalk-share-icon:has(~ .chalk-hd-slot .chalk-hd-tools){display:none;}
 [data-phone] .chalk-hd-tools{flex:1;}
 [data-phone] .chalk-hd-tools .chalk-ann-sep{margin:0 var(--space-0-5) 0 auto;}

@@ -4,7 +4,7 @@ import { ChalkButton, ChalkMenu, ChalkMenuItem } from "../chalk-ui";
 
 /**
  * The header above your own shared screen. It sits in the tile's flow, so it never covers the preview.
- * The sharer's title line and the drawing buttons are portalled in through the two hosts.
+ * The sharer's title line and the drawing buttons are portalled in through the two hosts. While the sharer draws, the tools take the row and only Stop sharing stays.
  */
 export function LocalShareControls({
   pending,
@@ -31,7 +31,7 @@ export function LocalShareControls({
         aria-label="Your share"
         className={`group/hd relative z-30 flex ${phone ? "h-12 pl-2.5" : "h-13 pl-3.5"} items-center gap-1.5 border-b border-[var(--chalk-line)] bg-[var(--chalk-surface)] pr-2 text-(length:--type-body) text-[var(--chalk-text)]`}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2 group-has-[[data-part=sharer-title]]/hd:flex-none group-has-[[data-request]]/hd:hidden">
+        <div className="flex min-w-0 flex-1 items-center gap-2 group-has-[[data-part=sharer-title]]/hd:flex-none group-has-[[data-request]]/hd:hidden group-has-[[data-part=screen-annotation-toolbar]]/hd:hidden">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[var(--chalk-danger)]" />
           <b className="truncate font-semibold">{phone ? "Sharing" : "You’re sharing"}</b>
         </div>
@@ -40,7 +40,7 @@ export function LocalShareControls({
         {onChangeShare && !phone ? (
           <ChalkMenu
             trigger={
-              <ChalkButton disabled={pending} data-helper-hide="" className="!h-[34px] !bg-[var(--chalk-raised)] !px-3.5 !text-[var(--chalk-text)] hover:!bg-[var(--chalk-hover)] group-has-[[data-request]]/hd:!hidden">
+              <ChalkButton disabled={pending} data-helper-hide="" className="!h-[34px] !bg-[var(--chalk-raised)] !px-3.5 !text-[var(--chalk-text)] hover:!bg-[var(--chalk-hover)] group-has-[[data-request]]/hd:!hidden group-has-[[data-part=screen-annotation-toolbar]]/hd:!hidden">
                 Change
               </ChalkButton>
             }

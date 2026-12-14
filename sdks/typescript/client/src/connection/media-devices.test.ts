@@ -68,8 +68,12 @@ describe("browser media devices after a refusal", () => {
 });
 
 describe("screen share picker hints", () => {
-  it("lets Chrome move a tab share to another tab while still hiding the call's own tab", () => {
-    expect(displayMediaConstraints()).toEqual({ video: true, audio: false, systemAudio: "exclude", selfBrowserSurface: "exclude", surfaceSwitching: "include" });
+  it("opens on tabs and lets Chrome move a tab share to another tab while still hiding the call's own tab", () => {
+    expect(displayMediaConstraints()).toEqual({ video: { displaySurface: "browser" }, audio: false, systemAudio: "exclude", selfBrowserSurface: "exclude", surfaceSwitching: "include" });
+  });
+
+  it("opens on the surface the person picked", () => {
+    expect(displayMediaConstraints({ surface: "monitor" }).video).toEqual({ displaySurface: "monitor" });
   });
 
   it("keeps tab switching when the person prefers a surface and shares its audio", () => {

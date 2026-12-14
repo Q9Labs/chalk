@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Screen-share marks for the sharer: on a browser tab share the sharer can draw too, with the same tools as viewers in their share header. While someone draws on a window or screen share, the sharer's header says who and offers **See marks**, which opens the marks window (or Chalk Helper on a whole screen); with neither available it says to share a tab. The Share button now opens the browser's picker on tabs, with the tab's sound, until the person picks another source (#PR).
+
 ## 6.6.1
 
 - A blocked microphone or camera card stays up while the device is blocked: it has no Close on a desktop, doesn't take focus from the chat box, and isn't dismissed by typing, Escape or a click elsewhere. One card shows at a time: when a join refuses both devices, the microphone's goes in front, and a device's button brings its card forward. The card steps aside while a dock menu is open. On a phone, the sheet still closes and reopens from the device's button (#2049).
