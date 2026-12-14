@@ -134,8 +134,11 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
       request.signal,
     );
     let cost = 0;
+    let returnedWords = false;
     const parsed = await parseProviderResponse(response, policy.maxResponseBytes, (body) => {
       cost += reportedCost(body);
+      const words = valueAt(body, "words");
+      returnedWords = Array.isArray(words) && words.length > 0;
       return parseProviderResult(body, {
         provider: this.name,
         model: MODEL,
@@ -147,7 +150,8 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
         onTimingRepair: request.onTimingRepair,
       });
     });
-    if (parsed.text.trim() && !parsed.words?.length) throw providerSchemaError("MAI omitted requested word timestamps", "words", "nonempty timed words for speech", undefined);
+    // Words MAI returned but the parser repaired away (blank or inverted) leave their segments on their own text below.
+    if (parsed.text.trim() && !returnedWords) throw providerSchemaError("MAI omitted requested word timestamps", "words", "nonempty timed words for speech", undefined);
     const timed = keepUntimedSegmentText(parsed);
     const converted = fixedLanguage === undefined || fixedLanguage === "ur" ? await this.convertScript(timed, request) : { result: timed, cost: 0 };
     const toSource = <Timed extends { startSeconds: number; endSeconds: number }>(item: Timed): Timed => ({ ...item, startSeconds: batch.sourceSeconds(item.startSeconds, "start"), endSeconds: batch.sourceSeconds(item.endSeconds, "end") });

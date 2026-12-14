@@ -291,6 +291,33 @@ describe("direct Ogg MAI upload", () => {
     expect(result.segments[0]).toMatchObject({ text: "hello there friend", useSegmentText: true });
   });
 
+  it("keeps the segment text when every word token MAI returned is blank", async () => {
+    const audio = directOgg(false);
+    const fetchImpl: typeof fetch = async () =>
+      Response.json({
+        text: "hello there",
+        segments: [{ start: 0.5, end: 1.5, text: "hello there" }],
+        words: [
+          { start: 0.5, end: 1, word: "" },
+          { start: 1, end: 1.5, word: " " },
+        ],
+        usage: { cost: 0.00025 },
+      });
+    const repairs: string[] = [];
+    const provider = new MaiTranscribeProvider({ fetch: fetchImpl, token: "token", policy });
+    const result = await provider.transcribe({ audio, contentType: "audio/ogg", chunkId: "ogg-blank-words", transcriptLanguage: { mode: "fixed", language: "en" }, onTimingRepair: (repair) => repairs.push(`${repair.fieldPath}:${repair.reason}`) });
+    expect(repairs).toEqual(["words[0].word:empty_word", "words[1].word:empty_word"]);
+    expect(result.words).toEqual([]);
+    expect(result.segments[0]).toMatchObject({ text: "hello there", useSegmentText: true });
+  });
+
+  it("still fails when MAI omits word timestamps for speech", async () => {
+    const audio = directOgg(false);
+    const fetchImpl: typeof fetch = async () => Response.json({ text: "hello", segments: [{ start: 0.5, end: 1, text: "hello" }], words: [], usage: { cost: 0.00025 } });
+    const provider = new MaiTranscribeProvider({ fetch: fetchImpl, token: "token", policy });
+    await expect(provider.transcribe({ audio, contentType: "audio/ogg", chunkId: "ogg-no-words", transcriptLanguage: { mode: "fixed", language: "en" } })).rejects.toThrow("MAI omitted requested word timestamps");
+  });
+
   it("keeps a zero-length word inside MAI's end padding in the cue text", async () => {
     const audio = directOgg(false);
     const fetchImpl: typeof fetch = async () =>
