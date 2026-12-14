@@ -269,6 +269,27 @@ describe("direct Ogg MAI upload", () => {
     expect(result.segments[0]).toMatchObject({ startSeconds: 0.5, endSeconds: 1 });
   });
 
+  it("keeps a segment's text when MAI returns a zero-length and an inverted word", async () => {
+    const audio = directOgg(false);
+    const fetchImpl: typeof fetch = async () =>
+      Response.json({
+        text: "hello there friend",
+        segments: [{ start: 0.5, end: 1.5, text: "hello there friend" }],
+        words: [
+          { start: 0.5, end: 0.5, word: "hello" },
+          { start: 1, end: 0.8, word: "there" },
+          { start: 1.2, end: 1.5, word: "friend" },
+        ],
+        usage: { cost: 0.00025 },
+      });
+    const repairs: string[] = [];
+    const provider = new MaiTranscribeProvider({ fetch: fetchImpl, token: "token", policy });
+    const result = await provider.transcribe({ audio, contentType: "audio/ogg", chunkId: "ogg-word-repair", transcriptLanguage: { mode: "fixed", language: "en" }, onTimingRepair: (repair) => repairs.push(repair.fieldPath) });
+    expect(repairs).toEqual(["words[0].end", "words[1].end"]);
+    expect(result.words?.map((word) => word.word)).toEqual(["hello", "friend"]);
+    expect(result.segments[0]).toMatchObject({ text: "hello there friend", useSegmentText: true });
+  });
+
   it("rejects a corrupted Ogg page before uploading", async () => {
     const audio = directOgg();
     audio[audio.length - 1]! ^= 1;

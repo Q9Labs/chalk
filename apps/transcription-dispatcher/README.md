@@ -29,7 +29,10 @@ most 60 seconds. The dispatcher restores source timings before normalizing cues.
 A completely silent source makes no request. If the entire track is below the
 gate but contains a signal, MAI receives it rather than losing quiet speech.
 Missing word timings for nonempty
-speech or missing OpenRouter `usage.cost` fail response validation. For Auto
+speech or missing OpenRouter `usage.cost` fail response validation. A
+zero-length segment or word is widened by 1 ms, and an inverted word loses its
+timing so its segment keeps its own text; each repair logs
+`provider_timing_repaired` instead of failing the transcript. For Auto
 and fixed Urdu, the adapter sends only Devanagari tokens to DeepSeek V4 Flash
 (`deepseek/deepseek-v4-flash-0731`) for Urdu-script transliteration and includes
 that cost. Words a reply gets wrong are asked again in smaller batches; any that

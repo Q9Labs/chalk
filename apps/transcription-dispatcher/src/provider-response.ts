@@ -158,13 +158,20 @@ function unionSegments(previous: ProviderSegment, segment: ProviderSegment, text
 function parseWords(value: unknown, limits: ParseLimits): ProviderWord[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value) || value.length > limits.maxWords) throw providerSchemaError("provider words are invalid", "words", "bounded array", value);
-  return value.map((item, index) => {
+  return value.flatMap((item, index) => {
     const row = object(item, `words[${index}]`);
     const startSeconds = finite(row.start, `words[${index}].start`);
     const endSeconds = finite(row.end, `words[${index}].end`);
-    if (endSeconds <= startSeconds) throw providerSchemaError("word timing is invalid", `words[${index}].end`, "number greater than start", row.end);
     if (endSeconds > limits.maxAudioSeconds) throw providerSchemaError("provider word timing exceeded bound", `words[${index}].end`, "bounded audio seconds", endSeconds);
-    return { startSeconds, endSeconds, word: string(row.word, `words[${index}].word`, limits.maxTextChars), ...confidenceField(row.confidence, `words[${index}].confidence`) };
+    const word = string(row.word, `words[${index}].word`, limits.maxTextChars);
+    const confidence = confidenceField(row.confidence, `words[${index}].confidence`);
+    if (endSeconds > startSeconds) return [{ startSeconds, endSeconds, word, ...confidence }];
+    limits.onTimingRepair?.({ fieldPath: `words[${index}].end`, startSeconds, endSeconds });
+    // An inverted word has no trustworthy time, so drop its timing. Its segment then no longer
+    // spells out from timed words and keeps its own text, so the word itself is not lost.
+    if (endSeconds < startSeconds) return [];
+    // Widen a zero-length word backward by 1 ms, as for segments, so a word at the chunk end stays in bounds.
+    return [{ startSeconds: Math.max(0, startSeconds - 0.001), endSeconds: Math.max(endSeconds, 0.001), word, ...confidence }];
   });
 }
 
