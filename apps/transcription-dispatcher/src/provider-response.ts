@@ -76,31 +76,57 @@ function string(value: unknown, label: string, maxLength: number): string {
 }
 
 function finite(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw providerSchemaError(`${label} is invalid`, label, "finite nonnegative number", value);
+  if (typeof value !== "number" || !Number.isFinite(value)) throw providerSchemaError(`${label} is invalid`, label, "finite number", value);
   return value;
 }
 
-function confidence(value: unknown, label: string): number {
-  const number = finite(value, label);
-  if (number > 1) throw providerSchemaError(`${label} is invalid`, label, "number in [0, 1]", value);
-  return number;
+// Known MAI quirks, each repaired in exactly one place below and reported through onTimingRepair:
+// times rounded a hair below zero, codec padding that runs past the end of the uploaded audio,
+// confidences rounded just outside [0, 1], zero-length or inverted words, and empty word tokens.
+// Anything further off than these slacks is structurally wrong and still fails the chunk.
+const NEGATIVE_TIME_SLACK_SECONDS = 0.05;
+const AUDIO_END_SLACK_SECONDS = 2;
+const CONFIDENCE_SLACK = 0.05;
+
+/** A provider time in seconds, clamped onto [0, audioSeconds] when it is only slightly outside. */
+function seconds(value: unknown, label: string, limits: ParseLimits): number {
+  const raw = finite(value, label);
+  if (raw < -NEGATIVE_TIME_SLACK_SECONDS || raw > limits.audioSeconds + AUDIO_END_SLACK_SECONDS) throw providerSchemaError("provider timing exceeded bound", label, "bounded audio seconds", raw);
+  const clamped = Math.min(limits.audioSeconds, Math.max(0, raw));
+  if (clamped !== raw) limits.onTimingRepair?.({ fieldPath: label, reason: raw < 0 ? "negative_time" : "past_audio_end", value: raw });
+  return clamped;
 }
 
-function optionalFinite(value: unknown, label: string): number | undefined {
-  if (value === undefined || value === null) return undefined;
-  return finite(value, label);
+function confidenceField(value: unknown, label: string, limits: ParseLimits): { confidence?: number } {
+  if (value === undefined) return {};
+  const raw = finite(value, label);
+  if (raw < -CONFIDENCE_SLACK || raw > 1 + CONFIDENCE_SLACK) throw providerSchemaError(`${label} is invalid`, label, "number in [0, 1]", value);
+  const clamped = Math.min(1, Math.max(0, raw));
+  if (clamped !== raw) limits.onTimingRepair?.({ fieldPath: label, reason: "confidence_out_of_range", value: raw });
+  return { confidence: clamped };
+}
+
+/**
+ * The clamped start and end of one timed item. A zero-length item is widened backward by 1 ms, so text
+ * at the chunk end survives clipping, and marked repaired. An inverted item is reported and gives undefined.
+ */
+function timing(row: Record<string, unknown>, label: string, limits: ParseLimits): { startSeconds: number; endSeconds: number; repaired: boolean } | undefined {
+  const startSeconds = seconds(row.start, `${label}.start`, limits);
+  const endSeconds = seconds(row.end, `${label}.end`, limits);
+  if (endSeconds > startSeconds) return { startSeconds, endSeconds, repaired: false };
+  const inverted = endSeconds < startSeconds;
+  limits.onTimingRepair?.({ fieldPath: `${label}.end`, reason: inverted ? "inverted" : "zero_length", startSeconds, endSeconds });
+  if (inverted) return undefined;
+  return { startSeconds: Math.max(0, startSeconds - 0.001), endSeconds: Math.max(endSeconds, 0.001), repaired: true };
 }
 
 export interface ParseLimits {
   maxTextChars: number;
   maxSegments: number;
   maxWords: number;
-  maxAudioSeconds: number;
+  /** Length of the audio actually uploaded. Every time is clamped inside it, so a repaired item never ends past the audio. */
+  audioSeconds: number;
   onTimingRepair?: ProviderRequest["onTimingRepair"];
-}
-
-function confidenceField(value: unknown, label: string): { confidence?: number } {
-  return value === undefined ? {} : { confidence: confidence(value, label) };
 }
 
 function optionalString(value: unknown, label: string, maxLength: number): string | undefined {
@@ -113,7 +139,7 @@ function parseSegments(value: unknown, limits: ParseLimits): ProviderSegment[] {
   for (const [index, item] of value.entries()) {
     let segment = parseSegment(item, index, limits);
     for (let previous = segments.at(-1); previous && segment.startSeconds < previous.endSeconds; previous = segments.at(-1)) {
-      limits.onTimingRepair?.({ fieldPath: `segments[${index}].start`, startSeconds: segment.startSeconds, endSeconds: segment.endSeconds, previousEndSeconds: previous.endSeconds });
+      limits.onTimingRepair?.({ fieldPath: `segments[${index}].start`, reason: "overlap", startSeconds: segment.startSeconds, endSeconds: segment.endSeconds, previousEndSeconds: previous.endSeconds });
       segment = unionSegments(previous, segment, `segments[${index}].text`, limits.maxTextChars);
       segments.pop();
     }
@@ -124,23 +150,19 @@ function parseSegments(value: unknown, limits: ParseLimits): ProviderSegment[] {
 
 function parseSegment(item: unknown, index: number, limits: ParseLimits): ProviderSegment {
   const row = object(item, `segments[${index}]`);
-  const startSeconds = finite(row.start, `segments[${index}].start`);
-  const endSeconds = finite(row.end, `segments[${index}].end`);
-  if (endSeconds < startSeconds) {
+  const span = timing(row, `segments[${index}]`, limits);
+  // A word can lose its timing because its segment still holds its text; an inverted segment has nothing to fall back on.
+  if (!span) {
     const error = providerSchemaError("segment timing is invalid", `segments[${index}].end`, "number at or after start", row.end);
-    error.schemaFailure = { ...providerSchemaFields(error), startSeconds, endSeconds };
+    error.schemaFailure = { ...providerSchemaFields(error), startSeconds: Number(row.start), endSeconds: Number(row.end) };
     throw error;
   }
-  if (endSeconds > limits.maxAudioSeconds) throw providerSchemaError("provider timing exceeded bound", `segments[${index}].end`, "bounded audio seconds", endSeconds);
-  const zeroLength = endSeconds === startSeconds;
-  if (zeroLength) limits.onTimingRepair?.({ fieldPath: `segments[${index}].end`, startSeconds, endSeconds });
   return {
-    // Extend a zero-length segment backward so text at the actual chunk end survives clipping.
-    startSeconds: zeroLength ? Math.max(0, startSeconds - 0.001) : startSeconds,
-    endSeconds: zeroLength ? Math.max(endSeconds, 0.001) : endSeconds,
+    startSeconds: span.startSeconds,
+    endSeconds: span.endSeconds,
     text: string(row.text, `segments[${index}].text`, limits.maxTextChars),
-    ...(zeroLength ? { useSegmentText: true } : {}),
-    ...confidenceField(row.confidence, `segments[${index}].confidence`),
+    ...(span.repaired ? { useSegmentText: true } : {}),
+    ...confidenceField(row.confidence, `segments[${index}].confidence`, limits),
   };
 }
 
@@ -160,18 +182,17 @@ function parseWords(value: unknown, limits: ParseLimits): ProviderWord[] | undef
   if (!Array.isArray(value) || value.length > limits.maxWords) throw providerSchemaError("provider words are invalid", "words", "bounded array", value);
   return value.flatMap((item, index) => {
     const row = object(item, `words[${index}]`);
-    const startSeconds = finite(row.start, `words[${index}].start`);
-    const endSeconds = finite(row.end, `words[${index}].end`);
-    if (endSeconds > limits.maxAudioSeconds) throw providerSchemaError("provider word timing exceeded bound", `words[${index}].end`, "bounded audio seconds", endSeconds);
+    const span = timing(row, `words[${index}]`, limits);
     const word = string(row.word, `words[${index}].word`, limits.maxTextChars);
-    const confidence = confidenceField(row.confidence, `words[${index}].confidence`);
-    if (endSeconds > startSeconds) return [{ startSeconds, endSeconds, word, ...confidence }];
-    limits.onTimingRepair?.({ fieldPath: `words[${index}].end`, startSeconds, endSeconds });
-    // An inverted word has no trustworthy time, so drop its timing. Its segment then no longer
+    const confidence = confidenceField(row.confidence, `words[${index}].confidence`, limits);
+    // An inverted word has no trustworthy time, so its timing is dropped. Its segment then no longer
     // spells out from timed words and keeps its own text, so the word itself is not lost.
-    if (endSeconds < startSeconds) return [];
-    // Widen a zero-length word backward by 1 ms, as for segments, so a word at the chunk end stays in bounds.
-    return [{ startSeconds: Math.max(0, startSeconds - 0.001), endSeconds: Math.max(endSeconds, 0.001), word, ...confidence }];
+    if (!span) return [];
+    if (word.trim() === "") {
+      limits.onTimingRepair?.({ fieldPath: `words[${index}].word`, reason: "empty_word", startSeconds: span.startSeconds, endSeconds: span.endSeconds });
+      return [];
+    }
+    return [{ startSeconds: span.startSeconds, endSeconds: span.endSeconds, word, ...confidence }];
   });
 }
 
@@ -183,8 +204,7 @@ export function parseProviderResult(value: unknown, options: ParseLimits & { pro
   if (segments.length === 0 && (text.trim().length > 0 || (words?.length ?? 0) > 0)) {
     throw providerSchemaError("provider content requires segment timings", "segments", "nonempty array when transcript content is present", row.segments);
   }
-  const durationSeconds = optionalFinite(row.duration, "duration");
-  if (durationSeconds !== undefined && durationSeconds > options.maxAudioSeconds) throw providerSchemaError("provider duration exceeded bound", "duration", "bounded audio seconds", row.duration);
+  const durationSeconds = row.duration === undefined || row.duration === null ? undefined : seconds(row.duration, "duration", options);
   const language = optionalString(row.language, "language", 64);
   const providerIdentity = parseIdentity(row);
   return {

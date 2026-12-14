@@ -143,7 +143,7 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
         maxTextChars: policy.maxTextChars,
         maxSegments: policy.maxSegments,
         maxWords: policy.maxWords,
-        maxAudioSeconds: batch.durationSeconds + 0.05,
+        audioSeconds: batch.durationSeconds,
         onTimingRepair: request.onTimingRepair,
       });
     });
@@ -152,9 +152,10 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
     const converted = fixedLanguage === undefined || fixedLanguage === "ur" ? await this.convertScript(timed, request) : { result: timed, cost: 0 };
     const toSource = <Timed extends { startSeconds: number; endSeconds: number }>(item: Timed): Timed => ({ ...item, startSeconds: batch.sourceSeconds(item.startSeconds, "start"), endSeconds: batch.sourceSeconds(item.endSeconds, "end") });
     const { words } = converted.result;
+    // Mapping onto the source can still collapse a word at a span edge, so coverage is checked again on source time.
     return {
       cost: cost + converted.cost,
-      result: { ...converted.result, segments: converted.result.segments.map(toSource), ...(words ? { words: words.map(toSource) } : {}) },
+      result: keepUntimedSegmentText({ ...converted.result, segments: converted.result.segments.map(toSource), ...(words ? { words: words.map(toSource) } : {}) }),
     };
   }
 
@@ -248,13 +249,16 @@ function conversionTokens(body: unknown): string[] | undefined {
   return Array.isArray(tokens) && tokens.every((token: unknown): token is string => typeof token === "string" && token.length <= 256) ? tokens : undefined;
 }
 
-/** Partial word timestamps must not discard the rest of a provider segment: a segment whose words do not spell its text keeps its own text. */
+/**
+ * Partial word timestamps must not discard the rest of a provider segment: a segment whose words do not spell its text keeps
+ * its own text. A word with no duration left cannot place itself in a cue, so it does not count toward the spelling.
+ */
 function keepUntimedSegmentText(result: ProviderResult): ProviderResult {
   return {
     ...result,
     segments: result.segments.map((segment) => {
       const timedText = (result.words ?? [])
-        .filter((word) => word.startSeconds < segment.endSeconds && word.endSeconds > segment.startSeconds)
+        .filter((word) => word.endSeconds > word.startSeconds && word.startSeconds < segment.endSeconds && word.endSeconds > segment.startSeconds)
         .map((word) => word.word)
         .join(" ");
       return lexicalText(timedText) === lexicalText(segment.text) ? segment : { ...segment, useSegmentText: true as const };
