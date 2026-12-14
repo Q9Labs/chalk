@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.6.1
+
+This patch release keeps a blocked microphone or camera card on screen until the device is allowed.
+
+### UI
+
+- A blocked microphone or camera card stays up while the device is blocked. On a computer it has no Close, never takes focus from the chat box, and isn't dismissed by typing, Escape or a click elsewhere; it goes once the browser or system allows the device. One card shows at a time: when a join refuses both, the microphone's goes in front and the camera keeps its "!", and a device's button brings its card forward. The card steps aside while a dock menu is open. A busy or missing device and a declined screen share close as before, and on a phone the sheet can still be closed (#2049).
+
 ## 6.6.0
 
 This minor release puts a presented file on the Board, starts every call muted with the camera off, sends less from cameras, screen shares and silent microphones, runs neural noise suppression on capable devices, and keeps a healthy media connection through more kinds of trouble.
