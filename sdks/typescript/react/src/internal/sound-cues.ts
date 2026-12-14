@@ -1,5 +1,7 @@
 import type { AudioContextObservation, SpaceSnapshot } from "@q9labsai/chalk-client";
-export type SoundCue = "join" | "leave" | "message" | "hand-raise" | "reaction" | "knock" | "mute" | "unmute" | "recording" | "error";
+import { SOUND_CUE_NOTES, THUD, TONE_ATTACK_SECONDS, TONE_FLOOR, TONE_TAIL_SECONDS, type SoundCue } from "./sound-cue-notes";
+
+export type { SoundCue } from "./sound-cue-notes";
 /** Cues raised by a snapshot change; the player decides whether they are audible. */
 export const SNAPSHOT_SOUND_CUES = ["join", "leave", "message", "hand-raise", "reaction", "knock", "mute", "unmute", "recording"] as const satisfies readonly SoundCue[];
 
@@ -82,20 +84,22 @@ export function createSoundPlayer({ outputDeviceId, observeAudioContext }: Sound
   // The call view mounts after Join, so that gesture has already reached the page.
   // Initialize now; a later gesture retries browsers that still refuse autoplay.
   unlock();
-  const tone = (frequency: number, offset: number, duration: number, volume = 0.07, type: OscillatorType = "sine", to?: number) => {
+  const tone = (frequency: number, offset: number, duration: number, volume: number, type: OscillatorType, to?: number) => {
     if (!context || context.state !== "running") return;
     const oscillator = context.createOscillator(),
       gain = context.createGain(),
       time = context.currentTime + offset;
     oscillator.type = type;
+    // Chromium starts a delayed oscillator at the default 440 Hz until the scheduled value lands, up to one render quantum later.
+    oscillator.frequency.value = frequency;
     oscillator.frequency.setValueAtTime(frequency, time);
     if (to) oscillator.frequency.exponentialRampToValueAtTime(to, time + duration);
     gain.gain.setValueAtTime(0, time);
-    gain.gain.linearRampToValueAtTime(volume, time + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    gain.gain.linearRampToValueAtTime(volume, time + TONE_ATTACK_SECONDS);
+    gain.gain.exponentialRampToValueAtTime(TONE_FLOOR, time + duration);
     oscillator.connect(gain).connect(context.destination);
     oscillator.start(time);
-    oscillator.stop(time + duration + 0.05);
+    oscillator.stop(time + duration + TONE_TAIL_SECONDS);
     oscillator.onended = () => {
       oscillator.disconnect();
       gain.disconnect();
@@ -103,17 +107,17 @@ export function createSoundPlayer({ outputDeviceId, observeAudioContext }: Sound
   };
   const thud = (offset: number) => {
     if (!context) return;
-    const length = Math.round(context.sampleRate * 0.07),
+    const length = Math.round(context.sampleRate * THUD.noiseSeconds),
       buffer = context.createBuffer(1, length, context.sampleRate),
       data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 4;
+    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** THUD.noiseDecayPower;
     const source = context.createBufferSource(),
       filter = context.createBiquadFilter(),
       gain = context.createGain();
     source.buffer = buffer;
     filter.type = "lowpass";
-    filter.frequency.value = 700;
-    gain.gain.value = 0.45;
+    filter.frequency.value = THUD.lowpassHz;
+    gain.gain.value = THUD.noiseGain;
     source.connect(filter).connect(gain).connect(context.destination);
     source.start(context.currentTime + offset);
     source.onended = () => {
@@ -121,50 +125,15 @@ export function createSoundPlayer({ outputDeviceId, observeAudioContext }: Sound
       filter.disconnect();
       gain.disconnect();
     };
-    tone(140, offset, 0.12, 0.1);
+    tone(THUD.tone.frequency, offset, THUD.tone.duration, THUD.tone.volume, "sine");
   };
   return {
     play(cue) {
       if (disposed || !context || context.state !== "running") return;
       try {
-        switch (cue) {
-          case "join":
-            tone(659, 0, 0.16, 0.04);
-            tone(988, 0.08, 0.22, 0.03);
-            break;
-          case "leave":
-            tone(784, 0, 0.2);
-            tone(523, 0.1, 0.3, 0.06);
-            break;
-          case "knock":
-            thud(0);
-            thud(0.17);
-            break;
-          case "message":
-            tone(1175, 0, 0.16, 0.05, "triangle");
-            break;
-          case "hand-raise":
-            tone(1319, 0, 0.32, 0.045);
-            tone(1760, 0.07, 0.4, 0.035);
-            break;
-          case "mute":
-            tone(560, 0, 0.07, 0.06, "triangle", 380);
-            break;
-          case "unmute":
-            tone(420, 0, 0.07, 0.06, "triangle", 640);
-            break;
-          case "recording":
-            tone(587, 0, 0.14);
-            tone(587, 0.18, 0.14);
-            tone(880, 0.36, 0.32, 0.06);
-            break;
-          case "error":
-            tone(392, 0, 0.16, 0.05, "triangle");
-            tone(311, 0.13, 0.24, 0.05, "triangle");
-            break;
-          case "reaction":
-            tone(880, 0, 0.12, 0.035, "triangle");
-            break;
+        for (const note of SOUND_CUE_NOTES[cue]) {
+          if (note.kind === "thud") thud(note.offset);
+          else tone(note.frequency, note.offset, note.duration, note.volume, note.wave, note.to);
         }
       } catch {
         // Sound cues must never interrupt the call when browser audio is unavailable.

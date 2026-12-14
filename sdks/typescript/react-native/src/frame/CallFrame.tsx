@@ -14,6 +14,7 @@ import { useCan, useConnection, useMedia, useWhiteboard } from "../hooks/space-h
 import { timings } from "../motion/motion";
 import { ToastStack, useToasts } from "../primitives/toast/ToastStack";
 import { ChatNotices } from "../sheets/people-chat/ChatNotices";
+import { ReactionSounds } from "../sounds/ReactionSounds";
 import { AgentCardsView, agentCardsHeight, agentCardsLayout, useAgentCards } from "../agent-cards/AgentCards";
 import { PeopleChatSheet } from "../sheets/people-chat/PeopleChatSheet";
 import { playSound } from "../sounds/sounds";
@@ -202,6 +203,7 @@ export function CallFrame({ displayName, callName = "Call", inviteLink, annotati
       </View>
       <ToastStack />
       <ChatNotices chatVisible={sheet === "chat"} onOpenChat={() => setSheet("chat")} sheetOpen={sheet === "people" || sheet === "chat"} />
+      <ReactionSounds />
     </View>
   );
 }
