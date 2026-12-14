@@ -5,11 +5,11 @@ import { Chalk, ChalkProvider, ControlBar, SpaceHeader } from "@q9labsai/chalk-r
 import { createCallStateClient, HOST, PEOPLE, liveSnapshot } from "./fixtures";
 import type { CallState } from "./states";
 
-type ShellOptions = { readonly browserCameras: boolean; readonly cameraOn: boolean; readonly privatePermission: boolean; readonly host: boolean; readonly network?: "steady" | "unstable"; readonly blocked: boolean; readonly paged: boolean; readonly singleCamera: boolean };
+type ShellOptions = { readonly browserCameras: boolean; readonly cameraOn: boolean; readonly privatePermission: boolean; readonly host: boolean; readonly network?: "steady" | "unstable"; readonly blocked: boolean; readonly paged: boolean; readonly singleCamera: boolean; readonly focus?: boolean };
 
 /** The fixture client for the shell checks. Its commands write what they did to the page through `setCommand`. */
-function createShellClient({ browserCameras, cameraOn, host, network, blocked, paged, singleCamera }: ShellOptions, setCommand: (command: string) => void) {
-  const snapshot = liveSnapshot({ self: browserCameras ? { camera: cameraOn } : undefined, others: paged ? PEOPLE : PEOPLE.slice(0, 7), capabilities: host ? HOST : undefined, network, recording: network !== undefined });
+function createShellClient({ browserCameras, cameraOn, host, network, blocked, paged, singleCamera, focus }: ShellOptions, setCommand: (command: string) => void) {
+  const snapshot = liveSnapshot({ self: browserCameras ? { camera: cameraOn } : undefined, others: paged ? PEOPLE : PEOPLE.slice(0, 7), capabilities: host ? HOST : undefined, network, recording: network !== undefined, focus });
   const instance = createCallStateClient({
     ...snapshot,
     media: {
@@ -97,6 +97,7 @@ function ShellCall({
   blocked = false,
   paged = false,
   singleCamera = false,
+  focus = false,
   initialColorScheme,
 }: {
   readonly browserCameras?: boolean;
@@ -108,11 +109,12 @@ function ShellCall({
   readonly blocked?: boolean;
   readonly paged?: boolean;
   readonly singleCamera?: boolean;
+  readonly focus?: boolean;
   readonly initialColorScheme?: ThemePreference;
 }) {
   const [command, setCommand] = useState("");
   const [colorScheme, setColorScheme] = useState(() => initialColorScheme ?? readThemePreference(document.cookie));
-  const options = { browserCameras, cameraOn, privatePermission, host, network, blocked, paged, singleCamera };
+  const options = { browserCameras, cameraOn, privatePermission, host, network, blocked, paged, singleCamera, focus };
   const [client] = useState(() => createShellClient(options, setCommand));
   useBrowserCameras(client, options);
   return (
@@ -194,6 +196,8 @@ export const SHELL_STATES: readonly CallState[] = [
   { id: "shell-menu", title: "Shell call menu with connection charts", render: () => <ShellCall report network="steady" /> },
   { id: "shell-menu-light", title: "Shell call menu with connection charts, Light", render: () => <ShellCall report network="steady" initialColorScheme="light" /> },
   { id: "shell-menu-unstable", title: "Shell call menu with an unstable connection", render: () => <ShellCall report network="unstable" /> },
+  { id: "shell-menu-host", title: "Shell call menu, host with Focus on", render: () => <ShellCall host focus report network="steady" /> },
+  { id: "shell-menu-host-light", title: "Shell call menu, host with Focus on, Light", render: () => <ShellCall host focus report network="steady" initialColorScheme="light" /> },
   { id: "shell-blocked", title: "Shell devices unavailable", render: () => <ShellCall blocked /> },
   { id: "shell-paged", title: "Shell phone pagination", render: () => <ShellCall paged /> },
 ];

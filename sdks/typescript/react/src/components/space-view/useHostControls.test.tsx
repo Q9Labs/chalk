@@ -47,7 +47,7 @@ function mount(initial: SpaceSnapshot) {
       </SpaceClientContext.Provider>,
     ),
   );
-  return { commands, controls: () => seen?.hostHeader.hostControls };
+  return { client, commands, controls: () => seen?.hostHeader.hostControls };
 }
 
 const roster = [person("me", "active"), person("nora", "active"), person("sofia", "inactive"), person("akash", "active")];
@@ -75,4 +75,24 @@ it("mutes only the unmuted others", async () => {
   await act(async () => controls()?.muteEveryone?.onMute());
   expect(commands.map((command) => command.type)).toEqual(["mute", "mute"]);
   expect(commands.flatMap((command) => (command.type === "mute" ? [command.participantId] : []))).toEqual(["nora", "akash"]);
+});
+
+const FOCUS_HOST: readonly Capability[] = ["focus.manage"];
+const tracked = (participant: Participant, focus: NonNullable<Participant["focus"]> = { appState: "active" }): Participant => ({ ...participant, focus });
+
+it("offers Allow other tabs only once Focus is on for the call, so a call without Focus has no dead row", () => {
+  expect(mount(snapshot(FOCUS_HOST, roster)).controls()?.focusAllowance).toBeUndefined();
+  expect(mount(snapshot(FOCUS_HOST, [person("me", "active"), tracked(person("nora", "active"))])).controls()?.focusAllowance?.active).toBe(false);
+  expect(mount(snapshot([], [person("me", "active"), tracked(person("nora", "active"))])).controls()).toBeUndefined();
+});
+
+it("shows the allowance active once Sync projects it, with the countdown this tab started", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const { controls, client } = mount(snapshot(FOCUS_HOST, [person("me", "active"), tracked(person("nora", "active"))]));
+  await act(async () => controls()?.focusAllowance?.onAllow(10));
+  expect(controls()?.focusAllowance?.active).toBe(false);
+  act(() => client.setSnapshot(snapshot(FOCUS_HOST, [tracked(person("me", "active"), { allowed: true }), tracked(person("nora", "active"), { appState: "active", allowed: true })])));
+  expect(controls()?.focusAllowance).toMatchObject({ active: true, until: { endsAtMs: 600_000, minutes: 10 } });
+  vi.useRealTimers();
 });

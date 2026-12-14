@@ -24,7 +24,7 @@ function useSecondsLeft(until: { readonly endsAtMs: number } | undefined) {
 
 /**
  * The host's "Allow other tabs" row. It opens like the QR code row, and its controls are the ones the rest of the menu uses:
- * pill buttons on the menu surface, with no inner box.
+ * compact pill buttons on the menu surface, with no inner box.
  */
 export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullable<CallHostControls["focusAllowance"]> }) {
   const [open, setOpen] = useState(false);
@@ -33,9 +33,16 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
   const secondsLeft = useSecondsLeft(allowance.until);
   const total = allowance.until ? allowance.until.minutes * 60 : 0;
   const value = !allowance.active ? FOCUS_COPY.allowanceOff : secondsLeft === undefined ? FOCUS_COPY.allowed : FOCUS_COPY.timeLeft(clock(secondsLeft));
-  const run = (action: () => Promise<void>) => {
+  // The choice in flight, kept until Sync shows the allowance flipped, so the row never sits on its old state looking ignored.
+  const [pending, setPending] = useState<{ readonly minutes?: number; readonly from: boolean } | null>(null);
+  if (pending && pending.from !== allowance.active) setPending(null);
+  const run = (action: () => Promise<void>, minutes?: number) => {
     setError(null);
-    action().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Couldn’t change the allowance."));
+    setPending({ minutes, from: allowance.active });
+    action().catch((cause: unknown) => {
+      setPending(null);
+      setError(cause instanceof Error ? cause.message : "Couldn’t change the allowance.");
+    });
   };
 
   return (
@@ -60,7 +67,9 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
             )}
             <p>{FOCUS_COPY.allowanceOn}</p>
             <div className="chalk-shell-confirm-actions">
-              <ChalkButton onClick={() => run(allowance.onEnd)}>{FOCUS_COPY.endAllow}</ChalkButton>
+              <ChalkButton loading={pending !== null} onClick={() => run(allowance.onEnd)}>
+                {FOCUS_COPY.endAllow}
+              </ChalkButton>
             </div>
           </>
         ) : (
@@ -68,7 +77,7 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
             <p>{FOCUS_COPY.allowOtherTabsHelp}</p>
             <div className="chalk-shell-confirm-actions">
               {DURATIONS.map((minutes) => (
-                <ChalkButton key={minutes} onClick={() => run(() => allowance.onAllow(minutes))}>
+                <ChalkButton key={minutes} disabled={pending !== null} loading={pending?.minutes === minutes} onClick={() => run(() => allowance.onAllow(minutes), minutes)}>
                   {minutes} min
                 </ChalkButton>
               ))}
@@ -90,8 +99,7 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
 
 const FOCUS_ALLOWANCE_CSS = `.chalk-focus-allowance-value {font-size:var(--type-body-sm);font-variant-numeric:tabular-nums;}
 .chalk-focus-allowance-value[data-active] {color:var(--chalk-positive);}
-.chalk-focus-allowance p {margin:0 0 var(--space-3);font-size:var(--type-body-sm);color:var(--chalk-soft-text);}
-.chalk-focus-allowance .chalk-shell-confirm-actions .chalk-pill-button {flex:1;min-height:44px;}
+.chalk-focus-allowance p {margin-top:0;}
 .chalk-focus-allowance-bar {height:var(--space-1);margin-bottom:var(--space-3);border-radius:var(--chalk-border-radius-full);background:var(--chalk-wash-strong);overflow:hidden;}
 .chalk-focus-allowance-bar i {display:block;height:100%;background:var(--chalk-positive);border-radius:inherit;transition:width 1s linear;}
 `;

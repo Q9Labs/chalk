@@ -17,20 +17,23 @@ export function useHostControls({ roster, admissionQueue }: ParticipantsSlice, s
   const self = roster.find((person) => person.participantId === selfId);
   const [allowedUntil, setAllowedUntil] = useState<{ readonly endsAtMs: number; readonly minutes: number } | undefined>();
   const allowed = self?.focus?.allowed === true;
-  const focusAllowance = canManageFocus
-    ? {
-        active: allowed,
-        ...(allowed && allowedUntil ? { until: allowedUntil } : {}),
-        onAllow: async (minutes: number) => {
-          await client.focus.allowOtherTabs(minutes);
-          setAllowedUntil({ endsAtMs: Date.now() + minutes * 60_000, minutes });
-        },
-        onEnd: async () => {
-          await client.focus.endAllow();
-          setAllowedUntil(undefined);
-        },
-      }
-    : undefined;
+  // Sync sends no Focus fields on a call with Focus off, so an allowance there could never show. The row appears once someone's Focus state arrives.
+  const focusOn = roster.some((person) => person.focus !== undefined);
+  const focusAllowance =
+    canManageFocus && focusOn
+      ? {
+          active: allowed,
+          ...(allowed && allowedUntil ? { until: allowedUntil } : {}),
+          onAllow: async (minutes: number) => {
+            await client.focus.allowOtherTabs(minutes);
+            setAllowedUntil({ endsAtMs: Date.now() + minutes * 60_000, minutes });
+          },
+          onEnd: async () => {
+            await client.focus.endAllow();
+            setAllowedUntil(undefined);
+          },
+        }
+      : undefined;
   const hostControls = muteEveryone || focusAllowance ? { ...(muteEveryone ? { muteEveryone } : {}), ...(focusAllowance ? { focusAllowance } : {}) } : undefined;
   const hostHeader: Pick<SpaceHeaderProps, "knockCount" | "hostControls"> = {
     knockCount: canManageAdmission ? admissionQueue.length : 0,
