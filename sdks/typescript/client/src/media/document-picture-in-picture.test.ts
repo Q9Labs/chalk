@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { documentPictureInPictureTracks, observeDocumentPictureInPicture, type DocumentPictureInPictureHost } from "./document-picture-in-picture";
+import { documentPictureInPicturePublications, documentPictureInPictureTracks, FLOATING_PUBLICATION_ATTRIBUTE, observeDocumentPictureInPicture, type DocumentPictureInPictureHost } from "./document-picture-in-picture";
 import { setVideoRenderSize, videoRenderSize } from "./video-render-size";
-import { setVideoTileFloating, setVideoTileVisibility, VideoTileSubscriptions } from "./video-tile-visibility";
+import { setVideoTileVisibility, VideoTileSubscriptions } from "./video-tile-visibility";
 
-type FakeVideo = { srcObject: unknown };
+type FakeVideo = { srcObject: unknown; getAttribute?: (name: string) => string | null };
 
 /** A Document Picture-in-Picture host whose window is a plain event target with a document that lists its videos. */
 function fakePictureInPicture() {
   const host = Object.assign(new EventTarget(), { window: null as Window | null });
   const open = (videos: FakeVideo[] = []) => {
-    const document = Object.assign(new EventTarget(), { querySelectorAll: () => videos });
+    const document = Object.assign(new EventTarget(), { querySelectorAll: () => videos.map((video) => ({ getAttribute: () => null, ...video })) });
     const view = Object.assign(new EventTarget(), { document }) as unknown as Window;
     host.window = view;
     host.dispatchEvent(new Event("enter"));
@@ -100,23 +100,28 @@ describe("setVideoRenderSize", () => {
   });
 });
 
-describe("setVideoTileFloating", () => {
-  it("keeps pulling a floating publication while the tab is hidden, until every window releases it", () => {
+describe("floating publications", () => {
+  const drawing = (id: string | null): FakeVideo => ({ srcObject: null, getAttribute: (name) => (name === FLOATING_PUBLICATION_ATTRIBUTE ? id : null) });
+
+  it("names the remote publications the floating window draws, and none once it closes", () => {
+    const pip = fakePictureInPicture();
+    expect(documentPictureInPicturePublications(pip.host).size).toBe(0);
+    const window = pip.open([drawing("pub-speaker"), drawing(null)]);
+    expect([...documentPictureInPicturePublications(pip.host)]).toEqual(["pub-speaker"]);
+    window.close();
+    expect(documentPictureInPicturePublications(pip.host).size).toBe(0);
+  });
+
+  it("keeps pulling a floating publication while the tab is hidden, and lets it close once the window stops drawing it", () => {
     const now = 1_000_000;
     const tiles = new VideoTileSubscriptions(false, now, 250);
     setVideoTileVisibility("pub-floating", { width: 640, height: 360 });
     setVideoTileVisibility("pub-grid", { width: 640, height: 360 });
     tiles.page(true, now);
-    const first = setVideoTileFloating("pub-floating");
-    const second = setVideoTileFloating("pub-floating");
     const later = now + 60_000;
     const pulled = new Set(["pub-floating", "pub-grid"]);
-    expect([...tiles.select(later, ["pub-floating", "pub-grid"], pulled).wanted]).toEqual(["pub-floating"]);
-    first();
-    first();
-    expect(tiles.select(later, ["pub-floating"], pulled).wanted.has("pub-floating")).toBe(true);
-    second();
-    expect(tiles.select(later, ["pub-floating"], pulled).wanted.has("pub-floating")).toBe(false);
+    expect([...tiles.select(later, ["pub-floating", "pub-grid"], pulled, false, new Set(["pub-floating"])).wanted]).toEqual(["pub-floating"]);
+    expect(tiles.select(later, ["pub-floating"], pulled, false, new Set()).wanted.size).toBe(0);
   });
 
   it("pulls a floating publication that the hidden tab had already closed", () => {
@@ -124,9 +129,7 @@ describe("setVideoTileFloating", () => {
     const tiles = new VideoTileSubscriptions(true, now, 250);
     setVideoTileVisibility("pub-late-speaker", { width: 640, height: 360 });
     const later = now + 60_000;
-    expect(tiles.select(later, ["pub-late-speaker"], new Set()).wanted.size).toBe(0);
-    const release = setVideoTileFloating("pub-late-speaker");
-    expect(tiles.select(later, ["pub-late-speaker"], new Set()).wanted.has("pub-late-speaker")).toBe(true);
-    release();
+    expect(tiles.select(later, ["pub-late-speaker"], new Set(), false, new Set()).wanted.size).toBe(0);
+    expect(tiles.select(later, ["pub-late-speaker"], new Set(), false, new Set(["pub-late-speaker"])).wanted.has("pub-late-speaker")).toBe(true);
   });
 });

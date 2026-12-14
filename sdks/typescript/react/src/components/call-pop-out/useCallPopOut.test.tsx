@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { FLOATING_PUBLICATION_ATTRIBUTE } from "@q9labsai/chalk-client";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +59,7 @@ function Harness({ live }: { readonly live: boolean }) {
 const render = (live: boolean) => act(() => root.render(<Harness live={live} />));
 // The window's content is code-split; wait for it to load and draw.
 async function drawn(view: Window) {
-  for (let attempt = 0; attempt < 100 && !view.document.querySelector(".chalk-po"); attempt++) await act(async () => await new Promise((resolve) => setTimeout(resolve, 10)));
+  for (let attempt = 0; attempt < 100 && !view.document.querySelector(".chalk-po"); attempt++) await act(() => vi.dynamicImportSettled());
   return view.document.body;
 }
 
@@ -105,6 +106,19 @@ describe("useCallPopOut", () => {
     act(() => setVisibility("visible"));
     expect(pip.window).toBeNull();
     expect(popOut.open).toBe(false);
+  });
+
+  it("names the camera it shows, so the call keeps pulling that video while its tab is hidden", async () => {
+    const { pip } = installPictureInPicture();
+    const speaker: Participant = { id: "s", displayName: "Nora", isVideoEnabled: true, videoPublicationId: "pub-nora", isSpeaking: true };
+    function Speaking() {
+      popOut = useCallPopOut({ live: true, colorScheme: "dark" });
+      return <>{popOut.render({ ...content, tiles: [content.tiles[0]!, speaker] })}</>;
+    }
+    act(() => root.render(<Speaking />));
+    await act(async () => popOut.toggle());
+    const body = await drawn(pip.window!);
+    expect(body.querySelector("video")?.getAttribute(FLOATING_PUBLICATION_ATTRIBUTE)).toBe("pub-nora");
   });
 
   it("keeps a window the person opened when they come back to the tab", async () => {

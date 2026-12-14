@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { preloadable } from "../../internal/preloadable";
 import { cn } from "../../utils/cn";
 import { useMediaQuery } from "../../internal/useMediaQuery";
@@ -32,11 +32,6 @@ export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
   // A host alone at call start sees the menu open with the QR code expanded; it closes when someone joins or the host closes it.
   const inviteOpen = props.callLinkOpen === true;
   const open = menuOpen || inviteOpen;
-  // Only a host who is alone at go-live gets the reveal, so only that call downloads the menu body before anyone reaches for it.
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Start the menu body's download when the reveal opens.
-  useEffect(() => {
-    if (inviteOpen) warmDetails();
-  }, [inviteOpen]);
   // The chip opens the menu with the connection charts showing; the plain trigger opens it closed.
   const [revealConnection, setRevealConnection] = useState(false);
   const link = props.network?.live ? props.network.link : undefined;

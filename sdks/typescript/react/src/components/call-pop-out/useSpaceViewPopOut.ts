@@ -28,7 +28,7 @@ export function useSpaceViewPopOut({ live, colorScheme, phone, tiles, pinnedId, 
   const microphoneTarget = mediaToggleTarget(local.microphone.state, live);
   const cameraTarget = mediaToggleTarget(local.camera.state, live);
   return {
-    header: popOut.supported && !phone ? { open: popOut.open, onToggle: popOut.toggle, onWarm: popOut.warm, auto: popOut.auto, onAutoChange: popOut.setAuto } : undefined,
+    header: popOut.supported && live && !phone ? { open: popOut.open, onToggle: popOut.toggle, onWarm: popOut.warm, auto: popOut.auto, onAutoChange: popOut.setAuto } : undefined,
     window: popOut.render({
       tiles,
       pinnedId,

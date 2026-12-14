@@ -8,7 +8,8 @@ export { configureCameraEffectProvider, getCameraBackgroundFallback, setCameraBa
 export type { CameraEffectsAssets, CameraEffectsTrack, CameraEffectsProvider, CameraSegmenter } from "./camera-effects";
 export type { CameraBackground } from "./camera-background-settings";
 export { setVideoRenderSize } from "./video-render-size";
-export { setVideoTileFloating, setVideoTileVisibility } from "./video-tile-visibility";
+export { setVideoTileVisibility } from "./video-tile-visibility";
+export { FLOATING_PUBLICATION_ATTRIBUTE } from "./document-picture-in-picture";
 export type { VideoRenderSize } from "./video-render-size";
 export { browserHints, classifyBenchmark, classifyHints, createDeviceCapability, deviceCapability, peekDeviceCapability, qualityLimitationReason, runDspProbe, setDeviceCapability } from "../device-tier";
 export type { DeviceCapability, DeviceHints, DeviceTier, DeviceTierReason, DeviceTierState, DeviceTierStorage, ThermalState } from "../device-tier";

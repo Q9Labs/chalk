@@ -1,3 +1,4 @@
+import { documentPictureInPicturePublications } from "./document-picture-in-picture";
 import type { VideoRenderSize } from "./video-render-size";
 
 /** How long the UI gets to report a new video publication before it is pulled as if nobody reported. */
@@ -28,28 +29,6 @@ export function setVideoTileVisibility(publicationId: string, size: VideoRenderS
   reports.set(publicationId, { size: next, since: flipped ? Date.now() : previous.since });
   if (reports.size > MAX_REPORTS) reports.delete(reports.keys().next().value!);
   if (flipped) for (const listener of listeners) listener();
-}
-
-// Publications drawn in a floating window, counted per window that draws them.
-const floating = new Map<string, number>();
-
-/**
- * Marks a remote camera or screen publication as drawn in a floating window, such as a Document Picture-in-Picture call
- * window. Its video is pulled even while the tab is hidden or its tile is off screen, so a person who starts speaking after
- * the tab went to the background still shows video there. Returns the release; call it when the window stops drawing it.
- */
-export function setVideoTileFloating(publicationId: string): () => void {
-  floating.set(publicationId, (floating.get(publicationId) ?? 0) + 1);
-  if (floating.get(publicationId) === 1) for (const listener of listeners) listener();
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    const count = (floating.get(publicationId) ?? 1) - 1;
-    if (count > 0) floating.set(publicationId, count);
-    else floating.delete(publicationId);
-    for (const listener of listeners) listener();
-  };
 }
 
 export type VideoTileSelection = {
@@ -87,17 +66,19 @@ export class VideoTileSubscriptions {
   /**
    * An unreported publication waits briefly for its report and is then pulled, so a UI that never reports keeps every
    * video. A hidden one is not pulled, and a pulled one that goes off screen is closed after a debounce. On the join's
-   * first pull the UI has not mounted its tiles yet, so the first few unreported videos go out with the audio at once.
+   * first pull the UI has not mounted its tiles yet, so the first few unreported videos go out with the audio at once. A
+   * video drawn in a floating call window is always pulled, since someone is watching it while the tab is hidden.
    */
-  select(now: number, publicationIds: readonly string[], pulled: ReadonlySet<string>, joining = false): VideoTileSelection {
+  select(now: number, publicationIds: readonly string[], pulled: ReadonlySet<string>, joining = false, floating = documentPictureInPicturePublications()): VideoTileSelection {
     this.#list(now, publicationIds);
     const wanted = new Set<string>();
     let wakeAt: number | undefined;
     let immediate = joining ? this.#joinUnreportedLimit : 0;
     for (const id of publicationIds) {
-      const skipsWait = !reports.has(id) && immediate > 0;
+      const drawnFloating = floating.has(id);
+      const skipsWait = !drawnFloating && !reports.has(id) && immediate > 0;
       if (skipsWait) immediate--;
-      const choice = skipsWait ? { wanted: true } : this.#choose(id, now, pulled.has(id));
+      const choice = skipsWait || drawnFloating ? { wanted: true } : this.#choose(id, now, pulled.has(id));
       if (choice.wanted) wanted.add(id);
       if (choice.until !== undefined) wakeAt = Math.min(wakeAt ?? choice.until, choice.until);
     }
@@ -112,7 +93,6 @@ export class VideoTileSubscriptions {
 
   /** Whether to pull one video now, and when that answer next changes on its own. */
   #choose(id: string, now: number, pulled: boolean): { readonly wanted: boolean; readonly until?: number } {
-    if (floating.has(id)) return { wanted: true };
     const report = reports.get(id);
     if (!report) {
       if (this.#unreportedHidden) return { wanted: false };

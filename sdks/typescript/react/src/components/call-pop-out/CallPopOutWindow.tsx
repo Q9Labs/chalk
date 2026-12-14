@@ -1,8 +1,8 @@
 import PictureInPictureExitIcon from "@hugeicons/core-free-icons/PictureInPictureExitIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { setVideoTileFloating } from "@q9labsai/chalk-client";
+import { FLOATING_PUBLICATION_ATTRIBUTE } from "@q9labsai/chalk-client";
 import { Facehash } from "@q9labsai/facehash/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useMirrorSetting } from "../../internal/useMirrorSetting";
 import { MediaGlyph, ShellIcon } from "../control-bar/ShellIcon";
 import type { Participant } from "../participant-grid/ParticipantGrid";
@@ -50,13 +50,13 @@ export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, isRecordi
   const subject = popOutSubject(tiles, pinnedId, previousId);
   const shownId = subject.kind === "alone" ? previousId : subject.tile.id;
   if (shownId !== previousId) setPreviousId(shownId);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] The window has no app CSS: it borrows the call's tokens and fonts before the first paint, and again on a theme change.
+  // The window has no app CSS: it borrows the call's tokens and fonts before the first paint, and again on a theme change.
   useLayoutEffect(() => styleWindow(view, POP_OUT_TOKENS), [colorScheme, view]);
   const self = tiles.find((tile) => tile.isLocal);
-  const controls = useControlsShown(view);
+  const controls = useControls(view);
   const showSelf = subject.kind !== "alone" && self?.isVideoEnabled === true && Boolean(self.videoTrack);
   return (
-    <div className="chalk-po" data-controls={controls || undefined}>
+    <div className="chalk-po" data-controls={controls.shown || undefined} {...controls.wake}>
       <style>{POP_OUT_CSS}</style>
       <Stage subject={subject} avatar={avatar} />
       <span className="chalk-po-chip chalk-po-name" dir="auto">
@@ -112,41 +112,24 @@ function subjectLabel(subject: PopOutSubject): string {
   return "Waiting for others to join";
 }
 
-/** Shown while the pointer moves in the window or focus is inside it; hidden again after a short rest. */
-function useControlsShown(view: Window): boolean {
+/**
+ * The controls show while the pointer moves in the window or focus is inside it, and hide after a short rest. The rest is
+ * timed by the floating window, which stays visible while the call's own tab is hidden and has its timers slowed.
+ */
+function useControls(view: Window) {
   const [shown, setShown] = useState(false);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Pointer and focus listeners live on the floating window, outside React's root.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const rest = () => {
-      if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!view.document.activeElement?.closest(".chalk-po-controls")) setShown(false);
-      }, CONTROLS_IDLE_MS);
-    };
-    const wake = () => {
-      setShown(true);
-      rest();
-    };
-    const leave = () => {
-      if (timer !== undefined) clearTimeout(timer);
-      if (!view.document.activeElement?.closest(".chalk-po-controls")) setShown(false);
-    };
-    view.addEventListener("pointermove", wake);
-    view.addEventListener("pointerdown", wake);
-    view.addEventListener("keydown", wake);
-    view.addEventListener("focusin", wake);
-    view.document.documentElement.addEventListener("pointerleave", leave);
-    return () => {
-      if (timer !== undefined) clearTimeout(timer);
-      view.removeEventListener("pointermove", wake);
-      view.removeEventListener("pointerdown", wake);
-      view.removeEventListener("keydown", wake);
-      view.removeEventListener("focusin", wake);
-      view.document.documentElement.removeEventListener("pointerleave", leave);
-    };
-  }, [view]);
-  return shown;
+  const rest = useRef<number | undefined>(undefined);
+  const focusInControls = () => Boolean(view.document.activeElement?.closest(".chalk-po-controls"));
+  const show = () => {
+    setShown(true);
+    view.clearTimeout(rest.current);
+    rest.current = view.setTimeout(() => setShown(focusInControls()), CONTROLS_IDLE_MS);
+  };
+  const leave = () => {
+    view.clearTimeout(rest.current);
+    setShown(focusInControls());
+  };
+  return { shown, wake: { onPointerMove: show, onPointerDown: show, onKeyDown: show, onFocus: show, onPointerLeave: leave } };
 }
 
 function Stage({ subject, avatar }: { readonly subject: PopOutSubject; readonly avatar: CallPopOutWindowProps["avatar"] }) {
@@ -157,13 +140,12 @@ function Stage({ subject, avatar }: { readonly subject: PopOutSubject; readonly 
   const publicationId = tile?.isLocal ? undefined : screen ? tile?.screenSharePublicationId : tile?.isVideoEnabled ? tile.videoPublicationId : undefined;
   const [mirroredSetting] = useMirrorSetting();
   const status = useVideoTrack(video, track, true);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Keep this video pulled while the tab is hidden; release it when the window shows someone else.
-  useEffect(() => (publicationId ? setVideoTileFloating(publicationId) : undefined), [publicationId]);
   const playing = status === "playing";
   return (
     <div className="chalk-po-stage" data-kind={subject.kind}>
       {tile && !playing ? <Face tile={tile} avatar={avatar} /> : null}
-      <video ref={video} muted autoPlay playsInline data-playing={playing || undefined} data-mirrored={(tile?.isLocal && mirroredSetting) || undefined} aria-label={tile ? `${tile.displayName}${screen ? "’s screen" : ""}` : undefined} />
+      {/* Naming the publication keeps its video pulled while the call's tab is hidden behind this window. */}
+      <video ref={video} {...{ [FLOATING_PUBLICATION_ATTRIBUTE]: publicationId }} muted autoPlay playsInline data-playing={playing || undefined} data-mirrored={(tile?.isLocal && mirroredSetting) || undefined} aria-label={tile ? `${tile.displayName}${screen ? "’s screen" : ""}` : undefined} />
     </div>
   );
 }

@@ -16,6 +16,16 @@ const WINDOW_SIZE = { width: 400, height: 264 };
 // Not yet in every TypeScript DOM library; browsers without it throw on registration, which the caller catches.
 const ENTER_PICTURE_IN_PICTURE = "enterpictureinpicture" as MediaSessionAction;
 
+/** Registers or releases the browser's request to float the call when the person leaves the tab. Never throws. */
+function offerAutomaticPopOut(handler: (() => void) | null): void {
+  if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+  try {
+    navigator.mediaSession.setActionHandler(ENTER_PICTURE_IN_PICTURE, handler);
+  } catch {
+    /* A browser without automatic picture-in-picture rejects the action; the button still works. */
+  }
+}
+
 export type CallPopOutContent = Omit<CallPopOutWindowProps, "view" | "onBack" | "colorScheme">;
 
 export interface CallPopOut {
@@ -31,8 +41,6 @@ export interface CallPopOut {
   readonly render: (content: CallPopOutContent) => React.ReactNode;
 }
 
-type Opened = { readonly view: Window; readonly automatic: boolean };
-
 /**
  * The call's floating window (Document Picture-in-Picture). It opens from the header button, or by itself when the person
  * switches tabs during a live call. An automatic window tucks back in when they return; one they opened stays until closed.
@@ -43,10 +51,10 @@ export function useCallPopOut({ live, colorScheme }: { readonly live: boolean; r
   const [pip] = useState<DocumentPiP | undefined>(() => documentPiP());
   const [auto, setAuto] = useAutoPopOutSetting();
   const [view, setView] = useState<Window | null>(null);
-  const opened = useRef<Opened | null>(null);
+  const opened = useRef<Window | null>(null);
   const pending = useRef(false);
 
-  const close = useCallback(() => opened.current?.view.close(), []);
+  const close = useCallback(() => opened.current?.close(), []);
   const show = useCallback(
     async (automatic: boolean) => {
       if (!pip || pending.current) return;
@@ -54,16 +62,23 @@ export function useCallPopOut({ live, colorScheme }: { readonly live: boolean; r
         if (!automatic) close();
         return;
       }
-      if (automatic && pip.window) return;
+      // Only a live call floats, and the automatic pop-out never replaces another Chalk window.
+      if (!live || (automatic && pip.window)) return;
       pending.current = true;
       void preload().catch(() => undefined);
       try {
         const next = await pip.requestWindow(WINDOW_SIZE);
-        opened.current = { view: next, automatic };
+        opened.current = next;
+        const returned = () => {
+          if (document.visibilityState === "visible") next.close();
+        };
+        // Back in the tab, a window that opened by itself tucks back in; one the person opened stays until they close it.
+        if (automatic) document.addEventListener("visibilitychange", returned);
         next.addEventListener(
           "pagehide",
           () => {
-            if (opened.current?.view !== next) return;
+            document.removeEventListener("visibilitychange", returned);
+            if (opened.current !== next) return;
             opened.current = null;
             setView(null);
           },
@@ -79,42 +94,21 @@ export function useCallPopOut({ live, colorScheme }: { readonly live: boolean; r
         pending.current = false;
       }
     },
-    [close, pip],
+    [close, live, pip],
   );
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] The browser asks the page to float itself when the person leaves the tab; the handler is released on leave or when turned off.
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] While the call is live, the browser may float it when the person leaves the tab, as long as automatic pop-out stays on; leaving, losing or unmounting the call releases that and closes the window.
   useEffect(() => {
-    if (!pip || !live || !auto || typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    const session = navigator.mediaSession;
-    try {
-      session.setActionHandler(ENTER_PICTURE_IN_PICTURE, () => void show(true));
-    } catch {
-      return;
-    }
+    if (!pip || !live) return;
+    const follow = () => offerAutomaticPopOut(useAutoPopOutSetting.read() ? () => void show(true) : null);
+    follow();
+    const stopFollowing = useAutoPopOutSetting.subscribe(follow);
     return () => {
-      try {
-        session.setActionHandler(ENTER_PICTURE_IN_PICTURE, null);
-      } catch {
-        /* The browser dropped support while registered; nothing to release. */
-      }
+      stopFollowing();
+      offerAutomaticPopOut(null);
+      close();
     };
-  }, [auto, live, pip, show]);
-
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Back in the tab, an automatic window tucks back in.
-  useEffect(() => {
-    const returned = () => {
-      if (document.visibilityState === "visible" && opened.current?.automatic) close();
-    };
-    document.addEventListener("visibilitychange", returned);
-    return () => document.removeEventListener("visibilitychange", returned);
-  }, [close]);
-
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] The window belongs to the live call: leaving or losing the call closes it.
-  useEffect(() => {
-    if (!live) close();
-  }, [close, live]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Unmounting the call closes its window.
-  useEffect(() => close, [close]);
+  }, [close, live, pip, show]);
 
   const back = useCallback(() => {
     // Focusing the opener from the floating window is allowed with the click's activation.
