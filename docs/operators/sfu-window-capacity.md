@@ -147,10 +147,10 @@ takes its captures. Nothing renews the certificate: a window node stops taking
 Episodes at six days (`sfufleet.MaxWindowNodeAge`, drain reason `age`), a day
 before it expires, and is never reopened. Deleting the node revokes its worker
 in the same transaction that marks it deleted, also after the capture CA
-settings were removed. The identity travels in the Droplet's user data, so on
-the node it is readable through the metadata service by anything on the host
-network, the SFU included, and by root in cloud-init's copy; the controller
-never logs it. To take
+settings were removed. The identity travels in the Droplet's user data, so `window-boot`, once it
+has read what it needs, rejects the metadata service for every user but root
+(an `iptables` owner rule), the SFU and worker containers included; root keeps
+cloud-init's copy, and the controller never logs it. To take
 captures off every window node, remove the two capture CA settings and ship a
 managed release; to take them off one node, revoke its worker with
 `apps/api/db/operator/revoke-colocated-capture-worker.sql`.

@@ -108,7 +108,7 @@ class WindowBootTest(unittest.TestCase):
                     mock.patch.object(self.boot.os, 'chown'), mock.patch.object(self.boot.os, 'sched_getaffinity', create=True, return_value={0, 1}), \
                     mock.patch.object(self.boot, 'fetch_metadata', return_value='159.89.10.20'), \
                     mock.patch.object(self.boot, 'local_addresses', return_value={'159.89.10.20'}), \
-                    mock.patch.object(self.boot.subprocess, 'run', side_effect=lambda command, **_: commands.append(command)):
+                    mock.patch.object(self.boot.subprocess, 'run', side_effect=lambda command, **_: commands.append(command) or mock.Mock(returncode=int('-C' in command))):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.boot.main()
             size = TABLE['sizes']['s-2vcpu-2gb']
@@ -116,8 +116,10 @@ class WindowBootTest(unittest.TestCase):
                              f"SFU_ANNOUNCE_IPS=159.89.10.20\nSFU_NODE_SIZE=s-2vcpu-2gb\nGOMEMLIMIT={size['goMemLimit']}\n")
             self.assertEqual((home / '.config/containers/systemd/chalk-sfu.container').read_text(), f"PodmanArgs=--memory={size['containerMemory']}\n")
             self.assertEqual((home / '.config/chalk-sfu/sfu.env').stat().st_mode & 0o777, 0o600)
+            block = ['OUTPUT', '-d', '169.254.169.254', '-m', 'owner', '!', '--uid-owner', '0', '-j', 'REJECT']
             self.assertEqual(commands, [
                 ['systemctl', 'start', 'user@1001.service'],
+                ['iptables', '-w', '-C', *block], ['iptables', '-w', '-I', *block],
                 ['systemctl', '--user', '-M', 'chalk-sfu@', 'daemon-reload'],
                 ['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-sfu.service'],
             ])
@@ -154,6 +156,8 @@ class WindowBootTest(unittest.TestCase):
             if any(word in ' '.join(command) for word in failing):
                 if options.get('check'):
                     raise subprocess.CalledProcessError(1, command)
+                return failed
+            if command[:3] == ['iptables', '-w', '-C']:
                 return failed
             if command[0] == 'openssl':
                 return mock.Mock(returncode=0, stdout=f'X509v3 Subject Alternative Name: \n    {san}\n')
@@ -217,11 +221,11 @@ class WindowBootTest(unittest.TestCase):
         self.assertEqual(stderr, '')
 
     def test_a_capture_install_or_start_that_fails_leaves_the_sfu_serving(self):
-        for failing in ('secret create', 'chalk-recorder-capture.service'):
+        for failing in ('secret create', 'chalk-recorder-capture.service', 'iptables -w -I'):
             with self.subTest(failing):
                 commands, _, stderr, _, _ = self.boot_with_capture(self.NODE, failing=(failing,))
                 self.assertIn(['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-sfu.service'], commands)
-                self.assertIn('warning: the capture worker', stderr)
+                self.assertIn('warning: the metadata service' if 'iptables' in failing else 'warning: the capture worker', stderr)
 
     def test_a_reboot_restarts_the_worker_the_first_boot_installed(self):
         commands, files, stderr, secrets, _ = self.boot_with_capture(self.NODE, identity=False, installed_before=True)
