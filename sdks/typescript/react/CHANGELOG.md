@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Screen-share marks for the sharer: on a browser tab share the sharer can draw too, with the same tools as viewers in their share header. While someone draws on a window or screen share, the sharer's header says who and offers **See marks**, which opens the marks window (or Chalk Helper on a whole screen); with neither available it says to share a tab. The Share button now opens the browser's picker on tabs, with the tab's sound, until the person picks another source (#PR).
+- Screen-share marks for the sharer: on a browser tab share the sharer can draw too, with the same tools as viewers in their share header. While someone draws on a window or screen share, the sharer's header says who and offers **See marks**, which opens the marks window (or Chalk Helper on a whole screen); with neither available it says to share a tab. The Share button now opens the browser's picker on tabs, with the tab's sound, until the person picks another source (#2053).
 
 ## 6.6.1
 
