@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { createCallStateClient, PEOPLE, liveSnapshot } from "./fixtures";
 import type { CallState } from "./states";
 
-type Device = "microphone" | "camera" | "screen";
+/** "both": a join that refused the microphone and the camera together (moment "joined" only). */
+type Device = "microphone" | "camera" | "screen" | "both";
 type Moment = "waiting" | "browser" | "system" | "busy" | "missing" | "unavailable" | "closed" | "still" | "joined";
 
 type Platform = "mac" | "windows" | "ios" | "android";
@@ -43,9 +44,10 @@ function DeviceAccessCall({ device, moment, browser, platform, colorScheme }: { 
     pretendBrowser({ browser, platform, askable: browser !== "safari", permission: moment === "waiting" ? "prompt" : moment === "system" ? "granted" : "denied" });
     define(navigator, "maxTouchPoints", platform === "ios" || platform === "android" ? 5 : 0);
     // "joined": the call went ahead without a device the browser had blocked, so the card opens from the join itself, not a click.
-    const joinRefusal = moment === "joined" && device !== "screen" ? { code: "media.permission_denied" as const, recoverable: true, message: `${device} permission was denied`, devices: [device] } : undefined;
+    const refused = device === "both" ? (["microphone", "camera"] as const) : device === "screen" ? [] : [device];
+    const joinRefusal = moment === "joined" && refused.length > 0 ? { code: "media.permission_denied" as const, recoverable: true, message: `${refused.join(" and ")} permission was denied`, devices: [...refused] } : undefined;
     const instance = createCallStateClient(liveSnapshot({ self: { microphone: false, camera: false }, others: PEOPLE.slice(0, 3), ...(joinRefusal ? { lastError: joinRefusal } : {}) }));
-    const fail = async (source: Device) => {
+    const fail = async (source: Exclude<Device, "both">) => {
       if (moment === "waiting") {
         instance.updateSnapshot((current) => ({ ...current, media: { ...current.media, local: { ...current.media.local, [source]: { ...current.media.local[source], state: "requesting" } } } }));
         return new Promise<never>(() => {});
@@ -80,7 +82,7 @@ function fromQuery(): { device: Device; moment: Moment; browser: keyof typeof AG
   const params = new URLSearchParams(location.search);
   const pick = <T extends string>(name: string, allowed: readonly T[], fallback: T): T => allowed.find((value) => value === params.get(name)) ?? fallback;
   return {
-    device: pick("device", ["microphone", "camera", "screen"], "microphone"),
+    device: pick("device", ["microphone", "camera", "screen", "both"], "microphone"),
     moment: pick("moment", ["waiting", "browser", "system", "busy", "missing", "unavailable", "closed", "still", "joined"], "browser"),
     browser: pick("browser", ["chrome", "safari", "firefox"], "chrome"),
     platform: pick("platform", ["mac", "windows", "ios", "android"], "mac"),

@@ -79,3 +79,57 @@ describe("a refused microphone", () => {
     expect(retries).toHaveLength(1);
   });
 });
+
+describe("a blocked microphone or camera", () => {
+  const busy = { code: "media.device_busy", message: "Camera is in use", recoverable: true } as ClientFailure;
+  const nothing = async () => undefined;
+
+  async function blockedStore() {
+    const store = new DeviceAccessStore(ports("denied").devicePorts, async () => ({ resolveAccess }));
+    store.subscribe(() => undefined);
+    return store;
+  }
+
+  const openCards = (store: DeviceAccessStore) => (["microphone", "camera", "screen"] as const).filter((device) => store.getSnapshot().issues[device]?.open);
+
+  it("shows one card, the microphone's, when a join refuses both, whichever is reported first", async () => {
+    for (const order of [
+      ["camera", "microphone"],
+      ["microphone", "camera"],
+    ] as const) {
+      const store = await blockedStore();
+      for (const device of order) await store.report(device, denied, nothing);
+      expect(openCards(store)).toEqual(["microphone"]);
+      expect(store.getSnapshot().issues.camera?.stays).toBe(true);
+    }
+  });
+
+  it("brings the camera's card forward from its button, and the microphone's back once the camera is allowed", async () => {
+    const store = await blockedStore();
+    await store.report("microphone", denied, nothing);
+    await store.report("camera", denied, nothing);
+    store.setOpen("camera", true);
+    expect(openCards(store)).toEqual(["camera"]);
+    store.clear("camera");
+    expect(openCards(store)).toEqual(["microphone"]);
+  });
+
+  it("comes back once a card that closes, such as a busy camera, is closed", async () => {
+    const store = await blockedStore();
+    await store.report("microphone", denied, nothing);
+    await store.report("camera", busy, nothing);
+    expect(store.getSnapshot().issues.camera?.stays).toBe(false);
+    expect(openCards(store)).toEqual(["camera"]);
+    store.setOpen("camera", false);
+    expect(openCards(store)).toEqual(["microphone"]);
+  });
+
+  it("stays closed after the person closes it on a phone, until the next refusal", async () => {
+    const store = await blockedStore();
+    await store.report("microphone", denied, nothing);
+    store.setOpen("microphone", false);
+    expect(openCards(store)).toEqual([]);
+    await store.report("microphone", denied, nothing);
+    expect(openCards(store)).toEqual(["microphone"]);
+  });
+});

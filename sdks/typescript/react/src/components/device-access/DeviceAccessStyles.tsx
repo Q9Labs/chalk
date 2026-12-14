@@ -30,6 +30,10 @@ const DEVICE_ACCESS_CSS = `
 .chalk-access-positioner {
   z-index: 40;
 }
+/* A card that stays while a device is blocked steps aside for an open menu and returns when it closes. */
+[data-chalk]:has([role="menu"][data-open]) .chalk-access-positioner:has(.chalk-access-card[data-stays]) {
+  visibility: hidden;
+}
 .chalk-access-card {
   position: relative;
   width: 320px;

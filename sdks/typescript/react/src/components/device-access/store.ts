@@ -1,5 +1,5 @@
 import type { ClientFailure } from "@q9labsai/chalk-client";
-import { isDeviceAccessFailure, type DeviceAccessReason, type DeviceKind } from "./model";
+import { cardStays, isDeviceAccessFailure, type DeviceAccessReason, type DeviceKind } from "./model";
 import { loadDeviceAccessCard } from "./load-card";
 import type { DevicePorts } from "./ports";
 
@@ -7,9 +7,16 @@ export interface DeviceIssue {
   readonly reason: DeviceAccessReason;
   readonly label: string;
   readonly open: boolean;
+  /** A blocked microphone or camera: its card stays up until the device is allowed (`cardStays`). */
+  readonly stays: boolean;
   /** A retry has run since the problem appeared and the device is still refused. */
   readonly stillBlocked: boolean;
 }
+
+type Issues = DeviceAccessSnapshot["issues"];
+
+/** Which card comes back first when the front one goes: a blocked microphone before a blocked camera. */
+const ORDER: readonly DeviceKind[] = ["microphone", "camera", "screen"];
 
 export interface DeviceAccessSnapshot {
   readonly issues: Readonly<Partial<Record<DeviceKind, DeviceIssue>>>;
@@ -24,12 +31,15 @@ interface Pending {
   stop?: () => void;
   running?: boolean;
   retried?: boolean;
+  /** The person closed this card, which only a phone's sheet allows for a card that stays. It comes back with the next report. */
+  dismissed?: boolean;
 }
 
 /**
  * Which device access problem each dock button has, and the listeners that notice when it is fixed.
  * A fix only clears the card: the device stays off until the person turns it on, because a permission granted in one tab reaches every tab.
  * Browser permission changes are only watched while something is subscribed.
+ * One card shows at a time. A card that stays (`cardStays`) returns whenever no other card is open, until the device is allowed.
  */
 export class DeviceAccessStore {
   readonly #ports: DevicePorts | undefined;
@@ -74,7 +84,12 @@ export class DeviceAccessStore {
     pending.stop?.();
     pending.retry = retry;
     pending.stop = watch(() => this.clear(device));
-    this.#set({ issues: { ...this.#snapshot.issues, [device]: { reason, label, open: true, stillBlocked: pending.retried === true } }, unavailable: false });
+    pending.dismissed = false;
+    const stays = cardStays(device, reason);
+    const issues = { ...this.#snapshot.issues, [device]: { reason, label, open: true, stays, stillBlocked: pending.retried === true } };
+    // A join can refuse the microphone and the camera together; the microphone's card stays in front and the camera keeps its "!".
+    const front = stays && device === "camera" && issues.microphone?.stays && issues.microphone.open ? "microphone" : device;
+    this.#set({ issues: only(issues, front), unavailable: false });
   }
 
   /** The command worked, something else turned the device on, or the cause went away. */
@@ -86,12 +101,15 @@ export class DeviceAccessStore {
     pending.retried = false;
     if (!this.#snapshot.issues[device]) return;
     const { [device]: _cleared, ...issues } = this.#snapshot.issues;
-    this.#set({ issues });
+    this.#set({ issues: this.#reopen(issues) });
   }
 
+  /** Opening a card puts it in front of any other. Closing one brings back a card that stays, if one is waiting behind it. */
   setOpen(device: DeviceKind, open: boolean): void {
     const issue = this.#snapshot.issues[device];
-    if (issue && issue.open !== open) this.#set({ issues: { ...this.#snapshot.issues, [device]: { ...issue, open } } });
+    if (!issue || issue.open === open) return;
+    this.#entry(device).dismissed = !open;
+    this.#set({ issues: open ? only(this.#snapshot.issues, device) : this.#reopen({ ...this.#snapshot.issues, [device]: { ...issue, open: false } }) });
   }
 
   /** Runs the failed command again. A second request while one is running is ignored. */
@@ -115,8 +133,25 @@ export class DeviceAccessStore {
     return created;
   }
 
+  /** With no card open, the first card that stays and was not closed by the person opens again. */
+  #reopen(issues: Issues): Issues {
+    if (ORDER.some((device) => issues[device]?.open)) return issues;
+    const next = ORDER.find((device) => issues[device]?.stays && !this.#pending.get(device)?.dismissed);
+    return next ? only(issues, next) : issues;
+  }
+
   #set(change: Partial<DeviceAccessSnapshot>): void {
     this.#snapshot = { ...this.#snapshot, ...change };
     for (const listener of this.#listeners) listener();
   }
+}
+
+/** Every issue closed except `front`, which opens. */
+function only(issues: Issues, front: DeviceKind): Issues {
+  const next: Partial<Record<DeviceKind, DeviceIssue>> = {};
+  for (const device of ORDER) {
+    const issue = issues[device];
+    if (issue) next[device] = issue.open === (device === front) ? issue : { ...issue, open: device === front };
+  }
+  return next;
 }
