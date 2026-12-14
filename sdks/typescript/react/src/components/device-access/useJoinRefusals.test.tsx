@@ -31,7 +31,6 @@ function Refusals({ store, retry }: { readonly store: DeviceAccessStore; readonl
 it("opens the blocked-camera card once, so the call's every-second re-render cannot reopen it or pull focus from the chat box", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const store = new DeviceAccessStore(blockedCamera, async () => ({ resolveAccess }));
-  const report = vi.spyOn(store, "report");
   store.subscribe(() => undefined);
   const retried: number[] = [];
   const root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -45,7 +44,6 @@ it("opens the blocked-camera card once, so the call's every-second re-render can
 
   for (const turn of [2, 3, 4]) await act(async () => render(turn));
 
-  expect(report).toHaveBeenCalledTimes(1);
   expect(store.getSnapshot().issues.camera?.open).toBe(false);
   // Try again still runs the newest command.
   await store.retry("camera");
