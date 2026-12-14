@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -60,5 +61,43 @@ func TestAnOperationLogsOneInfoLineWithItsDuration(t *testing.T) {
 	}
 	if line["level"] != "ERROR" {
 		t.Errorf("a failed operation must stay at Error, got %v", line["level"])
+	}
+}
+
+type prepareFailsRepository struct {
+	provideroperations.Repository
+	err error
+}
+
+func (r prepareFailsRepository) Prepare(context.Context, provideroperations.OperationInput) (provideroperations.PrepareResult, error) {
+	return provideroperations.PrepareResult{}, r.err
+}
+
+func TestAFailedOperationLogsItsError(t *testing.T) {
+	input := provideroperations.OperationInput{OperationID: "op-3", Effect: provideroperations.Effect("media.end_episode")}
+	cases := map[string]struct {
+		service Service
+		want    string
+	}{
+		"prepare fails": {
+			service: Service{repository: prepareFailsRepository{err: errors.New("connection reset")}, executor: fixedExecutor{}},
+			want:    "prepare provider operation: connection reset",
+		},
+		"bridge unavailable": {service: Service{}, want: ErrUnavailable.Error()},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			logs := captureLogs(t)
+			if _, err := tc.service.Execute(context.Background(), input); err == nil {
+				t.Fatal("the operation must fail")
+			}
+			var line map[string]any
+			if err := json.Unmarshal(bytes.TrimSpace(logs.Bytes()), &line); err != nil {
+				t.Fatal(err)
+			}
+			if line["error"] != tc.want {
+				t.Errorf("the error line must carry the error %q, got %s", tc.want, logs)
+			}
+		})
 	}
 }
