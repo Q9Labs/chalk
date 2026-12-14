@@ -1,5 +1,32 @@
 # Changelog
 
+## 6.6.0
+
+This minor release puts a presented file on the Board, starts every call muted with the camera off, sends less from cameras, screen shares and silent microphones, runs neural noise suppression on capable devices, and keeps a healthy media connection through more kinds of trouble.
+
+### Client SDK
+
+- Calls start muted with the camera off: `join()` and the media controller leave both devices off unless the caller passes `microphone: true` or `camera: true`, and a permission granted while a device is blocked no longer turns it on (#1996).
+- The Noise suppression switch runs GTCRN in an AudioWorklet on `medium` and `high` tier devices, with the browser's own suppressor as the fallback (#2017). `DeviceTier` (`low`, `medium`, `high`) is exported as one capability signal for noise suppression, camera and later effects (#2011).
+- Cameras send at most 900 kbps on the `h` layer and 350 kbps on `l` (#2005), a screen share at most 1.2 Mbps and 15 fps (#2006), and microphones ask for Opus DTX and a 28 kbps voice (#2007).
+- Blocked call audio resumes on the person's first tap, click or key anywhere on the page (#2001).
+- A tab frozen long enough for its seat to lapse rejoins by itself when the API says the seat lapsed (#1901). A second `join()` while one is in flight or live shares that attempt, so a double-mounted call screen joins once (#2042).
+- Recovery: a healthy media connection survives a deliberate close of the section that carries its transport (#2044) and a stalled publication whose publisher is gone (#2030); ICE gets a fresh stall window at each stage it reaches, up to 30 s on a slow link (#2044); a 2G guest can join, with remote video held until its own tracks publish and 20 s for each signalling request (#1983); a stopped screen share's tile goes within about 100 ms of the SFU close (#1986); Sync and whiteboard sockets on weak links get 15 s for the hello, and a whiteboard refused for permission is not reopened (#2009). The `keepsIdleSession` media capability is gone from the parsed access grant (#2044).
+
+### Telemetry
+
+- A refused microphone or camera says why, as closed labels for the browser's message and the permission query state, and the SDK stops retrying a refusal (#1999, #2000). Client telemetry carries the SDK version (#2010). A join given up before the call goes live records `client.join_abandoned` (#2042).
+
+### UI
+
+- A presented file goes on the Board: the Share menu no longer offers "Present a file", the Board's tool island has an **Add a file** tool, and the file's pages sit on the board with the drawing tools (#2012).
+- `<Chalk>` `defaults` and `usePreJoinDevices` default both devices to off (#1996).
+- A blocked microphone or camera card that opened at join no longer reopens every second, so it stays closed once closed and no longer takes focus from the chat box (#2047).
+
+### React Native
+
+- The SDK names the host app's bundle ID or package name and version on Chalk API requests and the Sync connection, and restarts ICE about 300 ms after a move to another network (#2042).
+
 ## 6.5.0
 
 This minor release makes calls recover on their own in more situations (phones changing networks, a brief Sync deploy, a held seat, a lapsed session), keeps phones and tablets awake during a call, caps the camera's full-size layer, and teaches the SDK to wait calmly while room for a call starts.

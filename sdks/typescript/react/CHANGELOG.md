@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 6.6.0
 
+- A presented file goes on the Board, with an **Add a file** tool on the Board's tool island; the Share menu no longer offers "Present a file" (#2012).
 - Calls start muted with the camera off: `<Chalk>` `defaults` and `usePreJoinDevices` default both devices to off, and the pre-join step remembers only the chosen devices, not whether they were on (#1996). A browser permission granted while a device card is open now only closes the card; the device stays off until the person turns it on, so one grant no longer unmutes every open tab.
-- A blocked microphone or camera card that opened at join no longer reopens every second, so it stays closed once closed and no longer takes focus from the chat box while someone types.
+- A blocked microphone or camera card that opened at join no longer reopens every second, so it stays closed once closed and no longer takes focus from the chat box while someone types (#2047).
 
 ## 6.5.0
 

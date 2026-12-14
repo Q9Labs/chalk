@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 6.6.0
 
+- Calls start muted with the camera off, and a permission change never turns a device on (#1996). Blocked call audio resumes on the first tap, click or key (#2001).
+- Noise suppression runs GTCRN on `medium` and `high` tier devices (#2017); `DeviceTier` is exported (#2011).
+- Cameras send at most 900 kbps on `h` and 350 kbps on `l` (#2005), screen shares at most 1.2 Mbps and 15 fps (#2006), microphones Opus DTX at 28 kbps (#2007).
+- A seat that lapsed while the tab was frozen rejoins by itself (#1901). A 2G guest can join (#1983). A stopped screen share's tile goes within about 100 ms (#1986). Weak-link Sync and whiteboard sockets get 15 s for the hello (#2009).
+- Telemetry: a refused device says why and is not retried (#1999, #2000), and telemetry carries the SDK version (#2010).
 - A second `join()` while a join is in flight or live shares that attempt instead of failing with `invalid_state` or starting another, so a double-mounted call screen joins once.
 - A join given up before the call goes live (Leave, `close()`, or its own failure) records `client.join_abandoned` with why, who, the join step and the time since it started, and sends it at once.
 - Recovery: stopping a screen share, a failed enable or any other deliberate close of the section that carries the connection's BUNDLE transport no longer replaces a healthy media connection. The section goes inactive and the rest of the call keeps flowing.
