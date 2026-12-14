@@ -252,13 +252,20 @@ fi
 # a Unix socket in a 0700 host directory owned by the containers' user (65532) and mounted into both
 # units, instead of a WebRTC subscription. Removing the line and deploying again turns it off. A release
 # run without capture.conf keeps the tap exactly when the worker on the node still reads it.
+remove_worker() {
+  remote systemctl --user -M chalk-sfu@ stop chalk-recorder-capture >/dev/null 2>&1 || true
+  as_sfu sh -c "'rm -f .config/containers/systemd/chalk-recorder-capture.container .config/chalk-sfu/capture.env'"
+}
 capture_tap=false tap_dir=.local/state/chalk-tap tap_socket=/run/chalk-tap/capture.sock
 if $capture_on && [[ "$(sed -n 's/^CAPTURE_TAP=//p' "${dir}/capture.conf")" == on ]]; then
   capture_tap=true
-  # The worker reads the socket the running SFU opens; --worker-only cannot give an SFU without one its tap.
+  # The worker reads the socket the running SFU opens; --worker-only cannot give an SFU without one its tap. It takes
+  # the old worker off instead, so the fleet records the node's Episodes, and exits 3 so a release can tell.
   if $worker_only && ! as_sfu podman container inspect --format "'{{range .Config.Env}}{{println .}}{{end}}'" chalk-sfu 2>/dev/null | grep -q '^SFU_CAPTURE_TAP_PATH='; then
-    echo "the running SFU has no capture tap for the worker to read; deploy the SFU too (without --worker-only)" >&2
-    exit 1
+    echo "the running SFU has no capture tap for the worker to read, so the node runs no capture worker; deploy an SFU build that opens the tap (without --worker-only)" >&2
+    remove_worker
+    remote systemctl --user -M chalk-sfu@ daemon-reload
+    exit 3
   fi
 elif ! $capture_on && [[ -n "${SFU_FROM_CI:-}" ]] && as_sfu grep -qs "'^SFU_CAPTURE_TAP_PATH='" .config/chalk-sfu/capture.env; then
   capture_tap=true
@@ -345,8 +352,7 @@ elif [[ -n "${SFU_FROM_CI:-}" ]]; then
   echo "==> release run: the capture worker stays as the last run left it"
 else
   echo "==> no capture.conf: the capture worker is off on this node"
-  remote systemctl --user -M chalk-sfu@ stop chalk-recorder-capture >/dev/null 2>&1 || true
-  as_sfu sh -c "'rm -f .config/containers/systemd/chalk-recorder-capture.container .config/chalk-sfu/capture.env'"
+  remove_worker
 fi
 remote systemctl --user -M chalk-sfu@ daemon-reload
 

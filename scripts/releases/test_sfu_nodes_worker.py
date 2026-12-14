@@ -69,15 +69,30 @@ class WorkerRunTest(RunHarness):
         self.assertEqual(json.loads((self.state / '10.0.0.1').read_text())['revision'], newer)
         self.assertIn('node 1: deploying the capture worker only', lines)
 
-    def test_a_current_sfu_without_the_capture_tap_the_bundle_s_worker_reads_gets_the_whole_deploy(self):
+    def test_an_sfu_without_the_capture_tap_the_bundle_s_worker_reads_gets_the_whole_deploy_only_when_its_source_is_behind(self):
         self.capture_on()
         (self.private / 'capture.conf').write_text('CONTROL_PLANE_URL=https://control.invalid\nCAPTURE_TAP=on\n')
         self.nodes('10.0.0.1 sfu-1\n10.0.0.2 sfu-2\n')
-        self.node('10.0.0.1', self.head, worker={**self.running('sfu-1', self.new), 'sfuCaptureTap': False})
+        self.node('10.0.0.1', self.old, worker={**self.running('sfu-1', self.new), 'sfuCaptureTap': False})
         self.node('10.0.0.2', self.head, worker={**self.running('sfu-2', self.new), 'sfuCaptureTap': True})
-        lines = '\n'.join(self.run_command('deploy'))
+        self.run_command('deploy')
         self.assertEqual(self.deployed(), ['production 10.0.0.1', 'production 10.0.0.2 --worker-only'])
-        self.assertIn('opens no capture tap', lines)
+
+    def test_a_rollback_never_redeploys_a_newer_sfu_for_the_tap_and_takes_its_worker_off(self):
+        # The target is older than both nodes' SFU and predates the tap; the bundle's worker reads one, neither SFU opens it.
+        self.capture_on()
+        (self.private / 'capture.conf').write_text('CONTROL_PLANE_URL=https://control.invalid\nCAPTURE_TAP=on\n')
+        newer = self.repo.sfu()
+        self.nodes('10.0.0.1 sfu-1\n10.0.0.2 sfu-2\n')
+        self.node('10.0.0.1', newer, worker={'installed': False, 'sfuCaptureTap': False})
+        self.node('10.0.0.2', newer, worker={**self.running('sfu-2', self.new), 'sfuCaptureTap': False})
+        lines = self.run_command('deploy')
+        self.assertEqual(self.deployed(), ['production 10.0.0.2 --worker-only'])
+        for address in ('10.0.0.1', '10.0.0.2'):
+            ready = json.loads((self.state / address).read_text())
+            self.assertEqual((ready['revision'], ready['captureWorker']['installed']), (newer, False))
+        for label in ('node 1', 'node 2'):
+            self.assertIn('the tap needs a separate deploy of an SFU build that opens one', next(line for line in lines if line.startswith(f'{label}: current')))
 
     def test_a_worker_running_an_older_identity_than_the_bundle_s_gets_the_new_one_without_an_sfu_restart(self):
         self.capture_on()

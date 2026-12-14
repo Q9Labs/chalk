@@ -90,7 +90,8 @@ class RunHarness(unittest.TestCase):
 
     def capture_on(self):
         """The bundle installs the worker and holds each node's identity. The fake deploy brings the worker to the head
-        with the bundle's identity, and the SFU too unless --worker-only; a worker-exit file makes the started worker exit."""
+        with the bundle's identity, and the SFU too unless --worker-only; a worker-exit file makes the started worker exit.
+        Like the real one, --worker-only takes the worker off an SFU that opens no tap the bundle's worker reads and exits 3."""
         (self.private / 'capture.conf').write_text('CONTROL_PLANE_URL=https://control.invalid\n')
         for node in range(1, 5):
             (self.private / f'capture-worker-sfu-{node}.crt').write_text(f'identity of sfu-{node}\n')
@@ -106,6 +107,9 @@ with open({str(self.calls)!r}, 'a') as calls:
     calls.write(' '.join(sys.argv[1:]) + '\\n')
 state, private = Path({str(self.state)!r}), Path({str(self.private)!r})
 ready = json.loads((state / address).read_text())
+if '--worker-only' in flags and 'CAPTURE_TAP=on' in (private / 'capture.conf').read_text().splitlines() and not ready.get('captureWorker', {{}}).get('sfuCaptureTap'):
+    (state / address).write_text(json.dumps({{**ready, 'captureWorker': {{'installed': False, 'sfuCaptureTap': False}}}}))
+    sys.exit(3)
 if '--worker-only' not in flags:
     ready.update(revision={self.head!r}, protocol=2)
 node = next(line.split()[1] for line in (private / 'nodes').read_text().splitlines() if line.split()[:1] == [address])

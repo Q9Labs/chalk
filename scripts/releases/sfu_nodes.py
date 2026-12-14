@@ -16,7 +16,7 @@ node's ID, `#` comments, in the order to upgrade (primary first). A node reports
 With capture.conf the worker beside each node is reconciled too: one that is missing, not running, started with another
 identity than the bundle's, or built before the last change to its source (every package of this repository that
 apps/api/cmd/recorder-capture builds from) is behind. A current SFU gets only its worker redeployed (deploy --worker-only),
-so fixing a worker never rebuilds or restarts an SFU, unless the bundle's worker reads a capture tap the SFU lacks."""
+so fixing a worker never rebuilds or restarts an SFU. One that opens no capture tap the bundle's worker reads keeps none."""
 import hashlib
 import argparse
 import json
@@ -55,8 +55,8 @@ class NodeRefused(NodeError):
     nothing, and the run stops before the next node."""
 
 
-# The exit status infrastructure/sfu/deploy gives when SFU_BEFORE_DRAIN refused, and the one main returns for it.
-REFUSED_STATUS = 75
+# What infrastructure/sfu/deploy exits with when SFU_BEFORE_DRAIN refused (main returns it too) and when it took a worker off a tap-less SFU.
+REFUSED_STATUS, TAPLESS_STATUS = 75, 3
 REVOKED_STATUS = 78  # a worker the control plane revoked exits so (recorderworker.ExitWorkerRevoked) and stays down
 
 
@@ -235,7 +235,7 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
     worker_source, tap = None, False
     if (directory / 'capture.conf').is_file():
         worker_source = worker_source_commit(repository, target_sha)
-        tap = re.search(r'^CAPTURE_TAP=on\s*$', (directory / 'capture.conf').read_text(), re.MULTILINE) is not None
+        tap = 'CAPTURE_TAP=on' in (directory / 'capture.conf').read_text().splitlines()
         lines.append(f'release {target_sha[:12]} ships capture worker source {worker_source[:12]}')
 
     def verdicts_of(address, node_id, label, settled=False):
@@ -248,8 +248,8 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
                 raise NodeError(f'{label}: the bundle has no capture worker identity for it; run infrastructure/sfu/ci-secret publish {environment}')
             worker = assess_worker(repository, worker_source, ready, hashlib.sha256(certificate.read_bytes()).hexdigest(), settled)
             running = ready.get('captureWorker')
-            if sfu.current and tap and not (isinstance(running, dict) and running.get('sfuCaptureTap') is True):
-                sfu = Verdict(False, f'{sfu.why}, but it opens no capture tap and the bundle\'s worker reads one')
+            if tap and sfu.current and isinstance(running, dict) and running.get('sfuCaptureTap') is not True:
+                worker = Verdict(running.get('installed') is False, 'it opens no capture tap for the bundle\'s worker, so it keeps no capture worker and the fleet records its Episodes; the tap needs a separate deploy of an SFU build that opens one')
         return sfu, Verdict(sfu.current and worker.current, '; '.join(filter(None, (sfu.why, worker.why))))
 
     if os.environ.get('GITHUB_ACTIONS'):
@@ -261,13 +261,13 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
         lines.append(f'{label}: {"current" if verdict.current else "behind"}: {verdict.why}')
         if verdict.current or command == 'check':
             continue
-        # A current SFU stays as it is, even one past the release; only its worker is brought to the release.
+        # A current SFU stays as it is, even one past the release whose build cannot open the tap; only its worker moves.
         mode = [] if not sfu.current else ['--worker-only']
         lines.append(f'{label}: deploying ' + ('the capture worker only' if mode else source[:12]))
         result = subprocess.run([deploy, environment, address, *(['--force'] if force else []), *mode])
         if result.returncode == REFUSED_STATUS:
             raise NodeRefused(f'{label}: classes are live, so the node was not drained; the API was not deployed')
-        if result.returncode != 0:
+        if result.returncode not in (0, TAPLESS_STATUS):
             raise NodeError(f'{label}: deploy failed ({result.returncode}); the API was not deployed')
         _, verdict = verdicts_of(address, node_id, label, settled=True)
         if not verdict.current:
