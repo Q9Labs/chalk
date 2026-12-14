@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.6.0
+
+- The Board's menu takes an optional `onAddFile`, its empty-board hint can offer dropping a file, and `storedSurfaceColors` is exported, for a file on the Board (#2012).
+
 ## 6.4.0
 
 - The package declares Apache-2.0 and ships the Chalk NOTICE file. There are no API changes (#1808).
