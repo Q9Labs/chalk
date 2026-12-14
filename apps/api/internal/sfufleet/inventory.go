@@ -64,14 +64,20 @@ type Provider interface {
 	Destroy(context.Context, string, int64) error
 }
 
-// Why the controller drains a serving node. The first three come from the node's own answer; DrainExcess means
-// the plan needs fewer nodes than are serving.
+// Why the controller drains a serving node. The first three come from the node's own answer; DrainAge means the
+// node reached MaxWindowNodeAge; DrainExcess means the plan needs fewer nodes than are serving.
 const (
 	DrainProtocol     = "protocol"
 	DrainRevision     = "revision"
 	DrainPacketBudget = "packet_budget"
+	DrainAge          = "age"
 	DrainExcess       = "excess"
 )
+
+// MaxWindowNodeAge is how long a window node takes new Episodes. The identity of the capture worker beside it lasts a
+// week, so an older node drains like an incompatible one, is never reopened, and is replaced while its live Episodes
+// still have a day to end.
+const MaxWindowNodeAge = 6 * 24 * time.Hour
 
 type Health struct {
 	Incarnation string

@@ -62,8 +62,8 @@ class PlanTest(unittest.TestCase):
         self.pinned = self.repo.other()
         self.unrelated = self.repo.other()
 
-    def plan(self, pinned, target):
-        settings = SETTINGS.replace(OLD, pinned)
+    def plan(self, pinned, target, settings=SETTINGS):
+        settings = settings.replace(OLD, pinned)
         return sfu_window.plan(PARAMETER, target, repository=self.repo.root, aws=FakeSSM(settings))
 
     def test_a_release_without_sfu_changes_keeps_the_pinned_snapshot(self):
@@ -77,6 +77,18 @@ class PlanTest(unittest.TestCase):
         outputs = self.plan(self.pinned, target)
         self.assertEqual(outputs['build'], 'true')
         self.assertIn('predates SFU source', outputs['reason'])
+
+    def test_with_window_capture_on_a_release_that_moves_only_the_worker_rebuilds(self):
+        self.repo.worker()
+        pinned = self.repo.other()
+        target = self.repo.commit('apps/api/internal/recorderworker/next.go')
+        self.assertEqual(self.plan(pinned, target)['build'], 'false', 'without window capture the worker is not in the snapshot')
+        outputs = self.plan(pinned, target, SETTINGS + 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT_FILE=/etc/chalk/capture-ca.crt\n')
+        self.assertEqual(outputs['build'], 'true')
+        self.assertIn(f'predates capture worker source {target[:12]}', outputs['reason'])
+        unrelated = self.repo.other()
+        outputs = self.plan(target, unrelated, SETTINGS + 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT_FILE=/etc/chalk/capture-ca.crt\n')
+        self.assertEqual(outputs['build'], 'false', outputs['reason'])
 
     def test_a_release_older_than_the_pinned_build_keeps_it(self):
         newer = self.repo.sfu()

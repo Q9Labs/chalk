@@ -631,8 +631,9 @@ type Querier interface {
 	// authorize a worker or be activated as a bootstrap reservation.
 	RevokeRecordingFleetNode(ctx context.Context, arg RevokeRecordingFleetNodeParams) (string, error)
 	// A deleted window node's capture worker may never claim again, although its certificate has days left. This is
-	// apps/api/db/operator/revoke-colocated-capture-worker.sql.
-	RevokeSFUWindowCaptureWorker(ctx context.Context, arg RevokeSFUWindowCaptureWorkerParams) error
+	// apps/api/db/operator/revoke-colocated-capture-worker.sql, by node alone: a window node's ID is unique, and the
+	// controller revokes even after its capture settings were removed and it no longer knows the environment.
+	RevokeSFUWindowCaptureWorker(ctx context.Context, sfuNode string) error
 	RevokeTenantHandoverAPIKeys(ctx context.Context, arg RevokeTenantHandoverAPIKeysParams) (int64, error)
 	RevokeTenantMCPOAuthGrant(ctx context.Context, arg RevokeTenantMCPOAuthGrantParams) (int64, error)
 	RotateActiveAPIKey(ctx context.Context, arg RotateActiveAPIKeyParams) (RotateActiveAPIKeyRow, error)

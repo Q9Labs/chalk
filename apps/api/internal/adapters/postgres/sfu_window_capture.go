@@ -24,11 +24,10 @@ func (s SFUWindowStore) registerCaptureWorker(ctx context.Context, queries *sqlc
 	})
 }
 
+// revokeCaptureWorker revokes the node's worker whether or not this controller still issues identities, so a node
+// deleted after the capture settings were removed leaves no worker that can claim.
 func (s SFUWindowStore) revokeCaptureWorker(ctx context.Context, queries *sqlc.Queries, id string) error {
-	if s.capture == "" {
-		return nil
-	}
-	return queries.RevokeSFUWindowCaptureWorker(ctx, sqlc.RevokeSFUWindowCaptureWorkerParams{Environment: s.capture, SfuNode: id})
+	return queries.RevokeSFUWindowCaptureWorker(ctx, id)
 }
 
 // ForgetIntent drops a reservation whose create the provider refused, and revokes the worker registered with it.

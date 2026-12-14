@@ -136,7 +136,8 @@ select coalesce((
 
 -- name: RevokeSFUWindowCaptureWorker :exec
 -- A deleted window node's capture worker may never claim again, although its certificate has days left. This is
--- apps/api/db/operator/revoke-colocated-capture-worker.sql.
+-- apps/api/db/operator/revoke-colocated-capture-worker.sql, by node alone: a window node's ID is unique, and the
+-- controller revokes even after its capture settings were removed and it no longer knows the environment.
 update recording_colocated_capture_workers
 set state = 'revoked', revoked_at = coalesce(revoked_at, now()), ready = false, admission_open = false, ready_capacity = 0, updated_at = now()
-where environment = sqlc.arg(environment) and sfu_node = sqlc.arg(sfu_node);
+where sfu_node = sqlc.arg(sfu_node);

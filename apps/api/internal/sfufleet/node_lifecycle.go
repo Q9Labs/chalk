@@ -105,7 +105,7 @@ func (r *Reconciler) startingDropletMissing(ctx context.Context, node Node, now 
 }
 
 func (r *Reconciler) advanceDrain(ctx context.Context, node Node, now time.Time, needCapacity bool) (bool, error) {
-	health, found, err := r.observeNode(ctx, node)
+	health, found, err := r.observeNode(ctx, node, now)
 	r.remember(node.ID, health, err, now)
 	if err == nil && !found {
 		return false, r.transition(ctx, node, Deleted)

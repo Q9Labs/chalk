@@ -160,7 +160,8 @@ func TestSFUWindowStoreRegistersAndRevokesTheNodesCaptureWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store = store.WithCaptureWorkers(environment)
+	// The controller whose capture CA settings were removed still revokes the workers it registered before.
+	plain, store := store, store.WithCaptureWorkers(environment)
 	worker := func(node string) (workerID, state string) {
 		t.Helper()
 		err := pool.QueryRow(ctx, "select worker_id::text, state from recording_colocated_capture_workers where environment = $1 and sfu_node = $2", environment, node).Scan(&workerID, &state)
@@ -186,7 +187,7 @@ func TestSFUWindowStoreRegistersAndRevokesTheNodesCaptureWorker(t *testing.T) {
 		t.Fatal("registered a worker for a node the cap refused")
 	}
 
-	if err := store.Save(ctx, node, sfufleet.Starting, sfufleet.Node{ID: node, Phase: sfufleet.Deleted, ProviderID: time.Now().UnixNano()}); err != nil {
+	if err := plain.Save(ctx, node, sfufleet.Starting, sfufleet.Node{ID: node, Phase: sfufleet.Deleted, ProviderID: time.Now().UnixNano()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, state := worker(node); state != "revoked" {
@@ -197,7 +198,7 @@ func TestSFUWindowStoreRegistersAndRevokesTheNodesCaptureWorker(t *testing.T) {
 	if err := store.Reserve(ctx, application, refused, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ForgetIntent(ctx, refused); err != nil {
+	if err := plain.ForgetIntent(ctx, refused); err != nil {
 		t.Fatal(err)
 	}
 	if _, state := worker(refused); state != "revoked" {

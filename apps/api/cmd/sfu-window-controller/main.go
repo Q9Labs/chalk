@@ -195,9 +195,14 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	return windowProvider{do}, control, policy, capture, nil
 }
 
-// windowCaptureIdentityLifetime is how long a window node's capture worker certificate lasts. A node lives around its
-// classes, hours and not days, and its worker registration is revoked when the node is deleted.
+// windowCaptureIdentityLifetime is how long a window node's capture worker certificate lasts. Nothing renews it: a node
+// stops taking Episodes at sfufleet.MaxWindowNodeAge, a day before it expires, and its worker registration is revoked
+// when the node is deleted.
 const windowCaptureIdentityLifetime = 7 * 24 * time.Hour
+
+// A node must not outlive its worker's identity: this fails to compile when the identity lasts less than a day past
+// the age at which a window node drains.
+const _ = uint64(windowCaptureIdentityLifetime - sfufleet.MaxWindowNodeAge - 24*time.Hour)
 
 // loadCaptureIssuer reads the capture CA the controller signs each window node's capture worker identity with, as
 // infrastructure/sfu/certs does for a standing node. Both files or neither: without them the nodes run no capture

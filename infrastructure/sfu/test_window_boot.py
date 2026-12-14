@@ -5,6 +5,7 @@ import importlib.util
 import io
 import itertools
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -121,8 +122,10 @@ class WindowBootTest(unittest.TestCase):
                 ['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-sfu.service'],
             ])
 
-    def boot_with_capture(self, node, identity=True, san=None, installed_before=False):
-        """Boots a node from a capture image; returns its commands, installed files, stderr and the secrets created."""
+    def boot_with_capture(self, node, identity=True, san=None, installed_before=False, existing=(), failing=()):
+        """Boots a node from a capture image; returns its commands, installed files, stderr and the secrets created.
+        The fake Podman behaves as 4.9 does: --replace of an absent secret and a second create without it both fail.
+        existing names secrets already on the node; a command containing a word of failing fails."""
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -143,14 +146,25 @@ class WindowBootTest(unittest.TestCase):
         if san is None:
             san = f"URI:spiffe://chalkmeet.com/environment/production/capture/{self.boot.capture_worker_id('production', node)}"
         account = mock.Mock(pw_dir=str(home), pw_uid=1001, pw_gid=1001)
-        commands, secrets = [], {}
+        commands, secrets, present = [], {}, set(existing)
 
         def run_command(command, **options):
             commands.append(command)
+            failed = mock.Mock(returncode=125)
+            if any(word in ' '.join(command) for word in failing):
+                if options.get('check'):
+                    raise subprocess.CalledProcessError(1, command)
+                return failed
             if command[0] == 'openssl':
                 return mock.Mock(returncode=0, stdout=f'X509v3 Subject Alternative Name: \n    {san}\n')
-            if 'secret' in command:
-                secrets[command[command.index('--replace') + 1]] = options['input']
+            if 'secret' in command and 'inspect' in command:
+                return mock.Mock(returncode=0) if command[-1] in present else failed
+            if 'secret' in command and 'create' in command:
+                name = command[-2]
+                if ('--replace' in command) != (name in present):
+                    raise subprocess.CalledProcessError(125, command)
+                present.add(name)
+                secrets[name] = options['input']
             return mock.Mock(returncode=0)
         stderr = io.StringIO()
         with mock.patch.object(self.boot, 'CONFIG', config), mock.patch.object(self.boot, 'CAPTURE', run), mock.patch.object(self.boot.pwd, 'getpwnam', return_value=account), \
@@ -196,6 +210,18 @@ class WindowBootTest(unittest.TestCase):
                 self.assertIn(['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-sfu.service'], commands)
                 self.assertNotIn(['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-recorder-capture.service'], commands)
                 self.assertIn('capture', stderr)
+
+    def test_a_node_that_already_has_the_secrets_replaces_them(self):
+        _, _, stderr, secrets, _ = self.boot_with_capture(self.NODE, existing={'chalk-capture-worker-cert', 'chalk-capture-worker-key'})
+        self.assertEqual(secrets, {'chalk-capture-worker-cert': b'certificate', 'chalk-capture-worker-key': b'key'})
+        self.assertEqual(stderr, '')
+
+    def test_a_capture_install_or_start_that_fails_leaves_the_sfu_serving(self):
+        for failing in ('secret create', 'chalk-recorder-capture.service'):
+            with self.subTest(failing):
+                commands, _, stderr, _, _ = self.boot_with_capture(self.NODE, failing=(failing,))
+                self.assertIn(['systemctl', '--user', '-M', 'chalk-sfu@', 'restart', 'chalk-sfu.service'], commands)
+                self.assertIn('warning: the capture worker', stderr)
 
     def test_a_reboot_restarts_the_worker_the_first_boot_installed(self):
         commands, files, stderr, secrets, _ = self.boot_with_capture(self.NODE, identity=False, installed_before=True)

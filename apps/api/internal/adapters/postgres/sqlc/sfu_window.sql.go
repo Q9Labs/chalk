@@ -403,18 +403,14 @@ func (q *Queries) ReserveSFUWindowNode(ctx context.Context, arg ReserveSFUWindow
 const revokeSFUWindowCaptureWorker = `-- name: RevokeSFUWindowCaptureWorker :exec
 update recording_colocated_capture_workers
 set state = 'revoked', revoked_at = coalesce(revoked_at, now()), ready = false, admission_open = false, ready_capacity = 0, updated_at = now()
-where environment = $1 and sfu_node = $2
+where sfu_node = $1
 `
 
-type RevokeSFUWindowCaptureWorkerParams struct {
-	Environment string `json:"environment"`
-	SfuNode     string `json:"sfu_node"`
-}
-
 // A deleted window node's capture worker may never claim again, although its certificate has days left. This is
-// apps/api/db/operator/revoke-colocated-capture-worker.sql.
-func (q *Queries) RevokeSFUWindowCaptureWorker(ctx context.Context, arg RevokeSFUWindowCaptureWorkerParams) error {
-	_, err := q.db.Exec(ctx, revokeSFUWindowCaptureWorker, arg.Environment, arg.SfuNode)
+// apps/api/db/operator/revoke-colocated-capture-worker.sql, by node alone: a window node's ID is unique, and the
+// controller revokes even after its capture settings were removed and it no longer knows the environment.
+func (q *Queries) RevokeSFUWindowCaptureWorker(ctx context.Context, sfuNode string) error {
+	_, err := q.db.Exec(ctx, revokeSFUWindowCaptureWorker, sfuNode)
 	return err
 }
 

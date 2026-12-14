@@ -105,15 +105,32 @@ def install(path, text, uid, gid):
     os.replace(temporary, path)
 
 
-def as_node_user(account, *command, data=None):
+def as_node_user(account, *command, data=None, check=True, quiet=False):
     """Runs a command as the node user, in the user manager's session, as window-seal does."""
     runtime = f'/run/user/{account.pw_uid}'
+    output = subprocess.DEVNULL if quiet else None
     return subprocess.run(['runuser', '-u', USER, '--', 'env', '-i', f'HOME={account.pw_dir}', 'PATH=/usr/bin:/bin', f'XDG_RUNTIME_DIR={runtime}',
-                           f'DBUS_SESSION_BUS_ADDRESS=unix:path={runtime}/bus', *command], input=data, check=True)
+                           f'DBUS_SESSION_BUS_ADDRESS=unix:path={runtime}/bus', *command], input=data, check=check, stdout=output, stderr=output)
+
+
+def put_secret(account, name, data):
+    """Creates the node user's Podman secret, or replaces it. Podman 4.9 refuses --replace for a secret that does not
+    exist yet, and the snapshot holds no worker identity, so the first boot creates and a later one replaces."""
+    exists = as_node_user(account, 'podman', 'secret', 'inspect', name, check=False, quiet=True).returncode == 0
+    as_node_user(account, 'podman', 'secret', 'create', *(['--replace'] if exists else []), name, '-', data=data)
 
 
 def install_capture(manifest, size, account, home):
-    """Installs the capture worker beside the SFU, and says whether it should run. A snapshot without one runs none."""
+    """Installs the capture worker beside the SFU, and says whether it should run. A snapshot without one runs none, and
+    nothing that goes wrong here stops the SFU: the worker stays off and the fleet takes the node's captures."""
+    try:
+        return install_capture_files(manifest, size, account, home)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(f'warning: the capture worker could not be installed ({error}); it stays off and the fleet takes its captures', file=sys.stderr)
+        return False
+
+
+def install_capture_files(manifest, size, account, home):
     unit = home / '.config/containers/systemd/chalk-recorder-capture.container'
     template = CONFIG / 'chalk-recorder-capture.container.template'
     if not template.exists():
@@ -140,9 +157,9 @@ def install_capture(manifest, size, account, home):
     capture = size['capture']
     memory = re.fullmatch(r'([0-9]+)m', capture['memory'])
     if not memory:
-        raise SystemExit(f'capture memory {capture["memory"]} in node.json is not in megabytes (<n>m)')
+        raise ValueError(f'capture memory {capture["memory"]} in node.json is not in megabytes (<n>m)')
     for name, path in (('chalk-capture-worker-cert', certificate), ('chalk-capture-worker-key', key)):
-        as_node_user(account, 'podman', 'secret', 'create', '--replace', name, '-', data=path.read_bytes())
+        put_secret(account, name, path.read_bytes())
         path.unlink()
     install(home / '.config/chalk-sfu/capture.env',
             render((CONFIG / 'capture.env.template').read_text(), {'GOMEMLIMIT': capture['goMemLimit']}), account.pw_uid, account.pw_gid)
@@ -183,11 +200,11 @@ def main():
     # Linger starts the user manager at boot; starting it again waits for it and changes nothing.
     subprocess.run(['systemctl', 'start', f'user@{account.pw_uid}.service'], check=True)
     capture = install_capture(manifest, size, account, home)
-    commands = [['daemon-reload'], ['restart', 'chalk-sfu.service']]
-    if capture:
-        commands.append(['restart', 'chalk-recorder-capture.service'])
-    for command in commands:
+    for command in (['daemon-reload'], ['restart', 'chalk-sfu.service']):
         subprocess.run(['systemctl', '--user', '-M', f'{USER}@', *command], check=True)
+    if capture and subprocess.run(['systemctl', '--user', '-M', f'{USER}@', 'restart', 'chalk-recorder-capture.service']).returncode != 0:
+        print('warning: the capture worker did not start; the SFU serves and the fleet takes its captures', file=sys.stderr)
+        capture = False
     print(f'started chalk-sfu {manifest["revision"]} as {size_name}, announcing {address}' + (' with its capture worker' if capture else ''))
 
 

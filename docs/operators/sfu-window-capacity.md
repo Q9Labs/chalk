@@ -141,9 +141,16 @@ the Droplet, which writes it to `/run/chalk-window-capture`. `window-boot`
 checks that it names this Droplet, installs it as the worker's Podman secrets,
 renders the worker's limits for the node's size (`GOMEMLIMIT`, `MemoryHigh`,
 `MemoryMax` and `OOMScoreAdjust=1000`, as on a standing node) and starts the
-worker after the SFU. A node created without an identity, or with one for
-another node, serves calls and the fleet takes its captures. Deleting the node
-revokes its worker in the same transaction that marks it deleted. To take
+worker after the SFU. A node created without an identity, with one for another
+node, or whose worker cannot be installed or started serves calls and the fleet
+takes its captures. Nothing renews the certificate: a window node stops taking
+Episodes at six days (`sfufleet.MaxWindowNodeAge`, drain reason `age`), a day
+before it expires, and is never reopened. Deleting the node revokes its worker
+in the same transaction that marks it deleted, also after the capture CA
+settings were removed. The identity travels in the Droplet's user data, so on
+the node it is readable through the metadata service by anything on the host
+network, the SFU included, and by root in cloud-init's copy; the controller
+never logs it. To take
 captures off every window node, remove the two capture CA settings and ship a
 managed release; to take them off one node, revoke its worker with
 `apps/api/db/operator/revoke-colocated-capture-worker.sql`.
@@ -153,7 +160,9 @@ snapshot when a release moves the SFU on. Its `sfu-window-image` job reads the
 pinned `CHALK_SFU_WINDOW_REVISION` and compares it with the release the way
 `scripts/releases/sfu_nodes.py` compares a standing node: a pinned build that
 already has the release's SFU source (`features/media/sfu`, without tests,
-scripts and notes) stays, including one past the release. Otherwise the job runs
+scripts and notes) stays, including one past the release. When the controller
+settings hold the capture CA (window nodes run the worker), the pinned build
+must also have the capture worker's source, as on a standing node. Otherwise the job runs
 `infrastructure/sfu/window-image build` and `verify` at the release commit,
 writes the new `CHALK_SFU_WINDOW_SNAPSHOT_ID` and `CHALK_SFU_WINDOW_REVISION`
 into the controller's SecureString and changes nothing else in it
@@ -196,8 +205,8 @@ hotfix, which does not run Promote, an operator runs the same two
 when SFU nodes report more than one build for most of ten minutes. The
 controller drains a node whose build differs from `CHALK_SFU_WINDOW_REVISION`,
 and every drain writes one `SFU window node draining` line
-(`event=sfu_window.drain`) with the node, `reason` (`excess`, `revision`,
-`protocol` or `packet_budget`), `node_revision`, `controller_revision` and the
+(`event=sfu_window.drain`) with the node, `reason` (`excess`, `age`,
+`revision`, `protocol` or `packet_budget`), `node_revision`, `controller_revision` and the
 node's live `allocations`; a drained node that the plan needs again writes
 `SFU window node reopened`.
 

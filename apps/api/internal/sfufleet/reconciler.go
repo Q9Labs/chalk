@@ -161,7 +161,7 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 			problems = errors.Join(problems, r.advanceStart(ctx, node, state.ObservedAt))
 		case Serving:
 			result.Serving++
-			health, found, err := r.observeNode(ctx, node)
+			health, found, err := r.observeNode(ctx, node, state.ObservedAt)
 			r.remember(node.ID, health, err, state.ObservedAt)
 			if err == nil && !found {
 				// A confirmed absence needs no drain. Keep the existing Episode
