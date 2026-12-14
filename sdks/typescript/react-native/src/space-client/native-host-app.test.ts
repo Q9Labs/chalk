@@ -19,10 +19,28 @@ vi.mock("@cloudflare/react-native-webrtc", () => ({
   },
   mediaDevices: {},
 }));
+import { createChalkPublicClient } from "@q9labsai/chalk-client/invites";
 import { CHALK_SDK_VERSION } from "../../../client/src/version";
-import { createNativeSpaceClient, withClientBuild } from "./create-native-space-client";
+import { createNativeSpaceClient, installNativeSession, withClientBuild } from "./create-native-space-client";
 
 afterEach(() => vi.unstubAllGlobals());
+
+// Runs first: a client created by another test would already have set the build.
+it("names the native host app on requests made before any client exists, such as creating a Space", async () => {
+  let baggage: string | null = null;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      baggage = new Request(input, init).headers.get("baggage");
+      return new Response(null, { status: 500 });
+    }),
+  );
+  installNativeSession();
+  await expect(createChalkPublicClient({ baseUrl: "https://api.chalk.test" }).createPublicSpace({ displayName: "Ada" })).rejects.toThrow();
+  const [session, ...build] = String(baggage).split(",");
+  expect(session).toMatch(/^session\.id=[0-9a-f-]{36}$/);
+  expect(build).toEqual(["host_app_id=com.chalkmeet.app", "app_version=2.4.1", `sdk_version=${CHALK_SDK_VERSION}`]);
+});
 
 it("names the native host app and versions on Chalk API requests and the Sync entry, though the User-Agent is bare okhttp", async () => {
   const baggage: (string | null)[] = [];
