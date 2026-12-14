@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 6.6.1
 
-- A blocked microphone or camera card stays up while the device is blocked: it has no Close on a desktop, doesn't take focus from the chat box, and isn't dismissed by typing, Escape or a click elsewhere. When both devices are blocked, one card shows at a time, starting with the microphone; the device's button brings its card forward. The card steps aside while a dock menu is open. On a phone, the sheet still closes and reopens from the device's button (#2049).
+- A blocked microphone or camera card stays up while the device is blocked: it has no Close on a desktop, doesn't take focus from the chat box, and isn't dismissed by typing, Escape or a click elsewhere. One card shows at a time: when a join refuses both devices, the microphone's goes in front, and a device's button brings its card forward. The card steps aside while a dock menu is open. On a phone, the sheet still closes and reopens from the device's button (#2049).
 
 ## 6.6.0
 
