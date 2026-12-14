@@ -93,7 +93,7 @@ func (s Service) Execute(ctx context.Context, input provideroperations.Operation
 				errorCode = "provider_bridge_failed"
 			}
 		}
-		slog.Log(ctx, level, "Provider operation executed", "operation_id", input.OperationID, "effect", input.Effect, "stage", "execute", "outcome", outcome, "error_code", errorCode, "duration_ms", time.Since(startedAt).Milliseconds())
+		slog.Log(ctx, level, "Provider operation executed", executeLogAttrs(input, outcome, errorCode, err, startedAt)...)
 	}(time.Now())
 
 	if s.repository == nil || s.executor == nil {
