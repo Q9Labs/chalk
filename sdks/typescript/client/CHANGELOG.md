@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 6.6.2
 
 - `startScreenShare()` with no surface opens the browser's picker on tabs (`displaySurface: "browser"`), since only a tab share shows the marks in the sharer's own call. The person can still pick a window or the whole screen (#2053).
 
