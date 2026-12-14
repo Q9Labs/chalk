@@ -1,7 +1,6 @@
 // Renders the React Native call sounds from the web cue table, so mobile plays exactly what the
 // web player synthesizes. Without --write it checks the checked-in assets byte for byte.
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { SOUND_CUE_NOTES, THUD, TONE_ATTACK_SECONDS, TONE_FLOOR, TONE_TAIL_SECONDS } from "../../sdks/typescript/react/src/internal/sound-cue-notes.ts";
 
 export const SAMPLE_RATE = 22050;
@@ -114,7 +113,7 @@ export function encodeWav(samples) {
 
 export const CUES = Object.keys(SOUND_CUE_NOTES);
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const write = process.argv.includes("--write");
   const expected = new Map(CUES.map((cue) => [`${cue}.wav`, encodeWav(renderCue(cue))]));
   const present = (await readdir(assets)).filter((name) => name.endsWith(".wav"));

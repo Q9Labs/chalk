@@ -1,9 +1,6 @@
 import type { SpaceClient, SpaceSnapshot } from "@q9labsai/chalk-client";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, expect, it, vi } from "vitest";
-import { ChalkProvider } from "../context/space-client-context";
-import { PreferencesProvider } from "../frame/preferences";
-import { ReactionSounds } from "./ReactionSounds";
+import { watchReactionSounds } from "./reaction-sounds";
 import { releaseSounds } from "./sounds";
 
 const played = vi.hoisted(() => [] as unknown[]);
@@ -19,25 +16,11 @@ function fakeClient(status: string, active: readonly Reaction[]) {
   const listeners = new Set<() => void>();
   let snapshot = { connection: { status }, reactions: { active }, self: { participantId: "me" } } as unknown as SpaceSnapshot;
   const client = { getSnapshot: () => snapshot, subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)) } as unknown as SpaceClient;
-  const update = (change: { readonly status?: string; readonly active?: readonly Reaction[] }) =>
-    act(() => {
-      snapshot = { ...snapshot, connection: change.status ? { status: change.status } : snapshot.connection, reactions: change.active ? { active: change.active } : snapshot.reactions } as SpaceSnapshot;
-      for (const listener of listeners) listener();
-    });
-  return { client, update };
-}
-
-function render(client: SpaceClient, soundsEnabled: boolean): ReactTestRenderer {
-  let renderer: ReactTestRenderer | undefined;
-  act(() => {
-    renderer = create(
-      <ChalkProvider client={client}>
-        <PreferencesProvider soundsEnabled={soundsEnabled}>{() => <ReactionSounds />}</PreferencesProvider>
-      </ChalkProvider>,
-    );
-  });
-  if (!renderer) throw new Error("ReactionSounds did not render");
-  return renderer;
+  const update = (change: { readonly status?: string; readonly active?: readonly Reaction[] }) => {
+    snapshot = { ...snapshot, connection: change.status ? { status: change.status } : snapshot.connection, reactions: change.active ? { active: change.active } : snapshot.reactions } as SpaceSnapshot;
+    for (const listener of listeners) listener();
+  };
+  return { client, update, listeners };
 }
 
 beforeEach(() => {
@@ -49,7 +32,7 @@ it("sounds once for someone else's new reactions, never for your own or ones alr
   const old = { eventId: "old", participantId: "ana" };
   const mine = { eventId: "mine", participantId: "me" };
   const { client, update } = fakeClient("live", [old]);
-  render(client, true);
+  watchReactionSounds(client, () => true);
   expect(played).toHaveLength(0);
 
   update({ active: [old, mine] });
@@ -59,15 +42,18 @@ it("sounds once for someone else's new reactions, never for your own or ones alr
   expect(played).toHaveLength(1);
 });
 
-it("stays quiet for reactions present when the call goes live, and when Sounds is off", () => {
-  const { client, update } = fakeClient("connecting", []);
-  render(client, false);
-  update({ status: "live", active: [{ eventId: "during-reconnect", participantId: "ana" }] });
-  update({
-    active: [
-      { eventId: "during-reconnect", participantId: "ana" },
-      { eventId: "later", participantId: "ana" },
-    ],
-  });
+it("stays quiet for reactions present when the call goes live, when Sounds is off, and after unsubscribing", () => {
+  const first = { eventId: "during-reconnect", participantId: "ana" };
+  const { client, update, listeners } = fakeClient("connecting", []);
+  let enabled = false;
+  const stop = watchReactionSounds(client, () => enabled);
+  update({ status: "live", active: [first] });
+  update({ active: [first, { eventId: "later", participantId: "ana" }] });
+  expect(played).toHaveLength(0);
+
+  enabled = true;
+  stop();
+  expect(listeners.size).toBe(0);
+  update({ active: [first, { eventId: "after-stop", participantId: "ana" }] });
   expect(played).toHaveLength(0);
 });

@@ -7,6 +7,7 @@ import { usePreferences } from "../frame/preferences";
 import { Icon, type IconName } from "../icons/Icon";
 import type { ToastInput } from "../primitives/toast/toast-store";
 import { useToasts } from "../primitives/toast/ToastStack";
+import { watchReactionSounds } from "../sounds/reaction-sounds";
 import { playSound, type SoundName } from "../sounds/sounds";
 import { useTheme } from "../theme/theme";
 import type { Palette } from "../theme/tokens";
@@ -35,7 +36,8 @@ export type CallEventToastsOptions = {
 /**
  * Turns call events into notices and sounds through the one toast stack: people joining and
  * leaving (F5, F6), a host muting you (F8), requests to unmute (F3), a new host (F10), a share
- * ending (F11), recording starting and stopping, and failed microphone or camera changes.
+ * ending (F11), recording starting and stopping, failed microphone or camera changes, and the reaction
+ * sound when someone else reacts.
  */
 export function useCallEventToasts({ onOpenSettings, resumedAfterSettings }: CallEventToastsOptions): CallEventToasts {
   const client = useSpaceClient();
@@ -45,19 +47,22 @@ export function useCallEventToasts({ onOpenSettings, resumedAfterSettings }: Cal
   const latest = useRef({ colors, soundsEnabled });
   latest.current = { colors, soundsEnabled };
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Turn the client's call events into native notices and sounds; unsubscribe when the client or toast owner changes.
-  useEffect(
-    () =>
-      client.on("callEvent", ({ event }) => {
-        const notice = callEventNotice(event);
-        if (!notice) return;
-        let id = 0;
-        const { input, sound } = noticeToast(notice, { client, toasts, colors: latest.current.colors, dismiss: () => toasts.dismiss(id) });
-        id = toasts.show(input);
-        if (sound) playSound(sound, latest.current.soundsEnabled);
-      }),
-    [client, toasts],
-  );
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Turn the client's call events and others' reactions into native notices and sounds; unsubscribe when the client or toast owner changes.
+  useEffect(() => {
+    const stopReactionSounds = watchReactionSounds(client, () => latest.current.soundsEnabled);
+    const stopCallEvents = client.on("callEvent", ({ event }) => {
+      const notice = callEventNotice(event);
+      if (!notice) return;
+      let id = 0;
+      const { input, sound } = noticeToast(notice, { client, toasts, colors: latest.current.colors, dismiss: () => toasts.dismiss(id) });
+      id = toasts.show(input);
+      if (sound) playSound(sound, latest.current.soundsEnabled);
+    });
+    return () => {
+      stopCallEvents();
+      stopReactionSounds();
+    };
+  }, [client, toasts]);
 
   useResumedAfterSettings(resumedAfterSettings, toasts);
 
