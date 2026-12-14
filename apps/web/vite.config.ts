@@ -95,6 +95,10 @@ const config = defineConfig({
       },
     },
   },
+  optimizeDeps: {
+    // Only the noise-suppression worklet imports this, so the dev server would find it on the first microphone enable, re-optimize and reload the call page mid-call.
+    include: ["@sapphi-red/gtcrn-wasm"],
+  },
   resolve: {
     alias: sourceAliases,
     dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
