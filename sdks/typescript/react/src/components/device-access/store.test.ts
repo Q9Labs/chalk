@@ -98,16 +98,25 @@ describe("a blocked microphone or camera", () => {
       ["microphone", "camera"],
     ] as const) {
       const store = await blockedStore();
-      for (const device of order) await store.report(device, denied, nothing);
+      for (const device of order) await store.report(device, denied, nothing, { atJoin: true });
       expect(openCards(store)).toEqual(["microphone"]);
       expect(store.getSnapshot().issues.camera?.stays).toBe(true);
     }
   });
 
+  it("opens the camera's card in front when the person turns the camera on and it is refused", async () => {
+    const store = await blockedStore();
+    await store.report("microphone", denied, nothing, { atJoin: true });
+    await store.report("camera", denied, nothing);
+    expect(openCards(store)).toEqual(["camera"]);
+    store.clear("camera");
+    expect(openCards(store)).toEqual(["microphone"]);
+  });
+
   it("brings the camera's card forward from its button, and the microphone's back once the camera is allowed", async () => {
     const store = await blockedStore();
-    await store.report("microphone", denied, nothing);
-    await store.report("camera", denied, nothing);
+    await store.report("microphone", denied, nothing, { atJoin: true });
+    await store.report("camera", denied, nothing, { atJoin: true });
     store.setOpen("camera", true);
     expect(openCards(store)).toEqual(["camera"]);
     store.clear("camera");

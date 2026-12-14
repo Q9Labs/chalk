@@ -68,8 +68,11 @@ export class DeviceAccessStore {
 
   readonly getSnapshot = (): DeviceAccessSnapshot => this.#snapshot;
 
-  /** Shows the card for a failed command and starts watching for the fix. `retry` is the exact command that failed. A failure that is not an access problem clears the old card. */
-  async report(device: DeviceKind, failure: ClientFailure, retry: () => Promise<unknown>): Promise<void> {
+  /**
+   * Shows the card for a failed command and starts watching for the fix. `retry` is the exact command that failed. A failure that is not an access problem clears the old card.
+   * `atJoin` marks a refusal the join carried: a join can refuse the microphone and the camera together, and the microphone's card goes in front. A command the person ran opens its own card.
+   */
+  async report(device: DeviceKind, failure: ClientFailure, retry: () => Promise<unknown>, options: { readonly atJoin?: boolean } = {}): Promise<void> {
     if (!isDeviceAccessFailure(failure, device)) return this.clear(device);
     const pending = this.#entry(device);
     const attempt = ++pending.attempt;
@@ -87,8 +90,8 @@ export class DeviceAccessStore {
     pending.dismissed = false;
     const stays = cardStays(device, reason);
     const issues = { ...this.#snapshot.issues, [device]: { reason, label, open: true, stays, stillBlocked: pending.retried === true } };
-    // A join can refuse the microphone and the camera together; the microphone's card stays in front and the camera keeps its "!".
-    const front = stays && device === "camera" && issues.microphone?.stays && issues.microphone.open ? "microphone" : device;
+    // The camera refused alongside the microphone at join keeps its "!" behind the microphone's card.
+    const front = options.atJoin && stays && device === "camera" && issues.microphone?.stays && issues.microphone.open ? "microphone" : device;
     this.#set({ issues: only(issues, front), unavailable: false });
   }
 
