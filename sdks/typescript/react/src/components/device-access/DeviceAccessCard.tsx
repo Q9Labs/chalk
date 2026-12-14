@@ -15,6 +15,8 @@ export interface DeviceAccessControl {
   /** The dock button's tooltip and label. */
   readonly label: string;
   readonly open: boolean;
+  /** A blocked microphone or camera: on a computer the card has no close button, ignores clicks elsewhere and Escape, and never takes focus, so the person can keep typing in chat. */
+  readonly stays: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onRetry: () => void;
   /** A retry from the card has run and the device is still refused. */
@@ -55,7 +57,7 @@ function CardActions({ control, link, retry, onChooseAnother }: { readonly contr
   );
 }
 
-function CardBody({ device, control, onChooseAnother }: { readonly device: DeviceKind; readonly control: DeviceAccessControl; readonly onChooseAnother?: () => void }) {
+function CardBody({ device, control, closable, onChooseAnother }: { readonly device: DeviceKind; readonly control: DeviceAccessControl; readonly closable: boolean; readonly onChooseAnother?: () => void }) {
   const { reason } = control;
   const copy = cardCopy(device, reason);
   const link = reason.kind === "blocked-system" && reason.platform !== "android" ? systemSettingsLink(device, reason.platform) : null;
@@ -70,9 +72,11 @@ function CardBody({ device, control, onChooseAnother }: { readonly device: Devic
           <h3>{copy.title}</h3>
           <p>{copy.detail}</p>
         </div>
-        <button type="button" className="chalk-access-close" aria-label="Close" onClick={() => control.onOpenChange(false)}>
-          <Glyph name="close" />
-        </button>
+        {closable ? (
+          <button type="button" className="chalk-access-close" aria-label="Close" onClick={() => control.onOpenChange(false)}>
+            <Glyph name="close" />
+          </button>
+        ) : null}
       </div>
       <Illustration device={device} reason={reason} defaultDeviceLabel={control.defaultDeviceLabel} />
       {control.stillBlocked && retry ? (
@@ -113,21 +117,26 @@ function DeviceAccessSurface({ device, anchor, control }: { readonly device: Dev
           control.onOpenChange(false);
           anchor?.querySelector<HTMLButtonElement>(".chalk-shell-caret")?.click();
         };
-  const body = <CardBody device={device} control={control} onChooseAnother={onChooseAnother} />;
+  // A phone's sheet covers the call, so even a card that stays can be closed there; the "!" on the dock button opens it again.
   if (phone)
     return (
       <>
         <DeviceAccessStyles />
         <ChalkSheet open={control.open} onOpenChange={control.onOpenChange} title={label}>
-          <div className="chalk-access-sheet-body">{body}</div>
+          <div className="chalk-access-sheet-body">
+            <CardBody device={device} control={control} closable onChooseAnother={onChooseAnother} />
+          </div>
         </ChalkSheet>
       </>
     );
+  const stays = control.stays;
   const root = anchor?.closest<HTMLElement>("[data-chalk]") ?? undefined;
   return (
     <Popover.Root
       open={control.open}
       onOpenChange={(open, details) => {
+        // A card that stays only goes once the device is allowed.
+        if (!open && stays) return;
         // The dock button toggles the card itself; closing here as well would reopen it on the click.
         if (!open && details.reason === "outside-press" && details.event.target instanceof Node && anchor?.contains(details.event.target)) return;
         control.onOpenChange(open);
@@ -136,9 +145,9 @@ function DeviceAccessSurface({ device, anchor, control }: { readonly device: Dev
       <DeviceAccessStyles />
       <Popover.Portal container={root}>
         <Popover.Positioner anchor={anchor} side="top" align="center" sideOffset={14} collisionPadding={8} collisionBoundary={root} className="chalk-access-positioner">
-          <Popover.Popup ref={popup} initialFocus={popup} tabIndex={-1} aria-label={label} data-part="device-access-card" className="chalk-access-card">
+          <Popover.Popup ref={popup} initialFocus={stays ? false : popup} finalFocus={stays ? false : undefined} tabIndex={-1} aria-label={label} data-part="device-access-card" data-stays={stays || undefined} className="chalk-access-card">
             <Popover.Arrow className="chalk-access-arrow" />
-            {body}
+            <CardBody device={device} control={control} closable={!stays} onChooseAnother={onChooseAnother} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

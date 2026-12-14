@@ -142,7 +142,7 @@ export function DevicePopover({
             aria-haspopup={pressOpensCard ? "dialog" : undefined}
             aria-expanded={pressOpensCard ? access.open : undefined}
             disabled={disabled || (toggleDisabled && !(busy && onCancelPending)) || (busy && !onCancelPending)}
-            onClick={pressOpensCard ? () => access.onOpenChange(!access.open) : busy && onCancelPending ? onCancelPending : onToggle}
+            onClick={pressOpensCard ? () => access.onOpenChange(access.stays || !access.open) : busy && onCancelPending ? onCancelPending : onToggle}
             {...hold}
           >
             <MediaGlyph kind={mic ? "mic" : "cam"} slashed={!isActive && !busy} busy={Boolean(busy)} />

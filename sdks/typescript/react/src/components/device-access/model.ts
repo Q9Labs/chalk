@@ -26,6 +26,14 @@ export type DeviceAccessReason =
   | { readonly kind: "screen-declined" };
 
 /**
+ * Whether the card stays up until the device is allowed. A blocked microphone or camera does: the person cannot use it until they change a setting,
+ * so a click elsewhere or Escape leaves the card where it is. A busy or missing device and a declined screen share close as before.
+ */
+export function cardStays(device: DeviceKind, reason: DeviceAccessReason): boolean {
+  return device !== "screen" && (reason.kind === "blocked-browser" || reason.kind === "blocked-system" || reason.kind === "blocked-app");
+}
+
+/**
  * Whether a failed command is shown by the card instead of a toast.
  * Screen sharing only ever has a permission failure here: the browser picker handles everything else.
  */
