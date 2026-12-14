@@ -1,4 +1,5 @@
 """The git history, fake nodes and certificates the sfu_nodes tests run against."""
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -88,13 +89,33 @@ class RunHarness(unittest.TestCase):
         (self.state / address).write_text(json.dumps(ready))
 
     def capture_on(self):
-        """The bundle installs the worker; the fake deploy then leaves the node and its worker at the head."""
+        """The bundle installs the worker and holds each node's identity. The fake deploy brings the worker to the head
+        with the bundle's identity, and the SFU too unless --worker-only; a worker-exit file makes the started worker exit."""
         (self.private / 'capture.conf').write_text('CONTROL_PLANE_URL=https://control.invalid\n')
+        for node in range(1, 5):
+            (self.private / f'capture-worker-sfu-{node}.crt').write_text(f'identity of sfu-{node}\n')
         self.worker = self.repo.worker()
         self.head = self.repo.other()
-        (self.root / 'deploy').write_text(
-            f'#!/bin/sh\necho "$@" >> {self.calls}\n'
-            f'printf \'{{"revision":"{self.head}","protocol":2,"captureWorker":{{"installed":true,"revision":"{self.head}","state":"active"}}}}\' > {self.state}/"$2"\n')
+        self.script('deploy', f'''#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+sys.path.insert(0, {str(Path(__file__).parent)!r})
+from sfu_nodes_harness import worker_running
+environment, address, *flags = sys.argv[1:]
+with open({str(self.calls)!r}, 'a') as calls:
+    calls.write(' '.join(sys.argv[1:]) + '\\n')
+state, private = Path({str(self.state)!r}), Path({str(self.private)!r})
+ready = json.loads((state / address).read_text())
+if '--worker-only' not in flags:
+    ready.update(revision={self.head!r}, protocol=2)
+node = next(line.split()[1] for line in (private / 'nodes').read_text().splitlines() if line.split()[:1] == [address])
+exit_status = int((state / 'worker-exit').read_text()) if (state / 'worker-exit').exists() else 0
+ready['captureWorker'] = worker_running(private, node, {self.head!r}) if exit_status == 0 else {{'installed': True, 'revision': '', 'state': 'failed', 'exitStatus': exit_status, 'certificate': ''}}
+(state / address).write_text(json.dumps(ready))
+''')
+
+    def running(self, node, revision):
+        return worker_running(self.private, node, revision)
 
     def nodes(self, text):
         (self.private / 'nodes').write_text(text)
@@ -104,6 +125,12 @@ class RunHarness(unittest.TestCase):
 
     def deployed(self):
         return self.calls.read_text().splitlines() if self.calls.exists() else []
+
+
+def worker_running(private, node, revision):
+    """What readyz reports for a worker that runs revision with the bundle's identity for node."""
+    certificate = hashlib.sha256((private / f'capture-worker-{node}.crt').read_bytes()).hexdigest()
+    return {'installed': True, 'revision': revision, 'state': 'active', 'exitStatus': 0, 'certificate': certificate}
 
 
 def issue_certificate(directory, name, days):

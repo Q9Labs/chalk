@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys the SFU at the current commit to one Chalk SFU node.
 #
-#   deploy <staging|production|bench> <node address> [--force|--firewall-only]
+#   deploy <staging|production|bench> <node address> [--force|--firewall-only] [--worker-only]
 #
 # It first makes the node's host firewall allow exactly the control and SSH
 # sources of the environment's cloud firewall, which OpenTofu owns; first boot
@@ -22,7 +22,9 @@
 # line for this address names the node's ID after it. An operator run issues the node's worker identity
 # (certs capture-worker); a release installs the one ci-secret publish put in the bundle. Both check it
 # before use. Without capture.conf the deploy removes the worker, except in a release run, which leaves it
-# as it is. It starts after the SFU is ready.
+# as it is. It starts after the SFU is ready. --worker-only installs and restarts only the worker and
+# leaves the SFU, its image, settings and unit as they are; a release uses it when the SFU is current but
+# its worker is not. A worker the control plane revoked exits 78 and stays down, which both modes accept.
 # The worker exports its telemetry when the directory also holds otlp-log-headers and otlp-trace-headers.
 # CAPTURE_TAP=on in capture.conf makes the worker capture over the SFU's local tap socket instead of WebRTC.
 # A release (SFU_FROM_CI=1) runs this without 1Password, doctl or a person: the private directory comes
@@ -32,14 +34,17 @@
 # `bench` is the short-lived fleet that scripts/bench creates; it alone takes SFU_PACKET_BUDGET and SFU_MAX_EPISODE_PARTICIPANTS.
 set -euo pipefail
 
-usage="usage: deploy <staging|production|bench> <node address> [--force|--firewall-only]"
+usage="usage: deploy <staging|production|bench> <node address> [--force|--firewall-only] [--worker-only]"
 environment="${1:?$usage}"
 host="${2:?$usage}"
-mode="${3:-}"
-case "$mode" in
-  "" | --force | --firewall-only) ;;
-  *) echo "$usage" >&2; exit 2 ;;
-esac
+mode="" worker_only=false
+for argument in "${@:3}"; do
+  case "$argument" in
+    --force | --firewall-only) mode="$argument" ;;
+    --worker-only) worker_only=true ;;
+    *) echo "$usage" >&2; exit 2 ;;
+  esac
+done
 case "$environment" in
   staging) spiffe_environment=nightly sfu_environment=staging ;;
   production) spiffe_environment=production sfu_environment=production ;;
@@ -159,6 +164,7 @@ if [[ -f "${dir}/capture.conf" ]]; then
   [[ -n "$node_id" ]] || { echo "capture.conf is present but ${dir}/nodes has no line \"${host} <node ID>\"; the ID is the node's in CHALK_SFU_NODES" >&2; exit 1; }
   capture_on=true
 fi
+$capture_on || ! $worker_only || { echo "--worker-only needs capture.conf" >&2; exit 2; }
 # A node created before the send buffer was configured lacks its sysctl. Setting it again is harmless.
 # The low-port boundary follows the target SFU source, so a rollback to a binary without TCP 443
 # restores the default instead of leaving every unprivileged process able to claim 443-1023.
@@ -183,22 +189,27 @@ if [[ -n "$(git -C "$sfu_root" status --porcelain -- .)" ]]; then
   echo "features/media/sfu has uncommitted changes; the image must match ${revision}" >&2
   exit 1
 fi
-echo "==> building chalk-sfu at ${revision}"
-docker buildx build --quiet --platform linux/amd64 --build-arg "SOURCE_REVISION=${revision}" \
-  --file "${node_dir}/Dockerfile" --tag "chalk-sfu:${revision}" --load "$sfu_root" >/dev/null
+if ! $worker_only; then
+  echo "==> building chalk-sfu at ${revision}"
+  docker buildx build --quiet --platform linux/amd64 --build-arg "SOURCE_REVISION=${revision}" \
+    --file "${node_dir}/Dockerfile" --tag "chalk-sfu:${revision}" --load "$sfu_root" >/dev/null
 
-echo "==> loading the image"
-docker save "chalk-sfu:${revision}" | as_sfu podman load --quiet >/dev/null
-# The unit names the image by the ID the node computed, after checking that
-# the loaded image carries this revision.
-image_id="$(as_sfu podman image inspect --format '{{.Id}}' "chalk-sfu:${revision}")"
-loaded="$(as_sfu podman image inspect --format "'{{index .Labels \"org.opencontainers.image.revision\"}}'" "$image_id")"
-[[ "$loaded" == "$revision" ]] || { echo "node image ${image_id} is revision ${loaded}, want ${revision}" >&2; exit 1; }
+  echo "==> loading the image"
+  docker save "chalk-sfu:${revision}" | as_sfu podman load --quiet >/dev/null
+  # The unit names the image by the ID the node computed, after checking that
+  # the loaded image carries this revision.
+  image_id="$(as_sfu podman image inspect --format '{{.Id}}' "chalk-sfu:${revision}")"
+  loaded="$(as_sfu podman image inspect --format "'{{index .Labels \"org.opencontainers.image.revision\"}}'" "$image_id")"
+  [[ "$loaded" == "$revision" ]] || { echo "node image ${image_id} is revision ${loaded}, want ${revision}" >&2; exit 1; }
+fi
 
 # A release reads the live calls once more after the slow build and load and before it changes anything the running node
 # uses (SFU_BEFORE_DRAIN). Its secrets, settings and unit are still the old ones, so a restart after a refusal still runs
-# the old image. A refusal exits 75, so the release can tell it from a failed deploy and roll nothing back.
-if [[ "$mode" != --force && -n "${SFU_BEFORE_DRAIN:-}" ]] && remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-sfu &&
+# the old image. A refusal exits 75, so the release can tell it from a failed deploy and roll nothing back. --worker-only
+# restarts only the worker, which interrupts nothing unless the worker is running.
+restarts=chalk-sfu
+$worker_only && restarts=chalk-recorder-capture
+if [[ "$mode" != --force && -n "${SFU_BEFORE_DRAIN:-}" ]] && remote systemctl --user -M chalk-sfu@ is-active --quiet "$restarts" &&
   ! bash -c "$SFU_BEFORE_DRAIN"; then
   echo "==> refused before changing the node: classes are live" >&2
   exit 75
@@ -251,7 +262,7 @@ if $capture_tap; then
   as_sfu podman unshare sh -c "'mkdir -p ${tap_dir} && chmod 0700 ${tap_dir} && chown 65532:65532 ${tap_dir}'"
   tap_volume="Volume=%h/${tap_dir}:${tap_socket%/*}"
 fi
-{
+$worker_only || {
   sed -e "s|__ANNOUNCE_IP__|${host}|" -e "s|__MEDIA_PORT__|${media_port}|" -e "s|__MEDIA_TCP_PORT__|${media_tcp_port}|" -e "s|__CLIENT_IDENTITY__|${identity}|" \
     -e "s|__UDP_BUFFER__|${udp_buffer}|" -e "s|__NODE_SIZE__|${node_size}|" -e "s|__GOMEMLIMIT__|${gomemlimit}|" \
     -e "s|__ENVIRONMENT__|${sfu_environment}|" -e "s|__REVISION__|${revision}|" -e "s|__OTLP_ENDPOINT__|${otlp_endpoint}|" \
@@ -261,7 +272,7 @@ fi
   if $capture_tap; then echo "SFU_CAPTURE_TAP_PATH=${tap_socket}"; fi
 } |
   as_sfu sh -c "'mkdir -p .config/chalk-sfu && umask 077 && cat > .config/chalk-sfu/sfu.env'"
-sed -e "s|__IMAGE__|${image_id}|" -e "s|__MEMORY_LIMIT__|${memory_limit}|" -e "s|^__OTLP_HEADERS_SECRET__$|${otlp_secret}|" -e "s|^__OTLP_LOG_HEADERS_SECRET__$|${otlp_log_secret}|" \
+$worker_only || sed -e "s|__IMAGE__|${image_id}|" -e "s|__MEMORY_LIMIT__|${memory_limit}|" -e "s|^__OTLP_HEADERS_SECRET__$|${otlp_secret}|" -e "s|^__OTLP_LOG_HEADERS_SECRET__$|${otlp_log_secret}|" \
   -e "s|^__CAPTURE_TAP_VOLUME__$|${tap_volume}|" "${node_dir}/chalk-sfu.container.in" |
   as_sfu sh -c "'mkdir -p .config/containers/systemd && cat > .config/containers/systemd/chalk-sfu.container'"
 if $capture_on; then
@@ -331,6 +342,28 @@ else
   as_sfu sh -c "'rm -f .config/containers/systemd/chalk-recorder-capture.container .config/chalk-sfu/capture.env'"
 fi
 remote systemctl --user -M chalk-sfu@ daemon-reload
+
+# start_worker restarts the capture worker and waits until it runs, or until the control plane refused it (exit 78: revoked,
+# down on purpose). It records the SHA-256 of the identity the worker started with, which readyz reports.
+start_worker() {
+  echo "==> starting the capture worker"
+  remote systemctl --user -M chalk-sfu@ restart chalk-recorder-capture || true
+  sha256sum <"${dir}/capture-worker-${node_id}.crt" | cut -d' ' -f1 | as_sfu sh -c "'cat > .config/chalk-sfu/capture-worker.sha256'"
+  for _ in $(seq 15); do
+    remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-recorder-capture && break
+    if [[ "$(remote systemctl --user -M chalk-sfu@ show --property ExecMainStatus --value chalk-recorder-capture)" == 78 ]]; then
+      echo "the control plane revoked this node's capture worker; it stays down and the fleet records its Episodes"
+      return 0
+    fi
+    sleep 2
+  done
+  remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-recorder-capture || { echo "the capture worker did not start" >&2; exit 1; }
+  as_sfu podman image prune --force >/dev/null
+}
+if $worker_only; then
+  start_worker
+  exit 0
+fi
 
 port=$((20000 + RANDOM % 20000))
 tunnel=""
@@ -425,12 +458,5 @@ if [[ "$media_tcp_supported" == true ]] && ! sfu_check_tcp_public "$host" "$medi
 fi
 
 if $capture_on; then
-  echo "==> starting the capture worker"
-  remote systemctl --user -M chalk-sfu@ restart chalk-recorder-capture
-  for _ in $(seq 15); do
-    remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-recorder-capture && break
-    sleep 2
-  done
-  remote systemctl --user -M chalk-sfu@ is-active --quiet chalk-recorder-capture || { echo "the capture worker did not start" >&2; exit 1; }
-  as_sfu podman image prune --force >/dev/null
+  start_worker
 fi

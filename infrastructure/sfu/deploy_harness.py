@@ -63,7 +63,14 @@ elif tool == 'ssh':
     elif 'Labels' in command:
         print('0123456789abcdef0123456789abcdef01234567')
     elif command.endswith('daemon-reload'):
-        sys.exit(77)
+        sys.exit(0 if 'MOCK_WORKER_EXIT' in os.environ else 77)
+    elif 'chalk-recorder-capture' in command and 'MOCK_WORKER_EXIT' in os.environ:
+        # The worker's exit status once restarted: 0 keeps it running, 78 is the control plane revoking it.
+        status = int(os.environ['MOCK_WORKER_EXIT'])
+        if 'ExecMainStatus' in command:
+            print(status)
+        elif ' restart ' in command or 'is-active' in command:
+            sys.exit(0 if status == 0 else 3)
     elif 'secret inspect' in command:
         sys.exit(1)
     elif 'grep' in command and 'SFU_CAPTURE_TAP_PATH' in command:

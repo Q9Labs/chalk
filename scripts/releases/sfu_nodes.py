@@ -13,11 +13,13 @@ The node list is `nodes` in $CHALK_SFU_PRIVATE_DIR/<environment>: one address pe
 node's ID, `#` comments, in the order to upgrade (primary first). A node reports the commit it was built from on
 /readyz as `revision`.
 
-When that directory holds capture.conf, the capture worker beside each node is part of the node: a node whose worker
-is missing, or whose worker image predates the last commit that changed the worker's source, is behind too, and its
-deploy installs the worker at the release. The worker's source is every package of this repository that
-apps/api/cmd/recorder-capture builds from, read at the target, so an API change the worker does not build from
+When that directory holds capture.conf, the capture worker beside each node is reconciled too. A worker that is missing,
+not running, started with another identity than the bundle's, or built before the last commit that changed the worker's
+source is behind. When the node's SFU is current only the worker is redeployed (deploy --worker-only), so a release never
+rebuilds or restarts an SFU, newer or not, to fix its worker. The worker's source is every package of this repository
+that apps/api/cmd/recorder-capture builds from, read at the target, so an API change the worker does not build from
 restarts nothing."""
+import hashlib
 import argparse
 import json
 import os
@@ -57,6 +59,8 @@ class NodeRefused(NodeError):
 
 # The exit status infrastructure/sfu/deploy gives when SFU_BEFORE_DRAIN refused, and the one main returns for it.
 REFUSED_STATUS = 75
+# The exit status of a worker the control plane revoked (recorderworker.ExitWorkerRevoked); its unit keeps it down.
+REVOKED_STATUS = 78
 
 
 def git(repository, *args, check=True):
@@ -133,14 +137,21 @@ def assess(repository, source, minimum, ready):
     return has_source(repository, source, revision)
 
 
-def assess_worker(repository, source, ready):
-    """Whether the node runs a capture worker built with the release's worker source. Only the installed image counts: a
-    worker whose registration was revoked is down on purpose, and a release must not fail on it."""
+def assess_worker(repository, source, ready, certificate, settled=False):
+    """Whether the node runs a capture worker built with the release's worker source and started with the bundle's
+    identity (certificate is its SHA-256). A stopped worker is behind, so a release starts one an operator restored; one
+    the control plane refused (exit 78) once the deploy just started it is revoked and down on purpose (settled)."""
     worker = ready.get('captureWorker')
     if not isinstance(worker, dict):
         return Verdict(False, 'the node did not say which capture worker it runs')
     if not worker.get('installed'):
         return Verdict(False, 'no capture worker is installed')
+    if worker.get('state') != 'active':
+        if settled and worker.get('exitStatus') == REVOKED_STATUS:
+            return Verdict(True, 'capture worker is revoked and stays down')
+        return Verdict(False, f'capture worker is {worker.get("state") or "not running"} (exit {worker.get("exitStatus")})')
+    if worker.get('certificate') != certificate:
+        return Verdict(False, 'capture worker runs another identity than the bundle has')
     verdict = has_source(repository, source, worker.get('revision', ''), 'worker source')
     return Verdict(verdict.current, f'capture worker {verdict.why}')
 
@@ -158,10 +169,10 @@ def has_source(repository, source, revision, what='SFU source'):
 
 
 def read_nodes(path):
-    """The node addresses in upgrade order. A line may name the node's ID after its address; deploy reads it."""
+    """The node addresses in upgrade order, each with the node's ID when its line names one after the address."""
     if not path.is_file():
         raise NodeError(f'no node list at {path}; it holds one SFU node address per line')
-    nodes = [fields[0] for fields in (line.split('#')[0].split() for line in path.read_text().splitlines()) if fields]
+    nodes = [(fields[0], ''.join(fields[1:2])) for fields in (line.split('#')[0].split() for line in path.read_text().splitlines()) if fields]
     if not nodes:
         raise NodeError(f'{path} lists no node')
     return nodes
@@ -229,30 +240,35 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
         worker_source = worker_source_commit(repository, target_sha)
         lines.append(f'release {target_sha[:12]} ships capture worker source {worker_source[:12]}')
 
-    def verdict_of(address, label):
+    def verdicts_of(address, node_id, label, settled=False):
+        """The SFU's verdict, the worker's (current when the bundle installs no worker) and both together."""
         ready = read_ready(readyz, environment, address, label)
-        verdict = assess(repository, source, minimum, ready)
-        if worker_source is None:
-            return verdict
-        worker = assess_worker(repository, worker_source, ready)
-        return Verdict(verdict.current and worker.current, f'{verdict.why}; {worker.why}')
+        sfu, worker = assess(repository, source, minimum, ready), Verdict(True, '')
+        if worker_source is not None:
+            certificate = directory / f'capture-worker-{node_id}.crt'
+            if not certificate.is_file():
+                raise NodeError(f'{label}: the bundle has no capture worker identity for it; run infrastructure/sfu/ci-secret publish {environment}')
+            worker = assess_worker(repository, worker_source, ready, hashlib.sha256(certificate.read_bytes()).hexdigest(), settled)
+        return sfu, Verdict(sfu.current and worker.current, '; '.join(filter(None, (sfu.why, worker.why))))
 
     if os.environ.get('GITHUB_ACTIONS'):
-        for address in nodes:
+        for address, _ in nodes:
             print(f'::add-mask::{address}', flush=True)
-    for position, address in enumerate(nodes, 1):
+    for position, (address, node_id) in enumerate(nodes, 1):
         label = f'node {position}'
-        verdict = verdict_of(address, label)
+        sfu, verdict = verdicts_of(address, node_id, label)
         lines.append(f'{label}: {"current" if verdict.current else "behind"}: {verdict.why}')
         if verdict.current or command == 'check':
             continue
-        lines.append(f'{label}: deploying {source[:12]}')
-        result = subprocess.run([deploy, environment, address, *(['--force'] if force else [])])
+        # A current SFU stays as it is, even one past the release; only its worker is brought to the release.
+        mode = [] if not sfu.current else ['--worker-only']
+        lines.append(f'{label}: deploying ' + ('the capture worker only' if mode else source[:12]))
+        result = subprocess.run([deploy, environment, address, *(['--force'] if force else []), *mode])
         if result.returncode == REFUSED_STATUS:
             raise NodeRefused(f'{label}: classes are live, so the node was not drained; the API was not deployed')
         if result.returncode != 0:
             raise NodeError(f'{label}: deploy failed ({result.returncode}); the API was not deployed')
-        verdict = verdict_of(address, label)
+        _, verdict = verdicts_of(address, node_id, label, settled=True)
         if not verdict.current:
             raise NodeError(f'{label}: still behind after the deploy: {verdict.why}')
         lines.append(f'{label}: current: {verdict.why}')

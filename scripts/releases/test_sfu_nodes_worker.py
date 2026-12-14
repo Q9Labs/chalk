@@ -1,4 +1,5 @@
 """The colocated capture worker in the SFU release: its source, its install on behind nodes and its identities."""
+import json
 import os
 import subprocess
 import tempfile
@@ -38,26 +39,84 @@ class WorkerSourceTest(unittest.TestCase):
 
 
 class WorkerRunTest(RunHarness):
-    def test_a_node_whose_capture_worker_is_missing_or_behind_is_deployed_when_the_bundle_installs_workers(self):
+    def test_a_current_sfu_whose_worker_is_missing_behind_or_unknown_gets_only_its_worker(self):
         self.capture_on()
         self.nodes('10.0.0.1 sfu-1\n10.0.0.2 sfu-2\n10.0.0.3 sfu-3\n10.0.0.4 sfu-4\n')
         self.node('10.0.0.1', self.head, worker={'installed': False})
-        self.node('10.0.0.2', self.head, worker={'installed': True, 'revision': self.new, 'state': 'active'})
+        self.node('10.0.0.2', self.head, worker=self.running('sfu-2', self.new))
         self.node('10.0.0.3', self.head)
-        self.node('10.0.0.4', self.head, worker={'installed': True, 'revision': self.worker, 'state': 'active'})
+        self.node('10.0.0.4', self.head, worker=self.running('sfu-4', self.worker))
         lines = '\n'.join(self.run_command('deploy'))
-        self.assertEqual(self.deployed(), ['production 10.0.0.1', 'production 10.0.0.2', 'production 10.0.0.3'])
+        self.assertEqual(self.deployed(), ['production 10.0.0.1 --worker-only', 'production 10.0.0.2 --worker-only', 'production 10.0.0.3 --worker-only'])
         self.assertIn('no capture worker is installed', lines)
         self.assertIn(f'capture worker build {self.new[:12]} predates worker source {self.worker[:12]}', lines)
         self.assertIn('did not say which capture worker it runs', lines)
 
-    def test_a_revoked_worker_is_down_on_purpose_and_an_unrelated_api_change_restarts_nothing(self):
+    def test_a_node_whose_sfu_is_behind_gets_the_whole_deploy(self):
         self.capture_on()
         self.nodes('10.0.0.1 sfu-1\n')
-        self.node('10.0.0.1', self.head, worker={'installed': True, 'revision': self.head, 'state': 'failed'})
+        self.node('10.0.0.1', self.old, worker={'installed': False})
+        self.run_command('deploy')
+        self.assertEqual(self.deployed(), ['production 10.0.0.1'])
+
+    def test_a_rollback_leaves_a_newer_sfu_running_and_installs_only_its_missing_worker(self):
+        self.capture_on()
+        newer = self.repo.sfu()
+        self.nodes('10.0.0.1 sfu-1\n')
+        self.node('10.0.0.1', newer, worker={'installed': False})
+        lines = self.run_command('deploy')
+        self.assertEqual(self.deployed(), ['production 10.0.0.1 --worker-only'])
+        self.assertEqual(json.loads((self.state / '10.0.0.1').read_text())['revision'], newer)
+        self.assertIn('node 1: deploying the capture worker only', lines)
+
+    def test_a_worker_running_an_older_identity_than_the_bundle_s_gets_the_new_one_without_an_sfu_restart(self):
+        self.capture_on()
+        self.nodes('10.0.0.1 sfu-1\n')
+        self.node('10.0.0.1', self.head, worker=self.running('sfu-1', self.head))
+        (self.private / 'capture-worker-sfu-1.crt').write_text('renewed identity of sfu-1\n')
+        lines = '\n'.join(self.run_command('deploy'))
+        self.assertEqual(self.deployed(), ['production 10.0.0.1 --worker-only'])
+        self.assertIn('another identity than the bundle has', lines)
+
+    def test_a_stopped_worker_is_started_and_one_the_control_plane_still_revokes_may_stay_down(self):
+        self.capture_on()
+        self.nodes('10.0.0.1 sfu-1\n')
+        revoked = {'installed': True, 'revision': '', 'state': 'failed', 'exitStatus': 78, 'certificate': ''}
+        self.node('10.0.0.1', self.head, worker=revoked)
+        (self.state / 'worker-exit').write_text('78')
+        lines = self.run_command('deploy')
+        self.assertEqual(self.deployed(), ['production 10.0.0.1 --worker-only'])
+        self.assertIn('node 1: current: build', lines[-1])
+        self.assertIn('capture worker is revoked and stays down', lines[-1])
+        # Restored: the next release starts it and it runs.
+        (self.state / 'worker-exit').unlink()
+        self.node('10.0.0.1', self.head, worker=revoked)
+        self.run_command('deploy')
+        self.assertEqual(json.loads((self.state / '10.0.0.1').read_text())['captureWorker']['state'], 'active')
+
+    def test_a_worker_that_will_not_start_for_another_reason_fails_the_release(self):
+        self.capture_on()
+        self.nodes('10.0.0.1 sfu-1\n')
+        self.node('10.0.0.1', self.head, worker={'installed': True, 'revision': '', 'state': 'failed', 'exitStatus': 1, 'certificate': ''})
+        (self.state / 'worker-exit').write_text('1')
+        with self.assertRaisesRegex(NodeError, r'still behind after the deploy: .*capture worker is failed \(exit 1\)'):
+            self.run_command('deploy')
+
+    def test_a_running_current_worker_and_an_unrelated_api_change_restart_nothing(self):
+        self.capture_on()
+        self.nodes('10.0.0.1 sfu-1\n')
+        self.node('10.0.0.1', self.head, worker=self.running('sfu-1', self.head))
         self.repo.commit('apps/api/internal/spaces/space.go')
         self.head = self.repo.other()
         self.run_command('deploy')
+        self.assertEqual(self.deployed(), [])
+
+    def test_a_bundle_without_the_node_s_identity_fails_before_any_deploy(self):
+        self.capture_on()
+        self.nodes('10.0.0.1 sfu-9\n')
+        self.node('10.0.0.1', self.old, worker={'installed': False})
+        with self.assertRaisesRegex(NodeError, 'no capture worker identity'):
+            self.run_command('deploy')
         self.assertEqual(self.deployed(), [])
 
     def test_without_capture_conf_the_worker_is_not_the_release_s(self):
