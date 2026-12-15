@@ -1,0 +1,3 @@
+{
+  "commands": ["set -eu", "unit=chalk-sfu-window-controller.service", "systemctl enable --now \"$unit\"", "systemctl is-active --quiet \"$unit\"", "echo \"window controller resumed\""]
+}

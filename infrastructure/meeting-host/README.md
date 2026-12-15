@@ -1,6 +1,6 @@
 # Meeting host
 
-The DigitalOcean `sgp1` host that takes over Chalk's production API and Sync from the AWS meeting node (a `t4g.small` in `ap-southeast-1`). It runs the unchanged [managed runtime](../managed-episode/README.md): the same release manifest, SSM document, host controller, Quadlets and Cloudflare Tunnel. Only the host and its AWS identity differ. The cutover is in [the runbook](../../docs/runbooks/chalk-meeting-do-sgp1-cutover.md). Its scripts are in [handoff](handoff) and tested by `handoff.test.ts`: the fail-closed baseline check, the SFU control-port probe, and the SSM Run Command scripts that fence and unfence a host and move the recorder-control volumes between hosts.
+The DigitalOcean `sgp1` host that takes over Chalk's production API and Sync from the AWS meeting node (a `t4g.small` in `ap-southeast-1`). It runs the unchanged [managed runtime](../managed-episode/README.md): the same release manifest, SSM document, host controller, Quadlets and Cloudflare Tunnel. Only the host and its AWS identity differ. The cutover is in [the runbook](../../docs/runbooks/chalk-meeting-do-sgp1-cutover.md). Its scripts are in [handoff](handoff) and tested by `handoff.test.ts`: the fail-closed baseline check, the SFU control-port probe, and the SSM Run Command scripts that pause and resume the SFU window controller, fence and unfence a host, and move the recorder-control volumes between hosts.
 
 ## What the stack owns
 

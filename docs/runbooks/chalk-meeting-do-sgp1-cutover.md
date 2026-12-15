@@ -116,7 +116,7 @@ Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix r
 
 7. **Start the credential refresher.** On the host, write `/etc/chalk/aws-identity/identity.env` (mode 0600):
 
-   ```sh
+   ```ini
    CHALK_AWS_REGION=ap-southeast-1
    CHALK_AWS_TRUST_ANCHOR_ARN=<trust_anchor_arn>
    CHALK_AWS_PROFILE_ARN=<profile_arn>
@@ -146,14 +146,17 @@ Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix r
 9. **Prove the identity end to end without serving anything.** On the host, check the SSM identity, then read the API's credentials file the way the API will:
 
    ```sh
-   sudo aws sts get-caller-identity
-   printf '[default]\ncredential_process = cat /run/chalk/aws/credentials.json\n' | sudo tee /root/chalk-roles-anywhere-check.ini >/dev/null
-   sudo env AWS_CONFIG_FILE=/root/chalk-roles-anywhere-check.ini AWS_SHARED_CREDENTIALS_FILE=/dev/null aws sts get-caller-identity
-   sudo env AWS_CONFIG_FILE=/root/chalk-roles-anywhere-check.ini AWS_SHARED_CREDENTIALS_FILE=/dev/null aws lambda invoke --region ap-southeast-1 --function-name chalk-production-document-renderer --invocation-type DryRun /dev/null
-   sudo rm /root/chalk-roles-anywhere-check.ini
+   check=/root/chalk-roles-anywhere-check.ini && printf '[default]\ncredential_process = cat /run/chalk/aws/credentials.json\n' | sudo tee "$check" >/dev/null && {
+     sudo aws sts get-caller-identity &&
+       sudo env AWS_CONFIG_FILE="$check" AWS_SHARED_CREDENTIALS_FILE=/dev/null aws sts get-caller-identity &&
+       sudo env AWS_CONFIG_FILE="$check" AWS_SHARED_CREDENTIALS_FILE=/dev/null aws lambda invoke --region ap-southeast-1 --function-name chalk-production-document-renderer --invocation-type DryRun /dev/null
+     ok=$?
+     sudo rm -f "$check"
+     test "$ok" = 0
+   }
    ```
 
-   Both identities must be sessions of the meeting node role, and the `DryRun` invoke proves the renderer permission without running it. The recording KMS key needs no separate check here: the role is the one its key policy already names, and the cutover's test recording exercises it.
+   The block removes its config file whatever happens, and still exits non-zero if any check failed. Both identities must be sessions of the meeting node role, and the `DryRun` invoke proves the renderer permission without running it. The recording KMS key needs no separate check here: the role is the one its key policy already names, and the cutover's test recording exercises it.
 
 10. **Pre-pull the release images** so the cutover deploy spends no time downloading. As the chalk user on the host, `podman pull` the API and Sync digests from the manifest.
 
@@ -195,7 +198,7 @@ Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix r
     Prove the first two from the droplet itself: every standing SFU's control port must accept a TCP connection from it.
 
     ```sh
-    sed -e "s|PROBE_TARGETS|<sfu-address> <sfu-standby-address>|" -e "s|PROBE_PORT|$(jq -er .ports.control features/media/sfu/internal/config/node.json)|" infrastructure/meeting-host/handoff/probe-sfu-control.json > <tmp>/probe.json && ssm_run <mi-id> <tmp>/probe.json
+    port=$(jq -er .ports.control features/media/sfu/internal/config/node.json) && sed -e "s|PROBE_TARGETS|<sfu-address> <sfu-standby-address>|" -e "s|PROBE_PORT|$port|" infrastructure/meeting-host/handoff/probe-sfu-control.json > <tmp>/probe.json && ssm_run <mi-id> <tmp>/probe.json
     ```
 
 13. **Close SSH.** Deploy the meeting-host stack again without `ssh_addresses`. The DigitalOcean console still reaches the host.
@@ -223,38 +226,64 @@ ssm_run() {
 
 - [`infrastructure/meeting-host/handoff/fence.json`](../../infrastructure/meeting-host/handoff/fence.json) stops every Chalk process on a host and keeps it down across reboots. Stopping `chalk-runtime.target` alone is not enough, because the target's `Requires=` starts the services but does not stop them, so the API, Sync and the Tunnel connector would keep serving. The script first disables and stops the boot-time restore (cancelling one still running after a reboot, which would otherwise start the runtime again) and the SFU window controller. It then stops each unit in the controller's own order (the connector before the API, so the tunnel stops sending traffic first) and fails unless every unit is inactive or failed, so a unit that refuses to stop or is still starting is caught. A unit that is not installed, such as the recorder units when recorder control is off or the boot restore on a droplet whose first deploy failed, is skipped. It prints `fenced` on success.
 - [`infrastructure/meeting-host/handoff/unfence.json`](../../infrastructure/meeting-host/handoff/unfence.json) reverses the fence on a host that still has its installed release. It re-enables the boot-time restore and the SFU window controller, then starts the runtime target from the files under `/run/chalk`. If the host rebooted while fenced, those files are gone, so it runs the boot-time restore instead, which rebuilds them from the pinned release. It fails unless the API, Sync and the connector are running, and prints `unfenced`.
+- [`infrastructure/meeting-host/handoff/pause-sfu-window.json`](../../infrastructure/meeting-host/handoff/pause-sfu-window.json) disables and stops only the SFU window controller, and fails unless it is down or if the host has none, because then something else might be creating window nodes. [`infrastructure/meeting-host/handoff/resume-sfu-window.json`](../../infrastructure/meeting-host/handoff/resume-sfu-window.json) turns it back on and fails unless it runs.
 - [`infrastructure/meeting-host/handoff/export-recorder-state.json`](../../infrastructure/meeting-host/handoff/export-recorder-state.json) runs on a fenced host. Podman exports each recorder-control volume as the chalk user into its own work directory, and root copies each archive out by reading it as chalk into a root-owned directory under `/var/lib/chalk-handoff`, so no root command acts on a path chalk can replace. It keeps those copies on the host, uploads them with a `SHA256SUMS` file, and prints the sums.
 - [`infrastructure/meeting-host/handoff/import-recorder-state.json`](../../infrastructure/meeting-host/handoff/import-recorder-state.json) runs on the fenced destination before its runtime starts. It downloads the archives into a root-owned directory and checks them against the export's `SHA256SUMS` before it changes anything, so a truncated or mixed-up archive stops it. It then saves any volume it is about to replace (the AWS node's own volumes on a rollback) as `replaced-*.tar`, recreates each volume and imports the archive. Rootless export and import keep ownership inside the container's user namespace, and the Quadlets mount the volumes with `:U`, so the container user owns the state on the new host.
 
 The two recorder scripts name the bucket and the exporting side as `HANDOFF_BUCKET` and `HANDOFF_FROM`. Fill them in once, in a private temporary directory, before the window:
 
 ```sh
-for from in aws do; do
-  for step in export import; do
-    sed -e "s/HANDOFF_BUCKET/<handoff-bucket>/g" -e "s/HANDOFF_FROM/$from/g" infrastructure/meeting-host/handoff/$step-recorder-state.json > <tmp>/$step-from-$from.json || break 2
+(
+  for from in aws do; do
+    for step in export import; do
+      sed -e "s/HANDOFF_BUCKET/<handoff-bucket>/g" -e "s/HANDOFF_FROM/$from/g" infrastructure/meeting-host/handoff/$step-recorder-state.json > <tmp>/$step-from-$from.json || exit 1
+    done
   done
-done
+) && echo filled
 ```
+
+It prints `filled` only if all four files were written.
 
 ## 4. Cutover (quiet window, about 15 minutes)
 
-1. **Recheck the baseline and the window nodes.** The release live on AWS must still be the one preflight checked, and no window node may be running, because one launched from the old snapshot accepts only the AWS address. Both commands must pass; if a window node is running, wait for its window to close:
+1. **Recheck the baseline, pause the window controller and check no window node runs.** The release live on AWS must still be the one preflight checked, and no window node may be running, because one launched from the old snapshot accepts only the AWS address. The SFU window controller on the AWS node is the only thing that creates window nodes, so pause it first: once it is down, nothing can launch a node between the inventory and the fence. The inventory must succeed and list nothing; a failed `doctl` call stops the block rather than reading as an empty list:
 
    ```sh
-   infrastructure/meeting-host/handoff/check-baseline <release-manifest.json> && test -z "$(doctl compute droplet list --tag-name chalk-sfu-window-production --format ID --no-header)"
+   infrastructure/meeting-host/handoff/check-baseline <release-manifest.json> &&
+     ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/pause-sfu-window.json &&
+     ids=$(doctl compute droplet list --tag-name chalk-sfu-window-production --format ID --no-header) &&
+     { test -z "$ids" || { echo "window nodes still running: $ids" >&2; false; }; }
    ```
+
+   If a window node is running, or you stop the cutover before the fence for any reason, resume the controller so it can serve and later retire its nodes, then try again after the window closes:
+
+   ```sh
+   ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/resume-sfu-window.json
+   ```
+
+   Meetings get no new window capacity from here until the droplet's deploy starts its own controller, a few minutes in a quiet window.
 
 2. **Add the API setting.** Append `CHALK_AWS_CREDENTIALS_FILE=/run/chalk/aws/credentials.json` to the production `api.env` SSM parameter as a new version. The running AWS API keeps its old environment and ignores it until its next start.
 
 3. **Retarget the deploy path.** Set the `production` environment secret `CHALK_MANAGED_INSTANCE_ID` to `<mi-id>`, and in the SSM parameter `/chalk/production/release/recorder.json` set `runtime.instance_id` to `<mi-id>`.
 
-4. **Fence AWS and move the recorder state.** The fence drops every socket and starts the outage window. Each step runs only if the one before it succeeded; with recorder control off, run only the first line. If the fence fails, set the two values from step 3 back and stop: AWS may still be serving.
+4. **Fence AWS and move the recorder state.** The fence drops every socket and starts the outage window. Each step runs only if the one before it succeeded. Run the block that matches preflight step 5.
+
+   With recorder control on:
 
    ```sh
    ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/fence.json &&
      ssm_run i-069c6f1ba963e42fa <tmp>/export-from-aws.json &&
      ssm_run <mi-id> <tmp>/import-from-aws.json
    ```
+
+   With recorder control off:
+
+   ```sh
+   ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/fence.json
+   ```
+
+   If the fence fails, AWS may be partly serving. Set the two values from step 3 back, then run `infrastructure/meeting-host/handoff/unfence.json` on the AWS node (as in the rollback) to return it to a known serving state with its window controller on, and stop. If the export or import fails after a good fence, roll back.
 
    Every file and volume on the AWS node stays in place for rollback.
 
@@ -273,13 +302,21 @@ done
 
 ## 5. Rollback (about 5 minutes, any time during the soak)
 
-Rollback fences the droplet, moves the recorder state back and restarts the AWS node from its installed release. Every allowlist still names the AWS address, so nothing else needs changing first. With recorder control off, drop the two middle lines:
+Rollback fences the droplet, moves the recorder state back and restarts the AWS node from its installed release. Every allowlist still names the AWS address, so nothing else needs changing first. Run the block that matches preflight step 5.
+
+With recorder control on:
 
 ```sh
 ssm_run <mi-id> infrastructure/meeting-host/handoff/fence.json &&
   ssm_run <mi-id> <tmp>/export-from-do.json &&
   ssm_run i-069c6f1ba963e42fa <tmp>/import-from-do.json &&
   ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/unfence.json
+```
+
+With recorder control off:
+
+```sh
+ssm_run <mi-id> infrastructure/meeting-host/handoff/fence.json && ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/unfence.json
 ```
 
 The import keeps the AWS node's own pre-cutover volumes as `replaced-*.tar`, next to the cutover export, so nothing on AWS is overwritten without a copy. Then set `CHALK_MANAGED_INSTANCE_ID` and `runtime.instance_id` back to `i-069c6f1ba963e42fa` and point `recording-control` back at `13.251.144.60`.

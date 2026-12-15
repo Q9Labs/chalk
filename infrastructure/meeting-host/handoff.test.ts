@@ -36,7 +36,7 @@ function host(units: Record<string, string>, options: { installed?: string[]; ru
     `  start) echo "start $2" >> "$log"; for u in ${runtime}; do echo active > "$d/$u"; done ;;`,
     '  is-active) quiet=""; [ "$2" = --quiet ] && quiet=1 && shift; if [ -e "$d/$2" ]; then s=$(cat "$d/$2"); else s=inactive; fi; [ -z "$quiet" ] && echo "$s"; [ "$s" = active ] ;;',
     // Like systemd, disabling a unit file that does not exist fails.
-    `  disable) unit="$2"; [ "$2" = --now ] && unit="$3"; case " ${installed} " in *" $unit "*) ;; *) exit 1 ;; esac; echo "disable $*" >> "$log"; [ "$2" = --now ] && rm -f "$d/$3"; true ;;`,
+    `  disable) unit="$2"; [ "$2" = --now ] && unit="$3"; case " ${installed} " in *" $unit "*) ;; *) exit 1 ;; esac; echo "disable $*" >> "$log"; [ "$2" = --now ] && [ "$3" != "$STUCK" ] && rm -f "$d/$3"; true ;;`,
     '  enable) echo "enable $*" >> "$log"; [ "$2" = --now ] && echo active > "$d/$3"; true ;;',
     `  cat) case " ${installed} " in *" $2 "*) true ;; *) false ;; esac ;;`,
     "  *) exit 2 ;;",
@@ -100,6 +100,32 @@ test("unfencing after a reboot runs the boot restore, because the runtime files 
   assert.equal(unfenced.status, 0, unfenced.stdout + unfenced.stderr);
   assert.match(fake.log(), /start chalk-runtime-restore\.service/);
   assert.doesNotMatch(fake.log(), /start chalk-runtime\.target/);
+});
+
+test("pausing the window controller stops it and keeps it off, and fails unless it is really down", () => {
+  const fake = host({ "chalk-sfu-window-controller.service": "active" });
+  const paused = fake.run("pause-sfu-window");
+  assert.equal(paused.status, 0, paused.stdout + paused.stderr);
+  assert.match(paused.stdout, /^window controller paused$/m);
+  assert.match(fake.log(), /disable --now chalk-sfu-window-controller\.service/);
+  assert.deepEqual(fake.active(), []);
+
+  const stuck = host({ "chalk-sfu-window-controller.service": "active" }).run("pause-sfu-window", "chalk-sfu-window-controller.service");
+  assert.equal(stuck.status, 1);
+  assert.match(stuck.stdout, /still running: chalk-sfu-window-controller\.service/);
+
+  // A host with no controller cannot prove nothing else creates window nodes, so the pause refuses rather than passing.
+  const missing = host({}, { installed: [] }).run("pause-sfu-window");
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /no window controller on this host/);
+});
+
+test("resuming the window controller turns it back on and fails unless it runs", () => {
+  const fake = host({});
+  const resumed = fake.run("resume-sfu-window");
+  assert.equal(resumed.status, 0, resumed.stdout + resumed.stderr);
+  assert.match(fake.log(), /enable --now chalk-sfu-window-controller\.service/);
+  assert.ok(fake.active().includes("chalk-sfu-window-controller.service"));
 });
 
 test("the recorder handoff moves all three volumes through files the chalk user can write, filled in only by the operator", () => {
