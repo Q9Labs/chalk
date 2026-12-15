@@ -27,12 +27,13 @@ export const NETWORK_RESTART_COOLDOWN_MS = 15_000;
 
 // Structural, so React Native's peer connection fits as well as the browser's.
 type ObservedConnection = { readonly connectionState: string; readonly iceConnectionState: string; getStats(): Promise<unknown> };
-type StatsRow = { readonly type?: unknown; readonly bytesReceived?: unknown };
+type StatsRow = { readonly id?: unknown; readonly type?: unknown; readonly bytesReceived?: unknown; readonly responsesReceived?: unknown };
+type Progress = { readonly bytes: number | null; readonly responses: ReadonlyMap<string, number> };
 type WatchNetwork = (onChange: () => void) => () => void;
 
 /**
  * Turns a path change into an ICE restart only when continual gathering already moved the call.
- * A moved call is live and received bytes during the grace window. The live states alone are not
+ * A moved call is live and heard from the SFU during the grace window. The live states alone are not
  * enough: WebRTC keeps a dead Wi-Fi pair writable, so "connected", for about 5 s after its last
  * answer. Each change restarts the window, so a flapping radio is judged once it goes quiet.
  * A path still down after a restart is left to the client's disconnected and failed rungs.
@@ -43,8 +44,8 @@ export function gateNetworkRestarts(watch: WatchNetwork, connection: () => Obser
     let check = 0;
     let stopped = false;
     let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
-    const decide = async (run: number, observed: ObservedConnection | undefined, before: Promise<number | null>) => {
-      const moved = observed !== undefined && observed === connection() && live(observed) && received(await before, await bytesReceived(observed)) && live(observed);
+    const decide = async (run: number, observed: ObservedConnection | undefined, before: Promise<Progress | null>) => {
+      const moved = observed !== undefined && observed === connection() && live(observed) && received(await before, await readProgress(observed)) && live(observed);
       if (stopped || run !== check || moved) return;
       if (now() - lastRestartAt < NETWORK_RESTART_COOLDOWN_MS) return;
       lastRestartAt = now();
@@ -54,7 +55,7 @@ export function gateNetworkRestarts(watch: WatchNetwork, connection: () => Obser
       const run = ++check;
       if (timer !== undefined) globalThis.clearTimeout(timer);
       const observed = connection();
-      const before = observed ? bytesReceived(observed) : Promise.resolve(null);
+      const before = observed ? readProgress(observed) : Promise.resolve(null);
       timer = globalThis.setTimeout(() => {
         timer = undefined;
         void decide(run, observed, before);
@@ -72,16 +73,21 @@ function live(connection: ObservedConnection): boolean {
   return connection.connectionState === "connected" && (connection.iceConnectionState === "connected" || connection.iceConnectionState === "completed");
 }
 
-function received(before: number | null, after: number | null): boolean {
-  return before !== null && after !== null && after > before;
+/** Whether the connection heard from the SFU between two samples: media bytes, or an answer to a connectivity check on any pair. */
+function received(before: Progress | null, after: Progress | null): boolean {
+  if (!before || !after) return false;
+  if (before.bytes !== null && after.bytes !== null && after.bytes > before.bytes) return true;
+  for (const [pair, responses] of after.responses) if (responses > (before.responses.get(pair) ?? 0)) return true;
+  return false;
 }
 
 /**
- * Bytes the connection has received on every candidate pair. Transport stats count across pairs,
- * so a switch to a new pair keeps the total rising. Stats that cannot be read count as no
+ * What the connection has heard so far. Transport bytes count media across pairs, so a switch to a new
+ * pair keeps the total rising. Media bytes leave out connectivity checks, so an idle call that roamed
+ * shows progress only as answers to checks on its new pair. Stats that cannot be read count as no
  * progress: the gate then restarts ICE, as it did before continual gathering.
  */
-async function bytesReceived(connection: ObservedConnection): Promise<number | null> {
+async function readProgress(connection: ObservedConnection): Promise<Progress | null> {
   let report: unknown;
   try {
     report = await connection.getStats();
@@ -92,10 +98,12 @@ async function bytesReceived(connection: ObservedConnection): Promise<number | n
   if (!(report instanceof Map)) return null;
   let transport: number | null = null;
   let pairs: number | null = null;
+  const responses = new Map<string, number>();
   report.forEach((stat: StatsRow) => {
+    if (stat.type === "candidate-pair" && typeof stat.id === "string" && typeof stat.responsesReceived === "number") responses.set(stat.id, stat.responsesReceived);
     if (typeof stat.bytesReceived !== "number") return;
     if (stat.type === "transport") transport = (transport ?? 0) + stat.bytesReceived;
     else if (stat.type === "candidate-pair") pairs = (pairs ?? 0) + stat.bytesReceived;
   });
-  return transport ?? pairs;
+  return { bytes: transport ?? pairs, responses };
 }

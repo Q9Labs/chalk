@@ -78,6 +78,48 @@ it("restarts ICE when the old path still reads connected but received nothing du
   expect(restarts.total).toBe(1);
 });
 
+// An idle call sends and receives no media, and media counters leave out connectivity checks. A roam
+// shows only as answers to checks on the new cellular pair, while the dead Wi-Fi pair hears nothing.
+it("counts answers to connectivity checks on a new pair as a roam on an idle call", async () => {
+  vi.useFakeTimers();
+  const net = network();
+  const restarts = counter();
+  let reads = 0;
+  const pair = (id: string, responsesReceived: number) => [id, { id, timestamp: 0, type: "candidate-pair", bytesReceived: 0, responsesReceived }] as const;
+  const idle = {
+    connectionState: "connected" as const,
+    iceConnectionState: "connected" as const,
+    getStats: async () => {
+      reads += 1;
+      const rows = reads === 1 ? [pair("wifi", 40)] : [pair("wifi", 40), pair("cellular", 3)];
+      return new Map<string, unknown>([["transport", { id: "transport", timestamp: 0, type: "transport", bytesReceived: 1_000 }], ...rows]);
+    },
+  };
+  gateNetworkRestarts(net.watch, () => idle)(restarts.count);
+  net.change();
+  await vi.advanceTimersByTimeAsync(NETWORK_HANDOFF_GRACE_MS);
+  expect(restarts.total).toBe(0);
+});
+
+it("restarts ICE on an idle call whose only pair stopped answering checks", async () => {
+  vi.useFakeTimers();
+  const net = network();
+  const restarts = counter();
+  const silent = {
+    connectionState: "connected" as const,
+    iceConnectionState: "connected" as const,
+    getStats: async () =>
+      new Map<string, unknown>([
+        ["transport", { id: "transport", timestamp: 0, type: "transport", bytesReceived: 1_000 }],
+        ["wifi", { id: "wifi", timestamp: 0, type: "candidate-pair", bytesReceived: 0, responsesReceived: 40 }],
+      ]),
+  };
+  gateNetworkRestarts(net.watch, () => silent)(restarts.count);
+  net.change();
+  await vi.advanceTimersByTimeAsync(NETWORK_HANDOFF_GRACE_MS);
+  expect(restarts.total).toBe(1);
+});
+
 it("restarts ICE when the stats cannot be read, as it did before continual gathering", async () => {
   vi.useFakeTimers();
   const net = network();
