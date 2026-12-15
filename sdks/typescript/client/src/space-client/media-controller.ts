@@ -364,9 +364,9 @@ class MediaControllerRuntime implements MediaControllerEffects {
               for (const [source, track] of tracks) this.#setTrack(source, track);
               this.#pauseInitialTracks();
               this.#publish();
+              this.refreshDevicesInBackground();
             }),
           ),
-          Effect.tap(() => this.#refreshDevices().pipe(Effect.ignore)),
           Effect.map(() => streamFromTracks([...this.#localTracks().values()])),
           Effect.catch((cause) =>
             Effect.sync(() => {
@@ -379,8 +379,16 @@ class MediaControllerRuntime implements MediaControllerEffects {
       signal,
     ).pipe(Effect.catch((cause) => Effect.fail(cause instanceof ConnectionError ? cause : captureError(cause, "join", "Camera or microphone permission was denied"))));
   }
+  /** Device labels appear once capture is allowed, so every capture refreshes the list beside its work, never in front of it. */
   refreshDevicesInBackground(): void {
-    this.#fork(this.#refreshDevices().pipe(Effect.ignore));
+    void this.#selection.enumerateDevices().then(
+      (devices) => {
+        if (this.#disposed) return;
+        const next = Object.freeze({ microphones: mediaDevicesOfKind(devices, "audioinput"), cameras: mediaDevicesOfKind(devices, "videoinput"), speakers: mediaDevicesOfKind(devices, "audiooutput") });
+        this.#store.update("media", Object.freeze({ ...this.#store.getSnapshot().media, devices: next }));
+      },
+      () => {},
+    );
   }
   dispose(): void {
     this.#disposed = true;
@@ -1381,37 +1389,21 @@ class MediaControllerRuntime implements MediaControllerEffects {
     return this.#captureStream(
       (captureSignal) => this.#selection.getUserMedia({ audio, video: source === "camera" }, captureSignal).catch((cause: unknown) => failCapture(this.#connection.telemetry, cause, source)),
       (stream) =>
-        this.#refreshDevices().pipe(
-          Effect.ignore,
-          Effect.andThen(
-            Effect.try({
-              try: () => {
-                const track = stream.getTracks().find((candidate) => candidate.kind === (source === "microphone" ? "audio" : "video"));
-                if (!track) throw new TypeError(`Media capture did not return a ${source} track`);
-                releaseTracks(
-                  this.#selection,
-                  stream.getTracks().filter((candidate) => candidate !== track),
-                );
-                return track;
-              },
-              catch: (cause) => cause,
-            }),
-          ),
-        ),
+        Effect.try({
+          try: () => {
+            const track = stream.getTracks().find((candidate) => candidate.kind === (source === "microphone" ? "audio" : "video"));
+            if (!track) throw new TypeError(`Media capture did not return a ${source} track`);
+            releaseTracks(
+              this.#selection,
+              stream.getTracks().filter((candidate) => candidate !== track),
+            );
+            this.refreshDevicesInBackground();
+            return track;
+          },
+          catch: (cause) => cause,
+        }),
       (cause) => captureError(cause, ENABLE_ACTION[source], `${source} permission was denied`),
       signal,
-    );
-  }
-  #refreshDevices(): Effect.Effect<void, unknown> {
-    return foreign(() => this.#selection.enumerateDevices()).pipe(
-      Effect.tap((devices) =>
-        Effect.sync(() => {
-          const current = this.#store.getSnapshot().media;
-          const next = Object.freeze({ microphones: mediaDevicesOfKind(devices, "audioinput"), cameras: mediaDevicesOfKind(devices, "videoinput"), speakers: mediaDevicesOfKind(devices, "audiooutput") });
-          this.#store.update("media", Object.freeze({ ...current, devices: next }));
-        }),
-      ),
-      Effect.asVoid,
     );
   }
   #discardCaptured(source: MediaSource, track: MediaStreamTrack, media: ConnectionPorts["media"], prepared: boolean): Effect.Effect<void, unknown> {

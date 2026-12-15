@@ -45,11 +45,13 @@ function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
  * accepts `applyConstraints({ noiseSuppression })` on a live track but keeps processing as captured, so a
  * capture is the only way to change its suppressor mid-call. The old capture must stop first: while it
  * holds the device, Chromium gives a new capture the device's processing, or with `exact` no echo
- * cancellation at all. So the sent track carries silence while the device reopens. That happens once when
- * the model starts, before the track is sent. Mid-call it happens only once the browser's suppressor has taken
- * over (the tier dropped to `low` or the model failed), and again each time the switch changes after that.
+ * cancellation at all. So the sent track carries silence while the device reopens. The microphone is captured
+ * raw where GTCRN is expected (`microphoneConstraints`), so this runs before the track is sent only when that
+ * guess was wrong: the model did not start, or the device measured `low`. Mid-call it happens only once the
+ * browser's suppressor has taken over (the tier dropped to `low` or the model failed), and again each time the
+ * switch changes after that.
  */
-async function recaptureMicrophone(capture: Capture, track: MediaStreamTrack, noiseSuppression: boolean): Promise<MediaStreamTrack> {
+export async function recaptureMicrophone(capture: Capture, track: MediaStreamTrack, noiseSuppression: boolean): Promise<MediaStreamTrack> {
   const deviceId = track.getSettings().deviceId;
   const audio = { ...track.getConstraints(), ...(deviceId ? { deviceId: { exact: deviceId } } : {}), noiseSuppression };
   track.stop();
@@ -65,11 +67,11 @@ async function recaptureMicrophone(capture: Capture, track: MediaStreamTrack, no
 
 /**
  * Returns `null` on a `low` tier device. Otherwise builds mic → AudioWorklet (GTCRN) → MediaStreamDestination, and returns the destination track as the
- * microphone. The browser's suppressor stays on until the model is running, and comes back whenever
+ * microphone once the model runs, so nothing unsuppressed is sent. The browser's suppressor comes back whenever
  * the tier drops to `low` or the model fails, so suppression never lapses. GTCRN runs on the raw
- * microphone, never on top of the browser's suppressor: where the browser cannot change its suppressor
- * live, the microphone is captured again and swapped in under the worklet, and the sent track stays the
- * same. The returned track owns the source: stopping it stops the microphone and closes the AudioContext.
+ * microphone, never on top of the browser's suppressor. The microphone usually arrives raw already; where it does not and
+ * the browser cannot change its suppressor live, the microphone is captured again and swapped in under the worklet,
+ * and the sent track stays the same. The returned track owns the source: stopping it stops the microphone and closes the AudioContext.
  */
 export async function createSuppressedMicrophone(initial: MediaStreamTrack, assets: NoiseSuppressionAssets, registry: Registry, capture: Capture): Promise<(NoiseSuppressionSession & { readonly track: MediaStreamTrack }) | null> {
   const capability = deviceCapability();

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A cold unmute opens the microphone once. Where GTCRN noise suppression is expected the microphone is captured without the browser's suppressor from the start, instead of being captured a second time when the model starts; it gets the browser's suppressor back if the model does not run. The device list refreshes beside a capture instead of in front of it.
+
 ## 6.6.3
 
 - `adoptAnnotation(wrapper, client)` gives a host's own object around a `SpaceClient` the screen and Document annotation of the client it wraps. Annotation follows the client object, so before this a wrapped client passed to `<Chalk client>` showed no drawing tools on shares or presented files (#2063).
