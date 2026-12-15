@@ -1,6 +1,5 @@
-import type { PresentingDocumentManifest, PresentingFormatId, SpaceClient } from "@q9labsai/chalk-client";
+import type { PresentingDocumentManifest, SpaceClient } from "@q9labsai/chalk-client";
 import type { BoardFilePrepared, BoardFileSource } from "@q9labsai/chalk-whiteboard/react";
-import { presentingFileProblem } from "../stage/presenting-files";
 
 /** How long a file may take to render before the Board gives up on it. Rendering is a few seconds a page on a cold renderer. */
 const PREPARE_TIMEOUT_MS = 180_000;
@@ -28,8 +27,7 @@ class Refused extends Error {}
  * Refuses a file the Board can't take, or uploads it once, has the document renderer turn it into page images, and
  * reads those pages from the document's manifest without putting the file on the Stage.
  */
-export async function prepareBoardFile(client: SpaceClient, formats: readonly PresentingFormatId[], file: File, signal: AbortSignal, now: () => number): Promise<BoardFilePrepared> {
-  const problem = presentingFileProblem(file, formats);
+export async function prepareBoardFile(client: SpaceClient, file: File, problem: keyof typeof refusals | null, signal: AbortSignal, now: () => number): Promise<BoardFilePrepared> {
   if (problem) return { refusal: refusals[problem](file.name) };
   const attachment = await client.chat.files.upload(file);
   signal.throwIfAborted();
