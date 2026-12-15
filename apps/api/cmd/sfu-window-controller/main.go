@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -170,10 +171,7 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	if err != nil {
 		return provider, control, policy, "", err
 	}
-	for region := range standingVPCs {
-		policy.StandingRegions = append(policy.StandingRegions, region)
-	}
-	slices.Sort(policy.StandingRegions)
+	policy.StandingRegions = slices.Sorted(maps.Keys(standingVPCs))
 
 	telemetry, state := digitalocean.NewSFUWindowTelemetry(os.Getenv("CHALK_RECORDER_OTLP_ENDPOINT"),
 		os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS"), os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS"))

@@ -54,29 +54,7 @@ func (r *Reconciler) keepStanding(ctx context.Context, state Snapshot, observed 
 // keepRegion starts a standing node in region when none serves or may serve soon (start reports it), or drains every
 // standing node there but the newest that serves.
 func (r *Reconciler) keepRegion(ctx context.Context, state Snapshot, region string, observed map[string]Health) (start bool, err error) {
-	var healthy, stale []Node
-	// waiting counts nodes that may serve soon: booting, or serving with a probe that only just failed.
-	waiting := 0
-	for _, node := range state.Nodes {
-		if !node.Standing || node.Region != region {
-			continue
-		}
-		switch node.Phase {
-		case Starting:
-			waiting++
-		case Serving:
-			health, answered := observed[node.ID]
-			_, recent := r.served(node.ID, state.ObservedAt)
-			switch {
-			case answered && health.Incompatible == "":
-				healthy = append(healthy, node)
-			case answered || !recent:
-				stale = append(stale, node)
-			default:
-				waiting++
-			}
-		}
-	}
+	healthy, stale, waiting := r.standingInRegion(state, region, observed)
 	if len(healthy) == 0 {
 		if waiting > 0 || r.policy.Retire {
 			return false, nil
@@ -115,4 +93,31 @@ func (r *Reconciler) alarmOverdue(ctx context.Context, node Node, now time.Time)
 	r.overdue[node.ID] = now
 	r.log.WarnContext(ctx, "SFU window node outlived its capture identity", "event", "sfu_window.overdue", "node", node.ID,
 		"phase", node.Phase, "standing", node.Standing, "region", node.Region, "age", now.Sub(node.CreatedAt).Round(time.Minute).String())
+}
+
+// standingInRegion sorts the region's standing nodes: healthy ones serve this controller's build, stale ones answered
+// incompatible or stopped answering, and waiting counts those that may serve soon: booting, or serving with a probe
+// that only just failed.
+func (r *Reconciler) standingInRegion(state Snapshot, region string, observed map[string]Health) (healthy, stale []Node, waiting int) {
+	for _, node := range state.Nodes {
+		if !node.Standing || node.Region != region {
+			continue
+		}
+		switch node.Phase {
+		case Starting:
+			waiting++
+		case Serving:
+			health, answered := observed[node.ID]
+			_, recent := r.served(node.ID, state.ObservedAt)
+			switch {
+			case answered && health.Incompatible == "":
+				healthy = append(healthy, node)
+			case answered || !recent:
+				stale = append(stale, node)
+			default:
+				waiting++
+			}
+		}
+	}
+	return healthy, stale, waiting
 }
