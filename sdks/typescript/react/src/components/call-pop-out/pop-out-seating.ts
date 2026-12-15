@@ -72,12 +72,18 @@ export function planSeating(previous: SeatingState, people: readonly Participant
   let wakeInMs: number | undefined;
   const wake = (inMs: number) => (wakeInMs = Math.min(wakeInMs ?? inMs, inMs));
   const protectedFor = (id: string) => (seatedAt.get(id) ?? -Infinity) + SEAT_PROTECT_MS - now;
-  const busy = (id: string) => { const person = byId.get(id); return !person || speaking(person); };
+  const busy = (id: string) => {
+    const person = byId.get(id);
+    return !person || speaking(person);
+  };
   const promote = (person: Participant, replaceable: (id: string) => boolean) => {
     const index = weakestSeat(seats, byId, rank, (id) => protectedFor(id) <= 0 && replaceable(id));
     if (index >= 0) return take(seats, index, person.id);
     // Every seat it could take is protected for now: look again when the first protection ends.
-    const ends = seats.filter(replaceable).map(protectedFor).filter((ms) => ms > 0);
+    const ends = seats
+      .filter(replaceable)
+      .map(protectedFor)
+      .filter((ms) => ms > 0);
     if (ends.length > 0) wake(Math.min(...ends));
   };
   // Raised hands take a seat at once, oldest first, from someone who is neither speaking nor holding up a hand.

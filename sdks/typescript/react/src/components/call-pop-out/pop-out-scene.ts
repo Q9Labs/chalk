@@ -6,10 +6,7 @@ import { screenShareItemId } from "../stage/stage-items";
  * their own. Otherwise everyone else in seats, and, when someone else shares a screen, that screen as soon as it has a
  * frame, with whoever is speaking beside it. The local person's own share is never shown back to them.
  */
-export type PopOutScene =
-  | { readonly kind: "alone"; readonly self: Participant | undefined }
-  | { readonly kind: "pinned"; readonly tile: Participant }
-  | { readonly kind: "gallery"; readonly people: readonly Participant[]; readonly share?: PopOutShare };
+export type PopOutScene = { readonly kind: "alone"; readonly self: Participant | undefined } | { readonly kind: "pinned"; readonly tile: Participant } | { readonly kind: "gallery"; readonly people: readonly Participant[]; readonly share?: PopOutShare };
 
 export interface PopOutShare {
   /** The person sharing; their tile carries the screen track and publication. */

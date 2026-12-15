@@ -46,7 +46,15 @@ export function PersonTile({ tile, avatar, rect, bottom = rect === undefined, lo
   const [mirroredSetting] = useMirrorSetting();
   const playing = useVideoTrack(video, tile.isVideoEnabled ? tile.videoTrack : null, true) === "playing";
   return (
-    <div className="chalk-po-tile" style={rect ? place(rect) : undefined} data-fill={rect ? undefined : ""} data-bottom={bottom || undefined} data-short={(rect && rect.height < SHORT_TILE) || undefined} data-playing={playing || undefined} data-speaking={(tile.isSpeaking && !tile.isMuted) || undefined}>
+    <div
+      className="chalk-po-tile"
+      style={rect ? place(rect) : undefined}
+      data-fill={rect ? undefined : ""}
+      data-bottom={bottom || undefined}
+      data-short={(rect && rect.height < SHORT_TILE) || undefined}
+      data-playing={playing || undefined}
+      data-speaking={(tile.isSpeaking && !tile.isMuted) || undefined}
+    >
       {playing ? null : <Face tile={tile} avatar={avatar} />}
       {children}
       {/* Naming the publication keeps its video pulled while the call's tab is hidden behind this window. */}

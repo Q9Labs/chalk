@@ -2,9 +2,9 @@ import { FLOATING_PUBLICATION_ATTRIBUTE, type ActiveReaction } from "@q9labsai/c
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 import { useVideoTrack } from "../participant-tile/useVideoTrack";
-import { tileReactions } from "./pop-out-badges";
+import { tileReactions, type TileReaction } from "./pop-out-badges";
 import { shareLayout, type SeatRect } from "./pop-out-layout";
-import { popOutScene, type PopOutShare } from "./pop-out-scene";
+import { popOutScene, type PopOutScene, type PopOutShare } from "./pop-out-scene";
 import { POP_OUT_CSS, POP_OUT_TOKENS } from "./pop-out-styles";
 import { PopOutControls, useControls, useTray, type PopOutMediaControl, type PopOutReactions } from "./PopOutControls";
 import { Overflow, PersonTile, place, SelfView, SpeakerStrip, type AvatarRecipe } from "./PopOutTiles";
@@ -52,12 +52,6 @@ export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, microphon
   const share = useShare(scene.kind === "gallery" ? scene.share : undefined);
   const tray = useTray(view, reactions !== undefined);
   const controls = useControls(view);
-  const self = tiles.find((tile) => tile.isLocal);
-  const localMuted = !microphone.on && !microphone.busy;
-  const tile = (person: Participant, rect?: SeatRect, bottom?: boolean) => <PersonTile key={person.id} tile={person} avatar={avatar} rect={rect} bottom={bottom} localMuted={localMuted} reaction={badges.badges.get(person.id)} />;
-  // The local person's own camera sits in the corner only while one other person fills the window.
-  const oneOther = scene.kind === "pinned" || (scene.kind === "gallery" && !share.ready && gallery.seated.length === 1 && gallery.hidden.length === 0);
-  const showSelf = oneOther && self?.isVideoEnabled === true && Boolean(self.videoTrack);
   return (
     <div
       ref={measure}
@@ -76,21 +70,58 @@ export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, microphon
     >
       <style>{POP_OUT_CSS}</style>
       {share.element(size)}
-      {scene.kind === "alone" && self ? (
-        <PersonTile tile={self} avatar={avatar} localMuted={localMuted} reaction={badges.badges.get(self.id)}>
-          <p className="chalk-po-waiting" role="status">
-            Waiting for others to join
-          </p>
-        </PersonTile>
-      ) : null}
-      {scene.kind === "pinned" ? tile(scene.tile) : null}
-      {scene.kind === "gallery" && !share.ready ? gallery.seated.map((person, index) => (gallery.rects.length === 1 ? tile(person) : tile(person, gallery.rects[index], isBottom(gallery.rects[index], size)))) : null}
-      {scene.kind === "gallery" && share.ready && scene.share ? <ShareSpeakerView share={scene.share} size={size} aspect={share.aspect} render={tile} avatar={avatar} /> : null}
-      {showSelf && self ? <SelfView tile={self} /> : null}
-      {scene.kind === "gallery" ? <Overflow hidden={share.ready ? 0 : gallery.hidden.length} hands={(share.ready ? scene.people.filter((person) => person.id !== scene.share?.speaker.id) : gallery.hidden).filter((person) => person.isHandRaised).length} /> : null}
+      <Scene scene={scene} self={tiles.find((tile) => tile.isLocal)} gallery={gallery} shareReady={share.ready} aspect={share.aspect} size={size} avatar={avatar} localMuted={!microphone.on && !microphone.busy} badges={badges.badges} />
       <div className="chalk-po-scrim" aria-hidden="true" />
       <PopOutControls view={view} microphone={microphone} camera={camera} reactions={reactions} tray={tray} onBack={onBack} onLeave={onLeave} />
     </div>
+  );
+}
+
+interface SceneProps {
+  readonly scene: PopOutScene;
+  readonly self: Participant | undefined;
+  readonly gallery: ReturnType<typeof useGallery>;
+  /** A remote screen has a frame to show, so it replaces the gallery. */
+  readonly shareReady: boolean;
+  readonly aspect: number;
+  readonly size: WindowSize;
+  readonly avatar: AvatarRecipe;
+  readonly localMuted: boolean;
+  readonly badges: ReadonlyMap<string, TileReaction>;
+}
+
+/** Everything under the dock: the people in their seats, or a shared screen with its speaker, the self view and "+N". */
+function Scene({ scene, self, gallery, shareReady, aspect, size, avatar, localMuted, badges }: SceneProps) {
+  const tile = (person: Participant, rect?: SeatRect, bottom?: boolean, children?: React.ReactNode) => (
+    <PersonTile key={person.id} tile={person} avatar={avatar} rect={rect} bottom={bottom} localMuted={localMuted} reaction={badges.get(person.id)}>
+      {children}
+    </PersonTile>
+  );
+  if (scene.kind === "alone")
+    return self
+      ? tile(
+          self,
+          undefined,
+          true,
+          <p className="chalk-po-waiting" role="status">
+            Waiting for others to join
+          </p>,
+        )
+      : null;
+  // The local person's own camera sits in the corner only while one other person fills the window.
+  const oneOther = scene.kind === "pinned" || (!shareReady && gallery.seated.length === 1 && gallery.hidden.length === 0);
+  const selfView = oneOther && self?.isVideoEnabled === true && self.videoTrack ? <SelfView tile={self} /> : null;
+  if (scene.kind === "pinned") return <>{[tile(scene.tile), selfView]}</>;
+  const share = shareReady ? scene.share : undefined;
+  // During a share only the speaker is drawn, so every other raised hand counts as hidden.
+  const unseen = share ? scene.people.filter((person) => person.id !== share.speaker.id) : gallery.hidden;
+  const single = gallery.rects.length === 1;
+  return (
+    <>
+      {share ? <ShareSpeakerView share={share} size={size} aspect={aspect} render={tile} avatar={avatar} /> : gallery.seated.map((person, index) => (single ? tile(person) : tile(person, gallery.rects[index], isBottom(gallery.rects[index], size))))}
+      {selfView}
+      <Overflow hidden={share ? 0 : gallery.hidden.length} hands={unseen.filter((person) => person.isHandRaised).length} />
+    </>
   );
 }
 

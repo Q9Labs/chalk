@@ -89,6 +89,15 @@ describe("planSeating", () => {
     expect(ids(planSeating(start.state, people, 2, 10).seated)).toEqual(["a", "b"]);
     const four = [...people, person("d")];
     const full = at(four, 3, [0]);
-    expect(ids(planSeating(full.state, four.filter((tile) => tile.id !== "a"), 3, 10).seated)).toEqual(["b", "c", "d"]);
+    expect(
+      ids(
+        planSeating(
+          full.state,
+          four.filter((tile) => tile.id !== "a"),
+          3,
+          10,
+        ).seated,
+      ),
+    ).toEqual(["b", "c", "d"]);
   });
 });

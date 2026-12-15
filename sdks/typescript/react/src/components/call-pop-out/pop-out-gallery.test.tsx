@@ -81,7 +81,12 @@ describe("the pop-out gallery", () => {
 
   it("shows the local camera in the corner of a one-on-one window once it plays", async () => {
     // The test DOM has no media: a live track, a stream that holds it, and a video that plays on request.
-    vi.stubGlobal("MediaStream", class { removeTrack() {} });
+    vi.stubGlobal(
+      "MediaStream",
+      class {
+        removeTrack() {}
+      },
+    );
     const camera = Object.assign(new EventTarget(), { readyState: "live", muted: false }) as unknown as MediaStreamTrack;
     const { pip, body } = await opened(withPeople(person("Ada")));
     const view = pip.window as Window & typeof globalThis;
