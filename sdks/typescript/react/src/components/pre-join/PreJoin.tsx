@@ -71,6 +71,32 @@ function Lobby({ participants }: { readonly participants?: readonly LobbyPartici
   return <LobbyParticipants participants={participants} />;
 }
 
+/** The name to join as: the host's when it controls the field or already knows who joins, otherwise what the visitor types here. */
+function useJoinName(supplied: string | undefined, onChange: ((name: string) => void) | undefined) {
+  const [own, setOwn] = useState(supplied ?? "");
+  const hostIdentity = !onChange && (supplied?.trim() ?? "") !== "";
+  return { displayName: onChange || hostIdentity ? (supplied ?? "") : own, changeName: onChange ?? setOwn, hostIdentity };
+}
+
+function NameField({ displayName, onChange, joining }: { readonly displayName: string; readonly onChange: (name: string) => void; readonly joining: boolean }) {
+  return (
+    <>
+      <label htmlFor="join-display-name" className="text-(length:--type-body-sm) font-semibold">
+        Your name
+      </label>
+      <input
+        id="join-display-name"
+        autoComplete="name"
+        autoFocus={displayName.trim() === ""}
+        readOnly={joining}
+        value={displayName}
+        onChange={(event) => onChange(event.target.value)}
+        className={`h-12 w-full rounded-xl border border-[var(--chalk-app-line-strong)] bg-[var(--chalk-app-panel)] px-4 text-(length:--type-body-lg) ${joining ? "text-[var(--chalk-muted-text)]" : "text-[var(--chalk-app-text)]"} outline-none focus-visible:ring-2 focus-visible:ring-[var(--chalk-app-control-active-line)]`}
+      />
+    </>
+  );
+}
+
 /** The step before the call: see yourself, hear yourself, press Join. */
 export function PreJoin({ theme, children, onJoin, ...props }: PreJoinProps) {
   const [joined, setJoined] = useState<PreJoinResult | null>(null);
@@ -95,11 +121,7 @@ export function PreJoin({ theme, children, onJoin, ...props }: PreJoinProps) {
 
 function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNameChange, joining = false, onJoin, participants, initialDevices }: Omit<PreJoinProps, "theme" | "children" | "onJoin"> & { readonly onJoin: (join: PreJoinResult) => void }) {
   const devices = usePreJoinDevices({ initialDevices });
-  const controlled = onDisplayNameChange !== undefined;
-  const [ownName, setOwnName] = useState(suppliedName ?? "");
-  const hostIdentity = !controlled && (suppliedName?.trim() ?? "") !== "";
-  const displayName = controlled || hostIdentity ? (suppliedName ?? "") : ownName;
-  const changeName = onDisplayNameChange ?? setOwnName;
+  const { displayName, changeName, hostIdentity } = useJoinName(suppliedName, onDisplayNameChange);
   const stacked = useMediaQuery(STACKED);
   const [dismissed, setDismissed] = useState(false);
   const { access } = devices;
@@ -143,22 +165,7 @@ function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNameChange
         if (ready) onJoin({ ...devices.commit(), displayName: displayName.trim() });
       }}
     >
-      {hostIdentity ? null : (
-        <>
-          <label htmlFor="join-display-name" className="text-(length:--type-body-sm) font-semibold">
-            Your name
-          </label>
-          <input
-            id="join-display-name"
-            autoComplete="name"
-            autoFocus={!named}
-            readOnly={joining}
-            value={displayName}
-            onChange={(event) => changeName(event.target.value)}
-            className={`h-12 w-full rounded-xl border border-[var(--chalk-app-line-strong)] bg-[var(--chalk-app-panel)] px-4 text-(length:--type-body-lg) ${joining ? "text-[var(--chalk-muted-text)]" : "text-[var(--chalk-app-text)]"} outline-none focus-visible:ring-2 focus-visible:ring-[var(--chalk-app-control-active-line)]`}
-          />
-        </>
-      )}
+      {hostIdentity ? null : <NameField displayName={displayName} onChange={changeName} joining={joining} />}
       <div className={stacked ? "sticky bottom-0 -mx-5 grid gap-2 bg-[var(--chalk-app-canvas)] px-5 pt-3" : "grid gap-2"} style={stacked ? SAFE_BOTTOM : undefined}>
         <button ref={joinButton} type="submit" data-part="pill-button" data-chalk-variant="solid" data-chalk-tone="neutral" className="chalk-pill-button mt-1 w-full" style={{ height: "var(--space-12)", fontSize: "var(--type-lead)" }} disabled={!ready} aria-busy={joining || undefined}>
           {joining ? (
