@@ -1,26 +1,17 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { type AddressInfo, createServer } from "node:net";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
-
-const handoff = new URL("./handoff/", import.meta.url).pathname;
-const script = (name: string) => (JSON.parse(readFileSync(join(handoff, `${name}.json`), "utf8")) as { commands: string[] }).commands.join("\n");
-
-const roots: string[] = [];
-after(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true });
-});
+import { test } from "node:test";
+import { handoff, script, temporary } from "./handoff-fixtures.ts";
 
 const runtime = "chalk-api.service chalk-sync.service chalk-cloudflared.service chalk-redis.service";
 
 // A fake host: runuser runs its command as is, and systemctl keeps each unit's state in a file, refusing to stop the
 // unit named in STUCK. Units in `installed` exist as root units; the runtime files under /run exist unless `runFiles` is false.
 function host(units: Record<string, string>, options: { installed?: string[]; runFiles?: boolean } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "meeting-handoff-"));
-  roots.push(root);
+  const root = temporary("meeting-handoff-");
   const bin = join(root, "bin");
   const state = join(root, "state");
   const run = join(root, "run");
@@ -128,32 +119,9 @@ test("resuming the window controller turns it back on and fails unless it runs",
   assert.ok(fake.active().includes("chalk-sfu-window-controller.service"));
 });
 
-test("the recorder handoff moves all three volumes through files the chalk user can write, filled in only by the operator", () => {
-  for (const name of ["export-recorder-state", "import-recorder-state"]) {
-    const body = script(name);
-    for (const volume of ["chalk-recorder-issuer", "chalk-recorder-capture", "chalk-recorder-render"]) assert.ok(body.includes(volume), `${name} misses ${volume}`);
-    assert.ok(body.includes("s3://HANDOFF_BUCKET/meeting-handoff/HANDOFF_FROM/"));
-    // Rootless Podman reopens /dev/stdout as the chalk user, so a root-owned redirect target fails; every export names its
-    // file in chalk's own work directory.
-    assert.doesNotMatch(body, /volume export "\$v" >/);
-    assert.match(body, /volume export --output "\$work\//);
-    // Root never chowns, uploads or hashes a path chalk can replace: archives live in a root-owned directory, and root reads
-    // chalk's work files only through a process running as chalk.
-    assert.match(body, /install -d -m 0750 -o root -g "\$gid" "\$dir"/);
-    assert.match(body, /runuser -u chalk -- cat "\$work\/\$1" > "\$dir\/\$2"/);
-    assert.doesNotMatch(body, /chown/);
-    assert.equal(spawnSync("sh", ["-n", "-c", body]).status, 0, `${name} does not parse`);
-  }
-  assert.match(script("import-recorder-state"), /take "\$v\.tar" "replaced-\$v\.tar"/);
-  // The import checks the export's sums before it touches a volume.
-  const imported = script("import-recorder-state");
-  assert.ok(imported.indexOf("sha256sum -c SHA256SUMS") < imported.indexOf("volume rm"));
-});
-
 // A repository where the credentials-file provider arrives in the middle commit.
 function history() {
-  const root = mkdtempSync(join(tmpdir(), "meeting-baseline-"));
-  roots.push(root);
+  const root = temporary("meeting-baseline-");
   const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).stdout.trim();
   git("init", "-q");
   const commit = (path: string) => {

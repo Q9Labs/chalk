@@ -4,8 +4,11 @@
     "uid=$(id -u chalk)",
     "gid=$(id -g chalk)",
     "p() { runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$uid podman \"$@\"; }",
-    "install -d -m 0711 -o root -g root /var/lib/chalk-handoff",
-    "dir=/var/lib/chalk-handoff/import-$(date -u +%Y%m%dT%H%M%SZ)",
+    "volumes='chalk-recorder-issuer chalk-recorder-capture chalk-recorder-render'",
+    "root=${CHALK_HANDOFF_ROOT:-/var/lib/chalk-handoff}",
+    "install -d -m 0711 -o root -g root \"$root\"",
+    "incomplete=\"$root/import-incomplete\"",
+    "dir=\"$root/import-$(date -u +%Y%m%dT%H%M%SZ)\"",
     "install -d -m 0750 -o root -g \"$gid\" \"$dir\"",
     "work=\"$dir/work\"",
     "install -d -m 0700 -o chalk -g \"$gid\" \"$work\"",
@@ -15,7 +18,12 @@
     "sha256sum -c SHA256SUMS",
     "chgrp \"$gid\" chalk-recorder-*.tar",
     "chmod 0640 chalk-recorder-*.tar",
-    "for v in chalk-recorder-issuer chalk-recorder-capture chalk-recorder-render; do if p volume exists \"$v\"; then p volume export --output \"$work/$v.tar\" \"$v\"; take \"$v.tar\" \"replaced-$v.tar\"; p volume rm \"$v\" >/dev/null; fi; p volume create \"$v\" >/dev/null; p volume import \"$v\" \"$dir/$v.tar\"; done",
+    "for v in $volumes; do if p volume exists \"$v\"; then p volume export --output \"$work/$v.tar\" \"$v\"; take \"$v.tar\" \"replaced-$v.tar\"; fi; done",
+    "touch \"$incomplete\"",
+    "put() { if p volume exists \"$1\"; then p volume rm \"$1\" >/dev/null || return 1; fi; p volume create \"$1\" >/dev/null && p volume import \"$1\" \"$2\"; }",
+    "restore() { ok=1; for v in $volumes; do if [ -f \"replaced-$v.tar\" ]; then chgrp \"$gid\" \"replaced-$v.tar\" && chmod 0640 \"replaced-$v.tar\" && put \"$v\" \"$dir/replaced-$v.tar\" || ok=0; elif p volume exists \"$v\"; then p volume rm \"$v\" >/dev/null || ok=0; fi; done; if [ \"$ok\" = 1 ]; then rm -f \"$incomplete\"; echo \"import failed: this host's own recorder volumes are restored\"; else echo \"import failed and the restore failed too: the saved volumes are $dir/replaced-*.tar\"; fi; exit 1; }",
+    "for v in $volumes; do put \"$v\" \"$dir/$v.tar\" || restore; done",
+    "rm -f \"$incomplete\"",
     "echo imported"
   ]
 }
