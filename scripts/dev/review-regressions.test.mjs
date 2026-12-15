@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { validateOwnedPid } from "./ownership.mjs";
 import { reverseAndroidPorts } from "./android.mjs";
-import { containerArguments, containerEnvironment } from "./containers.mjs";
+import { containerArguments, containerEnvironment, PRESENTING_RENDERS } from "./containers.mjs";
 import { dashboardArtifactBindings } from "./dashboard-seed.mjs";
 import { previewAudio, writeDashboardArtifacts } from "./dashboard-artifacts.mjs";
 import { executeDevCommand } from "./exec.mjs";
@@ -132,8 +132,9 @@ test("container artifact reads stay internal without changing browser download U
   assert.equal(internal.hostname, "127.0.0.1");
   assert.equal(internal.port, String(config.ports.web));
   const args = containerArguments(config, "api", { image: "test", env });
-  // The document renderer in the API container writes rendered pages through the artifact server, so the mount is writable.
-  assert.ok(args.includes(`type=bind,source=${config.runtimeRoot}/dashboard-artifacts,target=/dashboard-artifacts`));
+  // Seeded artifacts stay read-only; the document renderer writes rendered pages only into the presenting folder.
+  assert.ok(args.includes(`type=bind,source=${config.runtimeRoot}/dashboard-artifacts,target=/dashboard-artifacts,readonly`));
+  assert.ok(args.includes(`type=bind,source=${config.runtimeRoot}/dashboard-artifacts/${PRESENTING_RENDERS},target=/dashboard-artifacts/${PRESENTING_RENDERS}`));
   for (let index = 0; index < args.length; index++) if (args[index] === "--publish") assert.ok(args[index + 1].startsWith("127.0.0.1:"));
   assert.equal(internal.pathname, "/__local-dashboard-artifacts");
   const remote = containerEnvironment(config, "api", { CHALK_R2_ENDPOINT: "https://artifacts.example.test" });

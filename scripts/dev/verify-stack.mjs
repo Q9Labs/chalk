@@ -7,7 +7,7 @@ import { resolveDevConfig, probePort } from "./config.mjs";
 import { waitForSeededSpaceIdle } from "./chalk-signin.mjs";
 import { readManifest, validateOwnedPid } from "./ownership.mjs";
 import { runChecked } from "./chalk-resources.mjs";
-import { containerNames } from "./containers.mjs";
+import { containerNames, PRESENTING_RENDERS } from "./containers.mjs";
 
 const config = resolveDevConfig();
 const serviceRecords = (manifest) => Object.fromEntries(manifest.services);
@@ -77,7 +77,9 @@ async function verifyDashboardArtifacts() {
   assert.equal(text.status, 200);
   assert.ok((await text.text()).includes(expected.cues[0].text));
   const { stdout: mounts } = await runChecked("docker", ["inspect", "--format", "{{json .Mounts}}", containerNames(config).api]);
-  assert.equal(JSON.parse(mounts).find(({ Destination }) => Destination === "/dashboard-artifacts").RW, false);
+  const mounted = JSON.parse(mounts);
+  assert.equal(mounted.find(({ Destination }) => Destination === "/dashboard-artifacts").RW, false);
+  assert.equal(mounted.find(({ Destination }) => Destination === `/dashboard-artifacts/${PRESENTING_RENDERS}`)?.RW, true, "the document renderer must be able to write rendered pages");
 }
 
 async function verifyContainerPublications() {

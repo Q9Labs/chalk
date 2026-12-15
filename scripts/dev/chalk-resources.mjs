@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { join } from "node:path";
 import { FailureKind, failure } from "./model.mjs";
 import { preflight, probePort } from "./config.mjs";
-import { containerArguments, containerNames, containerPath, imageName, prepareImages } from "./containers.mjs";
+import { containerArguments, containerNames, containerPath, imageName, PRESENTING_RENDERS, prepareImages } from "./containers.mjs";
 import { generateSigningIdentity } from "./identity.mjs";
 import { devAPIIdentity, startChalkSfu } from "./chalk-sfu.mjs";
 
@@ -46,7 +46,7 @@ export function createResourceManager(config, { runner = runChecked, docker = do
       return preflight(config, { ...options, allowBusyPorts });
     },
     async start({ lease } = {}) {
-      await mkdir(join(config.runtimeRoot, "dashboard-artifacts"), { recursive: true });
+      await mkdir(join(config.runtimeRoot, "dashboard-artifacts", PRESENTING_RENDERS), { recursive: true });
       state.versions = await prepareImages(config, (command, args) => runResource(command, args, { cwd: config.root }, "images"));
       const network = containerNames(config).network;
       try {
