@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/artifactpolicy"
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
@@ -222,11 +223,10 @@ func TestOnlyAServerCreatedEpisodeWaitsForItsFirstJoin(t *testing.T) {
 	}
 	defer tx.Rollback(context.Background())
 	queries := sqlc.New(pool).WithTx(tx)
-	locked, err := queries.LockTenantSpaceForUpdate(ctx, sqlc.LockTenantSpaceForUpdateParams{TenantID: uuid(tenant), ID: uuid(space)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	artifactPolicy, err := resolveArtifactPolicyDocument(ctx, queries, tenant, locked)
+	artifactPolicy, err := artifactPolicyDocument(artifactpolicy.TenantPolicy{
+		TranscriptionCeiling: artifactpolicy.TranscriptionAutomatic, TranscriptionDefault: artifactpolicy.TranscriptionDisabled,
+		ProviderPolicyVersion: "provider.v1", RecordingRetention: 24 * time.Hour, TranscriptRetention: 12 * time.Hour, TranscriptionSourceWindow: time.Hour,
+	}, artifactpolicy.SpacePolicy{Recording: artifactpolicy.RecordingDisabled, Transcription: artifactpolicy.TranscriptionDisabled})
 	if err != nil {
 		t.Fatal(err)
 	}
