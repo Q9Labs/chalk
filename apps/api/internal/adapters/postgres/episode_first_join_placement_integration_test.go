@@ -221,10 +221,19 @@ func TestOnlyAServerCreatedEpisodeWaitsForItsFirstJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(context.Background())
+	queries := sqlc.New(pool).WithTx(tx)
+	locked, err := queries.LockTenantSpaceForUpdate(ctx, sqlc.LockTenantSpaceForUpdateParams{TenantID: uuid(tenant), ID: uuid(space)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifactPolicy, err := resolveArtifactPolicyDocument(ctx, queries, tenant, locked)
+	if err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(time.Hour)
 	episode := newTestID(t)
-	if _, err := createBoundEpisode(ctx, sqlc.New(pool).WithTx(tx), sqlc.CreateLifecycleEpisodeParams{
-		ID: uuid(episode), TenantID: uuid(tenant), SpaceID: uuid(space), DeadlineAt: timestamptz(&deadline),
+	if _, err := createBoundEpisode(ctx, queries, sqlc.CreateLifecycleEpisodeParams{
+		ID: uuid(episode), TenantID: uuid(tenant), SpaceID: uuid(space), DeadlineAt: timestamptz(&deadline), ArtifactPolicy: artifactPolicy,
 	}, resolve(ctx, placed)); err != nil {
 		t.Fatal(err)
 	}
