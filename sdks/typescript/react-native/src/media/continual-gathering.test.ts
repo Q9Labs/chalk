@@ -22,6 +22,11 @@ function network() {
   return { watch, change: () => change(), watching: () => watching };
 }
 
+function counter() {
+  const restarts = { total: 0, count: () => void (restarts.total += 1) };
+  return restarts;
+}
+
 it("adds continual gathering and keeps the rest of the configuration", () => {
   const configuration = { iceServers: [{ urls: "stun:stun.chalk.test" }], bundlePolicy: "max-bundle" as const, iceCandidatePoolSize: 1 };
   expect(withContinualGathering(configuration)).toEqual({ ...configuration, continualGatheringPolicy: "gather_continually" });
@@ -31,11 +36,11 @@ it("skips the ICE restart when continual gathering already moved the call to the
   vi.useFakeTimers();
   const path = network();
   const connection: States = { connectionState: "connected", iceConnectionState: "connected" };
-  const restarts = vi.fn();
-  gateNetworkRestarts(path.watch, () => connection)(restarts);
+  const restarts = counter();
+  gateNetworkRestarts(path.watch, () => connection)(restarts.count);
   path.change();
   vi.advanceTimersByTime(NETWORK_HANDOFF_GRACE_MS);
-  expect(restarts).not.toHaveBeenCalled();
+  expect(restarts.total).toBe(0);
 });
 
 it.each([
@@ -45,60 +50,60 @@ it.each([
 ] as const)("restarts ICE once the grace runs out on a path that is %s", (_state, connectionState, iceConnectionState) => {
   vi.useFakeTimers();
   const path = network();
-  const restarts = vi.fn();
-  gateNetworkRestarts(path.watch, () => ({ connectionState, iceConnectionState }))(restarts);
+  const restarts = counter();
+  gateNetworkRestarts(path.watch, () => ({ connectionState, iceConnectionState }))(restarts.count);
   path.change();
   vi.advanceTimersByTime(NETWORK_HANDOFF_GRACE_MS - 1);
-  expect(restarts).not.toHaveBeenCalled();
+  expect(restarts.total).toBe(0);
   vi.advanceTimersByTime(1);
-  expect(restarts).toHaveBeenCalledOnce();
+  expect(restarts.total).toBe(1);
 });
 
 it("waits for a flapping radio to go quiet before it judges the path", () => {
   vi.useFakeTimers();
   const path = network();
   const connection: States = { connectionState: "connected", iceConnectionState: "disconnected" };
-  const restarts = vi.fn();
-  gateNetworkRestarts(path.watch, () => connection)(restarts);
+  const restarts = counter();
+  gateNetworkRestarts(path.watch, () => connection)(restarts.count);
   for (let flap = 0; flap < 10; flap += 1) {
     path.change();
     vi.advanceTimersByTime(1_000);
   }
-  expect(restarts).not.toHaveBeenCalled();
+  expect(restarts.total).toBe(0);
   vi.advanceTimersByTime(NETWORK_HANDOFF_GRACE_MS);
-  expect(restarts).toHaveBeenCalledOnce();
+  expect(restarts.total).toBe(1);
 });
 
 it("lets one network restart through per cooldown, across every connection of the call", () => {
   vi.useFakeTimers();
   const path = network();
   const connection: States = { connectionState: "connected", iceConnectionState: "disconnected" };
-  const restarts = vi.fn();
+  const restarts = counter();
   const gate = gateNetworkRestarts(path.watch, () => connection);
-  const stopFirst = gate(restarts);
+  const stopFirst = gate(restarts.count);
   path.change();
   vi.advanceTimersByTime(NETWORK_HANDOFF_GRACE_MS);
   stopFirst();
   // A replaced connection subscribes again; the cooldown still holds.
-  gate(restarts);
+  gate(restarts.count);
   path.change();
   vi.advanceTimersByTime(NETWORK_HANDOFF_GRACE_MS);
-  expect(restarts).toHaveBeenCalledOnce();
+  expect(restarts.total).toBe(1);
   vi.advanceTimersByTime(NETWORK_RESTART_COOLDOWN_MS);
   path.change();
   vi.advanceTimersByTime(NETWORK_HANDOFF_GRACE_MS);
-  expect(restarts).toHaveBeenCalledTimes(2);
+  expect(restarts.total).toBe(2);
 });
 
 it("drops a pending check when the client stops watching", () => {
   vi.useFakeTimers();
   const path = network();
-  const restarts = vi.fn();
-  const stop = gateNetworkRestarts(path.watch, () => undefined)(restarts);
+  const restarts = counter();
+  const stop = gateNetworkRestarts(path.watch, () => undefined)(restarts.count);
   path.change();
   stop();
   vi.advanceTimersByTime(NETWORK_HANDOFF_GRACE_MS);
-  expect(restarts).not.toHaveBeenCalled();
+  expect(restarts.total).toBe(0);
   expect(path.watching()).toBe(0);
 });
 
