@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -29,16 +30,30 @@ func (a *SFUWindow) verifyCreateResponse(droplet sfuWindowDropletJSON, name stri
 	return a.verifyShape(droplet, name, false, false)
 }
 
+// verifyShape checks a droplet against the node this adapter creates. A droplet left in a standing region the controller
+// no longer keeps (requireVPC, so not a create response) has no configured VPC to compare. Its owner and firewall
+// tags, controller-made name and size still prove it is this environment's node, so the controller can drain and delete it.
 func (a *SFUWindow) verifyShape(droplet sfuWindowDropletJSON, name string, checkImage, requireVPC bool) error {
 	tags := slices.Clone(droplet.Tags)
 	slices.Sort(tags)
-	vpc, known := a.vpcs[droplet.Region.Slug]
 	switch {
-	case droplet.ID <= 0, droplet.Name != name, droplet.SizeSlug != SFUWindowSize, !known,
-		droplet.VPCUUID != vpc && (requireVPC || droplet.VPCUUID != ""), !slices.Equal(tags, a.expectedTags()), checkImage && droplet.Image.ID != a.snapshotID:
+	case droplet.ID <= 0, droplet.Name != name, droplet.SizeSlug != SFUWindowSize, !a.vpcMatches(droplet, requireVPC),
+		!slices.Equal(tags, a.expectedTags()), checkImage && droplet.Image.ID != a.snapshotID:
 		return ErrSFUWindowDrift
 	}
 	return nil
+}
+
+// vpcMatches reports whether the droplet sits in its region's VPC. A create response may omit the VPC; a droplet in a
+// region with no configured VPC (a removed standing region) only needs a VPC of its own, never one a configured region
+// uses (VPCs are regional, so that would be drift), and only outside a create response.
+func (a *SFUWindow) vpcMatches(droplet sfuWindowDropletJSON, requireVPC bool) bool {
+	vpc, known := a.vpcs[droplet.Region.Slug]
+	if !known {
+		return requireVPC && validRegionSlug(droplet.Region.Slug) && canonicalUUID(droplet.VPCUUID) &&
+			!slices.Contains(slices.Collect(maps.Values(a.vpcs)), droplet.VPCUUID)
+	}
+	return droplet.VPCUUID == vpc || (!requireVPC && droplet.VPCUUID == "")
 }
 
 func mapSFUWindowDroplet(droplet sfuWindowDropletJSON) (SFUWindowDroplet, error) {

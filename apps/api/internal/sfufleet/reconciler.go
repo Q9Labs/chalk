@@ -214,7 +214,7 @@ func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, result *Re
 	// Create every node the plan is short in this pass, so a burst of Episodes boots its nodes together. Stop at the
 	// first failed create rather than repeat a request the provider just refused.
 	for nodes := demandNodes(state.Nodes); needed > 0 && nodes < r.policy.Capacity.MaxNodes; nodes++ {
-		result.BudgetLimited = state.NodeTime+minimumNodeTime*time.Duration(nodes+1) > r.policy.MonthlyNodeTime
+		result.BudgetLimited = !r.budgetCovers(state, nodes)
 		if result.BudgetLimited {
 			break
 		}

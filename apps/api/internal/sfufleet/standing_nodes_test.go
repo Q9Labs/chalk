@@ -87,6 +87,37 @@ func TestStandingNodeIsReplacedBlueGreenAndDrainsNaturally(t *testing.T) {
 	}
 }
 
+// A replacement that serves and then closes its host guard is not a region's cutover: the old node keeps taking new
+// Episodes, nothing new starts, and the cutover happens once the replacement admits again.
+func TestStandingReplacementThatStopsAdmittingLeavesTheOldNodeServing(t *testing.T) {
+	f := newStandingFleet(t, "fra1")
+	old := f.serving("fra1", time.Hour, Health{Incarnation: "old-boot", Incompatible: DrainRevision, Admission: true, Budget: 36000})
+	f.pass()
+	f.boot(current("new-boot"))
+	f.pass() // the replacement answers with admission open and serves
+	var replacement Node
+	for _, node := range f.standing("fra1") {
+		if node.ID != old.ID {
+			replacement = node
+		}
+	}
+	if replacement.Phase != Serving {
+		t.Fatalf("replacement %+v, want serving", replacement)
+	}
+	f.health[replacement.Address].Admission = false // CPU steal closes its host guard
+	for range 3 {
+		f.pass()
+	}
+	if node := f.node(old.ID); node.Phase != Serving || f.health[old.Address].Draining || len(f.creates) != 1 {
+		t.Fatalf("old node %s after %d creates while the replacement does not admit, want it serving alone", node.Phase, len(f.creates))
+	}
+	f.health[replacement.Address].Admission = true
+	f.pass()
+	if node := f.node(old.ID); node.Phase != Draining {
+		t.Fatalf("old node %s, want draining once the replacement admits again", node.Phase)
+	}
+}
+
 // A replacement that never answers is deleted at the boot timeout; the old node serves throughout and the next pass
 // tries again.
 func TestStandingReplacementThatNeverBootsLeavesTheOldNodeServing(t *testing.T) {
@@ -181,6 +212,30 @@ func TestStandingNodesNeitherTakeTheDemandCapNorGetReleased(t *testing.T) {
 	f.pass()
 	if node := f.node(standing.ID); node.Phase != Serving {
 		t.Fatalf("the standing node was released: %s", node.Phase)
+	}
+}
+
+// The growth the API reads counts only demand nodes against MaxNodes and the budget, as addCapacity does: standing
+// nodes that would push the whole fleet over either must not turn a call that could wait for a new node into a refusal.
+func TestStandingNodesDoNotStopTheFleetFromGrowing(t *testing.T) {
+	f := newStandingFleet(t, "sgp1", "fra1")
+	state := Snapshot{ObservedAt: f.state.ObservedAt, Nodes: []Node{
+		{ID: "s1", Phase: Serving, Standing: true, Region: "sgp1"}, {ID: "s2", Phase: Serving, Standing: true, Region: "fra1"},
+		{ID: "s3", Phase: Draining, Standing: true, Region: "fra1"}, {ID: "d1", Phase: Serving},
+	}}
+	f.r.policy.Capacity.MaxNodes = 2
+	state.NodeTime = f.r.policy.MonthlyNodeTime - 2*minimumNodeTime // room for exactly one more demand node
+	if !f.r.canGrow(state, Result{}) {
+		t.Fatal("canGrow refused a second demand node that fits the cap and the budget")
+	}
+	state.NodeTime += time.Minute
+	if f.r.canGrow(state, Result{}) {
+		t.Fatal("canGrow allowed a demand node past the budget")
+	}
+	state.NodeTime -= time.Minute
+	state.Nodes = append(state.Nodes, Node{ID: "d2", Phase: Serving})
+	if f.r.canGrow(state, Result{}) {
+		t.Fatal("canGrow allowed a demand node past MaxNodes")
 	}
 }
 

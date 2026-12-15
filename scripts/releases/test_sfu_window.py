@@ -99,12 +99,17 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(outputs['build'], 'true')
         self.assertIn('not a commit in this repository', outputs['reason'])
 
-    def test_the_plan_names_the_standing_regions_the_snapshot_must_reach(self):
-        self.assertEqual(self.plan(self.pinned, self.unrelated)['standing_regions'], '')
+    def test_the_plan_names_every_region_the_snapshot_must_reach(self):
+        self.assertEqual(self.plan(self.pinned, self.unrelated)['snapshot_regions'], 'sgp1')
         settings = SETTINGS + 'CHALK_SFU_STANDING_REGIONS=sgp1=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee,fra1=bbbbbbbb-cccc-4ddd-8eee-ffffffffffff\n'
-        self.assertEqual(self.plan(self.pinned, self.unrelated, settings)['standing_regions'], 'sgp1,fra1')
+        self.assertEqual(self.plan(self.pinned, self.unrelated, settings)['snapshot_regions'], 'sgp1,fra1')
         with self.assertRaisesRegex(WindowError, 'not a slug'):
             self.plan(self.pinned, self.unrelated, SETTINGS + 'CHALK_SFU_STANDING_REGIONS=$(id)=x\n')
+
+    def test_a_demand_region_outside_the_standing_set_still_gets_the_snapshot(self):
+        settings = SETTINGS.replace('CHALK_SFU_WINDOW_REGION=sgp1', 'CHALK_SFU_WINDOW_REGION=ams3')
+        settings += 'CHALK_SFU_STANDING_REGIONS=sgp1=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee,fra1=bbbbbbbb-cccc-4ddd-8eee-ffffffffffff\n'
+        self.assertEqual(self.plan(self.pinned, self.unrelated, settings)['snapshot_regions'], 'ams3,sgp1,fra1')
 
     def test_settings_that_set_the_revision_twice_stop_the_plan(self):
         settings = SETTINGS + f'CHALK_SFU_WINDOW_REVISION={OLD}\n'

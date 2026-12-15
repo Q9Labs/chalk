@@ -60,11 +60,18 @@ func TestCreateInRefusesARegionWithoutAVPC(t *testing.T) {
 	}
 }
 
-// A Droplet in a region the controller keeps no node in, or in the wrong VPC for its region, is not owned.
+// A Droplet in the wrong VPC for its region, or in an unconfigured region with no VPC at all, is not owned.
 func TestStandingRegionDropletInTheWrongVPCIsDrift(t *testing.T) {
 	for name, mutate := range map[string]func(map[string]any){
-		"unknown region": func(d map[string]any) { d["region"] = map[string]any{"slug": "blr1"} },
-		"wrong VPC":      func(d map[string]any) { d["region"] = map[string]any{"slug": "sgp1"} },
+		"wrong VPC": func(d map[string]any) { d["region"] = map[string]any{"slug": "sgp1"} },
+		"unknown region in a configured region's VPC": func(d map[string]any) {
+			d["region"] = map[string]any{"slug": "blr1"}
+			d["vpc_uuid"] = testStandingVPC
+		},
+		"unknown region without a VPC": func(d map[string]any) {
+			d["region"] = map[string]any{"slug": "blr1"}
+			d["vpc_uuid"] = ""
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := newFakeDigitalOcean(t, routes([]map[string]any{windowDroplet(mutate)}, []map[string]any{goodFirewall()}))
@@ -100,5 +107,28 @@ func TestMissingSnapshotRegionsNamesRegionsWithoutTheSnapshot(t *testing.T) {
 	missing, err := standingAdapter(fake).MissingSnapshotRegions(context.Background())
 	if err != nil || !slices.Equal(missing, []string{"sgp1"}) {
 		t.Fatalf("missing=%v err=%v, want sgp1", missing, err)
+	}
+}
+
+// A standing node left in a region the operator removed from CHALK_SFU_STANDING_REGIONS has no configured VPC any more.
+// The controller must still inspect and delete it, or its drain never finishes and every pass errors.
+func TestRemovedStandingRegionDropletStaysInspectableAndDeletable(t *testing.T) {
+	inAMS := func(d map[string]any) {
+		d["region"] = map[string]any{"slug": "ams3"}
+		d["vpc_uuid"] = "cccccccc-dddd-4eee-8fff-000000000000"
+	}
+	fake := newFakeDigitalOcean(t, routes([]map[string]any{windowDroplet(inAMS)}, []map[string]any{goodFirewall()}))
+	adapter := standingAdapter(fake)
+	if droplet, found, err := adapter.Inspect(context.Background(), testWindowName, 4242); err != nil || !found || !droplet.Active {
+		t.Fatalf("Inspect in a removed region: %+v %v %v", droplet, found, err)
+	}
+	if err := adapter.Destroy(context.Background(), testWindowName, 4242); err != nil {
+		t.Fatalf("Destroy in a removed region: %v", err)
+	}
+	if last := fake.requests[len(fake.requests)-1]; last.Method != http.MethodDelete {
+		t.Fatalf("last request %s %s, want the delete", last.Method, last.Path)
+	}
+	if _, err := adapter.CreateIn(context.Background(), testWindowName, "ams3"); !errors.Is(err, ErrSFUWindowInvalid) {
+		t.Fatalf("CreateIn in a removed region: %v, want a refusal", err)
 	}
 }

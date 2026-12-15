@@ -64,8 +64,13 @@ func (r *Reconciler) keepRegion(ctx context.Context, state Snapshot, region stri
 		err := r.create(ctx, Node{Region: region, Standing: true}, standingNodesPerRegion*len(r.policy.StandingRegions))
 		return err == nil, err
 	}
-	// The newest compatible node serves the region; every other one drains.
+	// The newest compatible node serves the region; every other one drains, but only while it admits new Episodes. A
+	// compatible node whose host guard closed (CPU steal, memory) is not replaced, since the guard may reopen, and nothing
+	// is fenced for it: the old node keeps taking calls until the newest one admits again.
 	keep := slices.MaxFunc(healthy, func(a, b Node) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	if !observed[keep.ID].online() {
+		return false, nil
+	}
 	var problems error
 	for _, node := range append(healthy, stale...) {
 		if node.ID == keep.ID {

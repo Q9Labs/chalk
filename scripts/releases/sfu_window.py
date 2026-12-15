@@ -30,6 +30,7 @@ REVISION_KEY = 'CHALK_SFU_WINDOW_REVISION'
 CAPTURE_KEY = 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT'
 # The regions the controller keeps a standing node in, region=<VPC UUID> each; the snapshot must be in every one.
 STANDING_KEY = 'CHALK_SFU_STANDING_REGIONS'
+REGION_KEY = 'CHALK_SFU_WINDOW_REGION'
 REGION = re.compile(r'[a-z]{3}[0-9]{1,2}')
 SNAPSHOT_ID = re.compile(r'[1-9][0-9]*')
 # window-image names every snapshot chalk-sfu-window-<environment>-<revision>-<stamp>; verify clones use another prefix.
@@ -104,7 +105,13 @@ def plan(parameter, target_sha, repository=REPOSITORY, aws=run):
     capture = any(line.startswith(f'{CAPTURE_KEY}=') and line.split('=', 1)[1].strip() for line in text.split('\n'))
     build, why = needs_build(repository, target_sha, revision, capture)
     return {'build': 'true' if build else 'false', 'pinned_snapshot': snapshot, 'pinned_revision': revision, 'reason': why,
-            'standing_regions': ','.join(standing_regions(text))}
+            'snapshot_regions': ','.join(snapshot_regions(text))}
+
+
+def snapshot_regions(text):
+    """Every region a window node boots in, so the pinned snapshot must be there: the controller's own demand region
+    first, then each standing region, without repeats. The controller refuses to start while one lacks the snapshot."""
+    return list(dict.fromkeys([setting(text, REGION_KEY), *standing_regions(text)]))
 
 
 def standing_regions(text):
