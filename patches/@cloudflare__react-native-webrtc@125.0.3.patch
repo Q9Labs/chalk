@@ -20,6 +20,23 @@ index 3474ccd..3bd5c24 100644
      if (json[@"tcpCandidatePolicy"] != nil && [json[@"tcpCandidatePolicy"] isKindOfClass:[NSString class]]) {
          NSString *tcpCandidatePolicy = json[@"tcpCandidatePolicy"];
          if ([tcpCandidatePolicy isEqualToString:@"enabled"]) {
+diff --git a/ios/RCTWebRTC/WebRTCModule+RTCPeerConnection.m b/ios/RCTWebRTC/WebRTCModule+RTCPeerConnection.m
+index 56744e3..b136c79 100644
+--- a/ios/RCTWebRTC/WebRTCModule+RTCPeerConnection.m
++++ b/ios/RCTWebRTC/WebRTCModule+RTCPeerConnection.m
+@@ -73,6 +73,12 @@ int _transceiverNextId = 0;
+  * This method is synchronous and blocking. This is done so we can implement createDataChannel
+  * in the same way (synchronous) since the peer connection needs to exist before.
+  */
++// An unpatched iOS build ignores continualGatheringPolicy. This method tells JavaScript the
++// native code it runs reads the policy, so the SDK relies on it only when it is really on.
++RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(continualGatheringPolicySupported) {
++    return @YES;
++}
++
+ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionInit
+                                        : (RTKRTCConfiguration *)configuration objectID
+                                        : (nonnull NSNumber *)objectID) {
 diff --git a/lib/typescript/RTCPeerConnection.d.ts b/lib/typescript/RTCPeerConnection.d.ts
 index d66286d..1066b0c 100644
 --- a/lib/typescript/RTCPeerConnection.d.ts
