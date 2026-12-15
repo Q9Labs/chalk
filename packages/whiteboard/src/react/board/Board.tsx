@@ -690,7 +690,7 @@ export function Board({
               </div>
             ) : null}
             {offline ? (
-              <div className="chalk-board-chip" data-quiet role="status">
+              <div className="chalk-board-chip" data-offline role="status">
                 <BoardIcon name="wifiOff" size={16} />
                 Offline. Your drawing will sync.
               </div>
