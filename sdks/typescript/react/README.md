@@ -85,9 +85,13 @@ call opens the camera and microphone.
 ```tsx
 import { Chalk, PreJoin } from "@q9labsai/chalk-react";
 
-<PreJoin spaceName="Design review" displayName={user.name} theme={{ colorScheme: "dark" }}>
-  {(join) => <Chalk space="design-review" getAccess={getAccess} defaults={join} displayName={join.displayName} theme={{ colorScheme: "dark" }} />}
-</PreJoin>;
+export function DesignReview() {
+  return (
+    <PreJoin spaceName="Design review" displayName="Nora" theme={{ colorScheme: "dark" }}>
+      {(join) => <Chalk space="design-review" getAccess={getAccess} defaults={join} displayName={join.displayName} theme={{ colorScheme: "dark" }} />}
+    </PreJoin>
+  );
+}
 ```
 
 A `displayName` without `onDisplayNameChange` is your app's identity, so the

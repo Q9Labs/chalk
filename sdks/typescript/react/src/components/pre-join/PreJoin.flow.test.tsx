@@ -8,7 +8,8 @@ import { PreJoin, type PreJoinProps, type PreJoinResult } from "./PreJoin";
 const roots: ReturnType<typeof createRoot>[] = [];
 let restoreNavigator: () => void = () => undefined;
 let permissionState: PermissionState = "granted";
-let getUserMedia: ReturnType<typeof vi.fn>;
+const requests: MediaStreamConstraints[] = [];
+const stopped = new Set<MediaStreamTrack>();
 const opened: MediaStreamTrack[] = [];
 
 function mediaDevice(kind: MediaDeviceKind, deviceId: string): MediaDeviceInfo {
@@ -16,7 +17,7 @@ function mediaDevice(kind: MediaDeviceKind, deviceId: string): MediaDeviceInfo {
 }
 
 function mediaTrack(kind: "audio" | "video", deviceId: string): MediaStreamTrack {
-  const track = { kind, readyState: "live", enabled: true, muted: false, getSettings: () => ({ deviceId }), addEventListener: () => undefined, removeEventListener: () => undefined, stop: vi.fn() } as unknown as MediaStreamTrack;
+  const track = { kind, readyState: "live", enabled: true, muted: false, getSettings: () => ({ deviceId }), addEventListener: () => undefined, removeEventListener: () => undefined, stop: () => stopped.add(track) } as unknown as MediaStreamTrack;
   opened.push(track);
   return track;
 }
@@ -46,22 +47,25 @@ beforeEach(() => {
   vi.stubGlobal("MediaStream", FakeMediaStream);
   permissionState = "granted";
   opened.length = 0;
-  getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+  requests.length = 0;
+  stopped.clear();
+  const getUserMedia = async (constraints: MediaStreamConstraints) => {
+    requests.push(constraints);
     if (permissionState === "denied") throw new DOMException("Permission denied", "NotAllowedError");
     const tracks: MediaStreamTrack[] = [];
     if (constraints.audio) tracks.push(mediaTrack("audio", requestedId(constraints.audio, "mic-a")));
     if (constraints.video) tracks.push(mediaTrack("video", requestedId(constraints.video, "cam-a")));
     return new FakeMediaStream(tracks) as unknown as MediaStream;
-  });
+  };
   const mediaDevices = {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
-    enumerateDevices: vi.fn(async () => [mediaDevice("audioinput", "mic-a"), mediaDevice("videoinput", "cam-a"), mediaDevice("videoinput", "cam-b")]),
+    enumerateDevices: async () => [mediaDevice("audioinput", "mic-a"), mediaDevice("videoinput", "cam-a"), mediaDevice("videoinput", "cam-b")],
     getUserMedia,
   } as unknown as MediaDevices;
   const values = [
     ["mediaDevices", mediaDevices],
-    ["permissions", { query: vi.fn(async () => ({ state: permissionState, addEventListener: () => undefined, removeEventListener: () => undefined })) }],
+    ["permissions", { query: async () => ({ state: permissionState, addEventListener: () => undefined, removeEventListener: () => undefined }) }],
   ] as const;
   const previous = values.map(([key]) => [key, Object.getOwnPropertyDescriptor(navigator, key)] as const);
   for (const [key, value] of values) Object.defineProperty(navigator, key, { configurable: true, value });
@@ -133,7 +137,7 @@ it("joins with the camera picked from the device list", async () => {
   expect(options.map((option) => option.textContent)).toEqual(["cam-a", "cam-b"]);
   await act(async () => (options[1] as HTMLButtonElement).click());
   await flush();
-  expect(getUserMedia).toHaveBeenLastCalledWith({ audio: false, video: { deviceId: { exact: "cam-b" } } });
+  expect(requests.at(-1)).toEqual({ audio: false, video: { deviceId: { exact: "cam-b" } } });
   await click("Join call");
   expect(joins[0]).toMatchObject({ camera: true, cameraDeviceId: "cam-b" });
 });
@@ -142,9 +146,9 @@ it("shows the blocked card with the way back in, and still lets the visitor join
   permissionState = "denied";
   const { joins } = await mount();
   expect(document.querySelector("#access-card-title")?.textContent).toBe("Camera and microphone are blocked");
-  getUserMedia.mockClear();
+  requests.length = 0;
   await click("Try again");
-  expect(getUserMedia).toHaveBeenCalled();
+  expect(requests.length).toBeGreaterThan(0);
   expect(document.querySelector("#access-card-title")?.textContent).toBe("Camera and microphone are blocked");
   await click("Not now");
   expect(document.querySelector("#access-card-title")).toBeNull();
@@ -192,7 +196,7 @@ it("renders the call in place of the step on Join, with every preview track stop
   const stoppedWhenCallMounted: boolean[] = [];
   function Call({ join }: { readonly join: PreJoinResult }) {
     useEffect(() => {
-      stoppedWhenCallMounted.push(...opened.map((track) => vi.mocked(track.stop).mock.calls.length > 0));
+      stoppedWhenCallMounted.push(...opened.map((track) => stopped.has(track)));
     }, []);
     return <p data-testid="call">{`${join.displayName} ${join.microphone} ${join.camera}`}</p>;
   }

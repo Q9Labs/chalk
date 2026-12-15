@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useMediaQuery } from "../../internal/useMediaQuery";
-import { usePreJoinDevices, type PreJoinJoinOptions } from "../../pre-join/usePreJoinDevices";
+import { usePreJoinDevices, type PreJoinDevices, type PreJoinJoinOptions } from "../../pre-join/usePreJoinDevices";
 import { chalkThemeStyle, type ChalkTheme } from "../../theme";
 import { ShellStyles } from "../control-bar/ShellStyles";
 import { LobbyParticipants, type LobbyParticipant } from "../lobby/LobbyParticipants";
@@ -125,6 +125,44 @@ export function PreJoin({ theme, children, onJoin, ...props }: PreJoinProps) {
   );
 }
 
+/** Which permission card the access state calls for, if any. */
+function accessReason(access: PreJoinDevices["access"]): AccessReason | null {
+  if (access === "blocked") return "blocked";
+  return access === "ask" || access === "requesting" ? "ask" : null;
+}
+
+/** Join, and the line under it that names any input the visitor joins without. */
+function JoinButton({ ready, joining, stacked, joinOptions }: { readonly ready: boolean; readonly joining: boolean; readonly stacked: boolean; readonly joinOptions: PreJoinJoinOptions }) {
+  // Join is disabled while the browser's permission is read, so it takes focus the first time it can: Enter then joins.
+  // The ref callback changes with `ready`, so React calls it again once the button is enabled.
+  const focused = useRef(false);
+  const focusOnce = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!ready || !button || focused.current || document.activeElement !== document.body) return;
+      focused.current = true;
+      button.focus();
+    },
+    [ready],
+  );
+  return (
+    <div className={stacked ? "sticky bottom-0 -mx-5 grid gap-2 bg-[var(--chalk-app-canvas)] px-5 pt-3" : "grid gap-2"} style={stacked ? SAFE_BOTTOM : undefined}>
+      <button ref={focusOnce} type="submit" data-part="pill-button" data-chalk-variant="solid" data-chalk-tone="neutral" className="chalk-pill-button mt-1 w-full" style={{ height: "var(--space-12)", fontSize: "var(--type-lead)" }} disabled={!ready} aria-busy={joining || undefined}>
+        {joining ? (
+          <>
+            <Spinner size={18} />
+            Joining…
+          </>
+        ) : (
+          "Join call"
+        )}
+      </button>
+      <p role="status" style={{ minHeight: "var(--space-5)" }} className="text-center text-(length:--type-caption) leading-snug text-[var(--chalk-muted-text)]">
+        {joining ? null : joinNote(joinOptions)}
+      </p>
+    </div>
+  );
+}
+
 /** The step before the call: see yourself, hear yourself, press Join. */
 export function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNameChange, joining = false, onJoin, participants, initialDevices }: PreJoinStepProps) {
   const devices = usePreJoinDevices({ initialDevices });
@@ -132,21 +170,10 @@ export function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNam
   const stacked = useMediaQuery(STACKED);
   const [dismissed, setDismissed] = useState(false);
   const { access } = devices;
-  const reason: AccessReason | null = dismissed || joining ? null : access === "blocked" ? "blocked" : access === "ask" || access === "requesting" ? "ask" : null;
+  const reason = dismissed || joining ? null : accessReason(access);
   const named = displayName.trim() !== "";
   // A visitor who dismissed the card while the browser prompt is still open can join with devices off.
   const ready = named && !joining && access !== "checking" && (access !== "requesting" || dismissed);
-  // Join is disabled while the browser's permission is read, so it takes focus the first time it can: Enter then joins.
-  // The ref callback changes with `ready`, so React calls it again once the button is enabled.
-  const focusedJoin = useRef(false);
-  const joinButton = useCallback(
-    (button: HTMLButtonElement | null) => {
-      if (!ready || !button || focusedJoin.current || document.activeElement !== document.body) return;
-      focusedJoin.current = true;
-      button.focus();
-    },
-    [ready],
-  );
   const askAgain = () => setDismissed(false);
   const toggle = (device: "microphone" | "camera") => {
     if (access !== "granted") return askAgain();
@@ -175,21 +202,7 @@ export function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNam
       }}
     >
       {hostIdentity ? null : <NameField displayName={displayName} onChange={changeName} joining={joining} />}
-      <div className={stacked ? "sticky bottom-0 -mx-5 grid gap-2 bg-[var(--chalk-app-canvas)] px-5 pt-3" : "grid gap-2"} style={stacked ? SAFE_BOTTOM : undefined}>
-        <button ref={joinButton} type="submit" data-part="pill-button" data-chalk-variant="solid" data-chalk-tone="neutral" className="chalk-pill-button mt-1 w-full" style={{ height: "var(--space-12)", fontSize: "var(--type-lead)" }} disabled={!ready} aria-busy={joining || undefined}>
-          {joining ? (
-            <>
-              <Spinner size={18} />
-              Joining…
-            </>
-          ) : (
-            "Join call"
-          )}
-        </button>
-        <p role="status" style={{ minHeight: "var(--space-5)" }} className="text-center text-(length:--type-caption) leading-snug text-[var(--chalk-muted-text)]">
-          {joining ? null : joinNote(devices.joinOptions)}
-        </p>
-      </div>
+      <JoinButton ready={ready} joining={joining} stacked={stacked} joinOptions={devices.joinOptions} />
     </form>
   );
 
