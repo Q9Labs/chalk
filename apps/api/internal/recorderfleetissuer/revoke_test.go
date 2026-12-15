@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/netip"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -41,6 +42,9 @@ const hex64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 func testService(t *testing.T) (*Service, string, inventory) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the issuer store syncs its directory after each write, which Windows refuses, and the issuer runs only on Linux meeting hosts")
+	}
 	path := filepath.Join(t.TempDir(), "issuer.json")
 	store, err := OpenStore(path)
 	if err != nil {
