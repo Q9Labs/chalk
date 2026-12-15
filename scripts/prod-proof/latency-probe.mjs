@@ -81,7 +81,8 @@ export function installLatencyProbe() {
   const actions = {
     camera: (enabled) => window.proofClient.media.setCameraEnabled(enabled),
     microphone: (enabled) => window.proofClient.media.setMicrophoneEnabled(enabled),
-    screen: (enabled) => window.proofClient.media.setScreenShareEnabled(enabled),
+    // The whole screen, as every proof shares it (proofScreenShare in screen-share.mjs); a tab request gets this page.
+    screen: (enabled) => window.proofClient.media.setScreenShareEnabled(enabled, { surface: "monitor" }),
     leave: () => window.proofClient.leave(),
     join: ({ slug, api, name }) => window.proofJoin(slug, api, name),
   };

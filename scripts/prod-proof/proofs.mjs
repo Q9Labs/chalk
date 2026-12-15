@@ -14,6 +14,7 @@ import { proofServer, exposeWebhook, proveWebhookEvents } from "./webhooks.mjs";
 import { findChalkSfuSpace, chalkSfuSpaceKind, chalkSfuSpaces, spacePlane } from "./chalk-sfu-spaces.mjs";
 import { manualPolicy, spacePayload } from "./space-fixture.mjs";
 import { createEpisodeWhenSpaceClears } from "./space-clears.mjs";
+import { startProofScreenShare } from "./screen-share.mjs";
 
 // Each key lives 55 minutes; a longer run creates another one and the earlier key stays valid until it expires.
 export async function createProofKey(run) {
@@ -234,8 +235,7 @@ async function monitorShare(run, sample) {
   return (Date.now() - started) / 1000;
 }
 async function cameraShareWindow(run, pages, sample, forceLayerSwitch) {
-  await pages[0].evaluate(() => window.proofClient.media.setScreenShareEnabled(true));
-  await waitFor("screen share enabled", () => pages[0].evaluate(() => window.proofClient.getSnapshot().media.screenShare.state === "enabled"));
+  await startProofScreenShare(pages[0]);
   console.log("Screen share enabled; holding for two minutes");
   // Collect continuous receiving evidence independently of the camera limit.
   const monitor = monitorShare(run, sample).then(
