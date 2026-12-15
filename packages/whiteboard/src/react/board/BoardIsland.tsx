@@ -2,9 +2,10 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEven
 import { usePrefersReducedMotion } from "./useMediaQuery";
 import { useExpandedTools, useRovingTabStop } from "./useIslandFocus";
 import { ChalkMenu, ChalkMenuItem, ChalkPopover, ChalkTooltip } from "./controls";
+import { ToolTray } from "./BoardToolTray";
 import { BoardIcon, GripIcon } from "./BoardIcon";
 import { ISLAND_PLACES, PEN_COLORS, PEN_WIDTHS, SHAPES, checkInk, strokeChip, strokePreview, strokeTarget, surfaceFill, surfaceInk, type BoardSurface, type BoardTool, type CallTheme, type IslandPlace, type PenColor, type PenWidth, type ShapeTool } from "./board-model";
-import { TOOL_GROUPS, TRAY_COLUMNS, TRAY_TOOLS, toolEntry, type ToolEntry } from "./board-tools";
+import { TOOL_GROUPS, toolEntry, type ToolEntry } from "./board-tools";
 
 export type IslandProps = {
   readonly tool: BoardTool;
@@ -126,45 +127,6 @@ function StrokeChip({ side, ...props }: StrokeProps & { readonly side: "top" | "
       }
     >
       <StrokePanel {...props} />
-    </ChalkPopover>
-  );
-}
-
-/** The phone's tool button: the current tool, and a tray with every tool and its name behind it. */
-function ToolTray({ tool, onTool }: { readonly tool: BoardTool; readonly onTool: (tool: BoardTool) => void }) {
-  const [open, setOpen] = useState(false);
-  const current = toolEntry(tool);
-  return (
-    <ChalkPopover
-      label="Tools"
-      side="top"
-      open={open}
-      onOpenChange={setOpen}
-      className="chalk-board-tray"
-      trigger={
-        <button type="button" className="chalk-board-tool" data-current aria-label={`Tools: ${current.label}`}>
-          <BoardIcon name={current.glyph} />
-          <span className="chalk-board-tool-notch" aria-hidden="true" />
-        </button>
-      }
-    >
-      <div className="chalk-board-tray-grid" style={{ gridTemplateColumns: `repeat(${TRAY_COLUMNS}, 1fr)` }}>
-        {TRAY_TOOLS.map((entry) => (
-          <button
-            key={entry.tool}
-            type="button"
-            className="chalk-board-tray-tool"
-            aria-pressed={tool === entry.tool}
-            onClick={() => {
-              onTool(entry.tool);
-              setOpen(false);
-            }}
-          >
-            <BoardIcon name={entry.glyph} />
-            {entry.label}
-          </button>
-        ))}
-      </div>
     </ChalkPopover>
   );
 }
@@ -368,11 +330,10 @@ export function BoardIsland(props: IslandProps) {
           </button>
         ) : compact ? (
           <>
-            <ToolTray tool={props.tool} onTool={props.onTool} />
+            <ToolTray tool={props.tool} onTool={props.onTool} onAddFile={props.onAddFile} addingFile={props.addingFile} />
             <StrokeChip tool={props.tool} color={props.color} width={props.width} surface={props.surface} theme={props.theme} onColor={props.onColor} onWidth={props.onWidth} side="top" />
             <Separator />
             <HistoryButtons canUndo={props.canUndo} canRedo={props.canRedo} onUndo={props.onUndo} onRedo={props.onRedo} />
-            <AddFileButton onAddFile={props.onAddFile} addingFile={props.addingFile} />
           </>
         ) : (
           <>
