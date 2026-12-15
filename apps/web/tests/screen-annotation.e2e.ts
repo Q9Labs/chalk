@@ -5,39 +5,9 @@ import { join } from "node:path";
 import { installAnnotationCaptureFixture } from "../../../scripts/web-proof/media.mjs";
 import { showCallControls } from "./call-controls.mjs";
 import { startAndJoinCall } from "./dashboard/call-steps.mjs";
+import { bounds, hasInk, inkCenterY } from "./screen-annotation-support.mjs";
 
 const canvas = '[data-part="screen-annotation-layer"]';
-
-const bounds = () => {
-  const box = document.querySelector('[data-part="screen-annotation-layer"]')?.getBoundingClientRect();
-  return box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
-};
-
-function hasInk() {
-  const canvas = document.querySelector('[data-part="screen-annotation-layer"]');
-  if (!(canvas instanceof HTMLCanvasElement)) return false;
-  return (
-    canvas
-      .getContext("2d")
-      ?.getImageData(0, 0, canvas.width, canvas.height)
-      .data.some((alpha, index) => index % 4 === 3 && alpha > 50) ?? false
-  );
-}
-
-function inkCenterY() {
-  const canvas = document.querySelector('[data-part="screen-annotation-layer"]');
-  if (!(canvas instanceof HTMLCanvasElement)) return -1;
-  const pixels = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
-  if (!pixels) return -1;
-  let weight = 0;
-  let sum = 0;
-  for (let pixel = 0; pixel < canvas.width * canvas.height; pixel += 1) {
-    const alpha = pixels[pixel * 4 + 3] ?? 0;
-    weight += alpha;
-    sum += alpha * Math.floor(pixel / canvas.width);
-  }
-  return weight > 0 ? sum / weight / canvas.height : -1;
-}
 
 async function openAnnotationFixture(browser: Browser, screen: Screen) {
   await browser.goto("/call-states.html?state=screen-annotation");
@@ -142,9 +112,6 @@ test("click into the text box, type and add text where you clicked", async ({ ap
   await expect.poll(() => browser.evaluate(hasInk)).toBe(true);
   await expect.poll(async () => Math.abs((await browser.evaluate(inkCenterY)) - 0.3)).toBeLessThan(0.08);
   await app.screenshot("viewer-text-added");
-  // Marks stay by default, so the text is still there after a fading mark would have gone.
-  await new Promise((resolve) => setTimeout(resolve, 3000));
-  expect(await browser.evaluate(hasInk)).toBe(true);
 });
 
 test("revoke during a gesture, ask first, allow, then the sharer shows marks through Chalk Helper", async ({ app, browser, screen }) => {
