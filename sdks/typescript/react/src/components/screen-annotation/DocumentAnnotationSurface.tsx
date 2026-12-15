@@ -77,7 +77,7 @@ function PageAnnotation({
 }): React.JSX.Element {
   const phone = usePhoneCall();
   // Marks on a page stay until someone erases them, so turning pages back finds them.
-  const [brush, setBrush] = useState({ ...defaultBrush, keep: true });
+  const [brush, setBrush] = useState(defaultBrush);
   // The Board offers its tools straight away to anyone who may draw, as the blank board does.
   const [toolsOpen, setToolsOpen] = useState(() => canDraw(state, actorId));
   const { width, height } = state.layer.frame;

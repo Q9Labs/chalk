@@ -60,6 +60,13 @@ const ANNOTATION_CSS = `
 .chalk-ann-textbtn:hover{opacity:1;}
 .chalk-ann-textbtn:focus-visible{outline:2px solid var(--chalk-focus);outline-offset:2px;border-radius:var(--corner-sm);}
 .chalk-ann-input{height:40px;padding:0 var(--space-3);border:1px solid var(--chalk-line-strong);border-radius:var(--corner-lg);background:var(--chalk-surface);color:var(--chalk-text-strong);font:inherit;font-weight:400;letter-spacing:.08em;}
+/* The text box opens just below where the person clicked and stays inside the layer. The layer lets clicks through, so the box takes them back. */
+.chalk-ann-text{--chalk-ann-text-w:min(340px,calc(100% - 2 * var(--space-2)));position:absolute;z-index:30;left:clamp(var(--space-2),var(--chalk-ann-at-x),calc(100% - var(--chalk-ann-text-w) - var(--space-2)));top:clamp(var(--space-2),calc(var(--chalk-ann-at-y) + var(--space-3)),calc(100% - 108px - var(--space-2)));box-sizing:border-box;width:var(--chalk-ann-text-w);display:grid;gap:var(--space-2);padding:var(--space-3);border:1px solid var(--chalk-line-strong);border-radius:var(--corner-lg);background:var(--chalk-popover);color:var(--chalk-text);box-shadow:var(--chalk-shadow);font-size:var(--type-body-sm);pointer-events:auto;cursor:auto;}
+.chalk-ann-text .chalk-ann-input{box-sizing:border-box;width:100%;letter-spacing:normal;}
+.chalk-ann-text .chalk-ann-input::placeholder{color:var(--chalk-muted-text);}
+.chalk-ann-text-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2);}
+.chalk-ann-text-row .chalk-ann-check{margin-inline-end:auto;}
+.chalk-ann-text-error{color:var(--chalk-danger-text);}
 .chalk-ann-panel{display:grid;gap:var(--space-3);width:272px;max-width:100%;padding:var(--space-1);color:var(--chalk-text);font-size:var(--type-body-sm);}
 .chalk-ann-panel p,.chalk-ann-panel ul,.chalk-ann-panel fieldset{margin:0;padding:0;border:0;}
 .chalk-ann-panel ul{list-style:none;display:grid;gap:var(--space-1);}

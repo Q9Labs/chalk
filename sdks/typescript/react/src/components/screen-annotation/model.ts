@@ -35,7 +35,8 @@ export interface AnnotationBrush {
   readonly stamp: AnnotationStamp;
 }
 
-export const defaultBrush: AnnotationBrush = { tool: "pen", width: 192, keep: false, stamp: "check" };
+/** Marks stay until someone erases or clears them; "Marks fade" in More turns fading on. */
+export const defaultBrush: AnnotationBrush = { tool: "pen", width: 192, keep: true, stamp: "check" };
 
 /** The highlighter is a wide marker; every other tool draws at the pen width. */
 export function penWidth(tool: AnnotationTool): number {

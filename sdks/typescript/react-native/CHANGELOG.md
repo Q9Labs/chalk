@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Marks stay by default on a shared screen. The **Kept** button in the drawing tools still switches to **Fade**.
+
 ## 6.6.2
 
 - Keep Sync and the whiteboard connected while the app is in the background during a call. Each switch away from the app no longer shows "Reconnecting" on return, Focus hears that the app went to the background, and a person who stays away for more than two minutes while still listening is no longer removed from the call (#2031).

@@ -1,4 +1,4 @@
-import { AnnotationTextForm } from "./AnnotationTextForm";
+import { AnnotationTextForm, type TextSpot } from "./AnnotationTextForm";
 import { type BakedExportProof, canvasAnnotationTextMeasure, framePoint, INK_PROOF_TIMEOUT_MS, hitTestAnnotation, type AnnotationFit } from "@q9labsai/chalk-screen-annotation";
 import type { AnnotationLayerState, ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationPresence, ScreenAnnotationState } from "@q9labsai/chalk-client";
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from "react";
@@ -25,7 +25,8 @@ export interface ScreenAnnotationLayerProps {
   };
 }
 
-type TextAnchor = { readonly fence: number; readonly at: ScreenAnnotationCursor["point"]; readonly style: Omit<ScreenAnnotationDraft, "shape"> };
+/** A text mark being typed: where it goes in the frame, and where the box opens on the layer. */
+type TextAnchor = { readonly fence: number; readonly at: ScreenAnnotationCursor["point"]; readonly spot: TextSpot };
 
 /** The canvas and video must occupy the same positioned box and use the same fit and transforms. */
 export function ScreenAnnotationLayer({ track, videoRef, ...props }: ScreenAnnotationLayerProps): React.JSX.Element {
@@ -47,9 +48,12 @@ export function AnnotationInk({ client, state, presence, fontUrl, media, fit, in
   const optimistic = useRef(new Map<string, Preview>());
   const previewUpdate = useRef<number>(-Infinity);
   const [anchor, setTextAnchor] = useState<TextAnchor | null>(null);
-  const textAnchor = anchor?.fence === state.fence ? anchor : null;
   const actor = input?.actor;
   const drawing = Boolean(input && actor && canDraw(state, actor.participant_id));
+  const typing = drawing && input?.brush.tool === "text";
+  const textAnchor = typing && anchor?.fence === state.fence ? anchor : null;
+  // Another tool, a new layer or losing the pen drops the text being typed, so picking Text again starts a fresh box.
+  if (anchor && !textAnchor) setTextAnchor(null);
   const target = targetOf(state);
   const baked = isBaked(state);
 
@@ -159,7 +163,7 @@ export function AnnotationInk({ client, state, presence, fontUrl, media, fit, in
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: drawing ? "auto" : "none", touchAction: drawing ? "none" : undefined, cursor: drawing ? (input?.brush.tool === "text" ? "text" : "crosshair") : undefined }}
         onPointerDown={(event) => {
           const live = currentInput();
-          if (!live || !input || !actor || !event.isPrimary || event.button !== 0 || textAnchor || gesture.current) return;
+          if (!live || !input || !actor || !event.isPrimary || event.button !== 0 || gesture.current) return;
           const mapped = pointFrom(event);
           if (!mapped) return;
           event.stopPropagation();
@@ -186,16 +190,13 @@ export function AnnotationInk({ client, state, presence, fontUrl, media, fit, in
             if (hit) void send({ kind: "erase", mark_id: hit.draft.mark_id });
             return;
           }
-          const style: Omit<ScreenAnnotationDraft, "shape"> = {
-            mark_id: crypto.randomUUID(),
-            lifetime: brush.keep ? "keep" : "fade",
-            color: brush.color ?? live.access.default_color,
-            width: brush.width,
-          };
           if (brush.tool === "text") {
-            setTextAnchor({ fence: live.fence, at: point, style });
+            // A click while the box is open moves it, keeping what was typed.
+            const bounds = event.currentTarget.getBoundingClientRect();
+            setTextAnchor({ fence: live.fence, at: point, spot: { x: (event.clientX - bounds.left) / bounds.width, y: (event.clientY - bounds.top) / bounds.height } });
             return;
           }
+          const style = markStyle(brush, live.access.default_color);
           event.currentTarget.setPointerCapture(event.pointerId);
           gesture.current = { pointerId: event.pointerId, target, rect, clip, style, tool: brush.tool, stamp: brush.stamp, points: [point] };
           cursor.current = { point, tool: "ink" };
@@ -224,6 +225,10 @@ export function AnnotationInk({ client, state, presence, fontUrl, media, fit, in
           }
           cancel();
         }}
+        onMouseDown={(event) => {
+          // A click on the layer would take focus from the text box, so the person could no longer type in it.
+          if (typing) event.preventDefault();
+        }}
         onPointerCancel={cancel}
         onLostPointerCapture={() => {
           if (gesture.current) cancel();
@@ -235,15 +240,21 @@ export function AnnotationInk({ client, state, presence, fontUrl, media, fit, in
           if (drawing) event.stopPropagation();
         }}
       />
-      {drawing && textAnchor ? (
+      {input && textAnchor ? (
         <AnnotationTextForm
+          spot={textAnchor.spot}
           onClose={() => setTextAnchor(null)}
           onApply={(text, note) => {
             setTextAnchor(null);
-            void send({ kind: "commit", draft: { ...textAnchor.style, shape: { kind: "text", at: textAnchor.at, text, note } } });
+            void send({ kind: "commit", draft: { ...markStyle(input.brush, state.access.default_color), shape: { kind: "text", at: textAnchor.at, text, note } } });
           }}
         />
       ) : null}
     </>
   );
+}
+
+/** A new mark in the brush's colour, width and lifetime. */
+function markStyle(brush: AnnotationBrush, defaultColor: string): Omit<ScreenAnnotationDraft, "shape"> {
+  return { mark_id: crypto.randomUUID(), lifetime: brush.keep ? "keep" : "fade", color: brush.color ?? defaultColor, width: brush.width };
 }

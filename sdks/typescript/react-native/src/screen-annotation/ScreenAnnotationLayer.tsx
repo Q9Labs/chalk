@@ -48,7 +48,7 @@ type MatchedProps = ScreenAnnotationLayerProps & {
 function MatchedLayer({ actions, boardSave, canSave, client, controls, people, person, presence, publicationId, rendererUrl, reportError, source, state, video, viewport }: MatchedProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
-  const [style, setStyle] = useState<Omit<Ink, "color"> & { readonly color: string | null }>({ tool: "pen", lifetime: "fade", width: 193, stamp: "check", color: null });
+  const [style, setStyle] = useState<Omit<Ink, "color"> & { readonly color: string | null }>({ tool: "pen", lifetime: "keep", width: 193, stamp: "check", color: null });
   const [pan, setPan] = useState(initialViewport);
   const [textAnchor, setTextAnchor] = useState<TextAnchor | null>(null);
   const [committing, setCommitting] = useState<CommittingMark | null>(null);

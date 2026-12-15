@@ -5,39 +5,9 @@ import { join } from "node:path";
 import { installAnnotationCaptureFixture } from "../../../scripts/web-proof/media.mjs";
 import { showCallControls } from "./call-controls.mjs";
 import { startAndJoinCall } from "./dashboard/call-steps.mjs";
+import { bounds, hasInk, inkCenterY } from "./screen-annotation-support.mjs";
 
 const canvas = '[data-part="screen-annotation-layer"]';
-
-const bounds = () => {
-  const box = document.querySelector('[data-part="screen-annotation-layer"]')?.getBoundingClientRect();
-  return box ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
-};
-
-function hasInk() {
-  const canvas = document.querySelector('[data-part="screen-annotation-layer"]');
-  if (!(canvas instanceof HTMLCanvasElement)) return false;
-  return (
-    canvas
-      .getContext("2d")
-      ?.getImageData(0, 0, canvas.width, canvas.height)
-      .data.some((alpha, index) => index % 4 === 3 && alpha > 50) ?? false
-  );
-}
-
-function inkCenterY() {
-  const canvas = document.querySelector('[data-part="screen-annotation-layer"]');
-  if (!(canvas instanceof HTMLCanvasElement)) return -1;
-  const pixels = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
-  if (!pixels) return -1;
-  let weight = 0;
-  let sum = 0;
-  for (let pixel = 0; pixel < canvas.width * canvas.height; pixel += 1) {
-    const alpha = pixels[pixel * 4 + 3] ?? 0;
-    weight += alpha;
-    sum += alpha * Math.floor(pixel / canvas.width);
-  }
-  return weight > 0 ? sum / weight / canvas.height : -1;
-}
 
 async function openAnnotationFixture(browser: Browser, screen: Screen) {
   await browser.goto("/call-states.html?state=screen-annotation");
@@ -61,8 +31,24 @@ async function stroke(browser: Browser, portion = 0.38) {
   await browser.mouse.move(10, 10);
 }
 
+async function click(browser: Browser, x: number, y: number) {
+  await browser.mouse.move(x, y);
+  await browser.mouse.down();
+  await browser.mouse.up();
+}
+
+async function setMarksFade(screen: Screen, browser: Browser, fade: boolean) {
+  await screen.getByRole("button", "More", { exact: true }).click();
+  const toggle = screen.getByRole("menuitemcheckbox", "Marks fade");
+  await expect(toggle).toHaveAttribute("aria-checked", String(!fade));
+  await toggle.click();
+  await browser.keyboard.press("Escape");
+}
+
 test("draw, fade, keep, undo, redo, save, download and clear a matched publication", async ({ app, browser, screen }) => {
   const box = await openAnnotationFixture(browser, screen);
+  // Marks stay by default; fading is the choice in More.
+  await setMarksFade(screen, browser, true);
   const frameAspect = 1600 / 900;
   const fitHeight = Math.min(box.height, box.width / frameAspect);
   const fillHeight = Math.max(box.height, box.width / frameAspect);
@@ -73,9 +59,7 @@ test("draw, fade, keep, undo, redo, save, download and clear a matched publicati
   await expect.poll(() => browser.evaluate(hasInk), { timeout: 1500 }).toBe(true);
   await expect.poll(() => browser.evaluate(hasInk), { timeout: 3500 }).toBe(false);
 
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitemcheckbox", "Marks fade").click();
-  await browser.keyboard.press("Escape");
+  await setMarksFade(screen, browser, false);
   const fitY = 0.34;
   await stroke(browser, fitY);
   await expect.poll(() => browser.evaluate(hasInk)).toBe(true);
@@ -103,6 +87,33 @@ test("draw, fade, keep, undo, redo, save, download and clear a matched publicati
   await expect.poll(() => browser.evaluate(hasInk)).toBe(false);
 });
 
+test("click into the text box, type and add text where you clicked", async ({ app, browser, screen }) => {
+  const box = await openAnnotationFixture(browser, screen);
+  await screen.getByRole("button", "Text", { exact: true }).click();
+  const spot = { x: box.x + box.width * 0.4, y: box.y + box.height * 0.3 };
+  await click(browser, spot.x, spot.y);
+  const field = screen.getByRole("textbox", "Annotation text");
+  await expect(field).toBeFocused();
+  const opened = await field.boundingBox();
+  if (!opened) throw new Error("The text box did not open");
+  // It opens beside the click, not across the share.
+  expect(Math.abs(opened.x - spot.x)).toBeLessThan(40);
+  expect(opened.y - spot.y).toBeGreaterThan(0);
+  expect(opened.y - spot.y).toBeLessThan(60);
+  // A person clicks into the box before typing; the click stays in the box.
+  await click(browser, opened.x + opened.width / 2, opened.y + opened.height / 2);
+  await expect(field).toBeFocused();
+  await browser.keyboard.type("Solve for x");
+  await expect(field).toHaveValue("Solve for x");
+  await screen.getByRole("checkbox", "Note background").click();
+  await app.screenshot("viewer-text-box");
+  await screen.getByRole("button", "Add text", { exact: true }).click();
+  await expect(field).toHaveCount(0);
+  await expect.poll(() => browser.evaluate(hasInk)).toBe(true);
+  await expect.poll(async () => Math.abs((await browser.evaluate(inkCenterY)) - 0.3)).toBeLessThan(0.08);
+  await app.screenshot("viewer-text-added");
+});
+
 test("revoke during a gesture, ask first, allow, then the sharer shows marks through Chalk Helper", async ({ app, browser, screen }) => {
   const box = await openAnnotationFixture(browser, screen);
   await browser.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
@@ -124,9 +135,6 @@ test("revoke during a gesture, ask first, allow, then the sharer shows marks thr
   await screen.getByRole("button", "Allow Omar to draw", { exact: true }).click();
   await screen.getByRole("button", "View as Omar", { exact: true }).click();
   await screen.getByRole("button", "Draw", { exact: true }).click();
-  await screen.getByRole("button", "More", { exact: true }).click();
-  await screen.getByRole("menuitemcheckbox", "Marks fade").click();
-  await browser.keyboard.press("Escape");
   await stroke(browser);
   await screen.getByRole("button", "View as Sara", { exact: true }).click();
   await expect.poll(() => browser.evaluate(hasInk)).toBe(true);

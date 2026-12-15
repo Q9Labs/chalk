@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The Text tool on a shared screen takes typing again. Its box sat in the ink layer, which lets clicks through to the share, so a click into the box or on **Add text** reached the layer instead and took the cursor out of the box. The box now opens beside the click, keeps its own clicks and focus, and has proper Cancel and Add text buttons; a click elsewhere moves it and keeps the text.
+- Marks stay by default on a shared screen, as they already did on the Board and on files. **Marks fade** in More still turns fading on.
+
 ## 6.6.3
 
 - In Chrome and Edge, a live call floats in a small window when the person switches tabs and tucks back in when they return. A header button pops it out by hand, and "Pop out when I switch tabs" in the call menu turns the automatic pop-out off; the choice is kept in this browser. Browsers that cannot float a page show no button (#2061).
