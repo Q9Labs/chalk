@@ -11,6 +11,9 @@ const assets = new URL("../../sdks/typescript/react-native/src/sounds/assets/", 
 /** Every cue the web player can play: the ones a snapshot change raises, plus a failed action's. */
 export const CUES = [...SNAPSHOT_SOUND_CUES, "error"];
 
+/** WebAudio's ramps, each `progress` of the way from `from` to `to`. */
+const RAMPS = { linear: (from, to, progress) => from + (to - from) * progress, exponential: (from, to, progress) => from * (to / from) ** progress };
+
 /** An AudioParam that keeps its automation events and reads them back as WebAudio does. */
 class Param {
   events = [];
@@ -29,20 +32,12 @@ class Param {
     this.events.push({ kind: "exponential", value, time });
     return this;
   }
-  /** A ramp runs from the previous event's time and value to its own. */
+  /** Events arrive in time order. A ramp runs from the previous event's time and value to its own; a set holds until its time. */
   at(t) {
-    let value = this.value;
-    let from = 0;
-    for (const event of this.events) {
-      if (t < event.time) {
-        if (event.kind === "set") return value;
-        const progress = (t - from) / (event.time - from);
-        return event.kind === "linear" ? value + (event.value - value) * progress : value * (event.value / value) ** progress;
-      }
-      value = event.value;
-      from = event.time;
-    }
-    return value;
+    const settled = this.events.filter((event) => event.time <= t);
+    const { value, time } = settled.at(-1) ?? { value: this.value, time: 0 };
+    const next = this.events[settled.length];
+    return next && next.kind !== "set" ? RAMPS[next.kind](value, next.value, (t - time) / (next.time - time)) : value;
   }
 }
 

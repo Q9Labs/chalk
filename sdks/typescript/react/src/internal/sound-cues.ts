@@ -92,7 +92,10 @@ export function createSoundPlayer({ outputDeviceId, observeAudioContext }: Sound
     // one render quantum later. Only a glide needs its start scheduled.
     oscillator.frequency.value = frequency;
     if (to) oscillator.frequency.setValueAtTime(frequency, time).exponentialRampToValueAtTime(to, time + duration);
-    gain.gain.setValueAtTime(0, time).linearRampToValueAtTime(volume, time + 0.012).exponentialRampToValueAtTime(0.0001, time + duration);
+    gain.gain
+      .setValueAtTime(0, time)
+      .linearRampToValueAtTime(volume, time + 0.012)
+      .exponentialRampToValueAtTime(0.0001, time + duration);
     oscillator.connect(gain).connect(context.destination);
     oscillator.start(time);
     oscillator.stop(time + duration + 0.05);
