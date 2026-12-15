@@ -1,5 +1,5 @@
 import type { PresentingDocumentManifest, PresentingFormatId, SpaceClient } from "@q9labsai/chalk-client";
-import { BoardFileRefusal, type BoardFileImport, type BoardFileSource } from "@q9labsai/chalk-whiteboard/react";
+import { BoardFileRefusal, type BoardFileImport, type BoardFileSource } from "@q9labsai/chalk-whiteboard/surface";
 import { presentableAccept, presentingFileProblem } from "../stage/presenting-files";
 
 /** How long a file may take to render before the Board gives up on it. Rendering is a few seconds a page on a cold renderer. */

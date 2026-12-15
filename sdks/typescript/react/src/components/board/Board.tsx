@@ -3,7 +3,7 @@ import { useWhoCanDraw } from "./board-draw-policy";
 import { ChalkWhiteboardViewBounds } from "@q9labsai/chalk-client";
 import { Board as SharedBoard, BoardToastContext, type BoardProps as SharedBoardProps } from "@q9labsai/chalk-whiteboard/react";
 import { useCan, useConnection, useParticipants, usePresenting, useSelf, useSpaceClient, useWhiteboard } from "../../bindings/hooks";
-import { presentingBoardFileImport } from "./board-file-source";
+import { presentableAccept } from "../stage/presenting-files";
 import { Avatar } from "../atomic/Avatar";
 
 export type BoardProps = Omit<SharedBoardProps, "isHost" | "connectionStatus" | "sceneId" | "sceneStatus" | "ownParticipantId" | "viewBounds" | "renderCursorAvatar" | "onExport" | "participantIds" | "whoCanDraw" | "importFile">;
@@ -22,7 +22,11 @@ export function Board(props: BoardProps) {
   const { formats } = usePresenting();
   // Add a file is offered to people who may present; when the board can hold images, the pages go on the canvas itself.
   const canAddFile = props.onAddFile !== undefined;
-  const importFile = useMemo(() => (canAddFile && uploadsAvailable ? presentingBoardFileImport(client, formats) : undefined), [canAddFile, client, formats, uploadsAvailable]);
+  // The import code loads only when someone picks a file, so it stays out of the Board's first load.
+  const importFile = useMemo(
+    () => (canAddFile && uploadsAvailable ? { accept: presentableAccept(formats), prepare: async (file: File, signal: AbortSignal) => (await import("./board-file-source")).presentingBoardFileImport(client, formats).prepare(file, signal) } : undefined),
+    [canAddFile, client, formats, uploadsAvailable],
+  );
   return (
     <SharedBoard
       {...props}

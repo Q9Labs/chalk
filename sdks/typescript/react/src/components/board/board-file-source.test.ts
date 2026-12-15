@@ -1,10 +1,7 @@
 import type { PresentingDocumentManifest, SpaceClient } from "@q9labsai/chalk-client";
-import { BoardFileRefusal } from "@q9labsai/chalk-whiteboard/react";
+import { BoardFileRefusal } from "@q9labsai/chalk-whiteboard/surface";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { presentingBoardFileImport } from "./board-file-source";
-
-// The Board's own module brings the drawing engine; only its refusal type matters here.
-vi.mock("@q9labsai/chalk-whiteboard/react", () => ({ BoardFileRefusal: class BoardFileRefusal extends Error {} }));
 
 const pdf = (pages = 1) => new File([new Uint8Array(pages * 100).fill(1)], "lesson.pdf", { type: "application/pdf" });
 
