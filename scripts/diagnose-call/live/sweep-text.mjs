@@ -7,14 +7,12 @@
  * as a visible `\u` escape: a name can't add a line, fake a finding or move the terminal's cursor.
  */
 import { capacityLine } from "../capacity.mjs";
+import { visible } from "../seats.mjs";
 import { judgeSweep, parseSweep, stamp } from "./sweep.mjs";
 
 /** @typedef {ReturnType<typeof judgeSweep>} Sweep */
 /** @typedef {Sweep["episodes"][number]} JudgedEpisode */
 
-// oxlint-disable-next-line no-control-regex -- matching control characters is the point
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/gu;
-const visible = (/** @type {string} */ line) => line.replace(CONTROL, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const quoted = (/** @type {string | null} */ text) => (text === null ? "unknown" : /^[\w.-]+$/u.test(text) ? text : JSON.stringify(text));
 
@@ -23,33 +21,39 @@ const quoted = (/** @type {string | null} */ text) => (text === null ? "unknown"
  * @param {{ stores: import("./stores.mjs").Stores, now?: number }} options
  */
 export async function runSweep(argv, { stores, now = Date.now() }) {
-  const { window, json, strict } = parseSweep(argv, now);
-  const sweep = judgeSweep(await stores.sweep(window), window, now);
+  const { window, person, json, strict } = parseSweep(argv, now);
+  const sweep = judgeSweep(await stores.sweep(window), window, now, person);
   // --strict exits like `diagnose call --strict`: 3 when a call is broken or degraded, 2 when a missing source could hide one, else 0.
-  // Folded traffic (synthetic Tenants, bursts) counts only when --tenant asks for its Tenant.
-  const outcomes = new Set(sweep.episodes.filter((episode) => sweep.window.tenant !== null || episode.traffic === "real").map((episode) => episode.outcome));
+  // Folded traffic (synthetic Tenants, bursts) counts only when --tenant or --person asks for it.
+  const outcomes = new Set(sweep.episodes.filter((episode) => unfolded(sweep) || episode.traffic === "real").map((episode) => episode.outcome));
   const code = !strict ? 0 : outcomes.has("broken") || outcomes.has("degraded") ? 3 : outcomes.has("unknown") ? 2 : 0;
   if (json) return { code, out: `${JSON.stringify({ version: 1, ...sweep })}\n`, err: "" };
   return { code, out: `${renderSweep(sweep).map(visible).join("\n")}\n`, err: "" };
 }
 
+/** Whether the sweep shows folded traffic in full: `--tenant` names its Tenant, or `--person` names someone in it. @param {Sweep} sweep */
+const unfolded = (sweep) => sweep.window.tenant !== null || sweep.person.length > 0;
+
 /**
  * The head line, every real Episode (flagged ones with their people, findings and next: lines, clean ones as one line), then one line
  * per synthetic Tenant and per burst Tenant, with the finding codes of a burst. Their Episodes print in full when `--tenant` names it.
+ * With `--person` every matching Episode prints in full, clean or folded, so the person's call is right there.
  * @param {Sweep} sweep
  */
-function renderSweep({ window, asof, episodes }) {
+function renderSweep(sweep) {
+  const { window, person, asof, episodes } = sweep;
   const span = `${stamp(window.from_ms)}..${stamp(window.to_ms)}`;
-  const shown = window.tenant === null ? episodes.filter((episode) => episode.traffic === "real") : episodes;
+  const shown = unfolded(sweep) ? episodes : episodes.filter((episode) => episode.traffic === "real");
   const folded = episodes.filter((episode) => !shown.includes(episode));
   const count = (/** @type {JudgedEpisode[]} */ list, /** @type {string} */ outcome) => list.filter((episode) => episode.outcome === outcome).length;
   const counts = (/** @type {JudgedEpisode[]} */ list) => ["broken", "degraded", "unknown", "clean"].map((outcome) => `${outcome}=${count(list, outcome)}`).join(" ");
   const excluded = window.exclude.length > 0 ? ` excluded=${window.exclude.length}` : "";
+  const named = person.length > 0 ? ` person=${person.map(quoted).join(",")}` : "";
   const lines = [
-    `sweep window=${span} tenant=${window.tenant ?? "all"}${excluded} episodes=${shown.length} ${counts(shown)} synthetic=${folded.filter((episode) => episode.traffic === "synthetic").length} burst=${folded.filter((episode) => episode.traffic === "burst").length} read=fresh asof=${asof.slice(0, 19)}Z`,
+    `sweep window=${span} tenant=${window.tenant ?? "all"}${excluded}${named} episodes=${shown.length} ${counts(shown)} synthetic=${folded.filter((episode) => episode.traffic === "synthetic").length} burst=${folded.filter((episode) => episode.traffic === "burst").length} read=fresh asof=${asof.slice(0, 19)}Z`,
     "note: client reports are reported, not ledger-checked; clean means the rules found nothing in the rows read, not that every second was fine",
   ];
-  for (const episode of shown) lines.push(...(episode.outcome === "clean" && episode.findings.length === 0 ? [episodeLine(episode)] : episodeBlock(episode)));
+  for (const episode of shown) lines.push(...(person.length === 0 && episode.outcome === "clean" && episode.findings.length === 0 ? [episodeLine(episode)] : episodeBlock(episode)));
   for (const list of Map.groupBy(folded, (episode) => `${episode.traffic} ${episode.tenant}`).values()) {
     const { traffic, tenant, tenant_name } = list[0];
     const starts = list.map((episode) => Date.parse(episode.created_at));
@@ -57,7 +61,7 @@ function renderSweep({ window, asof, episodes }) {
     const codes = traffic === "burst" ? ` codes=${[...new Set(list.flatMap((episode) => episode.findings.map((finding) => finding.code)))].join(",") || "none"}${span}` : "";
     lines.push(`${traffic} tenant=${quoted(tenant_name ?? tenant)} episodes=${list.length} ${counts(list)}${codes}${UUID.test(tenant) ? ` next: diagnose sweep --live --tenant ${tenant}` : ""}`);
   }
-  if (episodes.length === 0) lines.push("none: no Episode was open in the window");
+  if (episodes.length === 0) lines.push(person.length > 0 ? `none: no Episode open in the window had a seat named like ${person.map(quoted).join(" or ")}` : "none: no Episode was open in the window");
   return lines;
 }
 

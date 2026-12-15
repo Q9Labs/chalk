@@ -1,7 +1,8 @@
 import { SOURCES } from "./join.mjs";
-import { clock, short } from "./call.mjs";
+import { clock } from "./call.mjs";
 import { capacityLine } from "./capacity.mjs";
 import { attr } from "./rows.mjs";
+import { seatLabel } from "./seats.mjs";
 
 const proofOf = ({ ids, total }) => `[${ids.join(", ")}${total > ids.length ? `, ... ${total} rows in all` : ""}]`;
 
@@ -10,10 +11,10 @@ function stepLine(step) {
   return `  ${mark} ${clock(step.time)}  ${step.stage.padEnd(13)}${step.side.padEnd(9)}${step.text}  ${proofOf(step.proof)}`;
 }
 
-function header(timeline) {
+function header(timeline, seats) {
   const role = timeline.role ? ` (${timeline.role})` : "";
   const joined = timeline.joined === undefined ? "no database row" : `joined ${clock(timeline.joined)}${timeline.left ? `, left ${timeline.left.slice(11, 19)} (${timeline.leftReason ?? "reason not logged"})` : ", did not leave"}`;
-  return `Participant ${short(timeline.participant)}${role}: ${joined}`;
+  return `${seatLabel(timeline.participant, seats)}${role}: ${joined}`;
 }
 
 /** The plane the Episode got and who chose it, then each change to a plane setting made while it lasted. */
@@ -31,9 +32,9 @@ function planeLines({ provider, selectedBy, proof, changes }) {
 }
 
 /** The summary, one timeline per Participant, and the list of what the diagnosis could not see. */
-export function render({ episodeId, outcome, plane, capacity, unmuteSummary, verdict, findings, gaps, stats, timeline, elapsedMs }) {
+export function render({ episodeId, outcome, plane, capacity, unmuteSummary, verdict, findings, gaps, stats, timeline, seats = [], elapsedMs }) {
   const out = [`Episode ${episodeId}`, "", `VERDICT: ${verdict}`, `OUTCOME: ${outcome}`, ""];
-  const subject = (finding) => (finding.participant ? `Participant ${short(finding.participant)}` : (finding.who ?? "The call"));
+  const subject = (finding) => (finding.participant ? seatLabel(finding.participant, seats) : (finding.who ?? "The call"));
   const bad = findings.filter((finding) => !finding.benign);
   out.push("Summary");
   out.push("  Timeline columns: time UTC, stage, side, what happened, ids of the rows that prove it. ▶ marks a finding, · a note.");
@@ -48,7 +49,7 @@ export function render({ episodeId, outcome, plane, capacity, unmuteSummary, ver
   }
   for (const finding of findings.filter((candidate) => candidate.benign)) out.push(`  Note: ${subject(finding)} ${finding.experience} [${finding.stage}/${finding.side}]`);
   for (const one of timeline.participants) {
-    out.push("", header(one));
+    out.push("", header(one, seats));
     out.push(...one.steps.map(stepLine));
     if (one.left_out > 0) out.push(`    ... ${one.left_out} routine steps left out of the middle`);
   }

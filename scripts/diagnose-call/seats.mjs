@@ -73,3 +73,23 @@ export function roleOf(seat) {
   const kind = typeof metadata.role === "string" ? metadata.role : Object.values(metadata).flatMap((value) => (typeof value === "string" ? (/^([a-z_]+):\S+$/iu.exec(value)?.[1] ?? []) : []))[0];
   return [kind, seat.role].filter(Boolean).join("/") || "unknown";
 }
+
+// oxlint-disable-next-line no-control-regex -- matching control characters is the point
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/gu;
+
+/**
+ * Text a guest or a Tenant typed with every control character (a newline, an ANSI escape, a C1 code) as a visible `\u` escape, so a
+ * name can't add a line, fake a finding or move the terminal's cursor.
+ * @param {string} text
+ */
+export const visible = (text) => text.replace(CONTROL, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+/**
+ * A seat as a report names it: `Participant 1a2b3c4d "Name"`, the short hash for exact cross-reference and the display name its
+ * Postgres row holds, or the hash alone when the seat has no name.
+ * @param {string | undefined} hash @param {readonly Seat[]} seats
+ */
+export function seatLabel(hash, seats) {
+  const name = seats.find((seat) => seat.hash === hash)?.name;
+  return `Participant ${(hash ?? "unknown").slice(0, 8)}${name ? ` ${JSON.stringify(visible(name)).replaceAll("\\\\u", "\\u")}` : ""}`;
+}

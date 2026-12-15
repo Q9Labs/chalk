@@ -58,7 +58,21 @@ export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(
   );
   const gaps = gapsOf(call, sourceGaps, unjoined.length);
   const unmutes = unmutesOf(call);
-  return { episodeId, outcome: outcomeOf(findings, gaps), plane: mediaPlane(call), capacity: capacityOf(call, seats), unmutes, unmuteSummary: unmuteLines(unmutes, thresholds), verdict: verdictLine(findings, gaps, call), findings, gaps, stats, seats, timeline: timelines(call, findings), unjoined };
+  return {
+    episodeId,
+    outcome: outcomeOf(findings, gaps),
+    plane: mediaPlane(call),
+    capacity: capacityOf(call, seats),
+    unmutes,
+    unmuteSummary: unmuteLines(unmutes, thresholds),
+    verdict: verdictLine(findings, gaps, call, seats),
+    findings,
+    gaps,
+    stats,
+    seats,
+    timeline: timelines(call, findings),
+    unjoined,
+  };
 }
 
 /**
