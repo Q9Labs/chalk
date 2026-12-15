@@ -74,14 +74,14 @@ export const POP_OUT_STATES: readonly CallState[] = [
   },
   {
     id: "pop-out-eight",
-    title: "Pop-out: seven others, four seats and +3 with a raised hand hidden",
+    title: "Pop-out: seven others, four seats, and +3 with a raised hand among them",
     actions: [popOut],
     render: () => (
       <Live
         initialColorScheme="dark"
         snapshot={liveSnapshot({
           self: { camera: true, microphone: true },
-          others: [{ ...nora, camera: true, speaking: true }, { ...akash, camera: true }, { ...sofia, camera: false }, { ...malik, camera: true }, { ...priya, camera: true, handRaised: true }, { ...eli, camera: false, handRaised: true }, { ...june, camera: true }],
+          others: [{ ...nora, camera: true, speaking: true }, { ...akash, camera: true }, { ...sofia, camera: false }, { ...malik, camera: true, handRaised: true }, { ...priya, camera: true, handRaised: true }, { ...eli, camera: false, handRaised: true }, { ...june, camera: true, handRaised: true }],
         })}
       />
     ),
