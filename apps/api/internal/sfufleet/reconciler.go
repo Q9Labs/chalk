@@ -51,8 +51,11 @@ type Policy struct {
 	MonthlyNodeTime time.Duration
 	// Retire stops provisioning but leaves routing and drain checks enabled.
 	Retire bool
-	// Standing reads the standing nodes' live headroom each pass.
+	// Standing reads the static standing nodes' live headroom each pass.
 	Standing StandingObserver
+	// StandingRegions are the regions where the controller keeps one standing node serving at all times, replaced
+	// blue/green when its build changes or it ages out (see keepStanding). Empty keeps none.
+	StandingRegions []string
 }
 
 type Reconciler struct {
@@ -65,6 +68,8 @@ type Reconciler struct {
 	calmSince time.Time
 	// answers is each window node's last answer, so the plan can tell a missed probe from a lost node.
 	answers map[string]nodeAnswer
+	// overdue is when each node past maxNodeLife was last reported, so the alarm repeats hourly, not every pass.
+	overdue map[string]time.Time
 }
 
 func NewReconciler(policy Policy, store Store, provider Provider, control Control) (*Reconciler, error) {
@@ -73,10 +78,11 @@ func NewReconciler(policy Policy, store Store, provider Provider, control Contro
 		capacity.NodeBudget < defaultSizes[DefaultExpectedParticipants-1] ||
 		capacity.MaxNodes < 1 || capacity.MaxNodes > MaxWindowNodes ||
 		policy.MonthlyNodeTime < minimumNodeTime || policy.MonthlyNodeTime > MaxBudgetNodeHours*time.Hour ||
-		store == nil || provider == nil || control == nil {
+		store == nil || provider == nil || control == nil || !validStandingRegions(policy.StandingRegions) {
 		return nil, errors.New("invalid SFU window policy")
 	}
-	return &Reconciler{store: store, provider: provider, control: control, policy: policy, log: slog.Default(), answers: map[string]nodeAnswer{}}, nil
+	return &Reconciler{store: store, provider: provider, control: control, policy: policy, log: slog.Default(),
+		answers: map[string]nodeAnswer{}, overdue: map[string]time.Time{}}, nil
 }
 
 type Result struct {
@@ -86,10 +92,12 @@ type Result struct {
 	StandingAdmitting int
 	Serving           int
 	Starting          int
-	Draining          int
-	Deleting          int
-	Online            int
-	BudgetLimited     bool
+	// StandingNodes counts the controller's standing nodes that serve, start or drain.
+	StandingNodes int
+	Draining      int
+	Deleting      int
+	Online        int
+	BudgetLimited bool
 }
 
 // NextPass says how long after a pass starts to run the next: Spacing while a node boots, so it takes Episodes within
@@ -129,6 +137,14 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
 		return result, problems
 	}
 	supply = append(supply, windows...)
+	// Standing nodes go first, so the plan counts a standing node this pass starts and opens no demand node for it.
+	started, err := r.keepStanding(ctx, state, observed)
+	problems = errors.Join(problems, err)
+	for range started {
+		supply = append(supply, Supply{Budget: r.policy.Capacity.NodeBudget, Admitting: true})
+		result.Starting++
+		result.StandingNodes++
+	}
 	result.Plan = PlanPackets(state.Demand, supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead)
 	if result.NewNodes == 0 {
 		result.Release = releasable(state.Demand, supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead)
@@ -151,8 +167,18 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 			delete(r.answers, id)
 		}
 	}
+	for id := range r.overdue {
+		if !slices.ContainsFunc(state.Nodes, func(node Node) bool { return node.ID == id }) {
+			delete(r.overdue, id)
+		}
+	}
 	for _, node := range state.Nodes {
-		window := Supply{Boot: NodeBoot{Node: node.ID}, Window: true, CreatedAt: node.CreatedAt}
+		// A standing node is never the plan's to release, so it counts as standing supply.
+		window := Supply{Boot: NodeBoot{Node: node.ID}, Window: !node.Standing, CreatedAt: node.CreatedAt}
+		if node.Standing {
+			result.StandingNodes++
+		}
+		r.alarmOverdue(ctx, node, state.ObservedAt)
 		switch node.Phase {
 		case Starting:
 			result.Starting++
@@ -168,7 +194,8 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 				// binding intact so it can use the ordinary recovery path.
 				return observed, nil, true, errors.Join(problems, r.transition(ctx, node, Deleted))
 			}
-			if err == nil && health.Incompatible != "" {
+			// A standing node keeps serving until its replacement does (keepStanding); a demand node drains at once.
+			if err == nil && health.Incompatible != "" && !node.Standing {
 				return observed, nil, true, errors.Join(problems, r.drain(ctx, node, health.Incompatible, health))
 			}
 			window.Boot.Incarnation, window.Answered = r.served(node.ID, state.ObservedAt)
@@ -206,7 +233,8 @@ func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, result *Re
 		if node.Phase != Draining {
 			continue
 		}
-		reopened, err := r.advanceDrain(ctx, node, state.ObservedAt, needed > 0)
+		// A drained standing node was replaced, so demand opens a fresh node rather than reopen it.
+		reopened, err := r.advanceDrain(ctx, node, state.ObservedAt, needed > 0 && !node.Standing)
 		problems = errors.Join(problems, err)
 		if reopened {
 			needed--
@@ -214,12 +242,12 @@ func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, result *Re
 	}
 	// Create every node the plan is short in this pass, so a burst of Episodes boots its nodes together. Stop at the
 	// first failed create rather than repeat a request the provider just refused.
-	for nodes := len(state.Nodes); needed > 0 && nodes < r.policy.Capacity.MaxNodes; nodes++ {
+	for nodes := demandNodes(state.Nodes); needed > 0 && nodes < r.policy.Capacity.MaxNodes; nodes++ {
 		result.BudgetLimited = state.NodeTime+minimumNodeTime*time.Duration(nodes+1) > r.policy.MonthlyNodeTime
 		if result.BudgetLimited {
 			break
 		}
-		if err := r.create(ctx); err != nil {
+		if err := r.create(ctx, Node{}, r.policy.Capacity.MaxNodes); err != nil {
 			return errors.Join(problems, err)
 		}
 		needed--
@@ -236,7 +264,7 @@ func (r *Reconciler) retireExcess(ctx context.Context, state Snapshot, result Re
 	if r.policy.Retire || state.NodeTime >= r.policy.MonthlyNodeTime {
 		for i := len(state.Nodes) - 1; i >= 0; i-- {
 			node := state.Nodes[i]
-			if node.Phase == Serving && (r.policy.Retire || state.ObservedAt.Sub(node.CreatedAt) >= minimumUptime) {
+			if node.Phase == Serving && !node.Standing && (r.policy.Retire || state.ObservedAt.Sub(node.CreatedAt) >= minimumUptime) {
 				return r.drain(ctx, node, DrainExcess, observed[node.ID])
 			}
 		}
@@ -254,27 +282,41 @@ func (r *Reconciler) retireExcess(ctx context.Context, state Snapshot, result Re
 	}
 	r.calmSince = time.Time{}
 	for _, node := range state.Nodes {
-		if node.ID == result.Release && node.Phase == Serving {
+		if node.ID == result.Release && node.Phase == Serving && !node.Standing {
 			return r.drain(ctx, node, DrainExcess, observed[node.ID])
 		}
 	}
 	return nil
 }
 
-func (r *Reconciler) create(ctx context.Context) error {
+// demandNodes counts the live nodes that demand opened, the ones MaxNodes bounds.
+func demandNodes(nodes []Node) int {
+	count := 0
+	for _, node := range nodes {
+		if !node.Standing {
+			count++
+		}
+	}
+	return count
+}
+
+// create launches a node shaped like node (its Region and Standing; the ID is new) while fewer than maxNodes of its
+// kind are live.
+func (r *Reconciler) create(ctx context.Context, node Node, maxNodes int) error {
 	suffix, err := utilities.NewID()
 	if err != nil {
 		return err
 	}
 	id := mediaplane.WindowNodePrefix + suffix.String()
-	if err := r.store.Reserve(ctx, r.policy.Application, id, r.policy.Capacity.MaxNodes); err != nil {
+	node.ID, node.Phase = id, Starting
+	if err := r.store.Reserve(ctx, r.policy.Application, node, maxNodes); err != nil {
 		return err
 	}
 	// DO has no idempotency key on create. Never send a second create for this
 	// name, even if the first response timed out. A returned or observed
 	// provider ID is confirmed by Inspect before the node is used. An
 	// unresolved intent stays charged to the cap.
-	providerID, pending, err := r.provider.Create(ctx, id)
+	providerID, pending, err := r.provider.Create(ctx, id, node.Region)
 	// Record the outcome even when the create used up the pass's deadline: a reservation left for a launch that was
 	// never sent would hold a slot under MaxNodes and charge node time until an operator removed it.
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), journalTimeout)
@@ -283,7 +325,8 @@ func (r *Reconciler) create(ctx context.Context) error {
 		return errors.Join(err, r.store.ForgetIntent(record, id))
 	}
 	if providerID > 0 {
-		return errors.Join(err, r.store.Save(record, id, Starting, Node{ID: id, ProviderID: providerID, Phase: Starting}))
+		node.ProviderID = providerID
+		return errors.Join(err, r.store.Save(record, id, Starting, node))
 	}
 	return err
 }

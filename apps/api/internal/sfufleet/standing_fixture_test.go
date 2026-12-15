@@ -36,7 +36,7 @@ func unbooked(n int) []int {
 
 type fakeWindowProvider struct{ f *windowFixture }
 
-func (p fakeWindowProvider) Create(context.Context, string) (int64, bool, error) {
+func (p fakeWindowProvider) Create(context.Context, string, string) (int64, bool, error) {
 	p.f.creates++
 	return p.f.createID, !p.f.createRefused, p.f.createErr
 }

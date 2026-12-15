@@ -206,6 +206,24 @@ class WindowImageBuildTest(DeployHarness):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn('droplet create', self.read('doctl-calls'))
 
+    def test_transfer_copies_the_snapshot_only_to_regions_that_lack_it(self):
+        result = self.run_window('transfer', 'staging', '99001', 'sgp1', 'fra1', MOCK_VERIFY='1', MOCK_REGIONS='sgp1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        doctl = self.read('doctl-calls')
+        self.assertIn('compute image-action transfer 99001 --region fra1 --wait', doctl)
+        self.assertNotIn('--region sgp1', doctl)
+        again = self.run_window('transfer', 'staging', '99001', 'sgp1', 'fra1', MOCK_VERIFY='1', MOCK_REGIONS='sgp1,fra1')
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.read('doctl-calls').count('image-action transfer'), 1, 'a region that has the snapshot gets no second copy')
+
+    def test_transfer_refuses_another_environments_snapshot_or_a_bad_region(self):
+        other = self.run_window('transfer', 'production', '99001', 'fra1', MOCK_VERIFY='1')
+        self.assertNotEqual(other.returncode, 0)
+        self.assertIn('not a production window image', other.stderr)
+        bad = self.run_window('transfer', 'staging', '99001', 'fra1;id', MOCK_VERIFY='1', MOCK_REGIONS='sgp1')
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertNotIn('image-action', self.read('doctl-calls'))
+
     def test_verify_cleans_up_by_id_and_surfaces_a_failed_delete(self):
         command = ('verify', 'staging', '99001', '--revision', REVISION)
         good = self.run_window(*command, MOCK_VERIFY='1')

@@ -11,7 +11,8 @@ release (a rollback, or an older held release) stays, because an older API place
 
 The node list is `nodes` in $CHALK_SFU_PRIVATE_DIR/<environment>: one address per line, optionally followed by the
 node's ID, `#` comments, in the order to upgrade (primary first). A node reports the commit it was built from on
-/readyz as `revision`.
+/readyz as `revision`. A fleet whose standing nodes the window controller keeps (CHALK_SFU_STANDING_REGIONS) has no
+static node to deploy: its list is the single line `none`, so an empty or truncated list still fails.
 
 With capture.conf the worker beside each node is reconciled too: one that is missing, not running, started with another
 identity than the bundle's, or built before the last change to its source (every package of this repository that
@@ -44,6 +45,10 @@ WORKER_BUILD = ['apps/api/go.mod', 'apps/api/go.sum', 'features/media/sfu/protoc
 GO_IMPORT = re.compile(r'^\s*(?:import\s+)?(?:[\w.]+\s+)?"(github\.com/q9labs/chalk/[^"]+)"\s*$')
 # The deploy waits for the node to drain on its own; this bounds the run, not the drain.
 READYZ_SECONDS = 90
+
+
+# The whole node list of a fleet whose standing nodes the window controller keeps and replaces blue/green.
+NO_STATIC_NODES = 'none'
 
 
 class NodeError(Exception):
@@ -170,8 +175,10 @@ def read_nodes(path):
     if not path.is_file():
         raise NodeError(f'no node list at {path}; it holds one SFU node address per line')
     nodes = [(fields[0], ''.join(fields[1:2])) for fields in (line.split('#')[0].split() for line in path.read_text().splitlines()) if fields]
-    if not nodes:
-        raise NodeError(f'{path} lists no node')
+    if nodes == [(NO_STATIC_NODES, '')]:
+        return []
+    if not nodes or any(address == NO_STATIC_NODES for address, _ in nodes):
+        raise NodeError(f'{path} lists no node; a fleet without static nodes lists the single line {NO_STATIC_NODES}')
     return nodes
 
 
@@ -207,6 +214,8 @@ def check_certificates(directory, openssl='openssl'):
     if (directory / 'capture.conf').is_file():
         nodes = directory / 'nodes'
         for fields in (line.split('#')[0].split() for line in (nodes.read_text().splitlines() if nodes.is_file() else [])):
+            if fields == [NO_STATIC_NODES]:
+                continue
             if len(fields) == 1:
                 raise NodeError('capture.conf needs every line of nodes to name its node ID after its address; fix nodes and run infrastructure/sfu/ci-secret publish production')
             if fields:
@@ -229,6 +238,8 @@ def run(command, environment, target_sha, repository=REPOSITORY, directory=None,
     readyz = readyz or str(SFU_DIRECTORY / 'readyz')
     deploy = deploy or str(SFU_DIRECTORY / 'deploy')
     nodes = read_nodes(directory / 'nodes')
+    if not nodes:
+        return ['no static standing node: the window controller keeps the standing nodes and replaces them blue/green from the release snapshot']
     source = source_commit(repository, target_sha)
     minimum = minimum_protocol(repository, target_sha)
     lines = [f'release {target_sha[:12]} ships SFU source {source[:12]}, wire protocol at least {minimum}']

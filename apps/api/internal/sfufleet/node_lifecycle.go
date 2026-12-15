@@ -170,11 +170,11 @@ func (r *Reconciler) drain(ctx context.Context, node Node, reason string, health
 		return err
 	}
 	level := slog.LevelWarn
-	if reason == DrainExcess {
+	if reason == DrainExcess || reason == DrainReplaced {
 		level = slog.LevelInfo
 	}
 	r.log.Log(ctx, level, "SFU window node draining", "event", "sfu_window.drain", "node", node.ID, "reason", reason,
-		"node_revision", health.Revision, "controller_revision", health.ControllerRevision, "allocations", health.Allocations)
+		"standing", node.Standing, "region", node.Region, "node_revision", health.Revision, "controller_revision", health.ControllerRevision, "allocations", health.Allocations)
 	return nil
 }
 

@@ -28,6 +28,9 @@ SNAPSHOT_KEY = 'CHALK_SFU_WINDOW_SNAPSHOT_ID'
 REVISION_KEY = 'CHALK_SFU_WINDOW_REVISION'
 # Set when window nodes run the capture worker, whose image the snapshot carries.
 CAPTURE_KEY = 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT'
+# The regions the controller keeps a standing node in, region=<VPC UUID> each; the snapshot must be in every one.
+STANDING_KEY = 'CHALK_SFU_STANDING_REGIONS'
+REGION = re.compile(r'[a-z]{3}[0-9]{1,2}')
 SNAPSHOT_ID = re.compile(r'[1-9][0-9]*')
 # window-image names every snapshot chalk-sfu-window-<environment>-<revision>-<stamp>; verify clones use another prefix.
 SNAPSHOT_PREFIX = 'chalk-sfu-window-{}-'
@@ -100,7 +103,19 @@ def plan(parameter, target_sha, repository=REPOSITORY, aws=run):
     snapshot, revision = setting(text, SNAPSHOT_KEY), setting(text, REVISION_KEY)
     capture = any(line.startswith(f'{CAPTURE_KEY}=') and line.split('=', 1)[1].strip() for line in text.split('\n'))
     build, why = needs_build(repository, target_sha, revision, capture)
-    return {'build': 'true' if build else 'false', 'pinned_snapshot': snapshot, 'pinned_revision': revision, 'reason': why}
+    return {'build': 'true' if build else 'false', 'pinned_snapshot': snapshot, 'pinned_revision': revision, 'reason': why,
+            'standing_regions': ','.join(standing_regions(text))}
+
+
+def standing_regions(text):
+    """The regions of CHALK_SFU_STANDING_REGIONS, in order, or none when it is unset or empty."""
+    values = [line.split('=', 1)[1] for line in text.split('\n') if line.startswith(f'{STANDING_KEY}=')]
+    if len(values) > 1:
+        raise WindowError(f'the controller settings set {STANDING_KEY} {len(values)} times, want once at most')
+    regions = [entry.split('=', 1)[0].strip() for entry in (values[0] if values else '').split(',') if entry.strip()]
+    if not all(REGION.fullmatch(region) for region in regions):
+        raise WindowError(f'{STANDING_KEY} names a region that is not a slug')
+    return regions
 
 
 def pin(parameter, snapshot, revision, aws=run):

@@ -21,6 +21,7 @@ type testNode struct {
 	budget   int
 	reserved int
 	window   bool
+	standing bool // a window node the controller keeps as a standing node in its region
 	guarded  bool
 	draining bool
 	region   string
@@ -52,7 +53,7 @@ func placementFleet(t *testing.T, nodes ...testNode) (*Fleet, *holds) {
 	for _, node := range nodes {
 		adapter := &Adapter{node: node.id, region: node.region}
 		if node.window {
-			fleet.windows = append(fleet.windows, windowAdapter{Route: sfufleet.Route{ID: node.id, Accepting: true}, adapter: adapter})
+			fleet.windows = append(fleet.windows, windowAdapter{Route: sfufleet.Route{ID: node.id, Accepting: true, Region: node.region, Standing: node.standing}, adapter: adapter})
 		} else {
 			fleet.nodes = append(fleet.nodes, adapter)
 		}

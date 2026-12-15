@@ -103,6 +103,16 @@ sed 's|^CHALK_SFU_NODES=.*|CHALK_SFU_NODES=sfu-a=http://sfu-a.example:7443|' "$f
 check_refusal 'CHALK_SFU_NODES must list the standing nodes'
 sed 's|^CHALK_SFU_NODES=.*|CHALK_SFU_NODES=sfu-a@FRA1=https://sfu-a.example:7443|' "$fixture/controller.valid" > "$fixture/controller.env"
 check_refusal 'CHALK_SFU_NODES must list the standing nodes'
+# A controller that keeps the standing nodes itself may list no static one; the budget refusal after it shows the list passed.
+sed 's|^CHALK_SFU_NODES=.*|CHALK_SFU_NODES=|' "$fixture/controller.valid" > "$fixture/controller.env"
+check_refusal 'or be empty with CHALK_SFU_STANDING_REGIONS set'
+{ sed 's|^CHALK_SFU_NODES=.*|CHALK_SFU_NODES=|' "$fixture/controller.valid"; printf 'CHALK_SFU_STANDING_REGIONS=sgp1=not-a-uuid\n'; } > "$fixture/controller.env"
+check_refusal 'CHALK_SFU_STANDING_REGIONS must list region=<VPC UUID> entries'
+{
+  sed 's|^CHALK_SFU_NODES=.*|CHALK_SFU_NODES=|' "$fixture/controller.valid"
+  printf 'CHALK_SFU_STANDING_REGIONS=sgp1=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee,fra1=bbbbbbbb-cccc-4ddd-8eee-ffffffffffff\nCHALK_SFU_WINDOW_BUDGET_NODE_HOURS=014881\n'
+} > "$fixture/controller.env"
+check_refusal 'CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to 14880'
 cp "$fixture/controller.valid" "$fixture/controller.env"
 printf 'CHALK_SFU_WINDOW_BUDGET_NODE_HOURS=014881\n' >> "$fixture/controller.env"
 check_refusal 'CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must be 1 to 14880'

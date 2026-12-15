@@ -1310,6 +1310,8 @@ type SfuWindowNode struct {
 	EmptyIncarnation   pgtype.Text        `json:"empty_incarnation"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	DeletedAt          pgtype.Timestamptz `json:"deleted_at"`
+	Region             pgtype.Text        `json:"region"`
+	Standing           bool               `json:"standing"`
 }
 
 type Space struct {
