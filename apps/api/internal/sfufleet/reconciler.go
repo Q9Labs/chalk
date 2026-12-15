@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"time"
 )
 
@@ -159,16 +158,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
 // booting node at the window budget, a serving node from its /readyz, and a draining one as serving its own classes.
 func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, result *Result) (observed map[string]Health, supply []Supply, refresh bool, problems error) {
 	observed = make(map[string]Health, len(state.Nodes))
-	for id := range r.answers {
-		if !slices.ContainsFunc(state.Nodes, func(node Node) bool { return node.ID == id }) {
-			delete(r.answers, id)
-		}
-	}
-	for id := range r.overdue {
-		if !slices.ContainsFunc(state.Nodes, func(node Node) bool { return node.ID == id }) {
-			delete(r.overdue, id)
-		}
-	}
+	r.forgetGone(state.Nodes)
 	for _, node := range state.Nodes {
 		// A standing node is never the plan's to release, so it counts as standing supply.
 		window := Supply{Boot: NodeBoot{Node: node.ID}, Window: !node.Standing, CreatedAt: node.CreatedAt}
@@ -184,25 +174,9 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 			problems = errors.Join(problems, r.advanceStart(ctx, node, state.ObservedAt))
 		case Serving:
 			result.Serving++
-			health, found, err := r.observeNode(ctx, node, state.ObservedAt)
-			r.remember(node.ID, health, err, state.ObservedAt)
-			if err == nil && !found {
-				// A confirmed absence needs no drain. Keep the existing Episode
-				// binding intact so it can use the ordinary recovery path.
-				return observed, nil, true, errors.Join(problems, r.transition(ctx, node, Deleted))
-			}
-			// A standing node keeps serving until its replacement does (keepStanding); a demand node drains at once.
-			if err == nil && health.Incompatible != "" && !node.Standing {
-				return observed, nil, true, errors.Join(problems, r.drain(ctx, node, health.Incompatible, health))
-			}
-			window.Boot.Incarnation, window.Answered = r.served(node.ID, state.ObservedAt)
-			if err == nil {
-				observed[node.ID] = health
-				window.Boot.Incarnation, window.Budget, window.Reserved, window.Sizes = health.Incarnation, health.Budget, health.Reserved, health.Sizes
-				window.Admitting = health.online()
-				if health.online() {
-					result.Online++
-				}
+			window, refresh, err := r.observeServing(ctx, node, state.ObservedAt, window, observed, result)
+			if refresh {
+				return observed, nil, true, errors.Join(problems, err)
 			}
 			supply = append(supply, window)
 			problems = errors.Join(problems, err)

@@ -219,18 +219,8 @@ func (a *SFUWindow) CreateIn(ctx context.Context, name, region string) (int64, e
 	if err := a.verifyFirewall(ctx); err != nil {
 		return 0, err
 	}
-	droplets, err := a.dropletsNamed(ctx, name)
-	if err != nil {
+	if err := a.refuseExisting(ctx, name); err != nil {
 		return 0, err
-	}
-	if len(droplets) > 0 {
-		if len(droplets) > 1 {
-			return 0, fmt.Errorf("%w: %d droplets", ErrSFUWindowDuplicate, len(droplets))
-		}
-		if err := a.verifyOwned(droplets[0], name, true); err != nil {
-			return 0, err
-		}
-		return 0, ErrSFUWindowExists
 	}
 
 	capture, err := a.captureFiles(name)
@@ -245,23 +235,10 @@ func (a *SFUWindow) CreateIn(ctx context.Context, name, region string) (int64, e
 		Droplet sfuWindowDropletJSON `json:"droplet"`
 	}
 	if err := a.send(ctx, http.MethodPost, "/v2/droplets", nil, payload, &response, http.StatusAccepted); err != nil {
-		var status *digitalOceanHTTPStatusError
-		if errors.As(err, &status) {
-			switch status.status {
-			case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
-				return 0, err
-			}
-		}
-		return 0, fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, err)
+		return 0, classifyCreateError(err)
 	}
-	if response.Droplet.ID <= 0 || response.Droplet.Name != name {
-		return 0, fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, ErrSFUWindowDrift)
-	}
-	if err := a.verifyCreateResponse(response.Droplet, name); err != nil || response.Droplet.Region.Slug != region {
-		if err == nil {
-			err = ErrSFUWindowDrift
-		}
-		return response.Droplet.ID, fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, err)
+	if err := a.checkCreated(response.Droplet, name, region); err != nil {
+		return max(response.Droplet.ID, 0), err
 	}
 	slog.InfoContext(ctx, "sfu window droplet creation accepted",
 		"event", "sfu_window.create_accepted",
@@ -269,4 +246,51 @@ func (a *SFUWindow) CreateIn(ctx context.Context, name, region string) (int64, e
 		"provider_id", strconv.FormatInt(response.Droplet.ID, 10),
 	)
 	return response.Droplet.ID, nil
+}
+
+// refuseExisting fails when a droplet already carries name: an owned one is
+// ErrSFUWindowExists, a foreign one fails ownership, several are duplicates.
+func (a *SFUWindow) refuseExisting(ctx context.Context, name string) error {
+	droplets, err := a.dropletsNamed(ctx, name)
+	if err != nil {
+		return err
+	}
+	if len(droplets) == 0 {
+		return nil
+	}
+	if len(droplets) > 1 {
+		return fmt.Errorf("%w: %d droplets", ErrSFUWindowDuplicate, len(droplets))
+	}
+	if err := a.verifyOwned(droplets[0], name, true); err != nil {
+		return err
+	}
+	return ErrSFUWindowExists
+}
+
+// classifyCreateError keeps a definite DigitalOcean refusal as is and marks
+// every other failure as unknown, because the droplet may still exist.
+func classifyCreateError(err error) error {
+	var status *digitalOceanHTTPStatusError
+	if errors.As(err, &status) {
+		switch status.status {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
+			return err
+		}
+	}
+	return fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, err)
+}
+
+// checkCreated rejects a create response that names another droplet or lands
+// outside the requested shape or region.
+func (a *SFUWindow) checkCreated(droplet sfuWindowDropletJSON, name, region string) error {
+	if droplet.ID <= 0 || droplet.Name != name {
+		return fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, ErrSFUWindowDrift)
+	}
+	if err := a.verifyCreateResponse(droplet, name); err != nil {
+		return fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, err)
+	}
+	if droplet.Region.Slug != region {
+		return fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, ErrSFUWindowDrift)
+	}
+	return nil
 }
