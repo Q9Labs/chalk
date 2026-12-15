@@ -4,6 +4,8 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const AXIOM_URL = "https://api.axiom.co/v1/datasets/_apl?format=tabular";
 const HOST_CALLS = new Set(["StopInstances", "StartInstances", "RebootInstances"]);
+// The DigitalOcean meeting host's equivalents, plus the actions that replace its disk or size.
+const DROPLET_ACTIONS = new Set(["power_off", "power_on", "shutdown", "reboot", "power_cycle", "rebuild", "resize", "restore"]);
 // GitHub drops most scheduled runs of a frequent cron: the runs of this check were 5 to 8 hours apart in November 2026.
 // Each run therefore looks back far enough to cover the longest gap seen, and Oncall dedupes on the incident key, so a repeat page is harmless.
 const LOOKBACK_MS = 8 * 60 * 60 * 1000;
@@ -38,6 +40,16 @@ export function hostCalls(events, instanceId) {
     .map((event) => ({
       key: `host-change:chalk:${event.EventId}`,
       detail: `${event.EventName} was called on the production node at ${new Date(event.EventTime).toISOString()} by ${event.Username ?? "an unknown caller"}. Nobody stops or reboots it by hand: use the deploy or rollback path.`,
+    }));
+}
+
+/** DigitalOcean actions that stop, start, reboot, rebuild or resize the production droplet inside the window. */
+export function dropletCalls(actions, since) {
+  return actions
+    .filter((action) => DROPLET_ACTIONS.has(action.type) && new Date(action.started_at) >= since)
+    .map((action) => ({
+      key: `host-change:chalk:do-${action.id}`,
+      detail: `DigitalOcean ${action.type} (${action.status}) ran on the production meeting host at ${new Date(action.started_at).toISOString()}. Nobody stops or reboots it by hand: use the deploy or rollback path.`,
     }));
 }
 
@@ -108,22 +120,37 @@ async function readHostCalls({ now, awsImpl }) {
   return (await Promise.all(lookups)).flat().map((event) => ({ EventId: event.EventId, EventName: event.EventName, EventTime: event.EventTime, Username: event.Username, Resources: event.Resources }));
 }
 
+// The newest 50 actions cover far more than eight hours of a host nobody touches by hand.
+async function readDropletActions({ fetchImpl, token, dropletId }) {
+  if (!/^[0-9]{1,15}$/.test(dropletId)) throw new Error("PRODUCTION_DROPLET_ID must be a numeric droplet ID");
+  const response = await fetchImpl(`https://api.digitalocean.com/v2/droplets/${dropletId}/actions?per_page=50`, { headers: { authorization: `Bearer ${token}` } }).catch(() => {
+    throw new Error("DigitalOcean request failed");
+  });
+  if (!response.ok) throw new Error(`DigitalOcean answered HTTP ${response.status}: ${await errorCode(response)}`);
+  const body = await response.json();
+  if (!Array.isArray(body?.actions)) throw new Error("DigitalOcean returned a malformed action list");
+  return body.actions;
+}
+
 const aws = async (args) => (await run("aws", args)).stdout;
 
 export async function check({ env, fetchImpl = fetch, awsImpl = aws, now = new Date(), log = console.log }) {
   const drill = env.HOST_CHANGE_CHECK_DRILL === "true";
-  const required = ["ONCALL_WEBHOOK_URL", ...(!drill ? ["CHALK_AXIOM_QUERY_TOKEN", "CHALK_AXIOM_LOG_DATASET", "PRODUCTION_INSTANCE_ID", "GITHUB_TOKEN", "GITHUB_REPOSITORY"] : [])];
+  // The node is the EC2 instance, the DigitalOcean droplet, or both while one replaces the other.
+  const watchesDroplet = !!env.PRODUCTION_DROPLET_ID;
+  const required = ["ONCALL_WEBHOOK_URL", ...(!drill ? ["CHALK_AXIOM_QUERY_TOKEN", "CHALK_AXIOM_LOG_DATASET", "GITHUB_TOKEN", "GITHUB_REPOSITORY", ...(watchesDroplet ? ["DIGITALOCEAN_READ_TOKEN"] : ["PRODUCTION_INSTANCE_ID"])] : [])];
   const missing = required.filter((name) => !env[name]);
   if (missing.length) throw new Error(`Missing required secrets: ${missing.join(", ")}`);
   let incidents = [{ key: "host-change:chalk:drill", detail: "Drill: test notification from the host change check. Nothing happened to the production node." }];
   if (!drill) {
     const startTime = new Date(now.getTime() - START_WINDOW_MS).toISOString();
-    const [calls, starts, deployments] = await Promise.all([
-      readHostCalls({ now, awsImpl }),
+    const [calls, actions, starts, deployments] = await Promise.all([
+      env.PRODUCTION_INSTANCE_ID ? readHostCalls({ now, awsImpl }) : [],
+      watchesDroplet ? readDropletActions({ fetchImpl, token: env.DIGITALOCEAN_READ_TOKEN, dropletId: env.PRODUCTION_DROPLET_ID }) : [],
       readStarts({ fetchImpl, token: env.CHALK_AXIOM_QUERY_TOKEN, dataset: env.CHALK_AXIOM_LOG_DATASET, startTime, endTime: now.toISOString() }),
       readDeployments({ fetchImpl, token: env.GITHUB_TOKEN, repository: env.GITHUB_REPOSITORY, since: new Date(now.getTime() - START_WINDOW_MS - DEPLOY_LEAD_MS) }),
     ]);
-    incidents = [...hostCalls(calls, env.PRODUCTION_INSTANCE_ID), ...unexplainedStarts(starts, deployments)];
+    incidents = [...hostCalls(calls, env.PRODUCTION_INSTANCE_ID), ...dropletCalls(actions, new Date(now.getTime() - CLOUDTRAIL_WINDOW_MS)), ...unexplainedStarts(starts, deployments)];
     log(`${incidents.length} incidents, ${starts.length} API starts, ${deployments.length} deploy records`);
   }
   if (!incidents.length) return 0;

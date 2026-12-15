@@ -28,6 +28,14 @@ test("the environment's dispatcher configuration is bound unless the deploy is a
   assert.equal(parseArguments([...base, "--no-dispatcher-binding"]).dispatcherConfigParameter, undefined);
 });
 
+test("the host is an EC2 instance or an SSM hybrid managed node, nothing else", () => {
+  const withHost = (id) => base.map((value) => (value === "i-0123456789abcdef0" ? id : value));
+  assert.equal(parseArguments(withHost("mi-0123456789abcdef0")).instanceId, "mi-0123456789abcdef0");
+  for (const id of ["mi-0123456789abcdef", "mi-0123456789ABCDEF0", "m-0123456789abcdef0", "i-0123456789abcdef0 --x", "arn:aws:ssm:ap-southeast-1:123456789012:managed-instance/mi-0123456789abcdef0"]) {
+    assert.throws(() => parseArguments(withHost(id)), /--instance-id is invalid/, id);
+  }
+});
+
 test("a proof host cannot ask for a dispatcher configuration as well", () => {
   assert.throws(() => parseArguments([...base, "--no-dispatcher-binding", "--dispatcher-config-parameter", "/chalk/nightly/release/recorder.json"]), /cannot be combined/);
 });

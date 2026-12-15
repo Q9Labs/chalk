@@ -774,6 +774,11 @@ install_runtime_files() {
   fi
   # The API unit reads this file through Quadlet, which has no optional "-" prefix. A host that has not rebooted since the file was introduced has none yet.
   [[ -s "${run_root}/boot.env" ]] || record_boot_end >/dev/null
+  # The API mounts this directory read-only. A host outside AWS has a credential refresher that writes temporary role
+  # credentials into it; on EC2 it stays empty and the API reads the instance role.
+  reject_symlink_components "${run_root}/aws"
+  mkdir -p "${run_root}/aws"
+  chmod 755 "${run_root}/aws"
   run_user_systemctl daemon-reload
 }
 

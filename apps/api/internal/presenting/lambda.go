@@ -12,6 +12,7 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/aws/awsidentity"
 )
 
 type lambdaInvokeClient interface {
@@ -31,7 +32,7 @@ func NewLambdaInvoker(ctx context.Context, functionName, region string) (LambdaI
 	if strings.TrimSpace(region) != "" {
 		options = append(options, awsconfig.WithRegion(region))
 	}
-	config, err := awsconfig.LoadDefaultConfig(ctx, options...)
+	config, err := awsidentity.LoadConfig(ctx, options...)
 	if err != nil {
 		return LambdaInvoker{}, err
 	}

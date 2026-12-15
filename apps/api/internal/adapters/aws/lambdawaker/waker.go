@@ -12,6 +12,7 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/aws/awsidentity"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/transcripts"
 )
@@ -35,7 +36,7 @@ func New(ctx context.Context, functionName, region string, logger *slog.Logger) 
 	if region != "" {
 		options = append(options, awsconfig.WithRegion(region))
 	}
-	config, err := awsconfig.LoadDefaultConfig(ctx, options...)
+	config, err := awsidentity.LoadConfig(ctx, options...)
 	if err != nil {
 		return Waker{}, err
 	}
