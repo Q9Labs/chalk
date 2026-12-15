@@ -3,7 +3,7 @@ import { automaticEntryDecision } from "./browser-autoplay";
 import { useTheme } from "../../lib/theme-context";
 import { LazyCallLimbo, LazyFailedEntry, warmLimbo } from "./lazy-limbo";
 import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
-import { listedRememberedDevices, PreJoin, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
+import { listedRememberedDevices, PreJoinStep, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
@@ -363,7 +363,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
       case "arriving":
       case "admitted":
         return current.stepOpen && !(waitingForRoom && current.phase === "arriving") ? (
-          <PreJoin
+          <PreJoinStep
             spaceName={callName}
             displayName={displayName}
             onDisplayNameChange={(name) => {

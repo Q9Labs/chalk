@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PreJoin } from "@q9labsai/chalk-react";
+import { PreJoin, PreJoinStep as SpacePreJoin } from "@q9labsai/chalk-react";
 import { SPACE_NAME } from "./fixtures";
 import { installPreJoinDevices, type FakeDeviceSetup } from "./pre-join-devices";
 
@@ -19,7 +19,7 @@ export function PreJoinStep({ theme, devices, joining, lobby = "ai" }: { readonl
     if (!new URLSearchParams(location.search).has("browserMedia")) installPreJoinDevices(devices);
   });
   const [name, setName] = useState("Hasan Shoaib");
-  // ?standalone renders the SDK step the way a host app drops it in: its own themed root, nothing from this page around it.
+  // ?standalone renders the drop-in <PreJoin /> the way a host app uses it: its own themed root, nothing from this page around it.
   if (new URLSearchParams(location.search).has("standalone"))
     return (
       <div className="h-dvh">
@@ -28,7 +28,7 @@ export function PreJoinStep({ theme, devices, joining, lobby = "ai" }: { readonl
     );
   return (
     <main data-chalk data-chalk-theme={theme} className="h-dvh">
-      <PreJoin spaceName={SPACE_NAME} displayName={name} onDisplayNameChange={setName} joining={joining} participants={LOBBY_ROSTERS[lobby]} onJoin={() => undefined} />
+      <SpacePreJoin spaceName={SPACE_NAME} displayName={name} onDisplayNameChange={setName} joining={joining} participants={LOBBY_ROSTERS[lobby]} onJoin={() => undefined} />
     </main>
   );
 }

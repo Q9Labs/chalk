@@ -94,8 +94,9 @@ A `displayName` without `onDisplayNameChange` is your app's identity, so the
 name field stays hidden. Leave both out to let the visitor type a name, or pass
 both to control the field. Use `onJoin` instead of children when your app runs
 the join itself. Without `theme` the step takes its colors from the nearest
-`data-chalk` element. `<Chalk />` does not include it, so live calls download
-none of it.
+`data-chalk` element. `<PreJoinStep />` is the same step without the themed root
+and the hand-over, for a page that already sets the theme and runs the join.
+`<Chalk />` includes neither, so live calls download none of it.
 
 ## Custom UI
 

@@ -39,7 +39,8 @@ function joinNote({ microphone, camera }: PreJoinJoinOptions): ReactNode {
 /** What the visitor chose: the devices to hand to `client.join()` and the name to join as. */
 export type PreJoinResult = PreJoinJoinOptions & { readonly displayName: string };
 
-export type PreJoinProps = {
+/** The step on its own, for a page that already carries `data-chalk` and a theme and runs the join itself. */
+export type PreJoinStepProps = {
   readonly spaceName?: string;
   /**
    * The name to join as. With `onDisplayNameChange` the field is controlled. Without it, a non-empty name is the host app's identity
@@ -50,17 +51,22 @@ export type PreJoinProps = {
   /** The visitor pressed Join: fields lock and the preview keeps running until the call replaces this step. */
   readonly joining?: boolean;
   /** Called when the visitor presses Join, with what to hand to `client.join()`. */
-  readonly onJoin?: (join: PreJoinResult) => void;
+  readonly onJoin: (join: PreJoinResult) => void;
+  /** Who is already in the call. Leave it out until the roster is known; an empty list says nobody is here yet. */
+  readonly participants?: readonly LobbyParticipant[];
+  /** Seeds the toggles, for example with the devices the visitor had when a reload interrupted the call. Both start off otherwise. */
+  readonly initialDevices?: Pick<PreJoinJoinOptions, "microphone" | "camera">;
+};
+
+/** The drop-in step: its own themed root, and the call rendered in its place once the visitor joins. */
+export type PreJoinProps = Omit<PreJoinStepProps, "onJoin"> & {
+  readonly onJoin?: PreJoinStepProps["onJoin"];
   /**
    * Renders the call once the visitor joins, in place of this step, so one element covers both:
    * `<PreJoin>{(join) => <Chalk space={space} getAccess={getAccess} defaults={join} displayName={join.displayName} />}</PreJoin>`.
    * The preview stops before the call mounts, so the camera and microphone are never captured twice.
    */
   readonly children?: (join: PreJoinResult) => ReactNode;
-  /** Who is already in the call. Leave it out until the roster is known; an empty list says nobody is here yet. */
-  readonly participants?: readonly LobbyParticipant[];
-  /** Seeds the toggles, for example with the devices the visitor had when a reload interrupted the call. Both start off otherwise. */
-  readonly initialDevices?: Pick<PreJoinJoinOptions, "microphone" | "camera">;
   /** Gives the step its own themed root. Leave it out inside an element that already carries `data-chalk` and a theme. */
   readonly theme?: ChalkTheme;
 };
@@ -97,7 +103,7 @@ function NameField({ displayName, onChange, joining }: { readonly displayName: s
   );
 }
 
-/** The step before the call: see yourself, hear yourself, press Join. */
+/** The step before the call, ready to drop into any app: see yourself, hear yourself, press Join, and the call takes over. */
 export function PreJoin({ theme, children, onJoin, ...props }: PreJoinProps) {
   const [joined, setJoined] = useState<PreJoinResult | null>(null);
   if (children && joined) return children(joined);
@@ -119,7 +125,8 @@ export function PreJoin({ theme, children, onJoin, ...props }: PreJoinProps) {
   );
 }
 
-function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNameChange, joining = false, onJoin, participants, initialDevices }: Omit<PreJoinProps, "theme" | "children" | "onJoin"> & { readonly onJoin: (join: PreJoinResult) => void }) {
+/** The step before the call: see yourself, hear yourself, press Join. */
+export function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNameChange, joining = false, onJoin, participants, initialDevices }: PreJoinStepProps) {
   const devices = usePreJoinDevices({ initialDevices });
   const { displayName, changeName, hostIdentity } = useJoinName(suppliedName, onDisplayNameChange);
   const stacked = useMediaQuery(STACKED);
