@@ -57,6 +57,13 @@ const ACCEPTED_FINDINGS = [
     key: "button[Video tile for Nora Patel] + button[role=switch][Pop out when I switch tabs]",
     reason: 'The call details panel gains a "Pop out when I switch tabs" switch above Keyboard shortcuts. The panel floats over the stage as it always has, so the new row lies over the speaker\'s tile the way the Sounds row above it does.',
   },
+  ...["board@desktop-dark.1", "board@desktop-dark.2", "board@desktop-light.1", "board@desktop-light.2", "notices-join@desktop-light.0", "notices@desktop-dark.0"].map((frame) => ({
+    frame,
+    check: "control-overlap",
+    key: 'button[Add a file] + div"Selected shape actionsStrokeBa"',
+    reason:
+      "The Board's tool island gains an Add a file button at its end. The other control is Excalidraw's focusable canvas container (tabindex 0, its text starts with a hidden \"Selected shape actions\" heading), which fills the Board; the island floats over that canvas on purpose, as every other island button does.",
+  })),
 ];
 
 const accepted = (frame, finding) => ACCEPTED_FINDINGS.some((entry) => entry.frame === frame && entry.check === finding.check && entry.key === finding.key);
