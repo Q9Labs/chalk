@@ -70,7 +70,7 @@ with claimed as (
     set config_snapshot = jsonb_set(config_snapshot, '{media_plane_binding}', $3::jsonb)
     where $3::jsonb is not null and tenant_id = $1 and id = $2 and status = 'active'
       and id in (select episode_id from claimed)
-      and config_snapshot->'media_plane_binding'->>'provider' = 'chalk_sfu'
+      and config_snapshot->'media_plane_binding'->>'provider' = $8::text
       and coalesce((config_snapshot->'media_plane_binding'->>'generation')::bigint, 0) = 0
     returning tenant_id, id
 ), owed as (
@@ -83,7 +83,7 @@ with claimed as (
     select pg_notify($7::text, '') from moved
 )
 select (select count(*) from claimed), (select count(*) from moved) + 0 * (select count(*) from woke)`,
-		uuid(tenantID), uuid(episodeID), encoded, generation, nodes, incarnations, sfufleet.DemandChannel).Scan(&claims, &moves)
+		uuid(tenantID), uuid(episodeID), encoded, generation, nodes, incarnations, sfufleet.DemandChannel, mediaplane.ProviderChalkSFU.SettingName()).Scan(&claims, &moves)
 	if err != nil {
 		return false, false, fmt.Errorf("settle the Episode's first join placement: %w", mapSFUWindowBindingError(err))
 	}

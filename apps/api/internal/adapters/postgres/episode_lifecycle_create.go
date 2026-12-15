@@ -72,13 +72,12 @@ func (r EpisodeLifecycleRepository) CreateEpisode(ctx context.Context, input epi
 			input.DeadlineAt = input.DeadlineAt.UTC().Truncate(time.Millisecond)
 		}
 
-		episode, err := queries.CreateLifecycleEpisode(ctx, sqlc.CreateLifecycleEpisodeParams{
+		episode, err := createBoundEpisode(ctx, queries, sqlc.CreateLifecycleEpisodeParams{
 			ID: uuid(input.ID), Metadata: jsonBytes(input.Metadata), CreatedByUserID: uuid(input.CreatedByUserID),
 			StartedAt: timestamptz(input.StartedAt), DeadlineAt: timestamptz(&input.DeadlineAt),
-			ArtifactPolicy:    artifactPolicy,
-			MediaPlaneBinding: mediaBinding.encoded,
-			TenantID:          uuid(input.TenantID), SpaceID: uuid(input.SpaceID),
-		})
+			ArtifactPolicy: artifactPolicy,
+			TenantID:       uuid(input.TenantID), SpaceID: uuid(input.SpaceID),
+		}, mediaBinding)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return episodes.ErrSpaceNotFound
 		}
@@ -87,9 +86,6 @@ func (r EpisodeLifecycleRepository) CreateEpisode(ctx context.Context, input epi
 		}
 		if err != nil {
 			return fmt.Errorf("create lifecycle episode: %w", err)
-		}
-		if err := recordFirstJoinPlacement(ctx, queries, input.TenantID, input.ID, mediaBinding); err != nil {
-			return err
 		}
 
 		initialControl, err := episodes.NewInitialControlState(episodes.InitialControlPolicy{

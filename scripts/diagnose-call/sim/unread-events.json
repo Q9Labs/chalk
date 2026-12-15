@@ -25,6 +25,10 @@
   },
   "blind_spots": {
     "chalk_sfu.capacity_wait": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
+    "chalk_sfu.first_join_invalid": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
+    "chalk_sfu.first_join_move_refused": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
+    "chalk_sfu.first_join_unread": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
+    "chalk_sfu.first_join_unsettled": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
     "chalk_sfu.overflow": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
     "chalk_sfu.pending_demand_unrecorded": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",
     "chalk_sfu.placement_hold_refused": "the API's SFU placement and capacity decisions: no engine reads node capacity yet",

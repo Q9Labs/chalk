@@ -58,57 +58,6 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 	return f.commitPlacement(request, selection), true
 }
 
-// PlaceNearer is the first device join of an Episode its Tenant's server placed provisionally at
-// from (see mediaplane.PlacedAtFirstJoin). It picks the node Place would pick for the joining
-// person's country and charges it the same way, but only when that node runs in another region
-// than from: moving within a region gains no round trip and costs the Episode a retire, so then it
-// charges nothing and nearer is false. It stays, too, when the nearer region has room only for a
-// first join (a short placement), since from already holds the whole class, and a fleet without
-// regions never moves. Like Place, it does no I/O of its own.
-func (f *Fleet) PlaceNearer(request mediaplane.PlacementRequest, from mediaplane.Allocation) (placement mediaplane.Placement, nearer bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	selection := f.selectPlacement(request.ExpectedSize(), request.Expected == 0, f.regionRanks(request.Country))
-	if selection.node == nil || selection.short || selection.node.node == from.Node || selection.node.region == "" {
-		return mediaplane.Placement{}, false
-	}
-	if current := f.nodeLocked(from.Node); current != nil && current.region == selection.node.region {
-		return mediaplane.Placement{}, false
-	}
-	return f.commitPlacement(request, selection), true
-}
-
-// Region is where the node runs, empty for a window node, an unknown node, or when unknown.
-func (f *Fleet) Region(node string) string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if adapter := f.nodeLocked(node); adapter != nil {
-		return adapter.region
-	}
-	return ""
-}
-
-// commitPlacement names the selected node for the request and charges it what this process placed
-// there, with a node hold for a booked class (see Place). It holds f.mu.
-func (f *Fleet) commitPlacement(request mediaplane.PlacementRequest, selection placementSelection) (placement mediaplane.Placement) {
-	expected := request.ExpectedSize()
-	placement = mediaplane.Placement{Node: selection.node.node, Incarnation: selection.load.incarnation, Reason: mediaplane.PlacementPrimary, Expected: expected, Region: selection.node.region}
-	placement.Short = selection.short
-	entry := &charge{at: time.Now(), packets: selection.load.episode, firstJoin: selection.load.episode}
-	f.inflight[placement.Node] = append(f.inflight[placement.Node], entry)
-	switch {
-	case selection.short:
-	case request.Expected == 0:
-		entry.growth = selection.load.reservation(expected) - entry.packets
-	default:
-		entry.packets = selection.load.reservation(expected)
-		if request.EpisodeID != "" && selection.load.maxParticipants() > 0 {
-			go f.holdPlacement(selection.node, request, expected, entry)
-		}
-	}
-	return placement
-}
-
 // charge is what this process placed on a node and the node may not show yet. heldAt is when the
 // node acknowledged the placement's hold; a probe read after that shows the hold, so the charge
 // stops counting there. A node that refuses the hold holds only the first join (firstJoin). growth

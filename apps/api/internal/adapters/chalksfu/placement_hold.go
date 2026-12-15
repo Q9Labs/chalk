@@ -67,3 +67,24 @@ func placementHoldID(tenantID, episodeID, node string, participants int) string 
 	digest := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%d", tenantID, episodeID, node, participants))
 	return "place-" + hex.EncodeToString(digest[:16])
 }
+
+// commitPlacement names the selected node for the request and charges it what this process placed
+// there, with a node hold for a booked class (see Place). It holds f.mu.
+func (f *Fleet) commitPlacement(request mediaplane.PlacementRequest, selection placementSelection) (placement mediaplane.Placement) {
+	expected := request.ExpectedSize()
+	placement = mediaplane.Placement{Node: selection.node.node, Incarnation: selection.load.incarnation, Reason: mediaplane.PlacementPrimary, Expected: expected, Region: selection.node.region}
+	placement.Short = selection.short
+	entry := &charge{at: time.Now(), packets: selection.load.episode, firstJoin: selection.load.episode}
+	f.inflight[placement.Node] = append(f.inflight[placement.Node], entry)
+	switch {
+	case selection.short:
+	case request.Expected == 0:
+		entry.growth = selection.load.reservation(expected) - entry.packets
+	default:
+		entry.packets = selection.load.reservation(expected)
+		if request.EpisodeID != "" && selection.load.maxParticipants() > 0 {
+			go f.holdPlacement(selection.node, request, expected, entry)
+		}
+	}
+	return placement
+}

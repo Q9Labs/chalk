@@ -69,25 +69,8 @@ func (f firstJoin) settle(ctx context.Context, tenantID, episodeID utilities.ID,
 		return binding, false
 	}
 	country := mediaplane.CallerCountry(ctx)
-	request := mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: booked, Country: country}
-	var next *mediaplane.Binding
-	placement, nearer := f.fleet.PlaceNearer(request, binding.Current())
-	if nearer {
-		moved, err := binding.Moved(placement)
-		if err != nil {
-			slog.WarnContext(ctx, "chalk sfu first join placement invalid", "event", "chalk_sfu.first_join_invalid", "episode_id", episodeID.String(), "error", err.Error())
-		} else {
-			next = &moved
-		}
-	}
-	claimed, moved, err := f.recovery.SettleFirstJoinPlacement(ctx, tenantID, episodeID, next)
-	if err != nil && next != nil {
-		// The move failed, a window node draining under it say: claim the placement without it, so a
-		// later join never moves a class people are already in.
-		slog.WarnContext(ctx, "chalk sfu first join move refused", "event", "chalk_sfu.first_join_move_refused", "episode_id", episodeID.String(), "node", placement.Node, "error", err.Error())
-		next = nil
-		claimed, moved, err = f.recovery.SettleFirstJoinPlacement(ctx, tenantID, episodeID, nil)
-	}
+	next := f.nearer(ctx, mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: booked, Country: country}, binding)
+	claimed, moved, next, err := f.claim(ctx, tenantID, episodeID, next)
 	if err != nil {
 		slog.WarnContext(ctx, "chalk sfu first join placement not settled", "event", "chalk_sfu.first_join_unsettled", "episode_id", episodeID.String(), "error", err.Error())
 		return binding, false
@@ -105,6 +88,33 @@ func (f firstJoin) settle(ctx context.Context, tenantID, episodeID utilities.ID,
 	}
 	f.logPlaced(ctx, tenantID, episodeID, country, *next, binding.Node, booked)
 	return *next, true
+}
+
+// nearer is the binding moved to the joining person's region, or nil when the class should stay.
+func (f firstJoin) nearer(ctx context.Context, request mediaplane.PlacementRequest, binding mediaplane.Binding) *mediaplane.Binding {
+	placement, nearer := f.fleet.PlaceNearer(request, binding.Current())
+	if !nearer {
+		return nil
+	}
+	moved, err := binding.Moved(placement)
+	if err != nil {
+		slog.WarnContext(ctx, "chalk sfu first join placement invalid", "event", "chalk_sfu.first_join_invalid", "episode_id", request.EpisodeID, "error", err.Error())
+		return nil
+	}
+	return &moved
+}
+
+// claim settles the placement with next. When the move fails, a window node draining under it say,
+// it claims the placement without it, so a later join never moves a class people are already in;
+// next is then nil.
+func (f firstJoin) claim(ctx context.Context, tenantID, episodeID utilities.ID, next *mediaplane.Binding) (claimed, moved bool, settled *mediaplane.Binding, err error) {
+	claimed, moved, err = f.recovery.SettleFirstJoinPlacement(ctx, tenantID, episodeID, next)
+	if err == nil || next == nil {
+		return claimed, moved, next, err
+	}
+	slog.WarnContext(ctx, "chalk sfu first join move refused", "event", "chalk_sfu.first_join_move_refused", "episode_id", episodeID.String(), "node", next.Node, "error", err.Error())
+	claimed, moved, err = f.recovery.SettleFirstJoinPlacement(ctx, tenantID, episodeID, nil)
+	return claimed, moved, nil, err
 }
 
 // storedBinding follows the binding another writer stored, or keeps fallback when it cannot read it.

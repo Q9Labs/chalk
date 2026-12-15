@@ -17,7 +17,7 @@
     "apps/api/internal/adapters/postgres/chat_attachments.go": 378,
     "apps/api/internal/adapters/postgres/deadline_cycle_integration_test.go": 309,
     "apps/api/internal/adapters/postgres/episode_control.go": 419,
-    "apps/api/internal/adapters/postgres/episode_lifecycle_create.go": 421,
+    "apps/api/internal/adapters/postgres/episode_lifecycle_create.go": 410,
     "apps/api/internal/adapters/postgres/episode_public_join.go": 350,
     "apps/api/internal/adapters/postgres/episode_recovery_integration_test.go": 366,
     "apps/api/internal/adapters/postgres/mcp_oauth.go": 337,

@@ -22,7 +22,7 @@ import (
 func provisionalEpisode(t *testing.T) (context.Context, *pgxpool.Pool, EpisodeRecovery, utilities.ID, utilities.ID, mediaplane.Binding) {
 	t.Helper()
 	ctx, pool, store, tenantID, episodeID, bound := recoveringEpisode(t)
-	if err := recordFirstJoinPlacement(ctx, sqlc.New(pool), tenantID, episodeID, episodeMediaBinding{firstJoin: new(int32(6))}); err != nil {
+	if err := sqlc.New(pool).RecordEpisodeFirstJoinPlacement(ctx, sqlc.RecordEpisodeFirstJoinPlacementParams{EpisodeID: uuid(episodeID), TenantID: uuid(tenantID), Booked: 6}); err != nil {
 		t.Fatal(err)
 	}
 	return ctx, pool, store, tenantID, episodeID, bound
@@ -204,5 +204,32 @@ func TestOnlyAServerCreatedEpisodeWaitsForItsFirstJoin(t *testing.T) {
 	}
 	if unplaced := resolve(ctx, binding); unplaced.firstJoin != nil {
 		t.Fatal("an Episode bound to no node waits for its first join")
+	}
+
+	// Creating the Episode writes the mark in the same transaction.
+	space := newTestID(t)
+	if _, err := pool.Exec(ctx, "insert into spaces(id, name, tenant_id, slug, media_plane) values ($1, 'First join', $2, $3, $4)", space.Bytes(), tenant.Bytes(), "first-join-"+space.String(), string(mediaplane.ProviderChalkSFU)); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := pool.Exec(context.Background(), "delete from spaces where id = $1", space.Bytes()); err != nil {
+			t.Errorf("remove space fixture: %v", err)
+		}
+	}()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	deadline := time.Now().Add(time.Hour)
+	episode := newTestID(t)
+	if _, err := createBoundEpisode(ctx, sqlc.New(pool).WithTx(tx), sqlc.CreateLifecycleEpisodeParams{
+		ID: uuid(episode), TenantID: uuid(tenant), SpaceID: uuid(space), DeadlineAt: timestamptz(&deadline),
+	}, resolve(ctx, placed)); err != nil {
+		t.Fatal(err)
+	}
+	var marked int
+	if err := tx.QueryRow(ctx, "select count(*) from episode_first_join_placements where episode_id = $1 and tenant_id = $2", episode.Bytes(), tenant.Bytes()).Scan(&marked); err != nil || marked != 1 {
+		t.Fatalf("%d marks for the created Episode, %v, want 1", marked, err)
 	}
 }

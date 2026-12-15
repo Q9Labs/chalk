@@ -72,18 +72,20 @@ func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Conte
 	return result, err
 }
 
-// recordFirstJoinPlacement marks a provisionally placed Episode in the transaction that creates it,
-// so its first device join can move it near that person (see mediaplane.PlacedAtFirstJoin).
-func recordFirstJoinPlacement(ctx context.Context, queries *sqlc.Queries, tenantID, episodeID utilities.ID, binding episodeMediaBinding) error {
-	if binding.firstJoin == nil {
-		return nil
+// createBoundEpisode creates the Episode with its media binding and, in the same transaction, marks
+// a provisional placement for its first device join (see mediaplane.PlacedAtFirstJoin).
+func createBoundEpisode(ctx context.Context, queries *sqlc.Queries, params sqlc.CreateLifecycleEpisodeParams, binding episodeMediaBinding) (sqlc.Episode, error) {
+	params.MediaPlaneBinding = binding.encoded
+	episode, err := queries.CreateLifecycleEpisode(ctx, params)
+	if err != nil || binding.firstJoin == nil {
+		return episode, err
 	}
 	if err := queries.RecordEpisodeFirstJoinPlacement(ctx, sqlc.RecordEpisodeFirstJoinPlacementParams{
-		EpisodeID: uuid(episodeID), TenantID: uuid(tenantID), Booked: *binding.firstJoin,
+		EpisodeID: episode.ID, TenantID: episode.TenantID, Booked: *binding.firstJoin,
 	}); err != nil {
-		return fmt.Errorf("mark the Episode's placement for its first join: %w", err)
+		return sqlc.Episode{}, fmt.Errorf("mark the Episode's placement for its first join: %w", err)
 	}
-	return nil
+	return episode, nil
 }
 
 // pendingDemandTimeout bounds recording a refused class, which runs after the request's own transaction failed.
