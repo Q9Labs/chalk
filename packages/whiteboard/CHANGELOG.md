@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 6.6.4
 
-- `ChalkPopover` keeps to its own side of the trigger, above or below, and scrolls when it is too tall, instead of moving beside the trigger.
+- `ChalkPopover` keeps to its own side of the trigger, above or below, and scrolls when it is too tall, instead of moving beside the trigger (#2056).
 
 ## 6.6.0
 

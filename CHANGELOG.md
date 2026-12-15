@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.6.4
+
+This patch release makes the Text tool work on a shared screen, keeps marks on a shared screen by default, and tidies the call menu.
+
+### Screen share
+
+- The Text tool on a shared screen takes typing again. Its box sat in the ink layer, which lets clicks through to the share, so a click into the box or on **Add text** reached the layer and took the cursor out of the box. The box now opens beside the click, keeps its own clicks and focus, and has proper Cancel and Add text buttons (#2065).
+- Marks stay by default on a shared screen, on the web and in React Native, as they already did on the Board and on files. **Marks fade** in More (**Kept**/**Fade** on mobile) still turns fading on (#2065).
+
+### UI
+
+- **Allow other tabs** in the call menu shows the allowance a host opens and counts it down, even for an owner, and its duration buttons are compact pills. The **Session ID** is its own copy row, and the call menu stays below its button and scrolls instead of jumping beside it when Connection opens on a short window (#2056).
+
 ## 6.6.3
 
 This patch release keeps screen-share drawing working for apps that wrap the call client, and floats the call in a small window when someone switches tabs.
