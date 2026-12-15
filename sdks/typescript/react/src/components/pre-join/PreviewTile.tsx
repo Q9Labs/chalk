@@ -1,5 +1,7 @@
-import type { PreJoinDevices } from "@q9labsai/chalk-react";
-import { Avatar, cn, MediaGlyph } from "@q9labsai/chalk-react/utils";
+import type { PreJoinDevices } from "../../pre-join/usePreJoinDevices";
+import { cn } from "../../utils/cn";
+import { Avatar } from "../atomic/Avatar";
+import { MediaGlyph } from "../control-bar/ShellIcon";
 import { useEffect, useRef, type ReactNode } from "react";
 
 /** A glass circle on the preview: the same off style as the call's dock, with an amber badge when the device is missing. */
@@ -41,6 +43,7 @@ export function PreviewTile({
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const { cameraTrack } = devices;
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Attach the preview track to the video element and detach it on change or unmount.
   useEffect(() => {
     const element = video.current;
     if (!element) return;

@@ -1,7 +1,9 @@
-import { LobbyParticipants, usePreJoinDevices, type LobbyParticipant, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
-import { ShellStyles } from "@q9labsai/chalk-react/utils";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useMediaQuery } from "../../../lib/use-media-query";
+import { useMediaQuery } from "../../internal/useMediaQuery";
+import { usePreJoinDevices, type PreJoinJoinOptions } from "../../pre-join/usePreJoinDevices";
+import { chalkThemeStyle, type ChalkTheme } from "../../theme";
+import { ShellStyles } from "../control-bar/ShellStyles";
+import { LobbyParticipants, type LobbyParticipant } from "../lobby/LobbyParticipants";
 import { AccessCard, type AccessReason } from "./AccessCard";
 import { DeviceRows, DevicesSheetRow } from "./DeviceRows";
 import { BottomSheet, SAFE_BOTTOM } from "./Overlay";
@@ -34,16 +36,33 @@ function joinNote({ microphone, camera }: PreJoinJoinOptions): ReactNode {
   return null;
 }
 
+/** What the visitor chose: the devices to hand to `client.join()` and the name to join as. */
+export type PreJoinResult = PreJoinJoinOptions & { readonly displayName: string };
+
 export type PreJoinProps = {
   readonly spaceName?: string;
-  readonly displayName: string;
-  readonly onDisplayNameChange: (name: string) => void;
+  /**
+   * The name to join as. With `onDisplayNameChange` the field is controlled. Without it, a non-empty name is the host app's identity
+   * and the field stays hidden; an empty or missing name shows a field the step owns.
+   */
+  readonly displayName?: string;
+  readonly onDisplayNameChange?: (name: string) => void;
   /** The visitor pressed Join: fields lock and the preview keeps running until the call replaces this step. */
-  readonly joining: boolean;
-  readonly onJoin: (devices: PreJoinJoinOptions) => void;
+  readonly joining?: boolean;
+  /** Called when the visitor presses Join, with what to hand to `client.join()`. */
+  readonly onJoin?: (join: PreJoinResult) => void;
+  /**
+   * Renders the call once the visitor joins, in place of this step, so one element covers both:
+   * `<PreJoin>{(join) => <Chalk space={space} getAccess={getAccess} defaults={join} displayName={join.displayName} />}</PreJoin>`.
+   * The preview stops before the call mounts, so the camera and microphone are never captured twice.
+   */
+  readonly children?: (join: PreJoinResult) => ReactNode;
+  /** Who is already in the call. Leave it out until the roster is known; an empty list says nobody is here yet. */
   readonly participants?: readonly LobbyParticipant[];
-  /** Reload recovery seeds the toggles with the devices the visitor had when the page went away. */
+  /** Seeds the toggles, for example with the devices the visitor had when a reload interrupted the call. Both start off otherwise. */
   readonly initialDevices?: Pick<PreJoinJoinOptions, "microphone" | "camera">;
+  /** Gives the step its own themed root. Leave it out inside an element that already carries `data-chalk` and a theme. */
+  readonly theme?: ChalkTheme;
 };
 
 /** Who is already in the call. Nothing shows until the roster is known, and an empty roster says so. */
@@ -53,8 +72,34 @@ function Lobby({ participants }: { readonly participants?: readonly LobbyPartici
 }
 
 /** The step before the call: see yourself, hear yourself, press Join. */
-export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, onJoin, participants, initialDevices }: PreJoinProps) {
+export function PreJoin({ theme, children, onJoin, ...props }: PreJoinProps) {
+  const [joined, setJoined] = useState<PreJoinResult | null>(null);
+  if (children && joined) return children(joined);
+  const step = (
+    <PreJoinStep
+      {...props}
+      onJoin={(join) => {
+        onJoin?.(join);
+        if (children) setJoined(join);
+      }}
+    />
+  );
+  if (!theme) return step;
+  const colorScheme = theme.colorScheme ?? "dark";
+  return (
+    <div data-chalk data-chalk-theme={colorScheme} className="chalk-root h-full min-h-0 w-full" style={chalkThemeStyle(theme, colorScheme)}>
+      {step}
+    </div>
+  );
+}
+
+function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNameChange, joining = false, onJoin, participants, initialDevices }: Omit<PreJoinProps, "theme" | "children" | "onJoin"> & { readonly onJoin: (join: PreJoinResult) => void }) {
   const devices = usePreJoinDevices({ initialDevices });
+  const controlled = onDisplayNameChange !== undefined;
+  const [ownName, setOwnName] = useState(suppliedName ?? "");
+  const hostIdentity = !controlled && (suppliedName?.trim() ?? "") !== "";
+  const displayName = controlled || hostIdentity ? (suppliedName ?? "") : ownName;
+  const changeName = onDisplayNameChange ?? setOwnName;
   const stacked = useMediaQuery(STACKED);
   const [dismissed, setDismissed] = useState(false);
   const { access } = devices;
@@ -65,6 +110,7 @@ export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, 
   // Join is disabled while the browser's permission is read, so it takes focus the first time it can: Enter then joins.
   const joinButton = useRef<HTMLButtonElement>(null);
   const focusedJoin = useRef(false);
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Focus Join once, the first time it becomes enabled, unless the visitor already focused something.
   useEffect(() => {
     if (!ready || focusedJoin.current || document.activeElement !== document.body) return;
     focusedJoin.current = true;
@@ -94,21 +140,25 @@ export function PreJoin({ spaceName, displayName, onDisplayNameChange, joining, 
       className="grid gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (ready) onJoin(devices.commit());
+        if (ready) onJoin({ ...devices.commit(), displayName: displayName.trim() });
       }}
     >
-      <label htmlFor="join-display-name" className="text-(length:--type-body-sm) font-semibold">
-        Your name
-      </label>
-      <input
-        id="join-display-name"
-        autoComplete="name"
-        autoFocus={!named}
-        readOnly={joining}
-        value={displayName}
-        onChange={(event) => onDisplayNameChange(event.target.value)}
-        className={`h-12 w-full rounded-xl border border-[var(--chalk-app-line-strong)] bg-[var(--chalk-app-panel)] px-4 text-(length:--type-body-lg) ${joining ? "text-[var(--chalk-muted-text)]" : "text-[var(--chalk-app-text)]"} outline-none focus-visible:ring-2 focus-visible:ring-[var(--chalk-app-control-active-line)]`}
-      />
+      {hostIdentity ? null : (
+        <>
+          <label htmlFor="join-display-name" className="text-(length:--type-body-sm) font-semibold">
+            Your name
+          </label>
+          <input
+            id="join-display-name"
+            autoComplete="name"
+            autoFocus={!named}
+            readOnly={joining}
+            value={displayName}
+            onChange={(event) => changeName(event.target.value)}
+            className={`h-12 w-full rounded-xl border border-[var(--chalk-app-line-strong)] bg-[var(--chalk-app-panel)] px-4 text-(length:--type-body-lg) ${joining ? "text-[var(--chalk-muted-text)]" : "text-[var(--chalk-app-text)]"} outline-none focus-visible:ring-2 focus-visible:ring-[var(--chalk-app-control-active-line)]`}
+          />
+        </>
+      )}
       <div className={stacked ? "sticky bottom-0 -mx-5 grid gap-2 bg-[var(--chalk-app-canvas)] px-5 pt-3" : "grid gap-2"} style={stacked ? SAFE_BOTTOM : undefined}>
         <button ref={joinButton} type="submit" data-part="pill-button" data-chalk-variant="solid" data-chalk-tone="neutral" className="chalk-pill-button mt-1 w-full" style={{ height: "var(--space-12)", fontSize: "var(--type-lead)" }} disabled={!ready} aria-busy={joining || undefined}>
           {joining ? (

@@ -1,4 +1,4 @@
-import { cn } from "@q9labsai/chalk-react/utils";
+import { cn } from "../../utils/cn";
 
 const SEGMENTS = 16;
 const HOT_FROM = 12;

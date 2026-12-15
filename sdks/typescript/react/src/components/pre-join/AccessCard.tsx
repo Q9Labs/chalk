@@ -1,4 +1,4 @@
-import { MediaGlyph } from "@q9labsai/chalk-react/utils";
+import { MediaGlyph } from "../control-bar/ShellIcon";
 import { Spinner } from "./Spinner";
 
 export type AccessReason = "ask" | "blocked";

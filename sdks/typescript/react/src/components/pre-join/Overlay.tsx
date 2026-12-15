@@ -8,6 +8,7 @@ export function useDismiss<Element extends HTMLElement>(open: boolean, onClose: 
   const ref = useRef<Element>(null);
   const latest = useRef(onClose);
   latest.current = onClose;
+  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Listen for outside presses and Escape while open; remove both listeners on close or unmount.
   useEffect(() => {
     if (!open) return;
     const press = (event: PointerEvent) => {

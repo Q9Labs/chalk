@@ -4,6 +4,8 @@ export { useAgents, type UseAgentsResult } from "./bindings/agents";
 export { useCan, useChat, useConnection, useMedia, useScreenShare, useOffline, useParticipants, useReactions, useRecording, useSelf, useSpaceClient, useWhiteboard } from "./bindings/hooks";
 export { usePreJoinDevices } from "./pre-join/usePreJoinDevices";
 export type { PreJoinAccess, PreJoinDevices, PreJoinJoinOptions } from "./pre-join/usePreJoinDevices";
+export { PreJoin } from "./components/pre-join/PreJoin";
+export type { PreJoinProps, PreJoinResult } from "./components/pre-join/PreJoin";
 export { listedRememberedDevices, readRememberedDevices } from "./pre-join/remembered-devices";
 export { unlockAudioOutput, type AudioOutputUnlock } from "./components/audio-output/audio-output-unlock";
 export type { RememberedDevices } from "./pre-join/remembered-devices";
