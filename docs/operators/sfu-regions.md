@@ -137,9 +137,10 @@ costs about $19 a month; the overlap during a replacement lasts as long as the
 old node's longest class.
 
 Promote needs nothing else from the operator. Its `sfu-window-image` job
-rebuilds the snapshot when the release moves the SFU, copies it to every
-standing region (`infrastructure/sfu/window-image transfer`) before pinning it,
-and also copies an already pinned snapshot to a region added since it was built.
+rebuilds the snapshot when the release moves the SFU, copies it to the
+controller's demand region (`CHALK_SFU_WINDOW_REGION`) and every standing region
+(`infrastructure/sfu/window-image transfer`) before pinning it, and also copies
+an already pinned snapshot to a region added since it was built.
 The controller refuses to start while the pinned snapshot is missing from a
 region, so the release fails rather than strand a region. A release that moves
 the SFU no longer waits for or interrupts any class on a controller-kept node.

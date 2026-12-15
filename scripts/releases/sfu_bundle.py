@@ -1,5 +1,10 @@
-"""What the SFU deploy bundle holds for a release: the node list and the certificates the node deploy installs."""
+"""What the SFU deploy bundle holds for a release: the node list and the certificates the node deploy installs.
+
+    python3 sfu_bundle.py worker-ids <nodes file>   prints the node ID of every static node, one per line (ci-secret publish)
+"""
 import subprocess
+import sys
+from pathlib import Path
 
 # The whole node list of a fleet whose standing nodes the window controller keeps and replaces blue/green.
 NO_STATIC_NODES = 'none'
@@ -21,6 +26,17 @@ def read_nodes(path):
     return nodes
 
 
+def worker_node_ids(path):
+    """The node ID of every static node, which capture.conf needs to issue each its worker identity. The sole line
+    none lists no static node and so no ID; window nodes get their worker identity from the controller."""
+    ids = []
+    for address, node in read_nodes(path):
+        if not node:
+            raise NodeError(f'capture.conf needs every line of nodes to name its node ID after its address, and {address} names none; fix nodes and run infrastructure/sfu/ci-secret publish production')
+        ids.append(node)
+    return ids
+
+
 def public_key(openssl, kind, path):
     arguments = ['x509', '-pubkey', '-noout', '-in', str(path)] if kind == 'certificate' else ['pkey', '-pubout', '-in', str(path)]
     result = subprocess.run([openssl, *arguments], capture_output=True, text=True)
@@ -34,13 +50,7 @@ def check_certificates(directory, openssl='openssl'):
     expiring = [('operator.crt', 3), ('server.crt', 14)]
     if (directory / 'capture.conf').is_file():
         nodes = directory / 'nodes'
-        for fields in (line.split('#')[0].split() for line in (nodes.read_text().splitlines() if nodes.is_file() else [])):
-            if fields == [NO_STATIC_NODES]:
-                continue
-            if len(fields) == 1:
-                raise NodeError('capture.conf needs every line of nodes to name its node ID after its address; fix nodes and run infrastructure/sfu/ci-secret publish production')
-            if fields:
-                expiring.append((f'capture-worker-{fields[1]}.crt', 15))
+        expiring += [(f'capture-worker-{node}.crt', 15) for node in (worker_node_ids(nodes) if nodes.is_file() else [])]
     for name, days in expiring:
         certificate = directory / name
         if not certificate.is_file():
@@ -51,3 +61,12 @@ def check_certificates(directory, openssl='openssl'):
         certified = public_key(openssl, 'certificate', certificate)
         if not key.is_file() or certified is None or certified != public_key(openssl, 'key', key):
             raise NodeError(f'{name} does not match {key.name}; run infrastructure/sfu/ci-secret publish production')
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3 or sys.argv[1] != 'worker-ids':
+        sys.exit('usage: sfu_bundle.py worker-ids <nodes file>')
+    try:
+        print(''.join(f'{node}\n' for node in worker_node_ids(Path(sys.argv[2]))), end='')
+    except NodeError as error:
+        sys.exit(str(error))
