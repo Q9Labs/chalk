@@ -1,51 +1,28 @@
 import * as AWS from "@alchemy.run/aws";
 import * as DigitalOcean from "@alchemy.run/digitalocean";
-import * as DO from "@distilled.cloud/digitalocean";
-import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import { environment, providers, state } from "../platform/config.ts";
-import { credential } from "../platform/credentials.ts";
-import { productionStageName } from "../platform/stages.ts";
-import { SfuDroplet, sfuClient, sfuDropletProvider } from "../providers/digitalocean-sfu-droplet.ts";
+import * as Alchemy from "alchemy";
+import { sfuClient } from "../providers/digitalocean-sfu-droplet.ts";
+import { standingDroplet, standingDropletStackOptions, standingDropletStage } from "../providers/standing-droplet-stack.ts";
 import { firewallConfig, loadConfig, renderCloudInit, stackOutput, trustAnchorBundle } from "./config.ts";
 
-// The standing-droplet provider guards any long-lived node the same way: it never replaces, reprovisions or
-// powers off a live host, and a CPU/RAM resize needs a drained, powered-off node and explicit approval.
-const digitalocean = DigitalOcean.providers();
 export default Alchemy.Stack(
   "meeting-host",
-  {
-    providers: Layer.mergeAll(providers, digitalocean, sfuDropletProvider.pipe(Layer.provide(digitalocean))),
-    state,
-  },
+  standingDropletStackOptions,
   Effect.gen(function* () {
-    const stage = yield* environment;
-    Schema.decodeUnknownSync(productionStageName)(stage);
+    yield* standingDropletStage;
     const config = yield* Effect.tryPromise(loadConfig);
-    credential("DIGITALOCEAN_TOKEN");
-    const keys = yield* DO.listSshKeys.items({ per_page: 200 }).pipe(Stream.runCollect);
-    const matches = keys.filter((key) => key.name === config.ssh_key_name);
-    const key = matches[0];
-    if (matches.length !== 1 || !key) return yield* Effect.die("Expected exactly one existing operator SSH key; the stack never owns or creates it.");
-    const name = `chalk-meeting-${config.environment}`;
-    const node = yield* SfuDroplet("Node", {
-      name,
+    const node = yield* standingDroplet({
+      name: `chalk-meeting-${config.environment}`,
       region: config.region,
       size: config.size,
-      image: "ubuntu-24-04-x64",
-      sshKeys: [key.id],
       tags: ["chalk-meeting", `chalk-meeting-${config.environment}`],
-      monitoring: true,
-      ipv6: false,
-      backups: false,
+      sshKeyName: config.ssh_key_name,
       userData: yield* Effect.tryPromise(() => renderCloudInit(config)),
-    }).pipe(RemovalPolicy.protect());
-    yield* DigitalOcean.Firewall("Firewall", node.dropletId.pipe(Output.map((id) => firewallConfig(config, name, id)))).pipe(RemovalPolicy.protect());
+      firewall: (name, id) => firewallConfig(config, name, id),
+    });
     // Recorders reach recording-control on this address, so a replacement host takes it over without a DNS change.
     const address = yield* DigitalOcean.ReservedIp("Address", { region: config.region }).pipe(RemovalPolicy.protect());
     yield* DigitalOcean.ReservedIpAssignment("AddressAssignment", { ip: address.ip, dropletId: node.dropletId });

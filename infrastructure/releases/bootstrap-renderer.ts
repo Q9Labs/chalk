@@ -1,10 +1,10 @@
 import * as Alchemist from "alchemy/Alchemist";
 import * as NativePlan from "alchemy/Plan";
 import { Stack } from "alchemy/Stack";
-import { State } from "alchemy/State";
 import * as Effect from "effect/Effect";
 import { readFileSync } from "node:fs";
-import { entryFile, selectStack } from "../registry.ts";
+import { selectStack } from "../registry.ts";
+import { planProductionBootstrap } from "./create-only-bootstrap.ts";
 import { reportFailure } from "./failure.ts";
 
 const expectedTypes: Record<string, string> = {
@@ -64,10 +64,7 @@ const main = Effect.gen(function* () {
   const { target, stage } = selectStack(process.argv[2], process.argv[3]);
   if (!["document-renderer", "document-renderer-image"].includes(target.stackName) || stage.kind !== "production") return yield* Effect.die("Only document-renderer and document-renderer-image production have a bootstrap command");
   if (process.env.CHALK_DOCUMENT_RENDERER_PRODUCTION_BOOTSTRAP !== "approved") return yield* Effect.die("Production renderer bootstrap requires explicit CHALK_DOCUMENT_RENDERER_PRODUCTION_BOOTSTRAP=approved");
-  const stack = yield* Alchemist.importStack(entryFile(target));
-  const plan = yield* Alchemist.plan({ stack, stage: stage.name, operation: "deploy" });
-  const store = yield* Effect.flatten(State).pipe(Effect.provide(plan.context));
-  const identity = { stack: plan.stack.name, stage: plan.stack.stage };
+  const { plan, store, identity } = yield* planProductionBootstrap(target, stage.name);
   if ((yield* store.getOutput(identity)) !== undefined) return yield* Effect.die("Production renderer bootstrap is complete; use releases/renderer-driver.ts for renderer changes");
   const resumed = (yield* store.list(identity)).length > 0;
   if (plan.actions.length || Object.keys(plan.native.deletions).length) return yield* Effect.die("Production renderer bootstrap cannot contain actions or deletions");

@@ -8,7 +8,7 @@ import { recorderControlPorts } from "../recorder/resources.ts";
 import { cidr } from "../sfu/config.ts";
 
 // Every DigitalOcean move must match or beat the AWS capacity it replaces. The EC2 node is a t4g.small: 2 vCPUs, 2 GiB.
-export const sizes = ["s-2vcpu-2gb", "s-2vcpu-4gb"] as const;
+const sizes = ["s-2vcpu-2gb", "s-2vcpu-4gb"] as const;
 // Recording mTLS control and the peer-authenticated issuer, the only ports the EC2 node's security group opens.
 const [recordingFrom, recordingTo] = recorderControlPorts.split("-");
 export const signingHelper = { version: "1.8.1", sha256: "89f8574965fe3c38b9803af981e95db74996d6cc1f31d53e1eb7ec33d06be70f" } as const;
