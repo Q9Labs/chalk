@@ -1,5 +1,17 @@
 # Changelog
 
+## 6.6.3
+
+This patch release keeps screen-share drawing working for apps that wrap the call client, and floats the call in a small window when someone switches tabs.
+
+### Screen share
+
+- `adoptAnnotation(wrapper, client)` in the client SDK gives a host's own object around a `SpaceClient` the screen and Document annotation of the client it wraps. Annotation follows the client object, so a wrapped client passed to `<Chalk client>` showed no drawing tools on shares or presented files (#2063).
+
+### UI
+
+- In Chrome and Edge, a live call floats in a small window when the person switches tabs and tucks back in when they return. A header button pops it out by hand, and "Pop out when I switch tabs" in the call menu turns the automatic pop-out off. Browsers that cannot float a page show no button (#2061).
+
 ## 6.6.2
 
 This patch release lets the person sharing a browser tab draw on it, shows them when someone marks up a window or screen share, and keeps a React Native call connected in the background.

@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 6.6.3
 
-- `adoptAnnotation(wrapper, client)` gives a host's own object around a `SpaceClient` the screen and Document annotation of the client it wraps. Annotation follows the client object, so before this a wrapped client passed to `<Chalk client>` showed no drawing tools on shares or presented files.
+- `adoptAnnotation(wrapper, client)` gives a host's own object around a `SpaceClient` the screen and Document annotation of the client it wraps. Annotation follows the client object, so before this a wrapped client passed to `<Chalk client>` showed no drawing tools on shares or presented files (#2063).
 
 ## 6.6.2
 

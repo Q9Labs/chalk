@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.6.3
+
+- In Chrome and Edge, a live call floats in a small window when the person switches tabs and tucks back in when they return. A header button pops it out by hand, and "Pop out when I switch tabs" in the call menu turns the automatic pop-out off; the choice is kept in this browser. Browsers that cannot float a page show no button (#2061).
+- `<Chalk screenAnnotation>` documents that a wrapped `client` needs `adoptAnnotation` from `@q9labsai/chalk-client` (#2063).
+
 ## 6.6.2
 
 - Screen-share marks for the sharer: on a browser tab share the sharer can draw too, with the same tools as viewers in their share header. While someone draws on a window or screen share, the sharer's header says who and offers **See marks**, which opens the marks window (or Chalk Helper on a whole screen); with neither available it says to share a tab. The Share button now opens the browser's picker on tabs, with the tab's sound, until the person picks another source (#2053).
