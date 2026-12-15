@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useMediaQuery } from "../../internal/useMediaQuery";
 import { usePreJoinDevices, type PreJoinJoinOptions } from "../../pre-join/usePreJoinDevices";
 import { chalkThemeStyle, type ChalkTheme } from "../../theme";
@@ -137,14 +137,16 @@ export function PreJoinStep({ spaceName, displayName: suppliedName, onDisplayNam
   // A visitor who dismissed the card while the browser prompt is still open can join with devices off.
   const ready = named && !joining && access !== "checking" && (access !== "requesting" || dismissed);
   // Join is disabled while the browser's permission is read, so it takes focus the first time it can: Enter then joins.
-  const joinButton = useRef<HTMLButtonElement>(null);
+  // The ref callback changes with `ready`, so React calls it again once the button is enabled.
   const focusedJoin = useRef(false);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Focus Join once, the first time it becomes enabled, unless the visitor already focused something.
-  useEffect(() => {
-    if (!ready || focusedJoin.current || document.activeElement !== document.body) return;
-    focusedJoin.current = true;
-    joinButton.current?.focus();
-  }, [ready]);
+  const joinButton = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!ready || !button || focusedJoin.current || document.activeElement !== document.body) return;
+      focusedJoin.current = true;
+      button.focus();
+    },
+    [ready],
+  );
   const askAgain = () => setDismissed(false);
   const toggle = (device: "microphone" | "camera") => {
     if (access !== "granted") return askAgain();

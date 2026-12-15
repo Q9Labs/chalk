@@ -1,37 +1,46 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useRef, type ReactNode } from "react";
 
 /** Keeps the last control clear of the home indicator on a phone. */
 export const SAFE_BOTTOM = { paddingBottom: "max(env(safe-area-inset-bottom), var(--space-6))" } as const;
 
-/** Closes on Escape, and on a press outside the element the returned ref is attached to. */
+/**
+ * Closes on Escape, and on a press outside the element the returned ref is attached to. The ref callback owns the listeners:
+ * React calls it again when `open` changes and removes the old listeners first.
+ */
 export function useDismiss<Element extends HTMLElement>(open: boolean, onClose: () => void) {
-  const ref = useRef<Element>(null);
   const latest = useRef(onClose);
   latest.current = onClose;
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Listen for outside presses and Escape while open; remove both listeners on close or unmount.
-  useEffect(() => {
-    if (!open) return;
-    const press = (event: PointerEvent) => {
-      if (event.target instanceof Node && !ref.current?.contains(event.target)) latest.current();
-    };
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") latest.current();
-    };
-    document.addEventListener("pointerdown", press);
-    document.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("pointerdown", press);
-      document.removeEventListener("keydown", key);
-    };
-  }, [open]);
-  return ref;
+  return useCallback(
+    (element: Element | null) => {
+      if (!open || !element) return;
+      const press = (event: PointerEvent) => {
+        if (event.target instanceof Node && !element.contains(event.target)) latest.current();
+      };
+      const key = (event: KeyboardEvent) => {
+        if (event.key === "Escape") latest.current();
+      };
+      document.addEventListener("pointerdown", press);
+      document.addEventListener("keydown", key);
+      return () => {
+        document.removeEventListener("pointerdown", press);
+        document.removeEventListener("keydown", key);
+      };
+    },
+    [open],
+  );
 }
 
 /** A bottom sheet over a scrim. It keeps the step free of a dialog library, which the first screen would otherwise download. */
 export function BottomSheet({ label, onClose, children }: { readonly label: string; readonly onClose: () => void; readonly children: ReactNode }) {
-  const panel = useDismiss<HTMLDivElement>(true, onClose);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Move focus into the sheet when it opens so keyboard users land inside it.
-  useEffect(() => panel.current?.focus(), [panel]);
+  const dismiss = useDismiss<HTMLDivElement>(true, onClose);
+  // Focus moves into the sheet when it opens, so keyboard users land inside it.
+  const panel = useCallback(
+    (element: HTMLDivElement | null) => {
+      element?.focus();
+      return dismiss(element);
+    },
+    [dismiss],
+  );
   return (
     <div className="fixed inset-0 z-50 flex items-end" style={{ backgroundColor: "var(--chalk-scrim)" }}>
       <div

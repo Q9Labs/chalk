@@ -2,7 +2,7 @@ import type { PreJoinDevices } from "../../pre-join/usePreJoinDevices";
 import { cn } from "../../utils/cn";
 import { Avatar } from "../atomic/Avatar";
 import { MediaGlyph } from "../control-bar/ShellIcon";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 
 /** A glass circle on the preview: the same off style as the call's dock, with an amber badge when the device is missing. */
 function PreviewButton({ label, on, missing, disabled, onClick, children }: { readonly label: string; readonly on: boolean; readonly missing: boolean; readonly disabled: boolean; readonly onClick: () => void; readonly children: ReactNode }) {
@@ -41,17 +41,18 @@ export function PreviewTile({
   readonly onToggle: (device: "microphone" | "camera") => void;
   readonly children?: ReactNode;
 }) {
-  const video = useRef<HTMLVideoElement>(null);
   const { cameraTrack } = devices;
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Attach the preview track to the video element and detach it on change or unmount.
-  useEffect(() => {
-    const element = video.current;
-    if (!element) return;
-    element.srcObject = cameraTrack ? new MediaStream([cameraTrack]) : null;
-    return () => {
-      element.srcObject = null;
-    };
-  }, [cameraTrack]);
+  // The ref callback attaches the preview track, and detaches it when the track changes or the tile unmounts.
+  const video = useCallback(
+    (element: HTMLVideoElement | null) => {
+      if (!element) return;
+      element.srcObject = cameraTrack ? new MediaStream([cameraTrack]) : null;
+      return () => {
+        element.srcObject = null;
+      };
+    },
+    [cameraTrack],
+  );
   const name = displayName.trim() || "You";
   return (
     <div className="relative h-[338px] overflow-hidden rounded-2xl bg-[var(--chalk-tile)] lg:w-[600px]">
