@@ -4,14 +4,13 @@ import * as Schema from "effect/Schema";
 import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { loadInputs } from "../platform/inputs.ts";
+import { recorderControlPorts } from "../recorder/resources.ts";
 import { cidr } from "../sfu/config.ts";
 
 // Every DigitalOcean move must match or beat the AWS capacity it replaces. The EC2 node is a t4g.small: 2 vCPUs, 2 GiB.
 export const sizes = ["s-2vcpu-2gb", "s-2vcpu-4gb"] as const;
 // Recording mTLS control and the peer-authenticated issuer, the only ports the EC2 node's security group opens.
-export const recordingPorts = { from: 8443, to: 8444 } as const;
-// The Roles Anywhere host certificate's subject CN; the meeting node role's trust policy accepts only this name.
-export const hostCommonName = "chalk-production-meeting";
+const [recordingFrom, recordingTo] = recorderControlPorts.split("-");
 export const signingHelper = { version: "1.8.1", sha256: "89f8574965fe3c38b9803af981e95db74996d6cc1f31d53e1eb7ec33d06be70f" } as const;
 
 const schema = Schema.Struct({
@@ -79,7 +78,7 @@ export const renderCloudInit = async (config: Pick<MeetingHostConfig, "ssh_addre
     credentials_timer: indent(timer, 6),
     signing_helper_version: signingHelper.version,
     signing_helper_sha256: signingHelper.sha256,
-    recording_ports: `${recordingPorts.from}:${recordingPorts.to}`,
+    recording_ports: `${recordingFrom}:${recordingTo}`,
     ssh_rules: config.ssh_addresses.map((address) => `  - ufw allow proto tcp from ${address} to any port 22`).join("\n"),
   };
   const rendered = template.replace(/\$\{([a-z_0-9]+)\}/g, (match: string, name: string) => values[name] ?? match);
@@ -93,7 +92,7 @@ export const firewallConfig = (config: Pick<MeetingHostConfig, "ssh_addresses">,
   return {
     name,
     dropletIds: [dropletId],
-    inboundRules: [{ protocol: "tcp", ports: `${recordingPorts.from}-${recordingPorts.to}`, addresses: all }, ...(config.ssh_addresses.length ? [{ protocol: "tcp" as const, ports: "22" as const, addresses: [...config.ssh_addresses] }] : []), { protocol: "icmp", ports: "0", addresses: all }],
+    inboundRules: [{ protocol: "tcp", ports: recorderControlPorts, addresses: all }, ...(config.ssh_addresses.length ? [{ protocol: "tcp" as const, ports: "22" as const, addresses: [...config.ssh_addresses] }] : []), { protocol: "icmp", ports: "0", addresses: all }],
     outboundRules: [
       { protocol: "udp", ports: "1-65535", addresses: all },
       { protocol: "tcp", ports: "1-65535", addresses: all },
