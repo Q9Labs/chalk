@@ -2,27 +2,61 @@
 
 This moves Chalk's production API and Sync from the AWS EC2 node (`t4g.small`, `ap-southeast-1`) to the [DigitalOcean meeting host](../../infrastructure/meeting-host/README.md) in `sgp1`. Both are in Singapore, so latency to PlanetScale, the SFUs and users stays the same. The runtime, release manifest, SSM document and controller are unchanged; only the host and its AWS identity move.
 
-The cutover drops every live socket once, as every deploy already does, and the API is unavailable for the few minutes between stopping the AWS runtime and the DigitalOcean deploy turning healthy. Clients reconnect on their own. It cannot be gapless: Sync keeps live rooms in memory on one node and the API runs fleet reconcilers, so the two hosts must never serve at the same time. Nothing is lost, because PlanetScale holds all state and the AWS node stays intact for an instant rollback until the soak ends.
+The cutover drops every live socket once, as every deploy already does, and the API is unavailable for the few minutes between stopping the AWS runtime and the DigitalOcean deploy turning healthy. Clients reconnect on their own. It cannot be gapless: Sync keeps live rooms in memory on one node and the API runs fleet reconcilers, so the two hosts must never serve at the same time. The departing host is fenced, not just stopped, so nothing on it restarts on a reboot. Nothing is lost: PlanetScale holds the application state, the recorder-control processes' host-local state moves with the runtime, and the AWS node stays intact for a fast rollback until the soak ends.
 
 Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix running or queued. Values in angle brackets come from the stack output, the AWS console or 1Password; never paste them into a ticket or this file.
 
 ## 1. Preflight (days before)
 
-1. **Operator access.** The operator's AWS profile needs `rolesanywhere:*` on the trust anchor and profile, `iam:UpdateAssumeRolePolicy`, `iam:UpdateRole` and `iam:PassRole` on the meeting node role, `iam:PutRolePolicy` on the deploy role and `ssm:CreateActivation`/`ssm:DeleteActivation`. Check before the window:
+1. **Operator access.** The operator's AWS profile needs `rolesanywhere:*` on the trust anchor and profile, `iam:UpdateAssumeRolePolicy`, `iam:UpdateRole` and `iam:PassRole` on the meeting node role, `iam:PutRolePolicy` on the deploy role, `ssm:CreateActivation`/`ssm:DeleteActivation`, and `s3:CreateBucket`, `s3:PutBucketPolicy` and `s3:DeleteBucket` for the handoff bucket. Check before the window:
 
    ```sh
    aws rolesanywhere list-trust-anchors --region ap-southeast-1
    ```
 
-2. **An amd64 release.** The droplet is x86_64. Pick the release to deploy (normally the one live on AWS) and confirm its manifest lists `linux/amd64`. If it does not, cut a release that rebuilds both API and Sync images first; the controller refuses an arm64-only manifest before touching anything.
+2. **A release the droplet can run.** The cutover redeploys the live release unchanged (classification `none`), so that release must already carry everything the droplet needs. Its manifest must list `linux/amd64` (the droplet is x86_64), its API image must be built from source that has the file-backed AWS credentials provider (an older API ignores `CHALK_AWS_CREDENTIALS_FILE` and cannot reach KMS or the renderer from DigitalOcean), and its runtime must come from source with the credentials mount in the API Quadlet and controller. All three checks must pass for the stable manifest of the release live on AWS:
 
    ```sh
+   change="$(git log -1 --format=%H --diff-filter=A origin/master -- apps/api/internal/adapters/aws/awsidentity/identity.go)"
    jq -e '.architectures | index("linux/amd64")' <release-manifest.json>
+   git merge-base --is-ancestor "$change" "$(jq -er '.component_releases.api.source_revision // .source_revision' <release-manifest.json>)"
+   git merge-base --is-ancestor "$change" "$(jq -er '.source_revision' <release-manifest.json>)"
    ```
+
+   If any check fails, ship a release that rebuilds the API (and both images, if amd64 is missing) to the AWS node first, through the normal Release and Promote path, and let it serve for a day. On EC2 it behaves exactly as before, because without `CHALK_AWS_CREDENTIALS_FILE` the API uses the instance role. That release is the cutover baseline. The controller refuses an arm64-only manifest before touching anything, but nothing catches an old API image except this check.
 
 3. **PlanetScale access.** Confirm the production database has no IP allowlist, or add the droplet's address (step 2.4) to it.
 
 4. **Lower the recording-control TTL.** In Cloudflare DNS, set `recording-control.chalkmeet.com` (DNS only, not proxied) to a 60-second TTL a day ahead.
+
+5. **Check for recorder control, and make the handoff bucket if it is on.** Recorder control is on when the baseline manifest names it:
+
+   ```sh
+   jq -e '.images.recorder_control' <release-manifest.json>
+   ```
+
+   If it is on, the recorder issuer and the capture and render fleet controllers keep state in three host-local Podman volumes, not in PlanetScale: the issuer's worker registrations and the two controllers' journals. The issuer only renews workers it registered, and a journal must only ever have one owner, so the cutover moves these volumes to the droplet after fencing AWS, and a rollback moves them back. They travel through a private, encrypted S3 bucket that only the meeting node role (both hosts) can use:
+
+   ```sh
+   aws s3api create-bucket --region ap-southeast-1 --bucket <handoff-bucket> --create-bucket-configuration LocationConstraint=ap-southeast-1
+   aws s3api put-bucket-policy --bucket <handoff-bucket> --policy file://handoff-policy.json
+   ```
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Principal": { "AWS": "arn:aws:iam::<account>:role/chalk-production-meeting-node-20260722" },
+         "Action": ["s3:PutObject", "s3:GetObject"],
+         "Resource": "arn:aws:s3:::<handoff-bucket>/meeting-handoff/*"
+       }
+     ]
+   }
+   ```
+
+   If recorder control is off, skip every recorder-state step below.
 
 ## 2. Build the host (no traffic yet)
 
@@ -97,10 +131,12 @@ Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix r
 
    ```sh
    sudo systemctl start chalk-aws-credentials.service
+   sudo systemctl enable --now chalk-aws-credentials.timer
    sudo journalctl -u chalk-aws-credentials.service -n 3 --no-pager
+   systemctl list-timers chalk-aws-credentials.timer --no-pager
    ```
 
-   It must log `credentials refreshed until` a time about 12 hours ahead, and `/run/chalk/aws/credentials.json` must be mode 0400, owned by the chalk user's first subordinate UID plus 65531.
+   It must log `credentials refreshed until` a time about 12 hours ahead, and `/run/chalk/aws/credentials.json` must be mode 0400, owned by the chalk user's first subordinate UID plus 65531. The timer must be listed with its next run at most 15 minutes away; without it the first 12-hour session expires and every AWS call fails. Cloud-init already starts the timer, so `enable --now` only proves it.
 
 8. **Register the SSM Agent.** From the operator machine, make a one-use activation that expires in an hour:
 
@@ -151,42 +187,87 @@ Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix r
 
 The host is now ready, holds no production traffic and runs no Chalk service.
 
-## 3. Cutover (quiet window, about 10 minutes)
+## 3. Fence, unfence and handoff commands
+
+Both directions use the same four SSM Run Command scripts in [`infrastructure/meeting-host/handoff`](../../infrastructure/meeting-host/handoff), which the infrastructure tests run against a fake host. Run them from the repository root with this helper, which waits for the command to finish, prints its output and fails unless it succeeded:
+
+```sh
+ssm_run() {
+  id="$(aws ssm send-command --region ap-southeast-1 --instance-ids "$1" --document-name AWS-RunShellScript --parameters "file://$2" --query Command.CommandId --output text)"
+  while :; do
+    status="$(aws ssm get-command-invocation --region ap-southeast-1 --command-id "$id" --instance-id "$1" --query Status --output text 2>/dev/null || echo Pending)"
+    case "$status" in Pending | InProgress | Delayed) sleep 5 ;; *) break ;; esac
+  done
+  aws ssm get-command-invocation --region ap-southeast-1 --command-id "$id" --instance-id "$1" --query '[StandardOutputContent,StandardErrorContent]' --output text
+  [ "$status" = Success ]
+}
+```
+
+- [`infrastructure/meeting-host/handoff/fence.json`](../../infrastructure/meeting-host/handoff/fence.json) stops every Chalk process on a host and keeps it down across reboots. Stopping `chalk-runtime.target` alone is not enough, because the target's `Requires=` starts the services but does not stop them, so the API, Sync and the Tunnel connector would keep serving. The script stops each unit in the controller's own order (the connector before the API, so the tunnel stops sending traffic first), disables the boot-time restore and the SFU window controller, and fails unless every unit is inactive. A unit that fails to stop is caught by that check, and a unit that is not installed (the recorder units when recorder control is off) is already inactive. It prints `fenced` on success.
+- [`infrastructure/meeting-host/handoff/unfence.json`](../../infrastructure/meeting-host/handoff/unfence.json) reverses the fence on a host that still has its installed release. It re-enables the boot-time restore and the SFU window controller, starts the runtime target from the installed files, fails unless the API, Sync and the connector are running, and prints `unfenced`.
+- [`infrastructure/meeting-host/handoff/export-recorder-state.json`](../../infrastructure/meeting-host/handoff/export-recorder-state.json) runs on a fenced host. It exports the three recorder-control volumes, keeps the copies in a timestamped directory under `/var/lib/chalk-handoff` on that host, uploads them, and prints their SHA-256 sums.
+- [`infrastructure/meeting-host/handoff/import-recorder-state.json`](../../infrastructure/meeting-host/handoff/import-recorder-state.json) runs on the fenced destination before its runtime starts. It downloads the exports, saves any volume it is about to replace (the AWS node's own volumes on a rollback) as `replaced-*.tar`, recreates each volume, imports the export into it, and prints the SHA-256 sums of what it imported. Rootless export and import keep ownership inside the container's user namespace, and the Quadlets mount the volumes with `:U`, so the container user owns the state on the new host.
+
+The two recorder scripts name the bucket and the exporting side as `HANDOFF_BUCKET` and `HANDOFF_FROM`. Fill them in once, in a private temporary directory, before the window:
+
+```sh
+for from in aws do; do
+  for step in export import; do
+    sed -e "s/HANDOFF_BUCKET/<handoff-bucket>/g" -e "s/HANDOFF_FROM/$from/g" infrastructure/meeting-host/handoff/$step-recorder-state.json > <tmp>/$step-from-$from.json
+  done
+done
+```
+
+The three sums an import prints must equal the three its export printed. If they differ, stop and do not start the destination.
+
+## 4. Cutover (quiet window, about 15 minutes)
 
 1. **Add the API setting.** Append `CHALK_AWS_CREDENTIALS_FILE=/run/chalk/aws/credentials.json` to the production `api.env` SSM parameter as a new version. The running AWS API keeps its old environment and ignores it until its next start.
 
 2. **Retarget the deploy path.** Set the `production` environment secret `CHALK_MANAGED_INSTANCE_ID` to `<mi-id>`, and in the SSM parameter `/chalk/production/release/recorder.json` set `runtime.instance_id` to `<mi-id>`.
 
-3. **Stop the AWS runtime.** This drops every socket and starts the outage window. It stops the API, Sync, Redis, the Tunnel connector, the recorder control processes and the SFU window controller, and leaves every file in place for rollback:
+3. **Fence AWS.** This drops every socket and starts the outage window. It must print `fenced`; until it does, do not start anything on the droplet. Every file and volume on the AWS node stays in place for rollback.
 
    ```sh
-   aws ssm send-command --region ap-southeast-1 --instance-ids i-069c6f1ba963e42fa --document-name AWS-RunShellScript --parameters 'commands=["runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$(id -u chalk) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u chalk)/bus systemctl --user stop chalk-runtime.target","systemctl stop chalk-sfu-window-controller.service","systemctl disable chalk-sfu-window-controller.service"]'
+   ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/fence.json
    ```
 
-4. **Deploy to the new node.** Run the Release workflow with `deploy_managed: true`, `managed_environment: production` and the stable manifest of the live release (classification `none`), exactly as a runtime-input refresh. The controller runs no new migration, starts the runtime, the Tunnel connector registers, and traffic flows to `sgp1`. The deploy record explains this API start, so no host-change page fires.
+4. **Move the recorder state** (recorder control on only), then compare the sums:
 
-5. **Move recording-control.** Point `recording-control.chalkmeet.com` at `<reserved_ip>`.
+   ```sh
+   ssm_run i-069c6f1ba963e42fa <tmp>/export-from-aws.json
+   ssm_run <mi-id> <tmp>/import-from-aws.json
+   ```
 
-6. **Verify.** All of these must hold before you leave:
+5. **Deploy to the new node.** Run the Release workflow with `deploy_managed: true`, `managed_environment: production` and the stable manifest of the baseline release from preflight step 2 (classification `none`), exactly as a runtime-input refresh. The controller runs no new migration, installs and enables the boot-time restore, starts the runtime, the Tunnel connector registers, and traffic flows to `sgp1`. The deploy record explains this API start, so no host-change page fires.
+
+6. **Move recording-control.** Point `recording-control.chalkmeet.com` at `<reserved_ip>`.
+
+7. **Verify.** All of these must hold before you leave:
    - The Release run ends with the controller's healthy `RESULT` and `runtime cutover restarted=...`.
    - `https://api.chalkmeet.com/readyz` answers 200, and Axiom shows `api.starting` with the new `CHALK_HOST_BOOT_ID`.
    - A two-person test call joins, shares a camera and reconnects after a page reload.
    - A short recording starts, uploads and plays: this proves KMS, the recorder issuer on 8443-8444 and the reserved address.
    - A presented document renders: this proves the renderer invoke through Roles Anywhere.
    - `journalctl -u chalk-aws-credentials` on the host shows a refresh in the last 15 minutes.
+   - With recorder control on, within four hours (worker certificates last 12 hours and renew 8 hours before they expire) the issuer's journal on the droplet shows `recorder fleet issuer request` lines with `operation` `renew` and `outcome` `success`, and none rejected. A rejected renewal means a worker registered before the cutover is unknown to the droplet's issuer, so the handoff did not carry: roll back.
 
-## 4. Rollback (about 2 minutes, any time during the soak)
+## 5. Rollback (about 5 minutes, any time during the soak)
 
-The AWS node is untouched, so rollback restarts it and stops the new node.
+Rollback fences the droplet, moves the recorder state back (recorder control on only; compare the sums) and restarts the AWS node from its installed release. Each command must succeed before the next one runs:
 
 ```sh
-aws ssm send-command --region ap-southeast-1 --instance-ids <mi-id> --document-name AWS-RunShellScript --parameters 'commands=["runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$(id -u chalk) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u chalk)/bus systemctl --user stop chalk-runtime.target","systemctl stop chalk-sfu-window-controller.service"]'
-aws ssm send-command --region ap-southeast-1 --instance-ids i-069c6f1ba963e42fa --document-name AWS-RunShellScript --parameters 'commands=["systemctl enable --now chalk-sfu-window-controller.service","runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$(id -u chalk) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u chalk)/bus systemctl --user start chalk-runtime.target"]'
+ssm_run <mi-id> infrastructure/meeting-host/handoff/fence.json
+ssm_run <mi-id> <tmp>/export-from-do.json
+ssm_run i-069c6f1ba963e42fa <tmp>/import-from-do.json
+ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/unfence.json
 ```
 
-Then set `CHALK_MANAGED_INSTANCE_ID` and `runtime.instance_id` back to `i-069c6f1ba963e42fa` and point `recording-control` back at `13.251.144.60`. Leave `CHALK_AWS_CREDENTIALS_FILE` in `api.env`, or the next AWS deploy would fail its first AWS call: remove it before that deploy. The AWS API start pages `api-start` because no deploy record explains it; acknowledge it. Expand-only migrations mean a newer release deployed on the new node never blocks the AWS release.
+The import keeps the AWS node's own pre-cutover volumes as `replaced-*.tar`, next to the cutover export, so nothing on AWS is overwritten without a copy. Then set `CHALK_MANAGED_INSTANCE_ID` and `runtime.instance_id` back to `i-069c6f1ba963e42fa` and point `recording-control` back at `13.251.144.60`.
 
-## 5. Soak (48 hours), then retire AWS
+Leave `CHALK_AWS_CREDENTIALS_FILE` in `api.env` for now, because the AWS runtime restarts from its installed files and never reads the new version; remove it before the next AWS deploy, or that deploy's API would fail its first AWS call. The AWS API start pages `api-start` because no deploy record explains it; acknowledge it. Expand-only migrations mean a newer release deployed on the new node never blocks the AWS release.
+
+## 6. Soak (48 hours), then retire AWS
 
 Watch for 48 hours: Axiom error rate and `api.starting` events, `chalk-runtime-watchdog` on the new host, recordings finishing, the SFU window controller's logs, and the droplet's CPU and memory graphs against the AWS baseline (CPU average under 20%, memory under 60%). Set `CHALK_PRODUCTION_DROPLET_ID` and `CHALK_DIGITALOCEAN_READ_TOKEN` so the [host change check](../../infrastructure/host-change-alert/README.md) watches the droplet.
 
@@ -204,6 +285,7 @@ When the soak is clean, retire AWS in this order. Each step is final, so do them
 4. Release the Elastic IP (`aws ec2 release-address --allocation-id <eip-allocation-id>`).
 5. Remove the `ec2.amazonaws.com` statement from the meeting node role's trust policy. Keep the role: the recording KMS key policy, the renderer and the dispatcher name it.
 6. Delete the repository secret `CHALK_PRODUCTION_INSTANCE_ID`.
+7. With recorder control on, delete the handoff copies: `aws s3 rb s3://<handoff-bucket> --force`, and on the droplet (with SSM Run Command) `/var/lib/chalk-handoff`.
 
 ## Certificate rotation
 

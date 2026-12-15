@@ -67,7 +67,8 @@ ${credentials_timer}
       install -m 0755 "$work/aws_signing_helper" /usr/local/bin/aws_signing_helper
       install -d -m 0700 /etc/chalk/aws-identity
       systemctl daemon-reload
-      systemctl enable chalk-aws-credentials.service chalk-aws-credentials.timer
+      systemctl enable chalk-aws-credentials.service
+      systemctl enable --now chalk-aws-credentials.timer
       # Create user service paths as their owner before the first deployment.
       runuser -u chalk -- sh -c 'umask 077; mkdir -p -m 0700 /home/chalk/.config/containers/systemd /home/chalk/.config/systemd/user'
       loginctl enable-linger chalk

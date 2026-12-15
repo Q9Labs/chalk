@@ -1,0 +1,14 @@
+{
+  "commands": [
+    "set -eu",
+    "uid=$(id -u chalk)",
+    "user() { runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus systemctl --user \"$@\"; }",
+    "units='chalk-runtime-watchdog.timer chalk-runtime.target chalk-recorder-capture.service chalk-recorder-render.service chalk-recorder-issuer.service chalk-cloudflared.service chalk-sync.service chalk-api.service chalk-redis.service'",
+    "systemctl disable chalk-runtime-restore.service",
+    "if systemctl cat chalk-sfu-window-controller.service >/dev/null 2>&1; then systemctl disable --now chalk-sfu-window-controller.service; fi",
+    "for unit in $units; do user stop \"$unit\" || true; done",
+    "for unit in $units; do if user is-active --quiet \"$unit\"; then echo \"still active: $unit\"; exit 1; fi; done",
+    "if systemctl is-active --quiet chalk-sfu-window-controller.service; then echo 'still active: chalk-sfu-window-controller.service'; exit 1; fi",
+    "echo fenced"
+  ]
+}

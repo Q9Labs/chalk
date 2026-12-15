@@ -40,6 +40,9 @@ test("cloud-init embeds the credential refresher verbatim, pins the signing help
   assert.match(rendered, new RegExp(`releases/${signingHelper.version.replaceAll(".", "\\.")}/X86_64/`));
   assert.match(rendered, new RegExp(`echo "${signingHelper.sha256}  `));
   assert.match(rendered, /ufw allow 8443:8444\/tcp\n {2}- ufw allow proto tcp from 203\.0\.113\.9\/32 to any port 22\n {2}- ufw --force enable/);
+  // The host is provisioned without a reboot, so enabling the refresh timer is not enough: it must also start.
+  assert.match(rendered, /systemctl enable --now chalk-aws-credentials\.timer\n/);
+  assert.match(rendered, /OnCalendar=\*:0\/15\n/);
   const script = readFileSync(new URL("chalk-aws-credentials", import.meta.url), "utf8");
   const embedded = rendered.split('  - path: /usr/local/sbin/chalk-aws-credentials\n    permissions: "0755"\n    content: |\n')[1]?.split("\n  - path: ")[0];
   assert.equal(
