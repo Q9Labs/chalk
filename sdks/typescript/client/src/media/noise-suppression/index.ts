@@ -44,11 +44,14 @@ export async function setNoiseSuppression(enabled: boolean): Promise<void> {
 /**
  * Keeps echo cancellation and gain control on, and the caller's device choice, whatever suppression does. Asking for a
  * microphone also starts loading the capture boundary, so it downloads while the browser opens the device.
+ * GTCRN must hear the raw microphone, so where it is expected to run the browser's suppressor is off from the start:
+ * Chromium cannot turn it off on a live track, and turning it off later would open the device a second time. The raw
+ * microphone is not sent before the model runs, and it gets the browser's suppressor back if the model does not run.
  */
 export function microphoneConstraints(audio: MediaStreamConstraints["audio"]): MediaStreamConstraints["audio"] {
   if (!audio) return audio;
   void loadBoundary();
-  return { echoCancellation: true, autoGainControl: true, ...(audio === true ? {} : audio), noiseSuppression: state.enabled };
+  return { echoCancellation: true, autoGainControl: true, ...(audio === true ? {} : audio), noiseSuppression: state.enabled && !(assets && state.tier !== "low") };
 }
 
 /** Capture boundary: the processed microphone replaces the raw one before preview or the SFU sees it. Without the boundary chunk the microphone keeps the suppressor it was captured with. */
