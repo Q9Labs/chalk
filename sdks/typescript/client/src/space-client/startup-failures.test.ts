@@ -135,6 +135,37 @@ describe("public client startup failure contract", () => {
     }
   });
 
+  it("joins over a link whose every upgrade takes 18 s and whose recovery takes 3 s more, on the third dial", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const sockets = await liveBrowser(false, { upgradeDelayMs: 18000, welcomeDelayMs: 3000 });
+    vi.useFakeTimers();
+    const diagnostics: ConnectionDiagnostic[] = [];
+    const client = makeClient(
+      async () => accessGrant(),
+      (event) => diagnostics.push(event),
+    );
+    const joining = client.join({ microphone: false, camera: false }).catch((cause: unknown) => cause);
+    try {
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      // 10 s and 15 s dials give up before an 18 s upgrade finishes; the third dial's 20 s allowance lets it open.
+      await vi.advanceTimersByTimeAsync(25_500);
+      expect(sockets).toHaveLength(3);
+      expect(client.getSnapshot().connection.status).toBe("joining");
+      // The third socket opens at about 43.5 s and Sync answers its hello 3 s later, past the old 45 s budget.
+      await vi.advanceTimersByTimeAsync(18_000);
+      expect(client.getSnapshot().connection.status).toBe("joining");
+      await vi.advanceTimersByTimeAsync(3_100);
+      await expect(joining).resolves.toBeUndefined();
+      expect(sockets).toHaveLength(3);
+      expect(client.getSnapshot().connection.status).toBe("live");
+      expect(diagnostics.filter((event) => event.event === "sync_dial_timeout")).toHaveLength(2);
+    } finally {
+      client.dispose();
+      await joining;
+      vi.restoreAllMocks();
+    }
+  });
+
   it("still fails within the default budget when every upgrade stalls", async () => {
     browser();
     vi.stubGlobal(
@@ -148,7 +179,8 @@ describe("public client startup failure contract", () => {
     const client = makeClient(async () => accessGrant());
     const joining = client.join({ microphone: false, camera: false }).catch((cause: unknown) => cause);
     try {
-      await vi.advanceTimersByTimeAsync(29_999);
+      // Dials of 10, 15 and 20 s (the last cut short) plus 10 s of recovery room: a dead link fails the join at 55 s.
+      await vi.advanceTimersByTimeAsync(54_999);
       expect(client.getSnapshot().connection.status).toBe("joining");
       await vi.advanceTimersByTimeAsync(2);
       expect(await joining).toMatchObject({ code: "connection.sync_start_failed", sync: { stage: "upgrade", opened: false } });
@@ -170,7 +202,10 @@ function accessGrant(participantGeneration = 1, id = participantId) {
     media: { token: token("chalk-media"), expires_at: expiresAt, provider: "chalk_sfu", client_payload: { connectionId: "connection-1", iceServers: [], episodeRef: "episode-1", capabilities: {} } },
   };
 }
-async function liveBrowser(invalidRecoverySnapshot = false, network: { readonly stallFirstUpgrade?: boolean; readonly upgradeDelayMs?: number; readonly entryConfirmation?: boolean; readonly participantGeneration?: () => number; readonly participantId?: string } = {}) {
+async function liveBrowser(
+  invalidRecoverySnapshot = false,
+  network: { readonly stallFirstUpgrade?: boolean; readonly upgradeDelayMs?: number; readonly welcomeDelayMs?: number; readonly entryConfirmation?: boolean; readonly participantGeneration?: () => number; readonly participantId?: string } = {},
+) {
   browser();
   const joinedParticipantId = network.participantId ?? participantId;
   const control: V1ControlState = {
@@ -216,6 +251,10 @@ async function liveBrowser(invalidRecoverySnapshot = false, network: { readonly 
       }
       if (type !== "hello") return;
       this.helloSubjects.push(JSON.parse(atob(token.split(".")[1])).sub);
+      if (network.welcomeDelayMs) setTimeout(() => this.#welcome(), network.welcomeDelayMs);
+      else this.#welcome();
+    }
+    #welcome() {
       this.dispatchEvent(
         new MessageEvent("message", {
           data: JSON.stringify({
