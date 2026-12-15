@@ -2,6 +2,9 @@ import type { SyncClock } from "./types";
 
 // Sync upgrades before authentication; hello and recovery run after open.
 const SYNC_DIAL_TIMEOUT_MS = 10_000;
+const SYNC_DIAL_STEP_MS = 5_000;
+/** The default join budget: the 10, 15 and 20 s dials, their sub-second retry gaps, and 10 s for hello and recovery on the third socket. */
+export const SYNC_STARTUP_TIMEOUT_MS = 3 * SYNC_DIAL_TIMEOUT_MS + 3 * SYNC_DIAL_STEP_MS + 10_000;
 
 export function scheduleSyncDialDeadline(clock: Pick<SyncClock, "setTimeout" | "clearTimeout">, onTimeout: () => void, timeoutMs = SYNC_DIAL_TIMEOUT_MS): () => void {
   const allowance = Number.isFinite(timeoutMs) ? Math.min(60_000, Math.max(SYNC_DIAL_TIMEOUT_MS, timeoutMs)) : SYNC_DIAL_TIMEOUT_MS;
@@ -17,7 +20,7 @@ export function scheduleSyncDialDeadline(clock: Pick<SyncClock, "setTimeout" | "
 export class SyncDialDeadline {
   #timedOut = 0;
   #cancel?: () => void;
-  start(clock: Pick<SyncClock, "setTimeout" | "clearTimeout">, onTimeout: () => void, timeoutMs = SYNC_DIAL_TIMEOUT_MS + 5_000 * Math.min(2, this.#timedOut)): void {
+  start(clock: Pick<SyncClock, "setTimeout" | "clearTimeout">, onTimeout: () => void, timeoutMs = SYNC_DIAL_TIMEOUT_MS + SYNC_DIAL_STEP_MS * Math.min(2, this.#timedOut)): void {
     this.#cancel = scheduleSyncDialDeadline(
       clock,
       () => {

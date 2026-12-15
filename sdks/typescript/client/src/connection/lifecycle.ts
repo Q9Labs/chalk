@@ -1,5 +1,6 @@
 import { episodeEndedNow, episodeStatusRetryDelay, readEpisodeStatus, statusCredentialsRejected, statusIsEnded } from "./episode-status";
 import { formatSyncConnectDiagnostic, syncConnectFailureCode } from "../sync/connect-diagnostics";
+import { SYNC_STARTUP_TIMEOUT_MS } from "../sync/dial-deadline";
 import { scheduleForegroundDeadline } from "../foreground-deadline";
 import { screenAwakeWhileInCall } from "./screen-wake-lock";
 import { makeInjectedClockLayer } from "./clock-layer";
@@ -36,8 +37,6 @@ type SyncRecoveryAttempt = {
 type MediaRecoveryAttempt = {
   expiresAt: number | null;
 };
-// Sync's 10 s, 15 s and 20 s dials all fit before the overall join gives up.
-const START_TIMEOUT_MS = 45000;
 // Sync's provider worker allows 35s for durable cleanup; leave time for its acknowledgement too.
 const LEAVE_TIMEOUT_MS = 40000;
 // The seat lease outlives its last renewal by 120 s plus a 1 s sweep (presence.ex), so Sync recovery outlasts the held seat.
@@ -515,7 +514,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           "start_sync",
           foreign(() => sync.start(), "sync_start_failed", "The sync layer could not start").pipe(
             Effect.mapError((failure) => (sync.getSnapshot().connection.connectFailure ? syncStartupFailure(sync.getSnapshot()) : failure)),
-            Effect.andThen(trace("wait_for_sync_live", waitForSyncLive(sync, boundedInteger(options.syncStartupTimeoutMs, START_TIMEOUT_MS, 1, 60000)))),
+            Effect.andThen(trace("wait_for_sync_live", waitForSyncLive(sync, boundedInteger(options.syncStartupTimeoutMs, SYNC_STARTUP_TIMEOUT_MS, 1, 60000)))),
           ),
         );
       const endFailedJoin = (lostSeat: boolean): Effect.Effect<void> => {
