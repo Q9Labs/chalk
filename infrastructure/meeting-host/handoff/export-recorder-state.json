@@ -2,9 +2,11 @@
   "commands": [
     "set -eu",
     "uid=$(id -u chalk)",
+    "p() { runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$uid podman \"$@\"; }",
+    "install -d -m 0711 /var/lib/chalk-handoff",
     "dir=/var/lib/chalk-handoff/export-$(date -u +%Y%m%dT%H%M%SZ)",
-    "mkdir -p -m 0700 \"$dir\"",
-    "for v in chalk-recorder-issuer chalk-recorder-capture chalk-recorder-render; do runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$uid podman volume export \"$v\" > \"$dir/$v.tar\"; aws s3 cp --region ap-southeast-1 --only-show-errors \"$dir/$v.tar\" \"s3://HANDOFF_BUCKET/meeting-handoff/HANDOFF_FROM/$v.tar\"; done",
+    "install -d -m 0700 -o chalk -g \"$(id -g chalk)\" \"$dir\"",
+    "for v in chalk-recorder-issuer chalk-recorder-capture chalk-recorder-render; do p volume export --output \"$dir/$v.tar\" \"$v\"; aws s3 cp --region ap-southeast-1 --only-show-errors \"$dir/$v.tar\" \"s3://HANDOFF_BUCKET/meeting-handoff/HANDOFF_FROM/$v.tar\"; done",
     "cd \"$dir\" && sha256sum chalk-recorder-*.tar"
   ]
 }
