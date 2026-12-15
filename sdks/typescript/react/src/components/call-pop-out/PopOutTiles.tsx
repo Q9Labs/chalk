@@ -134,10 +134,11 @@ export function SpeakerStrip({ speaker, kind, rect, avatar }: { readonly speaker
 export function SelfView({ tile }: { readonly tile: Participant }): React.JSX.Element {
   const video = useRef<HTMLVideoElement>(null);
   const [mirrored] = useMirrorSetting();
-  useVideoTrack(video, tile.videoTrack, true);
+  // The window's sheet keeps a video hidden until it plays, so the corner never flashes black.
+  const playing = useVideoTrack(video, tile.videoTrack, true) === "playing";
   return (
     <div className="chalk-po-self">
-      <video ref={video} muted autoPlay playsInline data-mirrored={mirrored || undefined} aria-label="Your camera" />
+      <video ref={video} muted autoPlay playsInline data-playing={playing || undefined} data-mirrored={mirrored || undefined} aria-label="Your camera" />
     </div>
   );
 }

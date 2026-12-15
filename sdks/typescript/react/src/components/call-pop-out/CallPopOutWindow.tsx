@@ -77,7 +77,7 @@ export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, microphon
       <style>{POP_OUT_CSS}</style>
       {share.element(size)}
       {scene.kind === "alone" && self ? (
-        <PersonTile tile={self} avatar={avatar} localMuted={localMuted}>
+        <PersonTile tile={self} avatar={avatar} localMuted={localMuted} reaction={badges.badges.get(self.id)}>
           <p className="chalk-po-waiting" role="status">
             Waiting for others to join
           </p>

@@ -78,4 +78,26 @@ describe("the pop-out gallery", () => {
     render(true, { ...content, tiles: [presenting, person("Ada"), person("Bo")], pinnedId: "Bo" });
     expect(names(body)).toEqual(["Bo"]);
   });
+
+  it("shows the local camera in the corner of a one-on-one window once it plays", async () => {
+    // The test DOM has no media: a live track, a stream that holds it, and a video that plays on request.
+    vi.stubGlobal("MediaStream", class { removeTrack() {} });
+    const camera = Object.assign(new EventTarget(), { readyState: "live", muted: false }) as unknown as MediaStreamTrack;
+    const { pip, body } = await opened(withPeople(person("Ada")));
+    const view = pip.window as Window & typeof globalThis;
+    view.HTMLMediaElement.prototype.play = () => Promise.resolve();
+    render(true, { ...content, tiles: [{ ...content.tiles[0]!, isVideoEnabled: true, videoTrack: camera }, person("Ada")] });
+    const video = body.querySelector<HTMLVideoElement>(".chalk-po-self video")!;
+    act(() => void video.dispatchEvent(new Event("loadeddata")));
+    expect(video.hasAttribute("data-playing")).toBe(true);
+    expect(view.getComputedStyle(video).opacity).toBe("1");
+  });
+
+  it("shows a reaction on the local person's tile while they wait alone", async () => {
+    const now = Date.now();
+    const base = createSnapshot();
+    t.client.setSnapshot({ ...base, reactions: { active: [{ eventId: "1", participantId: "me", displayName: "Hasan", reaction: "👏", occurredAt: new Date(now).toISOString(), expiresAt: new Date(now + 5000).toISOString() }] } });
+    const { body } = await opened({ ...content, tiles: [content.tiles[0]!] });
+    expect(body.querySelector(".chalk-po-tile .chalk-po-reaction")?.getAttribute("aria-label")).toBe("Hasan reacted 👏");
+  });
 });
