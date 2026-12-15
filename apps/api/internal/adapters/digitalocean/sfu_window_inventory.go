@@ -2,7 +2,9 @@ package digitalocean
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -91,3 +93,55 @@ func (a *SFUWindow) dropletsNamed(ctx context.Context, name string) ([]sfuWindow
 
 // verifyFirewall requires FirewallID to be the one succeeded firewall that
 // targets exactly FirewallTag, and no other firewall to target either window tag.
+
+// Destroy deletes the droplet with providerID only after reading it back by ID
+// and confirming it is the exact window node called name. A missing droplet is success.
+func (a *SFUWindow) Destroy(ctx context.Context, name string, providerID int64) error {
+	_, present, err := a.Inspect(ctx, name, providerID)
+	if err != nil || !present {
+		return err
+	}
+	path := "/v2/droplets/" + strconv.FormatInt(providerID, 10)
+	err = a.send(ctx, http.MethodDelete, path, nil, nil, nil, http.StatusNoContent)
+	if errors.Is(err, errNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "sfu window droplet deletion accepted",
+		"event", "sfu_window.destroy_accepted",
+		"node_name", name,
+		"provider_id", strconv.FormatInt(providerID, 10),
+	)
+	return nil
+}
+
+// Inspect confirms that the immutable provider ID still owns the window name.
+func (a *SFUWindow) Inspect(ctx context.Context, name string, providerID int64) (SFUWindowDroplet, bool, error) {
+	if !validSFUWindowName(name) || providerID <= 0 {
+		return SFUWindowDroplet{}, false, ErrSFUWindowInvalid
+	}
+	path := "/v2/droplets/" + strconv.FormatInt(providerID, 10)
+	var response struct {
+		Droplet sfuWindowDropletJSON `json:"droplet"`
+	}
+	err := a.send(ctx, http.MethodGet, path, nil, nil, &response, http.StatusOK)
+	if errors.Is(err, errNotFound) {
+		// A token from another account also returns 404. Prove visibility
+		// of the pinned environment firewall before accepting absence.
+		return SFUWindowDroplet{}, false, a.verifyFirewall(ctx)
+	}
+	if err != nil {
+		return SFUWindowDroplet{}, false, err
+	}
+	if response.Droplet.ID != providerID {
+		return SFUWindowDroplet{}, false, fmt.Errorf("%w: provider ID mismatch", ErrSFUWindowDrift)
+	}
+	if err := a.verifyOwned(response.Droplet, name, false); err != nil {
+		return SFUWindowDroplet{}, false, err
+	}
+	node, err := mapSFUWindowDroplet(response.Droplet)
+	node.Outdated = response.Droplet.Image.ID != a.snapshotID
+	return node, err == nil, err
+}
