@@ -188,7 +188,7 @@ test("a measured check prints its message, a nested one prints every message, an
     "PROOF call-artifacts: failed (evidence-assertion): Recording shows no live video in guest 3's tile; Transcript is empty",
     "PROOF call-artifacts: failed (evidence-assertion)",
     "PROOF call-artifacts: failed (configuration)",
-    "PROOF call-artifacts: failed (unknown)",
+    "PROOF call-artifacts: failed (Error at proof-space.test.mjs:185)",
   ]);
 });
 

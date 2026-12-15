@@ -62,6 +62,10 @@ elif tool == 'ssh':
         print('sha256:mock')
     elif 'Labels' in command:
         print('0123456789abcdef0123456789abcdef01234567')
+    elif 'container inspect' in command:
+        # The running SFU's environment, read for its capture tap.
+        print(os.environ.get('MOCK_SFU_ENV', ''))
+        sys.exit(int(os.environ.get('MOCK_SFU_INSPECT_EXIT', '0')))
     elif command.endswith('daemon-reload'):
         sys.exit(0 if 'MOCK_WORKER_EXIT' in os.environ else 77)
     elif 'chalk-recorder-capture' in command and 'MOCK_WORKER_EXIT' in os.environ:

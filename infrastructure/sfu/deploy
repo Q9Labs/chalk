@@ -261,11 +261,16 @@ if $capture_on && [[ "$(sed -n 's/^CAPTURE_TAP=//p' "${dir}/capture.conf")" == o
   capture_tap=true
   # The worker reads the socket the running SFU opens; --worker-only cannot give an SFU without one its tap. It takes
   # the old worker off instead, so the fleet records the node's Episodes, and exits 3 so a release can tell.
-  if $worker_only && ! as_sfu podman container inspect --format "'{{range .Config.Env}}{{println .}}{{end}}'" chalk-sfu 2>/dev/null | grep -q '^SFU_CAPTURE_TAP_PATH='; then
-    echo "the running SFU has no capture tap for the worker to read, so the node runs no capture worker; deploy an SFU build that opens the tap (without --worker-only)" >&2
-    remove_worker
-    remote systemctl --user -M chalk-sfu@ daemon-reload
-    exit 3
+  if $worker_only; then
+    # An SFU that cannot be inspected is not one without a tap: a failed read leaves the worker as it is.
+    running_env="$(as_sfu podman container inspect --format "'{{range .Config.Env}}{{println .}}{{end}}'" chalk-sfu)" ||
+      { echo "could not inspect the running SFU for its capture tap; the capture worker is left as it is" >&2; exit 1; }
+    if ! grep -q '^SFU_CAPTURE_TAP_PATH=' <<<"$running_env"; then
+      echo "the running SFU has no capture tap for the worker to read, so the node runs no capture worker; deploy an SFU build that opens the tap (without --worker-only)" >&2
+      remove_worker
+      remote systemctl --user -M chalk-sfu@ daemon-reload
+      exit 3
+    fi
   fi
 elif ! $capture_on && [[ -n "${SFU_FROM_CI:-}" ]] && as_sfu grep -qs "'^SFU_CAPTURE_TAP_PATH='" .config/chalk-sfu/capture.env; then
   capture_tap=true
