@@ -26,6 +26,9 @@ export type IslandProps = {
   /** An empty phone board shows one launcher in place of the full island. */
   readonly idle?: boolean;
   readonly primaryToolsFirst?: boolean;
+  /** Puts a PDF, slides or an image on the board; at the end of the island, so it never crowds the drawing tools. */
+  readonly onAddFile?: () => void;
+  readonly addingFile?: boolean;
 };
 
 const DRAG_START_PX = 4;
@@ -250,6 +253,20 @@ function ToolRow({ tool, shape, onTool, place, canUndo, canRedo, onUndo, onRedo,
   );
 }
 
+function AddFileButton({ onAddFile, addingFile }: Pick<IslandProps, "onAddFile" | "addingFile">) {
+  if (!onAddFile) return null;
+  return (
+    <>
+      <Separator />
+      <Tip label="Add a file">
+        <button type="button" className="chalk-board-tool" aria-label="Add a file" disabled={addingFile} onClick={onAddFile}>
+          <BoardIcon name="addFile" />
+        </button>
+      </Tip>
+    </>
+  );
+}
+
 function nearestPlace(board: DOMRect, x: number, y: number): IslandPlace {
   const distances: Record<IslandPlace, number> = { left: x - board.left, bottom: board.bottom - y, top: y - board.top };
   return ISLAND_PLACES.map((entry) => entry.id).reduce((best, place) => (distances[place] < distances[best] ? place : best));
@@ -355,6 +372,7 @@ export function BoardIsland(props: IslandProps) {
             <StrokeChip tool={props.tool} color={props.color} width={props.width} surface={props.surface} theme={props.theme} onColor={props.onColor} onWidth={props.onWidth} side="top" />
             <Separator />
             <HistoryButtons canUndo={props.canUndo} canRedo={props.canRedo} onUndo={props.onUndo} onRedo={props.onRedo} />
+            <AddFileButton onAddFile={props.onAddFile} addingFile={props.addingFile} />
           </>
         ) : (
           <>
@@ -366,6 +384,7 @@ export function BoardIsland(props: IslandProps) {
               </Tip>
             ) : null}
             <ToolRow {...props} />
+            <AddFileButton onAddFile={props.onAddFile} addingFile={props.addingFile} />
           </>
         )}
       </div>

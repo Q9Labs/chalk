@@ -21,8 +21,10 @@ export type BoardMenuProps = {
   readonly onBring?: () => void;
   readonly onClear?: () => void;
   readonly onClose?: () => void;
-  /** Puts a PDF, slides or an image on the Board; offered to people who can present. */
+  /** Puts a PDF, slides or an image next to the Board; offered here to people who can present but not draw, since the tool island offers it to everyone who draws. */
   readonly onAddFile?: () => void;
+  /** Takes the placed file pages off the board; offered while there are some. */
+  readonly onRemovePages?: () => void;
 };
 
 function SurfacePreview({ surface }: { readonly surface: BoardSurface }) {
@@ -139,7 +141,7 @@ function AddFileSection({ onAddFile }: { readonly onAddFile?: () => void }) {
 }
 
 /** The board's own menu: a file for the Board, export, the person's own appearance, and the host's board actions. */
-export function BoardMenu({ surface, onSurface, place, onPlace, onDownload, onCopy, whoCanDraw, onBring, onClear, onClose, onAddFile, downloadLabel = "Download as PNG", presentation = "web" }: BoardMenuProps) {
+export function BoardMenu({ surface, onSurface, place, onPlace, onDownload, onCopy, whoCanDraw, onBring, onClear, onClose, onAddFile, onRemovePages, downloadLabel = "Download as PNG", presentation = "web" }: BoardMenuProps) {
   const list = presentation === "mobile";
   const appearance = (
     <>
@@ -173,6 +175,12 @@ export function BoardMenu({ surface, onSurface, place, onPlace, onDownload, onCo
         <BoardIcon name="copy" size={18} />
         Copy as image
       </ChalkMenuItem>
+      {onRemovePages ? (
+        <ChalkMenuItem onClick={onRemovePages}>
+          <BoardIcon name="trash" size={18} />
+          Remove file pages
+        </ChalkMenuItem>
+      ) : null}
       {!list || onBring || onClear ? <Menu.Separator className="chalk-board-menu-rule" /> : null}
       {!list ? appearance : null}
       {whoCanDraw ? <WhoCanDrawSection {...whoCanDraw} /> : null}

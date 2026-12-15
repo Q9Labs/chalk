@@ -41,6 +41,39 @@ function blankPdf(pages: number): Buffer {
   return Buffer.from(body);
 }
 
+/** A PDF whose pages each say their number in large type, so placed pages can be told apart on the Board. */
+function numberedPdf(pages: number): Buffer {
+  const pageIds = Array.from({ length: pages }, (_, index) => 4 + index * 2);
+  const objects: string[] = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Kids[${pageIds.map((id) => `${id} 0 R`).join(" ")}]/Count ${pages}>>`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
+  for (let index = 0; index < pages; index += 1) {
+    const text = `BT /F1 96 Tf 150 420 Td (Page ${index + 1}) Tj ET 0 0 1 RG 8 w 60 60 492 672 re S`;
+    objects.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R>>>>/Contents ${pageIds[index]! + 1} 0 R>>`);
+    objects.push(`<</Length ${text.length}>>stream\n${text}\nendstream`);
+  }
+  let body = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = body.length;
+    body += `${index + 1} 0 obj${object}endobj\n`;
+    return offset;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
+  body += `trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(body);
+}
+
+/** Drops a file on the call, the way a file dragged from the desktop arrives; it goes to the Stage as a presented Document. */
+async function dropOnStage(page: Page, name: string, buffer: Buffer): Promise<void> {
+  await page.evaluate(
+    ([fileName, bytes]) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(bytes)], fileName, { type: "application/pdf" }));
+      for (const type of ["dragenter", "dragover", "drop"]) window.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    },
+    [name, [...buffer]] as const,
+  );
+}
+
 async function join(page: Page, url: string, name: string): Promise<void> {
   await page.goto(url);
   await page.getByLabel("Your name", { exact: true }).fill(name);
@@ -73,9 +106,8 @@ test("one person presents a PDF and it lands on both stages", async () => {
   try {
     const [a, b] = await joinTwo(contexts);
 
-    // A file goes on the Board: open the Board, and its Add a file tool opens the file picker.
-    const [fileChooser] = await addFileFromBoard(a);
-    await fileChooser.setFiles({ name: "product-plan.pdf", mimeType: "application/pdf", buffer: Buffer.from(PDF_BYTES) });
+    // A file dropped on the call goes to the Stage.
+    await dropOnStage(a, "product-plan.pdf", Buffer.from(PDF_BYTES));
 
     // Both stages gain the document item: the presenter sees their tile, the viewer the same document.
     for (const page of [a, b]) {
@@ -151,11 +183,20 @@ async function openTools(page: Page): Promise<void> {
   await tools.waitFor();
 }
 
+/** The Board's Add a file sits at the end of its tool island. */
 async function addFileFromBoard(page: Page) {
   await page.getByRole("button", { name: "Board", exact: true }).click();
-  await page.getByRole("button", { name: "Board menu", exact: true }).click({ timeout: 30_000 });
-  return Promise.all([page.waitForEvent("filechooser"), page.getByRole("menuitem", { name: "Add a file" }).click()]);
+  const tools = page.getByRole("toolbar", { name: "Drawing tools" });
+  await tools.waitFor({ timeout: 30_000 });
+  return Promise.all([page.waitForEvent("filechooser"), tools.getByRole("button", { name: "Add a file", exact: true }).click()]);
 }
+
+/** Placed file pages and ink are the Board's elements; every person's Board counts the same ones. */
+async function boardElements(page: Page): Promise<number> {
+  return Number((await page.locator(".chalk-board[data-primary]").getAttribute("data-elements")) ?? 0);
+}
+
+const boardShots = new URL("../.private/web-proof/e2e/board-file-pages/", import.meta.url);
 
 const shots = new URL("../.private/web-proof/e2e/document-annotation/", import.meta.url);
 
@@ -165,8 +206,7 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
   for (const context of contexts) await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
   try {
     const [nora, malik] = await joinTwo(contexts.slice(0, 2));
-    const [fileChooser] = await addFileFromBoard(nora);
-    await fileChooser.setFiles({ name: "two-pages.pdf", mimeType: "application/pdf", buffer: blankPdf(2) });
+    await dropOnStage(nora, "two-pages.pdf", blankPdf(2));
     for (const page of [nora, malik]) await page.getByRole("img", { name: "two-pages.pdf, page 1" }).waitFor({ timeout: 60_000 });
 
     // The presenter draws on page 1 in their own colour.
@@ -216,8 +256,7 @@ test("Replace file retires the old file, and a second presenter's file gives the
   };
   try {
     const [nora, malik] = await joinTwo(contexts);
-    const [first] = await addFileFromBoard(nora);
-    await first.setFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: blankPdf(1) });
+    await dropOnStage(nora, "a.pdf", blankPdf(1));
     await shows([nora, malik], "a.pdf");
 
     const [replacement] = await fromFileOptions(nora, "Replace file");
@@ -240,9 +279,55 @@ test("Replace file retires the old file, and a second presenter's file gives the
   }
 });
 
+test("a PDF's pages land on the Board canvas for everyone, and a long one asks which pages first", async () => {
+  const browser = await chromium.launch();
+  const contexts = await Promise.all([browser.newContext({ deviceScaleFactor: 2 }), browser.newContext({ deviceScaleFactor: 2 })]);
+  for (const context of contexts) await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
+  try {
+    const [nora, malik] = await joinTwo(contexts);
+
+    // A three-page file goes on the canvas whole, with no picker, and stays off the Stage.
+    const [chooser] = await addFileFromBoard(nora);
+    await chooser.setFiles({ name: "worksheet.pdf", mimeType: "application/pdf", buffer: numberedPdf(3) });
+    await nora.getByText("Added pages 1 to 3 of worksheet.pdf").first().waitFor({ timeout: 90_000 });
+    await malik.getByRole("button", { name: "Board", exact: true }).click();
+    for (const page of [nora, malik]) await expect.poll(() => boardElements(page), { timeout: 30_000 }).toBe(3);
+    expect(await nora.locator('[data-stage-item^="document:"]').count()).toBe(0);
+
+    // Ink goes over a locked page, and the viewer sees it.
+    const box = await nora.locator(".chalk-board[data-primary] canvas.interactive").boundingBox();
+    if (!box) throw new Error("The Board has no canvas.");
+    await nora.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+    await nora.mouse.down();
+    for (let step = 1; step <= 10; step += 1) await nora.mouse.move(box.x + box.width * (0.4 + step * 0.02), box.y + box.height * (0.4 + step * 0.01));
+    await nora.mouse.up();
+    for (const page of [nora, malik]) await expect.poll(() => boardElements(page), { timeout: 15_000 }).toBe(4);
+    await nora.screenshot({ path: new URL("teacher-pages-and-ink.png", boardShots).pathname });
+    await malik.screenshot({ path: new URL("student-pages-and-ink.png", boardShots).pathname });
+
+    // A twelve-page file asks which pages first, capped at ten, and places only the picked ones.
+    const [long] = await addFileFromBoard(nora);
+    await long.setFiles({ name: "textbook.pdf", mimeType: "application/pdf", buffer: numberedPdf(12) });
+    const picker = nora.getByRole("dialog", { name: "Which pages go on the board?" });
+    await picker.waitFor({ timeout: 90_000 });
+    await picker.getByLabel("From page").fill("3");
+    await picker.getByLabel("to").fill("5");
+    await nora.screenshot({ path: new URL("page-picker.png", boardShots).pathname });
+    await picker.getByRole("button", { name: "Add pages 3 to 5", exact: true }).click();
+    for (const page of [nora, malik]) await expect.poll(() => boardElements(page), { timeout: 60_000 }).toBe(7);
+
+    // Remove file pages takes every page off and leaves the ink.
+    await nora.getByRole("button", { name: "Board menu", exact: true }).click();
+    await nora.getByRole("menuitem", { name: "Remove file pages" }).click();
+    for (const page of [nora, malik]) await expect.poll(() => boardElements(page), { timeout: 15_000 }).toBe(1);
+  } finally {
+    await browser.close();
+  }
+});
+
 // Last in the file: Sync reads the switch once a second and trusts it for 1.5 s (Presenting.Availability), so a call
 // joined right after this test could still be refused Presenting.
-test("Add a file is hidden from the Board menu when Sync does not offer Presenting", async () => {
+test("Add a file is hidden from the Board when Sync does not offer Presenting", async () => {
   await presentingEnabled(false);
   let browser: Browser | undefined;
   try {
@@ -255,9 +340,10 @@ test("Add a file is hidden from the Board menu when Sync does not offer Presenti
     await page.getByRole("button", { name: "Join call", exact: true }).click();
     await page.getByRole("button", { name: "Video tile for Nora", exact: true }).waitFor();
     await page.getByRole("button", { name: "Board", exact: true }).click();
-    await page.getByRole("button", { name: "Board menu", exact: true }).click({ timeout: 30_000 });
+    await page.getByRole("toolbar", { name: "Drawing tools" }).waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Board menu", exact: true }).click();
     await page.getByRole("menu").waitFor();
-    await expect.poll(async () => page.getByRole("menuitem", { name: "Add a file" }).count(), { timeout: 5_000 }).toBe(0);
+    await expect.poll(async () => (await page.getByRole("menuitem", { name: "Add a file" }).count()) + (await page.getByRole("button", { name: "Add a file" }).count()), { timeout: 5_000 }).toBe(0);
   } finally {
     await browser?.close();
     await presentingEnabled(true);
