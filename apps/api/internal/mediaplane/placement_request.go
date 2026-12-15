@@ -59,6 +59,21 @@ const (
 	PlacedAtFirstJoinLabel = "first_join"
 )
 
+type compatibilityCheckKey struct{}
+
+// ForCompatibilityCheck marks a resolve that only checks whether the caller's SDK can run the
+// Episode's media and creates no SFU session, such as an admission's precondition before a waiting
+// room decides. It leaves a provisional placement unsettled (see PlacedAtFirstJoin).
+func ForCompatibilityCheck(ctx context.Context) context.Context {
+	return context.WithValue(ctx, compatibilityCheckKey{}, true)
+}
+
+// CompatibilityCheckOnly reports whether ForCompatibilityCheck marked the request.
+func CompatibilityCheckOnly(ctx context.Context) bool {
+	only, _ := ctx.Value(compatibilityCheckKey{}).(bool)
+	return only
+}
+
 // PlacedAtFirstJoin reports whether an Episode a request starts on the Chalk SFU is placed only
 // provisionally, and placed for real at its first device join. A Tenant's server, such as a
 // booking cron, creates Episodes from wherever it is hosted, so its country says nothing about

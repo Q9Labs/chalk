@@ -29,6 +29,9 @@ import (
 //   - The stored binding when another call claimed it first, or moved it after this call read the
 //     Episode: concurrent first calls serialize on the claim, so every join follows one placement.
 //
+// A resolve that only checks SDK compatibility (mediaplane.ForCompatibilityCheck), such as a
+// waiting-room request's, creates no session and leaves the placement unsettled.
+//
 // A failure to read or settle keeps the provisional binding: the class still runs, where it would
 // have run before first-join placement existed.
 func (r Registry) placeFirstJoin(ctx context.Context, tenantID, episodeID utilities.ID, binding mediaplane.Binding) mediaplane.Binding {
@@ -56,7 +59,7 @@ type firstJoin struct {
 // settle is placeFirstJoin without the retire: moved reports that this join moved the binding, so
 // the provisional allocation is owed one.
 func (f firstJoin) settle(ctx context.Context, tenantID, episodeID utilities.ID, binding mediaplane.Binding) (mediaplane.Binding, bool) {
-	if !binding.Is(mediaplane.ProviderChalkSFU) || binding.Node == "" || binding.Generation != 0 {
+	if mediaplane.CompatibilityCheckOnly(ctx) || !binding.Is(mediaplane.ProviderChalkSFU) || binding.Node == "" || binding.Generation != 0 {
 		return binding, false
 	}
 	booked, pending, generation, err := f.recovery.FirstJoinPlacement(ctx, tenantID, episodeID)

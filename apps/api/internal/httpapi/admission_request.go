@@ -40,7 +40,9 @@ func checkAdmissionPreconditions(ctx context.Context, request admitParticipantEn
 	if err := authorizeParticipantDetails(ctx, request.Body.IdentityKind, request.Body.Description); err != nil {
 		return err
 	}
-	if _, err := resolveMediaPlaneForClients(ctx, media, spacesService, tenantsService, request.TenantID, request.SpaceID, request.EpisodeID, request.MediaClients); errors.Is(err, mediaplane.ErrClientUnsupported) {
+	// The check creates no session, and a waiting room may never admit the caller, so it leaves the
+	// Episode's first-join placement to the call that creates its first session.
+	if _, err := resolveMediaPlaneForClients(mediaplane.ForCompatibilityCheck(ctx), media, spacesService, tenantsService, request.TenantID, request.SpaceID, request.EpisodeID, request.MediaClients); errors.Is(err, mediaplane.ErrClientUnsupported) {
 		return err
 	}
 	return nil

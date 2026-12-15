@@ -131,6 +131,21 @@ func TestAServerAdmissionKeepsTheClassWhereItsSessionIs(t *testing.T) {
 	}
 }
 
+// A waiting-room request only checks the SDK and creates no session, and its caller may never be
+// admitted, so it leaves the placement for the first join that creates a session: a public invite
+// guest from Saudi Arabia still moves the class to Frankfurt.
+func TestAWaitingRoomRequestLeavesThePlacementUnsettled(t *testing.T) {
+	stored, join := provisional(t)
+	for _, ctx := range []context.Context{mediaplane.ForCompatibilityCheck(context.Background()), mediaplane.ForCompatibilityCheck(joinFrom("PK"))} {
+		if placed, moved := join.settle(ctx, tenantID, episodeID, stored.binding); moved || placed.Node != "sfu-sgp" || !stored.pending || stored.settles != 0 {
+			t.Fatalf("a compatibility check placed %s (moved %t, pending %t, settles %d), want the placement untouched", placed.Node, moved, stored.pending, stored.settles)
+		}
+	}
+	if placed, moved := join.settle(joinFrom("SA"), tenantID, episodeID, stored.binding); !moved || placed.Node != "sfu-fra" {
+		t.Fatalf("the first guest from SA after a waiting-room request got %s (moved %t), want sfu-fra", placed.Node, moved)
+	}
+}
+
 // A first join from the provisional region, or of unknown country, claims the placement where it is,
 // so a later join from elsewhere never moves a class people are already in.
 func TestAFirstJoinNearTheProvisionalNodeKeepsIt(t *testing.T) {
