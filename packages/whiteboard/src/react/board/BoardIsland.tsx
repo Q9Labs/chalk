@@ -29,7 +29,6 @@ export type IslandProps = {
   readonly primaryToolsFirst?: boolean;
   /** Puts a PDF, slides or an image on the board; at the end of the island, so it never crowds the drawing tools. */
   readonly onAddFile?: () => void;
-  readonly addingFile?: boolean;
 };
 
 const DRAG_START_PX = 4;
@@ -215,13 +214,13 @@ function ToolRow({ tool, shape, onTool, place, canUndo, canRedo, onUndo, onRedo,
   );
 }
 
-function AddFileButton({ onAddFile, addingFile }: Pick<IslandProps, "onAddFile" | "addingFile">) {
+function AddFileButton({ onAddFile }: Pick<IslandProps, "onAddFile">) {
   if (!onAddFile) return null;
   return (
     <>
       <Separator />
       <Tip label="Add a file">
-        <button type="button" className="chalk-board-tool" aria-label="Add a file" disabled={addingFile} onClick={onAddFile}>
+        <button type="button" className="chalk-board-tool" aria-label="Add a file" onClick={onAddFile}>
           <BoardIcon name="addFile" />
         </button>
       </Tip>
@@ -330,7 +329,7 @@ export function BoardIsland(props: IslandProps) {
           </button>
         ) : compact ? (
           <>
-            <ToolTray tool={props.tool} onTool={props.onTool} onAddFile={props.onAddFile} addingFile={props.addingFile} />
+            <ToolTray tool={props.tool} onTool={props.onTool} onAddFile={props.onAddFile} />
             <StrokeChip tool={props.tool} color={props.color} width={props.width} surface={props.surface} theme={props.theme} onColor={props.onColor} onWidth={props.onWidth} side="top" />
             <Separator />
             <HistoryButtons canUndo={props.canUndo} canRedo={props.canRedo} onUndo={props.onUndo} onRedo={props.onRedo} />
@@ -345,7 +344,7 @@ export function BoardIsland(props: IslandProps) {
               </Tip>
             ) : null}
             <ToolRow {...props} />
-            <AddFileButton onAddFile={props.onAddFile} addingFile={props.addingFile} />
+            <AddFileButton onAddFile={props.onAddFile} />
           </>
         )}
       </div>

@@ -682,7 +682,7 @@ export function Board({
           Opening board
         </div>
       ) : null}
-      {primary && ready && empty ? <BoardHint canDraw={canDraw} touch={touch} files={files.offered} /> : null}
+      {primary && ready && empty ? <BoardHint canDraw={canDraw} touch={touch} files={files.islandAddFile !== undefined} /> : null}
       {primary && tool === "note" && canDraw ? <div className="chalk-board-note-layer" aria-hidden="true" onPointerDown={placeNoteAt} /> : null}
       {primary ? <BoardCursors cursorsRef={cursors} cameraRef={camera.cameraRef} colorFor={colorFor} hidden={offline} renderAvatar={renderCursorAvatar} /> : null}
       {primary && ready ? (
@@ -775,7 +775,6 @@ export function Board({
               idle={phone && empty}
               primaryToolsFirst={presentation === "mobile"}
               onAddFile={files.islandAddFile}
-              addingFile={files.adding}
             />
           ) : null}
           <div className="chalk-board-announcer" aria-live="polite">

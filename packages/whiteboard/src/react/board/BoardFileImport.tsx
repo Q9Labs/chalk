@@ -1,27 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { WhiteboardEngineHandle } from "../WhiteboardCanvas";
 import { isBoardPage, type BoardFileImport, type BoardFileProgress, type BoardPen } from "./board-pages";
-import type { BoardFileFlowProps } from "./board-file-flow";
 import type { BoardToast } from "./board-toasts";
 
-/** Shown when the file flow's code can't load, such as after a deploy or on a dropped connection. */
-function FlowUnavailable({ toast, onDone }: BoardFileFlowProps) {
-  useEffect(() => {
-    toast({ type: "error", duration: 8000, message: "Could not open the file. Reload the page and try again." });
-    onDone();
-  }, [toast, onDone]);
-  return null;
-}
-
-const BoardFileFlow = lazy(() =>
-  import("./board-file-flow").then(
-    (flow) => ({ default: flow.BoardFileFlow }),
-    (error: unknown) => {
-      console.warn("Board file flow failed to load.", { operation: "importFile", error });
-      return { default: FlowUnavailable };
-    },
-  ),
-);
+const loadFlow = () => import("./board-file-flow");
+const BoardFileFlow = lazy(() => loadFlow().then((flow) => ({ default: flow.BoardFileFlow })));
 
 type BoardFiles = {
   /** The island's Add a file: pages onto the canvas when the board can hold images, else the host's own (the Stage). */
@@ -29,9 +12,6 @@ type BoardFiles = {
   /** The menu's Add a file, for people who can present but not draw. */
   readonly menuAddFile: (() => void) | undefined;
   readonly removePages: (() => void) | undefined;
-  /** Whether the empty board's hint mentions files. */
-  readonly offered: boolean;
-  readonly adding: boolean;
   readonly chip: ReactNode;
   readonly ui: ReactNode;
 };
@@ -90,7 +70,15 @@ export function useBoardFileImport({
           event.currentTarget.value = "";
           if (!file) return;
           setBusy({ fileName: file.name, done: 0, total: null });
-          setJob((current) => ({ file, id: (current?.id ?? 0) + 1 }));
+          // The flow's code loads before it mounts, so a failed load (after a deploy, or offline) is reported here.
+          void loadFlow().then(
+            () => setJob((current) => ({ file, id: (current?.id ?? 0) + 1 })),
+            (error: unknown) => {
+              console.warn("Board file flow failed to load.", { operation: "importFile", error });
+              toast({ type: "error", duration: 8000, message: "Could not open the file. Reload the page and try again." });
+              setBusy(null);
+            },
+          );
         }}
       />
       {job && engine ? (
@@ -108,8 +96,6 @@ export function useBoardFileImport({
     islandAddFile,
     menuAddFile: canDraw ? undefined : onAddFile,
     removePages: canDraw && hasPages ? removePages : undefined,
-    offered: islandAddFile !== undefined || onAddFile !== undefined,
-    adding: busy !== null,
     chip: busy ? (
       <div className="chalk-board-chip" data-busy role="status">
         <span className="chalk-board-spinner" aria-hidden="true" />

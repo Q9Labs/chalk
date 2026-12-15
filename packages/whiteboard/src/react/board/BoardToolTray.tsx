@@ -5,7 +5,7 @@ import { TRAY_COLUMNS, TRAY_TOOLS, toolEntry } from "./board-tools";
 import type { BoardTool } from "./board-model";
 
 /** The phone's tool button: the current tool, and a tray with every tool and its name behind it, and Add a file last, so the narrow island never grows into the zoom controls. */
-export function ToolTray({ tool, onTool, onAddFile, addingFile }: { readonly tool: BoardTool; readonly onTool: (tool: BoardTool) => void } & { readonly onAddFile?: () => void; readonly addingFile?: boolean }) {
+export function ToolTray({ tool, onTool, onAddFile }: { readonly tool: BoardTool; readonly onTool: (tool: BoardTool) => void } & { readonly onAddFile?: () => void }) {
   const [open, setOpen] = useState(false);
   const current = toolEntry(tool);
   return (
@@ -42,7 +42,6 @@ export function ToolTray({ tool, onTool, onAddFile, addingFile }: { readonly too
           <button
             type="button"
             className="chalk-board-tray-tool"
-            disabled={addingFile}
             onClick={() => {
               setOpen(false);
               onAddFile();
