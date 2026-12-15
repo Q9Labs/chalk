@@ -12,9 +12,9 @@ import recording from "./assets/recording.wav";
 import unmute from "./assets/unmute.wav";
 
 /**
- * The call's sounds. `scripts/codegen/mobile-sound-cues.mjs` renders each file from the web cue
- * table in `sdks/typescript/react/src/internal/sound-cue-notes.ts`, so mobile and web play the same
- * notes at the same level; run `pnpm run regen` after changing that table.
+ * The call's sounds. `scripts/codegen/mobile-sound-cues.mjs` renders each file by playing the cue
+ * through the web player in `sdks/typescript/react/src/internal/sound-cues.ts`, so mobile and web play
+ * the same notes at the same level; run `pnpm run regen` after changing a web sound.
  */
 const sources = { join, leave, knock, message, hand: handRaise, reaction, mute, unmute, recording, error } as const;
 

@@ -1,36 +1,86 @@
-// Renders the React Native call sounds from the web cue table, so mobile plays exactly what the
-// web player synthesizes. Without --write it checks the checked-in assets byte for byte.
+// Renders the React Native call sounds by playing each cue through the web player itself against a
+// recording AudioContext, then synthesizing what it scheduled. The web player stays the only definition
+// of the sounds and carries no extra code for mobile. Without --write it checks the checked-in assets
+// byte for byte.
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { SOUND_CUE_NOTES, THUD_DECAY_POWER, THUD_GAIN, THUD_LOWPASS_HZ, THUD_SECONDS, TONE_ATTACK_SECONDS, TONE_FLOOR, TONE_TAIL_SECONDS, TONE_VOLUME } from "../../sdks/typescript/react/src/internal/sound-cue-notes.ts";
+import { createSoundPlayer, SNAPSHOT_SOUND_CUES } from "../../sdks/typescript/react/src/internal/sound-cues.ts";
 
 export const SAMPLE_RATE = 22050;
 const assets = new URL("../../sdks/typescript/react-native/src/sounds/assets/", import.meta.url);
 
-/** WebAudio's gain envelope for one tone at time `t` after the note starts. */
-function envelope(t, duration, volume) {
-  if (t < TONE_ATTACK_SECONDS) return (volume * t) / TONE_ATTACK_SECONDS;
-  if (t < duration) return volume * (TONE_FLOOR / volume) ** ((t - TONE_ATTACK_SECONDS) / (duration - TONE_ATTACK_SECONDS));
-  return TONE_FLOOR;
-}
+/** Every cue the web player can play: the ones a snapshot change raises, plus a failed action's. */
+export const CUES = [...SNAPSHOT_SOUND_CUES, "error"];
 
-/** WebAudio's triangle is the odd-harmonic sine series; summing only harmonics below Nyquist keeps it band-limited like the browser's. */
-function wave(kind, phase, frequency) {
-  if (kind === "sine") return Math.sin(phase);
-  let sum = 0;
-  for (let n = 1, sign = 1; n * frequency < SAMPLE_RATE / 2; n += 2, sign = -sign) sum += (sign * Math.sin(n * phase)) / (n * n);
-  return (8 / Math.PI ** 2) * sum;
-}
-
-function addTone(out, [frequency, offset, duration, volume = TONE_VOLUME, kind = "sine", to]) {
-  const start = Math.round(offset * SAMPLE_RATE);
-  const length = Math.round((duration + TONE_TAIL_SECONDS) * SAMPLE_RATE);
-  let phase = 0;
-  for (let i = 0; i < length; i++) {
-    const t = i / SAMPLE_RATE;
-    const f = to ? frequency * (to / frequency) ** Math.min(t / duration, 1) : frequency;
-    out[start + i] += envelope(t, duration, volume) * wave(kind, phase, f);
-    phase += (2 * Math.PI * f) / SAMPLE_RATE;
+/** An AudioParam that keeps its automation events and reads them back as WebAudio does. */
+class Param {
+  events = [];
+  constructor(value) {
+    this.value = value;
   }
+  setValueAtTime(value, time) {
+    this.events.push({ kind: "set", value, time });
+  }
+  linearRampToValueAtTime(value, time) {
+    this.events.push({ kind: "linear", value, time });
+  }
+  exponentialRampToValueAtTime(value, time) {
+    this.events.push({ kind: "exponential", value, time });
+  }
+  /** A ramp runs from the previous event's time and value to its own. */
+  at(t) {
+    let value = this.value;
+    let from = 0;
+    for (const event of this.events) {
+      if (t < event.time) {
+        if (event.kind === "set") return value;
+        const progress = (t - from) / (event.time - from);
+        return event.kind === "linear" ? value + (event.value - value) * progress : value * (event.value / value) ** progress;
+      }
+      value = event.value;
+      from = event.time;
+    }
+    return value;
+  }
+}
+
+/** A node keeps what it connects to, and `connect` returns the next node so the player's chains work. */
+function node(fields) {
+  const self = { ...fields, connect: (next) => ((self.next = next), next), disconnect() {} };
+  return self;
+}
+
+/** The AudioContext the player creates: already running, it keeps every oscillator and noise burst it is asked for. */
+class RecordingContext {
+  state = "running";
+  currentTime = 0;
+  sampleRate = SAMPLE_RATE;
+  destination = node({});
+  oscillators = [];
+  sources = [];
+  createOscillator() {
+    const oscillator = node({ type: "sine", frequency: new Param(440) });
+    oscillator.start = (time) => (oscillator.startTime = time);
+    oscillator.stop = (time) => (oscillator.stopTime = time);
+    this.oscillators.push(oscillator);
+    return oscillator;
+  }
+  createGain() {
+    return node({ gain: new Param(1) });
+  }
+  createBiquadFilter() {
+    return node({ type: "lowpass", frequency: new Param(350) });
+  }
+  createBuffer(_channels, length) {
+    const data = new Float32Array(length);
+    return { length, getChannelData: () => data };
+  }
+  createBufferSource() {
+    const source = node({ buffer: null });
+    source.start = (time) => (source.startTime = time);
+    this.sources.push(source);
+    return source;
+  }
+  close() {}
 }
 
 /** A fixed seed replaces the browser's Math.random so every render is identical. */
@@ -42,6 +92,47 @@ function noise(seed) {
     x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** What the web player schedules for one cue. */
+function record(cue) {
+  const context = new RecordingContext();
+  const { AudioContext: original } = globalThis;
+  const random = Math.random;
+  globalThis.AudioContext = function AudioContext() {
+    return context;
+  };
+  Math.random = noise(0xc4a1c);
+  try {
+    const player = createSoundPlayer();
+    player.play(cue);
+    player.dispose();
+  } finally {
+    globalThis.AudioContext = original;
+    Math.random = random;
+  }
+  if (context.oscillators.length === 0 && context.sources.length === 0) throw new Error(`The web player scheduled nothing for ${cue}`);
+  return context;
+}
+
+/** WebAudio's triangle is the odd-harmonic sine series; summing only harmonics below Nyquist keeps it band-limited like the browser's. */
+function wave(kind, phase, frequency) {
+  if (kind === "sine") return Math.sin(phase);
+  let sum = 0;
+  for (let n = 1, sign = 1; n * frequency < SAMPLE_RATE / 2; n += 2, sign = -sign) sum += (sign * Math.sin(n * phase)) / (n * n);
+  return (8 / Math.PI ** 2) * sum;
+}
+
+function addOscillator(out, { type, frequency, next: { gain }, startTime, stopTime }) {
+  const start = Math.round(startTime * SAMPLE_RATE);
+  const length = Math.round((stopTime - startTime) * SAMPLE_RATE);
+  let phase = 0;
+  for (let i = 0; i < length; i++) {
+    const t = startTime + i / SAMPLE_RATE;
+    const f = frequency.at(t);
+    out[start + i] += gain.at(t) * wave(type, phase, f);
+    phase += (2 * Math.PI * f) / SAMPLE_RATE;
+  }
 }
 
 /** WebAudio's lowpass biquad with its default Q of 1 dB. */
@@ -64,29 +155,21 @@ function lowpass(input, cutoff) {
   return output;
 }
 
-function addThud(out, [offset], random) {
-  const start = Math.round(offset * SAMPLE_RATE);
-  const length = Math.round(SAMPLE_RATE * THUD_SECONDS);
-  const raw = Float64Array.from({ length }, (_, i) => (random() * 2 - 1) * (1 - i / length) ** THUD_DECAY_POWER);
+/** A noise burst: buffer, then low-pass filter, then gain. */
+function addNoise(out, { buffer, startTime, next: filter }) {
+  const start = Math.round(startTime * SAMPLE_RATE);
   // The filter keeps ringing after the buffer ends, so render its tail into silence.
-  const filtered = lowpass(Float64Array.of(...raw, ...new Float64Array(length)), THUD_LOWPASS_HZ);
-  for (let i = 0; i < filtered.length; i++) out[start + i] += THUD_GAIN * filtered[i];
-}
-
-/** A thud's filter rings for as long again as its noise; a tone's oscillator runs its tail past the note. */
-function noteEnd(note) {
-  return note.length === 1 ? note[0] + THUD_SECONDS * 2 : note[1] + note[2] + TONE_TAIL_SECONDS;
+  const filtered = lowpass(Float64Array.of(...buffer.getChannelData(0), ...new Float64Array(buffer.length)), filter.frequency.value);
+  for (let i = 0; i < filtered.length; i++) out[start + i] += filter.next.gain.value * filtered[i];
 }
 
 /** Mono samples in -1..1 for one cue. */
 export function renderCue(cue) {
-  const notes = SOUND_CUE_NOTES[cue];
-  const out = new Float64Array(Math.ceil(Math.max(...notes.map(noteEnd)) * SAMPLE_RATE) + 1);
-  const random = noise(0xc4a1c);
-  for (const note of notes) {
-    if (note.length === 1) addThud(out, note, random);
-    else addTone(out, note);
-  }
+  const { oscillators, sources } = record(cue);
+  const end = Math.max(...oscillators.map((oscillator) => oscillator.stopTime), ...sources.map((source) => source.startTime + (2 * source.buffer.length) / SAMPLE_RATE));
+  const out = new Float64Array(Math.ceil(end * SAMPLE_RATE) + 1);
+  for (const source of sources) addNoise(out, source);
+  for (const oscillator of oscillators) addOscillator(out, oscillator);
   return out;
 }
 
@@ -110,8 +193,6 @@ export function encodeWav(samples) {
   return wav;
 }
 
-export const CUES = Object.keys(SOUND_CUE_NOTES);
-
 if (import.meta.main) {
   const write = process.argv.includes("--write");
   const expected = new Map(CUES.map((cue) => [`${cue}.wav`, encodeWav(renderCue(cue))]));
@@ -123,7 +204,7 @@ if (import.meta.main) {
   }
   for (const name of present.filter((name) => !expected.has(name))) {
     if (write) await rm(new URL(name, assets));
-    else problems.push(`${name} has no cue in sound-cue-notes.ts`);
+    else problems.push(`${name} has no cue in the web player`);
   }
   if (problems.length > 0) throw new Error(`${problems.join("\n")}\nRun pnpm run regen.`);
 }
