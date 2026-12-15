@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOARD_PAGE_CAP, BOARD_PAGE_WIDTH, clampPageRange, isBoardPage, pageSlots, placesWhole } from "./board-pages";
+import { BOARD_PAGE_CAP, BOARD_PAGE_WIDTH, clampPageRange, isBoardPage, pagePenColor, pageSlots, placesWhole } from "./board-pages";
 
 describe("board file pages", () => {
   it("places a short file whole and asks which pages of a long one", () => {
@@ -46,5 +46,13 @@ describe("board file pages", () => {
     expect(isBoardPage({ customData: { chalkPage: { fileName: "plan.pdf", page: 1 } } })).toBe(true);
     expect(isBoardPage({ customData: { chalkMath: {} } })).toBe(false);
     expect(isBoardPage({})).toBe(false);
+  });
+
+  it("hands a light-ink pen red on white pages, and leaves a picked colour alone", () => {
+    expect(pagePenColor("ink", "chalkboard", "light")).toBe("red");
+    expect(pagePenColor("ink", "dots", "dark")).toBe("red");
+    expect(pagePenColor("ink", "dots", "light")).toBe("ink");
+    expect(pagePenColor("ink", "paper", "dark")).toBe("ink");
+    expect(pagePenColor("blue", "chalkboard", "dark")).toBe("blue");
   });
 });

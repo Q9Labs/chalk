@@ -1,4 +1,3 @@
-// fallow-ignore-file complexity -- one end-to-end journey across two browser sessions; splitting it would hide the flow it proves.
 import { expect } from "e2e";
 import { test } from "@e2e-dev/web";
 import { chromium } from "playwright";

@@ -639,7 +639,7 @@ export function Board({
     if (await shareView.current(true)) toast({ message: "Sharing your view with everyone" });
     else toast({ type: "error", message: "Could not share your view. Try again." });
   };
-  const files = useBoardFileImport({ engine, importFile: canDraw && board.collab?.uploadFile ? importFile : undefined, toast, sheet: phone, container: root });
+  const files = useBoardFileImport({ engine, importFile: canDraw && board.collab?.uploadFile ? importFile : undefined, toast, sheet: phone, container: root, pen: { color, surface, theme: colorScheme, setColor } });
   const removePages = () => {
     if (engine && removeBoardPages(engine)) toast({ message: "Removed the file pages", action: { label: "Undo", onClick: undo } });
   };

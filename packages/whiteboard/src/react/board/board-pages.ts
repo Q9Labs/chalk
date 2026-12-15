@@ -1,3 +1,5 @@
+import type { BoardSurface, CallTheme, PenColor } from "./board-model";
+
 /** One rendered page of a file, as the file service describes it. */
 export type BoardFilePage = { readonly page: number; readonly width: number; readonly height: number; readonly thumbnailUrl?: string };
 
@@ -65,4 +67,13 @@ export function isBoardPage(element: { readonly customData?: Record<string, unkn
 /** A file the host refuses with a reason the person can act on, such as an unsupported type; the Board shows its message as it is. */
 export class BoardFileRefusal extends Error {
   override readonly name = "BoardFileRefusal";
+}
+
+/**
+ * Pages are white, and Ink on a chalkboard or a dark board is near-white, so marks would vanish on the page. Placing
+ * pages hands such a person the red pen a teacher marks a worksheet with; any colour they picked themselves stays.
+ */
+export function pagePenColor(color: PenColor, surface: BoardSurface, theme: CallTheme): PenColor {
+  const lightInk = surface === "chalkboard" || (surface !== "paper" && theme === "dark");
+  return color === "ink" && lightInk ? "red" : color;
 }

@@ -3,8 +3,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObjec
 import type { WhiteboardEngineHandle } from "../WhiteboardCanvas";
 import type { BinaryFileData, DataURL, FileId, OrderedExcalidrawElement } from "../../collab/types";
 import { blobToDataURL } from "../../collab/files";
-import { BOARD_PAGE_CAP, BoardFileRefusal, clampPageRange, isBoardPage, pageSlots, placesWhole, type BoardFileImport, type BoardFileSource, type PageRange } from "./board-pages";
+import { BOARD_PAGE_CAP, BoardFileRefusal, clampPageRange, isBoardPage, pagePenColor, pageSlots, placesWhole, type BoardFileImport, type BoardFileSource, type PageRange } from "./board-pages";
 import type { BoardToast } from "./board-toasts";
+import type { BoardSurface, CallTheme, PenColor } from "./board-model";
 
 type Progress = { readonly fileName: string; readonly done: number; readonly total: number | null };
 
@@ -95,12 +96,15 @@ export function useBoardFileImport({
   toast,
   sheet,
   container,
+  pen,
 }: {
   readonly engine: WhiteboardEngineHandle | null;
   readonly importFile: BoardFileImport | undefined;
   readonly toast: (toast: BoardToast) => void;
   readonly sheet: boolean;
   readonly container: RefObject<HTMLElement | null>;
+  /** The person's pen, which turns red when its Ink would vanish on white pages. */
+  readonly pen: { readonly color: PenColor; readonly surface: BoardSurface; readonly theme: CallTheme; readonly setColor: (color: PenColor) => void };
 }): { readonly choose: (() => void) | undefined; readonly busy: Progress | null; readonly ui: ReactNode } {
   const input = useRef<HTMLInputElement>(null);
   const transfer = useRef<AbortController | null>(null);
@@ -114,9 +118,12 @@ export function useBoardFileImport({
       const total = range.to - range.from + 1;
       setBusy({ fileName: source.fileName, done: 0, total });
       await placePages(engine, source, range, signal, (done) => setBusy({ fileName: source.fileName, done, total }));
-      if (!signal.aborted) toast({ type: "success", message: `Added ${pagesLabel(range)} of ${source.fileName}` });
+      if (signal.aborted) return;
+      const color = pagePenColor(pen.color, pen.surface, pen.theme);
+      if (color !== pen.color) pen.setColor(color);
+      toast({ type: "success", message: `Added ${pagesLabel(range)} of ${source.fileName}${color !== pen.color ? ". Your pen is red so it shows on the pages" : ""}` });
     },
-    [engine, toast],
+    [engine, pen, toast],
   );
 
   const run = useCallback(
