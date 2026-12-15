@@ -88,13 +88,11 @@ export function createSoundPlayer({ outputDeviceId, observeAudioContext }: Sound
       gain = context.createGain(),
       time = context.currentTime + offset;
     oscillator.type = type;
-    // Chromium starts a delayed oscillator at the default 440 Hz until the scheduled value lands, up to one render quantum later.
+    // The pitch is set outright: Chromium starts a delayed oscillator at the default 440 Hz until a scheduled value lands, up to
+    // one render quantum later. Only a glide needs its start scheduled.
     oscillator.frequency.value = frequency;
-    oscillator.frequency.setValueAtTime(frequency, time);
-    if (to) oscillator.frequency.exponentialRampToValueAtTime(to, time + duration);
-    gain.gain.setValueAtTime(0, time);
-    gain.gain.linearRampToValueAtTime(volume, time + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    if (to) oscillator.frequency.setValueAtTime(frequency, time).exponentialRampToValueAtTime(to, time + duration);
+    gain.gain.setValueAtTime(0, time).linearRampToValueAtTime(volume, time + 0.012).exponentialRampToValueAtTime(0.0001, time + duration);
     oscillator.connect(gain).connect(context.destination);
     oscillator.start(time);
     oscillator.stop(time + duration + 0.05);

@@ -19,12 +19,15 @@ class Param {
   }
   setValueAtTime(value, time) {
     this.events.push({ kind: "set", value, time });
+    return this;
   }
   linearRampToValueAtTime(value, time) {
     this.events.push({ kind: "linear", value, time });
+    return this;
   }
   exponentialRampToValueAtTime(value, time) {
     this.events.push({ kind: "exponential", value, time });
+    return this;
   }
   /** A ramp runs from the previous event's time and value to its own. */
   at(t) {
