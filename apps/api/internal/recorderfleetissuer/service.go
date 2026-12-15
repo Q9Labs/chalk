@@ -346,23 +346,6 @@ func (service *Service) Renew(ctx context.Context, peerIP netip.Addr, identity w
 	}, nil
 }
 
-func (service *Service) Revoke(identity recorderfleet.NodeIdentity) error {
-	if identity.ProviderID == "" || identity.WorkerID == "" || identity.BootGeneration == 0 {
-		return ErrUnauthorized
-	}
-	now := service.now().UTC()
-	return service.store.update(func(state *persistedState) error {
-		registration := state.Registrations[identity.ProviderID]
-		if registration == nil || registration.Identity != identity {
-			return ErrUnauthorized
-		}
-		if registration.RevokedAt == nil {
-			registration.RevokedAt = &now
-		}
-		return nil
-	})
-}
-
 func (service *Service) RevocationList() ([]byte, error) {
 	var encoded []byte
 	err := service.store.read(func(state persistedState) error {

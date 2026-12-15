@@ -309,10 +309,17 @@ ssm_run <mi-id> infrastructure/meeting-host/handoff/fence.json && ssm_run i-069c
 No recorder state moves back. With recorder control on, the AWS issuer and fleet controllers resume from their state at the cutover, and the recorder fleet heals itself:
 
 - Workers that existed before the cutover keep their registrations on AWS, so their renewals succeed there as before.
-- Workers the droplet's controllers created after the cutover are unknown to the AWS issuer. A worker never re-registers on its own: `Renew` rejects a worker with no registration as unauthorized (`apps/api/internal/recorderfleetissuer/service.go`), and the worker's retry loop only retries an unavailable issuer, not a rejection (`apps/api/internal/recordernodebootstrap/service.go`). Instead, the AWS fleet controller finds each such droplet in the provider inventory, adopts it as awaiting bootstrap, and retires it once it is older than the startup timeout (10 minutes by default), then launches replacements that register with the AWS issuer (`apps/api/internal/recorderfleet/reconciler.go`, `reconcileJournalInventory` and `partitionNodes`). A recording running on such a worker at the rollback ends when it is retired.
-- Workers in the AWS journal that the droplet deleted are found missing and dropped from the journal.
+- Workers the droplet's controllers created after the cutover are unknown to the AWS issuer, and none of them re-registers. `Renew` rejects a worker that has no registration as unauthorized (`apps/api/internal/recorderfleetissuer/service.go`). The worker's retry loop only retries an issuer that is unavailable, not one that rejects it (`apps/api/internal/recordernodebootstrap/service.go`). Instead, the AWS fleet controller replaces them:
+  1. It finds each such droplet in the provider inventory and adopts it, together with its identity from the shared database (`reconcileJournalInventory` and `advanceReadiness` in `apps/api/internal/recorderfleet/reconciler.go`).
+  2. The worker keeps serving until its certificate expires, at most 12 hours later, because the AWS issuer never renews it. Once its heartbeats stop, the controller marks it stale and drains it (`partitionNodes`).
+  3. The drain revokes the identity. The AWS issuer records a worker it never registered as revoked instead of rejecting the request (`Revoke`), so the drain finishes rather than stalling with the node still holding a pool slot.
+  4. The controller then deletes the droplet and launches replacements that register with the AWS issuer.
 
-Expect `missing_node_reconciled` and `node_deleted` actions in the fleet controllers' logs for a few minutes after the rollback, and rejected renewals only from workers created after the cutover.
+  A recording running on such a worker ends when the worker is drained.
+
+- Workers in the AWS journal that the droplet deleted are found missing and dropped from the journal. Their identities still active in the shared database are drained and revoked the same way.
+
+Over the 12 hours after a rollback, expect `missing_node_reconciled`, `identity_revoked` and `node_deleted` actions in the fleet controllers' logs, and rejected renewals only from workers created after the cutover.
 
 If the droplet's fence fails, AWS stays down, because the droplet may still be serving. If SSM cannot reach the droplet at all, power it off instead (`droplet_id` is in the stack output) and keep it off (powering it on would run its boot restore), then run only the unfence line:
 
