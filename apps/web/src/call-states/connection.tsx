@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { LinkQuality } from "@q9labsai/chalk-client";
 import type { Action, CallState } from "./states";
 import { Live } from "./live";
-import { HOST, PEOPLE, liveSnapshot, type CallStateClient, type LiveOptions, type Person } from "./fixtures";
+import { HOST, PEOPLE, liveSnapshot, type BoardFixture, type CallStateClient, type LiveOptions, type Person } from "./fixtures";
 
 const nora: Person = PEOPLE[0]!;
 const akash: Person = PEOPLE[1]!;
@@ -17,16 +17,16 @@ function OfflineDevice({ children }: { readonly children: ReactNode }) {
   return children;
 }
 
-type Spec = { readonly id: string; readonly title: string; readonly options: LiveOptions; readonly actions?: readonly Action[]; readonly step?: (client: CallStateClient) => void; readonly offline?: boolean };
+type Spec = { readonly id: string; readonly title: string; readonly options: LiveOptions; readonly actions?: readonly Action[]; readonly step?: (client: CallStateClient) => void; readonly offline?: boolean; readonly board?: BoardFixture };
 
 /** Every state ships in dark and light, so the captures pair up. */
-const both = ({ id, title, options, actions, step, offline }: Spec): CallState[] =>
+const both = ({ id, title, options, actions, step, offline, board }: Spec): CallState[] =>
   (["dark", "light"] as const).map((scheme) => ({
     id: scheme === "dark" ? id : `${id}-light`,
     title: scheme === "dark" ? title : `${title}, Light`,
     ...(actions ? { actions } : {}),
     render: () => {
-      const call = <Live snapshot={liveSnapshot(options)} initialColorScheme={scheme} step={step} />;
+      const call = <Live snapshot={liveSnapshot(options)} initialColorScheme={scheme} step={step} board={board} />;
       return offline ? <OfflineDevice>{call}</OfflineDevice> : call;
     },
   }));
@@ -35,6 +35,12 @@ const link = (tier: LinkQuality["tier"], reason?: LinkQuality["reason"]): LinkQu
 const backLive = (client: CallStateClient, after: number) => {
   setTimeout(() => client.updateSnapshot((current) => ({ ...current, connection: { ...current.connection, status: "live", lastError: null } })), after);
 };
+const LOST = { code: "connection.sync_recovery_exhausted", recoverable: false, message: "Chalk could not reconnect to this Space." } as const;
+/** The board loads live first, then the link drops, which is how a teacher drawing on a shaky connection meets it. */
+const dropAfter = (client: CallStateClient, after: number, status: "reconnecting" | "failed") => {
+  setTimeout(() => client.updateSnapshot((current) => ({ ...current, connection: { ...current.connection, status, lastError: status === "failed" ? LOST : null } })), after);
+};
+const drawing: BoardFixture = { scene: true, people: [nora] };
 
 export const CONNECTION_STATES: readonly CallState[] = [
   ...both({ id: "conn-weak-loss", title: "Weak connection: loss", options: { others: [nora, akash], network: "unstable", link: link("weak", "loss") } }),
@@ -61,7 +67,23 @@ export const CONNECTION_STATES: readonly CallState[] = [
     id: "conn-failed",
     title: "Connection lost: the call stays, dimmed, with a way back",
     options: { others: [nora, akash] },
-    step: (client) => client.updateSnapshot((current) => ({ ...current, connection: { ...current.connection, status: "failed", lastError: { code: "connection.sync_recovery_exhausted", recoverable: false, message: "Chalk could not reconnect to this Space." } } })),
+    step: (client) => client.updateSnapshot((current) => ({ ...current, connection: { ...current.connection, status: "failed", lastError: LOST } })),
+  }),
+  ...both({
+    id: "conn-board-reconnecting",
+    title: "Reconnecting with the board open: the board stays sharp and drawable",
+    options: { others: [nora, akash], board: true, capabilities: HOST },
+    board: drawing,
+    step: (client) => dropAfter(client, 1_500, "reconnecting"),
+    actions: [wait(5_000)],
+  }),
+  ...both({
+    id: "conn-board-failed",
+    title: "Connection lost with the board open",
+    options: { others: [nora, akash], board: true, capabilities: HOST },
+    board: drawing,
+    step: (client) => dropAfter(client, 1_500, "failed"),
+    actions: [wait(2_500)],
   }),
   ...both({ id: "conn-guest-reconnecting", title: "A guest is reconnecting", options: { others: [{ ...nora, reconnecting: true }, akash] }, actions: [wait(2_700)] }),
   ...both({
