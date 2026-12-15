@@ -1,7 +1,7 @@
 // Renders the React Native call sounds from the web cue table, so mobile plays exactly what the
 // web player synthesizes. Without --write it checks the checked-in assets byte for byte.
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { SOUND_CUE_NOTES, THUD, TONE_ATTACK_SECONDS, TONE_FLOOR, TONE_TAIL_SECONDS } from "../../sdks/typescript/react/src/internal/sound-cue-notes.ts";
+import { SOUND_CUE_NOTES, THUD_DECAY_POWER, THUD_GAIN, THUD_LOWPASS_HZ, THUD_SECONDS, TONE_ATTACK_SECONDS, TONE_FLOOR, TONE_TAIL_SECONDS, TONE_VOLUME } from "../../sdks/typescript/react/src/internal/sound-cue-notes.ts";
 
 export const SAMPLE_RATE = 22050;
 const assets = new URL("../../sdks/typescript/react-native/src/sounds/assets/", import.meta.url);
@@ -21,7 +21,7 @@ function wave(kind, phase, frequency) {
   return (8 / Math.PI ** 2) * sum;
 }
 
-function addTone(out, { offset, frequency, duration, volume, wave: kind, to }) {
+function addTone(out, [frequency, offset, duration, volume = TONE_VOLUME, kind = "sine", to]) {
   const start = Math.round(offset * SAMPLE_RATE);
   const length = Math.round((duration + TONE_TAIL_SECONDS) * SAMPLE_RATE);
   let phase = 0;
@@ -64,19 +64,18 @@ function lowpass(input, cutoff) {
   return output;
 }
 
-function addThud(out, { offset }, random) {
+function addThud(out, [offset], random) {
   const start = Math.round(offset * SAMPLE_RATE);
-  const length = Math.round(SAMPLE_RATE * THUD.noiseSeconds);
-  const raw = Float64Array.from({ length }, (_, i) => (random() * 2 - 1) * (1 - i / length) ** THUD.noiseDecayPower);
+  const length = Math.round(SAMPLE_RATE * THUD_SECONDS);
+  const raw = Float64Array.from({ length }, (_, i) => (random() * 2 - 1) * (1 - i / length) ** THUD_DECAY_POWER);
   // The filter keeps ringing after the buffer ends, so render its tail into silence.
-  const filtered = lowpass(Float64Array.of(...raw, ...new Float64Array(length)), THUD.lowpassHz);
-  for (let i = 0; i < filtered.length; i++) out[start + i] += THUD.noiseGain * filtered[i];
-  addTone(out, { offset, ...THUD.tone, wave: "sine" });
+  const filtered = lowpass(Float64Array.of(...raw, ...new Float64Array(length)), THUD_LOWPASS_HZ);
+  for (let i = 0; i < filtered.length; i++) out[start + i] += THUD_GAIN * filtered[i];
 }
 
+/** A thud's filter rings for as long again as its noise; a tone's oscillator runs its tail past the note. */
 function noteEnd(note) {
-  if (note.kind === "thud") return note.offset + Math.max(THUD.noiseSeconds * 2, THUD.tone.duration + TONE_TAIL_SECONDS);
-  return note.offset + note.duration + TONE_TAIL_SECONDS;
+  return note.length === 1 ? note[0] + THUD_SECONDS * 2 : note[1] + note[2] + TONE_TAIL_SECONDS;
 }
 
 /** Mono samples in -1..1 for one cue. */
@@ -85,7 +84,7 @@ export function renderCue(cue) {
   const out = new Float64Array(Math.ceil(Math.max(...notes.map(noteEnd)) * SAMPLE_RATE) + 1);
   const random = noise(0xc4a1c);
   for (const note of notes) {
-    if (note.kind === "thud") addThud(out, note, random);
+    if (note.length === 1) addThud(out, note, random);
     else addTone(out, note);
   }
   return out;

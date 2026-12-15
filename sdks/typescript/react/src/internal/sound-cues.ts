@@ -1,5 +1,5 @@
 import type { AudioContextObservation, SpaceSnapshot } from "@q9labsai/chalk-client";
-import { SOUND_CUE_NOTES, THUD, TONE_ATTACK_SECONDS, TONE_FLOOR, TONE_TAIL_SECONDS, type SoundCue } from "./sound-cue-notes";
+import { SOUND_CUE_NOTES, THUD_DECAY_POWER, THUD_GAIN, THUD_LOWPASS_HZ, THUD_SECONDS, TONE_ATTACK_SECONDS, TONE_FLOOR, TONE_TAIL_SECONDS, TONE_VOLUME, type SoundCue } from "./sound-cue-notes";
 
 export type { SoundCue } from "./sound-cue-notes";
 /** Cues raised by a snapshot change; the player decides whether they are audible. */
@@ -84,7 +84,7 @@ export function createSoundPlayer({ outputDeviceId, observeAudioContext }: Sound
   // The call view mounts after Join, so that gesture has already reached the page.
   // Initialize now; a later gesture retries browsers that still refuse autoplay.
   unlock();
-  const tone = (frequency: number, offset: number, duration: number, volume: number, type: OscillatorType, to?: number) => {
+  const tone = (frequency: number, offset: number, duration: number, volume = TONE_VOLUME, type: OscillatorType = "sine", to?: number) => {
     if (!context || context.state !== "running") return;
     const oscillator = context.createOscillator(),
       gain = context.createGain(),
@@ -107,17 +107,17 @@ export function createSoundPlayer({ outputDeviceId, observeAudioContext }: Sound
   };
   const thud = (offset: number) => {
     if (!context) return;
-    const length = Math.round(context.sampleRate * THUD.noiseSeconds),
+    const length = Math.round(context.sampleRate * THUD_SECONDS),
       buffer = context.createBuffer(1, length, context.sampleRate),
       data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** THUD.noiseDecayPower;
+    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** THUD_DECAY_POWER;
     const source = context.createBufferSource(),
       filter = context.createBiquadFilter(),
       gain = context.createGain();
     source.buffer = buffer;
     filter.type = "lowpass";
-    filter.frequency.value = THUD.lowpassHz;
-    gain.gain.value = THUD.noiseGain;
+    filter.frequency.value = THUD_LOWPASS_HZ;
+    gain.gain.value = THUD_GAIN;
     source.connect(filter).connect(gain).connect(context.destination);
     source.start(context.currentTime + offset);
     source.onended = () => {
@@ -125,15 +125,14 @@ export function createSoundPlayer({ outputDeviceId, observeAudioContext }: Sound
       filter.disconnect();
       gain.disconnect();
     };
-    tone(THUD.tone.frequency, offset, THUD.tone.duration, THUD.tone.volume, "sine");
   };
   return {
     play(cue) {
       if (disposed || !context || context.state !== "running") return;
       try {
         for (const note of SOUND_CUE_NOTES[cue]) {
-          if (note.kind === "thud") thud(note.offset);
-          else tone(note.frequency, note.offset, note.duration, note.volume, note.wave, note.to);
+          if (note.length === 1) thud(note[0]);
+          else tone(...note);
         }
       } catch {
         // Sound cues must never interrupt the call when browser audio is unavailable.
