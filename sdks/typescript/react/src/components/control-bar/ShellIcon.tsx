@@ -141,7 +141,7 @@ const MEDIA_BODY = {
 /**
  * The microphone or camera glyph. A slash draws across it while the device is off, and while the
  * device starts a light runs along its outline (`busy`), so the button needs no separate loader. A busy device is
- * never drawn slashed. Motion lives in MEDIA_GLYPH_CSS, keyed on the data attributes.
+ * never drawn slashed. Motion lives in DOCK_GLYPH_CSS, keyed on the data attributes.
  */
 export function MediaGlyph({ kind, slashed, busy, size = 20 }: { readonly kind: keyof typeof MEDIA_BODY; readonly slashed: boolean; readonly busy: boolean; readonly size?: number }) {
   const cut = useId();

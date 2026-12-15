@@ -1,4 +1,4 @@
-import { useCan, useMedia, useSelf, useSpaceClient } from "../../bindings/hooks";
+import { useCan, useMedia, useReactions, useSelf, useSpaceClient } from "../../bindings/hooks";
 import type { MediaCommandAction, MediaCommandSource } from "../control-bar/command-failure";
 import { mediaToggleTarget } from "../control-bar/media-toggle";
 import type { Participant } from "../participant-grid/ParticipantGrid";
@@ -27,7 +27,7 @@ export interface SpaceViewPopOutWindowProps extends SpaceViewPopOutContent {
 
 /**
  * The call's floating window wired to the call: the dock's microphone and camera state and commands, the dock tray's
- * reactions. It loads with the window, so a call that never floats carries none of this wiring.
+ * reactions, and the reactions people send, for their tiles. It loads with the window, so a call that never floats carries none of this wiring.
  */
 export function SpaceViewPopOutWindow({ live, reactionsEnabled, handRaiseEnabled, runCommand, ...window }: SpaceViewPopOutWindowProps): React.JSX.Element {
   const client = useSpaceClient();
@@ -35,6 +35,7 @@ export function SpaceViewPopOutWindow({ live, reactionsEnabled, handRaiseEnabled
   const self = useSelf();
   const canReact = useCan("sendReaction");
   const canRaiseHand = useCan("raiseHand");
+  const { active } = useReactions();
   const media = (source: "microphone" | "camera"): PopOutMediaControl => {
     const state = local[source].state;
     const target = mediaToggleTarget(state, live);
@@ -42,7 +43,7 @@ export function SpaceViewPopOutWindow({ live, reactionsEnabled, handRaiseEnabled
     // "requesting" is the dock's busy state, so both buttons trace the same outline while a device starts.
     return { on: state === "enabled", busy: state === "requesting", onToggle: target === undefined ? undefined : () => void runCommand(() => enable.call(client.media, target), source, target ? "start" : "stop") };
   };
-  return <CallPopOutWindow {...window} microphone={media("microphone")} camera={media("camera")} reactions={callReactions({ client, runCommand, handRaised: self.handRaised, canReact: reactionsEnabled && canReact, canRaiseHand: handRaiseEnabled && canRaiseHand })} />;
+  return <CallPopOutWindow {...window} activeReactions={active} microphone={media("microphone")} camera={media("camera")} reactions={callReactions({ client, runCommand, handRaised: self.handRaised, canReact: reactionsEnabled && canReact, canRaiseHand: handRaiseEnabled && canRaiseHand })} />;
 }
 
 interface CallReactionOptions {

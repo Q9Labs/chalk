@@ -90,6 +90,22 @@ describe("setVideoRenderSize", () => {
     expect(videoRenderSize(shared)).toBeUndefined();
   });
 
+  it("sizes for the renderers people can see, so a hidden call tab never holds a small floating window at the big layer", () => {
+    const shared = track("hidden-tab");
+    const page = { visibilityState: "visible" };
+    const tile = { ownerDocument: page };
+    const floating = { ownerDocument: { visibilityState: "visible" } };
+    setVideoRenderSize(shared, { width: 1280, height: 720 }, tile);
+    setVideoRenderSize(shared, { width: 400, height: 264 }, floating);
+    expect(videoRenderSize(shared)?.height).toBe(720);
+    page.visibilityState = "hidden";
+    expect(videoRenderSize(shared)?.height).toBe(264);
+    setVideoRenderSize(shared, null, floating);
+    // With nothing visible, the hidden tile still names a size, so the video is not dropped.
+    expect(videoRenderSize(shared)?.height).toBe(720);
+    setVideoRenderSize(shared, null, tile);
+  });
+
   it("keeps the single-renderer contract for callers that pass no renderer", () => {
     const single = track("single");
     setVideoRenderSize(single, { width: 320, height: 180 });

@@ -6,7 +6,7 @@ const SHARED_RENDERER = {};
 /**
  * Tells the media client how large the UI draws a remote video, in device pixels. Pass null when the track leaves the screen.
  * A UI that draws the same track in more than one place passes each place (its video element) as `renderer`; the client
- * then sizes the video for the largest, so a small floating copy never lowers the quality of the big one.
+ * then sizes the video for the largest visible one, so a small floating copy never lowers the quality of the big one.
  */
 export function setVideoRenderSize(track: MediaStreamTrack, size: VideoRenderSize | null, renderer: object = SHARED_RENDERER): void {
   const renderers = sizes.get(track);
@@ -19,9 +19,16 @@ export function setVideoRenderSize(track: MediaStreamTrack, size: VideoRenderSiz
   else sizes.set(track, new Map([[renderer, size]]));
 }
 
-/** The largest size any renderer draws `track` at. */
+/**
+ * The largest size `track` is drawn at where people can see it. A renderer in a hidden document (the call's tab behind its
+ * floating window) doesn't count while another is visible, so the window's small copy is not pulled at the tab's big layer.
+ */
 export function videoRenderSize(track: MediaStreamTrack): VideoRenderSize | undefined {
   let largest: VideoRenderSize | undefined;
-  for (const size of sizes.get(track)?.values() ?? []) if (!largest || size.height > largest.height) largest = size;
-  return largest;
+  let shown: VideoRenderSize | undefined;
+  for (const [renderer, size] of sizes.get(track) ?? []) {
+    if (!largest || size.height > largest.height) largest = size;
+    if ((renderer as { ownerDocument?: Document }).ownerDocument?.visibilityState !== "hidden" && (!shown || size.height > shown.height)) shown = size;
+  }
+  return shown ?? largest;
 }

@@ -5,6 +5,10 @@ import type { CallState } from "./states";
 const nora: Person = PEOPLE[0]!;
 const akash: Person = PEOPLE[1]!;
 const sofia: Person = PEOPLE[2]!;
+const malik: Person = PEOPLE[3]!;
+const priya: Person = PEOPLE[4]!;
+const eli: Person = PEOPLE[5]!;
+const june: Person = PEOPLE[6]!;
 const popOut = { click: "Pop out call" } as const;
 
 /** The floating call window (Document Picture-in-Picture). Each state opens it from the header, as a person would. */
@@ -51,9 +55,59 @@ export const POP_OUT_STATES: readonly CallState[] = [
     render: () => <Live initialColorScheme="light" snapshot={liveSnapshot({ self: { camera: false, microphone: false }, others: [] })} />,
   },
   {
+    id: "pop-out-two",
+    title: "Pop-out: one other person, with the self view",
+    actions: [popOut],
+    render: () => <Live initialColorScheme="dark" snapshot={liveSnapshot({ self: { camera: true, microphone: true }, others: [{ ...nora, camera: true, speaking: true }] })} />,
+  },
+  {
+    id: "pop-out-three",
+    title: "Pop-out: two others side by side",
+    actions: [popOut],
+    render: () => <Live initialColorScheme="dark" snapshot={liveSnapshot({ self: { camera: true, microphone: true }, others: [{ ...nora, camera: true, speaking: true }, { ...akash, camera: false, microphone: false }] })} />,
+  },
+  {
+    id: "pop-out-five",
+    title: "Pop-out: four others in a grid, light",
+    actions: [popOut],
+    render: () => <Live initialColorScheme="light" snapshot={liveSnapshot({ self: { camera: true, microphone: true }, others: [{ ...nora, camera: true }, { ...akash, camera: true, speaking: true }, { ...sofia, camera: false }, { ...malik, camera: true, microphone: false }] })} />,
+  },
+  {
+    id: "pop-out-eight",
+    title: "Pop-out: seven others, four seats and +3 with a raised hand hidden",
+    actions: [popOut],
+    render: () => (
+      <Live
+        initialColorScheme="dark"
+        snapshot={liveSnapshot({
+          self: { camera: true, microphone: true },
+          others: [{ ...nora, camera: true, speaking: true }, { ...akash, camera: true }, { ...sofia, camera: false }, { ...malik, camera: true }, { ...priya, camera: true, handRaised: true }, { ...eli, camera: false, handRaised: true }, { ...june, camera: true }],
+        })}
+      />
+    ),
+  },
+  {
+    id: "pop-out-tile-reaction",
+    title: "Pop-out: a reaction on its sender's tile",
+    actions: [popOut],
+    render: () => {
+      const snapshot = liveSnapshot({ self: { camera: true, microphone: true }, others: [{ ...nora, camera: true }, { ...akash, camera: true, speaking: true }, { ...sofia, camera: false }] });
+      // A tile shows a reaction for two seconds; this one is stamped ahead so it is still up once the window opens.
+      const at = (offset: number) => new Date(Date.now() + 60_000 + offset).toISOString();
+      const sent = (id: string) => ({ eventId: id, participantId: "nora", displayName: "Nora Patel", reaction: "🎉", occurredAt: at(0), expiresAt: at(5_000) });
+      return <Live initialColorScheme="light" snapshot={{ ...snapshot, reactions: { active: [sent("r1"), sent("r2")] } }} />;
+    },
+  },
+  {
+    id: "pop-out-hand-raised",
+    title: "Pop-out: the local person's hand is up",
+    actions: [popOut],
+    render: () => <Live initialColorScheme="dark" snapshot={liveSnapshot({ self: { camera: true, microphone: true, handRaised: true }, others: [{ ...nora, camera: true, speaking: true }, { ...akash, camera: true }] })} />,
+  },
+  {
     id: "pop-out-screen",
     title: "Pop-out: shared screen",
     actions: [popOut],
-    render: () => <Live initialColorScheme="light" snapshot={liveSnapshot({ self: { camera: true, microphone: true }, recording: true, others: [{ ...nora, camera: true, sharing: true, speaking: true }, akash] })} />,
+    render: () => <Live initialColorScheme="light" snapshot={liveSnapshot({ self: { camera: true, microphone: true }, recording: true, others: [{ ...nora, camera: true, sharing: true }, { ...akash, camera: true, speaking: true }, sofia] })} />,
   },
 ];
