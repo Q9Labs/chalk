@@ -137,6 +137,16 @@ class RunTest(RunHarness):
         self.nodes('# nothing\n')
         with self.assertRaisesRegex(NodeError, 'lists no node'):
             self.run_command('deploy')
+        self.nodes('none\n10.0.0.1\n')
+        with self.assertRaisesRegex(NodeError, 'lists no node'):
+            self.run_command('deploy')
+
+    def test_a_fleet_without_static_nodes_deploys_nothing(self):
+        self.nodes('# the window controller keeps the standing nodes\nnone\n')
+        for command in ('check', 'deploy'):
+            lines = self.run_command(command)
+            self.assertIn('no static standing node', lines[0])
+        self.assertEqual(self.deployed(), [])
 
     def test_a_node_that_does_not_answer_with_json_fails(self):
         self.nodes('10.0.0.1\n')

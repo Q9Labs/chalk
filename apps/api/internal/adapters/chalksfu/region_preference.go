@@ -7,14 +7,19 @@ import (
 
 // regionRanks orders the nodes for a caller from country, for placement to try nearest first. A node
 // in the first region of the country's nearestRegions entry ranks 0, the next 1, and so on; a node in
-// a region the entry does not name ranks after those, and a node with no region, such as a window
-// node, last. A caller whose country is unknown, or missing from the table, counts as near the first
-// standing node's region, the fleet's home, so placement stays where it was before regions. When that
+// a region the entry does not name ranks after those, and a node with no region, such as a demand window
+// node, last. A caller whose country is unknown, or missing from the table, counts as near the fleet's
+// home: CHALK_SFU_HOME_REGION, else the first static standing node's region, so placement stays where it
+// was before regions. When that
 // caller has no home region to be near, because the first standing node has none, or no node names a
 // region, every node ranks the same, and placement is exactly what it was.
 func (f *Fleet) regionRanks(country string) func(*Adapter) int {
 	near, known := nearestRegions[country]
-	if !known && len(f.nodes) > 0 && f.nodes[0].region != "" {
+	switch {
+	case known:
+	case f.config.HomeRegion != "":
+		near = []string{f.config.HomeRegion}
+	case len(f.nodes) > 0 && f.nodes[0].region != "":
 		near = []string{f.nodes[0].region}
 	}
 	if len(near) == 0 {

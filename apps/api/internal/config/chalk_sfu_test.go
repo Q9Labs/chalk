@@ -57,3 +57,25 @@ func TestChalkSFUNodesReadAnOptionalRegion(t *testing.T) {
 		}
 	}
 }
+
+// A fleet whose standing nodes the window controller keeps lists no static node, and then must name its home region.
+func TestChalkSFUStaticNodesAreOptionalOnlyWithAHomeRegion(t *testing.T) {
+	for name, value := range map[string]string{
+		ChalkSFUApplicationID: "pool", ChalkSFUServerName: "chalk-sfu", ChalkSFUCAFile: "ca.crt",
+		ChalkSFUClientCertFile: "client.crt", ChalkSFUClientKeyFile: "client.key", ChalkSFUNodes: "",
+	} {
+		t.Setenv(name, value)
+	}
+	if err := loadChalkSFUDeployment(&ChalkSFUConfig{ApplicationID: "pool", ServerName: "chalk-sfu", CAFile: "ca.crt", ClientCertFile: "client.crt", ClientKeyFile: "client.key"}); err == nil {
+		t.Fatal("accepted a fleet with no static node and no home region")
+	}
+	t.Setenv(ChalkSFUHomeRegion, "SGP1")
+	if err := loadChalkSFUDeployment(&ChalkSFUConfig{ApplicationID: "pool", ServerName: "chalk-sfu", CAFile: "ca.crt", ClientCertFile: "client.crt", ClientKeyFile: "client.key"}); err == nil {
+		t.Fatal("accepted a home region that is not a slug")
+	}
+	t.Setenv(ChalkSFUHomeRegion, "sgp1")
+	config := ChalkSFUConfig{ApplicationID: "pool", ServerName: "chalk-sfu", CAFile: "ca.crt", ClientCertFile: "client.crt", ClientKeyFile: "client.key"}
+	if err := loadChalkSFUDeployment(&config); err != nil || config.HomeRegion != "sgp1" || len(config.Nodes) != 0 {
+		t.Fatalf("config=%+v err=%v", config, err)
+	}
+}

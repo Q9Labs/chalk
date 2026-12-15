@@ -74,7 +74,7 @@ func (q *Queries) IsSFUWindowNodeUnbound(ctx context.Context, arg IsSFUWindowNod
 }
 
 const listRoutableSFUWindowNodes = `-- name: ListRoutableSFUWindowNodes :many
-select id, control_address, phase
+select id, control_address, phase, region, standing
 from sfu_window_nodes
 where application_id = $1 and phase in ('serving', 'draining', 'deleting') and control_address is not null
 order by created_at, id
@@ -84,6 +84,8 @@ type ListRoutableSFUWindowNodesRow struct {
 	ID             string      `json:"id"`
 	ControlAddress *netip.Addr `json:"control_address"`
 	Phase          string      `json:"phase"`
+	Region         pgtype.Text `json:"region"`
+	Standing       bool        `json:"standing"`
 }
 
 func (q *Queries) ListRoutableSFUWindowNodes(ctx context.Context, applicationID string) ([]ListRoutableSFUWindowNodesRow, error) {
@@ -95,7 +97,13 @@ func (q *Queries) ListRoutableSFUWindowNodes(ctx context.Context, applicationID 
 	var items []ListRoutableSFUWindowNodesRow
 	for rows.Next() {
 		var i ListRoutableSFUWindowNodesRow
-		if err := rows.Scan(&i.ID, &i.ControlAddress, &i.Phase); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ControlAddress,
+			&i.Phase,
+			&i.Region,
+			&i.Standing,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -204,7 +212,7 @@ func (q *Queries) ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Ti
 }
 
 const listSFUWindowNodes = `-- name: ListSFUWindowNodes :many
-select id, application_id, provider_firewall_id, provider_id, control_address, phase, empty_since, empty_incarnation, created_at, deleted_at
+select id, application_id, provider_firewall_id, provider_id, control_address, phase, empty_since, empty_incarnation, created_at, deleted_at, region, standing
 from sfu_window_nodes
 where application_id = $1 and deleted_at is null
 order by created_at, id
@@ -230,6 +238,8 @@ func (q *Queries) ListSFUWindowNodes(ctx context.Context, applicationID string) 
 			&i.EmptyIncarnation,
 			&i.CreatedAt,
 			&i.DeletedAt,
+			&i.Region,
+			&i.Standing,
 		); err != nil {
 			return nil, err
 		}
@@ -312,7 +322,7 @@ select coalesce(sum(extract(epoch from
     - greatest(created_at, $2::timestamptz)
 )), 0)::bigint as node_seconds
 from sfu_window_nodes
-where application_id = $3
+where application_id = $3 and not standing
   and created_at <= $1::timestamptz
   and (deleted_at is null or deleted_at > $2::timestamptz)
 `
@@ -323,6 +333,7 @@ type ReadSFUWindowNodeSecondsParams struct {
 	ApplicationID string             `json:"application_id"`
 }
 
+// The node time of demand nodes only: standing nodes are a fixed cost the operator chose, not demand to budget.
 func (q *Queries) ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindowNodeSecondsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, readSFUWindowNodeSeconds, arg.ObservedAt, arg.Since, arg.ApplicationID)
 	var node_seconds int64
@@ -374,24 +385,30 @@ func (q *Queries) RecordSFUWindowGrowth(ctx context.Context, arg RecordSFUWindow
 }
 
 const reserveSFUWindowNode = `-- name: ReserveSFUWindowNode :execrows
-insert into sfu_window_nodes (id, application_id, provider_firewall_id)
-select $1, $2, $3
+insert into sfu_window_nodes (id, application_id, provider_firewall_id, region, standing)
+select $1, $2, $3, $4, $5
 where (select count(*) from sfu_window_nodes
-       where application_id = $2 and deleted_at is null) < $4::bigint
+       where application_id = $2 and deleted_at is null
+         and standing = $5) < $6::bigint
 `
 
 type ReserveSFUWindowNodeParams struct {
 	ID                 string      `json:"id"`
 	ApplicationID      string      `json:"application_id"`
 	ProviderFirewallID pgtype.UUID `json:"provider_firewall_id"`
+	Region             pgtype.Text `json:"region"`
+	Standing           bool        `json:"standing"`
 	MaxNodes           int64       `json:"max_nodes"`
 }
 
+// Standing and demand nodes have caps of their own, so a full demand fleet never blocks a standing replacement.
 func (q *Queries) ReserveSFUWindowNode(ctx context.Context, arg ReserveSFUWindowNodeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, reserveSFUWindowNode,
 		arg.ID,
 		arg.ApplicationID,
 		arg.ProviderFirewallID,
+		arg.Region,
+		arg.Standing,
 		arg.MaxNodes,
 	)
 	if err != nil {

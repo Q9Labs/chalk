@@ -30,9 +30,10 @@ func (a *SFUWindow) verifyCreateResponse(droplet sfuWindowDropletJSON, name stri
 func (a *SFUWindow) verifyShape(droplet sfuWindowDropletJSON, name string, checkImage, requireVPC bool) error {
 	tags := slices.Clone(droplet.Tags)
 	slices.Sort(tags)
+	vpc, known := a.vpcs[droplet.Region.Slug]
 	switch {
-	case droplet.ID <= 0, droplet.Name != name, droplet.SizeSlug != SFUWindowSize, droplet.Region.Slug != a.region,
-		droplet.VPCUUID != a.vpcUUID && (requireVPC || droplet.VPCUUID != ""), !slices.Equal(tags, a.expectedTags()), checkImage && droplet.Image.ID != a.snapshotID:
+	case droplet.ID <= 0, droplet.Name != name, droplet.SizeSlug != SFUWindowSize, !known,
+		droplet.VPCUUID != vpc && (requireVPC || droplet.VPCUUID != ""), !slices.Equal(tags, a.expectedTags()), checkImage && droplet.Image.ID != a.snapshotID:
 		return ErrSFUWindowDrift
 	}
 	return nil

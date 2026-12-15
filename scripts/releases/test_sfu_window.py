@@ -99,6 +99,13 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(outputs['build'], 'true')
         self.assertIn('not a commit in this repository', outputs['reason'])
 
+    def test_the_plan_names_the_standing_regions_the_snapshot_must_reach(self):
+        self.assertEqual(self.plan(self.pinned, self.unrelated)['standing_regions'], '')
+        settings = SETTINGS + 'CHALK_SFU_STANDING_REGIONS=sgp1=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee,fra1=bbbbbbbb-cccc-4ddd-8eee-ffffffffffff\n'
+        self.assertEqual(self.plan(self.pinned, self.unrelated, settings)['standing_regions'], 'sgp1,fra1')
+        with self.assertRaisesRegex(WindowError, 'not a slug'):
+            self.plan(self.pinned, self.unrelated, SETTINGS + 'CHALK_SFU_STANDING_REGIONS=$(id)=x\n')
+
     def test_settings_that_set_the_revision_twice_stop_the_plan(self):
         settings = SETTINGS + f'CHALK_SFU_WINDOW_REVISION={OLD}\n'
         with self.assertRaisesRegex(WindowError, 'REVISION 2 times'):

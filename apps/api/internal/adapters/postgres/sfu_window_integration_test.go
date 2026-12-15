@@ -174,13 +174,13 @@ func TestSFUWindowStoreRegistersAndRevokesTheNodesCaptureWorker(t *testing.T) {
 		return workerID, state
 	}
 
-	if err := store.Reserve(ctx, application, node, 1); err != nil {
+	if err := store.Reserve(ctx, application, sfufleet.Node{ID: node}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if id, state := worker(node); id != workeridentity.ColocatedWorkerID(environment, node).String() || state != "active" {
 		t.Fatalf("the reserved node's worker is %q %q, want its derived ID, active", id, state)
 	}
-	if err := store.Reserve(ctx, application, refused, 1); err == nil {
+	if err := store.Reserve(ctx, application, sfufleet.Node{ID: refused}, 1); err == nil {
 		t.Fatal("reserved a node over the cap")
 	}
 	if id, _ := worker(refused); id != "" {
@@ -195,7 +195,7 @@ func TestSFUWindowStoreRegistersAndRevokesTheNodesCaptureWorker(t *testing.T) {
 	}
 
 	// A create the provider refused leaves no node and no worker that could claim.
-	if err := store.Reserve(ctx, application, refused, 1); err != nil {
+	if err := store.Reserve(ctx, application, sfufleet.Node{ID: refused}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := plain.ForgetIntent(ctx, refused); err != nil {

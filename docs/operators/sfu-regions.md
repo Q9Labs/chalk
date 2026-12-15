@@ -42,11 +42,13 @@ region by region:
    call that another region has room for.
 
 A caller with no country, or a country missing from the table, counts as near the
-first node in `CHALK_SFU_NODES`, the fleet's home region. Keep the region most
-calls come from first.
+fleet's home region: `CHALK_SFU_HOME_REGION` when set, else the first node in
+`CHALK_SFU_NODES`. Keep the region most calls come from first.
 
-Window nodes have no region yet: the window controller opens them in
-`CHALK_SFU_WINDOW_REGION`, and placement uses them only after every standing node.
+Demand window nodes have no region: the window controller opens them in
+`CHALK_SFU_WINDOW_REGION`, and placement uses them only after every standing
+node. A standing node the controller keeps (see below) has its region and places
+like a static one.
 
 ## Watching it
 
@@ -86,6 +88,82 @@ region's Spaces endpoint, which runs in the same data centre as its Droplets.
 | Bangladesh (BD)   |                    | 51 ms         | 170 ms        | 51 ms         | sgp1 or blr1    |
 
 Each probe cell is the median of three probes (one in Kuwait and Qatar, two in Oman), six TCP pings each. Jordan had no probe; it follows Saudi Arabia. The UAE, Oman and Bahrain stay in Singapore: both the probes and production show them 35 to 40 ms faster there than in Frankfurt, so moving them would make their calls worse.
+
+## Standing nodes the window controller keeps
+
+A static standing node is upgraded in place, so a release that moves the SFU
+either waits for its classes to end or cuts them. The window controller can keep
+the standing nodes instead, one per region, and replace each blue/green: the new
+node serves before the old one stops taking Episodes, and the old one keeps every
+class it already holds until that class ends.
+
+`CHALK_SFU_STANDING_REGIONS` in the controller's settings names the regions and
+the VPC each region's nodes join, `sgp1=<VPC UUID>,fra1=<VPC UUID>`. In each
+region the controller keeps one standing node serving from the pinned window
+snapshot, whatever the demand. A standing node is a window node with a region
+(`sfu_window_nodes.region` and `standing`), so it gets the window node's capture
+worker identity, firewall tag and delete guard, and the API places on it by its
+region exactly as on a static node, ahead of any demand window node.
+
+When a release pins a new snapshot, every standing node becomes stale
+(`revision`), and the same happens to one that reaches
+`sfufleet.MaxWindowNodeAge` (six days, a day before its capture worker's
+identity expires), or stops answering for a minute. Then, per region:
+
+1. The controller creates a replacement from the pinned snapshot in the same
+   region, VPC and size, with a fresh capture worker identity. The stale node
+   keeps taking new Episodes meanwhile, so a region never goes dark.
+2. Once the replacement's `/readyz` admits Episodes, the controller drains the
+   stale node in its journal (`sfu_window.drain`, `reason=replaced`, or `lost`
+   for one that stopped answering). The journal fence stops new bindings to it;
+   its live Episodes, their late joiners and their media stay on it.
+3. When the node has no live Episode, no capture that still holds a lease (the
+   worker beside it is still sealing the last bundle), zero allocations and zero
+   cleanup debt on the same boot, the controller deletes the Droplet and revokes
+   its capture worker in the same transaction that marks it deleted.
+
+A replacement that never becomes ready is deleted at the 20-minute boot timeout
+(`sfu_window.boot_timeout`), the stale node keeps serving, and the next pass
+tries again, so a bad image costs a log line and a few cents, never a call.
+Retiring the controller (`CHALK_SFU_WINDOW_MODE=retire`) creates no standing
+node and leaves the ones that serve; removing a region from the setting drains
+its node. Any node alive past seven days logs `sfu_window.overdue` every hour:
+a drain that never ends or a Droplet the journal lost track of.
+
+Standing nodes have their own cap (four per region: the serving node, its
+replacement and two still draining), never count against the 20 demand nodes,
+and stay out of the demand node-hour budget. One `s-2vcpu-2gb` node per region
+costs about $19 a month; the overlap during a replacement lasts as long as the
+old node's longest class.
+
+Promote needs nothing else from the operator. Its `sfu-window-image` job
+rebuilds the snapshot when the release moves the SFU, copies it to every
+standing region (`infrastructure/sfu/window-image transfer`) before pinning it,
+and also copies an already pinned snapshot to a region added since it was built.
+The controller refuses to start while the pinned snapshot is missing from a
+region, so the release fails rather than strand a region. A release that moves
+the SFU no longer waits for or interrupts any class on a controller-kept node.
+The live-call guard (`allow_live_calls`) still applies: the API and Sync restart
+on every deploy.
+
+### Moving from static standing nodes
+
+1. Copy the pinned snapshot to every region first:
+   `infrastructure/sfu/window-image transfer production <snapshot ID> sgp1 fra1`.
+2. Add `CHALK_SFU_STANDING_REGIONS` to the controller's SecureString and ship a
+   managed release. Each region gets a standing node beside its static one;
+   check `sfu_window.standing_start` and that each serves.
+3. Drain the static nodes with `POST /v1/drain`, wait for zero `allocations` and
+   `cleanupDebt`, and remove them as in steps 4 and 5 of the next section. With
+   none left, set the bundle's `nodes` to the single line `none` (so
+   `sfu_nodes.py` deploys nothing and an empty or truncated list still fails),
+   leave `CHALK_SFU_NODES` empty in both SecureStrings, and set
+   `CHALK_SFU_HOME_REGION=sgp1` in `api.env`: a caller with no country is then
+   placed in the home region, as it was near the first static node before.
+
+Rolling back is the same in reverse: bring a static node back and list it, then
+remove the region from `CHALK_SFU_STANDING_REGIONS` and ship a release; its
+controller-kept node drains and is deleted once its classes end.
 
 ## Moving a standing node to another region
 

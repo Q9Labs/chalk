@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,7 +71,10 @@ type SFUWindowConfig struct {
 	SnapshotID  int64
 	Region      string
 	VPCUUID     string
-	Telemetry   SFUWindowTelemetry
+	// StandingVPCs names, for each other region the controller keeps a standing node in, the VPC its nodes join.
+	// The snapshot must be available in each (see SnapshotRegions).
+	StandingVPCs map[string]string
+	Telemetry    SFUWindowTelemetry
 	// CaptureIdentity issues a node's capture worker certificate and key, sent with the Droplet; nil sends none.
 	CaptureIdentity func(node string) (certificatePEM, keyPEM []byte, err error)
 }
@@ -99,10 +103,12 @@ type SFUWindow struct {
 	snapshotID  int64
 	region      string
 	vpcUUID     string
-	telemetry   SFUWindowTelemetry
-	capture     func(string) ([]byte, []byte, error)
-	createMu    sync.Mutex
-	retryAt     atomic.Int64
+	// vpcs is the VPC of every region a node may run in: the controller's own and each standing region.
+	vpcs      map[string]string
+	telemetry SFUWindowTelemetry
+	capture   func(string) ([]byte, []byte, error)
+	createMu  sync.Mutex
+	retryAt   atomic.Int64
 }
 
 func NewSFUWindow(config SFUWindowConfig) (*SFUWindow, error) {
@@ -116,7 +122,14 @@ func NewSFUWindow(config SFUWindowConfig) (*SFUWindow, error) {
 	if err := config.Telemetry.validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrSFUWindowInvalid, err)
 	}
-	return &SFUWindow{
+	vpcs := map[string]string{config.Region: config.VPCUUID}
+	for region, vpc := range config.StandingVPCs {
+		if !validRegionSlug(region) || !canonicalUUID(vpc) || region == config.Region && vpc != config.VPCUUID {
+			return nil, ErrSFUWindowInvalid
+		}
+		vpcs[region] = vpc
+	}
+	return &SFUWindow{vpcs: vpcs,
 		baseURL: baseURL, client: newSFUWindowHTTPClient(config.HTTPClient), token: config.Token,
 		ownerTag: config.OwnerTag, firewallTag: config.FirewallTag, firewallID: config.FirewallID,
 		snapshotID: config.SnapshotID, region: config.Region, vpcUUID: config.VPCUUID,
@@ -190,7 +203,16 @@ func (a *SFUWindow) Observe(ctx context.Context, name string) (SFUWindowDroplet,
 // ErrSFUWindowCreateUnknown is either a preflight failure or a definitive
 // provider rejection; an unknown outcome may have created a Droplet.
 func (a *SFUWindow) Create(ctx context.Context, name string) (int64, error) {
-	if !validSFUWindowName(name) {
+	return a.CreateIn(ctx, name, "")
+}
+
+// CreateIn is Create in region, the controller's own when empty; any other must be a configured standing region.
+func (a *SFUWindow) CreateIn(ctx context.Context, name, region string) (int64, error) {
+	if region == "" {
+		region = a.region
+	}
+	vpc, known := a.vpcs[region]
+	if !validSFUWindowName(name) || !known {
 		return 0, ErrSFUWindowInvalid
 	}
 	a.createMu.Lock()
@@ -217,7 +239,7 @@ func (a *SFUWindow) Create(ctx context.Context, name string) (int64, error) {
 		return 0, err
 	}
 	payload := sfuWindowCreateRequest{
-		Name: name, Region: a.region, Size: SFUWindowSize, Image: a.snapshotID, Tags: a.expectedTags(), VPCUUID: a.vpcUUID,
+		Name: name, Region: region, Size: SFUWindowSize, Image: a.snapshotID, Tags: a.expectedTags(), VPCUUID: vpc,
 		UserData: sfuWindowUserData(a.telemetry, capture),
 	}
 	var response struct {
@@ -236,7 +258,10 @@ func (a *SFUWindow) Create(ctx context.Context, name string) (int64, error) {
 	if response.Droplet.ID <= 0 || response.Droplet.Name != name {
 		return 0, fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, ErrSFUWindowDrift)
 	}
-	if err := a.verifyCreateResponse(response.Droplet, name); err != nil {
+	if err := a.verifyCreateResponse(response.Droplet, name); err != nil || response.Droplet.Region.Slug != region {
+		if err == nil {
+			err = ErrSFUWindowDrift
+		}
 		return response.Droplet.ID, fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, err)
 	}
 	slog.InfoContext(ctx, "sfu window droplet creation accepted",
@@ -297,4 +322,30 @@ func (a *SFUWindow) Inspect(ctx context.Context, name string, providerID int64) 
 	node, err := mapSFUWindowDroplet(response.Droplet)
 	node.Outdated = response.Droplet.Image.ID != a.snapshotID
 	return node, err == nil, err
+}
+
+// MissingSnapshotRegions lists the regions a node may run in where the pinned snapshot is not available, sorted. A
+// Droplet cannot boot from a snapshot outside its region, so the controller refuses to start while any is missing
+// (infrastructure/sfu/window-image transfer copies it).
+func (a *SFUWindow) MissingSnapshotRegions(ctx context.Context) ([]string, error) {
+	var response struct {
+		Image struct {
+			ID      int64    `json:"id"`
+			Regions []string `json:"regions"`
+		} `json:"image"`
+	}
+	if err := a.send(ctx, http.MethodGet, "/v2/images/"+strconv.FormatInt(a.snapshotID, 10), nil, nil, &response, http.StatusOK); err != nil {
+		return nil, err
+	}
+	if response.Image.ID != a.snapshotID {
+		return nil, fmt.Errorf("%w: snapshot ID mismatch", ErrSFUWindowProvider)
+	}
+	var missing []string
+	for region := range a.vpcs {
+		if !slices.Contains(response.Image.Regions, region) {
+			missing = append(missing, region)
+		}
+	}
+	slices.Sort(missing)
+	return missing, nil
 }

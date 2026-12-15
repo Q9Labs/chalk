@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,6 +48,9 @@ func main() {
 func run(ctx context.Context) error {
 	provider, control, policy, capture, err := loadRuntime()
 	if err != nil {
+		return err
+	}
+	if err := requireSnapshotRegions(ctx, provider); err != nil {
 		return err
 	}
 	conn, err := connectControllerDatabase(ctx)
@@ -162,6 +166,15 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	}
 	policy.MonthlyNodeTime = time.Duration(hours) * time.Hour
 
+	standingVPCs, err := parseStandingRegions(os.Getenv(standingRegionsSetting))
+	if err != nil {
+		return provider, control, policy, "", err
+	}
+	for region := range standingVPCs {
+		policy.StandingRegions = append(policy.StandingRegions, region)
+	}
+	slices.Sort(policy.StandingRegions)
+
 	telemetry, state := digitalocean.NewSFUWindowTelemetry(os.Getenv("CHALK_RECORDER_OTLP_ENDPOINT"),
 		os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS"), os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS"))
 	logWindowTelemetry(slog.Default(), state)
@@ -173,6 +186,7 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 		SnapshotID:      snapshot,
 		Region:          os.Getenv("CHALK_SFU_WINDOW_REGION"),
 		VPCUUID:         os.Getenv("CHALK_SFU_WINDOW_VPC_UUID"),
+		StandingVPCs:    standingVPCs,
 		Telemetry:       telemetry,
 		CaptureIdentity: captureIdentity,
 	})
@@ -234,12 +248,13 @@ func loadCaptureIssuer(env string) (*workeridentity.ColocatedIssuer, error) {
 	return issuer, nil
 }
 
-// withStanding watches the standing nodes, whose live /readyz headroom is the plan's first supply. They are required:
-// without them the plan would see no standing room and keep a window node open for every class.
+// withStanding watches the static standing nodes, whose live /readyz headroom is the plan's first supply. Some
+// standing room is required, static or kept by this controller: without it the plan would see none and keep a window
+// node open for every class.
 func withStanding(control chalksfu.WindowControl, sfu config.ChalkSFUConfig, policy *sfufleet.Policy) (chalksfu.WindowControl, error) {
 	nodes, err := config.ParseChalkSFUNodes(os.Getenv(config.ChalkSFUNodes))
-	if err == nil && len(nodes) == 0 {
-		err = fmt.Errorf("set %s to the standing nodes, as the API lists them", config.ChalkSFUNodes)
+	if err == nil && len(nodes) == 0 && len(policy.StandingRegions) == 0 {
+		err = fmt.Errorf("set %s to the static standing nodes, as the API lists them, or %s", config.ChalkSFUNodes, standingRegionsSetting)
 	}
 	if err == nil {
 		control, err = control.WithStanding(sfu, nodes)
@@ -275,8 +290,8 @@ func (p windowProvider) Inspect(ctx context.Context, id string, providerID int64
 	return sfufleet.Droplet(droplet), found, err
 }
 
-func (p windowProvider) Create(ctx context.Context, id string) (int64, bool, error) {
-	providerID, err := p.SFUWindow.Create(ctx, id)
+func (p windowProvider) Create(ctx context.Context, id, region string) (int64, bool, error) {
+	providerID, err := p.SFUWindow.CreateIn(ctx, id, region)
 	return providerID, err == nil || errors.Is(err, digitalocean.ErrSFUWindowCreateUnknown) ||
 		errors.Is(err, digitalocean.ErrSFUWindowExists), err
 }
@@ -291,4 +306,39 @@ func readNumber(name string, fallback int64) (int64, error) {
 		return 0, fmt.Errorf("%s must be an integer", name)
 	}
 	return number, nil
+}
+
+// standingRegionsSetting names the regions the controller keeps a standing node in, each with the VPC its nodes join:
+// "sgp1=<VPC UUID>,fra1=<VPC UUID>". Empty keeps none.
+const standingRegionsSetting = "CHALK_SFU_STANDING_REGIONS"
+
+func parseStandingRegions(raw string) (map[string]string, error) {
+	regions := map[string]string{}
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		region, vpc, found := strings.Cut(entry, "=")
+		if _, seen := regions[region]; !found || seen || region == "" || vpc == "" {
+			return nil, fmt.Errorf("%s must list region=<VPC UUID> entries, each region once", standingRegionsSetting)
+		}
+		regions[region] = vpc
+	}
+	return regions, nil
+}
+
+// requireSnapshotRegions refuses to start while the pinned snapshot is missing from a region a node may run in: a
+// standing node there could never boot, and the release that pinned it should fail and roll back instead.
+func requireSnapshotRegions(ctx context.Context, provider windowProvider) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	missing, err := provider.MissingSnapshotRegions(ctx)
+	if err != nil {
+		return fmt.Errorf("read the SFU window snapshot's regions: %w", err)
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("the SFU window snapshot is not in %s; run infrastructure/sfu/window-image transfer", strings.Join(missing, ", "))
+	}
+	return nil
 }

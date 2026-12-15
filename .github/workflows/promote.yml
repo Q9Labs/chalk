@@ -218,6 +218,7 @@ jobs:
           DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.CHALK_SFU_WINDOW_IMAGE_DIGITALOCEAN_TOKEN }}
           CONTROL_ADDRESSES: ${{ vars.CHALK_SFU_WINDOW_CONTROL_ADDRESSES }}
           PINNED_SNAPSHOT: ${{ steps.plan.outputs.pinned_snapshot }}
+          STANDING_REGIONS: ${{ steps.plan.outputs.standing_regions }}
           SFU_FROM_CI: "1"
         run: |
           set -euo pipefail
@@ -240,8 +241,28 @@ jobs:
             echo "::error title=SFU window snapshot::snapshot ${snapshot} failed verify and was deleted; window nodes keep ${PINNED_SNAPSHOT}"
             exit 1
           fi
+          # A standing node boots only from a snapshot in its own region, so the copies land before the pin.
+          if [[ -n "$STANDING_REGIONS" ]]; then
+            IFS=, read -ra regions <<<"$STANDING_REGIONS"
+            infrastructure/sfu/window-image transfer production "$snapshot" "${regions[@]}"
+          fi
           python3 scripts/releases/sfu_window.py pin --parameter "$PARAMETER" --snapshot "$snapshot" --revision "$TARGET_SHA"
           echo "snapshot=${snapshot}" >>"$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-doctl
+        if: steps.plan.outputs.build == 'false' && steps.plan.outputs.standing_regions != ''
+      - name: Copy the pinned window snapshot to a standing region that lacks it
+        # A region added to CHALK_SFU_STANDING_REGIONS since the pinned snapshot was built gets its copy here; the controller refuses to
+        # start while one is missing, which would fail the release after the API deploy.
+        if: steps.plan.outputs.build == 'false' && steps.plan.outputs.standing_regions != ''
+        env:
+          DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.CHALK_SFU_WINDOW_IMAGE_DIGITALOCEAN_TOKEN }}
+          PINNED_SNAPSHOT: ${{ steps.plan.outputs.pinned_snapshot }}
+          STANDING_REGIONS: ${{ steps.plan.outputs.standing_regions }}
+        run: |
+          set -euo pipefail
+          : "${DIGITALOCEAN_ACCESS_TOKEN:?the production environment has no CHALK_SFU_WINDOW_IMAGE_DIGITALOCEAN_TOKEN}"
+          IFS=, read -ra regions <<<"$STANDING_REGIONS"
+          infrastructure/sfu/window-image transfer production "$PINNED_SNAPSHOT" "${regions[@]}"
   live-calls:
     # A deploy restarts the API and Sync and drops every live call. Wait for calls to end, then refuse; the count comes from the production API's /readyz.
     # It waits for the window snapshot build, so the quiet-window deadline is applied after it and the release starts right after this.
