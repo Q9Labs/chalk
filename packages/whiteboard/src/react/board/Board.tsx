@@ -46,7 +46,7 @@ import type { WhoCanDraw } from "./board-draw-policy";
 import { WHITEBOARD_CURSOR_TTL_MS, WHITEBOARD_VIEW_PEOPLE_MAX } from "../../collab/wire-limits";
 import { BoardStyles } from "./BoardStyles";
 import { useBoardToast, type BoardToast } from "./board-toasts";
-import { busyLabel, removeBoardPages, useBoardFileImport } from "./BoardFileImport";
+import { useBoardFileImport } from "./BoardFileImport";
 import { isBoardPage, type BoardFileImport } from "./board-pages";
 
 export type BoardProps = {
@@ -639,10 +639,7 @@ export function Board({
     if (await shareView.current(true)) toast({ message: "Sharing your view with everyone" });
     else toast({ type: "error", message: "Could not share your view. Try again." });
   };
-  const files = useBoardFileImport({ engine, importFile: canDraw && board.collab?.uploadFile ? importFile : undefined, toast, sheet: phone, container: root, pen: { color, surface, theme: colorScheme, setColor } });
-  const removePages = () => {
-    if (engine && removeBoardPages(engine)) toast({ message: "Removed the file pages", action: { label: "Undo", onClick: undo } });
-  };
+  const files = useBoardFileImport({ engine, importFile, uploads: board.collab?.uploadFile !== undefined, canDraw, onAddFile, hasPages, undo, toast, sheet: phone, container: root, pen: { color, surface, theme: colorScheme, setColor } });
   const clearBoard = useClearBoard({ engine, canDraw, toast, people: people.length, sheet: phone, container: root });
   const placeNoteAt = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -685,7 +682,7 @@ export function Board({
           Opening board
         </div>
       ) : null}
-      {primary && ready && empty ? <BoardHint canDraw={canDraw} touch={touch} files={onAddFile !== undefined || files.choose !== undefined} /> : null}
+      {primary && ready && empty ? <BoardHint canDraw={canDraw} touch={touch} files={files.offered} /> : null}
       {primary && tool === "note" && canDraw ? <div className="chalk-board-note-layer" aria-hidden="true" onPointerDown={placeNoteAt} /> : null}
       {primary ? <BoardCursors cursorsRef={cursors} cameraRef={camera.cameraRef} colorFor={colorFor} hidden={offline} renderAvatar={renderCursorAvatar} /> : null}
       {primary && ready ? (
@@ -700,12 +697,7 @@ export function Board({
                 </button>
               </div>
             ) : null}
-            {files.busy ? (
-              <div className="chalk-board-chip" data-busy role="status">
-                <span className="chalk-board-spinner" aria-hidden="true" />
-                {busyLabel(files.busy)}
-              </div>
-            ) : null}
+            {files.chip}
             {offline ? (
               <div className="chalk-board-chip" data-offline role="status">
                 <BoardIcon name="wifiOff" size={16} />
@@ -733,8 +725,8 @@ export function Board({
               onBring={isHost && sendView ? bring : undefined}
               onClear={isHost ? clearBoard.ask : undefined}
               onClose={onClose}
-              onAddFile={canDraw ? undefined : onAddFile}
-              onRemovePages={canDraw && hasPages ? removePages : undefined}
+              onAddFile={files.menuAddFile}
+              onRemovePages={files.removePages}
             />
           </div>
           {phone && empty ? null : (
@@ -782,8 +774,8 @@ export function Board({
               compact={compact}
               idle={phone && empty}
               primaryToolsFirst={presentation === "mobile"}
-              onAddFile={files.choose ?? onAddFile}
-              addingFile={files.busy !== null}
+              onAddFile={files.islandAddFile}
+              addingFile={files.adding}
             />
           ) : null}
           <div className="chalk-board-announcer" aria-live="polite">

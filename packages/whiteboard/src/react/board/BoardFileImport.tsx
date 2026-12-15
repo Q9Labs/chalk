@@ -23,6 +23,19 @@ const BoardFileFlow = lazy(() =>
   ),
 );
 
+type BoardFiles = {
+  /** The island's Add a file: pages onto the canvas when the board can hold images, else the host's own (the Stage). */
+  readonly islandAddFile: (() => void) | undefined;
+  /** The menu's Add a file, for people who can present but not draw. */
+  readonly menuAddFile: (() => void) | undefined;
+  readonly removePages: (() => void) | undefined;
+  /** Whether the empty board's hint mentions files. */
+  readonly offered: boolean;
+  readonly adding: boolean;
+  readonly chip: ReactNode;
+  readonly ui: ReactNode;
+};
+
 /**
  * Add a file on the Board: the person picks a PDF, slides or an image, the host renders its pages, and they land on
  * the canvas as locked pages everyone can write over. A long file asks which pages first. Everything after the pick
@@ -31,6 +44,11 @@ const BoardFileFlow = lazy(() =>
 export function useBoardFileImport({
   engine,
   importFile,
+  uploads,
+  canDraw,
+  onAddFile,
+  hasPages,
+  undo,
   toast,
   sheet,
   container,
@@ -38,11 +56,17 @@ export function useBoardFileImport({
 }: {
   readonly engine: WhiteboardEngineHandle | null;
   readonly importFile: BoardFileImport | undefined;
+  /** Whether the board can hold images; without it, pages can't go on the canvas. */
+  readonly uploads: boolean;
+  readonly canDraw: boolean;
+  readonly onAddFile: (() => void) | undefined;
+  readonly hasPages: boolean;
+  readonly undo: () => void;
   readonly toast: (toast: BoardToast) => void;
   readonly sheet: boolean;
   readonly container: RefObject<HTMLElement | null>;
   readonly pen: BoardPen;
-}): { readonly choose: (() => void) | undefined; readonly busy: BoardFileProgress | null; readonly ui: ReactNode } {
+}): BoardFiles {
   const input = useRef<HTMLInputElement>(null);
   const [job, setJob] = useState<{ readonly file: File; readonly id: number } | null>(null);
   const [busy, setBusy] = useState<BoardFileProgress | null>(null);
@@ -51,12 +75,13 @@ export function useBoardFileImport({
     setBusy(null);
   }, []);
   const choose = useCallback(() => input.current?.click(), []);
-  const ui = importFile ? (
+  const places = canDraw && uploads && engine ? importFile : undefined;
+  const ui = places ? (
     <>
       <input
         ref={input}
         type="file"
-        accept={importFile.accept}
+        accept={places.accept}
         hidden
         aria-hidden="true"
         tabIndex={-1}
@@ -70,16 +95,33 @@ export function useBoardFileImport({
       />
       {job && engine ? (
         <Suspense fallback={null}>
-          <BoardFileFlow key={job.id} file={job.file} engine={engine} importFile={importFile} toast={toast} sheet={sheet} container={container} pen={pen} onProgress={setBusy} onDone={done} />
+          <BoardFileFlow key={job.id} file={job.file} engine={engine} importFile={places} toast={toast} sheet={sheet} container={container} pen={pen} onProgress={setBusy} onDone={done} />
         </Suspense>
       ) : null}
     </>
   ) : null;
-  return { choose: importFile && engine ? choose : undefined, busy, ui };
+  const islandAddFile = places ? choose : onAddFile;
+  const removePages = () => {
+    if (engine && removeBoardPages(engine)) toast({ message: "Removed the file pages", action: { label: "Undo", onClick: undo } });
+  };
+  return {
+    islandAddFile,
+    menuAddFile: canDraw ? undefined : onAddFile,
+    removePages: canDraw && hasPages ? removePages : undefined,
+    offered: islandAddFile !== undefined || onAddFile !== undefined,
+    adding: busy !== null,
+    chip: busy ? (
+      <div className="chalk-board-chip" data-busy role="status">
+        <span className="chalk-board-spinner" aria-hidden="true" />
+        {busyLabel(busy)}
+      </div>
+    ) : null,
+    ui,
+  };
 }
 
 /** Takes every placed file page off the board in one step, which Undo brings back. */
-export function removeBoardPages(engine: WhiteboardEngineHandle): number {
+function removeBoardPages(engine: WhiteboardEngineHandle): number {
   const { api, excalidraw } = engine;
   let removed = 0;
   const elements = api.getSceneElementsIncludingDeleted().map((element) => {
@@ -91,7 +133,7 @@ export function removeBoardPages(engine: WhiteboardEngineHandle): number {
   return removed;
 }
 
-export function busyLabel(progress: BoardFileProgress): string {
+function busyLabel(progress: BoardFileProgress): string {
   if (progress.total === null) return `Getting ${progress.fileName} ready`;
   return `Adding page ${Math.min(progress.total, progress.done + 1)} of ${progress.total}`;
 }

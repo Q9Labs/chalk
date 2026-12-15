@@ -126,6 +126,16 @@ function WhoCanDrawSection({ policy, people, onPolicy, onPick }: WhoCanDraw) {
   );
 }
 
+function RemovePagesItem({ onRemovePages }: { readonly onRemovePages?: () => void }) {
+  if (!onRemovePages) return null;
+  return (
+    <ChalkMenuItem onClick={onRemovePages}>
+      <BoardIcon name="trash" size={18} />
+      Remove file pages
+    </ChalkMenuItem>
+  );
+}
+
 /** The file entry at the top of the menu, offered to people who can present. */
 function AddFileSection({ onAddFile }: { readonly onAddFile?: () => void }) {
   if (!onAddFile) return null;
@@ -175,12 +185,7 @@ export function BoardMenu({ surface, onSurface, place, onPlace, onDownload, onCo
         <BoardIcon name="copy" size={18} />
         Copy as image
       </ChalkMenuItem>
-      {onRemovePages ? (
-        <ChalkMenuItem onClick={onRemovePages}>
-          <BoardIcon name="trash" size={18} />
-          Remove file pages
-        </ChalkMenuItem>
-      ) : null}
+      <RemovePagesItem onRemovePages={onRemovePages} />
       {!list || onBring || onClear ? <Menu.Separator className="chalk-board-menu-rule" /> : null}
       {!list ? appearance : null}
       {whoCanDraw ? <WhoCanDrawSection {...whoCanDraw} /> : null}
