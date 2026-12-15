@@ -135,6 +135,34 @@ describe("public client startup failure contract", () => {
     }
   });
 
+  it("joins over a link whose every upgrade takes 18 s on the third dial, inside the 45 s budget", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const sockets = await liveBrowser(false, { upgradeDelayMs: 18000 });
+    vi.useFakeTimers();
+    const diagnostics: ConnectionDiagnostic[] = [];
+    const client = makeClient(
+      async () => accessGrant(),
+      (event) => diagnostics.push(event),
+    );
+    const joining = client.join({ microphone: false, camera: false }).catch((cause: unknown) => cause);
+    try {
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      // 10 s and 15 s dials give up before an 18 s upgrade finishes; the third dial's 20 s allowance lets it open.
+      await vi.advanceTimersByTimeAsync(25_500);
+      expect(sockets).toHaveLength(3);
+      expect(client.getSnapshot().connection.status).toBe("joining");
+      await vi.advanceTimersByTimeAsync(18_100);
+      await expect(joining).resolves.toBeUndefined();
+      expect(sockets).toHaveLength(3);
+      expect(client.getSnapshot().connection.status).toBe("live");
+      expect(diagnostics.filter((event) => event.event === "sync_dial_timeout")).toHaveLength(2);
+    } finally {
+      client.dispose();
+      await joining;
+      vi.restoreAllMocks();
+    }
+  });
+
   it("still fails within the default budget when every upgrade stalls", async () => {
     browser();
     vi.stubGlobal(
@@ -148,7 +176,7 @@ describe("public client startup failure contract", () => {
     const client = makeClient(async () => accessGrant());
     const joining = client.join({ microphone: false, camera: false }).catch((cause: unknown) => cause);
     try {
-      await vi.advanceTimersByTimeAsync(29_999);
+      await vi.advanceTimersByTimeAsync(44_999);
       expect(client.getSnapshot().connection.status).toBe("joining");
       await vi.advanceTimersByTimeAsync(2);
       expect(await joining).toMatchObject({ code: "connection.sync_start_failed", sync: { stage: "upgrade", opened: false } });

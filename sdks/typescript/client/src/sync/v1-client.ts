@@ -5,7 +5,7 @@ import type { TransportDiagnostic } from "../transport-diagnostics";
 import { safeSyncCloseReason, syncDialHost, type SyncConnectDiagnostic } from "./connect-diagnostics";
 import { V1SocketCloseLog } from "./v1-socket-close-log";
 import { SYNC_HEALTH_BUDGET, V1SyncHealth } from "./v1-health";
-import { prefetchDialToken, scheduleSyncDialDeadline } from "./dial-deadline";
+import { prefetchDialToken, SyncDialDeadline } from "./dial-deadline";
 import { LinkWatch, type LinkJudge } from "./link-watch";
 import { SyncProtocolLimits, type SyncV1ClientFrame, type SyncV1ServerFrame } from "../generated/sync";
 import type { ClientMediaPlane } from "../media/plane";
@@ -95,7 +95,7 @@ export class V1SyncClient implements V1CollaborationClient {
   #started = false;
   #startupGeneration = 0;
   #connectionGeneration = 0;
-  #cancelDial: (() => void) | undefined;
+  readonly #dial = new SyncDialDeadline();
   #dialTimeoutCount = 0;
   #connectStartedAt: number | null = null;
   #connectAttemptCount = 0;
@@ -217,7 +217,7 @@ export class V1SyncClient implements V1CollaborationClient {
     this.#startupGeneration += 1;
     this.#unsubscribeLifecycle?.();
     this.#unsubscribeLifecycle = undefined;
-    this.#clearDial();
+    this.#dial.cancel();
     this.#timers.cancelAll();
     this.#commandScheduler.stop("client_stopped");
     this.#unsubscribeMediaPlane();
@@ -475,10 +475,9 @@ export class V1SyncClient implements V1CollaborationClient {
     const connectionGeneration = ++this.#connectionGeneration;
     this.#socket = socket;
     const token = prefetchDialToken(() => this.#options.token());
-    this.#cancelDial = scheduleSyncDialDeadline(
+    this.#dial.start(
       this.#clock(),
       () => {
-        this.#cancelDial = undefined;
         this.#dialTimeoutCount += 1;
         this.#connectFailure = this.#connectDiagnostic();
         this.#recover("WebSocket dial timeout");
@@ -487,7 +486,7 @@ export class V1SyncClient implements V1CollaborationClient {
     );
     socket.onopen = () => {
       if (socket !== this.#socket) return;
-      this.#clearDial();
+      this.#dial.cancel();
       this.#opened = true;
       this.#diagnostic({ event: "sync_socket_open", attempt: this.#connectAttemptCount, duration_ms: this.#clock().now() - socketStartedAt });
       this.#connectFailure = undefined;
@@ -868,7 +867,7 @@ export class V1SyncClient implements V1CollaborationClient {
   #disconnected(socket: V1Socket, retryNow = false): void {
     if (socket !== this.#socket) return;
     this.#socket = null;
-    this.#clearDial();
+    this.#dial.cancel();
     this.#recovery = null;
     this.#timers.cancel("heartbeat");
     this.#clearNoticeProbe();
@@ -1004,10 +1003,6 @@ export class V1SyncClient implements V1CollaborationClient {
   }
   #now(): number {
     return this.#clock().now();
-  }
-  #clearDial(): void {
-    this.#cancelDial?.();
-    this.#cancelDial = undefined;
   }
   #subscribeMediaPlane(mediaPlane: ClientMediaPlane | undefined): void {
     if (!mediaPlane) return;

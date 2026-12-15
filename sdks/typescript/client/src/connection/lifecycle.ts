@@ -36,8 +36,8 @@ type SyncRecoveryAttempt = {
 type MediaRecoveryAttempt = {
   expiresAt: number | null;
 };
-// A 10s dial can fail and retry before the overall join gives up.
-const START_TIMEOUT_MS = 30000;
+// Sync's 10 s, 15 s and 20 s dials all fit before the overall join gives up.
+const START_TIMEOUT_MS = 45000;
 // Sync's provider worker allows 35s for durable cleanup; leave time for its acknowledgement too.
 const LEAVE_TIMEOUT_MS = 40000;
 // The seat lease outlives its last renewal by 120 s plus a 1 s sweep (presence.ex), so Sync recovery outlasts the held seat.

@@ -177,7 +177,7 @@
     "sdks/typescript/client/src/server/types.ts": 301,
     "sdks/typescript/client/src/space-client/chat-controller.ts": 495,
     "sdks/typescript/client/src/space-client/media-controller.ts": 1777,
-    "sdks/typescript/client/src/sync/v1-client.ts": 1104,
+    "sdks/typescript/client/src/sync/v1-client.ts": 1099,
     "sdks/typescript/client/src/sync/v1-collaboration-state.ts": 363,
     "sdks/typescript/client/src/sync/v1-command-scheduler.ts": 374,
     "sdks/typescript/client/src/sync/v1-live-target-coordinator.ts": 334,

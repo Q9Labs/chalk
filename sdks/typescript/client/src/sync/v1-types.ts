@@ -294,7 +294,7 @@ export type V1SyncClientOptions = {
   readonly page?: PageLifecycle | null;
   readonly lifecycle?: SyncLifecycle;
   readonly reconnectDelayMs?: number;
-  /** Per-attempt WebSocket opening allowance, clamped to 10–60 seconds; defaults to 10 seconds. */
+  /** Per-attempt WebSocket opening allowance, clamped to 10–60 seconds; defaults to 10 seconds, then 5 seconds more after each timed-out dial up to 20. */
   readonly dialTimeoutMs?: number;
   readonly maxPendingCommands?: number;
   readonly maxPendingBytes?: number;
