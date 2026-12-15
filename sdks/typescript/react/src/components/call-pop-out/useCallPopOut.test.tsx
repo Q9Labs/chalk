@@ -260,6 +260,19 @@ describe("useCallPopOut", () => {
     expect(body.querySelector(".chalk-po-tray")).toBeNull();
   });
 
+  it("keeps focus where the keyboard moved it in the tray when the call updates", async () => {
+    call({ capabilities: ["sendReaction"] });
+    const { pip, body } = await opened(content);
+    click(body, "Reactions");
+    const emojis = [...body.querySelectorAll<HTMLButtonElement>(".chalk-po-tray button")];
+    expect(pip.window!.document.activeElement).toBe(emojis[0]);
+    act(() => void emojis[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    expect(pip.window!.document.activeElement).toBe(emojis[1]);
+    // Someone speaks or joins: the call re-renders the window while the tray is open.
+    render(true, { ...content, tiles: [...content.tiles, { id: "n", displayName: "Nora" }] });
+    expect(pip.window!.document.activeElement).toBe(emojis[1]);
+  });
+
   it("raises a hand from the tray and shows it on the trigger; Escape closes the tray", async () => {
     call({ capabilities: ["sendReaction", "raiseHand"] });
     const { body } = await opened({ ...content, handRaiseEnabled: true });

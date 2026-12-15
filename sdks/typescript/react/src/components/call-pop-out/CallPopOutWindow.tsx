@@ -3,7 +3,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { FLOATING_PUBLICATION_ATTRIBUTE, type Reaction } from "@q9labsai/chalk-client";
 import { DEFAULT_QUICK_REACTIONS } from "@q9labsai/chalk-ui/reactions";
 import { Facehash } from "@q9labsai/facehash/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useMirrorSetting } from "../../internal/useMirrorSetting";
 import { MediaGlyph, ShellIcon } from "../control-bar/ShellIcon";
 import type { Participant } from "../participant-grid/ParticipantGrid";
@@ -163,6 +163,9 @@ function MediaButton({ kind, control }: { readonly kind: "mic" | "cam"; readonly
  * emoji; arrow keys move along the row.
  */
 function ReactionTray({ view, reactions, onClose }: { readonly view: Window; readonly reactions: PopOutReactions; readonly onClose: () => void }) {
+  // Focus lands on the first emoji once, as the tray opens. A stable callback, so a re-render (someone speaks or joins)
+  // never pulls focus back from the emoji the keyboard moved to.
+  const focusFirst = useCallback((row: HTMLDivElement | null) => row?.querySelector("button")?.focus(), []);
   const move = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const buttons = [...event.currentTarget.querySelectorAll("button")];
     const at = buttons.indexOf(view.document.activeElement as HTMLButtonElement);
@@ -172,8 +175,7 @@ function ReactionTray({ view, reactions, onClose }: { readonly view: Window; rea
     buttons[(next + buttons.length) % buttons.length]?.focus();
   };
   return (
-    // Focus lands on the first emoji as the tray opens, so the keyboard can pick one at once.
-    <div ref={(row) => row?.querySelector("button")?.focus()} className="chalk-po-tray" role="group" aria-label="Reactions" onKeyDown={move}>
+    <div ref={focusFirst} className="chalk-po-tray" role="group" aria-label="Reactions" onKeyDown={move}>
       {DEFAULT_QUICK_REACTIONS.map((emoji) => (
         <button
           key={emoji}
