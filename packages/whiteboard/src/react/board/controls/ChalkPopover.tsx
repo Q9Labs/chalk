@@ -29,12 +29,13 @@ export function ChalkPopover({
   const [holder, setHolder] = useState<HTMLSpanElement | null>(null);
   // A call's root holds and clips the popover, so it is also the room the popover fits in, even in a call embedded in a larger page. Outside a call, the popover keeps the window.
   const root = holder?.closest<HTMLElement>("[data-chalk]") ?? null;
+  // Every Chalk popover scrolls inside --available-height, so a tall one never needs the perpendicular axis. Base UI's default would move a call menu that outgrows the space below its trigger beside the trigger instead, over the call.
   return (
     <span ref={setHolder} style={{ display: "contents" }}>
       <Popover.Root open={open} onOpenChange={onOpenChange}>
         {tooltip ? <ChalkTooltip trigger={<Popover.Trigger render={trigger} />}>{tooltip}</ChalkTooltip> : <Popover.Trigger render={trigger} />}
         <Popover.Portal container={root ?? holder}>
-          <Popover.Positioner side={side} align={align} alignOffset={alignOffset} sideOffset={8} collisionPadding={8} collisionBoundary={root ?? undefined} className="chalk-popover-positioner">
+          <Popover.Positioner side={side} align={align} alignOffset={alignOffset} sideOffset={8} collisionPadding={8} collisionAvoidance={{ fallbackAxisSide: "none" }} collisionBoundary={root ?? undefined} className="chalk-popover-positioner">
             <Popover.Popup aria-label={label} data-part="popover" className={["chalk-menu chalk-popover", className].filter(Boolean).join(" ")} style={{ maxHeight: "var(--available-height)", maxWidth: "var(--available-width)", overflowY: "auto", overscrollBehavior: "contain" }}>
               {children}
             </Popover.Popup>

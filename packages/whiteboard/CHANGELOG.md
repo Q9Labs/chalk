@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `ChalkPopover` keeps to its own side of the trigger, above or below, and scrolls when it is too tall, instead of moving beside the trigger.
+
 ## 6.6.0
 
 - The Board's menu takes an optional `onAddFile`, its empty-board hint can offer dropping a file, and `storedSurfaceColors` is exported, for a file on the Board (#2012).

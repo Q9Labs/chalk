@@ -63,6 +63,13 @@ test("a menu over a control is not an overlap, two controls inside the same menu
   assert.ok((await checksFor(menu(item("One", 0) + item("Two", 20)))).includes("control-overlap"));
 });
 
+test("a Chalk popover over a control is not an overlap, like a menu", async () => {
+  const found = await checksFor(
+    `<button aria-label="Tile" style="position:absolute;left:0;top:0;width:200px;height:200px">t</button><div role="dialog" data-part="popover" style="position:absolute;left:20px;top:20px;width:150px;height:100px"><button aria-label="Session ID" style="width:100px;height:40px">id</button></div>`,
+  );
+  assert.ok(!found.includes("control-overlap"));
+});
+
 test("a dialog over a control is still an overlap", async () => {
   const found = await checksFor(`<button aria-label="Tile" style="position:absolute;left:0;top:0;width:200px;height:200px">t</button><div role="dialog" style="position:absolute;left:20px;top:20px;width:150px;height:100px"><button aria-label="Ok" style="width:100px;height:40px">ok</button></div>`);
   assert.ok(found.includes("control-overlap"));

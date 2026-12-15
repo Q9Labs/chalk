@@ -16,11 +16,11 @@ export function useHostControls({ roster, admissionQueue }: ParticipantsSlice, s
   const muteEveryone = canMuteOthers && roster.length > 1 ? { unmutedCount: unmuted.length, onMute: () => Promise.all(unmuted.map((person) => client.participants.mute(person.participantId))).then(() => undefined) } : undefined;
   const self = roster.find((person) => person.participantId === selfId);
   const [allowedUntil, setAllowedUntil] = useState<{ readonly endsAtMs: number; readonly minutes: number } | undefined>();
-  const allowed = self?.focus?.allowed === true;
+  // Sync projects the allowance only to people it tracks, and owners are usually exempt, so the allowance this tab opened counts too; the row ends it when its countdown runs out.
   const focusAllowance = canManageFocus
     ? {
-        active: allowed,
-        ...(allowed && allowedUntil ? { until: allowedUntil } : {}),
+        active: !!allowedUntil || self?.focus?.allowed === true,
+        until: allowedUntil,
         onAllow: async (minutes: number) => {
           await client.focus.allowOtherTabs(minutes);
           setAllowedUntil({ endsAtMs: Date.now() + minutes * 60_000, minutes });

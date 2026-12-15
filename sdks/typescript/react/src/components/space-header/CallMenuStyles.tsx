@@ -56,5 +56,5 @@ const CALL_MENU_CSS = `.chalk-shell-sep {height:1px;background:var(--chalk-line-
 }
 .chalk-shell-diagnostics dt {color:var(--chalk-muted-text);}
 .chalk-shell-diagnostics dd {margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;user-select:text;}
-.chalk-shell-diagnostics dd[data-mono] {font-family:var(--chalk-mono);}
+.chalk-invite-link-slug[data-mono] {font-family:var(--chalk-mono);}
 `;

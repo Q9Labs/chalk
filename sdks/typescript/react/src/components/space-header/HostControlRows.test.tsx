@@ -7,11 +7,13 @@ import type { CallHostControls } from "./space-header-contract";
 
 afterEach(() => document.body.replaceChildren());
 
-function mount(hostControls?: CallHostControls) {
+function mount(hostControls?: CallHostControls, diagnostics?: readonly { readonly label: string; readonly value: string }[]) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.body.appendChild(document.createElement("div")));
-  act(() => root.render(<CallDetails spaceName="Q9 team" shareUrl="https://chalk.test/q9" hostControls={hostControls} sounds onSoundsChange={() => {}} onDialog={() => {}} onClose={() => {}} />));
-  return root;
+  const render = (controls = hostControls) =>
+    act(() => root.render(<CallDetails spaceName="Q9 team" shareUrl="https://chalk.test/q9" hostControls={controls} diagnostics={diagnostics} network={diagnostics ? { live: true } : undefined} sounds onSoundsChange={() => {}} onDialog={() => {}} onClose={() => {}} />));
+  render();
+  return render;
 }
 const rowNamed = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.startsWith(name));
 const click = async (element: Element | undefined) => {
@@ -91,4 +93,49 @@ it("shows why the allowance could not change", async () => {
   await click(rowNamed("Allow other tabs"));
   await click(rowNamed("5 min"));
   expect(alerts()).toEqual(["Not allowed to change Focus"]);
+  expect(rowNamed("5 min")?.disabled, "the durations are free again after a failure").toBe(false);
+});
+
+it("holds the chosen duration busy while the command is in flight, then shows the allowance active", async () => {
+  let resolve = () => {};
+  const onAllow = () => new Promise<void>((done) => (resolve = done));
+  const rerender = mount({ focusAllowance: { active: false, onAllow, onEnd: async () => {} } });
+  await click(rowNamed("Allow other tabs"));
+  await click(rowNamed("10 min"));
+  expect(["5 min", "10 min", "20 min"].map((name) => rowNamed(name)?.disabled)).toEqual([true, true, true]);
+  expect(rowNamed("10 min")?.getAttribute("aria-busy")).toBe("true");
+  await act(async () => resolve());
+  expect(rowNamed("10 min")?.disabled, "free once the command lands").toBe(false);
+  rerender({ focusAllowance: { active: true, until: { endsAtMs: Date.now() + 600_000, minutes: 10 }, onAllow, onEnd: async () => {} } });
+  expect(rowNamed("Allow other tabs")?.textContent).toContain("10:00 left");
+  expect(rowNamed("End allowance")?.disabled).toBe(false);
+});
+
+it("shows the session ID at the top level with one-click copy, and keeps it in the copied diagnostics", async () => {
+  const clipboard: string[] = [];
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void clipboard.push(text) }, configurable: true });
+  const session = "6ea974ef-a66b-4c2d-9fb0-72b52e087123";
+  mount(undefined, [
+    { label: "Connection", value: "Connected" },
+    { label: "Microphone", value: "Built-in Microphone" },
+    { label: "Session", value: session },
+  ]);
+  const row = document.querySelector<HTMLButtonElement>("[data-part=copy-session-id]") ?? undefined;
+  expect(row?.closest("[hidden]"), "visible without opening Connection").toBeNull();
+  expect(row?.textContent).toContain(`Session ID${session}`);
+  await click(row);
+  expect(clipboard.at(-1)).toBe(session);
+  expect(document.querySelector(".chalk-shell-diagnostics")?.textContent).toBe("MicrophoneBuilt-in Microphone");
+  await click(rowNamed("Copy diagnostics"));
+  expect(clipboard.at(-1)).toBe(`Connection: Connected\nMicrophone: Built-in Microphone\nSession: ${session}`);
+});
+
+it("turns the allowance off when the countdown this tab started runs out", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  mount({ focusAllowance: { active: true, until: { endsAtMs: 60_000, minutes: 1 }, onAllow: async () => {}, onEnd: async () => {} } });
+  expect(rowNamed("Allow other tabs")?.textContent).toContain("1:00 left");
+  await act(async () => vi.advanceTimersByTime(61_000));
+  expect(rowNamed("Allow other tabs")?.textContent).toContain("Off");
+  vi.useRealTimers();
 });

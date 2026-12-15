@@ -8,6 +8,9 @@
 ## 6.6.2
 
 - Screen-share marks for the sharer: on a browser tab share the sharer can draw too, with the same tools as viewers in their share header. While someone draws on a window or screen share, the sharer's header says who and offers **See marks**, which opens the marks window (or Chalk Helper on a whole screen); with neither available it says to share a tab. The Share button now opens the browser's picker on tabs, with the tab's sound, until the person picks another source (#2053).
+- **Allow other tabs** in the call menu shows the allowance a host opens and counts it down, even for an owner, whom Focus doesn't track. A chosen duration stays busy until the allowance shows as on, and the duration buttons are compact pills like the rest of the menu.
+- The call menu shows the **Session ID** as its own row with one-click copy, so nobody has to open Connection to find it. **Copy diagnostics** still includes it.
+- The call menu no longer jumps beside its button when Connection opens on a short window; it stays below the button and scrolls.
 
 ## 6.6.1
 

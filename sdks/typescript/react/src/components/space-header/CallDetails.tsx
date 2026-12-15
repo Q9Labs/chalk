@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { ChalkCopyButton, ChalkIconButton, ChalkSegmentedControl } from "../chalk-ui";
-import { InviteLinkButton } from "../chalk-ui/InviteLinkButton";
+import { CopyRow, inviteSlug } from "../chalk-ui/CopyRow";
+import { MenuIcon } from "../chalk-ui/MenuIcon";
 import { InviteQR, canEncodeInviteQr } from "../chalk-ui/InviteQR";
 import { ShellIcon } from "../control-bar/ShellIcon";
 import { ConnectionBars } from "../connection-notice/ConnectionBars";
@@ -47,9 +48,6 @@ export function CallDetails({
   const link = shareUrl ?? (typeof location === "undefined" ? "" : location.href);
   const qr = canEncodeInviteQr(link);
   const [qrOpen, setQrOpen] = useState(revealQr === true);
-  const [details, setDetails] = useState(revealConnection);
-  const quality = network ? connectionQuality(network) : null;
-  const facts = diagnostics.filter(({ label }) => label !== "Connection");
   const summary = [isRecording ? "Recording" : null, people ? `${people.length} in call` : null].filter(Boolean).join(" · ");
   return (
     <div className="chalk-details">
@@ -70,7 +68,7 @@ export function CallDetails({
           </svg>
         </ChalkIconButton>
       </div>
-      <InviteLinkButton link={link} />
+      <CopyRow icon={<MenuIcon name="link" />} label="Copy invite link" text={link} shown={inviteSlug(link)} copiedText="Link copied" part="copy-invite-link" />
       {qr ? (
         <>
           <button type="button" className="chalk-shell-detail-action" aria-expanded={qrOpen} aria-controls="chalk-details-qr" onClick={() => setQrOpen(!qrOpen)}>
@@ -90,44 +88,7 @@ export function CallDetails({
         <p className="chalk-shell-detail-helper">This link is too long for a QR code. Copy the link to share it.</p>
       )}
       <HostControlRows controls={hostControls} />
-      {network && quality ? (
-        <>
-          <div className="chalk-shell-sep" />
-          <button type="button" className="chalk-shell-detail-action" data-ringed={revealConnection || undefined} aria-expanded={details} aria-controls="chalk-details-connection" onClick={() => setDetails(!details)}>
-            <span className="chalk-shell-detail-lead">
-              <ConnectionBars level={quality.level} />
-            </span>
-            <span className="chalk-shell-detail-label">Connection</span>
-            <span className="chalk-shell-detail-value" data-tone={quality.tone}>
-              {quality.word}
-              <ShellIcon name={details ? "up2" : "down"} size={16} />
-            </span>
-          </button>
-          {quality.helper ? <p className="chalk-shell-detail-helper">{quality.helper}</p> : null}
-          <div id="chalk-details-connection" hidden={!details}>
-            {details && network.samples && network.samples.length > 1 ? (
-              <Suspense fallback={null}>
-                <CallChartsView samples={network.samples} />
-              </Suspense>
-            ) : null}
-            {facts.length ? (
-              <dl className="chalk-shell-diagnostics">
-                {facts.map(({ label, value }) => (
-                  <div key={label} style={{ display: "contents" }}>
-                    <dt>{label}</dt>
-                    <dd dir="ltr" data-mono={label === "Session" ? "" : undefined}>
-                      {value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            ) : null}
-            <div className="chalk-shell-diagnostics-copy">
-              <ChalkCopyButton text={diagnostics.map(({ label, value }) => `${label}: ${value}`).join("\n")} label="Copy diagnostics" announcement="Diagnostics copied" showLabel />
-            </div>
-          </div>
-        </>
-      ) : null}
+      <SessionAndConnection diagnostics={diagnostics} network={network} revealConnection={revealConnection} />
       <div className="chalk-shell-sep" />
       <div className="chalk-details-row">
         <span className="chalk-shell-detail-lead">
@@ -197,5 +158,55 @@ function PopOutSwitch({ popOut }: { readonly popOut: SpaceHeaderProps["popOut"] 
         <span />
       </span>
     </button>
+  );
+}
+
+/** The session ID row, then the Connection row that opens on the charts and the device facts. */
+function SessionAndConnection({ diagnostics = [], network, revealConnection }: Pick<SpaceHeaderProps, "diagnostics" | "network"> & { readonly revealConnection: boolean }) {
+  const [details, setDetails] = useState(revealConnection);
+  const quality = network ? connectionQuality(network) : null;
+  // The session ID gets its own row so support can ask for it without anyone opening Connection. Copy diagnostics still includes it.
+  const session = diagnostics.find(({ label }) => label === "Session")?.value;
+  const facts = diagnostics.filter(({ label }) => label !== "Connection" && label !== "Session");
+  return (
+    <>
+      {session || (network && quality) ? <div className="chalk-shell-sep" /> : null}
+      {session ? <CopyRow icon={<RowIcon name="id" />} label="Session ID" text={session} shown={session} copiedText="Session ID copied" part="copy-session-id" mono /> : null}
+      {network && quality ? (
+        <>
+          <button type="button" className="chalk-shell-detail-action" data-ringed={revealConnection || undefined} aria-expanded={details} aria-controls="chalk-details-connection" onClick={() => setDetails(!details)}>
+            <span className="chalk-shell-detail-lead">
+              <ConnectionBars level={quality.level} />
+            </span>
+            <span className="chalk-shell-detail-label">Connection</span>
+            <span className="chalk-shell-detail-value" data-tone={quality.tone}>
+              {quality.word}
+              <ShellIcon name={details ? "up2" : "down"} size={16} />
+            </span>
+          </button>
+          {quality.helper ? <p className="chalk-shell-detail-helper">{quality.helper}</p> : null}
+          <div id="chalk-details-connection" hidden={!details}>
+            {details && network.samples && network.samples.length > 1 ? (
+              <Suspense fallback={null}>
+                <CallChartsView samples={network.samples} />
+              </Suspense>
+            ) : null}
+            {facts.length ? (
+              <dl className="chalk-shell-diagnostics">
+                {facts.map(({ label, value }) => (
+                  <div key={label} style={{ display: "contents" }}>
+                    <dt>{label}</dt>
+                    <dd dir="ltr">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            <div className="chalk-shell-diagnostics-copy">
+              <ChalkCopyButton text={diagnostics.map(({ label, value }) => `${label}: ${value}`).join("\n")} label="Copy diagnostics" announcement="Diagnostics copied" showLabel />
+            </div>
+          </div>
+        </>
+      ) : null}
+    </>
   );
 }

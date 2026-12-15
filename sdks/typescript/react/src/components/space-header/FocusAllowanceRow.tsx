@@ -24,7 +24,7 @@ function useSecondsLeft(until: { readonly endsAtMs: number } | undefined) {
 
 /**
  * The host's "Allow other tabs" row. It opens like the QR code row, and its controls are the ones the rest of the menu uses:
- * pill buttons on the menu surface, with no inner box.
+ * compact pill buttons on the menu surface, with no inner box.
  */
 export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullable<CallHostControls["focusAllowance"]> }) {
   const [open, setOpen] = useState(false);
@@ -32,10 +32,17 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
   const panelId = useId();
   const secondsLeft = useSecondsLeft(allowance.until);
   const total = allowance.until ? allowance.until.minutes * 60 : 0;
-  const value = !allowance.active ? FOCUS_COPY.allowanceOff : secondsLeft === undefined ? FOCUS_COPY.allowed : FOCUS_COPY.timeLeft(clock(secondsLeft));
-  const run = (action: () => Promise<void>) => {
+  // The countdown this tab started ends the allowance here when it runs out, without waiting for Sync.
+  const active = allowance.active && secondsLeft !== 0;
+  const value = !active ? FOCUS_COPY.allowanceOff : secondsLeft === undefined ? FOCUS_COPY.allowed : FOCUS_COPY.timeLeft(clock(secondsLeft));
+  // The duration in flight (0 while ending), so a click shows at once; the hook flips the row when the command lands.
+  const [pending, setPending] = useState<number>();
+  const run = (action: () => Promise<void>, minutes = 0) => {
     setError(null);
-    action().catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Couldn’t change the allowance."));
+    setPending(minutes);
+    action()
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Couldn’t change the allowance."))
+      .finally(() => setPending(undefined));
   };
 
   return (
@@ -45,13 +52,13 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
           <RowIcon name="window" />
         </span>
         <span className="chalk-shell-detail-label">{FOCUS_COPY.allowOtherTabs}</span>
-        <span className="chalk-shell-detail-trail chalk-focus-allowance-value" data-active={allowance.active || undefined}>
+        <span className="chalk-shell-detail-trail chalk-focus-allowance-value" data-active={active || undefined}>
           {value}
           <ShellIcon name={open ? "up2" : "down"} size={16} />
         </span>
       </button>
       <div id={panelId} hidden={!open} className="chalk-shell-confirm chalk-focus-allowance">
-        {allowance.active ? (
+        {active ? (
           <>
             {secondsLeft === undefined ? null : (
               <div className="chalk-focus-allowance-bar" aria-hidden="true">
@@ -60,7 +67,9 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
             )}
             <p>{FOCUS_COPY.allowanceOn}</p>
             <div className="chalk-shell-confirm-actions">
-              <ChalkButton onClick={() => run(allowance.onEnd)}>{FOCUS_COPY.endAllow}</ChalkButton>
+              <ChalkButton loading={pending === 0} onClick={() => run(allowance.onEnd)}>
+                {FOCUS_COPY.endAllow}
+              </ChalkButton>
             </div>
           </>
         ) : (
@@ -68,7 +77,7 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
             <p>{FOCUS_COPY.allowOtherTabsHelp}</p>
             <div className="chalk-shell-confirm-actions">
               {DURATIONS.map((minutes) => (
-                <ChalkButton key={minutes} onClick={() => run(() => allowance.onAllow(minutes))}>
+                <ChalkButton key={minutes} disabled={pending !== undefined} loading={pending === minutes} onClick={() => run(() => allowance.onAllow(minutes), minutes)}>
                   {minutes} min
                 </ChalkButton>
               ))}
@@ -90,8 +99,7 @@ export function FocusAllowanceRow({ allowance }: { readonly allowance: NonNullab
 
 const FOCUS_ALLOWANCE_CSS = `.chalk-focus-allowance-value {font-size:var(--type-body-sm);font-variant-numeric:tabular-nums;}
 .chalk-focus-allowance-value[data-active] {color:var(--chalk-positive);}
-.chalk-focus-allowance p {margin:0 0 var(--space-3);font-size:var(--type-body-sm);color:var(--chalk-soft-text);}
-.chalk-focus-allowance .chalk-shell-confirm-actions .chalk-pill-button {flex:1;min-height:44px;}
+.chalk-focus-allowance p {margin-top:0;}
 .chalk-focus-allowance-bar {height:var(--space-1);margin-bottom:var(--space-3);border-radius:var(--chalk-border-radius-full);background:var(--chalk-wash-strong);overflow:hidden;}
 .chalk-focus-allowance-bar i {display:block;height:100%;background:var(--chalk-positive);border-radius:inherit;transition:width 1s linear;}
 `;

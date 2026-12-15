@@ -15,6 +15,7 @@ const GLYPHS = {
       <path d="M3 9h18" />
     </>
   ),
+  id: <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />,
   flag: <path d="M5 21V4M5 4h11.5l-2 4 2 4H5" />,
   keyboard: (
     <>
