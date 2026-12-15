@@ -45,6 +45,12 @@ export const POP_OUT_STATES: readonly CallState[] = [
     render: () => <Live initialColorScheme="dark" snapshot={liveSnapshot({ self: { camera: true, microphone: true }, capabilities: HOST, others: [] })} />,
   },
   {
+    id: "pop-out-alone-muted-light",
+    title: "Pop-out: waiting alone, muted with camera off, light",
+    actions: [popOut],
+    render: () => <Live initialColorScheme="light" snapshot={liveSnapshot({ self: { camera: false, microphone: false }, others: [] })} />,
+  },
+  {
     id: "pop-out-screen",
     title: "Pop-out: shared screen",
     actions: [popOut],

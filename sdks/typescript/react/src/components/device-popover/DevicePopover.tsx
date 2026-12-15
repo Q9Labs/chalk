@@ -145,7 +145,7 @@ export function DevicePopover({
             onClick={pressOpensCard ? () => access.onOpenChange(access.stays || !access.open) : busy && onCancelPending ? onCancelPending : onToggle}
             {...hold}
           >
-            <MediaGlyph kind={mic ? "mic" : "cam"} slashed={!isActive && !busy} busy={Boolean(busy)} />
+            <MediaGlyph kind={mic ? "mic" : "cam"} slashed={!isActive} busy={Boolean(busy)} />
           </button>
         }
       >

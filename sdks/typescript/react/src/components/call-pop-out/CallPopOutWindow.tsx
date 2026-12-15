@@ -1,11 +1,13 @@
 import PictureInPictureExitIcon from "@hugeicons/core-free-icons/PictureInPictureExitIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { FLOATING_PUBLICATION_ATTRIBUTE } from "@q9labsai/chalk-client";
+import { FLOATING_PUBLICATION_ATTRIBUTE, type Reaction } from "@q9labsai/chalk-client";
+import { DEFAULT_QUICK_REACTIONS } from "@q9labsai/chalk-ui/reactions";
 import { Facehash } from "@q9labsai/facehash/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMirrorSetting } from "../../internal/useMirrorSetting";
 import { MediaGlyph, ShellIcon } from "../control-bar/ShellIcon";
 import type { Participant } from "../participant-grid/ParticipantGrid";
+import { StageIcon } from "../stage/StageIcon";
 import { useVideoTrack } from "../participant-tile/useVideoTrack";
 import { popOutSubject, type PopOutSubject } from "./pop-out-subject";
 import { POP_OUT_CSS, POP_OUT_TOKENS } from "./pop-out-styles";
@@ -18,8 +20,18 @@ export interface PopOutAvatar {
 
 export interface PopOutMediaControl {
   readonly on: boolean;
+  /** The device is starting. The glyph traces its outline like the dock's, and a press cancels the start. */
+  readonly busy: boolean;
   /** Absent while the device cannot be switched, such as before the call is live. */
   readonly onToggle?: () => void;
+}
+
+/** The call's quick reactions, sent through the same handler as the dock's tray. Absent when this person cannot react. */
+export interface PopOutReactions {
+  readonly onSelect: (reaction: Reaction) => void;
+  readonly handRaised: boolean;
+  /** Absent when this call has no raised hands or this person cannot raise one. */
+  readonly onToggleHand?: () => void;
 }
 
 export interface CallPopOutWindowProps {
@@ -29,9 +41,9 @@ export interface CallPopOutWindowProps {
   readonly colorScheme: "dark" | "light";
   readonly tiles: readonly Participant[];
   readonly pinnedId: string | null;
-  readonly isRecording: boolean;
   readonly microphone: PopOutMediaControl;
   readonly camera: PopOutMediaControl;
+  readonly reactions?: PopOutReactions;
   /**
    * How a person without a camera or photo is drawn: a generated face in these colours, or their initials when colours are
    * absent. The call passes it in, so this lazily loaded window shares the call's avatar code instead of carrying a copy.
@@ -44,7 +56,7 @@ export interface CallPopOutWindowProps {
 // The controls stay this long after the pointer last moved, like the call's own header and dock.
 const CONTROLS_IDLE_MS = 2500;
 
-export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, isRecording, microphone, camera, avatar, onBack, onLeave }: CallPopOutWindowProps): React.JSX.Element {
+export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, microphone, camera, reactions, avatar, onBack, onLeave }: CallPopOutWindowProps): React.JSX.Element {
   // Who was shown last, so a quiet room keeps them instead of jumping.
   const [previousId, setPreviousId] = useState<string | null>(null);
   const subject = popOutSubject(tiles, pinnedId, previousId);
@@ -53,46 +65,34 @@ export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, isRecordi
   // The window has no app CSS: it borrows the call's tokens and fonts before the first paint, and again on a theme change.
   useLayoutEffect(() => styleWindow(view, POP_OUT_TOKENS), [colorScheme, view]);
   const self = tiles.find((tile) => tile.isLocal);
+  const tray = useTray(reactions !== undefined);
   const controls = useControls(view);
   const showSelf = subject.kind !== "alone" && self?.isVideoEnabled === true && Boolean(self.videoTrack);
   return (
-    <div className="chalk-po" data-controls={controls.shown || undefined} {...controls.wake}>
+    <div
+      className="chalk-po"
+      data-controls={controls.shown || tray.open || undefined}
+      data-tray={tray.open || undefined}
+      {...controls.wake}
+      onKeyDown={(event) => {
+        controls.wake.onKeyDown();
+        tray.onKeyDown(event);
+      }}
+      onPointerDown={(event) => {
+        controls.wake.onPointerDown();
+        tray.onPointerDown(event);
+      }}
+    >
       <style>{POP_OUT_CSS}</style>
       <Stage subject={subject} avatar={avatar} />
-      <span className="chalk-po-chip chalk-po-name" dir="auto">
-        <span>{subjectLabel(subject)}</span>
-        {subject.kind === "person" && subject.tile.isMuted ? <MicOff label={`${subject.tile.displayName} is muted`} /> : null}
-      </span>
-      {isRecording ? (
-        <span className="chalk-po-chip chalk-po-rec">
-          <i aria-hidden="true" />
-          Rec
-        </span>
-      ) : null}
       {showSelf && self ? <SelfView tile={self} /> : null}
-      {microphone.on ? null : (
-        <span className="chalk-po-muted" role="status">
-          <MicOff />
-          You’re muted
-        </span>
-      )}
+      <NameTag subject={subject} microphone={microphone} />
       <div className="chalk-po-scrim" aria-hidden="true" />
       <div className="chalk-po-controls" role="toolbar" aria-label="Call controls">
-        <button
-          type="button"
-          className="chalk-po-button"
-          data-off={microphone.on ? undefined : ""}
-          aria-pressed={!microphone.on}
-          aria-label={microphone.on ? "Mute microphone" : "Unmute microphone"}
-          title={microphone.on ? "Mute" : "Unmute"}
-          disabled={!microphone.onToggle}
-          onClick={microphone.onToggle}
-        >
-          <MediaGlyph kind="mic" slashed={!microphone.on} busy={false} size={20} />
-        </button>
-        <button type="button" className="chalk-po-button" data-off={camera.on ? undefined : ""} aria-pressed={!camera.on} aria-label={camera.on ? "Turn off camera" : "Turn on camera"} title={camera.on ? "Turn off camera" : "Turn on camera"} disabled={!camera.onToggle} onClick={camera.onToggle}>
-          <MediaGlyph kind="cam" slashed={!camera.on} busy={false} size={20} />
-        </button>
+        {reactions && tray.open ? <ReactionTray view={view} reactions={reactions} onClose={tray.close} /> : null}
+        <MediaButton kind="mic" control={microphone} />
+        <MediaButton kind="cam" control={camera} />
+        {reactions ? <ReactionsButton handRaised={reactions.handRaised} open={tray.open} onToggle={tray.toggle} /> : null}
         <button type="button" className="chalk-po-button" aria-label="Back to call tab" title="Back to call tab" onClick={onBack}>
           <HugeiconsIcon icon={PictureInPictureExitIcon} size={20} aria-hidden="true" />
         </button>
@@ -106,16 +106,114 @@ export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, isRecordi
   );
 }
 
-function subjectLabel(subject: PopOutSubject): string {
-  if (subject.kind === "screen") return `${subject.tile.displayName}’s screen`;
-  if (subject.kind === "person") return subject.tile.displayName;
-  return "Waiting for others to join";
+/** The call tile's bottom-left name tag: the same place, tokens and mute glyph, so the window reads as the same call. */
+function NameTag({ subject, microphone }: { readonly subject: PopOutSubject; readonly microphone: PopOutMediaControl }) {
+  const tile = subject.tile;
+  if (!tile) return null;
+  // The local person's own mute follows their microphone at once, as the dock does; everyone else's comes from the room.
+  const muted = tile.isLocal ? !microphone.on && !microphone.busy : tile.isMuted === true;
+  return (
+    <span className="chalk-po-tag" dir="auto">
+      <span>{tagLabel(subject.kind, tile)}</span>
+      {muted ? <StageIcon name="mute" size={14} aria-label={`${tile.isLocal ? "You are" : `${tile.displayName} is`} muted`} /> : null}
+    </span>
+  );
+}
+
+/** The dock's reactions button: a smile, or the raised hand while this person's hand is up. */
+function ReactionsButton({ handRaised, open, onToggle }: { readonly handRaised: boolean; readonly open: boolean; readonly onToggle: () => void }) {
+  return (
+    <button type="button" className="chalk-po-button" data-reactions-trigger="" data-hand-raised={handRaised || undefined} aria-label={handRaised ? "Reactions, hand raised" : "Reactions"} title="Reactions" aria-expanded={open} onClick={onToggle}>
+      <ShellIcon name={handRaised ? "hand" : "smile"} size={20} />
+    </button>
+  );
+}
+
+/** Whether the reaction tray is open. Escape, or a press in the window outside the tray and its button, closes it. */
+function useTray(available: boolean) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return {
+    open: available && open,
+    close,
+    toggle: () => setOpen((current) => !current),
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    },
+    onPointerDown: (event: React.PointerEvent) => {
+      if (!(event.target as Element).closest(".chalk-po-tray, [data-reactions-trigger]")) close();
+    },
+  };
+}
+
+/** The dock's microphone or camera toggle, drawn with the dock's glyph and motion: the slash, and the trace while it starts. */
+function MediaButton({ kind, control }: { readonly kind: "mic" | "cam"; readonly control: PopOutMediaControl }) {
+  const mic = kind === "mic";
+  const noun = mic ? "microphone" : "camera";
+  const label = control.busy ? `Cancel connecting ${noun}` : mic ? (control.on ? "Mute microphone" : "Unmute microphone") : control.on ? "Turn off camera" : "Turn on camera";
+  return (
+    <button type="button" className="chalk-po-button" data-off={(!control.on && !control.busy) || undefined} aria-pressed={control.on} aria-busy={control.busy} aria-label={label} title={control.busy ? `Connecting ${noun}…` : label} disabled={!control.onToggle} onClick={control.onToggle}>
+      <MediaGlyph kind={kind} slashed={!control.on} busy={control.busy} size={20} />
+    </button>
+  );
 }
 
 /**
- * The controls show while the pointer moves in the window or focus is inside it, and hide after a short rest. The rest is
- * timed by the floating window, which stays visible while the call's own tab is hidden and has its timers slowed.
+ * The call's quick reactions in one compact row over the controls, sized for the small window. Focus lands on the first
+ * emoji; arrow keys move along the row.
  */
+function ReactionTray({ view, reactions, onClose }: { readonly view: Window; readonly reactions: PopOutReactions; readonly onClose: () => void }) {
+  const move = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const buttons = [...event.currentTarget.querySelectorAll("button")];
+    const at = buttons.indexOf(view.document.activeElement as HTMLButtonElement);
+    const next = event.key === "ArrowRight" ? at + 1 : event.key === "ArrowLeft" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : null;
+    if (next === null) return;
+    event.preventDefault();
+    buttons[(next + buttons.length) % buttons.length]?.focus();
+  };
+  return (
+    // Focus lands on the first emoji as the tray opens, so the keyboard can pick one at once.
+    <div ref={(row) => row?.querySelector("button")?.focus()} className="chalk-po-tray" role="group" aria-label="Reactions" onKeyDown={move}>
+      {DEFAULT_QUICK_REACTIONS.map((emoji) => (
+        <button
+          key={emoji}
+          type="button"
+          className="chalk-po-emoji"
+          aria-label={`React ${emoji}`}
+          onClick={() => {
+            reactions.onSelect(emoji);
+            onClose();
+          }}
+        >
+          {emoji}
+        </button>
+      ))}
+      {reactions.onToggleHand ? (
+        <button
+          type="button"
+          className="chalk-po-emoji"
+          data-hand=""
+          aria-pressed={reactions.handRaised}
+          aria-label={reactions.handRaised ? "Lower hand" : "Raise hand"}
+          title={reactions.handRaised ? "Lower hand" : "Raise hand"}
+          onClick={() => {
+            reactions.onToggleHand?.();
+            onClose();
+          }}
+        >
+          <ShellIcon name="hand" size={20} />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The call tile's name: the local person reads "Name (You)", a shared screen names whose it is. */
+function tagLabel(kind: PopOutSubject["kind"], tile: Participant): string {
+  if (kind === "screen") return `${tile.displayName}’s screen`;
+  return tile.isLocal && tile.displayName !== "You" ? `${tile.displayName} (You)` : tile.displayName;
+}
+
 function useControls(view: Window) {
   const [shown, setShown] = useState(false);
   const rest = useRef<number | undefined>(undefined);
@@ -144,8 +242,13 @@ function Stage({ subject, avatar }: { readonly subject: PopOutSubject; readonly 
   const status = useVideoTrack(video, track, true);
   const playing = status === "playing";
   return (
-    <div className="chalk-po-stage" data-kind={subject.kind}>
+    <div className="chalk-po-stage" data-kind={subject.kind} data-playing={playing || undefined}>
       {tile && !playing ? <Face tile={tile} avatar={avatar} /> : null}
+      {subject.kind === "alone" ? (
+        <p className="chalk-po-waiting" role="status">
+          Waiting for others to join
+        </p>
+      ) : null}
       {/* Naming the publication keeps its video pulled while the call's tab is hidden behind this window. */}
       <video ref={video} {...{ [FLOATING_PUBLICATION_ATTRIBUTE]: publicationId }} muted autoPlay playsInline data-playing={playing || undefined} data-mirrored={(tile?.isLocal && mirroredSetting) || undefined} aria-label={tile ? `${tile.displayName}${screen ? "’s screen" : ""}` : undefined} />
     </div>
@@ -170,14 +273,5 @@ function SelfView({ tile }: { readonly tile: Participant }) {
     <div className="chalk-po-self">
       <video ref={video} muted autoPlay playsInline data-mirrored={mirrored || undefined} aria-label="Your camera" />
     </div>
-  );
-}
-
-function MicOff({ label }: { readonly label?: string }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
-      <path d="M3 3l18 18" />
-      <path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.9-.8M5 11a7 7 0 0 0 11.2 5.6M19 11a7 7 0 0 1-.6 2.8M12 18v3" />
-    </svg>
   );
 }

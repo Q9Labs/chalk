@@ -140,14 +140,14 @@ const MEDIA_BODY = {
 
 /**
  * The microphone or camera glyph. A slash draws across it while the device is off, and while the
- * device starts a light runs along its outline (`busy`), so the button needs no separate loader.
- * Motion lives in ShellStyles, keyed on the data attributes.
+ * device starts a light runs along its outline (`busy`), so the button needs no separate loader. A busy device is
+ * never drawn slashed. Motion lives in MEDIA_GLYPH_CSS, keyed on the data attributes.
  */
 export function MediaGlyph({ kind, slashed, busy, size = 20 }: { readonly kind: keyof typeof MEDIA_BODY; readonly slashed: boolean; readonly busy: boolean; readonly size?: number }) {
   const cut = useId();
   const body = MEDIA_BODY[kind];
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="chalk-shell-media" data-slashed={slashed} data-busy={busy} aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="chalk-shell-media" data-slashed={slashed && !busy} data-busy={busy} aria-hidden="true">
       <mask id={cut} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
         {/* token-ratchet-ignore: mask luminance (white keeps, black cuts), not a theme colour */}
         <rect width="24" height="24" fill="white" stroke="none" />
