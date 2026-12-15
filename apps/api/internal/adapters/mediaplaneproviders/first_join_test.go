@@ -117,13 +117,17 @@ func TestAServerCreatedClassMovesToItsFirstJoinersRegion(t *testing.T) {
 	}
 }
 
-// A call from a Tenant's server, an admission or a grant say, never settles the placement: only a
-// person's own device does.
-func TestAServerCallLeavesTheProvisionalPlacement(t *testing.T) {
+// A Tenant's server admits a receive-only participant, which creates their SFU session on the
+// provisional node. That admission's resolve claims the placement where it is, so the participant's
+// device signalling from Saudi Arabia afterwards never moves the class away from their session.
+func TestAServerAdmissionKeepsTheClassWhereItsSessionIs(t *testing.T) {
 	stored, join := provisional(t)
 	placed, moved := join.settle(context.Background(), tenantID, episodeID, stored.binding)
-	if moved || placed.Node != "sfu-sgp" || !stored.pending || stored.settles != 0 {
-		t.Fatalf("a server call placed %s (moved %t, pending %t, settles %d), want the provisional sfu-sgp untouched", placed.Node, moved, stored.pending, stored.settles)
+	if moved || placed.Node != "sfu-sgp" || stored.pending || stored.settles != 1 {
+		t.Fatalf("a server admission placed %s (moved %t, pending %t, settles %d), want sfu-sgp claimed", placed.Node, moved, stored.pending, stored.settles)
+	}
+	if placed, moved := join.settle(joinFrom("SA"), tenantID, episodeID, stored.binding); moved || placed.Node != "sfu-sgp" {
+		t.Fatalf("the admitted device's first signal from SA moved the class to %s, stranding its session", placed.Node)
 	}
 }
 

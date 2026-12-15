@@ -9,22 +9,25 @@ import (
 )
 
 // placeFirstJoin settles the provisional placement of an Episode its Tenant's server created (see
-// mediaplane.PlacedAtFirstJoin) at the first signal from a person's own device, near that person.
-// The server, a booking cron say, calls from wherever it is hosted, so the Episode starts on the
-// fleet's home region; the first person to join decides where the class really is.
+// mediaplane.PlacedAtFirstJoin) at the first call that resolves its media, before any SFU session
+// exists. The server, a booking cron say, calls from wherever it is hosted, so the Episode starts on
+// the fleet's home region.
 //
-// Only a call from a device settles it, so an admission or grant a Tenant's server makes first does
-// not. It returns the binding the call should use:
+// A session lives on one node, and a move strands it: a receive-only client does not replace a
+// session its node no longer knows. So the first resolve always claims the placement, and only a
+// resolve from a person's own device (a public invite arrival, mediaplane.CallerOnDevice) may move
+// it, because that resolve comes before the session it creates. A Tenant's server's admission or
+// access grant creates the session on the provisional node, so its resolve claims the placement
+// where it is, and nothing moves the class after that. It returns the binding the call should use:
 //
-//   - The binding as given when the call is not from a device, the binding moved already (a recovery
-//     or an earlier first join, generation above 0), or the Episode was placed by a device at create.
-//   - The binding moved to the person's region, generation 1, when this join claims the placement and
-//     the fleet has a node with room for the class in a region other than the provisional one. The
-//     provisional node owes a retire, as after a recovery, so it never serves the Episode.
-//   - The stored binding, unchanged, when this join claims the placement but the nearest region with
-//     room is the provisional one, or none has room for the whole class.
-//   - The stored binding when another join claimed it first, or moved it after this call read the
-//     Episode: concurrent first joins serialize on the claim, so every join follows one placement.
+//   - The binding as given when the binding moved already (a recovery or an earlier first join,
+//     generation above 0), or the Episode was placed by a device at create.
+//   - The binding moved to the person's region, generation 1, when a device's resolve claims the
+//     placement and the fleet has a node with room for the class in a region nearer that person.
+//     The provisional node owes a retire, as after a recovery, so it never serves the Episode.
+//   - The stored binding, unchanged, when the claim keeps the class where it is.
+//   - The stored binding when another call claimed it first, or moved it after this call read the
+//     Episode: concurrent first calls serialize on the claim, so every join follows one placement.
 //
 // A failure to read or settle keeps the provisional binding: the class still runs, where it would
 // have run before first-join placement existed.
@@ -53,7 +56,7 @@ type firstJoin struct {
 // settle is placeFirstJoin without the retire: moved reports that this join moved the binding, so
 // the provisional allocation is owed one.
 func (f firstJoin) settle(ctx context.Context, tenantID, episodeID utilities.ID, binding mediaplane.Binding) (mediaplane.Binding, bool) {
-	if !mediaplane.CallerOnDevice(ctx) || !binding.Is(mediaplane.ProviderChalkSFU) || binding.Node == "" || binding.Generation != 0 {
+	if !binding.Is(mediaplane.ProviderChalkSFU) || binding.Node == "" || binding.Generation != 0 {
 		return binding, false
 	}
 	booked, pending, generation, err := f.recovery.FirstJoinPlacement(ctx, tenantID, episodeID)
@@ -69,7 +72,10 @@ func (f firstJoin) settle(ctx context.Context, tenantID, episodeID utilities.ID,
 		return binding, false
 	}
 	country := mediaplane.CallerCountry(ctx)
-	next := f.nearer(ctx, mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: booked, Country: country}, binding)
+	var next *mediaplane.Binding
+	if mediaplane.CallerOnDevice(ctx) {
+		next = f.nearer(ctx, mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: booked, Country: country}, binding)
+	}
 	claimed, moved, next, err := f.claim(ctx, tenantID, episodeID, next)
 	if err != nil {
 		slog.WarnContext(ctx, "chalk sfu first join placement not settled", "event", "chalk_sfu.first_join_unsettled", "episode_id", episodeID.String(), "error", err.Error())

@@ -23,9 +23,8 @@ hint, so changing it never moves a live Episode.
 
 The API reads the caller's country from Cloudflare's `CF-IPCountry` header on the
 routes a person's own device calls: public Space create, arrival, arrival status
-and access refresh, and the SFU signaling route every participant's media goes
-through. A Tenant's server calls `createEpisode` from wherever it is hosted, a
-booking cron say, so its country says nothing about where the class is.
+and access refresh. A Tenant's server calls `createEpisode` from wherever it is
+hosted, a booking cron say, so its country says nothing about where the class is.
 
 So an Episode a Tenant's server creates is placed twice:
 
@@ -33,16 +32,19 @@ So an Episode a Tenant's server creates is placed twice:
    home region, and a row in `episode_first_join_placements` marks it. The
    provisional node holds the class, so capacity, the window controller and
    recording see it exactly as before.
-2. The first SFU signal from a participant's device settles it. When the nearest
-   region with room for the whole class for that person's country is another
-   region, the binding moves there through the same generation-fenced move a
-   recovery uses, and the provisional node owes a retire. Otherwise it stays. The
-   claim of the mark and the move are one statement, so two people joining first
-   at once both get one placement, and once claimed no later join moves the class.
+2. The first call that resolves the Episode's media settles it, before any SFU
+   session exists. When that call comes from a person's device (a public invite
+   arrival) and a region nearer them has room for the whole class, the binding
+   moves there through the same generation-fenced move a recovery uses, and the
+   provisional node owes a retire. Otherwise it stays. The claim of the mark and
+   the move are one statement, so two people joining first at once both get one
+   placement, and once claimed nothing moves the class.
 
-An admission, grant or Sync token a Tenant's server asks for never settles the
-placement: only a person's own device does. An Episode a person's device creates
-(a public Space) is placed near them at once and never moves.
+A session lives on one node, so a class never moves once one exists. An admission
+or access grant a Tenant's server makes creates the session on the provisional
+node, so its call claims the placement where it is: a class whose people are
+admitted by their Tenant's server stays in the home region. An Episode a person's
+device creates (a public Space) is placed near them at once and never moves.
 
 `nearestRegions` in
 [`apps/api/internal/adapters/chalksfu/region_preference.go`](../../apps/api/internal/adapters/chalksfu/region_preference.go)

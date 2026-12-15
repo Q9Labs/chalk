@@ -69,3 +69,18 @@ func TestAFirstJoinStaysWhenMovingGainsNothing(t *testing.T) {
 		t.Errorf("Region of an unknown node = %q, want empty", region)
 	}
 }
+
+// A booked class's own hold makes its provisional node look full to selection, so selection picks a
+// farther region; the class stays, because no node nearer the person than its own has room.
+func TestAFirstJoinNeverMovesAClassFartherAway(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", region: "sgp1", budget: 36000, reserved: 33000},
+		testNode{id: "sfu-b", region: "fra1", budget: 36000})
+	for _, country := range []string{"PK", "AE", "IN"} {
+		if placement, nearer := fleet.PlaceNearer(mediaplane.PlacementRequest{Country: country, Expected: 6}, mediaplane.Allocation{Node: "sfu-a"}); nearer {
+			t.Errorf("a class held in Singapore moved to %s for a first join from %s", placement.Node, country)
+		}
+	}
+	if _, nearer := fleet.PlaceNearer(mediaplane.PlacementRequest{Country: "SA", Expected: 6}, mediaplane.Allocation{Node: "sfu-gone"}); nearer {
+		t.Error("a class on a node the fleet no longer lists moved")
+	}
+}
