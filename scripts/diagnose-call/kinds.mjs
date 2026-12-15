@@ -19,6 +19,7 @@ const LEVELS = {
   never_connected: "broken",
   failed_join: "broken",
   mic_denied_loop: "broken",
+  sync_join_loop: "broken",
   dropped: "broken",
   peer_failed: "broken",
   negotiation_failed: "broken",

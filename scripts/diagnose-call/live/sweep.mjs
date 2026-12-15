@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * `diagnose sweep --live [--tenant <uuid>] [--exclude-tenant <uuid>]... [--since 30m | --from <instant> --to <instant>]`: what is
- * broken in production in a window, and for whom. It lists every Episode open in the window and judges each one with the engine
+ * `diagnose sweep --live [--tenant <uuid>] [--exclude-tenant <uuid>]... [--person <name>]... [--since 30m | --from <instant> --to <instant>]`:
+ * what is broken in production in a window, and for whom. `--person` keeps only the Episodes where some seat's display name holds
+ * one of the given names (case-insensitive), clean or folded ones too, so an operator finds one person's call at once. It lists every Episode open in the window and judges each one with the engine
  * `diagnose call` runs (index.mjs `diagnoseRows`) over the same kind of rows, so the sweep is only a grouping view: the two cannot
  * disagree about an Episode. Each flagged Episode shows its people (role, device, browser, country, round trip) and its findings.
  *
@@ -33,19 +34,20 @@ const BURST_SIZE = 5;
 const BURST_GAP_MS = 10 * 60_000;
 
 const FLAGS = new Set(["--live", "--json", "--strict"]);
-const VALUES = new Set(["--tenant", "--exclude-tenant", "--since", "--from", "--to"]);
+const VALUES = new Set(["--tenant", "--exclude-tenant", "--person", "--since", "--from", "--to"]);
+const REPEATABLE = new Set(["exclude-tenant", "person"]);
 
-/** The sweep's flags as given; only --exclude-tenant may repeat. @param {readonly string[]} argv @returns {Record<string, string | true | string[]>} */
+/** The sweep's flags as given; only --exclude-tenant and --person may repeat. @param {readonly string[]} argv @returns {Record<string, string | true | string[]>} */
 function flagsOf(argv) {
   /** @type {Record<string, any>} */
-  const raw = { "exclude-tenant": [] };
+  const raw = { "exclude-tenant": [], person: [] };
   for (let index = 0; index < argv.length; index += 1) {
     const [name, inline] = argv[index].split(/=(.*)/su);
-    if (!FLAGS.has(name) && !VALUES.has(name)) throw new UsageError(`sweep takes --live, --tenant, --exclude-tenant, --since or --from/--to, --json and --strict; not ${name}`);
+    if (!FLAGS.has(name) && !VALUES.has(name)) throw new UsageError(`sweep takes --live, --tenant, --exclude-tenant, --person, --since or --from/--to, --json and --strict; not ${name}`);
     const value = FLAGS.has(name) ? true : (inline ?? argv[(index += 1)]);
     if (value === undefined || value === "" || (typeof value === "string" && value.startsWith("--"))) throw new UsageError(`${name} needs a value`);
     const key = name.slice(2);
-    if (key === "exclude-tenant") raw[key].push(value);
+    if (REPEATABLE.has(key)) raw[key].push(value);
     else if (key in raw) throw new UsageError(`${name} is given twice`);
     else raw[key] = value;
   }
@@ -81,14 +83,16 @@ function tenantId(flag, value) {
 /**
  * @param {readonly string[]} argv
  * @param {number} now
- * @returns {{ window: SweepWindow, json: boolean, strict: boolean }}
+ * @returns {{ window: SweepWindow, person: string[], json: boolean, strict: boolean }}
  */
 export function parseSweep(argv, now) {
   const raw = flagsOf(argv);
   if (raw.live !== true) throw new UsageError("sweep reads the live stores; pass --live");
   const tenant = raw.tenant === undefined ? null : tenantId("--tenant", String(raw.tenant));
   const exclude = /** @type {string[]} */ (raw["exclude-tenant"]).map((value) => tenantId("--exclude-tenant", value));
-  return { window: { ...spanOf(raw, now), tenant, exclude }, json: raw.json === true, strict: raw.strict === true };
+  const person = /** @type {string[]} */ (raw.person).map((value) => value.trim());
+  if (person.some((value) => value === "")) throw new UsageError("--person needs a name");
+  return { window: { ...spanOf(raw, now), tenant, exclude }, person, json: raw.json === true, strict: raw.strict === true };
 }
 
 /** A calendar time to the minute, `2026-12-07T14:40Z`, or `?`. @param {number} at */
@@ -151,8 +155,12 @@ function judgeEpisode(episode, rows, read, now) {
     findings: result.findings.map((finding) => lineOf(finding, names)),
     gaps: result.gaps,
     people: peopleOf(result.seats).map((seats) => personOf(seats, telemetry)),
+    names: [...new Set(result.seats.flatMap((seat) => seat.name ?? []))],
   };
 }
+
+/** Whether an Episode had a seat whose display name holds one of the names, case-insensitively; true when none is asked for. @param {{ names: string[] }} episode @param {readonly string[]} person */
+const hasPerson = (episode, person) => person.length === 0 || episode.names.some((name) => person.some((query) => name.toLowerCase().includes(query.toLowerCase())));
 
 /**
  * Runs of one-seat Episodes of one Tenant, each starting within BURST_GAP_MS of the one before, at least BURST_SIZE long.
@@ -173,18 +181,20 @@ function bursts(episodes) {
 }
 
 /**
- * Every Episode of the window, judged, flagged ones first.
+ * Every Episode of the window, judged, flagged ones first; with `person`, only those where a seat's name holds one of the names.
+ * Bursts are found before that filter, so an Episode keeps the traffic it has in the unfiltered sweep.
  * @param {SweepRead} read
  * @param {SweepWindow} window
  * @param {number} now
+ * @param {readonly string[]} [person]
  */
-export function judgeSweep(read, window, now) {
+export function judgeSweep(read, window, now, person = []) {
   const rows = [...read.db.map((row) => normalizeRow(row, "db")), ...read.logs.map((row) => normalizeRow(row))];
   const byEpisode = Map.groupBy(rows, (row) => row.episode);
   const rank = (/** @type {string} */ outcome) => (LEVELS.includes(outcome) ? LEVELS.indexOf(outcome) : LEVELS.length);
   const time = (/** @type {string} */ at) => Date.parse(at) || 0;
   const judged = read.db.filter((row) => row.event === "db.episode").map((episode) => judgeEpisode(episode, byEpisode.get(episode.episode_id) ?? [], read, now));
   for (const burst of bursts(judged)) for (const episode of burst) episode.traffic = "burst";
-  const episodes = judged.sort((a, b) => rank(a.outcome) - rank(b.outcome) || time(a.created_at) - time(b.created_at) || a.id.localeCompare(b.id));
-  return { window, asof: new Date(now).toISOString(), read: read.read, episodes };
+  const episodes = judged.filter((episode) => hasPerson(episode, person)).sort((a, b) => rank(a.outcome) - rank(b.outcome) || time(a.created_at) - time(b.created_at) || a.id.localeCompare(b.id));
+  return { window, person: [...person], asof: new Date(now).toISOString(), read: read.read, episodes };
 }

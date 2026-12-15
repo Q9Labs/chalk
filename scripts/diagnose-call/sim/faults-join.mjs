@@ -18,6 +18,24 @@ export const JOIN_FAULTS = [
     expect: [{ kind: "failed_join", level: "broken", who: "guest", side: "Sync" }],
   },
   {
+    // Production, December 2026: a student's mobile network stalled every WebSocket upgrade to Sync for minutes while HTTPS to the API
+    // worked; Sync logged no socket for the failed seats and other seats went live, and a later seat finally got in.
+    name: "join: Sync join lockout",
+    class: "join",
+    build() {
+      const s = scenario();
+      const host = s.seat("host", { role: "host" });
+      settle(s, host);
+      s.sync(host.joined, "sync.socket.live", host);
+      for (const at of [5, 40, 75]) syncDialsFail(s, s.seat("guest", { at, joined: null, left: at + 20 }));
+      const back = s.seat("guest", { at: 110 });
+      settle(s, back);
+      s.sync(back.joined, "sync.socket.live", back);
+      return s.build();
+    },
+    expect: [{ kind: "sync_join_loop", level: "broken", who: "guest" }],
+  },
+  {
     name: "join: node full refuses admission",
     class: "join",
     build() {

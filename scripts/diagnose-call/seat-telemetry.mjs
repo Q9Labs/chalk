@@ -10,11 +10,19 @@
  * failed join. A legacy row's time is when the API received its upload, so each time is a latest bound; the client's own `elapsed_ms`,
  * read as `<source_id>:<elapsed_ms>`, orders and spaces its events. A reconnect attempt counts once: the SDK reports an ICE restart
  * when it starts and again with outcome=failed when it fails, one attempt at a time, so only a failure with no start before it adds one.
+ * Each attempt keeps its mechanism (`sync_reconnect`, `media_reconnect`, `ice_restart`, `sync_digest`) and the platform change that
+ * came just before it on the same page load's clock (the browser going offline or back online, the tab hidden or shown), and each
+ * `recovery_succeeded` keeps its mechanism and outage.
  */
 import { attr } from "./rows.mjs";
 
 /** @typedef {{ source: string, samples: number, flowing: number, answered: number, rtt: number | null }} MediaLoad one page load's media stats */
 /** @typedef {ReturnType<typeof sumsOf>} SeatTelemetry */
+/** @typedef {{ mechanism: string, clue: string }} RecoveryAttempt one reconnect attempt and the platform change just before it ("" for none) */
+/** @typedef {{ mechanism: string, outage_ms: number | null }} RecoveryDone one reconnect that came back, and how long the outage was */
+
+/** A platform change this soon before a reconnect attempt, on the same page load's clock, is the likely trigger. */
+const CLUE_MS = 5_000;
 
 /** The client fields the sums read, by the name each sum gives it. */
 const TEXT = {
@@ -63,6 +71,8 @@ function telemetryRow(row) {
     participant: /** @type {string} */ (row.participant),
     accepted,
     rtt: toNumber(text("rtt_ms")),
+    elapsed: toNumber(text("elapsed_ms")),
+    outage: toNumber(text("outage_ms")),
     clock: `${fields.source}:${text("elapsed_ms")}`,
     net: `${text("network_type")}/${text("effective_type")}`,
     rejected: accepted ? "" : text("reason"),
@@ -70,6 +80,7 @@ function telemetryRow(row) {
     flowing: (toNumber(text("send_bitrate_kbps")) ?? 0) > 0 || (toNumber(text("recv_bitrate_kbps")) ?? 0) > 0,
     attempt: recovery && fields.outcome !== "failed",
     failed: recovery && fields.outcome === "failed",
+    succeeded: accepted && fields.type === "recovery_succeeded",
     joining: accepted && fields.state === "joining",
     dial: fields.type === "sync_connect_failed" || fields.type === "sync_dial_timeout",
     sample: accepted && fields.type === "call_stats" && fields.gap === "",
@@ -89,6 +100,7 @@ const IS = {
   live: (/** @type {TelemetryRow} */ row) => row.accepted && row.type === "state_changed" && row.state === "live",
   leaving: (/** @type {TelemetryRow} */ row) => row.accepted && row.type === "state_changed" && row.state === "leaving",
   hidden: (/** @type {TelemetryRow} */ row) => row.accepted && row.type === "platform_changed" && row.platform === "hidden",
+  platform: (/** @type {TelemetryRow} */ row) => row.accepted && row.type === "platform_changed" && row.platform !== "" && row.elapsed !== null,
   mediaHttp: (/** @type {TelemetryRow} */ row) => row.accepted && row.type === "media_http_error" && row.http_status !== "",
   micDenied: (/** @type {TelemetryRow} */ row) => row.accepted && row.type === "device_failed" && row.device === "microphone" && row.permission === "denied",
   tcp: (/** @type {TelemetryRow} */ row) => row.connection === "tcp" || ["tcp", "tls"].includes(row.relay),
@@ -155,12 +167,32 @@ function joinSums(all) {
   };
 }
 
+/**
+ * The platform change that came last at or before a reconnect attempt, within CLUE_MS on the same page load's clock, or "".
+ * @param {TelemetryRow} attempt @param {TelemetryRow[]} changes the seat's platform changes
+ */
+function clueOf(attempt, changes) {
+  if (attempt.elapsed === null) return "";
+  const elapsed = attempt.elapsed;
+  const near = changes.filter((change) => change.source === attempt.source && Number(change.elapsed) <= elapsed && elapsed - Number(change.elapsed) <= CLUE_MS);
+  return near.toSorted((a, b) => Number(a.elapsed) - Number(b.elapsed)).at(-1)?.platform ?? "";
+}
+
+/** Each reconnect attempt with its mechanism and the platform change just before it. @param {TelemetryRow[]} all @returns {RecoveryAttempt[]} */
+function recoveryAttempts(all) {
+  const changes = all.filter(IS.platform);
+  const attempts = all.filter((row) => row.attempt).map((row) => ({ mechanism: row.mechanism || "unknown", clue: clueOf(row, changes) }));
+  const times = (/** @type {(row: TelemetryRow) => boolean} */ test) => all.filter(test).map((row) => row.time);
+  const iceStart = minOf(times((row) => row.attempt && row.mechanism === "ice_restart"));
+  const iceFail = minOf(times((row) => row.failed && row.mechanism === "ice_restart"));
+  return Number.isFinite(iceFail) && iceFail < iceStart ? [...attempts, { mechanism: "ice_restart", clue: "" }] : attempts;
+}
+
 /** The seat's lifecycle on its own clock. @param {TelemetryRow[]} all */
 function lifeSums(all) {
   const times = (/** @type {(row: TelemetryRow) => boolean} */ test) => all.filter(test).map((row) => row.time);
   const clocks = (/** @type {(row: TelemetryRow) => boolean} */ test) => all.filter(test).map((row) => row.clock);
-  const iceStart = minOf(times((row) => row.attempt && row.mechanism === "ice_restart"));
-  const iceFail = minOf(times((row) => row.failed && row.mechanism === "ice_restart"));
+  const attempts = recoveryAttempts(all);
   return {
     live_at: iso(minOf(times(IS.live))),
     lives: clocks(IS.live),
@@ -171,7 +203,10 @@ function lifeSums(all) {
     hidden_count: all.filter(IS.hidden).length,
     media_http: all.filter(IS.mediaHttp).map((row) => `${row.clock}:${row.http_status}`),
     mic_denied: all.filter(IS.micDenied).length,
-    recoveries: all.filter((row) => row.attempt).length + (Number.isFinite(iceFail) && iceFail < iceStart ? 1 : 0),
+    recoveries: attempts.length,
+    recovery_attempts: attempts,
+    /** @type {RecoveryDone[]} */
+    recovered: all.filter((row) => row.succeeded).map((row) => ({ mechanism: row.mechanism || "unknown", outage_ms: row.outage })),
   };
 }
 

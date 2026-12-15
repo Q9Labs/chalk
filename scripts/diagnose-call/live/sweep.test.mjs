@@ -185,7 +185,7 @@ test("a seat's own telemetry flags reconnects, unclean socket closes and a slow 
     sent(STUCK, TEACHER, 10, "call_stats", { event: "sdk.telemetry.rejected", reason: "participant_gone" }),
   ];
   const { out } = await run(["sweep", "--live"], { stores: sweepStores(rows), now: NOW });
-  assert.match(out, /^ {2}degraded reconnect "Teacher" \S+ tried to reconnect its media 2 times/mu);
+  assert.match(out, /^ {2}degraded reconnect "Teacher" \S+ tried to reconnect media with an ICE restart 2 times and reported no success/mu);
   assert.match(out, /^ {2}degraded sync_socket_closed "Teacher" \S+ had its Sync socket closed with 1006x2 1008x1/mu);
   assert.match(out, /^ {2}degraded high_rtt "Teacher" \S+ had a median round trip of 420 ms, above the healthy 300 ms/mu);
   assert.match(out, /^ {2}note telemetry_refused "Teacher" \S+ had uploads the API refused: participant_gonex1/mu);

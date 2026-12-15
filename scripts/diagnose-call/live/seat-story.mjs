@@ -8,7 +8,8 @@
  *
  * The join trouble is what the client sent while it was still joining (sweep-read.mjs), so a call that dropped after it went live
  * is not told as a failed join. A time from telemetry is when the API received the upload, so the story says `by` it; spans between
- * the client's own events come from its own clock.
+ * the client's own events come from its own clock. A seat whose client failed to open Sync says whether Sync logged its socket
+ * (Sync writes one once the socket's token names the seat), so a stalled upgrade reads apart from a socket Sync took and closed.
  */
 import { participantHash } from "../rows.mjs";
 import { timeMs as ms } from "./sweep-read.mjs";
@@ -16,6 +17,7 @@ import { timeMs as ms } from "./sweep-read.mjs";
 /** @typedef {import("../seats.mjs").Seat} SweepSeat */
 /** @typedef {import("../seat-telemetry.mjs").SeatTelemetry} SweepSeatTelemetry */
 /** @typedef {{ level: string, code: string, who: string, at_ms: number, detail: string }} SweepFinding a finding as the person rules make it (signals.mjs turns it into the engine's) */
+/** @typedef {import("./arrival.mjs").SyncSockets} SyncSockets */
 
 /** What a WebSocket close code says, for the codes a Sync socket closes with in production. */
 const CLOSE_MEANING = {
@@ -120,9 +122,22 @@ function away(seat, previous) {
   return [gap >= 0 ? `${seconds(gap)} after the seat before it left` : `while the seat before it was still open (it left ${at(previous.left_at)})`];
 }
 
-/** How the join went: failed with a code, live, joined, or never. @param {SweepSeat} seat @param {SweepSeatTelemetry | undefined} row */
-function joining(seat, row) {
-  const trouble = row ? joinTrouble(row) : [];
+/**
+ * What Sync's own records say about a seat whose client failed to open Sync, when the read holds Sync's records at all.
+ * @param {SweepSeatTelemetry} row @param {SyncSockets} sync
+ */
+function syncSide(row, sync) {
+  if (!sync.read || !(row.connect_failed || row.dial_timeouts)) return [];
+  const own = sync.sockets.get(row.participant);
+  if (!own) return [sync.traced ? "Sync's traces hold no socket for this seat, so its upgrade never reached Sync" : "Sync's relayed socket records hold nothing for this seat, which does not rule out a rejection before admission"];
+  const closed = own.closes.map((close) => `${close.reason} in ${close.phase}`);
+  const said = [...(own.live.length > 0 ? [`saw it go live ${count(own.live.length, "time")}`] : own.reached.length > 0 ? [`authenticated it ${count(own.reached.length, "time")}`] : []), ...(closed.length > 0 ? [`closed it ${closed.join(", ")}`] : [])];
+  return [`Sync logged this seat and ${said.join(" and ")}`];
+}
+
+/** How the join went: failed with a code, live, joined, or never. @param {SweepSeat} seat @param {SweepSeatTelemetry | undefined} row @param {SyncSockets} sync */
+function joining(seat, row, sync) {
+  const trouble = row ? [...joinTrouble(row), ...syncSide(row, sync)] : [];
   const after = trouble.length > 0 ? ` after ${trouble.join("; ")}` : "";
   if (row?.failed_at) return `failed to join by ${at(row.failed_at)} with ${(row.failed_codes ?? []).join(",") || "no code"}${after || ", and it reported no Sync trouble"}${mediaPath(row)}`;
   if (row?.live_at) return `live by ${at(row.live_at)}${after}`;
@@ -134,11 +149,12 @@ function joining(seat, row) {
  * @param {SweepSeat} seat
  * @param {SweepSeat | undefined} previous
  * @param {SweepSeatTelemetry | undefined} row
+ * @param {SyncSockets} sync
  */
-function story(seat, previous, row) {
+function story(seat, previous, row, sync) {
   const ended = seat.left_at ? [`left ${at(seat.left_at)} (${seat.left_reason ?? "no reason"}${row?.leaving_at ? `; ${leaving(row)}` : ""})`] : [];
   const silent = row ? [] : ["no client telemetry from this seat in the window"];
-  const detail = [`made ${at(seat.created_at)}`, ...away(seat, previous), joining(seat, row), ...ended, ...silent].join(", ");
+  const detail = [`made ${at(seat.created_at)}`, ...away(seat, previous), joining(seat, row, sync), ...ended, ...silent].join(", ");
   return { failed: Boolean(row?.failed_at), at_ms: ms(seat.created_at), detail };
 }
 
@@ -147,11 +163,12 @@ function story(seat, previous, row) {
  * @param {SweepSeat[]} seats one person's seats, in the order they were made
  * @param {readonly SweepSeatTelemetry[]} telemetry the Episode's telemetry
  * @param {(level: SweepFinding["level"], code: string, who: string, at_ms: number, detail: string) => SweepFinding} finding
+ * @param {SyncSockets} [sync] Sync's socket records of the Episode
  * @returns {SweepFinding[]}
  */
-export function seatStories(seats, telemetry, finding) {
+export function seatStories(seats, telemetry, finding, sync = { read: false, traced: false, sockets: new Map() }) {
   const rows = new Map(telemetry.map((row) => [row.participant, row]));
-  const stories = seats.map((seat, index) => ({ seat, ...story(seat, seats[index - 1], rows.get(participantHash(seat.participant))) }));
+  const stories = seats.map((seat, index) => ({ seat, ...story(seat, seats[index - 1], rows.get(participantHash(seat.participant)), sync) }));
   if (seats.length < 2 && !stories.some((one) => one.failed)) return [];
   const name = `"${seats[0].name ?? "unnamed"}"`;
   return stories.map((one) => finding("note", "seat", `${name} pt_${one.seat.participant.slice(0, 8)}`, one.at_ms, one.detail));
