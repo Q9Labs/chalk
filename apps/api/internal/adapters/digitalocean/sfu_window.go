@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -270,82 +269,4 @@ func (a *SFUWindow) CreateIn(ctx context.Context, name, region string) (int64, e
 		"provider_id", strconv.FormatInt(response.Droplet.ID, 10),
 	)
 	return response.Droplet.ID, nil
-}
-
-// Destroy deletes the droplet with providerID only after reading it back by ID
-// and confirming it is the exact window node called name. A missing droplet is success.
-func (a *SFUWindow) Destroy(ctx context.Context, name string, providerID int64) error {
-	_, present, err := a.Inspect(ctx, name, providerID)
-	if err != nil || !present {
-		return err
-	}
-	path := "/v2/droplets/" + strconv.FormatInt(providerID, 10)
-	err = a.send(ctx, http.MethodDelete, path, nil, nil, nil, http.StatusNoContent)
-	if errors.Is(err, errNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	slog.InfoContext(ctx, "sfu window droplet deletion accepted",
-		"event", "sfu_window.destroy_accepted",
-		"node_name", name,
-		"provider_id", strconv.FormatInt(providerID, 10),
-	)
-	return nil
-}
-
-// Inspect confirms that the immutable provider ID still owns the window name.
-func (a *SFUWindow) Inspect(ctx context.Context, name string, providerID int64) (SFUWindowDroplet, bool, error) {
-	if !validSFUWindowName(name) || providerID <= 0 {
-		return SFUWindowDroplet{}, false, ErrSFUWindowInvalid
-	}
-	path := "/v2/droplets/" + strconv.FormatInt(providerID, 10)
-	var response struct {
-		Droplet sfuWindowDropletJSON `json:"droplet"`
-	}
-	err := a.send(ctx, http.MethodGet, path, nil, nil, &response, http.StatusOK)
-	if errors.Is(err, errNotFound) {
-		// A token from another account also returns 404. Prove visibility
-		// of the pinned environment firewall before accepting absence.
-		return SFUWindowDroplet{}, false, a.verifyFirewall(ctx)
-	}
-	if err != nil {
-		return SFUWindowDroplet{}, false, err
-	}
-	if response.Droplet.ID != providerID {
-		return SFUWindowDroplet{}, false, fmt.Errorf("%w: provider ID mismatch", ErrSFUWindowDrift)
-	}
-	if err := a.verifyOwned(response.Droplet, name, false); err != nil {
-		return SFUWindowDroplet{}, false, err
-	}
-	node, err := mapSFUWindowDroplet(response.Droplet)
-	node.Outdated = response.Droplet.Image.ID != a.snapshotID
-	return node, err == nil, err
-}
-
-// MissingSnapshotRegions lists the regions a node may run in where the pinned snapshot is not available, sorted. A
-// Droplet cannot boot from a snapshot outside its region, so the controller refuses to start while any is missing
-// (infrastructure/sfu/window-image transfer copies it).
-func (a *SFUWindow) MissingSnapshotRegions(ctx context.Context) ([]string, error) {
-	var response struct {
-		Image struct {
-			ID      int64    `json:"id"`
-			Regions []string `json:"regions"`
-		} `json:"image"`
-	}
-	if err := a.send(ctx, http.MethodGet, "/v2/images/"+strconv.FormatInt(a.snapshotID, 10), nil, nil, &response, http.StatusOK); err != nil {
-		return nil, err
-	}
-	if response.Image.ID != a.snapshotID {
-		return nil, fmt.Errorf("%w: snapshot ID mismatch", ErrSFUWindowProvider)
-	}
-	var missing []string
-	for region := range a.vpcs {
-		if !slices.Contains(response.Image.Regions, region) {
-			missing = append(missing, region)
-		}
-	}
-	slices.Sort(missing)
-	return missing, nil
 }
