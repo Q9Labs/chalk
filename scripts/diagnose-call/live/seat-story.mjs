@@ -129,9 +129,9 @@ function away(seat, previous) {
 function syncSide(row, sync) {
   if (!sync.read || !(row.connect_failed || row.dial_timeouts)) return [];
   const own = sync.sockets.get(row.participant);
-  if (!own) return ["Sync logged no socket for this seat, so its upgrade never reached Sync"];
+  if (!own) return [sync.traced ? "Sync's traces hold no socket for this seat, so its upgrade never reached Sync" : "Sync's relayed socket records hold nothing for this seat, which does not rule out a rejection before admission"];
   const closed = own.closes.map((close) => `${close.reason} in ${close.phase}`);
-  const said = [...(own.live.length > 0 ? [`saw it go live ${count(own.live.length, "time")}`] : []), ...(closed.length > 0 ? [`closed it ${closed.join(", ")}`] : [])];
+  const said = [...(own.live.length > 0 ? [`saw it go live ${count(own.live.length, "time")}`] : own.reached.length > 0 ? [`authenticated it ${count(own.reached.length, "time")}`] : []), ...(closed.length > 0 ? [`closed it ${closed.join(", ")}`] : [])];
   return [`Sync logged this seat and ${said.join(" and ")}`];
 }
 
@@ -166,7 +166,7 @@ function story(seat, previous, row, sync) {
  * @param {SyncSockets} [sync] Sync's socket records of the Episode
  * @returns {SweepFinding[]}
  */
-export function seatStories(seats, telemetry, finding, sync = { read: false, sockets: new Map() }) {
+export function seatStories(seats, telemetry, finding, sync = { read: false, traced: false, sockets: new Map() }) {
   const rows = new Map(telemetry.map((row) => [row.participant, row]));
   const stories = seats.map((seat, index) => ({ seat, ...story(seat, seats[index - 1], rows.get(participantHash(seat.participant)), sync) }));
   if (seats.length < 2 && !stories.some((one) => one.failed)) return [];

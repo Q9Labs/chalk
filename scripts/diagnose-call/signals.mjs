@@ -69,15 +69,22 @@ export function reconnectText(sums) {
   return clauses.join(" and ");
 }
 
-/** Sync's records of a socket that named its seat: the facts the API relays to the log store, and the spans the trace store holds. */
-const SYNC_LIVE = { fact: "sync.socket.live", span: "sync.websocket.authenticated" };
+/**
+ * Sync's records of a socket that named its seat. The facts the API relays to the log store say the seat went live or closed, and
+ * Sync writes them only after admission and recovery. The spans in the trace store come earlier: `sync.websocket.authenticated` once
+ * the token named the seat, before admission (so a socket can still close with dependency_unavailable after it), and
+ * `sync.websocket.closed` for any authenticated socket.
+ */
+const LIVE_FACT = "sync.socket.live";
+const AUTH_SPAN = "sync.websocket.authenticated";
 const SYNC_CLOSED = { fact: "sync.socket.closed", span: "sync.websocket.closed" };
-const SYNC_RECORDS = new Set([...Object.values(SYNC_LIVE), ...Object.values(SYNC_CLOSED)]);
+const SYNC_RECORDS = new Set([LIVE_FACT, AUTH_SPAN, ...Object.values(SYNC_CLOSED)]);
 
 /**
- * Every seat's Sync socket records by Participant hash, and whether the Episode's rows hold any at all. Sync writes a socket's record
- * only once its token names a seat, so a seat with none never got that far into Sync. A seat's facts and spans tell the same sockets,
- * so its facts count when it has any and its spans otherwise; the sweep reads only the facts, `diagnose call` both.
+ * Every seat's Sync socket records by Participant hash, whether the Episode's rows hold any, and whether they hold Sync's traces.
+ * Only a live fact says the seat went live; an authenticated span says the socket reached Sync and nothing more. A seat's closing
+ * facts and spans tell the same sockets, so its facts count when it has any and its spans otherwise. The sweep reads only the facts,
+ * `diagnose call` both.
  * @param {readonly any[]} rows the Episode's rows
  * @returns {import("./live/arrival.mjs").SyncSockets}
  */
@@ -91,12 +98,13 @@ export function syncSockets(rows) {
     [...Map.groupBy(own, (row) => /** @type {string} */ (row.participant))].map(([hash, all]) => [
       hash,
       {
-        live: pick(all, SYNC_LIVE).map((row) => /** @type {number} */ (row.time)),
+        reached: all.filter((row) => row.event === AUTH_SPAN).map((row) => /** @type {number} */ (row.time)),
+        live: all.filter((row) => row.event === LIVE_FACT).map((row) => /** @type {number} */ (row.time)),
         closes: pick(all, SYNC_CLOSED).map((row) => ({ time: /** @type {number} */ (row.time), reason: String(attr(row, "sync_close_reason") ?? attr(row, "reason") ?? "?"), phase: String(attr(row, "socket_phase") ?? attr(row, "phase") ?? "?") })),
       },
     ]),
   );
-  return { read: own.length > 0, sockets };
+  return { read: own.length > 0, traced: rows.some((row) => String(row.event).startsWith("sync.websocket.")), sockets };
 }
 
 /**

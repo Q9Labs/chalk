@@ -13,9 +13,14 @@
  * - `sync_join_loop` (broken): two or more consecutive seats of the person each failed to open Sync while joining (a failed Sync
  *   connect or a Sync dial timeout, and the client never went live), over at least LOCKOUT_MS from the first seat's creation to the
  *   last one's end. A later seat that gets in does not soften it: the person was locked out for that long, so the finding is not one
- *   the engine lowers for a recovery. A single failed seat that the next one fixes is only its `failed_join`. The finding cross-checks
- *   Sync's own socket records: Sync writes one once a socket's token names a seat, so no record for any failed seat while other seats
- *   of the Episode went live around then says Sync was up and the upgrades stalled before they reached it.
+ *   the engine lowers for a recovery. A single failed seat that the next one fixes is only its `failed_join`. Every run of failed seats
+ *   is measured, and the one with the most seats that lasted LOCKOUT_MS is told, so a quick run never hides a later lockout. A run
+ *   holds one visit: a failed seat made more than RETRY_MS after the one before it ended starts a new run, so a person who left and
+ *   tried again much later is not counted as locked out in between.
+ *   The finding cross-checks Sync's own records. Sync's traces (`diagnose call` reads them) log every socket whose token named a seat,
+ *   so none for any failed seat, while other seats reached Sync around then, says the upgrades stalled before they reached Sync. The
+ *   relayed socket facts (all the sweep reads) are written only once a socket was admitted and recovered, so a socket Sync rejected
+ *   before that leaves none: with facts alone, their absence leaves the question open.
  */
 import { participantHash } from "../rows.mjs";
 
@@ -24,8 +29,10 @@ import { participantHash } from "../rows.mjs";
 /** @typedef {{ level: string, code: string, who: string, at_ms: number, detail: string }} SweepFinding a finding as the person rules make it (signals.mjs turns it into the engine's) */
 /** @typedef {(level: SweepFinding["level"], code: string, who: string, at_ms: number, detail: string) => SweepFinding} MakeFinding */
 /**
- * Sync's socket records by Participant hash, and whether the Episode's rows held any (signals.mjs syncSockets).
- * @typedef {{ read: boolean, sockets: Map<string, { live: number[], closes: { time: number, reason: string, phase: string }[] }> }} SyncSockets
+ * Sync's socket records by Participant hash (signals.mjs syncSockets): `reached` is when Sync authenticated a socket's token (it
+ * reached Sync, and admission or recovery could still fail), `live` when Sync's seat went live, `closes` how Sync closed it. `read`
+ * says the Episode's rows held any Sync record; `traced` that they held Sync's traces, which log sockets before admission too.
+ * @typedef {{ read: boolean, traced: boolean, sockets: Map<string, { reached: number[], live: number[], closes: { time: number, reason: string, phase: string }[] }> }} SyncSockets
  */
 
 /** A seat this young may still be loading, so its silence says nothing yet. */
@@ -34,6 +41,8 @@ const ARRIVAL_GRACE_MS = 120_000;
 const LOOP_SEAT_MS = 300_000;
 /** Failed Sync joins in a row that kept the person out this long are a lockout, not a blip. */
 const LOCKOUT_MS = 60_000;
+/** A failed seat made this long after the one before it ended is a separate visit, so the time between is not a lockout. */
+const RETRY_MS = 120_000;
 /** Another seat going live in Sync this close to the lockout counts as Sync being up then. */
 const AROUND_MS = 300_000;
 
@@ -45,7 +54,7 @@ const AROUND_MS = 300_000;
  * @param {SyncSockets} [sync] Sync's socket records of the Episode
  * @returns {SweepFinding[]}
  */
-export function arrivalFindings(seats, telemetry, finding, covers, sync = { read: false, sockets: new Map() }) {
+export function arrivalFindings(seats, telemetry, finding, covers, sync = { read: false, traced: false, sockets: new Map() }) {
   const who = `"${seats[0].name ?? "unnamed"}"`;
   const rows = seats.flatMap((seat) => telemetry.filter((row) => row.participant === participantHash(seat.participant)));
   const arrival = arrivalFinding(seats, rows, finding, who, covers);
@@ -74,11 +83,12 @@ function loopFinding(seats, rows, finding, who) {
 function syncLoopFinding(seats, telemetry, finding, who, sync) {
   const byHash = new Map(telemetry.map((row) => [row.participant, row]));
   const rowOf = (/** @type {SweepSeat} */ seat) => byHash.get(participantHash(seat.participant));
-  const run = longestStreak(seats, (seat) => syncFailed(rowOf(seat)));
-  if (run.length < 2) return [];
-  const from = Date.parse(run[0].created_at);
-  const to = Math.max(...run.map((seat) => endOf(seat, rowOf(seat))));
-  if (to - from < LOCKOUT_MS) return [];
+  const retried = (/** @type {SweepSeat} */ seat, /** @type {SweepSeat} */ next) => Date.parse(next.created_at) - endOf(seat, rowOf(seat)) <= RETRY_MS;
+  const runs = streaks(seats, (seat) => syncFailed(rowOf(seat)), retried).map((run) => ({ run, from: Date.parse(run[0].created_at), to: Math.max(...run.map((seat) => endOf(seat, rowOf(seat)))) }));
+  const lockouts = runs.filter((one) => one.run.length >= 2 && one.to - one.from >= LOCKOUT_MS);
+  const worst = lockouts.toSorted((a, b) => b.run.length - a.run.length || b.to - b.from - (a.to - a.from))[0];
+  if (!worst) return [];
+  const { run, from, to } = worst;
   const failed = run.flatMap((seat) => rowOf(seat) ?? []);
   const sum = (/** @type {"connect_failed" | "dial_timeouts"} */ what) => failed.reduce((total, row) => total + Number(row[what] ?? 0), 0);
   const closes = tally(failed.flatMap((row) => row.join_closes ?? []));
@@ -90,25 +100,33 @@ function syncLoopFinding(seats, telemetry, finding, who, sync) {
 }
 
 /**
- * What Sync's own records say about failed seats: none reached Sync, or which did and how Sync closed them, with the other seats that
- * opened Sync around then as evidence that Sync itself was up.
+ * What Sync's own records say about failed seats: which reached Sync and how it closed them, or, only when Sync's traces were read,
+ * that none reached it, with the other seats that went live (or at least reached Sync) around then as evidence that Sync was taking
+ * sockets. Facts alone never prove a socket missed Sync, since Sync writes them only after admission and recovery.
  * @param {SyncSockets} sync @param {Set<string>} failed the failed seats' hashes @param {number} from @param {number} to
  */
-export function syncCrossCheck(sync, failed, from, to) {
+function syncCrossCheck(sync, failed, from, to) {
   if (!sync.read) return "Sync's socket records did not reach this read, so whether these upgrades reached Sync is unknown";
   const n = failed.size;
   const seen = [...failed].flatMap((hash) => sync.sockets.get(hash) ?? []);
-  const others = [...sync.sockets].filter(([hash, one]) => !failed.has(hash) && one.live.some((time) => time >= from - AROUND_MS && time <= to + AROUND_MS)).length;
-  const othersUp = others > 0 ? `while ${plural(others, "other seat")} of the Episode opened Sync cleanly around then` : "";
+  const near = (/** @type {number[]} */ times) => times.some((time) => time >= from - AROUND_MS && time <= to + AROUND_MS);
+  const others = [...sync.sockets].filter(([hash]) => !failed.has(hash)).map(([, one]) => one);
+  const live = others.filter((one) => near(one.live)).length;
+  const reached = others.filter((one) => !near(one.live) && near(one.reached)).length;
+  const around = [...(live > 0 ? [`${plural(live, "other seat")} of the Episode went live in Sync`] : []), ...(reached > 0 ? [`${plural(reached, live > 0 ? "more" : "other seat")}${live > 0 ? "" : " of the Episode"} reached Sync`] : [])].join(" and ");
+  const these = n === 1 ? "this seat" : `any of these ${n} seats`;
   if (seen.length === 0) {
-    return others > 0
-      ? `Sync logged no socket for ${n === 1 ? "this seat" : `any of these ${n} seats`} ${othersUp}, so Sync was up and the upgrades stalled before they reached it (the browser's network, a proxy or a firewall)`
-      : `Sync logged no socket for ${n === 1 ? "this seat" : `any of these ${n} seats`}, and no other seat opened Sync around then either, so a Sync outage is not ruled out`;
+    if (!sync.traced) return `Sync's relayed socket records hold nothing for ${these}, but Sync writes them only after it admits a socket, so a socket it rejected earlier leaves none and whether these upgrades reached Sync is unknown here; diagnose call reads Sync's traces and can tell`;
+    return around
+      ? `Sync's traces hold no socket for ${these} while ${around} around then, so Sync was taking sockets and these upgrades stalled before they reached it (the browser's network, a proxy or a firewall)`
+      : `Sync's traces hold no socket for ${these}, and no other seat reached Sync around then either, so a Sync outage is not ruled out`;
   }
   const lives = seen.reduce((total, one) => total + one.live.length, 0);
+  const auths = seen.reduce((total, one) => total + one.reached.length, 0);
   const closed = tally(seen.flatMap((one) => one.closes.map((close) => `${close.reason} in ${close.phase}`)));
-  const said = [...(lives > 0 ? [`went live ${plural(lives, "time")}`] : []), ...(closed ? [`closed ${closed}`] : [])].join(", ");
-  return `Sync logged ${seen.length} of these ${n} seats (${said || "no live or close"}), so those upgrades reached Sync${seen.length < n ? `; it logged no socket for the other ${n - seen.length}` : ""}${othersUp ? `, ${othersUp}` : ""}`;
+  const said = [...(lives > 0 ? [`went live ${plural(lives, "time")}`] : auths > 0 ? [`authenticated ${plural(auths, "time")}`] : []), ...(closed ? [`closed ${closed}`] : [])].join(", ");
+  const rest = seen.length < n ? `; ${sync.traced ? "it logged no socket for" : "its relayed records hold nothing for"} the other ${n - seen.length}` : "";
+  return `Sync logged ${seen.length} of these ${n} seats (${said || "no live or close"}), so those upgrades reached Sync${rest}${around ? `, while ${around} around then` : ""}`;
 }
 
 /** A seat whose client failed to open Sync while joining and never went live. @param {SweepSeatTelemetry | undefined} row */
@@ -117,15 +135,18 @@ const syncFailed = (row) => row !== undefined && (Number(row.connect_failed) > 0
 /** When a seat ended: its leave, else the last telemetry it sent, else its creation. @param {SweepSeat} seat @param {SweepSeatTelemetry | undefined} row */
 const endOf = (seat, row) => Math.max(...[seat.left_at, row?.last, seat.created_at].map((time) => Date.parse(time ?? "")).filter(Number.isFinite));
 
-/** The longest stretch of consecutive seats that each pass. @param {readonly SweepSeat[]} seats @param {(seat: SweepSeat) => boolean} test */
-function longestStreak(seats, test) {
-  /** @type {SweepSeat[]} */ let best = [];
+/**
+ * Every stretch of consecutive seats that each pass and each follow the one before closely enough, in seat order.
+ * @param {readonly SweepSeat[]} seats @param {(seat: SweepSeat) => boolean} test @param {(seat: SweepSeat, next: SweepSeat) => boolean} linked
+ */
+function streaks(seats, test, linked) {
+  /** @type {SweepSeat[][]} */ const runs = [];
   /** @type {SweepSeat[]} */ let run = [];
   for (const seat of seats) {
-    run = test(seat) ? [...run, seat] : [];
-    if (run.length > best.length) best = run;
+    if (run.length > 0 && (!test(seat) || !linked(run[run.length - 1], seat))) (runs.push(run), (run = []));
+    if (test(seat)) run.push(seat);
   }
-  return best;
+  return run.length > 0 ? [...runs, run] : runs;
 }
 
 /** Each value with its count, `1006 x3, 1011 x1`. @param {string[]} values */
