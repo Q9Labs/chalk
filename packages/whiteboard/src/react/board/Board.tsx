@@ -47,7 +47,7 @@ import { WHITEBOARD_CURSOR_TTL_MS, WHITEBOARD_VIEW_PEOPLE_MAX } from "../../coll
 import { BoardStyles } from "./BoardStyles";
 import { useBoardToast, type BoardToast } from "./board-toasts";
 import { useBoardFileImport } from "./BoardFileImport";
-import { isBoardPage, type BoardFileImport } from "./board-pages";
+import type { BoardFileImport } from "./board-pages";
 
 export type BoardProps = {
   readonly board: Omit<WhiteboardCanvasProps, "classNames" | "icons">;
@@ -538,7 +538,7 @@ export function Board({
     const offChange = engine.api.onChange((elements, appState) => {
       const count = elements.filter((element) => !element.isDeleted).length;
       setElementCount(count);
-      setHasPages(elements.some((element) => !element.isDeleted && isBoardPage(element)));
+      setHasPages(elements.some((element) => !element.isDeleted && element.customData?.chalkPage !== undefined));
       const editing = appState.editingTextElement !== null;
       if (!wasEditing && editing) beforeEditing = sceneSignature(engine);
       const finishedEditing = wasEditing && !editing;

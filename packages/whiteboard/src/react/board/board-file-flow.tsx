@@ -179,3 +179,16 @@ export function BoardFileFlow(props: BoardFileFlowProps) {
   };
   return <PagePicker source={picking} sheet={props.sheet} container={props.container} onPick={pick} onCancel={cancel} />;
 }
+
+/** Takes every placed file page off the board in one step, which Undo brings back. */
+export function removeBoardPages(engine: WhiteboardEngineHandle): number {
+  const { api, excalidraw } = engine;
+  let removed = 0;
+  const elements = api.getSceneElementsIncludingDeleted().map((element) => {
+    if (element.isDeleted || !element.customData?.chalkPage) return element;
+    removed += 1;
+    return excalidraw.newElementWith(element, { isDeleted: true });
+  });
+  if (removed) api.updateScene({ elements, captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY });
+  return removed;
+}

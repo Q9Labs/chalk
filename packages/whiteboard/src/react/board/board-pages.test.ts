@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { BOARD_PAGE_CAP, BOARD_PAGE_WIDTH, clampPageRange, pagePenColor, pageSlots, placesWhole } from "./board-page-plan";
-import { isBoardPage } from "./board-pages";
 
 describe("board file pages", () => {
   it("places a short file whole and asks which pages of a long one", () => {
@@ -41,12 +40,6 @@ describe("board file pages", () => {
       [{ page: 3, width: 800, height: 800 }],
     );
     expect(slot).toMatchObject({ x: 620, y: -60, width: BOARD_PAGE_WIDTH, height: BOARD_PAGE_WIDTH });
-  });
-
-  it("recognises a placed page by its marker", () => {
-    expect(isBoardPage({ customData: { chalkPage: { fileName: "plan.pdf", page: 1 } } })).toBe(true);
-    expect(isBoardPage({ customData: { chalkMath: {} } })).toBe(false);
-    expect(isBoardPage({})).toBe(false);
   });
 
   it("hands a light-ink pen red on white pages, and leaves a picked colour alone", () => {

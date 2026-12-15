@@ -21,14 +21,6 @@ export type BoardFileImport = {
   readonly prepare: (file: File, signal: AbortSignal) => Promise<BoardFilePrepared>;
 };
 
-/** Marks an element as a placed file page, so the Board can find and remove the pages later. */
-export type BoardPageData = { readonly chalkPage: { readonly fileName: string; readonly page: number } };
-
-export function isBoardPage(element: { readonly customData?: Record<string, unknown> | null }): boolean {
-  const data = element.customData?.chalkPage;
-  return typeof data === "object" && data !== null;
-}
-
 /** How far adding a file has got, for the Board's busy chip; total is null while the file is still being prepared. */
 export type BoardFileProgress = { readonly fileName: string; readonly done: number; readonly total: number | null };
 

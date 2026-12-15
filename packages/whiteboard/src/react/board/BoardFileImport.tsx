@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { WhiteboardEngineHandle } from "../WhiteboardCanvas";
-import { isBoardPage, type BoardFileImport, type BoardFileProgress, type BoardPen } from "./board-pages";
+import { type BoardFileImport, type BoardFileProgress, type BoardPen } from "./board-pages";
 import type { BoardToast } from "./board-toasts";
 
 const loadFlow = () => import("./board-file-flow");
@@ -90,7 +90,13 @@ export function useBoardFileImport({
   ) : null;
   const islandAddFile = places ? choose : onAddFile;
   const removePages = () => {
-    if (engine && removeBoardPages(engine)) toast({ message: "Removed the file pages", action: { label: "Undo", onClick: undo } });
+    if (!engine) return;
+    void loadFlow().then(
+      (flow) => {
+        if (flow.removeBoardPages(engine)) toast({ message: "Removed the file pages", action: { label: "Undo", onClick: undo } });
+      },
+      (error: unknown) => console.warn("Board file pages could not be removed.", { operation: "removePages", error }),
+    );
   };
   return {
     islandAddFile,
@@ -104,19 +110,6 @@ export function useBoardFileImport({
     ) : null,
     ui,
   };
-}
-
-/** Takes every placed file page off the board in one step, which Undo brings back. */
-function removeBoardPages(engine: WhiteboardEngineHandle): number {
-  const { api, excalidraw } = engine;
-  let removed = 0;
-  const elements = api.getSceneElementsIncludingDeleted().map((element) => {
-    if (element.isDeleted || !isBoardPage(element)) return element;
-    removed += 1;
-    return excalidraw.newElementWith(element, { isDeleted: true });
-  });
-  if (removed) api.updateScene({ elements, captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY });
-  return removed;
 }
 
 function busyLabel(progress: BoardFileProgress): string {
