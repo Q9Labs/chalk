@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 6.6.4
 
-- Marks stay by default on a shared screen. The **Kept** button in the drawing tools still switches to **Fade**.
+- Marks stay by default on a shared screen. The **Kept** button in the drawing tools still switches to **Fade** (#2065).
 
 ## 6.6.2
 
