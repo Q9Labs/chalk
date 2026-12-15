@@ -553,6 +553,8 @@ type Querier interface {
 	ReadSFUWindowGrowth(ctx context.Context, arg ReadSFUWindowGrowthParams) (ReadSFUWindowGrowthRow, error)
 	ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindowNodeSecondsParams) (int64, error)
 	RearmRecordingTranscriptionJob(ctx context.Context, arg RearmRecordingTranscriptionJobParams) (RecordingJob, error)
+	// Marks a server-created Episode's placement as provisional, settled by its first device join.
+	RecordEpisodeFirstJoinPlacement(ctx context.Context, arg RecordEpisodeFirstJoinPlacementParams) error
 	RecordPublicAdmissionCancellation(ctx context.Context, arg RecordPublicAdmissionCancellationParams) error
 	RecordPublicAdmissionDecision(ctx context.Context, arg RecordPublicAdmissionDecisionParams) error
 	RecordRecordingColocatedWorkerObservation(ctx context.Context, arg RecordRecordingColocatedWorkerObservationParams) (RecordRecordingColocatedWorkerObservationRow, error)

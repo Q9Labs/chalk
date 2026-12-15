@@ -132,6 +132,13 @@ type EpisodeCreateRequest struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 }
 
+type EpisodeFirstJoinPlacement struct {
+	EpisodeID pgtype.UUID        `json:"episode_id"`
+	TenantID  pgtype.UUID        `json:"tenant_id"`
+	Booked    int32              `json:"booked"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type EpisodeFocusAllowWindow struct {
 	TenantID           pgtype.UUID        `json:"tenant_id"`
 	SpaceID            pgtype.UUID        `json:"space_id"`

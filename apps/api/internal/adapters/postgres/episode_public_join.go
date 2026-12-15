@@ -325,12 +325,15 @@ func (r EpisodeLifecycleRepository) ensurePublicLiveEpisode(ctx context.Context,
 		return sqlc.Episode{}, false, webhookCommitMetric{}, fmt.Errorf("resolve public Episode media binding: %w", err)
 	}
 	deadline := time.Now().UTC().Truncate(time.Millisecond).Add(time.Duration(space.DefaultEpisodeDurationSeconds) * time.Second)
-	episode, err = queries.CreateLifecycleEpisode(ctx, sqlc.CreateLifecycleEpisodeParams{ID: uuid(id), TenantID: uuid(tenantID), SpaceID: uuid(spaceID), DeadlineAt: timestamptz(&deadline), ArtifactPolicy: artifactPolicy, MediaPlaneBinding: mediaBinding})
+	episode, err = queries.CreateLifecycleEpisode(ctx, sqlc.CreateLifecycleEpisodeParams{ID: uuid(id), TenantID: uuid(tenantID), SpaceID: uuid(spaceID), DeadlineAt: timestamptz(&deadline), ArtifactPolicy: artifactPolicy, MediaPlaneBinding: mediaBinding.encoded})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.Episode{}, false, webhookCommitMetric{}, episodes.ErrSpaceNotFound
 	}
 	if err != nil {
 		return sqlc.Episode{}, false, webhookCommitMetric{}, fmt.Errorf("create public Episode: %w", err)
+	}
+	if err := recordFirstJoinPlacement(ctx, queries, tenantID, id, mediaBinding); err != nil {
+		return sqlc.Episode{}, false, webhookCommitMetric{}, err
 	}
 	initialControl, err := episodes.NewInitialControlState(episodes.InitialControlPolicy{ConfigSnapshot: episode.ConfigSnapshot, DeadlineAt: timestamp(episode.DeadlineAt), DeadlineGeneration: episode.DeadlineGeneration})
 	if err != nil {

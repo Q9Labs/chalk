@@ -26,17 +26,44 @@ func (request PlacementRequest) ExpectedSize() int {
 	return DefaultExpectedParticipants
 }
 
-type callerCountryKey struct{}
+type callerKey struct{}
 
-// WithCallerCountry records the country of the person behind a request, so an Episode the request
-// starts is placed near them. Only a request from that person's own device should carry it: a
-// Tenant's server calls from wherever it is hosted.
+type caller struct{ country string }
+
+// WithCallerCountry records that a request comes from a person's own device, and the country it
+// comes from (empty when the edge does not know it), so a call the request starts or first joins is
+// placed near them. Only a request from that person's own device should carry it: a Tenant's server
+// calls from wherever it is hosted.
 func WithCallerCountry(ctx context.Context, country string) context.Context {
-	return context.WithValue(ctx, callerCountryKey{}, country)
+	return context.WithValue(ctx, callerKey{}, caller{country: country})
 }
 
 // CallerCountry is the country WithCallerCountry recorded, or empty.
 func CallerCountry(ctx context.Context) string {
-	country, _ := ctx.Value(callerCountryKey{}).(string)
-	return country
+	value, _ := ctx.Value(callerKey{}).(caller)
+	return value.country
+}
+
+// CallerOnDevice reports whether the request comes from a person's own device (WithCallerCountry),
+// as opposed to a Tenant's server.
+func CallerOnDevice(ctx context.Context) bool {
+	_, ok := ctx.Value(callerKey{}).(caller)
+	return ok
+}
+
+// The placed_at values of the chalk_sfu.placed log, which tell a placement near the person who
+// started the call from a provisional one and from one its first join settled.
+const (
+	PlacedAtCreateLabel    = "create"
+	PlacedProvisionalLabel = "create_provisional"
+	PlacedAtFirstJoinLabel = "first_join"
+)
+
+// PlacedAtFirstJoin reports whether an Episode a request starts on the Chalk SFU is placed only
+// provisionally, and placed for real at its first device join. A Tenant's server, such as a
+// booking cron, creates Episodes from wherever it is hosted, so its country says nothing about
+// where the class is: the class's first person decides. A person's own device places the
+// Episode at once, near them.
+func PlacedAtFirstJoin(ctx context.Context) bool {
+	return !CallerOnDevice(ctx)
 }

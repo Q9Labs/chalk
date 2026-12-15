@@ -97,6 +97,9 @@ func sfuSignalEndpoint(spaces SpaceService, episodeLookup EpisodeLookup, tenants
 		},
 	).
 		Auth(APIAuthParticipantMedia).
+		// The participant's own device signals, so its first signal places a call its Tenant's
+		// server created near it (see mediaplane.PlacedAtFirstJoin).
+		Middleware(callerCountry).
 		RateLimitFor(authenticatedWriteRateLimit, sfuSignalRateLimit).
 		Parameters(tenantSpaceEpisodeParticipantParameters()...).
 		RequestBody("ChalkSFUSignalRequest", sfuSignalRequest{}).

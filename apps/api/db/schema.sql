@@ -6493,3 +6493,12 @@ create trigger scheduled_episodes_wake_sfu_window
 after insert or update or delete on scheduled_episodes
 for each statement execute function notify_sfu_window_demand();
 
+
+-- A server-created Episode's provisional placement, settled by its first device join (see
+-- mediaplane.PlacedAtFirstJoin and EpisodeRecovery.SettleFirstJoinPlacement).
+create table episode_first_join_placements (
+    episode_id uuid primary key references episodes(id) on delete cascade,
+    tenant_id uuid not null,
+    booked integer not null default 0 check (booked >= 0),
+    created_at timestamptz not null default now()
+);

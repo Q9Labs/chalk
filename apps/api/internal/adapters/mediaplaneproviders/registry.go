@@ -57,6 +57,13 @@ type EpisodeRecovery interface {
 	SettleRetirementDebt(ctx context.Context, debt mediaplane.RetirementDebt) error
 	// RetirementBacklog counts the unpaid debts and ages the oldest one.
 	RetirementBacklog(ctx context.Context) (count int, oldest time.Duration, err error)
+	// FirstJoinPlacement reports whether the Episode's placement is still provisional, waiting
+	// for its first device join, the class's booked headcount, and the stored binding's generation.
+	FirstJoinPlacement(ctx context.Context, tenantID, episodeID utilities.ID) (booked int, pending bool, generation int64, err error)
+	// SettleFirstJoinPlacement claims the provisional placement for one first join and, when
+	// next is not nil, moves the binding to next from generation 0 with the retirement debts it
+	// owes, in one transaction. A join that loses the claim to another moves nothing.
+	SettleFirstJoinPlacement(ctx context.Context, tenantID, episodeID utilities.ID, next *mediaplane.Binding) (claimed, moved bool, err error)
 }
 
 type Registry struct {
@@ -126,6 +133,7 @@ func (r Registry) ResolveEpisode(ctx context.Context, tenant tenants.Tenant, spa
 		if *binding, err = r.recoverBinding(ctx, tenant.ID, episodeID, *binding); err != nil {
 			return nil, err
 		}
+		*binding = r.placeFirstJoin(ctx, tenant.ID, episodeID, *binding)
 	}
 	node, err := r.chalk.Node(binding.Current().Node)
 	if err != nil {

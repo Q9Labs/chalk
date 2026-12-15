@@ -22,9 +22,27 @@ hint, so changing it never moves a live Episode.
 ## How placement uses it
 
 The API reads the caller's country from Cloudflare's `CF-IPCountry` header on the
-routes a guest's own device calls (public Space create, arrival, arrival status
-and access refresh). A Tenant's server calls `createEpisode` from wherever it is
-hosted, so those Episodes carry no country.
+routes a person's own device calls: public Space create, arrival, arrival status
+and access refresh, and the SFU signaling route every participant's media goes
+through. A Tenant's server calls `createEpisode` from wherever it is hosted, a
+booking cron say, so its country says nothing about where the class is.
+
+So an Episode a Tenant's server creates is placed twice:
+
+1. At create it is placed provisionally, as a caller of no country, in the fleet's
+   home region, and a row in `episode_first_join_placements` marks it. The
+   provisional node holds the class, so capacity, the window controller and
+   recording see it exactly as before.
+2. The first SFU signal from a participant's device settles it. When the nearest
+   region with room for the whole class for that person's country is another
+   region, the binding moves there through the same generation-fenced move a
+   recovery uses, and the provisional node owes a retire. Otherwise it stays. The
+   claim of the mark and the move are one statement, so two people joining first
+   at once both get one placement, and once claimed no later join moves the class.
+
+An admission, grant or Sync token a Tenant's server asks for never settles the
+placement: only a person's own device does. An Episode a person's device creates
+(a public Space) is placed near them at once and never moves.
 
 `nearestRegions` in
 [`apps/api/internal/adapters/chalksfu/region_preference.go`](../../apps/api/internal/adapters/chalksfu/region_preference.go)
@@ -50,8 +68,11 @@ Window nodes have no region yet: the window controller opens them in
 
 ## Watching it
 
-Every placed Episode logs `chalk_sfu.placed` with `node`, `sfu_region` and
-`caller_country`. The regional hit rate is the share of rows whose `sfu_region`
+Every placed Episode logs `chalk_sfu.placed` with `node`, `sfu_region`,
+`caller_country` and `placed_at`: `create` for a device's Episode,
+`create_provisional` for a server's, and `first_join` when its first participant
+settles it. A `first_join` row also carries `provisional_node`,
+`provisional_region` and `moved`. The regional hit rate is the share of rows whose `sfu_region`
 is the first configured region in that country's list. Client `call_stats` rows
 carry `country` and `rtt_ms`, so the round trip by country before and after a
 region change answers whether it helped:
@@ -59,6 +80,7 @@ region change answers whether it helped:
 ```apl
 ['chalk-api-prod']
 | where ['attributes.event'] == 'chalk_sfu.placed'
+| where ['attributes.placed_at'] != 'create_provisional'
 | summarize episodes=count() by caller=tostring(['attributes.caller_country']), region=tostring(['attributes.sfu_region'])
 ```
 

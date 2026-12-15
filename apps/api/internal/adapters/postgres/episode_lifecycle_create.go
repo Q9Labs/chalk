@@ -76,7 +76,7 @@ func (r EpisodeLifecycleRepository) CreateEpisode(ctx context.Context, input epi
 			ID: uuid(input.ID), Metadata: jsonBytes(input.Metadata), CreatedByUserID: uuid(input.CreatedByUserID),
 			StartedAt: timestamptz(input.StartedAt), DeadlineAt: timestamptz(&input.DeadlineAt),
 			ArtifactPolicy:    artifactPolicy,
-			MediaPlaneBinding: mediaBinding,
+			MediaPlaneBinding: mediaBinding.encoded,
 			TenantID:          uuid(input.TenantID), SpaceID: uuid(input.SpaceID),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -87,6 +87,9 @@ func (r EpisodeLifecycleRepository) CreateEpisode(ctx context.Context, input epi
 		}
 		if err != nil {
 			return fmt.Errorf("create lifecycle episode: %w", err)
+		}
+		if err := recordFirstJoinPlacement(ctx, queries, input.TenantID, input.ID, mediaBinding); err != nil {
+			return err
 		}
 
 		initialControl, err := episodes.NewInitialControlState(episodes.InitialControlPolicy{

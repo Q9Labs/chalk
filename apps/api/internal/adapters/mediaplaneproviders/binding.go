@@ -12,7 +12,8 @@ import (
 
 // ResolveBinding freezes the Chalk SFU placement for a new Episode, sized for the class the
 // request expects. A deployment without media, or a Tenant with media disabled, creates an
-// unbound Episode.
+// unbound Episode. A Tenant's server's Episode is placed provisionally, in the fleet's home region,
+// and its first device join may move it near that person (see placeFirstJoin).
 func (r Registry) ResolveBinding(ctx context.Context, tenant tenants.Tenant, space spaces.Space, clients mediaplane.ClientProviders, request mediaplane.PlacementRequest) (*mediaplane.Binding, error) {
 	if !r.hasMedia(tenant) {
 		return nil, nil
@@ -40,8 +41,13 @@ func (r Registry) ResolveBinding(ctx context.Context, tenant tenants.Tenant, spa
 	if !room {
 		return nil, placement.Refusal()
 	}
-	// The region beside the caller's country shows how often a call lands near its first person.
-	slog.InfoContext(ctx, "chalk sfu placed an episode", "event", "chalk_sfu.placed", "episode_id", request.EpisodeID,
+	// The region beside the caller's country shows how often a call lands near its first person. A
+	// call a Tenant's server creates is placed again at its first device join (placed_at first_join).
+	placedAt := mediaplane.PlacedAtCreateLabel
+	if mediaplane.PlacedAtFirstJoin(ctx) {
+		placedAt = mediaplane.PlacedProvisionalLabel
+	}
+	slog.InfoContext(ctx, "chalk sfu placed an episode", "event", "chalk_sfu.placed", "placed_at", placedAt, "episode_id", request.EpisodeID,
 		"tenant_id", request.TenantID, "node", placement.Node, "sfu_region", placement.Region, "caller_country", request.Country,
 		"expected", placement.Expected, "short", placement.Short)
 	binding, err := r.DeploymentBinding()

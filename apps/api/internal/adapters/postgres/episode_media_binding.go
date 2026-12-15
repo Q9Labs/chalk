@@ -18,13 +18,21 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Context, queries *sqlc.Queries, tenantID utilities.ID, space sqlc.Space, clients mediaplane.ClientProviders, episodeID utilities.ID) ([]byte, error) {
+// episodeMediaBinding is the binding a new Episode is created with. firstJoin holds its booked
+// headcount when the placement is provisional, to be settled by its first device join (see
+// recordFirstJoinPlacement).
+type episodeMediaBinding struct {
+	encoded   []byte
+	firstJoin *int32
+}
+
+func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Context, queries *sqlc.Queries, tenantID utilities.ID, space sqlc.Space, clients mediaplane.ClientProviders, episodeID utilities.ID) (episodeMediaBinding, error) {
 	if r.mediaBindingResolver == nil {
-		return []byte("null"), nil
+		return episodeMediaBinding{encoded: []byte("null")}, nil
 	}
 	policy, err := queries.LockTenantMediaPolicyForEpisode(ctx, uuid(tenantID))
 	if err != nil {
-		return nil, err
+		return episodeMediaBinding{}, err
 	}
 	tenant := tenants.Tenant{
 		ID:                        tenantID,
@@ -36,7 +44,7 @@ func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Conte
 	// waits for Episodes being created, and every Episode created after it commits sees it.
 	paused, err := queries.LockMediaPlaneKillSwitchForEpisode(ctx)
 	if err != nil {
-		return nil, err
+		return episodeMediaBinding{}, err
 	}
 	// The class is sized by its booking, read in this transaction like the policy above.
 	booked, err := queries.ReadSFUPlacementBookedSize(ctx, sqlc.ReadSFUPlacementBookedSizeParams{
@@ -44,19 +52,38 @@ func (r EpisodeLifecycleRepository) resolveEpisodeMediaBinding(ctx context.Conte
 		LookaheadSeconds: sfufleet.Lookahead.Seconds(),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("read the booked class size: %w", err)
+		return episodeMediaBinding{}, fmt.Errorf("read the booked class size: %w", err)
 	}
 	request := mediaplane.PlacementRequest{TenantID: tenantID.String(), EpisodeID: episodeID.String(), Expected: int(booked), Country: mediaplane.CallerCountry(ctx)}
 	binding, err := r.mediaBindingResolver.ResolveBinding(spaces.WithNewEpisodesPaused(ctx, paused), tenant, mapSpace(space), clients, request)
 	if err != nil {
-		return nil, err
+		return episodeMediaBinding{}, err
 	}
+	result := episodeMediaBinding{}
 	if binding != nil {
 		if err := queries.NotifySFUWindowDemand(ctx, sfufleet.DemandChannel); err != nil {
-			return nil, err
+			return episodeMediaBinding{}, err
+		}
+		if binding.Is(mediaplane.ProviderChalkSFU) && binding.Node != "" && mediaplane.PlacedAtFirstJoin(ctx) {
+			result.firstJoin = &booked
 		}
 	}
-	return json.Marshal(binding)
+	result.encoded, err = json.Marshal(binding)
+	return result, err
+}
+
+// recordFirstJoinPlacement marks a provisionally placed Episode in the transaction that creates it,
+// so its first device join can move it near that person (see mediaplane.PlacedAtFirstJoin).
+func recordFirstJoinPlacement(ctx context.Context, queries *sqlc.Queries, tenantID, episodeID utilities.ID, binding episodeMediaBinding) error {
+	if binding.firstJoin == nil {
+		return nil
+	}
+	if err := queries.RecordEpisodeFirstJoinPlacement(ctx, sqlc.RecordEpisodeFirstJoinPlacementParams{
+		EpisodeID: uuid(episodeID), TenantID: uuid(tenantID), Booked: *binding.firstJoin,
+	}); err != nil {
+		return fmt.Errorf("mark the Episode's placement for its first join: %w", err)
+	}
+	return nil
 }
 
 // pendingDemandTimeout bounds recording a refused class, which runs after the request's own transaction failed.

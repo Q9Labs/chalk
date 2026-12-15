@@ -25,3 +25,20 @@ func TestCallerCountryKeepsTheEdgesCountryCode(t *testing.T) {
 		}
 	}
 }
+
+// A route the person's device calls marks the request as theirs even when the edge does not know the
+// country, so a first join of unknown country settles a provisional placement where it is. A request
+// that skips the middleware, a Tenant's server's, carries no mark.
+func TestCallerCountryMarksTheDevicesRequest(t *testing.T) {
+	var onDevice bool
+	handler := callerCountry(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		onDevice = mediaplane.CallerOnDevice(r.Context())
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/public/space-invite-arrivals", nil))
+	if !onDevice {
+		t.Error("a device request without CF-IPCountry was not marked as the device's")
+	}
+	if mediaplane.CallerOnDevice(httptest.NewRequest(http.MethodPost, "/v1/tenants/t/spaces/s/episodes", nil).Context()) {
+		t.Error("a request without the middleware was marked as a device's")
+	}
+}

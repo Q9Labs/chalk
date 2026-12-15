@@ -40,3 +40,20 @@ func (q *Queries) NotifySFUWindowDemand(ctx context.Context, channel string) err
 	_, err := q.db.Exec(ctx, notifySFUWindowDemand, channel)
 	return err
 }
+
+const recordEpisodeFirstJoinPlacement = `-- name: RecordEpisodeFirstJoinPlacement :exec
+insert into episode_first_join_placements (episode_id, tenant_id, booked)
+values ($1, $2, $3)
+`
+
+type RecordEpisodeFirstJoinPlacementParams struct {
+	EpisodeID pgtype.UUID `json:"episode_id"`
+	TenantID  pgtype.UUID `json:"tenant_id"`
+	Booked    int32       `json:"booked"`
+}
+
+// Marks a server-created Episode's placement as provisional, settled by its first device join.
+func (q *Queries) RecordEpisodeFirstJoinPlacement(ctx context.Context, arg RecordEpisodeFirstJoinPlacementParams) error {
+	_, err := q.db.Exec(ctx, recordEpisodeFirstJoinPlacement, arg.EpisodeID, arg.TenantID, arg.Booked)
+	return err
+}
