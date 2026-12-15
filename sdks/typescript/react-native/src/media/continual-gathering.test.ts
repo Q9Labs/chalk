@@ -27,7 +27,11 @@ function counter() {
   return restarts;
 }
 
-/** A connection whose transport counts bytes each time it is read while packets flow. */
+/** Stats rows: the transport names the selected pair; each pair reports what it has heard. */
+const transport = (selectedCandidatePairId: string) => ["transport", { id: "transport", timestamp: 0, type: "transport", selectedCandidatePairId }] as const;
+const pair = (id: string, bytesReceived: number, responsesReceived: number) => [id, { id, timestamp: 0, type: "candidate-pair", bytesReceived, responsesReceived }] as const;
+
+/** A connection whose selected Wi-Fi pair counts bytes each time it is read while packets flow. */
 function path(connectionState: RTCPeerConnectionState, iceConnectionState: RTCIceConnectionState, flowing: boolean) {
   let bytes = 1_000;
   return {
@@ -35,7 +39,7 @@ function path(connectionState: RTCPeerConnectionState, iceConnectionState: RTCIc
     iceConnectionState,
     getStats: async () => {
       if (flowing) bytes += 500;
-      return new Map([["transport", { id: "transport", timestamp: 0, type: "transport", bytesReceived: bytes }]]) as unknown as RTCStatsReport;
+      return new Map<string, unknown>([transport("wifi"), pair("wifi", bytes, 40)]);
     },
   };
 }
@@ -85,14 +89,13 @@ it("counts answers to connectivity checks on a new pair as a roam on an idle cal
   const net = network();
   const restarts = counter();
   let reads = 0;
-  const pair = (id: string, responsesReceived: number) => [id, { id, timestamp: 0, type: "candidate-pair", bytesReceived: 0, responsesReceived }] as const;
   const idle = {
     connectionState: "connected" as const,
     iceConnectionState: "connected" as const,
     getStats: async () => {
       reads += 1;
-      const rows = reads === 1 ? [pair("wifi", 40)] : [pair("wifi", 40), pair("cellular", 3)];
-      return new Map<string, unknown>([["transport", { id: "transport", timestamp: 0, type: "transport", bytesReceived: 1_000 }], ...rows]);
+      // WebRTC switched the call to the cellular pair, which has answered three checks.
+      return new Map<string, unknown>(reads === 1 ? [transport("wifi"), pair("wifi", 0, 40)] : [transport("cellular"), pair("wifi", 0, 40), pair("cellular", 0, 3)]);
     },
   };
   gateNetworkRestarts(net.watch, () => idle)(restarts.count);
@@ -108,13 +111,41 @@ it("restarts ICE on an idle call whose only pair stopped answering checks", asyn
   const silent = {
     connectionState: "connected" as const,
     iceConnectionState: "connected" as const,
-    getStats: async () =>
-      new Map<string, unknown>([
-        ["transport", { id: "transport", timestamp: 0, type: "transport", bytesReceived: 1_000 }],
-        ["wifi", { id: "wifi", timestamp: 0, type: "candidate-pair", bytesReceived: 0, responsesReceived: 40 }],
-      ]),
+    getStats: async () => new Map<string, unknown>([transport("wifi"), pair("wifi", 0, 40)]),
   };
   gateNetworkRestarts(net.watch, () => silent)(restarts.count);
+  net.change();
+  await vi.advanceTimersByTimeAsync(NETWORK_HANDOFF_GRACE_MS);
+  expect(restarts.total).toBe(1);
+});
+
+// A backup cellular pair answers probes, but the call still sits on a Wi-Fi pair that has gone quiet.
+it("restarts ICE when only a backup pair answers while the selected pair stalls", async () => {
+  vi.useFakeTimers();
+  const net = network();
+  const restarts = counter();
+  let probes = 0;
+  const stalled = {
+    connectionState: "connected" as const,
+    iceConnectionState: "connected" as const,
+    getStats: async () => {
+      probes += 2;
+      return new Map<string, unknown>([transport("wifi"), pair("wifi", 5_000, 40), pair("cellular", 0, probes)]);
+    },
+  };
+  gateNetworkRestarts(net.watch, () => stalled)(restarts.count);
+  net.change();
+  await vi.advanceTimersByTimeAsync(NETWORK_HANDOFF_GRACE_MS);
+  expect(restarts.total).toBe(1);
+});
+
+it("restarts ICE when the stats name no selected pair", async () => {
+  vi.useFakeTimers();
+  const net = network();
+  const restarts = counter();
+  let bytes = 0;
+  const unselected = { connectionState: "connected" as const, iceConnectionState: "connected" as const, getStats: async () => new Map<string, unknown>([pair("wifi", (bytes += 500), 40)]) };
+  gateNetworkRestarts(net.watch, () => unselected)(restarts.count);
   net.change();
   await vi.advanceTimersByTimeAsync(NETWORK_HANDOFF_GRACE_MS);
   expect(restarts.total).toBe(1);
@@ -196,14 +227,15 @@ it("drops a pending check when the client stops watching", async () => {
   expect(net.watching()).toBe(0);
 });
 
-/** A fake peer whose transport bytes rise on each stats read while packets flow. */
+/** A fake peer whose selected pair counts bytes on each stats read while packets flow. */
 class CountingPeer extends FakePeerConnection {
   flowing = true;
   #bytes = 1_000;
   override async getStats(): Promise<RTCStatsReport> {
     const report = (await super.getStats()) as Map<string, RTCStats>;
     if (this.flowing) this.#bytes += 500;
-    report.set("transport", Object.assign({ id: "transport", timestamp: 0, type: "transport" as RTCStatsType }, { bytesReceived: this.#bytes }));
+    report.set("transport", Object.assign({ id: "transport", timestamp: 0, type: "transport" as RTCStatsType }, { selectedCandidatePairId: "candidate-pair" }));
+    report.set("candidate-pair", Object.assign({ id: "candidate-pair", timestamp: 0, type: "candidate-pair" as RTCStatsType }, { bytesReceived: this.#bytes, responsesReceived: 0 }));
     return report as unknown as RTCStatsReport;
   }
 }

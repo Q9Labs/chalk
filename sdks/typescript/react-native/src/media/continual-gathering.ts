@@ -27,15 +27,16 @@ export const NETWORK_RESTART_COOLDOWN_MS = 15_000;
 
 // Structural, so React Native's peer connection fits as well as the browser's.
 type ObservedConnection = { readonly connectionState: string; readonly iceConnectionState: string; getStats(): Promise<unknown> };
-type StatsRow = { readonly id?: unknown; readonly type?: unknown; readonly bytesReceived?: unknown; readonly responsesReceived?: unknown };
-type Progress = { readonly bytes: number | null; readonly responses: ReadonlyMap<string, number> };
+type StatsRow = { readonly id?: unknown; readonly type?: unknown; readonly selected?: unknown; readonly selectedCandidatePairId?: unknown; readonly bytesReceived?: unknown; readonly responsesReceived?: unknown };
+/** What each candidate pair has heard so far, and which pair carries the call. */
+type Progress = { readonly selected: string | null; readonly pairs: ReadonlyMap<string, number> };
 type WatchNetwork = (onChange: () => void) => () => void;
 
 /**
  * Turns a path change into an ICE restart only when continual gathering already moved the call.
- * A moved call is live and heard from the SFU during the grace window. The live states alone are not
- * enough: WebRTC keeps a dead Wi-Fi pair writable, so "connected", for about 5 s after its last
- * answer. Each change restarts the window, so a flapping radio is judged once it goes quiet.
+ * A moved call is live and its selected pair heard from the SFU during the grace window. The live
+ * states alone are not enough: WebRTC keeps a dead Wi-Fi pair writable, so "connected", for about 5 s
+ * after its last answer. Answers on a backup pair do not count either: the call is not on it. Each change restarts the window, so a flapping radio is judged once it goes quiet.
  * A path still down after a restart is left to the client's disconnected and failed rungs.
  */
 export function gateNetworkRestarts(watch: WatchNetwork, connection: () => ObservedConnection | undefined, now: () => number = Date.now): WatchNetwork {
@@ -73,20 +74,18 @@ function live(connection: ObservedConnection): boolean {
   return connection.connectionState === "connected" && (connection.iceConnectionState === "connected" || connection.iceConnectionState === "completed");
 }
 
-/** Whether the connection heard from the SFU between two samples: media bytes, or an answer to a connectivity check on any pair. */
+/**
+ * Whether the pair carrying the call heard from the SFU between two samples: the same pair or one
+ * WebRTC switched to. Bytes and check answers both count, so an idle call with no media still shows
+ * progress through the checks that keep its pair alive. A backup pair that answers probes while the
+ * call stays on a stalled pair does not count.
+ */
 function received(before: Progress | null, after: Progress | null): boolean {
-  if (!before || !after) return false;
-  if (before.bytes !== null && after.bytes !== null && after.bytes > before.bytes) return true;
-  for (const [pair, responses] of after.responses) if (responses > (before.responses.get(pair) ?? 0)) return true;
-  return false;
+  if (!before || !after || after.selected === null) return false;
+  return (after.pairs.get(after.selected) ?? 0) > (before.pairs.get(after.selected) ?? 0);
 }
 
-/**
- * What the connection has heard so far. Transport bytes count media across pairs, so a switch to a new
- * pair keeps the total rising. Media bytes leave out connectivity checks, so an idle call that roamed
- * shows progress only as answers to checks on its new pair. Stats that cannot be read count as no
- * progress: the gate then restarts ICE, as it did before continual gathering.
- */
+/** Stats that cannot be read count as no progress: the gate then restarts ICE, as it did before continual gathering. */
 async function readProgress(connection: ObservedConnection): Promise<Progress | null> {
   let report: unknown;
   try {
@@ -96,14 +95,13 @@ async function readProgress(connection: ObservedConnection): Promise<Progress | 
   }
   // React Native returns its stats as a Map.
   if (!(report instanceof Map)) return null;
-  let transport: number | null = null;
-  let pairs: number | null = null;
-  const responses = new Map<string, number>();
+  let selected: string | null = null;
+  const pairs = new Map<string, number>();
   report.forEach((stat: StatsRow) => {
-    if (stat.type === "candidate-pair" && typeof stat.id === "string" && typeof stat.responsesReceived === "number") responses.set(stat.id, stat.responsesReceived);
-    if (typeof stat.bytesReceived !== "number") return;
-    if (stat.type === "transport") transport = (transport ?? 0) + stat.bytesReceived;
-    else if (stat.type === "candidate-pair") pairs = (pairs ?? 0) + stat.bytesReceived;
+    if (stat.type === "transport" && typeof stat.selectedCandidatePairId === "string") selected = stat.selectedCandidatePairId;
+    if (stat.type !== "candidate-pair" || typeof stat.id !== "string") return;
+    if (stat.selected === true) selected ??= stat.id;
+    pairs.set(stat.id, (typeof stat.bytesReceived === "number" ? stat.bytesReceived : 0) + (typeof stat.responsesReceived === "number" ? stat.responsesReceived : 0));
   });
-  return { bytes: transport ?? pairs, responses };
+  return { selected, pairs };
 }
