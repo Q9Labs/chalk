@@ -7,18 +7,16 @@
     "volumes='chalk-recorder-issuer chalk-recorder-capture chalk-recorder-render'",
     "root=${CHALK_HANDOFF_ROOT:-/var/lib/chalk-handoff}",
     "install -d -m 0711 -o root -g root \"$root\"",
-    "incomplete=\"$root/import-incomplete\"",
     "dir=\"$root/export-$(date -u +%Y%m%dT%H%M%SZ)\"",
     "install -d -m 0750 -o root -g \"$gid\" \"$dir\"",
     "work=\"$dir/work\"",
     "install -d -m 0700 -o chalk -g \"$gid\" \"$work\"",
     "take() { runuser -u chalk -- cat \"$work/$1\" > \"$dir/$2\"; runuser -u chalk -- rm -f \"$work/$1\"; }",
-    "if [ -e \"$incomplete\" ]; then echo \"an import on this host never finished, so its recorder state is not authoritative: nothing exported\"; exit 1; fi",
     "for v in $volumes; do p volume exists \"$v\" || { echo \"no recorder state to export: $v is missing\"; exit 1; }; done",
     "for v in $volumes; do p volume export --output \"$work/$v.tar\" \"$v\"; take \"$v.tar\" \"$v.tar\"; done",
     "cd \"$dir\"",
     "sha256sum chalk-recorder-*.tar > SHA256SUMS",
-    "for f in chalk-recorder-*.tar SHA256SUMS; do aws s3 cp --region ap-southeast-1 --only-show-errors \"$f\" \"s3://HANDOFF_BUCKET/meeting-handoff/HANDOFF_FROM/$f\"; done",
+    "for f in chalk-recorder-*.tar SHA256SUMS; do aws s3 cp --region ap-southeast-1 --only-show-errors \"$f\" \"s3://HANDOFF_BUCKET/meeting-handoff/aws/$f\"; done",
     "cat SHA256SUMS"
   ]
 }

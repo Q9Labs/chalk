@@ -34,7 +34,7 @@ Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix r
    jq -e '.images.recorder_control' <release-manifest.json>
    ```
 
-   If it is on, the recorder issuer and the capture and render fleet controllers keep state in three host-local Podman volumes, not in PlanetScale: the issuer's worker registrations and the two controllers' journals. The issuer only renews workers it registered, and a journal must only ever have one owner, so the cutover moves these volumes to the droplet after fencing AWS, and a rollback moves them back. They travel through a private, encrypted S3 bucket that only the meeting node role (both hosts) can use:
+   If it is on, the recorder issuer and the capture and render fleet controllers keep state in three host-local Podman volumes, not in PlanetScale: the issuer's worker registrations and the two controllers' journals. The issuer only renews workers it registered, and a journal must only ever have one owner, so the cutover copies these volumes to the droplet after fencing AWS. The copy goes one way only: the AWS node keeps its own volumes untouched, and a rollback restarts it on them (section 5 explains what happens to workers created in between). They travel through a private, encrypted S3 bucket that only the meeting node role (both hosts) can use:
 
    ```sh
    aws s3api create-bucket --region ap-southeast-1 --bucket <handoff-bucket> --create-bucket-configuration LocationConstraint=ap-southeast-1 && aws s3api put-bucket-policy --bucket <handoff-bucket> --policy file://handoff-policy.json
@@ -207,7 +207,7 @@ The host is now ready, holds no production traffic and runs no Chalk service.
 
 ## 3. The SSM helper and the handoff scripts
 
-The cutover and rollback run committed SSM Run Command scripts from [`infrastructure/meeting-host/handoff`](../../infrastructure/meeting-host/handoff), which the infrastructure tests run against a fake host. Define this helper in the operator's shell. It waits for the command to finish (giving up after 30 minutes), prints its output and returns non-zero unless the command succeeded:
+The cutover and rollback run committed SSM Run Command scripts from [`infrastructure/meeting-host/handoff`](../../infrastructure/meeting-host/handoff), which the infrastructure tests run against a fake host. Define this helper in the operator's shell. It waits for the command to finish, prints its output and returns non-zero unless the command succeeded. After 30 minutes it asks SSM to cancel the command and returns non-zero; a cancel is only a request, so a timed-out command counts as still running until `aws ssm get-command-invocation` shows it ended:
 
 ```sh
 ssm_run() {
@@ -216,7 +216,11 @@ ssm_run() {
   while :; do
     status="$(aws ssm get-command-invocation --region ap-southeast-1 --command-id "$id" --instance-id "$1" --query Status --output text 2>/dev/null || echo Pending)"
     case "$status" in Pending | InProgress | Delayed) ;; *) break ;; esac
-    ((SECONDS < deadline)) || { echo "ssm_run: command $id on $1 has no result after 30 minutes; find out why before going on" >&2; return 1; }
+    ((SECONDS < deadline)) || {
+      aws ssm cancel-command --region ap-southeast-1 --command-id "$id" --instance-ids "$1" >/dev/null 2>&1
+      echo "ssm_run: command $id on $1 has no result after 30 minutes; asked SSM to cancel it, but it may still be running: confirm it stopped before going on" >&2
+      return 1
+    }
     sleep 5
   done
   aws ssm get-command-invocation --region ap-southeast-1 --command-id "$id" --instance-id "$1" --query '[StandardOutputContent,StandardErrorContent]' --output text
@@ -227,22 +231,16 @@ ssm_run() {
 - [`infrastructure/meeting-host/handoff/fence.json`](../../infrastructure/meeting-host/handoff/fence.json) stops every Chalk process on a host and keeps it down across reboots. Stopping `chalk-runtime.target` alone is not enough, because the target's `Requires=` starts the services but does not stop them, so the API, Sync and the Tunnel connector would keep serving. The script first disables and stops the boot-time restore (cancelling one still running after a reboot, which would otherwise start the runtime again) and the SFU window controller. It then stops each unit in the controller's own order (the connector before the API, so the tunnel stops sending traffic first) and fails unless every unit is inactive or failed, so a unit that refuses to stop or is still starting is caught. A unit that is not installed, such as the recorder units when recorder control is off or the boot restore on a droplet whose first deploy failed, is skipped. It prints `fenced` on success.
 - [`infrastructure/meeting-host/handoff/unfence.json`](../../infrastructure/meeting-host/handoff/unfence.json) reverses the fence on a host that still has its installed release. It re-enables the boot-time restore and the SFU window controller, then starts the runtime target from the files under `/run/chalk`. If the host rebooted while fenced, those files are gone, so it runs the boot-time restore instead, which rebuilds them from the pinned release. It fails unless the API, Sync and the connector are running, and prints `unfenced`.
 - [`infrastructure/meeting-host/handoff/pause-sfu-window.json`](../../infrastructure/meeting-host/handoff/pause-sfu-window.json) disables and stops only the SFU window controller, and fails unless it is down or if the host has none, because then something else might be creating window nodes. [`infrastructure/meeting-host/handoff/resume-sfu-window.json`](../../infrastructure/meeting-host/handoff/resume-sfu-window.json) turns it back on and fails unless it runs.
-- [`infrastructure/meeting-host/handoff/export-recorder-state.json`](../../infrastructure/meeting-host/handoff/export-recorder-state.json) runs on a fenced host. Podman exports each recorder-control volume as the chalk user into its own work directory, and root copies each archive out by reading it as chalk into a root-owned directory under `/var/lib/chalk-handoff`, so no root command acts on a path chalk can replace. It keeps those copies on the host, uploads them with a `SHA256SUMS` file, and prints the sums. It exports all three volumes or nothing: it fails before uploading anything if any volume is missing (a droplet whose import never ran has none) or if an import on this host never finished, because then the host's state is not a source of truth.
-- [`infrastructure/meeting-host/handoff/import-recorder-state.json`](../../infrastructure/meeting-host/handoff/import-recorder-state.json) runs on the fenced destination before its runtime starts. It downloads the archives into a root-owned directory and checks them against the export's `SHA256SUMS` before it changes anything, so a truncated or mixed-up archive stops it. It then saves every volume it is about to replace (the AWS node's own volumes on a rollback) as `replaced-*.tar` before it changes any of them, recreates each volume and imports the archive. If any import fails, it puts every volume back as it was, removing those that did not exist before, and exits non-zero. If even that fails, it leaves an `import-incomplete` marker that stops any later export from the host, and names the saved copies. Rootless export and import keep ownership inside the container's user namespace, and the Quadlets mount the volumes with `:U`, so the container user owns the state on the new host.
+- [`infrastructure/meeting-host/handoff/export-recorder-state.json`](../../infrastructure/meeting-host/handoff/export-recorder-state.json) runs on the fenced AWS node and only reads its volumes. Podman exports each recorder-control volume as the chalk user into its own work directory, and root copies each archive out by reading it as chalk into a root-owned directory under `/var/lib/chalk-handoff`, so no root command acts on a path chalk can replace. It keeps those copies on the host, uploads them with a `SHA256SUMS` file, and prints the sums. It exports all three volumes or nothing: it fails before uploading anything if any volume is missing.
+- [`infrastructure/meeting-host/handoff/import-recorder-state.json`](../../infrastructure/meeting-host/handoff/import-recorder-state.json) runs on the fenced droplet before its runtime starts. It downloads the archives into a root-owned directory and checks them against the export's `SHA256SUMS`, so a truncated or mixed-up archive stops it before it creates anything. It only fills a host with no recorder state: if any recorder volume already exists it stops without changing anything, so it never replaces or deletes a volume it did not create. If an import fails, it removes the volumes it created in this run and exits non-zero, which leaves the droplet empty and the import safe to run again. Rootless export and import keep ownership inside the container's user namespace, and the Quadlets mount the volumes with `:U`, so the container user owns the state on the new host.
+- [`infrastructure/meeting-host/handoff/clear-recorder-state.json`](../../infrastructure/meeting-host/handoff/clear-recorder-state.json) removes the recorder volumes from a fenced droplet after a rollback, so a later cutover can import fresh state. It refuses while any recorder service runs.
 
-The two recorder scripts name the bucket and the exporting side as `HANDOFF_BUCKET` and `HANDOFF_FROM`. Fill them in once, in a private temporary directory, before the window:
+The two recorder scripts name the bucket as `HANDOFF_BUCKET`. Fill it in once, in a private temporary directory, before the window:
 
 ```sh
-(
-  for from in aws do; do
-    for step in export import; do
-      sed -e "s/HANDOFF_BUCKET/<handoff-bucket>/g" -e "s/HANDOFF_FROM/$from/g" infrastructure/meeting-host/handoff/$step-recorder-state.json > <tmp>/$step-from-$from.json || exit 1
-    done
-  done
-) && echo filled
+sed -e "s/HANDOFF_BUCKET/<handoff-bucket>/g" infrastructure/meeting-host/handoff/export-recorder-state.json > <tmp>/export-recorder-state.json &&
+  sed -e "s/HANDOFF_BUCKET/<handoff-bucket>/g" infrastructure/meeting-host/handoff/import-recorder-state.json > <tmp>/import-recorder-state.json
 ```
-
-It prints `filled` only if all four files were written.
 
 ## 4. Cutover (quiet window, about 15 minutes)
 
@@ -267,14 +265,14 @@ It prints `filled` only if all four files were written.
 
 3. **Retarget the deploy path.** Set the `production` environment secret `CHALK_MANAGED_INSTANCE_ID` to `<mi-id>`, and in the SSM parameter `/chalk/production/release/recorder.json` set `runtime.instance_id` to `<mi-id>`.
 
-4. **Fence AWS and move the recorder state.** The fence drops every socket and starts the outage window. Each step runs only if the one before it succeeded. Run the block that matches preflight step 5.
+4. **Fence AWS and copy the recorder state.** The fence drops every socket and starts the outage window. Each step runs only if the one before it succeeded. Run the block that matches preflight step 5.
 
    With recorder control on:
 
    ```sh
    ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/fence.json &&
-     ssm_run i-069c6f1ba963e42fa <tmp>/export-from-aws.json &&
-     ssm_run <mi-id> <tmp>/import-from-aws.json
+     ssm_run i-069c6f1ba963e42fa <tmp>/export-recorder-state.json &&
+     ssm_run <mi-id> <tmp>/import-recorder-state.json
    ```
 
    With recorder control off:
@@ -302,25 +300,19 @@ It prints `filled` only if all four files were written.
 
 ## 5. Rollback (about 5 minutes, any time during the soak)
 
-Rollback fences the droplet, moves the recorder state back if it can and restarts the AWS node from its installed release. Every allowlist still names the AWS address, so nothing else needs changing first. Only the droplet's fence gates the AWS restart, because the two hosts must never serve together; the recorder copy never does. Run the block that matches preflight step 5.
-
-With recorder control on:
-
-```sh
-ssm_run <mi-id> infrastructure/meeting-host/handoff/fence.json && {
-  { ssm_run <mi-id> <tmp>/export-from-do.json && ssm_run i-069c6f1ba963e42fa <tmp>/import-from-do.json; } ||
-    echo "recorder state not copied back: the AWS node keeps its own recorder volumes" >&2
-  ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/unfence.json
-}
-```
-
-With recorder control off:
+Rollback fences the droplet and restarts the AWS node from its installed release and its own recorder volumes, which nothing has changed since the cutover fenced it. Every allowlist still names the AWS address, so nothing else needs changing first. The same block serves with recorder control on or off:
 
 ```sh
 ssm_run <mi-id> infrastructure/meeting-host/handoff/fence.json && ssm_run i-069c6f1ba963e42fa infrastructure/meeting-host/handoff/unfence.json
 ```
 
-The block's exit status is the unfence's. When the copy succeeds, the import keeps the AWS node's own pre-cutover volumes as `replaced-*.tar`, next to the cutover export, so nothing on AWS is overwritten without a copy. When it fails (the cutover stopped before the droplet's import finished, or the export or upload failed), the export changes nothing and the import puts back anything it changed, so AWS restarts on its own volumes. Recorder workers the droplet registered after the cutover are then unknown to the AWS issuer, so check its journal for rejected renewals; the droplet's volumes stay on the droplet.
+No recorder state moves back. With recorder control on, the AWS issuer and fleet controllers resume from their state at the cutover, and the recorder fleet heals itself:
+
+- Workers that existed before the cutover keep their registrations on AWS, so their renewals succeed there as before.
+- Workers the droplet's controllers created after the cutover are unknown to the AWS issuer. A worker never re-registers on its own: `Renew` rejects a worker with no registration as unauthorized (`apps/api/internal/recorderfleetissuer/service.go`), and the worker's retry loop only retries an unavailable issuer, not a rejection (`apps/api/internal/recordernodebootstrap/service.go`). Instead, the AWS fleet controller finds each such droplet in the provider inventory, adopts it as awaiting bootstrap, and retires it once it is older than the startup timeout (10 minutes by default), then launches replacements that register with the AWS issuer (`apps/api/internal/recorderfleet/reconciler.go`, `reconcileJournalInventory` and `partitionNodes`). A recording running on such a worker at the rollback ends when it is retired.
+- Workers in the AWS journal that the droplet deleted are found missing and dropped from the journal.
+
+Expect `missing_node_reconciled` and `node_deleted` actions in the fleet controllers' logs for a few minutes after the rollback, and rejected renewals only from workers created after the cutover.
 
 If the droplet's fence fails, AWS stays down, because the droplet may still be serving. If SSM cannot reach the droplet at all, power it off instead (`droplet_id` is in the stack output) and keep it off (powering it on would run its boot restore), then run only the unfence line:
 
@@ -329,6 +321,12 @@ doctl compute droplet-action power-off <droplet_id> --wait && ssm_run i-069c6f1b
 ```
 
 If the unfence fails, read its output and run it again; nothing else in the rollback depends on it. Then set `CHALK_MANAGED_INSTANCE_ID` and `runtime.instance_id` back to `i-069c6f1ba963e42fa` and point `recording-control` back at `13.251.144.60`.
+
+The droplet keeps the recorder volumes it had, which are now stale. Before a later cutover, clear them on the still-fenced droplet so the import can fill it again:
+
+```sh
+ssm_run <mi-id> infrastructure/meeting-host/handoff/clear-recorder-state.json
+```
 
 Leave `CHALK_AWS_CREDENTIALS_FILE` in `api.env` for now, because the AWS runtime restarts from its installed files and never reads the new version; remove it before the next AWS deploy, or that deploy's API would fail its first AWS call. The AWS API start pages `api-start` because no deploy record explains it; acknowledge it. Expand-only migrations mean a newer release deployed on the new node never blocks the AWS release.
 

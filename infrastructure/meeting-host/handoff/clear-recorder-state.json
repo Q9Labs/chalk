@@ -1,0 +1,11 @@
+{
+  "commands": [
+    "set -eu",
+    "uid=$(id -u chalk)",
+    "user() { runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus systemctl --user \"$@\"; }",
+    "p() { runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$uid podman \"$@\"; }",
+    "for v in chalk-recorder-issuer chalk-recorder-capture chalk-recorder-render; do if user is-active --quiet \"$v.service\"; then echo \"$v.service is running: fence this host first\"; exit 1; fi; done",
+    "for v in chalk-recorder-issuer chalk-recorder-capture chalk-recorder-render; do if p volume exists \"$v\"; then p volume rm \"$v\" >/dev/null; echo \"removed $v\"; fi; done",
+    "echo cleared"
+  ]
+}
