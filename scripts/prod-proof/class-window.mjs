@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import { planClassWindow } from "./class-window-plan.mjs";
 import { judgeClass, judgeRun } from "./class-window-judge.mjs";
+import { proofScreenShare } from "./screen-share.mjs";
 
 // Sampling every 10 s matches the SFU soak. The ramp keeps joins out of the verdict, and the share startup allowance
 // keeps a stretch's first frame from failing it.
@@ -230,7 +231,7 @@ async function runWindow() {
       const offset = at - windowStart;
       const wanted = at === end ? shareOn : offset >= rampMs && (offset - rampMs) % sharePeriodMs < shareDuty * sharePeriodMs;
       if (wanted !== shareOn) {
-        await pages[0].evaluate((enabled) => window.proofClient.media.setScreenShareEnabled(enabled), wanted);
+        await pages[0].evaluate(([enabled, options]) => window.proofClient.media.setScreenShareEnabled(enabled, options), [wanted, proofScreenShare]);
         shareOn = wanted;
         shareStartedAt = wanted ? offset : null;
       }

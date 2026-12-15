@@ -1,5 +1,6 @@
 import { bounds, cycleSeconds, flashSeconds, markerHz, markerSeconds, phraseDelaySeconds, slotSeconds } from "./call-script.mjs";
-import { check, command, waitFor } from "./runtime.mjs";
+import { check, command } from "./runtime.mjs";
+import { startProofScreenShare } from "./screen-share.mjs";
 
 const startLeadMs = 3000;
 const mutedGuest = 1;
@@ -26,11 +27,6 @@ async function startRound(run, pages, guestList, cycles) {
   return { guests, cycles };
 }
 
-async function shareScreen(pages) {
-  await pages[0].evaluate(() => window.proofClient.media.setScreenShareEnabled(true));
-  await waitFor("screen share enabled", () => pages[0].evaluate(() => window.proofClient.getSnapshot().media.screenShare.state === "enabled"));
-}
-
 /**
  * Plays the scripted call on guests that are already live and recorded, and returns the script that call-script.mjs judges.
  * 1. Two cycles of turns (marker beep + camera flash, then a phrase) from one shared start.
@@ -45,7 +41,7 @@ export async function playCall(run, guests, phraseSeconds, restartCommand) {
   console.log("Guest 2 holds a tone and guest 1 holds a tone and shares its screen");
   const holdStartMs = await pages[mutedGuest].evaluate((hz) => window.proofHoldTone(hz), markerHz[mutedGuest]);
   await pages[0].evaluate((hz) => window.proofHoldTone(hz), markerHz[0]);
-  await shareScreen(pages);
+  await startProofScreenShare(pages[0]);
   const screenStartMs = Date.now();
   await run.wait(holdSeconds * 1000);
   const muteMs = Date.now();
