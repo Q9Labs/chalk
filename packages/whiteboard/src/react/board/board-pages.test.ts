@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BOARD_PAGE_WIDTH, clampPageRange, pageSlots } from "./board-page-layout";
-import { BOARD_PAGE_CAP, isBoardPage, pagePenColor, placesWhole } from "./board-pages";
+import { BOARD_PAGE_CAP, BOARD_PAGE_WIDTH, clampPageRange, pagePenColor, pageSlots, placesWhole } from "./board-page-plan";
+import { isBoardPage } from "./board-pages";
 
 describe("board file pages", () => {
   it("places a short file whole and asks which pages of a long one", () => {

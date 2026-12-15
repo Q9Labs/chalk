@@ -225,14 +225,6 @@ body:has(.chalk-board) :is(.excalidraw-modal-container, .excalidraw-tooltip) {di
 .chalk-board-dialog-actions button {height:40px; padding:0 20px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; gap:8px; font-size:13px; font-weight:600; background:var(--chalk-hover);}
 .chalk-board-dialog-actions .chalk-board-dialog-danger {background:var(--chalk-danger); color:var(--chalk-on-overlay);}
 .chalk-board-dialog[data-sheet] .chalk-board-dialog-actions button {flex:1; height:52px;}
-.chalk-board-dialog-actions .chalk-board-dialog-primary {background:var(--chalk-text); color:var(--chalk-popover);}
-.chalk-board-pages {width:min(420px, calc(100% - 24px));}
-.chalk-board-pages-range {display:flex; gap:12px;}
-.chalk-board-pages-range label {flex:1; display:grid; gap:6px; font-size:13px; font-weight:600; color:var(--chalk-muted-text);}
-.chalk-board-pages-range input {height:40px; padding:0 12px; border-radius:var(--corner-lg, 12px); border:1px solid var(--chalk-line-strong); background:transparent; color:var(--chalk-text); font:inherit; font-size:15px; font-variant-numeric:tabular-nums;}
-.chalk-board-pages-range input:focus-visible {outline:2px solid var(--chalk-focus); outline-offset:1px;}
-.chalk-board-pages-strip {display:flex; gap:6px; overflow-x:auto; padding-bottom:2px;}
-.chalk-board-pages-strip img {height:72px; width:auto; flex:none; border-radius:4px; border:1px solid var(--chalk-line); background:#fff;}
 
 .chalk-board-announcer {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;}
 

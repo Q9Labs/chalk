@@ -11,20 +11,15 @@ export type BoardFileSource = {
   readonly load: (page: number, signal: AbortSignal) => Promise<Blob>;
 };
 
+/** What the host gives back for a chosen file: its pages, or a refusal with a reason the person can act on, such as an unsupported type, which the Board shows as it is. */
+export type BoardFilePrepared = BoardFileSource | { readonly refusal: string };
+
 /** Puts files on the Board as pages: the host turns a chosen file into pages, and the Board places the ones the person picks. */
 export type BoardFileImport = {
   /** The file input's accept list. */
   readonly accept: string;
-  readonly prepare: (file: File, signal: AbortSignal) => Promise<BoardFileSource>;
+  readonly prepare: (file: File, signal: AbortSignal) => Promise<BoardFilePrepared>;
 };
-
-/** Pages placed in one go. Each one is a full-size image, so a 100-page textbook would stall a low-end laptop or tablet; a teacher picks the next range later. */
-export const BOARD_PAGE_CAP = 10;
-
-/** Whether a file is small enough to place whole, with no page picker. */
-export function placesWhole(pageCount: number): boolean {
-  return pageCount <= BOARD_PAGE_CAP;
-}
 
 /** Marks an element as a placed file page, so the Board can find and remove the pages later. */
 export type BoardPageData = { readonly chalkPage: { readonly fileName: string; readonly page: number } };
@@ -34,16 +29,8 @@ export function isBoardPage(element: { readonly customData?: Record<string, unkn
   return typeof data === "object" && data !== null;
 }
 
-/** A file the host refuses with a reason the person can act on, such as an unsupported type; the Board shows its message as it is. */
-export class BoardFileRefusal extends Error {
-  override readonly name = "BoardFileRefusal";
-}
+/** How far adding a file has got, for the Board's busy chip; total is null while the file is still being prepared. */
+export type BoardFileProgress = { readonly fileName: string; readonly done: number; readonly total: number | null };
 
-/**
- * Pages are white, and Ink on a chalkboard or a dark board is near-white, so marks would vanish on the page. Placing
- * pages hands such a person the red pen a teacher marks a worksheet with; any colour they picked themselves stays.
- */
-export function pagePenColor(color: PenColor, surface: BoardSurface, theme: CallTheme): PenColor {
-  const lightInk = surface === "chalkboard" || (surface !== "paper" && theme === "dark");
-  return color === "ink" && lightInk ? "red" : color;
-}
+/** The person's pen, which turns red when its Ink would vanish on white pages. */
+export type BoardPen = { readonly color: PenColor; readonly surface: BoardSurface; readonly theme: CallTheme; readonly setColor: (color: PenColor) => void };

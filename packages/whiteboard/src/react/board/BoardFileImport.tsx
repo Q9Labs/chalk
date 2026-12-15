@@ -1,18 +1,32 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { WhiteboardEngineHandle } from "../WhiteboardCanvas";
-import { BoardFileRefusal, isBoardPage, pagePenColor, placesWhole, type BoardFileImport, type BoardFileSource } from "./board-pages";
-import type { PageRange } from "./board-page-layout";
+import { isBoardPage, type BoardFileImport, type BoardFileProgress, type BoardPen } from "./board-pages";
+import type { BoardFileFlowProps } from "./board-file-flow";
 import type { BoardToast } from "./board-toasts";
-import type { BoardSurface, CallTheme, PenColor } from "./board-model";
 
-const loadPages = () => import("./BoardFilePages");
-const PagePicker = lazy(() => loadPages().then((pages) => ({ default: pages.PagePicker })));
+/** Shown when the file flow's code can't load, such as after a deploy or on a dropped connection. */
+function FlowUnavailable({ toast, onDone }: BoardFileFlowProps) {
+  useEffect(() => {
+    toast({ type: "error", duration: 8000, message: "Could not open the file. Reload the page and try again." });
+    onDone();
+  }, [toast, onDone]);
+  return null;
+}
 
-type Progress = { readonly fileName: string; readonly done: number; readonly total: number | null };
+const BoardFileFlow = lazy(() =>
+  import("./board-file-flow").then(
+    (flow) => ({ default: flow.BoardFileFlow }),
+    (error: unknown) => {
+      console.warn("Board file flow failed to load.", { operation: "importFile", error });
+      return { default: FlowUnavailable };
+    },
+  ),
+);
 
 /**
  * Add a file on the Board: the person picks a PDF, slides or an image, the host renders its pages, and they land on
- * the canvas as locked pages everyone can write over. A long file asks which pages first.
+ * the canvas as locked pages everyone can write over. A long file asks which pages first. Everything after the pick
+ * lives in the file flow, which loads only then.
  */
 export function useBoardFileImport({
   engine,
@@ -27,72 +41,15 @@ export function useBoardFileImport({
   readonly toast: (toast: BoardToast) => void;
   readonly sheet: boolean;
   readonly container: RefObject<HTMLElement | null>;
-  /** The person's pen, which turns red when its Ink would vanish on white pages. */
-  readonly pen: { readonly color: PenColor; readonly surface: BoardSurface; readonly theme: CallTheme; readonly setColor: (color: PenColor) => void };
-}): { readonly choose: (() => void) | undefined; readonly busy: Progress | null; readonly ui: ReactNode } {
+  readonly pen: BoardPen;
+}): { readonly choose: (() => void) | undefined; readonly busy: BoardFileProgress | null; readonly ui: ReactNode } {
   const input = useRef<HTMLInputElement>(null);
-  const transfer = useRef<AbortController | null>(null);
-  const [busy, setBusy] = useState<Progress | null>(null);
-  const [picking, setPicking] = useState<BoardFileSource | null>(null);
-  useEffect(() => () => transfer.current?.abort(), []);
-
-  const place = useCallback(
-    async (source: BoardFileSource, range: PageRange, signal: AbortSignal) => {
-      if (!engine) return;
-      const total = range.to - range.from + 1;
-      setBusy({ fileName: source.fileName, done: 0, total });
-      const pages = await loadPages();
-      await pages.placePages(engine, source, range, signal, (done) => setBusy({ fileName: source.fileName, done, total }));
-      if (signal.aborted) return;
-      const color = pagePenColor(pen.color, pen.surface, pen.theme);
-      if (color !== pen.color) pen.setColor(color);
-      toast({ type: "success", message: `Added ${pages.pagesLabel(range)} of ${source.fileName}${color !== pen.color ? ". Your pen is red so it shows on the pages" : ""}` });
-    },
-    [engine, pen, toast],
-  );
-
-  const run = useCallback(
-    async (work: (signal: AbortSignal) => Promise<void>, fileName: string) => {
-      transfer.current?.abort();
-      const controller = new AbortController();
-      transfer.current = controller;
-      try {
-        await work(controller.signal);
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        console.warn("Board file import failed.", { operation: "importFile", error });
-        toast({ type: "error", duration: 8000, message: error instanceof BoardFileRefusal ? error.message : `Could not add ${fileName} to the board. Try again.` });
-      } finally {
-        if (transfer.current === controller) {
-          transfer.current = null;
-          setBusy(null);
-        }
-      }
-    },
-    [toast],
-  );
-
-  const start = useCallback(
-    (file: File) => {
-      if (!importFile) return;
-      void run(async (signal) => {
-        setBusy({ fileName: file.name, done: 0, total: null });
-        void loadPages();
-        const source = await importFile.prepare(file, signal);
-        if (signal.aborted) return;
-        if (placesWhole(source.pageCount)) await place(source, { from: 1, to: source.pageCount }, signal);
-        else setPicking(source);
-      }, file.name);
-    },
-    [importFile, place, run],
-  );
-
-  const pick = (range: PageRange) => {
-    const source = picking;
-    setPicking(null);
-    if (source) void run((signal) => place(source, range, signal), source.fileName);
-  };
-
+  const [job, setJob] = useState<{ readonly file: File; readonly id: number } | null>(null);
+  const [busy, setBusy] = useState<BoardFileProgress | null>(null);
+  const done = useCallback(() => {
+    setJob(null);
+    setBusy(null);
+  }, []);
   const choose = useCallback(() => input.current?.click(), []);
   const ui = importFile ? (
     <>
@@ -106,12 +63,14 @@ export function useBoardFileImport({
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
-          if (file) start(file);
+          if (!file) return;
+          setBusy({ fileName: file.name, done: 0, total: null });
+          setJob((current) => ({ file, id: (current?.id ?? 0) + 1 }));
         }}
       />
-      {picking ? (
+      {job && engine ? (
         <Suspense fallback={null}>
-          <PagePicker source={picking} sheet={sheet} container={container} onPick={pick} onCancel={() => setPicking(null)} />
+          <BoardFileFlow key={job.id} file={job.file} engine={engine} importFile={importFile} toast={toast} sheet={sheet} container={container} pen={pen} onProgress={setBusy} onDone={done} />
         </Suspense>
       ) : null}
     </>
@@ -132,7 +91,7 @@ export function removeBoardPages(engine: WhiteboardEngineHandle): number {
   return removed;
 }
 
-export function busyLabel(progress: Progress): string {
+export function busyLabel(progress: BoardFileProgress): string {
   if (progress.total === null) return `Getting ${progress.fileName} ready`;
   return `Adding page ${Math.min(progress.total, progress.done + 1)} of ${progress.total}`;
 }

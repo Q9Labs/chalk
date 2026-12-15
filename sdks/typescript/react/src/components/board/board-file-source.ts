@@ -1,6 +1,5 @@
-import type { PresentingDocumentManifest, PresentingFormatId, SpaceClient } from "@q9labsai/chalk-client";
-import { BoardFileRefusal, type BoardFileImport, type BoardFileSource } from "@q9labsai/chalk-whiteboard/surface";
-import { presentableAccept, presentingFileProblem } from "../stage/presenting-files";
+import type { PresentingDocumentManifest, SpaceClient } from "@q9labsai/chalk-client";
+import type { BoardFilePrepared, BoardFileSource } from "@q9labsai/chalk-whiteboard/react";
 
 /** How long a file may take to render before the Board gives up on it. Rendering is a few seconds a page on a cold renderer. */
 const PREPARE_TIMEOUT_MS = 180_000;
@@ -21,51 +20,53 @@ const refusals = {
   empty: (name: string) => `${name} is empty.`,
 };
 
+/** The renderer refused the file, such as a password-protected PDF; its reason goes to the person as it is. */
+class Refused extends Error {}
+
 /**
- * The Board's file import on top of Presenting: the file uploads once, the document renderer turns it into page images,
- * and the Board reads those pages from the document's manifest without putting the file on the Stage.
+ * Refuses a file the Board can't take, or uploads it once, has the document renderer turn it into page images, and
+ * reads those pages from the document's manifest without putting the file on the Stage.
  */
-export function presentingBoardFileImport(client: SpaceClient, formats: readonly PresentingFormatId[], options: { readonly now?: () => number } = {}): BoardFileImport {
-  const now = options.now ?? Date.now;
-  return {
-    accept: presentableAccept(formats),
-    prepare: async (file, signal) => {
-      const problem = presentingFileProblem(file, formats);
-      if (problem) throw new BoardFileRefusal(refusals[problem](file.name));
-      const attachment = await client.chat.files.upload(file);
-      signal.throwIfAborted();
-      const documentId = await client.presenting.prepare(attachment.attachmentId);
-      let latest: { readonly manifest: PresentingDocumentManifest; readonly at: number } | null = null;
+export async function prepareBoardFile(client: SpaceClient, file: File, problem: keyof typeof refusals | null, signal: AbortSignal, now: () => number): Promise<BoardFilePrepared> {
+  if (problem) return { refusal: refusals[problem](file.name) };
+  const attachment = await client.chat.files.upload(file);
+  signal.throwIfAborted();
+  const documentId = await client.presenting.prepare(attachment.attachmentId);
+  let latest: { readonly manifest: PresentingDocumentManifest; readonly at: number } | null = null;
 
-      const poll = async (done: (manifest: PresentingDocumentManifest) => boolean, pollSignal: AbortSignal): Promise<PresentingDocumentManifest> => {
-        const deadline = now() + PREPARE_TIMEOUT_MS;
-        for (let attempt = 0; ; attempt += 1) {
-          pollSignal.throwIfAborted();
-          const manifest = await client.presenting.manifest(documentId);
-          latest = { manifest, at: now() };
-          if (manifest.status === "failed") throw new BoardFileRefusal(manifest.failure?.message ?? `${file.name} could not be read.`);
-          if (done(manifest)) return manifest;
-          if (now() > deadline) throw new Error("The file took too long to prepare.");
-          await wait(POLL_MS[Math.min(attempt, POLL_MS.length - 1)] ?? 2000, pollSignal);
-        }
-      };
+  const poll = async (done: (manifest: PresentingDocumentManifest) => boolean, pollSignal: AbortSignal): Promise<PresentingDocumentManifest> => {
+    const deadline = now() + PREPARE_TIMEOUT_MS;
+    for (let attempt = 0; ; attempt += 1) {
+      pollSignal.throwIfAborted();
+      const manifest = await client.presenting.manifest(documentId);
+      latest = { manifest, at: now() };
+      if (manifest.status === "failed") throw new Refused(manifest.failure?.message ?? `${file.name} could not be read.`);
+      if (done(manifest)) return manifest;
+      if (now() > deadline) throw new Error("The file took too long to prepare.");
+      await wait(POLL_MS[Math.min(attempt, POLL_MS.length - 1)] ?? 2000, pollSignal);
+    }
+  };
 
-      const ready = await poll((manifest) => Boolean(manifest.pageCount) && manifest.pages.length >= (manifest.pageCount ?? 0), signal);
-      const source: BoardFileSource = {
-        fileName: ready.fileName,
-        pageCount: ready.pageCount ?? ready.pages.length,
-        pages: ready.pages.map(({ page, width, height, thumbnailUrl }) => ({ page, width, height, ...(thumbnailUrl ? { thumbnailUrl } : {}) })),
-        load: async (page, loadSignal) => {
-          const cached = latest && now() - latest.at < MANIFEST_FRESH_MS ? latest.manifest.pages.find((entry) => entry.page === page && entry.status === "ready" && entry.imageUrl) : undefined;
-          const entry = cached ?? (await poll((manifest) => manifest.pages.some((candidate) => candidate.page === page && candidate.status === "ready" && candidate.imageUrl), loadSignal)).pages.find((candidate) => candidate.page === page);
-          if (!entry?.imageUrl) throw new Error(`Page ${page} has no image.`);
-          const response = await fetch(entry.imageUrl, { signal: loadSignal, credentials: "omit" });
-          if (!response.ok) throw new Error(`Page ${page} could not be downloaded: HTTP ${response.status}.`);
-          const blob = await response.blob();
-          return blob.type.startsWith("image/") ? blob : new Blob([blob], { type: "image/webp" });
-        },
-      };
-      return source;
+  let ready: PresentingDocumentManifest;
+  try {
+    ready = await poll((manifest) => Boolean(manifest.pageCount) && manifest.pages.length >= (manifest.pageCount ?? 0), signal);
+  } catch (error) {
+    if (error instanceof Refused) return { refusal: error.message };
+    throw error;
+  }
+  const source: BoardFileSource = {
+    fileName: ready.fileName,
+    pageCount: ready.pageCount ?? ready.pages.length,
+    pages: ready.pages.map(({ page, width, height, thumbnailUrl }) => ({ page, width, height, ...(thumbnailUrl ? { thumbnailUrl } : {}) })),
+    load: async (page, loadSignal) => {
+      const cached = latest && now() - latest.at < MANIFEST_FRESH_MS ? latest.manifest.pages.find((entry) => entry.page === page && entry.status === "ready" && entry.imageUrl) : undefined;
+      const entry = cached ?? (await poll((manifest) => manifest.pages.some((candidate) => candidate.page === page && candidate.status === "ready" && candidate.imageUrl), loadSignal)).pages.find((candidate) => candidate.page === page);
+      if (!entry?.imageUrl) throw new Error(`Page ${page} has no image.`);
+      const response = await fetch(entry.imageUrl, { signal: loadSignal, credentials: "omit" });
+      if (!response.ok) throw new Error(`Page ${page} could not be downloaded: HTTP ${response.status}.`);
+      const blob = await response.blob();
+      return blob.type.startsWith("image/") ? blob : new Blob([blob], { type: "image/webp" });
     },
   };
+  return source;
 }

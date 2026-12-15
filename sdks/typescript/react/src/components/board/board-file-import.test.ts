@@ -1,7 +1,13 @@
 import type { PresentingDocumentManifest, SpaceClient } from "@q9labsai/chalk-client";
-import { BoardFileRefusal } from "@q9labsai/chalk-whiteboard/surface";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { presentingBoardFileImport } from "./board-file-source";
+import type { BoardFilePrepared } from "@q9labsai/chalk-whiteboard/react";
+import { presentingBoardFileImport } from "./board-file-import";
+
+async function pages(prepared: Promise<BoardFilePrepared>) {
+  const result = await prepared;
+  if ("refusal" in result) throw new Error(`Refused: ${result.refusal}`);
+  return result;
+}
 
 const pdf = (pages = 1) => new File([new Uint8Array(pages * 100).fill(1)], "lesson.pdf", { type: "application/pdf" });
 
@@ -47,7 +53,7 @@ describe("presentingBoardFileImport", () => {
     vi.stubGlobal("fetch", async (url: string) => (fetches.push(url), new Response(new Blob(["RIFF"], { type: "image/webp" }))));
     const files = presentingBoardFileImport(client, ["pdf"]);
 
-    const source = await files.prepare(pdf(), new AbortController().signal);
+    const source = await pages(files.prepare(pdf(), new AbortController().signal));
 
     expect(calls).toMatchObject({ upload: 1, prepare: ["att-1"], present: 0 });
     expect(source).toMatchObject({ fileName: "lesson.pdf", pageCount: 3 });
@@ -63,7 +69,7 @@ describe("presentingBoardFileImport", () => {
     vi.stubGlobal("fetch", async () => new Response(new Blob(["RIFF"], { type: "image/webp" })));
     const files = presentingBoardFileImport(client, ["pdf"]);
 
-    const preparing = files.prepare(pdf(), new AbortController().signal);
+    const preparing = pages(files.prepare(pdf(), new AbortController().signal));
     await vi.advanceTimersByTimeAsync(600);
     const source = await preparing;
     expect(source.pageCount).toBe(2);
@@ -78,7 +84,7 @@ describe("presentingBoardFileImport", () => {
     const files = presentingBoardFileImport(client, ["pdf"]);
     const zip = new File(["x"], "notes.zip", { type: "application/zip" });
 
-    await expect(files.prepare(zip, new AbortController().signal)).rejects.toBeInstanceOf(BoardFileRefusal);
+    await expect(files.prepare(zip, new AbortController().signal)).resolves.toEqual({ refusal: "notes.zip can't go on the board. Try a PDF, slides or an image." });
     expect(calls.upload).toBe(0);
   });
 
@@ -87,6 +93,6 @@ describe("presentingBoardFileImport", () => {
     const { client } = fakeClient([failed]);
     const files = presentingBoardFileImport(client, ["pdf"]);
 
-    await expect(files.prepare(pdf(), new AbortController().signal)).rejects.toThrow("This PDF is password protected.");
+    await expect(files.prepare(pdf(), new AbortController().signal)).resolves.toEqual({ refusal: "This PDF is password protected." });
   });
 });
