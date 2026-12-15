@@ -12,6 +12,10 @@ npx expo install @q9labsai/chalk-client @q9labsai/chalk-react-native @cloudflare
 
 The app must also embed the Figtree font (Regular, Medium, SemiBold and Bold) with the `expo-font` config plugin.
 
+### Faster Wi-Fi to cellular handoff on iOS
+
+On Android, a call that moves between Wi-Fi and cellular keeps gathering ICE candidates and moves to the new network on the same connection. On iOS, `@cloudflare/react-native-webrtc` 125.0.3 ignores that setting unless you apply Chalk's patch, so an unpatched iOS app keeps restarting ICE after each network change, as before. To get the faster handoff on iOS, save [the patch](https://github.com/Q9Labs/chalk/blob/master/patches/@cloudflare__react-native-webrtc@125.0.3.patch) as `patches/@cloudflare__react-native-webrtc@125.0.3.patch` in your app, register it under `patchedDependencies` in `pnpm-workspace.yaml` (pnpm) or `package.json` (Bun), then rebuild the iOS app. The SDK detects the patched native code at runtime and turns the handoff on by itself.
+
 Use `ChalkProvider` instead of `Chalk` to build your own call UI. It receives a `SpaceClient`. Components inside the provider can read snapshots with the hooks and access client actions through `useSpaceClient`. The application owns joining, leaving, disposing the client, and rendering its UI.
 
 ## Call view

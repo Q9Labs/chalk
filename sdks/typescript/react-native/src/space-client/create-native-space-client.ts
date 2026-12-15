@@ -22,6 +22,7 @@ import { apiUrls, createSpaceClientForPlatform, DEFAULT_API_BASE_URL, defaultSyn
 import type { SpaceClient } from "@q9labsai/chalk-client";
 import { RTCPeerConnection, mediaDevices } from "@cloudflare/react-native-webrtc";
 import { AppState, Platform } from "react-native";
+import { gateNetworkRestarts, supportsContinualGathering, withContinualGathering } from "../media/continual-gathering";
 import { toNativeCaptureError } from "../media/native-capture-error";
 import { nativeDeviceKind } from "../platform/device-kind";
 import { nativeHostApp, watchNativeNetwork } from "../platform/host-app";
@@ -144,6 +145,9 @@ function createMediaClient(apiBaseURL: string, input: MediaFactoryInput, fetch: 
   const { subject } = input.access;
   const replaceMediaConnection = input.replaceMediaConnection;
   const bootstrap = mediaBootstrap(input.access.media);
+  // The SFU client observes and restarts only the connection it created last.
+  let latest: RTCPeerConnection | undefined;
+  const continual = supportsContinualGathering();
   const client = new SFUClient({
     bootstrap,
     participantId: subject.participantId,
@@ -161,14 +165,15 @@ function createMediaClient(apiBaseURL: string, input: MediaFactoryInput, fetch: 
     // RTKWebRTC's default iOS encoder factory has no simulcast encoder wrapper; a multi-encoding camera can negotiate but send no video.
     cameraSimulcast: Platform.OS !== "ios",
     peerConnectionFactory: (configuration) => {
-      const connection = new RTCPeerConnection(configuration);
-      return connection as unknown as globalThis.RTCPeerConnection;
+      latest = new RTCPeerConnection(continual ? withContinualGathering(configuration) : configuration);
+      return latest as unknown as globalThis.RTCPeerConnection;
     },
     onError: input.onFailure,
     onScreenEnded: input.onScreenEnded,
     telemetry: input.telemetry,
-    // The browser's network events never fire in React Native.
-    watchNetwork,
+    // The browser's network events never fire in React Native. Continual gathering moves most
+    // calls to the new network itself, so a path change restarts ICE only if it did not.
+    watchNetwork: continual ? gateNetworkRestarts(watchNetwork, () => latest) : watchNetwork,
   });
   return createSFUConnectionMediaClient(client);
 }
