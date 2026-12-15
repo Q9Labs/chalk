@@ -101,8 +101,9 @@ export const firewallConfig = (config: Pick<MeetingHostConfig, "ssh_addresses">,
   };
 };
 
-// public_ip is the droplet's own address, which outbound connections use: the SFU and recorder firewalls allow it.
-// reserved_ip receives inbound recording traffic, so recording-control DNS names it and survives a host replacement.
+// public_ip is the droplet's own address, the source of its outbound connections: the SFU control allowlists name it.
+// reserved_ip receives the recorder workers' connections, so recording-control DNS and the recorder egress rules name it and
+// it survives a host replacement.
 export const stackOutput = (node: Pick<DigitalOcean.DropletAttributes, "name" | "ipv4" | "dropletId">, reservedIp: string, trustAnchorArn: string, profileArn: string) => ({
   name: node.name,
   droplet_id: String(node.dropletId),

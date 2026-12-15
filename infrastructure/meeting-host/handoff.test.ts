@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { type AddressInfo, createServer } from "node:net";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,10 +107,86 @@ test("the recorder handoff moves all three volumes through files the chalk user 
     const body = script(name);
     for (const volume of ["chalk-recorder-issuer", "chalk-recorder-capture", "chalk-recorder-render"]) assert.ok(body.includes(volume), `${name} misses ${volume}`);
     assert.ok(body.includes("s3://HANDOFF_BUCKET/meeting-handoff/HANDOFF_FROM/"));
-    // Rootless Podman reopens /dev/stdout as the chalk user, so a root-owned redirect target fails; every export names its file.
+    // Rootless Podman reopens /dev/stdout as the chalk user, so a root-owned redirect target fails; every export names its
+    // file in chalk's own work directory.
     assert.doesNotMatch(body, /volume export "\$v" >/);
-    assert.match(body, /install -d -m 0700 -o chalk/);
+    assert.match(body, /volume export --output "\$work\//);
+    // Root never chowns, uploads or hashes a path chalk can replace: archives live in a root-owned directory, and root reads
+    // chalk's work files only through a process running as chalk.
+    assert.match(body, /install -d -m 0750 -o root -g "\$gid" "\$dir"/);
+    assert.match(body, /runuser -u chalk -- cat "\$work\/\$1" > "\$dir\/\$2"/);
+    assert.doesNotMatch(body, /chown/);
     assert.equal(spawnSync("sh", ["-n", "-c", body]).status, 0, `${name} does not parse`);
   }
-  assert.match(script("import-recorder-state"), /--output "\$dir\/replaced-\$v\.tar"/);
+  assert.match(script("import-recorder-state"), /take "\$v\.tar" "replaced-\$v\.tar"/);
+  // The import checks the export's sums before it touches a volume.
+  const imported = script("import-recorder-state");
+  assert.ok(imported.indexOf("sha256sum -c SHA256SUMS") < imported.indexOf("volume rm"));
+});
+
+// A repository where the credentials-file provider arrives in the middle commit.
+function history() {
+  const root = mkdtempSync(join(tmpdir(), "meeting-baseline-"));
+  roots.push(root);
+  const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).stdout.trim();
+  git("init", "-q");
+  const commit = (path: string) => {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), path);
+    git("add", "-A");
+    git("commit", "-qm", path);
+    return git("rev-parse", "HEAD");
+  };
+  const before = commit("README.md");
+  commit("apps/api/internal/adapters/aws/awsidentity/identity.go");
+  const after = commit("later.txt");
+  const check = (manifest: Record<string, unknown>) => {
+    writeFileSync(join(root, "manifest.json"), JSON.stringify(manifest));
+    return spawnSync(join(handoff, "check-baseline"), ["manifest.json"], { cwd: root, encoding: "utf8", env: { ...process.env, CHALK_BASELINE_REF: "HEAD" } });
+  };
+  return { before, after, check };
+}
+
+test("the baseline check passes only when every check passes, and names each failure", () => {
+  const { before, after, check } = history();
+  const good = { architectures: ["linux/amd64", "linux/arm64"], source_revision: after, component_releases: { api: { source_revision: after } }, protocol_compatibility: { sync: 1 } };
+  const passed = check(good);
+  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+  assert.match(passed.stdout, /baseline check passed/);
+  const failures: Array<[Record<string, unknown>, RegExp]> = [
+    // An older runtime fails even though the last check, entry enforcement, passes.
+    [{ ...good, source_revision: before }, /FAIL the runtime comes from source with the credentials mount/],
+    [{ ...good, component_releases: { api: { source_revision: before } } }, /FAIL the API image is built from source/],
+    [{ ...good, architectures: ["linux/arm64"] }, /FAIL the manifest lists linux\/amd64/],
+    [{ ...good, protocol_compatibility: { sync: 1, entry_writer: 1, entry_migrator: 1, entry_enforcement: true } }, /FAIL the release is not entry-enforced/],
+  ];
+  for (const [manifest, failure] of failures) {
+    const result = check(manifest);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stdout, failure);
+    assert.match(result.stdout, /do not fence AWS/);
+  }
+});
+
+// Runs a script without blocking the event loop, so a listener in this process can accept its connections.
+const runAsync = (body: string) =>
+  new Promise<{ status: number | null; stdout: string }>((resolve) => {
+    const child = spawn("sh", ["-c", body]);
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.on("close", (status) => resolve({ status, stdout }));
+  });
+
+test("the SFU control probe succeeds only when every node's control port answers", async () => {
+  const server = createServer((socket) => socket.end());
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const probe = () => runAsync(script("probe-sfu-control").replaceAll("PROBE_TARGETS", "127.0.0.1").replaceAll("PROBE_PORT", String(port)));
+  const open = await probe();
+  assert.equal(open.status, 0, open.stdout);
+  assert.match(open.stdout, /reachable 127\.0\.0\.1\nall reachable/);
+  await new Promise((resolve) => server.close(resolve));
+  const closed = await probe();
+  assert.equal(closed.status, 1);
+  assert.match(closed.stdout, /unreachable 127\.0\.0\.1/);
 });

@@ -1,0 +1,3 @@
+{
+  "commands": ["set -eu", "for a in PROBE_TARGETS; do if timeout 5 bash -c \"exec 3<>/dev/tcp/$a/PROBE_PORT\"; then echo \"reachable $a\"; else echo \"unreachable $a\"; exit 1; fi; done", "echo all reachable"]
+}

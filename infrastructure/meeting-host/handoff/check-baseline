@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Checks the release the cutover redeploys on the droplet. Every check runs and prints its result, and the script exits
+# non-zero unless all of them pass, so an operator never fences AWS on a partial pass.
+#
+#   check-baseline <release-manifest.json>
+#
+# Run it from the repository root with origin/master fetched (CHALK_BASELINE_REF overrides the branch, for tests).
+set -euo pipefail
+
+manifest="${1:?usage: check-baseline <release-manifest.json>}"
+ref="${CHALK_BASELINE_REF:-origin/master}"
+[[ -f "$manifest" ]] || { echo "FAIL no release manifest at ${manifest}" >&2; exit 1; }
+
+# The commit that added the file-backed AWS credentials provider, the API Quadlet's credentials mount and the controller's
+# credentials directory.
+change="$(git log -1 --format=%H --diff-filter=A "$ref" -- apps/api/internal/adapters/aws/awsidentity/identity.go)"
+[[ -n "$change" ]] || { echo "FAIL ${ref} has no credentials-file provider" >&2; exit 1; }
+
+failed=false
+check() {
+  local name="$1"
+  shift
+  if "$@" >/dev/null 2>&1; then
+    printf 'ok   %s\n' "$name"
+  else
+    printf 'FAIL %s\n' "$name"
+    failed=true
+  fi
+}
+
+api_source="$(jq -r '.component_releases.api.source_revision // .source_revision // empty' "$manifest")"
+runtime_source="$(jq -r '.source_revision // empty' "$manifest")"
+check "the manifest lists linux/amd64" jq -e '.architectures | index("linux/amd64") != null' "$manifest"
+check "the API image is built from source with the credentials-file provider" git merge-base --is-ancestor "$change" "${api_source:-missing}"
+check "the runtime comes from source with the credentials mount" git merge-base --is-ancestor "$change" "${runtime_source:-missing}"
+check "the release is not entry-enforced" jq -e '.protocol_compatibility.entry_enforcement != true' "$manifest"
+
+if [[ "$failed" == true ]]; then
+  echo "baseline check failed: do not fence AWS"
+  exit 1
+fi
+echo "baseline check passed"
