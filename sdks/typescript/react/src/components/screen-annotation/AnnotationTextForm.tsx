@@ -1,12 +1,28 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 
-export function AnnotationTextForm({ onClose, onApply }: { readonly onClose: () => void; readonly onApply: (text: string, note: boolean) => void }) {
+/** Where the person clicked, as a share of the ink layer's width and height. */
+export interface TextSpot {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * The box for a text mark. It opens beside the click, over an ink layer that lets clicks through to the share, so it
+ * takes its own clicks and keeps them from the layer, the tile and the stage behind it.
+ */
+export function AnnotationTextForm({ spot, onClose, onApply }: { readonly spot: TextSpot; readonly onClose: () => void; readonly onApply: (text: string, note: boolean) => void }) {
   const [text, setText] = useState("");
   const [note, setNote] = useState(false);
   const tooLong = new TextEncoder().encode(text.trim()).length > 512;
+  const at = { "--chalk-ann-at-x": `${spot.x * 100}%`, "--chalk-ann-at-y": `${spot.y * 100}%` } as CSSProperties;
   return (
     <form
-      className="absolute inset-x-3 top-3 z-30 mx-auto grid max-w-sm gap-2 rounded-lg bg-[var(--chalk-overlay-strong)] p-3 text-[var(--chalk-on-overlay)]"
+      className="chalk-ann-text"
+      data-part="annotation-text-form"
+      aria-label="Add text"
+      style={at}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
       onSubmit={(event) => {
         event.preventDefault();
         if (text.trim() && !tooLong) onApply(text.trim(), note);
@@ -18,19 +34,20 @@ export function AnnotationTextForm({ onClose, onApply }: { readonly onClose: () 
         }
       }}
     >
-      <label className="grid gap-1">
-        Annotation text
-        <input autoFocus className="rounded bg-[var(--chalk-tile)] px-2 py-1 text-[var(--chalk-text)]" value={text} maxLength={512} onChange={(event) => setText(event.target.value)} />
-      </label>
-      {tooLong ? <span role="status">This text is too long for a mark.</span> : null}
-      <label className="flex gap-2">
-        <input type="checkbox" checked={note} onChange={(event) => setNote(event.target.checked)} /> Note background
-      </label>
-      <div className="flex justify-end gap-3">
-        <button type="button" onClick={onClose}>
+      <input autoFocus className="chalk-ann-input" aria-label="Annotation text" placeholder="Type your text" autoComplete="off" value={text} maxLength={512} onChange={(event) => setText(event.target.value)} />
+      {tooLong ? (
+        <span role="status" className="chalk-ann-text-error">
+          This text is too long for a mark.
+        </span>
+      ) : null}
+      <div className="chalk-ann-text-row">
+        <label className="chalk-ann-check">
+          <input type="checkbox" checked={note} onChange={(event) => setNote(event.target.checked)} /> Note background
+        </label>
+        <button type="button" className="chalk-ann-pill" onClick={onClose}>
           Cancel
         </button>
-        <button type="submit" disabled={!text.trim() || tooLong}>
+        <button type="submit" className="chalk-ann-pill" data-tone="solid" disabled={!text.trim() || tooLong}>
           Add text
         </button>
       </div>
