@@ -42,6 +42,13 @@ describe("board file pages", () => {
     expect(slot).toMatchObject({ x: 620, y: -60, width: BOARD_PAGE_WIDTH, height: BOARD_PAGE_WIDTH });
   });
 
+  it("places pages beside a rotated drawing's visible edge, not its unrotated box", () => {
+    // A 100 by 600 rectangle at the origin turned a quarter turn reaches x = 350 and starts at y = 250.
+    const [slot] = pageSlots([{ x: 0, y: 0, width: 100, height: 600, angle: Math.PI / 2 }], [{ page: 1, width: 800, height: 1000 }]);
+    expect(slot?.x).toBeCloseTo(350 + 120);
+    expect(slot?.y).toBeCloseTo(250);
+  });
+
   it("hands a light-ink pen red on white pages, and leaves a picked colour alone", () => {
     expect(pagePenColor("ink", "chalkboard", "light")).toBe("red");
     expect(pagePenColor("ink", "dots", "dark")).toBe("red");

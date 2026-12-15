@@ -1,6 +1,6 @@
 import type { PresentingFormatId, SpaceClient } from "@q9labsai/chalk-client";
 import type { BoardFileImport } from "@q9labsai/chalk-whiteboard/react";
-import { presentableAccept, presentingFileProblem } from "../stage/presenting-files";
+import { presentableAccept, splitPresentingFiles } from "../stage/presenting-files";
 
 /**
  * The Board's file import on top of Presenting. The file is checked here, before any upload; the upload and page
@@ -9,6 +9,10 @@ import { presentableAccept, presentingFileProblem } from "../stage/presenting-fi
 export function presentingBoardFileImport(client: SpaceClient, formats: readonly PresentingFormatId[], options: { readonly now?: () => number } = {}): BoardFileImport {
   return {
     accept: presentableAccept(formats),
-    prepare: async (file, signal) => (await import("./board-file-source")).prepareBoardFile(client, file, presentingFileProblem(file, formats), signal, options.now ?? Date.now),
+    prepare: async (file, signal) => {
+      // The Stage's own split, which the call already loads, says whether the file could go on the Stage and why not.
+      const { stageFile, failures } = splitPresentingFiles([file], { formats, chatEnabled: false });
+      return (await import("./board-file-source")).prepareBoardFile(client, file, stageFile ? null : (failures[0]?.reason ?? "unsupported"), signal, options.now ?? Date.now);
+    },
   };
 }

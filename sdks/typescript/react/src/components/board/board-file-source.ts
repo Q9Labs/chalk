@@ -18,6 +18,7 @@ const refusals = {
   unsupported: (name: string) => `${name} can't go on the board. Try a PDF, slides or an image.`,
   too_big: (name: string) => `${name} is over 25 MB.`,
   empty: (name: string) => `${name} is empty.`,
+  failed: (name: string) => `${name} could not be read.`,
 };
 
 /** The renderer refused the file, such as a password-protected PDF; its reason goes to the person as it is. */

@@ -33,10 +33,20 @@ export function pagesLabel(range: PageRange): string {
 type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 export type PageSlot = Box & { readonly page: number };
 
+/** A drawn element's visible right edge and top: Excalidraw keeps the unrotated box and turns it about its centre. */
+function visibleEdges({ x, y, width, height, angle = 0 }: Box & { readonly angle?: number }): { readonly right: number; readonly top: number } {
+  const w = Math.max(0, width);
+  const h = Math.max(0, height);
+  const halfWidth = (Math.abs(w * Math.cos(angle)) + Math.abs(h * Math.sin(angle))) / 2;
+  const halfHeight = (Math.abs(w * Math.sin(angle)) + Math.abs(h * Math.cos(angle))) / 2;
+  return { right: x + w / 2 + halfWidth, top: y + h / 2 - halfHeight };
+}
+
 /** Pages stack top to bottom in one column, to the right of whatever is already drawn, so nothing lands on anyone's ink. */
-export function pageSlots(existing: readonly Box[], pages: readonly Pick<BoardFilePage, "page" | "width" | "height">[]): PageSlot[] {
-  const right = existing.length ? Math.max(...existing.map((box) => box.x + Math.max(0, box.width))) + CONTENT_GAP : 0;
-  const top = existing.length ? Math.min(...existing.map((box) => box.y)) : 0;
+export function pageSlots(existing: readonly (Box & { readonly angle?: number })[], pages: readonly Pick<BoardFilePage, "page" | "width" | "height">[]): PageSlot[] {
+  const edges = existing.map(visibleEdges);
+  const right = edges.length ? Math.max(...edges.map((edge) => edge.right)) + CONTENT_GAP : 0;
+  const top = edges.length ? Math.min(...edges.map((edge) => edge.top)) : 0;
   let y = top;
   return pages.map(({ page, width, height }) => {
     const scaled = width > 0 && height > 0 ? Math.round((BOARD_PAGE_WIDTH * height) / width) : Math.round(BOARD_PAGE_WIDTH * 1.294);
