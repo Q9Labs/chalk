@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
-import { script, temporary } from "./handoff-fixtures.ts";
+import { bounded, script, temporary, hostTest } from "./handoff-fixtures.ts";
 
 const recorderVolumes = ["chalk-recorder-issuer", "chalk-recorder-capture", "chalk-recorder-render"];
 
@@ -46,6 +45,7 @@ function recorderHost(bucket: string, volumes: Record<string, string>) {
   return {
     run: (name: string, importFails = "", running = "") =>
       spawnSync("sh", ["-c", script(name).replaceAll("HANDOFF_BUCKET", "bucket")], {
+        ...bounded,
         encoding: "utf8",
         env: { PATH: `${bin}:${process.env.PATH}`, CHALK_HANDOFF_ROOT: join(root, "handoff"), IMPORT_FAILS: importFails, RUNNING: running },
       }),
@@ -69,7 +69,7 @@ const exportedFromAws = () => {
   return { aws, bucket };
 };
 
-test("the recorder state moves from AWS to the droplet and stays on AWS untouched", () => {
+hostTest("the recorder state moves from AWS to the droplet and stays on AWS untouched", () => {
   const { aws, bucket } = exportedFromAws();
   const droplet = recorderHost(bucket, {});
   const imported = droplet.run("import-recorder-state");
@@ -80,7 +80,7 @@ test("the recorder state moves from AWS to the droplet and stays on AWS untouche
   assert.deepEqual(aws.state(), own("aws"));
 });
 
-test("the export moves all three volumes or nothing", () => {
+hostTest("the export moves all three volumes or nothing", () => {
   const bucket = temporary("meeting-bucket-");
   const partial = recorderHost(bucket, { "chalk-recorder-issuer": "aws issuer" });
   const exported = partial.run("export-recorder-state");
@@ -89,7 +89,7 @@ test("the export moves all three volumes or nothing", () => {
   assert.equal(existsSync(join(bucket, "bucket")), false, "nothing reaches the bucket");
 });
 
-test("a failed import removes only the volumes it created, so the droplet is left as it was", () => {
+hostTest("a failed import removes only the volumes it created, so the droplet is left as it was", () => {
   const { bucket } = exportedFromAws();
   const droplet = recorderHost(bucket, {});
   const failed = droplet.run("import-recorder-state", "chalk-recorder-capture");
@@ -101,7 +101,7 @@ test("a failed import removes only the volumes it created, so the droplet is lef
   assert.deepEqual(droplet.state(), own("aws"));
 });
 
-test("the import refuses a host that already has recorder state and changes nothing on it", () => {
+hostTest("the import refuses a host that already has recorder state and changes nothing on it", () => {
   const { bucket } = exportedFromAws();
   const droplet = recorderHost(bucket, { "chalk-recorder-render": "droplet render" });
   const refused = droplet.run("import-recorder-state");
@@ -110,7 +110,7 @@ test("the import refuses a host that already has recorder state and changes noth
   assert.deepEqual(droplet.state(), { "chalk-recorder-render": "droplet render" });
 });
 
-test("clearing a rolled-back droplet removes its stale recorder volumes so a later import can fill it, but never while a recorder runs", () => {
+hostTest("clearing a rolled-back droplet removes its stale recorder volumes so a later import can fill it, but never while a recorder runs", () => {
   const { bucket } = exportedFromAws();
   const droplet = recorderHost(bucket, own("droplet"));
   const refused = droplet.run("clear-recorder-state", "", "chalk-recorder-issuer.service");
@@ -125,7 +125,7 @@ test("clearing a rolled-back droplet removes its stale recorder volumes so a lat
   assert.deepEqual(droplet.state(), own("aws"));
 });
 
-test("the recorder handoff moves all three volumes through files the chalk user can write, filled in only by the operator", () => {
+hostTest("the recorder handoff moves all three volumes through files the chalk user can write, filled in only by the operator", () => {
   for (const name of ["export-recorder-state", "import-recorder-state"]) {
     const body = script(name);
     for (const volume of recorderVolumes) assert.ok(body.includes(volume), `${name} misses ${volume}`);
@@ -137,7 +137,7 @@ test("the recorder handoff moves all three volumes through files the chalk user 
     assert.match(body, /install -d -m 0750 -o root -g "\$gid" "\$dir"/);
     assert.doesNotMatch(body, /chown/);
     assert.doesNotMatch(body, /volume rm "\$v"/, `${name} never removes a volume it did not create`);
-    assert.equal(spawnSync("sh", ["-n", "-c", body]).status, 0, `${name} does not parse`);
+    assert.equal(spawnSync("sh", ["-n", "-c", body], bounded).status, 0, `${name} does not parse`);
   }
   const exported = script("export-recorder-state");
   assert.match(exported, /volume export --output "\$work\//);

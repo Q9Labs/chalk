@@ -3,8 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { type AddressInfo, createServer } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
-import { handoff, script, temporary } from "./handoff-fixtures.ts";
+import { bounded, handoff, script, temporary, hostTest } from "./handoff-fixtures.ts";
 
 const runtime = "chalk-api.service chalk-sync.service chalk-cloudflared.service chalk-redis.service";
 
@@ -40,7 +39,7 @@ function host(units: Record<string, string>, options: { installed?: string[]; ru
   }
   for (const [unit, value] of Object.entries(units)) writeFileSync(join(state, unit), `${value}\n`);
   return {
-    run: (name: string, stuck = "") => spawnSync("sh", ["-c", script(name)], { encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, STUCK: stuck, CHALK_RUN_ROOT: run } }),
+    run: (name: string, stuck = "") => spawnSync("sh", ["-c", script(name)], { ...bounded, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH}`, STUCK: stuck, CHALK_RUN_ROOT: run } }),
     active: () => readdirSync(state).sort(),
     log: () => (existsSync(join(root, "log")) ? readFileSync(join(root, "log"), "utf8") : ""),
   };
@@ -48,7 +47,7 @@ function host(units: Record<string, string>, options: { installed?: string[]; ru
 
 const serving = Object.fromEntries(["chalk-api.service", "chalk-cloudflared.service", "chalk-recorder-issuer.service", "chalk-redis.service", "chalk-runtime-watchdog.timer", "chalk-sfu-window-controller.service", "chalk-sync.service"].map((unit) => [unit, "active"]));
 
-test("the fence stops every unit, the connector included, and an in-flight boot restore", () => {
+hostTest("the fence stops every unit, the connector included, and an in-flight boot restore", () => {
   const fake = host({ ...serving, "chalk-runtime-restore.service": "activating" });
   const fenced = fake.run("fence");
   assert.equal(fenced.status, 0, fenced.stdout + fenced.stderr);
@@ -57,7 +56,7 @@ test("the fence stops every unit, the connector included, and an in-flight boot 
   assert.match(fake.log(), /disable --now chalk-runtime-restore\.service/);
 });
 
-test("the fence fails while a unit is still running or still starting", () => {
+hostTest("the fence fails while a unit is still running or still starting", () => {
   for (const value of ["active", "activating"]) {
     const fake = host({ ...serving, "chalk-cloudflared.service": value });
     const fenced = fake.run("fence", "chalk-cloudflared.service");
@@ -67,14 +66,14 @@ test("the fence fails while a unit is still running or still starting", () => {
   }
 });
 
-test("the fence works on a droplet whose first deploy failed before it installed the boot restore", () => {
+hostTest("the fence works on a droplet whose first deploy failed before it installed the boot restore", () => {
   const fake = host({ "chalk-api.service": "active", "chalk-cloudflared.service": "active" }, { installed: [] });
   const fenced = fake.run("fence");
   assert.equal(fenced.status, 0, fenced.stdout + fenced.stderr);
   assert.deepEqual(fake.active(), []);
 });
 
-test("unfencing starts the installed runtime and turns the boot restore back on", () => {
+hostTest("unfencing starts the installed runtime and turns the boot restore back on", () => {
   const fake = host({});
   const unfenced = fake.run("unfence");
   assert.equal(unfenced.status, 0, unfenced.stdout + unfenced.stderr);
@@ -85,7 +84,7 @@ test("unfencing starts the installed runtime and turns the boot restore back on"
   assert.ok(fake.active().includes("chalk-sfu-window-controller.service"));
 });
 
-test("unfencing after a reboot runs the boot restore, because the runtime files under /run are gone", () => {
+hostTest("unfencing after a reboot runs the boot restore, because the runtime files under /run are gone", () => {
   const fake = host({}, { runFiles: false });
   const unfenced = fake.run("unfence");
   assert.equal(unfenced.status, 0, unfenced.stdout + unfenced.stderr);
@@ -93,7 +92,7 @@ test("unfencing after a reboot runs the boot restore, because the runtime files 
   assert.doesNotMatch(fake.log(), /start chalk-runtime\.target/);
 });
 
-test("pausing the window controller stops it and keeps it off, and fails unless it is really down", () => {
+hostTest("pausing the window controller stops it and keeps it off, and fails unless it is really down", () => {
   const fake = host({ "chalk-sfu-window-controller.service": "active" });
   const paused = fake.run("pause-sfu-window");
   assert.equal(paused.status, 0, paused.stdout + paused.stderr);
@@ -111,7 +110,7 @@ test("pausing the window controller stops it and keeps it off, and fails unless 
   assert.match(missing.stdout, /no window controller on this host/);
 });
 
-test("resuming the window controller turns it back on and fails unless it runs", () => {
+hostTest("resuming the window controller turns it back on and fails unless it runs", () => {
   const fake = host({});
   const resumed = fake.run("resume-sfu-window");
   assert.equal(resumed.status, 0, resumed.stdout + resumed.stderr);
@@ -122,7 +121,7 @@ test("resuming the window controller turns it back on and fails unless it runs",
 // A repository where the credentials-file provider arrives in the middle commit.
 function history() {
   const root = temporary("meeting-baseline-");
-  const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).stdout.trim();
+  const git = (...args: string[]) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { ...bounded, cwd: root, encoding: "utf8" }).stdout.trim();
   git("init", "-q");
   const commit = (path: string) => {
     mkdirSync(join(root, path, ".."), { recursive: true });
@@ -136,12 +135,12 @@ function history() {
   const after = commit("later.txt");
   const check = (manifest: Record<string, unknown>) => {
     writeFileSync(join(root, "manifest.json"), JSON.stringify(manifest));
-    return spawnSync(join(handoff, "check-baseline"), ["manifest.json"], { cwd: root, encoding: "utf8", env: { ...process.env, CHALK_BASELINE_REF: "HEAD" } });
+    return spawnSync(join(handoff, "check-baseline"), ["manifest.json"], { ...bounded, cwd: root, encoding: "utf8", env: { ...process.env, CHALK_BASELINE_REF: "HEAD" } });
   };
   return { before, after, check };
 }
 
-test("the baseline check passes only when every check passes, and names each failure", () => {
+hostTest("the baseline check passes only when every check passes, and names each failure", () => {
   const { before, after, check } = history();
   const good = { architectures: ["linux/amd64", "linux/arm64"], source_revision: after, component_releases: { api: { source_revision: after } }, protocol_compatibility: { sync: 1 } };
   const passed = check(good);
@@ -165,13 +164,13 @@ test("the baseline check passes only when every check passes, and names each fai
 // Runs a script without blocking the event loop, so a listener in this process can accept its connections.
 const runAsync = (body: string) =>
   new Promise<{ status: number | null; stdout: string }>((resolve) => {
-    const child = spawn("sh", ["-c", body]);
+    const child = spawn("sh", ["-c", body], bounded);
     let stdout = "";
-    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stdout?.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
     child.on("close", (status) => resolve({ status, stdout }));
   });
 
-test("the SFU control probe succeeds only when every node's control port answers", async () => {
+hostTest("the SFU control probe succeeds only when every node's control port answers", async () => {
   const server = createServer((socket) => socket.end());
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;

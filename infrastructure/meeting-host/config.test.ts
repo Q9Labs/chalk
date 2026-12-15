@@ -60,7 +60,7 @@ test("cloud-init embeds the credential refresher verbatim, pins the signing help
 test("the trust anchor must be an unexpired public CA certificate", async () => {
   const directory = mkdtempSync(join(tmpdir(), "chalk-meeting-anchor-"));
   const make = (name: string, extra: string[]) => {
-    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", join(directory, `${name}.key`), "-out", join(directory, `${name}.crt`), "-days", "30", "-subj", `/CN=${name}`, ...extra], { stdio: "ignore" });
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", join(directory, `${name}.key`), "-out", join(directory, `${name}.crt`), "-days", "30", "-subj", `/CN=${name}`, ...extra], { stdio: "ignore", timeout: 60_000 });
     return join(directory, `${name}.crt`);
   };
   const ca = make("ca", ["-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"]);
