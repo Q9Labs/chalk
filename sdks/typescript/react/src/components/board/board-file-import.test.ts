@@ -29,12 +29,11 @@ function manifest(pages: number, ready: readonly number[], status: PresentingDoc
 }
 
 function fakeClient(manifests: PresentingDocumentManifest[]) {
-  const calls = { upload: 0, prepare: [] as string[], present: 0, manifest: 0 };
+  const calls = { upload: 0, present: [] as [string, boolean | undefined][], manifest: 0 };
   const client = {
     chat: { files: { upload: async () => (calls.upload++, { attachmentId: "att-1" }) } },
     presenting: {
-      prepare: async (attachmentId: string) => (calls.prepare.push(attachmentId), "doc-1"),
-      present: async () => (calls.present++, { kind: "accepted", revision: 1, documentId: "doc-1" }),
+      present: async (attachmentId: string, onStage?: boolean) => (calls.present.push([attachmentId, onStage]), { kind: "unavailable", documentId: "doc-1" }),
       manifest: async () => manifests[Math.min(calls.manifest++, manifests.length - 1)]!,
     },
   } as unknown as SpaceClient;
@@ -55,7 +54,7 @@ describe("presentingBoardFileImport", () => {
 
     const source = await pages(files.prepare(pdf(), new AbortController().signal));
 
-    expect(calls).toMatchObject({ upload: 1, prepare: ["att-1"], present: 0 });
+    expect(calls).toMatchObject({ upload: 1, present: [["att-1", false]] });
     expect(source).toMatchObject({ fileName: "lesson.pdf", pageCount: 3 });
     expect(source.pages.map((page) => page.page)).toEqual([1, 2, 3]);
     const blob = await source.load(2, new AbortController().signal);

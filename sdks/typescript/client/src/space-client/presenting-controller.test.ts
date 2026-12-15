@@ -97,7 +97,7 @@ it("prepares a document for a Board import without presenting it", async () => {
     Effect.scoped(
       Effect.gen(function* () {
         const controller = yield* makePresentingController({ connection, store, apiBaseUrl: "https://api.example", fetch: recordingFetch });
-        expect(yield* controller.prepare("attachment-1")).toBe(documentId);
+        expect((yield* controller.present("attachment-1", false)).documentId).toBe(documentId);
         expect(presented).toEqual([]);
         expect(requests).toContain("POST https://api.example/v1/presenting/documents");
       }),

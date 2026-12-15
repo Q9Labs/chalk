@@ -32,7 +32,7 @@ export async function prepareBoardFile(client: SpaceClient, file: File, problem:
   if (problem) return { refusal: refusals[problem](file.name) };
   const attachment = await client.chat.files.upload(file);
   signal.throwIfAborted();
-  const documentId = await client.presenting.prepare(attachment.attachmentId);
+  const { documentId } = await client.presenting.present(attachment.attachmentId, false);
   let latest: { readonly manifest: PresentingDocumentManifest; readonly at: number } | null = null;
 
   const poll = async (done: (manifest: PresentingDocumentManifest) => boolean, pollSignal: AbortSignal): Promise<PresentingDocumentManifest> => {
