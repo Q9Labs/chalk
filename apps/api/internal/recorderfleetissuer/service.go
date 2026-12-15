@@ -109,7 +109,7 @@ func (service *Service) Register(ctx context.Context, request recorderfleet.Boot
 		if state.Abandonments[request.ProviderID] != nil {
 			return ErrConflict
 		}
-		if existing := state.Registrations[request.ProviderID]; existing != nil {
+		if existing := state.Registrations[request.ProviderID]; existing != nil && !supersedesForeignRevocation(existing, request) {
 			if existing.Request != request || existing.RevokedAt != nil {
 				return ErrConflict
 			}
