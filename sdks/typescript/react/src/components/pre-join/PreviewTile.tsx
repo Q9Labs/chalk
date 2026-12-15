@@ -2,7 +2,7 @@ import type { PreJoinDevices } from "../../pre-join/usePreJoinDevices";
 import { cn } from "../../utils/cn";
 import { Avatar } from "../atomic/Avatar";
 import { MediaGlyph } from "../control-bar/ShellIcon";
-import { useCallback, type ReactNode } from "react";
+import { useCallback, useRef, type ReactNode } from "react";
 
 /** A glass circle on the preview: the same off style as the call's dock, with an amber badge when the device is missing. */
 function PreviewButton({ label, on, missing, disabled, onClick, children }: { readonly label: string; readonly on: boolean; readonly missing: boolean; readonly disabled: boolean; readonly onClick: () => void; readonly children: ReactNode }) {
@@ -42,14 +42,14 @@ export function PreviewTile({
   readonly children?: ReactNode;
 }) {
   const { cameraTrack } = devices;
-  // The ref callback attaches the preview track, and detaches it when the track changes or the tile unmounts.
+  // The ref callback attaches the preview track, and detaches it when the track changes or the tile unmounts. It remembers the
+  // element itself, because React 18 calls it with null on detach and ignores a cleanup a ref returns.
+  const attached = useRef<HTMLVideoElement | null>(null);
   const video = useCallback(
     (element: HTMLVideoElement | null) => {
-      if (!element) return;
-      element.srcObject = cameraTrack ? new MediaStream([cameraTrack]) : null;
-      return () => {
-        element.srcObject = null;
-      };
+      if (attached.current) attached.current.srcObject = null;
+      attached.current = element;
+      if (element) element.srcObject = cameraTrack ? new MediaStream([cameraTrack]) : null;
     },
     [cameraTrack],
   );

@@ -5,13 +5,17 @@ export const SAFE_BOTTOM = { paddingBottom: "max(env(safe-area-inset-bottom), va
 
 /**
  * Closes on Escape, and on a press outside the element the returned ref is attached to. The ref callback owns the listeners:
- * React calls it again when `open` changes and removes the old listeners first.
+ * React calls it with null on detach and again when `open` changes, and each call removes the previous listeners first.
+ * The removal is kept here rather than returned from the ref, because React 18 ignores a cleanup a ref returns.
  */
 export function useDismiss<Element extends HTMLElement>(open: boolean, onClose: () => void) {
   const latest = useRef(onClose);
   latest.current = onClose;
+  const detach = useRef<(() => void) | undefined>(undefined);
   return useCallback(
     (element: Element | null) => {
+      detach.current?.();
+      detach.current = undefined;
       if (!open || !element) return;
       const press = (event: PointerEvent) => {
         if (event.target instanceof Node && !element.contains(event.target)) latest.current();
@@ -21,7 +25,7 @@ export function useDismiss<Element extends HTMLElement>(open: boolean, onClose: 
       };
       document.addEventListener("pointerdown", press);
       document.addEventListener("keydown", key);
-      return () => {
+      detach.current = () => {
         document.removeEventListener("pointerdown", press);
         document.removeEventListener("keydown", key);
       };
@@ -37,7 +41,7 @@ export function BottomSheet({ label, onClose, children }: { readonly label: stri
   const panel = useCallback(
     (element: HTMLDivElement | null) => {
       element?.focus();
-      return dismiss(element);
+      dismiss(element);
     },
     [dismiss],
   );
