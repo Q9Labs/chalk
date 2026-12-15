@@ -16,24 +16,22 @@ export function scheduleSyncDialDeadline(clock: Pick<SyncClock, "setTimeout" | "
  */
 export class SyncDialDeadline {
   #timedOut = 0;
-  #cancel: (() => void) | undefined;
+  #cancel?: () => void;
   start(clock: Pick<SyncClock, "setTimeout" | "clearTimeout">, onTimeout: () => void, timeoutMs = SYNC_DIAL_TIMEOUT_MS + 5_000 * Math.min(2, this.#timedOut)): void {
-    this.cancel();
     this.#cancel = scheduleSyncDialDeadline(
       clock,
       () => {
         this.#cancel = undefined;
-        this.#timedOut += 1;
+        this.#timedOut++;
         onTimeout();
       },
       timeoutMs,
     );
   }
   cancel(): void {
-    if (!this.#cancel) return;
-    this.#cancel();
+    if (this.#cancel) this.#timedOut = 0;
+    this.#cancel?.();
     this.#cancel = undefined;
-    this.#timedOut = 0;
   }
 }
 
