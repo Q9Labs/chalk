@@ -1,0 +1,34 @@
+diff --git a/ios/RCTWebRTC/RCTConvert+WebRTC.m b/ios/RCTWebRTC/RCTConvert+WebRTC.m
+index 3474ccd..3bd5c24 100644
+--- a/ios/RCTWebRTC/RCTConvert+WebRTC.m
++++ b/ios/RCTWebRTC/RCTConvert+WebRTC.m
+@@ -168,6 +168,17 @@
+         }
+     }
+ 
++    // Android reads continualGatheringPolicy too. With gather_continually, a call that moves
++    // from Wi-Fi to cellular gathers on the new network and nominates it without an ICE restart.
++    if (json[@"continualGatheringPolicy"] != nil && [json[@"continualGatheringPolicy"] isKindOfClass:[NSString class]]) {
++        NSString *continualGatheringPolicy = json[@"continualGatheringPolicy"];
++        if ([continualGatheringPolicy isEqualToString:@"gather_once"]) {
++            config.continualGatheringPolicy = RTKRTCContinualGatheringPolicyGatherOnce;
++        } else if ([continualGatheringPolicy isEqualToString:@"gather_continually"]) {
++            config.continualGatheringPolicy = RTKRTCContinualGatheringPolicyGatherContinually;
++        }
++    }
++
+     if (json[@"tcpCandidatePolicy"] != nil && [json[@"tcpCandidatePolicy"] isKindOfClass:[NSString class]]) {
+         NSString *tcpCandidatePolicy = json[@"tcpCandidatePolicy"];
+         if ([tcpCandidatePolicy isEqualToString:@"enabled"]) {
+diff --git a/lib/typescript/RTCPeerConnection.d.ts b/lib/typescript/RTCPeerConnection.d.ts
+index d66286d..1066b0c 100644
+--- a/lib/typescript/RTCPeerConnection.d.ts
++++ b/lib/typescript/RTCPeerConnection.d.ts
+@@ -33,6 +33,7 @@ declare type RTCConfiguration = {
+     iceServers?: RTCIceServer[];
+     iceTransportPolicy?: 'all' | 'relay';
+     rtcpMuxPolicy?: 'negotiate' | 'require';
++    continualGatheringPolicy?: 'gather_once' | 'gather_continually';
+ };
+ declare type RTCPeerConnectionEventMap = {
+     connectionstatechange: Event<'connectionstatechange'>;
