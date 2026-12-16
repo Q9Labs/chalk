@@ -332,7 +332,7 @@ export function SpaceView({
   const microphoneTarget = mediaToggleTarget(media.local.microphone.state, connection.status === "live");
   const cameraTarget = mediaToggleTarget(media.local.camera.state, connection.status === "live");
   const folded = toasts.filter((toast) => foldedNotices.includes(toast.id));
-  const popOut = useSpaceViewPopOut({ live, colorScheme, tiles, pinnedId, generatedAvatars, onLeave: leaveCall, runCommand });
+  const popOut = useSpaceViewPopOut({ live, colorScheme, tiles, pinnedId, generatedAvatars, onLeave: leaveCall, reactionsEnabled: feature("reactions"), handRaiseEnabled: feature("handRaise"), runCommand });
   return (
     <ParticipantVolumeProvider>
       <BoardToastContext.Provider value={showBoardToast}>

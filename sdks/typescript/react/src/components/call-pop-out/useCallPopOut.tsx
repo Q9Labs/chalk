@@ -2,12 +2,12 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { preloadable } from "../../internal/preloadable";
 import { storedSetting } from "../../internal/stored-setting";
-import type { CallPopOutWindowProps } from "./CallPopOutWindow";
 import { documentPiP, type DocumentPiP } from "./document-pip";
+import type { SpaceViewPopOutContent } from "./SpaceViewPopOutWindow";
 
 // The window's code downloads only when someone reaches for it (hovering the button, or leaving the tab with automatic pop-out
 // on), so a call that never floats never pays for it. Until it arrives the window shows the empty stage.
-const { Component: CallPopOutWindow, preload } = preloadable(() => import("./CallPopOutWindow").then((module) => module.CallPopOutWindow));
+const { Component: SpaceViewPopOutWindow, preload } = preloadable(() => import("./SpaceViewPopOutWindow").then((module) => module.SpaceViewPopOutWindow));
 
 /** Pop the call out automatically when this person switches tabs. On unless they turn it off in the call menu. */
 export const useAutoPopOutSetting = storedSetting("chalk_auto_pop_out");
@@ -26,7 +26,7 @@ function offerAutomaticPopOut(handler: (() => void) | null): void {
   }
 }
 
-export type CallPopOutContent = Omit<CallPopOutWindowProps, "view" | "onBack" | "colorScheme">;
+export type CallPopOutContent = SpaceViewPopOutContent;
 
 export interface CallPopOut {
   /** The browser can float the call (Chrome and Edge). Safari and Firefox get no pop-out control at all. */
@@ -128,7 +128,7 @@ export function useCallPopOut({ live, colorScheme }: { readonly live: boolean; r
       view
         ? createPortal(
             <Suspense fallback={null}>
-              <CallPopOutWindow {...content} view={view} colorScheme={colorScheme} onBack={back} />
+              <SpaceViewPopOutWindow {...content} live={live} view={view} colorScheme={colorScheme} onBack={back} />
             </Suspense>,
             view.document.body,
           )

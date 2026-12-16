@@ -6,8 +6,8 @@ import { useHaptics } from "../../internal/useHaptics";
 import { usePrefersReducedMotion } from "../../internal/useMediaQuery";
 import { cn } from "../../utils/cn";
 
-/** How each quick reaction moves on hover; any other emoji pops. */
-const EMOJI_MOVE = new Map([
+/** How each quick reaction moves on hover; any other emoji pops. The pop-out window's tray moves them the same way. */
+export const EMOJI_MOVE = new Map([
   ["👍", "nod"],
   ["❤️", "beat"],
   ["😂", "shake"],

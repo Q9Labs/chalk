@@ -1,26 +1,18 @@
-import PictureInPictureExitIcon from "@hugeicons/core-free-icons/PictureInPictureExitIcon";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { FLOATING_PUBLICATION_ATTRIBUTE } from "@q9labsai/chalk-client";
-import { Facehash } from "@q9labsai/facehash/react";
+import { FLOATING_PUBLICATION_ATTRIBUTE, type ActiveReaction } from "@q9labsai/chalk-client";
 import { useLayoutEffect, useRef, useState } from "react";
-import { useMirrorSetting } from "../../internal/useMirrorSetting";
-import { MediaGlyph, ShellIcon } from "../control-bar/ShellIcon";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 import { useVideoTrack } from "../participant-tile/useVideoTrack";
-import { popOutSubject, type PopOutSubject } from "./pop-out-subject";
+import { tileReactions, type TileReaction } from "./pop-out-badges";
+import { shareLayout, type SeatRect } from "./pop-out-layout";
+import { popOutScene, type PopOutScene, type PopOutShare } from "./pop-out-scene";
 import { POP_OUT_CSS, POP_OUT_TOKENS } from "./pop-out-styles";
+import { PopOutControls, useControls, useTray, type PopOutMediaControl, type PopOutReactions } from "./PopOutControls";
+import { Overflow, PersonTile, place, SelfView, SpeakerStrip, type AvatarRecipe } from "./PopOutTiles";
 import { styleWindow } from "./style-window";
+import { useGallery, useSeatCap, useWake, useWindowSize, type WindowSize } from "./use-pop-out-stage";
 
-export interface PopOutAvatar {
-  readonly initials: string;
-  readonly facehashColors?: readonly string[];
-}
-
-export interface PopOutMediaControl {
-  readonly on: boolean;
-  /** Absent while the device cannot be switched, such as before the call is live. */
-  readonly onToggle?: () => void;
-}
+export type { PopOutMediaControl, PopOutReactions } from "./PopOutControls";
+export type { PopOutAvatar } from "./PopOutTiles";
 
 export interface CallPopOutWindowProps {
   /** The floating window the content draws in; its pointer and key events drive the controls. */
@@ -29,155 +21,154 @@ export interface CallPopOutWindowProps {
   readonly colorScheme: "dark" | "light";
   readonly tiles: readonly Participant[];
   readonly pinnedId: string | null;
-  readonly isRecording: boolean;
   readonly microphone: PopOutMediaControl;
   readonly camera: PopOutMediaControl;
-  /**
-   * How a person without a camera or photo is drawn: a generated face in these colours, or their initials when colours are
-   * absent. The call passes it in, so this lazily loaded window shares the call's avatar code instead of carrying a copy.
-   */
-  readonly avatar: (name: string) => PopOutAvatar;
+  readonly reactions?: PopOutReactions;
+  /** The call's live reactions; each shows on its sender's tile for a moment. */
+  readonly activeReactions?: readonly ActiveReaction[];
+  readonly avatar: AvatarRecipe;
   readonly onBack: () => void;
   readonly onLeave?: () => void;
 }
 
-// The controls stay this long after the pointer last moved, like the call's own header and dock.
-const CONTROLS_IDLE_MS = 2500;
-
-export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, isRecording, microphone, camera, avatar, onBack, onLeave }: CallPopOutWindowProps): React.JSX.Element {
-  // Who was shown last, so a quiet room keeps them instead of jumping.
-  const [previousId, setPreviousId] = useState<string | null>(null);
-  const subject = popOutSubject(tiles, pinnedId, previousId);
-  const shownId = subject.kind === "alone" ? previousId : subject.tile.id;
-  if (shownId !== previousId) setPreviousId(shownId);
-  // The window has no app CSS: it borrows the call's tokens and fonts before the first paint, and again on a theme change.
-  useLayoutEffect(() => styleWindow(view, POP_OUT_TOKENS), [colorScheme, view]);
-  const self = tiles.find((tile) => tile.isLocal);
-  const controls = useControls(view);
-  const showSelf = subject.kind !== "alone" && self?.isVideoEnabled === true && Boolean(self.videoTrack);
-  return (
-    <div className="chalk-po" data-controls={controls.shown || undefined} {...controls.wake}>
-      <style>{POP_OUT_CSS}</style>
-      <Stage subject={subject} avatar={avatar} />
-      <span className="chalk-po-chip chalk-po-name" dir="auto">
-        <span>{subjectLabel(subject)}</span>
-        {subject.kind === "person" && subject.tile.isMuted ? <MicOff label={`${subject.tile.displayName} is muted`} /> : null}
-      </span>
-      {isRecording ? (
-        <span className="chalk-po-chip chalk-po-rec">
-          <i aria-hidden="true" />
-          Rec
-        </span>
-      ) : null}
-      {showSelf && self ? <SelfView tile={self} /> : null}
-      {microphone.on ? null : (
-        <span className="chalk-po-muted" role="status">
-          <MicOff />
-          You’re muted
-        </span>
-      )}
-      <div className="chalk-po-scrim" aria-hidden="true" />
-      <div className="chalk-po-controls" role="toolbar" aria-label="Call controls">
-        <button
-          type="button"
-          className="chalk-po-button"
-          data-off={microphone.on ? undefined : ""}
-          aria-pressed={!microphone.on}
-          aria-label={microphone.on ? "Mute microphone" : "Unmute microphone"}
-          title={microphone.on ? "Mute" : "Unmute"}
-          disabled={!microphone.onToggle}
-          onClick={microphone.onToggle}
-        >
-          <MediaGlyph kind="mic" slashed={!microphone.on} busy={false} size={20} />
-        </button>
-        <button type="button" className="chalk-po-button" data-off={camera.on ? undefined : ""} aria-pressed={!camera.on} aria-label={camera.on ? "Turn off camera" : "Turn on camera"} title={camera.on ? "Turn off camera" : "Turn on camera"} disabled={!camera.onToggle} onClick={camera.onToggle}>
-          <MediaGlyph kind="cam" slashed={!camera.on} busy={false} size={20} />
-        </button>
-        <button type="button" className="chalk-po-button" aria-label="Back to call tab" title="Back to call tab" onClick={onBack}>
-          <HugeiconsIcon icon={PictureInPictureExitIcon} size={20} aria-hidden="true" />
-        </button>
-        {onLeave ? (
-          <button type="button" className="chalk-po-button" data-leave="" aria-label="Leave call" title="Leave call" onClick={onLeave}>
-            <ShellIcon name="hang" size={22} />
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function subjectLabel(subject: PopOutSubject): string {
-  if (subject.kind === "screen") return `${subject.tile.displayName}’s screen`;
-  if (subject.kind === "person") return subject.tile.displayName;
-  return "Waiting for others to join";
-}
+const DEFAULT_SHARE_ASPECT = 16 / 9;
 
 /**
- * The controls show while the pointer moves in the window or focus is inside it, and hide after a short rest. The rest is
- * timed by the floating window, which stays visible while the call's own tab is hidden and has its timers slowed.
+ * The call, small: everyone else in seats that keep their places, a remote shared screen with the speaker beside it, and
+ * the call dock's own controls over the bottom while the pointer or keyboard is in the window.
  */
-function useControls(view: Window) {
-  const [shown, setShown] = useState(false);
-  const rest = useRef<number | undefined>(undefined);
-  const focusInControls = () => Boolean(view.document.activeElement?.closest(".chalk-po-controls"));
-  const show = () => {
-    setShown(true);
-    view.clearTimeout(rest.current);
-    rest.current = view.setTimeout(() => setShown(focusInControls()), CONTROLS_IDLE_MS);
-  };
-  const leave = () => {
-    view.clearTimeout(rest.current);
-    setShown(focusInControls());
-  };
-  return { shown, wake: { onPointerMove: show, onPointerDown: show, onKeyDown: show, onFocus: show, onPointerLeave: leave } };
+export function CallPopOutWindow({ view, colorScheme, tiles, pinnedId, microphone, camera, reactions, activeReactions = [], avatar, onBack, onLeave }: CallPopOutWindowProps): React.JSX.Element {
+  // The window has no app CSS: it borrows the call's tokens and fonts before the first paint, and again on a theme change.
+  useLayoutEffect(() => styleWindow(view, POP_OUT_TOKENS), [colorScheme, view]);
+  // The remote person who spoke last stays beside a shared screen when the room goes quiet.
+  const [lastSpeakerId, setLastSpeakerId] = useState<string | null>(null);
+  const speakingNow = tiles.find((tile) => tile.isActiveSpeaker && !tile.isLocal && !tile.isOwnDevice)?.id ?? lastSpeakerId;
+  if (speakingNow !== lastSpeakerId) setLastSpeakerId(speakingNow);
+  const scene = popOutScene(tiles, pinnedId, speakingNow);
+  const { size, measure } = useWindowSize(view);
+  const gallery = useGallery(view, scene.kind === "gallery" ? scene.people : [], size, useSeatCap());
+  const badges = tileReactions(activeReactions, Date.now());
+  useWake(view, badges.wakeInMs);
+  const share = useShare(scene.kind === "gallery" ? scene.share : undefined);
+  const tray = useTray(view, reactions !== undefined);
+  const controls = useControls(view);
+  return (
+    <div
+      ref={measure}
+      className="chalk-po"
+      data-controls={controls.shown || tray.open || undefined}
+      data-tray={tray.open || undefined}
+      {...controls.wake}
+      onKeyDown={(event) => {
+        controls.wake.onKeyDown();
+        tray.onKeyDown(event);
+      }}
+      onPointerDown={(event) => {
+        controls.wake.onPointerDown();
+        tray.onPointerDown(event);
+      }}
+    >
+      <style>{POP_OUT_CSS}</style>
+      {share.element(size)}
+      <Scene scene={scene} self={tiles.find((tile) => tile.isLocal)} gallery={gallery} shareReady={share.ready} aspect={share.aspect} size={size} avatar={avatar} localMuted={!microphone.on && !microphone.busy} badges={badges.badges} />
+      <div className="chalk-po-scrim" aria-hidden="true" />
+      <PopOutControls view={view} microphone={microphone} camera={camera} reactions={reactions} tray={tray} onBack={onBack} onLeave={onLeave} />
+    </div>
+  );
 }
 
-function Stage({ subject, avatar }: { readonly subject: PopOutSubject; readonly avatar: CallPopOutWindowProps["avatar"] }) {
+interface SceneProps {
+  readonly scene: PopOutScene;
+  readonly self: Participant | undefined;
+  readonly gallery: ReturnType<typeof useGallery>;
+  /** A remote screen has a frame to show, so it replaces the gallery. */
+  readonly shareReady: boolean;
+  readonly aspect: number;
+  readonly size: WindowSize;
+  readonly avatar: AvatarRecipe;
+  readonly localMuted: boolean;
+  readonly badges: ReadonlyMap<string, TileReaction>;
+}
+
+/** Everything under the dock: the people in their seats, or a shared screen with its speaker, the self view and "+N". */
+function Scene({ scene, self, gallery, shareReady, aspect, size, avatar, localMuted, badges }: SceneProps) {
+  const tile = (person: Participant, rect?: SeatRect, bottom?: boolean, children?: React.ReactNode) => (
+    <PersonTile key={person.id} tile={person} avatar={avatar} rect={rect} bottom={bottom} localMuted={localMuted} reaction={badges.get(person.id)}>
+      {children}
+    </PersonTile>
+  );
+  if (scene.kind === "alone")
+    return self
+      ? tile(
+          self,
+          undefined,
+          true,
+          <p className="chalk-po-waiting" role="status">
+            Waiting for others to join
+          </p>,
+        )
+      : null;
+  // The local person's own camera sits in the corner only while one other person fills the window.
+  const oneOther = scene.kind === "pinned" || (!shareReady && gallery.seated.length === 1 && gallery.hidden.length === 0);
+  const selfView = oneOther && self?.isVideoEnabled === true && self.videoTrack ? <SelfView tile={self} /> : null;
+  if (scene.kind === "pinned") return <>{[tile(scene.tile), selfView]}</>;
+  const share = shareReady ? scene.share : undefined;
+  // During a share only the speaker is drawn, so every other raised hand counts as hidden.
+  const unseen = share ? scene.people.filter((person) => person.id !== share.speaker.id) : gallery.hidden;
+  const single = gallery.rects.length === 1;
+  return (
+    <>
+      {share ? <ShareSpeakerView share={share} size={size} aspect={aspect} render={tile} avatar={avatar} /> : gallery.seated.map((person, index) => (single ? tile(person) : tile(person, gallery.rects[index], isBottom(gallery.rects[index], size))))}
+      {selfView}
+      <Overflow hidden={share ? 0 : gallery.hidden.length} hands={unseen.filter((person) => person.isHandRaised).length} />
+    </>
+  );
+}
+
+const isBottom = (rect: SeatRect | undefined, size: WindowSize) => rect !== undefined && rect.y + rect.height >= size.height - 1;
+
+/**
+ * A remote shared screen. Its video is mounted as soon as someone shares, named so the window pulls it even while the call's
+ * tab is hidden, but the gallery stays until the screen has a frame to show, so the window never goes blank.
+ */
+function useShare(share: PopOutShare | undefined) {
   const video = useRef<HTMLVideoElement>(null);
-  const tile = subject.tile;
-  const screen = subject.kind === "screen";
-  const track = screen ? tile?.screenShareTrack : tile?.isVideoEnabled ? tile.videoTrack : null;
-  // The advertised publication, not the delivered track: a camera turned on after the tab went to the background is only
-  // pulled because the window names it here.
-  const publicationId = tile?.isLocal ? undefined : screen ? tile?.screenSharePublicationId : tile?.videoPublicationId;
-  const [mirroredSetting] = useMirrorSetting();
-  const status = useVideoTrack(video, track, true);
-  const playing = status === "playing";
-  return (
-    <div className="chalk-po-stage" data-kind={subject.kind}>
-      {tile && !playing ? <Face tile={tile} avatar={avatar} /> : null}
-      {/* Naming the publication keeps its video pulled while the call's tab is hidden behind this window. */}
-      <video ref={video} {...{ [FLOATING_PUBLICATION_ATTRIBUTE]: publicationId }} muted autoPlay playsInline data-playing={playing || undefined} data-mirrored={(tile?.isLocal && mirroredSetting) || undefined} aria-label={tile ? `${tile.displayName}${screen ? "’s screen" : ""}` : undefined} />
-    </div>
-  );
+  const [aspect, setAspect] = useState(DEFAULT_SHARE_ASPECT);
+  const ready = useVideoTrack(video, share?.presenter.screenShareTrack, share !== undefined) === "playing" && share !== undefined;
+  const measure = (event: React.SyntheticEvent<HTMLVideoElement>) => {
+    const { videoWidth, videoHeight } = event.currentTarget;
+    if (videoWidth > 0 && videoHeight > 0) setAspect(videoWidth / videoHeight);
+  };
+  const element = (size: WindowSize) =>
+    share ? (
+      <video
+        ref={video}
+        className="chalk-po-screen"
+        {...{ [FLOATING_PUBLICATION_ATTRIBUTE]: share.presenter.screenSharePublicationId }}
+        style={ready ? place(shareLayout(size.width, size.height, aspect).screen) : undefined}
+        data-ready={ready || undefined}
+        muted
+        autoPlay
+        playsInline
+        aria-label={`${share.presenter.displayName}’s screen`}
+        onLoadedMetadata={measure}
+        onResize={measure}
+      />
+    ) : null;
+  return { ready, aspect, element };
 }
 
-function Face({ tile, avatar }: { readonly tile: Participant; readonly avatar: CallPopOutWindowProps["avatar"] }) {
-  const name = tile.displayName || tile.id;
-  const { initials, facehashColors } = avatar(name);
-  return (
-    <div className="chalk-po-face" data-speaking={(tile.isSpeaking && !tile.isMuted) || undefined} role="img" aria-label={`Avatar for ${tile.displayName}`}>
-      {tile.avatarUrl ? <img src={tile.avatarUrl} alt="" /> : facehashColors ? <Facehash name={name} size="100%" variant="solid" intensity3d="dramatic" interactive={false} enableBlink={false} colors={[...facehashColors]} /> : <span className="chalk-po-face-initials">{initials}</span>}
-    </div>
-  );
+interface ShareSpeakerViewProps {
+  readonly share: PopOutShare;
+  readonly size: WindowSize;
+  readonly aspect: number;
+  readonly avatar: AvatarRecipe;
+  readonly render: (person: Participant, rect?: SeatRect, bottom?: boolean) => React.JSX.Element;
 }
 
-function SelfView({ tile }: { readonly tile: Participant }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const [mirrored] = useMirrorSetting();
-  useVideoTrack(video, tile.videoTrack, true);
-  return (
-    <div className="chalk-po-self">
-      <video ref={video} muted autoPlay playsInline data-mirrored={mirrored || undefined} aria-label="Your camera" />
-    </div>
-  );
-}
-
-function MicOff({ label }: { readonly label?: string }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
-      <path d="M3 3l18 18" />
-      <path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.9-.8M5 11a7 7 0 0 0 11.2 5.6M19 11a7 7 0 0 1-.6 2.8M12 18v3" />
-    </svg>
-  );
+/** The speaker beside a shared screen, never over it: a tile underneath in a tall window, else a thumbnail or name strip. */
+function ShareSpeakerView({ share, size, aspect, avatar, render }: ShareSpeakerViewProps) {
+  const layout = shareLayout(size.width, size.height, aspect);
+  if (layout.speaker === "tile") return render(share.speaker, layout.strip, true);
+  return <SpeakerStrip speaker={share.speaker} kind={layout.speaker} rect={layout.strip} avatar={avatar} />;
 }
