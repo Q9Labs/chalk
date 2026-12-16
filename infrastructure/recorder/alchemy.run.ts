@@ -13,7 +13,7 @@ import { CaptureFirewall, CaptureTag, RenderFirewall, RenderTag, recorderPoolPro
 import { RecordingBucket, recordingBucketProvider } from "../providers/cloudflare-recording-bucket.ts";
 import { requireCloudflareCredentials, credential } from "../platform/credentials.ts";
 import { loadRecorderConfig, requireInput } from "./config.ts";
-import { bucketProps, keyProps, poolFirewallProps, stackOutput } from "./resources.ts";
+import { bucketProps, keyProps, type MeetingHostOutput, poolFirewallProps, productionPoolFirewallProps, stackOutput } from "./resources.ts";
 
 const cloudflare = Cloudflare.providers();
 export default Alchemy.Stack(
@@ -38,8 +38,12 @@ export default Alchemy.Stack(
     yield* RecordingBucket("RecordingBucket", bucketProps(config)).pipe(RemovalPolicy.protect());
     yield* CaptureTag("CaptureTag", { name: "chalk-recorder-capture" }).pipe(RemovalPolicy.protect());
     yield* RenderTag("RenderTag", { name: "chalk-recorder-render" }).pipe(RemovalPolicy.protect());
-    const capture = yield* CaptureFirewall("CaptureFirewall", poolFirewallProps(config, "capture")).pipe(RemovalPolicy.protect());
-    const render = yield* RenderFirewall("RenderFirewall", poolFirewallProps(config, "render")).pipe(RemovalPolicy.protect());
+    // Production workers also reach recording-control on the meeting host's reserved address, which this stack reads from
+    // the meeting-host stack's output when it plans, so the egress rule follows that host without an inputs edit.
+    const meetingHost = config.environment === "production" ? yield* Output.stackRef<MeetingHostOutput>("meeting-host", { stage }) : undefined;
+    const pool = (role: "capture" | "render") => (meetingHost === undefined ? poolFirewallProps(config, role) : productionPoolFirewallProps(config, role, meetingHost));
+    const capture = yield* CaptureFirewall("CaptureFirewall", pool("capture")).pipe(RemovalPolicy.protect());
+    const render = yield* RenderFirewall("RenderFirewall", pool("render")).pipe(RemovalPolicy.protect());
     // Capacity, images, bootstrap endpoints and release_id are validated planning
     // metadata only. The external reconciler remains the sole runtime owner.
     return Output.all(key.keyArn, capture.firewallId, render.firewallId).pipe(Output.map(([keyArn, captureFirewallId, renderFirewallId]) => stackOutput(config, { keyArn, captureFirewallId, renderFirewallId })));

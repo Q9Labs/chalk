@@ -187,7 +187,7 @@ Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix r
 
        Then `window-image verify` the new snapshot and `scripts/releases/sfu_window.py pin` it with the same revision. The pin reaches the controller with the cutover deploy, so window nodes the droplet launches accept it. Window nodes already running from the old snapshot accept only AWS, which is why the cutover waits for none to be running.
 
-    4. **Recorder worker egress** (recorder control on only). The recorder pools' `control_addresses` are destinations: workers may only connect out to those addresses on 8443-8444, and after the DNS move they connect to the reserved address, not the droplet's own one. Add `reserved_ip/32` to the private `recorder` inputs and deploy, then confirm both pool firewalls list it:
+    4. **Recorder worker egress** (recorder control on only). The recorder pools' `control_addresses` are destinations: workers may only connect out to those addresses on 8443-8444, and after the DNS move they connect to the reserved address, not the droplet's own one. The production recorder stack adds `reserved_ip/32` itself, from the meeting-host stack's output, so the private `recorder` inputs stay as they are. Deploy it with those unchanged inputs (its plan is exactly two Firewall updates), then confirm both pool firewalls list the address:
 
        ```sh
        CHALK_INFRA_INPUTS=<recorder-inputs.json> pnpm infra deploy recorder production && doctl compute firewall list --output json | jq -e --arg ip "<reserved_ip>/32" '[.[] | select(.name | test("^chalk-recorder-(capture|render)-production$")) | [.outbound_rules[] | select(.ports == "8443-8444") | .destinations.addresses[]] | index($ip) != null] | length == 2 and all'
