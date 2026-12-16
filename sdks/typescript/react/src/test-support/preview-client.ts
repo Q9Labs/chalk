@@ -115,6 +115,8 @@ export function createPreviewClient(initialSnapshot = createSnapshot(), options:
       selectSpeaker: (deviceId: string) => dispatch({ type: "selectSpeaker", deviceId }),
       acceptRequest: (requestId: string) => dispatch({ type: "acceptRequest", requestId }),
       declineRequest: (requestId: string) => dispatch({ type: "declineRequest", requestId }),
+      // A preview captures nothing, so there is no microphone to keep open.
+      holdMicrophone() {},
     },
     chat: {
       react: async (input: import("@q9labsai/chalk-client").ChatReactionInput) => {

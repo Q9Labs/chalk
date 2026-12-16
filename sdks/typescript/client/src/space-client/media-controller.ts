@@ -120,6 +120,13 @@ export type MediaControllerEffects = {
   readonly setMicrophoneEnabled: (enabled: boolean) => ClientEffect<void>;
   /** True once if the person turned their own microphone off since the last call, so a call event doesn't call it a host mute. */
   readonly consumeOwnMicrophoneOff: () => boolean;
+  /**
+   * While on, a muted microphone's capture stays open past the 30 s idle release, so Chrome still counts the tab as
+   * capturing and floats the call when the person switches tabs. It never captures: a microphone that is already released,
+   * or never was, stays that way. The track stays disabled and its publication paused, so no audio leaves. The camera,
+   * Leave and dispose are unaffected. Once off again, a muted microphone is released within 30 s.
+   */
+  readonly holdMicrophone: (hold: boolean) => void;
   readonly setCameraEnabled: (enabled: boolean) => ClientEffect<void>;
   /** Borrows the current camera or captures privately. The caller must release the preview. */
   readonly captureCameraPreview: () => ClientEffect<CameraPreview>;
@@ -173,6 +180,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
   readonly #link: LinkTracker;
   #reportedTier: LinkTier = "good";
   #disposed = false;
+  #holdMicrophone: boolean | undefined;
   /** The wanted-on sources when recovery began, with the intent revision each one had then. */
   #recovering: ReadonlyMap<MediaSource, number> | null = null;
   /** The Sync client's last proof of contact when the current recovery began: where its drop is measured from. */
@@ -241,6 +249,9 @@ class MediaControllerRuntime implements MediaControllerEffects {
     const own = this.#ownMicrophoneOff;
     this.#ownMicrophoneOff = false;
     return own;
+  };
+  holdMicrophone = (hold: boolean): void => {
+    this.#holdMicrophone = hold;
   };
   setMicrophoneEnabled = (enabled: boolean): ClientEffect<void> =>
     Effect.sync(() => {
@@ -506,6 +517,8 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #releaseIdle(source: "microphone" | "camera"): void {
     if (this.#disposed || this.#hasConsent(source) || this.#sources[source].localEnabled) return;
     if (source === "camera") return this.#releaseIdleCamera();
+    // A microphone kept open checks again in 30 s, as a borrowed camera does, so it goes off within 30 s of being let go.
+    if (this.#holdMicrophone) return this.#scheduleIdleRelease(source);
     const own = this.#tracks.get(source);
     if (own) this.#selection.releaseTrack(own);
     this.#releasePublished(source, own);
