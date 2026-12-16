@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 6.6.5
 
-- A cold unmute opens the microphone once. Where GTCRN noise suppression is expected the microphone is captured without the browser's suppressor from the start, instead of being captured a second time when the model starts; it gets the browser's suppressor back if the model does not run. The device list refreshes beside a capture instead of in front of it.
+- A cold unmute opens the microphone once. Where GTCRN noise suppression is expected the microphone is captured without the browser's suppressor from the start, instead of being captured a second time when the model starts; it gets the browser's suppressor back if the model does not run. The device list refreshes beside a capture instead of in front of it (#2067).
 
 ## 6.6.3
 
