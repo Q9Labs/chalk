@@ -16,6 +16,8 @@ export function dashboardArtifactBindings(config, secrets) {
   return {
     CHALK_RECORDING_ENABLED: "true",
     CHALK_TRANSCRIPTION_ENABLED: "true",
+    // Board images and file pages live in the same local artifact store, so the local stack runs the path production turns on.
+    CHALK_WHITEBOARD_FILES_ENABLED: "true",
     CHALK_R2_BUCKET: "local-dashboard",
     CHALK_R2_ENDPOINT: `${config.publicOrigin || config.urls.web}/__local-dashboard-artifacts`,
     CHALK_R2_ACCESS_KEY_ID: LOCAL_ARTIFACT_ACCESS_KEY_ID,

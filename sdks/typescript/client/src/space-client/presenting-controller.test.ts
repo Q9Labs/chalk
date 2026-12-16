@@ -84,6 +84,27 @@ it("creates the renderer document then presents it through sync", async () => {
   );
 });
 
+it("prepares a document for a Board import without presenting it", async () => {
+  const requests: string[] = [];
+  const baseFetch = fetchWith({ "/v1/presenting/documents": { documentId, status: "preparing" } });
+  const recordingFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(`${init?.method ?? "GET"} ${String(input)}`);
+    return baseFetch(input, init);
+  }) as typeof globalThis.fetch;
+  const { connection, presented, store } = harness({ fetch: recordingFetch });
+
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const controller = yield* makePresentingController({ connection, store, apiBaseUrl: "https://api.example", fetch: recordingFetch });
+        expect((yield* controller.present("attachment-1", false)).documentId).toBe(documentId);
+        expect(presented).toEqual([]);
+        expect(requests).toContain("POST https://api.example/v1/presenting/documents");
+      }),
+    ),
+  );
+});
+
 it("publishes replica documents and fetches their manifests into the store", async () => {
   const fetching = fetchWith({ [`/v1/presenting/documents/${documentId}`]: manifest });
   const { connection, store } = harness({ fetch: fetching });

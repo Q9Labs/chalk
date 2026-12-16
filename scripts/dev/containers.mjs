@@ -29,6 +29,9 @@ export function imageName(service, versions) {
   return service === "api" ? `chalk-dev-api:go-${versions.go}` : `chalk-dev-sync:elixir-${versions.elixir}-otp-${versions.erlang}`;
 }
 
+/** Where the local document renderer's page images land inside the artifact store: the bucket's presenting-v1 prefix. */
+export const PRESENTING_RENDERS = "__local-dashboard-artifacts/local-dashboard/presenting-v1";
+
 export function containerArguments(config, service, { image, env = {}, command, interactive = false, platform = process.platform } = {}) {
   const names = containerNames(config);
   const args = ["run", "--rm", "--init", ...(interactive ? ["-it"] : []), "--network", names.network, ...(platform === "linux" ? ["--add-host", "host.docker.internal:host-gateway"] : []), "--mount", `type=bind,source=${config.root},target=/workspace`, "--workdir", `/workspace/apps/${service}`];
@@ -36,7 +39,11 @@ export function containerArguments(config, service, { image, env = {}, command, 
     args.push("--name", names[service], "--network-alias", service);
     const ports = service === "api" ? [config.ports.api, config.ports.providerBridge] : [config.ports.sync];
     for (const port of ports) args.push("--publish", `127.0.0.1:${port}:${port}`);
-    if (service === "api") args.push("--mount", `type=bind,source=${config.runtimeRoot}/dashboard-artifacts,target=/dashboard-artifacts,readonly`);
+    if (service === "api") {
+      // Seeded artifacts stay read-only; only the folder the document renderer writes rendered pages into is writable.
+      args.push("--mount", `type=bind,source=${config.runtimeRoot}/dashboard-artifacts,target=/dashboard-artifacts,readonly`);
+      args.push("--mount", `type=bind,source=${config.runtimeRoot}/dashboard-artifacts/${PRESENTING_RENDERS},target=/dashboard-artifacts/${PRESENTING_RENDERS}`);
+    }
   }
   const mounts =
     service === "api"

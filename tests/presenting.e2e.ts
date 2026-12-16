@@ -1,70 +1,14 @@
 // fallow-ignore-file complexity -- one end-to-end journey; its steps run in order across two browser sessions, so splitting it would hide the flow it proves.
 import { expect } from "e2e";
 import { test } from "@e2e-dev/web";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import ports from "../scripts/dev/ports.json";
+import { PDF_BYTES, blankPdf, dropOnStage, join, joinTwo } from "./presenting-call";
 import { webMediaFixture } from "../scripts/web-proof/media.mjs";
 
 const execFileAsync = promisify(execFile);
-
-/** A minimal one-page PDF the chat attachment pipeline accepts. */
-const PDF_BYTES = `%PDF-1.4
-1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
-2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
-3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj
-xref
-0 4
-0000000000 65535 f 
-0000000009 00000 n 
-0000000052 00000 n 
-0000000101 00000 n 
-trailer<</Size 4/Root 1 0 R>>
-startxref
-156
-%%EOF`;
-
-/** A blank PDF with the given number of Letter pages, with a correct cross-reference table. */
-function blankPdf(pages: number): Buffer {
-  const kids = Array.from({ length: pages }, (_, index) => `${index + 3} 0 R`).join(" ");
-  const objects = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Kids[${kids}]/Count ${pages}>>`, ...Array.from({ length: pages }, () => "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>")];
-  let body = "%PDF-1.4\n";
-  const offsets = objects.map((object, index) => {
-    const offset = body.length;
-    body += `${index + 1} 0 obj${object}endobj\n`;
-    return offset;
-  });
-  const xref = body.length;
-  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
-  body += `trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
-  return Buffer.from(body);
-}
-
-async function join(page: Page, url: string, name: string): Promise<void> {
-  await page.goto(url);
-  await page.getByLabel("Your name", { exact: true }).fill(name);
-  await page.getByRole("button", { name: "Join call", exact: true }).click();
-  await page.getByRole("button", { name: `Video tile for ${name}`, exact: true }).waitFor();
-}
-
-async function joinTwo(contexts: BrowserContext[]): Promise<[Page, Page]> {
-  const [a, b] = await Promise.all(contexts.map((context) => context.newPage()));
-  await a.goto(new URL("/space/", process.env.CHALK_PROOF_WEB_URL ?? `http://localhost:${ports.web}`).href);
-  await a.getByLabel("Your name", { exact: true }).fill("Nora");
-  await a.getByRole("button", { name: "Join call", exact: true }).click();
-  await a.getByRole("button", { name: "Video tile for Nora", exact: true }).waitFor();
-  const details = a.getByRole("dialog", { name: "Call details", exact: true });
-  if (await details.isVisible()) await details.getByRole("button", { name: "Close", exact: true }).click();
-  await b.goto(a.url());
-  await b.getByLabel("Your name", { exact: true }).fill("Malik");
-  await b.getByRole("button", { name: "Join call", exact: true }).click();
-  for (const page of [a, b]) {
-    await page.getByRole("button", { name: "Video tile for Nora", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Video tile for Malik", exact: true }).waitFor();
-  }
-  return [a, b];
-}
 
 test("one person presents a PDF and it lands on both stages", async () => {
   const browser = await chromium.launch();
@@ -73,9 +17,8 @@ test("one person presents a PDF and it lands on both stages", async () => {
   try {
     const [a, b] = await joinTwo(contexts);
 
-    // A file goes on the Board: open the Board, and its Add a file tool opens the file picker.
-    const [fileChooser] = await addFileFromBoard(a);
-    await fileChooser.setFiles({ name: "product-plan.pdf", mimeType: "application/pdf", buffer: Buffer.from(PDF_BYTES) });
+    // A file dropped on the call goes to the Stage.
+    await dropOnStage(a, "product-plan.pdf", Buffer.from(PDF_BYTES));
 
     // Both stages gain the document item: the presenter sees their tile, the viewer the same document.
     for (const page of [a, b]) {
@@ -150,13 +93,6 @@ async function openTools(page: Page): Promise<void> {
   if (!(await tools.isVisible())) await draw.click();
   await tools.waitFor();
 }
-
-async function addFileFromBoard(page: Page) {
-  await page.getByRole("button", { name: "Board", exact: true }).click();
-  await page.getByRole("button", { name: "Board menu", exact: true }).click({ timeout: 30_000 });
-  return Promise.all([page.waitForEvent("filechooser"), page.getByRole("menuitem", { name: "Add a file" }).click()]);
-}
-
 const shots = new URL("../.private/web-proof/e2e/document-annotation/", import.meta.url);
 
 test("marks drawn on a presented Document stay on their page for everyone, including a late joiner", async () => {
@@ -165,8 +101,7 @@ test("marks drawn on a presented Document stay on their page for everyone, inclu
   for (const context of contexts) await context.addInitScript(webMediaFixture(1, { permission: "granted" }));
   try {
     const [nora, malik] = await joinTwo(contexts.slice(0, 2));
-    const [fileChooser] = await addFileFromBoard(nora);
-    await fileChooser.setFiles({ name: "two-pages.pdf", mimeType: "application/pdf", buffer: blankPdf(2) });
+    await dropOnStage(nora, "two-pages.pdf", blankPdf(2));
     for (const page of [nora, malik]) await page.getByRole("img", { name: "two-pages.pdf, page 1" }).waitFor({ timeout: 60_000 });
 
     // The presenter draws on page 1 in their own colour.
@@ -216,8 +151,7 @@ test("Replace file retires the old file, and a second presenter's file gives the
   };
   try {
     const [nora, malik] = await joinTwo(contexts);
-    const [first] = await addFileFromBoard(nora);
-    await first.setFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: blankPdf(1) });
+    await dropOnStage(nora, "a.pdf", blankPdf(1));
     await shows([nora, malik], "a.pdf");
 
     const [replacement] = await fromFileOptions(nora, "Replace file");
@@ -242,7 +176,7 @@ test("Replace file retires the old file, and a second presenter's file gives the
 
 // Last in the file: Sync reads the switch once a second and trusts it for 1.5 s (Presenting.Availability), so a call
 // joined right after this test could still be refused Presenting.
-test("Add a file is hidden from the Board menu when Sync does not offer Presenting", async () => {
+test("Add a file is hidden from the Board when Sync does not offer Presenting", async () => {
   await presentingEnabled(false);
   let browser: Browser | undefined;
   try {
@@ -255,9 +189,10 @@ test("Add a file is hidden from the Board menu when Sync does not offer Presenti
     await page.getByRole("button", { name: "Join call", exact: true }).click();
     await page.getByRole("button", { name: "Video tile for Nora", exact: true }).waitFor();
     await page.getByRole("button", { name: "Board", exact: true }).click();
-    await page.getByRole("button", { name: "Board menu", exact: true }).click({ timeout: 30_000 });
+    await page.getByRole("toolbar", { name: "Drawing tools" }).waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Board menu", exact: true }).click();
     await page.getByRole("menu").waitFor();
-    await expect.poll(async () => page.getByRole("menuitem", { name: "Add a file" }).count(), { timeout: 5_000 }).toBe(0);
+    await expect.poll(async () => (await page.getByRole("menuitem", { name: "Add a file" }).count()) + (await page.getByRole("button", { name: "Add a file" }).count()), { timeout: 5_000 }).toBe(0);
   } finally {
     await browser?.close();
     await presentingEnabled(true);

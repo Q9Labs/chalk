@@ -149,7 +149,7 @@
     "packages/whiteboard/src/embedded/protocol.ts": 326,
     "packages/whiteboard/src/react/WhiteboardCanvas.tsx": 677,
     "packages/whiteboard/src/react/board/Board.tsx": 801,
-    "packages/whiteboard/src/react/board/BoardIsland.tsx": 374,
+    "packages/whiteboard/src/react/board/BoardIsland.tsx": 354,
     "scripts/deploy/deploy-web-release.mjs": 452,
     "scripts/evals/mcp/run.py": 317,
     "scripts/gates/chalk-gate-plan.mjs": 776,

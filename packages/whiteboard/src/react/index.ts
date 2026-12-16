@@ -9,5 +9,6 @@ export { CANONICAL_INK } from "../collab/ink";
 
 export { observeEngineHistory, type EngineHistoryState } from "./engine-history";
 export { Board, type BoardProps } from "./board/Board";
+export { type BoardFileImport, type BoardFilePage, type BoardFilePrepared, type BoardFileSource } from "./board/board-pages";
 export { BoardToastContext, type BoardToast } from "./board/board-toasts";
 export * from "./board/controls/index";

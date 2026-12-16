@@ -1,0 +1,118 @@
+import { lazy, Suspense, useCallback, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { WhiteboardEngineHandle } from "../WhiteboardCanvas";
+import { type BoardFileImport, type BoardFileProgress, type BoardPen } from "./board-pages";
+import type { BoardToast } from "./board-toasts";
+
+const loadFlow = () => import("./board-file-flow");
+const BoardFileFlow = lazy(() => loadFlow().then((flow) => ({ default: flow.BoardFileFlow })));
+
+type BoardFiles = {
+  /** The island's Add a file: pages onto the canvas when the board can hold images, else the host's own (the Stage). */
+  readonly islandAddFile: (() => void) | undefined;
+  /** The menu's Add a file, for people who can present but not draw. */
+  readonly menuAddFile: (() => void) | undefined;
+  readonly removePages: (() => void) | undefined;
+  readonly chip: ReactNode;
+  readonly ui: ReactNode;
+};
+
+/**
+ * Add a file on the Board: the person picks a PDF, slides or an image, the host renders its pages, and they land on
+ * the canvas as locked pages everyone can write over. A long file asks which pages first. Everything after the pick
+ * lives in the file flow, which loads only then.
+ */
+export function useBoardFileImport({
+  engine,
+  importFile,
+  uploads,
+  canDraw,
+  onAddFile,
+  hasPages,
+  undo,
+  toast,
+  sheet,
+  container,
+  pen,
+}: {
+  readonly engine: WhiteboardEngineHandle | null;
+  readonly importFile: BoardFileImport | undefined;
+  /** Whether the board can hold images; without it, pages can't go on the canvas. */
+  readonly uploads: boolean;
+  readonly canDraw: boolean;
+  readonly onAddFile: (() => void) | undefined;
+  readonly hasPages: boolean;
+  readonly undo: () => void;
+  readonly toast: (toast: BoardToast) => void;
+  readonly sheet: boolean;
+  readonly container: RefObject<HTMLElement | null>;
+  readonly pen: BoardPen;
+}): BoardFiles {
+  const input = useRef<HTMLInputElement>(null);
+  const [job, setJob] = useState<{ readonly file: File; readonly id: number } | null>(null);
+  const [busy, setBusy] = useState<BoardFileProgress | null>(null);
+  const done = useCallback(() => {
+    setJob(null);
+    setBusy(null);
+  }, []);
+  const choose = useCallback(() => input.current?.click(), []);
+  const places = canDraw && uploads && engine ? importFile : undefined;
+  const ui = places ? (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept={places.accept}
+        hidden
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (!file) return;
+          setBusy({ fileName: file.name, done: 0, total: null });
+          // The flow's code loads before it mounts, so a failed load (after a deploy, or offline) is reported here.
+          void loadFlow().then(
+            () => setJob((current) => ({ file, id: (current?.id ?? 0) + 1 })),
+            (error: unknown) => {
+              console.warn("Board file flow failed to load.", { operation: "importFile", error });
+              toast({ type: "error", duration: 8000, message: "Could not open the file. Reload the page and try again." });
+              setBusy(null);
+            },
+          );
+        }}
+      />
+      {job && engine ? (
+        <Suspense fallback={null}>
+          <BoardFileFlow key={job.id} file={job.file} engine={engine} importFile={places} toast={toast} sheet={sheet} container={container} pen={pen} onProgress={setBusy} onDone={done} />
+        </Suspense>
+      ) : null}
+    </>
+  ) : null;
+  const islandAddFile = places ? choose : onAddFile;
+  const removePages = () => {
+    if (!engine) return;
+    void loadFlow().then(
+      (flow) => {
+        if (flow.removeBoardPages(engine)) toast({ message: "Removed the file pages", action: { label: "Undo", onClick: undo } });
+      },
+      (error: unknown) => console.warn("Board file pages could not be removed.", { operation: "removePages", error }),
+    );
+  };
+  return {
+    islandAddFile,
+    menuAddFile: canDraw ? undefined : onAddFile,
+    removePages: canDraw && hasPages ? removePages : undefined,
+    chip: busy ? (
+      <div className="chalk-board-chip" data-busy role="status">
+        <span className="chalk-board-spinner" aria-hidden="true" />
+        {busyLabel(busy)}
+      </div>
+    ) : null,
+    ui,
+  };
+}
+
+function busyLabel(progress: BoardFileProgress): string {
+  if (progress.total === null) return `Getting ${progress.fileName} ready`;
+  return `Adding page ${Math.min(progress.total, progress.done + 1)} of ${progress.total}`;
+}

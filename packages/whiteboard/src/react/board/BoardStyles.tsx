@@ -93,7 +93,8 @@ body:has(.chalk-board) :is(.excalidraw-modal-container, .excalidraw-tooltip) {di
 .chalk-board-chips {position:absolute; left:0; right:0; top:12px; z-index:5; display:flex; flex-direction:column; align-items:center; gap:8px; pointer-events:none;}
 .chalk-board-chips[data-low] {top:76px;}
 .chalk-board-chip {display:flex; align-items:center; gap:8px; height:36px; padding:0 6px 0 14px; border-radius:999px; font-size:13px; font-weight:600; pointer-events:auto;}
-.chalk-board-chip[data-offline] {padding:0 14px; font-weight:500;}
+.chalk-board-chip[data-offline], .chalk-board-chip[data-busy] {padding:0 14px; font-weight:500;}
+.chalk-board-chip .chalk-board-spinner {width:14px; height:14px;}
 /* In a call, the call's reconnect pill says the link is down, so the offline chip steps aside, the other chips move under the pill, and a top island keeps the pill below it. */
 .chalk-frame:has(.chalk-connection-pill) .chalk-board-chip[data-offline] {display:none;}
 .chalk-frame:has(.chalk-connection-pill) .chalk-board-chips {top:76px;}
