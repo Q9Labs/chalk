@@ -168,5 +168,5 @@ function InkLayer({
 }) {
   if (!host) return null;
   const input = drawing ? { actor, brush, onCommandError } : undefined;
-  return createPortal(<ScreenAnnotationLayer {...presentation} videoRef={videoRef} track={track} fit={fit} exportProof={exportProof} bakedFrame={bakedFrame} viewerId={actor.participant_id} input={input} />, host);
+  return createPortal(<ScreenAnnotationLayer {...presentation} videoRef={videoRef} track={track} fit={fit} exportProof={exportProof} bakedFrame={bakedFrame} input={input} />, host);
 }

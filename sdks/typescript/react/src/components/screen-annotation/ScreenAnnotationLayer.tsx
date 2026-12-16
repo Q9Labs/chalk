@@ -16,7 +16,7 @@ export interface ScreenAnnotationLayerProps {
   readonly fit: AnnotationFit;
   readonly exportProof?: BakedExportProof;
   readonly bakedFrame?: RefObject<HTMLCanvasElement | null>;
-  /** Whose marks are not named: the person looking at the share. */
+  /** @deprecated Ignored. Marks and pens never show a name; only a laser pointer shows whose it is. */
   readonly viewerId?: string;
   readonly input?: {
     readonly actor: AnnotationAuthor;
@@ -29,19 +29,19 @@ export interface ScreenAnnotationLayerProps {
 type TextAnchor = { readonly fence: number; readonly at: ScreenAnnotationCursor["point"]; readonly spot: TextSpot };
 
 /** The canvas and video must occupy the same positioned box and use the same fit and transforms. */
-export function ScreenAnnotationLayer({ track, videoRef, ...props }: ScreenAnnotationLayerProps): React.JSX.Element {
+export function ScreenAnnotationLayer({ track, videoRef, viewerId: _viewerId, ...props }: ScreenAnnotationLayerProps): React.JSX.Element {
   const media = useMemo((): AnnotationMedia => ({ kind: "video", track, videoRef }), [track, videoRef]);
   return <AnnotationInk key={`${props.state.layer.layer_id}:${props.state.layer.publication_id}:${track.id}`} {...props} media={media} />;
 }
 
-export type AnnotationInkProps = Omit<ScreenAnnotationLayerProps, "client" | "state" | "track" | "videoRef"> & {
+export type AnnotationInkProps = Omit<ScreenAnnotationLayerProps, "client" | "state" | "track" | "videoRef" | "viewerId"> & {
   readonly client: ScreenAnnotationClient<AnnotationLayerState>;
   readonly state: AnnotationLayerState;
   readonly media: AnnotationMedia;
 };
 
 /** The ink canvas over any media. Key it by layer, so a new layer starts with no gesture or preview. */
-export function AnnotationInk({ client, state, presence, fontUrl, media, fit, input, exportProof, bakedFrame, viewerId }: AnnotationInkProps): React.JSX.Element {
+export function AnnotationInk({ client, state, presence, fontUrl, media, fit, input, exportProof, bakedFrame }: AnnotationInkProps): React.JSX.Element {
   const gesture = useRef<Gesture | null>(null);
   const cursor = useRef<ScreenAnnotationCursor | null>(null);
   const localPresenceAt = useRef(0);
@@ -57,7 +57,7 @@ export function AnnotationInk({ client, state, presence, fontUrl, media, fit, in
   const target = targetOf(state);
   const baked = isBaked(state);
 
-  const { canvasRef, refresh, videoSurface, exportSamples } = useAnnotationFramePaint({ client, state, presence, fontUrl, media, fit, actor, viewerId, drawing, baked, exportProof, bakedFrame, gesture, cursor, localPresenceAt, optimistic });
+  const { canvasRef, refresh, videoSurface, exportSamples } = useAnnotationFramePaint({ client, state, presence, fontUrl, media, fit, actor, drawing, baked, exportProof, bakedFrame, gesture, cursor, localPresenceAt, optimistic });
 
   const { layerId, fence } = target;
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Cancel latest-value presence and input on disable or when the gesture's authority is retired.

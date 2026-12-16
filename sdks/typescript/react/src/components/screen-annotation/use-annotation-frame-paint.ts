@@ -63,7 +63,6 @@ type FramePaintOptions = {
   readonly media: AnnotationMedia;
   readonly fit: AnnotationFit;
   readonly actor?: AnnotationAuthor;
-  readonly viewerId?: string;
   readonly drawing: boolean;
   readonly baked: boolean;
   readonly exportProof?: BakedExportProof;
@@ -74,7 +73,7 @@ type FramePaintOptions = {
   readonly optimistic: RefObject<Map<string, Preview>>;
 };
 
-export function useAnnotationFramePaint({ client, state, presence, fontUrl, media, fit, actor, viewerId, drawing, baked, exportProof, bakedFrame, gesture, cursor, localPresenceAt, optimistic }: FramePaintOptions) {
+export function useAnnotationFramePaint({ client, state, presence, fontUrl, media, fit, actor, drawing, baked, exportProof, bakedFrame, gesture, cursor, localPresenceAt, optimistic }: FramePaintOptions) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const exportSamples = useRef(new Map<string, ExportSample>());
   const videoSurface = useRef<ReturnType<typeof createBakedVideoSurface>>(null);
@@ -143,7 +142,7 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, medi
       const draft = gesture.current ? gestureDraft(gesture.current) : null;
       if (actor && drawing && (cursor.current || draft)) pending.push(localSample(actor, draft, baked ? null : cursor.current));
       const localTouch = baked && actor && drawing && nowMs - localPresenceAt.current < LASER_TRAIL_MS ? cursor.current?.point : undefined;
-      paintAnnotation(context, { rect, clip, sharerId: state.layer.sharer_id, paused: state.paused, marks: baked ? [] : state.marks, presence: tracker.current.update([...remote, ...pending], nowMs), localTouch, nameMarksExcept: viewerId ?? actor?.participant_id, nowMs });
+      paintAnnotation(context, { rect, clip, sharerId: state.layer.sharer_id, paused: state.paused, marks: baked ? [] : state.marks, presence: tracker.current.update([...remote, ...pending], nowMs), localTouch, nowMs });
       if (animateAgain(remote, nowMs, localTouch !== undefined)) schedule();
     };
     function animateAgain(remote: readonly ScreenAnnotationPresence[], nowMs: number, touch: boolean) {
@@ -229,7 +228,7 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, medi
       refresh.current = () => undefined;
       paintCurrent.current = () => undefined;
     };
-  }, [client, state, presence, fontUrl, media, fit, actor, viewerId, drawing, baked, exportProof, gesture, cursor, localPresenceAt, optimistic]);
+  }, [client, state, presence, fontUrl, media, fit, actor, drawing, baked, exportProof, gesture, cursor, localPresenceAt, optimistic]);
 
   return { canvasRef, refresh, videoSurface, exportSamples };
 }

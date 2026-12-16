@@ -189,23 +189,23 @@ describe("annotation Canvas renderer", () => {
     expect(measured).toBeLessThan(130);
   });
 
-  it("names other people's marks with a first name in their ink, and never the viewer's own", () => {
-    const stroke = { kind: "pen", points: [point(0.1, 0.2), point(0.4, 0.2)] } as const;
-    const theirs = { ...mark(stroke, { color: "#c15a10", participantId: "omar" }), author: { participant_id: "omar", display_name: "Omar Haddad", color: "#c15a10" } };
+  it("names only a laser pointer: never a finished mark or a drawing pen", () => {
+    const omar = { participant_id: "omar", display_name: "Omar Haddad", color: "#c15a10" };
+    const theirs = { ...mark({ kind: "pen", points: [point(0.1, 0.2), point(0.4, 0.2)] }, { color: omar.color, participantId: omar.participant_id }), author: omar };
+    const pen: ScreenAnnotationPresence = { ...pointer(0.6, 1000), author: omar, cursor: { point: point(0.6, 0.5), tool: "ink" } };
+    const laser: ScreenAnnotationPresence = { ...pointer(0.3, 1000), author: omar };
     const ctx = createCanvas(400, 260).getContext("2d");
-    paintAnnotation(ctx, { rect, marks: [theirs], nowMs: 1000 });
-    const tagArea = () => ctx.getImageData(166, 60, 30, 14).data;
-    expect(tagArea().some((value, index) => index % 4 === 3 && value > 0)).toBe(false);
+    // The retired option is ignored, so an integration that still passes it names no marks either.
+    paintAnnotation(ctx, { rect, marks: [theirs], presence: [pen, laser], nameMarksExcept: "nora", nowMs: 1000 });
 
-    paintAnnotation(ctx, { rect, marks: [theirs], nameMarksExcept: "omar", nowMs: 1000 });
-    expect(tagArea().some((value, index) => index % 4 === 3 && value > 0)).toBe(false);
-
-    paintAnnotation(ctx, { rect, marks: [theirs], nameMarksExcept: "nora", nowMs: 1000 });
-    const pixels = tagArea();
-    const ink = [...Array(pixels.length / 4).keys()].filter((index) => pixels[index * 4] === 0xc1 && pixels[index * 4 + 1] === 0x5a && pixels[index * 4 + 2] === 0x10);
-    const text = [...Array(pixels.length / 4).keys()].filter((index) => Math.max(pixels[index * 4] ?? 0, pixels[index * 4 + 1] ?? 0, pixels[index * 4 + 2] ?? 0) < 90 && pixels[index * 4 + 3] === 255);
-    expect(ink.length).toBeGreaterThan(40);
-    expect(text.length).toBeGreaterThan(0);
+    // Each pair is the ink itself, then the spot just past it where a name pill would sit.
+    const empty = (x: number, y: number) => !ctx.getImageData(x, y, 20, 8).data.some((value, index) => index % 4 === 3 && value > 0);
+    expect(ctx.getImageData(100, 52, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(empty(166, 60)).toBe(true);
+    expect(ctx.getImageData(241, 134, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(empty(250, 141)).toBe(true);
+    expect(ctx.getImageData(120, 130, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(empty(130, 141)).toBe(false);
     expect(firstName("  Omar  Haddad ")).toBe("Omar");
     expect(firstName("Cher")).toBe("Cher");
   });

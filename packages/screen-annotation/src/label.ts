@@ -1,6 +1,5 @@
 import { annotationFont, type AnnotationCanvasContext } from "./canvas";
 import type { AnnotationPoint, AnnotationRect } from "./geometry";
-import type { AnnotationMarkGeometry } from "./mark-geometry";
 
 export function labelUnit(rect: AnnotationRect): number {
   return Math.max(0.7, Math.min(1.5, rect.width / 1000));
@@ -33,28 +32,6 @@ function inkIsLight(color: string): boolean {
   });
   const luminance = 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
   return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05);
-}
-
-/** Where a mark's name sits: just past where the stroke ended, or below and right of a shape. */
-export function markAnchor(geometry: AnnotationMarkGeometry): AnnotationPoint {
-  const gap = geometry.width / 2 + 4;
-  switch (geometry.kind) {
-    case "pen":
-    case "highlighter": {
-      const end = geometry.points.at(-1) ?? { x: 0, y: 0 };
-      return { x: end.x + gap, y: end.y + gap };
-    }
-    case "line":
-    case "arrow":
-      return { x: geometry.to.x + gap, y: geometry.to.y + gap };
-    case "box":
-    case "circle":
-      return { x: geometry.bounds.x + geometry.bounds.width + gap, y: geometry.bounds.y + geometry.bounds.height + gap };
-    case "text":
-      return { x: geometry.at.x, y: geometry.at.y + geometry.fontSize };
-    case "stamp":
-      return { x: geometry.at.x + geometry.radius, y: geometry.at.y + geometry.radius };
-  }
 }
 
 export function roundedRect(ctx: AnnotationCanvasContext, bounds: AnnotationRect, radius: number): void {

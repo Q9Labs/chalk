@@ -9,7 +9,7 @@ import { PIP_CSS } from "./AnnotationStyles";
 import { documentPiP } from "../call-pop-out/document-pip";
 import { styleWindow } from "../call-pop-out/style-window";
 
-type PictureProps = Pick<ScreenAnnotationLayerProps, "client" | "state" | "presence" | "fontUrl" | "viewerId"> & { readonly track: MediaStreamTrack };
+type PictureProps = Pick<ScreenAnnotationLayerProps, "client" | "state" | "presence" | "fontUrl"> & { readonly track: MediaStreamTrack };
 
 // The window has no app CSS, so it borrows the call's own token values.
 const hostTokens = ["--chalk-stage", "--chalk-overlay-strong", "--chalk-overlay-warning", "--chalk-on-overlay", "--chalk-positive", "--chalk-shadow", "--type-caption", "--space-0-5", "--space-1-5", "--space-2-5", "--space-3", "--corner-pill"] as const;
