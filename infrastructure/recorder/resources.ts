@@ -1,6 +1,7 @@
 import type * as AWS from "@alchemy.run/aws";
 import type * as Cloudflare from "@alchemy.run/cloudflare";
 import type * as DigitalOcean from "@alchemy.run/digitalocean";
+import * as Output from "alchemy/Output";
 import * as Redacted from "effect/Redacted";
 import { canonicalSetJson } from "../providers/aws-bucket-policy.ts";
 import { contextKeys, type RecorderConfig } from "./config.ts";
@@ -66,6 +67,22 @@ export const keyProps = (config: RecorderConfig, accountId: string): AWS.KMS.Key
   enableKeyRotation: true,
   policy: kmsPolicy(config, accountId),
   tags: { chalk_environment: config.environment, chalk_purpose: "recorder-bundle-envelope-encryption", chalk_release: config.release_id },
+});
+
+// Recorder workers reach recording-control on the meeting host's reserved address, which only the meeting-host stack's
+// output records. Appending it here keeps the egress rule in code, so the private inputs never need to name it.
+export const controlDestinations = (configured: readonly string[], meetingHostReservedIp: string | undefined): string[] => {
+  const meetingHost = meetingHostReservedIp === undefined ? undefined : `${meetingHostReservedIp}/32`;
+  return meetingHost === undefined || configured.includes(meetingHost) ? [...configured] : [...configured, meetingHost];
+};
+
+// The part of the meeting-host stack's output this stack reads.
+export type MeetingHostOutput = { readonly reserved_ip: Redacted.Redacted<string> };
+
+// The pool firewall with the meeting host's reserved address among the control destinations, resolved when the stack plans.
+export const productionPoolFirewallProps = (config: Pick<RecorderConfig, "environment" | "control_addresses">, role: "capture" | "render", meetingHost: Output.Output<MeetingHostOutput>) => ({
+  ...poolFirewallProps(config, role),
+  outboundRules: meetingHost.pipe(Output.map((output) => poolFirewallProps({ ...config, control_addresses: controlDestinations(config.control_addresses, Redacted.value(output.reserved_ip)) }, role).outboundRules ?? [])),
 });
 
 export const poolFirewallProps = (config: Pick<RecorderConfig, "environment" | "control_addresses">, role: "capture" | "render"): DigitalOcean.FirewallProps => {
