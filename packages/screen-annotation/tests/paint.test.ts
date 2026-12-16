@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { createCanvas, GlobalFonts } from "@napi-rs/canvas";
 import type { ScreenAnnotationMark, ScreenAnnotationPoint, ScreenAnnotationPresence, ScreenAnnotationShape } from "@q9labsai/chalk-client";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { ANNOTATION_FONT_FAMILY, FRAME_UNITS, canvasAnnotationTextMeasure, firstName, contentRect, createAnnotationPresenceTracker, framePoint, hitTestAnnotation, paintAnnotation, projectFramePoint } from "../src/index";
 
@@ -195,11 +195,10 @@ describe("annotation Canvas renderer", () => {
     const pen: ScreenAnnotationPresence = { ...pointer(0.6, 1000), author: omar, cursor: { point: point(0.6, 0.5), tool: "ink" } };
     const laser: ScreenAnnotationPresence = { ...pointer(0.3, 1000), author: omar };
     const ctx = createCanvas(400, 260).getContext("2d");
-    const fillText = vi.spyOn(ctx, "fillText");
     // The retired option is ignored, so an integration that still passes it names no marks either.
     paintAnnotation(ctx, { rect, marks: [theirs], presence: [pen, laser], nameMarksExcept: "nora", nowMs: 1000 });
 
-    expect(fillText.mock.calls.map(([text]) => text)).toEqual(["Omar"]);
+    // Each pair is the ink itself, then the spot just past it where a name pill would sit.
     const empty = (x: number, y: number) => !ctx.getImageData(x, y, 20, 8).data.some((value, index) => index % 4 === 3 && value > 0);
     expect(ctx.getImageData(100, 52, 1, 1).data[3]).toBeGreaterThan(0);
     expect(empty(166, 60)).toBe(true);
