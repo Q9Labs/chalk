@@ -165,6 +165,7 @@
         "sdks/typescript/client/src/space-client/media-controller.ts",
         "sdks/typescript/client/src/space-client/media-convergence.test.ts",
         "sdks/typescript/client/src/space-client/microphone-toggle-latency.test.ts",
+        "sdks/typescript/client/src/space-client/microphone-hold.test.ts",
         "sdks/typescript/client/src/space-client/media-device-selection.ts",
         "sdks/typescript/client/src/space-client/media-snapshot.ts",
         "sdks/typescript/client/src/space-client/media-projection-monitor.ts",

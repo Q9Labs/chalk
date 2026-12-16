@@ -1,5 +1,7 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { SpaceClient } from "@q9labsai/chalk-client";
+import { SpaceClientContext } from "../../bindings/context";
 import { preloadable } from "../../internal/preloadable";
 import { storedSetting } from "../../internal/stored-setting";
 import { documentPiP, type DocumentPiP } from "./document-pip";
@@ -16,14 +18,19 @@ const WINDOW_SIZE = { width: 400, height: 264 };
 // Not yet in every TypeScript DOM library; browsers without it throw on registration, which the caller catches.
 const ENTER_PICTURE_IN_PICTURE = "enterpictureinpicture" as MediaSessionAction;
 
-/** Registers or releases the browser's request to float the call when the person leaves the tab. Never throws. */
-function offerAutomaticPopOut(handler: (() => void) | null): void {
-  if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+/**
+ * Registers or releases the browser's request to float the call when the person leaves the tab. Chrome floats only a tab
+ * that captures, so the muted microphone stays open only while the browser accepted a handler, never where it refused one:
+ * an open microphone there would keep the OS indicator on for nothing. Never throws.
+ */
+function offerAutomaticPopOut(media: SpaceClient["media"] | undefined, handler: (() => void) | null): void {
   try {
     navigator.mediaSession.setActionHandler(ENTER_PICTURE_IN_PICTURE, handler);
   } catch {
-    /* A browser without automatic picture-in-picture rejects the action; the button still works. */
+    // A browser without a media session or automatic picture-in-picture throws here; the button still works.
+    handler = null;
   }
+  media?.holdMicrophone(!!handler);
 }
 
 export type CallPopOutContent = SpaceViewPopOutContent;
@@ -48,6 +55,7 @@ export interface CallPopOut {
  * shared-screen marks preview), and opening that one closes this.
  */
 export function useCallPopOut({ live, colorScheme }: { readonly live: boolean; readonly colorScheme: "dark" | "light" }): CallPopOut {
+  const media = useContext(SpaceClientContext)?.media;
   const [pip] = useState<DocumentPiP | undefined>(() => documentPiP());
   const [auto, setAuto] = useAutoPopOutSetting();
   const [view, setView] = useState<Window | null>(null);
@@ -100,15 +108,15 @@ export function useCallPopOut({ live, colorScheme }: { readonly live: boolean; r
   // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] While the call is live, the browser may float it when the person leaves the tab, as long as automatic pop-out stays on; leaving, losing or unmounting the call releases that and closes the window.
   useEffect(() => {
     if (!pip || !live) return;
-    const follow = () => offerAutomaticPopOut(useAutoPopOutSetting.read() ? () => void show(true) : null);
+    const follow = () => offerAutomaticPopOut(media, useAutoPopOutSetting.read() ? () => void show(true) : null);
     follow();
     const stopFollowing = useAutoPopOutSetting.subscribe(follow);
     return () => {
       stopFollowing();
-      offerAutomaticPopOut(null);
+      offerAutomaticPopOut(media, null);
       close();
     };
-  }, [close, live, pip, show]);
+  }, [close, live, media, pip, show]);
 
   const back = useCallback(() => {
     // Focusing the opener from the floating window is allowed with the click's activation.

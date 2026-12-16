@@ -4,8 +4,7 @@ export interface DocumentPiP extends Pick<EventTarget, "addEventListener" | "rem
   requestWindow(options: { width: number; height: number; disallowReturnToOpener?: boolean }): Promise<Window>;
 }
 
-export function documentPiP(view: Window | undefined = typeof window === "undefined" ? undefined : window): DocumentPiP | undefined {
-  if (!view || !("documentPictureInPicture" in view)) return undefined;
-  const pip: unknown = view.documentPictureInPicture;
-  return typeof pip === "object" && pip !== null && "requestWindow" in pip && typeof pip.requestWindow === "function" && "window" in pip ? (pip as DocumentPiP) : undefined;
+/** The browser's Document Picture-in-Picture, or undefined where it has none (Safari, Firefox, phones, the server). */
+export function documentPiP(): DocumentPiP | undefined {
+  return typeof window === "undefined" ? undefined : (window as { documentPictureInPicture?: DocumentPiP }).documentPictureInPicture;
 }
