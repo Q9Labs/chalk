@@ -167,16 +167,16 @@ Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix r
     ```
 
 12. **Allow the droplet everywhere the AWS node is allowed.** Five allowlists name the meeting node's address. Add the droplet to each and keep the AWS address in all of them until the soak ends, so a rollback needs no firewall change:
-    1. **Standing SFU cloud firewalls.** Add the droplet's `public_ip/32` to `control_addresses` in the private inputs of every standing SFU stack in the [registry](../../infrastructure/registry.ts) that is deployed (`sfu` and `sfu-standby` today), then deploy each:
+    1. **Standing SFU cloud firewalls.** Add the droplet's `public_ip/32` to `control_addresses` in the private inputs of every standing SFU stack in the [registry](../../infrastructure/registry.ts) that holds a node (`sfu` and `sfu-fra1` today; `sfu-standby` has no saved state, and its plan would create a node), then deploy each:
 
        ```sh
-       CHALK_INFRA_INPUTS=<sfu-inputs.json> pnpm infra deploy sfu production && CHALK_INFRA_INPUTS=<sfu-standby-inputs.json> pnpm infra deploy sfu-standby production
+       CHALK_INFRA_INPUTS=<sfu-inputs.json> pnpm infra deploy sfu production && CHALK_INFRA_INPUTS=<sfu-fra1-inputs.json> pnpm infra deploy sfu-fra1 production
        ```
 
     2. **Standing SFU host firewalls.** Each node's UFW was set once at first boot and the stack deploy never touches it, so reconcile it to the cloud firewall on every standing node. `--firewall-only` adds the new source before it removes anything and restarts nothing:
 
        ```sh
-       infrastructure/sfu/deploy production <sfu-address> --firewall-only && infrastructure/sfu/deploy production <sfu-standby-address> --firewall-only
+       infrastructure/sfu/deploy production <sfu-address> --firewall-only && infrastructure/sfu/deploy production <sfu-fra1-address> --firewall-only
        ```
 
     3. **SFU window nodes.** Add the droplet's `public_ip/32` as a TCP 8443 source on the `chalk-sfu-window-production-firewall` cloud firewall. The window snapshot also bakes its control sources into UFW, so set the production environment variable `CHALK_SFU_WINDOW_CONTROL_ADDRESSES` to both addresses and rebuild the snapshot at the revision the controller already runs, as [the window runbook](../operators/sfu-window-capacity.md) describes for a hand-run build:
@@ -198,7 +198,7 @@ Run it in a quiet window (Singapore night), with no Release, Promote or Hotfix r
     Prove the first two from the droplet itself: every standing SFU's control port must accept a TCP connection from it.
 
     ```sh
-    port=$(jq -er .ports.control features/media/sfu/internal/config/node.json) && sed -e "s|PROBE_TARGETS|<sfu-address> <sfu-standby-address>|" -e "s|PROBE_PORT|$port|" infrastructure/meeting-host/handoff/probe-sfu-control.json > <tmp>/probe.json && ssm_run <mi-id> <tmp>/probe.json
+    port=$(jq -er .ports.control features/media/sfu/internal/config/node.json) && sed -e "s|PROBE_TARGETS|<sfu-address> <sfu-fra1-address>|" -e "s|PROBE_PORT|$port|" infrastructure/meeting-host/handoff/probe-sfu-control.json > <tmp>/probe.json && ssm_run <mi-id> <tmp>/probe.json
     ```
 
 13. **Close SSH.** Deploy the meeting-host stack again without `ssh_addresses`. The DigitalOcean console still reaches the host.
