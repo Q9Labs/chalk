@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `paintAnnotation` puts a name only beside a laser pointer, never on a mark or a pen, so marks stay clean while they stay on screen. `nameMarksExcept` is deprecated and ignored (#PR).
+- `paintAnnotation` puts a name only beside a laser pointer, never on a mark or a pen, so marks stay clean while they stay on screen. `nameMarksExcept` is deprecated and ignored (#2090).
 
 ## 6.4.0
 
