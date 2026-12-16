@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.6.5
+
+This patch release keeps names off marks on a shared screen, exports the pre-join step, opens the microphone once on a cold unmute, and brings the web call sounds to mobile.
+
+### Screen share
+
+- Marks on a shared screen or a file no longer carry their author's name, on the web, in React Native and in the marks window. A page of handwriting had a name on every stroke, which covered the work now that marks stay. A pen shows no name while it draws; only a laser pointer shows whose it is. `nameMarksExcept` in `@q9labsai/chalk-screen-annotation` and `viewerId` on `ScreenAnnotationLayer` are deprecated and ignored (#2090).
+
+### UI
+
+- `<PreJoin />` exports chalkmeet.com's camera and microphone check for any app, with `<PreJoinStep />` for pages that run the join themselves. Apps that never import either download none of it (#2083).
+- React Native plays the web call sounds, including the reaction sound, and in Chromium a call sound note that follows another no longer starts at 440 Hz (#2057).
+
+### Media
+
+- A cold unmute opens the microphone once instead of twice where GTCRN noise suppression is expected, and the device list refreshes beside the capture instead of in front of it (#2067).
+
 ## 6.6.4
 
 This patch release makes the Text tool work on a shared screen, keeps marks on a shared screen by default, and tidies the call menu.
