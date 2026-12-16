@@ -96,7 +96,7 @@ function PageAnnotation({
   const input = drawing && !(zoomed && moving) ? { actor, brush, onCommandError: actions.onError } : undefined;
   return (
     <>
-      {hosts.ink ? createPortal(<AnnotationInk client={client} state={state} presence={presence} fontUrl={fontUrl} media={media} fit="fit" viewerId={actorId} input={input} />, hosts.ink) : null}
+      {hosts.ink ? createPortal(<AnnotationInk client={client} state={state} presence={presence} fontUrl={fontUrl} media={media} fit="fit" input={input} />, hosts.ink) : null}
       {hosts.entry
         ? createPortal(
             <>

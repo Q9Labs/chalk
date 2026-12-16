@@ -3,7 +3,7 @@ import type { ScreenAnnotationMark, ScreenAnnotationPoint } from "@q9labsai/chal
 import { annotationFont, type AnnotationCanvasContext } from "./canvas";
 import { containsPoint, intersectRects, projectFramePoint, type AnnotationPoint, type AnnotationRect } from "./geometry";
 import { HIGHLIGHTER_OPACITY, NOTE_COLOR, NOTE_OPACITY, annotationMarkOpacity, compareAnnotationMarks, layoutAnnotationText, projectAnnotationMark, type AnnotationMarkGeometry } from "./mark-geometry";
-import { firstName, labelUnit, markAnchor, paintNameTag, roundedRect } from "./label";
+import { firstName, labelUnit, paintNameTag, roundedRect } from "./label";
 import { LASER_TRAIL_MS, type AnnotationPresence } from "./presence";
 
 export type PaintAnnotationOptions = {
@@ -14,12 +14,12 @@ export type PaintAnnotationOptions = {
   readonly marks: readonly ScreenAnnotationMark[];
   readonly presence?: readonly AnnotationPresence[];
   readonly localTouch?: ScreenAnnotationPoint;
-  /** Name every committed mark by someone other than this viewer with the author's first name, in the mark's ink. */
+  /** @deprecated Ignored. Marks and pens never show a name; only a laser pointer shows its person's first name. */
   readonly nameMarksExcept?: string;
   readonly nowMs: number;
 };
 
-export function paintAnnotation(ctx: AnnotationCanvasContext, { rect, clip = rect, sharerId, paused, marks, presence = [], localTouch, nameMarksExcept, nowMs }: PaintAnnotationOptions): void {
+export function paintAnnotation(ctx: AnnotationCanvasContext, { rect, clip = rect, sharerId, paused, marks, presence = [], localTouch, nowMs }: PaintAnnotationOptions): void {
   const visible = intersectRects(rect, clip);
   if (!visible) return;
   ctx.save();
@@ -36,7 +36,7 @@ export function paintAnnotation(ctx: AnnotationCanvasContext, { rect, clip = rec
     ctx.rect(visible.x, visible.y, visible.width, visible.height);
     ctx.clip();
 
-    paintCommittedMarks(ctx, { rect, clip: visible, sharerId, paused, marks, nameMarksExcept, nowMs });
+    paintCommittedMarks(ctx, { rect, sharerId, paused, marks, nowMs });
 
     const live = presence.filter((sample) => sample.expires_at_ms > nowMs && (!paused || sample.author.participant_id === sharerId));
     const acceptedIds = new Set(marks.map((mark) => mark.draft.mark_id));
@@ -52,20 +52,11 @@ export function paintAnnotation(ctx: AnnotationCanvasContext, { rect, clip = rec
   }
 }
 
-function paintCommittedMarks(ctx: AnnotationCanvasContext, { rect, clip, sharerId, paused, marks, nameMarksExcept, nowMs }: Pick<PaintAnnotationOptions, "rect" | "sharerId" | "paused" | "marks" | "nameMarksExcept" | "nowMs"> & { readonly clip: AnnotationRect }): void {
-  const named: { readonly geometry: AnnotationMarkGeometry; readonly name: string; readonly opacity: number }[] = [];
+function paintCommittedMarks(ctx: AnnotationCanvasContext, { rect, sharerId, paused, marks, nowMs }: Pick<PaintAnnotationOptions, "rect" | "sharerId" | "paused" | "marks" | "nowMs">): void {
   for (const mark of [...marks].sort(compareAnnotationMarks)) {
     if (paused && mark.author.participant_id !== sharerId) continue;
     const opacity = annotationMarkOpacity(mark, nowMs);
-    if (opacity <= 0) continue;
-    const geometry = projectAnnotationMark(rect, mark.draft);
-    paintMark(ctx, geometry, opacity);
-    if (nameMarksExcept !== undefined && mark.author.participant_id !== nameMarksExcept) named.push({ geometry, name: firstName(mark.author.display_name), opacity });
-  }
-  const unit = labelUnit(rect);
-  for (const { geometry, name, opacity } of named) {
-    ctx.globalAlpha = opacity;
-    paintNameTag(ctx, clip, markAnchor(geometry), name, geometry.color, unit);
+    if (opacity > 0) paintMark(ctx, projectAnnotationMark(rect, mark.draft), opacity);
   }
 }
 
@@ -197,6 +188,7 @@ function dot(ctx: AnnotationCanvasContext, point: AnnotationPoint, radius: numbe
   ctx.fill();
 }
 
+/** A pen's arrow, or a laser dot with its person's first name beside it, in their ink. Only the laser is named. */
 function paintCursor(ctx: AnnotationCanvasContext, rect: AnnotationRect, clip: AnnotationRect, sample: AnnotationPresence, nowMs: number): void {
   if (!sample.cursor) return;
   const point = projectFramePoint(rect, sample.cursor.point);
@@ -217,6 +209,7 @@ function paintCursor(ctx: AnnotationCanvasContext, rect: AnnotationRect, clip: A
     dot(ctx, point, 5 * unit);
     ctx.fillStyle = "#fff";
     dot(ctx, point, 2 * unit);
+    if (containsPoint(clip, point)) paintNameTag(ctx, clip, { x: point.x + 9 * unit, y: point.y + 12 * unit }, firstName(sample.author.display_name), color, unit);
   } else {
     ctx.globalAlpha = 1;
     ctx.fillStyle = color;
@@ -227,9 +220,6 @@ function paintCursor(ctx: AnnotationCanvasContext, rect: AnnotationRect, clip: A
     ctx.fill();
     ctx.stroke();
   }
-
-  if (!containsPoint(clip, point)) return;
-  paintNameTag(ctx, clip, { x: point.x + 9 * unit, y: point.y + 12 * unit }, firstName(sample.author.display_name), color, unit);
 }
 
 function paintLaserTrail(ctx: AnnotationCanvasContext, rect: AnnotationRect, trail: NonNullable<AnnotationPresence["laserTrail"]>, nowMs: number, unit: number, color: string): void {

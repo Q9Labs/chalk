@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `paintAnnotation` puts a name only beside a laser pointer, never on a mark or a pen, so marks stay clean while they stay on screen. `nameMarksExcept` is deprecated and ignored (#PR).
+
 ## 6.4.0
 
 - The package declares Apache-2.0 and ships the Chalk NOTICE file. There are no API changes (#1808).

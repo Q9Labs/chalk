@@ -15,9 +15,13 @@ it("keeps the window and last ink across a controls remount and Sync recovery on
       marks: [],
     };
     let share: LocalPiPShare | null = { trackId, publicationId: "share", participantId: "sharer" };
+    // A laser pointer is the one annotation that carries its person's name, so the name shows which presence a frame painted.
     const viewerPresence = (display_name: string) => ({
       author: { participant_id: "viewer", display_name, color: "#43dd8b" },
-      cursor: { tool: "ink" as const, point: { x: 1000, y: 1000 } },
+      cursor: { tool: "pointer" as const, point: { x: 1000, y: 1000 } },
+      type: "annotation_presence" as const,
+      layer_id: "share-layer",
+      fence: 1,
       draft: null,
       server_at_ms: 100,
       expires_at_ms: 500,

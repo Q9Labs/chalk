@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Marks on a shared screen or a file no longer carry their author's name, so a page of handwriting stays readable now that marks stay. A pen shows no name while it draws; only a laser pointer shows whose it is. `ScreenAnnotationLayer`'s `viewerId` is deprecated and ignored (#PR).
 - `<PreJoin />` is the camera and microphone check that chalkmeet.com shows before a call, now exported for any app: a mirrored preview with mic and camera toggles and a live level meter, device pickers with a speaker test, the ask and blocked permission cards, who is already in the call, and phone and desktop layouts in both themes. Pass `displayName` without `onDisplayNameChange` when your app already knows who is joining and the name field stays hidden. Pass `theme` to give the step its own root. Render the call as its child, `<PreJoin>{(join) => <Chalk defaults={join} displayName={join.displayName} … />}</PreJoin>`, and the step hands over the chosen devices with its preview already stopped. `<PreJoinStep />` is the same step without the themed root and hand-over, for pages that set the theme and run the join themselves; chalkmeet.com uses it. Apps that never import either download none of it.
 - In Chromium, a call sound note that starts after another no longer begins at 440 Hz for its first few milliseconds.
 

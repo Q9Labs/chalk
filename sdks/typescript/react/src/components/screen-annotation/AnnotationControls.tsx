@@ -104,7 +104,7 @@ export function SharerControls({
   return (
     <>
       <AnnotationTabCue client={client} publicationId={state.layer.publication_id} sharerId={state.layer.sharer_id} />
-      <MarksWindow {...presentation} pip={pip} viewerId={actorId} track={track} />
+      <MarksWindow {...presentation} pip={pip} track={track} />
       {helper && noticeHost ? createPortal(<AnnotationHelperOffer client={client} state={state} actorId={actorId} helper={helper} capture={capture} open={helperOpen} onOpenChange={setHelperOpen} onShowing={setHelperShowing} />, noticeHost) : null}
       {titleHost ? createPortal(<SharerTitle client={client} state={state} presence={presence} actorId={actorId} people={people} helperShowing={helperShowing} command={tools.run} onSeeMarks={reach.seeMarks} marksHint={reach.hint} />, titleHost) : null}
       {policyHost
