@@ -73,6 +73,35 @@ application. Chalk will use it without disposing it.
 />
 ```
 
+## Device check before joining
+
+`<PreJoin />` is the step chalkmeet.com shows before a call: a mirrored camera
+preview with mic and camera toggles and a level meter, device pickers with a
+speaker test, the permission cards, and who is already in the call. Both inputs
+start off until the visitor turns them on. Render the call as its child and the
+step hands over what the visitor chose, with its own preview stopped before the
+call opens the camera and microphone.
+
+```tsx
+import { Chalk, PreJoin } from "@q9labsai/chalk-react";
+
+export function DesignReview() {
+  return (
+    <PreJoin spaceName="Design review" displayName="Nora" theme={{ colorScheme: "dark" }}>
+      {(join) => <Chalk space="design-review" getAccess={getAccess} defaults={join} displayName={join.displayName} theme={{ colorScheme: "dark" }} />}
+    </PreJoin>
+  );
+}
+```
+
+A `displayName` without `onDisplayNameChange` is your app's identity, so the
+name field stays hidden. Leave both out to let the visitor type a name, or pass
+both to control the field. Use `onJoin` instead of children when your app runs
+the join itself. Without `theme` the step takes its colors from the nearest
+`data-chalk` element. `<PreJoinStep />` is the same step without the themed root
+and the hand-over, for a page that already sets the theme and runs the join.
+`<Chalk />` includes neither, so live calls download none of it.
+
 ## Custom UI
 
 `ChalkProvider` only shares a `SpaceClient` with React. It does not join,

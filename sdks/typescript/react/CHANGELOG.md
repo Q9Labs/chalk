@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `<PreJoin />` is the camera and microphone check that chalkmeet.com shows before a call, now exported for any app: a mirrored preview with mic and camera toggles and a live level meter, device pickers with a speaker test, the ask and blocked permission cards, who is already in the call, and phone and desktop layouts in both themes. Pass `displayName` without `onDisplayNameChange` when your app already knows who is joining and the name field stays hidden. Pass `theme` to give the step its own root. Render the call as its child, `<PreJoin>{(join) => <Chalk defaults={join} displayName={join.displayName} … />}</PreJoin>`, and the step hands over the chosen devices with its preview already stopped. `<PreJoinStep />` is the same step without the themed root and hand-over, for pages that set the theme and run the join themselves; chalkmeet.com uses it. Apps that never import either download none of it.
+
 ## 6.6.4
 
 - The Text tool on a shared screen takes typing again. Its box sat in the ink layer, which lets clicks through to the share, so a click into the box or on **Add text** reached the layer instead and took the cursor out of the box. The box now opens beside the click, keeps its own clicks and focus, and has proper Cancel and Add text buttons; a click elsewhere moves it and keeps the text (#2065).

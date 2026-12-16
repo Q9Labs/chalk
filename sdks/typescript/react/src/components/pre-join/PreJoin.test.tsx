@@ -1,17 +1,9 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterAll, afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { PreJoin } from "./PreJoin";
 
-// The SDK entry pulls in the whiteboard, which probes a canvas at import time.
-const restoreCanvas = vi.hoisted(() => {
-  const descriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "getContext");
-  if (!descriptor) throw new Error("Missing canvas browser boundary");
-  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { configurable: true, value: () => ({ filter: "none" }) });
-  return () => Object.defineProperty(HTMLCanvasElement.prototype, "getContext", descriptor);
-});
-afterAll(restoreCanvas);
 afterEach(() => document.body.replaceChildren());
 
 it("draws every lobby icon in the call's family: 1.75 outline glyphs, none from the older icon set", async () => {

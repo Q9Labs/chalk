@@ -1,5 +1,6 @@
-import type { PreJoinDevices } from "@q9labsai/chalk-react";
-import { cn, MediaGlyph, ShellIcon } from "@q9labsai/chalk-react/utils";
+import type { PreJoinDevices } from "../../pre-join/usePreJoinDevices";
+import { cn } from "../../utils/cn";
+import { MediaGlyph, ShellIcon } from "../control-bar/ShellIcon";
 import { useState, type ReactNode } from "react";
 import { BottomSheet, useDismiss } from "./Overlay";
 import { LevelMeter } from "./LevelMeter";

@@ -436,6 +436,7 @@
         "apps/web/src/routes/_space.space.index.tsx",
         "apps/web/src/routes/_space.tsx",
         "sdks/typescript/react-native/src/space-client",
+        "sdks/typescript/react/src/components/pre-join",
         "sdks/typescript/react/src/components/space-header",
         "sdks/typescript/react/src/components/space-view",
         "sdks/typescript/react/src/pre-join"
