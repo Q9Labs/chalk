@@ -18,6 +18,8 @@ export type RemoteMedia = {
   readonly track: MediaStreamTrack;
   /** The SFU stopped this video because the link cannot carry its lowest layer. Audio continues, and the video returns on its own. */
   readonly pausedForNetwork?: true;
+  /** This person's Data Saver holds the camera back, so it sends no frames. It returns when Data Saver allows it. */
+  readonly heldForDataSaver?: true;
 };
 export type IncomingMediaRequest = ChalkIncomingMediaRequest;
 export type { ScreenShareSurface, ScreenShareOptions, ScreenShareCapture } from "../media/plane";
@@ -48,4 +50,11 @@ export type MediaSlice = {
   readonly callStats?: readonly import("../media/call-stats").CallStatsSample[];
   /** How well this person's own link carries the call, steadied over several windows. Omitted before the first window closes. */
   readonly link?: import("../media/link-quality").LinkQuality;
+  /** What this person's downlink holds back to save data. Only their own call changes. */
+  readonly dataSaver: import("../media/data-saver").DataSaverMode;
+  /**
+   * Their link has carried media badly for a while (loss or delay, not Sync) and Data Saver is off: offer it. It clears
+   * once they turn Data Saver on or dismiss the offer, and comes back no more in this call.
+   */
+  readonly dataSaverSuggested?: true;
 };

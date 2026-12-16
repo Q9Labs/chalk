@@ -3,6 +3,7 @@ export type { ClientMediaPlane, ConnectionMediaLocalTrack, ConnectionMediaPhase,
 export { CALL_STATS_HISTORY } from "./call-stats";
 export type { CallStatsSample } from "./call-stats";
 export type { LinkQuality, LinkReason, LinkTier } from "./link-quality";
+export type { DataSaverMode } from "./data-saver";
 export { describeMediaCaptureError } from "./capture-error";
 export { configureCameraEffectProvider, getCameraBackgroundFallback, setCameraBackground, subscribeCameraBackground, processCameraStream, loadCameraBackgroundControls } from "./camera-effects";
 export type { CameraEffectsAssets, CameraEffectsTrack, CameraEffectsProvider, CameraSegmenter } from "./camera-effects";

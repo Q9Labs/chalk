@@ -1,6 +1,7 @@
 import { otherDeviceHasMicrophone } from "./same-identity";
 import { Clock, Deferred, Effect, Exit, Scope, Semaphore } from "effect";
-import type { ConnectionMediaSnapshot, MediaSource } from "../media";
+import type { ConnectionMediaSnapshot, DataSaverMode, MediaSource } from "../media";
+import { DataSaverChoice } from "./data-saver-choice";
 import type { LocalPublicationRetirementCause } from "../media/plane";
 import { createLinkTracker, type LinkTier, type LinkTracker } from "../media/link-quality";
 import { cameraEffectFailure } from "../media/camera-effects";
@@ -11,7 +12,7 @@ import { ConnectionError } from "../connection/types";
 import type { V1DirectedRequest } from "../sync";
 import type { LinkReading } from "../sync/link-watch";
 import { V1SyncError } from "../sync/v1-error";
-import { MEDIA_SOURCES, confirmedLocalMediaState, livePublication, pausedPublicationIds, sameMediaSlice, screenLocalMedia, screenShareMedia } from "./media-snapshot";
+import { MEDIA_SOURCES, confirmedLocalMediaState, livePublication, remoteMedia, sameMediaSlice, screenLocalMedia, screenShareMedia } from "./media-snapshot";
 import { AudioPlayback, type AudioContextObservation, type AudioElementObservation } from "./audio-playback";
 import { makeScopedFork, type ScopedFork } from "./scoped-fork";
 import { captureError, isPermissionDenied, mediaDevicesOfKind, refusedBySync, selectInitialTracks } from "./media-capture";
@@ -115,12 +116,17 @@ export type MediaControllerEffects = {
     intent: Readonly<{
       microphone?: boolean;
       camera?: boolean;
+      dataSaver?: DataSaverMode;
     }>,
   ) => void;
   readonly setMicrophoneEnabled: (enabled: boolean) => ClientEffect<void>;
   /** True once if the person turned their own microphone off since the last call, so a call event doesn't call it a host mute. */
   readonly consumeOwnMicrophoneOff: () => boolean;
   readonly setCameraEnabled: (enabled: boolean) => ClientEffect<void>;
+  /** Sets what this person's own downlink holds back; nobody else's call changes. Turning it on from off also turns the camera off once, because sending costs a weak link more than receiving. */
+  readonly setDataSaver: (mode: DataSaverMode) => ClientEffect<void>;
+  /** Answers `media.dataSaverSuggested` with no: the offer clears and does not return in this call. */
+  readonly dismissDataSaverSuggestion: () => void;
   /** Borrows the current camera or captures privately. The caller must release the preview. */
   readonly captureCameraPreview: () => ClientEffect<CameraPreview>;
   readonly setScreenShareEnabled: (enabled: boolean, options?: ScreenShareOptions) => ClientEffect<void>;
@@ -173,6 +179,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #syncLive = false;
   readonly #link: LinkTracker;
   #reportedTier: LinkTier = "good";
+  readonly #dataSaver = new DataSaverChoice();
   #disposed = false;
   /** The wanted-on sources when recovery began, with the intent revision each one had then. */
   #recovering: ReadonlyMap<MediaSource, number> | null = null;
@@ -228,10 +235,13 @@ class MediaControllerRuntime implements MediaControllerEffects {
     intent: Readonly<{
       microphone?: boolean;
       camera?: boolean;
+      dataSaver?: DataSaverMode;
     }>,
   ): void {
     if (intent.microphone !== undefined) this.#recordIntent("microphone", intent.microphone);
     if (intent.camera !== undefined) this.#recordIntent("camera", intent.camera);
+    this.#dataSaver.join(intent.dataSaver);
+    this.#syncDataSaver();
   }
   observeAudioElement = (track: MediaStreamTrack, element: HTMLAudioElement): AudioElementObservation => this.#playback.observeElement(track, element);
   observeAudioContext = (context: AudioContext): AudioContextObservation => this.#playback.observeAudioContext(context);
@@ -248,6 +258,14 @@ class MediaControllerRuntime implements MediaControllerEffects {
       this.#publish();
     }).pipe(Effect.andThen(this.#set("microphone", enabled)));
   setCameraEnabled = (enabled: boolean): ClientEffect<void> => this.#set("camera", enabled);
+  setDataSaver = (mode: DataSaverMode): ClientEffect<void> =>
+    Effect.suspend(() => {
+      const turnedOn = this.#dataSaver.choose(mode);
+      this.#syncDataSaver();
+      return turnedOn && this.#sources.camera.desired.enabled ? this.setCameraEnabled(false) : Effect.void;
+    });
+  dismissDataSaverSuggestion = (): void => void (this.#dataSaver.dismiss(), this.#publish());
+  #syncDataSaver = (): void => void (this.#ports?.media.setDataSaver?.(this.#dataSaver.mode), this.#publish());
   captureCameraPreview = (): ClientEffect<CameraPreview> => Effect.sync(() => this.#selection.allowRetry()).pipe(Effect.andThen(this.#cameraSource("preview")), Effect.mapError(normalizeMediaError));
   setScreenShareEnabled = (enabled: boolean, options?: ScreenShareOptions): ClientEffect<void> => (enabled ? this.#mediaAction(true, this.#startScreen(options)) : this.#stopScreen());
   selectMicrophone = (deviceId: string): ClientEffect<void> =>
@@ -1504,6 +1522,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
       this.#publish();
       return;
     }
+    ports.media.setDataSaver?.(this.#dataSaver.mode);
     this.#unsubscribeMedia = ports.media.subscribe(() => {
       if (ports.media.getSnapshot().connection.phase === "stopped") this.#cancelCaptures();
       this.#applyRemoteMediaState(ports, ports.sync.getSnapshot());
@@ -1735,10 +1754,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
     });
     const link = this.#link.observe(snapshot?.callStats?.at(-1), current.connection.syncHealth === "degraded");
     this.#reportLink(link.tier);
-    const pausedForNetwork = pausedPublicationIds(snapshot);
-    const remote = Object.freeze(
-      (snapshot?.remoteTracks ?? []).map((track) => Object.freeze({ participantId: track.participantId, source: track.source, publicationId: track.publicationId, track: track.track, ...(pausedForNetwork.has(track.publicationId) ? { pausedForNetwork: true as const } : {}) })),
-    );
+    const remote = remoteMedia(snapshot);
     const media = Object.freeze({
       ...current.media,
       microphoneMutedByOtherDevice: this.#microphoneMutedByOtherDevice,
@@ -1749,6 +1765,8 @@ class MediaControllerRuntime implements MediaControllerEffects {
       audioPlayback: this.#playback.snapshot,
       callStats: snapshot?.callStats,
       link,
+      dataSaver: this.#dataSaver.mode,
+      dataSaverSuggested: this.#dataSaver.suggested(link, this.#syncLive),
     });
     if (!sameMediaSlice(current.media, media)) this.#store.update("media", media);
   }

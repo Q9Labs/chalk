@@ -115,6 +115,8 @@ export function createPreviewClient(initialSnapshot = createSnapshot(), options:
       selectSpeaker: (deviceId: string) => dispatch({ type: "selectSpeaker", deviceId }),
       acceptRequest: (requestId: string) => dispatch({ type: "acceptRequest", requestId }),
       declineRequest: (requestId: string) => dispatch({ type: "declineRequest", requestId }),
+      setDataSaver: async (mode: import("@q9labsai/chalk-client").DataSaverMode) => updateSnapshot((current) => ({ ...current, media: { ...current.media, dataSaver: mode, dataSaverSuggested: undefined } })),
+      dismissDataSaverSuggestion: () => updateSnapshot((current) => ({ ...current, media: { ...current.media, dataSaverSuggested: undefined } })),
     },
     chat: {
       react: async (input: import("@q9labsai/chalk-client").ChatReactionInput) => {

@@ -7,8 +7,11 @@ export interface ConnectionNoticeProps {
   /** Names the cause of a weak link. A very poor link never names one, because the advice is the same. */
   readonly reason?: ConnectionNoticeReason;
   readonly videoOn: boolean;
+  /** Offer Data Saver as the chip's action; it also turns the camera off, so it replaces "Turn off video". */
+  readonly offersDataSaver?: boolean;
   readonly onOpenDetails: () => void;
   readonly onTurnOffVideo: () => void;
+  readonly onTurnOnDataSaver?: () => void;
   readonly onDismiss: () => void;
 }
 
@@ -20,11 +23,11 @@ const WHY: Readonly<Record<ConnectionNoticeReason, string>> = {
 };
 
 /** One pill in the header: how bad the link is, what it means for the person, and one action. */
-export function ConnectionNotice({ tier, reason, videoOn, onOpenDetails, onTurnOffVideo, onDismiss }: ConnectionNoticeProps) {
+export function ConnectionNotice({ tier, reason, videoOn, offersDataSaver = false, onOpenDetails, onTurnOffVideo, onTurnOnDataSaver, onDismiss }: ConnectionNoticeProps) {
   const poor = tier === "poor";
   const what = poor ? "Very poor connection" : "Weak connection";
   const why = poor || reason === undefined ? null : WHY[reason];
-  const offersVideoOff = poor && videoOn;
+  const action = offersDataSaver && onTurnOnDataSaver ? { label: "Turn on Data Saver", run: onTurnOnDataSaver } : poor && videoOn ? { label: "Turn off video", run: onTurnOffVideo } : null;
   return (
     <div role="status" aria-live="polite" data-part="connection-notice" data-tier={tier} className="chalk-connection-notice">
       <style href="chalk-connection-notice" precedence="default">
@@ -34,7 +37,7 @@ export function ConnectionNotice({ tier, reason, videoOn, onOpenDetails, onTurnO
         <ConnectionBars level={poor ? 1 : 2} />
         <span className="chalk-connection-notice-what">{what}</span>
         {why ? <span className="chalk-connection-notice-why">{why}</span> : null}
-        {offersVideoOff ? null : (
+        {action ? null : (
           <span className="chalk-connection-notice-go" aria-hidden="true">
             {poor ? "Details" : null}
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -43,9 +46,9 @@ export function ConnectionNotice({ tier, reason, videoOn, onOpenDetails, onTurnO
           </span>
         )}
       </button>
-      {offersVideoOff ? (
-        <button type="button" className="chalk-connection-notice-act" onClick={onTurnOffVideo}>
-          Turn off video
+      {action ? (
+        <button type="button" className="chalk-connection-notice-act" onClick={action.run}>
+          {action.label}
         </button>
       ) : null}
       <button type="button" className="chalk-connection-notice-x" aria-label="Dismiss" onClick={onDismiss}>

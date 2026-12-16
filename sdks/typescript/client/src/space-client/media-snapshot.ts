@@ -6,8 +6,12 @@ import type { MediaSlice } from "./types";
 
 export const MEDIA_SOURCES = ["microphone", "camera", "screen"] as const;
 
-export function pausedPublicationIds(snapshot: ConnectionMediaSnapshot | undefined): ReadonlySet<string> {
-  return new Set(snapshot?.remoteDelivery?.flatMap((delivery) => (delivery.state === "paused_for_network" ? [delivery.publicationId] : [])));
+/** The remote tracks as the media slice shows them, each marked when the SFU paused it for the network or Data Saver holds it back. */
+export function remoteMedia(snapshot: ConnectionMediaSnapshot | undefined): MediaSlice["remote"] {
+  const paused = new Set(snapshot?.remoteDelivery?.flatMap((delivery) => (delivery.state === "paused_for_network" ? [delivery.publicationId] : [])));
+  return Object.freeze(
+    (snapshot?.remoteTracks ?? []).map(({ participantId, source, publicationId, track, heldForDataSaver }) => Object.freeze({ participantId, source, publicationId, track, ...(paused.has(publicationId) && { pausedForNetwork: true as const }), ...(heldForDataSaver && { heldForDataSaver }) })),
+  );
 }
 function liveTrack(track: MediaStreamTrack): boolean {
   return track.enabled && track.readyState === "live" && !track.muted;
@@ -60,7 +64,9 @@ export function sameMediaSlice(left: MediaSlice, right: MediaSlice): boolean {
     structurallyEqual(left.incomingRequests, right.incomingRequests) &&
     left.audioPlayback.blocked === right.audioPlayback.blocked &&
     left.callStats === right.callStats &&
-    sameLink(left.link, right.link)
+    sameLink(left.link, right.link) &&
+    left.dataSaver === right.dataSaver &&
+    left.dataSaverSuggested === right.dataSaverSuggested
   );
 }
 function sameLink(left: MediaSlice["link"], right: MediaSlice["link"]): boolean {

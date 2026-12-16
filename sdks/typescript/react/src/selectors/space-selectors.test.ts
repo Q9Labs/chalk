@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import type { Participant, ParticipantFocus } from "@q9labsai/chalk-client";
-import { effectiveFocus } from "./space-selectors";
+import type { LocalMedia, Participant, ParticipantFocus } from "@q9labsai/chalk-client";
+import { effectiveFocus, toVideoParticipants } from "./space-selectors";
 
 function person(id: string, identityId: string, focus: ParticipantFocus | undefined, state: Participant["presence"]["state"] = "connected"): Participant {
   return {
@@ -31,4 +31,24 @@ it("keeps away state when the other device is disconnected, another person, or a
   expect(effectiveFocus(phone, [phone, disconnected])?.appState).toBe("background");
   expect(effectiveFocus(phone, [phone, otherPerson])?.appState).toBe("background");
   expect(effectiveFocus(phone, [phone, alsoAway])?.appState).toBe("background");
+});
+
+it("shows the person, not a frozen frame, for a camera that Data Saver holds back", () => {
+  const live = (id: string) => ({ ...person(id, id, undefined), media: { microphone: "inactive", camera: "active", screenShare: "inactive" } }) as Participant;
+  const track = { readyState: "live", enabled: true } as MediaStreamTrack;
+  const off = (source: LocalMedia["source"]): LocalMedia => ({ source, state: "disabled", track: null });
+  const tiles = toVideoParticipants(
+    [live("speaker"), live("listener")],
+    [
+      { participantId: "speaker", source: "camera", publicationId: "camera-speaker", track },
+      { participantId: "listener", source: "camera", publicationId: "camera-listener", track, heldForDataSaver: true },
+    ],
+    "me",
+    "Me",
+    { microphone: off("microphone"), camera: off("camera"), screen: off("screen") },
+  );
+  expect(tiles.filter((tile) => !tile.isLocal).map((tile) => [tile.id, tile.isVideoEnabled])).toEqual([
+    ["speaker", true],
+    ["listener", false],
+  ]);
 });

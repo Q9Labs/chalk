@@ -42,5 +42,5 @@ function publicationEqual(left: SFULocalTrack, right: SFULocalTrack | undefined)
   return right !== undefined && left.source === right.source && left.enabled === right.enabled && left.publicationId === right.publicationId && left.track === right.track;
 }
 function remotePublicationEqual(left: SFURemoteTrack, right: SFURemoteTrack | undefined): boolean {
-  return right !== undefined && left.participantId === right.participantId && left.source === right.source && left.publicationId === right.publicationId && left.track === right.track;
+  return right !== undefined && left.participantId === right.participantId && left.source === right.source && left.publicationId === right.publicationId && left.track === right.track && left.heldForDataSaver === right.heldForDataSaver;
 }

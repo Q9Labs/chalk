@@ -31,7 +31,7 @@ export function LocalSpace({
   readonly reportUnavailableReason?: string;
   readonly onOpenReportProblem: (send: ReportProblem, diagnostics: string) => void;
   readonly displayName: string;
-  readonly defaults: Pick<JoinOptions, "microphone" | "camera" | "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
+  readonly defaults: Pick<JoinOptions, "microphone" | "camera" | "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId" | "dataSaver">;
   readonly inviteLink?: string;
   readonly spaceName?: string;
   readonly onEnded: (call: EndedCall) => void;

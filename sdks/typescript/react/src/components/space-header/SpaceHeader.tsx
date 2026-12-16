@@ -9,7 +9,7 @@ import { Avatar } from "../atomic/Avatar";
 import { LayoutMenu } from "./LayoutMenu";
 import { CallDialog } from "./CallDialog";
 import { useCallShortcuts } from "./useCallShortcuts";
-import { detailsTitle, formatDuration, type SpaceHeaderProps } from "./space-header-contract";
+import { detailsTitle, formatDuration, type CallDataSaver, type SpaceHeaderProps } from "./space-header-contract";
 import { shownNotice, type NoticeTier } from "../connection-notice/shown-notice";
 import { ShellStyles } from "../control-bar/ShellStyles";
 export { formatDuration, type SpaceHeaderProps } from "./space-header-contract";
@@ -19,6 +19,8 @@ const { Component: CallDetails, preload: preloadDetails } = preloadable(() => im
 const warmDetails = () => void preloadDetails().catch(() => undefined);
 // The chip loads the first time the link turns weak, so a call on a good link never downloads it.
 const ConnectionNotice = lazy(() => import("../connection-notice/ConnectionNotice").then((module) => ({ default: module.ConnectionNotice })));
+// The pill loads the first time Data Saver turns on.
+const DataSaverPill = lazy(() => import("./DataSaverPill").then((module) => ({ default: module.DataSaverPill })));
 
 export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
   const { spaceName, duration = 0, isRecording = false, layout = "focus", onLayoutChange, className } = props;
@@ -96,12 +98,17 @@ export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
           tier={notice.tier}
           reason={notice.reason}
           videoOn={props.videoOn === true}
+          offersDataSaver={props.dataSaver?.suggested === true}
+          onTurnOnDataSaver={() => props.dataSaver?.onChange("low_video")}
           onOpenDetails={() => {
             setRevealConnection(true);
             setMenuOpen(true);
           }}
           onTurnOffVideo={() => props.onTurnOffVideo?.()}
-          onDismiss={() => setDismissed(notice.tier)}
+          onDismiss={() => {
+            setDismissed(notice.tier);
+            if (props.dataSaver?.suggested) props.dataSaver.onDismissSuggestion();
+          }}
         />
       </Suspense>
     </div>
@@ -147,6 +154,7 @@ export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
             Rec
           </span>
         ) : null}
+        <DataSaverIndicator dataSaver={props.dataSaver} />
       </div>
       {phone ? noticeSlot : null}
       {props.notices}
@@ -178,3 +186,11 @@ export const SpaceHeader = React.memo<SpaceHeaderProps>((props) => {
   );
 });
 SpaceHeader.displayName = "SpaceHeader";
+
+function DataSaverIndicator({ dataSaver }: { readonly dataSaver: CallDataSaver | undefined }) {
+  return dataSaver && dataSaver.mode !== "off" ? (
+    <Suspense fallback={null}>
+      <DataSaverPill dataSaver={dataSaver} />
+    </Suspense>
+  ) : null;
+}

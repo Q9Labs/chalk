@@ -3,13 +3,13 @@ import { automaticEntryDecision } from "./browser-autoplay";
 import { useTheme } from "../../lib/theme-context";
 import { LazyCallLimbo, LazyFailedEntry, warmLimbo } from "./lazy-limbo";
 import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
-import { listedRememberedDevices, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
+import { listedRememberedDevices, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock } from "@q9labsai/chalk-react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
 import { reloadAfterChunkLoadFailure, takeAfterCallReload } from "../../lib/chunkReload";
 import type * as CallSurface from "./SpaceCall";
-import { PreJoin } from "./pre-join/PreJoin";
+import { PreJoin, type PreJoinChoices } from "./pre-join/PreJoin";
 import { useEntrance } from "./useEntrance";
 import { useLobbyParticipants } from "./useLobbyParticipants";
 import { reportCredentialExpiredReason, useProblemReports, useReportCredentialExpired, type ReportProblem } from "../../lib/problem-reports";
@@ -17,7 +17,7 @@ import { arriveForEntrance, arrivalEvent, arrivingCopy, leaveArrival, readInitia
 import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
 import { entryFailure, neutralSpaceError } from "./entry-failure";
 import { HomeCountdown } from "./HomeCountdown";
-type WebJoinSettings = Required<Pick<JoinOptions, "displayName" | "microphone" | "camera">> & Pick<JoinOptions, "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
+type WebJoinSettings = Required<Pick<JoinOptions, "displayName" | "microphone" | "camera">> & Pick<JoinOptions, "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId" | "dataSaver">;
 const displayNameStorageKey = "chalk.display-name";
 const devicesOff = { microphone: false, camera: false };
 // A visitor on the lobby or the leave screen usually presses Join within seconds. Sync closes an idle socket after 5 s, so the
@@ -375,7 +375,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
             joining={current.phase !== "idle"}
             initialDevices={reloadMarker ? { microphone: reloadMarker.microphone, camera: reloadMarker.camera } : undefined}
             participants={lobbyParticipants}
-            onJoin={(devices: PreJoinJoinOptions) => start({ ...devices, displayName }, true)}
+            onJoin={(devices: PreJoinChoices) => start({ ...devices, displayName }, true)}
           />
         ) : (
           <LazyCallLimbo theme={{ colorScheme: mode }} spaceName={callName} {...arrivingCopy(callName, waitingForRoom && current.phase === "arriving")} />

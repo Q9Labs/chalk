@@ -130,6 +130,7 @@ type BoundMediaClient = Pick<
   | "remoteParticipantsChanged"
   | "remotePublicationResumed"
   | "localPublicationWithdrawn"
+  | "setDataSaver"
   | "start"
   | "stop"
   | "prepareLocalTrack"
@@ -155,6 +156,7 @@ export function bindConnectionMediaClient(client: BoundMediaClient, restart: Con
     ...(client.remotePublicationsChanged ? { remotePublicationsChanged: client.remotePublicationsChanged.bind(client) } : {}),
     ...(client.remotePublicationResumed ? { remotePublicationResumed: client.remotePublicationResumed.bind(client) } : {}),
     ...(client.localPublicationWithdrawn ? { localPublicationWithdrawn: client.localPublicationWithdrawn.bind(client) } : {}),
+    ...(client.setDataSaver ? { setDataSaver: client.setDataSaver.bind(client) } : {}),
     start: client.start.bind(client),
     stop: client.stop.bind(client),
     restart,

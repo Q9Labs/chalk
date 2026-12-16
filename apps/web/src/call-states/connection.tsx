@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { LinkQuality } from "@q9labsai/chalk-client";
+import type { DataSaverMode, LinkQuality } from "@q9labsai/chalk-client";
 import type { Action, CallState } from "./states";
 import { Live } from "./live";
 import { HOST, PEOPLE, liveSnapshot, type CallStateClient, type LiveOptions, type Person } from "./fixtures";
@@ -32,6 +32,12 @@ const both = ({ id, title, options, actions, step, offline }: Spec): CallState[]
   }));
 
 const link = (tier: LinkQuality["tier"], reason?: LinkQuality["reason"]): LinkQuality => ({ tier, ...(reason ? { reason } : {}) });
+/** Data Saver as the client reports it: the mode, the offer, and the cameras it holds back (everyone's but `keep`'s). */
+const dataSaver = (mode: DataSaverMode, suggested: boolean, keep?: string) => (client: CallStateClient) =>
+  client.updateSnapshot((current) => ({
+    ...current,
+    media: { ...current.media, dataSaver: mode, dataSaverSuggested: suggested ? true : undefined, remote: current.media.remote.map((media) => (mode === "off" || media.source !== "camera" || media.participantId === keep ? media : { ...media, heldForDataSaver: true as const })) },
+  }));
 const backLive = (client: CallStateClient, after: number) => {
   setTimeout(() => client.updateSnapshot((current) => ({ ...current, connection: { ...current.connection, status: "live", lastError: null } })), after);
 };
@@ -41,6 +47,9 @@ export const CONNECTION_STATES: readonly CallState[] = [
   ...both({ id: "conn-weak-latency", title: "Weak connection: latency", options: { others: [nora, akash], network: "unstable", link: link("weak", "latency") } }),
   ...both({ id: "conn-weak-sync", title: "Weak connection: slow chat and reactions", options: { others: [nora, akash], link: link("weak", "sync") } }),
   ...both({ id: "conn-weak-details", title: "Weak connection: chip opens the call menu", options: { others: [nora, akash], network: "unstable", link: link("weak", "loss") }, actions: [openDetails] }),
+  ...both({ id: "conn-weak-data-saver-offer", title: "Weak connection: the chip offers Data Saver", options: { others: [nora, akash], network: "unstable", link: link("weak", "loss") }, step: dataSaver("off", true) }),
+  ...both({ id: "data-saver-speaker", title: "Data Saver on: only the speaker's video", options: { others: [nora, akash] }, step: dataSaver("low_video", false, nora.id) }),
+  ...both({ id: "data-saver-audio-menu", title: "Data Saver audio only, in the call menu", options: { others: [nora, akash], network: "unstable", link: link("weak", "loss") }, step: dataSaver("audio_only", false), actions: [openDetails] }),
   ...both({ id: "conn-poor-video-on", title: "Very poor connection, video on", options: { others: [nora, akash], network: "unstable", link: link("poor", "loss") } }),
   ...both({ id: "conn-poor-video-off", title: "Very poor connection, video off", options: { self: { camera: false }, others: [nora, akash], network: "unstable", link: link("poor", "loss") } }),
   ...both({

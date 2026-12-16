@@ -25,7 +25,8 @@ export function toVideoParticipants(participants: readonly SpaceParticipant[], r
   const stateByParticipant = new Map(participants.map((participant) => [participant.participantId, participant.media]));
   for (const publication of remoteMedia) {
     const state = stateByParticipant.get(publication.participantId);
-    if (!state || !sending(sourceState(state, publication.source), publication.track)) continue;
+    // A camera Data Saver holds back sends no frames, so the tile shows the person instead of a frozen picture.
+    if (!state || publication.heldForDataSaver || !sending(sourceState(state, publication.source), publication.track)) continue;
     const media = remoteByParticipant.get(publication.participantId) ?? {};
     media[publication.source] = publication.track;
     if (publication.source === "camera" && publication.pausedForNetwork) media.cameraPausedForNetwork = true;

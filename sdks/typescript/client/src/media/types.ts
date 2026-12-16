@@ -112,6 +112,8 @@ export type SFUSignalingTransport = {
 };
 export type SFURemoteTrack = SFUPublication & {
   readonly track: MediaStreamTrack;
+  /** Data Saver holds this camera back: it sends no frames, so a tile shows the person instead of a frozen picture. */
+  readonly heldForDataSaver?: true;
 };
 export type SFULocalTrack = Pick<MediaPublication, "source" | "enabled" | "publicationId"> & {
   readonly track: MediaStreamTrack;
