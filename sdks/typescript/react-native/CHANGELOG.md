@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Someone else's reaction now plays the reaction sound, as on the web. Every call sound is rendered by playing it through the web player, so pitch, envelope and level match the web; the join sound is about 5 dB quieter than before, and the sound files are half their old size. The unused Test speaker sound is gone.
+
 ## 6.6.4
 
 - Marks stay by default on a shared screen. The **Kept** button in the drawing tools still switches to **Fade** (#2065).

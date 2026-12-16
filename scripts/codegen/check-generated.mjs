@@ -10,6 +10,7 @@ const checks = [
   { name: "Presenting files", command: ["node", "scripts/codegen/presenting-files.mjs"] },
   { name: "Recording render contract", command: ["node", "scripts/codegen/recording-render-contract.mjs"] },
   { name: "Mobile release facts", command: ["node", "scripts/codegen/mobile-release-facts.mjs"] },
+  { name: "Mobile sound cues", command: ["node", "--experimental-strip-types", "scripts/codegen/mobile-sound-cues.mjs"] },
   { name: "OpenAPI, SDK, and Sync contract", command: ["pnpm", "run", "check:sdk-generated"] },
   { name: "sqlc", command: ["node", "apps/api/scripts/db-generate.mjs", "check"] },
   { name: "Migration LatestVersion", command: ["node", "scripts/codegen/migration-latest-version.mjs"] },
