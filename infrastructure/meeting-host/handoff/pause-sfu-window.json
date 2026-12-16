@@ -1,0 +1,10 @@
+{
+  "commands": [
+    "set -eu",
+    "unit=chalk-sfu-window-controller.service",
+    "systemctl cat \"$unit\" >/dev/null 2>&1 || { echo \"no window controller on this host\"; exit 1; }",
+    "systemctl disable --now \"$unit\"",
+    "state=$(systemctl is-active \"$unit\" 2>/dev/null || true); case \"$state\" in inactive | failed) ;; *) echo \"still running: $unit\"; exit 1 ;; esac",
+    "echo \"window controller paused\""
+  ]
+}

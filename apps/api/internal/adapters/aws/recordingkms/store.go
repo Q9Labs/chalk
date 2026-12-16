@@ -11,6 +11,7 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/aws/awsidentity"
 
 	"github.com/q9labs/chalk/apps/api/internal/recordingkeys"
 )
@@ -40,7 +41,7 @@ func NewStore(ctx context.Context, config Config) (Store, error) {
 	if strings.TrimSpace(config.KeyID) == "" || strings.TrimSpace(config.Region) == "" || config.RequestTimeout <= 0 {
 		return Store{}, ErrMissingConfig
 	}
-	awsConfig, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(config.Region))
+	awsConfig, err := awsidentity.LoadConfig(ctx, awsconfig.WithRegion(config.Region))
 	if err != nil {
 		return Store{}, fmt.Errorf("load recording kms config: %w", err)
 	}

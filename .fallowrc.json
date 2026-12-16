@@ -104,6 +104,7 @@
     "apps/recording-renderer/src/compose-fixture.ts",
     "infrastructure/recorder/images/cpu/check-runtime-imports.mjs",
     "infrastructure/recorder/images/cpu/relocate-renderer.mjs",
+    "infrastructure/meeting-host/render-cloud-init.ts",
     "infrastructure/releases/driver.ts",
     "infrastructure/releases/renderer-driver.ts",
     "infrastructure/releases/renderer-image-driver.ts",

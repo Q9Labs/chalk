@@ -45,6 +45,8 @@ jobs:
           CHALK_AXIOM_LOG_DATASET: ${{ secrets.CHALK_AXIOM_LOG_DATASET }}
           ONCALL_WEBHOOK_URL: ${{ secrets.ONCALL_WEBHOOK_URL }}
           PRODUCTION_INSTANCE_ID: ${{ secrets.CHALK_PRODUCTION_INSTANCE_ID }}
+          PRODUCTION_DROPLET_ID: ${{ secrets.CHALK_PRODUCTION_DROPLET_ID }}
+          DIGITALOCEAN_READ_TOKEN: ${{ secrets.CHALK_DIGITALOCEAN_READ_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
           HOST_CHANGE_CHECK_DRILL: ${{ inputs.drill }}
         run: node infrastructure/host-change-alert/host-change-check.mjs

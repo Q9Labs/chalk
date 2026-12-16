@@ -8,6 +8,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/aws/awsidentity"
 	"github.com/q9labs/chalk/apps/api/internal/recorderfleet"
 )
 
@@ -20,7 +21,7 @@ func Presign(ctx context.Context, archive recorderfleet.ArchiveSpec, startupTime
 	if startupTimeout <= 0 || startupTimeout > 7*24*time.Hour-5*time.Minute {
 		return "", recorderfleet.ErrInvalidConfig
 	}
-	config, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(archive.Region))
+	config, err := awsidentity.LoadConfig(ctx, awsconfig.WithRegion(archive.Region))
 	if err != nil {
 		return "", fmt.Errorf("load recorder archive signing identity: %w", err)
 	}

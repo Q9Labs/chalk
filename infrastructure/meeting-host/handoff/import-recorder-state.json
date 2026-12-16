@@ -1,0 +1,23 @@
+{
+  "commands": [
+    "set -eu",
+    "uid=$(id -u chalk)",
+    "gid=$(id -g chalk)",
+    "p() { runuser -u chalk -- env XDG_RUNTIME_DIR=/run/user/$uid podman \"$@\"; }",
+    "volumes='chalk-recorder-issuer chalk-recorder-capture chalk-recorder-render'",
+    "root=${CHALK_HANDOFF_ROOT:-/var/lib/chalk-handoff}",
+    "install -d -m 0711 -o root -g root \"$root\"",
+    "dir=\"$root/import-$(date -u +%Y%m%dT%H%M%SZ)\"",
+    "install -d -m 0750 -o root -g \"$gid\" \"$dir\"",
+    "cd \"$dir\"",
+    "for f in SHA256SUMS chalk-recorder-issuer.tar chalk-recorder-capture.tar chalk-recorder-render.tar; do aws s3 cp --region ap-southeast-1 --only-show-errors \"s3://HANDOFF_BUCKET/meeting-handoff/aws/$f\" \"$f\"; done",
+    "sha256sum -c SHA256SUMS",
+    "chgrp \"$gid\" chalk-recorder-*.tar",
+    "chmod 0640 chalk-recorder-*.tar",
+    "for v in $volumes; do if p volume exists \"$v\"; then echo \"$v already exists: the import only fills a host with no recorder state\"; exit 1; fi; done",
+    "created=\"\"",
+    "undo() { for c in $created; do p volume rm \"$c\" >/dev/null || echo \"could not remove $c\"; done; echo \"import failed: removed the volumes this import created\"; exit 1; }",
+    "for v in $volumes; do p volume create \"$v\" >/dev/null || undo; created=\"$created $v\"; p volume import \"$v\" \"$dir/$v.tar\" || undo; done",
+    "echo imported"
+  ]
+}

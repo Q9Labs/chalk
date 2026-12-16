@@ -2,7 +2,8 @@ const DEFAULT_TIMEOUT_SECONDS = 900;
 
 const environmentPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const regionPattern = /^[a-z]{2}(?:-gov)?-[a-z]+-[1-9][0-9]*$/;
-const instancePattern = /^i-[0-9a-f]{8,17}$/;
+// An EC2 instance, or a host outside AWS registered as an SSM hybrid managed node (the DigitalOcean meeting host).
+const instancePattern = /^(?:i-[0-9a-f]{8,17}|mi-[0-9a-f]{17})$/;
 const documentNamePattern = /^[A-Za-z0-9_.-]{3,128}$/;
 const documentVersionPattern = /^[1-9][0-9]*$/;
 const requestIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:@+=-]{0,127}$/;
@@ -49,7 +50,7 @@ export function usage() {
   --manifest <release-manifest.json> \\
   --environment <environment> \\
   --region <aws-region> \\
-  --instance-id <i-...> \\
+  --instance-id <i-... | mi-...> \\
   --document-name <ssm-document> \\
   (--document <command-document.json> | --document-version <number>) \\
   --parameter-prefix </chalk/environment/path> \\

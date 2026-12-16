@@ -23,6 +23,14 @@ const targets = [
   { stackName: "sfu-fra1", directory: "sfu", stageKind: "production", provisioner: "none", seeded: false, reason: "Not yet bootstrapped: the Frankfurt SFU host and firewall that take over from sfu-standby. After `pnpm infra bootstrap sfu-fra1 production` succeeds, mark it Alchemy-seeded" },
   { stackName: "recorder", directory: "recorder", stageKind: "production", provisioner: "alchemy", seeded: true, reason: "Production: recording KMS key, R2 bucket and recorder pool firewalls, seeded from OpenTofu on 2026-11-20" },
   { stackName: "recorder-runtime-downloads", directory: "recorder-runtime-downloads", stageKind: "production", provisioner: "alchemy", seeded: true, reason: recorderDownloads },
+  {
+    stackName: "meeting-host",
+    directory: "meeting-host",
+    stageKind: "production",
+    provisioner: "none",
+    seeded: false,
+    reason: "Not yet bootstrapped: the DigitalOcean sgp1 host that takes over the API and Sync from the AWS meeting node. After `pnpm infra bootstrap meeting-host production` succeeds, mark it Alchemy-seeded; docs/runbooks/chalk-meeting-do-sgp1-cutover.md",
+  },
   { stackName: "media-relay-access", directory: "media-relay-access", stageKind: "production", provisioner: "none", seeded: false, reason: "Ported, deliberately not deployed; TURN key creation/adoption not authorized" },
 ] as const satisfies readonly RegisteredTarget[];
 export type Target = (typeof targets)[number];
