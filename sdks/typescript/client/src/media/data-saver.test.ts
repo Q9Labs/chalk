@@ -39,6 +39,18 @@ it("keeps the speaker through silence and moves to another voice only after it l
   expect(speaker.participantId).toBeNull();
 });
 
+it("keeps the speaker when another voice is only as loud, so two people at one level do not trade the video", () => {
+  const speaker = new RemoteSpeaker();
+  const microphones = new Map([
+    ["mic-a", "participant-a"],
+    ["mic-b", "participant-b"],
+  ]);
+  const playout = new Map() as unknown as RTCStatsReport;
+  speaker.observe(playout, microphones, new Map([["mic-a", SPEECH], ["mic-b", QUIET]]));
+  for (let window = 0; window < 4; window++) expect(speaker.observe(playout, microphones, new Map([["mic-a", SPEECH], ["mic-b", SPEECH * 1.2]]))).toBe(false);
+  expect(speaker.participantId).toBe("participant-a");
+});
+
 it("hears a voice the browser does not play out from the level its packets carry", () => {
   // A muted or blocked element gains no playout energy: Chrome reports zero energy and level for it.
   const silentPlayout = (seconds: number) => new Map(["mic-a", "mic-b"].map((id) => [id, { ...audioRow(id, 0, seconds), totalAudioEnergy: 0 }])) as unknown as RTCStatsReport;

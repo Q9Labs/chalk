@@ -57,13 +57,16 @@ const SPEAKING_RMS = 0.015;
 // Another voice takes over after it was the loudest for this many windows in a row (one a second), so a cough or a
 // short "yes" does not move the video.
 const TAKEOVER_WINDOWS = 2;
+// A voice counts as louder than the speaker only past this ratio (about 3.5 dB), so two people at the same level do not
+// trade the video back and forth.
+const TAKEOVER_MARGIN = 1.5;
 
 type EnergyMark = { readonly energy: number; readonly duration: number };
 
 /**
  * Picks the remote Participant heard most recently from each pulled microphone's audio. Sync does not report who speaks,
- * so the receiver measures it. The speaker stays through silence and changes only when another voice
- * is the loudest for two windows in a row, or at once when nobody held it.
+ * so the receiver measures it. The speaker stays through silence and changes only when another voice is clearly louder
+ * for two windows in a row, or at once when nobody held it.
  */
 export class RemoteSpeaker {
   participantId: string | null = null;
@@ -98,6 +101,7 @@ export class RemoteSpeaker {
     const marks = new Map<string, EnergyMark>();
     let loudest: string | null = null;
     let top = SPEAKING_RMS;
+    let own = 0;
     for (const [trackId, participantId] of microphones) {
       const { totalAudioEnergy: energy, totalSamplesDuration: duration, audioLevel } = rows.get(trackId) ?? {};
       const mark = this.#marks.get(trackId);
@@ -106,9 +110,10 @@ export class RemoteSpeaker {
         marks.set(trackId, { energy, duration });
         if (mark && duration > mark.duration && energy > mark.energy) level = Math.sqrt((energy - mark.energy) / (duration - mark.duration));
       }
+      if (participantId === this.participantId) own = level;
       if (level >= top) [loudest, top] = [participantId, level];
     }
     this.#marks = marks;
-    return loudest;
+    return own * TAKEOVER_MARGIN >= top ? this.participantId : loudest;
   }
 }
