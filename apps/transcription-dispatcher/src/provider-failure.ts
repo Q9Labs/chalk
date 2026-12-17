@@ -17,7 +17,7 @@ export function classifyProviderStatus(status: number, provider: ProviderResult[
   return provider === "openrouter" && status === 402 ? "retryable" : "nonretryable";
 }
 
-// OpenRouter names why it refused a request in error.metadata.reason (for example in_flight_budget_exhausted). Only a short snake_case word or number is kept, so the body's free text never reaches a log.
+// OpenRouter names why it refused a request in error.metadata.reason (for example in_flight_budget_exhausted), or only in error.metadata.limit_source when a budget such as the key's own limit is spent (openrouter_key_limit). Only a short snake_case word or number is kept, so the body's free text never reaches a log.
 const REASON_WORD = /^(?:[a-z][a-z_]{0,63}|\d{1,6})$/;
 
 export function isReasonWord(value: string): boolean {
@@ -26,10 +26,14 @@ export function isReasonWord(value: string): boolean {
 
 export async function openRouterReason(response: Response): Promise<string | undefined> {
   try {
-    const reason = valueAt(parseJson(await readProviderBody(response, 4096)), "error", "metadata", "reason");
-    return typeof reason === "string" && isReasonWord(reason) ? reason : undefined;
+    const metadata = valueAt(parseJson(await readProviderBody(response, 4096)), "error", "metadata");
+    return reasonWord(valueAt(metadata, "reason")) ?? reasonWord(valueAt(metadata, "limit_source"));
   } catch {
     await response.body?.cancel().catch(() => undefined);
     return undefined;
   }
+}
+
+function reasonWord(value: unknown): string | undefined {
+  return typeof value === "string" && isReasonWord(value) ? value : undefined;
 }
