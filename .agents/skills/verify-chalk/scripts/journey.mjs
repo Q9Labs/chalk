@@ -94,7 +94,11 @@ export async function runJourney(journey, body) {
       const strictAutoplay = autoplayPolicy === "document-user-activation-required" ? ["--disable-features=AutoplayBypassForMicCamera,MediaEngagementBypassAutoplayPolicies,PreloadMediaEngagementData"] : [];
       const args = [`--autoplay-policy=${autoplayPolicy}`, ...strictAutoplay, ...(display && !tabTitle ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-usermedia-screen-capturing"] : [])];
       if (tabTitle) args.push(`--auto-select-tab-capture-source-by-title=${tabTitle}`);
-      browsers.set(key, browserEngine.launch({ headless: process.env.CHALK_JOURNEY_HEADED !== "1", ...(browserEngine === chromium ? { args, ...(tabTitle ? { channel: "chromium" } : {}) } : {}) }));
+      // CHALK_JOURNEY_HEADED=1 runs a visible browser; Playwright's defaults stop Chrome throttling background tabs, so a headed run
+      // drops those switches and a hidden tab behaves as a person's would.
+      const headed = process.env.CHALK_JOURNEY_HEADED === "1";
+      const background = headed ? { ignoreDefaultArgs: ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"] } : {};
+      browsers.set(key, browserEngine.launch({ headless: !headed, ...background, ...(browserEngine === chromium ? { args, ...(tabTitle ? { channel: "chromium" } : {}) } : {}) }));
     }
     return browsers.get(key);
   };
