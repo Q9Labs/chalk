@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On a file, other people's pens show their first name while they hover or write, as cursors do on the Board, so the presenter can see who is writing where. The name goes a second after they stop and never stays on a finished mark; your own pen shows no name. A shared screen still names only a laser pointer (#PR).
+
 ## 6.6.5
 
 - Marks on a shared screen or a file no longer carry their author's name, so a page of handwriting stays readable now that marks stay. A pen shows no name while it draws; only a laser pointer shows whose it is. `ScreenAnnotationLayer`'s `viewerId` is deprecated and ignored (#2090).
