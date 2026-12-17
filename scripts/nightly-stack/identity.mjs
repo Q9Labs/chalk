@@ -83,6 +83,9 @@ env("api.env", {
   CHALK_R2_BUCKET: "chalk-chat",
   CHALK_R2_ACCESS_KEY_ID: "chalk-stack",
   CHALK_R2_SECRET_ACCESS_KEY: storageSecret,
+  // Board images and a file's pages on the Board canvas need it; without it Add a file puts the file on the Stage instead,
+  // so the web proof's Board files journey never sees its pages land. The local stack turns it on the same way.
+  CHALK_WHITEBOARD_FILES_ENABLED: "true",
   // The public Space page creates its Space in this Tenant, which boot inserts; its invites point at the stack's own web origin.
   CHALK_PUBLIC_INVITE_MANAGED_TENANT_ID: managedTenantId,
   CHALK_PUBLIC_INVITE_WEB_ORIGIN: frontOrigin,
