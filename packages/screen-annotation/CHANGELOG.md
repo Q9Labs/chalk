@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 6.6.6
 
-- `paintAnnotation` takes `namePens`: a pen's arrow then shows its person's first name while they hover or write, except the arrow of the person it is painted for. Finished marks still never show a name, and without it only a laser pointer is named, as on a screen share (#PR).
+- `paintAnnotation` takes `namePens`: a pen's arrow then shows its person's first name while they hover or write, except the arrow of the person it is painted for. Finished marks still never show a name, and without it only a laser pointer is named, as on a screen share (#2094).
 
 ## 6.6.5
 
