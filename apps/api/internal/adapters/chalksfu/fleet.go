@@ -54,9 +54,12 @@ type Fleet struct {
 	config          runtimeconfig.ChalkSFUConfig
 	client          *http.Client
 
-	mu              sync.Mutex
-	windows         []windowAdapter
-	placementOrder  []*Adapter
+	mu             sync.Mutex
+	windows        []windowAdapter
+	placementOrder []*Adapter
+	// standingPlaced is how many of placementOrder are standing: the static nodes, then the window controller's
+	// accepting standing nodes. The accepting demand window nodes follow.
+	standingPlaced  int
 	directoryFailed bool
 	growth          growthReading // the window controller's last word on adding room, read with the directory
 	loads           map[string]nodeLoad
@@ -121,7 +124,7 @@ type NodeHealth struct {
 
 // NewFleet builds one adapter per node. They share one mTLS client.
 func NewFleet(config runtimeconfig.ChalkSFUConfig, log *slog.Logger) (*Fleet, error) {
-	if len(config.Nodes) == 0 {
+	if len(config.Nodes) == 0 && config.HomeRegion == "" {
 		return nil, fmt.Errorf("%w: no nodes", ErrMissingConfig)
 	}
 	client, err := newClient(config)

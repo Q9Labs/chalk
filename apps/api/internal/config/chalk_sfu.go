@@ -17,6 +17,7 @@ const (
 	ChalkSFUColocatedCapture   = "CHALK_SFU_COLOCATED_CAPTURE"
 	ChalkSFUColocatedGraceSecs = "CHALK_SFU_COLOCATED_CAPTURE_GRACE_SECONDS"
 	ChalkSFUNodes              = "CHALK_SFU_NODES"
+	ChalkSFUHomeRegion         = "CHALK_SFU_HOME_REGION"
 	ChalkSFUApplicationID      = "CHALK_SFU_APPLICATION_ID"
 	ChalkSFUServerName         = "CHALK_SFU_SERVER_NAME"
 	ChalkSFUCAFile             = "CHALK_SFU_CA_FILE"
@@ -59,7 +60,11 @@ type ChalkSFUConfig struct {
 	// reads each node's budget from its /readyz and prefers the nodes in the region nearest the
 	// caller. An Episode's binding names its node, so adding a node needs no migration and never
 	// moves a live Episode.
-	Nodes          []ChalkSFUNode
+	Nodes []ChalkSFUNode
+	// HomeRegion is where a caller with no known country is placed first. Empty means the first static node's
+	// region; a fleet whose standing nodes are all kept by the window controller, and so lists no static node,
+	// must name it.
+	HomeRegion     string
 	ServerName     string
 	CAFile         string
 	ClientCertFile string
@@ -139,7 +144,6 @@ func loadChalkSFUConfig() (ChalkSFUConfig, error) {
 func loadChalkSFUDeployment(config *ChalkSFUConfig) error {
 	required := []struct{ name, value string }{
 		{ChalkSFUApplicationID, config.ApplicationID},
-		{ChalkSFUNodes, strings.TrimSpace(envOrDefault(ChalkSFUNodes, ""))},
 		{ChalkSFUServerName, config.ServerName},
 		{ChalkSFUCAFile, config.CAFile},
 		{ChalkSFUClientCertFile, config.ClientCertFile},
@@ -155,6 +159,13 @@ func loadChalkSFUDeployment(config *ChalkSFUConfig) error {
 		return err
 	}
 	config.Nodes = nodes
+	config.HomeRegion = strings.TrimSpace(envOrDefault(ChalkSFUHomeRegion, ""))
+	if config.HomeRegion != "" && !validRegion(config.HomeRegion) {
+		return fmt.Errorf("%s must be a lowercase region slug, such as sgp1", ChalkSFUHomeRegion)
+	}
+	if len(nodes) == 0 && config.HomeRegion == "" {
+		return fmt.Errorf("%s must list the static standing nodes, or %s must name the home region of a fleet whose standing nodes the window controller keeps", ChalkSFUNodes, ChalkSFUHomeRegion)
+	}
 	return nil
 }
 

@@ -551,6 +551,7 @@ type Querier interface {
 	// Whether a call with no room now gets some soon, by the controller's last pass, and when the newest window node
 	// still starting was created. A controller that has not reported since fresh_after says nothing.
 	ReadSFUWindowGrowth(ctx context.Context, arg ReadSFUWindowGrowthParams) (ReadSFUWindowGrowthRow, error)
+	// The node time of demand nodes only: standing nodes are a fixed cost the operator chose, not demand to budget.
 	ReadSFUWindowNodeSeconds(ctx context.Context, arg ReadSFUWindowNodeSecondsParams) (int64, error)
 	RearmRecordingTranscriptionJob(ctx context.Context, arg RearmRecordingTranscriptionJobParams) (RecordingJob, error)
 	RecordPublicAdmissionCancellation(ctx context.Context, arg RecordPublicAdmissionCancellationParams) error
@@ -611,6 +612,7 @@ type Querier interface {
 	ReserveRecordingCaptureProviderCall(ctx context.Context) (pgtype.Timestamptz, error)
 	ReserveRecordingFleetBootstrap(ctx context.Context, arg ReserveRecordingFleetBootstrapParams) (RecordingFleetNode, error)
 	ReserveRecordingRenderObject(ctx context.Context, arg ReserveRecordingRenderObjectParams) (RecordingRenderObjectAllocation, error)
+	// Standing and demand nodes have caps of their own, so a full demand fleet never blocks a standing replacement.
 	ReserveSFUWindowNode(ctx context.Context, arg ReserveSFUWindowNodeParams) (int64, error)
 	ReserveSpaceCreateRequest(ctx context.Context, arg ReserveSpaceCreateRequestParams) (SpaceCreateRequest, error)
 	ReserveWhiteboardFile(ctx context.Context, arg ReserveWhiteboardFileParams) (ReserveWhiteboardFileRow, error)

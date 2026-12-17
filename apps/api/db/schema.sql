@@ -5909,11 +5909,16 @@ create table sfu_window_nodes (
     empty_incarnation text,
     created_at timestamptz not null default clock_timestamp(),
     deleted_at timestamptz,
+    -- The region the node runs in; null on a node from before regions, which runs in the controller's region.
+    region text check (region ~ '^[a-z]{3}[0-9]{1,2}$'),
+    -- A standing node is kept serving in its region whatever the demand, and replaced before it drains.
+    standing boolean not null default false,
     check (phase = 'starting' or provider_id is not null),
     check (phase not in ('serving', 'draining') or control_address is not null),
     check ((phase = 'deleted') = (deleted_at is not null)),
     check ((empty_since is null) = (empty_incarnation is null)),
-    check (empty_since is null or phase = 'draining')
+    check (empty_since is null or phase = 'draining'),
+    constraint sfu_window_nodes_standing_region check (not standing or region is not null)
 );
 
 create index sfu_window_nodes_live_idx on sfu_window_nodes(application_id, created_at) where deleted_at is null;

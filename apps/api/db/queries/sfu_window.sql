@@ -1,5 +1,5 @@
 -- name: ListRoutableSFUWindowNodes :many
-select id, control_address, phase
+select id, control_address, phase, region, standing
 from sfu_window_nodes
 where application_id = $1 and phase in ('serving', 'draining', 'deleting') and control_address is not null
 order by created_at, id;
@@ -16,10 +16,12 @@ where application_id = $1 and deleted_at is null
 order by created_at, id;
 
 -- name: ReserveSFUWindowNode :execrows
-insert into sfu_window_nodes (id, application_id, provider_firewall_id)
-select sqlc.arg(id), sqlc.arg(application_id), sqlc.arg(provider_firewall_id)
+-- Standing and demand nodes have caps of their own, so a full demand fleet never blocks a standing replacement.
+insert into sfu_window_nodes (id, application_id, provider_firewall_id, region, standing)
+select sqlc.arg(id), sqlc.arg(application_id), sqlc.arg(provider_firewall_id), sqlc.narg(region), sqlc.arg(standing)
 where (select count(*) from sfu_window_nodes
-       where application_id = sqlc.arg(application_id) and deleted_at is null) < sqlc.arg(max_nodes)::bigint;
+       where application_id = sqlc.arg(application_id) and deleted_at is null
+         and standing = sqlc.arg(standing)) < sqlc.arg(max_nodes)::bigint;
 
 -- name: SetSFUWindowNodePhase :execrows
 update sfu_window_nodes
@@ -49,12 +51,13 @@ select (not exists (
 ))::boolean as unbound;
 
 -- name: ReadSFUWindowNodeSeconds :one
+-- The node time of demand nodes only: standing nodes are a fixed cost the operator chose, not demand to budget.
 select coalesce(sum(extract(epoch from
     least(coalesce(deleted_at, sqlc.arg(observed_at)::timestamptz), sqlc.arg(observed_at)::timestamptz)
     - greatest(created_at, sqlc.arg(since)::timestamptz)
 )), 0)::bigint as node_seconds
 from sfu_window_nodes
-where application_id = sqlc.arg(application_id)
+where application_id = sqlc.arg(application_id) and not standing
   and created_at <= sqlc.arg(observed_at)::timestamptz
   and (deleted_at is null or deleted_at > sqlc.arg(since)::timestamptz);
 

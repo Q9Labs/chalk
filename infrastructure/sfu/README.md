@@ -14,6 +14,8 @@ SFU nodes move before the API when the SFU source changes. A behind node is norm
 
 Live calls matter more than node freshness. A normal release drains a node and refuses to begin while live calls would be interrupted. Rollback and hotfix paths may force movement because they are already emergency actions, but the operator must understand that forcing means interruption.
 
+A standing node the window controller keeps is never upgraded in place: the controller boots its replacement from the release snapshot, drains the old node only once the new one serves, and deletes it when its last class and capture end ([Standing nodes the window controller keeps](../../docs/operators/sfu-regions.md#standing-nodes-the-window-controller-keeps)). Prefer that to a static node wherever a release must not wait for quiet.
+
 Nodes only move forward in normal operation. A rollback may still use an older node's newer protocol when compatibility allows it; do not manufacture downtime just to make versions match aesthetically.
 
 ## API connection

@@ -130,7 +130,7 @@ sfu_window_required=(
   CHALK_SFU_APPLICATION_ID CHALK_SFU_SERVER_NAME CHALK_SFU_CA_FILE
   CHALK_SFU_CLIENT_CERT_FILE CHALK_SFU_CLIENT_KEY_FILE CHALK_SFU_WINDOW_PROVIDER_TOKEN
   CHALK_SFU_WINDOW_SNAPSHOT_ID CHALK_SFU_WINDOW_REVISION CHALK_SFU_WINDOW_REGION
-  CHALK_SFU_WINDOW_VPC_UUID CHALK_SFU_WINDOW_FIREWALL_ID CHALK_SFU_NODES
+  CHALK_SFU_WINDOW_VPC_UUID CHALK_SFU_WINDOW_FIREWALL_ID
 )
 if is_excluded sfu-window-controller-env; then
   [[ "$environment" != production ]] || fail "production cannot exclude the SFU window controller environment"
@@ -153,9 +153,25 @@ else
   uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
   [[ "$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_VPC_UUID)" =~ $uuid_pattern ]] || fail "CHALK_SFU_WINDOW_VPC_UUID must be a UUID"
   [[ "$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_FIREWALL_ID)" =~ $uuid_pattern ]] || fail "CHALK_SFU_WINDOW_FIREWALL_ID must be a UUID"
-  # The controller plans on the standing nodes' live /readyz headroom, so it needs them as the API lists them.
+  # The controller keeps a standing node in each region of CHALK_SFU_STANDING_REGIONS (region=<VPC UUID>, comma-separated).
+  standing_regions=""
+  if grep -q '^CHALK_SFU_STANDING_REGIONS=' "$sfu_window_env"; then
+    standing_regions="$(env_value "$sfu_window_env" CHALK_SFU_STANDING_REGIONS)" || fail "CHALK_SFU_STANDING_REGIONS must occur at most once and not be empty"
+    IFS=',' read -r -a standing_entries <<<"$standing_regions"
+    for standing_entry in "${standing_entries[@]}"; do
+      [[ "${standing_entry%%=*}" =~ ^[a-z]{3}[0-9]{1,2}$ && "${standing_entry#*=}" =~ $uuid_pattern ]] ||
+        fail "CHALK_SFU_STANDING_REGIONS must list region=<VPC UUID> entries"
+    done
+  fi
+  # The controller plans on the static standing nodes' live /readyz headroom, so it needs them as the API lists them.
+  # A fleet whose standing nodes the controller keeps may list none.
+  grep -q '^CHALK_SFU_NODES=' "$sfu_window_env" || fail "CHALK_SFU_NODES must occur exactly once in ${sfu_window_env}"
+  if ! env_value "$sfu_window_env" CHALK_SFU_NODES >/dev/null; then
+    [[ -n "$standing_regions" && "$(grep -c '^CHALK_SFU_NODES=' "$sfu_window_env")" == 1 ]] ||
+      fail "CHALK_SFU_NODES must occur exactly once with a non-empty value in ${sfu_window_env}, or be empty with CHALK_SFU_STANDING_REGIONS set"
+  fi
   standing_pattern='^((standby|primary):)?[a-z][a-z0-9-]{0,63}(@[a-z][a-z0-9-]{0,31})?=https://[^,?#[:space:]]+$'
-  IFS=',' read -r -a standing_nodes <<<"$(env_value "$sfu_window_env" CHALK_SFU_NODES)"
+  IFS=',' read -r -a standing_nodes <<<"$(env_value "$sfu_window_env" CHALK_SFU_NODES || true)"
   for standing_node in "${standing_nodes[@]}"; do
     [[ "$standing_node" =~ $standing_pattern ]] || fail "CHALK_SFU_NODES must list the standing nodes as id=https://host:port or id@region=https://host:port"
   done

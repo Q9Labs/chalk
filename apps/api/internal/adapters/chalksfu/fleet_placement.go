@@ -112,7 +112,7 @@ func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter)
 		if !ok {
 			continue
 		}
-		window, near := index >= len(f.nodes), rank(node)
+		window, near := index >= f.standingPlaced, rank(node)
 		fit := free - growth
 		if load.holds(expected) && fit >= load.reservation(expected) {
 			if spread := load.regionRank(near, fit, expected, unbooked); beats(unbooked, selection, spread, fit, window) {

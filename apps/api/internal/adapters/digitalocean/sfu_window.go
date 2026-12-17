@@ -70,7 +70,10 @@ type SFUWindowConfig struct {
 	SnapshotID  int64
 	Region      string
 	VPCUUID     string
-	Telemetry   SFUWindowTelemetry
+	// StandingVPCs names, for each other region the controller keeps a standing node in, the VPC its nodes join.
+	// The snapshot must be available in each (see SnapshotRegions).
+	StandingVPCs map[string]string
+	Telemetry    SFUWindowTelemetry
 	// CaptureIdentity issues a node's capture worker certificate and key, sent with the Droplet; nil sends none.
 	CaptureIdentity func(node string) (certificatePEM, keyPEM []byte, err error)
 }
@@ -99,10 +102,12 @@ type SFUWindow struct {
 	snapshotID  int64
 	region      string
 	vpcUUID     string
-	telemetry   SFUWindowTelemetry
-	capture     func(string) ([]byte, []byte, error)
-	createMu    sync.Mutex
-	retryAt     atomic.Int64
+	// vpcs is the VPC of every region a node may run in: the controller's own and each standing region.
+	vpcs      map[string]string
+	telemetry SFUWindowTelemetry
+	capture   func(string) ([]byte, []byte, error)
+	createMu  sync.Mutex
+	retryAt   atomic.Int64
 }
 
 func NewSFUWindow(config SFUWindowConfig) (*SFUWindow, error) {
@@ -116,7 +121,14 @@ func NewSFUWindow(config SFUWindowConfig) (*SFUWindow, error) {
 	if err := config.Telemetry.validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrSFUWindowInvalid, err)
 	}
-	return &SFUWindow{
+	vpcs := map[string]string{config.Region: config.VPCUUID}
+	for region, vpc := range config.StandingVPCs {
+		if !validRegionSlug(region) || !canonicalUUID(vpc) || region == config.Region && vpc != config.VPCUUID {
+			return nil, ErrSFUWindowInvalid
+		}
+		vpcs[region] = vpc
+	}
+	return &SFUWindow{vpcs: vpcs,
 		baseURL: baseURL, client: newSFUWindowHTTPClient(config.HTTPClient), token: config.Token,
 		ownerTag: config.OwnerTag, firewallTag: config.FirewallTag, firewallID: config.FirewallID,
 		snapshotID: config.SnapshotID, region: config.Region, vpcUUID: config.VPCUUID,
@@ -190,7 +202,16 @@ func (a *SFUWindow) Observe(ctx context.Context, name string) (SFUWindowDroplet,
 // ErrSFUWindowCreateUnknown is either a preflight failure or a definitive
 // provider rejection; an unknown outcome may have created a Droplet.
 func (a *SFUWindow) Create(ctx context.Context, name string) (int64, error) {
-	if !validSFUWindowName(name) {
+	return a.CreateIn(ctx, name, "")
+}
+
+// CreateIn is Create in region, the controller's own when empty; any other must be a configured standing region.
+func (a *SFUWindow) CreateIn(ctx context.Context, name, region string) (int64, error) {
+	if region == "" {
+		region = a.region
+	}
+	vpc, known := a.vpcs[region]
+	if !validSFUWindowName(name) || !known {
 		return 0, ErrSFUWindowInvalid
 	}
 	a.createMu.Lock()
@@ -198,18 +219,8 @@ func (a *SFUWindow) Create(ctx context.Context, name string) (int64, error) {
 	if err := a.verifyFirewall(ctx); err != nil {
 		return 0, err
 	}
-	droplets, err := a.dropletsNamed(ctx, name)
-	if err != nil {
+	if err := a.refuseExisting(ctx, name); err != nil {
 		return 0, err
-	}
-	if len(droplets) > 0 {
-		if len(droplets) > 1 {
-			return 0, fmt.Errorf("%w: %d droplets", ErrSFUWindowDuplicate, len(droplets))
-		}
-		if err := a.verifyOwned(droplets[0], name, true); err != nil {
-			return 0, err
-		}
-		return 0, ErrSFUWindowExists
 	}
 
 	capture, err := a.captureFiles(name)
@@ -217,27 +228,17 @@ func (a *SFUWindow) Create(ctx context.Context, name string) (int64, error) {
 		return 0, err
 	}
 	payload := sfuWindowCreateRequest{
-		Name: name, Region: a.region, Size: SFUWindowSize, Image: a.snapshotID, Tags: a.expectedTags(), VPCUUID: a.vpcUUID,
+		Name: name, Region: region, Size: SFUWindowSize, Image: a.snapshotID, Tags: a.expectedTags(), VPCUUID: vpc,
 		UserData: sfuWindowUserData(a.telemetry, capture),
 	}
 	var response struct {
 		Droplet sfuWindowDropletJSON `json:"droplet"`
 	}
 	if err := a.send(ctx, http.MethodPost, "/v2/droplets", nil, payload, &response, http.StatusAccepted); err != nil {
-		var status *digitalOceanHTTPStatusError
-		if errors.As(err, &status) {
-			switch status.status {
-			case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
-				return 0, err
-			}
-		}
-		return 0, fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, err)
+		return 0, classifyCreateError(err)
 	}
-	if response.Droplet.ID <= 0 || response.Droplet.Name != name {
-		return 0, fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, ErrSFUWindowDrift)
-	}
-	if err := a.verifyCreateResponse(response.Droplet, name); err != nil {
-		return response.Droplet.ID, fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, err)
+	if err := a.checkCreated(response.Droplet, name, region); err != nil {
+		return max(response.Droplet.ID, 0), err
 	}
 	slog.InfoContext(ctx, "sfu window droplet creation accepted",
 		"event", "sfu_window.create_accepted",
@@ -247,54 +248,49 @@ func (a *SFUWindow) Create(ctx context.Context, name string) (int64, error) {
 	return response.Droplet.ID, nil
 }
 
-// Destroy deletes the droplet with providerID only after reading it back by ID
-// and confirming it is the exact window node called name. A missing droplet is success.
-func (a *SFUWindow) Destroy(ctx context.Context, name string, providerID int64) error {
-	_, present, err := a.Inspect(ctx, name, providerID)
-	if err != nil || !present {
+// refuseExisting fails when a droplet already carries name: an owned one is
+// ErrSFUWindowExists, a foreign one fails ownership, several are duplicates.
+func (a *SFUWindow) refuseExisting(ctx context.Context, name string) error {
+	droplets, err := a.dropletsNamed(ctx, name)
+	if err != nil {
 		return err
 	}
-	path := "/v2/droplets/" + strconv.FormatInt(providerID, 10)
-	err = a.send(ctx, http.MethodDelete, path, nil, nil, nil, http.StatusNoContent)
-	if errors.Is(err, errNotFound) {
+	if len(droplets) == 0 {
 		return nil
 	}
-	if err != nil {
+	if len(droplets) > 1 {
+		return fmt.Errorf("%w: %d droplets", ErrSFUWindowDuplicate, len(droplets))
+	}
+	if err := a.verifyOwned(droplets[0], name, true); err != nil {
 		return err
 	}
-	slog.InfoContext(ctx, "sfu window droplet deletion accepted",
-		"event", "sfu_window.destroy_accepted",
-		"node_name", name,
-		"provider_id", strconv.FormatInt(providerID, 10),
-	)
-	return nil
+	return ErrSFUWindowExists
 }
 
-// Inspect confirms that the immutable provider ID still owns the window name.
-func (a *SFUWindow) Inspect(ctx context.Context, name string, providerID int64) (SFUWindowDroplet, bool, error) {
-	if !validSFUWindowName(name) || providerID <= 0 {
-		return SFUWindowDroplet{}, false, ErrSFUWindowInvalid
+// classifyCreateError keeps a definite DigitalOcean refusal as is and marks
+// every other failure as unknown, because the droplet may still exist.
+func classifyCreateError(err error) error {
+	var status *digitalOceanHTTPStatusError
+	if errors.As(err, &status) {
+		switch status.status {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity, http.StatusTooManyRequests:
+			return err
+		}
 	}
-	path := "/v2/droplets/" + strconv.FormatInt(providerID, 10)
-	var response struct {
-		Droplet sfuWindowDropletJSON `json:"droplet"`
+	return fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, err)
+}
+
+// checkCreated rejects a create response that names another droplet or lands
+// outside the requested shape or region.
+func (a *SFUWindow) checkCreated(droplet sfuWindowDropletJSON, name, region string) error {
+	if droplet.ID <= 0 || droplet.Name != name {
+		return fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, ErrSFUWindowDrift)
 	}
-	err := a.send(ctx, http.MethodGet, path, nil, nil, &response, http.StatusOK)
-	if errors.Is(err, errNotFound) {
-		// A token from another account also returns 404. Prove visibility
-		// of the pinned environment firewall before accepting absence.
-		return SFUWindowDroplet{}, false, a.verifyFirewall(ctx)
+	if err := a.verifyCreateResponse(droplet, name); err != nil {
+		return fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, err)
 	}
-	if err != nil {
-		return SFUWindowDroplet{}, false, err
+	if droplet.Region.Slug != region {
+		return fmt.Errorf("%w: %w", ErrSFUWindowCreateUnknown, ErrSFUWindowDrift)
 	}
-	if response.Droplet.ID != providerID {
-		return SFUWindowDroplet{}, false, fmt.Errorf("%w: provider ID mismatch", ErrSFUWindowDrift)
-	}
-	if err := a.verifyOwned(response.Droplet, name, false); err != nil {
-		return SFUWindowDroplet{}, false, err
-	}
-	node, err := mapSFUWindowDroplet(response.Droplet)
-	node.Outdated = response.Droplet.Image.ID != a.snapshotID
-	return node, err == nil, err
+	return nil
 }
