@@ -207,59 +207,6 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 	return observed, supply, false, problems
 }
 
-// addCapacity opens each region's new nodes in that region: first by reopening its draining nodes, then by creating
-// nodes, one region at a time in turn, so a burst in one region cannot take every slot under MaxNodes before the next
-// region gets one. A region whose create fails stops for this pass rather than repeat a request the provider just
-// refused; the other regions go on.
-func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, regions []regionPlan, result *Result) error {
-	var problems error
-	names := r.windowRegions()
-	needed := make([]int, len(regions))
-	if !r.policy.Retire && !result.BudgetLimited {
-		for i, region := range regions {
-			needed[i] = region.plan.NewNodes
-		}
-	}
-	for _, node := range state.Nodes {
-		if node.Phase != Draining {
-			continue
-		}
-		index := regionIndex(names, node.Region)
-		reopened, err := r.advanceDrain(ctx, node, state.ObservedAt, needed[index] > 0)
-		problems = errors.Join(problems, err)
-		if reopened {
-			needed[index]--
-		}
-	}
-	// Create every node the plan is short in this pass, so a burst of Episodes boots its nodes together.
-	nodes := len(state.Nodes)
-	for creating := true; creating; {
-		creating = false
-		for i := range needed {
-			if needed[i] <= 0 {
-				continue
-			}
-			if nodes >= r.policy.Capacity.MaxNodes {
-				return problems
-			}
-			result.BudgetLimited = state.NodeTime+minimumNodeTime*time.Duration(nodes+1) > r.policy.MonthlyNodeTime
-			if result.BudgetLimited {
-				return problems
-			}
-			if err := r.create(ctx, journalRegion(names, i)); err != nil {
-				problems = errors.Join(problems, err)
-				needed[i] = 0
-				continue
-			}
-			needed[i]--
-			nodes++
-			result.Starting++
-			creating = true
-		}
-	}
-	return problems
-}
-
 // retireExcess drains at most one window node a pass. Retiring, or out of budget, it drains the newest serving node
 // (past its minimum uptime unless retiring). Otherwise it drains the plan's Release only after the plan has held
 // without it for calmHold continuously, so load that comes and goes inside that time keeps the node.
@@ -319,14 +266,4 @@ func (r *Reconciler) create(ctx context.Context, region string) error {
 		return errors.Join(err, r.store.Save(record, id, Starting, Node{ID: id, Region: region, ProviderID: providerID, Phase: Starting}))
 	}
 	return err
-}
-
-// distinctRegions reports whether every region is named once.
-func distinctRegions(regions []string) bool {
-	for i, region := range regions {
-		if region == "" || slices.Contains(regions[:i], region) {
-			return false
-		}
-	}
-	return true
 }
