@@ -17,6 +17,9 @@ const option = (name, fallback) => {
   return at > 0 ? process.argv[at + 1] : fallback;
 };
 const share = option("--share", "on") === "on";
+// "simulate" tells the page it is hidden; "tab" brings another tab to the front in a headed browser (CHALK_JOURNEY_HEADED=1),
+// so the call tab is really hidden: no rendering, background timer throttling, as a person switching away.
+const hideBy = option("--hide", "simulate");
 const holdMs = Number(option("--hold-minutes", "7")) * 60_000;
 
 // Runs in the page before the app: lets the journey hide and show the page as a browser does.
@@ -37,7 +40,7 @@ const shareTile = () => {
 };
 
 await runJourney(`hidden-share-refresh-${share ? "share" : "control"}`, async ({ step, person, startCall, joinByLink, control, shot, out }) => {
-  const sharer = await person("Sharer", 1, { engine: "chromium", display: true, permission: "granted", record: false, initScript: visibilityControl });
+  const sharer = await person("Sharer", 1, { engine: "chromium", display: true, permission: "granted", record: false, ...(hideBy === "simulate" ? { initScript: visibilityControl } : {}) });
   const viewer = await person("Viewer", 2, { engine: "chromium", permission: "granted", record: false });
   const started = Date.now();
   const at = () => Math.round((Date.now() - started) / 1000);
@@ -48,7 +51,7 @@ await runJourney(`hidden-share-refresh-${share ? "share" : "control"}`, async ({
     for (const match of (request.postData() ?? "").matchAll(/"type":"([a-z_]+)"/g)) if (match[1] !== "call_stats" && match[1] !== "audio_receive_summary") events.push({ s: at(), type: match[1] });
   });
   sharer.page.on("response", (response) => {
-    if (response.status() >= 400) events.push({ s: at(), type: `http_${response.status()}`, path: new URL(response.url()).pathname });
+    if (response.status() >= 400 && !new URL(response.url()).pathname.startsWith("/auth/")) events.push({ s: at(), type: `http_${response.status()}`, path: new URL(response.url()).pathname });
   });
 
   await step("Sharer starts a call and a viewer joins", async () => {
@@ -68,7 +71,13 @@ await runJourney(`hidden-share-refresh-${share ? "share" : "control"}`, async ({
 
   await step("Sharer's tab goes to the background", async () => {
     await delay(2_000);
-    await sharer.page.evaluate(() => window.__setPageHidden(true));
+    if (hideBy === "tab") {
+      const cover = await sharer.context.newPage();
+      await cover.goto("about:blank");
+      await cover.bringToFront();
+      const state = await sharer.page.evaluate(() => document.visibilityState);
+      if (state !== "hidden") throw new Error(`the call tab is ${state} behind another tab; run headed with CHALK_JOURNEY_HEADED=1`);
+    } else await sharer.page.evaluate(() => window.__setPageHidden(true));
   });
 
   const samples = [];

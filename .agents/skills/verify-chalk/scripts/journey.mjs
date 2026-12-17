@@ -94,7 +94,7 @@ export async function runJourney(journey, body) {
       const strictAutoplay = autoplayPolicy === "document-user-activation-required" ? ["--disable-features=AutoplayBypassForMicCamera,MediaEngagementBypassAutoplayPolicies,PreloadMediaEngagementData"] : [];
       const args = [`--autoplay-policy=${autoplayPolicy}`, ...strictAutoplay, ...(display && !tabTitle ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--enable-usermedia-screen-capturing"] : [])];
       if (tabTitle) args.push(`--auto-select-tab-capture-source-by-title=${tabTitle}`);
-      browsers.set(key, browserEngine.launch({ headless: true, ...(browserEngine === chromium ? { args, ...(tabTitle ? { channel: "chromium" } : {}) } : {}) }));
+      browsers.set(key, browserEngine.launch({ headless: process.env.CHALK_JOURNEY_HEADED !== "1", ...(browserEngine === chromium ? { args, ...(tabTitle ? { channel: "chromium" } : {}) } : {}) }));
     }
     return browsers.get(key);
   };
