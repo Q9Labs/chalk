@@ -31,6 +31,45 @@ func (f *Fleet) regionRanks(country string) func(*Adapter) int {
 	}
 }
 
+// beats reports whether a node with room beats the pick so far. Standing nodes come first in
+// placement order, so an unbooked class keeps a standing pick over any window node with no region.
+// A window node with a region and a standing node compare by how near their regions are alone, the
+// standing node winning a tie, so a region's standing nodes fill before its window nodes.
+func beats(unbooked bool, pick, next placementSelection) bool {
+	switch {
+	case pick.node == nil:
+		return true
+	case next.regional != pick.regional && next.window != pick.window:
+		if next.regional {
+			return next.near < pick.near
+		}
+		return next.near <= pick.near
+	case unbooked && next.window != pick.window:
+		return pick.window
+	case next.rank != pick.rank:
+		return next.rank < pick.rank
+	case !unbooked:
+		return next.free < pick.free
+	}
+	return next.free > pick.free
+}
+
+// pick takes next's node, keeping what the selection noted about the nodes it left out.
+func (selection *placementSelection) pick(next placementSelection) {
+	selection.node, selection.load, selection.free, selection.rank, selection.near = next.node, next.load, next.free, next.rank, next.near
+	selection.window, selection.regional = next.window, next.regional
+}
+
+// regionRank is the rank a node's region gives it for a class. An unbooked class may grow past its
+// guess, so its region preference holds only while the node keeps room to spare: past that, every
+// node ranks alike and most room decides.
+func (load nodeLoad) regionRank(near, fit, expected int, unbooked bool) int {
+	if unbooked && fit-load.reservation(expected) < spareRoom {
+		return noRegionPreference
+	}
+	return near
+}
+
 // nearestRegion is the region of the node nearest the caller by rank, empty when no node names one. A
 // refused call records it, so the window controller opens room where the call would have gone.
 // It holds f.mu.

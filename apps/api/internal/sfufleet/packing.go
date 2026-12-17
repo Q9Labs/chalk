@@ -97,9 +97,7 @@ func planPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, 
 			plan.Growth += growth
 		}
 	}
-	for _, class := range demand.Pending {
-		classes = append(classes, class.Expected)
-	}
+	classes = append(classes, expectedSizes(demand.Pending)...)
 	sets := bookedSets(demand.Bookings, now, lookahead)
 	if len(sets) == 0 {
 		sets = [][]int{nil}
@@ -113,6 +111,15 @@ func planPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, 
 	}
 	plan.NewNodes, plan.Shortfall, plan.SpareStarts, plan.Packed, plan.Oversized = worst.newNodes, worst.shortfall, worst.spare, worst.classes, worst.oversized
 	return plan
+}
+
+// expectedSizes is the expected size of each pending class.
+func expectedSizes(pending []PendingClass) []int {
+	sizes := make([]int, len(pending))
+	for i, class := range pending {
+		sizes[i] = class.Expected
+	}
+	return sizes
 }
 
 // packingNode is one node's room for new classes and the table that prices a class on it.
