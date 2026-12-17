@@ -14,12 +14,17 @@ export type PaintAnnotationOptions = {
   readonly marks: readonly ScreenAnnotationMark[];
   readonly presence?: readonly AnnotationPresence[];
   readonly localTouch?: ScreenAnnotationPoint;
-  /** @deprecated Ignored. Marks and pens never show a name; only a laser pointer shows its person's first name. */
+  /** @deprecated Ignored. Finished marks never show a name. */
   readonly nameMarksExcept?: string;
+  /**
+   * Names a pen's arrow too while its person hovers or writes, as on a shared file, except the arrow of the person
+   * this is painted for. Left out, as on a screen share, only a laser pointer is named.
+   */
+  readonly namePens?: { readonly except?: string };
   readonly nowMs: number;
 };
 
-export function paintAnnotation(ctx: AnnotationCanvasContext, { rect, clip = rect, sharerId, paused, marks, presence = [], localTouch, nowMs }: PaintAnnotationOptions): void {
+export function paintAnnotation(ctx: AnnotationCanvasContext, { rect, clip = rect, sharerId, paused, marks, presence = [], localTouch, namePens, nowMs }: PaintAnnotationOptions): void {
   const visible = intersectRects(rect, clip);
   if (!visible) return;
   ctx.save();
@@ -44,7 +49,7 @@ export function paintAnnotation(ctx: AnnotationCanvasContext, { rect, clip = rec
       if (draft && !acceptedIds.has(draft.mark_id)) paintMark(ctx, projectAnnotationMark(rect, draft), 1);
     }
     for (const sample of live) {
-      paintCursor(ctx, rect, visible, sample, nowMs);
+      paintCursor(ctx, rect, visible, sample, namePens, nowMs);
     }
     if (localTouch) paintLocalTouch(ctx, projectFramePoint(rect, localTouch));
   } finally {
@@ -188,8 +193,8 @@ function dot(ctx: AnnotationCanvasContext, point: AnnotationPoint, radius: numbe
   ctx.fill();
 }
 
-/** A pen's arrow, or a laser dot with its person's first name beside it, in their ink. Only the laser is named. */
-function paintCursor(ctx: AnnotationCanvasContext, rect: AnnotationRect, clip: AnnotationRect, sample: AnnotationPresence, nowMs: number): void {
+/** A pen's arrow or a laser dot in its person's ink, with their first name beside a laser, and beside a pen where pens are named. */
+function paintCursor(ctx: AnnotationCanvasContext, rect: AnnotationRect, clip: AnnotationRect, sample: AnnotationPresence, namePens: PaintAnnotationOptions["namePens"], nowMs: number): void {
   if (!sample.cursor) return;
   const point = projectFramePoint(rect, sample.cursor.point);
   const color = sample.author.color;
@@ -209,7 +214,6 @@ function paintCursor(ctx: AnnotationCanvasContext, rect: AnnotationRect, clip: A
     dot(ctx, point, 5 * unit);
     ctx.fillStyle = "#fff";
     dot(ctx, point, 2 * unit);
-    if (containsPoint(clip, point)) paintNameTag(ctx, clip, { x: point.x + 9 * unit, y: point.y + 12 * unit }, firstName(sample.author.display_name), color, unit);
   } else {
     ctx.globalAlpha = 1;
     ctx.fillStyle = color;
@@ -220,6 +224,8 @@ function paintCursor(ctx: AnnotationCanvasContext, rect: AnnotationRect, clip: A
     ctx.fill();
     ctx.stroke();
   }
+  const named = pointer || (namePens !== undefined && sample.author.participant_id !== namePens.except);
+  if (named && containsPoint(clip, point)) paintNameTag(ctx, clip, { x: point.x + 9 * unit, y: point.y + 12 * unit }, firstName(sample.author.display_name), color, unit);
 }
 
 function paintLaserTrail(ctx: AnnotationCanvasContext, rect: AnnotationRect, trail: NonNullable<AnnotationPresence["laserTrail"]>, nowMs: number, unit: number, color: string): void {

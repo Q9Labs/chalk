@@ -142,7 +142,9 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, medi
       const draft = gesture.current ? gestureDraft(gesture.current) : null;
       if (actor && drawing && (cursor.current || draft)) pending.push(localSample(actor, draft, baked ? null : cursor.current));
       const localTouch = baked && actor && drawing && nowMs - localPresenceAt.current < LASER_TRAIL_MS ? cursor.current?.point : undefined;
-      paintAnnotation(context, { rect, clip, sharerId: state.layer.sharer_id, paused: state.paused, marks: baked ? [] : state.marks, presence: tracker.current.update([...remote, ...pending], nowMs), localTouch, nowMs });
+      // On a shared file a pen is named while its person hovers or writes, as on the Board; a screen share names only a laser.
+      const namePens = media.kind === "page" ? { except: actor?.participant_id } : undefined;
+      paintAnnotation(context, { rect, clip, sharerId: state.layer.sharer_id, paused: state.paused, marks: baked ? [] : state.marks, presence: tracker.current.update([...remote, ...pending], nowMs), localTouch, namePens, nowMs });
       if (animateAgain(remote, nowMs, localTouch !== undefined)) schedule();
     };
     function animateAgain(remote: readonly ScreenAnnotationPresence[], nowMs: number, touch: boolean) {

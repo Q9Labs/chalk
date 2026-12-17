@@ -37,6 +37,11 @@ function pointer(x: number, at: number, fence = 1): ScreenAnnotationPresence {
   };
 }
 
+/** Whether the 20×8 spot at x, y is bare: past a cursor's ink, where its name pill would sit. */
+function bare(ctx: { getImageData(x: number, y: number, width: number, height: number): { data: Uint8ClampedArray } }, x: number, y: number): boolean {
+  return !ctx.getImageData(x, y, 20, 8).data.some((value, index) => index % 4 === 3 && value > 0);
+}
+
 beforeAll(() => {
   expect(GlobalFonts.registerFromPath(fileURLToPath(new URL("../fonts/Figtree-SemiBold.ttf", import.meta.url)), ANNOTATION_FONT_FAMILY)).toBeTruthy();
 });
@@ -189,7 +194,7 @@ describe("annotation Canvas renderer", () => {
     expect(measured).toBeLessThan(130);
   });
 
-  it("names only a laser pointer: never a finished mark or a drawing pen", () => {
+  it("on a screen share names only a laser pointer: never a finished mark or a drawing pen", () => {
     const omar = { participant_id: "omar", display_name: "Omar Haddad", color: "#c15a10" };
     const theirs = { ...mark({ kind: "pen", points: [point(0.1, 0.2), point(0.4, 0.2)] }, { color: omar.color, participantId: omar.participant_id }), author: omar };
     const pen: ScreenAnnotationPresence = { ...pointer(0.6, 1000), author: omar, cursor: { point: point(0.6, 0.5), tool: "ink" } };
@@ -199,15 +204,30 @@ describe("annotation Canvas renderer", () => {
     paintAnnotation(ctx, { rect, marks: [theirs], presence: [pen, laser], nameMarksExcept: "nora", nowMs: 1000 });
 
     // Each pair is the ink itself, then the spot just past it where a name pill would sit.
-    const empty = (x: number, y: number) => !ctx.getImageData(x, y, 20, 8).data.some((value, index) => index % 4 === 3 && value > 0);
     expect(ctx.getImageData(100, 52, 1, 1).data[3]).toBeGreaterThan(0);
-    expect(empty(166, 60)).toBe(true);
+    expect(bare(ctx, 166, 60)).toBe(true);
     expect(ctx.getImageData(241, 134, 1, 1).data[3]).toBeGreaterThan(0);
-    expect(empty(250, 141)).toBe(true);
+    expect(bare(ctx, 250, 141)).toBe(true);
     expect(ctx.getImageData(120, 130, 1, 1).data[3]).toBeGreaterThan(0);
-    expect(empty(130, 141)).toBe(false);
+    expect(bare(ctx, 130, 141)).toBe(false);
     expect(firstName("  Omar  Haddad ")).toBe("Omar");
     expect(firstName("Cher")).toBe("Cher");
+  });
+
+  it("on a shared file names a pen while its person hovers or writes, but never the viewer's own or a finished mark", () => {
+    const omar = { participant_id: "omar", display_name: "Omar Haddad", color: "#c15a10" };
+    const nora = { participant_id: "nora", display_name: "Nora Patel", color: "#2382dd" };
+    const theirs = { ...mark({ kind: "pen", points: [point(0.1, 0.2), point(0.4, 0.2)] }, { color: omar.color, participantId: omar.participant_id }), author: omar };
+    const pen = (who: typeof omar, x: number): ScreenAnnotationPresence => ({ ...pointer(x, 1000), author: who, cursor: { point: point(x, 0.5), tool: "ink" } });
+    const ctx = createCanvas(400, 260).getContext("2d");
+    paintAnnotation(ctx, { rect, marks: [theirs], presence: [pen(omar, 0.6), pen(nora, 0.3)], namePens: { except: "nora" }, nowMs: 1000 });
+
+    expect(ctx.getImageData(100, 52, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(bare(ctx, 166, 60)).toBe(true);
+    expect(ctx.getImageData(241, 134, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(bare(ctx, 250, 141)).toBe(false);
+    expect(ctx.getImageData(121, 134, 1, 1).data[3]).toBeGreaterThan(0);
+    expect(bare(ctx, 130, 141)).toBe(true);
   });
 
   it("paints a named pointer trail briefly and never joins across a fence or reconnect", () => {
