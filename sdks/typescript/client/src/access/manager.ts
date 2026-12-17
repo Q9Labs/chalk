@@ -1,6 +1,7 @@
 import { Clock, Context, Data, Deferred, Effect, Layer, SynchronizedRef } from "effect";
 import type { ParsedAccessGrant, ParticipantMediaCredential, ParticipantSyncCredential } from "./grant";
 import type { ConnectionAccessReason, ConnectionAccessRequest } from "./context";
+import { decodeBase64Url } from "./base64-url";
 const DEFAULT_REFRESH_WINDOW_MS = 60000;
 const ACCESS_PROVIDER_TIMEOUT_MS = 7000;
 export class ConnectionAccessFailure extends Data.TaggedError("ConnectionAccessFailure")<{
@@ -37,9 +38,17 @@ export type ConnectionAccessEffectService = {
 export class ConnectionAccessService extends Context.Service<ConnectionAccessService, ConnectionAccessEffectService>()("@chalk/client/ConnectionAccess") {}
 type AccessState = {
   readonly access: ParsedAccessGrant | null;
+  /** When the grant's credentials lapse, on this device's clock. */
+  readonly expiry: LocalExpiry | null;
   /** Only a join opens access. The host seats the person on every request, so a closed manager never asks it. */
   readonly open: boolean;
 };
+/**
+ * A grant's `expiresAt` is the server's time, and a device clock can be minutes behind it: a refresh timed on that clock
+ * comes after the server has closed the call. Each credential also says how long it lives (`exp - iat`), so its expiry
+ * is also counted from when it was asked for, which no clock offset moves. The earlier of the two is the one kept.
+ */
+type LocalExpiry = { readonly sync: number; readonly media: number };
 type FetchResult = {
   readonly access: ParsedAccessGrant;
   readonly automaticMediaReplacement: boolean;
@@ -65,7 +74,7 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
   Layer.effect(
     ConnectionAccessService,
     Effect.gen(function* () {
-      const state = yield* SynchronizedRef.make<AccessState>({ access: null, open: false });
+      const state = yield* SynchronizedRef.make<AccessState>({ access: null, expiry: null, open: false });
       const holds = new Map<string, { count: number; done: Deferred.Deferred<void, ConnectionAccessFailure> }>();
       const replacementGate = () => {
         const binding = SynchronizedRef.getUnsafe(state).access?.media.clientPayload.connectionId;
@@ -98,13 +107,13 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
         fetch(reason, false, false, true).pipe(Effect.catchTag("ConnectionAccessFailure", (failure) => (failure.code === "access.invalid" && SynchronizedRef.getUnsafe(state).access === null ? fetch(reason, false, true, true) : Effect.fail(failure))));
       const millisecondsUntilRefresh = Effect.gen(function* () {
         const access = yield* SynchronizedRef.get(state);
-        if (!access.access) return null;
-        return millisecondsUntil(access.access, yield* Clock.currentTimeMillis, refreshWindowMs);
+        if (!access.expiry) return null;
+        return millisecondsUntil(access.expiry, yield* Clock.currentTimeMillis, refreshWindowMs);
       });
       const millisecondsUntilExpiry = Effect.gen(function* () {
         const access = yield* SynchronizedRef.get(state);
-        if (!access.access) return null;
-        return millisecondsUntil(access.access, yield* Clock.currentTimeMillis, 0);
+        if (!access.expiry) return null;
+        return millisecondsUntil(access.expiry, yield* Clock.currentTimeMillis, 0);
       });
       const ensureFresh = (reason: ConnectionAccessReason = "scheduled_refresh") => fetch(reason, false, false);
       return {
@@ -128,7 +137,7 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
         millisecondsUntilExpiry,
         holdMediaBinding,
         clear: Effect.gen(function* () {
-          yield* SynchronizedRef.set(state, { access: null, open: false });
+          yield* SynchronizedRef.set(state, { access: null, expiry: null, open: false });
           for (const hold of holds.values()) yield* Deferred.fail(hold.done, new ConnectionAccessFailure({ code: "access.unavailable", cause: "Connection closed during media rejection classification" }));
           holds.clear();
         }),
@@ -165,7 +174,7 @@ function fetchAccessGrant(provider: ConnectionAccessEffectProvider, input: Fetch
     });
     return [
       { access: next, automaticMediaReplacement: currentAccess !== null && !input.replaceMediaConnection && !hasSameMediaConnection(currentAccess, next), created: true },
-      { access: next, open: true },
+      { access: next, expiry: localExpiry(next, now), open: true },
     ] as const;
   });
 }
@@ -203,8 +212,28 @@ function notifyAutomaticMediaReplacement(listeners: ReadonlySet<AutomaticMediaRe
     }
   }
 }
-function millisecondsUntil(access: ParsedAccessGrant, now: number, refreshWindowMs: number): number {
-  return Math.max(0, Math.min(expiresAt(access.sync.expiresAt), expiresAt(access.media.expiresAt)) - now - refreshWindowMs);
+function millisecondsUntil(expiry: LocalExpiry, now: number, refreshWindowMs: number): number {
+  return Math.max(0, Math.min(expiry.sync, expiry.media) - now - refreshWindowMs);
+}
+// `requestedAt` is before the provider was asked, so the server minted the credential no earlier than it.
+function localExpiry(access: ParsedAccessGrant, requestedAt: number): LocalExpiry {
+  const expiry = (credential: { readonly token: string; readonly expiresAt: string }) => {
+    const lifetime = credentialLifetimeMs(credential.token);
+    const onDeviceClock = expiresAt(credential.expiresAt);
+    return lifetime === null ? onDeviceClock : Math.min(onDeviceClock, requestedAt + lifetime);
+  };
+  return { sync: expiry(access.sync), media: expiry(access.media) };
+}
+function credentialLifetimeMs(token: string): number | null {
+  try {
+    const claims: unknown = JSON.parse(decodeBase64Url(token.split(".")[1] ?? ""));
+    if (typeof claims !== "object" || claims === null) return null;
+    const { iat, exp } = claims as { readonly iat?: unknown; readonly exp?: unknown };
+    if (typeof iat !== "number" || typeof exp !== "number" || !Number.isFinite(iat) || !Number.isFinite(exp) || exp <= iat) return null;
+    return (exp - iat) * 1000;
+  } catch {
+    return null;
+  }
 }
 function validateExpiration(access: ParsedAccessGrant, now: number): void {
   if (expiresAt(access.sync.expiresAt) <= now || expiresAt(access.media.expiresAt) <= now) throw new TypeError("Access grant is expired");
@@ -228,14 +257,14 @@ function expiresAt(value: string): number {
 }
 
 function canReuseAccess(input: FetchInput, now: number): boolean {
-  return !input.force && input.current.access !== null && millisecondsUntil(input.current.access, now, input.refreshWindowMs) > 0;
+  return !input.force && input.current.access !== null && input.current.expiry !== null && millisecondsUntil(input.current.expiry, now, input.refreshWindowMs) > 0;
 }
 
 // A client without a grant holds no media connection. Its first grant must open one of its own: resuming the
 // Participant's current one would share an SFU session with another page, such as one iOS Safari keeps in bfcache.
 function mediaReplacementRequested(input: FetchInput, now: number, held: boolean): boolean {
-  const current = input.current.access;
-  return input.replaceMediaConnection || current === null || (expiresAt(current.media.expiresAt) <= now && !held);
+  const expiry = input.current.expiry;
+  return input.replaceMediaConnection || input.current.access === null || expiry === null || (expiry.media <= now && !held);
 }
 
 function validateHeldBinding(input: FetchInput, next: ParsedAccessGrant): void {
