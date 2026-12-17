@@ -80,7 +80,7 @@ func TestCreateEpisodeCountryHintNormalizesForBackendCallers(t *testing.T) {
 		"UK": "GB", "United Kingdom": "GB", "GBR": "GB", "gb": "GB",
 		"UAE": "AE", "United Arab Emirates": "AE", "ARE": "AE",
 		"USA": "US", "United States": "US", "PK": "PK", "Pakistan": "PK", "PAK": "PK",
-		"The Netherlands": "NL", "Côte d’Ivoire": "CI", "Turkey": "TR", "Türkiye": "TR",
+		"The Netherlands": "NL", "State of Kuwait": "KW", "Arab Republic of Egypt": "EG", "State of Palestine": "PS", "Republic of Korea": "KR", "Côte d’Ivoire": "CI", "Turkey": "TR", "Türkiye": "TR",
 	}
 	for name, principal := range backends {
 		for hint, want := range hints {
