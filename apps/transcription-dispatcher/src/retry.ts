@@ -4,6 +4,8 @@ import type { ProviderPolicy, ProviderRequest, ProviderResult, TranscriptionProv
 export class InvocationCircuit {
   private failures = 0;
   private openedUntil = 0;
+  // The provider status of the latest failure, so work the open circuit turns away keeps that failure's code: a credit refusal stays a deferred quota retry instead of spending an attempt.
+  private lastStatus: number | undefined;
 
   constructor(
     private readonly threshold: number,
@@ -14,14 +16,20 @@ export class InvocationCircuit {
     return this.openedUntil > now;
   }
 
-  recordFailure(now = Date.now()): void {
+  recordFailure(now = Date.now(), status?: number): void {
     this.failures += 1;
+    this.lastStatus = status;
     if (this.failures >= this.threshold) this.openedUntil = now + this.cooldownMs;
   }
 
   recordSuccess(): void {
     this.failures = 0;
     this.openedUntil = 0;
+    this.lastStatus = undefined;
+  }
+
+  openError(): ProviderError {
+    return new ProviderError("transcription provider circuit is open", "retryable", this.lastStatus === undefined ? undefined : { status: this.lastStatus });
   }
 }
 
@@ -38,7 +46,7 @@ export async function transcribeWithRetry(options: { provider: TranscriptionProv
     random: options.runtime?.random ?? Math.random,
     now: options.runtime?.now ?? Date.now,
   };
-  if (circuit.isOpen(runtime.now())) throw new ProviderError("transcription provider circuit is open", "retryable");
+  if (circuit.isOpen(runtime.now())) throw circuit.openError();
   for (let retry = 0; ; retry += 1) {
     try {
       const result = await provider.transcribe(request);
@@ -46,7 +54,7 @@ export async function transcribeWithRetry(options: { provider: TranscriptionProv
       circuit.recordSuccess();
       return { result, providerAttempts: retry + 1 };
     } catch (error) {
-      circuit.recordFailure(runtime.now());
+      circuit.recordFailure(runtime.now(), error instanceof ProviderError ? error.status : undefined);
       const kind = providerFailureKind(error);
       const canRetry = (kind === "retryable" || kind === "timeout") && retry < policy.maxRetries && !circuit.isOpen(runtime.now());
       if (!canRetry) throw error;
