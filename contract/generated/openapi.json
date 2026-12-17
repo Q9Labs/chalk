@@ -17879,6 +17879,10 @@
       "CreateEpisodeRequest": {
         "additionalProperties": false,
         "properties": {
+          "country": {
+            "minLength": 1,
+            "type": "string"
+          },
           "metadata": {
             "additionalProperties": true,
             "items": {},
