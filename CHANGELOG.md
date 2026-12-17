@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.6.6
+
+This patch release names other people's pens on a shared file while they hover or write, as cursors are on the Board.
+
+### Screen share
+
+- On a file shown on the Stage, other people's pens show their first name while they hover or write, so the presenter can see who is writing where. The name goes about a second after they stop, never stays on a finished mark, and your own pen shows none. A shared screen still names only a laser pointer. `paintAnnotation` in `@q9labsai/chalk-screen-annotation` takes `namePens` for this (#2094).
+
 ## 6.6.5
 
 This patch release keeps names off marks on a shared screen, exports the pre-join step, opens the microphone once on a cold unmute, and brings the web call sounds to mobile.
