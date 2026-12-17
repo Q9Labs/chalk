@@ -30,7 +30,7 @@ func ListSFUWindowRoutes(ctx context.Context, queries sfuWindowDirectoryQueries,
 			return nil, errors.New("routable SFU window node has no control address")
 		}
 		routes = append(routes, sfufleet.Route{
-			ID: row.ID, Address: *row.ControlAddress, Accepting: row.Phase == string(sfufleet.Serving),
+			ID: row.ID, Region: row.Region, Address: *row.ControlAddress, Accepting: row.Phase == string(sfufleet.Serving),
 		})
 	}
 	return routes, nil
@@ -173,7 +173,7 @@ func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.Li
 	// A refused class that belongs to a booking is that booking's demand, counted from now above.
 	for _, class := range pending {
 		if _, ok := starting[sfuWindowSpaceKey{class.TenantID.Bytes, class.SpaceID.Bytes}]; !ok {
-			demand.Pending = append(demand.Pending, int(class.ExpectedSize))
+			demand.Pending = append(demand.Pending, sfufleet.PendingClass{Expected: int(class.ExpectedSize), Region: class.Region})
 		}
 	}
 	for i := range demand.Live {
@@ -224,17 +224,17 @@ func mapSFUWindowNodes(rows []sqlc.SfuWindowNode, firewall pgtype.UUID) ([]sfufl
 			address = *row.ControlAddress
 		}
 		nodes = append(nodes, sfufleet.Node{
-			ID: row.ID, ProviderID: row.ProviderID.Int64, Address: address, Phase: sfufleet.Phase(row.Phase),
+			ID: row.ID, Region: row.Region, ProviderID: row.ProviderID.Int64, Address: address, Phase: sfufleet.Phase(row.Phase),
 			CreatedAt: row.CreatedAt.Time, EmptySince: row.EmptySince.Time, EmptyIncarnation: row.EmptyIncarnation.String,
 		})
 	}
 	return nodes, nil
 }
 
-func (s SFUWindowStore) Reserve(ctx context.Context, application, id string, maxNodes int) error {
+func (s SFUWindowStore) Reserve(ctx context.Context, application, id, region string, maxNodes int) error {
 	return s.inTx(ctx, func(queries *sqlc.Queries) error {
 		count, err := queries.ReserveSFUWindowNode(ctx, sqlc.ReserveSFUWindowNodeParams{
-			ID: id, ApplicationID: application, ProviderFirewallID: s.firewall, MaxNodes: int64(maxNodes),
+			ID: id, ApplicationID: application, ProviderFirewallID: s.firewall, Region: region, MaxNodes: int64(maxNodes),
 		})
 		if err := checkSFUWindowWrite(count, err); err != nil {
 			return err

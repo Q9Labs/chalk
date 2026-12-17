@@ -165,19 +165,21 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	telemetry, state := digitalocean.NewSFUWindowTelemetry(os.Getenv("CHALK_RECORDER_OTLP_ENDPOINT"),
 		os.Getenv("OTEL_EXPORTER_OTLP_METRICS_HEADERS"), os.Getenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS"))
 	logWindowTelemetry(slog.Default(), state)
-	do, err := digitalocean.NewSFUWindow(digitalocean.SFUWindowConfig{
+	regions, err := readWindowRegions(os.Getenv)
+	if err != nil {
+		return provider, control, policy, "", err
+	}
+	provider, policy.Regions, err = newWindowProvider(digitalocean.SFUWindowConfig{
 		Token:           os.Getenv("CHALK_SFU_WINDOW_PROVIDER_TOKEN"),
 		OwnerTag:        "chalk-sfu-window-" + env,
 		FirewallTag:     "chalk-sfu-window-" + env + "-firewall",
 		FirewallID:      os.Getenv("CHALK_SFU_WINDOW_FIREWALL_ID"),
 		SnapshotID:      snapshot,
-		Region:          os.Getenv("CHALK_SFU_WINDOW_REGION"),
-		VPCUUID:         os.Getenv("CHALK_SFU_WINDOW_VPC_UUID"),
 		Telemetry:       telemetry,
 		CaptureIdentity: captureIdentity,
-	})
+	}, regions)
 	if err != nil {
-		return provider, control, policy, "", fmt.Errorf("configure SFU window provider: %w", err)
+		return provider, control, policy, "", err
 	}
 	sfu := config.ChalkSFUConfig{
 		ApplicationID:  policy.Application,
@@ -193,7 +195,7 @@ func loadRuntime() (windowProvider, chalksfu.WindowControl, sfufleet.Policy, str
 	if control, err = withStanding(control, sfu, &policy); err != nil {
 		return provider, control, policy, "", err
 	}
-	return windowProvider{do}, control, policy, capture, nil
+	return provider, control, policy, capture, nil
 }
 
 // The capture CA's settings in controller.env.
@@ -261,24 +263,6 @@ func logWindowTelemetry(logger *slog.Logger, state digitalocean.SFUWindowTelemet
 		attrs = append(attrs, "reason", state.Reason)
 	}
 	logger.Log(context.Background(), level, "SFU window node telemetry", attrs...)
-}
-
-type windowProvider struct{ *digitalocean.SFUWindow }
-
-func (p windowProvider) Observe(ctx context.Context, id string) (sfufleet.Droplet, bool, error) {
-	droplet, found, err := p.SFUWindow.Observe(ctx, id)
-	return sfufleet.Droplet(droplet), found, err
-}
-
-func (p windowProvider) Inspect(ctx context.Context, id string, providerID int64) (sfufleet.Droplet, bool, error) {
-	droplet, found, err := p.SFUWindow.Inspect(ctx, id, providerID)
-	return sfufleet.Droplet(droplet), found, err
-}
-
-func (p windowProvider) Create(ctx context.Context, id string) (int64, bool, error) {
-	providerID, err := p.SFUWindow.Create(ctx, id)
-	return providerID, err == nil || errors.Is(err, digitalocean.ErrSFUWindowCreateUnknown) ||
-		errors.Is(err, digitalocean.ErrSFUWindowExists), err
 }
 
 func readNumber(name string, fallback int64) (int64, error) {

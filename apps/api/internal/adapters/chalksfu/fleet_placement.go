@@ -17,7 +17,9 @@ import (
 // guess, so it takes the node with the most room: packed onto the busiest node, classes that grow
 // past the guess are refused there while another node sits empty. Its region preference holds only
 // while the node keeps spareRoom after the guess; a nearer node past that ranks with the rest, by room. It takes a window node only when
-// no standing node holds it, so idle window nodes still empty and drain. Room is the node's packet
+// no standing node holds it, so idle window nodes still empty and drain, except that a window node that names its
+// region (one a multi-region window controller opened) beats a standing node in a farther region: a Saudi call takes
+// a fra1 window node before a sgp1 standing node, and a fra1 standing node before either. Room is the node's packet
 // budget less what it reserves at its last probe and less what this process placed there since (see
 // charged). A class is sized at request.ExpectedSize() Participants with the node's own
 // episodePackets table. Ties go to the earlier node in placement order: standing nodes in
@@ -52,9 +54,12 @@ func (f *Fleet) Place(request mediaplane.PlacementRequest) (placement mediaplane
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	expected := request.ExpectedSize()
-	selection := f.selectPlacement(expected, request.Expected == 0, f.regionRanks(request.Country))
+	rank := f.regionRanks(request.Country)
+	selection := f.selectPlacement(expected, request.Expected == 0, rank)
 	if selection.node == nil {
-		return f.refusal(selection, time.Now()), false
+		refused := f.refusal(selection, time.Now())
+		refused.Region = f.nearestRegion(rank)
+		return refused, false
 	}
 	placement = mediaplane.Placement{Node: selection.node.node, Incarnation: selection.load.incarnation, Reason: mediaplane.PlacementPrimary, Expected: expected, Region: selection.node.region}
 	placement.Short = selection.short
@@ -91,16 +96,18 @@ type charge struct {
 const growthTTL = protocol.MaxReservationTTLSeconds * time.Second
 
 type placementSelection struct {
-	node    *Adapter
-	load    nodeLoad
-	free    int
-	rank    int  // how far the node's region is from the caller (see regionRanks)
-	short   bool // the selection fits only a first join, not the expected size
-	window  bool // the selection is a window node
-	full    bool
-	guarded bool
-	answer  bool
-	tooOld  bool
+	node     *Adapter
+	load     nodeLoad
+	free     int
+	rank     int  // how far the node's region is from the caller for this class (see regionRank)
+	near     int  // how far the node's region is from the caller (see regionRanks)
+	short    bool // the selection fits only a first join, not the expected size
+	window   bool // the selection is a window node
+	regional bool // the selection is a window node that names its region
+	full     bool
+	guarded  bool
+	answer   bool
+	tooOld   bool
 }
 
 // selectPlacement finds the node for a class of expected Participants, by best fit, or by most room
@@ -113,14 +120,15 @@ func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter)
 			continue
 		}
 		window, near := index >= len(f.nodes), rank(node)
-		fit := free - growth
-		if load.holds(expected) && fit >= load.reservation(expected) {
-			if spread := load.regionRank(near, fit, expected, unbooked); beats(unbooked, selection, spread, fit, window) {
-				selection.pick(node, load, fit, window, spread)
+		next := placementSelection{node: node, load: load, window: window, regional: window && node.region != "", near: near}
+		if fit := free - growth; load.holds(expected) && fit >= load.reservation(expected) {
+			next.free, next.rank = fit, load.regionRank(near, fit, expected, unbooked)
+			if beats(unbooked, selection, next) {
+				selection.pick(next)
 			}
 		}
-		if free >= load.episode && beats(unbooked, fallback, near, free, window) {
-			fallback.pick(node, load, free, window, near)
+		if next.free, next.rank = free, near; free >= load.episode && beats(unbooked, fallback, next) {
+			fallback.pick(next)
 		}
 		selection.full = selection.full || free < load.episode
 	}
@@ -131,23 +139,32 @@ func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter)
 }
 
 // beats reports whether a node with room beats the pick so far. Standing nodes come first in
-// placement order, so an unbooked class keeps a standing pick over any window node.
-func beats(unbooked bool, pick placementSelection, near, room int, window bool) bool {
+// placement order, so an unbooked class keeps a standing pick over any window node with no region.
+// A window node with a region and a standing node compare by how near their regions are alone, the
+// standing node winning a tie, so a region's standing nodes fill before its window nodes.
+func beats(unbooked bool, pick, next placementSelection) bool {
 	switch {
 	case pick.node == nil:
 		return true
-	case unbooked && window != pick.window:
+	case next.regional != pick.regional && next.window != pick.window:
+		if next.regional {
+			return next.near < pick.near
+		}
+		return next.near <= pick.near
+	case unbooked && next.window != pick.window:
 		return pick.window
-	case near != pick.rank:
-		return near < pick.rank
+	case next.rank != pick.rank:
+		return next.rank < pick.rank
 	case !unbooked:
-		return room < pick.free
+		return next.free < pick.free
 	}
-	return room > pick.free
+	return next.free > pick.free
 }
 
-func (selection *placementSelection) pick(node *Adapter, load nodeLoad, free int, window bool, rank int) {
-	selection.node, selection.load, selection.free, selection.window, selection.rank = node, load, free, window, rank
+// pick takes next's node, keeping what the selection noted about the nodes it left out.
+func (selection *placementSelection) pick(next placementSelection) {
+	selection.node, selection.load, selection.free, selection.rank, selection.near = next.node, next.load, next.free, next.rank, next.near
+	selection.window, selection.regional = next.window, next.regional
 }
 
 // regionRank is the rank a node's region gives it for a class. An unbooked class may grow past its

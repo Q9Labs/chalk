@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 )
 
 // A booked class the SFU refused for room is still its booking: the plan counts the booking once, from now rather
@@ -23,7 +24,7 @@ func TestRefusedBookedClassCountsOnceAsItsBooking(t *testing.T) {
 		{TenantID: tenant, SpaceID: booked, ExpectedSize: 8},
 		{TenantID: tenant, SpaceID: unbooked, ExpectedSize: 4},
 	})
-	if len(demand.Bookings) != 1 || !demand.Bookings[0].StartsAt.Equal(now) || !slices.Equal(demand.Pending, []int{4}) {
+	if len(demand.Bookings) != 1 || !demand.Bookings[0].StartsAt.Equal(now) || !slices.Equal(demand.Pending, []sfufleet.PendingClass{{Expected: 4}}) {
 		t.Fatalf("bookings %+v, pending %v: want the booking once and only the unbooked class pending", demand.Bookings, demand.Pending)
 	}
 }

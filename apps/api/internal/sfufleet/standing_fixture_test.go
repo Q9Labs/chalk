@@ -25,33 +25,43 @@ func twoStanding() standingStub {
 	}
 }
 
-// unbooked is n classes refused for room with no booking.
-func unbooked(n int) []int {
-	classes := make([]int, n)
+// unbooked is n classes refused for room with no booking, in the home region.
+func unbooked(n int) []PendingClass {
+	classes := make([]PendingClass, n)
 	for i := range classes {
-		classes[i] = DefaultExpectedParticipants
+		classes[i] = PendingClass{Expected: DefaultExpectedParticipants}
+	}
+	return classes
+}
+
+// pending is refused classes of these sizes in the home region.
+func pending(sizes ...int) []PendingClass {
+	classes := make([]PendingClass, len(sizes))
+	for i, size := range sizes {
+		classes[i] = PendingClass{Expected: size}
 	}
 	return classes
 }
 
 type fakeWindowProvider struct{ f *windowFixture }
 
-func (p fakeWindowProvider) Create(context.Context, string) (int64, bool, error) {
+func (p fakeWindowProvider) Create(_ context.Context, _, region string) (int64, bool, error) {
 	p.f.creates++
+	p.f.createdIn = append(p.f.createdIn, region)
 	return p.f.createID, !p.f.createRefused, p.f.createErr
 }
 
-func (p fakeWindowProvider) Observe(context.Context, string) (Droplet, bool, error) {
+func (p fakeWindowProvider) Observe(context.Context, string, string) (Droplet, bool, error) {
 	p.f.observes++
 	return p.f.droplet, p.f.droplet.ID > 0, nil
 }
 
-func (p fakeWindowProvider) Destroy(_ context.Context, _ string, id int64) error {
+func (p fakeWindowProvider) Destroy(_ context.Context, _, _ string, id int64) error {
 	p.f.destroyed = id
 	return nil
 }
 
-func (p fakeWindowProvider) Inspect(_ context.Context, name string, id int64) (Droplet, bool, error) {
+func (p fakeWindowProvider) Inspect(_ context.Context, name, _ string, id int64) (Droplet, bool, error) {
 	p.f.inspects++
 	if id == p.f.destroyed || id == p.f.missing {
 		return Droplet{}, false, nil

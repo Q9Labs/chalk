@@ -84,13 +84,13 @@ func (r *Reconciler) identifyStartingDroplet(ctx context.Context, node Node, now
 // it by ID, so only the Droplet that ID names is used.
 func (r *Reconciler) lookupStartingDroplet(ctx context.Context, node Node) (Droplet, bool, error) {
 	if node.ProviderID != 0 {
-		return r.provider.Inspect(ctx, node.ID, node.ProviderID)
+		return r.provider.Inspect(ctx, node.ID, node.Region, node.ProviderID)
 	}
-	droplet, found, err := r.provider.Observe(ctx, node.ID)
+	droplet, found, err := r.provider.Observe(ctx, node.ID, node.Region)
 	if err != nil || !found {
 		return droplet, found, err
 	}
-	return r.provider.Inspect(ctx, node.ID, droplet.ID)
+	return r.provider.Inspect(ctx, node.ID, node.Region, droplet.ID)
 }
 
 // startingDropletMissing records a confirmed Droplet that is gone, and says when a create never reached the provider.
@@ -192,10 +192,10 @@ func (r *Reconciler) delete(ctx context.Context, node Node) error {
 	if !unbound || node.ProviderID <= 0 {
 		return errors.New("SFU window deletion blocked by live binding or missing provider ID")
 	}
-	if err := r.provider.Destroy(ctx, node.ID, node.ProviderID); err != nil {
+	if err := r.provider.Destroy(ctx, node.ID, node.Region, node.ProviderID); err != nil {
 		return err
 	}
-	_, found, err := r.provider.Inspect(ctx, node.ID, node.ProviderID)
+	_, found, err := r.provider.Inspect(ctx, node.ID, node.Region, node.ProviderID)
 	if err != nil || found {
 		return err
 	}

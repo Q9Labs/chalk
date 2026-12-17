@@ -70,7 +70,7 @@ const (
 
 // Adapter is the media plane of one SFU node. Fleet builds one per configured node.
 type Adapter struct {
-	node, region  string // region is where the node runs, empty for a window node or when unknown
+	node, region  string // region is where the node runs, empty when unknown
 	base          *url.URL
 	client        *http.Client
 	applicationID string

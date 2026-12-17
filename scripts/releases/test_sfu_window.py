@@ -134,6 +134,70 @@ class PinTest(unittest.TestCase):
             sfu_window.pin(PARAMETER, '260000001', NEW, aws=FakeSSM('CHALK_SFU_WINDOW_REVISION=x\n'))
 
 
+FRA1 = 'CHALK_SFU_WINDOW_EXTRA_REGIONS=fra1=123e4567-e89b-42d3-a456-426614174002\n'
+
+
+class FakeImages:
+    """doctl's image get and transfer against one snapshot held in some regions; a transfer that fails copies nothing."""
+
+    def __init__(self, snapshot, *regions, transfer_fails=False):
+        self.snapshot = snapshot
+        self.regions = list(regions)
+        self.transfer_fails = transfer_fails
+        self.transfers = []
+
+    def __call__(self, *command, timeout=None):
+        if command[2:4] == ('image', 'get'):
+            return [{'id': int(self.snapshot), 'regions': list(self.regions)}] if command[4] == self.snapshot else []
+        assert command[2:5] == ('image-action', 'transfer', self.snapshot) and '--wait' in command and timeout
+        region = command[command.index('--region') + 1]
+        self.transfers.append(region)
+        if not self.transfer_fails:
+            self.regions.append(region)
+        return [{'status': 'completed'}]
+
+
+class RegionsTest(unittest.TestCase):
+    def test_a_single_region_pin_asks_doctl_nothing(self):
+        def no_doctl(*command, timeout=None):
+            raise AssertionError(f'called {command}')
+        ssm = FakeSSM(SETTINGS)
+        sfu_window.pin(PARAMETER, '260000001', NEW, aws=ssm, doctl=no_doctl)
+        self.assertEqual(ssm.versions[-1], SETTINGS.replace('256459469', '260000001').replace(OLD, NEW))
+
+    def test_the_pin_transfers_the_snapshot_to_each_extra_region_first(self):
+        images = FakeImages('260000001', 'sgp1')
+        ssm = FakeSSM(SETTINGS + FRA1)
+        sfu_window.pin(PARAMETER, '260000001', NEW, aws=ssm, doctl=images)
+        self.assertEqual(images.transfers, ['fra1'])
+        self.assertIn('CHALK_SFU_WINDOW_SNAPSHOT_ID=260000001', ssm.versions[-1])
+        self.assertIn(FRA1, ssm.versions[-1])
+
+    def test_a_snapshot_already_in_the_region_is_not_transferred_again(self):
+        images = FakeImages('260000001', 'sgp1', 'fra1')
+        sfu_window.pin(PARAMETER, '260000001', NEW, aws=FakeSSM(SETTINGS + FRA1), doctl=images)
+        self.assertEqual(images.transfers, [])
+
+    def test_a_failed_transfer_leaves_the_previous_pin(self):
+        ssm = FakeSSM(SETTINGS + FRA1)
+        with self.assertRaisesRegex(WindowError, 'still not in fra1'):
+            sfu_window.pin(PARAMETER, '260000001', NEW, aws=ssm, doctl=FakeImages('260000001', 'sgp1', transfer_fails=True))
+        self.assertEqual(len(ssm.versions), 1)
+
+    def test_replicate_copies_the_pinned_snapshot_to_a_newly_added_region(self):
+        images = FakeImages('256459469', 'sgp1')
+        lines = sfu_window.replicate_pinned(PARAMETER, aws=FakeSSM(SETTINGS + FRA1), doctl=images)
+        self.assertEqual((images.transfers, lines), (['fra1'], ['transferred snapshot 256459469 to fra1']))
+        self.assertIn('nothing to transfer', sfu_window.replicate_pinned(PARAMETER, aws=FakeSSM(SETTINGS), doctl=images)[0])
+
+    def test_a_malformed_region_list_stops_the_pin(self):
+        for extra in ('fra1\n', 'FRA1=x\n', 'fra1=a,fra1=b\n'):
+            ssm = FakeSSM(SETTINGS + 'CHALK_SFU_WINDOW_EXTRA_REGIONS=' + extra)
+            with self.assertRaisesRegex(WindowError, 'distinct region'):
+                sfu_window.pin(PARAMETER, '260000001', NEW, aws=ssm, doctl=FakeImages('260000001', 'sgp1'))
+            self.assertEqual(len(ssm.versions), 1)
+
+
 class PruneTest(unittest.TestCase):
     def snapshots(self):
         return FakeSnapshots(

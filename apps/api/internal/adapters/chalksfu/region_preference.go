@@ -8,7 +8,7 @@ import (
 // regionRanks orders the nodes for a caller from country, for placement to try nearest first. A node
 // in the first region of the country's nearestRegions entry ranks 0, the next 1, and so on; a node in
 // a region the entry does not name ranks after those, and a node with no region, such as a window
-// node, last. A caller whose country is unknown, or missing from the table, counts as near the first
+// node a one-region controller opened, last. A caller whose country is unknown, or missing from the table, counts as near the first
 // standing node's region, the fleet's home, so placement stays where it was before regions. When that
 // caller has no home region to be near, because the first standing node has none, or no node names a
 // region, every node ranks the same, and placement is exactly what it was.
@@ -29,6 +29,22 @@ func (f *Fleet) regionRanks(country string) func(*Adapter) int {
 		}
 		return len(near)
 	}
+}
+
+// nearestRegion is the region of the node nearest the caller by rank, empty when no node names one. A
+// refused call records it, so the window controller opens room where the call would have gone.
+// It holds f.mu.
+func (f *Fleet) nearestRegion(rank func(*Adapter) int) string {
+	var nearest *Adapter
+	for _, node := range f.placementOrder {
+		if node.region != "" && (nearest == nil || rank(node) < rank(nearest)) {
+			nearest = node
+		}
+	}
+	if nearest == nil {
+		return ""
+	}
+	return nearest.region
 }
 
 // nearestRegions lists, for each caller country (ISO 3166, as Cloudflare's CF-IPCountry gives it),

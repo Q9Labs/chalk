@@ -1,5 +1,5 @@
 -- name: ListRoutableSFUWindowNodes :many
-select id, control_address, phase
+select id, control_address, phase, region
 from sfu_window_nodes
 where application_id = $1 and phase in ('serving', 'draining', 'deleting') and control_address is not null
 order by created_at, id;
@@ -16,8 +16,8 @@ where application_id = $1 and deleted_at is null
 order by created_at, id;
 
 -- name: ReserveSFUWindowNode :execrows
-insert into sfu_window_nodes (id, application_id, provider_firewall_id)
-select sqlc.arg(id), sqlc.arg(application_id), sqlc.arg(provider_firewall_id)
+insert into sfu_window_nodes (id, application_id, provider_firewall_id, region)
+select sqlc.arg(id), sqlc.arg(application_id), sqlc.arg(provider_firewall_id), sqlc.arg(region)
 where (select count(*) from sfu_window_nodes
        where application_id = sqlc.arg(application_id) and deleted_at is null) < sqlc.arg(max_nodes)::bigint;
 
@@ -92,9 +92,9 @@ select coalesce((
 ), 0)::integer as booked;
 
 -- name: ListSFUPendingDemand :many
--- Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
--- expected size.
-select pending.tenant_id, pending.space_id, pending.expected_size
+-- Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space, expected
+-- size and the region nearest the caller (empty: the home region).
+select pending.tenant_id, pending.space_id, pending.expected_size, pending.region
 from sfu_pending_demand pending
 where pending.last_seen_at > sqlc.arg(observed_at)::timestamptz - interval '2 minutes'
   and not exists (
@@ -104,17 +104,17 @@ where pending.last_seen_at > sqlc.arg(observed_at)::timestamptz - interval '2 mi
 order by pending.first_waiting_at;
 
 -- name: RecordSFUPendingDemand :exec
--- One row per Space: a refused Episode keeps its first wait and refreshes its size and last sighting. Rows past
--- their window are dropped in the same statement, so the table holds only Spaces that waited recently.
+-- One row per Space: a refused Episode keeps its first wait and refreshes its size, region and last sighting. Rows
+-- past their window are dropped in the same statement, so the table holds only Spaces that waited recently.
 with expired as (
     delete from sfu_pending_demand
     where last_seen_at < clock_timestamp() - interval '10 minutes'
       and (tenant_id, space_id) <> (sqlc.arg(tenant_id), sqlc.arg(space_id))
 )
-insert into sfu_pending_demand (tenant_id, space_id, expected_size, first_waiting_at, last_seen_at)
-values (sqlc.arg(tenant_id), sqlc.arg(space_id), sqlc.arg(expected_size), clock_timestamp(), clock_timestamp())
+insert into sfu_pending_demand (tenant_id, space_id, expected_size, region, first_waiting_at, last_seen_at)
+values (sqlc.arg(tenant_id), sqlc.arg(space_id), sqlc.arg(expected_size), sqlc.arg(region), clock_timestamp(), clock_timestamp())
 on conflict (tenant_id, space_id) do update
-set expected_size = excluded.expected_size, last_seen_at = excluded.last_seen_at;
+set expected_size = excluded.expected_size, region = excluded.region, last_seen_at = excluded.last_seen_at;
 
 -- name: RecordSFUWindowGrowth :exec
 -- One row per application: the controller's last pass and whether a call with no room now gets some soon.

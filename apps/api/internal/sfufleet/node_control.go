@@ -7,7 +7,7 @@ import (
 )
 
 func (r *Reconciler) ownsAddress(ctx context.Context, node Node) (bool, error) {
-	droplet, found, err := r.provider.Inspect(ctx, node.ID, node.ProviderID)
+	droplet, found, err := r.provider.Inspect(ctx, node.ID, node.Region, node.ProviderID)
 	if err != nil || !found {
 		return found, err
 	}

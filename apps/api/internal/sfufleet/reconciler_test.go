@@ -201,6 +201,7 @@ type windowFixture struct {
 	createRefused  bool
 	createID       int64
 	creates        int
+	createdIn      []string // the region of each create
 	observes       int
 	inspects       int
 	destroyed      int64
@@ -250,8 +251,8 @@ func (f *windowFixture) Load(context.Context, string, time.Duration) (Snapshot, 
 	return state, nil
 }
 
-func (f *windowFixture) Reserve(_ context.Context, _, id string, _ int) error {
-	f.state.Nodes = append(f.state.Nodes, Node{ID: id, Phase: Starting, CreatedAt: f.state.ObservedAt})
+func (f *windowFixture) Reserve(_ context.Context, _, id, region string, _ int) error {
+	f.state.Nodes = append(f.state.Nodes, Node{ID: id, Region: region, Phase: Starting, CreatedAt: f.state.ObservedAt})
 	return nil
 }
 

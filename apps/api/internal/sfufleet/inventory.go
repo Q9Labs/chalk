@@ -16,8 +16,11 @@ const (
 	Deleted  Phase = "deleted"
 )
 
+// Node is one window node as the journal records it. Region is the window region it runs in, empty for a node
+// created while the controller ran one region (the home region).
 type Node struct {
 	ID               string
+	Region           string
 	ProviderID       int64
 	Address          netip.Addr
 	Phase            Phase
@@ -28,6 +31,7 @@ type Node struct {
 
 type Route struct {
 	ID        string
+	Region    string
 	Address   netip.Addr
 	Accepting bool
 }
@@ -41,7 +45,8 @@ type Snapshot struct {
 
 type Store interface {
 	Load(ctx context.Context, application string, lookahead time.Duration) (Snapshot, error)
-	Reserve(ctx context.Context, application, id string, maxNodes int) error
+	// Reserve journals a new node in region before the provider is asked for it.
+	Reserve(ctx context.Context, application, id, region string, maxNodes int) error
 	Save(ctx context.Context, id string, from Phase, next Node) error
 	Unbound(ctx context.Context, id string) (bool, error)
 	ForgetIntent(ctx context.Context, id string) error
@@ -57,11 +62,12 @@ type Droplet struct {
 	Outdated bool
 }
 
+// Provider launches and finds window nodes by name in a region: a node's Region, empty meaning the home region.
 type Provider interface {
-	Create(context.Context, string) (providerID int64, possiblyCreated bool, err error)
-	Observe(context.Context, string) (Droplet, bool, error)
-	Inspect(context.Context, string, int64) (Droplet, bool, error)
-	Destroy(context.Context, string, int64) error
+	Create(ctx context.Context, name, region string) (providerID int64, possiblyCreated bool, err error)
+	Observe(ctx context.Context, name, region string) (Droplet, bool, error)
+	Inspect(ctx context.Context, name, region string, providerID int64) (Droplet, bool, error)
+	Destroy(ctx context.Context, name, region string, providerID int64) error
 }
 
 // Why the controller drains a serving node. The first three come from the node's own answer; DrainAge means the

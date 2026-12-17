@@ -23,12 +23,35 @@ func (e *CapacityWaitError) Error() string        { return e.Err.Error() }
 func (e *CapacityWaitError) Unwrap() error        { return e.Err }
 func (e *CapacityWaitError) Is(target error) bool { return target == ErrCapacityWait }
 
-// Refusal is the error for a placement that found no room: ErrPlacementRefused naming its reason, and a
-// CapacityWaitError when the call should wait for room that is starting.
+// Refusal is the error for a placement that found no room: ErrPlacementRefused naming its reason and, through
+// RefusedRegion, the region nearest the caller (placement.Region), and a CapacityWaitError when the call should wait
+// for room that is starting.
 func (placement Placement) Refusal() error {
-	refused := fmt.Errorf("%w: %w: %w: %s", ErrPlaneUnavailable, ErrProviderRateLimited, ErrPlacementRefused, placement.Reason)
+	var refused error = fmt.Errorf("%w: %w: %w: %s", ErrPlaneUnavailable, ErrProviderRateLimited, ErrPlacementRefused, placement.Reason)
+	if placement.Region != "" {
+		refused = &regionalRefusal{region: placement.Region, err: refused}
+	}
 	if placement.Reason == PlacementCapacityWait {
 		return &CapacityWaitError{RetryAfter: placement.Wait, Err: refused}
 	}
 	return refused
+}
+
+// regionalRefusal is a placement refusal that names the region nearest the caller, for the window controller to open
+// room in. It is the refusal it wraps.
+type regionalRefusal struct {
+	region string
+	err    error
+}
+
+func (e *regionalRefusal) Error() string { return e.err.Error() }
+func (e *regionalRefusal) Unwrap() error { return e.err }
+
+// RefusedRegion is the region nearest the caller that a placement refusal named, empty when it named none.
+func RefusedRegion(err error) string {
+	var refusal *regionalRefusal
+	if errors.As(err, &refusal) {
+		return refusal.region
+	}
+	return ""
 }

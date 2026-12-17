@@ -53,6 +53,9 @@ type Policy struct {
 	Retire bool
 	// Standing reads the standing nodes' live headroom each pass.
 	Standing StandingObserver
+	// Regions are the regions window nodes open in, the home region first (see regions.go). None is one unnamed
+	// home region.
+	Regions []string
 }
 
 type Reconciler struct {
@@ -73,7 +76,7 @@ func NewReconciler(policy Policy, store Store, provider Provider, control Contro
 		capacity.NodeBudget < defaultSizes[DefaultExpectedParticipants-1] ||
 		capacity.MaxNodes < 1 || capacity.MaxNodes > MaxWindowNodes ||
 		policy.MonthlyNodeTime < minimumNodeTime || policy.MonthlyNodeTime > MaxBudgetNodeHours*time.Hour ||
-		store == nil || provider == nil || control == nil {
+		store == nil || provider == nil || control == nil || !distinctRegions(policy.Regions) {
 		return nil, errors.New("invalid SFU window policy")
 	}
 	return &Reconciler{store: store, provider: provider, control: control, policy: policy, log: slog.Default(), answers: map[string]nodeAnswer{}}, nil
@@ -81,6 +84,8 @@ func NewReconciler(policy Policy, store Store, provider Provider, control Contro
 
 type Result struct {
 	Plan
+	// Regions is each window region's new nodes, as "sgp1=0 fra1=1"; empty with one region.
+	Regions string
 	// Standing counts the standing nodes and StandingAdmitting those that take new classes this pass.
 	Standing          int
 	StandingAdmitting int
@@ -129,12 +134,18 @@ func (r *Reconciler) Reconcile(ctx context.Context) (Result, error) {
 		return result, problems
 	}
 	supply = append(supply, windows...)
-	result.Plan = PlanPackets(state.Demand, supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead)
-	if result.NewNodes == 0 {
-		result.Release = releasable(state.Demand, supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead)
+	regions := splitByRegion(r.windowRegions(), state.Demand, supply)
+	for i := range regions {
+		region := &regions[i]
+		region.plan = planPackets(region.demand, region.supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead, region.reserve)
+		if region.plan.NewNodes == 0 {
+			region.plan.Release = releasable(region.demand, region.supply, r.policy.Capacity.NodeBudget, state.ObservedAt, Lookahead, region.reserve)
+		}
+		result.Plan.add(region.plan)
 	}
+	result.Regions = regionSummary(regions)
 	result.BudgetLimited = state.NodeTime >= r.policy.MonthlyNodeTime
-	problems = errors.Join(problems, r.addCapacity(ctx, state, &result))
+	problems = errors.Join(problems, r.addCapacity(ctx, state, regions, &result))
 	problems = errors.Join(problems, r.retireExcess(ctx, state, result, observed))
 	if err := r.store.RecordGrowth(ctx, r.policy.Application, state.ObservedAt, r.canGrow(state, result)); err != nil {
 		problems = errors.Join(problems, fmt.Errorf("record SFU window growth: %w", err))
@@ -152,7 +163,7 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 		}
 	}
 	for _, node := range state.Nodes {
-		window := Supply{Boot: NodeBoot{Node: node.ID}, Window: true, CreatedAt: node.CreatedAt}
+		window := Supply{Boot: NodeBoot{Node: node.ID}, Region: node.Region, Window: true, CreatedAt: node.CreatedAt}
 		switch node.Phase {
 		case Starting:
 			result.Starting++
@@ -196,34 +207,55 @@ func (r *Reconciler) observeInventory(ctx context.Context, state Snapshot, resul
 	return observed, supply, false, problems
 }
 
-func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, result *Result) error {
+// addCapacity opens each region's new nodes in that region: first by reopening its draining nodes, then by creating
+// nodes, one region at a time in turn, so a burst in one region cannot take every slot under MaxNodes before the next
+// region gets one. A region whose create fails stops for this pass rather than repeat a request the provider just
+// refused; the other regions go on.
+func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, regions []regionPlan, result *Result) error {
 	var problems error
-	needed := result.NewNodes
-	if r.policy.Retire || result.BudgetLimited {
-		needed = 0
+	names := r.windowRegions()
+	needed := make([]int, len(regions))
+	if !r.policy.Retire && !result.BudgetLimited {
+		for i, region := range regions {
+			needed[i] = region.plan.NewNodes
+		}
 	}
 	for _, node := range state.Nodes {
 		if node.Phase != Draining {
 			continue
 		}
-		reopened, err := r.advanceDrain(ctx, node, state.ObservedAt, needed > 0)
+		index := regionIndex(names, node.Region)
+		reopened, err := r.advanceDrain(ctx, node, state.ObservedAt, needed[index] > 0)
 		problems = errors.Join(problems, err)
 		if reopened {
-			needed--
+			needed[index]--
 		}
 	}
-	// Create every node the plan is short in this pass, so a burst of Episodes boots its nodes together. Stop at the
-	// first failed create rather than repeat a request the provider just refused.
-	for nodes := len(state.Nodes); needed > 0 && nodes < r.policy.Capacity.MaxNodes; nodes++ {
-		result.BudgetLimited = state.NodeTime+minimumNodeTime*time.Duration(nodes+1) > r.policy.MonthlyNodeTime
-		if result.BudgetLimited {
-			break
+	// Create every node the plan is short in this pass, so a burst of Episodes boots its nodes together.
+	nodes := len(state.Nodes)
+	for creating := true; creating; {
+		creating = false
+		for i := range needed {
+			if needed[i] <= 0 {
+				continue
+			}
+			if nodes >= r.policy.Capacity.MaxNodes {
+				return problems
+			}
+			result.BudgetLimited = state.NodeTime+minimumNodeTime*time.Duration(nodes+1) > r.policy.MonthlyNodeTime
+			if result.BudgetLimited {
+				return problems
+			}
+			if err := r.create(ctx, journalRegion(names, i)); err != nil {
+				problems = errors.Join(problems, err)
+				needed[i] = 0
+				continue
+			}
+			needed[i]--
+			nodes++
+			result.Starting++
+			creating = true
 		}
-		if err := r.create(ctx); err != nil {
-			return errors.Join(problems, err)
-		}
-		needed--
-		result.Starting++
 	}
 	return problems
 }
@@ -261,20 +293,21 @@ func (r *Reconciler) retireExcess(ctx context.Context, state Snapshot, result Re
 	return nil
 }
 
-func (r *Reconciler) create(ctx context.Context) error {
+// create journals and launches one window node in region (empty: the home region).
+func (r *Reconciler) create(ctx context.Context, region string) error {
 	suffix, err := utilities.NewID()
 	if err != nil {
 		return err
 	}
 	id := mediaplane.WindowNodePrefix + suffix.String()
-	if err := r.store.Reserve(ctx, r.policy.Application, id, r.policy.Capacity.MaxNodes); err != nil {
+	if err := r.store.Reserve(ctx, r.policy.Application, id, region, r.policy.Capacity.MaxNodes); err != nil {
 		return err
 	}
 	// DO has no idempotency key on create. Never send a second create for this
 	// name, even if the first response timed out. A returned or observed
 	// provider ID is confirmed by Inspect before the node is used. An
 	// unresolved intent stays charged to the cap.
-	providerID, pending, err := r.provider.Create(ctx, id)
+	providerID, pending, err := r.provider.Create(ctx, id, region)
 	// Record the outcome even when the create used up the pass's deadline: a reservation left for a launch that was
 	// never sent would hold a slot under MaxNodes and charge node time until an operator removed it.
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), journalTimeout)
@@ -283,7 +316,17 @@ func (r *Reconciler) create(ctx context.Context) error {
 		return errors.Join(err, r.store.ForgetIntent(record, id))
 	}
 	if providerID > 0 {
-		return errors.Join(err, r.store.Save(record, id, Starting, Node{ID: id, ProviderID: providerID, Phase: Starting}))
+		return errors.Join(err, r.store.Save(record, id, Starting, Node{ID: id, Region: region, ProviderID: providerID, Phase: Starting}))
 	}
 	return err
+}
+
+// distinctRegions reports whether every region is named once.
+func distinctRegions(regions []string) bool {
+	for i, region := range regions {
+		if region == "" || slices.Contains(regions[:i], region) {
+			return false
+		}
+	}
+	return true
 }

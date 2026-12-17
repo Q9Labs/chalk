@@ -31,7 +31,7 @@ func plan(demand Demand, supply ...Supply) Plan {
 // On 8 Dec classes of 8, 6 and 3 (43,650 packets/s) were refused while the second standing node was capped as a
 // standby. Two equal 36,000 nodes hold all three and still keep room for two unbooked starts.
 func TestPlanHoldsTheEightDecemberIncidentOnTwoStandingNodes(t *testing.T) {
-	got := plan(Demand{Pending: []int{8, 6, 3}}, standingNode("a", 36000, 0), standingNode("b", 36000, 0))
+	got := plan(Demand{Pending: pending(8, 6, 3)}, standingNode("a", 36000, 0), standingNode("b", 36000, 0))
 	if got != (Plan{SpareStarts: 2, Packed: 3}) {
 		t.Fatalf("got %+v", got)
 	}
@@ -47,7 +47,7 @@ func TestPlanPricesEachClassOnTheNodeItLandsOn(t *testing.T) {
 		small.Sizes[i] = min(nodeTable[i], 22000)
 	}
 	large := standingNode("large", 36000, 36000)
-	demand := Demand{Pending: []int{8, 8, 4, 4}}
+	demand := Demand{Pending: pending(8, 8, 4, 4)}
 	for _, supply := range [][]Supply{{small, large}, {large, small}} {
 		if got := plan(demand, supply...); got.NewNodes != 4 {
 			t.Fatalf("supply %s first: got %+v, want 4 new nodes", supply[0].Boot.Node, got)
@@ -57,22 +57,22 @@ func TestPlanPricesEachClassOnTheNodeItLandsOn(t *testing.T) {
 	// class goes to a window node priced by the default table while no window-size node has answered.
 	room := standingNode("small", 22000, 0)
 	room.Sizes = small.Sizes
-	if got := plan(Demand{Pending: []int{15}}, room); got.Shortfall != defaultSizes[14] {
+	if got := plan(Demand{Pending: pending(15)}, room); got.Shortfall != defaultSizes[14] {
 		t.Fatalf("a class of 15: got %+v, want it on a window node", got)
 	}
 }
 
 func TestPlanOpensAWindowNodeForRefusedDemand(t *testing.T) {
 	full := []Supply{standingNode("a", 36000, 36000), standingNode("b", 36000, 36000)}
-	if got := plan(Demand{Pending: []int{4}}, full...); got != (Plan{NewNodes: 1, Shortfall: 11520, SpareStarts: 2, Packed: 1}) {
+	if got := plan(Demand{Pending: pending(4)}, full...); got != (Plan{NewNodes: 1, Shortfall: 11520, SpareStarts: 2, Packed: 1}) {
 		t.Fatalf("an unbooked class: got %+v", got)
 	}
 	// A class of ten leaves 200 packets/s on its new node, so the reserve needs a second.
-	if got := plan(Demand{Pending: []int{10}}, full...); got != (Plan{NewNodes: 2, Shortfall: 35800, SpareStarts: 3, Packed: 1}) {
+	if got := plan(Demand{Pending: pending(10)}, full...); got != (Plan{NewNodes: 2, Shortfall: 35800, SpareStarts: 3, Packed: 1}) {
 		t.Fatalf("a class of ten: got %+v", got)
 	}
 	// A booked class of two reserves its own size.
-	if got := plan(Demand{Pending: []int{2}}, full...); got.Shortfall != 3480 {
+	if got := plan(Demand{Pending: pending(2)}, full...); got.Shortfall != 3480 {
 		t.Fatalf("a class of two: got %+v", got)
 	}
 }
@@ -216,17 +216,17 @@ func book(start, end, participants int) Booking {
 
 func TestReleasableWindowNode(t *testing.T) {
 	standing := []Supply{standingNode("a", 36000, 0), standingNode("b", 36000, 0)}
-	if got := releasable(Demand{}, append(standing, windowNode("w", 0, time.Hour)), 36000, planNow, Lookahead); got != "w" {
+	if got := releasable(Demand{}, append(standing, windowNode("w", 0, time.Hour)), 36000, planNow, Lookahead, ReserveStarts); got != "w" {
 		t.Fatalf("an idle window node: got %q", got)
 	}
-	if got := releasable(Demand{}, append(standing, windowNode("w", 0, time.Minute)), 36000, planNow, Lookahead); got != "" {
+	if got := releasable(Demand{}, append(standing, windowNode("w", 0, time.Minute)), 36000, planNow, Lookahead, ReserveStarts); got != "" {
 		t.Fatalf("a node inside its minimum uptime: got %q", got)
 	}
 	// Six unbooked classes fill both standing nodes, so without w the reserve needs a node again.
-	if got := releasable(Demand{Pending: unbooked(6)}, append(standing, windowNode("w", 0, time.Hour)), 36000, planNow, Lookahead); got != "" {
+	if got := releasable(Demand{Pending: unbooked(6)}, append(standing, windowNode("w", 0, time.Hour)), 36000, planNow, Lookahead, ReserveStarts); got != "" {
 		t.Fatalf("a node the reserve needs: got %q", got)
 	}
-	if got := releasable(Demand{}, append(standing, windowNode("busy", 20000, time.Hour), windowNode("quiet", 3480, time.Hour)), 36000, planNow, Lookahead); got != "quiet" {
+	if got := releasable(Demand{}, append(standing, windowNode("busy", 20000, time.Hour), windowNode("quiet", 3480, time.Hour)), 36000, planNow, Lookahead, ReserveStarts); got != "quiet" {
 		t.Fatalf("two window nodes: got %q, want the one that holds least", got)
 	}
 }

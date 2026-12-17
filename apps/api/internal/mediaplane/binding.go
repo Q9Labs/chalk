@@ -120,7 +120,8 @@ type Placement struct {
 	Incarnation string
 	Reason      PlacementReason
 	// Expected is the class size the node was chosen for. Short means no node had room for it and
-	// the class starts where its first join fits. Region is where the node runs, empty when unknown.
+	// the class starts where its first join fits. Region is where the node runs, empty when unknown;
+	// on a refusal it is the region nearest the caller, where the window controller should open room.
 	// Short and Region are logged, never stored, so a release one step back still reads the binding.
 	Expected int
 	Short    bool
