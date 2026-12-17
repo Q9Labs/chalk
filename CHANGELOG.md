@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.6.7
+
+This patch release renews call access on time when the device clock is wrong.
+
+### Connection
+
+- Call access is renewed on time when the device clock is slow or is changed during a call. Before, a clock a few minutes slow made the SDK keep access the server had already expired, so screen share, audio and Sync were refused and the call dropped and reconnected every few minutes. The SDK now times access from the grant's own lifetime with a clock that only moves forward (`performance.now()` on web, Node and React Native); `ConnectionClock` takes an optional `monotonic()` for this (#2097).
+
 ## 6.6.6
 
 This patch release names other people's pens on a shared file while they hover or write, as cursors are on the Board.
