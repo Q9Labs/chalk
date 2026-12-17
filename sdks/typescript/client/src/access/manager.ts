@@ -235,15 +235,21 @@ function localExpiry(access: ParsedAccessGrant, requestedAt: Now): LocalExpiry {
   return { sync: expiry(access.sync), media: expiry(access.media) };
 }
 function credentialLifetimeMs(token: string): number | null {
+  const claims = tokenClaims(token);
+  const issuedAt = finiteNumber(claims?.["iat"]);
+  const expires = finiteNumber(claims?.["exp"]);
+  return issuedAt !== null && expires !== null && expires > issuedAt ? (expires - issuedAt) * 1000 : null;
+}
+function tokenClaims(token: string): Readonly<Record<string, unknown>> | null {
   try {
     const claims: unknown = JSON.parse(decodeBase64Url(token.split(".")[1] ?? ""));
-    if (typeof claims !== "object" || claims === null) return null;
-    const { iat, exp } = claims as { readonly iat?: unknown; readonly exp?: unknown };
-    if (typeof iat !== "number" || typeof exp !== "number" || !Number.isFinite(iat) || !Number.isFinite(exp) || exp <= iat) return null;
-    return (exp - iat) * 1000;
+    return typeof claims === "object" && claims !== null ? (claims as Readonly<Record<string, unknown>>) : null;
   } catch {
     return null;
   }
+}
+function finiteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 function validateExpiration(access: ParsedAccessGrant, now: number): void {
   if (expiresAt(access.sync.expiresAt) <= now || expiresAt(access.media.expiresAt) <= now) throw new TypeError("Access grant is expired");

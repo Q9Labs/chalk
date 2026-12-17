@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccessGrant } from "../access/grant";
 import { createCoreTestPlatform } from "../space-client/core.test.helpers";
 import { createSpaceClientForPlatform } from "../space-client/space-client";
+import { MEDIA_PROVIDERS } from "../urls";
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
@@ -24,7 +25,7 @@ function grantAt(serverMs: number, suffix: string): AccessGrant {
   return {
     subject: { tenant_id: "tenant-1", space_id: "space-1", episode_id: "episode-1", participant_id: "participant-1", participant_generation: 1 },
     sync: { token: credential("chalk-sync"), expires_at: expiresAt },
-    media: { token: credential("chalk-media"), expires_at: expiresAt, provider: "chalk_sfu", client_payload: { connectionId: "connection-1", iceServers: [], episodeRef: "episode-1", capabilities: {} } },
+    media: { token: credential("chalk-media"), expires_at: expiresAt, provider: MEDIA_PROVIDERS, client_payload: { connectionId: "connection-1", iceServers: [], episodeRef: "episode-1", capabilities: {} } },
   } as unknown as AccessGrant;
 }
 
