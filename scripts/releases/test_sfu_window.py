@@ -178,6 +178,22 @@ class RegionsTest(unittest.TestCase):
         sfu_window.pin(PARAMETER, '260000001', NEW, aws=FakeSSM(SETTINGS + FRA1), doctl=images)
         self.assertEqual(images.transfers, [])
 
+    def test_settings_changed_during_the_transfer_are_kept(self):
+        class EditedDuringTransfer(FakeImages):
+            def __init__(self, ssm, *args):
+                super().__init__(*args)
+                self.ssm = ssm
+
+            def __call__(self, *command, timeout=None):
+                if command[2] == 'image-action':
+                    self.ssm.versions.append(self.ssm.versions[-1] + 'CHALK_SFU_WINDOW_BUDGET_NODE_HOURS=100\n')
+                return super().__call__(*command, timeout=timeout)
+
+        ssm = FakeSSM(SETTINGS + FRA1)
+        sfu_window.pin(PARAMETER, '260000001', NEW, aws=ssm, doctl=EditedDuringTransfer(ssm, '260000001', 'sgp1'))
+        self.assertIn('CHALK_SFU_WINDOW_BUDGET_NODE_HOURS=100', ssm.versions[-1])
+        self.assertIn('CHALK_SFU_WINDOW_SNAPSHOT_ID=260000001', ssm.versions[-1])
+
     def test_a_failed_transfer_leaves_the_previous_pin(self):
         ssm = FakeSSM(SETTINGS + FRA1)
         with self.assertRaisesRegex(WindowError, 'still not in fra1'):

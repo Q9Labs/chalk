@@ -169,3 +169,15 @@ func TestWindowRegionsMustBeNamedOnce(t *testing.T) {
 		}
 	}
 }
+
+// A booked class refused near a fra1 caller opens room in fra1, while bookings with no refusal stay at home.
+func TestWindowRegionsCountARefusedBookingWhereItsCallerIs(t *testing.T) {
+	now := time.Now()
+	regions := splitByRegion([]string{"sgp1", "fra1"}, Demand{Bookings: []Booking{
+		{StartsAt: now, EndsAt: now.Add(time.Hour), Participants: 8, Region: "fra1"},
+		{StartsAt: now, EndsAt: now.Add(time.Hour), Participants: 4},
+	}}, regionalStanding())
+	if len(regions[1].demand.Bookings) != 1 || regions[1].demand.Bookings[0].Participants != 8 || len(regions[0].demand.Bookings) != 1 {
+		t.Fatalf("home %+v fra1 %+v: want the refused booking in fra1", regions[0].demand.Bookings, regions[1].demand.Bookings)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/q9labs/chalk/apps/api/internal/adapters/digitalocean"
+	"github.com/q9labs/chalk/apps/api/internal/config"
 )
 
 const (
@@ -70,5 +71,19 @@ func TestTheControllerRefusesAMalformedRegionList(t *testing.T) {
 		if err == nil {
 			t.Errorf("%q configured a provider, want an error", extra)
 		}
+	}
+}
+
+// A refused call names a region only where a node runs, so an extra window region needs a standing node there.
+func TestEveryExtraWindowRegionNeedsAStandingNode(t *testing.T) {
+	standing := []config.ChalkSFUNode{{ID: "sfu-a", Region: "sgp1"}, {ID: "sfu-b", Region: "fra1"}}
+	if err := standingInEachExtraRegion([]string{"sgp1", "fra1"}, standing); err != nil {
+		t.Fatal(err)
+	}
+	if err := standingInEachExtraRegion([]string{"sgp1"}, standing[1:]); err != nil {
+		t.Fatalf("the home region needs no standing node: %v", err)
+	}
+	if err := standingInEachExtraRegion([]string{"sgp1", "fra1", "lon1"}, standing); err == nil {
+		t.Fatal("accepted lon1 with no standing node there")
 	}
 }

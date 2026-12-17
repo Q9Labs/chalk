@@ -71,8 +71,10 @@ name no caller, so they count in the home region, as do a standing node or
 class in a region with no window nodes, and a class whose node is lost. Every
 region with a standing node keeps room for two more unbooked classes, so when
 `fra1-a` nears its last two classes the controller opens a window node in
-`fra1`, not `sgp1`; a region with no standing node opens nodes only for its own
-refused classes. `MaxWindowNodes` and the node-hour budget still cap the whole
+`fra1`, not `sgp1`. Every extra region needs a standing node in
+`CHALK_SFU_NODES`, and the controller refuses to start without one: a refused
+call names the nearest region a node runs in, so a region with no node would
+never be named. `MaxWindowNodes` and the node-hour budget still cap the whole
 fleet, and regions short of room take the free slots in turn. Each window node
 records its region, and placement ranks it there.
 

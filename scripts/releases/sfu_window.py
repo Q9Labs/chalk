@@ -160,10 +160,16 @@ def pin(parameter, snapshot, revision, aws=run, doctl=run):
     """Copies the snapshot to every extra window region, then writes the new pin. SSM has no compare-and-set, so a
     version other than the next one means another writer raced this one; that fails loudly and the version history
     shows both."""
-    text, version = read_settings(parameter, aws)
-    updated = with_pin(text, snapshot, revision)
+    text, _ = read_settings(parameter, aws)
+    with_pin(text, snapshot, revision)
     for line in replicate(snapshot, extra_regions(text), doctl):
         print(line, flush=True)
+    # A transfer takes minutes, so the pin rewrites the settings as they are now, not as they were before it, and
+    # copies to any region added meanwhile.
+    text, version = read_settings(parameter, aws)
+    for line in replicate(snapshot, extra_regions(text), doctl):
+        print(line, flush=True)
+    updated = with_pin(text, snapshot, revision)
     if updated == text:
         return f'{parameter} already pins snapshot {snapshot} at {revision[:12]}'
     with tempfile.TemporaryDirectory() as directory:

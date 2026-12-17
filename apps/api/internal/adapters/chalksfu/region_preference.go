@@ -54,6 +54,21 @@ func beats(unbooked bool, pick, next placementSelection) bool {
 	return next.free > pick.free
 }
 
+// better is the window pick when it beats the standing pick, else the standing pick.
+func better(unbooked bool, standing, window placementSelection) placementSelection {
+	if window.node != nil && beats(unbooked, standing, window) {
+		return window
+	}
+	return standing
+}
+
+func placementKind(window bool) int {
+	if window {
+		return 1
+	}
+	return 0
+}
+
 // pick takes next's node, keeping what the selection noted about the nodes it left out.
 func (selection *placementSelection) pick(next placementSelection) {
 	selection.node, selection.load, selection.free, selection.rank, selection.near = next.node, next.load, next.free, next.rank, next.near

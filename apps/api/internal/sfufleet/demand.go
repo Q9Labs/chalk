@@ -12,12 +12,14 @@ import (
 const DefaultExpectedParticipants = 4
 
 // Booking is a scheduled class. Covered means a live Episode already is that class, so the live
-// class carries its demand.
+// class carries its demand. Region is the region nearest the caller when the class tried to start and
+// was refused, else empty (the home region): a booking names no caller.
 type Booking struct {
 	StartsAt     time.Time
 	EndsAt       time.Time
 	Participants int
 	Covered      bool
+	Region       string
 }
 
 // LiveClass is a running Episode on the Chalk SFU: the node boot it is bound to, when it started,

@@ -111,26 +111,34 @@ type placementSelection struct {
 }
 
 // selectPlacement finds the node for a class of expected Participants, by best fit, or by most room
-// for an unbooked class (see Place). It holds f.mu.
+// for an unbooked class (see Place). It picks the best standing node and the best window node apart,
+// then the better of the two, so a window node never wins through another window node that beat a
+// standing node on different terms. It holds f.mu.
 func (f *Fleet) selectPlacement(expected int, unbooked bool, rank func(*Adapter) int) placementSelection {
-	var selection, fallback placementSelection
+	var selection placementSelection
+	var fits, fallbacks [2]placementSelection // standing nodes, then window nodes
 	for index, node := range f.placementOrder {
 		load, free, growth, ok := f.candidate(node, &selection)
 		if !ok {
 			continue
 		}
 		window, near := index >= len(f.nodes), rank(node)
+		kind := placementKind(window)
 		next := placementSelection{node: node, load: load, window: window, regional: window && node.region != "", near: near}
 		if fit := free - growth; load.holds(expected) && fit >= load.reservation(expected) {
 			next.free, next.rank = fit, load.regionRank(near, fit, expected, unbooked)
-			if beats(unbooked, selection, next) {
-				selection.pick(next)
+			if beats(unbooked, fits[kind], next) {
+				fits[kind].pick(next)
 			}
 		}
-		if next.free, next.rank = free, near; free >= load.episode && beats(unbooked, fallback, next) {
-			fallback.pick(next)
+		if next.free, next.rank = free, near; free >= load.episode && beats(unbooked, fallbacks[kind], next) {
+			fallbacks[kind].pick(next)
 		}
 		selection.full = selection.full || free < load.episode
+	}
+	fallback := better(unbooked, fallbacks[0], fallbacks[1])
+	if fit := better(unbooked, fits[0], fits[1]); fit.node != nil {
+		selection.pick(fit)
 	}
 	if selection.node == nil && fallback.node != nil {
 		selection.node, selection.load, selection.free, selection.short = fallback.node, fallback.load, fallback.free, true

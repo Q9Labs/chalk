@@ -72,3 +72,25 @@ func TestARefusedCallNamesTheRegionNearestItsCaller(t *testing.T) {
 		t.Errorf("a fleet with no regions named region %q", placement.Region)
 	}
 }
+
+// With Frankfurt's standing node full, a Saudi call's best window node is compared with the best standing node
+// directly, so a Singapore window node never takes it from Singapore's standing node, in either creation order.
+func TestAWindowNodeNeverWinsThroughAnotherWindowNode(t *testing.T) {
+	for _, order := range [][2]string{{"window-fra1", "window-sgp1"}, {"window-sgp1", "window-fra1"}} {
+		nodes := []testNode{
+			{id: "sfu-a", region: "sgp1", budget: 36000},
+			{id: "sfu-b", region: "fra1", budget: 36000, reserved: 36000},
+		}
+		for _, id := range order {
+			node := testNode{id: id, region: "sgp1", budget: 36000, window: true}
+			if id == "window-fra1" {
+				node.region, node.reserved = "fra1", 26000
+			}
+			nodes = append(nodes, node)
+		}
+		fleet, _ := placementFleet(t, nodes...)
+		if got := placeFrom(t, fleet, "SA", 0); got.Node == "window-sgp1" {
+			t.Errorf("windows created %v: an unbooked SA class went to the sgp1 window over the sgp1 standing node", order)
+		}
+	}
+}

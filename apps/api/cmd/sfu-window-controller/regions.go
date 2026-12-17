@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/q9labs/chalk/apps/api/internal/adapters/digitalocean"
+	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/sfufleet"
 )
 
@@ -40,6 +42,18 @@ func readWindowRegions(getenv func(string) string) ([]windowRegion, error) {
 		regions = append(regions, windowRegion{region, vpc})
 	}
 	return regions, nil
+}
+
+// standingInEachExtraRegion requires a standing node in every extra window region. The API names a refused call's
+// region from the nodes it places on, so a region with no standing node would never be named and never get a window
+// node; the standing node is also what gives the region its reserve.
+func standingInEachExtraRegion(regions []string, standing []config.ChalkSFUNode) error {
+	for _, region := range regions[min(1, len(regions)):] {
+		if !slices.ContainsFunc(standing, func(node config.ChalkSFUNode) bool { return node.Region == region }) {
+			return fmt.Errorf("%s names %s, but %s lists no standing node there", extraRegionsKey, region, config.ChalkSFUNodes)
+		}
+	}
+	return nil
 }
 
 // newWindowProvider configures one DigitalOcean adapter per region from the shared settings.

@@ -11,8 +11,8 @@ import (
 
 // The window fleet runs in one or more regions (Policy.Regions), the first the home region. Each region plans on its
 // own: its standing nodes' headroom and its window nodes are its supply, and its demand is the live classes on its
-// nodes, the refused classes nearest it and, in the home region, every booking (a booking names no caller). A node or
-// class in a region the controller does not open windows in, or in none, counts in the home region, so with one region
+// nodes, the refused classes nearest it and the booked classes refused nearest it. Any other booking counts in the
+// home region, since a booking names no caller, and so does a node or class in a region the controller does not open windows in, or in none, counts in the home region, so with one region
 // the plan is exactly the single fleet plan.
 
 // regionPlan is one region's share of a pass.
@@ -64,7 +64,10 @@ func splitByRegion(regions []string, demand Demand, supply []Supply) []regionPla
 		index := regionIndex(regions, class.Region)
 		plans[index].demand.Pending = append(plans[index].demand.Pending, class)
 	}
-	plans[0].demand.Bookings = demand.Bookings
+	for _, booking := range demand.Bookings {
+		index := regionIndex(regions, booking.Region)
+		plans[index].demand.Bookings = append(plans[index].demand.Bookings, booking)
+	}
 	return plans
 }
 
@@ -105,7 +108,7 @@ func journalRegion(regions []string, index int) string {
 // addCapacity opens each region's new nodes in that region: first by reopening its draining nodes, then by creating
 // nodes, one region at a time in turn, so a burst in one region cannot take every slot under MaxNodes before the next
 // region gets one. A region whose create fails stops for this pass rather than repeat a request the provider just
-// refused; the other regions go on.
+// refused; the other regions go on, counting the failed create as a node.
 func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, regions []regionPlan, result *Result) error {
 	var problems error
 	names := r.windowRegions()
@@ -142,8 +145,11 @@ func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, regions []
 				return problems
 			}
 			if err := r.create(ctx, journalRegion(names, i)); err != nil {
+				// A create whose outcome is unknown keeps its reservation and may be running, so it counts against the
+				// cap and the budget for the regions that follow.
 				problems = errors.Join(problems, err)
 				needed[i] = 0
+				nodes++
 				continue
 			}
 			needed[i]--
