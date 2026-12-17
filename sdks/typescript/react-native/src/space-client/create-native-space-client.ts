@@ -88,6 +88,7 @@ export function createNativeSpaceClient(options: NativeSpaceClientOptions): Spac
     telemetry,
     clock: {
       now: () => Date.now(),
+      monotonic: () => performance.now(),
       setTimeout: (callback, milliseconds) => globalThis.setTimeout(callback, milliseconds),
       clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>),
     },

@@ -16,6 +16,8 @@ export type { ConnectionAccessReason, ConnectionAccessRequest };
 export type ConnectionAccessProvider = (request?: ConnectionAccessRequest) => ParsedAccessGrant | Promise<ParsedAccessGrant>;
 type ConnectionClock = {
   readonly now: () => number;
+  /** Milliseconds that only move forward, such as `performance.now()`; times access expiry when the wall clock is off or set. */
+  readonly monotonic?: () => number;
   readonly setTimeout: (callback: () => void, milliseconds: number) => unknown;
   readonly clearTimeout: (handle: unknown) => void;
 };

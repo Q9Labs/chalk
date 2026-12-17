@@ -31,7 +31,7 @@ export function createDefaultConnectionDependencies(options: {
   readonly sync?: ProductionSyncPlatform;
 }): ConnectionDependencies {
   return {
-    clock: defaultClock,
+    clock: { ...defaultClock, monotonic: () => performance.now() },
     mediaDevices: createBrowserMediaDevices(),
     getEpisodeStatus: async (access, signal) => {
       const response = await apiFetch(apiUrls.episodeStatus(options.apiBaseURL, access.subject), {
