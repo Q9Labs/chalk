@@ -17,6 +17,10 @@ func countryHintTable(table string, aliases map[string]string) map[string]string
 		hints[countryKey(fields[1])] = alpha2
 		for name := range strings.SplitSeq(fields[2], "|") {
 			hints[countryKey(name)] = alpha2
+			// ISO writes some names inverted, as "Palestine, State of": take "State of Palestine" too.
+			if base, qualifier, inverted := strings.Cut(name, ", "); inverted {
+				hints[countryKey(qualifier+" "+base)] = alpha2
+			}
 		}
 	}
 	for alias, alpha2 := range aliases {
@@ -47,11 +51,11 @@ AX ALA Åland Islands|Aland Islands
 AZ AZE Azerbaijan
 BA BIH Bosnia and Herzegovina|Bosnia & Herzegovina|Bosnia
 BB BRB Barbados
-BD BGD Bangladesh
+BD BGD Bangladesh|People's Republic of Bangladesh
 BE BEL Belgium
 BF BFA Burkina Faso
 BG BGR Bulgaria
-BH BHR Bahrain
+BH BHR Bahrain|Kingdom of Bahrain
 BI BDI Burundi
 BJ BEN Benin
 BL BLM Saint Barthélemy|Saint Barthelemy|St. Barthélemy|St. Barthelemy
@@ -76,7 +80,7 @@ CI CIV Côte d'Ivoire|Côte d’Ivoire|Cote d'Ivoire|Cote d’Ivoire|Ivory Coast
 CK COK Cook Islands
 CL CHL Chile
 CM CMR Cameroon
-CN CHN China
+CN CHN China|People's Republic of China
 CO COL Colombia
 CR CRI Costa Rica
 CU CUB Cuba
@@ -85,15 +89,15 @@ CW CUW Curaçao|Curacao
 CX CXR Christmas Island
 CY CYP Cyprus
 CZ CZE Czechia|Czech Republic
-DE DEU Germany
+DE DEU Germany|Federal Republic of Germany
 DJ DJI Djibouti
 DK DNK Denmark
 DM DMA Dominica
 DO DOM Dominican Republic
-DZ DZA Algeria
+DZ DZA Algeria|People's Democratic Republic of Algeria
 EC ECU Ecuador
 EE EST Estonia
-EG EGY Egypt
+EG EGY Egypt|Arab Republic of Egypt
 EH ESH Western Sahara
 ER ERI Eritrea
 ES ESP Spain
@@ -103,7 +107,7 @@ FJ FJI Fiji
 FK FLK Falkland Islands (Malvinas)|Falkland Islands
 FM FSM Micronesia (Federated States of)|Micronesia
 FO FRO Faroe Islands
-FR FRA France
+FR FRA France|French Republic
 GA GAB Gabon
 GB GBR United Kingdom of Great Britain and Northern Ireland|United Kingdom
 GD GRD Grenada
@@ -133,15 +137,15 @@ ID IDN Indonesia
 IE IRL Ireland
 IL ISR Israel
 IM IMN Isle of Man
-IN IND India
+IN IND India|Republic of India
 IO IOT British Indian Ocean Territory
-IQ IRQ Iraq
+IQ IRQ Iraq|Republic of Iraq
 IR IRN Iran (Islamic Republic of)|Iran
 IS ISL Iceland
 IT ITA Italy
 JE JEY Jersey
 JM JAM Jamaica
-JO JOR Jordan
+JO JOR Jordan|Hashemite Kingdom of Jordan
 JP JPN Japan
 KE KEN Kenya
 KG KGZ Kyrgyzstan
@@ -151,11 +155,11 @@ KM COM Comoros
 KN KNA Saint Kitts and Nevis|St. Kitts & Nevis
 KP PRK Korea (Democratic People's Republic of)|North Korea
 KR KOR Korea, Republic of|South Korea|Korea
-KW KWT Kuwait
+KW KWT Kuwait|State of Kuwait
 KY CYM Cayman Islands
 KZ KAZ Kazakhstan
 LA LAO Lao People's Democratic Republic|Laos
-LB LBN Lebanon
+LB LBN Lebanon|Lebanese Republic
 LC LCA Saint Lucia|St. Lucia
 LI LIE Liechtenstein
 LK LKA Sri Lanka
@@ -164,8 +168,8 @@ LS LSO Lesotho
 LT LTU Lithuania
 LU LUX Luxembourg
 LV LVA Latvia
-LY LBY Libya
-MA MAR Morocco
+LY LBY Libya|State of Libya
+MA MAR Morocco|Kingdom of Morocco
 MC MCO Monaco
 MD MDA Moldova, Republic of|Moldova
 ME MNE Montenegro
@@ -200,13 +204,13 @@ NP NPL Nepal
 NR NRU Nauru
 NU NIU Niue
 NZ NZL New Zealand
-OM OMN Oman
+OM OMN Oman|Sultanate of Oman
 PA PAN Panama
 PE PER Peru
 PF PYF French Polynesia
 PG PNG Papua New Guinea
 PH PHL Philippines
-PK PAK Pakistan
+PK PAK Pakistan|Islamic Republic of Pakistan
 PL POL Poland
 PM SPM Saint Pierre and Miquelon|St. Pierre & Miquelon
 PN PCN Pitcairn|Pitcairn Islands
@@ -215,7 +219,7 @@ PS PSE Palestine, State of|Palestine|Palestinian Territories
 PT PRT Portugal
 PW PLW Palau
 PY PRY Paraguay
-QA QAT Qatar
+QA QAT Qatar|State of Qatar
 RE REU Réunion|Reunion
 RO ROU Romania
 RS SRB Serbia
@@ -224,7 +228,7 @@ RW RWA Rwanda
 SA SAU Saudi Arabia|Kingdom of Saudi Arabia
 SB SLB Solomon Islands
 SC SYC Seychelles
-SD SDN Sudan
+SD SDN Sudan|Republic of the Sudan
 SE SWE Sweden
 SG SGP Singapore
 SH SHN Saint Helena, Ascension and Tristan da Cunha|Saint Helena|St. Helena
@@ -251,9 +255,9 @@ TJ TJK Tajikistan
 TK TKL Tokelau
 TL TLS Timor-Leste|East Timor
 TM TKM Turkmenistan
-TN TUN Tunisia
+TN TUN Tunisia|Republic of Tunisia
 TO TON Tonga
-TR TUR Türkiye|Turkiye|Turkey
+TR TUR Türkiye|Turkiye|Turkey|Republic of Türkiye|Republic of Turkey
 TT TTO Trinidad and Tobago|Trinidad & Tobago
 TV TUV Tuvalu
 TW TWN Taiwan, Province of China|Taiwan
@@ -274,7 +278,7 @@ VU VUT Vanuatu
 WF WLF Wallis and Futuna|Wallis & Futuna
 WS WSM Samoa
 XK XKX Kosovo
-YE YEM Yemen
+YE YEM Yemen|Republic of Yemen
 YT MYT Mayotte
 ZA ZAF South Africa
 ZM ZMB Zambia
