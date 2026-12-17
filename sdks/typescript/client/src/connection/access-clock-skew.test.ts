@@ -48,44 +48,48 @@ function callWithClockBehind(behindMs: () => number, monotonic = false) {
   return { client, requests };
 }
 
-async function expectRenewedInTime(test: ReturnType<typeof callWithClockBehind>, during: () => Promise<void> = async () => {}) {
+/** Runs the call for three access lifetimes and reports each refresh that came too late, and how the call ended up. */
+async function renewalsOver15Minutes(test: ReturnType<typeof callWithClockBehind>, during: () => Promise<void> = async () => {}) {
   try {
     await test.client.join({ microphone: false, camera: false });
     await during();
     for (let elapsed = 0; elapsed < 3 * LIFETIME_S * 1000; elapsed += 10_000) await vi.advanceTimersByTimeAsync(10_000);
     const refreshes = test.requests.slice(1);
-    expect(refreshes.length).toBeGreaterThanOrEqual(3);
-    for (const refresh of refreshes) {
-      expect(refresh.reason).toBe("refresh");
-      expect(refresh.atServerMs).toBeLessThan(refresh.expiresAtServerMs ?? 0);
-    }
-    expect(test.client.getSnapshot().connection.status).toBe("live");
+    const late = refreshes.filter((refresh) => refresh.reason !== "refresh" || refresh.atServerMs >= (refresh.expiresAtServerMs ?? 0));
+    return { renewals: refreshes.length, late, status: test.client.getSnapshot().connection.status };
   } finally {
     test.client.dispose();
   }
 }
+const renewedInTime = { late: [], status: "live" };
 
 describe("a device clock behind the server", () => {
   // A teacher's Windows clock ran 281 s slow. Timed on it, every refresh came four minutes after the server closed the
   // call, so the media session dropped every five or six minutes and the screen share with it.
   it.each([0, 281_000, -120_000])("renews access before the server's expiry when the clock is off by %i ms", async (behindMs) => {
-    await expectRenewedInTime(callWithClockBehind(() => behindMs));
+    const result = await renewalsOver15Minutes(callWithClockBehind(() => behindMs));
+    expect(result).toMatchObject(renewedInTime);
+    expect(result.renewals).toBeGreaterThanOrEqual(3);
   });
 
   it.each([false, true])("renews access before the server's expiry when the clock is off by 281 s and has a monotonic clock: %s", async (monotonic) => {
-    await expectRenewedInTime(callWithClockBehind(() => 281_000, monotonic));
+    const result = await renewalsOver15Minutes(callWithClockBehind(() => 281_000, monotonic));
+    expect(result).toMatchObject(renewedInTime);
+    expect(result.renewals).toBeGreaterThanOrEqual(3);
   });
 
   // The offset counted from when a grant was asked for holds only while the wall clock stays put; a clock set back
   // mid-call needs the monotonic clock.
   it("renews access before the server's expiry when the clock is set back 281 s during the call", async () => {
     let behindMs = 0;
-    await expectRenewedInTime(
+    const result = await renewalsOver15Minutes(
       callWithClockBehind(() => behindMs, true),
       async () => {
         await vi.advanceTimersByTimeAsync(30_000);
         behindMs = 281_000;
       },
     );
+    expect(result).toMatchObject(renewedInTime);
+    expect(result.renewals).toBeGreaterThanOrEqual(3);
   });
 });
