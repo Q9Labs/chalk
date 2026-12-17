@@ -80,7 +80,7 @@ export function nodeSpaceClientComposition(options: SpaceClientOptions, platform
   const lifecycle = alwaysActiveLifecycle();
   const dependencies: Partial<ConnectionDependencies> = {
     telemetry: new TelemetryOutbox({ platform: createNodeTelemetryPlatform(), endpoint: (tenantId) => apiUrls.telemetry(apiBaseUrl, tenantId), build: { platform: "node" } }),
-    clock: defaultClock,
+    clock: { ...defaultClock, monotonic: () => performance.now() },
     mediaDevices: {
       getUserMedia: async (constraints) => {
         if (constraints.video) throw unsupportedNodeCapture("Node camera capture is not available in this release");

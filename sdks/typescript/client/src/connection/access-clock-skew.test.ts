@@ -28,12 +28,18 @@ function grantAt(serverMs: number, suffix: string): AccessGrant {
   } as unknown as AccessGrant;
 }
 
-function callWithClockBehindBy(skewMs: number) {
-  const platform = createCoreTestPlatform();
+/**
+ * `Date.now()` is the server's time here. The client's wall clock reads `behindMs()` earlier, and with `monotonic` the
+ * client also has a monotonic clock that the wall clock's offset does not move.
+ */
+function callWithClockBehind(behindMs: () => number, monotonic = false) {
+  const base = createCoreTestPlatform();
+  const clock = { ...base.dependencies.clock, now: () => Date.now() - behindMs(), ...(monotonic ? { monotonic: () => Date.now() } : {}) };
+  const platform = { ...base, dependencies: { ...base.dependencies, clock } };
   const requests: { readonly reason?: string; readonly atServerMs: number; readonly expiresAtServerMs: number | null }[] = [];
   let lastExpiry: number | null = null;
   const getAccess = async (request: { readonly reason?: string }) => {
-    const serverMs = Date.now() + skewMs;
+    const serverMs = Date.now();
     requests.push({ reason: request.reason, atServerMs: serverMs, expiresAtServerMs: lastExpiry });
     lastExpiry = (Math.floor(serverMs / 1000) + LIFETIME_S) * 1000;
     return grantAt(serverMs, String(requests.length));
@@ -42,23 +48,44 @@ function callWithClockBehindBy(skewMs: number) {
   return { client, requests };
 }
 
+async function expectRenewedInTime(test: ReturnType<typeof callWithClockBehind>, during: () => Promise<void> = async () => {}) {
+  try {
+    await test.client.join({ microphone: false, camera: false });
+    await during();
+    for (let elapsed = 0; elapsed < 3 * LIFETIME_S * 1000; elapsed += 10_000) await vi.advanceTimersByTimeAsync(10_000);
+    const refreshes = test.requests.slice(1);
+    expect(refreshes.length).toBeGreaterThanOrEqual(3);
+    for (const refresh of refreshes) {
+      expect(refresh.reason).toBe("refresh");
+      expect(refresh.atServerMs).toBeLessThan(refresh.expiresAtServerMs ?? 0);
+    }
+    expect(test.client.getSnapshot().connection.status).toBe("live");
+  } finally {
+    test.client.dispose();
+  }
+}
+
 describe("a device clock behind the server", () => {
   // A teacher's Windows clock ran 281 s slow. Timed on it, every refresh came four minutes after the server closed the
   // call, so the media session dropped every five or six minutes and the screen share with it.
   it.each([0, 281_000, -120_000])("renews access before the server's expiry when the clock is off by %i ms", async (behindMs) => {
-    const test = callWithClockBehindBy(behindMs);
-    try {
-      await test.client.join({ microphone: false, camera: false });
-      for (let elapsed = 0; elapsed < 3 * LIFETIME_S * 1000; elapsed += 10_000) await vi.advanceTimersByTimeAsync(10_000);
-      const refreshes = test.requests.slice(1);
-      expect(refreshes.length).toBeGreaterThanOrEqual(3);
-      for (const refresh of refreshes) {
-        expect(refresh.reason).toBe("refresh");
-        expect(refresh.atServerMs).toBeLessThan(refresh.expiresAtServerMs ?? 0);
-      }
-      expect(test.client.getSnapshot().connection.status).toBe("live");
-    } finally {
-      test.client.dispose();
-    }
+    await expectRenewedInTime(callWithClockBehind(() => behindMs));
+  });
+
+  it.each([false, true])("renews access before the server's expiry when the clock is off by 281 s and has a monotonic clock: %s", async (monotonic) => {
+    await expectRenewedInTime(callWithClockBehind(() => 281_000, monotonic));
+  });
+
+  // The offset counted from when a grant was asked for holds only while the wall clock stays put; a clock set back
+  // mid-call needs the monotonic clock.
+  it("renews access before the server's expiry when the clock is set back 281 s during the call", async () => {
+    let behindMs = 0;
+    await expectRenewedInTime(
+      callWithClockBehind(() => behindMs, true),
+      async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+        behindMs = 281_000;
+      },
+    );
   });
 });

@@ -44,11 +44,18 @@ type AccessState = {
   readonly open: boolean;
 };
 /**
- * A grant's `expiresAt` is the server's time, and a device clock can be minutes behind it: a refresh timed on that clock
- * comes after the server has closed the call. Each credential also says how long it lives (`exp - iat`), so its expiry
- * is also counted from when it was asked for, which no clock offset moves. The earlier of the two is the one kept.
+ * A grant's `expiresAt` is the server's time, and a device clock can be minutes behind it or be set back mid-call: a
+ * refresh timed on that clock comes after the server has closed the call. Each credential also says how long it lives
+ * (`exp - iat`), so its expiry is also counted on the monotonic clock from when it was asked for, which no wall-clock
+ * offset or step moves. The earlier of the two is the one that counts.
  */
-type LocalExpiry = { readonly sync: number; readonly media: number };
+type CredentialExpiry = { readonly wall: number; readonly monotonic: number | null };
+type LocalExpiry = { readonly sync: CredentialExpiry; readonly media: CredentialExpiry };
+type Now = { readonly wall: number; readonly monotonic: number };
+const currentNow: Effect.Effect<Now> = Effect.gen(function* () {
+  const clock = yield* Clock.Clock;
+  return { wall: clock.currentTimeMillisUnsafe(), monotonic: Number(clock.monotonicTimeNanosUnsafe() / 1_000_000n) };
+});
 type FetchResult = {
   readonly access: ParsedAccessGrant;
   readonly automaticMediaReplacement: boolean;
@@ -108,12 +115,12 @@ export const makeConnectionAccessLayer = (provider: ConnectionAccessEffectProvid
       const millisecondsUntilRefresh = Effect.gen(function* () {
         const access = yield* SynchronizedRef.get(state);
         if (!access.expiry) return null;
-        return millisecondsUntil(access.expiry, yield* Clock.currentTimeMillis, refreshWindowMs);
+        return millisecondsUntil(access.expiry, yield* currentNow, refreshWindowMs);
       });
       const millisecondsUntilExpiry = Effect.gen(function* () {
         const access = yield* SynchronizedRef.get(state);
         if (!access.expiry) return null;
-        return millisecondsUntil(access.expiry, yield* Clock.currentTimeMillis, 0);
+        return millisecondsUntil(access.expiry, yield* currentNow, 0);
       });
       const ensureFresh = (reason: ConnectionAccessReason = "scheduled_refresh") => fetch(reason, false, false);
       return {
@@ -152,7 +159,7 @@ function fetchOpenAccessGrant(provider: ConnectionAccessEffectProvider, input: F
 }
 function fetchAccessGrant(provider: ConnectionAccessEffectProvider, input: FetchInput) {
   return Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis;
+    const now = yield* currentNow;
     const currentAccess = input.current.access;
     if (canReuseAccess(input, now) && currentAccess) {
       return [unchanged(currentAccess), input.current] as const;
@@ -167,7 +174,7 @@ function fetchAccessGrant(provider: ConnectionAccessEffectProvider, input: Fetch
     );
     yield* Effect.try({
       try: () => {
-        validateFetchedAccess(currentAccess, next, now, shouldReplaceMediaConnection);
+        validateFetchedAccess(currentAccess, next, now.wall, shouldReplaceMediaConnection);
         validateHeldBinding(input, next);
       },
       catch: (cause) => new ConnectionAccessFailure({ code: "access.invalid", cause }),
@@ -212,15 +219,18 @@ function notifyAutomaticMediaReplacement(listeners: ReadonlySet<AutomaticMediaRe
     }
   }
 }
-function millisecondsUntil(expiry: LocalExpiry, now: number, refreshWindowMs: number): number {
-  return Math.max(0, Math.min(expiry.sync, expiry.media) - now - refreshWindowMs);
+function millisecondsUntil(expiry: LocalExpiry, now: Now, refreshWindowMs: number): number {
+  return Math.max(0, Math.min(remainingMs(expiry.sync, now), remainingMs(expiry.media, now)) - refreshWindowMs);
+}
+function remainingMs(expiry: CredentialExpiry, now: Now): number {
+  const onWallClock = expiry.wall - now.wall;
+  return expiry.monotonic === null ? onWallClock : Math.min(onWallClock, expiry.monotonic - now.monotonic);
 }
 // `requestedAt` is before the provider was asked, so the server minted the credential no earlier than it.
-function localExpiry(access: ParsedAccessGrant, requestedAt: number): LocalExpiry {
-  const expiry = (credential: { readonly token: string; readonly expiresAt: string }) => {
+function localExpiry(access: ParsedAccessGrant, requestedAt: Now): LocalExpiry {
+  const expiry = (credential: { readonly token: string; readonly expiresAt: string }): CredentialExpiry => {
     const lifetime = credentialLifetimeMs(credential.token);
-    const onDeviceClock = expiresAt(credential.expiresAt);
-    return lifetime === null ? onDeviceClock : Math.min(onDeviceClock, requestedAt + lifetime);
+    return { wall: expiresAt(credential.expiresAt), monotonic: lifetime === null ? null : requestedAt.monotonic + lifetime };
   };
   return { sync: expiry(access.sync), media: expiry(access.media) };
 }
@@ -256,15 +266,15 @@ function expiresAt(value: string): number {
   return timestamp;
 }
 
-function canReuseAccess(input: FetchInput, now: number): boolean {
+function canReuseAccess(input: FetchInput, now: Now): boolean {
   return !input.force && input.current.access !== null && input.current.expiry !== null && millisecondsUntil(input.current.expiry, now, input.refreshWindowMs) > 0;
 }
 
 // A client without a grant holds no media connection. Its first grant must open one of its own: resuming the
 // Participant's current one would share an SFU session with another page, such as one iOS Safari keeps in bfcache.
-function mediaReplacementRequested(input: FetchInput, now: number, held: boolean): boolean {
+function mediaReplacementRequested(input: FetchInput, now: Now, held: boolean): boolean {
   const expiry = input.current.expiry;
-  return input.replaceMediaConnection || input.current.access === null || expiry === null || (expiry.media <= now && !held);
+  return input.replaceMediaConnection || input.current.access === null || expiry === null || (remainingMs(expiry.media, now) <= 0 && !held);
 }
 
 function validateHeldBinding(input: FetchInput, next: ParsedAccessGrant): void {
