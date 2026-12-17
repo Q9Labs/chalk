@@ -5909,6 +5909,7 @@ create table sfu_window_nodes (
     empty_incarnation text,
     created_at timestamptz not null default clock_timestamp(),
     deleted_at timestamptz,
+    region text not null default '' check (region ~ '^([a-z][a-z0-9-]{0,31})?$'),
     check (phase = 'starting' or provider_id is not null),
     check (phase not in ('serving', 'draining') or control_address is not null),
     check ((phase = 'deleted') = (deleted_at is not null)),
@@ -6469,6 +6470,7 @@ create table sfu_pending_demand (
     expected_size integer not null check (expected_size between 1 and 64),
     first_waiting_at timestamptz not null,
     last_seen_at timestamptz not null,
+    region text not null default '' check (region ~ '^([a-z][a-z0-9-]{0,31})?$'),
     primary key (tenant_id, space_id),
     foreign key (tenant_id, space_id) references spaces(tenant_id, id) on delete cascade
 );

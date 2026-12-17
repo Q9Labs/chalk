@@ -7,12 +7,19 @@ pins before the release deploys, because the deploy is what hands the controller
 
   sfu_window.py plan  --parameter NAME --target-sha SHA   reads the pinned snapshot and says whether the release needs a new one
   sfu_window.py pin   --parameter NAME --snapshot ID --revision SHA
-                                                          pins a verified snapshot: rewrites those two settings and nothing else
+                                                          pins a verified snapshot: transfers it to every extra window
+                                                          region, then rewrites those two settings and nothing else
+  sfu_window.py replicate --parameter NAME               transfers the pinned snapshot to every extra window region, for
+                                                          when CHALK_SFU_WINDOW_EXTRA_REGIONS gains one between builds
   sfu_window.py prune --environment production --keep ID --keep ID
                                                           deletes every other window snapshot of the environment
 
 The settings are the controller's SecureString (sfu-window-controller/controller.env under the managed parameter prefix). SSM
-keeps every version, so the previous pin stays one `put-parameter` away, and prune keeps the snapshot it named."""
+keeps every version, so the previous pin stays one `put-parameter` away, and prune keeps the snapshot it named.
+
+Window nodes in every region boot the one pinned snapshot ID. window-image builds it in the home region, and a DigitalOcean
+image transfer copies it to another region under the same ID, so each extra region in CHALK_SFU_WINDOW_EXTRA_REGIONS
+(region=vpc-uuid pairs) gets a copy before the pin names it. Deleting the snapshot deletes every copy."""
 import argparse
 import json
 import os
@@ -26,21 +33,26 @@ from sfu_nodes import COMMIT, REPOSITORY, NodeError, git, source_commit, worker_
 
 SNAPSHOT_KEY = 'CHALK_SFU_WINDOW_SNAPSHOT_ID'
 REVISION_KEY = 'CHALK_SFU_WINDOW_REVISION'
+# The window regions beyond the home region, as region=vpc-uuid pairs; unset runs the home region alone.
+EXTRA_REGIONS_KEY = 'CHALK_SFU_WINDOW_EXTRA_REGIONS'
+REGION = re.compile(r'[a-z]{3}[0-9]')
 # Set when window nodes run the capture worker, whose image the snapshot carries.
 CAPTURE_KEY = 'CHALK_SFU_WINDOW_CAPTURE_CA_CERT'
 SNAPSHOT_ID = re.compile(r'[1-9][0-9]*')
 # window-image names every snapshot chalk-sfu-window-<environment>-<revision>-<stamp>; verify clones use another prefix.
 SNAPSHOT_PREFIX = 'chalk-sfu-window-{}-'
 COMMAND_SECONDS = 60
+# A transfer copies the whole image between data centres; a few GiB takes minutes.
+TRANSFER_SECONDS = 30 * 60
 
 
 class WindowError(Exception):
     """The plan, the pin or the prune could not be done; the message says what to check."""
 
 
-def run(*command):
+def run(*command, timeout=COMMAND_SECONDS):
     """Runs a provider CLI and returns its JSON. Its stderr goes to the job log; a value never goes there."""
-    result = subprocess.run(command, capture_output=True, text=True, timeout=COMMAND_SECONDS)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
     if result.returncode != 0:
         raise WindowError(f'{command[0]} {command[1]} {command[2]} failed: {result.stderr.strip()[:500]}')
     return json.loads(result.stdout) if result.stdout.strip() else None
@@ -61,6 +73,47 @@ def setting(text, key):
     if len(values) != 1:
         raise WindowError(f'the controller settings set {key} {len(values)} times, want once')
     return values[0].strip()
+
+
+def extra_regions(text):
+    """The extra window regions the settings name, in order; none when the key is unset or empty."""
+    lines = [line for line in text.split('\n') if line.startswith(f'{EXTRA_REGIONS_KEY}=')]
+    if len(lines) > 1:
+        raise WindowError(f'the controller settings set {EXTRA_REGIONS_KEY} {len(lines)} times, want at most once')
+    value = lines[0].split('=', 1)[1].strip() if lines else ''
+    pairs = [entry.strip().partition('=') for entry in value.split(',')] if value else []
+    regions = [region for region, _, _ in pairs]
+    if any(not REGION.fullmatch(region) or not vpc for region, _, vpc in pairs) or len(set(regions)) != len(regions):
+        raise WindowError(f'{EXTRA_REGIONS_KEY} must list distinct region=vpc-uuid pairs')
+    return regions
+
+
+def image_regions(snapshot, doctl):
+    """The regions DigitalOcean holds the snapshot in."""
+    images = doctl('doctl', 'compute', 'image', 'get', snapshot, '--output', 'json') or []
+    if len(images) != 1 or str(images[0].get('id')) != snapshot:
+        raise WindowError(f'DigitalOcean has no single image {snapshot}')
+    return set(images[0].get('regions') or [])
+
+
+def replicate(snapshot, regions, doctl=run):
+    """Transfers the snapshot to each region that lacks it and returns a line for each region. It fails unless every
+    region holds the snapshot afterwards, so a pin never names one a region's window nodes cannot boot."""
+    if not regions:
+        return []
+    held = image_regions(snapshot, doctl)
+    lines = []
+    for region in regions:
+        if region in held:
+            lines.append(f'snapshot {snapshot} is already in {region}')
+            continue
+        doctl('doctl', 'compute', 'image-action', 'transfer', snapshot, '--region', region, '--wait', '--output', 'json',
+              timeout=TRANSFER_SECONDS)
+        lines.append(f'transferred snapshot {snapshot} to {region}')
+    missing = [region for region in regions if region not in image_regions(snapshot, doctl)]
+    if missing:
+        raise WindowError(f'snapshot {snapshot} is still not in {", ".join(missing)} after the transfer')
+    return lines
 
 
 def with_pin(text, snapshot, revision):
@@ -103,10 +156,19 @@ def plan(parameter, target_sha, repository=REPOSITORY, aws=run):
     return {'build': 'true' if build else 'false', 'pinned_snapshot': snapshot, 'pinned_revision': revision, 'reason': why}
 
 
-def pin(parameter, snapshot, revision, aws=run):
-    """Writes the new pin. SSM has no compare-and-set, so a version other than the next one means another writer raced
-    this one; that fails loudly and the version history shows both."""
+def pin(parameter, snapshot, revision, aws=run, doctl=run):
+    """Copies the snapshot to every extra window region, then writes the new pin. SSM has no compare-and-set, so a
+    version other than the next one means another writer raced this one; that fails loudly and the version history
+    shows both."""
+    text, _ = read_settings(parameter, aws)
+    with_pin(text, snapshot, revision)
+    for line in replicate(snapshot, extra_regions(text), doctl):
+        print(line, flush=True)
+    # A transfer takes minutes, so the pin rewrites the settings as they are now, not as they were before it, and
+    # copies to any region added meanwhile.
     text, version = read_settings(parameter, aws)
+    for line in replicate(snapshot, extra_regions(text), doctl):
+        print(line, flush=True)
     updated = with_pin(text, snapshot, revision)
     if updated == text:
         return f'{parameter} already pins snapshot {snapshot} at {revision[:12]}'
@@ -120,6 +182,16 @@ def pin(parameter, snapshot, revision, aws=run):
     if reply['Version'] != version + 1:
         raise WindowError(f'{parameter} went from version {version} to {reply["Version"]}: another writer changed it; check its history')
     return f'{parameter} version {reply["Version"]} pins snapshot {snapshot} at {revision[:12]} (version {version} had the previous pin)'
+
+
+def replicate_pinned(parameter, aws=run, doctl=run):
+    """Transfers the pinned snapshot to every extra window region the settings name."""
+    text, _ = read_settings(parameter, aws)
+    snapshot = setting(text, SNAPSHOT_KEY)
+    if not SNAPSHOT_ID.fullmatch(snapshot):
+        raise WindowError(f'the pinned snapshot {snapshot!r} is not a snapshot ID')
+    regions = extra_regions(text)
+    return replicate(snapshot, regions, doctl) or [f'{parameter} names no extra window region; nothing to transfer']
 
 
 def prune(environment, keep, doctl=run):
@@ -152,6 +224,8 @@ def main(argv=None):
     pinned.add_argument('--parameter', required=True)
     pinned.add_argument('--snapshot', required=True)
     pinned.add_argument('--revision', required=True)
+    replicated = commands.add_parser('replicate')
+    replicated.add_argument('--parameter', required=True)
     pruned = commands.add_parser('prune')
     pruned.add_argument('--environment', required=True, choices=['staging', 'production'])
     pruned.add_argument('--keep', action='append', required=True)
@@ -164,6 +238,8 @@ def main(argv=None):
                 print(f'{name}={value}')
         elif args.command == 'pin':
             print(pin(args.parameter, args.snapshot, args.revision))
+        elif args.command == 'replicate':
+            print('\n'.join(replicate_pinned(args.parameter)))
         else:
             print('\n'.join(prune(args.environment, args.keep)))
     except (WindowError, NodeError, subprocess.TimeoutExpired) as error:

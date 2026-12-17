@@ -52,6 +52,7 @@ printf 'CHALK_SFU_CAPTURE_ENABLED=false\n' >> "$fixture_api"
 check_refusal 'stops every new Recording'
 printf 'CHALK_RECORDING_HISTORY_ONLY=true\n' >> "$fixture_api"
 check_refusal 'sync.env'
+cp "$fixture_api" "$fixture/reaches-sync.env"
 printf 'CHALK_SFU_COLOCATED_CAPTURE=ON\n' >> "$fixture_api"
 check_refusal 'CHALK_SFU_COLOCATED_CAPTURE needs CHALK_SFU_CAPTURE_ENABLED=true'
 sed 's/^CHALK_SFU_CAPTURE_ENABLED=false$/CHALK_SFU_CAPTURE_ENABLED=1/' "$fixture_api" > "$fixture/colocated.env"
@@ -112,6 +113,28 @@ check_refusal 'CHALK_SFU_WINDOW_BUDGET_NODE_HOURS must occur at most once'
 cp "$fixture/controller.valid" "$fixture/controller.env"
 printf 'CHALK_SFU_WINDOW_CAPTURE_CA_KEY=dGhyb3dhd2F5\n' >> "$fixture/controller.env"
 check_refusal 'set both CHALK_SFU_WINDOW_CAPTURE_CA_CERT and CHALK_SFU_WINDOW_CAPTURE_CA_KEY, or neither'
+# Window regions beyond the home region are optional; a run that reaches sync.env passed every controller check.
+api_now="$fixture/api.now"
+cp "$fixture_api" "$api_now"
+cp "$fixture/reaches-sync.env" "$fixture_api"
+cp "$fixture/controller.valid" "$fixture/controller.env"
+check_refusal 'sync.env'
+printf 'CHALK_SFU_WINDOW_EXTRA_REGIONS=fra1=123e4567-e89b-42d3-a456-426614174002,lon1=123e4567-e89b-42d3-a456-426614174003\n' >> "$fixture/controller.env"
+check_refusal 'sync.env'
+for extra in fra1 fra1=not-a-uuid FRA1=123e4567-e89b-42d3-a456-426614174002 'fra1=123e4567-e89b-42d3-a456-426614174002,'; do
+  cp "$fixture/controller.valid" "$fixture/controller.env"
+  printf 'CHALK_SFU_WINDOW_EXTRA_REGIONS=%s\n' "$extra" >> "$fixture/controller.env"
+  check_refusal 'CHALK_SFU_WINDOW_EXTRA_REGIONS must list DigitalOcean region=vpc-uuid pairs'
+done
+for extra in sgp1=123e4567-e89b-42d3-a456-426614174002 fra1=123e4567-e89b-42d3-a456-426614174002,fra1=123e4567-e89b-42d3-a456-426614174003; do
+  cp "$fixture/controller.valid" "$fixture/controller.env"
+  printf 'CHALK_SFU_WINDOW_EXTRA_REGIONS=%s\n' "$extra" >> "$fixture/controller.env"
+  check_refusal 'CHALK_SFU_WINDOW_EXTRA_REGIONS must name each region once'
+done
+cp "$fixture/controller.valid" "$fixture/controller.env"
+printf 'CHALK_SFU_WINDOW_EXTRA_REGIONS=\nCHALK_SFU_WINDOW_EXTRA_REGIONS=\n' >> "$fixture/controller.env"
+check_refusal 'CHALK_SFU_WINDOW_EXTRA_REGIONS must occur at most once'
+cp "$api_now" "$fixture_api"
 mv "$fixture/controller.valid" "$fixture/controller.env"
 chmod 600 "$fixture/controller.env"
 echo 'PASS managed Chalk SFU runtime input contract'

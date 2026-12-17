@@ -36,7 +36,10 @@ region by region:
    fit rule within that region.
 2. When no node there has room for the whole class, or every node there is full,
    draining, guarded or silent, the next region in the list is tried, then any
-   region the list leaves out, then nodes with no region (window nodes).
+   region the list leaves out, then nodes with no region (window nodes a
+   one-region controller opened). Within a region, standing nodes come before
+   window nodes, so a Saudi call fills `fra1`'s standing node, then a `fra1`
+   window node, and only then spills to `sgp1`.
 3. Only when no node anywhere holds the whole class does the class start where its
    first join fits, again nearest first. A full region therefore never refuses a
    call that another region has room for.
@@ -45,8 +48,61 @@ A caller with no country, or a country missing from the table, counts as near th
 first node in `CHALK_SFU_NODES`, the fleet's home region. Keep the region most
 calls come from first.
 
-Window nodes have no region yet: the window controller opens them in
-`CHALK_SFU_WINDOW_REGION`, and placement uses them only after every standing node.
+## Window nodes in more than one region
+
+With only `CHALK_SFU_WINDOW_REGION` set, the window controller opens every
+window node there and records no region on it, so placement uses window nodes
+only after every standing node, exactly as before regions.
+
+`CHALK_SFU_WINDOW_EXTRA_REGIONS` in the controller's `controller.env` adds
+regions, each with the VPC its nodes join there:
+
+```sh
+CHALK_SFU_WINDOW_REGION=sgp1
+CHALK_SFU_WINDOW_VPC_UUID=<sgp1 vpc uuid>
+CHALK_SFU_WINDOW_EXTRA_REGIONS=fra1=<fra1 vpc uuid>
+```
+
+`CHALK_SFU_WINDOW_REGION` stays the home region. Each region then plans on its
+own: its standing nodes' headroom and its window nodes are its supply, and its
+demand is the live classes on its nodes and the classes refused for room whose
+caller is nearest it (the API records that region with the refusal). Bookings
+name no caller, so they count in the home region, as do a standing node or
+class in a region with no window nodes, and a class whose node is lost. Every
+region with a standing node keeps room for two more unbooked classes, so when
+`fra1-a` nears its last two classes the controller opens a window node in
+`fra1`, not `sgp1`. Every extra region needs a standing node in
+`CHALK_SFU_NODES`, and the controller refuses to start without one: a refused
+call names the nearest region a node runs in, so a region with no node would
+never be named. `MaxWindowNodes` and the node-hour budget still cap the whole
+fleet, and regions short of room take the free slots in turn. Each window node
+records its region, and placement ranks it there.
+
+Every region boots the one pinned snapshot ID. A DigitalOcean image transfer
+copies a snapshot to another region under the same ID, and each copy is billed
+as snapshot storage there (a few GiB, well under a dollar a month).
+
+To add a region:
+
+1. Create the VPC in the region, or take its default one. The window firewall
+   follows the window tags, so it covers the new region's nodes as they start.
+2. Add `CHALK_SFU_WINDOW_EXTRA_REGIONS` to the controller's SecureString
+   (`sfu-window-controller/controller.env` under the production parameter
+   prefix), then run
+   `python3 scripts/releases/sfu_window.py replicate --parameter <that name>`
+   with `doctl` signed in to the account, which transfers the pinned snapshot to
+   the new region. From then on every Promote pin transfers each new snapshot
+   before pinning it.
+3. Ship a managed release so the controller reads the settings. Its first plan
+   line logs `regions` with each region's new nodes.
+
+To remove a region, or before rolling the controller back to a release from
+before regions, wait until the region has no window node (set
+`CHALK_SFU_WINDOW_MODE=retire` and ship to drain every window node), then drop
+it from the setting. A controller that is not configured for a node's region
+cannot inspect or delete that node, so it reports the node on every pass until
+it is gone. The database change is additive: an older API or controller ignores
+the region columns, and rows it writes read as the home region.
 
 ## Watching it
 

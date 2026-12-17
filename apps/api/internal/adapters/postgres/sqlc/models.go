@@ -1266,6 +1266,7 @@ type SfuPendingDemand struct {
 	ExpectedSize   int32              `json:"expected_size"`
 	FirstWaitingAt pgtype.Timestamptz `json:"first_waiting_at"`
 	LastSeenAt     pgtype.Timestamptz `json:"last_seen_at"`
+	Region         string             `json:"region"`
 }
 
 type SfuWindowControllerState struct {
@@ -1285,6 +1286,7 @@ type SfuWindowNode struct {
 	EmptyIncarnation   pgtype.Text        `json:"empty_incarnation"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	DeletedAt          pgtype.Timestamptz `json:"deleted_at"`
+	Region             string             `json:"region"`
 }
 
 type Space struct {

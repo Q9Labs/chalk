@@ -152,6 +152,23 @@ else
   [[ "$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_REGION)" =~ ^[a-z]{3}[0-9]$ ]] || fail "CHALK_SFU_WINDOW_REGION must be a DigitalOcean region slug"
   uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
   [[ "$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_VPC_UUID)" =~ $uuid_pattern ]] || fail "CHALK_SFU_WINDOW_VPC_UUID must be a UUID"
+  # Window regions beyond CHALK_SFU_WINDOW_REGION, each with its VPC: fra1=<uuid>,lon1=<uuid>. Unset runs the home region alone.
+  extra_count="$(awk 'index($0, "CHALK_SFU_WINDOW_EXTRA_REGIONS=") == 1 { count++ } END { print count + 0 }' "$sfu_window_env")"
+  [[ "$extra_count" -le 1 ]] || fail "CHALK_SFU_WINDOW_EXTRA_REGIONS must occur at most once"
+  if [[ "$extra_count" == 1 ]] && extra_regions="$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_EXTRA_REGIONS)"; then
+    seen_regions=" $(env_value "$sfu_window_env" CHALK_SFU_WINDOW_REGION) "
+    # read drops a trailing empty field, so a trailing comma is refused here.
+    [[ "$extra_regions" != *, ]] || fail "CHALK_SFU_WINDOW_EXTRA_REGIONS must list DigitalOcean region=vpc-uuid pairs separated by commas"
+    IFS=',' read -r -a extra_region_pairs <<<"$extra_regions"
+    for pair in "${extra_region_pairs[@]}"; do
+      pair_region="${pair%%=*}"
+      [[ "$pair" == *=* && "$pair_region" =~ ^[a-z]{3}[0-9]$ && "${pair#*=}" =~ $uuid_pattern ]] ||
+        fail "CHALK_SFU_WINDOW_EXTRA_REGIONS must list DigitalOcean region=vpc-uuid pairs separated by commas"
+      [[ "$seen_regions" != *" ${pair_region} "* ]] ||
+        fail "CHALK_SFU_WINDOW_EXTRA_REGIONS must name each region once, and not CHALK_SFU_WINDOW_REGION"
+      seen_regions+="${pair_region} "
+    done
+  fi
   [[ "$(env_value "$sfu_window_env" CHALK_SFU_WINDOW_FIREWALL_ID)" =~ $uuid_pattern ]] || fail "CHALK_SFU_WINDOW_FIREWALL_ID must be a UUID"
   # The controller plans on the standing nodes' live /readyz headroom, so it needs them as the API lists them.
   standing_pattern='^((standby|primary):)?[a-z][a-z0-9-]{0,63}(@[a-z][a-z0-9-]{0,31})?=https://[^,?#[:space:]]+$'

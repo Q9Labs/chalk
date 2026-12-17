@@ -398,8 +398,8 @@ type Querier interface {
 	ListRenewableSourceGrants(ctx context.Context, arg ListRenewableSourceGrantsParams) ([]ListRenewableSourceGrantsRow, error)
 	ListRoutableSFUWindowNodes(ctx context.Context, applicationID string) ([]ListRoutableSFUWindowNodesRow, error)
 	ListSFULiveDemand(ctx context.Context, arg ListSFULiveDemandParams) ([]ListSFULiveDemandRow, error)
-	// Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space and
-	// expected size.
+	// Episodes refused for room in the last two minutes whose Space has no live Episode yet, with their Space, expected
+	// size and the region nearest the caller (empty: the home region).
 	ListSFUPendingDemand(ctx context.Context, observedAt pgtype.Timestamptz) ([]ListSFUPendingDemandRow, error)
 	ListSFUWindowNodes(ctx context.Context, applicationID string) ([]SfuWindowNode, error)
 	ListSpaceActivity(ctx context.Context, arg ListSpaceActivityParams) ([]ListSpaceActivityRow, error)
@@ -557,8 +557,8 @@ type Querier interface {
 	RecordPublicAdmissionDecision(ctx context.Context, arg RecordPublicAdmissionDecisionParams) error
 	RecordRecordingColocatedWorkerObservation(ctx context.Context, arg RecordRecordingColocatedWorkerObservationParams) (RecordRecordingColocatedWorkerObservationRow, error)
 	RecordRecordingFleetWorkerObservation(ctx context.Context, arg RecordRecordingFleetWorkerObservationParams) (RecordRecordingFleetWorkerObservationRow, error)
-	// One row per Space: a refused Episode keeps its first wait and refreshes its size and last sighting. Rows past
-	// their window are dropped in the same statement, so the table holds only Spaces that waited recently.
+	// One row per Space: a refused Episode keeps its first wait and refreshes its size, region and last sighting. Rows
+	// past their window are dropped in the same statement, so the table holds only Spaces that waited recently.
 	RecordSFUPendingDemand(ctx context.Context, arg RecordSFUPendingDemandParams) error
 	// One row per application: the controller's last pass and whether a call with no room now gets some soon.
 	RecordSFUWindowGrowth(ctx context.Context, arg RecordSFUWindowGrowthParams) error

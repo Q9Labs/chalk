@@ -12,12 +12,14 @@ import (
 const DefaultExpectedParticipants = 4
 
 // Booking is a scheduled class. Covered means a live Episode already is that class, so the live
-// class carries its demand.
+// class carries its demand. Region is the region nearest the caller when the class tried to start and
+// was refused, else empty (the home region): a booking names no caller.
 type Booking struct {
 	StartsAt     time.Time
 	EndsAt       time.Time
 	Participants int
 	Covered      bool
+	Region       string
 }
 
 // LiveClass is a running Episode on the Chalk SFU: the node boot it is bound to, when it started,
@@ -30,11 +32,18 @@ type LiveClass struct {
 	Expected     int
 }
 
+// PendingClass is a class refused or waiting for room: its expected size and the window region nearest the person
+// who started it, empty when unknown (the home region).
+type PendingClass struct {
+	Expected int
+	Region   string
+}
+
 // Demand is what the fleet must hold: live classes and their remaining growth, classes refused or
-// waiting for room (Pending, by expected size), and the booked classes ahead.
+// waiting for room (Pending), and the booked classes ahead.
 type Demand struct {
 	Live     []LiveClass
-	Pending  []int
+	Pending  []PendingClass
 	Bookings []Booking
 }
 

@@ -107,7 +107,7 @@ func (f *Fleet) replaceWindows(entries []sfufleet.Route) error {
 			next = append(next, windowAdapter{entry, existing.adapter, existing.addedAt})
 			continue
 		}
-		node := runtimeconfig.ChalkSFUNode{ID: entry.ID, ControlURL: "https://" + netip.AddrPortFrom(entry.Address, windowControlPort).String()}
+		node := runtimeconfig.ChalkSFUNode{ID: entry.ID, Region: entry.Region, ControlURL: "https://" + netip.AddrPortFrom(entry.Address, windowControlPort).String()}
 		adapter, err := newAdapter(f.config, node, f.client)
 		if err != nil {
 			return err

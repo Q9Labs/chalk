@@ -30,7 +30,7 @@ func ListSFUWindowRoutes(ctx context.Context, queries sfuWindowDirectoryQueries,
 			return nil, errors.New("routable SFU window node has no control address")
 		}
 		routes = append(routes, sfufleet.Route{
-			ID: row.ID, Address: *row.ControlAddress, Accepting: row.Phase == string(sfufleet.Serving),
+			ID: row.ID, Region: row.Region, Address: *row.ControlAddress, Accepting: row.Phase == string(sfufleet.Serving),
 		})
 	}
 	return routes, nil
@@ -131,88 +131,6 @@ func (s SFUWindowStore) loadSnapshot(ctx context.Context, queries *sqlc.Queries,
 	}, nil
 }
 
-// buildSFUWindowDemand turns live Episodes and upcoming bookings into plan demand. A live Episode that started inside
-// a booking's window is that booking's class: the booking is covered, and a class placed before bindings carried their
-// expected size takes the booking's headcount.
-func buildSFUWindowDemand(now time.Time, lookahead time.Duration, live []sqlc.ListSFULiveDemandRow, planned []sqlc.ListUpcomingScheduledEpisodesRow, pending []sqlc.ListSFUPendingDemandRow) sfufleet.Demand {
-	demand := sfufleet.Demand{Live: make([]sfufleet.LiveClass, 0, len(live))}
-	liveSpaces := make(map[sfuWindowSpaceKey]int, len(live))
-	for _, episode := range live {
-		liveSpaces[sfuWindowSpaceKey{episode.TenantID.Bytes, episode.SpaceID.Bytes}] = len(demand.Live)
-		demand.Live = append(demand.Live, sfufleet.LiveClass{
-			Boot:         sfufleet.NodeBoot{Node: episode.Node, Incarnation: episode.NodeIncarnation},
-			StartedAt:    episode.StartedAt.Time,
-			Participants: int(episode.Participants), Expected: int(episode.Expected),
-		})
-	}
-	demand.Bookings = make([]sfufleet.Booking, 0, len(planned))
-	starting := refusedBookings(now, lookahead, planned, pending)
-	for i := len(planned) - 1; i >= 0; i-- {
-		booking := planned[i]
-		if !mediaplane.TenantMediaEnabled(booking.MediaPlaneProviderConfig) {
-			continue
-		}
-		start, end := booking.StartsAt.Time, booking.ExpectedEndsAt.Time
-		key := sfuWindowSpaceKey{booking.TenantID.Bytes, booking.SpaceID.Bytes}
-		covered := false
-		if index, ok := liveSpaces[key]; ok && startedInWindow(live[index].StartedAt, start, end, now, lookahead) {
-			covered = true
-			if demand.Live[index].Expected == 0 {
-				demand.Live[index].Expected = int(booking.ParticipantCount)
-			}
-			delete(liveSpaces, key)
-		}
-		if index, ok := starting[key]; ok && index == i && start.After(now) {
-			// The class is trying to start now, so its booking's demand starts now too.
-			start = now
-		}
-		demand.Bookings = append(demand.Bookings, sfufleet.Booking{
-			StartsAt: start, EndsAt: end, Participants: int(booking.ParticipantCount), Covered: covered,
-		})
-	}
-	// A refused class that belongs to a booking is that booking's demand, counted from now above.
-	for _, class := range pending {
-		if _, ok := starting[sfuWindowSpaceKey{class.TenantID.Bytes, class.SpaceID.Bytes}]; !ok {
-			demand.Pending = append(demand.Pending, int(class.ExpectedSize))
-		}
-	}
-	for i := range demand.Live {
-		if demand.Live[i].Expected == 0 {
-			demand.Live[i].Expected = sfufleet.DefaultExpectedParticipants
-		}
-	}
-	return demand
-}
-
-// startedInWindow reports whether a live Episode that started at started belongs to the booking from start to end:
-// the booking has started, and the Episode started inside its lookahead window and before it ended.
-func startedInWindow(started pgtype.Timestamptz, start, end, now time.Time, lookahead time.Duration) bool {
-	return started.Valid && !start.After(now) && !started.Time.Before(start.Add(-lookahead)) && started.Time.Before(end)
-}
-
-// refusedBookings maps each refused class's Space to the index in planned of the booking it belongs to, the one
-// placement sizes it by (ReadSFUPlacementBookedSize): its lookahead window has opened, it has not ended, and it
-// starts nearest now. Only that booking starts now; a later booking in the same Space keeps its own start, so
-// back-to-back classes do not look like an overlap that needs another node.
-func refusedBookings(now time.Time, lookahead time.Duration, planned []sqlc.ListUpcomingScheduledEpisodesRow, pending []sqlc.ListSFUPendingDemandRow) map[sfuWindowSpaceKey]int {
-	refused := make(map[sfuWindowSpaceKey]bool, len(pending))
-	for _, class := range pending {
-		refused[sfuWindowSpaceKey{class.TenantID.Bytes, class.SpaceID.Bytes}] = true
-	}
-	starting := make(map[sfuWindowSpaceKey]int, len(pending))
-	for i, booking := range planned {
-		key := sfuWindowSpaceKey{booking.TenantID.Bytes, booking.SpaceID.Bytes}
-		start := booking.StartsAt.Time
-		if !refused[key] || start.After(now.Add(lookahead)) || !booking.ExpectedEndsAt.Time.After(now) {
-			continue
-		}
-		if best, ok := starting[key]; !ok || start.Sub(now).Abs() < planned[best].StartsAt.Time.Sub(now).Abs() {
-			starting[key] = i
-		}
-	}
-	return starting
-}
-
 func mapSFUWindowNodes(rows []sqlc.SfuWindowNode, firewall pgtype.UUID) ([]sfufleet.Node, error) {
 	nodes := make([]sfufleet.Node, 0, len(rows))
 	for _, row := range rows {
@@ -224,17 +142,17 @@ func mapSFUWindowNodes(rows []sqlc.SfuWindowNode, firewall pgtype.UUID) ([]sfufl
 			address = *row.ControlAddress
 		}
 		nodes = append(nodes, sfufleet.Node{
-			ID: row.ID, ProviderID: row.ProviderID.Int64, Address: address, Phase: sfufleet.Phase(row.Phase),
+			ID: row.ID, Region: row.Region, ProviderID: row.ProviderID.Int64, Address: address, Phase: sfufleet.Phase(row.Phase),
 			CreatedAt: row.CreatedAt.Time, EmptySince: row.EmptySince.Time, EmptyIncarnation: row.EmptyIncarnation.String,
 		})
 	}
 	return nodes, nil
 }
 
-func (s SFUWindowStore) Reserve(ctx context.Context, application, id string, maxNodes int) error {
+func (s SFUWindowStore) Reserve(ctx context.Context, application, id, region string, maxNodes int) error {
 	return s.inTx(ctx, func(queries *sqlc.Queries) error {
 		count, err := queries.ReserveSFUWindowNode(ctx, sqlc.ReserveSFUWindowNodeParams{
-			ID: id, ApplicationID: application, ProviderFirewallID: s.firewall, MaxNodes: int64(maxNodes),
+			ID: id, ApplicationID: application, ProviderFirewallID: s.firewall, Region: region, MaxNodes: int64(maxNodes),
 		})
 		if err := checkSFUWindowWrite(count, err); err != nil {
 			return err

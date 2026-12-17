@@ -67,7 +67,7 @@ func TestAClassNoNodeAdmitsDoesNotKeepOpeningNodes(t *testing.T) {
 	full := twoStanding()
 	full[0].Reserved, full[1].Reserved = 36000, 36000
 	f.reconciler.policy.Standing = full
-	f.state.Demand.Pending = []int{40}
+	f.state.Demand.Pending = pending(40)
 	first, err := f.reconciler.Reconcile(t.Context())
 	if err != nil || first.Oversized != 1 || first.NewNodes != 2 || f.creates != 2 {
 		t.Fatalf("first pass: result=%+v creates=%d err=%v; want the class's node and one for the reserve", first, f.creates, err)

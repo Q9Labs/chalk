@@ -21,7 +21,9 @@ var defaultSizes = []int{1500, 1500, 2400, 3400, 4500, 5700, 7000, 8400, 9900, 1
 // that is draining, has its host guard closed or did not answer takes no new class (Admitting is
 // false), but one that answered still serves the classes bound to the boot it answered from.
 type Supply struct {
-	Boot      NodeBoot
+	Boot NodeBoot
+	// Region is where the node runs, empty when unknown: the home window region plans it.
+	Region    string
 	Window    bool
 	Budget    int
 	Reserved  int
@@ -60,7 +62,12 @@ type Plan struct {
 // silent or answered from another boot needs room anywhere. Booked classes are packed once per
 // overlap within the lookahead, and the overlap that needs the most nodes is the plan.
 func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, lookahead time.Duration) Plan {
-	fleet := packingFleet{window: windowTable(supply, nodeBudget), nodeBudget: nodeBudget}
+	return planPackets(demand, supply, nodeBudget, now, lookahead, ReserveStarts)
+}
+
+// planPackets is PlanPackets keeping room for reserve unbooked classes beyond every known class.
+func planPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, lookahead time.Duration, reserve int) Plan {
+	fleet := packingFleet{window: windowTable(supply, nodeBudget), nodeBudget: nodeBudget, reserve: reserve}
 	index := map[string]int{}
 	for i, node := range supply {
 		index[node.Boot.Node] = i
@@ -90,7 +97,7 @@ func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, 
 			plan.Growth += growth
 		}
 	}
-	classes = append(classes, demand.Pending...)
+	classes = append(classes, expectedSizes(demand.Pending)...)
 	sets := bookedSets(demand.Bookings, now, lookahead)
 	if len(sets) == 0 {
 		sets = [][]int{nil}
@@ -104,6 +111,15 @@ func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, 
 	}
 	plan.NewNodes, plan.Shortfall, plan.SpareStarts, plan.Packed, plan.Oversized = worst.newNodes, worst.shortfall, worst.spare, worst.classes, worst.oversized
 	return plan
+}
+
+// expectedSizes is the expected size of each pending class.
+func expectedSizes(pending []PendingClass) []int {
+	sizes := make([]int, len(pending))
+	for i, class := range pending {
+		sizes[i] = class.Expected
+	}
+	return sizes
 }
 
 // packingNode is one node's room for new classes and the table that prices a class on it.
@@ -132,12 +148,13 @@ type packingFleet struct {
 	nodes      []packingNode
 	window     []int
 	nodeBudget int
+	reserve    int
 }
 
 type packing struct{ newNodes, shortfall, spare, classes, oversized int }
 
 // pack places classes, largest first, on the first node that holds each at its own price, opening a
-// window node when none does, then opens more until ReserveStarts unbooked classes fit.
+// window node when none does, then opens more until the fleet's reserve of unbooked classes fits.
 func (fleet packingFleet) pack(classes []int) packing {
 	nodes := slices.Clone(fleet.nodes)
 	result := packing{classes: len(classes)}
@@ -164,7 +181,7 @@ func (fleet packingFleet) pack(classes []int) packing {
 		result.spare += max(0, node.free) / node.cost(DefaultExpectedParticipants)
 	}
 	opened := packingNode{free: fleet.nodeBudget, table: fleet.window}
-	for ; result.spare < ReserveStarts; result.spare += max(1, opened.free/opened.cost(DefaultExpectedParticipants)) {
+	for ; result.spare < fleet.reserve; result.spare += max(1, opened.free/opened.cost(DefaultExpectedParticipants)) {
 		result.newNodes++
 	}
 	return result
@@ -198,7 +215,7 @@ func windowTable(supply []Supply, nodeBudget int) []int {
 // releasable is the serving window node, past its minimum uptime, that holds the least, when the
 // fleet keeps the same plan without it: no new node and the reserve still met. It keeps serving its
 // own classes while it drains, so only its room for new classes leaves the plan.
-func releasable(demand Demand, supply []Supply, nodeBudget int, now time.Time, lookahead time.Duration) string {
+func releasable(demand Demand, supply []Supply, nodeBudget int, now time.Time, lookahead time.Duration, reserve int) string {
 	candidate := -1
 	for i, node := range supply {
 		if node.Window && node.Admitting && node.Answered && now.Sub(node.CreatedAt) >= minimumUptime &&
@@ -211,7 +228,7 @@ func releasable(demand Demand, supply []Supply, nodeBudget int, now time.Time, l
 	}
 	without := slices.Clone(supply)
 	without[candidate].Admitting = false
-	if PlanPackets(demand, without, nodeBudget, now, lookahead).NewNodes > 0 {
+	if planPackets(demand, without, nodeBudget, now, lookahead, reserve).NewNodes > 0 {
 		return ""
 	}
 	return supply[candidate].Boot.Node
