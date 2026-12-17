@@ -1919,6 +1919,7 @@ export interface components {
       expires_in_seconds: number;
     };
     CreateEpisodeRequest: {
+      country?: string;
       metadata?:
         | {
             [key: string]: unknown;
