@@ -11,7 +11,7 @@ describe("Episodes", () => {
 
   it("leaves country off the wire when the caller gives none", async () => {
     const { client, expectRequest } = exampleServer(201, { id: "episode-1", status: "active" });
-    await client.episodes.create("space/1", { metadata: { lesson: 1 } }, { idempotencyKey: "create-1" });
+    expect((await client.episodes.create("space/1", { metadata: { lesson: 1 } }, { idempotencyKey: "create-1" })).id).toBe("episode-1");
     await expectRequest("POST", `${spacePath}/episodes`, { metadata: { lesson: 1 } }, { "Idempotency-Key": "create-1" });
   });
 
