@@ -62,7 +62,7 @@ export function createChalkServerClient(options: ChalkServerClientOptions): Chal
     },
     episodes: {
       attendance: (spaceId, episodeId) => send<EpisodeAttendance>("GET", `${episodePath(spaceId, episodeId)}/attendance`, 200),
-      create: (spaceId, input, idempotency) => post<Episode>(`${spacePath(spaceId)}/episodes`, 201, idempotency, { metadata: input.metadata, started_at: input.startedAt }),
+      create: (spaceId, input, idempotency) => post<Episode>(`${spacePath(spaceId)}/episodes`, 201, idempotency, { metadata: input.metadata, started_at: input.startedAt, country: input.country }),
       end: (spaceId, episodeId, idempotency) => post<EpisodeEnd>(`${episodePath(spaceId, episodeId)}/end`, 202, idempotency),
       focus: (spaceId, episodeId) => send<EpisodeFocus>("GET", `${episodePath(spaceId, episodeId)}/focus`, 200),
       get: (spaceId, episodeId) => send<Episode>("GET", episodePath(spaceId, episodeId), 200),

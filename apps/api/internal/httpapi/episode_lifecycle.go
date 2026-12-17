@@ -57,6 +57,11 @@ type MediaPlaneResolver interface {
 type createEpisodeRequest struct {
 	Metadata  utilities.OptionalJSON `json:"metadata"`
 	StartedAt *time.Time             `json:"started_at,omitempty"`
+	// Country is where the people in the Episode are, as an ISO 3166-1 alpha-2 code such as "SA" or "GB",
+	// so it is placed on the media node nearest them. Alpha-3 codes, English names and the short forms
+	// KSA, UAE, UK and USA work too. Only a Tenant's server can set it: a browser session's is ignored. A
+	// value Chalk does not recognize is ignored and logged, never rejected.
+	Country string `json:"country,omitempty"`
 }
 
 type createEpisodeEndpointRequest struct {
@@ -226,6 +231,7 @@ func episodeLifecycleEndpoints(spacesService SpaceService, tenantsService Tenant
 
 func createEpisodeEndpoint(service EpisodeLifecycleService, authorizer TenantAuthorizer) Endpoint[createEpisodeEndpointRequest, episodeResponse] {
 	return Post("/v1/tenants/{tenant_id}/spaces/{space_id}/episodes", "createEpisode", decodeCreateEpisodeRequest, func(ctx context.Context, request createEpisodeEndpointRequest) (episodeResponse, error) {
+		ctx = withCountryHint(ctx, request.TenantID, request.SpaceID, request.Body.Country)
 		created, err := service.CreateEpisode(ctx, episodes.CreateEpisodeInput{TenantID: request.TenantID, SpaceID: request.SpaceID, Metadata: request.Body.Metadata.Value, CreatedByUserID: createdByUserID(ctx), StartedAt: request.Body.StartedAt, MediaClients: request.MediaClients, Request: episodes.Request{Key: request.RequestKey}})
 		if err != nil {
 			return episodeResponse{}, err
