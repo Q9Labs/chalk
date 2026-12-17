@@ -48,6 +48,9 @@ type fakeWindowProvider struct{ f *windowFixture }
 func (p fakeWindowProvider) Create(_ context.Context, _, region string) (int64, bool, error) {
 	p.f.creates++
 	p.f.createdIn = append(p.f.createdIn, region)
+	if failure, ok := p.f.createFails[region]; ok {
+		return 0, failure.pending, failure.err
+	}
 	return p.f.createID, !p.f.createRefused, p.f.createErr
 }
 

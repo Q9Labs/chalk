@@ -1,6 +1,7 @@
 package sfufleet
 
 import (
+	"errors"
 	"net/netip"
 	"slices"
 	"testing"
@@ -179,5 +180,28 @@ func TestWindowRegionsCountARefusedBookingWhereItsCallerIs(t *testing.T) {
 	}}, regionalStanding())
 	if len(regions[1].demand.Bookings) != 1 || regions[1].demand.Bookings[0].Participants != 8 || len(regions[0].demand.Bookings) != 1 {
 		t.Fatalf("home %+v fra1 %+v: want the refused booking in fra1", regions[0].demand.Bookings, regions[1].demand.Bookings)
+	}
+}
+
+// With one slot left, a region whose creates the provider refuses frees its slot for the next region, while a create
+// whose outcome is unknown keeps holding it.
+func TestWindowRegionsShareTheLastSlotByWhatAFailedCreateHolds(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		standing := regionalStanding()
+		standing[0].Reserved = 35000
+		f := newRegionalFixture(t, standing, "sgp1", "fra1")
+		f.reconciler.policy.Capacity.MaxNodes = 1
+		f.createFails = map[string]createFailure{"sgp1": {pending: pending, err: errors.New("sgp1 create failed")}}
+		f.state.Demand.Pending = append(inRegion("sgp1", unbooked(1)), inRegion("fra1", unbooked(1))...)
+		if _, err := f.reconciler.Reconcile(t.Context()); err == nil {
+			t.Fatal("a failed create reported no problem")
+		}
+		want := []string{"sgp1", "fra1"}
+		if pending {
+			want = want[:1]
+		}
+		if !slices.Equal(f.createdIn, want) {
+			t.Errorf("pending=%v: created in %v, want %v", pending, f.createdIn, want)
+		}
 	}
 }

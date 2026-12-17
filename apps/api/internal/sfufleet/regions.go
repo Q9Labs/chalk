@@ -108,7 +108,8 @@ func journalRegion(regions []string, index int) string {
 // addCapacity opens each region's new nodes in that region: first by reopening its draining nodes, then by creating
 // nodes, one region at a time in turn, so a burst in one region cannot take every slot under MaxNodes before the next
 // region gets one. A region whose create fails stops for this pass rather than repeat a request the provider just
-// refused; the other regions go on, counting the failed create as a node.
+// refused; the other regions go on, counting a failed create as a node while its
+// reservation holds a slot.
 func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, regions []regionPlan, result *Result) error {
 	var problems error
 	names := r.windowRegions()
@@ -144,12 +145,14 @@ func (r *Reconciler) addCapacity(ctx context.Context, state Snapshot, regions []
 			if result.BudgetLimited {
 				return problems
 			}
-			if err := r.create(ctx, journalRegion(names, i)); err != nil {
+			if held, err := r.create(ctx, journalRegion(names, i)); err != nil {
 				// A create whose outcome is unknown keeps its reservation and may be running, so it counts against the
-				// cap and the budget for the regions that follow.
+				// cap and the budget for the regions that follow; one the provider refused frees its slot.
 				problems = errors.Join(problems, err)
 				needed[i] = 0
-				nodes++
+				if held {
+					nodes++
+				}
 				continue
 			}
 			needed[i]--

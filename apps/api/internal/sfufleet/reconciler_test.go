@@ -199,6 +199,7 @@ type windowFixture struct {
 	inspectDroplet *Droplet
 	createErr      error
 	createRefused  bool
+	createFails    map[string]createFailure // how a create in each region fails
 	createID       int64
 	creates        int
 	createdIn      []string // the region of each create
@@ -287,4 +288,10 @@ func (f *windowFixture) SetDrain(_ context.Context, _ netip.Addr, incarnation st
 	}
 	f.health.Draining = drain
 	return nil
+}
+
+// createFailure is how a create fails: refused outright, or with an outcome the provider may still act on.
+type createFailure struct {
+	pending bool
+	err     error
 }

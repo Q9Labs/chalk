@@ -240,15 +240,17 @@ func (r *Reconciler) retireExcess(ctx context.Context, state Snapshot, result Re
 	return nil
 }
 
-// create journals and launches one window node in region (empty: the home region).
-func (r *Reconciler) create(ctx context.Context, region string) error {
+// create journals and launches one window node in region (empty: the home region). held says whether the node's
+// reservation still holds a slot: always after a create that may have launched it, never after one the provider
+// refused and the journal forgot.
+func (r *Reconciler) create(ctx context.Context, region string) (held bool, err error) {
 	suffix, err := utilities.NewID()
 	if err != nil {
-		return err
+		return false, err
 	}
 	id := mediaplane.WindowNodePrefix + suffix.String()
 	if err := r.store.Reserve(ctx, r.policy.Application, id, region, r.policy.Capacity.MaxNodes); err != nil {
-		return err
+		return false, err
 	}
 	// DO has no idempotency key on create. Never send a second create for this
 	// name, even if the first response timed out. A returned or observed
@@ -260,10 +262,11 @@ func (r *Reconciler) create(ctx context.Context, region string) error {
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), journalTimeout)
 	defer cancel()
 	if !pending {
-		return errors.Join(err, r.store.ForgetIntent(record, id))
+		forgetErr := r.store.ForgetIntent(record, id)
+		return forgetErr != nil, errors.Join(err, forgetErr)
 	}
 	if providerID > 0 {
-		return errors.Join(err, r.store.Save(record, id, Starting, Node{ID: id, Region: region, ProviderID: providerID, Phase: Starting}))
+		return true, errors.Join(err, r.store.Save(record, id, Starting, Node{ID: id, Region: region, ProviderID: providerID, Phase: Starting}))
 	}
-	return err
+	return true, err
 }

@@ -87,7 +87,7 @@ func TestWindowReconcilerReleasesARefusedCreateAfterThePassDeadline(t *testing.T
 	f.createRefused, f.createErr = true, context.DeadlineExceeded
 	expired, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := f.reconciler.create(expired, ""); !errors.Is(err, context.DeadlineExceeded) || len(f.state.Nodes) != 0 {
+	if _, err := f.reconciler.create(expired, ""); !errors.Is(err, context.DeadlineExceeded) || len(f.state.Nodes) != 0 {
 		t.Fatalf("err=%v nodes=%+v, want the reservation released", err, f.state.Nodes)
 	}
 	f.createRefused, f.createErr = false, nil
