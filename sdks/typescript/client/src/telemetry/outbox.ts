@@ -276,13 +276,13 @@ export class TelemetryOutbox implements TelemetrySink {
   #remember(): void {
     const lease = currentLease(this.#source?.current(), this.#live.credential, this.#platform);
     if (!lease) return;
-    const { subject, token } = lease.credential;
-    if (this.#live.subject !== null && this.#live.subject !== subject) this.#retire();
+    const { credential } = lease;
+    if (this.#live.subject !== null && this.#live.subject !== credential.subject) this.#retire();
     const stream = this.#live;
-    stream.subject = subject;
-    const changed = stream.credential?.credential.token !== token;
+    stream.subject = credential.subject;
+    const changed = stream.credential?.credential.token !== credential.token;
     stream.credential = lease;
-    if (stream.queue.adopt(subject) || changed) this.#persist(false);
+    if (stream.queue.adopt(credential.subject) || changed) this.#persist(false);
   }
 
   /** Takes over the journals of dead predecessors of this tab. A source still alive in this realm is skipped. */

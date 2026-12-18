@@ -43,8 +43,8 @@ export type IssuedTickets = Tickets & { readonly deadline: number };
 export async function renewLease({ attachmentSecret, deadline, signal, issue }: { readonly attachmentSecret: string; readonly deadline: number; readonly signal: AbortSignal; readonly issue: (signal: AbortSignal) => Promise<IssuedTickets> }): Promise<void> {
   let expiry = deadline;
   while (!signal.aborted) {
-    const delayMs = Math.max(0, remaining(expiry) - 20_000);
-    await delay(delayMs, signal);
+    const left = remaining(expiry);
+    await delay(Math.max(left / 2, left - 20_000), signal);
     if (signal.aborted) return;
     const refresh = AbortSignal.any([signal, AbortSignal.timeout(Math.min(networkTimeoutMs, remaining(expiry)))]);
     const tickets = await issue(refresh);

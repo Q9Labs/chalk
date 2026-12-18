@@ -129,6 +129,20 @@ class StubFontFace {
   }
 }
 
+/** Makes the context's `font` setter expand the board's font families. */
+function expandFonts(context: SKRSContext2D, fonts: FontRegistry): void {
+  const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(context) as object, "font");
+  if (descriptor?.set === undefined || descriptor.get === undefined) return;
+  const { get, set } = descriptor;
+  Object.defineProperty(context, "font", {
+    configurable: true,
+    get: () => get.call(context),
+    set: (value: string) => {
+      set.call(context, fonts.expandFontFamilies(value));
+    },
+  });
+}
+
 /** A Skia canvas that answers the DOM calls Excalidraw makes on the canvases it creates. */
 function skiaCanvasElement(fonts: FontRegistry): Canvas {
   const canvas = createCanvas(300, 150);
@@ -146,18 +160,7 @@ function skiaCanvasElement(fonts: FontRegistry): Canvas {
     getContext: (kind: "2d") => {
       if (context !== undefined) return context;
       const created = getContext(kind);
-      const prototype = Object.getPrototypeOf(created) as object;
-      const descriptor = Object.getOwnPropertyDescriptor(prototype, "font");
-      if (descriptor?.set !== undefined && descriptor.get !== undefined) {
-        const { get, set } = descriptor;
-        Object.defineProperty(created, "font", {
-          configurable: true,
-          get: () => get.call(created),
-          set: (value: string) => {
-            set.call(created, fonts.expandFontFamilies(value));
-          },
-        });
-      }
+      expandFonts(created, fonts);
       context = created;
       return created;
     },

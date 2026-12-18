@@ -1,6 +1,6 @@
 import type { ScreenAnnotationHelper, ScreenAnnotationHelperShare } from "@q9labsai/chalk-react";
 import { helperDeviceOffer, manageHelperDevice } from "./dashboard/helper-devices";
-import { sameDeviceDeadline, tokenDeadline } from "./credential-clock";
+import { sameDeviceDeadline, ticketDeadline } from "./credential-clock";
 import { attachSchema, challengeSchema, delay, localRequest, networkTimeoutMs, readJson, remaining, renewLease, ticketsSchema, watchEvents, type Challenge, type Tickets } from "./screen-annotation-helper-bridge";
 import { activeShare, liveProjection } from "./screen-annotation-helper-projection";
 import { startConsent } from "./screen-annotation-helper-consent";
@@ -52,7 +52,7 @@ export function createBrowserAnnotationHelper({ origin, installUrl, authority, c
           const tickets = await authority.issueLocalTicket({ challenge, origin, share, signal });
           if (tickets.remembered === true) throw new Error("Helper pairing requires a confirmation code.");
           // The server mints both tickets at once with one lifetime, and only the attachment ticket states it.
-          return { ...tickets, deadline: tokenDeadline(tickets.attachment.ticket, requestedAt) };
+          return { ...tickets, deadline: ticketDeadline(tickets.attachment, requestedAt) };
         };
         const tickets = await issue(signal);
         const binding = await consent.bind(challenge, tickets.pair.ticket, tickets.attachment.ticket);

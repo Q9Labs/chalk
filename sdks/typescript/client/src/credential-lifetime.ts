@@ -5,13 +5,10 @@ import { decodeBase64Url } from "./access/base64-url";
  * the difference holds on a device whose clock is wrong: count it on a monotonic clock from when the credential arrived.
  */
 export function credentialLifetimeMs(token: string): number | null {
-  let claims: { readonly iat?: unknown; readonly exp?: unknown } | null;
   try {
-    claims = JSON.parse(decodeBase64Url(token.split(".")[1] ?? ""));
+    const { iat, exp } = JSON.parse(decodeBase64Url(token.split(".")[1] ?? ""));
+    return iat > 0 && exp > iat ? (exp - iat) * 1000 : null;
   } catch {
     return null;
   }
-  const issuedAt = claims?.iat;
-  const expiresAt = claims?.exp;
-  return typeof issuedAt === "number" && typeof expiresAt === "number" && expiresAt > issuedAt ? (expiresAt - issuedAt) * 1000 : null;
 }

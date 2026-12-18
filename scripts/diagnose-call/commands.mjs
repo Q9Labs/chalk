@@ -57,12 +57,12 @@ export function openItem(command) {
  */
 export function openEntry(session, entry, query, via) {
   const target = entry.target;
-  if (target.kind === "item") return itemView({ item: target.item, status: statusFor(session, target.item), tenant: tenantOf(session, target.item.tenant), via });
+  if (target.kind === "item") return itemView({ item: target.item, status: statusFor(session, target.item), tenant: tenantOf(session, target.item.tenant), ctx: session.ctx, via });
   if (target.kind === "finding") {
     const status = statusFor(session, target.item);
     const finding = standing(status).verdict?.findings.find((candidate) => candidate.id === target.finding);
     if (!finding) throw new TypeError(`finding ${target.finding} is not in its item's stored verdict`);
-    return evidenceView({ item: target.item, status, finding, tenant: tenantOf(session, target.item.tenant), ctx: session.ctx, via });
+    return evidenceView({ item: target.item, status, finding, tenant: tenantOf(session, target.item.tenant), via });
   }
   if (target.kind === "tenant") {
     const tenant = tenantOf(session, target.tenant);

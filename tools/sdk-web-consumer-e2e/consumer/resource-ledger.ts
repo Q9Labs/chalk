@@ -79,6 +79,15 @@ export function releaseTrack(track: MediaStreamTrack, stopTrack = true): void {
   if (stopTrack) track.stop();
 }
 
+/** Releases one participant's received tracks, which are keyed `participantId:source`. */
+export function releaseTracksOf(received: Map<string, { readonly track: MediaStreamTrack }>, participantId: string): void {
+  for (const [key, { track }] of received) {
+    if (!key.startsWith(`${participantId}:`)) continue;
+    releaseTrack(track);
+    received.delete(key);
+  }
+}
+
 export function resourceCounts() {
   return {
     tracks: [...tracks].filter((track) => track.readyState === "live").length,
