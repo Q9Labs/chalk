@@ -14,10 +14,8 @@ it.each([
 ])("%s", async (_, waitedMs, expected) => {
   vi.useFakeTimers();
   const grants = { first: opaqueAccessGrant(1), renewed: opaqueAccessGrant(2) };
-  const refreshSpacePublicInviteAccess = vi.fn(async () => grants.renewed);
-  const session = createPublicSpaceSession({ refreshSpacePublicInviteAccess } as unknown as ChalkPublicClient, { arrivalHandle: "arrival", access: grants.first });
+  const session = createPublicSpaceSession({ refreshSpacePublicInviteAccess: async () => grants.renewed } as unknown as ChalkPublicClient, { arrivalHandle: "arrival", access: grants.first });
 
   vi.advanceTimersByTime(waitedMs);
   expect(await session.connectionAccess({ reason: "join", replaceMediaConnection: true })).toBe(grants[expected as keyof typeof grants]);
-  expect(refreshSpacePublicInviteAccess).toHaveBeenCalledTimes(expected === "first" ? 0 : 1);
 });

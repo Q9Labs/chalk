@@ -46,9 +46,9 @@ type AccessState = {
 /**
  * A grant's `expiresAt` is the server's time, and a device clock can be minutes off it or change mid-call. Timed on a
  * slow clock, a refresh comes after the server has closed the call; on a fast one, a fresh grant looks expired. Each
- * credential says how long it lives (`exp - iat`), so its expiry is counted from when it was asked for, on both of the
- * device's clocks: a wall-clock offset cancels out, the monotonic clock holds when the wall clock is set back, and the
- * wall clock counts a sleep the monotonic one may not. The earlier of the two is the one that counts.
+ * credential says how long it lives (`exp - iat`), so its expiry is counted on the monotonic clock from when it was asked
+ * for, which no wall-clock offset or step moves. That clock may stand still while the device sleeps, so the wall clock can
+ * end a credential sooner, but only past both its lifetime and `expiresAt`: a slow clock that is corrected passes just one.
  */
 type CredentialExpiry = { readonly wall: number; readonly monotonic: number };
 type LocalExpiry = { readonly sync: CredentialExpiry; readonly media: CredentialExpiry };
@@ -239,7 +239,7 @@ function localExpiry(access: ParsedAccessGrant, requestedAt: Now): LocalExpiry {
     const lifetime = credentialLifetimeMs(credential.token);
     // A credential that does not say its lifetime can only be timed against the server's expiry.
     if (lifetime === null) return { wall: serverExpiry, monotonic: Number.POSITIVE_INFINITY };
-    return { wall: requestedAt.wall + lifetime, monotonic: requestedAt.monotonic + lifetime };
+    return { wall: Math.max(serverExpiry, requestedAt.wall + lifetime), monotonic: requestedAt.monotonic + lifetime };
   };
   return { sync: expiry(access.sync), media: expiry(access.media) };
 }

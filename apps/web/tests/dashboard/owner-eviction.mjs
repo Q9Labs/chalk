@@ -8,19 +8,15 @@ export async function proveEvictionReload(context, origin) {
   let initial;
   let denials = 0;
   try {
+    await page.clock.install();
     await page.route("**/dashboard-api/call", async (route) => {
       const request = route.request();
       const input = request.method() === "POST" ? request.postDataJSON() : null;
       if (input?.action === "join") {
         const response = await route.fetch();
         assert.equal(response.status(), 200);
-        const dto = await response.json();
-        initial = dto.access;
-        // Only shorten client-facing metadata; the real grant and backend are unchanged.
-        const expiry = new Date(Date.now() + 80000).toISOString();
-        dto.access.media.expires_at = expiry;
-        dto.access.sync.expires_at = expiry;
-        await route.fulfill({ response, json: dto });
+        initial = (await response.json()).access;
+        await route.fulfill({ response });
       } else if (input?.action === "refresh-access") {
         // Older loaded clients do not send the new per-tab handle.
         const forwarded = { ...input };
@@ -42,6 +38,8 @@ export async function proveEvictionReload(context, origin) {
       });
       assert.equal(response.status(), 200);
     }
+    // Into the last minute of the five-minute grant, when the client renews it; the real grant and backend are unchanged.
+    await page.clock.fastForward(245_000);
     await page.getByText("Access to this call was rejected. Refresh the page to rejoin.", { exact: true }).waitFor({ timeout: 45000 });
     assert.equal(await page.getByRole("button", { name: "Try again", exact: true }).count(), 0);
     await delay(5000);
