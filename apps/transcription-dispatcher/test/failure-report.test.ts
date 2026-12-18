@@ -62,6 +62,14 @@ describe("reporting a failed assignment", () => {
     expect(await openRouterReason(new Response("not json", { status: 402 }))).toBeUndefined();
     expect(await openRouterReason(new Response(JSON.stringify({ error: { message: "x" } }), { status: 402 }))).toBeUndefined();
   });
+
+  // OpenRouter's 402 for a spent key limit names no reason, only error.metadata.limit_source. On 16 Dec 2026 that refusal stopped every transcript for hours while the log said only "OpenRouter request failed".
+  it("names a spent key limit by its limit source when OpenRouter gives no reason", async () => {
+    const refusal = (metadata: Record<string, unknown>) => new Response(JSON.stringify({ error: { message: "Key limit exceeded. $20 of $20 used", code: 402, metadata } }), { status: 402 });
+    expect(await openRouterReason(refusal({ limit_source: "openrouter_key_limit", scope: "key_limit", limit_usd: 20 }))).toBe("openrouter_key_limit");
+    expect(await openRouterReason(refusal({ reason: "in_flight_budget_exhausted", limit_source: "openrouter_in_flight_budget" }))).toBe("in_flight_budget_exhausted");
+    expect(await openRouterReason(refusal({ limit_source: "Free text sk-or-v1-secret" }))).toBeUndefined();
+  });
 });
 
 describe("relaying a failure to the log store", () => {
