@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { ReceiveStallDetector } from "./receive-stall";
+import { ReceiveStallDetector } from "./receive-stall-detector";
 
 it("never calls a silent speaker's Opus DTX keep-alives a stall", () => {
   const detector = new ReceiveStallDetector();

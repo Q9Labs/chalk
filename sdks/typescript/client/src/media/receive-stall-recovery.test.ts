@@ -181,7 +181,12 @@ it("brings the share back, without a rebuild, after the SFU refuses its first re
   expect(h.client.getSnapshot().remoteTracks.map((remote) => remote.source)).toEqual(["microphone"]);
   h.transport.omittedRemoteTrackNames.delete("screen");
   await run(60, "microphone", "screen");
-  expect(h.client.getSnapshot().remoteTracks.map((remote) => remote.source).sort()).toEqual(["microphone", "screen"]);
+  expect(
+    h.client
+      .getSnapshot()
+      .remoteTracks.map((remote) => remote.source)
+      .sort(),
+  ).toEqual(["microphone", "screen"]);
   expect(rebuilt()).toBe(false);
 });
 

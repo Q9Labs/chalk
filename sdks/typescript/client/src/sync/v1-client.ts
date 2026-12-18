@@ -1068,14 +1068,7 @@ export class V1SyncClient implements V1CollaborationClient {
       this.#timers.schedule("noticeProbe", tick, SYNC_HEALTH_BUDGET.probeIntervalMs);
     };
     this.#timers.schedule("noticeProbe", tick, SYNC_HEALTH_BUDGET.probeIntervalMs);
-    this.#timers.schedule(
-      "notice",
-      () => {
-        this.#health.check(this.#now());
-        this.#emit();
-      },
-      SYNC_HEALTH_BUDGET.degradedAfterMs,
-    );
+    this.#timers.schedule("notice", () => this.#observeHealth(() => this.#health.check(this.#now())), SYNC_HEALTH_BUDGET.degradedAfterMs);
   }
   // The link watch times each ping, so every ping goes through here. When the oldest ping has gone unanswered for over 60 s, the
   // old heartbeat timeout, the socket is dead: it is replaced through the normal reconnect and this ping is not sent.
