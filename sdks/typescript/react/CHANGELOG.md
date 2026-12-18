@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.6.9
+
+- A tile and the people list say "reconnecting" only when Sync lost the person and no packets arrive from them, so a person whose voice still comes through is not shown as reconnecting (#2107).
+
 ## 6.6.8
 
 - "The mark could not be applied." goes away when a later mark is accepted, on a shared screen or a file. One failed mark, such as one lost in a short reconnect, left it up until undo, redo, clear or a page turn while every later mark went through. `ScreenAnnotationLayer`'s `input` takes an optional `onCommandAccepted` for this (#2104).

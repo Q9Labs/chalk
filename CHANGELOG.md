@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.6.9
+
+This patch release lets a device whose clock is wrong draw, present and join, and keeps calls steady while a shared screen sits still.
+
+### Connection
+
+- On a device whose clock is wrong, marks, page turns and joining work. Before, a clock more than 30 seconds fast or 5 minutes slow had every mark and page turn refused, and one more than 5 minutes fast could not join. Annotation and presenting commands now carry Sync's time, and a grant's lifetime counts from when it was asked for, so any clock offset cancels out. A public invite's first grant that waited over 30 seconds for the join is renewed before use. A host app whose `getAccess` returns a grant it fetched earlier now has that grant's full lifetime counted from the call, so it should ask its backend for a fresh grant each time (#2111).
+- A shared screen that sits still no longer makes viewers pull it again or rebuild their call. A still share gets 15 seconds, by which time the SFU reports a quiet source, and a silent share never rebuilds the connection while other media arrives (#2107).
+- "Weak connection" no longer counts frozen video from someone else; loss, round trip and Sync still count. Sync health times how long each ping waits for its answer, so a background tab, whose timers run once a second, no longer looks unhealthy (#2107).
+- "X is reconnecting…" shows on a tile and in the people list only when Sync lost the person and no packets arrive from them. `RemoteMedia` takes an optional `quiet` for a remote track that has received nothing for 3 seconds. The media snapshot no longer carries `receiveStalls`, which nothing read (#2107).
+
 ## 6.6.8
 
 This patch release clears a failed mark's error once drawing works again, and records why a mark was refused.
