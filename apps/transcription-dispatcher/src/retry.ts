@@ -1,10 +1,13 @@
 import { ProviderError, providerFailureKind } from "./errors.js";
 import type { ProviderPolicy, ProviderRequest, ProviderResult, TranscriptionProvider } from "./provider-types.js";
 
+// Refusals for credit or rate limit say nothing about the chunk, so the API defers them without spending an attempt.
+const QUOTA_STATUSES: ReadonlySet<number | undefined> = new Set([402, 429]);
+
 export class InvocationCircuit {
   private failures = 0;
   private openedUntil = 0;
-  // The provider status of the latest failure, so work the open circuit turns away keeps that failure's code: a credit refusal stays a deferred quota retry instead of spending an attempt.
+  // The provider status that work the open circuit turns away is reported under. Chunks run in parallel, so a quota refusal holds until a request succeeds: a 503 that arrives late must not make the next chunk spend an attempt.
   private lastStatus: number | undefined;
 
   constructor(
@@ -18,7 +21,7 @@ export class InvocationCircuit {
 
   recordFailure(now = Date.now(), status?: number): void {
     this.failures += 1;
-    this.lastStatus = status;
+    if (QUOTA_STATUSES.has(status) || !QUOTA_STATUSES.has(this.lastStatus)) this.lastStatus = status;
     if (this.failures >= this.threshold) this.openedUntil = now + this.cooldownMs;
   }
 

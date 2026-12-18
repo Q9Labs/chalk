@@ -77,6 +77,27 @@ describe("transcribeWithRetry", () => {
     expect(refused).toMatchObject({ message: "transcription provider circuit is open", kind: "retryable", status: 402 });
     expect(safeErrorCode(refused)).toBe("provider_payment_required");
   });
+
+  it.each([
+    [402, "provider_payment_required"],
+    [429, "provider_rate_limited"],
+  ])("keeps a %i refusal when a parallel chunk's request fails with a 503 after it opened the circuit", async (status, code) => {
+    const circuit = new InvocationCircuit(1, 1_000);
+    const inFlight = Promise.withResolvers<ProviderResult>();
+    const late = run({ name: "openrouter", transcribe: () => inFlight.promise }, circuit);
+    const refusal = run(scripted(new ProviderError("OpenRouter request failed", "retryable", { status })), circuit);
+    await expect(refusal).rejects.toMatchObject({ status });
+    inFlight.reject(new ProviderError("OpenRouter request failed", "retryable", { status: 503 }));
+    await expect(late).rejects.toMatchObject({ status: 503 });
+
+    const blocked = scripted(result);
+    expect(safeErrorCode(await run(blocked, circuit).catch((error: unknown) => error))).toBe(code);
+    expect(blocked.calls).toBe(0);
+
+    circuit.recordSuccess();
+    circuit.recordFailure(0, 503);
+    expect(safeErrorCode(circuit.openError())).toBe("provider_unavailable");
+  });
 });
 
 describe("expiringUrl", () => {
