@@ -31,7 +31,6 @@ export function useSoundCues(enabled: boolean, createPlayer: (options: SoundPlay
       }, 0);
   }, []);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Own the sound player and client subscriptions; dispose audio, subscriptions and queued failure cues on replacement.
   useEffect(() => {
     const player = createPlayerRef.current({ outputDeviceId, observeAudioContext: (context) => client.media.observeAudioContext(context) });
     playerRef.current = player;

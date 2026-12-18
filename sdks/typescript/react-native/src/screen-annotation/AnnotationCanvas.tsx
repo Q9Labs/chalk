@@ -139,17 +139,14 @@ export const AnnotationCanvas = forwardRef<AnnotationCanvasHandle, AnnotationCan
     },
   }));
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Replace the committed layer only when it or the video rect changes.
   useEffect(() => {
     if (ready) view.current?.injectJavaScript(`window.chalkAnnotationScene?.(${JSON.stringify(scene)});true;`);
   }, [ready, scene]);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Transient samples don't resend the committed scene.
   useEffect(() => {
     if (ready) view.current?.injectJavaScript(`window.chalkAnnotationPresence?.(${JSON.stringify(presence)},${nowMs},${JSON.stringify(localTouch ?? null)});true;`);
   }, [ready, presence, nowMs, localTouch]);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Fail the pending export if the sandbox goes away before returning PNG data.
   useEffect(
     () => () => {
       failExport();

@@ -34,7 +34,6 @@ export function usePictureInPicture(): PictureInPicture {
   const pending = useRef<AbortController | null>(null);
   const current = useRef<Window | null>(null);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] A pending or open PiP belongs only to this live publication.
   useEffect(
     () => () => {
       pending.current?.abort();

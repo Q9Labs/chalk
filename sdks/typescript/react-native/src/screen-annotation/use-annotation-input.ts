@@ -110,7 +110,6 @@ export function useAnnotationInput({
     if (drawing && hasTarget(current(), drawing.target)) client.setPresence(drawing.target, null, null);
   }
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] End the old publication's presence when the surface is removed.
   useEffect(
     () => () => {
       const drawing = active.current;

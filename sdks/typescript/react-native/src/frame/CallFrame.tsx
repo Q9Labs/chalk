@@ -92,7 +92,6 @@ export function CallFrame({ displayName, callName = "Call", inviteLink, annotati
     setLeftByChoice(false);
     client.join({ displayName, microphone: false, camera: false }).catch(() => undefined);
   }, [client, displayName]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Auto-join the committed idle client; the client owns call and join cancellation.
   useEffect(() => {
     if (client.getSnapshot().connection.status === "idle") join();
   }, [client, join]);
@@ -142,7 +141,6 @@ export function CallFrame({ displayName, callName = "Call", inviteLink, annotati
   const boardVisible = useStageView().boardOpen ?? sharedBoard;
   const chrome = useLandscapeChrome({ fades: layout.arrangement === "landscape" && sheet === null && !layered, boardVisible, annotationControls });
   const chromeOpacity = useSharedValue(1);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [animation] Animate committed chrome visibility on the native UI runtime.
   useEffect(() => {
     chromeOpacity.value = withTiming(chrome.hidden ? 0 : 1, timings.fade);
   }, [chrome.hidden, chromeOpacity]);

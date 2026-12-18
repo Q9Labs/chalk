@@ -105,7 +105,6 @@ export function useCallPopOut({ live, colorScheme }: { readonly live: boolean; r
     [close, live, pip],
   );
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] While the call is live, the browser may float it when the person leaves the tab, as long as automatic pop-out stays on; leaving, losing or unmounting the call releases that and closes the window.
   useEffect(() => {
     if (!pip || !live) return;
     const follow = () => offerAutomaticPopOut(media, useAutoPopOutSetting.read() ? () => void show(true) : null);

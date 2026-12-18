@@ -38,7 +38,6 @@ export function useAgentCardsState({ cards, conversations, respond, sendPrivate 
   useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot);
   const visible = ui.visible(cards);
   const ticking = agentCardsHaveTimer(visible);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [timer] Ticks a shown timer card's countdown once a second and stops the interval when no timer card is shown or the cards unmount.
   useEffect(() => (ticking ? ui.startClock() : undefined), [ui, ticking]);
   return { ui, visible, conversations };
 }

@@ -78,7 +78,6 @@ export function ConnectionStatus({ phase, since, pending, onRejoin, onLeave, onR
 function FailedContent({ onRejoin, onLeave, onReportProblem }: Pick<ConnectionStatusProps, "onRejoin" | "onLeave" | "onReportProblem">) {
   const content = useRef<HTMLDivElement>(null);
   // The card's own button is what holds focus, so when it goes (Rejoin pressed, or the call returned) focus moves to the dock's Leave button instead of dropping to the page. Focus that was never in the card is left alone.
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Hand focus to a stable call control when the focused button leaves the page.
   useEffect(() => {
     const card = content.current;
     if (!card) return;

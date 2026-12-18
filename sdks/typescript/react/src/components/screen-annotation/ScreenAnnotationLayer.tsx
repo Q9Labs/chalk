@@ -62,7 +62,6 @@ export function AnnotationInk({ client, state, presence, fontUrl, media, fit, in
   const { canvasRef, refresh, videoSurface, exportSamples } = useAnnotationFramePaint({ client, state, presence, fontUrl, media, fit, actor, drawing, baked, exportProof, bakedFrame, gesture, cursor, localPresenceAt, optimistic });
 
   const { layerId, fence } = target;
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Cancel latest-value presence and input on disable or when the gesture's authority is retired.
   useEffect(() => {
     if (!drawing) return;
     return () => {

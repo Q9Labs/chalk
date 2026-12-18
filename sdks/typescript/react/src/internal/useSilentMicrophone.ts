@@ -10,7 +10,6 @@ export function useSilentMicrophone(track: MediaStreamTrack | null) {
   const [notice, setNotice] = useState<{ track: MediaStreamTrack; dismissed: boolean } | null>(null);
   if (notice && notice.track !== track) setNotice(null);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Stop observing microphone input when the active track changes.
   useEffect(() => {
     if (!track) return;
     let lastSample = 0;

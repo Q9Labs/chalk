@@ -6,7 +6,6 @@ export function useLandscapeChrome({ fades, boardVisible, annotationControls = 0
   const canHide = fades && !boardVisible && annotationControls === 0;
   const [hidden, setHidden] = useState(false);
   const [shownAt, setShownAt] = useState(0);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [timer] Hide eligible landscape chrome after inactivity; cancel and reset the timeout when eligibility or activity changes.
   useEffect(() => {
     if (!canHide) {
       setHidden(false);

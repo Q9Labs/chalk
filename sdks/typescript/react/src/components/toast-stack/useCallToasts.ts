@@ -7,7 +7,6 @@ export function useCallToasts() {
   const client = useSpaceClient();
   const [toasts, setToasts] = useState<readonly (Toast & { readonly failureCode?: string })[]>([]);
   const sequence = useRef(0);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Turn client call events into bounded toasts and attribute media errors to the source that failed; unsubscribe and invalidate queued errors on cleanup.
   useEffect(() => {
     setToasts([]);
     let previous = client.getSnapshot();

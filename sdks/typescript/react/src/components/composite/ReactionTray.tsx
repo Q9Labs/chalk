@@ -70,7 +70,6 @@ export function ReactionTray({ isHandRaised, onToggleHandRaise, reactions, onSel
     };
   }, [position]);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Close the mounted reaction tray on Escape or on a press anywhere else (the dock, header and panels sit above the backdrop, which keeps its click so a press on the stage doesn't fall through); remove the document listeners on cleanup.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();

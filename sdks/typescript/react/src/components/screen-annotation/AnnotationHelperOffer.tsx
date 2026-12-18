@@ -45,7 +45,6 @@ export function AnnotationHelperOffer({
   const [code, setCode] = useState("");
   const attempt = useRef<AbortController | null>(null);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Abort the attachment when this publication's layer goes away.
   useEffect(() => {
     const observe = () => {
       const snapshot = client.getSnapshot();
@@ -63,7 +62,6 @@ export function AnnotationHelperOffer({
   }, [client, state.layer.layer_id, actorId]);
 
   const showing = screen.kind === "status" && (screen.status === "ready" || screen.status === "device_approved");
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Tell the sharer's bar whether Helper is already drawing the marks.
   useEffect(() => onShowing(showing), [showing, onShowing]);
 
   if (actorId !== state.layer.sharer_id) return null;

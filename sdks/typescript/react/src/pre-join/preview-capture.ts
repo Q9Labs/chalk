@@ -33,7 +33,6 @@ export function usePreviewCapture(
   const retryMicrophone = capture.missing.has("microphone") ? microphones.map((device) => device.deviceId).join() : "";
   const retryCamera = capture.missing.has("camera") ? cameras.map((device) => device.deviceId).join() : "";
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Open one preview stream for the wanted devices; replace it only when the new one is ready and stop late captures on cleanup.
   useEffect(() => {
     if (!devicesKnown) return;
     if (!wantMicrophone && !wantCamera) {
@@ -68,7 +67,6 @@ export function usePreviewCapture(
     };
   }, [devicesKnown, wantMicrophone, wantCamera, chosenMicrophone, chosenCamera, hasMicrophone, hasCamera, retryMicrophone, retryCamera, generation, captureAttempts, requesting, refreshDevices, setAccess]);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Stop the preview tracks when the step unmounts so the camera light goes off.
   useEffect(() => () => adopt(stream, null), []);
 
   return capture;

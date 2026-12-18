@@ -84,7 +84,6 @@ export function usePreJoinDevices(options: { readonly initialDevices?: Pick<Devi
   const chosenSpeaker = knownDevice(choice.speakerDeviceId, speakers);
   const devicesKnown = devices !== null;
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Enumerate devices and follow devicechange; remove the listener and ignore late results on cleanup.
   useEffect(() => {
     if (!navigator.mediaDevices) {
       setDevices(NO_DETECTED_DEVICES);

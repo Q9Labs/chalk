@@ -21,7 +21,6 @@ export function preloadCameraBackgroundControls(): Promise<Controls> {
 export function CameraBackgroundPicker({ deviceId, menu, load = loadCameraBackgroundControls }: { readonly deviceId: string; readonly menu: CameraBackgroundMenu; readonly load?: typeof loadCameraBackgroundControls }) {
   const [controls, setControls] = useState<Controls | undefined>(() => (load === loadCameraBackgroundControls ? preloaded : undefined));
   const [failed, setFailed] = useState(false);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Load optional controls for this open picker; ignore late results on unmount so reopening can retry failures.
   useEffect(() => {
     if (controls) return;
     let active = true;

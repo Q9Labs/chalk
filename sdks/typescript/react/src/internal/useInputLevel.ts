@@ -45,7 +45,6 @@ export function observeInputLevel(track: MediaStreamTrack, sample: (rms: number 
 /** The loudness of a microphone track from 0 to 100, sampled every 100 ms. */
 export function useInputLevel(track?: MediaStreamTrack | null): number {
   const [level, setLevel] = useState(0);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Own the microphone meter AudioContext and sampling interval; disconnect, close and clear them on track replacement.
   useEffect(() => {
     setLevel(0);
     if (track) return observeInputLevel(track, (rms) => setLevel(Math.min(100, Math.round((rms ?? 0) * 400))));

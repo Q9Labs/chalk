@@ -139,3 +139,36 @@ test("an expiry on the server's or the monotonic clock, and any in a test or on 
   };
   for (const [name, ruleIds] of rulesHit(files)) assert.deepEqual(ruleIds, [], name);
 });
+
+const effectIn = (body, head = 'import { useEffect } from "react";') => `${head}\nexport function useProbe(value: string) {\n  ${body}\n}`;
+
+test("an SDK effect that only sets state or calls fetch is flagged, however useEffect is named", () => {
+  const files = {
+    "derived.ts": effectIn("useEffect(() => { setLabel(value.trim()); }, [value]);"),
+    "expression-body.tsx": effectIn("useEffect(() => setLabel(value), [value]);"),
+    "conditional.ts": effectIn("useEffect(() => { if (value) setLabel(value); else setLabel(null); }, [value]);"),
+    "previous-value.ts": effectIn("useEffect(() => { previous.current = value; setLabel(value); }, [value]);"),
+    "namespace.ts": effectIn("React.useEffect(() => { setLabel(value); }, [value]);", 'import * as React from "react";'),
+    "alias.ts": effectIn("run(() => { setLabel(value); }, [value]);", 'import { useEffect as run } from "react";'),
+    "fetch.ts": effectIn("useEffect(() => { void fetch(value).then((response) => setLabel(response.status)); }, [value]);"),
+    "window-fetch.ts": effectIn("useEffect(() => { const load = async () => { await window.fetch(value); }; void load(); }, [value]);"),
+  };
+  const placed = Object.fromEntries(Object.entries(files).map(([name, source]) => [`sdks/typescript/react/src/${name}`, source]));
+  const missed = [...rulesHit(placed)].filter(([, ruleIds]) => !ruleIds.some((id) => id.startsWith("chalk.forbid-sdk-use-effect-"))).map(([name]) => name);
+  assert.deepEqual(missed, []);
+});
+
+test("an SDK effect that works on the DOM, a timer, a subscription or a resource needs no waiver", () => {
+  const files = {
+    "dom.ts": effectIn("useEffect(() => { input.current?.focus(); }, [value]);"),
+    "dom-write.ts": effectIn("useEffect(() => { input.current.scrollTop = 0; setLabel(value); }, [value]);"),
+    "title.ts": effectIn("useEffect(() => { document.title = value; setLabel(value); }, [value]);"),
+    "timer.ts": effectIn("useEffect(() => { const timer = setTimeout(() => setLabel(value), 50); return () => clearTimeout(timer); }, [value]);"),
+    "reset-and-timer.ts": effectIn("useEffect(() => { setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [value]);"),
+    "subscription.ts": effectIn("useEffect(() => client.subscribe(() => setLabel(client.label())), [value]);"),
+    "cleanup.ts": effectIn("useEffect(() => () => { setVisible(value, null); }, [value]);"),
+    "callback.ts": effectIn("useEffect(() => { onChange(value); }, [value]);"),
+  };
+  const placed = Object.fromEntries(Object.entries(files).map(([name, source]) => [`sdks/typescript/react/src/${name}`, source]));
+  for (const [name, ruleIds] of rulesHit(placed)) assert.deepEqual(ruleIds, [], name);
+});

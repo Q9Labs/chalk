@@ -120,7 +120,6 @@ export function AudioOutput({ participants, volume = 1, audioOutputDeviceId, get
   );
 
   // Attach/update audio elements - NO cleanup on re-render to prevent audio breaks
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- Own existing audio elements, autoplay listeners, and media-track cleanup.
   useEffect(() => {
     const audioElements = audioElementsRef.current;
 
@@ -186,7 +185,6 @@ export function AudioOutput({ participants, volume = 1, audioOutputDeviceId, get
   }, [client, remoteWithAudio, volume, effectiveAudioOutputDeviceId, effectiveGetParticipantVolume, applyAudioOutputDevice]);
 
   // Unmount-only cleanup for mic audio
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- Own existing audio elements, autoplay listeners, and media-track cleanup.
   useEffect(() => {
     const audioElements = audioElementsRef.current;
     return () => {
@@ -200,7 +198,6 @@ export function AudioOutput({ participants, volume = 1, audioOutputDeviceId, get
   }, []);
 
   // Handle track ended events
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- Own existing audio elements, autoplay listeners, and media-track cleanup.
   useEffect(() => {
     const handlers = new Map<string, { track: MediaStreamTrack; handler: () => void }>();
 
@@ -238,7 +235,6 @@ export function AudioOutput({ participants, volume = 1, audioOutputDeviceId, get
   }, [remoteWithAudio]);
 
   // Handle screen share audio tracks - NO cleanup on re-render
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- Own existing audio elements, autoplay listeners, and media-track cleanup.
   useEffect(() => {
     const audioElements = screenShareAudioRef.current;
 
@@ -295,7 +291,6 @@ export function AudioOutput({ participants, volume = 1, audioOutputDeviceId, get
   }, [client, remoteWithScreenShareAudio, volume, effectiveAudioOutputDeviceId, effectiveGetParticipantVolume, applyAudioOutputDevice]);
 
   // Unmount-only cleanup for screen share audio
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- Own existing audio elements, autoplay listeners, and media-track cleanup.
   useEffect(() => {
     const audioElements = screenShareAudioRef.current;
     return () => {

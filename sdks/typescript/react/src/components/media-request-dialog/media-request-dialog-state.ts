@@ -46,7 +46,6 @@ export function useMediaRequestDialogState({ request, onDecline, onAllow, onActi
     setErrorMessage(null);
   }
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [timer] Refresh request expiry each second until replacement or unmount; clear the interval on cleanup.
   useEffect(() => {
     if (!Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()) return;
     const interval = window.setInterval(() => setNow(Date.now()), 1000);

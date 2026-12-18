@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { sdkEffectMessage, sdkEffectRule } from "./ast-grep-effects.mjs";
 
 const ts = createRequire(import.meta.url)("typescript");
 
@@ -27,32 +28,10 @@ function addSourceRule(id, message, rule, { files, ignores, constraints } = {}) 
   }
 }
 
-addSourceRule(
-  "forbid-sdk-use-effect",
-  "SDK effects need a per-call synchronization or lifecycle reason; derive render state and handle user actions without effects.",
-  {
-    any: [
-      pattern("useEffect($$$ARGS)"),
-      pattern("$REACT.useEffect($$$ARGS)"),
-      {
-        all: [
-          pattern("$ALIAS($$$ARGS)"),
-          {
-            inside: {
-              kind: "program",
-              has: {
-                all: [{ pattern: { context: 'import { useEffect as $ALIAS } from "react"', selector: "import_specifier" } }, { inside: { kind: "import_statement", has: { field: "source", regex: "^['\"]react['\"]$" }, stopBy: "end" } }],
-                stopBy: "end",
-              },
-              stopBy: "end",
-            },
-          },
-        ],
-      },
-    ],
-  },
-  { files: ["sdks/typescript/react/**", "sdks/typescript/react-native/**"], ignores: [...tests, "**/__tests__/**", "**/test/**", "**/tests/**", "**/dist/**", "**/node_modules/**"] },
-);
+addSourceRule("forbid-sdk-use-effect", sdkEffectMessage, sdkEffectRule, {
+  files: ["sdks/typescript/react/**", "sdks/typescript/react-native/**"],
+  ignores: [...tests, "**/__tests__/**", "**/test/**", "**/tests/**", "**/dist/**", "**/node_modules/**"],
+});
 
 const dynamicCodeExclusions = [...tests, "**/__tests__/**", "**/test/**", "**/dist/**", "**/coverage/**", "**/node_modules/**"];
 addSourceRule("forbid-dynamic-code", "Avoid eval and new Function.", anyPattern("eval($$$ARGS)", "new Function($$$ARGS)"), { ignores: dynamicCodeExclusions });

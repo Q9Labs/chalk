@@ -14,7 +14,6 @@ export function AgentCards(): React.JSX.Element | null {
   useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot);
   const visible = ui.visible(cards);
   const ticking = agentCardsHaveTimer(visible);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [timer] Ticks a shown timer card's countdown once a second and stops the interval when no timer card is shown or the cards unmount.
   useEffect(() => (ticking ? ui.startClock() : undefined), [ui, ticking]);
   const ref = useBlockSize<HTMLElement>("--chalk-agent-cards-height");
   if (visible.length === 0 && conversations.length === 0) return null;

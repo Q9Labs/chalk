@@ -16,7 +16,6 @@ export function LiveConnectionStatus({ phase, onRejoin, onLeave, onReportProblem
   const offline = useOffline();
   const online = useSyncExternalStore(subscribeToOnline, readOnline, () => true);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Set the client offline policy to send after mounting; changing durable queue policy during render is unsafe.
   useEffect(() => {
     void client.offline.setPolicy("send");
   }, [client]);

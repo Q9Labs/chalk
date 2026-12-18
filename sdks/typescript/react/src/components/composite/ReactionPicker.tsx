@@ -40,7 +40,6 @@ export const ReactionPicker = React.memo(({ isHandRaised, onToggleHandRaise, isO
   const themeVariables = useMemo(() => getParticipantThemeVariables(participantColorSeed, participantGradientPreference), [participantColorSeed, participantGradientPreference]);
 
   // Focus search input when opened
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Reset the opened picker and focus its mounted search field after entry; cancel delayed focus on close or unmount.
   useEffect(() => {
     if (isOpen) {
       const timer = setTimeout(() => inputRef.current?.focus(), 50);
@@ -60,7 +59,6 @@ export const ReactionPicker = React.memo(({ isHandRaised, onToggleHandRaise, isO
   );
 
   // Handle escape key
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Listen for Escape only while the picker is open; remove the document listener on cleanup.
   useEffect(() => {
     if (!isOpen || typeof window === "undefined") return;
     const handleKeyDown = (e: KeyboardEvent) => {

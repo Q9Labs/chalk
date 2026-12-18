@@ -36,7 +36,6 @@ const STORAGE_KEY = "chalk.focus.notice.v1";
 /** The one-time plain-language disclosure shown the first time Focus reporting reaches a person. */
 export function FocusNotice({ focus }: { readonly focus?: TileFocus }) {
   const [open, setOpen] = useState(false);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Persist the one-time disclosure only after the state first appears.
   useEffect(() => {
     if (!focus || typeof localStorage === "undefined") return;
     if (localStorage.getItem(STORAGE_KEY) === "seen") return;

@@ -5,7 +5,6 @@ const penIcon = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' vi
 const quietMs = 1400;
 
 export function AnnotationTabCue({ client, publicationId, sharerId }: { readonly client: ScreenAnnotationClient; readonly publicationId: string; readonly sharerId: string }): null {
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Set a tab cue only during active remote drawing; restore the host tab on idle, pagehide or teardown.
   useEffect(() => {
     let originalTitle = "";
     let cueTitle = "";
