@@ -7,7 +7,7 @@ import { MediaGlyph, ShellIcon } from "../control-bar/ShellIcon";
 import { preloadable } from "../../internal/preloadable";
 import { AIBadge, Avatar } from "../atomic";
 import { useNarrowCall } from "../../internal/call-width";
-import { useIsMobile } from "../../internal/useMediaQuery";
+import { useIsMobile } from "@q9labsai/chalk-whiteboard/media-query";
 import { splitMatch } from "./participant-search";
 
 // The menu downloads on intent (hover, focus or press of its button), so "Edit name" and the rest open with their content on the first frame without growing the panel's first load.

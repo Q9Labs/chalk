@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { cn } from "../../utils/cn";
-import { usePrefersReducedMotion } from "../../internal/useMediaQuery";
+import { usePrefersReducedMotion } from "@q9labsai/chalk-whiteboard/media-query";
 import { getParticipantColor } from "../../utils/colorGenerator";
 import { CELEBRATION_EMOJIS } from "@q9labsai/chalk-ui/reactions";
 

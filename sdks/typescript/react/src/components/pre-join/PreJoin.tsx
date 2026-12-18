@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
-import { useMediaQuery } from "../../internal/useMediaQuery";
+import { useMediaQuery } from "@q9labsai/chalk-whiteboard/media-query";
 import { usePreJoinDevices, type PreJoinDevices, type PreJoinJoinOptions } from "../../pre-join/usePreJoinDevices";
 import { chalkThemeStyle, type ChalkTheme } from "../../theme";
 import { ShellStyles } from "../control-bar/ShellStyles";

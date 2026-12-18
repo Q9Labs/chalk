@@ -1,7 +1,7 @@
 import { ChalkPopoverPrimitive as Popover, ChalkSheet } from "../chalk-ui";
 import { useRef } from "react";
 import { useNarrowCall } from "../../internal/call-width";
-import { useMediaQuery } from "../../internal/useMediaQuery";
+import { useMediaQuery } from "@q9labsai/chalk-whiteboard/media-query";
 import { DeviceGlyph, Glyph, Illustration } from "./AccessSteps";
 import { DeviceAccessStyles } from "./DeviceAccessStyles";
 import { canRetryFromCard, cardCopy, systemSettingsLink } from "./card-copy";

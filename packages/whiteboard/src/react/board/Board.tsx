@@ -4,7 +4,7 @@ import { useEngineHistory } from "./board-history";
 import { FollowViewVersions, followPen } from "./board-follow";
 import { WhiteboardCanvas, type WhiteboardEngineHandle } from "../WhiteboardCanvas";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
-import { usePrefersReducedMotion } from "./useMediaQuery";
+import { usePrefersReducedMotion } from "../../media-query";
 import type { WhiteboardCanvasProps } from "../WhiteboardCanvas";
 import type { WhiteboardViewBounds } from "../../collab/view";
 import type { ReactNode } from "react";

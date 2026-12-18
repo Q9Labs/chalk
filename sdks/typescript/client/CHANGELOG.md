@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.6.8
+
+- Screen and Document annotation send an `annotation_failed` telemetry row when a mark or action does not apply. The row names the surface, the command and the reason (Sync's refusal, `delivery_unknown` or `unavailable`), plus the call state and Sync phase. It is sent at most once per reason in 10 seconds and never carries the mark (#2104).
+
 ## 6.6.5
 
 - A cold unmute opens the microphone once. Where GTCRN noise suppression is expected the microphone is captured without the browser's suppressor from the start, instead of being captured a second time when the model starts; it gets the browser's suppressor back if the model does not run. The device list refreshes beside a capture instead of in front of it (#2067).

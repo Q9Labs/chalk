@@ -1,7 +1,7 @@
 import type { ActiveReaction } from "@q9labsai/chalk-client";
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { usePrefersReducedMotion } from "../../internal/useMediaQuery";
+import { usePrefersReducedMotion } from "@q9labsai/chalk-whiteboard/media-query";
 import { useReactions } from "../../bindings/hooks";
 import { cn } from "../../utils/cn";
 import { ReactionBubble } from "../atomic";

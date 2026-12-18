@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useState, type RefObject } from "react";
-import { useMediaQuery } from "./useMediaQuery";
+import { useMediaQuery } from "@q9labsai/chalk-whiteboard/media-query";
 
 export const PHONE_CALL_WIDTH = 640;
 const NarrowCallContext = createContext<boolean | null>(null);

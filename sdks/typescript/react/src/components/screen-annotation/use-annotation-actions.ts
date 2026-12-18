@@ -5,9 +5,12 @@ import { canDraw, matchesTarget, targetOf, videoMatchesTrack, visibleMarks, type
 
 /** Layer commands with one error line, for any annotation surface. */
 export function useAnnotationCommand(client: ScreenAnnotationClient<AnnotationLayerState>, state: AnnotationLayerState) {
-  const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<{ message: string; error: boolean; mark?: true } | null>(null);
   const target = targetOf(state);
   const onError = (message: string) => setFeedback({ message, error: true });
+  /** A mark the ink layer could not apply: unlike a failed save or toolbar action, a later accepted mark clears it. */
+  const onMarkError = (message: string) => setFeedback({ message, error: true, mark: true });
+  const onAccepted = () => setFeedback((current) => (current?.mark ? null : current));
   const command = async (command: ScreenAnnotationCommand) => {
     setFeedback(null);
     try {
@@ -17,7 +20,7 @@ export function useAnnotationCommand(client: ScreenAnnotationClient<AnnotationLa
       if (matchesTarget(client, target)) onError("The annotation action could not be applied.");
     }
   };
-  return { feedback, setFeedback, onError, command };
+  return { feedback, setFeedback, onError, onMarkError, onAccepted, command };
 }
 
 export function useAnnotationActions({
@@ -41,7 +44,7 @@ export function useAnnotationActions({
   readonly exportProof: BakedExportProof;
   readonly bakedFrame: RefObject<HTMLCanvasElement | null>;
 }) {
-  const { feedback, setFeedback, onError, command } = useAnnotationCommand(client, state);
+  const { feedback, setFeedback, onError, onMarkError, onAccepted, command } = useAnnotationCommand(client, state);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const boardRetry = useRef<{ frame: ScreenAnnotationFrame; target: ScreenAnnotationTarget; action: NonNullable<ScreenAnnotationActions["saveToWhiteboard"]> } | null>(null);
@@ -88,6 +91,8 @@ export function useAnnotationActions({
     feedback,
     busy,
     onError,
+    onMarkError,
+    onAccepted,
     command,
     saveFrame: allowExport && saveToWhiteboard ? () => void exportFrame(saveToWhiteboard, true) : undefined,
     downloadFrame: allowExport && downloadPng ? () => void exportFrame(downloadPng, false) : undefined,

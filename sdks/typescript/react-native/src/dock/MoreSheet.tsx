@@ -1,7 +1,7 @@
 import type { Reaction } from "@q9labsai/chalk-client";
 import { setStringAsync } from "expo-clipboard";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { Platform, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSpaceClient } from "../context/space-client-context";
 import { useMeasuredRef } from "../frame/measurement";
@@ -17,6 +17,7 @@ import { ChalkText } from "../primitives/ChalkText";
 import { SegmentedControl } from "../primitives/SegmentedControl";
 import { SheetGroup, SheetRow } from "../primitives/SheetGroup";
 import { useToasts } from "../primitives/toast/ToastStack";
+import { shareInviteLink } from "../share-invite-link";
 import { playSound } from "../sounds/sounds";
 import { useStageView, type StageLayoutChoice } from "../stage/stage-view";
 import { presentNativeBoard } from "../whiteboard/board-presentation";
@@ -92,7 +93,7 @@ export function MoreSheet({ open, onClose, onOpenPeople, onOpenChat, inviteLink,
       ) : null}
       <SheetGroup>
         {inviteLink ? <CopyLinkRow link={inviteLink} /> : null}
-        {inviteLink ? <SheetRow icon="iosShare" label="Share link" onPress={() => shareLink(inviteLink)} testID="more.share" /> : null}
+        {inviteLink ? <SheetRow icon="iosShare" label="Share link" onPress={() => shareInviteLink(inviteLink)} testID="more.share" /> : null}
         {canShareScreenNatively() && (sharingScreen || (canPublishScreen && live)) ? (
           <SheetRow
             icon={sharingScreen ? "shareOff" : "monitor"}
@@ -127,11 +128,6 @@ export function MoreSheet({ open, onClose, onOpenPeople, onOpenChat, inviteLink,
       </SheetGroup>
     </BottomSheet>
   );
-}
-
-function shareLink(link: string): void {
-  // iOS shares a URL as a link with its preview; Android takes it as the message text.
-  Share.share(Platform.OS === "ios" ? { url: link } : { message: link }).catch(() => undefined);
 }
 
 /** `.hand2`: a raised hand turns the button yellow until it's lowered. */

@@ -1,9 +1,8 @@
-import { BottomSheet, ChalkText, CopyButton, IconButton, PillButton, QrCode, useTheme } from "@q9labsai/chalk-react-native/ui";
+import { BottomSheet, ChalkText, CopyButton, IconButton, PillButton, QrCode, shareInviteLink, useTheme } from "@q9labsai/chalk-react-native/ui";
 import { setStringAsync } from "expo-clipboard";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
-import { shareLink } from "../lib/share";
 import { displayLink } from "../lib/space-link";
 import { space, corners } from "@q9labsai/chalk-react-native";
 
@@ -47,7 +46,7 @@ export function ReadySheet({ open, onClose, link }: ReadySheetProps): React.JSX.
         </Animated.View>
       ) : null}
       <View style={styles.share}>
-        <PillButton icon="iosShare" label="Share link" onPress={() => shareLink(link)} size="wide" testID="ready.share" variant="primary" />
+        <PillButton icon="iosShare" label="Share link" onPress={() => shareInviteLink(link)} size="wide" testID="ready.share" variant="primary" />
       </View>
     </BottomSheet>
   );

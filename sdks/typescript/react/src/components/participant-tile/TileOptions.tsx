@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMediaQuery } from "../../internal/useMediaQuery";
+import { useMediaQuery } from "@q9labsai/chalk-whiteboard/media-query";
 import { ChalkMenu, ChalkMenuItem, ChalkSheet } from "../chalk-ui";
 import { StageIcon } from "../stage/StageIcon";
 

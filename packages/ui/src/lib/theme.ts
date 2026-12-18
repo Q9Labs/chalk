@@ -1,8 +1,8 @@
 export type ThemeMode = "light" | "dark";
 
-const THEME_ATTRIBUTE_NAMES = ["data-chalk-theme", "data-theme"] as const;
+export const THEME_ATTRIBUTE_NAMES = ["data-chalk-theme", "data-theme"] as const;
 const THEME_CLASS_NAMES = ["dark", "light"] as const;
-const SYSTEM_DARK_QUERY = "(prefers-color-scheme: dark)";
+export const SYSTEM_DARK_QUERY = "(prefers-color-scheme: dark)";
 
 const normalizeTheme = (value?: string | null): ThemeMode | null => {
   if (value === "dark" || value === "light") {
@@ -19,7 +19,7 @@ const resolveThemeFromElement = (element: Element | null): ThemeMode | null => {
   return attributeTheme ?? classTheme ?? null;
 };
 
-interface ResolveThemeOptions {
+export interface ResolveThemeOptions {
   defaultTheme?: ThemeMode;
   allowSystem?: boolean;
 }
@@ -29,19 +29,16 @@ const resolveSystemTheme = (): ThemeMode | null => {
   return window.matchMedia(SYSTEM_DARK_QUERY).matches ? "dark" : "light";
 };
 
-const resolveExplicitThemeFromDocument = (): ThemeMode | null => {
-  if (typeof document === "undefined") return null;
-  return resolveThemeFromElement(document.documentElement) ?? resolveThemeFromElement(document.body);
-};
-
 const resolveFallbackTheme = ({ defaultTheme, allowSystem }: Required<ResolveThemeOptions>): ThemeMode => {
   if (!allowSystem) return defaultTheme;
 
   return resolveSystemTheme() ?? defaultTheme;
 };
 
-const resolveThemeFromDocument = ({ defaultTheme = "light", allowSystem = true }: ResolveThemeOptions = {}): ThemeMode => {
-  const explicitTheme = resolveExplicitThemeFromDocument();
+export const resolveThemeFromDocument = ({ defaultTheme = "light", allowSystem = true }: ResolveThemeOptions = {}): ThemeMode => {
+  if (typeof document === "undefined") return defaultTheme;
+
+  const explicitTheme = resolveThemeFromElement(document.documentElement) ?? resolveThemeFromElement(document.body);
   return explicitTheme ?? resolveFallbackTheme({ defaultTheme, allowSystem });
 };
 

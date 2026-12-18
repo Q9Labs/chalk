@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
 import { chalkThemeStyle, type ChalkTheme } from "../../theme";
-import { usePrefersReducedMotion } from "../../internal/useMediaQuery";
+import { usePrefersReducedMotion } from "@q9labsai/chalk-whiteboard/media-query";
 import { CallEventIcon } from "../toast-stack/CallEventIcon";
 import { ChalkButton } from "../chalk-ui";
 import { Avatar } from "../atomic/Avatar";

@@ -1,14 +1,14 @@
-import { MARK } from "../../lib/chalk-mark";
+import { CHALK_MARK } from "@q9labsai/chalk-assets/mark";
 
 /** The B2 chalk stick with its dust, in the text colour. */
 export function ChalkMark() {
   return (
-    <svg viewBox={`0 0 ${MARK.viewBox} ${MARK.viewBox}`} aria-hidden="true" focusable="false">
-      <g transform={`rotate(${MARK.rotation} 24 24)`} fill="currentColor">
-        <path d={MARK.stick} />
-        <path d={MARK.cap} opacity={MARK.capOpacity} />
+    <svg viewBox={`0 0 ${CHALK_MARK.viewBox} ${CHALK_MARK.viewBox}`} aria-hidden="true" focusable="false">
+      <g transform={`rotate(${CHALK_MARK.rotation} 24 24)`} fill="currentColor">
+        <path d={CHALK_MARK.stick} />
+        <path d={CHALK_MARK.cap} opacity={CHALK_MARK.capOpacity} />
       </g>
-      {MARK.dust.map(([cx, cy, r, opacity]) => (
+      {CHALK_MARK.dust.map(([cx, cy, r, opacity]) => (
         <circle key={cx} cx={cx} cy={cy} r={r} fill="currentColor" opacity={opacity} />
       ))}
     </svg>

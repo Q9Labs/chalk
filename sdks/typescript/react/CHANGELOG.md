@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.6.8
+
+- "The mark could not be applied." goes away when a later mark is accepted, on a shared screen or a file. One failed mark, such as one lost in a short reconnect, left it up until undo, redo, clear or a page turn while every later mark went through. `ScreenAnnotationLayer`'s `input` takes an optional `onCommandAccepted` for this (#2104).
+
 ## 6.6.6
 
 - On a file, other people's pens show their first name while they hover or write, as cursors do on the Board, so the presenter can see who is writing where. The name goes a second after they stop and never stays on a finished mark; your own pen shows no name. A shared screen still names only a laser pointer (#2094).

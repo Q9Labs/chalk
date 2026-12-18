@@ -6,6 +6,7 @@ const appNodeModules = path.resolve(__dirname, "node_modules");
 const workspaceNodeModules = path.resolve(__dirname, "../../node_modules");
 const chalkClientRoot = path.resolve(__dirname, "../../sdks/typescript/client");
 const sdkReactNativeRoot = path.resolve(__dirname, "../../sdks/typescript/react-native");
+const assetsRoot = path.resolve(__dirname, "../../packages/assets");
 const facehashRoot = path.resolve(__dirname, "../../packages/facehash");
 const screenAnnotationRoot = path.resolve(__dirname, "../../packages/screen-annotation");
 const whiteboardRoot = path.resolve(__dirname, "../../packages/whiteboard");
@@ -14,7 +15,7 @@ const escapePathForRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 
 // Keep Metro focused on the app and the workspace packages it imports.
 // Watching the entire monorepo makes cold iOS development bundles unnecessarily slow.
-config.watchFolders = [workspaceNodeModules, chalkClientRoot, sdkReactNativeRoot, facehashRoot, screenAnnotationRoot, whiteboardRoot];
+config.watchFolders = [workspaceNodeModules, assetsRoot, chalkClientRoot, sdkReactNativeRoot, facehashRoot, screenAnnotationRoot, whiteboardRoot];
 config.resolver.nodeModulesPaths = [appNodeModules, workspaceNodeModules];
 // Native modules must load once. pnpm links the SDK its own copies of its peers, so Metro skips
 // those and resolves every one from the app.

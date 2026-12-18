@@ -126,7 +126,8 @@ function ActiveAnnotationSurface({
         actor={{ participant_id: actorId, display_name: actorName, color: state.access.default_color }}
         brush={brush}
         drawing={drawing}
-        onCommandError={exportActions.onError}
+        onCommandError={exportActions.onMarkError}
+        onCommandAccepted={exportActions.onAccepted}
       />
       {primary && connected ? (
         <AnnotationDock isLocal={isLocal} feedback={exportActions.feedback}>
@@ -153,6 +154,7 @@ function InkLayer({
   brush,
   drawing,
   onCommandError,
+  onCommandAccepted,
 }: {
   readonly host: HTMLDivElement | null;
   readonly presentation: Presentation;
@@ -165,8 +167,9 @@ function InkLayer({
   readonly brush: AnnotationBrush;
   readonly drawing: boolean;
   readonly onCommandError: (message: string) => void;
+  readonly onCommandAccepted: () => void;
 }) {
   if (!host) return null;
-  const input = drawing ? { actor, brush, onCommandError } : undefined;
+  const input = drawing ? { actor, brush, onCommandError, onCommandAccepted } : undefined;
   return createPortal(<ScreenAnnotationLayer {...presentation} videoRef={videoRef} track={track} fit={fit} exportProof={exportProof} bakedFrame={bakedFrame} input={input} />, host);
 }

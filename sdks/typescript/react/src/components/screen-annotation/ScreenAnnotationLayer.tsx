@@ -22,6 +22,8 @@ export interface ScreenAnnotationLayerProps {
     readonly actor: AnnotationAuthor;
     readonly brush: AnnotationBrush;
     readonly onCommandError: (message: string) => void;
+    /** A later mark went through, so an earlier mark's error no longer stands. */
+    readonly onCommandAccepted?: () => void;
   };
 }
 
@@ -133,7 +135,8 @@ export function AnnotationInk({ client, state, presence, fontUrl, media, fit, in
     try {
       const result = await client.dispatch(target, command);
       if (preview) settlePreview(preview, result);
-      if (result.kind !== "accepted" && matchesTarget(client, target)) input.onCommandError("The mark could not be applied.");
+      if (result.kind === "accepted") input.onCommandAccepted?.();
+      else if (matchesTarget(client, target)) input.onCommandError("The mark could not be applied.");
     } catch {
       if (preview && optimistic.current.get(preview.draft.mark_id) === preview) optimistic.current.delete(preview.draft.mark_id);
       if (matchesTarget(client, target)) input.onCommandError("The mark could not be applied.");

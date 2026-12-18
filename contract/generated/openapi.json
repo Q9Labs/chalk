@@ -21045,6 +21045,18 @@
                   "enum": ["mute", "unmute", "publish", "unpublish", "subscribe", "unsubscribe", "share_start", "share_stop"],
                   "type": "string"
                 },
+                "annotation_command": {
+                  "enum": ["commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"],
+                  "type": "string"
+                },
+                "annotation_failure": {
+                  "enum": ["not_active", "stale_layer", "stale_fence", "forbidden", "paused", "invalid_target", "invalid_state", "capacity", "rate_limited", "operation_id_conflict", "delivery_unknown", "unavailable"],
+                  "type": "string"
+                },
+                "annotation_surface": {
+                  "enum": ["screen", "document"],
+                  "type": "string"
+                },
                 "attachment_bytes": {
                   "maximum": 2147483647,
                   "minimum": 0,
@@ -21517,6 +21529,7 @@
                     "access_refresh_failed",
                     "access_refreshed",
                     "access_retry",
+                    "annotation_failed",
                     "audio_receive_stuck",
                     "audio_receive_summary",
                     "call_ended",

@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.6.8
+
+This patch release clears a failed mark's error once drawing works again, and records why a mark was refused.
+
+### Screen share
+
+- "The mark could not be applied." goes away when a later mark is accepted, on a shared screen or a file. Before, one failed mark, such as one lost in a short reconnect, left the message up until undo, redo, clear or a page turn, while every later mark went through, so people believed they could not draw (#2104).
+- When an annotation mark or action does not apply, the SDK sends an `annotation_failed` telemetry row with the surface, the command and the reason (Sync's refusal, a delivery Sync never confirmed, or no annotation connection), plus the call state and Sync phase. It sends at most one row per reason in 10 seconds, and never the mark itself. `diagnose` reports it as an `annotation_failed` finding, so a refused mark can be traced to a full page, drawing too fast, a page that changed under the mark, or a dropped connection (#2104).
+
 ## 6.6.7
 
 This patch release renews call access on time when the device clock is wrong.
