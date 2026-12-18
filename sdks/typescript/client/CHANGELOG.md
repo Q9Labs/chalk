@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.6.9
+
+- Annotation and presenting commands carry Sync's time, and a grant's lifetime counts from when it was asked for, so marks, page turns and joining work on a device whose clock is wrong. A `getAccess` that returns a grant fetched earlier now has that grant's full lifetime counted from the call, so it should ask its backend each time (#2111).
+- A still screen share gets 15 seconds before it counts as stalled and never rebuilds the connection while other media arrives. Link quality ignores frozen video from someone else, Sync health times each ping's answer, and `RemoteMedia.quiet` marks a remote track that has received nothing for 3 seconds. `SFUSnapshot.receiveStalls` is removed (#2107).
+
 ## 6.6.8
 
 - Screen and Document annotation send an `annotation_failed` telemetry row when a mark or action does not apply. The row names the surface, the command and the reason (Sync's refusal, `delivery_unknown` or `unavailable`), plus the call state and Sync phase. It is sent at most once per reason in 10 seconds and never carries the mark (#2104).
