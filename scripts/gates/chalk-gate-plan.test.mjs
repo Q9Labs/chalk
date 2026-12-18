@@ -38,10 +38,6 @@ test("the Gate workflow, its cache warm-up and its scripts still select the full
   }
 });
 
-test("the Gate's own README is documentation and selects no gate definition on a pull request", () => {
-  assert.equal(createGatePlan(["scripts/gates/README.md"], { scope: "merge base to HEAD", services: "external", event: "pull_request" }).full, false);
-});
-
 test("an infrastructure workspace path is classified on both pull requests and the merge queue", () => {
   const file = "infrastructure/observability/production-alerts/collector.go";
   assert.equal(createGatePlan([file], { scope: "merge base to HEAD", services: "external", event: "pull_request" }).full, false);

@@ -36,8 +36,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: chalk-mobile-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: chalk-mobile-ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CI: "true"

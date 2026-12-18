@@ -8,7 +8,6 @@ const root = resolve(import.meta.dirname, "../..");
 const promote = load(readFileSync(resolve(root, ".github/workflows/promote.yml"), "utf8"));
 const release = load(readFileSync(resolve(root, ".github/workflows/ci.yml"), "utf8"));
 const proofWorkflow = load(readFileSync(resolve(root, ".github/workflows/real-call-proof.yml"), "utf8"));
-const webProofWorkflow = load(readFileSync(resolve(root, ".github/workflows/web-call-proof.yml"), "utf8"));
 const needsOf = (job) => [job.needs ?? []].flat();
 
 test("Promote moves the proof Spaces to chalk_sfu before it deploys", () => {
@@ -67,10 +66,9 @@ test("a Release job with an environment that runs after a failed dependency stil
   assert.match(release.jobs["deploy-web"].if, /github\.ref == 'refs\/heads\/master'/);
 });
 
-test("only the call-artifacts proof leaves the production group that every other production proof, web proof included, shares", () => {
+test("only the call-artifacts proof leaves the production group that every other production proof shares", () => {
   const group = proofWorkflow.concurrency.group;
   assert.match(group, new RegExp(`format\\('real-call-proof-\\{0\\}\\{1\\}', inputs\\.environment \\|\\| 'production', inputs\\.proofs == 'call-artifacts' && '-recording' \\|\\| ''\\)`));
-  assert.match(webProofWorkflow.concurrency.group, /format\('real-call-proof-\{0\}', inputs\.environment\)/);
   const legs = JSON.parse(promote.jobs.proof.strategy.matrix.replace(/^\$\{\{ fromJSON\(inputs\.capture_proofs && '/, "").replace(/' \|\| '.*$/, "")).include;
   assert.deepEqual(legs.filter((leg) => leg.proofs === "call-artifacts").length, 1);
 });

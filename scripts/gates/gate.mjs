@@ -2,13 +2,13 @@
 // pnpm gate: the one command that says whether a change is ready.
 //
 //   pnpm gate                  checks what you changed since origin/master (committed, staged, unstaged and new files)
-//   pnpm gate:fast             the quick lanes only (format, lint, hygiene, secrets); the pre-commit hook runs these
+//   pnpm gate:fast             the quick lanes only (format, lint, hygiene, secrets, affected types); the pre-commit hook runs these
 //   pnpm gate --full           every lane
 //   pnpm gate --lane <id>      one lane again, such as `pnpm gate --lane ratchets`
 //   pnpm gate --base <ref>     everything since another base
 //   pnpm gate --files <path>   an explicit file list (repeat the flag)
 //
-// It selects the lanes the change needs, runs them one at a time so a small machine copes, and when a lane fails it prints
+// It selects the lanes the change needs, runs as many at once as the machine can hold, and when a lane fails it prints
 // the command or the file to edit next. `pnpm lint` and `pnpm test` are single lanes of this, not a substitute for it.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";

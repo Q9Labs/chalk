@@ -2,6 +2,7 @@
 // with its children.
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import { cpus, totalmem } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -152,4 +153,13 @@ function signalGroup(child, signal) {
   } catch {
     child.kill(signal);
   }
+}
+
+/**
+ * How many heavy tasks a developer's machine runs at once: one with 6 GiB of memory or less or with two cores or fewer,
+ * otherwise half the cores and at most three.
+ */
+export function localWorkers({ cores = cpus().length, memoryBytes = totalmem() } = {}) {
+  if (memoryBytes <= 6 * 1024 ** 3 || cores <= 2) return 1;
+  return Math.min(3, Math.floor(cores / 2));
 }
