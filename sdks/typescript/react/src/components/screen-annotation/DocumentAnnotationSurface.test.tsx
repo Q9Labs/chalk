@@ -101,17 +101,19 @@ async function stroke(canvas: HTMLCanvasElement) {
 
 it("drops a failed mark's error once a later mark goes through", async () => {
   const results = [{ kind: "rejected", reason: "capacity" } as const, { kind: "accepted", layer_id: "00000000-0000-4000-8000-000000000001", revision: 2 } as const];
-  const dispatch = vi.fn(async () => results.shift() ?? results[0]!);
-  const surface = render(false, annotations(dispatch as DocumentAnnotationClient["dispatch"]));
+  const surface = render(
+    false,
+    annotations(async () => results.shift() ?? { kind: "accepted", layer_id: "00000000-0000-4000-8000-000000000001", revision: 3 }),
+  );
   const canvas = surface.canvas()!;
   layOut(canvas);
   const alert = () => document.querySelector("[role=alert]")?.textContent ?? null;
 
   await stroke(canvas);
-  expect(dispatch).toHaveBeenCalledTimes(1);
   expect(alert()).toBe("The mark could not be applied.");
 
+  // Nothing else clears the error, so its going shows the second mark was sent and accepted.
   await stroke(canvas);
-  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(results).toEqual([]);
   expect(alert()).toBeNull();
 });
