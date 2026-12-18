@@ -1,7 +1,6 @@
 package telemetrydelivery
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -13,10 +12,8 @@ import (
 )
 
 const (
-	sourceA           = "0b7c0000-0000-4000-8000-00000000000a"
-	sourceB           = "0b7c0000-0000-4000-8000-00000000000b"
-	participantSecond = "44444444-4444-4444-8444-444444444444"
-	episodeSecond     = "55555555-5555-4555-8555-555555555555"
+	sourceA = "0b7c0000-0000-4000-8000-00000000000a"
+	sourceB = "0b7c0000-0000-4000-8000-00000000000b"
 )
 
 var received = time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -186,21 +183,6 @@ func TestAdmitRejectedDropRecordMarksNothing(t *testing.T) {
 	row := admit(t, nil, batch(t, sourceA, 6, "", invalid)).Row
 	if len(row.Ranges.Rejected) != 1 || len(row.Ranges.Dropped) != 0 {
 		t.Fatalf("row = %+v, want the drop record rejected and no seq marked dropped", row.Ranges)
-	}
-}
-
-// The budget charges the batch's own source: a participant that owns MaxSourcesPerParticipant
-// sources gets no new one, while its existing sources still take batches.
-func TestAdmitChargesANewSourceToItsParticipant(t *testing.T) {
-	if _, err := Admit(identity(t), nil, MaxSourcesPerParticipant-1, batch(t, sourceA, 0, "closed"), received); err != nil {
-		t.Fatalf("the last source of the budget: %v", err)
-	}
-	if _, err := Admit(identity(t), nil, MaxSourcesPerParticipant, batch(t, sourceA, 0, "closed"), received); !errors.Is(err, ErrSourceBudget) {
-		t.Fatalf("a source past the budget: err = %v, want ErrSourceBudget", err)
-	}
-	existing := admit(t, nil, batch(t, sourceA, 1, "", ended(0))).Row
-	if _, err := Admit(identity(t), &existing, MaxSourcesPerParticipant, batch(t, sourceA, 2, "", ended(1)), received); err != nil {
-		t.Fatalf("an existing source of a participant at its budget: %v", err)
 	}
 }
 

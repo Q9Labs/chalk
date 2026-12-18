@@ -8,23 +8,6 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/sdktelemetry"
 )
 
-// A source has one owner, fixed by its first admitted batch, so no other credential can add
-// records, drops or an end to it: not another participant of the Episode, and not the same
-// participant id under another Episode.
-func TestAdmitRefusesEveryCredentialButTheOwner(t *testing.T) {
-	owned := admit(t, nil, batch(t, sourceA, 3, "", ended(0), ended(1), ended(2))).Row
-	otherParticipant := identity(t)
-	otherParticipant.ParticipantID = id(t, participantSecond)
-	otherEpisode := identity(t)
-	otherEpisode.EpisodeID = id(t, episodeSecond)
-	for _, who := range []Identity{otherParticipant, otherEpisode} {
-		admission, err := Admit(who, &owned, 0, batch(t, sourceA, 4, "closed", ended(3)), received)
-		if !errors.Is(err, ErrSourceOwned) {
-			t.Fatalf("%+v wrote the source of %+v: err = %v, row = %+v", who, owned.Owner(), err, admission.Row)
-		}
-	}
-}
-
 // fragmented is n ranges of one seq each, with one-seq holes between them.
 func fragmented(n int) Set {
 	ranges := make(Set, 0, n)

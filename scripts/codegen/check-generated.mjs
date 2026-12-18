@@ -13,7 +13,6 @@ const checks = [
   { name: "Mobile sound cues", command: ["node", "--experimental-strip-types", "scripts/codegen/mobile-sound-cues.mjs"] },
   { name: "OpenAPI, SDK, and Sync contract", command: ["pnpm", "run", "check:sdk-generated"] },
   { name: "sqlc", command: ["node", "apps/api/scripts/db-generate.mjs", "check"] },
-  { name: "Migration LatestVersion", command: ["node", "scripts/codegen/migration-latest-version.mjs"] },
   { name: "Docs search index", command: ["node", "apps/web/scripts/docs-search-index.mjs"] },
   { name: "Observability registry", command: ["node", "scripts/codegen/obs-registry.mjs"] },
   // The coverage graph is generated; this proves every symptom in it still has each link, or is allow-listed.

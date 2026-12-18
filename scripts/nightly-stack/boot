@@ -2,7 +2,7 @@
 # Boots a throwaway Chalk stack for one Nightly run: Postgres, Redis, S3-compatible storage, the migrator, API, Sync and one Chalk SFU, all on the
 # host network of the runner, with every key, certificate and token generated here and thrown away with the machine.
 #
-#   boot --api-image <ref> --sync-image <ref> --sfu-image <ref> --migration-target <version> [--dir <state dir>] [--announce-ip <ip>]
+#   boot --api-image <ref> --sync-image <ref> --sfu-image <ref> [--migration-target <version>] [--dir <state dir>] [--announce-ip <ip>]
 #        [--web-root <built web app>] [--web-https] [--sfu-ssh <user@host> --sfu-ssh-key <file>]
 #
 # With --sfu-ssh the Chalk SFU runs on that host instead (--announce-ip is its public address): boot copies the image and the SFU's
@@ -47,7 +47,11 @@ while [ "$#" -gt 0 ]; do
   esac
   shift 2
 done
-: "${api_image:?--api-image is required}" "${sync_image:?--sync-image is required}" "${sfu_image:?--sfu-image is required}" "${migration_target:?--migration-target is required}"
+: "${api_image:?--api-image is required}" "${sync_image:?--sync-image is required}" "${sfu_image:?--sfu-image is required}"
+# Without a target, the stack migrates to the newest migration in this checkout.
+if [ -z "$migration_target" ]; then
+  migration_target=$(cd "$repository/apps/api/db/migrations" && printf '%s\n' *.sql | cut -d_ -f1 | sort -n | tail -1)
+fi
 
 mkdir -p "$dir"
 chmod 700 "$dir"

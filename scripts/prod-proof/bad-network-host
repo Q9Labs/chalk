@@ -51,8 +51,7 @@ if [ "$(cat "$stack/stamp" 2> /dev/null)" != "$stamp" ] || ! curl -fsS -o /dev/n
   # A stack of other sources, or one that stopped answering, is replaced: boot expects an empty state directory.
   scripts/nightly-stack/boot down
   sudo rm -rf "$stack"
-  scripts/nightly-stack/boot --api-image stack-api --sync-image stack-sync --sfu-image stack-sfu --announce-ip "$host_ip" \
-    --migration-target "$(grep -o '[0-9]\{14\}' apps/api/db/migrations/embed.go | head -1)" --dir "$stack"
+  scripts/nightly-stack/boot --api-image stack-api --sync-image stack-sync --sfu-image stack-sfu --announce-ip "$host_ip" --dir "$stack"
   echo "$stamp" > "$stack/stamp"
   echo "bad-network-host: stack ready after $(($(date +%s) - start)) s"
 fi

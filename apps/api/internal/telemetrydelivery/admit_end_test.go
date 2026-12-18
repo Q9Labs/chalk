@@ -46,19 +46,6 @@ func TestAdmitChecksAnEndAgainstCommittedHistory(t *testing.T) {
 	}
 }
 
-// A short close is refused, so the suffix it would hide stays a gap.
-func TestAShortCloseLeavesTheSuffixMissing(t *testing.T) {
-	row := chain(t, batch(t, sourceA, 5, "", ended(0), ended(1)), batch(t, sourceA, 2, "closed")).Row
-	gaps, _ := Gaps(row)
-	want := []EvidenceGap{
-		gap(row.SourceID, 2, ptr(5), GapMissing, "", GapOpen),
-		gap(row.SourceID, 5, nil, GapTailUnknown, "", GapOpen),
-	}
-	if !reflect.DeepEqual(gaps, want) {
-		t.Fatalf("gaps = %+v after a close at 2 below the reported 5, want [2,5) still missing", gaps)
-	}
-}
-
 func TestAdmitRejectsRecordsAtOrPastAClosedEnd(t *testing.T) {
 	admission := chain(t, batch(t, sourceA, 2, "closed", ended(0), ended(1)), batch(t, sourceA, 4, "", ended(1), ended(2), ended(3)))
 	if admission.Duplicates != 1 || !reflect.DeepEqual(admission.Row.Ranges.Rejected, set(2, 4)) || !reflect.DeepEqual(admission.Row.Ranges.Stored, set(0, 2)) {

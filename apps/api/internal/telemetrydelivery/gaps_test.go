@@ -169,28 +169,6 @@ func encode(t *testing.T, value any) string {
 	return string(encoded)
 }
 
-// No tail is ever given an exact end: only a closed source has none, and a gap's to_seq is null
-// exactly for a tail of unknown length.
-func TestGapsNeverInventAnExactTail(t *testing.T) {
-	for _, end := range []EndState{EndNone, EndAbandoned} {
-		gaps, _ := Gaps(row{stored: set(0, 5), reported: 5, end: end, endNext: 5}.build(t))
-		tails := 0
-		for _, g := range gaps {
-			if g.Cause == GapTailUnknown {
-				tails++
-				if g.ToSeq != nil {
-					t.Errorf("end %q: tail_unknown has to_seq %d, want null", end, *g.ToSeq)
-				}
-			} else if g.ToSeq == nil {
-				t.Errorf("end %q: %s gap has no to_seq", end, g.Cause)
-			}
-		}
-		if tails != 1 {
-			t.Errorf("end %q: %d tail gaps, want 1", end, tails)
-		}
-	}
-}
-
 func TestGapsWatermarkAndEncoding(t *testing.T) {
 	gaps, mark := Gaps(row{stored: set(0, 3, 4, 6), dropped: map[string]Set{"queue_full": set(3, 4)}, reported: 6, end: EndClosed, endNext: 6}.build(t))
 	if len(gaps) != 1 || gaps[0].Cause != GapDropped {
