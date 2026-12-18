@@ -73,7 +73,6 @@ export function SpaceSurface(
     }
   }, []);
   const whiteboardAvailable = props.features?.whiteboard !== false;
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Preload the whiteboard stylesheet only when the committed call supports a board.
   useEffect(() => {
     if (whiteboardAvailable) preloadWhiteboardStylesheet();
   }, [whiteboardAvailable]);

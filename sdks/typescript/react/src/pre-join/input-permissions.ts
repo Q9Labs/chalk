@@ -11,7 +11,6 @@ export function useInputPermissions(): { readonly access: PreJoinAccess; readonl
   const [access, setAccess] = useState<PreJoinAccess>("checking");
   const [inputPermissions, setInputPermissions] = useState<InputPermissions>({});
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Read the camera and microphone permission and follow its changes; remove the listeners and ignore late answers on cleanup.
   useEffect(() => {
     let cancelled = false;
     const statuses: Array<readonly ["camera" | "microphone", PermissionStatus]> = [];

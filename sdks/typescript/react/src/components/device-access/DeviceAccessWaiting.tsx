@@ -5,7 +5,6 @@ import { browserPorts, watchPermission } from "./resolve";
 /** A device is being requested. When the browser has not decided yet, its own prompt is open: the page dims and one pill points at the prompt. */
 export function DeviceAccessWaiting({ device }: { readonly device: "microphone" | "camera" }) {
   const [prompting, setPrompting] = useState(false);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [external-subscription] The browser permission answer changes when the person picks Allow or Block.
   useEffect(() => watchPermission(browserPorts(), device, (answer) => setPrompting(answer === "prompt")), [device]);
   if (!prompting) return null;
   return (

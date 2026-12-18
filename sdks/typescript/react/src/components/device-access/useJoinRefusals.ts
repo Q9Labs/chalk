@@ -11,7 +11,6 @@ import type { DeviceAccessStore } from "./store";
 export function useJoinRefusals(store: DeviceAccessStore, failure: ClientFailure | null, retry: (device: "microphone" | "camera") => Promise<unknown>): void {
   const retryRef = useRef(retry);
   retryRef.current = retry;
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Report the refusal a join carried, once per failure; nothing to release on cleanup.
   useEffect(() => {
     for (const device of failure?.devices ?? []) void store.report(device, failure as ClientFailure, () => retryRef.current(device), { atJoin: true });
   }, [store, failure]);

@@ -124,7 +124,6 @@ export const ChatPanelSurface = React.memo(
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: autoScrollBehavior ?? "auto" });
       if (latestSequence) markChatSequenceRead(latestSequence, lastMarkedSequenceRef, onMarkRead);
     }, [autoScrollBehavior, latestSequence, messages.length, onMarkRead, pendingMessages.length]);
-    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Advance the committed read-sequence watermark monotonically without letting an abandoned render suppress a receipt.
     useEffect(() => {
       if (!localReadThroughSequence) return;
       const previous = lastMarkedSequenceRef.current;
@@ -260,7 +259,6 @@ export const ChatPanelSurface = React.memo(
         }),
       [messages, onMarkRead],
     );
-    // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Dispose queued scroll work when this composer unmounts.
     useEffect(() => () => scrollWork.dispose(), [scrollWork]);
     const notice = composerError || error;
     return (

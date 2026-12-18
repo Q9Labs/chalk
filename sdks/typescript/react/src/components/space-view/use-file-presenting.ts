@@ -135,7 +135,6 @@ export function useFilePresenting({ client, notify, live, chatOpen, chatEnabled,
 
   const dropZones = dropZonesFor(chatOpen, chatEnabled, presentingAvailable);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Window file drops belong either to the open chat composer or to the zone under the pointer; remove the routing listeners with the call.
   useEffect(() => {
     const enter = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;

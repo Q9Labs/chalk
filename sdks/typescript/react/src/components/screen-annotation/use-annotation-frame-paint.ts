@@ -81,7 +81,6 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, medi
   const tracker = useRef(createAnnotationPresenceTracker());
   const refresh = useRef<() => void>(() => undefined);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [dom] Keep frame capture attached across Sync and pointer updates.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!baked || media.kind !== "video") return;
@@ -107,12 +106,10 @@ export function useAnnotationFramePaint({ client, state, presence, fontUrl, medi
     };
   }, [baked, bakedFrame, media]);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Release export proofs when Sync removes their marks.
   useEffect(() => {
     exportProof?.reconcile(state.revision, new Set(visibleMarks(state, client.serverNowMs()).map(({ draft }) => draft.mark_id)));
   }, [client, exportProof, state]);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [dom] Paint the canvas on committed state, geometry, animation and pointer changes; release observers and frames on teardown.
   useEffect(() => {
     const canvas = canvasRef.current;
     const video = media.kind === "video" ? media.videoRef.current : null;

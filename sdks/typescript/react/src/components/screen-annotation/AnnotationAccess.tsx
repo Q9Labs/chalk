@@ -33,7 +33,6 @@ function useLiveRequests(client: ScreenAnnotationClient<AnnotationLayerState>, s
   const [, tick] = useState(0);
   const requests = state.access.requests.filter((request) => request.expires_at_ms > client.serverNowMs());
   const nextExpiry = requests.reduce((next, request) => Math.min(next, request.expires_at_ms), Infinity);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [timer] Hide expired moderation requests without relying on a Sync expiry frame.
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
     const timer = setTimeout(() => tick((value) => value + 1), Math.max(1, nextExpiry - client.serverNowMs() + 1));

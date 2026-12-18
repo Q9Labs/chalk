@@ -174,16 +174,15 @@
     "sdks/typescript/client/src/sync/v1-reducer.ts": 322,
     "sdks/typescript/client/src/sync/v1-types.ts": 316,
     "sdks/typescript/client/src/whiteboard/v1-client.ts": 1279,
-    "sdks/typescript/react-native/src/components/EmbeddedWhiteboard.tsx": 301,
     "sdks/typescript/react-native/src/sheets/people-chat/PeopleTab.tsx": 318,
-    "sdks/typescript/react/src/components/audio-output/AudioOutput.tsx": 314,
+    "sdks/typescript/react/src/components/audio-output/AudioOutput.tsx": 309,
     "sdks/typescript/react/src/components/call-card/CallCardStyles.tsx": 978,
-    "sdks/typescript/react/src/components/composite/ChatPanel.tsx": 479,
-    "sdks/typescript/react/src/components/composite/MessageBubble.tsx": 353,
+    "sdks/typescript/react/src/components/composite/ChatPanel.tsx": 477,
+    "sdks/typescript/react/src/components/composite/MessageBubble.tsx": 349,
     "sdks/typescript/react/src/components/control-bar/ShellStyles.tsx": 720,
     "sdks/typescript/react/src/components/recording-history/RecordingHistoryPanel.tsx": 507,
     "sdks/typescript/react/src/components/space-view/SpaceView.tsx": 510,
-    "sdks/typescript/react/src/components/stage/Stage.tsx": 426,
+    "sdks/typescript/react/src/components/stage/Stage.tsx": 422,
     "sdks/typescript/react/src/test-support/preview-client.ts": 354,
     "tests/board.e2e.ts": 394,
     "tools/contract-fixture-proof/src/emitters/effect-schemas.mjs": 587,
@@ -216,7 +215,7 @@
   },
   "suppressions": {
     "ast-grep-ignore": {
-      "sdks/typescript": 164
+      "sdks/typescript": 8
     },
     "fallow-ignore": {
       "apps/recording-renderer": 1,

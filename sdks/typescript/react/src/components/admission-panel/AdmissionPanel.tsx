@@ -41,7 +41,6 @@ function getWaitingLabel(joinedAt?: Date): string {
 const AdmissionPanelSurface = React.memo(({ participants, onAdmit, onDeny, onAdmitAll, onDenyAll, loading = false, className, onClose, inline = false }: AdmissionPanelSurfaceProps) => {
   const [, setTick] = useState(0);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [timer] Refresh pending-request ages each minute; clear the interval on unmount.
   useEffect(() => {
     const timer = window.setInterval(() => setTick((t) => t + 1), 60_000);
     return () => window.clearInterval(timer);

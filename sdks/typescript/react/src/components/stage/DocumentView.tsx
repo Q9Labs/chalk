@@ -107,7 +107,6 @@ export function DocumentView({ document, people, primary, interactive, annotatio
     setReturns((count) => count + 1);
   }, []);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Arrow keys are the presenter-only page-turn shortcut while the Document is primary; removed with the tile.
   useEffect(() => {
     if (!mine || !primary || !interactive) return;
     const key = (event: KeyboardEvent) => {

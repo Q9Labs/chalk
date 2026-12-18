@@ -19,7 +19,6 @@ type AnnotationFrames = {
 export function useNativeAnnotationSource(streamUrl: string | null): ScreenAnnotationSource | null {
   const [bound, setBound] = useState<{ readonly streamUrl: string; readonly source: ScreenAnnotationSource } | null>(null);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Tie the native decoded-frame sink to this stream and remove it before attaching the next one.
   useEffect(() => {
     const frames = NativeModules.ChalkAnnotationFrames as AnnotationFrames | undefined;
     if (!frames || !streamUrl) return;

@@ -40,7 +40,6 @@ export function useStageVideoTiles(items: readonly StageItem[], content: SharedC
   }, [content, items, remoteVideo]);
   const reported = useRef(new Set<string>());
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Publish stage tile visibility to the media client's pull policy after commit.
   useEffect(() => {
     for (const { publicationId, size } of reports) {
       reported.current.add(publicationId);
@@ -48,7 +47,6 @@ export function useStageVideoTiles(items: readonly StageItem[], content: SharedC
     }
   }, [reports]);
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Report every tile hidden when the stage unmounts, so its video is closed.
   useEffect(
     () => () => {
       for (const publicationId of reported.current) setVideoTileVisibility(publicationId, null);

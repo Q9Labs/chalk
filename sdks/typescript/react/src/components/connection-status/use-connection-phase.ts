@@ -40,7 +40,6 @@ export function useConnectionPhase(status: Status, serverDrain = false): Connect
     setPhase((current) => nextPhase(current, shown, Date.now()));
   }, [shown]);
   const reconnected = phase.kind === "reconnected";
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [timer] Hide the confirmation after its time; cancel the timeout when the phase changes.
   useEffect(() => {
     if (!reconnected) return;
     const timer = setTimeout(() => setPhase({ kind: "live" }), RECONNECTED_TOAST_MS);

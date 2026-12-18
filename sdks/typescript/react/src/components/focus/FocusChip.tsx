@@ -15,7 +15,6 @@ export function FocusChip({ focus, visible }: { readonly focus?: TileFocus; read
   const [now, setNow] = useState(() => Date.now());
   const state = focus?.appState;
   const sinceRef = useRef(Date.now());
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [timer] Tick the not-focused clock each second while the state is background; clear the interval when it changes.
   React.useEffect(() => {
     sinceRef.current = Date.now();
     if (state !== "background") return;

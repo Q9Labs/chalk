@@ -15,7 +15,6 @@ const subscribeHidden = () => () => undefined;
 export function useShareAnnotationPiP(source: PiPShareSource, client: ScreenAnnotationClient) {
   const native = Platform.OS === "ios" ? (NativeModules.ChalkAnnotationPiP as AnnotationPiP | undefined) : undefined;
   const session = useMemo(() => (native ? createShareAnnotationPiPSession(source, client, native) : null), [source, client, native]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Follow the local broadcast independently of the mounted controls or the Sync replica.
   useEffect(() => {
     if (!session || !native) return;
     const stopped = new NativeEventEmitter(native).addListener("chalkAnnotationPiPStopped", session.stopped);

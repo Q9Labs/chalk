@@ -9,7 +9,6 @@ const EARLY_PULL_MARGIN = "50%";
  * is not pulled. `onScreen` is false for a tile its layout keeps mounted but off the page.
  */
 export function useVideoTileVisibility(elementRef: RefObject<HTMLElement | null>, publicationId: string | undefined, onScreen: boolean): void {
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [resource] Observe the tile element's intersection and size; report the tile hidden when it unmounts or leaves the page.
   useEffect(() => {
     const element = elementRef.current;
     if (!publicationId) return;

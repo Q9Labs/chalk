@@ -36,13 +36,11 @@ export interface DocumentAnnotationSurfaceProps {
 /** Marks on the Document page this person is looking at. Everyone who may draw draws in their own colour; the presenter moderates. */
 export default function DocumentAnnotationSurface({ client, documentId, page, ...props }: DocumentAnnotationSurfaceProps): React.JSX.Element | null {
   const watch = useRef<DocumentAnnotationWatch | null>(null);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Sync projects one watched page per connection. A page turn moves this view's watch without taking it from a view opened later.
   useEffect(() => {
     const target = { document_id: documentId, page };
     if (watch.current) watch.current.show(target);
     else watch.current = client.watch(target);
   }, [client, documentId, page]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Release the watch when this view closes.
   useEffect(
     () => () => {
       watch.current?.release();

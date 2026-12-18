@@ -56,7 +56,6 @@ export function StatusPage({ outcome, callName, failure, endReason, onRejoin, on
   const ref = useMeasuredRef<View>("status.page", pageStyle);
   const firstAction = useRef<View>(null);
   // The mockup moves focus to the first action when the page appears.
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [dom] Focus the mounted primary native action when the terminal outcome changes.
   useEffect(() => {
     const node = firstAction.current && findNodeHandle(firstAction.current);
     if (node) AccessibilityInfo.setAccessibilityFocus(node);

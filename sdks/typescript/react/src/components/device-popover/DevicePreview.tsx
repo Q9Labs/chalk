@@ -29,7 +29,6 @@ export function CameraPreview({
   const video = useRef<HTMLVideoElement>(null);
   const [unavailable, setUnavailable] = useState(false);
   const trackEnabled = track?.enabled;
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Acquire a camera preview for the mounted open popover; release late captures and the owned preview on cleanup.
   useEffect(() => {
     const element = video.current;
     if (!element || !open) return;

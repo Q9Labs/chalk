@@ -60,7 +60,6 @@ export function useControlBarSurfaceBehavior({
   const [detectedDevices, setDetectedDevices] = useState(NO_DETECTED_DEVICES);
   const buttonsToRender = buttons ?? DEFAULT_CONTROL_BAR_BUTTONS;
 
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-ts -- [subscription] Enumerate media devices and observe devicechange; remove the listener and ignore late enumeration on cleanup.
   useEffect(() => {
     if (!detectDevices || density !== "comfortable") return;
     return watchMediaDevices(setDetectedDevices).stop;

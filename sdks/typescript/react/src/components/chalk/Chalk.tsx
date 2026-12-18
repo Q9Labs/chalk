@@ -104,7 +104,6 @@ export function Chalk(props: ChalkProps): JSX.Element {
     return createSpaceClient({ space: props.space, getAccess: getLatestAccess });
   }, [getLatestAccess, props.space, suppliedClient]);
   const client = suppliedClient ?? ownedClient!;
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Leave and dispose only the client created by this component when ownership ends.
   useEffect(() => {
     if (!ownedClient) return;
     return () => {
@@ -184,7 +183,6 @@ function SpaceExperience(
     setRetryPending(true);
     void join(defaultJoinOptions(props)).finally(() => setRetryPending(false));
   }, [join, props]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Track episodeEnded events for this client; return the client unsubscribe function.
   useEffect(
     () =>
       client.on("episodeEnded", () => {
@@ -192,13 +190,11 @@ function SpaceExperience(
       }),
     [client],
   );
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [resource] Start the automatic join once when the committed client becomes idle; the client owns join cancellation.
   useEffect(() => {
     if (connection.status !== "idle" || autoJoinAttempted.current) return;
     autoJoinAttempted.current = true;
     void join(defaultJoinOptions(props));
   }, [connection.status, join, props.defaults?.camera, props.defaults?.microphone, props.displayName]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [transition] Notify host callbacks of committed connection transitions, excluding reconnects and the initial snapshot.
   useEffect(() => {
     const previous = previousStatus.current;
     if (hasObservedStatus.current) {
@@ -257,17 +253,11 @@ function defaultJoinOptions(props: ChalkProps): JoinOptions {
   return { ...(displayName ? { displayName } : {}), ...props.defaults, microphone: props.defaults?.microphone ?? false, camera: props.defaults?.camera ?? false };
 }
 function useClientEvents(client: SpaceClient, callbacks: SpaceEventCallbacks): void {
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Forward participantJoined events to the current host callback; unsubscribe on replacement.
   useEffect(() => client.on("participantJoined", (event) => callbacks.onParticipantJoined?.(event)), [callbacks.onParticipantJoined, client]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Forward participantLeft events to the current host callback; unsubscribe on replacement.
   useEffect(() => client.on("participantLeft", (event) => callbacks.onParticipantLeft?.(event)), [callbacks.onParticipantLeft, client]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Forward episodeEnded events to the current host callback; unsubscribe on replacement.
   useEffect(() => client.on("episodeEnded", (event) => callbacks.onEpisodeEnded?.(event)), [callbacks.onEpisodeEnded, client]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Forward screenShareStarted events to the current host callback; unsubscribe on replacement.
   useEffect(() => client.on("screenShareStarted", (event) => callbacks.onScreenShareStarted?.(event)), [callbacks.onScreenShareStarted, client]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Forward screenShareStopped events to the current host callback; unsubscribe on replacement.
   useEffect(() => client.on("screenShareStopped", (event) => callbacks.onScreenShareStopped?.(event)), [callbacks.onScreenShareStopped, client]);
-  // ast-grep-ignore: chalk.forbid-sdk-use-effect-tsx -- [subscription] Forward client errors to the current host callback; unsubscribe on replacement.
   useEffect(() => client.on("error", (event) => callbacks.onError?.(event)), [callbacks.onError, client]);
 }
 /** While the call waits for room to start, say it is getting ready rather than leave a join that looks stuck. */
