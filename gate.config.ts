@@ -21,6 +21,14 @@ function chalkPlan(context: GateContext) {
   return createGatePlan([...context.allChangedFiles], gatePlanOptions(context));
 }
 
+const namedLane = process.argv.some((argument) => argument.startsWith("--lane"));
+
+// q9gate starts every lane for any file under scripts/gates or .github/workflows, documentation included. The planner
+// decides instead, except that a lane named with --lane always runs.
+function laneTask(context: GateContext, id: string) {
+  return chalkPlan(context).tasks.find((task) => task.id === id && task.command && (task.selected || namedLane));
+}
+
 // An exclusive lane runs alone: it binds a port, writes a shared output (build artifacts, packed tarballs), or
 // saturates the machine (vitest workers, the dashboard stack). Every other lane only reads the worktree and git
 // state or writes to its own temp dir, so the checks group runs it through the worker pool.
@@ -33,10 +41,8 @@ const chalkLanes = taskIds.map((id) =>
     exclusive: exclusiveLaneIds.has(id),
     triggers: alwaysTaskIds.has(id) ? "always" : (context) => chalkPlan(context).tasks.some((task) => task.id === id && task.selected),
     run: async (context) => {
-      const task = chalkPlan(context).tasks.find((candidate) => candidate.id === id);
-      // q9gate starts every lane for any file under scripts/gates or .github/workflows, documentation included. The planner decides.
-      // A lane named with --lane runs anyway.
-      if (!task?.command || !(task.selected || process.argv.some((argument) => argument.startsWith("--lane")))) return { status: "skipped" };
+      const task = laneTask(context, id);
+      if (!task) return { status: "skipped" };
       const env = laneEnvironment(id, task.env, context.allChangedFiles, explicitFiles);
       // A long file list runs as several commands so no single one overflows a Windows command line.
       const result = await runBatches((command, args, options) => context.exec(command, args, options), task.batches, { cwd: context.repoRoot, env });
