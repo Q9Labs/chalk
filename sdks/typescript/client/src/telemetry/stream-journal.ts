@@ -106,7 +106,7 @@ export class StreamJournal {
       }
       const records = heldRecords(stream);
       if (stream.live && stream.saved === 0 && records.length === 0 && stream.drops.empty) continue;
-      const credential = stream.credential && isLeased(stream.credential, this.#host.platform) ? savedCredential(stream.credential, this.#host.platform) : null;
+      const credential = isLeased(stream.credential, this.#host.platform) ? savedCredential(stream.credential, this.#host.platform) : null;
       this.durable = journal.save(stream.id, writeJournalText({ version: 2, sourceId: stream.id, subject: stream.subject, next: stream.saved, closing: stream.closing, end: stream.end, credential, records, drops: stream.drops.groups() }));
     }
   }

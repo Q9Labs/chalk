@@ -1,6 +1,5 @@
+import { whole } from "./events";
 import type { MediaOperationResult, MediaOperationStart, TelemetryDraft, TelemetrySink } from "./types";
-
-const MAX_MILLISECONDS = 2_147_483_647;
 
 /** Records `media_intent` now and returns the function that records the matching `media_result` once, with the time since the intent. */
 export function startOperation(record: (draft: TelemetryDraft) => void, clock: { readonly now: () => number; readonly uuid: () => string }, start: MediaOperationStart): (result: MediaOperationResult) => void {
@@ -11,7 +10,7 @@ export function startOperation(record: (draft: TelemetryDraft) => void, clock: {
   return (result) => {
     if (settled) return;
     settled = true;
-    record({ type: "media_result", ...operation, ...result, duration_ms: Math.min(MAX_MILLISECONDS, Math.max(0, Math.round(clock.now() - startedAt))) });
+    record({ type: "media_result", ...operation, ...result, duration_ms: whole(clock.now() - startedAt) });
   };
 }
 

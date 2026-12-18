@@ -147,11 +147,10 @@ export class StreamSender {
 
   /** A retired source's saved credential is replaced by the live source's when both speak for the same subject and the live one lasts longer. */
   #credentialFor(stream: Stream): TelemetryCredential | undefined {
-    const own = stream.credential ?? undefined;
     const live = this.#host.live();
-    const current = live !== stream && live.subject === stream.subject ? (live.credential ?? undefined) : undefined;
-    const best = own && current ? (current.lapsesAt > own.lapsesAt ? current : own) : (own ?? current);
-    return best && isLeased(best, this.#host.platform) ? best.credential : undefined;
+    const own = stream.credential;
+    const best = live.credential && live.subject === stream.subject && !(own && own.lapsesAt >= live.credential.lapsesAt) ? live.credential : own;
+    return isLeased(best, this.#host.platform) ? best : undefined;
   }
 
   #giveUpSubject(stream: Stream, subject: string): void {

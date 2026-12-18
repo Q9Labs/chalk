@@ -37,9 +37,8 @@ export function readJournalText(text: string): SourceJournal | null {
     return null;
   }
   if (!isObject(value) || value.version !== 2 || typeof value.sourceId !== "string" || !isCount(value.next) || typeof value.closing !== "boolean") return null;
-  const end = value.end === "closed" || value.end === "abandoned" ? value.end : value.end === null ? null : undefined;
-  const subject = value.subject === null || typeof value.subject === "string" ? value.subject : undefined;
-  if (end === undefined || subject === undefined || !Array.isArray(value.records) || !Array.isArray(value.drops)) return null;
+  const { end, subject } = value;
+  if ((end !== "closed" && end !== "abandoned" && end !== null) || (subject !== null && typeof subject !== "string") || !Array.isArray(value.records) || !Array.isArray(value.drops)) return null;
   const credential = isCredential(value.credential) && value.credential.subject === subject ? value.credential : null;
   const records = value.records.filter((record: unknown) => isEvent(record) || isKernelRecord(record));
   const drops = value.drops.filter(isDropGroup);
@@ -51,7 +50,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isCount(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
 function isCredential(value: unknown): value is TelemetryCredential {
@@ -62,14 +61,12 @@ function isEvent(value: unknown): value is TelemetryEvent {
   return isObject(value) && typeof value.type === "string" && Object.hasOwn(PRIORITY, value.type) && isCount(value.seq) && typeof value.event_id === "string" && typeof value.elapsed_ms === "number";
 }
 
-const KERNEL_KINDS: ReadonlyMap<string, string> = new Map(Object.entries(EVENTS).map(([name, spec]) => [name, spec.kind]));
-
 const isRecordValue = (value: unknown): boolean => typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value)) || (isObject(value) && Object.values(value).every((member) => member === null || isRecordValue(member)));
 
 /** A record the kernel made and the outbox gave a seq: a registry event of its declared kind, and only values a record can hold. The API checks the fields again. */
 function isKernelRecord(value: unknown): value is TelemetryRecord {
-  if (!isObject(value) || typeof value.name !== "string" || typeof value.kind !== "string") return false;
-  return KERNEL_KINDS.get(value.name) === value.kind && isCount(value.seq) && typeof value.event_id === "string" && Object.values(value).every(isRecordValue);
+  if (!isObject(value) || typeof value.name !== "string" || !Object.hasOwn(EVENTS, value.name)) return false;
+  return EVENTS[value.name as keyof typeof EVENTS].kind === value.kind && isCount(value.seq) && typeof value.event_id === "string" && Object.values(value).every(isRecordValue);
 }
 
 function isDropGroup(value: unknown): value is DropGroup {

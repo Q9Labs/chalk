@@ -2,6 +2,7 @@ import { ClockEstimator } from "../obs/clock";
 import { createKernel, type BuildInfo, type Kernel, type KernelMode, type ObsRecord } from "../obs/kernel";
 import { SDK_BUILD } from "../version";
 import { currentLease } from "./credential-lease";
+import { whole } from "./events";
 import { startOperation } from "./operation";
 import { entryOf } from "./queue";
 import { newStream, type Stream } from "./stream";
@@ -12,7 +13,6 @@ import type { DeliveryStep, MediaOperationResult, MediaOperationStart, PlatformC
 
 /** Disposal names the drop list in as many records as it takes, but never loops on a frame the server keeps refusing. */
 const MAX_DISPOSE_ROUNDS = 8;
-const MAX_MILLISECONDS = 2_147_483_647;
 
 /** The source ids of the outboxes alive in this JS realm, so one tab with two clients never takes a live client's journal for a dead one's. */
 const liveInThisRealm = new Set<string>();
@@ -220,13 +220,9 @@ export class TelemetryOutbox implements TelemetrySink {
   }
 
   #stamp(stream: Stream, draft: TelemetryDraft): WireEvent {
-    const event: WireEvent = { ...draft, seq: stream.next, event_id: this.#platform.uuid(), elapsed_ms: this.#elapsed() };
+    const event: WireEvent = { ...draft, seq: stream.next, event_id: this.#platform.uuid(), elapsed_ms: whole(this.#platform.now() - this.#startedAt) };
     stream.next += 1;
     return event;
-  }
-
-  #elapsed(): number {
-    return Math.max(0, Math.min(MAX_MILLISECONDS, Math.round(this.#platform.now() - this.#startedAt)));
   }
 
   #changed(change: PlatformChange): void {
@@ -274,14 +270,13 @@ export class TelemetryOutbox implements TelemetrySink {
 
   /** Keeps the newest grant seen for each subject. A participant who left or failed to join has released the grant, but its credential is good until it expires. */
   #remember(): void {
-    const lease = currentLease(this.#source?.current(), this.#live.credential, this.#platform);
-    if (!lease) return;
-    const { credential } = lease;
+    const credential = currentLease(this.#source?.current(), this.#live.credential, this.#platform);
+    if (!credential) return;
     if (this.#live.subject !== null && this.#live.subject !== credential.subject) this.#retire();
     const stream = this.#live;
     stream.subject = credential.subject;
-    const changed = stream.credential?.credential.token !== credential.token;
-    stream.credential = lease;
+    const changed = stream.credential?.token !== credential.token;
+    stream.credential = credential;
     if (stream.queue.adopt(credential.subject) || changed) this.#persist(false);
   }
 
