@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { janitor, plan } from "./ci-janitor.mjs";
+import { disableDeadWorkflows, janitor, plan } from "./ci-janitor.mjs";
 
 const GIB = 1024 ** 3;
 const now = new Date("2026-11-14T12:00:00Z");
@@ -63,4 +63,25 @@ test("the janitor deletes planned caches through the API, and a dry run deletes 
 test("a failed GitHub call fails the run with the operation named", async () => {
   const fetchImpl = async () => ({ ok: false, status: 403, text: async () => "rate limited" });
   await assert.rejects(janitor({ env: { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: "o/r" }, fetchImpl, now, log: () => {} }), /GET o\/r answered HTTP 403: rate limited/u);
+});
+
+test("a workflow is disabled only when its file is gone from master and every open pull request", async () => {
+  const workflow = (id, path, state = "active") => ({ id, name: `w${id}`, path, state });
+  const workflows = [workflow(1, ".github/workflows/gate.yml"), workflow(2, ".github/workflows/probe.yml"), workflow(3, ".github/workflows/new-in-pull.yml"), workflow(4, "dynamic/github-code-scanning/codeql"), workflow(5, ".github/workflows/old.yml", "disabled_manually")];
+  const run = async (dryRun) => {
+    const changes = [];
+    const fetchImpl = async (url, { method = "GET" } = {}) => {
+      if (method !== "GET") changes.push(`${method} ${new URL(url).pathname}`);
+      const json = (body) => ({ ok: true, json: async () => body });
+      if (url.endsWith("/o/r")) return json({ default_branch: "master" });
+      if (url.includes("/actions/workflows")) return json({ workflows });
+      if (url.includes("/pulls")) return json([{ number: 7, head: { sha: "abc" } }]);
+      const names = url.endsWith("ref=abc") ? ["gate.yml", "new-in-pull.yml"] : ["gate.yml"];
+      return json(names.map((name) => ({ path: `.github/workflows/${name}` })));
+    };
+    await disableDeadWorkflows({ env: { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: "o/r", CI_JANITOR_DRY_RUN: dryRun }, fetchImpl, log: () => {} });
+    return changes;
+  };
+  assert.deepEqual(await run("false"), ["PUT /repos/o/r/actions/workflows/2/disable"]);
+  assert.deepEqual(await run("true"), []);
 });

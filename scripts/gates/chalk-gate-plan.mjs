@@ -22,10 +22,11 @@ const formatExtensions = new Set([".css", ".html", ".js", ".json", ".jsonc", ".j
 const dependencyBasenames = new Set(["go.mod", "go.sum", "mix.exs", "mix.lock", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]);
 const gateDefinitionPaths = new Set(["package.json", "pnpm-workspace.yaml"]);
 // q9gate matches these by basename and directory anywhere in the tree. The CI job selection matches the same names,
-// except for the data files below, which only the always-selected checks lane reads.
+// except for documentation and the data files below: baselines that only lanes of the checks group read.
 const gateDefinitionNames = new Set([".dependency-cruiser.cjs", "gate.config.ts", "lefthook.yml", "turbo.json"]);
 const gateDefinitionDirectories = [".github/workflows/", "scripts/gates/"];
-const gateDataFiles = new Set([".fallowrc.json", ".oxlintrc.json", "scripts/gates/design-tokens-baseline.json"]);
+const analysisBaseline = "scripts/gates/analysis-baseline.json";
+const gateDataFiles = new Set([".fallowrc.json", ".oxlintrc.json", analysisBaseline, ...["design-tokens-baseline", "explicit-any-baseline", "mock-call-baseline", "ratchets"].map((name) => `scripts/gates/${name}.json`)]);
 // A pull request treats only these workflows as gate behavior: the Gate itself and the cache warm-up it starts from. The release, proof and publish workflows change no lane's inputs; the graph tests and the release contracts check them.
 const gateWorkflowFiles = new Set([".github/workflows/gate.yml", ".github/workflows/cache-warm.yml"]);
 export { workflowGraphRoots };
@@ -133,8 +134,7 @@ function startsWithAny(file, prefixes) {
 // narrow is true only for a pull request. The merge queue and local runs keep the wider rules, so a commit that lands has
 // passed everything the Gate ran before this narrowing existed.
 function isGateDefinition(file, narrow) {
-  if (gateDataFiles.has(file)) return false;
-  if (narrow && isDocumentation(file)) return false;
+  if (gateDataFiles.has(file) || isDocumentation(file)) return false;
   if (narrow && file.startsWith(".github/workflows/")) return gateWorkflowFiles.has(file);
   return gateDefinitionPaths.has(file) || gateDefinitionNames.has(path.posix.basename(file)) || gateDefinitionDirectories.some((directory) => file.startsWith(directory) || file.includes(`/${directory}`));
 }
@@ -462,6 +462,7 @@ export function createGatePlan(files, options = {}) {
   // The SFU gate also runs for its Markdown: its README and AGENTS.md hold the service contract.
   const sfu = full || normalizedFiles.some((file) => startsWithAny(file, ["features/media/sfu"]));
   const sourceFiles = nonDocumentationFiles.filter((file) => sourceExtensions.has(path.extname(file)) && isExistingFile(file, options.repositoryRoot ?? repositoryRoot));
+  const analysisInputs = full || sourceFiles.length > 0 || normalizedFiles.includes(analysisBaseline);
   const formattedFiles = normalizedFiles.filter((file) => formatExtensions.has(path.extname(file)) && isExistingFile(file, options.repositoryRoot ?? repositoryRoot));
   const publishableWorkspaces = selectedWorkspaces.filter((workspace) => workspace.isPublic && startsWithAny(workspace.directory, ["packages", "sdks/typescript"]));
   // CI runs the API and Sync gates as their own jobs and passes services: "external".
@@ -477,10 +478,10 @@ export function createGatePlan(files, options = {}) {
   const astGrepCommand = explicitFull || (full && scope !== "staged") ? ["node", "scripts/gates/ast-grep.mjs"] : astGrepFiles.length > 0 ? ["node", "scripts/gates/ast-grep.mjs", ...astGrepFiles] : null;
   const workflowGraph = full || nonDocumentationFiles.some((file) => startsWithAny(file, workflowGraphRoots));
   const releaseContracts = full || normalizedFiles.some((file) => startsWithAny(file, releaseContractRoots) || isApiGoSource(file));
-  const registerInputs = full || normalizedFiles.some((file) => startsWithAny(file, [".github/workflows", "scripts/gates", "perf/budgets.json", "gate.config.ts", "lefthook.yml"]));
+  const registerInputs = full || nonDocumentationFiles.some((file) => startsWithAny(file, [".github/workflows", "scripts/gates", "perf/budgets.json", "gate.config.ts", "lefthook.yml"]));
   const formalSync = full || normalizedFiles.some((file) => startsWithAny(file, formalSyncPaths(options.repositoryRoot ?? repositoryRoot)));
-  const typePolicy = full || dependencyChange || nonDocumentationFiles.some((file) => /\.(?:[cm]?ts|tsx)$/u.test(file) || /(?:^|\/)tsconfig[^/]*\.json$/u.test(file));
-  const mockCallInputs = full || dependencyChange || nonDocumentationFiles.some((file) => /(?:\.(?:test|spec)\.[cm]?[jt]sx?|(?:^|\/)__tests__\/.*\.[cm]?[jt]sx?)$/u.test(file));
+  const typePolicy = full || dependencyChange || nonDocumentationFiles.some((file) => file === "scripts/gates/explicit-any-baseline.json" || /\.(?:[cm]?ts|tsx)$/u.test(file) || /(?:^|\/)tsconfig[^/]*\.json$/u.test(file));
+  const mockCallInputs = full || dependencyChange || nonDocumentationFiles.some((file) => file === "scripts/gates/mock-call-baseline.json" || /(?:\.(?:test|spec)\.[cm]?[jt]sx?|(?:^|\/)__tests__\/.*\.[cm]?[jt]sx?)$/u.test(file));
   const reactTokens = full || dependencyChange || nonDocumentationFiles.some((file) => startsWithAny(file, ["sdks/typescript/react", "packages/ui/src/styles"]));
   const nativeQuality = full || dependencyChange || nonDocumentationFiles.some((file) => startsWithAny(file, ["sdks/typescript/react-native"]));
   const tasks = [
@@ -501,9 +502,9 @@ export function createGatePlan(files, options = {}) {
     task("format", "Formatting", Boolean(formatCommand), full ? fullReason : `${formattedFiles.length} changed formattable file(s)`, formatCommand, {}, 4),
     task("oxlint", "JavaScript, TypeScript and test lint", true, "always required", ["pnpm", "run", "lint:oxlint"]),
     task("fallow", "Changed-code analysis", full || sourceFiles.length > 0 || fallowConfigChanged, full ? fullReason : fallowConfigChanged ? ".fallowrc.json changed" : `${sourceFiles.length} source file(s) changed`, fallowCommand),
-    task("complexity", "No function above cyclomatic 15 beyond the baseline", full || sourceFiles.length > 0, full ? fullReason : `${sourceFiles.length} source file(s) changed`, ["node", "scripts/gates/analysis.mjs", "complexity", ...ratchetArgs]),
-    task("dead-code", "No new unreachable Go function", full || nonDocumentationFiles.some((file) => file.endsWith(".go")), full ? fullReason : "Go source changed", ["node", "scripts/gates/analysis.mjs", "dead-code", ...ratchetArgs]),
-    task("duplication", "Clone count does not rise", full || sourceFiles.length > 0, full ? fullReason : `${sourceFiles.length} source file(s) changed`, ["node", "scripts/gates/analysis.mjs", "duplication", ...ratchetArgs]),
+    task("complexity", "No function above cyclomatic 15 beyond the baseline", analysisInputs, full ? fullReason : `${sourceFiles.length} source file(s) changed`, ["node", "scripts/gates/analysis.mjs", "complexity", ...ratchetArgs]),
+    task("dead-code", "No new unreachable Go function", full || nonDocumentationFiles.some((file) => file === analysisBaseline || file.endsWith(".go")), full ? fullReason : "Go source or the analysis baseline changed", ["node", "scripts/gates/analysis.mjs", "dead-code", ...ratchetArgs]),
+    task("duplication", "Clone count does not rise", analysisInputs, full ? fullReason : `${sourceFiles.length} source file(s) changed`, ["node", "scripts/gates/analysis.mjs", "duplication", ...ratchetArgs]),
     task("ast-grep", "Structural security and quality rules", Boolean(astGrepCommand), full ? fullReason : `${astGrepFiles.length} relevant file(s) changed`, astGrepCommand),
     task("formal-sync", "Sync entry and Leave model check", formalSync, formalSync ? "Sync entry or Leave inputs changed" : "Sync entry and Leave are unaffected", ["bash", "tools/formal/sync-entry-leave/run.sh"]),
     task("osv", "Dependency vulnerability scan", dependencyChange, dependencyChange ? "dependency inputs changed" : "no dependency inputs changed", ["bash", "scripts/gates/osv-scanner.sh"]),

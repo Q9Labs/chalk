@@ -54,11 +54,37 @@ async function pages({ fetchImpl, token, path, pick }) {
   }
 }
 
-export async function janitor({ env, fetchImpl = fetch, now = new Date(), log = console.log }) {
+function settings(env) {
   const missing = ["GITHUB_TOKEN", "GITHUB_REPOSITORY"].filter((name) => !env[name]);
   if (missing.length) throw new Error(`Missing required environment: ${missing.join(", ")}`);
-  const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repository } = env;
-  const dryRun = env.CI_JANITOR_DRY_RUN === "true";
+  return { token: env.GITHUB_TOKEN, repository: env.GITHUB_REPOSITORY, dryRun: env.CI_JANITOR_DRY_RUN === "true" };
+}
+
+/**
+ * Disables each active workflow whose file is gone from the default branch. One that an open pull request still holds stays
+ * active: it runs on that pull request, and a disabled workflow would stay disabled after the merge. GitHub's own workflows
+ * (`dynamic/`) have no file.
+ */
+export async function disableDeadWorkflows({ env, fetchImpl = fetch, log = console.log }) {
+  const { token, repository, dryRun } = settings(env);
+  const filesAt = async (ref) => (await github({ fetchImpl, token, path: `${repository}/contents/.github/workflows?ref=${encodeURIComponent(ref)}` })).map((file) => file.path);
+  const { default_branch: defaultBranch } = await github({ fetchImpl, token, path: repository });
+  const held = new Set();
+  const workflows = await pages({ fetchImpl, token, path: `${repository}/actions/workflows`, pick: (body) => body.workflows });
+  const pulls = await pages({ fetchImpl, token, path: `${repository}/pulls?state=open`, pick: (body) => body });
+  for (const pull of pulls) for (const file of await filesAt(pull.head.sha)) held.add(file);
+  // Master comes last, so a pull request that merges during this run is still seen in one of the two.
+  for (const file of await filesAt(defaultBranch)) held.add(file);
+  const dead = workflows.filter((workflow) => workflow.state === "active" && workflow.path.startsWith(".github/workflows/") && !held.has(workflow.path));
+  for (const workflow of dead) {
+    log(`${dryRun ? "would disable" : "disable"} ${workflow.path} (${workflow.name})`);
+    if (!dryRun) await github({ fetchImpl, token, method: "PUT", path: `${repository}/actions/workflows/${workflow.id}/disable` });
+  }
+  log(`${workflows.length} workflows, ${dead.length} ${dryRun ? "to disable" : "disabled"}`);
+}
+
+export async function janitor({ env, fetchImpl = fetch, now = new Date(), log = console.log }) {
+  const { token, repository, dryRun } = settings(env);
   const { default_branch: defaultBranch } = await github({ fetchImpl, token, path: repository });
   const [caches, pulls] = await Promise.all([pages({ fetchImpl, token, path: `${repository}/actions/caches`, pick: (body) => body.actions_caches }), pages({ fetchImpl, token, path: `${repository}/pulls?state=open`, pick: (body) => body })]);
   const { deletions, remainingBytes } = plan({ caches, openPulls: new Set(pulls.map((pull) => pull.number)), defaultRef: `refs/heads/${defaultBranch}`, now });
@@ -72,7 +98,7 @@ export async function janitor({ env, fetchImpl = fetch, now = new Date(), log = 
 
 if (import.meta.main) {
   try {
-    await janitor({ env: process.env });
+    await (process.argv[2] === "--workflows" ? disableDeadWorkflows : janitor)({ env: process.env });
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { execCommand, execCommandSync, findExecutable, isWindows, killTree, resolveCommand, runCommand, spawnCommand } from "./platform.mjs";
+import { execCommand, execCommandSync, findExecutable, isWindows, killTree, localWorkers, resolveCommand, runCommand, spawnCommand } from "./platform.mjs";
 
 const node = process.execPath;
 
@@ -54,4 +54,16 @@ test("killTree stops a child and its own child", async () => {
   killTree(child);
   await exited;
   assert.notEqual(child.exitCode === null ? child.signalCode : child.exitCode, null);
+});
+
+test("local work is serial on a small machine and takes half the cores, at most three, on a larger one", () => {
+  const gib = 1024 ** 3;
+  const cases = [
+    [2, 32, 1],
+    [8, 6, 1],
+    [3, 8, 1],
+    [4, 8, 2],
+    [12, 32, 3],
+  ];
+  for (const [cores, memory, workers] of cases) assert.equal(localWorkers({ cores, memoryBytes: memory * gib }), workers, `${cores} cores, ${memory} GiB`);
 });

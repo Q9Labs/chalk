@@ -9,7 +9,6 @@
         ".github/workflows/mobile-nightly-ios.yml",
         ".github/workflows/mobile-signed-build.yml",
         ".github/workflows/real-call-proof.yml",
-        ".github/workflows/web-call-proof.yml",
         "apps/api/internal/calllength",
         "apps/api/internal/httpapi/telemetry.go",
         "apps/api/internal/httpapi/telemetry_access_test.go",

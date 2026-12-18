@@ -5,10 +5,10 @@
 //
 // --fast is the pre-commit profile: it selects quick lanes from the staged diff.
 // Everything else, including the generated-files check, runs in the Gate workflow on the pull request, or via pnpm run gate.
-// --local runs one worker at a time so the gate fits a small machine; a variable that is already set wins.
+// --local sizes lanes and workers to the machine, down to one at a time on a small one; a variable that is already set wins.
 import path from "node:path";
 import { repositoryRoot } from "../lib/repository.mjs";
-import { runCommand } from "../lib/platform.mjs";
+import { localWorkers, runCommand } from "../lib/platform.mjs";
 
 const args = process.argv.slice(2);
 const local = args[0] === "--local";
@@ -18,10 +18,11 @@ const childEnvironment = { ...process.env };
 // Git worktrees break Go VCS stamping (exit 128); no gate lane needs stamped binaries.
 childEnvironment.GOFLAGS ||= "-buildvcs=false";
 if (local) {
-  childEnvironment.GOMAXPROCS ||= "1";
-  childEnvironment.VITEST_MAX_WORKERS ||= "1";
+  const workers = String(localWorkers());
+  childEnvironment.GOMAXPROCS ||= workers;
+  childEnvironment.VITEST_MAX_WORKERS ||= workers;
   childEnvironment.ERL_FLAGS ||= "+S 1:1";
-  childEnvironment.GATE_LANE_CONCURRENCY ||= "1";
+  childEnvironment.GATE_LANE_CONCURRENCY ||= workers;
 }
 // q9gate and the other workspace tools live in node_modules/.bin, which pnpm adds to PATH only inside `pnpm run`.
 const pathKey = Object.keys(childEnvironment).find((key) => key.toLowerCase() === "path") ?? "PATH";
@@ -35,7 +36,7 @@ for (const script of ["check-install.mjs", "doclint.mjs"]) {
 
 if (args[0] === "--") args.shift();
 
-const lanes = args[0] === "--fast" ? ["--lane", "scope", "--lane", "format", "--lane", "hygiene", "--lane", "secrets", "--lane", "oxlint"] : [];
+const lanes = args[0] === "--fast" ? ["--lane", "scope", "--lane", "format", "--lane", "hygiene", "--lane", "secrets", "--lane", "oxlint", "--lane", "types"] : [];
 if (lanes.length > 0) args.shift();
 
 process.exit(runCommand("q9gate", ["run", ...lanes, ...args], options));

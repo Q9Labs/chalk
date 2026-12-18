@@ -118,7 +118,7 @@ on:
 
 concurrency:
   # In production the Chalk SFU call-artifacts proof alone uses the automatic Recording Space, so it has its own group and runs beside the proofs that use the manual Space.
-  # Every other production run, web-call-proof.yml included, shares one group. A production run that mixes call-artifacts with other proofs, or adds latency to it, is refused below.
+  # Every other production run shares one group. A production run that mixes call-artifacts with other proofs, or adds latency to it, is refused below.
   group: ${{ format('real-call-proof-{0}{1}', inputs.environment || 'production', inputs.proofs == 'call-artifacts' && '-recording' || '') }}
   cancel-in-progress: false
   # The default keeps one pending run, so a timer run would cancel a waiting

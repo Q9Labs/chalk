@@ -578,13 +578,13 @@
     {
       "id": "workflow:ci-janitor.yml#clean",
       "owner": "Gate",
-      "catches": "Caches of closed pull requests and landed merge queue groups that push master's caches out of the repository's 10 GiB.",
+      "catches": "Caches of closed pull requests and landed merge queue groups that push master's caches out of the repository's 10 GiB, and workflows that stay registered after master and every open pull request dropped their file.",
       "runs": ["daily"],
       "blocks": "advisory",
       "minutes": 0.5,
       "record": "unmeasured",
       "sample": "New; no history yet. On 14 November the repository held 10.6 GiB of caches, four of them 930 MiB macOS caches on pull request refs.",
-      "reason": "It only deletes caches that nothing can read, or the least recently used ones past a budget. A failed run leaves the caches in place, and GitHub then evicts by its own rule."
+      "reason": "It only deletes caches that nothing can read, or the least recently used ones past a budget. A failed run leaves the caches in place, and GitHub then evicts by its own rule. A workflow it disables can be enabled again."
     },
     {
       "id": "workflow:host-change-check.yml#check",
@@ -988,20 +988,10 @@
       "sample": "0 of 24 runs failed."
     },
     {
-      "id": "workflow:codeql.yml#languages",
-      "owner": "Security",
-      "catches": "Selects the languages CodeQL analyses.",
-      "runs": ["push", "weekly", "manual"],
-      "blocks": "action",
-      "minutes": null,
-      "record": "never-failed",
-      "sample": "0 failures in the audit sample."
-    },
-    {
       "id": "workflow:codeql.yml#analyze",
       "owner": "Security",
       "catches": "A code-scanning finding in JavaScript, TypeScript or Go; findings appear as Security alerts.",
-      "runs": ["push", "weekly", "manual"],
+      "runs": ["daily", "manual"],
       "blocks": "advisory",
       "minutes": 1.4,
       "record": "never-failed",
@@ -1684,16 +1674,6 @@
       "minutes": null,
       "record": "never-failed",
       "sample": "0 of 13 runs failed."
-    },
-    {
-      "id": "workflow:web-call-proof.yml#web",
-      "owner": "Real-call proofs",
-      "catches": "A web call that fails end to end in a real browser against a deployed environment.",
-      "runs": ["cut", "manual"],
-      "blocks": "release",
-      "minutes": null,
-      "record": "unmeasured",
-      "sample": "5 runs since 18 October: 2 failed, 2 cancelled."
     },
     {
       "id": "workflow:windows.yml#windows",

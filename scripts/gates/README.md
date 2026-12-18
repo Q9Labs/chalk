@@ -8,7 +8,7 @@ The Gate should prove what a change can affect and no more. Selection is evidenc
 
 Use the planner's explanation before overriding it. A target or file list is a statement about the change's real inputs, not a way to make the run cheaper. Documentation-only edits are the rare case where a narrow proof is correct; behavior, generated inputs and release wiring need the lanes that consume them.
 
-Local mode favors predictable serial execution on a developer machine. CI favors bounded parallelism across groups. Those are different trade-offs, so do not copy one concurrency policy onto the other.
+Local mode sizes its parallelism to the developer's machine and stays serial on a small one. CI favors bounded parallelism across groups. Those are different trade-offs, so do not copy one concurrency policy onto the other.
 
 ## Checks register judgment
 

@@ -4,13 +4,15 @@ name: CI janitor
 # Pull request and merge queue caches can be read only by their own ref, so this job deletes them when the pull request
 # closes or the queue group lands, and keeps the repository under 8 GiB. It leaves artifacts and runs alone: artifacts
 # expire by their own retention days, sealed release artifacts must outlive any cleanup, and run records are the deploy history.
+# GitHub also keeps a workflow registered after its file is gone, so a probe pushed once on a branch stays active for good. The last
+# step disables those.
 on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
-        description: List what would be deleted without deleting it.
+        description: List what would be deleted or disabled without doing it.
         type: boolean
         default: true
 
@@ -24,7 +26,7 @@ concurrency:
 
 jobs:
   clean:
-    name: Delete dead caches
+    name: Delete dead caches and disable dead workflows
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -41,3 +43,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           CI_JANITOR_DRY_RUN: ${{ inputs.dry_run }}
         run: node scripts/gates/ci-janitor.mjs
+      - name: Disable workflows whose file is gone from master and every open pull request
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CI_JANITOR_DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/gates/ci-janitor.mjs --workflows
