@@ -94,3 +94,31 @@ func TestOpusTranscriptWithoutAudioLevelsBridgesLostPackets(t *testing.T) {
 	}
 	verifyOpusTranscriptOgg(t, batches[0], 2_000)
 }
+
+// Loss, unlike DTX, skips RTP sequence numbers. Losing every other packet of
+// the second word leaves no two survivors adjacent in time, but each one
+// follows a sequence gap, so the word is still sent.
+func TestOpusTranscriptWithoutAudioLevelsKeepsSpeechThroughHeavyLoss(t *testing.T) {
+	var packets []OpusTranscriptPacket
+	for index, packet := range opusTranscriptWebRTCFixture(t) {
+		if packet.RecordingRelativeMilliseconds >= 5_000 && packet.RecordingRelativeMilliseconds < 5_820 && index%2 == 1 {
+			continue
+		}
+		packets = append(packets, packet)
+	}
+	batches, err := chunkOpusTranscript(packets)
+	if err != nil {
+		t.Fatalf("chunk transcript: %v", err)
+	}
+	if len(batches) != 1 || len(batches[0].Spans) != 2 {
+		t.Fatalf("batches = %d, want one batch with a span per word", len(batches))
+	}
+	batch := batches[0]
+	base := batch.SourceStartMillis * opusTranscriptTicksPerMillisecond
+	span := batch.Spans[1]
+	startMS, endMS := (base+span.SourceStartOpusTicks)/opusTranscriptTicksPerMillisecond, (base+span.SourceEndOpusTicks)/opusTranscriptTicksPerMillisecond
+	if startMS > 5_020 || endMS < 5_440 {
+		t.Fatalf("second word span = [%d,%d) ms, want it to cover [5020,5440)", startMS, endMS)
+	}
+	verifyOpusTranscriptOgg(t, batch, int64(batch.DurationSeconds*1_000+0.5))
+}

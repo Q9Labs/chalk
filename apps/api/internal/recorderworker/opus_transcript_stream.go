@@ -30,6 +30,8 @@ type OpusTranscriptStreamer struct {
 	builder opusTranscriptBatchBuilder
 
 	previousRecordingMS int64
+	previousSequence    uint64
+	haveSequence        bool
 	previousEnd         int64
 	lastSpeechEnd       int64
 	haveSpeech          bool
@@ -53,6 +55,9 @@ func (s *OpusTranscriptStreamer) AddPacket(packet OpusTranscriptPacket) error {
 		return fmt.Errorf("%w: recording-relative packet order", errInvalidOpusTranscript)
 	}
 	s.previousRecordingMS = packet.RecordingRelativeMilliseconds
+	sequence := packet.RTP.ExtendedSequenceNumber
+	lost := s.haveSequence && sequence > s.previousSequence+1
+	s.previousSequence, s.haveSequence = sequence, true
 	if len(packet.RTP.Payload) == 0 {
 		return nil
 	}
@@ -67,8 +72,10 @@ func (s *OpusTranscriptStreamer) AddPacket(packet OpusTranscriptPacket) error {
 	// sending a silent microphone, keeping only a comfort-noise refresh every
 	// 420 ms, so audio counts as speech only when it continues the packet
 	// before it. A refresh would otherwise bridge the whole silence into one
-	// run. Padding still restores the first packet of each talk spurt.
-	if !frame.leveled && frame.startOpusTicks != s.previousEnd {
+	// run. Padding still restores the first packet of each talk spurt. DTX
+	// sends no packet, so it skips no sequence number; a packet after a
+	// sequence gap follows loss and keeps its speech.
+	if !frame.leveled && frame.startOpusTicks != s.previousEnd && !lost {
 		frame.speech = false
 	}
 	s.previousEnd = frame.endOpusTicks
