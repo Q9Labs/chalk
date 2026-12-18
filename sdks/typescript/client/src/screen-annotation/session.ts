@@ -1,6 +1,7 @@
 import type { ConnectionPorts } from "../connection";
 import { confirmedScreenPublication } from "../space-client/media-snapshot";
-import type { ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationFrameSize, ScreenAnnotationSnapshot, ScreenAnnotationTarget } from "./index";
+import type { ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationFrameSize, ScreenAnnotationResult, ScreenAnnotationSnapshot, ScreenAnnotationTarget } from "./index";
+import { annotationFailureReporter, type AnnotationFailureConnection } from "./failure-report";
 import type { AnnotationReplica } from "./replica";
 
 type AnnotationPorts = {
@@ -14,13 +15,16 @@ const unavailable: ScreenAnnotationSnapshot = { status: "unavailable" };
 export class AnnotationSession implements ScreenAnnotationClient {
   readonly #listeners = new Set<() => void>();
   #replica: AnnotationReplica | undefined;
+  #sync: AnnotationPorts["sync"] | undefined;
   #unbind: (() => void) | undefined;
   readonly #unsubscribePorts: () => void;
+  readonly #reportFailure: ReturnType<typeof annotationFailureReporter>;
 
   constructor(
-    connection: { readonly subscribePorts: (listener: (ports: AnnotationPorts | null) => void) => () => void },
+    connection: AnnotationFailureConnection & { readonly subscribePorts: (listener: (ports: AnnotationPorts | null) => void) => () => void },
     private readonly verifiedCapture?: (track: MediaStreamTrack) => ScreenAnnotationFrameSize | undefined,
   ) {
+    this.#reportFailure = annotationFailureReporter(connection, "screen");
     this.#unsubscribePorts = connection.subscribePorts((ports) => this.#bind(ports));
   }
 
@@ -33,7 +37,11 @@ export class AnnotationSession implements ScreenAnnotationClient {
       this.#listeners.delete(listener);
     };
   };
-  dispatch = (target: ScreenAnnotationTarget, command: ScreenAnnotationCommand) => this.#replica?.dispatch(target, command) ?? Promise.resolve({ kind: "unavailable" } as const);
+  dispatch = async (target: ScreenAnnotationTarget, command: ScreenAnnotationCommand): Promise<ScreenAnnotationResult> => {
+    const result = (await this.#replica?.dispatch(target, command)) ?? ({ kind: "unavailable" } as const);
+    this.#reportFailure(command, result, this.#sync);
+    return result;
+  };
   setPresence = (target: ScreenAnnotationTarget, cursor: ScreenAnnotationCursor | null, draft: ScreenAnnotationDraft | null) => this.#replica?.setPresence(target, cursor, draft);
 
   dispose(): void {
@@ -46,6 +54,7 @@ export class AnnotationSession implements ScreenAnnotationClient {
     this.#unbind?.();
     const replica = ports?.sync.annotation;
     this.#replica = replica;
+    this.#sync = ports?.sync;
     this.#emit();
     if (!ports || !replica) return;
 

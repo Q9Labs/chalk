@@ -8,6 +8,8 @@ export function useAnnotationCommand(client: ScreenAnnotationClient<AnnotationLa
   const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
   const target = targetOf(state);
   const onError = (message: string) => setFeedback({ message, error: true });
+  // A failed mark's error stays only until a later one goes through; a saved-frame notice is not an error and stays.
+  const onAccepted = () => setFeedback((current) => (current?.error ? null : current));
   const command = async (command: ScreenAnnotationCommand) => {
     setFeedback(null);
     try {
@@ -17,7 +19,7 @@ export function useAnnotationCommand(client: ScreenAnnotationClient<AnnotationLa
       if (matchesTarget(client, target)) onError("The annotation action could not be applied.");
     }
   };
-  return { feedback, setFeedback, onError, command };
+  return { feedback, setFeedback, onError, onAccepted, command };
 }
 
 export function useAnnotationActions({
@@ -41,7 +43,7 @@ export function useAnnotationActions({
   readonly exportProof: BakedExportProof;
   readonly bakedFrame: RefObject<HTMLCanvasElement | null>;
 }) {
-  const { feedback, setFeedback, onError, command } = useAnnotationCommand(client, state);
+  const { feedback, setFeedback, onError, onAccepted, command } = useAnnotationCommand(client, state);
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const boardRetry = useRef<{ frame: ScreenAnnotationFrame; target: ScreenAnnotationTarget; action: NonNullable<ScreenAnnotationActions["saveToWhiteboard"]> } | null>(null);
@@ -88,6 +90,7 @@ export function useAnnotationActions({
     feedback,
     busy,
     onError,
+    onAccepted,
     command,
     saveFrame: allowExport && saveToWhiteboard ? () => void exportFrame(saveToWhiteboard, true) : undefined,
     downloadFrame: allowExport && downloadPng ? () => void exportFrame(downloadPng, false) : undefined,

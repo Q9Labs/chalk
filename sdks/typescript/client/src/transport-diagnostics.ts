@@ -38,4 +38,7 @@ export type TransportDiagnostic = Pick<
   | "text_bytes"
   | "attachment_count"
   | "attachment_bytes"
+  | "annotation_surface"
+  | "annotation_command"
+  | "annotation_failure"
 > & { readonly event: TelemetryEvent["type"] };

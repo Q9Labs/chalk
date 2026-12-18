@@ -1701,6 +1701,9 @@ export const TelemetryRequestSchema = /* @__PURE__ */ (() =>
     events: Schema.Array(
       Schema.Struct({
         action: Schema.optional(Schema.Literals(["mute", "unmute", "publish", "unpublish", "subscribe", "unsubscribe", "share_start", "share_stop"])),
+        annotation_command: Schema.optional(Schema.Literals(["commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"])),
+        annotation_failure: Schema.optional(Schema.Literals(["not_active", "stale_layer", "stale_fence", "forbidden", "paused", "invalid_target", "invalid_state", "capacity", "rate_limited", "operation_id_conflict", "delivery_unknown", "unavailable"])),
+        annotation_surface: Schema.optional(Schema.Literals(["screen", "document"])),
         attachment_bytes: Schema.optional(Schema.NullOr(Schema.Number)),
         attachment_count: Schema.optional(Schema.NullOr(Schema.Number)),
         attempt: Schema.optional(Schema.NullOr(Schema.Number)),
@@ -1864,6 +1867,7 @@ export const TelemetryRequestSchema = /* @__PURE__ */ (() =>
           "access_refresh_failed",
           "access_refreshed",
           "access_retry",
+          "annotation_failed",
           "audio_receive_stuck",
           "audio_receive_summary",
           "call_ended",

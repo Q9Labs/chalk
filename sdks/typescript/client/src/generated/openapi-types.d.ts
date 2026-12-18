@@ -3051,6 +3051,12 @@ export interface components {
       events: {
         /** @enum {string} */
         action?: "mute" | "unmute" | "publish" | "unpublish" | "subscribe" | "unsubscribe" | "share_start" | "share_stop";
+        /** @enum {string} */
+        annotation_command?: "commit" | "erase" | "undo" | "redo" | "clear" | "pause" | "request_draw" | "decide_draw" | "set_policy" | "set_draw_permission";
+        /** @enum {string} */
+        annotation_failure?: "not_active" | "stale_layer" | "stale_fence" | "forbidden" | "paused" | "invalid_target" | "invalid_state" | "capacity" | "rate_limited" | "operation_id_conflict" | "delivery_unknown" | "unavailable";
+        /** @enum {string} */
+        annotation_surface?: "screen" | "document";
         attachment_bytes?: number | null;
         attachment_count?: number | null;
         attempt?: number | null;
@@ -3234,6 +3240,7 @@ export interface components {
           | "access_refresh_failed"
           | "access_refreshed"
           | "access_retry"
+          | "annotation_failed"
           | "audio_receive_stuck"
           | "audio_receive_summary"
           | "call_ended"

@@ -131,6 +131,19 @@ test("a session names the device the client declared next to its browser and OS,
   assert.match(JSON.stringify(finding), /the client uploaded 2 stats samples for this connection \(safari macos ipad\)/u);
 });
 
+test("an annotation mark that was not applied is a finding that names Sync's refusal, the call's state and Sync's phase", async () => {
+  const { fixture } = await import("./scenarios.mjs");
+  const f = fixture();
+  const failed = (annotation_failure, phase) => f.api(60, "sdk.telemetry", "viewer", { type: "annotation_failed", annotation_surface: "document", annotation_command: "commit", annotation_failure, state: "live", phase });
+  const [full] = diagnose([...f.cast(), ...f.flow(), failed("capacity", "live")]).findings.filter((finding) => finding.kind === "annotation_failed");
+  assert.equal(full.side, "Sync");
+  assert.equal(full.experience, "a mark on a shared file was not applied");
+  assert.match(full.cause, /^Sync refused it: the page or share holds as many marks as it can \(capacity\) while the call was live and Sync was live$/u);
+  const [lost] = diagnose([...f.cast(), ...f.flow(), failed("delivery_unknown", "recovering")]).findings.filter((finding) => finding.kind === "annotation_failed");
+  assert.equal(lost.side, "client");
+  assert.match(lost.cause, /^Sync never confirmed it within 10 s \(delivery_unknown\) while the call was live and Sync was recovering$/u);
+});
+
 test("a chat message that failed to send is a finding with the call's state, Sync's phase and the attachment size, and a sent one is not", async () => {
   const { fixture } = await import("./scenarios.mjs");
   const f = fixture();
