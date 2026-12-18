@@ -1105,7 +1105,6 @@
         "sdks/typescript/react-native/src/ui",
         "sdks/typescript/react-native/src/share-invite-link.ts",
         "sdks/typescript/react-native/src/ui.ts",
-        "sdks/typescript/react-native/src/utils",
         "sdks/typescript/react-native/test",
         "sdks/typescript/react-native/tsconfig.check-types.json",
         "sdks/typescript/react-native/tsconfig.json",

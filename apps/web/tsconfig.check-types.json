@@ -4,6 +4,7 @@
     "paths": {
       "@/*": ["./src/*"],
       "@q9labsai/chalk-assets": ["../../packages/assets/src/index.ts"],
+      "@q9labsai/chalk-assets/mark": ["../../packages/assets/src/mark.ts"],
       "@q9labsai/chalk-client": ["../../sdks/typescript/client/src/index.ts"],
       "@q9labsai/chalk-client/camera-effects": ["../../sdks/typescript/client/src/camera-effects.ts"],
       "@q9labsai/chalk-client/invites": ["../../sdks/typescript/client/src/public-invites/index.ts"],

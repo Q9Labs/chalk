@@ -57,6 +57,7 @@
       "@q9labsai/chalk-react-native/dev": ["./sdks/typescript/react-native/src/dev.ts"],
       "@q9labsai/chalk-react-native/invites": ["./sdks/typescript/react-native/src/invites.ts"],
       "@q9labsai/chalk-assets": ["./packages/assets/src/index.ts"],
+      "@q9labsai/chalk-assets/mark": ["./packages/assets/src/mark.ts"],
       "@q9labsai/chalk-ui": ["./packages/ui/src/index.ts"],
       "@q9labsai/chalk-ui/assets": ["./packages/ui/src/assets.ts"],
       "@q9labsai/chalk-ui/badge": ["./packages/ui/src/badge.tsx"],

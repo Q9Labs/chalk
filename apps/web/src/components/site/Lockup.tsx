@@ -1,4 +1,4 @@
-import { CHALK_MARK } from "@q9labsai/chalk-assets";
+import { CHALK_MARK } from "@q9labsai/chalk-assets/mark";
 
 /** The B2 chalk stick with its dust, in the text colour. */
 export function ChalkMark() {

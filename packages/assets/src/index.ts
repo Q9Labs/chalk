@@ -1,5 +1,3 @@
-export { CHALK_ICON_COLORS, CHALK_MARK, chalkMarkSvgBody } from "./mark";
-
 export const CHALK_ASSET_CDN_BASE_URL = "https://assets.chalkmeet.com/ui/" as const;
 
 export const CHALK_ASSET_MANIFEST_URL = "https://assets.chalkmeet.com/ui/manifest.json" as const;

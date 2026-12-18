@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHALK_ICON_COLORS, CHALK_MARK, chalkMarkSvgBody } from "@q9labsai/chalk-assets";
+import { CHALK_ICON_COLORS, CHALK_MARK, chalkMarkSvgBody } from "@q9labsai/chalk-assets/mark";
 
 const SIZE = 1024;
 const OG_VERSION = "20261024";

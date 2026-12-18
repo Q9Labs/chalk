@@ -17,10 +17,21 @@
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "mark": [
+        "./dist/mark.d.ts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./mark": {
+      "types": "./dist/mark.d.ts",
+      "import": "./dist/mark.js"
     },
     "./logos/*": "./dist/logos/*"
   },
@@ -29,10 +40,10 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node ../../scripts/fs.mjs rm ./dist && tsup ./src/index.ts --format esm --out-dir ./dist --platform node && pnpm run build:types && pnpm run build:logos",
+    "build": "node ../../scripts/fs.mjs rm ./dist && tsup ./src/index.ts ./src/mark.ts --format esm --out-dir ./dist --platform node && pnpm run build:types && pnpm run build:logos",
     "build:types": "node ../../scripts/fs.mjs rm tsconfig.tsbuildinfo && tsc --emitDeclarationOnly --declaration --outDir dist",
     "build:logos": "node ../../scripts/fs.mjs cp ./src/logos ./dist/",
-    "dev": "pnpm run build:logos && tsup ./src/index.ts --format esm --out-dir ./dist --platform node --watch",
+    "dev": "pnpm run build:logos && tsup ./src/index.ts ./src/mark.ts --format esm --out-dir ./dist --platform node --watch",
     "check-types": "tsc-rs --noEmit",
     "lint": "pnpm exec oxfmt --check . && tsc --noEmit",
     "clean": "node ../../scripts/fs.mjs rm dist"

@@ -1,5 +1,5 @@
 import Svg, { Circle, G, Path } from "react-native-svg";
-import { CHALK_MARK } from "@q9labsai/chalk-assets";
+import { CHALK_MARK } from "@q9labsai/chalk-assets/mark";
 
 /** The Chalk mark in one colour, `size` points square. Decorative. */
 export function ChalkMark({ size, color }: { readonly size: number; readonly color: string }): React.JSX.Element {
