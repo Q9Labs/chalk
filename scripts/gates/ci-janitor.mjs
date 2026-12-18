@@ -69,10 +69,12 @@ export async function disableDeadWorkflows({ env, fetchImpl = fetch, log = conso
   const { token, repository, dryRun } = settings(env);
   const filesAt = async (ref) => (await github({ fetchImpl, token, path: `${repository}/contents/.github/workflows?ref=${encodeURIComponent(ref)}` })).map((file) => file.path);
   const { default_branch: defaultBranch } = await github({ fetchImpl, token, path: repository });
-  const held = new Set(await filesAt(defaultBranch));
+  const held = new Set();
   const workflows = await pages({ fetchImpl, token, path: `${repository}/actions/workflows`, pick: (body) => body.workflows });
   const pulls = await pages({ fetchImpl, token, path: `${repository}/pulls?state=open`, pick: (body) => body });
   for (const pull of pulls) for (const file of await filesAt(pull.head.sha)) held.add(file);
+  // Master comes last, so a pull request that merges during this run is still seen in one of the two.
+  for (const file of await filesAt(defaultBranch)) held.add(file);
   const dead = workflows.filter((workflow) => workflow.state === "active" && workflow.path.startsWith(".github/workflows/") && !held.has(workflow.path));
   for (const workflow of dead) {
     log(`${dryRun ? "would disable" : "disable"} ${workflow.path} (${workflow.name})`);

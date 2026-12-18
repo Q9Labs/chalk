@@ -35,7 +35,8 @@ const chalkLanes = taskIds.map((id) =>
     run: async (context) => {
       const task = chalkPlan(context).tasks.find((candidate) => candidate.id === id);
       // q9gate starts every lane for any file under scripts/gates or .github/workflows, documentation included. The planner decides.
-      if (!task?.selected) return { status: "skipped" };
+      // A lane named with --lane runs anyway.
+      if (!task?.command || !(task.selected || process.argv.some((argument) => argument.startsWith("--lane")))) return { status: "skipped" };
       const env = laneEnvironment(id, task.env, context.allChangedFiles, explicitFiles);
       // A long file list runs as several commands so no single one overflows a Windows command line.
       const result = await runBatches((command, args, options) => context.exec(command, args, options), task.batches, { cwd: context.repoRoot, env });
