@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ProviderError } from "../src/errors.js";
+import { ProviderError, safeErrorCode } from "../src/errors.js";
 import type { ProviderPolicy, ProviderRequest, ProviderResult, TranscriptionProvider } from "../src/provider-types.js";
 import { InvocationCircuit, transcribeWithRetry } from "../src/retry.js";
 import { expiringUrl } from "../src/wire-fields.js";
@@ -65,6 +65,38 @@ describe("transcribeWithRetry", () => {
     const provider = scripted(result);
     await expect(run(provider, circuit)).rejects.toMatchObject({ kind: "retryable" });
     expect(provider.calls).toBe(0);
+  });
+
+  // On 17 Dec 2026 the production key's spent limit opened the circuit, and each chunk it then turned away was logged provider_rejected and spent one of its four attempts, so a long credit outage could dead-letter a transcript.
+  it("turns work away under the code of the refusal that opened the circuit, so a credit refusal stays a deferred quota retry", async () => {
+    const circuit = new InvocationCircuit(1, 1_000);
+    await expect(run(scripted(new ProviderError("OpenRouter request failed", "retryable", { status: 402 })), circuit)).rejects.toMatchObject({ status: 402 });
+    const provider = scripted(result);
+    const refused = await run(provider, circuit).catch((error: unknown) => error);
+    expect(provider.calls).toBe(0);
+    expect(refused).toMatchObject({ message: "transcription provider circuit is open", kind: "retryable", status: 402 });
+    expect(safeErrorCode(refused)).toBe("provider_payment_required");
+  });
+
+  it.each([
+    [402, "provider_payment_required"],
+    [429, "provider_rate_limited"],
+  ])("keeps a %i refusal when a parallel chunk's request fails with a 503 after it opened the circuit", async (status, code) => {
+    const circuit = new InvocationCircuit(1, 1_000);
+    const inFlight = Promise.withResolvers<ProviderResult>();
+    const late = run({ name: "openrouter", transcribe: () => inFlight.promise }, circuit);
+    const refusal = run(scripted(new ProviderError("OpenRouter request failed", "retryable", { status })), circuit);
+    await expect(refusal).rejects.toMatchObject({ status });
+    inFlight.reject(new ProviderError("OpenRouter request failed", "retryable", { status: 503 }));
+    await expect(late).rejects.toMatchObject({ status: 503 });
+
+    const blocked = scripted(result);
+    expect(safeErrorCode(await run(blocked, circuit).catch((error: unknown) => error))).toBe(code);
+    expect(blocked.calls).toBe(0);
+
+    circuit.recordSuccess();
+    circuit.recordFailure(0, 503);
+    expect(safeErrorCode(circuit.openError())).toBe("provider_unavailable");
   });
 });
 
