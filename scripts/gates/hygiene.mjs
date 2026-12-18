@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { repositoryRuleErrors } from "./repository-rules.mjs";
+import { screenShareManifest, screenShareWiringErrors } from "./screen-share-wiring.mjs";
 
 const repoRoot = process.cwd();
 const errors = [];
@@ -66,6 +67,8 @@ for (const scriptName of referencedScripts) {
     errors.push(`scripts/gates/commit.mjs references missing root package script "${scriptName}"`);
   }
 }
+
+errors.push(...screenShareWiringErrors(readFileSync(path.join(repoRoot, screenShareManifest), "utf8")));
 
 const turboConfig = readJson("turbo.json");
 for (const [taskName, task] of Object.entries(turboConfig.tasks ?? {})) {
