@@ -15,7 +15,8 @@ import (
 // log must keep them; only text copied from elsewhere is redacted.
 var directOpusPreparationSources = []string{
 	"../recordingdecode/microphones.go", "../recordingdecode/spool_sources.go", "../recordingdecode/writer.go",
-	"../recordingdecode/presentation_bound.go", "../recordingdecode/types.go", "../recordingbundle/opus.go",
+	"../recordingdecode/presentation_bound.go", "../recordingdecode/media.go", "../recordingdecode/types.go",
+	"../recordingbundle/opus.go",
 	"../recorderworker/transcription_attempt.go", "../recorderworker/transcription_preparation.go",
 	"../recorderworker/opus_transcript_*.go", "../recorderworker/transcript_source.go",
 	"../recorderworker/render_input_downloads.go", "../recorderworker/signed_object_transfer.go", "../recorderworker/render_attempt.go",
@@ -56,8 +57,12 @@ func TestRenderFailureDetailKeepsDirectOpusChains(t *testing.T) {
 			"prepare recording transcription speech: invalid decoded media bundle: decrypt sequence 4: [redacted]",
 		},
 		{
-			"prepare recording transcription speech: invalid decoded media bundle: track \"secret-track\" epoch 3 is absent from presentation",
-			"prepare recording transcription speech: invalid decoded media bundle: [redacted]",
+			"prepare recording transcription speech: invalid decoded media bundle: track epoch is absent from presentation: track \"secret-track\" epoch 3",
+			"prepare recording transcription speech: invalid decoded media bundle: track epoch is absent from presentation: [redacted]",
+		},
+		{
+			"prepare recording transcription speech: invalid decoded media bundle: RTP timestamp exceeds presentation duration",
+			"prepare recording transcription speech: invalid decoded media bundle: RTP timestamp exceeds presentation duration",
 		},
 		{"hello 12 world", "[redacted]"},
 	}
