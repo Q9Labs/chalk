@@ -131,6 +131,21 @@ test("a session names the device the client declared next to its browser and OS,
   assert.match(JSON.stringify(finding), /the client uploaded 2 stats samples for this connection \(safari macos ipad\)/u);
 });
 
+test("annotation commands refused for one reason are one finding that names the reason, the command and where", async () => {
+  const { fixture } = await import("./scenarios.mjs");
+  const f = fixture();
+  const refused = (at, reject_reason, surface) => f.api(at, "sdk.telemetry", "viewer", { type: "annotation_rejected", reject_reason, command_kind: "commit", surface });
+  const rows = [...f.cast(), ...f.flow(), refused(60, "invalid_target", "document"), refused(61, "invalid_target", "document"), refused(62, "delivery_unknown", "screen")];
+  const found = diagnose(rows).findings.filter((finding) => finding.kind === "annotation_rejected");
+  assert.deepEqual(
+    found.map(({ experience, cause, side }) => ({ experience, cause, side })),
+    [
+      { experience: "could not annotate a file (2 time(s))", cause: "the commit command failed with invalid_target", side: "Sync" },
+      { experience: "could not annotate a shared screen (1 time(s))", cause: "the commit command failed with delivery_unknown", side: "client" },
+    ],
+  );
+});
+
 test("a chat message that failed to send is a finding with the call's state, Sync's phase and the attachment size, and a sent one is not", async () => {
   const { fixture } = await import("./scenarios.mjs");
   const f = fixture();

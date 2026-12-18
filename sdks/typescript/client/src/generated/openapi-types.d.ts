@@ -3086,6 +3086,8 @@ export interface components {
           | "retry_exhausted"
           | "not_live";
         /** @enum {string} */
+        command_kind?: "commit" | "erase" | "undo" | "redo" | "clear" | "pause" | "request_draw" | "decide_draw" | "set_policy" | "set_draw_permission";
+        /** @enum {string} */
         device_kind?: "microphone" | "camera" | "speaker" | "screen";
         /** @enum {string} */
         drop_reason?: "queue_full" | "credential_expired" | "refused";
@@ -3162,6 +3164,8 @@ export interface components {
         receive_state?: "announced" | "pull_requested" | "pull_failed" | "pull_succeeded" | "track_received" | "bytes_flowing" | "element_bound" | "playing";
         receivers_stopped?: number | null;
         /** @enum {string} */
+        reject_reason?: "not_active" | "stale_layer" | "stale_fence" | "forbidden" | "paused" | "invalid_target" | "invalid_state" | "capacity" | "rate_limited" | "operation_id_conflict" | "unavailable" | "delivery_unknown" | "error";
+        /** @enum {string} */
         render_cause?: "render_error" | "chunk_reload" | "unhandled_error" | "unhandled_rejection";
         /** @enum {string} */
         send_failure?:
@@ -3225,6 +3229,8 @@ export interface components {
         } | null;
         /** @enum {string} */
         step?: "join" | "acquire_initial_media" | "access_initialize" | "create_media_client" | "create_sync_client" | "start_media" | "start_sync" | "wait_for_sync_live" | "confirm_entered";
+        /** @enum {string} */
+        surface?: "screen" | "document";
         sync_host?: string;
         text_bytes?: number | null;
         /** @enum {string} */
@@ -3234,6 +3240,7 @@ export interface components {
           | "access_refresh_failed"
           | "access_refreshed"
           | "access_retry"
+          | "annotation_rejected"
           | "audio_receive_stuck"
           | "audio_receive_summary"
           | "call_ended"

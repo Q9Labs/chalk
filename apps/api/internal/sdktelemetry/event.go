@@ -102,6 +102,9 @@ type Event struct {
 	TextBytes        *int64         `json:"text_bytes,omitempty"`
 	AttachmentCount  *int64         `json:"attachment_count,omitempty"`
 	AttachmentBytes  *int64         `json:"attachment_bytes,omitempty"`
+	RejectReason     string         `json:"reject_reason,omitempty"`
+	CommandKind      string         `json:"command_kind,omitempty"`
+	Surface          string         `json:"surface,omitempty"`
 	Action           string         `json:"action,omitempty"`
 	DeviceKind       string         `json:"device_kind,omitempty"`
 	PermissionState  string         `json:"permission_state,omitempty"`

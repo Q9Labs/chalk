@@ -73,6 +73,7 @@ it("applies a withdrawal whatever page it names", () => {
 it("watches the page of the latest open view, and a page turn elsewhere keeps that order", async () => {
   const { replica, outbound } = liveReplica();
   const session = new DocumentAnnotationSession({
+    recordTransportDiagnostic: () => undefined,
     subscribePorts: (listener) => {
       listener({ sync: { documentAnnotation: replica } });
       return () => undefined;

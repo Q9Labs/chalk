@@ -17,6 +17,7 @@ export const PRIORITY: Record<TelemetryEventType, Priority> = {
   call_stats: "stats",
   access_refreshed: "routine",
   access_retry: "routine",
+  annotation_rejected: "routine",
   audio_receive_stuck: "routine",
   audio_receive_summary: "routine",
   chat_send: "routine",

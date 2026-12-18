@@ -72,6 +72,9 @@ var specs = map[string]spec{
 	// two rows; sizes and the connection state at send say why a message or its attachments got lost.
 	"chat_send": {allowed: []string{"op_id", "outcome", "attempt", "state", "phase", "code", "duration_ms", "send_path", "send_failure", "text_bytes", "attachment_count", "attachment_bytes"}, required: []string{"op_id", "outcome"}},
 
+	// One annotation command that was not applied: why, which command, and whether it was on a shared screen or a file.
+	"annotation_rejected": {allowed: []string{"reject_reason", "command_kind", "surface"}, required: []string{"reject_reason", "command_kind", "surface"}},
+
 	// A device or a render that failed.
 	"device_failed":  {allowed: []string{"error_name", "device_kind", "permission_state", "source", "error_message", "permission_query_state", "in_iframe"}, required: []string{"error_name", "device_kind"}},
 	"render_crashed": {allowed: []string{"render_cause"}, required: []string{"render_cause"}},
@@ -94,6 +97,9 @@ var fieldEnums = map[string][]string{
 	"upload_failure":         {"initiate_failed", "storage_unreachable", "storage_rejected", "finalize_failed"},
 	"send_path":              {"direct", "queued"},
 	"send_failure":           {"capability_denied", "invalid_payload", "rate_limited", "overloaded", "episode_ended", "participant_stale", "client_message_id_conflict", "attachment_not_found", "attachment_not_ready", "attachment_already_claimed", "attachment_quota_exceeded", "dependency_unavailable", "disconnected_before_delivery", "other"},
+	"reject_reason":          {"not_active", "stale_layer", "stale_fence", "forbidden", "paused", "invalid_target", "invalid_state", "capacity", "rate_limited", "operation_id_conflict", "unavailable", "delivery_unknown", "error"},
+	"command_kind":           {"commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"},
+	"surface":                {"screen", "document"},
 	"source":                 {"microphone", "camera", "screen_audio", "screen_video"},
 	"receive_state":          {"announced", "pull_requested", "pull_failed", "pull_succeeded", "track_received", "bytes_flowing", "element_bound", "playing"},
 	"track_state":            {"live", "muted", "ended"},

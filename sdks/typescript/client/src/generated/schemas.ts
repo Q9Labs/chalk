@@ -1737,6 +1737,7 @@ export const TelemetryRequestSchema = /* @__PURE__ */ (() =>
             "not_live",
           ]),
         ),
+        command_kind: Schema.optional(Schema.Literals(["commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"])),
         device_kind: Schema.optional(Schema.Literals(["microphone", "camera", "speaker", "screen"])),
         drop_reason: Schema.optional(Schema.Literals(["queue_full", "credential_expired", "refused"])),
         dropped: Schema.optional(Schema.NullOr(Schema.Number)),
@@ -1796,6 +1797,7 @@ export const TelemetryRequestSchema = /* @__PURE__ */ (() =>
         ),
         receive_state: Schema.optional(Schema.Literals(["announced", "pull_requested", "pull_failed", "pull_succeeded", "track_received", "bytes_flowing", "element_bound", "playing"])),
         receivers_stopped: Schema.optional(Schema.NullOr(Schema.Number)),
+        reject_reason: Schema.optional(Schema.Literals(["not_active", "stale_layer", "stale_fence", "forbidden", "paused", "invalid_target", "invalid_state", "capacity", "rate_limited", "operation_id_conflict", "unavailable", "delivery_unknown", "error"])),
         render_cause: Schema.optional(Schema.Literals(["render_error", "chunk_reload", "unhandled_error", "unhandled_rejection"])),
         send_failure: Schema.optional(
           Schema.Literals([
@@ -1857,6 +1859,7 @@ export const TelemetryRequestSchema = /* @__PURE__ */ (() =>
           ),
         ),
         step: Schema.optional(Schema.Literals(["join", "acquire_initial_media", "access_initialize", "create_media_client", "create_sync_client", "start_media", "start_sync", "wait_for_sync_live", "confirm_entered"])),
+        surface: Schema.optional(Schema.Literals(["screen", "document"])),
         sync_host: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isPattern(new RegExp("^(\\[[0-9a-f:.]{2,45}\\]|[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)(:[0-9]{1,5})?$")))),
         text_bytes: Schema.optional(Schema.NullOr(Schema.Number)),
         track_state: Schema.optional(Schema.Literals(["live", "muted", "ended"])),
@@ -1864,6 +1867,7 @@ export const TelemetryRequestSchema = /* @__PURE__ */ (() =>
           "access_refresh_failed",
           "access_refreshed",
           "access_retry",
+          "annotation_rejected",
           "audio_receive_stuck",
           "audio_receive_summary",
           "call_ended",

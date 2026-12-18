@@ -85,6 +85,19 @@ function failedChatSend(_call, row) {
   return [finding("chat_send_failed", row.participant, row.time, row.time, `could not send a chat message${files}`, why, [row])];
 }
 
+const ANNOTATION_FIELDS = ["reject_reason", "command_kind", "surface"];
+/** Reasons the client gives by itself, without an answer from Sync. */
+const CLIENT_REJECTIONS = new Set(["unavailable", "delivery_unknown", "error"]);
+
+/** One finding for all the annotation commands of a person that failed the same way, at the first of them. */
+function rejectedAnnotations(call, row) {
+  const alike = call.rows.filter((other) => other.event === "sdk.telemetry" && attr(other, "type") === "annotation_rejected" && other.participant === row.participant && ANNOTATION_FIELDS.every((name) => attr(other, name) === attr(row, name)));
+  if (alike[0] !== row) return [];
+  const [reason, command, surface] = ANNOTATION_FIELDS.map((name) => attr(row, name));
+  const why = cause(`the ${command} command failed with ${reason}`, "annotation", CLIENT_REJECTIONS.has(reason) ? "client" : "Sync");
+  return [finding("annotation_rejected", row.participant, row.time, alike.at(-1).time, `could not annotate a ${surface === "document" ? "file" : "shared screen"} (${alike.length} time(s))`, why, alike)];
+}
+
 /** What a connection report says went wrong, by its trigger. */
 const REPORT_RULES = { join_failed: failedJoin, audio_receive_stuck: stuckAudio, media_projection_mismatch: projectionMismatch, connection_lost: lostConnection, recovery_exhausted: lostConnection };
 
@@ -122,6 +135,7 @@ const EVENT_RULES = {
   audio_receive_stuck: stuckAudio,
   media_projection_mismatch: projectionMismatch,
   chat_send: failedChatSend,
+  annotation_rejected: rejectedAnnotations,
 };
 
 /** An SDK from before client telemetry replays earlier events in every report, so a row counts only when its report was sent for that kind of event. */

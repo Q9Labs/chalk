@@ -21100,6 +21100,10 @@
                   ],
                   "type": "string"
                 },
+                "command_kind": {
+                  "enum": ["commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"],
+                  "type": "string"
+                },
                 "device_kind": {
                   "enum": ["microphone", "camera", "speaker", "screen"],
                   "type": "string"
@@ -21319,6 +21323,10 @@
                   "minimum": 0,
                   "type": ["integer", "null"]
                 },
+                "reject_reason": {
+                  "enum": ["not_active", "stale_layer", "stale_fence", "forbidden", "paused", "invalid_target", "invalid_state", "capacity", "rate_limited", "operation_id_conflict", "unavailable", "delivery_unknown", "error"],
+                  "type": "string"
+                },
                 "render_cause": {
                   "enum": ["render_error", "chunk_reload", "unhandled_error", "unhandled_rejection"],
                   "type": "string"
@@ -21498,6 +21506,10 @@
                   "enum": ["join", "acquire_initial_media", "access_initialize", "create_media_client", "create_sync_client", "start_media", "start_sync", "wait_for_sync_live", "confirm_entered"],
                   "type": "string"
                 },
+                "surface": {
+                  "enum": ["screen", "document"],
+                  "type": "string"
+                },
                 "sync_host": {
                   "minLength": 1,
                   "pattern": "^(\\[[0-9a-f:.]{2,45}\\]|[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)(:[0-9]{1,5})?$",
@@ -21517,6 +21529,7 @@
                     "access_refresh_failed",
                     "access_refreshed",
                     "access_retry",
+                    "annotation_rejected",
                     "audio_receive_stuck",
                     "audio_receive_summary",
                     "call_ended",

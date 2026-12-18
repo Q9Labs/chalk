@@ -1,5 +1,5 @@
 import type { ScreenAnnotationCommand, ScreenAnnotationDraft, ScreenAnnotationPoint, ScreenAnnotationPresence, ScreenAnnotationState, ScreenAnnotationTarget } from "@q9labsai/chalk-client";
-import { BakedExportProof, INK_PROOF_TIMEOUT_MS } from "@q9labsai/chalk-screen-annotation";
+import { annotationRejectionMessage, BakedExportProof, INK_PROOF_TIMEOUT_MS } from "@q9labsai/chalk-screen-annotation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import type { PresentedAnnotationFrame } from "../components/rtc-video-view-availability";
@@ -108,13 +108,12 @@ function MatchedLayer({ actions, boardSave, canSave, client, controls, people, p
     if (!hasTarget(matchLayer(client, publicationId), frozen)) return null;
     try {
       const result = await client.dispatch(frozen, command);
-      // A stale fence usually means the corresponding clear, pause, or permission change just arrived.
-      if (result.kind !== "accepted" && !(result.kind === "rejected" && result.reason === "stale_fence")) {
-        reportError?.(result.kind === "rejected" ? "That mark action is no longer available." : "Couldn’t confirm the mark action.");
-      }
+      // Once the clear, pause or permission change behind a stale fence has arrived, the person can already see it.
+      const explained = result.kind === "rejected" && result.reason === "stale_fence" && !hasTarget(matchLayer(client, publicationId), frozen);
+      if (result.kind !== "accepted" && !explained) reportError?.(annotationRejectionMessage(result));
       return result;
     } catch {
-      reportError?.("Couldn’t confirm the mark action.");
+      reportError?.(annotationRejectionMessage(null));
       return null;
     }
   }

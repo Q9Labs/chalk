@@ -2,6 +2,7 @@ import type { ConnectionPorts } from "../connection";
 import { confirmedScreenPublication } from "../space-client/media-snapshot";
 import type { ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationFrameSize, ScreenAnnotationSnapshot, ScreenAnnotationTarget } from "./index";
 import type { AnnotationReplica } from "./replica";
+import { reportRejection, type AnnotationReporter } from "./report-rejection";
 
 type AnnotationPorts = {
   readonly sync: Pick<ConnectionPorts["sync"], "annotation" | "getSnapshot" | "subscribe">;
@@ -18,7 +19,7 @@ export class AnnotationSession implements ScreenAnnotationClient {
   readonly #unsubscribePorts: () => void;
 
   constructor(
-    connection: { readonly subscribePorts: (listener: (ports: AnnotationPorts | null) => void) => () => void },
+    private readonly connection: AnnotationReporter & { readonly subscribePorts: (listener: (ports: AnnotationPorts | null) => void) => () => void },
     private readonly verifiedCapture?: (track: MediaStreamTrack) => ScreenAnnotationFrameSize | undefined,
   ) {
     this.#unsubscribePorts = connection.subscribePorts((ports) => this.#bind(ports));
@@ -33,7 +34,7 @@ export class AnnotationSession implements ScreenAnnotationClient {
       this.#listeners.delete(listener);
     };
   };
-  dispatch = (target: ScreenAnnotationTarget, command: ScreenAnnotationCommand) => this.#replica?.dispatch(target, command) ?? Promise.resolve({ kind: "unavailable" } as const);
+  dispatch = (target: ScreenAnnotationTarget, command: ScreenAnnotationCommand) => reportRejection(this.connection, "screen", command, () => this.#replica?.dispatch(target, command));
   setPresence = (target: ScreenAnnotationTarget, cursor: ScreenAnnotationCursor | null, draft: ScreenAnnotationDraft | null) => this.#replica?.setPresence(target, cursor, draft);
 
   dispose(): void {

@@ -1,7 +1,9 @@
-import { captureAnnotationVideoFrame, type BakedExportProof } from "@q9labsai/chalk-screen-annotation";
+import { annotationRejectionMessage, captureAnnotationVideoFrame, type BakedExportProof } from "@q9labsai/chalk-screen-annotation";
 import type { AnnotationLayerState, ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationState, ScreenAnnotationTarget } from "@q9labsai/chalk-client";
 import { useRef, useState, type RefObject } from "react";
 import { canDraw, matchesTarget, targetOf, videoMatchesTrack, visibleMarks, type ScreenAnnotationActions, type ScreenAnnotationFrame } from "./model";
+
+const ACTION_FAILED = "The annotation action could not be applied.";
 
 /** Layer commands with one error line, for any annotation surface. */
 export function useAnnotationCommand(client: ScreenAnnotationClient<AnnotationLayerState>, state: AnnotationLayerState) {
@@ -12,9 +14,9 @@ export function useAnnotationCommand(client: ScreenAnnotationClient<AnnotationLa
     setFeedback(null);
     try {
       const result = await client.dispatch(target, command);
-      if (result.kind !== "accepted" && matchesTarget(client, target)) onError("The annotation action could not be applied.");
+      if (result.kind !== "accepted" && matchesTarget(client, target)) onError(annotationRejectionMessage(result, ACTION_FAILED));
     } catch {
-      if (matchesTarget(client, target)) onError("The annotation action could not be applied.");
+      if (matchesTarget(client, target)) onError(ACTION_FAILED);
     }
   };
   return { feedback, setFeedback, onError, command };

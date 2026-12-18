@@ -38,4 +38,7 @@ export type TransportDiagnostic = Pick<
   | "text_bytes"
   | "attachment_count"
   | "attachment_bytes"
+  | "reject_reason"
+  | "command_kind"
+  | "surface"
 > & { readonly event: TelemetryEvent["type"] };

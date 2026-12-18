@@ -1,5 +1,5 @@
 import { AnnotationTextForm, type TextSpot } from "./AnnotationTextForm";
-import { type BakedExportProof, canvasAnnotationTextMeasure, framePoint, INK_PROOF_TIMEOUT_MS, hitTestAnnotation, type AnnotationFit } from "@q9labsai/chalk-screen-annotation";
+import { annotationRejectionMessage, type BakedExportProof, canvasAnnotationTextMeasure, framePoint, INK_PROOF_TIMEOUT_MS, hitTestAnnotation, type AnnotationFit } from "@q9labsai/chalk-screen-annotation";
 import type { AnnotationLayerState, ScreenAnnotationClient, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationPresence, ScreenAnnotationState } from "@q9labsai/chalk-client";
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type RefObject } from "react";
 import { annotationCanvasGeometry, useAnnotationFramePaint, type Preview } from "./use-annotation-frame-paint";
@@ -133,10 +133,10 @@ export function AnnotationInk({ client, state, presence, fontUrl, media, fit, in
     try {
       const result = await client.dispatch(target, command);
       if (preview) settlePreview(preview, result);
-      if (result.kind !== "accepted" && matchesTarget(client, target)) input.onCommandError("The mark could not be applied.");
+      if (result.kind !== "accepted" && matchesTarget(client, target)) input.onCommandError(annotationRejectionMessage(result));
     } catch {
       if (preview && optimistic.current.get(preview.draft.mark_id) === preview) optimistic.current.delete(preview.draft.mark_id);
-      if (matchesTarget(client, target)) input.onCommandError("The mark could not be applied.");
+      if (matchesTarget(client, target)) input.onCommandError(annotationRejectionMessage(null));
     }
     refresh.current();
   };

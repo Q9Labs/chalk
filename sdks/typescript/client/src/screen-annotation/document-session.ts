@@ -1,5 +1,6 @@
 import type { ConnectionPorts } from "../connection";
 import type { DocumentAnnotationClient, DocumentAnnotationTarget, DocumentAnnotationWatch, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationSnapshot, ScreenAnnotationTarget, DocumentAnnotationState } from "./index";
+import { reportRejection, type AnnotationReporter } from "./report-rejection";
 
 type DocumentAnnotationPorts = { readonly sync: Pick<ConnectionPorts["sync"], "documentAnnotation"> };
 
@@ -15,7 +16,7 @@ export class DocumentAnnotationSession implements DocumentAnnotationClient {
   #target: DocumentAnnotationTarget | null = null;
   #settling = false;
 
-  constructor(connection: { readonly subscribePorts: (listener: (ports: DocumentAnnotationPorts | null) => void) => () => void }) {
+  constructor(private readonly connection: AnnotationReporter & { readonly subscribePorts: (listener: (ports: DocumentAnnotationPorts | null) => void) => () => void }) {
     this.#unsubscribePorts = connection.subscribePorts((ports) => this.#bind(ports));
   }
 
@@ -27,7 +28,7 @@ export class DocumentAnnotationSession implements DocumentAnnotationClient {
       this.#listeners.delete(listener);
     };
   };
-  dispatch = (target: ScreenAnnotationTarget, command: ScreenAnnotationCommand) => this.#replica?.dispatch(target, command) ?? Promise.resolve({ kind: "unavailable" } as const);
+  dispatch = (target: ScreenAnnotationTarget, command: ScreenAnnotationCommand) => reportRejection(this.connection, "document", command, () => this.#replica?.dispatch(target, command));
   setPresence = (target: ScreenAnnotationTarget, cursor: ScreenAnnotationCursor | null, draft: ScreenAnnotationDraft | null) => this.#replica?.setPresence(target, cursor, draft);
   watch = (target: DocumentAnnotationTarget): DocumentAnnotationWatch => {
     const watch = { target };

@@ -79,3 +79,21 @@ it("draws straight away on a fitted page, and moves again when the page is zoome
   expect(surface.canvas()?.style.pointerEvents).toBe("none");
   expect(surface.button("Move page")?.getAttribute("aria-pressed")).toBe("true");
 });
+
+it("says why a mark was refused", async () => {
+  const surface = render(false);
+  const canvas = surface.canvas();
+  if (!canvas) throw new Error("No drawing layer");
+  Object.defineProperties(canvas, { clientWidth: { value: 850 }, clientHeight: { value: 1100 }, setPointerCapture: { value: () => undefined } });
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, 850, 1100);
+  const pointer = (type: string, x: number) => {
+    const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 200 });
+    Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
+    canvas.dispatchEvent(event);
+  };
+  await act(async () => {
+    pointer("pointerdown", 100);
+    pointer("pointerup", 300);
+  });
+  expect(document.querySelector("[role=alert]")?.textContent).toBe("You don't have permission to draw.");
+});

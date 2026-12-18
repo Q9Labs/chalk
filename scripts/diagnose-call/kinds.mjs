@@ -42,6 +42,7 @@ const LEVELS = {
   downlink_degraded: "degraded",
   congested_viewer: "degraded",
   unmute_slow: "degraded",
+  annotation_rejected: "degraded",
   early_replacement: "degraded",
   never_arrived: "degraded",
   reconnect: "degraded",

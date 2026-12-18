@@ -6,6 +6,7 @@ export { createAnnotationPresenceTracker, LASER_TRAIL_MS } from "./presence";
 export type { AnnotationLaserSample, AnnotationPresence } from "./presence";
 export { annotationFont, canvasAnnotationTextMeasure, type AnnotationCanvasContext } from "./canvas";
 export { firstName } from "./label";
+export { annotationRejectionMessage } from "./rejection";
 export { paintAnnotation, type PaintAnnotationOptions } from "./paint";
 export { hitTestAnnotation } from "./hit-test";
 export type { HitTestAnnotationOptions } from "./hit-test";
