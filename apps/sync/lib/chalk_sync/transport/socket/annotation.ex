@@ -4,6 +4,7 @@ defmodule ChalkSync.Transport.Socket.Annotation do
   alias ChalkSync.Contract.GeneratedScreenAnnotationV1, as: Schema
   alias ChalkSync.ScreenAnnotation.{Availability, Presence, Repository}
   alias ChalkSync.Transport.Socket.AnnotationProjection, as: Projection
+  alias ChalkSync.Transport.Socket.Evidence
   alias ChalkSync.Transport.Socket.Frames
 
   @limits Schema.limits()
@@ -89,7 +90,8 @@ defmodule ChalkSync.Transport.Socket.Annotation do
 
   defp disabled(state, frame) do
     {state, withdrawal} = withdraw(state)
-    Projection.push(state, withdrawal ++ disabled_receipt(frame))
+    {state, receipt} = disabled_receipt(state, frame)
+    Projection.push(state, withdrawal ++ receipt)
   end
 
   def stop_disabled_attachment(state),
@@ -119,10 +121,13 @@ defmodule ChalkSync.Transport.Socket.Annotation do
 
   # Keep the rejection decodable by already shipped SDKs. An unknown reason would
   # make them recover the whole Sync connection, not just withdraw annotation.
-  defp disabled_receipt(%{"type" => "annotation_command", "operation_id" => id}),
-    do: [command_receipt(id, receipt({:error, "not_active"}))]
+  defp disabled_receipt(state, %{"type" => "annotation_command", "operation_id" => id} = frame) do
+    response = receipt({:error, "not_active"})
+    state = Evidence.annotation_receipt(state, "screen", frame, response)
+    {state, [command_receipt(id, response)]}
+  end
 
-  defp disabled_receipt(_frame), do: []
+  defp disabled_receipt(state, _frame), do: {state, []}
 
   defp request_state(state) do
     now = System.monotonic_time(:millisecond)
@@ -171,6 +176,7 @@ defmodule ChalkSync.Transport.Socket.Annotation do
     })
 
     timestamps = if length(recent) < 24, do: [now | recent], else: recent
+    state = Evidence.annotation_receipt(state, "screen", frame, response)
 
     Projection.push(%{state | annotation_commands: timestamps}, [
       command_receipt(frame["operation_id"], response)

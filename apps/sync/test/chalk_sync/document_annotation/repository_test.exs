@@ -10,7 +10,7 @@ defmodule ChalkSync.DocumentAnnotation.RepositoryTest do
   alias ChalkSync.UUID
 
   import ChalkSync.Presenting.RepositoryFixtures,
-    only: [attachment: 1, cleanup_presenting: 2, frame: 2]
+    only: [attachment: 1, cleanup_presenting: 2, frame: 2, pages: 3]
 
   setup %{connections: connections} do
     connection = hd(connections)
@@ -233,6 +233,26 @@ defmodule ChalkSync.DocumentAnnotation.RepositoryTest do
     Projection.leave(late)
   end
 
+  test "a refused mark on a page is recorded as a Document refusal", ctx do
+    one = target(ctx.document, 1)
+    {:ok, _actor, %{binding: %{"layer_id" => layer}}, _now} = Repository.read(ctx.host, one)
+    commit = %{"kind" => "commit", "draft" => Proof.draft()}
+
+    assert {:push, [{:text, wire}], _state} =
+             Projection.handle(command(one, layer, 1, commit), projection(ctx.viewer))
+
+    assert %{"result" => %{"kind" => "rejected", "reason" => "forbidden"}} = JSON.decode!(wire)
+
+    assert [
+             %{
+               "annotation_surface" => "document",
+               "annotation_command" => "commit",
+               "annotation_failure" => "forbidden",
+               "layer_id" => ^layer
+             }
+           ] = Proof.rejections(ctx.connection, ctx.viewer)
+  end
+
   defp projection(identity),
     do: %{
       phase: :live,
@@ -257,24 +277,6 @@ defmodule ChalkSync.DocumentAnnotation.RepositoryTest do
       "fence" => fence,
       "command" => command
     }
-  end
-
-  defp pages(ctx, document, pages) do
-    for page <- pages do
-      Postgrex.query!(
-        ctx.connection,
-        """
-        insert into presenting_document_pages (tenant_id, space_id, document_id, page, width, height, status)
-        values ($1, $2, $3, $4, 1275, 1650, 'pending')
-        """,
-        [
-          UUID.dump!(ctx.host.episode.tenant_id),
-          UUID.dump!(ctx.host.episode.space_id),
-          UUID.dump!(document),
-          page
-        ]
-      )
-    end
   end
 
   defp stored_layers(ctx) do
