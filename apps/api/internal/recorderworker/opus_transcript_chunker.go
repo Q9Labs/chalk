@@ -14,6 +14,9 @@ const (
 	opusTranscriptPaddingTicks        = 7_200
 	opusTranscriptMaximumBatchTicks   = 60 * opusTranscriptClockRate
 	opusTranscriptMaximumSpanTag      = 60_000
+	// opusTranscriptConcealmentTicks is the shortest Opus frame, 2.5 ms: the
+	// unit recordingbundle.OpusConcealment covers missing audio in.
+	opusTranscriptConcealmentTicks = 120
 )
 
 var errInvalidOpusTranscript = errors.New("invalid Opus transcription input")
