@@ -1458,8 +1458,22 @@ export class SFUClient implements ClientMediaPlane {
         if (!this.#replaceMediaConnection) throw error;
       }
     }
-    if (!this.#replaceMediaConnection || !this.#receiveProgress.reserveRebuild()) return [];
+    if (!this.#replaceMediaConnection || !this.#receiveProgress.reserveRebuild()) {
+      this.#releaseClosedReceivers(stalled);
+      return [];
+    }
     return this.#retryRemotePullOnReplacement([...desired.values()], cursor, generation, "receive_stalled");
+  }
+  // A re-pull that failed after it closed the old receiver leaves a track that can never flow again. With no rebuild to restore it,
+  // the roster drops the track, so the next poll pulls the publication like any other missing one.
+  #releaseClosedReceivers(stalled: readonly SFUPublication[]): void {
+    const ids = new Set(stalled.map((publication) => publication.publicationId));
+    for (const [key, { publicationId, track }] of this.#remoteTracks) {
+      if (!ids.has(publicationId) || !this.#closedReceiverTracks.has(track)) continue;
+      this.#remoteTracks.delete(key);
+      this.#receiveProgress.restarted(publicationId);
+      this.#pulls.backoff(publicationId);
+    }
   }
   async #repullStalledRemotePublications(stalled: readonly SFUPublication[], generation: number): Promise<readonly SFURemoteTrack[] | null> {
     for (const publication of stalled) this.#receiveProgress.reserveRepull(publication.publicationId);
@@ -1789,7 +1803,7 @@ export class SFUClient implements ClientMediaPlane {
     // A video paused in place sends nothing on purpose.
     const received = [...this.#remoteTracks.values()].filter((publication) => !this.#viewerPaused.has(publication.publicationId));
     const reads = this.#readsSubscriptions();
-    const { stalled, advanced } = this.#receiveProgress.sample(now, connection, report, received, reads ? (id) => this.#delivery.held(id, now) : undefined);
+    const { stalled, advanced } = this.#receiveProgress.sample(now, connection, report, received, reads ? (id) => this.#delivery.held(id, now) : undefined, this.#viewerPaused);
     for (const publicationId of advanced) this.#pulls.forget(publicationId);
     if (reads) this.#observeDelivery(now, connection, received, new Set(advanced), current);
     this.#publishSnapshot();
@@ -2168,6 +2182,7 @@ export class SFUClient implements ClientMediaPlane {
       remoteTracks: this.#remoteTracks.size ? [...this.#remoteTracks.values()] : EMPTY_REMOTE,
       receiveStalls: this.#receiveProgress.observations,
       remoteDelivery: this.#delivery.deliveries,
+      quietRemote: this.#receiveProgress.quiet,
       callStats: this.#callStats.recent(),
       failure,
     });

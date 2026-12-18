@@ -126,7 +126,7 @@ export class V1SyncClient implements V1CollaborationClient {
   #baggageHelloSocket: V1Socket | null = null;
   #missedHeartbeats = 0;
   readonly #timers = new V1TimerMap(() => this.#clock());
-  #health = new V1SyncHealth(0);
+  #health = new V1SyncHealth();
   #unsubscribeLifecycle: (() => void) | undefined;
   #inbound = Promise.resolve();
   #transportAvailable = true;
@@ -1059,8 +1059,8 @@ export class V1SyncClient implements V1CollaborationClient {
   #startNoticeProbe(): void {
     this.#clearNoticeProbe();
     this.#watch.restart();
+    this.#health = new V1SyncHealth();
     this.#sendPing();
-    this.#health = new V1SyncHealth(this.#now());
     const tick = () => {
       if (this.#phase.phase !== "live") return;
       this.#observeHealth(() => this.#health.check(this.#now()));
@@ -1084,6 +1084,7 @@ export class V1SyncClient implements V1CollaborationClient {
       this.#recover("ping unanswered for 60 s");
       return false;
     }
+    this.#health.observePing(this.#now());
     this.#send({ type: "ping" });
     return true;
   }

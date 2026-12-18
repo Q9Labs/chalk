@@ -27,7 +27,7 @@ function snapshotMetadataEqual(left: SFUSnapshot, right: SFUSnapshot): boolean {
   );
 }
 function sharedRefsEqual(left: SFUSnapshot, right: SFUSnapshot): boolean {
-  return left.remoteDelivery === right.remoteDelivery && left.callStats === right.callStats;
+  return left.remoteDelivery === right.remoteDelivery && left.quietRemote === right.quietRemote && left.callStats === right.callStats;
 }
 function connectionEqual(left: SFUSnapshot["connection"], right: SFUSnapshot["connection"]): boolean {
   return left.phase === right.phase && left.peerConnectionState === right.peerConnectionState && left.iceConnectionState === right.iceConnectionState;

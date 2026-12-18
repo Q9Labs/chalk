@@ -1747,8 +1747,18 @@ class MediaControllerRuntime implements MediaControllerEffects {
     const link = this.#link.observe(snapshot?.callStats?.at(-1), current.connection.syncHealth === "degraded");
     this.#reportLink(link.tier);
     const pausedForNetwork = pausedPublicationIds(snapshot);
+    const quiet = new Set(snapshot?.quietRemote);
     const remote = Object.freeze(
-      (snapshot?.remoteTracks ?? []).map((track) => Object.freeze({ participantId: track.participantId, source: track.source, publicationId: track.publicationId, track: track.track, ...(pausedForNetwork.has(track.publicationId) ? { pausedForNetwork: true as const } : {}) })),
+      (snapshot?.remoteTracks ?? []).map((track) =>
+        Object.freeze({
+          participantId: track.participantId,
+          source: track.source,
+          publicationId: track.publicationId,
+          track: track.track,
+          ...(pausedForNetwork.has(track.publicationId) ? { pausedForNetwork: true as const } : {}),
+          ...(quiet.has(track.publicationId) ? { quiet: true as const } : {}),
+        }),
+      ),
     );
     const media = Object.freeze({
       ...current.media,

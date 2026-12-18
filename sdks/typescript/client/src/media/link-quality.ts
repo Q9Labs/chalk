@@ -20,7 +20,6 @@ const WEAK_EXIT_LOSS_PCT = 2;
 const WEAK_EXIT_RTT_MS = 300;
 const POOR_LOSS_PCT = 15;
 const POOR_RTT_MS = 800;
-const POOR_FREEZE_MS = 3_000;
 const POOR_EXIT_LOSS_PCT = 8;
 const POOR_EXIT_RTT_MS = 600;
 
@@ -28,24 +27,27 @@ const RANK: Readonly<Record<LinkTier, number>> = { good: 0, weak: 1, poor: 2 };
 const lower = (left: LinkTier, right: LinkTier): LinkTier => (RANK[left] <= RANK[right] ? left : right);
 const higher = (left: LinkTier, right: LinkTier): LinkTier => (RANK[left] >= RANK[right] ? left : right);
 
-export type LinkWindow = { readonly loss: number; readonly rtt: number; readonly freeze: number; readonly syncDegraded: boolean };
+export type LinkWindow = { readonly loss: number; readonly rtt: number; readonly syncDegraded: boolean };
 
-/** The worst loss in a window, with a window that measured nothing counting as clean. */
+/**
+ * The worst loss in a window, with a window that measured nothing counting as clean. Frozen remote video is left out: it is
+ * usually the sender's camera or link, and this rating is shown to everyone as this person's own.
+ */
 export function linkWindow(sample: CallStatsSample, syncDegraded: boolean): LinkWindow {
   const losses = [sample.send_loss_pct, sample.recv_loss_pct].filter((value): value is number => typeof value === "number");
-  return { loss: losses.length ? Math.max(...losses) : 0, rtt: sample.rtt_ms ?? 0, freeze: sample.freeze_ms ?? 0, syncDegraded };
+  return { loss: losses.length ? Math.max(...losses) : 0, rtt: sample.rtt_ms ?? 0, syncDegraded };
 }
 
 /** The tier this window earns on its own: the line a tier is entered at. */
 export function enterTier(window: LinkWindow): LinkTier {
-  if (window.loss >= POOR_LOSS_PCT || window.rtt >= POOR_RTT_MS || window.freeze >= POOR_FREEZE_MS) return "poor";
+  if (window.loss >= POOR_LOSS_PCT || window.rtt >= POOR_RTT_MS) return "poor";
   if (window.loss >= WEAK_LOSS_PCT || window.rtt >= WEAK_RTT_MS || window.syncDegraded) return "weak";
   return "good";
 }
 
 /** The tier this window still holds: a tier is only left once the numbers are under its lower exit line. */
 export function holdTier(window: LinkWindow): LinkTier {
-  if (window.loss >= POOR_EXIT_LOSS_PCT || window.rtt >= POOR_EXIT_RTT_MS || window.freeze >= POOR_FREEZE_MS) return "poor";
+  if (window.loss >= POOR_EXIT_LOSS_PCT || window.rtt >= POOR_EXIT_RTT_MS) return "poor";
   if (window.loss >= WEAK_EXIT_LOSS_PCT || window.rtt >= WEAK_EXIT_RTT_MS || window.syncDegraded) return "weak";
   return "good";
 }
