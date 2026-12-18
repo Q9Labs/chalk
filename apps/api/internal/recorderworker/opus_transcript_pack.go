@@ -77,8 +77,20 @@ func opusTranscriptFlushBatch(builder *opusTranscriptBatchBuilder, batches *[]Op
 	return nil
 }
 
+// opusTranscriptPLCPackets conceals the missing audio between two packets of
+// one speech run. Concealment comes in whole 2.5 ms Opus frames, but packet
+// starts are whole milliseconds on the Recording clock, so a gap after a
+// capture clock correction can end 1 to 2 ms past the last frame that fits.
+// Only the frames that fit are concealed. The rest, under 2.5 ms, is left out
+// of the packed audio: the next packet then starts a new source span, and the
+// span map keeps every later timestamp on Recording time. Failing here would
+// fail the whole Recording's transcript on every attempt.
 func opusTranscriptPLCPackets(startOpusTicks, endOpusTicks int64) ([]opusTranscriptOutputPacket, error) {
-	frames, ok := recordingbundle.OpusConcealment(endOpusTicks - startOpusTicks)
+	concealed := (endOpusTicks - startOpusTicks) / opusTranscriptConcealmentTicks * opusTranscriptConcealmentTicks
+	if concealed <= 0 {
+		return nil, nil
+	}
+	frames, ok := recordingbundle.OpusConcealment(concealed)
 	if !ok {
 		return nil, fmt.Errorf("%w: interior audio gap is not representable in Opus frames", errInvalidOpusTranscript)
 	}

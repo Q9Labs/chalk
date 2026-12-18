@@ -24,7 +24,9 @@ func FuzzOpusTranscriptChunker(f *testing.F) {
 		position := 0
 		var at int64
 		for index := 0; position+4 <= len(data) && index < 16; index++ {
-			gap := int64(data[position]) * 20
+			// Whole-millisecond gaps, as the Recording clock places packets: most are
+			// not whole 2.5 ms Opus frames.
+			gap := int64(data[position]) * 23
 			level := data[position+1]
 			payloadLength := int(data[position+2])<<8 | int(data[position+3])
 			position += 4
@@ -48,12 +50,18 @@ func FuzzOpusTranscriptChunker(f *testing.F) {
 			if len(batch.Audio) == 0 || batch.DurationSeconds <= 0 || batch.DurationSeconds > 60+0.000001 || math.IsNaN(batch.DurationSeconds) {
 				t.Fatalf("invalid batch duration/bytes: bytes=%d duration=%f", len(batch.Audio), batch.DurationSeconds)
 			}
-			previousPacked := int64(0)
+			// The dispatcher's span tag rules: packed audio is contiguous and source
+			// spans never overlap.
+			previousPacked, previousSourceEnd := int64(0), int64(0)
 			for _, span := range batch.Spans {
-				if span.SourceStartOpusTicks < 0 || span.SourceEndOpusTicks <= span.SourceStartOpusTicks || span.PackedStartOpusTicks < previousPacked {
+				if span.SourceStartOpusTicks < previousSourceEnd || span.SourceEndOpusTicks <= span.SourceStartOpusTicks || span.PackedStartOpusTicks != previousPacked {
 					t.Fatalf("invalid span %+v", span)
 				}
 				previousPacked = span.PackedStartOpusTicks + span.SourceEndOpusTicks - span.SourceStartOpusTicks
+				previousSourceEnd = span.SourceEndOpusTicks
+			}
+			if math.Abs(batch.DurationSeconds-float64(previousPacked)/opusTranscriptClockRate) > 0.000001 {
+				t.Fatalf("duration %fs does not match %d packed ticks", batch.DurationSeconds, previousPacked)
 			}
 			if _, err := opusTranscriptSourceSeconds(batch, 0, opusTranscriptEdgeStart); err != nil {
 				t.Fatalf("zero timestamp does not map: %v", err)
