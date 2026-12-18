@@ -72,6 +72,10 @@ var specs = map[string]spec{
 	// two rows; sizes and the connection state at send say why a message or its attachments got lost.
 	"chat_send": {allowed: []string{"op_id", "outcome", "attempt", "state", "phase", "code", "duration_ms", "send_path", "send_failure", "text_bytes", "attachment_count", "attachment_bytes"}, required: []string{"op_id", "outcome"}},
 
+	// An annotation mark or action that did not apply: on which surface, what it was, why (Sync's refusal, a
+	// delivery Sync never confirmed, or no annotation connection), and the call state and Sync phase. Never the mark.
+	"annotation_failed": {allowed: []string{"annotation_surface", "annotation_command", "annotation_failure", "state", "phase"}, required: []string{"annotation_surface", "annotation_command", "annotation_failure"}},
+
 	// A device or a render that failed.
 	"device_failed":  {allowed: []string{"error_name", "device_kind", "permission_state", "source", "error_message", "permission_query_state", "in_iframe"}, required: []string{"error_name", "device_kind"}},
 	"render_crashed": {allowed: []string{"render_cause"}, required: []string{"render_cause"}},
@@ -93,6 +97,9 @@ var fieldEnums = map[string][]string{
 	"granted_video":          {"granted", "not_granted", "unknown"},
 	"upload_failure":         {"initiate_failed", "storage_unreachable", "storage_rejected", "finalize_failed"},
 	"send_path":              {"direct", "queued"},
+	"annotation_surface":     {"screen", "document"},
+	"annotation_command":     {"commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"},
+	"annotation_failure":     {"not_active", "stale_layer", "stale_fence", "forbidden", "paused", "invalid_target", "invalid_state", "capacity", "rate_limited", "operation_id_conflict", "delivery_unknown", "unavailable"},
 	"send_failure":           {"capability_denied", "invalid_payload", "rate_limited", "overloaded", "episode_ended", "participant_stale", "client_message_id_conflict", "attachment_not_found", "attachment_not_ready", "attachment_already_claimed", "attachment_quota_exceeded", "dependency_unavailable", "disconnected_before_delivery", "other"},
 	"source":                 {"microphone", "camera", "screen_audio", "screen_video"},
 	"receive_state":          {"announced", "pull_requested", "pull_failed", "pull_succeeded", "track_received", "bytes_flowing", "element_bound", "playing"},

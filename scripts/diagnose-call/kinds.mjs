@@ -44,6 +44,7 @@ const LEVELS = {
   unmute_slow: "degraded",
   early_replacement: "degraded",
   never_arrived: "degraded",
+  annotation_failed: "degraded",
   reconnect: "degraded",
   sync_socket_closed: "degraded",
   tcp_fallback: "degraded",

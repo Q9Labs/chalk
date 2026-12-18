@@ -1,7 +1,8 @@
 import type { ConnectionPorts } from "../connection";
-import type { DocumentAnnotationClient, DocumentAnnotationTarget, DocumentAnnotationWatch, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationSnapshot, ScreenAnnotationTarget, DocumentAnnotationState } from "./index";
+import { annotationFailureReporter, type AnnotationFailureConnection } from "./failure-report";
+import type { DocumentAnnotationClient, DocumentAnnotationTarget, DocumentAnnotationWatch, ScreenAnnotationCommand, ScreenAnnotationCursor, ScreenAnnotationDraft, ScreenAnnotationResult, ScreenAnnotationSnapshot, ScreenAnnotationTarget, DocumentAnnotationState } from "./index";
 
-type DocumentAnnotationPorts = { readonly sync: Pick<ConnectionPorts["sync"], "documentAnnotation"> };
+type DocumentAnnotationPorts = { readonly sync: Pick<ConnectionPorts["sync"], "documentAnnotation"> & Partial<Pick<ConnectionPorts["sync"], "getSnapshot">> };
 
 const unavailable: ScreenAnnotationSnapshot<DocumentAnnotationState> = { status: "unavailable" };
 
@@ -10,12 +11,15 @@ export class DocumentAnnotationSession implements DocumentAnnotationClient {
   readonly #listeners = new Set<() => void>();
   readonly #unsubscribePorts: () => void;
   #replica: ConnectionPorts["sync"]["documentAnnotation"];
+  #sync: DocumentAnnotationPorts["sync"] | undefined;
   #unbind: (() => void) | undefined;
+  readonly #reportFailure: ReturnType<typeof annotationFailureReporter>;
   readonly #watches: { target: DocumentAnnotationTarget }[] = [];
   #target: DocumentAnnotationTarget | null = null;
   #settling = false;
 
-  constructor(connection: { readonly subscribePorts: (listener: (ports: DocumentAnnotationPorts | null) => void) => () => void }) {
+  constructor(connection: AnnotationFailureConnection & { readonly subscribePorts: (listener: (ports: DocumentAnnotationPorts | null) => void) => () => void }) {
+    this.#reportFailure = annotationFailureReporter(connection, "document");
     this.#unsubscribePorts = connection.subscribePorts((ports) => this.#bind(ports));
   }
 
@@ -27,7 +31,11 @@ export class DocumentAnnotationSession implements DocumentAnnotationClient {
       this.#listeners.delete(listener);
     };
   };
-  dispatch = (target: ScreenAnnotationTarget, command: ScreenAnnotationCommand) => this.#replica?.dispatch(target, command) ?? Promise.resolve({ kind: "unavailable" } as const);
+  dispatch = async (target: ScreenAnnotationTarget, command: ScreenAnnotationCommand): Promise<ScreenAnnotationResult> => {
+    const result = (await this.#replica?.dispatch(target, command)) ?? ({ kind: "unavailable" } as const);
+    this.#reportFailure(command, result, this.#sync);
+    return result;
+  };
   setPresence = (target: ScreenAnnotationTarget, cursor: ScreenAnnotationCursor | null, draft: ScreenAnnotationDraft | null) => this.#replica?.setPresence(target, cursor, draft);
   watch = (target: DocumentAnnotationTarget): DocumentAnnotationWatch => {
     const watch = { target };
@@ -57,6 +65,7 @@ export class DocumentAnnotationSession implements DocumentAnnotationClient {
     this.#unbind = undefined;
     const replica = ports?.sync.documentAnnotation;
     this.#replica = replica;
+    this.#sync = ports?.sync;
     if (replica) {
       replica.watch(this.#target);
       this.#unbind = replica.subscribe(() => this.#emit());

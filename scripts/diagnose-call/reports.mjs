@@ -85,6 +85,36 @@ function failedChatSend(_call, row) {
   return [finding("chat_send_failed", row.participant, row.time, row.time, `could not send a chat message${files}`, why, [row])];
 }
 
+/** What each refusal of an annotation command means for the person drawing. */
+const ANNOTATION_FAILURES = {
+  capacity: "Sync refused it: the page or share holds as many marks as it can",
+  rate_limited: "Sync refused it: too many marks from this person in a short time",
+  stale_fence: "Sync refused it: the page was cleared or changed under the mark",
+  stale_layer: "Sync refused it: the page or share was turned or replaced under the mark",
+  forbidden: "Sync refused it: this person may not draw there",
+  paused: "Sync refused it: drawing was paused",
+  not_active: "Sync refused it: the call, file or share was no longer active",
+  invalid_target: "Sync refused it: its page or time was out of range, as from a device clock over 30 s fast or 5 min slow",
+  invalid_state: "Sync refused it as invalid",
+  operation_id_conflict: "Sync refused it: its id was already used",
+  delivery_unknown: "Sync never confirmed it within 10 s",
+  unavailable: "there was no annotation connection to send it on",
+};
+
+/** An annotation mark or action that did not apply, so "The mark could not be applied." has a cause in the evidence. */
+function failedAnnotation(_call, row) {
+  const failure = attr(row, "annotation_failure");
+  const command = attr(row, "annotation_command");
+  const what = command === "commit" ? "a mark" : `a ${command ?? "command"}`;
+  const where = attr(row, "annotation_surface") === "document" ? "a shared file" : "a screen share";
+  const why = cause(
+    `${ANNOTATION_FAILURES[failure] ?? `it failed with ${failure ?? "a reason not logged"}`} (${failure ?? "not logged"}) while the call was ${attr(row, "state") ?? "in a state not logged"} and Sync was ${attr(row, "phase") ?? "unbound"}`,
+    "annotation",
+    failure === "delivery_unknown" || failure === "unavailable" ? (attr(row, "phase") === "live" ? "Sync" : "client") : "Sync",
+  );
+  return [finding("annotation_failed", row.participant, row.time, row.time, `${what} on ${where} was not applied`, why, [row])];
+}
+
 /** What a connection report says went wrong, by its trigger. */
 const REPORT_RULES = { join_failed: failedJoin, audio_receive_stuck: stuckAudio, media_projection_mismatch: projectionMismatch, connection_lost: lostConnection, recovery_exhausted: lostConnection };
 
@@ -122,6 +152,7 @@ const EVENT_RULES = {
   audio_receive_stuck: stuckAudio,
   media_projection_mismatch: projectionMismatch,
   chat_send: failedChatSend,
+  annotation_failed: failedAnnotation,
 };
 
 /** An SDK from before client telemetry replays earlier events in every report, so a row counts only when its report was sent for that kind of event. */
