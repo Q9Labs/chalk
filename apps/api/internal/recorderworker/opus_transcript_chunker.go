@@ -50,12 +50,15 @@ type OpusTranscriptBatch struct {
 }
 
 type opusTranscriptFrame struct {
-	payload          []byte
-	startOpusTicks   int64
-	endOpusTicks     int64
-	samples          uint64
-	speech           bool
-	explicitlySilent bool
+	payload        []byte
+	startOpusTicks int64
+	endOpusTicks   int64
+	samples        uint64
+	speech         bool
+	// quiet marks a frame below the speech level that is not provably silent.
+	// A microphone of only quiet frames is transcribed whole.
+	quiet   bool
+	leveled bool
 }
 
 type opusTranscriptOutputPacket struct {
@@ -72,12 +75,14 @@ func opusTranscriptFrameFromPacket(packet OpusTranscriptPacket) (opusTranscriptF
 		return opusTranscriptFrame{}, err
 	}
 	start := packet.RecordingRelativeMilliseconds * opusTranscriptClockRate / 1_000
-	speech := true
+	silent := opusTranscriptExplicitSilence(payload)
+	speech, quiet := !silent, false
 	if packet.HasAudioLevel {
 		speech = packet.AudioLevel&0x7f <= opusTranscriptSpeechDBov
+		quiet = !speech && !silent
 	}
 	return opusTranscriptFrame{
 		payload: payload, startOpusTicks: start, endOpusTicks: start + int64(samples), samples: samples,
-		speech: speech, explicitlySilent: opusTranscriptExplicitSilence(payload),
+		speech: speech, quiet: quiet, leveled: packet.HasAudioLevel,
 	}, nil
 }

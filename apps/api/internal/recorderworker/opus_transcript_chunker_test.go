@@ -138,13 +138,18 @@ func TestOpusTranscriptSilenceQuietAndMissingAudioLevel(t *testing.T) {
 		t.Fatalf("one-step-below-threshold batches = %d, err=%v; want silence", len(batches), err)
 	}
 
-	missingLevel := opusTranscriptTestPackets(opusTranscriptTestSection{startMS: 0, endMS: 1_000, payload: opusTranscriptSilenceFrame, hasLevel: false})
-	batches, err = chunkOpusTranscript(missingLevel)
+	missingLevelSilence := opusTranscriptTestPackets(opusTranscriptTestSection{startMS: 0, endMS: 1_000, payload: opusTranscriptSilenceFrame})
+	batches, err = chunkOpusTranscript(missingLevelSilence)
+	if err != nil || len(batches) != 0 {
+		t.Fatalf("missing-audioLevel digital silence batches = %d, err=%v; want none", len(batches), err)
+	}
+	missingLevelVoice := opusTranscriptTestPackets(opusTranscriptTestSection{startMS: 0, endMS: 1_000, payload: opusTranscriptSpeechFrame})
+	batches, err = chunkOpusTranscript(missingLevelVoice)
 	if err != nil || len(batches) != 1 {
-		t.Fatalf("missing-audioLevel batches = %d, err=%v; want one conservative batch", len(batches), err)
+		t.Fatalf("missing-audioLevel voice batches = %d, err=%v; want one", len(batches), err)
 	}
 	if math.Abs(batches[0].DurationSeconds-1) > 0.000001 {
-		t.Fatalf("missing-audioLevel duration = %fs, want 1s", batches[0].DurationSeconds)
+		t.Fatalf("missing-audioLevel voice duration = %fs, want 1s", batches[0].DurationSeconds)
 	}
 }
 
@@ -185,22 +190,21 @@ func TestOpusTranscriptRejectsInvalidInput(t *testing.T) {
 // microphone, with the passthrough replay transcriptionPreparation runs when a
 // first pass saw only quiet (not explicitly silent) audio.
 func chunkOpusTranscript(input []OpusTranscriptPacket) ([]OpusTranscriptBatch, error) {
-	batches, result, err := streamOpusTranscript(input, true)
+	batches, result, err := streamOpusTranscript(input, false)
 	if err != nil || result.SawSpeech || !result.SawQuiet {
 		return batches, err
 	}
-	batches, _, err = streamOpusTranscript(input, false)
+	batches, _, err = streamOpusTranscript(input, true)
 	return batches, err
 }
 
-func streamOpusTranscript(input []OpusTranscriptPacket, levels bool) ([]OpusTranscriptBatch, OpusTranscriptStreamResult, error) {
+func streamOpusTranscript(input []OpusTranscriptPacket, passthrough bool) ([]OpusTranscriptBatch, OpusTranscriptStreamResult, error) {
 	var batches []OpusTranscriptBatch
 	streamer := NewOpusTranscriptStreamer(func(batch OpusTranscriptBatch) error {
 		batches = append(batches, batch)
 		return nil
-	})
+	}, passthrough)
 	for _, packet := range input {
-		packet.HasAudioLevel = packet.HasAudioLevel && levels
 		if err := streamer.AddPacket(packet); err != nil {
 			return nil, OpusTranscriptStreamResult{}, err
 		}

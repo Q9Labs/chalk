@@ -128,9 +128,11 @@ Urdu script for fixed Urdu and Auto. No request falls back to Whisper.
 
 ## Submitted audio and cost
 
-Capture workers that report `supports_audio_levels` write `recording_bundle.v3`,
-which keeps each Opus packet's RFC 6464 audio level. Older capture workers keep
-writing v2, and every reader accepts both.
+When binary bundles are on (`CHALK_RECORDING_BUNDLE_V2_ENABLED`), capture
+workers that report `supports_audio_levels` write `recording_bundle.v3`, which
+keeps each Opus packet's RFC 6464 audio level. Older capture workers write v2,
+and with binary bundles off every capture writes JSON v1. Every reader accepts
+all three.
 
 The API prepares transcription itself. Each replica runs
 `CHALK_TRANSCRIPTION_PREPARATION_WORKERS` workers (default 2, at most 4) that lease
@@ -138,9 +140,13 @@ only `transcription` jobs, so render workers never take them and the fleet never
 boots a machine for them. A worker streams one bundle at a time, decrypts it
 with the capture key the API unwraps for it, and copies each microphone's speech
 packets, with 150 ms of context, into Ogg Opus batches of at most 60 seconds of
-audio and five minutes of Recording time. A v2 bundle has no levels, so all of
-its audio counts as speech. A microphone whose levels were all quiet is copied
-whole, since a quiet level alone does not prove digital silence. Each batch is
+audio and five minutes of Recording time. A packet at or above -45 dBov is
+speech. v1 and v2 bundles have no levels, so there the sender's Opus DTX
+decides: a browser stops sending a silent microphone apart from a comfort-noise
+refresh every 420 ms, so a packet is speech only when it directly continues the
+one before it, and DTX refreshes and digitally silent packets are not. A
+microphone whose levels were all quiet is copied whole, since a quiet level
+alone does not prove digital silence. Each batch is
 one manifest chunk (`audio/ogg`, codec `opus`) whose `CHALK_SOURCE_SPANS` Ogg
 tag maps packed audio time back to time after the chunk's start. Setting the
 worker count to 0 stops that replica claiming; nothing falls back to the render
