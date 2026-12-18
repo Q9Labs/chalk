@@ -1,8 +1,11 @@
+import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccessGrant } from "../access/grant";
+import { parseParsedAccessGrant, type AccessGrant } from "../access/grant";
+import { ConnectionAccessService, makeConnectionAccessLayer } from "../access/manager";
 import { createCoreTestPlatform } from "../space-client/core.test.helpers";
 import { createSpaceClientForPlatform } from "../space-client/space-client";
 import { MEDIA_PROVIDERS } from "../urls";
+import { makeInjectedClockLayer } from "./clock-layer";
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
@@ -93,4 +96,33 @@ describe("a device clock behind the server", () => {
     expect(result).toMatchObject(renewedInTime);
     expect(result.renewals).toBeGreaterThanOrEqual(3);
   });
+});
+
+describe("a device clock ahead of the server", () => {
+  // On the device's clock a fresh five-minute grant looks almost spent, or already expired.
+  it.each([
+    ["4.5 min", 270_000],
+    ["10 min", 600_000],
+  ])("joins and renews once per access lifetime when the clock is %s fast", async (_, aheadMs) => {
+    const result = await renewalsOver15Minutes(callWithClockBehind(() => -aheadMs, true));
+    expect(result).toMatchObject(renewedInTime);
+    expect(result.renewals).toBeGreaterThanOrEqual(3);
+    expect(result.renewals).toBeLessThanOrEqual(5);
+  });
+});
+
+// A browser's monotonic clock may stand still while a laptop sleeps, so only the wall clock shows that the access ran out.
+it("counts a sleep the monotonic clock missed, on a clock that is 10 min fast", async () => {
+  const { clock } = createCoreTestPlatform().dependencies;
+  let sleptMs = 0;
+  const skewed = makeInjectedClockLayer({ ...clock, now: () => Date.now() + 600_000, monotonic: () => Date.now() - sleptMs });
+  const left = await Effect.gen(function* () {
+    const access = yield* ConnectionAccessService;
+    yield* access.initialize();
+    const fresh = yield* access.millisecondsUntilExpiry;
+    vi.setSystemTime(Date.now() + 3_600_000);
+    sleptMs = 3_600_000;
+    return { fresh, afterSleep: yield* access.millisecondsUntilExpiry };
+  }).pipe(Effect.provide(makeConnectionAccessLayer(() => Effect.sync(() => parseParsedAccessGrant(grantAt(Date.now(), "1"))))), Effect.provide(skewed), Effect.runPromise);
+  expect(left).toEqual({ fresh: LIFETIME_S * 1000, afterSleep: 0 });
 });
