@@ -126,7 +126,7 @@ function ActiveAnnotationSurface({
         actor={{ participant_id: actorId, display_name: actorName, color: state.access.default_color }}
         brush={brush}
         drawing={drawing}
-        onCommandError={exportActions.onError}
+        onCommandError={exportActions.onMarkError}
         onCommandAccepted={exportActions.onAccepted}
       />
       {primary && connected ? (

@@ -93,7 +93,7 @@ function PageAnnotation({
   const drawing = toolsOpen && canDraw(state, actorId);
   const run = (command: ScreenAnnotationCommand) => void actions.command(command);
   const actor = { participant_id: actorId, display_name: actorName, color: state.access.default_color };
-  const input = drawing && !(zoomed && moving) ? { actor, brush, onCommandError: actions.onError, onCommandAccepted: actions.onAccepted } : undefined;
+  const input = drawing && !(zoomed && moving) ? { actor, brush, onCommandError: actions.onMarkError, onCommandAccepted: actions.onAccepted } : undefined;
   return (
     <>
       {hosts.ink ? createPortal(<AnnotationInk client={client} state={state} presence={presence} fontUrl={fontUrl} media={media} fit="fit" input={input} />, hosts.ink) : null}
