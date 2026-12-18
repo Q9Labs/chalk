@@ -3,7 +3,7 @@ import type { TileAction } from "../participant-tile/TileOptions";
 import { useMedia, useParticipants, useSelf } from "../../bindings/hooks";
 import { UserGroupIcon } from "../../utils/icons";
 import { ChalkBadge, ChalkEmptyState } from "../chalk-ui";
-import { useIsMobile } from "../../internal/useMediaQuery";
+import { useIsMobile } from "@q9labsai/chalk-whiteboard/media-query";
 import type { ParticipantDevice } from "@q9labsai/chalk-client";
 import { toVideoParticipants } from "../../selectors/space-selectors";
 import { Stage } from "../stage/Stage";

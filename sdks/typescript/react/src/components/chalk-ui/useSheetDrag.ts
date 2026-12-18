@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent, type RefObject } from "react";
 import { useHaptics } from "../../internal/useHaptics";
-import { usePrefersReducedMotion } from "../../internal/useMediaQuery";
+import { usePrefersReducedMotion } from "@q9labsai/chalk-whiteboard/media-query";
 import { releaseSpeed, sheetOffset, SHEET_SETTLE_MS, shouldDismiss, type DragSample } from "./sheet-drag";
 
 interface Drag {

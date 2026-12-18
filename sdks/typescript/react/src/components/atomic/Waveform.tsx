@@ -1,6 +1,6 @@
 import React from "react";
 import { cn } from "../../utils/cn";
-import { usePrefersReducedMotion } from "../../internal/useMediaQuery";
+import { usePrefersReducedMotion } from "@q9labsai/chalk-whiteboard/media-query";
 
 export interface WaveformProps {
   levels: number[];

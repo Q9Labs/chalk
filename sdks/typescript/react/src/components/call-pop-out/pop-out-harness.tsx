@@ -1,3 +1,4 @@
+/// <reference types="vitest/jsdom" />
 /** The floating call window under test: a preview call, a fake Document Picture-in-Picture and the header hook that opens it. */
 import { setDeviceCapability, type Capability, type LocalMedia } from "@q9labsai/chalk-client";
 import { act } from "react";
@@ -92,6 +93,8 @@ export function usePopOutHarness(): void {
   beforeAll(async () => void (await import("./CallPopOutWindow")), 20_000);
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    // Node 25 and later define their own localStorage, which hides jsdom's.
+    vi.stubGlobal("localStorage", jsdom.window.localStorage);
     localStorage.clear();
     t.sent = [];
     t.client = createPreviewClient(createSnapshot(), { onCommand: (command) => void t.sent.push(command) });

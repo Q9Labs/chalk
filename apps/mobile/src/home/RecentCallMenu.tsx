@@ -1,8 +1,7 @@
-import { announce, Menu, MenuItem } from "@q9labsai/chalk-react-native/ui";
+import { announce, Menu, MenuItem, shareInviteLink } from "@q9labsai/chalk-react-native/ui";
 import { setStringAsync } from "expo-clipboard";
 import type { RefObject } from "react";
 import type { View } from "react-native";
-import { shareLink } from "../lib/share";
 import type { RecentCall } from "./recent-calls";
 
 export type OpenMenu = { readonly call: RecentCall; readonly anchorRef: RefObject<View | null> };
@@ -27,7 +26,7 @@ export function RecentCallMenu({ menu, fallbackAnchor, onClose, onRemove }: { re
             label="Share link"
             onPress={() => {
               onClose();
-              shareLink(menu.call.link);
+              shareInviteLink(menu.call.link);
             }}
             testID="menu.recent.share"
           />

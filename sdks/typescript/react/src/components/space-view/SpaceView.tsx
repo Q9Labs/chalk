@@ -8,7 +8,7 @@ import React, { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { useCan, useCanDrawWhiteboard, useConnection, useMedia, useOffline, useParticipants, usePresenting, useRecording, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { callDiagnostics } from "../space-header/call-diagnostics";
 import { useEpisodeDuration } from "../../internal/useEpisodeDuration";
-import { useIsMobile, usePrefersReducedMotion } from "../../internal/useMediaQuery";
+import { useIsMobile, usePrefersReducedMotion } from "@q9labsai/chalk-whiteboard/media-query";
 import { useSoundsSetting } from "../../internal/useSoundsSetting";
 import { useSoundCues } from "../../internal/useSoundCues";
 import { toVideoParticipants } from "../../selectors/space-selectors";

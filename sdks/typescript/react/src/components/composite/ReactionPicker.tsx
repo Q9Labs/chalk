@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useHaptics } from "../../internal/useHaptics";
 import { cn } from "../../utils/cn";
-import { usePrefersReducedMotion } from "../../internal/useMediaQuery";
+import { usePrefersReducedMotion } from "@q9labsai/chalk-whiteboard/media-query";
 import { Search01Icon } from "../../utils/icons";
 import { getParticipantThemeVariables } from "../../utils/colorGenerator";
 import { DEFAULT_QUICK_REACTIONS, EMOJI_CATEGORIES, EMOJI_KEYWORDS, type ReactionCategoryKey } from "@q9labsai/chalk-ui/reactions";

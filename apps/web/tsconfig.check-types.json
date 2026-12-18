@@ -4,6 +4,7 @@
     "paths": {
       "@/*": ["./src/*"],
       "@q9labsai/chalk-assets": ["../../packages/assets/src/index.ts"],
+      "@q9labsai/chalk-assets/mark": ["../../packages/assets/src/mark.ts"],
       "@q9labsai/chalk-client": ["../../sdks/typescript/client/src/index.ts"],
       "@q9labsai/chalk-client/camera-effects": ["../../sdks/typescript/client/src/camera-effects.ts"],
       "@q9labsai/chalk-client/invites": ["../../sdks/typescript/client/src/public-invites/index.ts"],
@@ -17,8 +18,10 @@
       "@q9labsai/recording-presentation": ["../../packages/recording-presentation/src/index.ts"],
       "@q9labsai/chalk-ui": ["../../packages/ui/src/index.ts"],
       "@q9labsai/chalk-ui/reactions": ["../../packages/ui/src/reactions.ts"],
+      "@q9labsai/chalk-ui/theme": ["../../packages/ui/src/lib/theme.ts"],
       "@q9labsai/chalk-whiteboard": ["../../packages/whiteboard/src/index.ts"],
       "@q9labsai/chalk-whiteboard/annotation": ["../../packages/whiteboard/src/annotation/index.ts"],
+      "@q9labsai/chalk-whiteboard/media-query": ["../../packages/whiteboard/src/media-query.ts"],
       "@q9labsai/chalk-whiteboard/react": ["../../packages/whiteboard/src/react/index.ts"],
       "@q9labsai/chalk-whiteboard/surface": ["../../packages/whiteboard/src/surface.ts"],
       "@q9labsai/facehash": ["../../packages/facehash/src/index.ts"],

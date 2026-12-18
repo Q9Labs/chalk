@@ -5,6 +5,7 @@
     "types": ["node"],
     "paths": {
       "@/*": ["./src/*"],
+      "@q9labsai/chalk-assets/mark": ["../../packages/assets/src/mark.ts"],
       "@q9labsai/chalk-client": ["../../sdks/typescript/client/src/index.ts"],
       "@q9labsai/chalk-client/access": ["../../sdks/typescript/client/src/access/grant.ts"],
       "@q9labsai/chalk-client/effect": ["../../sdks/typescript/client/src/effect.ts"],

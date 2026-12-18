@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { preloadable } from "../../internal/preloadable";
 import { cn } from "../../utils/cn";
-import { useMediaQuery } from "../../internal/useMediaQuery";
+import { useMediaQuery } from "@q9labsai/chalk-whiteboard/media-query";
 import { useNarrowCall } from "../../internal/call-width";
 import { useSoundsSetting } from "../../internal/useSoundsSetting";
 import { ChalkPopover, ChalkSheet } from "../chalk-ui";
