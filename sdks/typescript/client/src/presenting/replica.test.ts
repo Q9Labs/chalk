@@ -91,3 +91,19 @@ it("stays unavailable when Sync does not negotiate the extension", () => {
   expect(replica.available).toBe(false);
   expect(replica.getSnapshot()).toEqual({ status: "unavailable" });
 });
+
+// Sync reads the time inside an operation id and refuses one over 30 s ahead of its clock or over 5 min behind it.
+it.each([
+  ["120 s fast", 120_000],
+  ["400 s slow", -400_000],
+])("stamps a command's operation id with Sync's time when the device clock is %s", (_, skewMs) => {
+  vi.useFakeTimers();
+  const { replica, outbound } = liveReplica();
+  const serverAt = Date.now() - skewMs;
+  replica.receive({ type: "presenting_state", state, server_at_ms: serverAt });
+  vi.advanceTimersByTime(60_000);
+
+  void replica.setPage(documentId, 2);
+  const { operation_id } = outbound.at(-1) as { operation_id: string };
+  expect(Number.parseInt(operation_id.replaceAll("-", "").slice(0, 12), 16)).toBe(serverAt + 60_000);
+});
