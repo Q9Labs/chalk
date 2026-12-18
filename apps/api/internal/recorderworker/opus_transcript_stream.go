@@ -24,7 +24,8 @@ type OpusTranscriptStreamResult struct {
 // fragments are canonically ordered by extended RTP sequence before they reach
 // this layer.
 type OpusTranscriptStreamer struct {
-	handler OpusTranscriptBatchHandler
+	handler     OpusTranscriptBatchHandler
+	passthrough bool
 
 	builder opusTranscriptBatchBuilder
 
@@ -40,8 +41,11 @@ type OpusTranscriptStreamer struct {
 	sawQuiet            bool
 }
 
-func NewOpusTranscriptStreamer(handler OpusTranscriptBatchHandler) *OpusTranscriptStreamer {
-	return &OpusTranscriptStreamer{handler: handler, previousRecordingMS: -1, previousEnd: -1, emitEnd: -1}
+// NewOpusTranscriptStreamer returns a streamer that keeps speech with its
+// context. A passthrough streamer keeps every packet, for the all-quiet
+// replay.
+func NewOpusTranscriptStreamer(handler OpusTranscriptBatchHandler, passthrough bool) *OpusTranscriptStreamer {
+	return &OpusTranscriptStreamer{handler: handler, passthrough: passthrough, previousRecordingMS: -1, previousEnd: -1, emitEnd: -1}
 }
 
 func (s *OpusTranscriptStreamer) AddPacket(packet OpusTranscriptPacket) error {
@@ -59,8 +63,16 @@ func (s *OpusTranscriptStreamer) AddPacket(packet OpusTranscriptPacket) error {
 	if frame.startOpusTicks < s.previousEnd {
 		return fmt.Errorf("%w: overlapping packet media time", errInvalidOpusTranscript)
 	}
+	// Without a level, the sender's DTX is the speech decision. A browser stops
+	// sending a silent microphone, keeping only a comfort-noise refresh every
+	// 420 ms, so audio counts as speech only when it continues the packet
+	// before it. A refresh would otherwise bridge the whole silence into one
+	// run. Padding still restores the first packet of each talk spurt.
+	if !frame.leveled && frame.startOpusTicks != s.previousEnd {
+		frame.speech = false
+	}
 	s.previousEnd = frame.endOpusTicks
-	if frame.speech {
+	if frame.speech || s.passthrough {
 		return s.addSpeech(frame)
 	}
 	return s.addSilence(frame)
@@ -106,7 +118,7 @@ func (s *OpusTranscriptStreamer) addSpeech(frame opusTranscriptFrame) error {
 }
 
 func (s *OpusTranscriptStreamer) addSilence(frame opusTranscriptFrame) error {
-	if !frame.explicitlySilent {
+	if frame.quiet {
 		s.sawQuiet = true
 	}
 	s.silence = append(s.silence, frame)

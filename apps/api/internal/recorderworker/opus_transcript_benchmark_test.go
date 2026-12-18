@@ -94,7 +94,7 @@ func BenchmarkOpusTranscriptStreamClass(b *testing.B) {
 				batchCount++
 				outputBytes += len(batch.Audio)
 				return nil
-			})
+			}, false)
 			for _, packet := range speaker {
 				if err := streamer.AddPacket(packet); err != nil {
 					b.Fatal(err)
@@ -136,7 +136,7 @@ func BenchmarkOpusTranscriptStreamingConstantMemory(b *testing.B) {
 				batchCount++
 				outputBytes += len(batch.Audio)
 				return nil
-			})
+			}, false)
 			for index := 0; index < 180_000; index++ {
 				cycle := (index + speaker*17) % 1_000
 				payload := opusTranscriptSilenceFrame

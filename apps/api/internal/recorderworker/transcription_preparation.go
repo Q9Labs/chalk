@@ -35,9 +35,10 @@ type preparedTranscriptionChunk struct {
 type bundleLoader func(context.Context, recordingdecode.BundleFile) ([]byte, error)
 
 // prepare streams every microphone once. Audio levels decide what is speech,
-// and level alone does not prove digital silence: a microphone whose packets
-// were all quiet but not explicitly silent is streamed again with every packet
-// kept, as the PCM pipeline kept the whole nonzero track.
+// or the sender's DTX when a bundle has no levels, and level alone
+// does not prove digital silence: a microphone whose packets were all quiet
+// but not explicitly silent is streamed again with every packet kept, as the
+// PCM pipeline kept the whole nonzero track.
 func (p *transcriptionPreparation) prepare(ctx context.Context, request recordingdecode.Request, load bundleLoader) error {
 	quiet, err := p.stream(ctx, request, load, nil)
 	if err != nil || len(quiet) == 0 {
@@ -56,7 +57,7 @@ func (p *transcriptionPreparation) stream(ctx context.Context, request recording
 			if passthrough != nil && !passthrough[source.SourceID] {
 				return func(recordingbundle.RTPPacket) error { return nil }, nil
 			}
-			streamer := NewOpusTranscriptStreamer(func(batch OpusTranscriptBatch) error { return p.persistBatch(ctx, source, batch) })
+			streamer := NewOpusTranscriptStreamer(func(batch OpusTranscriptBatch) error { return p.persistBatch(ctx, source, batch) }, passthrough != nil)
 			streamers[source.SourceID] = streamer
 			return func(packet recordingbundle.RTPPacket) error {
 				transcriptPacket, keep, err := p.admit(source.SourceID, packet, request.DurationMS, passthrough == nil)
@@ -96,7 +97,7 @@ func (p *transcriptionPreparation) stream(ctx context.Context, request recording
 // duration derived from the same whole packets, all within the presentation.
 // A packet's start is its RTP time floored to the millisecond, as the chunker
 // places it; RTP time is already Recording-relative and never negative.
-func (p *transcriptionPreparation) admit(sourceID string, packet recordingbundle.RTPPacket, durationMS int64, levels bool) (OpusTranscriptPacket, bool, error) {
+func (p *transcriptionPreparation) admit(sourceID string, packet recordingbundle.RTPPacket, durationMS int64, firstPass bool) (OpusTranscriptPacket, bool, error) {
 	startMS := int64(packet.Timestamp) / opusTranscriptTicksPerMillisecond
 	if len(packet.Payload) > 0 {
 		samples, err := recordingbundle.OpusPacketSamples(packet.Payload)
@@ -107,11 +108,11 @@ func (p *transcriptionPreparation) admit(sourceID string, packet recordingbundle
 		if endTicks > durationMS*opusTranscriptTicksPerMillisecond {
 			return OpusTranscriptPacket{}, false, nil
 		}
-		if levels {
+		if firstPass {
 			p.observe(sourceID, startMS, opusTranscriptCeilMillis(endTicks))
 		}
 	}
-	return OpusTranscriptPacket{RTP: packet, AudioLevel: packet.AudioLevel, HasAudioLevel: packet.HasAudioLevel && levels, RecordingRelativeMilliseconds: startMS}, true, nil
+	return OpusTranscriptPacket{RTP: packet, AudioLevel: packet.AudioLevel, HasAudioLevel: packet.HasAudioLevel, RecordingRelativeMilliseconds: startMS}, true, nil
 }
 
 // observe records the Recording-clock span the microphone carried audio in,
