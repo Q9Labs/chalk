@@ -1,8 +1,11 @@
+import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccessGrant } from "../access/grant";
+import { parseParsedAccessGrant, type AccessGrant } from "../access/grant";
+import { ConnectionAccessService, makeConnectionAccessLayer } from "../access/manager";
 import { createCoreTestPlatform } from "../space-client/core.test.helpers";
 import { createSpaceClientForPlatform } from "../space-client/space-client";
 import { MEDIA_PROVIDERS } from "../urls";
+import { makeInjectedClockLayer } from "./clock-layer";
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
@@ -93,4 +96,51 @@ describe("a device clock behind the server", () => {
     expect(result).toMatchObject(renewedInTime);
     expect(result.renewals).toBeGreaterThanOrEqual(3);
   });
+});
+
+describe("a device clock ahead of the server", () => {
+  // On the device's clock a fresh five-minute grant looks almost spent, or already expired.
+  it.each([
+    ["4.5 min", 270_000],
+    ["10 min", 600_000],
+  ])("joins and renews once per access lifetime when the clock is %s fast", async (_, aheadMs) => {
+    const result = await renewalsOver15Minutes(callWithClockBehind(() => -aheadMs, true));
+    expect(result).toMatchObject(renewedInTime);
+    expect(result.renewals).toBeGreaterThanOrEqual(3);
+    expect(result.renewals).toBeLessThanOrEqual(5);
+  });
+});
+
+/** How long a fresh grant is taken to hold, at once and after `change`, on a device whose wall clock is `aheadMs` off. */
+async function accessLeft(aheadMs: number, change: (device: { aheadMs: number; asleepMs: number }) => void) {
+  const { clock } = createCoreTestPlatform().dependencies;
+  const device = { aheadMs, asleepMs: 0 };
+  const deviceClock = makeInjectedClockLayer({ ...clock, now: () => Date.now() + device.aheadMs, monotonic: () => Date.now() - device.asleepMs });
+  return Effect.gen(function* () {
+    const access = yield* ConnectionAccessService;
+    yield* access.initialize();
+    const atFirst = yield* access.millisecondsUntilExpiry;
+    vi.setSystemTime(Date.now() + 60_000);
+    change(device);
+    return [atFirst, yield* access.millisecondsUntilExpiry];
+  }).pipe(Effect.provide(makeConnectionAccessLayer(() => Effect.sync(() => parseParsedAccessGrant(grantAt(Date.now(), "1"))))), Effect.provide(deviceClock), Effect.runPromise);
+}
+
+// A browser's monotonic clock may stand still while a laptop sleeps, so only the wall clock shows that the access ran out.
+it.each([0, 600_000])("counts a sleep the monotonic clock missed, on a clock that is %i ms fast", async (aheadMs) => {
+  vi.setSystemTime(1_800_000_000_000);
+  const left = await accessLeft(aheadMs, (device) => {
+    vi.setSystemTime(Date.now() + 3_600_000);
+    device.asleepMs = 3_600_000;
+  });
+  expect(left).toEqual([LIFETIME_S * 1000, 0]);
+});
+
+// Access that reads as expired replaces the media connection, and a screen share loses its marks with it.
+it("keeps access that still holds when a slow clock is corrected during the call", async () => {
+  vi.setSystemTime(1_800_000_000_000);
+  const left = await accessLeft(-281_000, (device) => {
+    device.aheadMs = 0;
+  });
+  expect(left).toEqual([LIFETIME_S * 1000, LIFETIME_S * 1000 - 60_000]);
 });

@@ -140,7 +140,8 @@ export class AnnotationReplica<State extends AnnotationLayerState = Wire["State"
   #command(target: Target | null, command: Wire["Command"] | Wire["Bind"]): Promise<Result> {
     if (!this.#live || this.#snapshot.status !== "ready") return Promise.resolve(unavailable);
     if (this.#pending.size >= maxPending) return Promise.resolve({ kind: "rejected", reason: "rate_limited" });
-    const operationId = uuidV7(Date.now());
+    // Sync refuses an operation id whose time is far from its own clock, so the device's clock cannot stamp it.
+    const operationId = uuidV7(Math.max(0, Math.round(this.serverNowMs())));
     const fields = { type: "annotation_command", operation_id: operationId } as const;
     const frame: Wire["ClientCommand"] | null = command.kind === "bind" ? { ...fields, layer_id: null, fence: null, command } : target && { ...fields, layer_id: target.layerId, fence: target.fence, command };
     const wire = frame && this.#wire.encode(frame);

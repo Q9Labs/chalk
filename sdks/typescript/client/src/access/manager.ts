@@ -44,12 +44,13 @@ type AccessState = {
   readonly open: boolean;
 };
 /**
- * A grant's `expiresAt` is the server's time, and a device clock can be minutes behind it or be set back mid-call: a
- * refresh timed on that clock comes after the server has closed the call. Each credential also says how long it lives
- * (`exp - iat`), so its expiry is also counted on the monotonic clock from when it was asked for, which no wall-clock
- * offset or step moves. The earlier of the two is the one that counts.
+ * A grant's `expiresAt` is the server's time, and a device clock can be minutes off it or change mid-call. Timed on a
+ * slow clock, a refresh comes after the server has closed the call; on a fast one, a fresh grant looks expired. Each
+ * credential says how long it lives (`exp - iat`), so its expiry is counted on the monotonic clock from when it was asked
+ * for, which no wall-clock offset or step moves. That clock may stand still while the device sleeps, so the wall clock can
+ * end a credential sooner, but only past both its lifetime and `expiresAt`: a slow clock that is corrected passes just one.
  */
-type CredentialExpiry = { readonly wall: number; readonly monotonic: number | null };
+type CredentialExpiry = { readonly wall: number; readonly monotonic: number };
 type LocalExpiry = { readonly sync: CredentialExpiry; readonly media: CredentialExpiry };
 type Now = { readonly wall: number; readonly monotonic: number };
 const currentNow: Effect.Effect<Now> = Effect.gen(function* () {
@@ -172,16 +173,18 @@ function fetchAccessGrant(provider: ConnectionAccessEffectProvider, input: Fetch
       Effect.timeout(ACCESS_PROVIDER_TIMEOUT_MS),
       Effect.mapError((cause) => (cause instanceof ConnectionAccessFailure ? cause : new ConnectionAccessFailure({ code: "access.unavailable", cause }))),
     );
-    yield* Effect.try({
+    const expiry = yield* Effect.try({
       try: () => {
-        validateFetchedAccess(currentAccess, next, now.wall, shouldReplaceMediaConnection);
+        const expiry = localExpiry(next, now);
+        validateFetchedAccess(currentAccess, next, shouldReplaceMediaConnection, remainingGrantMs(expiry, now));
         validateHeldBinding(input, next);
+        return expiry;
       },
       catch: (cause) => new ConnectionAccessFailure({ code: "access.invalid", cause }),
     });
     return [
       { access: next, automaticMediaReplacement: currentAccess !== null && !input.replaceMediaConnection && !hasSameMediaConnection(currentAccess, next), created: true },
-      { access: next, expiry: localExpiry(next, now), open: true },
+      { access: next, expiry, open: true },
     ] as const;
   });
 }
@@ -205,8 +208,8 @@ function connectionAccessRequest(input: FetchInput, replaceMediaConnection: bool
       : {}),
   });
 }
-function validateFetchedAccess(previous: ParsedAccessGrant | null, next: ParsedAccessGrant, now: number, replaceMediaConnection: boolean): void {
-  validateExpiration(next, now);
+function validateFetchedAccess(previous: ParsedAccessGrant | null, next: ParsedAccessGrant, replaceMediaConnection: boolean, remaining: number): void {
+  if (remaining <= 0) throw new TypeError("Access grant is expired");
   if (previous) validateRefresh(previous, next, replaceMediaConnection);
 }
 function notifyAutomaticMediaReplacement(listeners: ReadonlySet<AutomaticMediaReplacementListener>, result: FetchResult): void {
@@ -220,17 +223,23 @@ function notifyAutomaticMediaReplacement(listeners: ReadonlySet<AutomaticMediaRe
   }
 }
 function millisecondsUntil(expiry: LocalExpiry, now: Now, refreshWindowMs: number): number {
-  return Math.max(0, Math.min(remainingMs(expiry.sync, now), remainingMs(expiry.media, now)) - refreshWindowMs);
+  return Math.max(0, remainingGrantMs(expiry, now) - refreshWindowMs);
+}
+/** How long the whole grant still holds: until the first of its two credentials lapses. */
+function remainingGrantMs(expiry: LocalExpiry, now: Now): number {
+  return Math.min(remainingMs(expiry.sync, now), remainingMs(expiry.media, now));
 }
 function remainingMs(expiry: CredentialExpiry, now: Now): number {
-  const onWallClock = expiry.wall - now.wall;
-  return expiry.monotonic === null ? onWallClock : Math.min(onWallClock, expiry.monotonic - now.monotonic);
+  return Math.min(expiry.wall - now.wall, expiry.monotonic - now.monotonic);
 }
 // `requestedAt` is before the provider was asked, so the server minted the credential no earlier than it.
 function localExpiry(access: ParsedAccessGrant, requestedAt: Now): LocalExpiry {
   const expiry = (credential: { readonly token: string; readonly expiresAt: string }): CredentialExpiry => {
+    const serverExpiry = expiresAt(credential.expiresAt);
     const lifetime = credentialLifetimeMs(credential.token);
-    return { wall: expiresAt(credential.expiresAt), monotonic: lifetime === null ? null : requestedAt.monotonic + lifetime };
+    // A credential that does not say its lifetime can only be timed against the server's expiry.
+    if (lifetime === null) return { wall: serverExpiry, monotonic: Number.POSITIVE_INFINITY };
+    return { wall: Math.max(serverExpiry, requestedAt.wall + lifetime), monotonic: requestedAt.monotonic + lifetime };
   };
   return { sync: expiry(access.sync), media: expiry(access.media) };
 }
@@ -250,9 +259,6 @@ function tokenClaims(token: string): Readonly<Record<string, unknown>> | null {
 }
 function finiteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-function validateExpiration(access: ParsedAccessGrant, now: number): void {
-  if (expiresAt(access.sync.expiresAt) <= now || expiresAt(access.media.expiresAt) <= now) throw new TypeError("Access grant is expired");
 }
 function validateRefresh(previous: ParsedAccessGrant, next: ParsedAccessGrant, replaceMediaConnection: boolean): void {
   if (!hasSameSubject(previous, next)) throw new TypeError("Access grant refresh changed its subject");

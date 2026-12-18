@@ -132,7 +132,7 @@ async function dismissalRound(c, dismissal) {
   }
 }
 
-/** The real admission, with its access cut to 90 seconds, and a renewal that waits for `renewalGate`. */
+/** The real admission, with its stated expiry cut to 90 seconds, and a renewal that waits for `renewalGate`. */
 async function routeShortExpiry(guest, renewalGate) {
   const state = { shortened: false };
   await guest.route("**/v1/public/space-invite-arrivals", async (route) => {
@@ -190,7 +190,8 @@ async function renewalCheck({ browser, origin, call, evidence, check }) {
       const text = "Keep this draft across expiry and real access renewal";
       await draft.fill(text);
       const refreshing = guest.waitForRequest((request) => request.url().endsWith("/access-grants"));
-      await guest.clock.fastForward(91_000);
+      // Past the 90 seconds the report reads, and into the last minute of the token's own five, when the client renews it.
+      await guest.clock.fastForward(245_000);
       await refreshing;
       await guest.clock.runFor(50);
       assert(await guest.getByRole("button", { name: "Send", exact: true }).isDisabled(), "Expired proof must disable Send");

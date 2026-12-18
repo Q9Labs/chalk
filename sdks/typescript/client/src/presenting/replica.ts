@@ -18,6 +18,8 @@ export class PresentingReplica {
   #snapshot: PresentingReplicaSnapshot = { status: "connecting" };
   #live = false;
   #available = false;
+  /** Sync's clock over this device's monotonic one. It starts from the device clock, until the first state frame. */
+  #clockOffset = Date.now() - performance.now();
 
   constructor(send: (wire: string) => boolean) {
     this.#send = send;
@@ -56,10 +58,12 @@ export class PresentingReplica {
     if (!this.#live) return;
     switch (frame.type) {
       case "presenting_state":
+        this.#clockOffset = frame.server_at_ms - performance.now();
         this.#available = frame.state !== null;
         this.#set(frame.state ? { status: "ready", revision: frame.state.revision, documents: frame.state.documents.map(document) } : { status: "unavailable" });
         return;
       case "presenting_changed":
+        this.#clockOffset = frame.server_at_ms - performance.now();
         this.#available = true;
         this.#set({ status: "ready", revision: frame.state.revision, documents: frame.state.documents.map(document) });
         return;
@@ -83,7 +87,8 @@ export class PresentingReplica {
 
   #command(command: Wire["Command"]): Promise<PresentingCommandResult> {
     if (!this.#live || this.#snapshot.status === "unavailable") return Promise.resolve(unavailable);
-    const operationId = uuidV7(Date.now());
+    // Sync refuses an operation id whose time is far from its own clock, so the device's clock cannot stamp it.
+    const operationId = uuidV7(Math.max(0, Math.round(performance.now() + this.#clockOffset)));
     const wire = encodePresentingFrame({ type: "presenting_command", operation_id: operationId, command });
     return new Promise((resolve) => {
       this.#pending.set(operationId, { wire, resolve, timeout: setTimeout(() => this.#settle(operationId, unknownResult), 10_000) });

@@ -5,6 +5,12 @@ import type { GetAccess } from "../space-client/types.js";
 import { isTerminalArrivalError } from "./entrance.js";
 import type { ChalkPublicClient, PublicLeaveOptions, PublicSpaceArrival } from "./types.js";
 
+/**
+ * How long the first grant may wait for the join. The client counts a grant's lifetime from when it asks for it, so one
+ * that waited longer, such as behind a permission prompt, would run out before its refresh.
+ */
+const FIRST_GRANT_HOLD_MS = 30_000;
+
 /** What an admitted arrival holds: its handle and the first grant. */
 export type AdmittedArrival = { readonly arrivalHandle: string; readonly access: AccessGrant };
 
@@ -43,6 +49,7 @@ export function createPublicSpaceSession(client: ChalkPublicClient, { arrivalHan
   const listeners = new Set<() => void>();
   let current = first;
   let mediaProof: string = parseParsedAccessGrant(first).media.token;
+  const receivedAt = performance.now();
   let initial = true;
   let left = false;
   let leaving: Promise<void> | undefined;
@@ -65,7 +72,7 @@ export function createPublicSpaceSession(client: ChalkPublicClient, { arrivalHan
     if (left) throw new Error("This Space access has been released.");
     if (initial && (!request || request.reason === "join")) {
       initial = false;
-      return current;
+      if (performance.now() - receivedAt <= FIRST_GRANT_HOLD_MS) return current;
     }
     return refresh(request);
   };
