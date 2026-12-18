@@ -1,9 +1,9 @@
 import { FOCUS_COPY } from "../focus/focus-copy";
-import { effectiveFocus } from "../../selectors/space-selectors";
+import { effectiveFocus, isReconnecting } from "../../selectors/space-selectors";
 import React, { useMemo, useState } from "react";
 import { CallCardStyles } from "../call-card/CallCardStyles";
 import { deviceHint } from "@q9labsai/chalk-client";
-import { useCan, useParticipants, useSelf, useSpaceClient } from "../../bindings/hooks";
+import { useCan, useMedia, useParticipants, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { Cancel01Icon, Search01Icon } from "../../utils/icons";
 import { useHandOrder } from "../../internal/useHandOrder";
 import { handNumbers, orderParticipants } from "./participant-order";
@@ -226,6 +226,7 @@ export const ParticipantsPanel = React.memo((props: ParticipantsPanelProps): Rea
   const client = useSpaceClient();
   const self = useSelf();
   const participantsSlice = useParticipants();
+  const remoteMedia = useMedia().remote;
   const canAssignRoles = useCan("assignRoles");
   const canStopScreenOthers = useCan("stopScreenOthers");
   const canMuteOthers = useCan("muteOthers");
@@ -259,9 +260,9 @@ export const ParticipantsPanel = React.memo((props: ParticipantsPanelProps): Rea
         })(),
         handOrder: handOrders.get(participant.participantId),
         isSpeaking: participant.presence.speaking,
-        isReconnecting: participant.presence.state === "disconnected",
+        isReconnecting: isReconnecting(participant, remoteMedia),
       })),
-    [participantsSlice.roster, self.participantId, handOrders],
+    [participantsSlice.roster, remoteMedia, self.participantId, handOrders],
   );
 
   return (

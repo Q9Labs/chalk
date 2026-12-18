@@ -403,7 +403,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           const unsubscribe = sync.subscribe((snapshot) => {
             recordSyncDiagnostics(snapshot);
             if (sync === model.sync && snapshot.connection.phase === "live") {
-              const notice = snapshot.connection.noticeUnresponsive === true;
+              const notice = snapshot.connection.health === "recovering";
               if (notice !== model.syncNoticeUnresponsive) {
                 model.syncNoticeUnresponsive = notice;
                 void Effect.runForkWith(context)(publish());

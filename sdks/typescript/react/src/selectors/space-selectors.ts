@@ -69,7 +69,7 @@ export function toVideoParticipants(participants: readonly SpaceParticipant[], r
       isScreenSharing: Boolean(media?.screen),
       isHandRaised: participant.handRaised,
       focus: effectiveFocus(participant, participants),
-      ...tileSignal(participant),
+      ...tileSignal(participant, remoteMedia),
       ...(media?.cameraPausedForNetwork ? { isVideoPausedForNetwork: true } : {}),
       videoTrack: media?.camera,
       screenShareTrack: media?.screen,
@@ -107,10 +107,24 @@ function sourceState(media: SpaceParticipant["media"], source: RemoteMedia["sour
 /** What a guest's own rating and presence say about their tile. Unknown shows no signal at all. */
 const TILE_BARS = { good: 4, weak: 2, poor: 1 } as const;
 
-function tileSignal(participant: SpaceParticipant): Pick<Participant, "connectionQuality" | "isReconnecting"> {
-  const { connectionQuality, state } = participant.presence;
+function tileSignal(participant: SpaceParticipant, remoteMedia: readonly RemoteMedia[]): Pick<Participant, "connectionQuality" | "isReconnecting"> {
+  const { connectionQuality } = participant.presence;
   const quality = connectionQuality === undefined ? undefined : TILE_BARS[connectionQuality];
-  return { ...(quality === undefined ? {} : { connectionQuality: quality }), ...(state === "disconnected" ? { isReconnecting: true } : {}) };
+  return { ...(quality === undefined ? {} : { connectionQuality: quality }), ...(isReconnecting(participant, remoteMedia) ? { isReconnecting: true } : {}) };
+}
+
+/**
+ * A person is reconnecting when Sync lost them and nothing arrives from them. Sync and media are separate connections, so
+ * someone whose Sync alone drops is still seen and heard, and is not away.
+ */
+export function isReconnecting(participant: SpaceParticipant, remoteMedia: readonly RemoteMedia[]): boolean {
+  if (participant.presence.state !== "disconnected") return false;
+  return !remoteMedia.some((publication) => publication.participantId === participant.participantId && sending(sourceState(participant.media, publication.source), publication.track) && arriving(publication));
+}
+
+/** The browser can call a track live and unmuted long after its sender is gone, so the packet count decides. */
+function arriving({ track, quiet }: RemoteMedia): boolean {
+  return track.readyState === "live" && !track.muted && !quiet;
 }
 
 export function toAudioParticipants(remoteMedia: readonly RemoteMedia[]): AudioParticipant[] {

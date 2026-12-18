@@ -6,8 +6,13 @@ import type { MediaSlice } from "./types";
 
 export const MEDIA_SOURCES = ["microphone", "camera", "screen"] as const;
 
-export function pausedPublicationIds(snapshot: ConnectionMediaSnapshot | undefined): ReadonlySet<string> {
-  return new Set(snapshot?.remoteDelivery?.flatMap((delivery) => (delivery.state === "paused_for_network" ? [delivery.publicationId] : [])));
+export function remoteMedia(snapshot: ConnectionMediaSnapshot | undefined): MediaSlice["remote"] {
+  const paused = new Set(snapshot?.remoteDelivery?.flatMap((delivery) => (delivery.state === "paused_for_network" ? [delivery.publicationId] : [])));
+  return Object.freeze(
+    (snapshot?.remoteTracks ?? []).map(({ participantId, source, publicationId, track }) =>
+      Object.freeze({ participantId, source, publicationId, track, ...(paused.has(publicationId) && { pausedForNetwork: true as const }), ...(snapshot?.quietRemote?.includes(publicationId) && { quiet: true as const }) }),
+    ),
+  );
 }
 function liveTrack(track: MediaStreamTrack): boolean {
   return track.enabled && track.readyState === "live" && !track.muted;

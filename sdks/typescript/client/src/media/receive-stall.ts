@@ -1,73 +1,15 @@
 import type { MediaPublication } from "./plane";
 import type { SFURemoteTrack } from "./types";
+import { RECEIVE_STALL_WINDOW_MS, ReceiveStallDetector, type ReceivePacketSample } from "./receive-stall-detector";
 
-export const RECEIVE_STALL_WINDOW_MS = 7000;
-export const RECEIVE_STARTUP_GRACE_MS = 20_000;
-const MAX_SAMPLE_GAP_MS = 3000;
+/**
+ * A still screen sends nothing, and the SFU calls its source inactive only after 10 s (`screenIdleAfter` in the SFU's layers.go).
+ * A shorter window reads the SFU before it knows, and takes a still slide for a stall.
+ */
+const SCREEN_STALL_WINDOW_MS = 15_000;
 
-export type ReceivePacketSample = {
-  readonly publicationId: string;
-  readonly trackId: string;
-  readonly packets: number;
-};
-
-type ReceiveProgress = { trackId: string; packets: number; advancedAt: number; flowing: boolean; flowingSince: number };
-
-/** Only consecutive, timely observations of expected media establish a stall. */
-export class ReceiveStallDetector {
-  readonly #progress = new Map<string, ReceiveProgress>();
-  #sampledAt: number | undefined;
-
-  forget(publicationId: string): void {
-    this.#progress.delete(publicationId);
-  }
-
-  clear(): void {
-    this.#progress.clear();
-    this.#sampledAt = undefined;
-  }
-
-  sample(now: number, tracks: readonly ReceivePacketSample[]): { readonly stalled: readonly string[]; readonly advanced: readonly string[]; readonly resumed: readonly string[] } {
-    if (this.#sampledAt !== undefined && (now - this.#sampledAt > MAX_SAMPLE_GAP_MS || now < this.#sampledAt)) this.clear();
-    this.#sampledAt = now;
-    const observed = new Set(tracks.map((track) => track.publicationId));
-    for (const id of this.#progress.keys()) if (!observed.has(id)) this.#progress.delete(id);
-    const observations = tracks.map((track) => ({ id: track.publicationId, outcome: this.#observeTrack(now, track) }));
-    return {
-      stalled: observations.filter((track) => track.outcome === "stalled").map((track) => track.id),
-      resumed: observations.filter((track) => track.outcome === "resumed").map((track) => track.id),
-      advanced: observations.filter((track) => track.outcome === "advanced" || track.outcome === "resumed").map((track) => track.id),
-    };
-  }
-
-  #observeTrack(now: number, { publicationId, trackId, packets }: ReceivePacketSample): "stalled" | "advanced" | "resumed" | null {
-    const previous = this.#progress.get(publicationId);
-    const sameTrack = previous?.trackId === trackId;
-    if (sameTrack && previous.packets === packets) {
-      const window = previous.flowing ? RECEIVE_STALL_WINDOW_MS : RECEIVE_STARTUP_GRACE_MS;
-      return now - previous.advancedAt >= window ? "stalled" : null;
-    }
-    return this.#advanceTrack(now, { publicationId, trackId, packets }, previous);
-  }
-
-  #advanceTrack(now: number, { publicationId, trackId, packets }: ReceivePacketSample, previous: ReceiveProgress | undefined): "advanced" | "resumed" | null {
-    const advanced = previous?.trackId === trackId && packets > previous.packets;
-    const flowingSince = advanced && now - previous.advancedAt < RECEIVE_STALL_WINDOW_MS ? previous.flowingSince : now;
-    this.#progress.set(publicationId, { trackId, packets, advancedAt: now, flowing: advanced, flowingSince });
-    if (!advanced) return null;
-    return now - flowingSince >= RECEIVE_STALL_WINDOW_MS ? "resumed" : "advanced";
-  }
-}
-
-export type ReceiveStallObservation = {
-  readonly event: "receive_stalled";
-  readonly scope: "partial" | "all";
-  readonly observedAtMs: number;
-  readonly expectedTracks: number;
-  readonly stalledTracks: number;
-};
 const MAX_RECEIVE_REBUILDS = 2;
-const MAX_RECEIVE_OBSERVATIONS = 32;
+const NONE_QUIET: readonly string[] = Object.freeze([]);
 
 /**
  * Owns eligibility, pending stalls and the budget across replacement peers.
@@ -89,10 +31,13 @@ export class ReceiveStallRecovery {
   #screens = new Set<string>();
   #stalled = new Set<string>();
   #active: readonly string[] = [];
-  #observations: readonly ReceiveStallObservation[] = Object.freeze([]);
+  // Whether media other than a screen share arrives. While it does the connection works, so a silent share never replaces it.
+  #otherMediaArrives = false;
+  #quiet: readonly string[] = NONE_QUIET;
 
-  get observations(): readonly ReceiveStallObservation[] {
-    return this.#observations;
+  /** Publications on which no packet arrives now. Frozen; the same array until it changes. */
+  get quiet(): readonly string[] {
+    return this.#quiet;
   }
 
   expect(publications: readonly MediaPublication[], participantId: string): void {
@@ -102,10 +47,7 @@ export class ReceiveStallRecovery {
     this.#pruneWithdrawn(publications);
     this.#pruneAttempts(publications);
     for (const publication of this.#identities.values()) {
-      if (this.#isExpected(publication)) continue;
-      this.#detector.forget(publication.publicationId);
-      this.#stalled.delete(publication.publicationId);
-      this.#awaiting.delete(publication.publicationId);
+      if (!this.#isExpected(publication)) this.restarted(publication.publicationId);
     }
     this.#active = [...this.#identities.values()].filter((publication) => this.#isExpected(publication)).map((publication) => publication.publicationId);
   }
@@ -156,7 +98,7 @@ export class ReceiveStallRecovery {
 
   /** Whether a re-pull that did not restore this publication leaves media missing: not once it is gone at its publisher or withdrawn. */
   owes(id: string): boolean {
-    const publication = this.#identities.get(this.#sources.get(id) ?? "");
+    const publication = this.#identity(id);
     return publication?.publicationId === id && this.#isExpected(publication);
   }
 
@@ -166,8 +108,22 @@ export class ReceiveStallRecovery {
     this.#awaiting.delete(id);
   }
 
+  /** The re-pull failed and nothing else restores the publication, so it can be pulled again once it stalls anew. */
+  repullFailed(id: string): void {
+    this.restarted(id);
+    this.#repulled.delete(id);
+  }
+
   canRebuild(id?: string): boolean {
-    return this.#active.some((active) => (id === undefined || id === active) && this.#stalled.has(active) && this.#rebuildsLeft(active));
+    return this.#active.some((active) => (id === undefined || id === active) && this.#stalled.has(active) && this.#rebuildsLeft(active) && !(this.#otherMediaArrives && this.#isShare(active)));
+  }
+
+  #identity(id: string): SFURemoteTrack | undefined {
+    return this.#identities.get(this.#sources.get(id) ?? "");
+  }
+
+  #isShare(id: string): boolean {
+    return this.#identity(id)?.source === "screen";
   }
 
   reserveRebuild(): boolean {
@@ -194,29 +150,39 @@ export class ReceiveStallRecovery {
     this.#detector.clear();
     this.#stalled.clear();
     this.#active = [];
+    this.#otherMediaArrives = false;
+    this.#quiet = NONE_QUIET;
   }
 
-  /** `held` names publications whose silence is not a stall yet, such as a video the SFU paused for network. */
-  sample(now: number, connection: RTCPeerConnection, report: RTCStatsReport, tracks: Iterable<SFURemoteTrack>, held: (publicationId: string) => boolean = () => false): { readonly stalled: readonly string[]; readonly advanced: readonly string[]; readonly newlyStalled: readonly string[] } {
+  /**
+   * `held` names publications whose silence is not a stall yet, such as a video the SFU paused for network.
+   * `paused` holds the ids this viewer paused, which are left out of `tracks` because they send nothing on purpose.
+   */
+  sample(now: number, connection: RTCPeerConnection, report: RTCStatsReport, tracks: Iterable<SFURemoteTrack>, held: (publicationId: string) => boolean = () => false, paused: ReadonlySet<string> = new Set()): { readonly stalled: readonly string[]; readonly advanced: readonly string[] } {
     const active = [...tracks].filter((publication) => this.#isExpected(publication));
     for (const publication of active) this.#rememberIdentity(publication);
     this.#active = active.map((publication) => publication.publicationId);
     const samples = active.flatMap((publication) => receivePacketSample(connection, report, publication) ?? []);
-    const detected = this.#detector.sample(now, samples);
-    const { advanced, resumed } = detected;
+    const { stalled: silent, advanced, resumed } = this.#detector.sample(now, samples);
     // The detector keeps counting a held publication's silence, so a stall confirmed later is declared at once.
-    const stalled = detected.stalled.filter((id) => !held(id));
+    const stalled = silent.filter((id) => !held(id));
     for (const id of resumed) {
       const source = this.#sources.get(id);
       if (source !== undefined) this.#attempts.delete(source);
       this.#repulled.delete(id);
       this.#awaiting.delete(id);
     }
-    const newlyStalled = stalled.filter((id) => !this.#stalled.has(id));
+    this.#observeArrivals(now, paused);
     const unrestored = this.#active.filter((id) => this.#awaiting.has(id) && !stalled.includes(id));
     this.#stalled = new Set([...stalled, ...unrestored]);
-    if (newlyStalled.length) this.#record(now);
-    return { stalled: [...stalled, ...unrestored], advanced, newlyStalled };
+    return { stalled: [...this.#stalled], advanced };
+  }
+
+  #observeArrivals(now: number, paused: ReadonlySet<string>): void {
+    this.#otherMediaArrives = this.#active.some((id) => !this.#isShare(id) && this.#detector.arriving(now, id));
+    // A re-pulled publication stays quiet until a packet proves the re-pull worked.
+    const quiet = [...this.#active.filter((id) => !(this.#detector.arriving(now, id) ?? !this.#repulled.has(id))), ...paused];
+    if (quiet.join() !== this.#quiet.join()) this.#quiet = Object.freeze(quiet);
   }
 
   #isExpected(publication: SFURemoteTrack): boolean {
@@ -233,17 +199,9 @@ export class ReceiveStallRecovery {
   }
 
   #forget(id: string): void {
+    this.repullFailed(id);
     this.#gone.delete(id);
-    this.#detector.forget(id);
-    this.#stalled.delete(id);
-    this.#awaiting.delete(id);
-    this.#repulled.delete(id);
     this.#sources.delete(id);
-  }
-
-  #record(now: number): void {
-    const observation = Object.freeze({ event: "receive_stalled" as const, scope: this.#active.every((id) => this.#stalled.has(id)) ? ("all" as const) : ("partial" as const), observedAtMs: now, expectedTracks: this.#active.length, stalledTracks: this.#stalled.size });
-    this.#observations = Object.freeze([...this.#observations.slice(-(MAX_RECEIVE_OBSERVATIONS - 1)), observation]);
   }
 }
 
@@ -255,7 +213,7 @@ function receivePacketSample(connection: RTCPeerConnection, report: RTCStatsRepo
   const rows = [...report.values()].filter((row) => row.type === "inbound-rtp" && row.trackIdentifier === publication.track.id);
   if (rows.some((row) => !Number.isSafeInteger(row.packetsReceived) || row.packetsReceived < 0)) return;
   if (publication.track.kind === "audio" && !audioPacketCadenceKnown(connection, report, publication.track, rows)) return;
-  return { publicationId: publication.publicationId, trackId: publication.track.id, packets: rows.reduce((sum, row) => sum + row.packetsReceived, 0) };
+  return { publicationId: publication.publicationId, trackId: publication.track.id, packets: rows.reduce((sum, row) => sum + row.packetsReceived, 0), stallAfterMs: publication.source === "screen" ? SCREEN_STALL_WINDOW_MS : RECEIVE_STALL_WINDOW_MS };
 }
 
 function audioPacketCadenceKnown(connection: RTCPeerConnection, report: RTCStatsReport, track: MediaStreamTrack, rows: readonly RTCInboundRtpStreamStats[]): boolean {
