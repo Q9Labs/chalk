@@ -14,7 +14,10 @@ defmodule ChalkSync.ScreenAnnotation.Mutation do
   alias ChalkSync.WhiteboardV1.SQL, as: WhiteboardSQL
 
   @limits Schema.limits()
-  @max_actor_receipts 240
+  # Receipts live for five minutes, so this is 5 commands a second sustained. Each handwritten digit, sign or dot
+  # is its own commit: a tutor working equations on a page makes 50 to 100 a minute, which 240 (0.8 a second)
+  # refused after three or four minutes.
+  @max_actor_receipts 1_500
 
   def run(connection, identity, layer, actor, frame, op, surface) do
     id = layer.binding["layer_id"]

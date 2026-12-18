@@ -3,7 +3,7 @@
 package obs
 
 // SchemaVer is the registry's content hash, stamped on every record as schema_ver.
-const SchemaVer = "0c02a77bc0cf"
+const SchemaVer = "5bff6a4afcfd"
 
 // Event names.
 const (
@@ -24,6 +24,7 @@ const (
 	EventSfuMediaIngress           = "sfu.media.ingress"
 	EventSfuPublicationHeld        = "sfu.publication.held"
 	EventSfuUnmuteFirstVoiced      = "sfu.unmute.first_voiced"
+	EventSyncAnnotationRejected    = "sync.annotation.rejected"
 	EventSyncEpisodeEnded          = "sync.episode.ended"
 	EventSyncSocketClosed          = "sync.socket.closed"
 	EventSyncSocketLive            = "sync.socket.live"
@@ -52,6 +53,9 @@ const (
 	FieldAbandonReason      = "abandon_reason"
 	FieldAdmissionRequestID = "admission_request_id"
 	FieldAgentID            = "agent_id"
+	FieldAnnotationCommand  = "annotation_command"
+	FieldAnnotationFailure  = "annotation_failure"
+	FieldAnnotationSurface  = "annotation_surface"
 	FieldAppBuild           = "app_build"
 	FieldAppVersion         = "app_version"
 	FieldArtifactKind       = "artifact_kind"
@@ -103,6 +107,7 @@ const (
 	FieldJourneyID          = "journey_id"
 	FieldJumpMs             = "jump_ms"
 	FieldKind               = "kind"
+	FieldLayerID            = "layer_id"
 	FieldLeaveInitiator     = "leave_initiator"
 	FieldMachine            = "machine"
 	FieldMediaBundleCount   = "media_bundle_count"
@@ -114,6 +119,7 @@ const (
 	FieldNextSeq            = "next_seq"
 	FieldNoteKind           = "note_kind"
 	FieldOpID               = "op_id"
+	FieldOperationSkewMs    = "operation_skew_ms"
 	FieldOutcome            = "outcome"
 	FieldPacketCount        = "packet_count"
 	FieldPackets            = "packets"
@@ -158,6 +164,9 @@ var registryFields = map[string]fieldSpec{
 	"abandon_reason":       {typ: "enum", group: "event", required: false, values: []string{"leave", "close", "failed"}},
 	"admission_request_id": {typ: "id", group: "trail", required: false},
 	"agent_id":             {typ: "id", group: "trail", required: false},
+	"annotation_command":   {typ: "enum", group: "event", required: false, values: []string{"bind", "commit", "erase", "undo", "redo", "clear", "pause", "request_draw", "decide_draw", "set_policy", "set_draw_permission"}},
+	"annotation_failure":   {typ: "enum", group: "event", required: false, values: []string{"not_active", "stale_layer", "stale_fence", "forbidden", "paused", "invalid_target", "invalid_state", "capacity", "rate_limited", "operation_id_conflict"}},
+	"annotation_surface":   {typ: "enum", group: "event", required: false, values: []string{"screen", "document"}},
 	"app_build":            {typ: "string", group: "build", required: false},
 	"app_version":          {typ: "string", group: "build", required: false},
 	"artifact_kind":        {typ: "enum", group: "event", required: false, values: []string{"transcription_chunk", "transcription_finalize"}},
@@ -209,6 +218,7 @@ var registryFields = map[string]fieldSpec{
 	"journey_id":           {typ: "id", group: "trail", required: false},
 	"jump_ms":              {typ: "int", group: "event", required: false},
 	"kind":                 {typ: "enum", group: "record", required: true, values: []string{"op", "transition", "decision", "surface", "fact"}},
+	"layer_id":             {typ: "string", group: "event", required: false},
 	"leave_initiator":      {typ: "enum", group: "event", required: false, values: []string{"user", "app", "close"}},
 	"machine":              {typ: "string", group: "record", required: false},
 	"media_bundle_count":   {typ: "int", group: "event", required: false},
@@ -220,6 +230,7 @@ var registryFields = map[string]fieldSpec{
 	"next_seq":             {typ: "int", group: "delivery", required: false},
 	"note_kind":            {typ: "enum", group: "event", required: false, values: []string{"a", "b"}},
 	"op_id":                {typ: "id", group: "record", required: false},
+	"operation_skew_ms":    {typ: "int", group: "event", required: false},
 	"outcome":              {typ: "enum", group: "record", required: false, values: []string{"ok", "expected", "error"}},
 	"packet_count":         {typ: "int", group: "event", required: false},
 	"packets":              {typ: "int", group: "event", required: false},
@@ -278,6 +289,7 @@ var registryEvents = map[string]eventSpec{
 	"sfu.media.ingress":            {kind: "fact", dataset: "media-stats", side: "server", testOnly: false, fields: map[string]fieldRule{"source": {required: true}, "media_kind": {required: true}, "mid": {required: true}, "packets": {required: true}, "held": {required: true}, "final": {required: true}}},
 	"sfu.publication.held":         {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"source": {required: true}, "media_kind": {required: true}, "held": {required: true}, "unmute_seq": {required: true}}},
 	"sfu.unmute.first_voiced":      {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"source": {required: true}, "unmute_seq": {required: true}, "since_unmute_ms": {required: true}}},
+	"sync.annotation.rejected":     {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "participant_id": {required: true}, "annotation_surface": {required: true}, "annotation_command": {required: true}, "annotation_failure": {required: true}, "layer_id": {required: false}, "operation_skew_ms": {required: false}}},
 	"sync.episode.ended":           {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "end_reason": {required: true, values: []string{"ended_by_participant", "tenant_recovery", "linger_expired", "maximum_duration"}}}},
 	"sync.socket.closed":           {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "participant_id": {required: true}, "sync_close_reason": {required: true}, "socket_phase": {required: true}, "socket_age_ms": {required: true}, "heartbeat_gap_ms": {required: false}}},
 	"sync.socket.live":             {kind: "fact", dataset: "lifecycle", side: "server", testOnly: false, fields: map[string]fieldRule{"episode_id": {required: true}, "participant_id": {required: true}}},
