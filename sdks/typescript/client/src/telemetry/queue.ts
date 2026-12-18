@@ -1,8 +1,7 @@
 import { EVENTS } from "../obs/registry";
+import { whole } from "./events";
 import { PRIORITY, type Priority } from "./priority";
 import type { TelemetryEvent, WireEvent } from "./types";
-
-const MAX_MILLISECONDS = 2_147_483_647;
 
 /** `subject` names the credential the event may leave under, and never changes. It is null until the first grant of the session names one. */
 export type Entry = { readonly event: WireEvent; readonly bytes: number; readonly priority: Priority; subject: string | null };
@@ -156,7 +155,7 @@ export class EventQueue {
     const newer = later ? legacyOf(later.event) : null;
     if (!later || !newer) return;
     const windowMs = (legacyOf(older.event)?.stats?.window_ms ?? 0) + (newer.stats?.window_ms ?? 0);
-    const folded: TelemetryEvent = { ...newer, stats: { window_ms: Math.max(1, Math.min(MAX_MILLISECONDS, windowMs)), gap: "dropped" } };
+    const folded: TelemetryEvent = { ...newer, stats: { window_ms: Math.max(1, whole(windowMs)), gap: "dropped" } };
     const index = this.#entries.indexOf(later);
     this.#remove(later);
     this.#insert(index, entryOf(folded, later.subject));

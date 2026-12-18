@@ -81,13 +81,13 @@ function budgetFileErrors(_root, files) {
 
 function backdropFilterErrors(root, files) {
   return files
-    .filter((file) => /\.css$/u.test(file) && /^(?:packages\/ui|sdks\/typescript\/react|apps\/web\/src\/(?:components\/space|call-states))\//u.test(file) && /(?:^|[;{\s])backdrop-filter\s*:/u.test(read(root, file)))
+    .filter((file) => file.endsWith(".css") && /^(?:packages\/ui|sdks\/typescript\/react|apps\/web\/src\/(?:components\/space|call-states))\//u.test(file) && /(?:^|[;{\s])backdrop-filter\s*:/u.test(read(root, file)))
     .map((file) => failure("no-call-backdrop-filter", file, "the call UI does not use backdrop-filter"));
 }
 
 function scorecardWriterErrors(root, files) {
   const errors = [];
-  for (const file of files.filter((file) => /\.mjs$/u.test(file) && /^(?:features\/scorecard|scripts\/prod-proof)\//u.test(file) && !/\.test\.mjs$/u.test(file))) {
+  for (const file of files.filter((file) => file.endsWith(".mjs") && /^(?:features\/scorecard|scripts\/prod-proof)\//u.test(file) && !file.endsWith(".test.mjs"))) {
     const source = read(root, file);
     if (/scorecard[-$`{}/\w]*\.json|scorecard-\$\{/.test(source) && !/parseScorecard|latency-card\.mjs/.test(source)) errors.push(failure("scorecard-writers-validate", file, "a scorecard writer must build or copy a card validated by parseScorecard"));
   }

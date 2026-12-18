@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { act, useState } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { presentingFormatIdsFor, type ChatUploadFile } from "@q9labsai/chalk-client";
+import { presentingFormatIdsFor } from "@q9labsai/chalk-client";
 import { createPreviewClient } from "../../test-support/preview-client";
-import { ChatPanelSurface } from "../composite/ChatPanel";
 import { useFilePresenting } from "./use-file-presenting";
 
 afterEach(() => document.body.replaceChildren());

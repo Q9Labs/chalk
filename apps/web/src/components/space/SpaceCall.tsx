@@ -76,7 +76,7 @@ export function LocalSpace({
         callName: spaceName,
         endReason: client.getSnapshot().connection.episodeEndReason,
         reportProblem: problemReporter({ baseURL: credential.apiBaseURL, tenantId, mediaProof: () => terminalProof, connection: () => ({ status: phase, lastError: failure ?? null }), telemetry: client.telemetry }),
-        reportExpiresAt: session.mediaExpiresAt(),
+        reportToken: terminalProof,
       });
     },
     [client, onEnded, release, credential.apiBaseURL, tenantId, session, offerSignUp, spaceName],

@@ -81,6 +81,13 @@ async function scenarioRun(parent, origin, settings, name, seed, slot) {
   // This repetition's browsers and namespace are its own and go away with it, so runs side by side never share a resource.
   const run = { ...parent, resources: [] };
   let ending;
+  const cleanUp = async () => {
+    await ending?.end().catch((error) => console.warn(`end Episode: ${error instanceof Error ? error.message : String(error)}`));
+    const failures = [];
+    for (const resource of run.resources.reverse()) failures.push(...(await disposeResource(run, resource, 15_000)));
+    return failures;
+  };
+  let card;
   try {
     const lab = await startNetlab(run, { hostIp: settings.hostIp, seed, lab: slot, engine: settings.browser });
     // Its own Space, never the stack's pinned one: a Space runs one Episode at a time, and runs side by side each need one.
@@ -127,7 +134,7 @@ async function scenarioRun(parent, origin, settings, name, seed, slot) {
     const [up, down] = await Promise.all(pages.map((page) => page.evaluate(() => window.proofSampler.take())));
     const ice = await pages[1].evaluate(iceReport);
     const window_ = { faultStart, faultEnd, watchEnd };
-    return {
+    card = {
       seed,
       join: { ready_ms: Math.round(second.readyAt - second.at), ...joinTimes(down, second.at, watchEnd), stages },
       down: directionCard(down, window_),
@@ -136,12 +143,14 @@ async function scenarioRun(parent, origin, settings, name, seed, slot) {
       path: ice.now.map((peer) => peer.pairs.find((pair) => pair.nominated)?.local ?? null),
       netlab,
     };
-  } finally {
-    await ending?.end().catch((error) => console.warn(`end Episode: ${error instanceof Error ? error.message : String(error)}`));
-    const failures = [];
-    for (const resource of run.resources.reverse()) failures.push(...(await disposeResource(run, resource, 15_000)));
-    if (failures.length) throw new AggregateError(failures, `cleanup after ${name} failed`);
+  } catch (error) {
+    // The failed call is the finding; a cleanup that also failed must not hide it.
+    for (const failure of await cleanUp()) console.warn(`cleanup after ${name}: ${failure instanceof Error ? failure.message : String(failure)}`);
+    throw error;
   }
+  const failures = await cleanUp();
+  if (failures.length) throw new AggregateError(failures, `cleanup after ${name} failed`);
+  return card;
 }
 
 async function main() {

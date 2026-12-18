@@ -75,7 +75,7 @@ const checkLimits = (input: DocumentRendererInputs): void => {
   requireInput(inRange(input.timeout_seconds, 60, 900), "timeout_seconds failed validation");
   requireInput(inRange(input.reserved_concurrency, 1, 64), "reserved_concurrency failed validation");
   requireInput(inRange(input.ephemeral_storage_size, 512, 10240), "ephemeral_storage_size failed validation");
-  requireInput(/^https:\/\//.test(input.control_api_url), "control_api_url must use HTTPS");
+  requireInput(input.control_api_url.startsWith("https://"), "control_api_url must use HTTPS");
   requireInput(inRange(input.log_retention_days, 1, 3653), "log_retention_days failed validation");
   requireInput(inRange(input.async_max_event_age_seconds, 60, 21600), "async_max_event_age_seconds failed validation");
   requireInput(inRange(input.async_maximum_retry_attempts, 0, 2), "async_maximum_retry_attempts failed validation");

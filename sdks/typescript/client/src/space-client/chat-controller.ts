@@ -227,14 +227,13 @@ class ChatControllerRuntime implements ChatControllerEffects {
     const first = this.#messages[0];
     const last = this.#messages.at(-1);
     if (!first || !last || ports.sync.getCollaborationExtensionState().version !== 2 || ports.sync.getSnapshot().connection.phase !== "live") return;
-    const owner = this;
     this.#fork(
-      Effect.gen(function* () {
+      Effect.gen({ self: this }, function* () {
         let cursor = String(BigInt(first.sequence) - 1n);
-        for (let page = 0; page < MAX_LOADED_CHAT_MESSAGES && owner.#ports === ports; page++) {
+        for (let page = 0; page < MAX_LOADED_CHAT_MESSAGES && this.#ports === ports; page++) {
           const result = yield* foreign(() => ports.sync.readChatPage({ afterSequence: cursor, limit: MAX_CHAT_PAGE_SIZE }));
           if (result.status !== "loaded" || result.count === 0) break;
-          const next = owner.#messages.filter((message) => compareChatSequence(message.sequence, cursor) > 0).at(Math.min(result.count, MAX_LOADED_CHAT_MESSAGES) - 1)?.sequence;
+          const next = this.#messages.filter((message) => compareChatSequence(message.sequence, cursor) > 0).at(Math.min(result.count, MAX_LOADED_CHAT_MESSAGES) - 1)?.sequence;
           if (!next || compareChatSequence(next, cursor) <= 0 || compareChatSequence(next, last.sequence) >= 0) break;
           cursor = next;
         }

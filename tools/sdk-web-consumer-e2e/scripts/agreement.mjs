@@ -78,7 +78,7 @@ export async function proveAgreementMatrix(browser, baseURL, { invoke, waitForSt
   await recoveryCases();
   await terminalCases();
   async function projectionCases() {
-    for (const { source, title, action, command, onLabel } of mediaControls)
+    for (const { source, action, command, onLabel } of mediaControls)
       for (const projection of ["drop", "delay", "reject"])
         await scenario(`Sync ${source} update ${projection}: fail closed and one-tap recovery`, async (pages, _open, evidence) => {
           const { commands, reports } = evidence.get(pages[0]);

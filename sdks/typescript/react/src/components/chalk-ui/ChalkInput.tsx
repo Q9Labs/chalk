@@ -10,7 +10,7 @@ export interface ChalkInputProps extends Omit<InputHTMLAttributes<HTMLInputEleme
   readonly wrapperClassName?: string;
 }
 
-export const ChalkInput = forwardRef<HTMLInputElement, ChalkInputProps>(function ChalkInput({ className, wrapperClassName, tone = "neutral", style, type = "text", ...props }, ref) {
+export const ChalkInput = forwardRef<HTMLInputElement, ChalkInputProps>(function ChalkInput({ className, wrapperClassName, tone: _tone, style, type = "text", ...props }, ref) {
   return (
     <span className={cn(cn(CLASSIC_SURFACE_CLASSES, CLASSIC_FOCUS_WITHIN_CLASSES, "relative block min-h-10 rounded-md"), wrapperClassName)}>
       <input

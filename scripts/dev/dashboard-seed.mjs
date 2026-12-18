@@ -37,7 +37,7 @@ export function dashboardOAuthBindings(config) {
   return { CHALK_OAUTH_ISSUER: config.urls.api, CHALK_OAUTH_CONSENT_URL: `${config.urls.public}/dashboard/connect` };
 }
 
-export async function seedDashboard({ config, serviceToken, systemToken }) {
+export async function seedDashboard({ config, serviceToken }) {
   async function api(path, body, { method = body ? "POST" : "GET", token = serviceToken, retryMedia = false } = {}) {
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Idempotency-Key": randomUUID(), "X-Chalk-Media-Providers": chalkSfuPlane };
     const deadline = Date.now() + 45_000;
@@ -45,7 +45,7 @@ export async function seedDashboard({ config, serviceToken, systemToken }) {
       const response = await fetch(`${config.urls.api}/v1${path}`, {
         method,
         headers,
-        body: body ? JSON.stringify(body) : undefined,
+        ...(body && { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(15000),
       });
       if (response.ok) return response.json();

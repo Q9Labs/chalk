@@ -151,6 +151,40 @@ addSourceRule(
   },
 );
 
+// On a fast device clock a good credential looks dead, and on a slow one a dead credential looks good. `now` covers Effect's `Clock`.
+const deviceNow = {
+  any: [{ regex: "Date\\.now\\(\\)|new Date\\(\\)" }, { all: [{ regex: "^now$" }, { inside: { kind: "program", has: { pattern: "Clock.currentTimeMillis", stopBy: "end" }, stopBy: "end" } }] }],
+};
+const expiry = { regex: "[eE]xpir(?:es|y|ies|ation)" };
+addSourceRule(
+  "no-wall-clock-expiry",
+  "Do not read a server expiry against the device clock, which can be minutes off. Count the credential's lifetime (exp - iat, see credentialLifetimeMs) on a monotonic clock from when it was asked for.",
+  {
+    kind: "binary_expression",
+    all: [
+      { has: { field: "operator", regex: "^(?:[<>]=?|-)$" } },
+      {
+        any: [{ all: [{ has: { field: "left", ...expiry } }, { has: { field: "right", ...deviceNow } }] }, { all: [{ has: { field: "left", ...deviceNow } }, { has: { field: "right", ...expiry } }] }],
+      },
+    ],
+  },
+  {
+    files: ["apps/web/src/**", "apps/mobile/src/**", "sdks/typescript/client/src/**", "sdks/typescript/react/src/**", "sdks/typescript/react-native/src/**"],
+    ignores: [
+      ...tests,
+      // The clock anchors: each turns an expiry into a deadline on the monotonic clock, once.
+      "sdks/typescript/client/src/access/manager.ts",
+      "sdks/typescript/client/src/telemetry/credential-lease.ts",
+      "apps/web/src/lib/credential-clock.ts",
+      // Its `attempt.expiresAt` is a deadline the client set on this same clock, not a server expiry.
+      "sdks/typescript/client/src/connection/lifecycle.ts",
+      // Still read a server expiry on the device clock. Remove each entry with its fix.
+      "sdks/typescript/client/src/space-client/presenting-controller.ts",
+      "sdks/typescript/react/src/components/media-request-dialog/media-request-dialog-state.ts",
+    ],
+  },
+);
+
 addSourceRule(
   "forbid-sdk-importing-app-code",
   "SDK packages must not import app-only modules.",
@@ -224,7 +258,7 @@ for (const [suffix, language] of [["yaml", "Yaml"], ...sourceLanguages]) {
 // so the comments are the ones the TypeScript parser finds, read whole.
 const sourceFile = /\.[cm]?[jt]sx?$/u;
 function commentRanges(file, text) {
-  const jsx = /x$/u.test(file);
+  const jsx = file.endsWith("x");
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found = new Map();
   const visit = (node) => {

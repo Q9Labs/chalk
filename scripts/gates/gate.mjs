@@ -13,6 +13,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { execFileSync } from "node:child_process";
 import { repositoryRoot } from "../lib/repository.mjs";
 import { nextSteps } from "./gate-hints.mjs";
@@ -41,8 +42,6 @@ export function scopeArguments(args, { staged, changed, base = "origin/master" }
   return { scopeArgs: changed.files.flatMap((file) => ["--files", file]), note: `Checking ${changed.files.length} file(s) changed since ${base}, committed or not.` };
 }
 
-const strip = (text) => text.replace(/\u001b\[[0-9;]*m/g, "");
-
 function runGate(commitArgs) {
   return new Promise((resolve) => {
     let output = "";
@@ -56,7 +55,7 @@ function runGate(commitArgs) {
         sink.write(chunk);
       });
     }
-    child.on("close", (status) => resolve({ status: status ?? 1, output: strip(output) }));
+    child.on("close", (status) => resolve({ status: status ?? 1, output: stripVTControlCharacters(output) }));
   });
 }
 

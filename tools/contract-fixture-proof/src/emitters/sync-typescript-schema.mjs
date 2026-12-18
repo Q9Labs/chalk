@@ -1,11 +1,3 @@
-// Schema source builders shared by the sync TypeScript emitter.
-/**
- * @param {Record<string, any>} correlation
- */
-function renderCorrelationFields(correlation) {
-  return Object.fromEntries(Object.entries(correlation.optionalTopLevelFields).map(([name, field]) => [name, schemaForField({ ...field, optional: true })]));
-}
-
 /**
  * @param {Record<string, string>} fields
  * @param {Record<string, string>} correlationFields
@@ -45,13 +37,6 @@ export function schemaForField(field) {
 export function renderStruct(fields) {
   const entries = Object.entries(fields).map(([name, schema]) => `  ${JSON.stringify(name)}: ${schema}`);
   return `Schema.Struct({\n${entries.join(",\n")}\n})`;
-}
-
-/**
- * @param {string[]} schemas
- */
-function renderUnion(schemas) {
-  return schemas.length === 1 ? schemas[0] : `Schema.Union([${schemas.join(", ")}])`;
 }
 
 /**

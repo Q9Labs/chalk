@@ -1,5 +1,6 @@
 import type { ScreenAnnotationHelper, ScreenAnnotationHelperShare } from "@q9labsai/chalk-react";
 import { helperDeviceOffer, manageHelperDevice } from "./dashboard/helper-devices";
+import { sameDeviceDeadline, ticketDeadline } from "./credential-clock";
 import { attachSchema, challengeSchema, delay, localRequest, networkTimeoutMs, readJson, remaining, renewLease, ticketsSchema, watchEvents, type Challenge, type Tickets } from "./screen-annotation-helper-bridge";
 import { activeShare, liveProjection } from "./screen-annotation-helper-projection";
 import { startConsent } from "./screen-annotation-helper-consent";
@@ -45,11 +46,13 @@ export function createBrowserAnnotationHelper({ origin, installUrl, authority, c
           await cancel();
           return { kind: "update_required" };
         }
-        const signal = AbortSignal.any([parent, AbortSignal.timeout(remaining(challenge.expiresAtMs))]);
+        const signal = AbortSignal.any([parent, AbortSignal.timeout(remaining(sameDeviceDeadline(challenge.expiresAtMs)))]);
         const issue = async (signal: AbortSignal) => {
+          const requestedAt = performance.now();
           const tickets = await authority.issueLocalTicket({ challenge, origin, share, signal });
           if (tickets.remembered === true) throw new Error("Helper pairing requires a confirmation code.");
-          return tickets;
+          // The server mints both tickets at once with one lifetime, and only the attachment ticket states it.
+          return { ...tickets, deadline: ticketDeadline(tickets.attachment, requestedAt) };
         };
         const tickets = await issue(signal);
         const binding = await consent.bind(challenge, tickets.pair.ticket, tickets.attachment.ticket);
@@ -103,7 +106,7 @@ export function createBrowserAnnotationHelper({ origin, installUrl, authority, c
                 }).then(() => onStatus("disconnected")),
                 renewLease({
                   attachmentSecret: attachment.sessionSecret,
-                  expiresAtMs: Math.min(attachment.leaseExpiresAtMs, tickets.attachment.expiresAtMs),
+                  deadline: Math.min(sameDeviceDeadline(attachment.leaseExpiresAtMs), tickets.deadline),
                   signal: live,
                   issue,
                 }),

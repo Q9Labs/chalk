@@ -10,6 +10,7 @@ export { makeProductionConnectionPlatformLayer } from "./connection/production";
 export { SpaceStoreService, makeSpaceStoreLayer, makeFakeSpaceStoreLayer } from "./space-client/store";
 export { SpaceClientCoreService, makeSpaceClientCoreLayer, makeSpaceClientCoreLayerFromServices } from "./space-client/core";
 export * as apiUrls from "./api-urls";
+export { credentialLifetimeMs } from "./credential-lifetime";
 export { DEFAULT_API_BASE_URL, defaultSyncUrl, MEDIA_PROVIDERS, MEDIA_PROVIDERS_HEADER } from "./urls";
 export type { EffectChatController, EffectMediaController, EffectParticipantsController, EffectReactionsController, EffectSpaceClient, EffectWhiteboardController, SpaceClientPlatform } from "./space-client/effect";
 export type { ConnectionAccessEffectProvider, ConnectionAccessEffectService } from "./access/manager";

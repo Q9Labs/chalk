@@ -50,6 +50,11 @@ async function run(command, commandArgs, options = {}) {
   });
 }
 
+function releaseSimulator() {
+  const result = spawnSync("python3", [queue, "simulator-release", resources, reservedDevice, generation], { stdio: "inherit", timeout: 90_000 });
+  if (result.status !== 0) throw new Error(`simulator ${reservedDevice} release exited with ${result.status ?? result.error ?? result.signal}`);
+}
+
 async function simulator() {
   if (args.length !== 2 || !["--device", "-d"].includes(args[0])) throw new Error("a slot iOS run takes only --device <udid or name>, so each slot drives its own simulator");
   const { devices } = JSON.parse(await run("xcrun", ["simctl", "list", "devices", "available", "-j"], { stdio: ["ignore", "pipe", "inherit"] }));
@@ -112,8 +117,7 @@ try {
   metro?.kill(interrupted ?? "SIGTERM");
   if (reservedDevice) {
     try {
-      const result = spawnSync("python3", [queue, "simulator-release", resources, reservedDevice, generation], { stdio: "inherit", timeout: 90_000 });
-      if (result.status !== 0) throw new Error(`simulator ${reservedDevice} release exited with ${result.status ?? result.error ?? result.signal}`);
+      releaseSimulator();
     } catch (error) {
       console.error(`[ios] ${error.message}; retaining simulator receipt for queue cleanup`);
       process.exitCode = 1;

@@ -2,7 +2,7 @@
 import { FLOATING_PUBLICATION_ATTRIBUTE } from "@q9labsai/chalk-client";
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { content, drawn, installPictureInPicture, opened, render, setVisibility, t, teacher, usePopOutHarness } from "./pop-out-harness";
+import { content, drawn, installPictureInPicture, render, setVisibility, t, usePopOutHarness } from "./pop-out-harness";
 
 usePopOutHarness();
 

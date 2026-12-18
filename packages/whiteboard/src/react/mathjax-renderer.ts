@@ -60,7 +60,7 @@ function configureMathJax(target: typeof globalThis | Window, existing: (MathJax
   // The speech worker uses blob URLs, so importScripts and map fetches need absolute URLs.
   const basePath = configuredPath ? new URL(configuredPath, document.baseURI).href.replace(/\/$/, "") : undefined;
   target.MathJax = {
-    ...(existing ?? {}),
+    ...existing,
     ...(basePath ? { loader: { paths: { mathjax: basePath, fonts: `${basePath}/fonts` }, ...(existing?.loader as object | undefined) } } : {}),
     svg: { ...(basePath ? { dynamicPrefix: `${basePath}/fonts/mathjax-newcm-font/svg/dynamic` } : {}), fontCache: "none", ...(existing?.svg as object | undefined) },
     options: { ...(basePath ? { worker: { path: `${basePath}/sre`, maps: `${basePath}/sre/mathmaps` } } : {}), ...(existing?.options as object | undefined), enableMenu: false },

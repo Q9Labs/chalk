@@ -90,8 +90,3 @@ export function newFindings(headFrames, baseFrames) {
   }
   return result;
 }
-
-/** Findings that master has and the branch fixed, for the comment's good news. */
-function fixedFindings(headFrames, baseFrames) {
-  return newFindings(baseFrames, headFrames).length;
-}

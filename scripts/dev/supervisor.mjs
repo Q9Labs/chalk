@@ -199,7 +199,7 @@ export function createSupervisor(config, { serviceSpecs = [], hooks = {}, prefli
     const childEnv = hooks.childEnv ? await hooks.childEnv(spec, { config, lease, runtime }) : undefined;
     await hooks.beforeStartService?.(spec, { config, lease, runtime, childEnv });
     const redactions = (await hooks.logRedactions?.(spec, { config, lease, runtime, childEnv })) || [];
-    const process = hooks.startService ? await hooks.startService(spec, { config, lease, runtime, childEnv, redactions }) : spawnService(spec, { config, runtimeId: lease?.runtimeId, extraEnv: childEnv, redactions });
+    const process = hooks.startService ? await hooks.startService(spec, { config, lease, runtime, childEnv, redactions }) : spawnService(spec, { config, extraEnv: childEnv, redactions });
     if (!process) throw failure(FailureKind.STARTUP, `${spec.id} start hook returned no process`, { stage: "startup", service: spec.id });
     running.set(spec.id, process);
     process.child?.once("exit", () => {

@@ -19,9 +19,10 @@ export const roleInlinePolicyProvider = Provider.succeed(RoleInlinePolicy, {
   stables: ["roleName", "policyName"],
   list: () => Effect.succeed([]),
   read: ({ olds, output }) => readPolicy(output?.roleName ?? olds.roleName, output?.policyName ?? olds.policyName),
-  diff: Effect.fn(function* ({ olds, news }) {
-    if (isResolved(news) && (olds.roleName !== news.roleName || olds.policyName !== news.policyName)) return { action: "replace" };
-  }),
+  diff: ({ olds, news }) =>
+    Effect.sync(() => {
+      if (isResolved(news) && (olds.roleName !== news.roleName || olds.policyName !== news.policyName)) return { action: "replace" };
+    }),
   reconcile: Effect.fn(function* ({ news }) {
     const policy = canonicalPolicy(news.policy);
     const current = yield* readPolicy(news.roleName, news.policyName);

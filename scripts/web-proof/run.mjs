@@ -22,6 +22,13 @@ function terminate(pid) {
     if (error.code !== "ESRCH") throw error;
   }
 }
+/** A failed invite close fails the cleanup, but never skips the rest of it. */
+async function closeRun() {
+  const inviteClosing = reusedInviteSpace ? closeReusedInvite(run, reusedInviteSpace) : Promise.resolve();
+  const outcomes = await Promise.allSettled([inviteClosing, cleanupRun(run)]);
+  const failed = outcomes.find((outcome) => outcome.status === "rejected");
+  if (failed) throw failed.reason;
+}
 const stop = () => {
   stopping = true;
   if (child?.pid) terminate(child.pid);
@@ -81,11 +88,7 @@ try {
 } finally {
   if (run) {
     try {
-      // A failed invite close fails the cleanup, but never skips the rest of it.
-      const inviteClosing = reusedInviteSpace ? closeReusedInvite(run, reusedInviteSpace) : Promise.resolve();
-      const outcomes = await Promise.allSettled([inviteClosing, cleanupRun(run)]);
-      const failed = outcomes.find((outcome) => outcome.status === "rejected");
-      if (failed) throw failed.reason;
+      await closeRun();
       report.cleanup = "passed";
     } catch (error) {
       report.cleanup = "failed";

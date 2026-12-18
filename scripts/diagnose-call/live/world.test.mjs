@@ -4,7 +4,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { run } from "../diagnose.mjs";
-import { CATALOGUE } from "../proof/catalogue.mjs";
 import { uncovered } from "../proof/evidence.mjs";
 import { eventOf } from "../proof/rows.mjs";
 import { StoreError, openLive, psqlFailure, realStores } from "./stores.mjs";

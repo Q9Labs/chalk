@@ -109,7 +109,7 @@ export function createChalkSupervisor(inputConfig, { adapters = {}, output = con
         const fixtureMarker = stableMarker;
         bindings = await bootstrapLocalSpace({ apiOrigin: config.urls.api, systemToken, runtimeId, fixtureMarker, fetchImpl: adapters.fetchImpl, fresh: config.fresh });
         invite = await enableSeedInvite({ apiOrigin: config.urls.api, systemToken, tenantId: bindings.tenantId, spaceId: bindings.spaceId, fetchImpl: adapters.fetchImpl });
-        await seedDashboard({ config, serviceToken: dashboardToken, systemToken });
+        await seedDashboard({ config, serviceToken: dashboardToken });
         // Holds the system token, so it stays in the git-ignored runtime directory with mode 0600 and out of evidence.
         await writeJsonAtomic(config.seedPath, { ...bindings, invite, systemToken, urls: config.urls, publicOrigin: config.publicOrigin }, { redacted: false });
       }

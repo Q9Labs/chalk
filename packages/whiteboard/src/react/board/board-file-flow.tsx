@@ -20,7 +20,7 @@ const dataURL = (blob: Blob) =>
 
 async function contentFileId(blob: Blob): Promise<FileId> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
-  return [...digest.slice(0, 20)].map((byte) => byte.toString(16).padStart(2, "0")).join("") as FileId;
+  return Array.from(digest.slice(0, 20), (byte) => byte.toString(16).padStart(2, "0")).join("") as FileId;
 }
 
 /** Places the pages one at a time as their images arrive, each locked so ink goes over it and erasers pass it by. */

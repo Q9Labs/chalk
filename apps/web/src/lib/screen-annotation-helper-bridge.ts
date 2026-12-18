@@ -6,17 +6,17 @@ export const networkTimeoutMs = 10_000;
 const statusSchema = z.enum(["waiting_for_sync", "unbound", "calibrating", "ready", "unsupported_surface", "update_required", "disconnected"]);
 const secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
-const deadline = z.number().int().positive();
-export const challengeSchema = z.strictObject({ version: z.number().int().positive().max(255), helperPublicKey: secret, challenge: secret, expiresAtMs: deadline, keyProof: signature.optional() });
-export const attachSchema = z.strictObject({ sessionSecret: secret, leaseExpiresAtMs: deadline, confirmation: signature });
-const statusEvent = z.strictObject({ type: z.literal("status"), status: statusSchema, sequence: deadline, signature });
+const positiveInteger = z.number().int().positive();
+export const challengeSchema = z.strictObject({ version: z.number().int().positive().max(255), helperPublicKey: secret, challenge: secret, expiresAtMs: positiveInteger, keyProof: signature.optional() });
+export const attachSchema = z.strictObject({ sessionSecret: secret, leaseExpiresAtMs: positiveInteger, confirmation: signature });
+const statusEvent = z.strictObject({ type: z.literal("status"), status: statusSchema, sequence: positiveInteger, signature });
 const helperEvent = statusEvent;
 const ticket = z.strictObject({
   ticket: z
     .string()
     .max(4096)
     .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
-  expiresAtMs: deadline,
+  expiresAtMs: positiveInteger,
 });
 export const ticketsSchema = z.strictObject({ pair: ticket, attachment: ticket, remembered: z.boolean().optional() });
 
@@ -37,11 +37,14 @@ export function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function renewLease({ attachmentSecret, expiresAtMs, signal, issue }: { readonly attachmentSecret: string; readonly expiresAtMs: number; readonly signal: AbortSignal; readonly issue: (signal: AbortSignal) => Promise<Tickets> }): Promise<void> {
-  let expiry = expiresAtMs;
+/** Tickets and when the first of them lapses, on `performance.now()`. */
+export type IssuedTickets = Tickets & { readonly deadline: number };
+
+export async function renewLease({ attachmentSecret, deadline, signal, issue }: { readonly attachmentSecret: string; readonly deadline: number; readonly signal: AbortSignal; readonly issue: (signal: AbortSignal) => Promise<IssuedTickets> }): Promise<void> {
+  let expiry = deadline;
   while (!signal.aborted) {
-    const delayMs = Math.max(0, remaining(expiry) - 20_000);
-    await delay(delayMs, signal);
+    const left = remaining(expiry);
+    await delay(Math.max(left / 2, left - 20_000), signal);
     if (signal.aborted) return;
     const refresh = AbortSignal.any([signal, AbortSignal.timeout(Math.min(networkTimeoutMs, remaining(expiry)))]);
     const tickets = await issue(refresh);
@@ -55,7 +58,7 @@ export async function renewLease({ attachmentSecret, expiresAtMs, signal, issue 
       },
       attachmentSecret,
     );
-    expiry = Math.min(tickets.pair.expiresAtMs, tickets.attachment.expiresAtMs);
+    expiry = tickets.deadline;
   }
 }
 
@@ -84,8 +87,9 @@ export async function localRequest(path: HelperPath, signal: AbortSignal, data?:
   return response;
 }
 
-export function remaining(expiresAt: number): number {
-  const duration = expiresAt - Date.now();
+/** Whole milliseconds to a deadline on `performance.now()`. */
+export function remaining(deadline: number): number {
+  const duration = Math.ceil(deadline - performance.now());
   if (duration <= 0 || duration > attachLifetimeMs) throw new Error("The Helper request expired.");
   return duration;
 }

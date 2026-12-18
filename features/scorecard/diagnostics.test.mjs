@@ -7,7 +7,6 @@ import test from "node:test";
 import { gatedActionIds, readBudgets } from "./budgets.mjs";
 import { DIAGNOSTICS_SCHEMA, diagnosticsFileName, diagnosticsReport, problemOf } from "./diagnostics.mjs";
 import { METRICS, SCORECARD_SCHEMA, parseScorecard } from "./schema.mjs";
-import { STAGE_IDS } from "./stages.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();

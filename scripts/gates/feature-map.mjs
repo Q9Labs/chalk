@@ -133,13 +133,7 @@ export function validateFeatureMap(featureMap, options = {}) {
       }
       uniquePaths.add(relativePath);
 
-      let stats;
-      try {
-        stats = fs.statSync(path.join(root, relativePath));
-      } catch {
-        errors.push(`Feature ${name} path does not exist: ${relativePath}`);
-        continue;
-      }
+      if (!fs.existsSync(path.join(root, relativePath))) errors.push(`Feature ${name} path does not exist: ${relativePath}`);
     }
   }
 

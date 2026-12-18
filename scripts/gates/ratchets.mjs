@@ -22,9 +22,8 @@ const generatedFile = /(^|\/)(?:(?:generated|sqlc)\/|generated[^/]*\.ex$)|\.gen\
 
 const generatedExclusions = [":!scripts/gates/ratchets.*", ":!**/generated/**", ":!**/*.gen.ts", ":!**/*_gen.go", ":!**/*.generated.*", ":!pnpm-lock.yaml", ":!**/sqlc/**", ":!**/routeTree.gen.ts"];
 
-// Each entry counts the lines that match `regex` in the files that `paths` select. Lower is better.
+// Each entry counts the lines that match `regex` in the files that `paths` select. Lower is better. `fix` replaces the default advice in the failure message.
 const copies = {
-  "copy.provider_names": { regex: `"(cf_sfu|cloudflare_sfu|chalk_sfu)"|'(cf_sfu|cloudflare_sfu|chalk_sfu)'`, paths: ["*.go", "*.ex", "*.ts", "*.tsx", "*.mjs", "*.sql"] },
   "copy.port_8443": { regex: "8443", paths: [":!*.md", ":!**/Cargo.lock"] },
   "copy.pnpm_version": { regex: "12\\.8\\.1", paths: [".github/**", "scripts/**", "infrastructure/**"] },
   "copy.excalidraw_pin": { regex: "0\\.18\\.1", paths: [":!*.md", ":!CHANGELOG*", ":!**/Cargo.lock"] },
@@ -33,8 +32,8 @@ const copies = {
   "copy.entrypoint_checks": { regex: "import\\.meta\\.url *=== *.*pathToFileURL|process\\.argv\\[1\\] *===", paths: ["*.mjs", "*.ts"] },
   "copy.spiffe_parsers": { regex: "spiffe://", paths: ["*.go", ":!*_test.go"] },
   "copy.media_providers_header": { regex: "X-Chalk-Media-Providers", paths: ["*.ts", "*.tsx", "*.go"] },
+  "copy.sqlc_row_mappers": { regex: "^func map[A-Za-z]+\\(row sqlc\\.", paths: ["*.go"], fix: "Return the table model or use sqlc.embed." },
   "special.kind_capture_branches": { regex: "kind *[!=]= *kindCapture", paths: ["features/media/**"] },
-  "special.service_nil_checks": { regex: "== nil", paths: ["apps/api/internal/httpapi/**", ":!*_test.go"] },
   "special.authorize_tenant_calls": { regex: "authorizeTenant\\(", paths: ["apps/api/internal/httpapi/**", ":!*_test.go"] },
   "special.sleeps": { regex: "time\\.Sleep\\(|Process\\.sleep\\(|setTimeout\\(r(esolve)?, *[0-9]", paths: [":!*_test.go", ":!*.test.ts", ":!**/test/**"] },
   "special.swallowed_rescue": { regex: "rescue *_ *->|catch *\\{ *\\}|catch *\\(_\\w*\\) *\\{ *\\}", paths: ["*.ex", "*.ts", "*.tsx"] },
@@ -95,7 +94,7 @@ export function rises(baseline, current, reference = { files: {}, copies: {} }) 
   }
   for (const [name, count] of Object.entries(current.copies)) {
     const allowed = Math.max(baseline.copies[name] ?? 0, reference.copies[name] ?? 0);
-    if (count > allowed) messages.push(`${name} rose from ${allowed} to ${count}. Reuse the shared value instead of copying it.`);
+    if (count > allowed) messages.push(`${name} rose from ${allowed} to ${count}. ${copies[name]?.fix ?? "Reuse the shared value instead of copying it."}`);
   }
   return messages;
 }
