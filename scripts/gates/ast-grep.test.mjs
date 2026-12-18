@@ -114,3 +114,28 @@ test("the same calls stay allowed outside the participant tile, in its tests and
   };
   for (const [name, ruleIds] of rulesHit(files)) assert.deepEqual(ruleIds, [], name);
 });
+
+// The first is the access manager before #2097, where a clock 281 s slow renewed after the server had closed the call.
+const deviceClockExpiry = {
+  "sdks/typescript/client/src/effect-clock.ts": "export const f = Effect.gen(function* () { const now = yield* Clock.currentTimeMillis; return until(now); });\nconst until = (now: number) => expiresAt(access.sync.expiresAt) - now - 60_000;",
+  "sdks/typescript/client/src/lapsed.ts": "export const lapsed = (credential: Credential) => credential.expiresAt <= Date.now();",
+  "sdks/typescript/client/src/reversed.ts": "export const live = (credential: Credential) => Date.now() < credential.expiresAt;",
+  "apps/web/src/lib/wire.ts": "export const live = (grant: Grant) => Date.parse(grant.media.expires_at) > Date.now();",
+  "apps/web/src/lib/date.tsx": "export const lapsed = (expiry: Date) => expiry < new Date();",
+};
+
+test("a server expiry cannot be read against the device clock", () => {
+  const missed = [...rulesHit(deviceClockExpiry)].filter(([, ruleIds]) => !ruleIds.some((id) => id.startsWith("chalk.no-wall-clock-expiry-"))).map(([name]) => name);
+  assert.deepEqual(missed, []);
+});
+
+test("an expiry on the server's or the monotonic clock, and any in a test or on a server, stay allowed", () => {
+  const files = {
+    "sdks/typescript/client/src/server-clock.ts": "export const live = (mark: Mark, serverNowMs: number) => mark.expires_at_ms > serverNowMs;",
+    "apps/web/src/lib/monotonic.ts": "export const left = (expiresAt: number) => expiresAt - performance.now();",
+    "apps/web/src/lib/elapsed.ts": "export const elapsed = (startedAt: number) => Date.now() - startedAt;",
+    "apps/web/src/lib/lapsed.test.ts": deviceClockExpiry["sdks/typescript/client/src/lapsed.ts"],
+    "apps/web/server/lapsed.ts": deviceClockExpiry["sdks/typescript/client/src/lapsed.ts"],
+  };
+  for (const [name, ruleIds] of rulesHit(files)) assert.deepEqual(ruleIds, [], name);
+});

@@ -210,7 +210,7 @@ export function createWorld(scenario: string) {
       },
       /** The platform says `closing`. The model's PageHide step ends the page by itself, so `gone` retires the outbox without a `crash` step. */
       pagehide: () => {
-        for (const listener of [...listeners]) listener("closing");
+        for (const listener of listeners) listener("closing");
       },
       gone: () => {
         state.dead = true;

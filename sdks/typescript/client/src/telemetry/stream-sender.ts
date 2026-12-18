@@ -1,4 +1,5 @@
 // fallow-ignore-file complexity -- every branch is a delivery step; the outbox delivery tests and the formal trace replay cover each one, which the CRAP estimate cannot see.
+import { isLeased } from "./credential-lease";
 import type { ClockEstimator } from "../obs/clock";
 import { countOf, seqsOf } from "./drops";
 import { type Entry, entryOf, isDropRecord, legacyOf } from "./queue";
@@ -149,8 +150,8 @@ export class StreamSender {
     const own = stream.credential ?? undefined;
     const live = this.#host.live();
     const current = live !== stream && live.subject === stream.subject ? (live.credential ?? undefined) : undefined;
-    const best = own && current ? (current.expiresAt > own.expiresAt ? current : own) : (own ?? current);
-    return best && best.expiresAt > Date.now() ? best : undefined;
+    const best = own && current ? (current.lapsesAt > own.lapsesAt ? current : own) : (own ?? current);
+    return best && isLeased(best, this.#host.platform) ? best.credential : undefined;
   }
 
   #giveUpSubject(stream: Stream, subject: string): void {

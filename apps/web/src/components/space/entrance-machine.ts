@@ -29,7 +29,8 @@ export type EndedCall = {
   readonly failure: ClientFailure | null | undefined;
   readonly release: () => Promise<void>;
   readonly reportProblem?: ReportProblem;
-  readonly reportExpiresAt?: number;
+  /** The media token `reportProblem` sends under. */
+  readonly reportToken?: string;
 };
 
 /** Gives an arrival back to the server. Calls that overlap share one request, and a failed one can be tried again. */

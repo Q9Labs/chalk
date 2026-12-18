@@ -1,6 +1,7 @@
 import { ClockEstimator } from "../obs/clock";
 import { createKernel, type BuildInfo, type Kernel, type KernelMode, type ObsRecord } from "../obs/kernel";
 import { SDK_BUILD } from "../version";
+import { currentLease } from "./credential-lease";
 import { startOperation } from "./operation";
 import { entryOf } from "./queue";
 import { newStream, type Stream } from "./stream";
@@ -273,15 +274,15 @@ export class TelemetryOutbox implements TelemetrySink {
 
   /** Keeps the newest grant seen for each subject. A participant who left or failed to join has released the grant, but its credential is good until it expires. */
   #remember(): void {
-    const credential = this.#source?.current();
-    if (!credential || credential.expiresAt <= Date.now()) return;
-    if (this.#live.subject !== null && this.#live.subject !== credential.subject) this.#retire();
+    const lease = currentLease(this.#source?.current(), this.#live.credential, this.#platform);
+    if (!lease) return;
+    const { subject, token } = lease.credential;
+    if (this.#live.subject !== null && this.#live.subject !== subject) this.#retire();
     const stream = this.#live;
-    stream.subject = credential.subject;
-    const changed = stream.credential?.token !== credential.token;
-    stream.credential = credential;
-    if (changed) this.#persist(false);
-    if (stream.queue.adopt(credential.subject)) this.#persist(false);
+    stream.subject = subject;
+    const changed = stream.credential?.credential.token !== token;
+    stream.credential = lease;
+    if (stream.queue.adopt(subject) || changed) this.#persist(false);
   }
 
   /** Takes over the journals of dead predecessors of this tab. A source still alive in this realm is skipped. */

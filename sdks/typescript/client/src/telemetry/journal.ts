@@ -15,7 +15,7 @@ export type SourceJournal = {
   readonly closing: boolean;
   /** The end the client still owes the server, or null. A successor sets it when it takes the source over. */
   readonly end: SourceEnd | null;
-  /** The newest credential of the subject, while it is valid. */
+  /** The newest credential of the subject, while it is valid. Its `expiresAt` is on the device's clock. */
   readonly credential: TelemetryCredential | null;
   /** P0 records not yet settled. */
   readonly records: readonly WireEvent[];
