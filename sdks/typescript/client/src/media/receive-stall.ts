@@ -1,6 +1,6 @@
 import type { MediaPublication } from "./plane";
 import type { SFURemoteTrack } from "./types";
-import { ReceiveStallDetector, type ReceivePacketSample } from "./receive-stall-detector";
+import { RECEIVE_STALL_WINDOW_MS, ReceiveStallDetector, type ReceivePacketSample } from "./receive-stall-detector";
 
 /**
  * A still screen sends nothing, and the SFU calls its source inactive only after 10 s (`screenIdleAfter` in the SFU's layers.go).
@@ -39,7 +39,7 @@ export class ReceiveStallRecovery {
   #screens = new Set<string>();
   #stalled = new Set<string>();
   #active: readonly string[] = [];
-  // Whether media other than a screen share arrives. While it does the connection works, whatever a share does.
+  // Whether media other than a screen share arrives. While it does the connection works, so a silent share never replaces it.
   #otherMediaArrives = false;
   #quiet: readonly string[] = NONE_QUIET;
   #observations: readonly ReceiveStallObservation[] = Object.freeze([]);
@@ -114,7 +114,7 @@ export class ReceiveStallRecovery {
 
   /** Whether a re-pull that did not restore this publication leaves media missing: not once it is gone at its publisher or withdrawn. */
   owes(id: string): boolean {
-    const publication = this.#identities.get(this.#sources.get(id) ?? "");
+    const publication = this.#identity(id);
     return publication?.publicationId === id && this.#isExpected(publication);
   }
 
@@ -124,17 +124,22 @@ export class ReceiveStallRecovery {
     this.#awaiting.delete(id);
   }
 
+  /** The re-pull failed and nothing else restores the publication, so it can be pulled again once it stalls anew. */
+  repullFailed(id: string): void {
+    this.restarted(id);
+    this.#repulled.delete(id);
+  }
+
   canRebuild(id?: string): boolean {
-    return this.#active.some((active) => (id === undefined || id === active) && this.#stalled.has(active) && this.#rebuildsLeft(active) && !this.#onlyShareIsSilent(active));
+    return this.#active.some((active) => (id === undefined || id === active) && this.#stalled.has(active) && this.#rebuildsLeft(active) && !(this.#otherMediaArrives && this.#isShare(active)));
   }
 
-  /** A new connection cannot help a silent share while other media still arrives on this one, and it would interrupt that media. */
-  #onlyShareIsSilent(id: string): boolean {
-    return this.#otherMediaArrives && this.#sourceOf(id) === "screen";
+  #identity(id: string): SFURemoteTrack | undefined {
+    return this.#identities.get(this.#sources.get(id) ?? "");
   }
 
-  #sourceOf(id: string): string | undefined {
-    return this.#identities.get(this.#sources.get(id) ?? "")?.source;
+  #isShare(id: string): boolean {
+    return this.#identity(id)?.source === "screen";
   }
 
   reserveRebuild(): boolean {
@@ -169,14 +174,7 @@ export class ReceiveStallRecovery {
    * `held` names publications whose silence is not a stall yet, such as a video the SFU paused for network.
    * `paused` holds the ids this viewer paused, which are left out of `tracks` because they send nothing on purpose.
    */
-  sample(
-    now: number,
-    connection: RTCPeerConnection,
-    report: RTCStatsReport,
-    tracks: Iterable<SFURemoteTrack>,
-    held: (publicationId: string) => boolean = () => false,
-    paused: ReadonlySet<string> = new Set(),
-  ): { readonly stalled: readonly string[]; readonly advanced: readonly string[]; readonly newlyStalled: readonly string[] } {
+  sample(now: number, connection: RTCPeerConnection, report: RTCStatsReport, tracks: Iterable<SFURemoteTrack>, held: (publicationId: string) => boolean = () => false, paused: ReadonlySet<string> = new Set()): { readonly stalled: readonly string[]; readonly advanced: readonly string[] } {
     const active = [...tracks].filter((publication) => this.#isExpected(publication));
     for (const publication of active) this.#rememberIdentity(publication);
     this.#active = active.map((publication) => publication.publicationId);
@@ -192,18 +190,18 @@ export class ReceiveStallRecovery {
       this.#awaiting.delete(id);
     }
     this.#observeArrivals(now, paused);
-    const newlyStalled = stalled.filter((id) => !this.#stalled.has(id));
+    const newlyStalled = stalled.some((id) => !this.#stalled.has(id));
     const unrestored = this.#active.filter((id) => this.#awaiting.has(id) && !stalled.includes(id));
     this.#stalled = new Set([...stalled, ...unrestored]);
-    if (newlyStalled.length) this.#record(now);
-    return { stalled: [...stalled, ...unrestored], advanced, newlyStalled };
+    if (newlyStalled) this.#record(now);
+    return { stalled: [...this.#stalled], advanced };
   }
 
   #observeArrivals(now: number, paused: ReadonlySet<string>): void {
-    this.#otherMediaArrives = this.#active.some((id) => this.#sourceOf(id) !== "screen" && this.#detector.arriving(now, id));
+    this.#otherMediaArrives = this.#active.some((id) => !this.#isShare(id) && this.#detector.arriving(now, id));
     // A re-pulled publication stays quiet until a packet proves the re-pull worked.
     const quiet = [...this.#active.filter((id) => !(this.#detector.arriving(now, id) ?? !this.#repulled.has(id))), ...paused];
-    if (quiet.length !== this.#quiet.length || quiet.some((id, index) => id !== this.#quiet[index])) this.#quiet = quiet.length ? Object.freeze(quiet) : NONE_QUIET;
+    if (quiet.join() !== this.#quiet.join()) this.#quiet = Object.freeze(quiet);
   }
 
   #isExpected(publication: SFURemoteTrack): boolean {
@@ -242,7 +240,7 @@ function receivePacketSample(connection: RTCPeerConnection, report: RTCStatsRepo
   const rows = [...report.values()].filter((row) => row.type === "inbound-rtp" && row.trackIdentifier === publication.track.id);
   if (rows.some((row) => !Number.isSafeInteger(row.packetsReceived) || row.packetsReceived < 0)) return;
   if (publication.track.kind === "audio" && !audioPacketCadenceKnown(connection, report, publication.track, rows)) return;
-  return { publicationId: publication.publicationId, trackId: publication.track.id, packets: rows.reduce((sum, row) => sum + row.packetsReceived, 0), ...(publication.source === "screen" ? { stallAfterMs: SCREEN_STALL_WINDOW_MS } : {}) };
+  return { publicationId: publication.publicationId, trackId: publication.track.id, packets: rows.reduce((sum, row) => sum + row.packetsReceived, 0), stallAfterMs: publication.source === "screen" ? SCREEN_STALL_WINDOW_MS : RECEIVE_STALL_WINDOW_MS };
 }
 
 function audioPacketCadenceKnown(connection: RTCPeerConnection, report: RTCStatsReport, track: MediaStreamTrack, rows: readonly RTCInboundRtpStreamStats[]): boolean {

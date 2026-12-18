@@ -1,4 +1,4 @@
-const RECEIVE_STALL_WINDOW_MS = 7000;
+export const RECEIVE_STALL_WINDOW_MS = 7000;
 const RECEIVE_STARTUP_GRACE_MS = 20_000;
 /** Media that sent nothing for this long is not arriving now. A silent microphone still sends a packet every 400 ms. */
 const QUIET_AFTER_MS = 3000;
@@ -9,7 +9,7 @@ export type ReceivePacketSample = {
   readonly trackId: string;
   readonly packets: number;
   /** How long this track may send nothing once it has flowed. */
-  readonly stallAfterMs?: number;
+  readonly stallAfterMs: number;
 };
 
 type ReceiveProgress = { trackId: string; packets: number; advancedAt: number; flowing: boolean; flowingSince: number };
@@ -49,17 +49,17 @@ export class ReceiveStallDetector {
     return progress.flowing || undefined;
   }
 
-  #observeTrack(now: number, { publicationId, trackId, packets, stallAfterMs = RECEIVE_STALL_WINDOW_MS }: ReceivePacketSample): "stalled" | "advanced" | "resumed" | null {
+  #observeTrack(now: number, { publicationId, trackId, packets, stallAfterMs }: ReceivePacketSample): "stalled" | "advanced" | "resumed" | null {
     const previous = this.#progress.get(publicationId);
     const sameTrack = previous?.trackId === trackId;
     if (sameTrack && previous.packets === packets) {
       const window = previous.flowing ? stallAfterMs : RECEIVE_STARTUP_GRACE_MS;
       return now - previous.advancedAt >= window ? "stalled" : null;
     }
-    return this.#advanceTrack(now, { publicationId, trackId, packets }, previous);
+    return this.#advanceTrack(now, publicationId, trackId, packets, previous);
   }
 
-  #advanceTrack(now: number, { publicationId, trackId, packets }: ReceivePacketSample, previous: ReceiveProgress | undefined): "advanced" | "resumed" | null {
+  #advanceTrack(now: number, publicationId: string, trackId: string, packets: number, previous: ReceiveProgress | undefined): "advanced" | "resumed" | null {
     const advanced = previous?.trackId === trackId && packets > previous.packets;
     const flowingSince = advanced && now - previous.advancedAt < RECEIVE_STALL_WINDOW_MS ? previous.flowingSince : now;
     this.#progress.set(publicationId, { trackId, packets, advancedAt: now, flowing: advanced, flowingSince });

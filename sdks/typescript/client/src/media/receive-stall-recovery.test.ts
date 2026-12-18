@@ -190,6 +190,17 @@ it("brings the share back, without a rebuild, after the SFU refuses its first re
   expect(rebuilt()).toBe(false);
 });
 
+it("pulls the share again after the SFU rejects closing its stalled receiver", async () => {
+  const { h, run, rebuilt, repulled } = await watchShare(() => "active");
+  h.transport.failCloseCount = 1;
+  await run(18, "microphone");
+  expect(h.transport.failCloseCount).toBe(0);
+  expect(repulled()).toBe(false);
+  await run(40, "microphone");
+  expect(repulled()).toBe(true);
+  expect(rebuilt()).toBe(false);
+});
+
 it("still rebuilds the connection when the microphone and the share both go silent", async () => {
   const { run, rebuilt } = await watchShare(() => "active");
   await run(9);

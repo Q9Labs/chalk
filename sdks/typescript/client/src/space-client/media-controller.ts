@@ -11,7 +11,7 @@ import { ConnectionError } from "../connection/types";
 import type { V1DirectedRequest } from "../sync";
 import type { LinkReading } from "../sync/link-watch";
 import { V1SyncError } from "../sync/v1-error";
-import { MEDIA_SOURCES, confirmedLocalMediaState, livePublication, pausedPublicationIds, sameMediaSlice, screenLocalMedia, screenShareMedia } from "./media-snapshot";
+import { MEDIA_SOURCES, confirmedLocalMediaState, livePublication, remoteMedia, sameMediaSlice, screenLocalMedia, screenShareMedia } from "./media-snapshot";
 import { AudioPlayback, type AudioContextObservation, type AudioElementObservation } from "./audio-playback";
 import { makeScopedFork, type ScopedFork } from "./scoped-fork";
 import { captureError, isPermissionDenied, mediaDevicesOfKind, refusedBySync, selectInitialTracks } from "./media-capture";
@@ -1746,25 +1746,11 @@ class MediaControllerRuntime implements MediaControllerEffects {
     });
     const link = this.#link.observe(snapshot?.callStats?.at(-1), current.connection.syncHealth === "degraded");
     this.#reportLink(link.tier);
-    const pausedForNetwork = pausedPublicationIds(snapshot);
-    const quiet = new Set(snapshot?.quietRemote);
-    const remote = Object.freeze(
-      (snapshot?.remoteTracks ?? []).map((track) =>
-        Object.freeze({
-          participantId: track.participantId,
-          source: track.source,
-          publicationId: track.publicationId,
-          track: track.track,
-          ...(pausedForNetwork.has(track.publicationId) ? { pausedForNetwork: true as const } : {}),
-          ...(quiet.has(track.publicationId) ? { quiet: true as const } : {}),
-        }),
-      ),
-    );
     const media = Object.freeze({
       ...current.media,
       microphoneMutedByOtherDevice: this.#microphoneMutedByOtherDevice,
       local,
-      remote,
+      remote: remoteMedia(snapshot),
       screenShare: screenShareMedia(local.screen, snapshot, this.#screenShareHasAudio(snapshot), this.#syncLive ? this.#ports?.sync : undefined),
       incomingRequests: this.#requests,
       audioPlayback: this.#playback.snapshot,

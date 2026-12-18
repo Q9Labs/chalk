@@ -1458,17 +1458,16 @@ export class SFUClient implements ClientMediaPlane {
         if (!this.#replaceMediaConnection) throw error;
       }
     }
-    if (!this.#replaceMediaConnection || !this.#receiveProgress.reserveRebuild()) return this.#releaseClosedReceivers(stalled);
+    if (!this.#replaceMediaConnection || !this.#receiveProgress.reserveRebuild()) return this.#retryStalledLater(stalled);
     return this.#retryRemotePullOnReplacement([...desired.values()], cursor, generation, "receive_stalled");
   }
-  // A re-pull can fail after it closed the old receiver. With no rebuild to restore it, the roster drops the dead track and the next poll pulls it again.
-  #releaseClosedReceivers(stalled: readonly SFUPublication[]): readonly SFURemoteTrack[] {
-    for (const [key, { publicationId, track }] of this.#remoteTracks) {
-      if (!this.#closedReceiverTracks.has(track) || !stalled.some((publication) => publication.publicationId === publicationId)) continue;
-      this.#remoteTracks.delete(key);
-      this.#receiveProgress.restarted(publicationId);
+  // With no rebuild to restore them, failed re-pulls are tried again. The roster drops a track whose receiver was already closed, so the next poll pulls it.
+  #retryStalledLater(stalled: readonly SFUPublication[]): readonly SFURemoteTrack[] {
+    for (const { publicationId } of stalled) {
+      this.#receiveProgress.repullFailed(publicationId);
       this.#pulls.backoff(publicationId);
     }
+    for (const [key, { track }] of this.#remoteTracks) if (this.#closedReceiverTracks.has(track)) this.#remoteTracks.delete(key);
     return [];
   }
   async #repullStalledRemotePublications(stalled: readonly SFUPublication[], generation: number): Promise<readonly SFURemoteTrack[] | null> {
