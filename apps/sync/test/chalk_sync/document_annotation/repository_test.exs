@@ -233,6 +233,26 @@ defmodule ChalkSync.DocumentAnnotation.RepositoryTest do
     Projection.leave(late)
   end
 
+  test "a refused mark on a page is recorded as a Document refusal", ctx do
+    one = target(ctx.document, 1)
+    {:ok, _actor, %{binding: %{"layer_id" => layer}}, _now} = Repository.read(ctx.host, one)
+    commit = %{"kind" => "commit", "draft" => Proof.draft()}
+
+    assert {:push, [{:text, wire}], _state} =
+             Projection.handle(command(one, layer, 1, commit), projection(ctx.viewer))
+
+    assert %{"result" => %{"kind" => "rejected", "reason" => "forbidden"}} = JSON.decode!(wire)
+
+    assert [
+             %{
+               "annotation_surface" => "document",
+               "annotation_command" => "commit",
+               "annotation_failure" => "forbidden",
+               "layer_id" => ^layer
+             }
+           ] = Proof.rejections(ctx.connection, ctx.viewer)
+  end
+
   defp projection(identity),
     do: %{
       phase: :live,
