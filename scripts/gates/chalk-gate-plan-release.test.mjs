@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ciJobs, createGatePlan, laneGroup } from "./chalk-gate-plan.mjs";
-const jobs = (files, event) => ciJobs(files, { event });
+import { createGatePlan, laneGroup } from "./chalk-gate-plan.mjs";
 const selected = (files, event) =>
   createGatePlan(files, { scope: "merge base to HEAD", services: "external", event })
     .tasks.filter((task) => task.selected)

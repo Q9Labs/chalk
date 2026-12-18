@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { execCommand } from "../../../../scripts/lib/platform.mjs";
 import { codegenPath, loadSyncContract, pascalCase, stableJson } from "./sync-contract.mjs";
-import { renderStruct, schemaForField, snakeCase, withCorrelationFields } from "./sync-typescript-schema.mjs";
+import { snakeCase } from "./sync-typescript-schema.mjs";
 import { renderAgentsTypeScript } from "./sync-typescript-agents.mjs";
 import { renderWelcomeSchemas, welcomeFlagsFor } from "./sync-welcome.mjs";
 
@@ -559,141 +559,7 @@ function renderFieldSchema(field) {
   return field.nullable ? `Schema.NullOr(${schema})` : schema;
 }
 
-/**
- * @param {Record<string, any>[]} modes
- */
-function snapshotMode(modes) {
-  const mode = modes.find((candidate) => candidate.id === "snapshot");
-  if (!mode) {
-    throw new Error("Invalid sync v1 contract: snapshot welcome mode is required");
-  }
-  return mode;
-}
-
 function participantFieldSchema(name, field) {
   const schema = name === "capabilities" ? "Schema.Array(CapabilitySchema).check(Schema.isMaxLength(26), Schema.makeFilter((capabilities) => uniqueStrings(capabilities) ? undefined : { path: [], issue: 'must contain unique capabilities' }))" : renderFieldSchema(field);
   return schema;
-}
-
-/**
- * @param {Record<string, any>[]} modes
- */
-function renderParticipantSchema(modes) {
-  const fields = snapshotMode(modes).snapshot.participants.items;
-  return renderStruct({
-    participant_id: schemaForField(fields.participantId),
-    display_name: schemaForField(fields.displayName),
-    hand_raised: schemaForField(fields.handRaised),
-  });
-}
-
-/**
- * @param {Record<string, any>[]} modes
- */
-function renderSnapshotSchema(modes) {
-  const snapshot = snapshotMode(modes).snapshot;
-  return renderStruct({
-    control_revision: schemaForField(snapshot.controlRevision),
-    participants: "Schema.Array(ParticipantSchema)",
-  });
-}
-
-/**
- * @param {Record<string, any>} command
- */
-function renderCommandSchema(command, correlationFields) {
-  return renderStruct(
-    withCorrelationFields(
-      {
-        type: `Schema.Literal(${JSON.stringify(command.type)})`,
-        command_id: schemaForField(command.commandId),
-        name: `Schema.Literal(${JSON.stringify(command.name)})`,
-        payload: schemaForField(command.payload),
-      },
-      correlationFields,
-    ),
-  );
-}
-
-/**
- * @param {Record<string, any>} event
- */
-function renderEventSchema(event, correlationFields) {
-  const payload = Object.fromEntries(Object.entries(event.payload).map(([name, field]) => [snakeCase(name), schemaForField(field)]));
-  return `${renderStruct(
-    withCorrelationFields(
-      {
-        type: `Schema.Literal(${JSON.stringify(event.type)})`,
-        stream: `Schema.Literal(${JSON.stringify(event.stream)})`,
-        name: `Schema.Literal(${JSON.stringify(event.name)})`,
-        base_revision: schemaForField(event.baseRevision),
-        revision: schemaForField(event.revision),
-        payload: renderStruct(payload),
-      },
-      correlationFields,
-    ),
-  )}.check(
-  Schema.makeFilter((frame) =>
-    frame.revision === frame.base_revision + 1
-      ? undefined
-      : { path: ["revision"], issue: "revision must equal base_revision + 1" },
-  ),
-)`;
-}
-
-/**
- * @param {Record<string, any>} contract
- * @param {Record<string, any>} mode
- */
-function renderWelcomeSchema(contract, mode, correlationFields) {
-  const fields = {
-    type: `Schema.Literal(${JSON.stringify(contract.welcome.type)})`,
-    protocol: `Schema.Literal(${contract.protocol.value})`,
-    participant_id: schemaForField(contract.welcome.participantId),
-    mode: `Schema.Literal(${JSON.stringify(mode.id)})`,
-  };
-
-  if (mode.id === "snapshot") {
-    fields.snapshot = "SnapshotSchema";
-  } else {
-    fields.events = "Schema.Array(EventFrameSchema)";
-    fields.control_revision = schemaForField(mode.controlRevision);
-  }
-
-  return renderStruct(withCorrelationFields(fields, correlationFields));
-}
-
-/**
- * @param {Record<string, any>} ack
- */
-function renderAckSchema(ack, correlationFields) {
-  const fields = {
-    type: `Schema.Literal(${JSON.stringify(ack.type)})`,
-    command_id: schemaForField(ack.commandId),
-    result: `Schema.Literal(${JSON.stringify(ack.result)})`,
-  };
-
-  if (ack.revision) {
-    fields.revision = schemaForField(ack.revision);
-  }
-  if (ack.reason) {
-    fields.reason = schemaForField(ack.reason);
-  }
-  return renderStruct(withCorrelationFields(fields, correlationFields));
-}
-
-/**
- * @param {Record<string, any>} error
- */
-function renderErrorSchema(error, correlationFields) {
-  return renderStruct(
-    withCorrelationFields(
-      {
-        type: `Schema.Literal(${JSON.stringify(error.type)})`,
-        code: schemaForField(error.code),
-        message: schemaForField(error.message),
-      },
-      correlationFields,
-    ),
-  );
 }

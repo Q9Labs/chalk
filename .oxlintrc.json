@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "categories": {
-    "correctness": "off"
+    "correctness": "error"
   },
   "rules": {
     "no-debugger": "error",
@@ -25,9 +25,55 @@
   },
   "overrides": [
     {
+      "files": ["sdks/typescript/react-native/src/sounds/sounds.ts"],
+      "rules": {
+        "typescript/triple-slash-reference": [
+          "error",
+          {
+            "path": "always"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["sdks/typescript/client/src/generated/**"],
+      "rules": {
+        "unicorn/no-useless-spread": "off"
+      }
+    },
+    {
+      "files": ["sdks/typescript/client/src/connection/refusal-latch.ts", "sdks/typescript/client/src/media/local-recovery.ts"],
+      "rules": {
+        "unicorn/no-useless-spread": "off"
+      }
+    },
+    {
+      "files": [".agents/skills/verify-chalk/scripts/**", "scripts/gates/chalk-gate-plan.mjs"],
+      "rules": {
+        "no-unused-vars": "off",
+        "unicorn/prefer-string-starts-ends-with": "off"
+      }
+    },
+    {
       "files": ["**/*.test.{ts,tsx,mjs,js}"],
       "plugins": ["vitest"],
       "rules": {
+        "vitest/no-conditional-expect": "off",
+        "vitest/no-standalone-expect": "off",
+        "vitest/require-mock-type-parameters": "off",
+        "vitest/require-to-throw-message": "off",
+        "vitest/valid-expect": [
+          "error",
+          {
+            "maxArgs": 2
+          }
+        ],
+        "vitest/valid-title": [
+          "error",
+          {
+            "ignoreTypeOfDescribeName": true
+          }
+        ],
         "vitest/no-focused-tests": "error",
         "vitest/no-disabled-tests": "error",
         "vitest/no-commented-out-tests": "error",

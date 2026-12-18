@@ -22,9 +22,10 @@ export const associationProvider = Provider.succeed(EipAssociation, {
   stables: ["allocationId"],
   list: () => Effect.succeed([]),
   read: ({ olds, output }) => (output ? readAssociation(output.allocationId) : isResolved(olds) && olds?.allocationId ? readAssociation(olds.allocationId) : Effect.undefined),
-  diff: Effect.fn(function* ({ olds, news }) {
-    if (isResolved(news) && olds.allocationId !== news.allocationId) return { action: "replace" };
-  }),
+  diff: ({ olds, news }) =>
+    Effect.sync(() => {
+      if (isResolved(news) && olds.allocationId !== news.allocationId) return { action: "replace" };
+    }),
   reconcile: Effect.fn(function* ({ news }) {
     // Drift repair bypasses the stack program, so enforce the host boundary here too.
     const instances = yield* ec2.describeInstances({ InstanceIds: [news.instanceId] });

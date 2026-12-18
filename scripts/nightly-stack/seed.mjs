@@ -16,7 +16,7 @@ async function send(method, path, body) {
   const response = await fetch(new URL(path, apiOrigin), {
     method,
     headers: { authorization: `Bearer ${systemToken}`, "content-type": "application/json", "Idempotency-Key": `nightly-stack-${randomUUID()}` },
-    body: JSON.stringify(body),
+    ...(body && { body: JSON.stringify(body) }),
   });
   const text = await response.text();
   if (!response.ok) throw new Error(`seed ${method} ${path} failed with HTTP ${response.status}: ${text.slice(0, 200)}`);

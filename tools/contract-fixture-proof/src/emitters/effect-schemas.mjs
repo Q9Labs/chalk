@@ -151,7 +151,7 @@ function renderSchema(schema, context = {}) {
     case "boolean":
       return "Schema.Boolean";
     case "string":
-      return renderString(schema, context);
+      return renderString(schema);
     case "null":
       return "Schema.Null";
     default:
@@ -209,7 +209,7 @@ function renderArray(schema, context) {
   return check(`Schema.Array(${renderSchema(schema.items ?? {}, context)})`, checks);
 }
 
-function renderString(schema, context) {
+function renderString(schema) {
   const checks = [];
   const transforms = [];
   if (schema["x-chalk-length-unit"] === "code-points") {
@@ -336,7 +336,7 @@ function headerSchema(headers) {
       required.push(name);
     }
     properties[name] = {
-      ...(header.schema ?? {}),
+      ...header.schema,
       "x-chalk-header": name,
     };
   }

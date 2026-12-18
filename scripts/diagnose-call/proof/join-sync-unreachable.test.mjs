@@ -54,12 +54,10 @@ const firstFailed = Date.parse("2026-12-08T08:14:08Z");
 const secondFailed = Date.parse("2026-12-08T08:16:47Z");
 /** The code the client gave up with. @param {string} participant @param {number} failedAt @param {string} code */
 const gaveUp = (participant, failedAt, code = "sync_start_failed") => diagnostic(participant, "connection_failed", failedAt - 500, 33_000, { code, seq: 48 });
-const incident = [
-  ...[FIRST, SECOND].flatMap((participant) => {
-    const failedAt = participant === FIRST ? firstFailed : secondFailed;
-    return [...dials(participant, failedAt), ...stats(participant, failedAt), gaveUp(participant, failedAt), screen(participant, failedAt, "join_failed")];
-  }),
-];
+const incident = [FIRST, SECOND].flatMap((participant) => {
+  const failedAt = participant === FIRST ? firstFailed : secondFailed;
+  return [...dials(participant, failedAt), ...stats(participant, failedAt), gaveUp(participant, failedAt), screen(participant, failedAt, "join_failed")];
+});
 
 /** @param {readonly Record<string, unknown>[]} rows */
 function judged(rows) {

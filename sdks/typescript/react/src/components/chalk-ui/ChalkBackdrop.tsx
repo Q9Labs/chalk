@@ -7,7 +7,7 @@ export interface ChalkBackdropProps extends HTMLAttributes<HTMLDivElement> {
   readonly tone?: ChalkTone;
 }
 
-export const ChalkBackdrop = forwardRef<HTMLDivElement, ChalkBackdropProps>(function ChalkBackdrop({ className, style, tone = "neutral", ...props }, ref) {
+export const ChalkBackdrop = forwardRef<HTMLDivElement, ChalkBackdropProps>(function ChalkBackdrop({ className, style, tone: _tone, ...props }, ref) {
   return <div ref={ref} aria-hidden="true" className={cn("pointer-events-auto fixed inset-0 bg-[var(--chalk-app-canvas,var(--chalk-canvas))]/75", className)} style={{ position: "fixed", ...style }} {...props}></div>;
 });
 

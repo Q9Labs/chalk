@@ -95,7 +95,7 @@ function toParticipant(participant: RecordingPresentationParticipantV1, resolveA
 }
 export function RecordingSpaceView({ frame, resolveMedia, resolveAssetUrl, renderWhiteboard, renderToken, className }: RecordingSpaceViewProps): React.JSX.Element {
   const sharedContent = frame.sharedContent;
-  const joinedParticipants = [...frame.participants.filter((participant) => participant.joined)].sort((left, right) => left.joinOrdinal - right.joinOrdinal || left.id.localeCompare(right.id));
+  const joinedParticipants = frame.participants.filter((participant) => participant.joined).sort((left, right) => left.joinOrdinal - right.joinOrdinal || left.id.localeCompare(right.id));
   const recordingParticipantsById = new Map(joinedParticipants.map((participant) => [participant.id, participant]));
   const participantsById = new Map(joinedParticipants.map((participant) => [participant.id, toParticipant(participant, resolveAssetUrl)]));
   const visibleMedia = frame.media.filter((source) => source.visible);

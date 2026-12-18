@@ -421,7 +421,7 @@ export class FixtureMediaClient {
     const peer = this.#peers.get(remote);
     if (peer) releasePeer(peer.connection);
     this.#peers.delete(remote);
-    for (const [key, track] of this.#received) if (key.startsWith(`${remote}:`)) (releaseTrack(track.track), this.#received.delete(key));
+    for (const [key, track] of this.#received) if (key.startsWith(`${remote}:`) && this.#received.delete(key)) releaseTrack(track.track);
     this.#publish();
   }
 

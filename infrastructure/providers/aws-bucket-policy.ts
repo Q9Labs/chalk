@@ -35,9 +35,10 @@ export const bucketPolicyProvider = Provider.succeed(BucketPolicy, {
   stables: ["bucket"],
   list: () => Effect.succeed([]),
   read: ({ olds, output }) => readPolicy(output?.bucket ?? olds.bucket),
-  diff: Effect.fn(function* ({ olds, news }) {
-    if (isResolved(news) && olds.bucket !== news.bucket) return { action: "replace" };
-  }),
+  diff: ({ olds, news }) =>
+    Effect.sync(() => {
+      if (isResolved(news) && olds.bucket !== news.bucket) return { action: "replace" };
+    }),
   reconcile: Effect.fn(function* ({ news }) {
     const policy = canonicalPolicy(news.policy);
     const current = yield* readPolicy(news.bucket);

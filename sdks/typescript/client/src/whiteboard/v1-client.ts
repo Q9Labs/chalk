@@ -211,7 +211,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
 
     this.#stopPromise = Promise.resolve().then(async () => {
       while (this.#pendingStoreWrites.size > 0) {
-        await Promise.allSettled([...this.#pendingStoreWrites]);
+        await Promise.allSettled(this.#pendingStoreWrites);
       }
       this.#stopNow();
       this.#stopPromise = null;
@@ -647,7 +647,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
       const { operationId } = entry.pending;
       this.#removeAccessChange(operationId);
       this.#clearTimer(this.#operationRetryTimers, operationId);
-      entry.deferred && rejectDeferred(entry.deferred, error(policyUnavailable()));
+      if (entry.deferred) rejectDeferred(entry.deferred, error(policyUnavailable()));
       this.#discardStoredOperation(operationId);
     }
     return dropped.length > 0;
@@ -819,7 +819,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#moveToScene(frame.scene_id, frame.revision);
     this.#awaitingOperationIds.delete(frame.operation_id);
     this.#publishSummary("ready", null);
-    entry.deferred &&
+    if (entry.deferred)
       resolveDeferred(entry.deferred, {
         operationId: frame.operation_id,
         sceneId: frame.scene_id,
@@ -849,7 +849,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
     this.#clearTimer(this.#operationRetryTimers, frame.correlation_id);
     this.#awaitingOperationIds.delete(frame.correlation_id);
     const operationFailure = failure(entry.pending.frame.type, mapErrorCode(frame.code), frame.recoverable, frame.message);
-    entry.deferred && rejectDeferred(entry.deferred, error(operationFailure));
+    if (entry.deferred) rejectDeferred(entry.deferred, error(operationFailure));
     this.#publishSummary("ready", operationFailure);
     void this.#store.remove(frame.correlation_id).catch(() => undefined);
     this.#sendNextAccessChange();
@@ -1149,7 +1149,7 @@ export class ChalkWhiteboardV1Client implements ChalkWhiteboardV1Transport {
   }
 
   #rejectOperationCallers(value: ChalkWhiteboardV1Failure): void {
-    for (const entry of this.#pendingEntries()) entry.deferred && rejectDeferred(entry.deferred, error({ ...value, operation: entry.pending.frame.type }));
+    for (const entry of this.#pendingEntries()) if (entry.deferred) rejectDeferred(entry.deferred, error({ ...value, operation: entry.pending.frame.type }));
   }
 
   #clearOperationRetryTimers(): void {

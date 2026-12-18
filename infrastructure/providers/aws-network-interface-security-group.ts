@@ -30,9 +30,10 @@ export const networkInterfaceSecurityGroupProvider = Provider.succeed(NetworkInt
     const props = output ?? olds;
     return readInterfaceGroup(props.networkInterfaceId, props.securityGroupId);
   },
-  diff: Effect.fn(function* ({ olds, news }) {
-    if (isResolved(news) && (olds.networkInterfaceId !== news.networkInterfaceId || olds.securityGroupId !== news.securityGroupId)) return { action: "replace" };
-  }),
+  diff: ({ olds, news }) =>
+    Effect.sync(() => {
+      if (isResolved(news) && (olds.networkInterfaceId !== news.networkInterfaceId || olds.securityGroupId !== news.securityGroupId)) return { action: "replace" };
+    }),
   reconcile: Effect.fn(function* ({ news }) {
     const networkInterface = yield* readInterface(news.networkInterfaceId);
     const instanceId = networkInterface?.Attachment?.InstanceId;

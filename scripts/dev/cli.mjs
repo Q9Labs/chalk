@@ -20,7 +20,7 @@ export async function runCli(argv = process.argv.slice(2), { cwd = process.cwd()
     }
     const supervisor = ["start", "stop", "reset", "down"].includes(args.command) ? create(config, supervisorOptions) : undefined;
     if (args.command === "start") shutdown = installSignalShutdown(supervisor, signalSource);
-    const commandHooks = { ...(supervisor?.commandHooks || {}), ...(supervisorOptions?.hooks || {}) };
+    const commandHooks = { ...supervisor?.commandHooks, ...supervisorOptions?.hooks };
     const startup = runCommand(args.command, config, { supervisor: args.command === "start" ? supervisor : undefined, service: args.service, yes: args.yes, output, hooks: commandHooks });
     shutdown?.attachStartup(startup);
     const result = await startup;

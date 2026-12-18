@@ -154,7 +154,8 @@ export function installLatencyTrace() {
     // connection's token and how long after connecting it was read. The counters only grow, so a reading taken a little after connect still
     // shows checks that went unanswered early on. A failed or slow read leaves no event for that connection and never throws.
     async readIce() {
-      for (const [token, { peer, connectedAt }] of [...unread]) {
+      const waiting = [...unread];
+      for (const [token, { peer, connectedAt }] of waiting) {
         unread.delete(token);
         let timer;
         try {

@@ -7,7 +7,7 @@ export interface ChalkDialogPanelProps extends HTMLAttributes<HTMLDivElement> {
   readonly tone?: ChalkTone;
 }
 
-export const ChalkDialogPanel = forwardRef<HTMLDivElement, ChalkDialogPanelProps>(function ChalkDialogPanel({ children, className, role = "dialog", style, tone = "neutral", ...props }, ref) {
+export const ChalkDialogPanel = forwardRef<HTMLDivElement, ChalkDialogPanelProps>(function ChalkDialogPanel({ children, className, role = "dialog", style, tone: _tone, ...props }, ref) {
   return (
     <div ref={ref} className={cn(cn(CLASSIC_PANEL_CLASSES, "rounded-xl p-5 text-[var(--chalk-app-text,var(--chalk-text))] shadow-[var(--chalk-app-shadow-sm,var(--chalk-shadow))]"), className)} role={role} style={{ position: "relative", ...style }} {...props}>
       <div className="relative z-[1]">{children}</div>

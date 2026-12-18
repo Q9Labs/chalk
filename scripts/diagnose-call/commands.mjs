@@ -57,7 +57,7 @@ export function openItem(command) {
  */
 export function openEntry(session, entry, query, via) {
   const target = entry.target;
-  if (target.kind === "item") return itemView({ item: target.item, status: statusFor(session, target.item), tenant: tenantOf(session, target.item.tenant), ctx: session.ctx, via });
+  if (target.kind === "item") return itemView({ item: target.item, status: statusFor(session, target.item), tenant: tenantOf(session, target.item.tenant), via });
   if (target.kind === "finding") {
     const status = statusFor(session, target.item);
     const finding = standing(status).verdict?.findings.find((candidate) => candidate.id === target.finding);

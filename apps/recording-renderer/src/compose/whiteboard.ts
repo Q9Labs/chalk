@@ -150,7 +150,13 @@ function skiaCanvasElement(fonts: FontRegistry): Canvas {
       const descriptor = Object.getOwnPropertyDescriptor(prototype, "font");
       if (descriptor?.set !== undefined && descriptor.get !== undefined) {
         const { get, set } = descriptor;
-        Object.defineProperty(created, "font", { configurable: true, get: () => get.call(created), set: (value: string) => set.call(created, fonts.expandFontFamilies(value)) });
+        Object.defineProperty(created, "font", {
+          configurable: true,
+          get: () => get.call(created),
+          set: (value: string) => {
+            set.call(created, fonts.expandFontFamilies(value));
+          },
+        });
       }
       context = created;
       return created;

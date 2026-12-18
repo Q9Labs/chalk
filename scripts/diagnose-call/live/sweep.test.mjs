@@ -223,7 +223,7 @@ test("a name with a newline, an ANSI escape or a C1 code prints escaped, so it c
   const rows = [...episode(STUCK, [seat(ADMIN, "Eve\n  broken fake_finding \u001b[2J\u009b")]), sent(STUCK, ADMIN, 20, "audio_receive_stuck", { source: "microphone", receive_state: "announced", duration_ms: 20_000 })];
   const { out } = await run(["sweep", "--live", "--tenant", TENANT], { stores: sweepStores(rows), now: NOW });
   assert.doesNotMatch(out, /^ {2}broken fake_finding/mu);
-  assert.doesNotMatch(out, /[\u001b\u009b]/u);
+  assert.ok(!out.includes("\u001b") && !out.includes("\u009b"));
   assert.match(out, /Eve\\u000a {2}broken fake_finding \\u001b\[2J\\u009b/u);
 });
 

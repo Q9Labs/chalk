@@ -9,7 +9,7 @@ export interface ChalkEmptyStateProps extends Omit<HTMLAttributes<HTMLDivElement
   readonly tone?: ChalkTone;
 }
 
-export const ChalkEmptyState = forwardRef<HTMLDivElement, ChalkEmptyStateProps>(function ChalkEmptyState({ children, className, description, style, title, tone = "neutral", role = "status", ...props }, ref) {
+export const ChalkEmptyState = forwardRef<HTMLDivElement, ChalkEmptyStateProps>(function ChalkEmptyState({ children, className, description, style, title, tone: _tone, role = "status", ...props }, ref) {
   return (
     <div ref={ref} className={cn(cn(CLASSIC_PANEL_CLASSES, "rounded-xl px-6 py-10 text-center text-[var(--chalk-app-text,var(--chalk-text))]"), className)} role={role} style={{ position: "relative", ...style }} {...props}>
       <div className="relative z-[1]">
