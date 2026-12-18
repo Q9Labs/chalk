@@ -155,7 +155,6 @@ it("leaves the connection alone while a shared slide sits still for 12 s and the
   }
   expect(repulled()).toBe(false);
   expect(rebuilt()).toBe(false);
-  expect(h.client.getSnapshot().receiveStalls).toEqual([]);
 });
 
 it("leaves the connection alone through a five-minute slide the SFU reports as a quiet source", async () => {

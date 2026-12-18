@@ -35,7 +35,6 @@ export type ConnectionMediaRemoteTrack = Pick<MediaPublication, "participantId" 
 };
 
 export type ConnectionMediaSnapshot = {
-  readonly receiveStalls?: readonly import("./receive-stall").ReceiveStallObservation[];
   /** Remote videos whose delivery the SFU reported. Omitted or empty on planes without `subscriptionState`. */
   readonly remoteDelivery?: readonly import("./subscription-delivery").RemoteVideoDelivery[];
   /** Remote publications on which no packet arrives now, by publication id. Omitted by planes that do not count packets. */

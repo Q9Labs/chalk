@@ -33,12 +33,12 @@ export class ReceiveStallDetector {
     this.#sampledAt = now;
     const observed = new Set(tracks.map((track) => track.publicationId));
     for (const id of this.#progress.keys()) if (!observed.has(id)) this.#progress.delete(id);
-    const observations = tracks.map((track) => ({ id: track.publicationId, outcome: this.#observeTrack(now, track) }));
-    return {
-      stalled: observations.filter((track) => track.outcome === "stalled").map((track) => track.id),
-      resumed: observations.filter((track) => track.outcome === "resumed").map((track) => track.id),
-      advanced: observations.filter((track) => track.outcome === "advanced" || track.outcome === "resumed").map((track) => track.id),
-    };
+    const outcomes = { stalled: [] as string[], advanced: [] as string[], resumed: [] as string[] };
+    for (const track of tracks) {
+      const outcome = this.#observeTrack(now, track);
+      if (outcome) outcomes[outcome].push(track.publicationId);
+    }
+    return { ...outcomes, advanced: [...outcomes.advanced, ...outcomes.resumed] };
   }
 
   /** Whether this publication's packets arrive now, or undefined when they are not counted or it is too early to say. */

@@ -1,6 +1,5 @@
 import type { SFULocalTrack, SFURemoteTrack, SFUSnapshot } from "./types";
 
-const EMPTY_RECEIVE_STALLS = Object.freeze([]);
 export function freezeSnapshot(snapshot: SFUSnapshot): SFUSnapshot {
   const failure = snapshot.failure ? Object.freeze(snapshot.failure) : null;
   return Object.freeze({
@@ -16,15 +15,7 @@ export function snapshotEqual(left: SFUSnapshot, right: SFUSnapshot): boolean {
   return snapshotMetadataEqual(left, right) && left.localTracks.every((publication, index) => publicationEqual(publication, right.localTracks[index])) && left.remoteTracks.every((publication, index) => remotePublicationEqual(publication, right.remoteTracks[index]));
 }
 function snapshotMetadataEqual(left: SFUSnapshot, right: SFUSnapshot): boolean {
-  return (
-    (left.receiveStalls ?? EMPTY_RECEIVE_STALLS) === (right.receiveStalls ?? EMPTY_RECEIVE_STALLS) &&
-    sharedRefsEqual(left, right) &&
-    connectionEqual(left.connection, right.connection) &&
-    cursorEqual(left.cursor, right.cursor) &&
-    failureEqual(left.failure, right.failure) &&
-    left.localTracks.length === right.localTracks.length &&
-    left.remoteTracks.length === right.remoteTracks.length
-  );
+  return sharedRefsEqual(left, right) && connectionEqual(left.connection, right.connection) && cursorEqual(left.cursor, right.cursor) && failureEqual(left.failure, right.failure) && left.localTracks.length === right.localTracks.length && left.remoteTracks.length === right.remoteTracks.length;
 }
 function sharedRefsEqual(left: SFUSnapshot, right: SFUSnapshot): boolean {
   return left.remoteDelivery === right.remoteDelivery && left.quietRemote === right.quietRemote && left.callStats === right.callStats;

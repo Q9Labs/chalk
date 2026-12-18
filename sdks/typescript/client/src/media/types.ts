@@ -119,8 +119,6 @@ export type SFUFailureCode = SFUErrorCode;
 export type SFUConnectionPhase = "idle" | "connecting" | "live" | "recovering" | "failed" | "stopped";
 export type SFUPhase = SFUConnectionPhase;
 export type SFUSnapshot = {
-  /** Omitted by media adapters without receive diagnostics; treat as empty. */
-  readonly receiveStalls?: readonly import("./receive-stall").ReceiveStallObservation[];
   /** Remote videos whose delivery the SFU reported. Omitted or empty on planes without `subscriptionState`. */
   readonly remoteDelivery?: readonly import("./subscription-delivery").RemoteVideoDelivery[];
   /** Remote publications on which no packet arrives now, by publication id. Omitted by planes that do not count packets. */

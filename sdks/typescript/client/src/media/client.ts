@@ -220,7 +220,6 @@ export class SFUClient implements ClientMediaPlane {
       cursor: null,
       localTracks: EMPTY_LOCAL,
       remoteTracks: EMPTY_REMOTE,
-      receiveStalls: this.#receiveProgress.observations,
       failure: null,
     });
     this.#observeConnection(this.#connection, this.#generation, this.#connectionEpoch);
@@ -2175,7 +2174,6 @@ export class SFUClient implements ClientMediaPlane {
           )
         : EMPTY_LOCAL,
       remoteTracks: this.#remoteTracks.size ? [...this.#remoteTracks.values()] : EMPTY_REMOTE,
-      receiveStalls: this.#receiveProgress.observations,
       remoteDelivery: this.#delivery.deliveries,
       quietRemote: this.#receiveProgress.quiet,
       callStats: this.#callStats.recent(),

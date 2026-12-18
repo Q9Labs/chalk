@@ -126,7 +126,6 @@ export type V1EpisodeSnapshot = {
   readonly connection: {
     readonly phase: V1ConnectionPhase;
     readonly terminalReason?: string;
-    readonly noticeUnresponsive?: boolean;
     readonly health?: import("./v1-health").SyncHealth;
     /** Cumulative count retained across successful retries; contains no URL or credentials. */
     readonly dialTimeoutCount?: number;

@@ -265,7 +265,7 @@ export class V1SyncClient implements V1CollaborationClient {
         recoveryDiagnostic: { socketAttempts: this.#connectAttemptCount, socketCloses: this.#closes.closes.slice(), omittedSocketCloses: this.#closes.omitted, lastHeartbeatReplyAt: this.#lastHeartbeatReplyAt },
         ...(this.#connectStartedAt !== null && this.#dialing ? { connectAttempt: this.#connectDiagnostic() } : {}),
         ...(this.#connectFailure && this.#dialing ? { connectFailure: this.#connectFailure } : {}),
-        ...(this.#phase.phase === "live" ? { noticeUnresponsive: this.#health.health === "recovering", health: this.#health.health } : {}),
+        ...(this.#phase.phase === "live" ? { health: this.#health.health } : {}),
         ...(this.#dialTimeoutCount ? { dialTimeoutCount: this.#dialTimeoutCount } : {}),
         ...(this.#closes.serverDrain ? { serverDrain: true } : {}),
       },

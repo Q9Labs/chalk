@@ -8,15 +8,7 @@ import { RECEIVE_STALL_WINDOW_MS, ReceiveStallDetector, type ReceivePacketSample
  */
 const SCREEN_STALL_WINDOW_MS = 15_000;
 
-export type ReceiveStallObservation = {
-  readonly event: "receive_stalled";
-  readonly scope: "partial" | "all";
-  readonly observedAtMs: number;
-  readonly expectedTracks: number;
-  readonly stalledTracks: number;
-};
 const MAX_RECEIVE_REBUILDS = 2;
-const MAX_RECEIVE_OBSERVATIONS = 32;
 const NONE_QUIET: readonly string[] = Object.freeze([]);
 
 /**
@@ -42,11 +34,6 @@ export class ReceiveStallRecovery {
   // Whether media other than a screen share arrives. While it does the connection works, so a silent share never replaces it.
   #otherMediaArrives = false;
   #quiet: readonly string[] = NONE_QUIET;
-  #observations: readonly ReceiveStallObservation[] = Object.freeze([]);
-
-  get observations(): readonly ReceiveStallObservation[] {
-    return this.#observations;
-  }
 
   /** Publications on which no packet arrives now. Frozen; the same array until it changes. */
   get quiet(): readonly string[] {
@@ -60,10 +47,7 @@ export class ReceiveStallRecovery {
     this.#pruneWithdrawn(publications);
     this.#pruneAttempts(publications);
     for (const publication of this.#identities.values()) {
-      if (this.#isExpected(publication)) continue;
-      this.#detector.forget(publication.publicationId);
-      this.#stalled.delete(publication.publicationId);
-      this.#awaiting.delete(publication.publicationId);
+      if (!this.#isExpected(publication)) this.restarted(publication.publicationId);
     }
     this.#active = [...this.#identities.values()].filter((publication) => this.#isExpected(publication)).map((publication) => publication.publicationId);
   }
@@ -179,10 +163,9 @@ export class ReceiveStallRecovery {
     for (const publication of active) this.#rememberIdentity(publication);
     this.#active = active.map((publication) => publication.publicationId);
     const samples = active.flatMap((publication) => receivePacketSample(connection, report, publication) ?? []);
-    const detected = this.#detector.sample(now, samples);
-    const { advanced, resumed } = detected;
+    const { stalled: silent, advanced, resumed } = this.#detector.sample(now, samples);
     // The detector keeps counting a held publication's silence, so a stall confirmed later is declared at once.
-    const stalled = detected.stalled.filter((id) => !held(id));
+    const stalled = silent.filter((id) => !held(id));
     for (const id of resumed) {
       const source = this.#sources.get(id);
       if (source !== undefined) this.#attempts.delete(source);
@@ -190,10 +173,8 @@ export class ReceiveStallRecovery {
       this.#awaiting.delete(id);
     }
     this.#observeArrivals(now, paused);
-    const newlyStalled = stalled.some((id) => !this.#stalled.has(id));
     const unrestored = this.#active.filter((id) => this.#awaiting.has(id) && !stalled.includes(id));
     this.#stalled = new Set([...stalled, ...unrestored]);
-    if (newlyStalled) this.#record(now);
     return { stalled: [...this.#stalled], advanced };
   }
 
@@ -218,17 +199,9 @@ export class ReceiveStallRecovery {
   }
 
   #forget(id: string): void {
+    this.repullFailed(id);
     this.#gone.delete(id);
-    this.#detector.forget(id);
-    this.#stalled.delete(id);
-    this.#awaiting.delete(id);
-    this.#repulled.delete(id);
     this.#sources.delete(id);
-  }
-
-  #record(now: number): void {
-    const observation = Object.freeze({ event: "receive_stalled" as const, scope: this.#active.every((id) => this.#stalled.has(id)) ? ("all" as const) : ("partial" as const), observedAtMs: now, expectedTracks: this.#active.length, stalledTracks: this.#stalled.size });
-    this.#observations = Object.freeze([...this.#observations.slice(-(MAX_RECEIVE_OBSERVATIONS - 1)), observation]);
   }
 }
 
