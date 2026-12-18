@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/// <reference types="vitest/jsdom" />
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -33,6 +34,8 @@ const render = (live: boolean) =>
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // Node 25 and later define their own localStorage, which hides jsdom's.
+  vi.stubGlobal("localStorage", jsdom.window.localStorage);
   localStorage.clear();
   keeping = undefined;
   asked.length = 0;

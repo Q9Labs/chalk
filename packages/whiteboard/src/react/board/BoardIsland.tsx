@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { usePrefersReducedMotion } from "./useMediaQuery";
+import { usePrefersReducedMotion } from "../../media-query";
 import { useExpandedTools, useRovingTabStop } from "./useIslandFocus";
 import { ChalkMenu, ChalkMenuItem, ChalkPopover, ChalkTooltip } from "./controls";
 import { ToolTray } from "./BoardToolTray";

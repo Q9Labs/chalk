@@ -19,6 +19,7 @@ export { SegmentedControl } from "./primitives/SegmentedControl";
 export { CopyButton } from "./primitives/CopyButton";
 export { FaceAvatar } from "./avatar/FaceAvatar";
 export { useToastClearance, useToasts } from "./primitives/toast/ToastStack";
+export { shareInviteLink } from "./share-invite-link";
 export { announce } from "./primitives/announce";
 export { usePressAnimation } from "./motion/press";
 export { Limbo } from "./limbo/Limbo";

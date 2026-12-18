@@ -1,6 +1,6 @@
 /**
  * Renders the web favicon, app icons and social share images from the Chalk mark in
- * `src/lib/chalk-mark.ts`, for production and for nightly:
+ * `packages/assets/src/mark.ts`, for production and for nightly:
  * `pnpm --filter @q9labsai/chalk-web exec tsx scripts/brand-assets.ts`
  * (needs `rsvg-convert` and `magick`, from `brew install librsvg imagemagick`).
  * Nightly keeps the mark and swaps the plate for a night sky, the way T3 Code tells its builds apart.
@@ -9,10 +9,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MARK, markSvgBody } from "../src/lib/chalk-mark.ts";
+import { CHALK_ICON_COLORS, CHALK_MARK, chalkMarkSvgBody } from "@q9labsai/chalk-assets";
 
 const SIZE = 1024;
-const ICON_COLORS = { plate: "#16181c", mark: "#f1f0ea" } as const;
 const OG_VERSION = "20261024";
 const here = import.meta.dirname;
 const publicDir = join(here, "../public");
@@ -48,13 +47,13 @@ const STARS = [
 function stars(width: number, height: number, fromX: number): string {
   return STARS.map(([x, y, r, opacity]) => ({ cx: (x / SIZE) * width, cy: (y / SIZE) * height, r, opacity }))
     .filter(({ cx }) => cx >= fromX)
-    .map(({ cx, cy, r, opacity }) => `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${ICON_COLORS.mark}" opacity="${opacity}"/>`)
+    .map(({ cx, cy, r, opacity }) => `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${CHALK_ICON_COLORS.mark}" opacity="${opacity}"/>`)
     .join("");
 }
 
 /** What sits behind the mark, drawn in a `width` by `height` box. */
 function backdrop(channel: Channel, width: number, height: number, starsFromX = 0): string {
-  if (channel === "production") return `<rect width="${width}" height="${height}" fill="${ICON_COLORS.plate}"/>`;
+  if (channel === "production") return `<rect width="${width}" height="${height}" fill="${CHALK_ICON_COLORS.plate}"/>`;
   return [`<defs><linearGradient id="sky" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#0a1630"/><stop offset="1" stop-color="#183a73"/></linearGradient></defs>`, `<rect width="${width}" height="${height}" fill="url(#sky)"/>`, stars(width, height, starsFromX)].join("");
 }
 
@@ -62,19 +61,19 @@ function backdrop(channel: Channel, width: number, height: number, starsFromX = 
 function centredMark(box: number, color: string): string {
   const side = SIZE * box;
   const offset = (SIZE - side) / 2;
-  return `<svg x="${offset}" y="${offset}" width="${side}" height="${side}" viewBox="0 0 ${MARK.viewBox} ${MARK.viewBox}">${markSvgBody(color)}</svg>`;
+  return `<svg x="${offset}" y="${offset}" width="${side}" height="${side}" viewBox="0 0 ${CHALK_MARK.viewBox} ${CHALK_MARK.viewBox}">${chalkMarkSvgBody(color)}</svg>`;
 }
 
 /** An icon with its plate: rounded for tabs and "any" icons, full-bleed where the OS applies its own mask. */
 function iconSvg(channel: Channel, box: number, rounded: boolean): string {
   const clip = rounded ? `<clipPath id="round"><rect width="${SIZE}" height="${SIZE}" rx="232"/></clipPath>` : "";
   const plate = rounded ? `<g clip-path="url(#round)">${backdrop(channel, SIZE, SIZE)}</g>` : backdrop(channel, SIZE, SIZE);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">${clip}${plate}${centredMark(box, ICON_COLORS.mark)}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">${clip}${plate}${centredMark(box, CHALK_ICON_COLORS.mark)}</svg>`;
 }
 
 /** The "New Space" shortcut: a plus on the channel's plate. */
 function shortcutSvg(channel: Channel): string {
-  const plus = `<path d="M512 292V732M292 512H732" stroke="${ICON_COLORS.mark}" stroke-width="96" stroke-linecap="round"/>`;
+  const plus = `<path d="M512 292V732M292 512H732" stroke="${CHALK_ICON_COLORS.mark}" stroke-width="96" stroke-linecap="round"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}"><clipPath id="round"><rect width="${SIZE}" height="${SIZE}" rx="232"/></clipPath><g clip-path="url(#round)">${backdrop(channel, SIZE, SIZE)}</g>${plus}</svg>`;
 }
 
@@ -82,7 +81,7 @@ function ogSvg(channel: Channel): string {
   const width = 1200;
   const height = 630;
   const background = channel === "production" ? `<rect width="${width}" height="${height}" fill="${OG_BACKGROUND}"/>` : backdrop(channel, width, height, 640);
-  const mark = (x: number, y: number, side: number, opacity: number) => `<svg x="${x}" y="${y}" width="${side}" height="${side}" viewBox="0 0 ${MARK.viewBox} ${MARK.viewBox}" opacity="${opacity}">${markSvgBody(ICON_COLORS.mark)}</svg>`;
+  const mark = (x: number, y: number, side: number, opacity: number) => `<svg x="${x}" y="${y}" width="${side}" height="${side}" viewBox="0 0 ${CHALK_MARK.viewBox} ${CHALK_MARK.viewBox}" opacity="${opacity}">${chalkMarkSvgBody(CHALK_ICON_COLORS.mark)}</svg>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 ${background}
 ${mark(780, 30, 600, 0.07)}

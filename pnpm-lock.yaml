@@ -343,6 +343,9 @@ importers:
       '@expo/vector-icons':
         specifier: ^15.0.2
         version: 15.1.1(expo-font@55.0.4(expo@55.0.9)(react-native@0.83.2(@babel/core@7.29.7(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.7)(supports-color@10.2.2))(react@19.2.7))(react-native@0.83.2(@babel/core@7.29.7(supports-color@10.2.2))(@types/react@19.2.18)(react@19.2.7)(supports-color@10.2.2))(react@19.2.7)
+      '@q9labsai/chalk-assets':
+        specifier: workspace:^
+        version: link:../../packages/assets
       '@q9labsai/chalk-client':
         specifier: workspace:^
         version: link:../../sdks/typescript/client
@@ -523,6 +526,9 @@ importers:
       '@cloudflare/vite-plugin':
         specifier: ^1.43.0
         version: 1.43.0(@types/node@22.19.15)(vite@8.1.7(@types/node@22.19.15)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.0))(workerd@1.20260903.1)(wrangler@4.107.0(@cloudflare/workers-types@4.20260702.1)(@types/node@22.19.15))
+      '@q9labsai/chalk-assets':
+        specifier: workspace:^
+        version: link:../../packages/assets
       '@q9labsai/chalk-client':
         specifier: workspace:^
         version: link:../../sdks/typescript/client
@@ -8379,9 +8385,6 @@ packages:
     resolution: {integrity: sha512-4a+OsYv9UktOJKE+l1A4OufDgdRF9PifWj+tJnHURo/P+WOxpG4GzUFL9qCalmWauao6ogiG+QvnCovwPoyAWA==}
     engines: {node: '>=12.20.0'}
 
-  ocache@0.3.1:
-    resolution: {integrity: sha512-qeBrhQ0ly6tgXsakgNwLx6diRUppJZIcV5OjVGa5yp9HzztutkaGDDXJqVMo1fKWz5fNDtTp3iPU2fuhHf0+Lg==}
-
   ocache@0.3.2:
     resolution: {integrity: sha512-wu82jmgyoORtWMBZy6PvyJ8dBhtaOOhCwfRnSKBRbnSLht/RqNUs5WUzOxw5/IikJLMC9e+s1ReReZm4XbrNoQ==}
 
@@ -15380,10 +15383,6 @@ snapshots:
     optionalDependencies:
       srvx: 1.0.10
 
-  crossws@0.4.17(srvx@1.0.8):
-    optionalDependencies:
-      srvx: 1.0.8
-
   css-select@5.2.2:
     dependencies:
       boolbase: 1.0.0
@@ -15772,8 +15771,8 @@ snapshots:
 
   env-runner@0.3.11:
     dependencies:
-      crossws: 0.4.17(srvx@1.0.8)
-      srvx: 1.0.8
+      crossws: 0.4.17(srvx@1.0.10)
+      srvx: 1.0.10
 
   environment@1.1.0: {}
 
@@ -18128,8 +18127,6 @@ snapshots:
   object-assign@4.1.1: {}
 
   obug@2.1.4: {}
-
-  ocache@0.3.1: {}
 
   ocache@0.3.2: {}
 

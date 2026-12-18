@@ -1,7 +1,7 @@
 import { Facehash } from "@q9labsai/facehash/react";
 import React, { useMemo, useRef, useState } from "react";
 
-import { usePrefersReducedMotion, useMediaQuery } from "../../internal/useMediaQuery";
+import { usePrefersReducedMotion, useMediaQuery } from "@q9labsai/chalk-whiteboard/media-query";
 import { useMirrorSetting } from "../../internal/useMirrorSetting";
 import { cn } from "../../utils/cn";
 import { getParticipantColor, getParticipantAvatarRecipe, type ParticipantGradientPreference } from "../../utils/colorGenerator";

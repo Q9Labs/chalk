@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "main": "./index.ts",
   "scripts": {
-    "prepare:native-dependencies": "pnpm --filter @q9labsai/chalk-client build && pnpm --filter @q9labsai/facehash build && pnpm --filter @q9labsai/chalk-screen-annotation build && pnpm --filter @q9labsai/chalk-whiteboard build:embedded && pnpm --filter @q9labsai/chalk-react-native build",
+    "prepare:native-dependencies": "pnpm --filter @q9labsai/chalk-assets build && pnpm --filter @q9labsai/chalk-client build && pnpm --filter @q9labsai/facehash build && pnpm --filter @q9labsai/chalk-screen-annotation build && pnpm --filter @q9labsai/chalk-whiteboard build:embedded && pnpm --filter @q9labsai/chalk-react-native build",
     "eas-build-post-install": "pnpm run prepare:native-dependencies",
     "brand-assets": "tsx ./scripts/brand-assets.ts",
     "start": "node ../../scripts/dev-log.mjs start:raw",
@@ -32,6 +32,7 @@
     "@babel/runtime": "^7.28.4",
     "@cloudflare/react-native-webrtc": "~125.0.3",
     "@expo/vector-icons": "^15.0.2",
+    "@q9labsai/chalk-assets": "workspace:^",
     "@q9labsai/chalk-client": "workspace:^",
     "@q9labsai/chalk-react-native": "workspace:^",
     "@react-native-async-storage/async-storage": "^2.2.0",

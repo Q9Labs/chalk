@@ -16,6 +16,7 @@ export default defineConfig({
     "./src/skeleton.tsx",
     "./src/icon-button.tsx",
     "./src/progress-bar.tsx",
+    "./src/lib/theme.ts",
     "./src/lib/utils.ts",
     "./src/reactions.ts",
     "./src/status-badge.tsx",

@@ -79,6 +79,9 @@
       "tooltip": [
         "./dist/tooltip.d.ts"
       ],
+      "theme": [
+        "./dist/lib/theme.d.ts"
+      ],
       "utils": [
         "./dist/lib/utils.d.ts"
       ],
@@ -168,6 +171,10 @@
     "./tooltip": {
       "types": "./dist/tooltip.d.ts",
       "import": "./dist/tooltip.js"
+    },
+    "./theme": {
+      "types": "./dist/lib/theme.d.ts",
+      "import": "./dist/lib/theme.js"
     },
     "./utils": {
       "types": "./dist/lib/utils.d.ts",

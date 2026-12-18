@@ -4,7 +4,7 @@ import origins from "./src/lib/origins.json";
 
 // The call's dark canvas, so the launch screen hands over to the first frame without a flash.
 const SPLASH_BACKGROUND = "#000000";
-// The icon plate from `src/brand/mark.ts` (`ICON_COLORS.plate`).
+// The icon plate from `packages/assets/src/mark.ts` (`CHALK_ICON_COLORS.plate`).
 const ICON_PLATE = "#16181c";
 // The call's typeface, embedded at build time so the first frame already uses it.
 const FIGTREE_WEIGHTS = ["Regular", "Medium", "SemiBold", "Bold"] as const;
@@ -67,7 +67,7 @@ export default {
     plugins: [
       "expo-secure-store",
       ["expo-font", { fonts: FIGTREE_WEIGHTS.map((weight) => `./assets/fonts/Figtree-${weight}.ttf`) }],
-      // A8: the mark alone on the call background. `pnpm run brand-assets` renders it and the icons from `src/brand/mark.ts`.
+      // A8: the mark alone on the call background. `pnpm run brand-assets` renders it and the icons from `packages/assets/src/mark.ts`.
       ["expo-splash-screen", { image: "./assets/splash-mark.png", imageWidth: 112, resizeMode: "contain", backgroundColor: SPLASH_BACKGROUND }],
       "./plugins/with-worklets-legacy-output.js",
       "./plugins/with-ios-scene-lifecycle.js",

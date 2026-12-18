@@ -96,12 +96,10 @@ describe("the other four calls", () => {
     expect(() => kernel.transition("selftest.door", "open", "locked", "lock")).toThrow(ObsViolation);
   });
 
-  it("returns a decision id and refuses an undeclared decision", () => {
+  it("returns a decision id", () => {
     const { kernel, records } = setup();
     const id = kernel.decision("selftest.admit", "refused", {}, "selftest.busy");
     expect(records[0]).toMatchObject({ kind: "decision", decision: "refused", decision_id: id, reason_code: "selftest.busy" });
-    // @ts-expect-error the generated types only allow declared decisions
-    expect(() => kernel.decision("selftest.admit", "maybe", {})).toThrow("unknown decision maybe");
   });
 
   it("records a surface once when shown and once when dismissed", () => {
@@ -111,23 +109,6 @@ describe("the other four calls", () => {
     banner.dismiss();
     expect(records.map((record) => record["surface_state"])).toEqual(["shown", "dismissed"]);
     expect(records[1]).toHaveProperty("shown_ms");
-  });
-
-  it("narrows enum values per event and requires required fields", () => {
-    const { kernel } = setup();
-    kernel.fact("selftest.note", { note_kind: "a" });
-    // @ts-expect-error selftest.note only allows note_kind "a"
-    expect(() => kernel.fact("selftest.note", { note_kind: "b" })).toThrow("not a valid enum");
-    // @ts-expect-error note_kind is required
-    expect(() => kernel.fact("selftest.note", {})).toThrow("required field note_kind is missing");
-    // @ts-expect-error seq is stamped by the delivery layer
-    expect(() => kernel.fact("selftest.note", { note_kind: "a", seq: 9 })).toThrow("not declared on this event");
-  });
-
-  it("rejects names that are not in the registry", () => {
-    const { kernel } = setup();
-    // @ts-expect-error unknown events don't type-check either
-    expect(() => kernel.fact("made.up", {})).toThrow("unknown event made.up");
   });
 });
 

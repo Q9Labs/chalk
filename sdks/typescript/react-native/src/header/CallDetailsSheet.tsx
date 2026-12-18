@@ -1,7 +1,7 @@
 import { currentSessionId } from "@q9labsai/chalk-client";
 import { setStringAsync } from "expo-clipboard";
 import type { RefObject } from "react";
-import { Platform, Pressable, Share, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useDeviceLayout } from "../frame/device-layout";
 import { usePreferences } from "../frame/preferences";
@@ -14,6 +14,7 @@ import { IconButton } from "../primitives/IconButton";
 import { MenuSection } from "../primitives/Menu";
 import { SegmentedControl } from "../primitives/SegmentedControl";
 import { Switch } from "../primitives/Switch";
+import { shareInviteLink } from "../share-invite-link";
 import { useTheme } from "../theme/theme";
 import { sizes, type ColorScheme, space, corners } from "../theme/tokens";
 import { QrCode } from "./QrCode";
@@ -110,11 +111,8 @@ export function displayLink(link: string): string {
 function ShareButton({ link }: { readonly link: string }): React.JSX.Element {
   const { colors } = useTheme();
   const press = usePressAnimation("small");
-  const share = () => {
-    Share.share(Platform.OS === "ios" ? { url: link } : { message: link }).catch(() => undefined);
-  };
   return (
-    <Pressable accessibilityLabel="Share link" accessibilityRole="button" hitSlop={4} onPress={share} onPressIn={press.onPressIn} onPressOut={press.onPressOut} testID="details.share">
+    <Pressable accessibilityLabel="Share link" accessibilityRole="button" hitSlop={4} onPress={() => shareInviteLink(link)} onPressIn={press.onPressIn} onPressOut={press.onPressOut} testID="details.share">
       {({ pressed }) => (
         <Animated.View style={[styles.round, pressed ? { backgroundColor: colors.pressed } : null, press.scaleStyle]}>
           <Icon color={colors.text} name="iosShare" />

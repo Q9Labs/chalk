@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
-import { useMediaQuery } from "./useMediaQuery";
+import { useMediaQuery } from "@q9labsai/chalk-whiteboard/media-query";
 const moves = new WeakMap<HTMLElement, Animation>();
 /** Measure all old boxes before the layout update, then call play after the DOM commit. */
 export function captureFlip(elements: Iterable<HTMLElement>): () => void {
