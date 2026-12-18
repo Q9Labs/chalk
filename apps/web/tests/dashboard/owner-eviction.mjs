@@ -8,7 +8,6 @@ export async function proveEvictionReload(context, origin) {
   let initial;
   let denials = 0;
   try {
-    await page.clock.install();
     await page.route("**/dashboard-api/call", async (route) => {
       const request = route.request();
       const input = request.method() === "POST" ? request.postDataJSON() : null;
@@ -38,9 +37,9 @@ export async function proveEvictionReload(context, origin) {
       });
       assert.equal(response.status(), 200);
     }
-    // Into the last minute of the five-minute grant, when the client renews it; the real grant and backend are unchanged.
-    await page.clock.fastForward(245_000);
-    await page.getByText("Access to this call was rejected. Refresh the page to rejoin.", { exact: true }).waitFor({ timeout: 45000 });
+    // The client renews in the last minute of the five-minute grant. This waits for it on the real clock, inside the wait
+    // the sibling tabs need for their own expiry anyway.
+    await page.getByText("Access to this call was rejected. Refresh the page to rejoin.", { exact: true }).waitFor({ timeout: 270_000 });
     assert.equal(await page.getByRole("button", { name: "Try again", exact: true }).count(), 0);
     await delay(5000);
     assert.equal(denials, 1, "An authoritative cache miss must stop automatic refresh retries");
