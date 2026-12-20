@@ -30,8 +30,10 @@ select recordings.id as recording_id, recordings.tenant_id, recordings.episode_i
         join recording_presentations presentations using (presentation_handle)
         where presentations.recording_id = jobs.recording_id
     )::text[] as object_keys,
+    -- A failed attempt's own prepared audio is cleaned up at once, so only a capture bundle counts.
     exists(
         select 1 from transcription_cleanup_jobs cleanup
+        join recording_bundles bundles on bundles.recording_id = cleanup.recording_id and bundles.object_key = cleanup.object_key
         where cleanup.recording_id = jobs.recording_id and cleanup.object_kind = 'recording_source'
           and cleanup.state <> 'pending'
     ) as cleanup_started,
@@ -82,8 +84,10 @@ select recordings.id as recording_id, recordings.tenant_id, recordings.episode_i
         join recording_presentations presentations using (presentation_handle)
         where presentations.recording_id = jobs.recording_id
     )::text[] as object_keys,
+    -- A failed attempt's own prepared audio is cleaned up at once, so only a capture bundle counts.
     exists(
         select 1 from transcription_cleanup_jobs cleanup
+        join recording_bundles bundles on bundles.recording_id = cleanup.recording_id and bundles.object_key = cleanup.object_key
         where cleanup.recording_id = jobs.recording_id and cleanup.object_kind = 'recording_source'
           and cleanup.state <> 'pending'
     ) as cleanup_started,
@@ -119,8 +123,10 @@ select jobs.id, jobs.tenant_id, jobs.episode_id, jobs.recording_id, jobs.state,
     exists(select 1 from recording_data_keys keys where keys.recording_id = jobs.recording_id and keys.capture_epoch = pipelines.capture_epoch) as has_data_key,
     exists(select 1 from recording_presentations presentations where presentations.recording_id = jobs.recording_id) as has_presentation,
     (select count(*) from recording_bundles bundles where bundles.recording_id = jobs.recording_id)::integer as bundle_count,
+    -- A failed attempt's own prepared audio is cleaned up at once, so only a capture bundle counts.
     exists(
         select 1 from transcription_cleanup_jobs cleanup
+        join recording_bundles bundles on bundles.recording_id = cleanup.recording_id and bundles.object_key = cleanup.object_key
         where cleanup.recording_id = jobs.recording_id and cleanup.object_kind = 'recording_source'
           and cleanup.state <> 'pending'
     ) as cleanup_started,
