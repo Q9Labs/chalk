@@ -371,7 +371,7 @@ func ingestBundles(ctx context.Context, request Request, catalog map[sourceIdent
 			source, exists := catalog[sourceIdentity{trackID: fragment.Track.TrackID, epoch: fragment.Track.Epoch}]
 			if !exists {
 				clearBundle(&bundle)
-				return nil, fmt.Errorf("%w: track %q epoch %d is absent from presentation", ErrInvalidBundle, fragment.Track.TrackID, fragment.Track.Epoch)
+				return nil, fmt.Errorf("%w: track epoch is absent from presentation: track %q epoch %d", ErrInvalidBundle, fragment.Track.TrackID, fragment.Track.Epoch)
 			}
 			if err := validateTrackKind(source.Kind, fragment.Track.Codec); err != nil {
 				clearBundle(&bundle)
@@ -420,7 +420,7 @@ func validateTrackKind(kind recordingpresentation.MediaKind, codec string) error
 	if (kind == recordingpresentation.MediaKindCamera || kind == recordingpresentation.MediaKindScreenShare) && (codec == "vp8" || codec == "h264") {
 		return nil
 	}
-	return fmt.Errorf("%w: presentation kind %q cannot decode codec %q", ErrInvalidBundle, kind, codec)
+	return fmt.Errorf("%w: presentation kind cannot decode codec: kind %q codec %q", ErrInvalidBundle, kind, codec)
 }
 
 func writeSpoolPacket(writer io.Writer, packet recordingbundle.RTPPacket) error {

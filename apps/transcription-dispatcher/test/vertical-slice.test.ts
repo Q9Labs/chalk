@@ -22,10 +22,13 @@ interface VerticalMetadata {
 // recording_bundle.v3 by the Go bundle source builder immediately before this
 // test runs; nothing here is a hand-written Ogg fixture.
 describe("capture bundle to mock MAI vertical slice", () => {
-  it("uploads the bundle-built Ogg unchanged and remaps provider time to recording time", async () => {
+  // vertical.json is a plain speech batch. uneven-gap.json resumes speech 7 ms
+  // after a talk spurt, which is not a whole 2.5 ms Opus frame: the batch must
+  // still validate and map the resumed word to its own Recording time.
+  it.each(["vertical.json", "uneven-gap.json"])("uploads the bundle-built Ogg unchanged and remaps provider time to recording time (%s)", async (fixture) => {
     const directory = process.env.CHALK_OPUS_VERTICAL_DIR;
     if (!directory) return;
-    const metadata = JSON.parse(readFileSync(join(directory, "vertical.json"), "utf8")) as VerticalMetadata;
+    const metadata = JSON.parse(readFileSync(join(directory, fixture), "utf8")) as VerticalMetadata;
     const audio = readFileSync(join(directory, metadata.batch_file));
     const uploads: Array<{ format: string; bytes: Buffer }> = [];
     const fetchImpl: typeof fetch = async (input, init) => {
