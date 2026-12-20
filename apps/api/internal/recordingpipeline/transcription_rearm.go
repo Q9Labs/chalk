@@ -43,7 +43,6 @@ type TranscriptionRearmCandidate struct {
 	HasPresentation           bool
 	BundleCount               int
 	CleanupStarted            bool
-	HasAttemptAuthority       bool
 	FailureHistoryCount       int
 	HasRenewal                bool
 	ObjectKeys                []string
@@ -79,24 +78,27 @@ func transcriptionRearmRefusalChecks(candidate TranscriptionRearmCandidate, now 
 	return []transcriptionRearmRefusalCheck{
 		{transcriptionRearmAlreadySatisfied(candidate), "already_rearmed"},
 		{candidate.State == JobStateSucceeded, "completed"},
-		{transcriptionRearmNotExpired(candidate), "not_expired"},
+		{!TranscriptionRearmableFailure(candidate), "not_rearmable"},
 		{transcriptionRearmModeDisabled(candidate), "transcription_disabled"},
 		{!candidate.CaptureSucceeded, "capture_not_successful"},
 		{transcriptionRearmOutputExists(candidate), "transcription_exists"},
 		{transcriptionRearmRetentionExpired(candidate, now), "retention_expired"},
 		{candidate.CleanupStarted, "cleanup_started"},
-		{transcriptionRearmAlreadyClaimed(candidate), "already_claimed"},
 		{transcriptionRearmSourceMissing(candidate), "missing_source"},
 		{candidate.FailureHistoryCount >= 5, "retry_limit_reached"},
 	}
 }
 
 func transcriptionRearmAlreadySatisfied(candidate TranscriptionRearmCandidate) bool {
-	return candidate.HasRenewal && (candidate.State != JobStateTerminalFailure || candidate.ErrorCode != "recording_source_expired")
+	return candidate.HasRenewal && !TranscriptionRearmableFailure(candidate)
 }
 
-func transcriptionRearmNotExpired(candidate TranscriptionRearmCandidate) bool {
-	return candidate.State != JobStateTerminalFailure || candidate.ErrorCode != "recording_source_expired"
+// TranscriptionRearmableFailure reports whether the job ended before any
+// transcription source was committed: its source window expired, or preparation
+// failed on every attempt.
+func TranscriptionRearmableFailure(candidate TranscriptionRearmCandidate) bool {
+	return candidate.State == JobStateTerminalFailure &&
+		(candidate.ErrorCode == "recording_source_expired" || candidate.ErrorCode == "render_source_preparation_failed")
 }
 
 func transcriptionRearmModeDisabled(candidate TranscriptionRearmCandidate) bool {
@@ -109,10 +111,6 @@ func transcriptionRearmOutputExists(candidate TranscriptionRearmCandidate) bool 
 
 func transcriptionRearmRetentionExpired(candidate TranscriptionRearmCandidate, now time.Time) bool {
 	return candidate.CaptureRetentionExpiresAt == nil || !candidate.CaptureRetentionExpiresAt.After(now)
-}
-
-func transcriptionRearmAlreadyClaimed(candidate TranscriptionRearmCandidate) bool {
-	return candidate.AttemptCount != 0 || candidate.HasAttemptAuthority
 }
 
 func transcriptionRearmSourceMissing(candidate TranscriptionRearmCandidate) bool {

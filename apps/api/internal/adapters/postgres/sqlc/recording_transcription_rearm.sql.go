@@ -72,7 +72,6 @@ select recordings.id as recording_id, recordings.tenant_id, recordings.episode_i
         where cleanup.recording_id = jobs.recording_id and cleanup.object_kind = 'recording_source'
           and cleanup.state <> 'pending'
     ) as cleanup_started,
-    exists(select 1 from recording_job_attempt_authorities authority where authority.job_id = jobs.id) as has_attempt_authority,
     (select count(*) from recording_job_failure_history history where history.job_id = jobs.id)::integer as failure_history_count,
     exists(select 1 from recording_transcription_source_renewals renewals where renewals.job_id = jobs.id) as has_renewal
 from recording_jobs jobs
@@ -107,7 +106,6 @@ type GetRecordingTranscriptionRearmCandidateRow struct {
 	BundleCount               int32              `json:"bundle_count"`
 	ObjectKeys                []string           `json:"object_keys"`
 	CleanupStarted            bool               `json:"cleanup_started"`
-	HasAttemptAuthority       bool               `json:"has_attempt_authority"`
 	FailureHistoryCount       int32              `json:"failure_history_count"`
 	HasRenewal                bool               `json:"has_renewal"`
 }
@@ -137,7 +135,6 @@ func (q *Queries) GetRecordingTranscriptionRearmCandidate(ctx context.Context, r
 		&i.BundleCount,
 		&i.ObjectKeys,
 		&i.CleanupStarted,
-		&i.HasAttemptAuthority,
 		&i.FailureHistoryCount,
 		&i.HasRenewal,
 	)
@@ -244,7 +241,6 @@ select recordings.id as recording_id, recordings.tenant_id, recordings.episode_i
         where cleanup.recording_id = jobs.recording_id and cleanup.object_kind = 'recording_source'
           and cleanup.state <> 'pending'
     ) as cleanup_started,
-    exists(select 1 from recording_job_attempt_authorities authority where authority.job_id = jobs.id) as has_attempt_authority,
     (select count(*) from recording_job_failure_history history where history.job_id = jobs.id)::integer as failure_history_count,
     exists(select 1 from recording_transcription_source_renewals renewals where renewals.job_id = jobs.id) as has_renewal
 from recording_jobs jobs
@@ -255,7 +251,7 @@ join tenants on tenants.id = jobs.tenant_id
 where recordings.status <> 'deleted'
   and jobs.kind = 'transcription'
   and jobs.state = 'terminal_failure'
-  and jobs.error_code = 'recording_source_expired'
+  and jobs.error_code in ('recording_source_expired', 'render_source_preparation_failed')
   and ($1::uuid is null or jobs.recording_id > $1::uuid)
 order by jobs.recording_id
 limit $2::integer
@@ -288,7 +284,6 @@ type ListRecordingTranscriptionRearmCandidatesRow struct {
 	BundleCount               int32              `json:"bundle_count"`
 	ObjectKeys                []string           `json:"object_keys"`
 	CleanupStarted            bool               `json:"cleanup_started"`
-	HasAttemptAuthority       bool               `json:"has_attempt_authority"`
 	FailureHistoryCount       int32              `json:"failure_history_count"`
 	HasRenewal                bool               `json:"has_renewal"`
 }
@@ -324,7 +319,6 @@ func (q *Queries) ListRecordingTranscriptionRearmCandidates(ctx context.Context,
 			&i.BundleCount,
 			&i.ObjectKeys,
 			&i.CleanupStarted,
-			&i.HasAttemptAuthority,
 			&i.FailureHistoryCount,
 			&i.HasRenewal,
 		); err != nil {
@@ -364,7 +358,6 @@ select jobs.id, jobs.tenant_id, jobs.episode_id, jobs.recording_id, jobs.state,
         where cleanup.recording_id = jobs.recording_id and cleanup.object_kind = 'recording_source'
           and cleanup.state <> 'pending'
     ) as cleanup_started,
-    exists(select 1 from recording_job_attempt_authorities authority where authority.job_id = jobs.id) as has_attempt_authority,
     (select count(*) from recording_job_failure_history history where history.job_id = jobs.id)::integer as failure_history_count,
     exists(select 1 from recording_transcription_source_renewals renewals where renewals.job_id = jobs.id) as has_renewal
 from recording_jobs jobs
@@ -399,7 +392,6 @@ type LockRecordingTranscriptionRearmJobRow struct {
 	HasPresentation           bool               `json:"has_presentation"`
 	BundleCount               int32              `json:"bundle_count"`
 	CleanupStarted            bool               `json:"cleanup_started"`
-	HasAttemptAuthority       bool               `json:"has_attempt_authority"`
 	FailureHistoryCount       int32              `json:"failure_history_count"`
 	HasRenewal                bool               `json:"has_renewal"`
 }
@@ -428,7 +420,6 @@ func (q *Queries) LockRecordingTranscriptionRearmJob(ctx context.Context, record
 		&i.HasPresentation,
 		&i.BundleCount,
 		&i.CleanupStarted,
-		&i.HasAttemptAuthority,
 		&i.FailureHistoryCount,
 		&i.HasRenewal,
 	)
@@ -437,7 +428,7 @@ func (q *Queries) LockRecordingTranscriptionRearmJob(ctx context.Context, record
 
 const rearmRecordingTranscriptionJob = `-- name: RearmRecordingTranscriptionJob :one
 update recording_jobs
-set state = 'pending', available_at = now(), lease_token = null,
+set state = 'pending', available_at = now(), attempt_count = 0, lease_token = null,
     lease_owner = null, lease_expires_at = null, error_code = null,
     error_detail = null, terminal_at = null, fencing_generation = $1,
     updated_at = now()
@@ -445,7 +436,7 @@ where id = $2
   and recording_id = $3
   and kind = 'transcription'
   and state = 'terminal_failure'
-  and error_code = 'recording_source_expired'
+  and error_code in ('recording_source_expired', 'render_source_preparation_failed')
 returning id, tenant_id, episode_id, recording_id, kind, idempotency_key, payload_schema_version, state, priority, available_at, attempt_count, attempt_limit, lease_token, lease_owner, lease_expires_at, fencing_generation, error_code, error_detail, terminal_at, updated_at, created_at, result_metadata
 `
 
