@@ -1,4 +1,4 @@
-// recording-transcription-rearm inventories expired transcription preparations. It is read-only unless --apply is explicit.
+// recording-transcription-rearm inventories transcription preparations that expired or failed. It is read-only unless --apply is explicit.
 package main
 
 import (

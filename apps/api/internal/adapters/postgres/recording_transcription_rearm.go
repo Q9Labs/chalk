@@ -45,9 +45,10 @@ func (r RecordingPipelineRepository) ListTranscriptionRearmCandidates(ctx contex
 	return candidates, nil
 }
 
-// RearmTranscription grants an expired, never-claimed transcription job one
-// fresh source window. The renewal is append-only; the job update replays no
-// worker authority because the fencing generation moves first.
+// RearmTranscription grants a transcription job that expired or failed its
+// preparation one fresh source window and a fresh set of attempts. The renewal
+// is append-only; the job update replays no worker authority because the
+// fencing generation moves first.
 func (r RecordingPipelineRepository) RearmTranscription(ctx context.Context, input recordingpipeline.TranscriptionRearmInput) (recordingpipeline.TranscriptionRearmResult, error) {
 	ctx, span := otel.Tracer("chalk/recordingpipeline").Start(ctx, "recording.transcription.rearm")
 	defer span.End()
@@ -127,7 +128,7 @@ func ensureTranscriptionRearmSchema(ctx context.Context, tx pgx.Tx) error {
 }
 
 func transcriptionRearmEligibility(candidate recordingpipeline.TranscriptionRearmCandidate, now time.Time) (string, error) {
-	if candidate.HasRenewal && (candidate.State != recordingpipeline.JobStateTerminalFailure || candidate.ErrorCode != "recording_source_expired") {
+	if candidate.HasRenewal && !recordingpipeline.TranscriptionRearmableFailure(candidate) {
 		return "already_rearmed", recordingpipeline.ErrTranscriptionRearmNotNeeded
 	}
 	if refusal := recordingpipeline.TranscriptionRearmRefusal(candidate, now); refusal != "" {
@@ -155,13 +156,13 @@ func resetTranscriptionRearmJob(ctx context.Context, queries *sqlc.Queries, cand
 	return err
 }
 
-func mapTranscriptionRearmCandidateFields(recordingID, tenantID, episodeID, jobID utilities.ID, state string, errorCode string, attemptCount int32, fencingGeneration int64, retention *time.Time, captureSucceeded bool, mode string, hasSource, hasTranscript, hasKey, hasPresentation bool, bundleCount int32, cleanupStarted, hasAuthority bool, historyCount int32, hasRenewal bool) recordingpipeline.TranscriptionRearmCandidate {
+func mapTranscriptionRearmCandidateFields(recordingID, tenantID, episodeID, jobID utilities.ID, state string, errorCode string, attemptCount int32, fencingGeneration int64, retention *time.Time, captureSucceeded bool, mode string, hasSource, hasTranscript, hasKey, hasPresentation bool, bundleCount int32, cleanupStarted bool, historyCount int32, hasRenewal bool) recordingpipeline.TranscriptionRearmCandidate {
 	return recordingpipeline.TranscriptionRearmCandidate{
 		RecordingID: recordingID, TenantID: tenantID, EpisodeID: episodeID, JobID: jobID,
 		State: recordingpipeline.JobState(state), ErrorCode: errorCode, AttemptCount: int(attemptCount), FencingGeneration: fencingGeneration,
 		CaptureRetentionExpiresAt: retention, CaptureSucceeded: captureSucceeded, TranscriptionMode: mode,
 		HasTranscriptionSource: hasSource, HasTranscript: hasTranscript, HasDataKey: hasKey, HasPresentation: hasPresentation,
-		BundleCount: int(bundleCount), CleanupStarted: cleanupStarted, HasAttemptAuthority: hasAuthority,
+		BundleCount: int(bundleCount), CleanupStarted: cleanupStarted,
 		FailureHistoryCount: int(historyCount), HasRenewal: hasRenewal,
 	}
 }
@@ -170,7 +171,7 @@ func mapGetTranscriptionRearmCandidate(row sqlc.GetRecordingTranscriptionRearmCa
 	candidate := mapTranscriptionRearmCandidateFields(
 		utilities.IDFromBytes(row.RecordingID.Bytes), utilities.IDFromBytes(row.TenantID.Bytes), utilities.IDFromBytes(row.EpisodeID.Bytes), utilities.IDFromBytes(row.JobID.Bytes),
 		row.State, row.ErrorCode.String, row.AttemptCount, row.FencingGeneration, nullableTimestamp(row.CaptureRetentionExpiresAt), row.CaptureSucceeded, row.TranscriptionMode,
-		row.HasTranscriptionSource, row.HasTranscript, row.HasDataKey, row.HasPresentation, row.BundleCount, row.CleanupStarted, row.HasAttemptAuthority, row.FailureHistoryCount, row.HasRenewal,
+		row.HasTranscriptionSource, row.HasTranscript, row.HasDataKey, row.HasPresentation, row.BundleCount, row.CleanupStarted, row.FailureHistoryCount, row.HasRenewal,
 	)
 	candidate.ObjectKeys = append([]string(nil), row.ObjectKeys...)
 	return candidate
@@ -180,7 +181,7 @@ func mapListTranscriptionRearmCandidate(row sqlc.ListRecordingTranscriptionRearm
 	candidate := mapTranscriptionRearmCandidateFields(
 		utilities.IDFromBytes(row.RecordingID.Bytes), utilities.IDFromBytes(row.TenantID.Bytes), utilities.IDFromBytes(row.EpisodeID.Bytes), utilities.IDFromBytes(row.JobID.Bytes),
 		row.State, row.ErrorCode.String, row.AttemptCount, row.FencingGeneration, nullableTimestamp(row.CaptureRetentionExpiresAt), row.CaptureSucceeded, row.TranscriptionMode,
-		row.HasTranscriptionSource, row.HasTranscript, row.HasDataKey, row.HasPresentation, row.BundleCount, row.CleanupStarted, row.HasAttemptAuthority, row.FailureHistoryCount, row.HasRenewal,
+		row.HasTranscriptionSource, row.HasTranscript, row.HasDataKey, row.HasPresentation, row.BundleCount, row.CleanupStarted, row.FailureHistoryCount, row.HasRenewal,
 	)
 	candidate.ObjectKeys = append([]string(nil), row.ObjectKeys...)
 	return candidate
@@ -190,6 +191,6 @@ func mapLockedTranscriptionRearmCandidate(row sqlc.LockRecordingTranscriptionRea
 	return mapTranscriptionRearmCandidateFields(
 		utilities.IDFromBytes(row.RecordingID.Bytes), utilities.IDFromBytes(row.TenantID.Bytes), utilities.IDFromBytes(row.EpisodeID.Bytes), utilities.IDFromBytes(row.ID.Bytes),
 		row.State, row.ErrorCode.String, row.AttemptCount, row.FencingGeneration, nullableTimestamp(row.CaptureRetentionExpiresAt), row.CaptureSucceeded, row.TranscriptionMode,
-		row.HasTranscriptionSource, row.HasTranscript, row.HasDataKey, row.HasPresentation, row.BundleCount, row.CleanupStarted, row.HasAttemptAuthority, row.FailureHistoryCount, row.HasRenewal,
+		row.HasTranscriptionSource, row.HasTranscript, row.HasDataKey, row.HasPresentation, row.BundleCount, row.CleanupStarted, row.FailureHistoryCount, row.HasRenewal,
 	)
 }

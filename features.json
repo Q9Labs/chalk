@@ -276,6 +276,7 @@
         "apps/api/internal/adapters/aws/lambdawaker",
         "apps/api/internal/adapters/postgres/recording_transcription_rearm.go",
         "apps/api/internal/adapters/postgres/recording_transcription_rearm_integration_test.go",
+        "apps/api/internal/adapters/postgres/recording_transcription_rearm_preparation_integration_test.go",
         "apps/api/internal/adapters/postgres/transcript_failure_code_integration_test.go",
         "apps/api/internal/httpapi/transcription_artifacts.go",
         "apps/api/internal/httpapi/transcription_cleanup.go",
