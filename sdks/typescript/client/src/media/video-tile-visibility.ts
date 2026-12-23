@@ -74,7 +74,7 @@ export class VideoTileSubscriptions {
     // A floating window's videos are always wanted; the rest go through the report rules.
     const wanted = new Set(publicationIds.filter((id) => floating.has(id)));
     let wakeAt: number | undefined;
-    let immediate = joining && this.#pageHiddenSince === undefined ? this.#joinUnreportedLimit : 0;
+    let immediate = joining ? this.#joinAllowance() : 0;
     for (const id of publicationIds.filter((each) => !wanted.has(each))) {
       const skipsWait = !reports.has(id) && immediate > 0;
       if (skipsWait) immediate--;
@@ -83,6 +83,11 @@ export class VideoTileSubscriptions {
       if (choice.until !== undefined) wakeAt = Math.min(wakeAt ?? choice.until, choice.until);
     }
     return { wanted, wakeAt };
+  }
+
+  /** How many unreported videos skip the report wait on the join's first pull. A hidden page shows none, so all of them wait. */
+  #joinAllowance(): number {
+    return this.#pageHiddenSince === undefined ? this.#joinUnreportedLimit : 0;
   }
 
   #list(now: number, publicationIds: readonly string[]): void {
