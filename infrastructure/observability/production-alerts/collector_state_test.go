@@ -5,90 +5,35 @@ import (
 	"testing"
 )
 
-func TestASilentCallsCaptureFailureDoesNotAlert(t *testing.T) {
+// The API marks a Recording nothing_to_record when nobody had a microphone, camera or screen on. Every other capture
+// that ends without a recording pages, whatever its code.
+func TestOnlyACaptureWithSomethingToRecordAlerts(t *testing.T) {
 	ctx, conn := openStateFixture(t, 0)
-	const tenant = fixtureTenant
 	recordingAlerts := func() int {
+		t.Helper()
 		var count int
-		if err := conn.QueryRow(ctx, "SELECT count(*) FROM ("+strings.TrimSuffix(strings.TrimSpace(stateSQL), ";")+") state(rule, tenant, name, items, expires_at, unknown_expiry) WHERE rule = 'recording' AND items > 0").Scan(&count); err != nil {
+		if err := conn.QueryRow(ctx, "SELECT items FROM ("+strings.TrimSuffix(strings.TrimSpace(stateSQL), ";")+") state(rule, tenant, name, items) WHERE rule = 'recording' AND tenant = $1", fixtureTenant).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		return count
 	}
-	failCapture := func(episode, code, detail string) {
-		if _, err := conn.Exec(ctx, `INSERT INTO recording_jobs(kind, state, tenant_id, recording_id, episode_id, error_code, error_detail, terminal_at)
-			VALUES ('capture', 'terminal_failure', $1, gen_random_uuid(), $2, NULLIF($3, ''), NULLIF($4, ''), now())`, tenant, episode, code, detail); err != nil {
+	failCapture := func(jobCode, recordingCode string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, `WITH recording AS (INSERT INTO recordings VALUES (gen_random_uuid(), $3) RETURNING id)
+			INSERT INTO recording_jobs(kind, state, tenant_id, recording_id, episode_id, error_code, terminal_at)
+			SELECT 'capture', 'terminal_failure', $1, id, gen_random_uuid(), $2, now() FROM recording`, fixtureTenant, jobCode, recordingCode); err != nil {
 			t.Fatal(err)
 		}
 	}
-	capture := func(episode, code string) { failCapture(episode, code, "") }
-	recordingMode := func(episode, mode string) {
-		if _, err := conn.Exec(ctx, `INSERT INTO episodes(id, config_snapshot) VALUES ($1, jsonb_build_object('artifact_policy', jsonb_build_object('recording', jsonb_build_object('mode', $2::text))))`, episode, mode); err != nil {
-			t.Fatal(err)
-		}
-	}
-	forget := func(episode string) {
-		if _, err := conn.Exec(ctx, "DELETE FROM recording_jobs WHERE episode_id = $1", episode); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const (
-		emptyAbandoned  = "00000000-0000-0000-0000-0000000000a1"
-		emptyWithMedia  = "00000000-0000-0000-0000-0000000000a2"
-		otherFailure    = "00000000-0000-0000-0000-0000000000a3"
-		silentUnclaimed = "00000000-0000-0000-0000-0000000000a4"
-		mediaUnclaimed  = "00000000-0000-0000-0000-0000000000a5"
-		manualUnclaimed = "00000000-0000-0000-0000-0000000000a6"
-		// The exact marker recovery writes for a capture stopped before any recorder claimed it.
-		stoppedBeforeClaim = "stage=capture_start outcome=stopped_before_claim error_class=none"
-	)
-	capture(emptyAbandoned, "capture_empty")
-	if _, err := conn.Exec(ctx, "INSERT INTO participant_media_sessions VALUES ($1, $2, 'c1', false)", tenant, emptyAbandoned); err != nil {
-		t.Fatal(err)
-	}
+	failCapture("capture_empty", "nothing_to_record")
+	failCapture("capture_stopped_before_completion", "nothing_to_record")
 	if got := recordingAlerts(); got != 0 {
-		t.Fatalf("an empty capture whose participants never connected media must not alert: %d", got)
+		t.Fatalf("a call nobody brought media into must not alert: %d", got)
 	}
-	capture(emptyWithMedia, "capture_empty")
-	if _, err := conn.Exec(ctx, "INSERT INTO participant_media_sessions VALUES ($1, $2, 'c1', true)", tenant, emptyWithMedia); err != nil {
-		t.Fatal(err)
-	}
-	if got := recordingAlerts(); got != 1 {
-		t.Fatalf("an empty capture that carried participant media must alert: %d", got)
-	}
-	forget(emptyWithMedia)
-	// A pending publication never reached the media plane, so the call is still silent.
-	recordingMode(silentUnclaimed, "automatic")
-	failCapture(silentUnclaimed, "capture_stopped_before_completion", stoppedBeforeClaim)
-	if _, err := conn.Exec(ctx, "INSERT INTO sync_publication_grant_reservations VALUES ($1, $2, 'pending', NULL)", tenant, silentUnclaimed); err != nil {
-		t.Fatal(err)
-	}
-	if got := recordingAlerts(); got != 0 {
-		t.Fatalf("a capture stopped before its claim in a call nobody published in must not alert: %d", got)
-	}
-	recordingMode(mediaUnclaimed, "automatic")
-	failCapture(mediaUnclaimed, "capture_stopped_before_completion", stoppedBeforeClaim)
-	if _, err := conn.Exec(ctx, "INSERT INTO sync_publication_grant_reservations VALUES ($1, $2, 'confirmed', 3)", tenant, mediaUnclaimed); err != nil {
-		t.Fatal(err)
-	}
-	if got := recordingAlerts(); got != 1 {
-		t.Fatalf("a published call whose capture no recorder claimed must alert: %d", got)
-	}
-	forget(mediaUnclaimed)
-	// A recording someone asked for is claimable at once, publication or not, so its going unclaimed pages.
-	recordingMode(manualUnclaimed, "manual")
-	failCapture(manualUnclaimed, "capture_stopped_before_completion", stoppedBeforeClaim)
-	if got := recordingAlerts(); got != 1 {
-		t.Fatalf("a requested recording no recorder claimed must alert even in a silent call: %d", got)
-	}
-	forget(manualUnclaimed)
-	failCapture(otherFailure, "capture_stopped_before_completion", "stage=capture_stop outcome=unconfirmed error_class=unknown")
-	if got := recordingAlerts(); got != 1 {
-		t.Fatalf("a capture stopped after its claim must alert even with no media: %d", got)
-	}
-	forget(otherFailure)
-	capture(otherFailure, "lease_expired")
-	if got := recordingAlerts(); got != 1 {
-		t.Fatalf("every other terminal capture failure must alert even with no media: %d", got)
+	for count, code := range []string{"capture_empty", "capture_stopped_before_completion", "lease_expired"} {
+		failCapture(code, code)
+		if got := recordingAlerts(); got != count+1 {
+			t.Fatalf("a capture lost as %s must alert: %d alerts, want %d", code, got, count+1)
+		}
 	}
 }

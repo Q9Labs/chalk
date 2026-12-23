@@ -52,7 +52,7 @@ func startEmptyCapture(t *testing.T, tx pgx.Tx, recordingID utilities.ID, statem
 }
 
 // A capture whose committed bundles hold no media is a failure with its own code, not a ready
-// Recording that renders nothing.
+// Recording that renders nothing. Nobody published here, so the Recording says there was nothing to record.
 func TestCaptureWithoutMediaFailsTheRecordingAsEmpty(t *testing.T) {
 	for name, statements := range map[string][]string{
 		"no bundles":       {`delete from recording_bundles where recording_id = $1`},
@@ -77,13 +77,13 @@ func TestCaptureWithoutMediaFailsTheRecordingAsEmpty(t *testing.T) {
 				t.Fatalf("a retried empty completion must get the same terminal job: job=%+v err=%v", replay, err)
 			}
 			facts := readRecordingFacts(t, tx, f.recordingID)
-			if facts.status != "failed" || facts.failureCode == nil || *facts.failureCode != recordingpipeline.ErrorCodeCaptureEmpty || !facts.hasFailedAt || facts.pipelineState != "terminal_failure" {
-				t.Fatalf("recording must say it failed as empty: %+v", facts)
+			if facts.status != "failed" || facts.failureCode == nil || *facts.failureCode != "nothing_to_record" || !facts.hasFailedAt || facts.pipelineState != "terminal_failure" {
+				t.Fatalf("recording must say there was nothing to record: %+v", facts)
 			}
 			var events int
 			if err := tx.QueryRow(ctx, `select count(*) from observability_journey_events
 				where name = 'recording.failed' and attributes->>'recording_id' = $1 and attributes->>'failure_code' = $2`,
-				f.recordingID.String(), recordingpipeline.ErrorCodeCaptureEmpty).Scan(&events); err != nil || events != 1 {
+				f.recordingID.String(), "nothing_to_record").Scan(&events); err != nil || events != 1 {
 				t.Fatalf("the Episode journey must show the failure once: events=%d err=%v", events, err)
 			}
 		})

@@ -158,7 +158,7 @@ function follows(row: SessionRowDTO, at: { readonly t: number; readonly id: stri
 }
 
 function totals(rows: readonly SessionRowDTO[]): SessionTotalsDTO {
-  const video: Record<VideoGroup, number> = { ready: 0, processing: 0, prepare: 0, failed: 0, expired: 0 };
+  const video: Record<VideoGroup, number> = { ready: 0, processing: 0, prepare: 0, failed: 0, empty: 0, expired: 0 };
   let seconds = 0;
   let recorded = 0;
   let transcripts = 0;

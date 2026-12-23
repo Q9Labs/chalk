@@ -311,9 +311,9 @@ func assertCaptureStopAlert(t *testing.T, pool *pgxpool.Pool, want int64) {
 	var count int64
 	for rows.Next() {
 		var rule, tenant, name string
-		var value, unbounded int64
+		var value, unbounded, refused int64
 		var expires pgtype.Timestamptz
-		if err := rows.Scan(&rule, &tenant, &name, &value, &expires, &unbounded); err != nil {
+		if err := rows.Scan(&rule, &tenant, &name, &value, &expires, &unbounded, &refused); err != nil {
 			t.Fatal(err)
 		}
 		if rule == "recording-stop" {

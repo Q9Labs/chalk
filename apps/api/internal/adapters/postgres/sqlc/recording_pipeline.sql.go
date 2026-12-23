@@ -2496,7 +2496,7 @@ func (q *Queries) ListRecordingDeadLetters(ctx context.Context, arg ListRecordin
 
 const listRecordingDeferredArtifactStates = `-- name: ListRecordingDeferredArtifactStates :many
 with selected as (
-	select recordings.id, recordings.status as recording_status, recordings.storage_key,
+	select recordings.id, recordings.status as recording_status, recordings.failure_code as recording_failure_code, recordings.storage_key,
 		pipelines.state as pipeline_state, pipelines.capture_completed_at,
 		(pipelines.capture_completed_at +
 			(recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second'))::timestamptz as source_expires_at,
@@ -2576,6 +2576,7 @@ select selected.id as recording_id,
     case
         when selected.has_artifact and selected.artifact_expires_at <= clock_timestamp() then 'recording_expired'
         when selected.has_artifact or (selected.recording_status = 'completed' and selected.storage_key is not null) then ''
+        when selected.recording_failure_code = 'nothing_to_record' then 'nothing_to_record'
         when selected.capture_completed_at is null and (selected.pipeline_state = 'terminal_failure' or selected.recording_status = 'failed') then coalesce(selected.capture_error_code, 'capture_failed')
         when selected.capture_completed_at is null then ''
         when selected.source_expires_at <= clock_timestamp() then 'recording_source_expired'
@@ -2585,6 +2586,7 @@ select selected.id as recording_id,
     case
         when selected.has_artifact and selected.artifact_expires_at <= clock_timestamp() then 'The recording has expired.'
         when selected.has_artifact or (selected.recording_status = 'completed' and selected.storage_key is not null) then ''
+        when selected.recording_failure_code = 'nothing_to_record' then 'Nobody had a microphone, camera or screen on, so there was nothing to record.'
         when selected.capture_completed_at is null and (selected.pipeline_state = 'terminal_failure' or selected.recording_status = 'failed') then 'The recording capture did not complete.'
         when selected.capture_completed_at is null then ''
         when selected.source_expires_at <= clock_timestamp() or export_job.error_code = 'recording_source_expired' then 'The recording source expired before rendering completed.'
