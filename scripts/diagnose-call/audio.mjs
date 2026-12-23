@@ -29,7 +29,7 @@ const NOT_PLAYING = new Set(["paused", "no_element"]);
 
 /** @typedef {import("./rows.mjs").Track} Track */
 /** @typedef {{ participant: string, at: number, row: any, event: Record<string, any> }} StuckReport */
-/** @typedef {{ participant: string, from: number, to: number, windows: any[], reports: StuckReport[] }} Blocked one stretch in which nothing the browser received was played */
+/** @typedef {{ participant: string, from: number, to: number, windows: any[], reports: StuckReport[], page?: unknown }} Blocked one stretch in which nothing the browser received was played */
 
 const flowing = (/** @type {Track} */ track) => Number(track.packets ?? 0) > 0;
 const audio = (/** @type {any} */ row) => tracksOf(row).filter((track) => track.kind === "audio" && flowing(track));
@@ -59,8 +59,8 @@ const arrived = (report) => ["bytes_flowing", "element_bound"].includes(report.e
 
 /**
  * Each stretch in which one person's browser refused to play: the refused reports and the unplayed windows with no played sound between
- * them, and any later report of a track that arrived and did not play. A stretch with no refused report is not the browser's autoplay
- * block, and is left to `audio_silent`.
+ * them, and any later report of a track that arrived and did not play. A reload ends it, because the browser's refusal was to the page
+ * before it. A stretch with no refused report is not the browser's autoplay block, and is left to `audio_silent`.
  * @param {any} call @param {StuckReport[]} reports @returns {Blocked[]}
  */
 function blockedStretches(call, reports) {
@@ -71,13 +71,15 @@ function blockedStretches(call, reports) {
     /** @type {Blocked | undefined} */
     let open;
     for (const mark of own.toSorted((a, b) => (a.start ?? a.at) - (b.start ?? b.at))) {
+      const page = attr(mark.row, "source_id");
+      if (open?.page && page && page !== open.page) open = undefined;
       if (mark.connection && heard(mark.row)) {
         open = undefined;
         continue;
       }
       const [from, to] = [mark.start ?? mark.at, mark.end ?? mark.at];
       if (!open && !mark.connection && !refused(mark)) continue;
-      if (!open) stretches.push((open = { participant, from, to, windows: [], reports: [] }));
+      if (!open) stretches.push((open = { participant, from, to, windows: [], reports: [], page }));
       open.to = Math.max(open.to, to);
       (mark.connection ? open.windows : open.reports).push(mark);
     }

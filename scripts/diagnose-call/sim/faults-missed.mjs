@@ -6,7 +6,8 @@
 import { HEALTHY, scenario, settle } from "./timeline.mjs";
 
 /** Packets a microphone sends every 10 s while its person talks, and while it is quiet and sends only keep-alives. */
-export const [TALKS, QUIET] = [500, 25];
+export const TALKS = 500;
+const QUIET = 25;
 export const between = (from, to, inside, outside) => (second) => (second >= from && second < to ? inside : outside);
 
 /** The node's rows of one track of `seat`, `packets(second)` of it every 10 s. `again` of them came a second time, of which the node had asked for `asked`. */
@@ -58,11 +59,15 @@ const playsFrom = (at, before) => (second) => (second < 100 || second > at ? hea
 /** The host's sound arrives, and the page finds no audio element that plays it. */
 const unseen = { ...FLOWS, tracks: [{ ...sound(TALKS, 0), playout: "unknown" }] };
 
+/** The telemetry source of a page that was loaded again. */
+const RELOADED = "5e00e7e7-0000-4000-8000-0000000000ff";
+
 /** A guest whose browser refused to play the host at 40 s, whose stats go on as `then(second)` from 60 s, and whose client reports the track stuck at 125 s. */
-const refusedAt40 = (then) => ({
+const refusedAt40 = (then, { reload = false } = {}) => ({
   listeners: { guest: (second) => (second < 60 ? { ...FLOWS, tracks: [{ ...sound(TALKS, 0), playout: "paused" }] } : then(second)) },
   more(s, { guest }) {
     s.client(guest, 40, "audio_receive_stuck", { source: "microphone", receive_state: "element_bound", play_result: "NotAllowedError", duration_ms: 10_000 });
+    if (reload) Object.assign(guest, { source: RELOADED, made: 100 });
     stuck(s, guest, 125, "bytes_flowing");
   },
 });
@@ -141,6 +146,12 @@ export const MISSED = [
     build: () => hearing(refusedAt40(() => unseen)),
     expect: [{ kind: "autoplay_blocked", level: "note", who: "guest" }],
     mustNot: AUDIO,
+  },
+  {
+    // The browser refused the page before the reload, which says nothing of a track that the new page does not play.
+    name: "missed: a track reported stuck after a reload is not the old page's refusal",
+    build: () => hearing(refusedAt40(() => unseen, { reload: true })),
+    ...broken("audio_stuck", { side: "client" }),
   },
   {
     name: "missed: a track reported stuck after the page had played sound again is stuck",
