@@ -25,13 +25,13 @@ select reserved_episodes, reserved_participants from recording_capacity;
 
 ## 2. Act on it
 
-| What you see | What it means | What to do |
-|---|---|---|
-| As many `leased` rows as there are recorders | Every recorder is busy | Raise the Capture fleet's `CHALK_RECORDER_FLEET_MAX_NODES`. Each extra machine costs money only while classes need it. |
-| `ready_capacity` is far below the fleet's `MAX_NODES` | Machines do not start | Read the recorder fleet controller's journal on the host, and check the provider's account limit and status. |
-| Free recorders, and rows that stay `pending` | Recorders do not claim | Search the API log for claim errors, then read a recorder's journal. |
-| `attempt_count` above 0 on a waiting row | Its recorder failed | Read `error_code`, and the job's rows in `recording_job_attempt_failures`. |
-| `reserved_episodes` near 60 with few rows in the first query | Finished recordings still hold their place | Look for recordings whose class has ended and whose reservation is still `reserved`. |
+| What you see                                                 | What it means                              | What to do                                                                                                             |
+| ------------------------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| As many `leased` rows as there are recorders                 | Every recorder is busy                     | Raise the Capture fleet's `CHALK_RECORDER_FLEET_MAX_NODES`. Each extra machine costs money only while classes need it. |
+| `ready_capacity` is far below the fleet's `MAX_NODES`        | Machines do not start                      | Read the recorder fleet controller's journal on the host, and check the provider's account limit and status.           |
+| Free recorders, and rows that stay `pending`                 | Recorders do not claim                     | Search the API log for claim errors, then read a recorder's journal.                                                   |
+| `attempt_count` above 0 on a waiting row                     | Its recorder failed                        | Read `error_code`, and the job's rows in `recording_job_attempt_failures`.                                             |
+| `reserved_episodes` near 60 with few rows in the first query | Finished recordings still hold their place | Look for recordings whose class has ended and whose reservation is still `reserved`.                                   |
 
 ## 3. Check that it is over
 
