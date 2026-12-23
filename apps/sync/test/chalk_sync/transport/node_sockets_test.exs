@@ -36,6 +36,25 @@ defmodule ChalkSync.Transport.NodeSocketsTest do
     assert {:ok, _client} = TestWSClient.connect(port, "/v1/whiteboard")
   end
 
+  test "readiness reports how many sockets are open, so a deploy sees when everyone is back", %{
+    port: port
+  } do
+    before = NodeSockets.count()
+    assert {:ok, _open} = TestWSClient.connect(port, "/v1/whiteboard")
+    wait_until(fn -> NodeSockets.count() == before + 1 end)
+
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+
+    :ok =
+      :gen_tcp.send(
+        socket,
+        "GET /readyz HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n"
+      )
+
+    {:ok, response} = :gen_tcp.recv(socket, 0, 2_000)
+    assert response =~ ~s("open_sockets":#{before + 1})
+  end
+
   test "a socket that passed the router as the node filled closes with 1013" do
     Application.put_env(:chalk_sync, :max_node_sockets, NodeSockets.count())
 
