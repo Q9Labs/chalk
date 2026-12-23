@@ -225,7 +225,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			watchDeadline(runCtx, a.authority, a.config.After, a.config.Now, func() { cancel(recordercapture.ErrDeadlineExpired) })
 		}()
 	}
-	plan, err := a.initialPlan(runCtx)
+	plan, err := a.waitForPlan(runCtx, 0, a.config.InitialPlanWait)
 	if err != nil {
 		return finish(err, nil)
 	}
@@ -472,36 +472,12 @@ func (a *PionCaptureAttempt) bootstrapWhileWatchingPlans(ctx context.Context, in
 	}
 }
 
-func (a *PionCaptureAttempt) initialPlan(ctx context.Context) (captureplan.Plan, error) {
-	a.mu.Lock()
-	lease := a.lease
-	a.mu.Unlock()
-	authority := captureplan.PlanAuthority{
-		PlanHandle: a.authority.PlanHandle, TenantID: a.authority.TenantID, SpaceID: a.authority.SpaceID,
-		EpisodeID: a.authority.EpisodeID, RecordingID: a.authority.RecordingID, JobID: a.authority.JobID,
-		AttemptCount: a.authority.AttemptCount, FencingGeneration: a.authority.FencingGeneration,
-		CaptureEpoch: a.authority.CaptureEpoch, EnvelopeDigest: a.authority.EnvelopeDigest,
-	}
-	input := captureplan.NewWaitInput(authority, captureplan.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt}, 0, a.config.InitialPlanWait)
-	return a.plans.WaitForPlan(ctx, input)
-}
-
 func (a *PionCaptureAttempt) planLoop(ctx context.Context, output chan<- capturePlanEvent, afterRevision captureplane.PlanRevision) {
 	for {
 		if err := ctx.Err(); err != nil {
 			return
 		}
-		a.mu.Lock()
-		lease := a.lease
-		a.mu.Unlock()
-		authority := captureplan.PlanAuthority{
-			PlanHandle: a.authority.PlanHandle, TenantID: a.authority.TenantID, SpaceID: a.authority.SpaceID,
-			EpisodeID: a.authority.EpisodeID, RecordingID: a.authority.RecordingID, JobID: a.authority.JobID,
-			AttemptCount: a.authority.AttemptCount, FencingGeneration: a.authority.FencingGeneration,
-			CaptureEpoch: a.authority.CaptureEpoch, EnvelopeDigest: a.authority.EnvelopeDigest,
-		}
-		input := captureplan.NewWaitInput(authority, captureplan.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt}, afterRevision, a.config.PlanWait)
-		plan, err := a.plans.WaitForPlan(ctx, input)
+		plan, err := a.waitForPlan(ctx, afterRevision, a.config.PlanWait)
 		if err != nil {
 			if errors.Is(err, ErrNoChange) || errors.Is(err, captureplan.ErrNoChange) || errors.Is(err, captureplan.ErrWaitTimeout) {
 				if sendCapturePlanEvent(ctx, output, capturePlanEvent{checkpointNoRTP: true, at: a.config.Now().UTC()}) != nil {
@@ -827,7 +803,7 @@ func (a *PionCaptureAttempt) packetAuthority(ctx context.Context) (captureplan.P
 	if !a.authority.EndsAt().IsZero() && !a.config.Now().UTC().Before(a.authority.EndsAt()) {
 		return captureplan.Plan{}, recordercapture.ErrDeadlineExpired
 	}
-	plan, err := a.waitForPlanThroughOutage(ctx)
+	plan, err := a.waitForPlan(ctx, 0, captureplan.MinimumWait)
 	if err != nil {
 		return captureplan.Plan{}, fmt.Errorf("authorize capture packets: %w", err)
 	}
@@ -858,11 +834,15 @@ func (a *PionCaptureAttempt) emitReadyAt(ctx context.Context, noPublisher bool, 
 	event := CaptureReadyEvent{
 		TenantID: a.authority.TenantID.String(), SpaceID: a.authority.SpaceID.String(), EpisodeID: a.authority.EpisodeID.String(), RecordingID: a.authority.RecordingID.String(), JobID: a.authority.JobID.String(),
 		CaptureEpoch: uint64(a.authority.CaptureEpoch), Attempt: a.authority.AttemptCount, FencingGeneration: a.authority.FencingGeneration,
-		EnvelopeDigest: hex.EncodeToString(a.authority.EnvelopeDigest), LeaseOwner: a.lease.Owner, LeaseToken: a.lease.Token, LeaseExpiresAt: a.lease.ExpiresAt,
-		At: readyAt.UTC(), IdempotencyKey: key, NoPublisher: noPublisher,
+		EnvelopeDigest: hex.EncodeToString(a.authority.EnvelopeDigest),
+		At:             readyAt.UTC(), IdempotencyKey: key, NoPublisher: noPublisher,
 	}
 	a.mu.Unlock()
-	if err := a.lifecycle.Ready(ctx, event); err != nil {
+	if err := a.throughOutage(ctx, func() error {
+		lease := a.currentLease()
+		event.LeaseOwner, event.LeaseToken, event.LeaseExpiresAt = lease.Owner, lease.Token, lease.ExpiresAt
+		return a.lifecycle.Ready(ctx, event)
+	}); err != nil {
 		return fmt.Errorf("emit capture ready: %w", err)
 	}
 	a.mu.Lock()
