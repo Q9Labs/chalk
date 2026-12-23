@@ -4,6 +4,9 @@ defmodule ChalkSync.Application do
   alias ChalkSync.Obs
   alias ChalkSync.Obs.EvidenceSink
   alias ChalkSync.ProviderBridge.Config, as: ProviderBridgeConfig
+  alias ChalkSync.Transport.ListenerStop
+  @listener ChalkSync.Transport.Listener
+
   @impl true
   def start(_type, _args) do
     :ok = Obs.init()
@@ -56,25 +59,9 @@ defmodule ChalkSync.Application do
 
   @impl true
   def prep_stop(state) do
-    :ok = stop_listening()
+    :ok = ListenerStop.stop(@listener)
     _result = ChalkSync.Operations.begin_drain(3000)
     state
-  end
-
-  @listener ChalkSync.Transport.Listener
-
-  @doc """
-  Closes the listening port and keeps the open connections. A stopping Sync calls it before it closes its sockets, so a
-  client that dials again is refused at once and reaches the Sync that takes over, instead of being answered 503 here
-  until its retries slow down.
-  """
-  @spec stop_listening(Supervisor.supervisor()) :: :ok
-  def stop_listening(listener \\ @listener) do
-    # A supervisor that is not there, as in a node without a listener or one that stops while booting, has no port open.
-    if GenServer.whereis(listener), do: ThousandIsland.suspend(listener)
-    :ok
-  catch
-    :exit, _reason -> :ok
   end
 
   # Board access pollers stay out of the Episode supervisor, which drains and counts Coordinators,
