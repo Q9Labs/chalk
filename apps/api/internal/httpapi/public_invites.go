@@ -582,7 +582,7 @@ var publicInviteRules = errorRules{
 	ruleFor(apiErrorIdempotencyConflict, publicinvites.ErrIdempotencyConflict),
 	ruleFor(apiErrorInvalidTenantID, publicinvites.ErrInvalidTenantID),
 	ruleFor(apiErrorInvalidSpaceID, publicinvites.ErrInvalidSpaceID),
-	ruleFor(apiErrorServiceUnavailableRetry, publicinvites.ErrAccessUnavailable),
+	ruleFor(apiErrorServiceUnavailableRetry, publicinvites.ErrAccessUnavailable, episodes.ErrLockWait),
 	ruleFor(apiErrorServiceUnavailable, publicinvites.ErrSpaceUnavailable, publicinvites.ErrLifecycleUnavailable, publicinvites.ErrAccountsUnavailable, publicinvites.ErrInvalidKeyring),
 	ruleFor(apiErrorInvalidRequest, publicinvites.ErrInvalidAccountID, publicinvites.ErrInvalidInvite, publicinvites.ErrInvalidPublicRole, publicinvites.ErrInvalidAdmissionMode, publicinvites.ErrInvalidArrival, publicinvites.ErrInvalidIdentityMode, publicinvites.ErrInvalidAdmissionRequest, publicinvites.ErrInvalidAdmissionDecision, publicinvites.ErrAdmissionRequestTerminal, publicinvites.ErrInvalidLifecycleState),
 }

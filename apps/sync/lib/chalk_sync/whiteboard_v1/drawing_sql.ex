@@ -6,7 +6,12 @@ defmodule ChalkSync.WhiteboardV1.DrawingSQL do
   # under everyone it overrides the role default, under picked a true row is
   # the pick, and under hosts it is kept but ignored. Unpicking under picked
   # deletes the row, so it can't turn into a hidden block under everyone.
-  def lock_authority, do: drawing_authority() <> " for update of participant"
+  #
+  # Postgres takes the two locks in the order they are written. Ending a call locks the Episode and
+  # then everybody in it, so this takes them in that order too. A key share lock is the one a new
+  # element's foreign key takes anyway, and it only waits for an end.
+  def lock_authority,
+    do: drawing_authority() <> " for key share of episode for update of participant"
 
   def drawing_authority do
     """
