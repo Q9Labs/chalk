@@ -146,6 +146,8 @@ type Guard struct {
 // classes as keep the node's own CPU under about 65% of what its vCPUs deliver at the worst steal
 // seen (52% over 10 s): a recorded 3-person class with one camera each reserves 5510 packets/s and
 // costs about 8% of one vCPU, so 22000 admits 3 on 1 vCPU and 36000 admits 6 on 2 (docs/plans/sfu-capacity-calibration.md).
+// A size's session limit sits above every session its packet charges can seat, so packets decide what a
+// node takes and the limit only bounds a fault (TestPacketsFillANodeBeforeSessionsDo).
 // Production closes admission to new Episodes at 40% steal; the other environments keep 25 so the
 // guard stays easy to exercise there.
 //
@@ -160,6 +162,7 @@ type nodeTable struct {
 	DefaultSize string `json:"defaultSize"`
 	Sizes       map[string]struct {
 		PacketBudget int `json:"packetBudget"`
+		MaxSessions  int `json:"maxSessions"`
 	} `json:"sizes"`
 	StealPercent struct {
 		Production int `json:"production"`
@@ -217,7 +220,7 @@ func Load(lookup Lookup) (Config, error) {
 		ClientCAFile:               r.required("SFU_CLIENT_CA_FILE"),
 		ClientIdentity:             r.required("SFU_CLIENT_IDENTITY"),
 		SourceLeaseTTL:             r.duration("SFU_SOURCE_LEASE_TTL", defaultSourceLeaseTTL, minSourceLeaseTTL, 2*time.Minute),
-		MaxSessions:                r.integer("SFU_MAX_SESSIONS", 64, 1, 1024),
+		MaxSessions:                r.integer("SFU_MAX_SESSIONS", node.MaxSessions, 1, 1024),
 		MaxPublishedPerSession:     r.integer("SFU_MAX_PUBLISHED_PER_SESSION", 8, 1, 32),
 		MaxSubscriptionsPerSession: r.integer("SFU_MAX_SUBSCRIPTIONS_PER_SESSION", 0, 1, 512),
 		MaxCapturesPerEpisode:      r.integer("SFU_MAX_CAPTURES_PER_EPISODE", 2, 0, 8),

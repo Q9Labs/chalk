@@ -52,8 +52,11 @@ recorded over the capture tap on the same node, except in the row marked "no tap
 - Steal spikes cost audio at both limits. In the runs that added WebRTC recorders, 1.5x lost 319 of
   495,000 audio packets at 25% steal and 1.0x lost 351 of 380,000 at 42%.
 - 1.5x with everything on is above the 31.2% own-CPU line of the steal model, so it would not hold
-  through 52% steal. So is 1.0x once small classes fill it. The 2.0x runs raised `SFU_MAX_SESSIONS` to
-  128; at 1.5x the default of 64 is the next limit a node of small classes meets.
+  through 52% steal. So is 1.0x once small classes fill it. The 2.0x runs raised the session
+  limit from 64 to 128.
+- A node's session limit (`maxSessions` in node.json) is 128 on 2 vCPU and 80 on 1 vCPU, just above the
+  127 and 78 sessions its charges can seat at 1.5x: classes of two, each with two WebRTC recorders. So
+  charges fill a node first. At 1.5x the 2 vCPU node seats about 66 people in classes of three.
 - Not measured: a 1 vCPU node, and 1.5x with everything on under steady steal. The benches saw only
   spikes, up to 38%.
 
