@@ -151,3 +151,44 @@ returning plan_handle, revision, job_id, attempt_count, fencing_generation,
     recording_id, episode_control_revision, provider_incarnation,
     provider_sequence, plan_schema_version, plan_bytes, plan_fingerprint,
     effective_deadline_at, created_at;
+
+-- name: ListRecordingCaptureTrackEndings :many
+-- How long ago each track of the held plan stopped being allowed, on this database's clock. The earliest record that
+-- explains the removal wins, and a track without one is left out.
+select ending.publication_id,
+    ceil(extract(epoch from clock_timestamp() - ending.ended_at) * 1000000)::bigint as ended_microseconds_ago
+from (
+    select (held.value->>'publication_id')::text as publication_id,
+        least(
+            (select pause.created_at from sync_media_pauses pause
+             where pause.tenant_id = sqlc.arg(tenant_id) and pause.episode_id = sqlc.arg(episode_id)
+               and pause.participant_id = (held.value->>'participant_id')::uuid
+               and pause.source = held.value->>'source'
+               and pause.publication_id = held.value->>'publication_id'),
+            (select fence.created_at from sync_publication_fences fence
+             where fence.tenant_id = sqlc.arg(tenant_id) and fence.episode_id = sqlc.arg(episode_id)
+               and fence.participant_id = (held.value->>'participant_id')::uuid
+               and fence.source = held.value->>'source'),
+            (select retired.created_at from recording_capture_retired_publications retired
+             where retired.tenant_id = sqlc.arg(tenant_id) and retired.episode_id = sqlc.arg(episode_id)
+               and retired.publication_id = held.value->>'publication_id'),
+            -- The end of the call marks everyone as left at a time of its own; the recording's stop below is the one that counts.
+            (select participant.left_at from participants participant
+             where participant.tenant_id = sqlc.arg(tenant_id) and participant.episode_id = sqlc.arg(episode_id)
+               and participant.id = (held.value->>'participant_id')::uuid
+               and participant.status = 'left' and participant.last_left_reason is distinct from 'episode_ended'),
+            (select min(observation.created_at) from provider_operation_observations observation
+             where observation.tenant_id = sqlc.arg(tenant_id) and observation.episode_id = sqlc.arg(episode_id)
+               and (observation.incarnation, observation.sequence) > (sqlc.arg(provider_incarnation)::bigint, sqlc.arg(provider_sequence)::bigint)
+               and not exists (
+                   select 1 from jsonb_array_elements(observation.publications) as publication(value)
+                   where publication.value->>'publication_id' = held.value->>'publication_id'
+                     and (publication.value->>'enabled')::boolean
+               )),
+            (select least(pipeline.stop_requested_at, reservation.ends_at) from recording_pipelines pipeline
+             join recording_reservations reservation on reservation.id = pipeline.reservation_id
+             where pipeline.recording_id = sqlc.arg(recording_id) and sqlc.arg(stopped)::boolean)
+        ) as ended_at
+    from jsonb_array_elements(sqlc.arg(held)::jsonb) as held(value)
+) ending
+where ending.ended_at is not null;

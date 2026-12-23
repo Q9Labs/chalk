@@ -5,14 +5,12 @@ import (
 	"errors"
 	"time"
 
-	"github.com/q9labs/chalk/apps/api/internal/captureplan"
-	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
 )
 
 // An active capture rides through an API restart on its lease. DefaultCaptureLease is 90 s and the heartbeat renews it
-// every 10 s, retrying until the lease would run out, so the worker tolerates an outage of at least 80 s. Packet
-// authorization (below) and the readiness refresh wait the outage out the same way. The cost is that a capture worker
+// every 10 s, retrying until the lease would run out, so the worker tolerates an outage of at least 80 s. The question
+// that confirms media (waitForPlan) and the readiness refresh wait the outage out the same way. The cost is that a capture worker
 // that dies outright is replaced up to 90 s later instead of 30 s, because recovery waits for its lease to expire.
 
 // outageRetry spaces the requests an attempt repeats while the API is unreachable.
@@ -27,8 +25,8 @@ const outageLimit = 10 * time.Minute
 // restarts it, the request repeats instead of ending the attempt. Every request that keeps a capture running goes through
 // here, because one that does not ends the capture at the first refused connection. It gives up once the lease has run
 // out, which the heartbeat prevents while the API answers it, or after outageLimit. Waiting this long is safe because it
-// holds up neither media nor a stop: pieces are saved in the captureWriteQueue, received media waits in the captureHold,
-// and a plan that stops the capture ends the loop's wait for packet authority. The request reads the lease itself each time,
+// holds up neither media nor a stop: pieces are saved in the captureWriteQueue, and received media waits in the
+// captureHold while the capture loop goes on. The request reads the lease itself each time,
 // since the heartbeat renews it meanwhile, and must be safe to repeat: the API may have applied it before the connection
 // broke. Track signaling stays outside, because the coordinator holds the lock that a renewal needs while it waits for
 // the API.
@@ -59,31 +57,6 @@ func (a *PionCaptureAttempt) throughOutage(ctx context.Context, request func() e
 			return ctx.Err()
 		}
 	}
-}
-
-// errStopWaiting ends a wait for packet authority because the plan that stops the capture has already arrived.
-var errStopWaiting = errors.New("the capture's stop is waiting")
-
-// waitForPlan asks the API for a plan newer than afterRevision; zero asks for the current one. Packets that need the plan
-// wait unwritten in the captureHold through an outage, and are checked against the plan the API returns once it is back,
-// so no packet is written on a plan older than itself.
-func (a *PionCaptureAttempt) waitForPlan(ctx context.Context, afterRevision captureplane.PlanRevision, wait time.Duration) (plan captureplan.Plan, err error) {
-	err = a.throughOutage(ctx, func() error {
-		lease := a.currentLease()
-		authority := captureplan.PlanAuthority{
-			PlanHandle: a.authority.PlanHandle, TenantID: a.authority.TenantID, SpaceID: a.authority.SpaceID,
-			EpisodeID: a.authority.EpisodeID, RecordingID: a.authority.RecordingID, JobID: a.authority.JobID,
-			AttemptCount: a.authority.AttemptCount, FencingGeneration: a.authority.FencingGeneration,
-			CaptureEpoch: a.authority.CaptureEpoch, EnvelopeDigest: a.authority.EnvelopeDigest,
-		}
-		var err error
-		plan, err = a.plans.WaitForPlan(ctx, captureplan.NewWaitInput(authority, captureplan.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt}, afterRevision, wait))
-		if afterRevision == 0 && errors.Is(err, ErrControlPlaneRetryable) && a.stopSeen.Load() {
-			return errStopWaiting
-		}
-		return err
-	})
-	return plan, err
 }
 
 // refreshReadiness republishes the worker's capacity and reports whether admission stays open. An API restart fails a

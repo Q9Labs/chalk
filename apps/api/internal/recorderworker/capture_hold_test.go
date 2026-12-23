@@ -183,44 +183,35 @@ func TestMediaIsKeptWhileTheAPICannotConfirmThePlan(t *testing.T) {
 }
 
 func TestAFullHoldStopsReceivingUntilThereIsRoom(t *testing.T) {
-	hold := &captureHold{}
-	hold.add(captureHoldBytes - captureEventOverhead)
-	readers, loop := make(chan captureRuntimeEvent), make(chan captureRuntimeEvent)
-	go hold.pass(t.Context(), readers, loop)
+	// Two captures of one worker: the first one's media fills the room of both.
+	room := newCaptureRoom()
+	first, second := newCaptureHold(room), newCaptureHold(room)
+	readers := make(chan captureRuntimeEvent)
+	go second.receive(t.Context(), readers)
 	event := captureRuntimeEvent{mid: "0", packet: &rtp.Packet{}}
-	readers <- event // fills the hold
+	first.add(room.limit - captureEventOverhead)
+	readers <- event // fills it
 	select {
 	case readers <- event:
-		t.Fatal("a full hold took another packet")
+		t.Fatal("a capture took another packet although the worker's hold is full")
 	case <-time.After(3 * holdFullRetry):
 	}
-	hold.add(-captureEventOverhead) // a piece was saved
+	first.close()
 	select {
 	case readers <- event:
 	case <-time.After(time.Second):
-		t.Fatal("the hold did not take packets again once a piece was saved")
+		t.Fatal("a capture did not take packets again once another had ended")
 	}
 }
 
-func TestACheckpointStopsAtTheOldestHeldMedia(t *testing.T) {
-	hold := &captureHold{}
-	readers, loop := make(chan captureRuntimeEvent), make(chan captureRuntimeEvent)
-	go hold.pass(t.Context(), readers, loop)
-	arrived := time.Date(2026, 12, 23, 13, 0, 0, 0, time.UTC)
-	now := arrived.Add(30 * time.Second)
-	for second := range 2 {
-		readers <- captureRuntimeEvent{mid: "0", packet: &rtp.Packet{}, at: arrived.Add(time.Duration(second) * time.Second)}
+func TestAnEndedCaptureLeavesTheWorkerItsRoom(t *testing.T) {
+	capture := startHeldCapture(t)
+	if capture.attempt.room.bytes.Load() == 0 {
+		t.Fatal("a running capture holds nothing, so the test proves nothing")
 	}
-	for _, want := range []time.Time{arrived, arrived.Add(time.Second), now} {
-		deadline := time.Now().Add(time.Second)
-		for !hold.writtenUpTo(now).Equal(want) {
-			if time.Now().After(deadline) {
-				t.Fatalf("a checkpoint at %s covers up to %s, want %s", now, hold.writtenUpTo(now), want)
-			}
-			time.Sleep(time.Millisecond)
-		}
-		if !want.Equal(now) {
-			<-loop
-		}
+	capture.publish(t, 2, captureplan.StopStateRequested)
+	capture.waitDone(t)
+	if held := capture.attempt.room.bytes.Load(); held != 0 {
+		t.Fatalf("the worker still counts %d bytes for a capture that ended", held)
 	}
 }

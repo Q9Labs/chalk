@@ -51,11 +51,8 @@ func (w *captureBundleWriter) applyTracks(plan captureplan.Plan, readers map[str
 	})
 }
 
-// checkpoint records that no media came up to at, or up to the oldest media that is still held.
+// checkpoint records that no media came between the last written and at.
 func (w *captureBundleWriter) checkpoint(at time.Time) error {
-	if w.queue != nil {
-		at = w.queue.hold.writtenUpTo(at)
-	}
 	return w.do(func(ctx context.Context) error { return w.checkpointNoRTP(ctx, at) })
 }
 
@@ -64,25 +61,18 @@ func (w *captureBundleWriter) endMedia(now time.Time) error {
 	return w.do(func(ctx context.Context) error { return w.addTerminalGapWithContext(ctx, now) })
 }
 
-// takePackets writes a batch the API has just confirmed against plan. A reader's failure ends the batch and is returned
-// at once: the media before it is still written.
-func (w *captureBundleWriter) takePackets(batch []captureRuntimeEvent, plan captureplan.Plan) error {
+// takePackets writes media the API has confirmed.
+func (w *captureBundleWriter) takePackets(batch []captureRuntimeEvent) error {
+	if len(batch) == 0 {
+		return nil
+	}
 	var bytes int64
-	for index, event := range batch {
-		if event.err != nil {
-			if err := w.takePackets(batch[:index], plan); err != nil {
-				return err
-			}
-			if err := w.endMedia(w.attempt.config.Now()); err != nil {
-				return err
-			}
-			return event.err
-		}
+	for _, event := range batch {
 		bytes += event.heldBytes()
 	}
 	return w.doHolding(bytes, func(ctx context.Context) error {
 		for _, event := range batch {
-			if err := w.attempt.consumeAuthorizedPacket(ctx, w, event, plan); err != nil {
+			if err := w.attempt.consumeAuthorizedPacket(ctx, w, event); err != nil {
 				return err
 			}
 		}

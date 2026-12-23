@@ -25,38 +25,85 @@ func (s *tapTestSignaling) Execute(context.Context, capturesignaling.ExecuteRequ
 	return capturesignaling.Execution{}, errors.New("a tap capture sent capture signaling")
 }
 
-// tapTestPlans is the control plane's plan long poll: the current plan for a
-// caller behind it, otherwise the next plan the test publishes or no change.
+// tapTestPlans is the control plane's plan long poll: the current plan for a caller behind it, otherwise the next plan
+// the test publishes or no change. A track that a plan no longer records ended when the test published that plan.
 type tapTestPlans struct {
-	next    chan captureplan.Plan
-	mu      sync.Mutex
-	current captureplan.Plan
-	away    atomic.Bool // every request fails with a 500 meanwhile
+	next      chan captureplan.Plan
+	mu        sync.Mutex
+	current   captureplan.Plan
+	previous  captureplan.Plan
+	changedAt time.Time
+	questions int
+	away      atomic.Bool  // every request fails with a 500 meanwhile
+	slow      atomic.Int64 // nanoseconds that the answer with a new plan is late
+	untimed   atomic.Bool  // answers say no times, as an API of an earlier release
+	patient   atomic.Bool  // a question waits as long as it asks to, and not 50 ms
 }
 
-func (p *tapTestPlans) WaitForPlan(ctx context.Context, input captureplan.WaitInput) (captureplan.Plan, error) {
+// publish commits plan, whether or not a question is waiting.
+func (p *tapTestPlans) publish(plan captureplan.Plan) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.previous, p.current, p.changedAt = p.current, plan, time.Now()
+}
+
+func (p *tapTestPlans) asked() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.questions
+}
+
+func (p *tapTestPlans) WaitForPlan(ctx context.Context, input captureplan.WaitInput) (captureplan.Change, error) {
+	p.mu.Lock()
+	p.questions++
+	p.mu.Unlock()
 	if p.away.Load() {
-		return captureplan.Plan{}, HTTPError{Status: http.StatusInternalServerError, Retryable: true}
+		return captureplan.Change{}, HTTPError{Status: http.StatusInternalServerError, Retryable: true}
 	}
-	timeout := time.After(50 * time.Millisecond)
+	asked := time.Now()
+	wait := 50 * time.Millisecond
+	if p.patient.Load() {
+		wait = input.MaxWait
+	}
+	timeout := time.After(wait)
 	for {
-		p.mu.Lock()
-		current := p.current
-		p.mu.Unlock()
-		if current.Revision() > input.AfterRevision {
-			return current, nil
+		if change, ok := p.change(input.AfterRevision, asked); ok {
+			time.Sleep(time.Duration(p.slow.Load()))
+			return change, nil
 		}
 		select {
 		case plan := <-p.next:
-			p.mu.Lock()
-			p.current = plan
-			p.mu.Unlock()
+			p.publish(plan)
+		case <-time.After(time.Millisecond):
 		case <-ctx.Done():
-			return captureplan.Plan{}, ctx.Err()
+			return captureplan.Change{}, ctx.Err()
 		case <-timeout:
-			return captureplan.Plan{}, captureplan.ErrWaitTimeout
+			return captureplan.Change{}, captureplan.ErrWaitTimeout
 		}
 	}
+}
+
+func (p *tapTestPlans) change(after captureplane.PlanRevision, asked time.Time) (captureplan.Change, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.current.Revision() <= after {
+		return captureplan.Change{}, false
+	}
+	change := captureplan.Change{Plan: p.current}
+	if p.untimed.Load() {
+		return change, true
+	}
+	change.Read, change.Ended = time.Since(asked), make(map[captureplan.PublicationReference]time.Duration)
+	recorded := make(map[captureplan.TrackSnapshot]bool)
+	for _, track := range p.current.Tracks() {
+		recorded[track] = p.current.StopState() == captureplan.StopStateRunning
+	}
+	for _, track := range p.previous.Tracks() {
+		if !recorded[track] {
+			change.Ended[track.PublicationReference] = p.changedAt.Sub(asked)
+		}
+	}
+	return change, true
 }
 
 // TestCaptureAttemptOverLocalTapRecordsWithoutWebRTC runs recorder-capture's

@@ -371,6 +371,9 @@ type Querier interface {
 	ListPresentingDocumentObjectKeys(ctx context.Context, arg ListPresentingDocumentObjectKeysParams) ([]string, error)
 	ListPresentingDocumentPages(ctx context.Context, arg ListPresentingDocumentPagesParams) ([]PresentingDocumentPage, error)
 	ListPresentingPageRanges(ctx context.Context, arg ListPresentingPageRangesParams) ([]int32, error)
+	// How long ago each track of the held plan stopped being allowed, on this database's clock. The earliest record that
+	// explains the removal wins, and a track without one is left out.
+	ListRecordingCaptureTrackEndings(ctx context.Context, arg ListRecordingCaptureTrackEndingsParams) ([]ListRecordingCaptureTrackEndingsRow, error)
 	ListRecordingCompletionRecoveryBundles(ctx context.Context, arg ListRecordingCompletionRecoveryBundlesParams) ([]ListRecordingCompletionRecoveryBundlesRow, error)
 	ListRecordingDeadLetters(ctx context.Context, arg ListRecordingDeadLettersParams) ([]RecordingJob, error)
 	ListRecordingDeferredArtifactStates(ctx context.Context, arg ListRecordingDeferredArtifactStatesParams) ([]ListRecordingDeferredArtifactStatesRow, error)

@@ -2,80 +2,133 @@ package recorderworker
 
 import (
 	"context"
+	"math"
+	"runtime/debug"
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
 const (
-	// captureHoldBytes bounds the media one capture keeps in memory while the API does not answer. Two cameras and two
-	// microphones fill it in about a minute; an API restart takes under ten seconds. Two captures share a call server's
-	// worker, which stops growing at 320 MiB, so both can fill theirs.
-	captureHoldBytes = 48 << 20
 	// captureEventOverhead is what a held packet costs beside its payload: its header, event and bookkeeping.
 	captureEventOverhead = 256
 	holdFullRetry        = 50 * time.Millisecond
 )
 
+// captureRoom bounds the media that all captures of one worker keep in memory while the API does not answer. It belongs
+// to the worker and not to a capture, because the captures share its container whatever the slot count.
+type captureRoom struct {
+	bytes atomic.Int64
+	limit int64
+}
+
+// captureRoomPercent is the part of the worker's memory limit (GOMEMLIMIT) that held media may take.
+// Measured with the API away for 60 seconds, twelve captures of ten microphones and four cameras each, in the container
+// of the usual node (384 MB, GOMEMLIMIT 320 MiB, half a CPU): at 30 the container peaks at 305 MB, and at 40 at 352 MB,
+// past the 345 MB from which the kernel slows it down. At 30 that load is held whole for 17 seconds.
+const captureRoomPercent = 30
+
+func newCaptureRoom() *captureRoom {
+	limit := debug.SetMemoryLimit(-1)
+	if limit == math.MaxInt64 {
+		limit = 320 << 20 // none is set, as in a test: that of the usual node
+	}
+	return &captureRoom{limit: limit / 100 * captureRoomPercent}
+}
+
 // captureHold counts the media a capture has received and not yet written into a bundle. Such media waits in two places:
-// in pass until the API confirms its plan, then in the captureWriteQueue until the pieces before it are saved.
+// here until the API confirms that it was allowed, then in the captureWriteQueue until the pieces before it are saved.
 type captureHold struct {
+	worker *captureRoom
 	bytes  atomic.Int64
-	oldest atomic.Int64 // when the first event waiting in pass arrived, in Unix nanoseconds; zero while none waits
+	failed chan captureRuntimeEvent // readers' failures, which wait for no confirmation
+
+	mu      sync.Mutex
+	waiting []captureRuntimeEvent
 }
 
-func (h *captureHold) add(bytes int64) { h.bytes.Add(bytes) }
-
-func (h *captureHold) full() bool { return h.bytes.Load() >= captureHoldBytes }
-
-// writtenUpTo returns at, or when the oldest media still waiting arrived if that is earlier: a checkpoint that says no
-// media came must not reach past media that is only waiting for the API.
-func (h *captureHold) writtenUpTo(at time.Time) time.Time {
-	if oldest := h.oldest.Load(); oldest != 0 && oldest < at.UnixNano() {
-		return time.Unix(0, oldest).UTC()
+func newCaptureHold(worker *captureRoom) *captureHold {
+	if worker == nil {
+		worker = newCaptureRoom()
 	}
-	return at
+	return &captureHold{worker: worker, failed: make(chan captureRuntimeEvent, 256)}
 }
 
-func (h *captureHold) note(waiting []captureRuntimeEvent) {
-	if len(waiting) == 0 || waiting[0].at.IsZero() {
-		h.oldest.Store(0)
-		return
-	}
-	h.oldest.Store(waiting[0].at.UnixNano())
+func (h *captureHold) add(bytes int64) {
+	h.bytes.Add(bytes)
+	h.worker.bytes.Add(bytes)
 }
 
-// pass moves the readers' events to the capture loop in order and keeps those the loop has not taken, so media is still
-// received while the loop waits for the API. When the hold is full it stops receiving: the readers block, the transport
-// drops what arrives, and the recording carries on with a gap.
-func (h *captureHold) pass(ctx context.Context, readers <-chan captureRuntimeEvent, loop chan<- captureRuntimeEvent) {
-	var waiting []captureRuntimeEvent
+// full is the same for every capture of the worker. Each fills the shared room as fast as its media arrives, so they all
+// ride out the same time.
+func (h *captureHold) full() bool { return h.worker.bytes.Load() >= h.worker.limit }
+
+// close drops the media that nothing confirmed and gives the worker its room back.
+func (h *captureHold) close() {
+	h.take(func(captureRuntimeEvent) captureRuling { return captureDrop })
+	h.worker.bytes.Add(-h.bytes.Swap(0))
+}
+
+// receive keeps the readers' media in the order it came. When the hold is full it stops receiving: the readers block,
+// the transport drops what arrives, and the recording carries on with a gap.
+func (h *captureHold) receive(ctx context.Context, readers <-chan captureRuntimeEvent) {
 	for {
-		receive := readers
-		var send chan<- captureRuntimeEvent
-		var next captureRuntimeEvent
-		var bytes int64 // measured before the send, because the loop may give the packet back right after it
+		from := readers
 		var room <-chan time.Time
-		if len(waiting) > 0 {
-			send, next, bytes = loop, waiting[0], waiting[0].heldBytes()
-		}
 		if h.full() {
-			receive, room = nil, time.After(holdFullRetry)
+			from, room = nil, time.After(holdFullRetry)
 		}
 		select {
-		case event := <-receive:
-			waiting = append(waiting, event)
+		case event := <-from:
+			if event.err != nil {
+				_ = sendCaptureRuntimeEvent(ctx, h.failed, event)
+				continue
+			}
 			h.add(event.heldBytes())
-			h.note(waiting)
-		case send <- next:
-			waiting[0] = captureRuntimeEvent{}
-			waiting = waiting[1:]
-			h.add(-bytes)
-			h.note(waiting)
+			h.mu.Lock()
+			h.waiting = append(h.waiting, event)
+			h.mu.Unlock()
 		case <-room:
 		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+type captureRuling int
+
+const (
+	captureWait captureRuling = iota
+	captureKeep
+	captureDrop
+)
+
+// take removes the waiting media that rule keeps or drops, and returns what it keeps in the order it came.
+func (h *captureHold) take(rule func(captureRuntimeEvent) captureRuling) []captureRuntimeEvent {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var kept, waiting []captureRuntimeEvent
+	for _, event := range h.waiting {
+		bytes := event.heldBytes() // before the packet goes back to its transport
+		switch rule(event) {
+		case captureWait:
+			waiting = append(waiting, event)
+			continue
+		case captureKeep:
+			kept = append(kept, event)
+		case captureDrop:
+			releaseCaptureRTP(event.track, event.packet)
+		}
+		h.add(-bytes)
+	}
+	h.waiting = waiting
+	return kept
+}
+
+func (h *captureHold) empty() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.waiting) == 0
 }
 
 // heldBytes is the memory an event keeps: the whole buffer behind the payload, because the transports reuse theirs.
