@@ -36,23 +36,40 @@ defmodule ChalkSync.Transport.NodeSocketsTest do
     assert {:ok, _client} = TestWSClient.connect(port, "/v1/whiteboard")
   end
 
-  test "readiness reports how many sockets are open, so a deploy sees when everyone is back", %{
+  test "readiness tells the host, never the public, how many sockets are open and how new", %{
     port: port
   } do
     before = NodeSockets.count()
-    assert {:ok, _open} = TestWSClient.connect(port, "/v1/whiteboard")
+    assert {:ok, _older} = TestWSClient.connect(port, "/v1/whiteboard")
     wait_until(fn -> NodeSockets.count() == before + 1 end)
+    Process.sleep(60)
+    assert %{"open_sockets" => open, "newest_socket_age_ms" => age} = readiness(port)
+    assert open == before + 1 and age >= 60
 
+    # One that comes while another leaves keeps the count, and still shows.
+    assert {:ok, _newer} = TestWSClient.connect(port, "/v1/whiteboard")
+    wait_until(fn -> NodeSockets.count() == before + 2 end)
+    assert %{"newest_socket_age_ms" => newer} = readiness(port)
+    assert newer < age
+
+    public = readiness(port, "cf-connecting-ip: 203.0.113.7\r\n")
+    assert %{"status" => _status} = public
+    refute Map.has_key?(public, "open_sockets") or Map.has_key?(public, "newest_socket_age_ms")
+  end
+
+  defp readiness(port, headers \\ "") do
     {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+    request = "GET /readyz HTTP/1.1\r\nhost: localhost\r\n#{headers}connection: close\r\n\r\n"
+    :ok = :gen_tcp.send(socket, request)
+    socket |> read_all("") |> String.split("\r\n\r\n", parts: 2) |> List.last() |> JSON.decode!()
+  end
 
-    :ok =
-      :gen_tcp.send(
-        socket,
-        "GET /readyz HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n"
-      )
-
-    {:ok, response} = :gen_tcp.recv(socket, 0, 2_000)
-    assert response =~ ~s("open_sockets":#{before + 1})
+  # The answer can come in more than one piece; the server closes the connection after it.
+  defp read_all(socket, read) do
+    case :gen_tcp.recv(socket, 0, 2_000) do
+      {:ok, more} -> read_all(socket, read <> more)
+      {:error, :closed} -> read
+    end
   end
 
   test "a socket that passed the router as the node filled closes with 1013" do

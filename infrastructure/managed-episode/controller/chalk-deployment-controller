@@ -1564,6 +1564,12 @@ stop_changed_runtime() {
       done
     done
   done
+  for unit in "${RUNTIME_UNITS[@]}"; do
+    [[ " ${active[*]} " != *" ${unit} "* || -n "${restart[$unit]:-}" ]] || continue
+    # The start that follows can fail halfway and leave this unit running from either release, so nothing vouches for it
+    # until the record is written again.
+    rm -f -- "$(runtime_fingerprint_dir)/${unit}"
+  done
   for unit in "${active[@]}"; do
     if [[ -z "${restart[$unit]:-}" ]]; then
       kept_units+=("$unit")
@@ -2082,13 +2088,13 @@ ensure_runtime_user_manager() {
 # people move to it instead of losing the call. It is gone again before the deploy ends, so the installed units keep
 # their names and ports for the health check, the reboot restore and any older controller.
 readonly STAND_IN_UNITS=(chalk-sync-standin chalk-api-standin)
-# At its peaks production's API has used 290 MB and its Sync 302 MB. The rest keeps the host clear of the memory check.
+# At its peaks production's API has used 290 MB and its Sync 302 MB. The rest is spare.
 readonly STAND_IN_MIN_AVAILABLE_KB=716800
 readonly STAND_IN_GUARD=chalk-stand-in-guard
 
 # Why this cutover restarts the API and Sync without a stand-in, or nothing when it can have one.
 stand_in_refusal() {
-  local unit recorded changed=false available
+  local unit recorded changed=false available total
   for unit in chalk-redis chalk-api chalk-sync; do
     if ! run_user_systemctl is-active --quiet "${unit}.service"; then
       printf '%s_not_running\n' "${unit#chalk-}"
@@ -2112,8 +2118,10 @@ stand_in_refusal() {
     printf 'entry_enforcement\n'
     return 0
   fi
+  # The health check fails on a host with less than a twentieth of its memory free, so that much stays free beside them.
   available="$(awk '/^MemAvailable:/ {print $2}' "$meminfo_file" 2>/dev/null || true)"
-  if [[ "$available" =~ ^[0-9]+$ ]] && ((available < STAND_IN_MIN_AVAILABLE_KB)); then
+  total="$(awk '/^MemTotal:/ {print $2}' "$meminfo_file" 2>/dev/null || true)"
+  if [[ "$available" =~ ^[0-9]+$ && "$total" =~ ^[0-9]+$ ]] && ((available < STAND_IN_MIN_AVAILABLE_KB + total / 20)); then
     printf 'memory_available_kb_%s\n' "$available"
   fi
 }
@@ -2261,29 +2269,29 @@ prepare_stand_in() {
   fi
 }
 
-# How many connections people have open to Sync. A Sync from before this was reported counts as none.
+# How many connections people have open to Sync, and how many milliseconds ago the newest of them came. A Sync from
+# before this was reported counts as none.
 open_sockets() {
-  local port total=0 count
+  local port total=0 newest=999999999 count age
   for port in 14100 14101; do
-    count="$(run_user_command curl --silent --max-time 3 "http://127.0.0.1:${port}/readyz" 2>/dev/null | jq -r '.open_sockets // 0' 2>/dev/null || true)"
+    read -r count age < <(run_user_command curl --silent --max-time 3 "http://127.0.0.1:${port}/readyz" 2>/dev/null | jq -r '"\(.open_sockets // 0) \(.newest_socket_age_ms // "none")"' 2>/dev/null) || continue
     [[ "$count" =~ ^[0-9]+$ ]] && total=$((total + count))
+    [[ "$age" =~ ^[0-9]+$ ]] && ((age < newest)) && newest="$age"
   done
-  printf '%s\n' "$total"
+  printf '%s %s\n' "$total" "$newest"
 }
 
 # Stopping the stand-in moves people a second time. A client takes a connection that lasted ten seconds as settled and
 # dials again at once when it closes, so the move waits until nobody has come back for a little longer than that, and
 # until as many are back as were there before. People also leave, so the wait has a limit.
 wait_until_settled() {
-  local before="$1" last=0 now quiet=0 waited
+  local before="$1" now=0 newest waited
   for ((waited = 0; waited < stand_in_settle_limit; waited++)); do
-    now="$(open_sockets)"
-    if ((now > last)); then quiet=0; else quiet=$((quiet + 1)); fi
-    last="$now"
-    if ((quiet >= stand_in_settle_seconds && now >= before)); then break; fi
+    read -r now newest < <(open_sockets)
+    if ((waited >= stand_in_settle_seconds && newest >= stand_in_settle_seconds * 1000 && now >= before)); then break; fi
     sleep 1
   done
-  printf 'INFO stand-in handover sockets_before=%s sockets_after=%s waited_s=%s\n' "$before" "$last" "$waited" >&2
+  printf 'INFO stand-in handover sockets_before=%s sockets_after=%s waited_s=%s\n' "$before" "$now" "$waited" >&2
 }
 
 run_candidate() {
@@ -2300,7 +2308,7 @@ run_candidate() {
   reconcile_secrets
   run_migrations "$runtime_source"
   prepare_stand_in "$runtime_source"
-  sockets="$(open_sockets)"
+  read -r sockets _ < <(open_sockets)
   local stopped_at healthy_at
   stopped_at="$(now_ms)"
   : >"${stage_root}/cutover-started"
@@ -2309,7 +2317,11 @@ run_candidate() {
   start_runtime
   record_runtime_fingerprints
   if ! health_runtime; then
-    return 1
+    # When the installed units are fine and only the memory of two copies is missing, the second copy goes.
+    [[ "$stand_in" == used && "$(tail -n 1 "${stage_root}/health.log")" == 'chalk runtime unhealthy: memory-pressure' ]] || return 1
+    remove_stand_in || return 1
+    stand_in=memory_pressure
+    health_runtime || return 1
   fi
   healthy_at="$(now_ms)"
   if [[ "$stand_in" == used ]]; then

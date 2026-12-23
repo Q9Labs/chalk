@@ -30,7 +30,10 @@ defmodule ChalkSync.Operations do
   The flag outlives this process: a restart of it does not close an open node.
   """
   @spec begin_serving() :: :ok
-  def begin_serving, do: :persistent_term.put(@serving_key, true)
+  def begin_serving do
+    :persistent_term.put(@serving_key, true)
+    GenServer.cast(__MODULE__, :serving_changed)
+  end
 
   @doc """
   Keeps sockets out while the production boot checks have not passed. The boot check calls this
@@ -41,7 +44,10 @@ defmodule ChalkSync.Operations do
   def hold_for_boot_check, do: :persistent_term.put(@boot_key, false)
 
   @spec boot_check_passed() :: :ok
-  def boot_check_passed, do: :persistent_term.put(@boot_key, true)
+  def boot_check_passed do
+    :persistent_term.put(@boot_key, true)
+    GenServer.cast(__MODULE__, :serving_changed)
+  end
 
   @spec serving?() :: boolean()
   def serving? do
@@ -50,6 +56,14 @@ defmodule ChalkSync.Operations do
         @serving_key,
         not Application.fetch_env!(:chalk_sync, :database_workers)
       )
+  end
+
+  @doc "Waits until the node takes sockets, or for the time given."
+  @spec await_serving(timeout()) :: :ok | :timeout
+  def await_serving(timeout_ms) do
+    GenServer.call(__MODULE__, :await_serving, timeout_ms)
+  catch
+    :exit, _reason -> :timeout
   end
 
   @spec accepting_connections?(GenServer.server()) :: boolean()
@@ -85,6 +99,7 @@ defmodule ChalkSync.Operations do
        drain_started_at_ms: nil,
        drain_deadline_ms: nil,
        waiters: [],
+       serving_waiters: [],
        admission: Keyword.get(options, :admission, CommandIntake),
        drain_fun: Keyword.get(options, :drain_fun, &Coordinator.drain_all/0),
        clock: Keyword.get(options, :clock, fn -> System.monotonic_time(:millisecond) end)
@@ -94,6 +109,12 @@ defmodule ChalkSync.Operations do
   @impl GenServer
   def handle_call(:accepting_connections, _from, state),
     do: {:reply, not state.draining?, state}
+
+  def handle_call(:await_serving, from, state) do
+    if serving?(),
+      do: {:reply, :ok, state},
+      else: {:noreply, %{state | serving_waiters: [from | state.serving_waiters]}}
+  end
 
   def handle_call(:health, _from, state) do
     {:reply,
@@ -125,6 +146,16 @@ defmodule ChalkSync.Operations do
 
   def handle_call({:begin_drain, _timeout_ms}, from, state) do
     {:noreply, %{state | waiters: [from | state.waiters]}}
+  end
+
+  @impl GenServer
+  def handle_cast(:serving_changed, state) do
+    if serving?() do
+      Enum.each(state.serving_waiters, &GenServer.reply(&1, :ok))
+      {:noreply, %{state | serving_waiters: []}}
+    else
+      {:noreply, state}
+    end
   end
 
   @impl GenServer

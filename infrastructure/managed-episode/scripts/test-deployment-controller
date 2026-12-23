@@ -495,6 +495,11 @@ if [[ "${1:-}" == --user ]]; then
           : >"${running_units}/$(basename "$quadlet" .container).service"
         fi
       done
+      # One of its other units failed: what started keeps running.
+      if [[ "${FAKE_TARGET_FAILS_ONCE:-false}" == true && ! -e "${FAKE_SYSTEMCTL_FAILURE_STATE:?}" ]]; then
+        : >"${FAKE_SYSTEMCTL_FAILURE_STATE}"
+        exit 1
+      fi
       ;;
     *' start chalk-api-migrate.service')
       # Like Podman, the migration container cannot start once its credential secret is gone.
@@ -602,7 +607,12 @@ fi
 IFS=',' read -r -a values <<<"$sequence"
 value="${values[index]:-${values[${#values[@]}-1]}}"
 printf '%s' "$((index + 1))" >"$index_file"
-[[ "$value" == ok ]]
+# Two copies of the API and Sync take so much memory that the host has too little left.
+if [[ "$value" == crowded ]] && compgen -G "${FAKE_COMMAND_LOG:?}.running-units/*standin*" >/dev/null; then
+  printf 'chalk runtime unhealthy: memory-pressure%s\n' "${FAKE_CROWDED_ALSO:-}" >&2
+  exit 1
+fi
+[[ "$value" == ok || "$value" == crowded ]]
 HEALTH
 chmod 0755 "${fixture_root}/bin/"{aws,podman,systemctl} "${fixture_root}/health"
 cat >"${fixture_root}/bin/quadlet-generator" <<'QUADLET'
@@ -2126,18 +2136,20 @@ case "${*: -1}" in
   http://127.0.0.1:14100/readyz) unit=chalk-sync ;;
   *) exit 7 ;;
 esac
-# Thirty people are connected to the installed Sync. When it stops they come back to the stand-in ten at a time.
+# Thirty people are connected to the installed Sync. When it stops they come back to the stand-in ten at a time. Later one
+# of them leaves in the same second in which another comes, which the number alone does not show.
 if [[ "$*" != *--fail* && "$unit" == chalk-sync ]]; then
   [[ ! -e "${FAKE_COMMAND_LOG}.running-units/chalk-sync-standin.service" || ! -s "${FAKE_COMMAND_LOG}.back" ]] || exit 7
-  printf '{"open_sockets":30}\n'
+  printf '{"open_sockets":30,"newest_socket_age_ms":600000}\n'
   : >"${FAKE_COMMAND_LOG}.back"
   exit
 fi
 if [[ "$*" != *--fail* && "$unit" == chalk-sync-standin ]]; then
   back="$(wc -c <"${FAKE_COMMAND_LOG}.back")"
-  ((back >= 3)) || printf . >>"${FAKE_COMMAND_LOG}.back"
-  printf 'sockets %s\n' "$((back * 10))" >>"$FAKE_COMMAND_LOG"
-  printf '{"open_sockets":%s}\n' "$((back * 10))"
+  printf . >>"${FAKE_COMMAND_LOG}.back"
+  age=$((back >= 5 ? (back - 5) * 1000 : back >= 3 ? (back - 3) * 1000 : 0))
+  printf 'sockets %s newest %s\n' "$((back > 3 ? 30 : back * 10))" "$age" >>"$FAKE_COMMAND_LOG"
+  printf '{"open_sockets":%s,"newest_socket_age_ms":%s}\n' "$((back > 3 ? 30 : back * 10))" "$age"
   exit
 fi
 [[ -e "${FAKE_COMMAND_LOG:?}.running-units/${unit}.service" && "${FAKE_STAND_IN_UNREADY:-false}" != true ]] || exit 22
@@ -2149,7 +2161,7 @@ cp "${CHALK_CONTROLLER_RUN_ROOT:?}"/env-standin/{api,sync}.env "$seen/"
 CURL
 chmod 0755 "${fixture_root}/bin/curl"
 export CHALK_STAND_IN_ATTEMPTS=1 CHALK_STAND_IN_SETTLE_SECONDS=2 CHALK_STAND_IN_SETTLE_LIMIT=8 CHALK_MEMINFO_FILE="${fixture_root}/meminfo" FAKE_REDIS_IMAGE=redis-one
-printf 'MemAvailable: 900000 kB\n' >"$CHALK_MEMINFO_FILE"
+printf 'MemTotal: 4000000 kB\nMemAvailable: 950000 kB\n' >"$CHALK_MEMINFO_FILE"
 commands="${fixture_root}/commands.log"
 handover_state="${fixture_root}/handover-state"
 mkdir -p "$handover_state"
@@ -2196,7 +2208,7 @@ ready_line="$(command_line '^ready chalk-sync-standin')"
 assert_no_stand_in "a deployed release"
 # Nobody is moved twice in a row: the stand-in goes once all thirty are back and nobody has come back for a while.
 (($(command_line '^sockets 30' tail) < $(command_line "$stops_stand_in"))) || fail "the stand-in stopped before everyone was back"
-(($(grep -c '^sockets 30' "$commands") >= 3)) || fail "the stand-in stopped as soon as the last person was back"
+grep -Fxq 'sockets 30 newest 2000' "$commands" || fail "the stand-in stopped while somebody had only just come back"
 grep -Fq 'INFO stand-in handover sockets_before=30 sockets_after=30 ' "${fixture_root}/handover.log" || fail "the handover did not report how many people came back"
 grep -Fxq 'CHALK_API_STAND_IN=true' "${commands}.stand-in/api.env" || fail "the stand-in API runs the background jobs"
 ! grep -q '^CHALK_API_STAND_IN=' "${fixture_root}/run/env/api.env" || fail "the installed API runs no background jobs"
@@ -2231,6 +2243,11 @@ if handover unhealthy fail,ok; then fail "an unhealthy release was deployed"; fi
 grep -Fq '"status":"rolled_back"' "${fixture_root}/handover.log" || fail "an unhealthy release was not rolled back"
 (($(command_line "$starts_installed" tail) < $(command_line "$stops_stand_in"))) || fail "the stand-in stopped before the release before was started again"
 assert_no_stand_in "a rollback"
+# The new units can be up although the start as a whole failed. The release before must then replace them.
+if FAKE_TARGET_FAILS_ONCE=true handover halfway ok; then fail "a release that started only in part was deployed"; fi
+grep -Fq '"status":"rolled_back"' "${fixture_root}/handover.log" || fail "a release that started only in part was not rolled back"
+(($(grep -c '^systemctl .*stop chalk-api\.service' "$commands") == 2 && $(grep -c '^systemctl .*stop chalk-sync\.service' "$commands") == 2)) || fail "the rollback kept the units of the release it replaced"
+assert_no_stand_in "a release that started only in part"
 if handover hopeless fail,fail; then fail "a release that is unhealthy after its rollback was deployed"; fi
 assert_no_stand_in "a failed rollback"
 
@@ -2282,11 +2299,19 @@ assert_no_stand_in "a restarted host"
 FAKE_SYSTEMD_RUN_FAIL=true handover unguarded ok || fail "a host that cannot guard a stand-in did not deploy"
 assert_report no_guard
 ! grep -Eq "$starts_stand_in" "$commands" || fail "a stand-in was started without its guard"
-printf 'MemAvailable: 600000 kB\n' >"$CHALK_MEMINFO_FILE"
+# The health check wants a twentieth of the host free, on top of what the stand-ins take.
+printf 'MemTotal: 4000000 kB\nMemAvailable: 900000 kB\n' >"$CHALK_MEMINFO_FILE"
 handover five ok || fail "a host without spare memory did not deploy"
-assert_report memory_available_kb_600000
+assert_report memory_available_kb_900000
 ! grep -Eq "$starts_stand_in" "$commands" || fail "a stand-in was started without the memory for it"
-printf 'MemAvailable: 900000 kB\n' >"$CHALK_MEMINFO_FILE"
+printf 'MemTotal: 4000000 kB\nMemAvailable: 950000 kB\n' >"$CHALK_MEMINFO_FILE"
+# When only the memory of the second pair makes the check fail, the pair goes and the release stays.
+handover crowded crowded || fail "the memory of the stand-ins rolled a healthy release back"
+assert_report memory_pressure
+assert_no_stand_in "a crowded host"
+if FAKE_CROWDED_ALSO=' api' handover sick crowded,ok; then fail "a release with an unhealthy API was deployed"; fi
+grep -Fq '"status":"rolled_back"' "${fixture_root}/handover.log" || fail "a release with an unhealthy API was not rolled back"
+(($(command_line "$starts_installed" tail) < $(command_line "$stops_stand_in"))) || fail "the stand-in stopped although the installed API was unhealthy"
 FAKE_STAND_IN_UNREADY=true FAKE_STAND_IN_KILLED=true handover killed ok || fail "a stand-in that ran out of memory failed the deploy"
 assert_report out_of_memory
 assert_no_stand_in "a stand-in that ran out of memory"
