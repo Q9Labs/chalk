@@ -32,8 +32,8 @@ func admitWithMedia(ctx context.Context, service EpisodeLifecycleService, refres
 		if err != nil {
 			return episodes.Admission{}, synctokens.Token{}, mediaplane.Join{}, err
 		}
-		if admission.Earlier != nil && !input.StartOver && !keepsEarlierAnswer(*admission.Earlier, join) {
-			input.StartOver = true
+		if generation := admission.Participant.Generation; admission.Earlier != nil && input.StartOver != generation && !keepsEarlierAnswer(*admission.Earlier, join) {
+			input.StartOver = generation
 			continue
 		}
 		return admission, credential, join, nil
