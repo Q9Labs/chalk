@@ -69,6 +69,40 @@ func TestCapturePlanAnswersAnUnchangedPlanWithoutATransaction(t *testing.T) {
 	}
 }
 
+// A changed plan is stored only while its recorder holds the job. Here another worker takes the job over while the plan
+// waits for it, so the first recorder gets no plan and none is stored for it.
+func TestCapturePlanIsNotStoredForALeaseTakenOverMeanwhile(t *testing.T) {
+	pool, input, _, _ := capturePlanReadFixture(t)
+	takeover, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = takeover.Rollback(context.Background()) }()
+	if _, err := takeover.Exec(t.Context(), `update recording_jobs set lease_token = 'another-worker' where id = $1`, input.JobID.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	answered := make(chan error, 1)
+	go func() {
+		_, err := postgres.NewRecordingCapturePlanRepositoryWithQueriesAndTransactor(sqlc.New(pool), pool, nil).Reconcile(t.Context(), input)
+		answered <- err
+	}()
+	select {
+	case err := <-answered:
+		t.Fatalf("the first plan did not wait for the job another worker is taking over: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := takeover.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-answered; !errors.Is(err, captureplan.ErrPlanAuthorityMismatch) {
+		t.Fatalf("a recorder whose job was taken over got %v, want an authority mismatch", err)
+	}
+	var stored int
+	if err := pool.QueryRow(t.Context(), `select count(*) from recording_capture_plans where job_id = $1`, input.JobID.Bytes()).Scan(&stored); err != nil || stored != 0 {
+		t.Fatalf("%d plans stored for a lost lease, want none: %v", stored, err)
+	}
+}
+
 type countingTransactor struct {
 	pool   *pgxpool.Pool
 	begins atomic.Int64
@@ -129,10 +163,15 @@ func capturePlanReadFixture(t *testing.T) (*pgxpool.Pool, captureplan.WaitInput,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		// The fixture is committed, so a job left leased would be recovered by whichever test reconciles expired leases next.
-		if _, err := pool.Exec(context.Background(), `update recording_jobs set state = 'cancelled', lease_owner = null, lease_token = null,
-			lease_expires_at = null, terminal_at = now() where id = $1`, fixture.jobID.Bytes()); err != nil {
-			t.Errorf("retire the committed capture job: %v", err)
+		// The fixture is committed. Its leased job would be recovered by whichever test reconciles expired leases next,
+		// and its reservation counted by whichever test measures fleet demand next.
+		for _, statement := range []string{
+			`update recording_jobs set state = 'cancelled', lease_owner = null, lease_token = null, lease_expires_at = null, terminal_at = now() where recording_id = $1`,
+			`update recording_reservations set state = 'released' where recording_id = $1`,
+		} {
+			if _, err := pool.Exec(context.Background(), statement, fixture.recordingID.Bytes()); err != nil {
+				t.Errorf("retire the committed capture: %v", err)
+			}
 		}
 		pool.Close()
 	})
