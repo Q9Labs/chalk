@@ -54,7 +54,8 @@ recorded over the capture tap on the same node, except in the row marked "no tap
 - 1.5x with everything on is above the 31.2% own-CPU line of the steal model, so it would not hold
   through 52% steal. So is 1.0x once small classes fill it. The 2.0x runs raised `SFU_MAX_SESSIONS` to
   128; at 1.5x the default of 64 is the next limit a node of small classes meets.
-- Not measured: a 1 vCPU node, a hold longer than a minute, and steal above 42%.
+- Not measured: a 1 vCPU node, a hold longer than a minute, and 1.5x with everything on at more than 25%
+  steal.
 
 ## Not proved
 
