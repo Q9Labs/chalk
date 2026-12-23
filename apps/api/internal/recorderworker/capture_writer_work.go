@@ -2,6 +2,7 @@ package recorderworker
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
@@ -11,16 +12,9 @@ import (
 // reaches the loop through queue.failed; without one the work runs in place.
 
 func (w *captureBundleWriter) do(run func(context.Context) error) error {
-	return w.doHolding(0, run, nil)
-}
-
-func (w *captureBundleWriter) doHolding(bytes int64, run func(context.Context) error, release func()) error {
 	if w.queue != nil {
-		w.queue.put(captureWrite{bytes: bytes, run: run, release: release})
+		w.queue.put(run)
 		return nil
-	}
-	if release != nil {
-		defer release()
 	}
 	return run(context.Background())
 }
@@ -61,25 +55,27 @@ func (w *captureBundleWriter) endMedia(now time.Time) error {
 	return w.do(func(ctx context.Context) error { return w.addTerminalGapWithContext(ctx, now) })
 }
 
-// takePackets writes media the API has confirmed.
-func (w *captureBundleWriter) takePackets(batch []captureRuntimeEvent) error {
-	if len(batch) == 0 {
-		return nil
-	}
-	var bytes int64
-	for _, event := range batch {
-		bytes += event.heldBytes()
-	}
-	return w.doHolding(bytes, func(ctx context.Context) error {
-		for _, event := range batch {
-			if err := w.attempt.consumeAuthorizedPacket(ctx, w, event); err != nil {
-				return err
+// captureWriteBatch is how many packets give their room back together, once written.
+const captureWriteBatch = 256
+
+// takePackets writes media the API has confirmed. After an outage that is everything the capture held, so it goes to the
+// queue in parts: the room of each is free as soon as it is written, and video can come back before all of it is.
+func (w *captureBundleWriter) takePackets(confirmed []heldMedia) error {
+	for media := range slices.Chunk(confirmed, captureWriteBatch) {
+		batch := w.queue.hold.confirm(media)
+		if err := w.do(func(ctx context.Context) error {
+			media, wrote := w.queue.hold.begin(batch)
+			defer wrote()
+			defer clear(media) // the batches share one list, which would keep written media until the last batch is done
+			for _, held := range media {
+				if err := w.attempt.consumeAuthorizedPacket(ctx, w, held); err != nil {
+					return err
+				}
 			}
+			return nil
+		}); err != nil {
+			return err
 		}
-		return nil
-	}, func() {
-		for _, event := range batch {
-			releaseCaptureRTP(event.track, event.packet)
-		}
-	})
+	}
+	return nil
 }

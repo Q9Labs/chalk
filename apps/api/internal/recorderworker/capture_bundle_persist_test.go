@@ -26,7 +26,7 @@ func newPersistTestWriter(t *testing.T, schema string) (*captureBundleWriter, *c
 	activateCaptureTestTrack(writer, track, origin, 2)
 	for index, payload := range persistTestPayloads {
 		packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(index + 1), Timestamp: uint32(index * 960)}, Payload: append([]byte(nil), payload...)}
-		if err := writer.addPacket(context.Background(), track, packet, origin.Add(time.Duration(index*20)*time.Millisecond)); err != nil {
+		if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: packet, at: origin.Add(time.Duration(index*20) * time.Millisecond)})); err != nil {
 			t.Fatalf("add packet %d: %v", index, err)
 		}
 	}

@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
@@ -205,12 +204,12 @@ func TestMediaIsHeldUntilAnAnswerCoversIt(t *testing.T) {
 			fill := func() {
 				hold.waiting = nil
 				for second := 1; second <= 9; second++ {
-					hold.waiting = append(hold.waiting, captureRuntimeEvent{track: track, packet: &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(second)}}, at: at(second)})
+					hold.waiting = append(hold.waiting, heldMedia{track: track, sequence: uint16(second), at: at(second)})
 				}
 			}
-			seconds := func(events []captureRuntimeEvent) (found []int) {
-				for _, event := range events {
-					found = append(found, int(event.packet.SequenceNumber))
+			seconds := func(held []heldMedia) (found []int) {
+				for _, media := range held {
+					found = append(found, int(media.sequence))
 				}
 				return found
 			}
