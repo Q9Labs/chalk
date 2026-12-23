@@ -253,7 +253,6 @@ function failedMediaNoticeMessage(media: Parameters<typeof failedMediaNotice>[0]
   return failedMediaNotice(media, cards)?.message;
 }
 
-/** A failed start or stop is named for the recording, so it never reads as a device problem. */
 /**
  * An automatic recording is "starting" from the moment the call opens, but runs only once somebody has something on. Sync
  * gives it a version 5 id (`automatic_recording.ex`); a recording a host starts has a version 4 id and never waits for media.
@@ -262,6 +261,7 @@ function recordingWaitsForMedia(recording: SpaceSnapshot["recording"]["current"]
   return recording?.status === "starting" && recording.recordingId[14] === "5" && !roster.some(({ media }) => [media.microphone, media.camera, media.screenShare].includes("active"));
 }
 
+/** A failed start or stop is named for the recording, so it never reads as a device problem. */
 function toggleRecording(recording: ReturnType<typeof useSpaceClient>["recording"], isRecording: boolean): Promise<unknown> {
   const action = isRecording ? "stop" : "start";
   return (isRecording ? recording.stop() : recording.start()).catch((cause: unknown) => {
