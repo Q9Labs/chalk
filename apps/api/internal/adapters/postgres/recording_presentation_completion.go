@@ -18,6 +18,7 @@ import (
 
 type recordingPresentationCompletionQuerier interface {
 	GetRecordingPresentationCompletionSource(context.Context, sqlc.GetRecordingPresentationCompletionSourceParams) (sqlc.GetRecordingPresentationCompletionSourceRow, error)
+	ListRecordingPresentationWhiteboardTail(context.Context, sqlc.ListRecordingPresentationWhiteboardTailParams) ([]sqlc.ListRecordingPresentationWhiteboardTailRow, error)
 }
 
 type RecordingPresentationCompletionSourceRepository struct {
@@ -46,7 +47,21 @@ func (repository RecordingPresentationCompletionSourceRepository) LoadCompletion
 	if err != nil {
 		return recordingpresentation.CompletionSource{}, fmt.Errorf("load recording presentation completion source: %w", err)
 	}
-	return mapRecordingPresentationCompletionSource(row)
+	source, err := mapRecordingPresentationCompletionSource(row)
+	if err != nil {
+		return recordingpresentation.CompletionSource{}, err
+	}
+	receipts, err := repository.queries.ListRecordingPresentationWhiteboardTail(ctx, sqlc.ListRecordingPresentationWhiteboardTailParams{
+		TenantID: row.TenantID, SpaceID: row.SpaceID, EpisodeID: row.EpisodeID,
+		CaptureReadyAt: row.CaptureReadyAt, EndedAt: row.EndedAt,
+	})
+	if err != nil {
+		return recordingpresentation.CompletionSource{}, fmt.Errorf("load recording presentation whiteboard: %w", err)
+	}
+	if source.WhiteboardTailEvents, err = mapWhiteboardTail(receipts); err != nil {
+		return recordingpresentation.CompletionSource{}, completionSourceError("tail whiteboard events", err)
+	}
+	return source, nil
 }
 
 func mapRecordingPresentationCompletionSource(row sqlc.GetRecordingPresentationCompletionSourceRow) (recordingpresentation.CompletionSource, error) {
@@ -73,10 +88,6 @@ func mapRecordingPresentationCompletionSource(row sqlc.GetRecordingPresentationC
 	var originWhiteboard []completionWhiteboardEventWire
 	if err := strictCompletionJSON(row.WhiteboardEvents, &originWhiteboard); err != nil {
 		return recordingpresentation.CompletionSource{}, completionSourceError("origin whiteboard events", err)
-	}
-	var tailWhiteboard []completionWhiteboardEventWire
-	if err := strictCompletionJSON([]byte(row.WhiteboardTailEventsJson), &tailWhiteboard); err != nil {
-		return recordingpresentation.CompletionSource{}, completionSourceError("tail whiteboard events", err)
 	}
 	var whiteboardFiles []completionWhiteboardFileWire
 	if err := strictCompletionJSON([]byte(row.WhiteboardFilesJson), &whiteboardFiles); err != nil {
@@ -148,7 +159,6 @@ func mapRecordingPresentationCompletionSource(row sqlc.GetRecordingPresentationC
 		return recordingpresentation.CompletionSource{}, err
 	}
 	source.WhiteboardOriginEvents = mapWhiteboardEventFacts(originWhiteboard)
-	source.WhiteboardTailEvents = mapWhiteboardEventFacts(tailWhiteboard)
 	source.WhiteboardFiles, err = mapWhiteboardFileFacts(whiteboardFiles)
 	if err != nil {
 		return recordingpresentation.CompletionSource{}, err

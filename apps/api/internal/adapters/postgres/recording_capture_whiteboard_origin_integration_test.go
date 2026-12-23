@@ -3,11 +3,14 @@ package postgres_test
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/recordingpresentation"
 )
 
 func TestRecordingCompletionWithWhiteboardReceiptsAroundCaptureReady(t *testing.T) {
@@ -47,7 +50,9 @@ func TestRecordingCompletionWithWhiteboardReceiptsAroundCaptureReady(t *testing.
 		(4, 'submit_update', '[{"payload":{"fileId":"capture-image"}}]'::jsonb, null, interval '-500 milliseconds'),
 		(5, 'clear', null, null, interval '100 milliseconds'),
 		(6, 'set_presentation', null, false, interval '200 milliseconds'),
-		(7, 'set_draw_permission', null, null, interval '300 milliseconds')
+		(7, 'set_draw_permission', null, null, interval '300 milliseconds'),
+		(8, 'submit_update', '[{"id":"line"},{"id":"dot"}]', null, interval '400 milliseconds'),
+		(9, 'submit_update', '[{"id":"after the last recorded second"}]', null, interval '1100 milliseconds')
 	) event(revision, operation, elements, presenting, time_offset)
 	where p.tenant_id = $3`, readyAt, fixture.digest, tenant)
 	exec(`insert into sync_whiteboard_files (
@@ -113,17 +118,29 @@ func TestRecordingCompletionWithWhiteboardReceiptsAroundCaptureReady(t *testing.
 					t.Fatal(err)
 				}
 			}
-			source, err := queries.GetRecordingPresentationCompletionSource(ctx, sqlc.GetRecordingPresentationCompletionSourceParams{
-				JobID: cleanupUUID(fixture.jobID), AttemptCount: 1, FencingGeneration: 1, CaptureEpoch: fixture.captureEpoch,
+			source, err := postgres.NewRecordingPresentationCompletionSourceRepository(queries).LoadCompletionSource(ctx, recordingpresentation.CompletionAuthority{
+				JobID: fixture.jobID, AttemptCount: 1, FencingGeneration: 1, CaptureEpoch: fixture.captureEpoch,
 				EnvelopeDigest: fixture.digest, LeaseToken: fixture.leaseToken, LeaseOwner: fixture.leaseOwner,
 			})
 			if err != nil {
 				t.Fatalf("valid whiteboard receipts must not block recording completion: %v", err)
 			}
-			assertReceipts(t, []byte(source.WhiteboardTailEventsJson), 3)
-			var files []json.RawMessage
-			if err := json.Unmarshal([]byte(source.WhiteboardFilesJson), &files); err != nil || len(files) != 1 || source.DurationMillis != 1000 {
-				t.Fatalf("expected the recorded second and the referenced image, got %dms and %s: %v", source.DurationMillis, source.WhiteboardFilesJson, err)
+			if len(source.WhiteboardFiles) != 1 || source.DurationMillis != 1000 {
+				t.Fatalf("expected the recorded second and the referenced image, got %dms and %v", source.DurationMillis, source.WhiteboardFiles)
+			}
+			hidden := false
+			want := []recordingpresentation.WhiteboardEventFact{
+				{OperationID: "capture-receipt-5", Name: "clear", Revision: 5, Elements: []json.RawMessage{}},
+				{OperationID: "capture-receipt-6", Name: "set_presentation", Revision: 6, Elements: []json.RawMessage{}, Presenting: &hidden},
+				{OperationID: "capture-receipt-7", Name: "set_draw_permission", Revision: 7, Elements: []json.RawMessage{}},
+				{OperationID: "capture-receipt-8", Name: "submit_update", Revision: 8, Elements: []json.RawMessage{json.RawMessage(`{"id": "line"}`), json.RawMessage(`{"id": "dot"}`)}},
+			}
+			for index := range want {
+				want[index].SceneID = source.WhiteboardOriginEvents[0].SceneID
+				want[index].CompletedAt = readyAt.Time.Add(time.Duration(index+1) * 100 * time.Millisecond).UTC()
+			}
+			if !reflect.DeepEqual(source.WhiteboardTailEvents, want) {
+				t.Fatalf("whiteboard after capture started = %+v, want %+v", source.WhiteboardTailEvents, want)
 			}
 		})
 	}
