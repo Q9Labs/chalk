@@ -5,8 +5,8 @@ import { boardOpen } from "../web-proof/board.mjs";
 import { launchGuests } from "./media.mjs";
 import { createEpisode, createSpace } from "./proofs.mjs";
 
-const strokeIntervalMs = 500;
-const messageIntervalMs = 1_000;
+const strokeIntervalMs = 1_000;
+const messageIntervalMs = 2_000;
 const joinIntervalMs = 3_000;
 const originIntervalMs = 250;
 
@@ -70,7 +70,7 @@ function startStrokes(intervalMs) {
     simulatePressure: true,
     lastCommittedPoint: null,
   };
-  setInterval(() => {
+  window.proofHoldDrawing = setInterval(() => {
     const stroke = { id: crypto.randomUUID(), sentAt: Date.now(), error: null };
     strokes.push(stroke);
     const element = { id: stroke.id, type: "freedraw", version: 1, versionNonce: 7, index: "a0", isDeleted: false, payload: { ...payload, updated: stroke.sentAt } };
@@ -97,7 +97,7 @@ function watchStrokes() {
 function startChat(intervalMs) {
   const messages = [];
   window.proofHoldMessages = messages;
-  setInterval(() => {
+  window.proofHoldChatting = setInterval(() => {
     const message = { id: crypto.randomUUID(), sentAt: Date.now(), error: null };
     messages.push(message);
     window.proofClient.chat.send({ text: message.id }).catch((error) => {
@@ -162,7 +162,14 @@ async function originLoop(url, answers, state) {
   }
 }
 
+/** Runs in the first guest's page: a class that is about to end is no longer drawn or written in. */
+function stopWriting() {
+  clearInterval(window.proofHoldDrawing);
+  clearInterval(window.proofHoldChatting);
+}
+
 async function readCall({ guests: { pages, participants } }) {
+  await pages[0].evaluate(stopWriting);
   const guests = await Promise.all(pages.map((page) => page.evaluate(() => ({ samples: window.proofHoldSamples, arrived: window.proofHoldArrived ?? null, read: window.proofHoldRead ?? null }))));
   const sent = await pages[0].evaluate(() => ({ strokes: window.proofHoldStrokes, messages: window.proofHoldMessages }));
   return { participants, guests, ...sent };
