@@ -40,7 +40,7 @@ type PeerPort interface {
 // client. It is optional: callers can also pass already fetched plans to
 // Bootstrap and Reconcile.
 type PlanSource interface {
-	WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Plan, error)
+	WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Change, error)
 }
 
 type Config struct {
@@ -206,7 +206,7 @@ func (c *Coordinator) WaitAndReconcile(ctx context.Context, source PlanSource, m
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return c.Reconcile(ctx, next)
+	return c.Reconcile(ctx, next.Plan)
 }
 
 func (c *Coordinator) Snapshot() (Snapshot, error) {

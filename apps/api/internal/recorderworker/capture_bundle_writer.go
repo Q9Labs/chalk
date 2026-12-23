@@ -20,6 +20,7 @@ type plannedTrackEpoch struct {
 
 type captureBundleWriter struct {
 	attempt        *PionCaptureAttempt
+	queue          *captureWriteQueue
 	key            []byte
 	contextDigest  []byte
 	assembler      *recordingbundle.Assembler

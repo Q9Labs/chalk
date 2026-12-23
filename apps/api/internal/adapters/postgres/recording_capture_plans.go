@@ -49,8 +49,8 @@ func NewRecordingCapturePlanRepositoryWithQueriesAndTransactor(
 }
 
 // Reconcile answers with the plan the database describes now, storing it as a new revision when it changed. A
-// recorder asks before it keeps each 20 ms of packets, 7.2 million times in the week to 22 December 2026, and
-// nearly every answer is the plan it has, so that answer takes no transaction and no lock.
+// recorder asks at least every two seconds for as long as it records, and nearly every answer is the plan it has, so
+// that answer takes no transaction and no lock.
 func (r RecordingCapturePlanRepository) Reconcile(ctx context.Context, input captureplan.WaitInput) (captureplan.Plan, error) {
 	if r.queries == nil || r.transactor == nil {
 		return captureplan.Plan{}, captureplan.ErrRepositoryUnavailable
@@ -181,30 +181,26 @@ func (r RecordingCapturePlanRepository) reconcile(ctx context.Context, queries r
 		return captureplan.Plan{}, captureplan.ErrStalePlan
 	}
 
-	revision := int64(1)
+	revision, now := int64(1), r.now().UTC()
 	if latestErr == nil {
-		revision = latest.Revision
-	}
-	now := r.now().UTC()
-	plan, err := buildRecordingCapturePlan(source, input, revision, now)
-	if err != nil {
-		return captureplan.Plan{}, err
-	}
-	if latestErr == nil && bytes.Equal(latest.PlanFingerprint, plan.FingerprintBytes()) {
-		if plan.Revision() <= input.AfterRevision {
+		plan, same, err := storedPlanIfSame(source, input, latest, now)
+		if err != nil {
+			return captureplan.Plan{}, err
+		}
+		if same && plan.Revision() <= input.AfterRevision {
 			return captureplan.Plan{}, captureplan.ErrNoChange
 		}
-		return plan, nil
-	}
-	if latestErr == nil {
+		if same {
+			return plan, nil
+		}
 		if latest.Revision == math.MaxInt64 {
 			return captureplan.Plan{}, captureplan.ErrInvalidPlan
 		}
 		revision = latest.Revision + 1
-		plan, err = buildRecordingCapturePlan(source, input, revision, now)
-		if err != nil {
-			return captureplan.Plan{}, err
-		}
+	}
+	plan, err := buildRecordingCapturePlan(source, input, revision, now)
+	if err != nil {
+		return captureplan.Plan{}, err
 	}
 
 	inserted, err := queries.InsertRecordingCapturePlan(ctx, sqlc.InsertRecordingCapturePlanParams{
