@@ -44,6 +44,9 @@ const (
 	// LossRestarted: the node answers with another boot incarnation than the binding's, so
 	// it holds nothing of the Episode.
 	LossRestarted LossReason = "node_restarted"
+	// LossDraining: the node drains for a restart and holds no Participant of the Episode, so it refuses the next join
+	// as a new Episode (see Node.register in the SFU).
+	LossDraining LossReason = "node_draining"
 )
 
 // Recovery outcomes, the second metric label.
@@ -237,6 +240,14 @@ func (a *Adapter) WithFence(fence func(context.Context) error) *Adapter {
 	fenced := *a
 	fenced.fence = fence
 	return &fenced
+}
+
+// WithMove returns an adapter that places the Episode again when a draining node refuses a join because nobody of the
+// Episode is on it any more. move answers the adapter of the Episode's new node.
+func (a *Adapter) WithMove(move func(context.Context) (*Adapter, error)) *Adapter {
+	moving := *a
+	moving.move = move
+	return &moving
 }
 
 // checkIncarnation refuses a node's answer from an incarnation other than the one the

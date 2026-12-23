@@ -89,6 +89,8 @@ type Adapter struct {
 	// fence, when set, re-reads the Episode's durable binding after a join and fails when it is
 	// no longer the one the join was issued under. See WithFence.
 	fence func(context.Context) error
+	// move, when set, places the Episode on another node. See WithMove.
+	move func(context.Context) (*Adapter, error)
 }
 
 // RelaySource hands out TURN servers. The SFU has no TCP media, so a client
@@ -204,7 +206,7 @@ func newOperationID() (string, error) {
 }
 
 // call posts one JSON body and decodes the reply. Transport failures and 502, 503
-// and 504 replies retry with the same body, so the operation ID inside it makes
+// and 504 replies retry with the same body (see retryable), so the operation ID inside it makes
 // the retry safe. Any other status is the answer. A transport error's text holds the
 // node's control URL and IP, so only its cause leaves this function.
 func (a *Adapter) call(ctx context.Context, path string, request, response any) error {
@@ -232,7 +234,7 @@ func (a *Adapter) call(ctx context.Context, path string, request, response any) 
 			if cause == mediaplane.TransportCauseCallerCanceled {
 				lastFailure = nil
 			}
-		case status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout:
+		case retryable(status, payload):
 			lastErr = classify(status, payload)
 			lastFailure = failureAttributes(path, stageHTTPStatus, attribute.String("http.response.status_class", statusClass(status)))
 		case status >= 200 && status < 300:
@@ -387,7 +389,7 @@ func (a *Adapter) CreateJoin(ctx context.Context, input mediaplane.CreateJoinInp
 	var created protocol.CreateSessionResponse
 	request := protocol.CreateSessionRequest{OperationID: operationID, Scope: wireScopeOf(input.Scope), AllocationGeneration: a.allocation}
 	if err := a.call(ctx, protocol.RouteSessions, request, &created); err != nil {
-		return mediaplane.Join{}, a.explainStale(ctx, waitForRoom(err))
+		return a.joinRefused(ctx, input, err)
 	}
 	if err := a.checkIncarnation(created.NodeIncarnation); err != nil {
 		return mediaplane.Join{}, a.discardStaleSession(ctx, created.ConnectionID, wireScopeOf(input.Scope), err)
@@ -402,20 +404,6 @@ func (a *Adapter) CreateJoin(ctx context.Context, input mediaplane.CreateJoinInp
 		participantRef = input.ParticipantName
 	}
 	return a.join(input.Episode.Ref, participantRef, created.ConnectionID, a.iceServersFor(ctx, input.Scope.EpisodeID, input.AllowRelay)), nil
-}
-
-// explainStale turns a node's stale-generation refusal of a create into the binding's retry error
-// when the Episode has moved: the node refuses the join because it retired the allocation the join
-// was issued under, and the caller should retry under the current binding. The same refusal for an
-// Episode that has not moved is a stale Participant generation, which stays as it is.
-func (a *Adapter) explainStale(ctx context.Context, err error) error {
-	if a.fence == nil || !errors.Is(err, errStaleGeneration) {
-		return err
-	}
-	if fenceErr := a.fence(ctx); fenceErr != nil {
-		return errors.Join(fenceErr, err)
-	}
-	return err
 }
 
 // discardStaleSession closes a session a join or capture created and then refused, and returns its error. A close

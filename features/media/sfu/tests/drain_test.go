@@ -2,11 +2,16 @@ package tests
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
+	"github.com/q9labs/chalk/features/media/sfu/internal/config"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
+	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
 
 // ready reads /readyz and returns the status with the body, which a draining node sends too.
@@ -43,6 +48,50 @@ func TestAStandingLeaseDoesNotHoldADrain(t *testing.T) {
 	}
 	if status, ready := svc.ready(t); status != http.StatusServiceUnavailable || ready.DrainState != drained {
 		t.Fatalf("draining node: status %d state %+v, want 503 with %+v", status, ready.DrainState, drained)
+	}
+}
+
+// The API places a class again when the draining node calls it new. One whose recording goes on must stay where it is
+// recorded, or the people who come back are missing from it until another recorder has started.
+func TestADrainingNodeTakesPeopleBackOnlyIntoAClassItRecords(t *testing.T) {
+	path := filepath.Join(taptest.SocketDir(t, "sfudraintap"), "tap.sock")
+	svc := startService(t, newAuthority(t, "chalk test CA"), func(cfg *config.Config) { cfg.CaptureTapPath = path })
+	recorded, other := scopeA, scopeC
+	worker, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer worker.Close()
+	for _, scope := range []protocol.Scope{recorded, other} {
+		connection := svc.createSession(t, op(), scope)
+		if scope == recorded {
+			start, err := protocol.EncodeCaptureTapStart(protocol.CaptureTapStart{TapID: 7, TenantID: scope.TenantID, EpisodeID: scope.EpisodeID, Tracks: []protocol.CaptureTapTrackSelector{
+				{Owner: connection, Track: audioName, Source: protocol.CaptureTapSourceMicrophone, Kind: protocol.CaptureTapKindAudio, Layer: protocol.CaptureTapLayerAuto},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := protocol.WriteCaptureTapFrame(worker, start...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		svc.mustCall(t, protocol.SessionActionRoute(connection, protocol.ActionRemove), protocol.RemoveSessionRequest{Scope: scope}, nil)
+	}
+	svc.mustCall(t, protocol.RouteDrain, nil, nil)
+	join := func(scope protocol.Scope) (int, string) {
+		scope.Generation++
+		return svc.call(t, protocol.RouteSessions, protocol.CreateSessionRequest{OperationID: op(), Scope: scope}, nil)
+	}
+	if status, code := join(other); status != http.StatusServiceUnavailable || code != protocol.CodeDraining {
+		t.Fatalf("coming back to a class the node does not record: %d %q, want 503 draining", status, code)
+	}
+	// The worker's request has no answer, so the node may still be reading it.
+	deadline := time.Now().Add(5 * time.Second)
+	for status, code := join(recorded); status != http.StatusOK; status, code = join(recorded) {
+		if time.Now().After(deadline) {
+			t.Fatalf("coming back to a class that is being recorded: %d %q, want the node to take it", status, code)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
