@@ -11,7 +11,7 @@ fail() {
 }
 
 usage() {
-  printf 'usage: %s [--group validation|adoption|inputs|healthy|rollback|restore|recording|source-reuse|ssm-contract|image-cleanup|committed-history|adoption-pressure|all]\n' "$0"
+  printf 'usage: %s [--group validation|adoption|inputs|healthy|rollback|restore|recording|source-reuse|ssm-contract|image-cleanup|committed-history|adoption-pressure|handover|all]\n' "$0"
 }
 
 test_group="all"
@@ -24,7 +24,7 @@ if [[ $# -gt 0 ]]; then
   test_group="$2"
 fi
 case "${test_group}" in
-  all|validation|adoption|inputs|healthy|rollback|restore|recording|source-reuse|ssm-contract|image-cleanup|committed-history|adoption-pressure) ;;
+  all|validation|adoption|inputs|healthy|rollback|restore|recording|source-reuse|ssm-contract|image-cleanup|committed-history|adoption-pressure|handover) ;;
   *) fail "unknown test group: ${test_group}" ;;
 esac
 
@@ -32,7 +32,7 @@ group_enabled() {
   local group="$1"
   case "${test_group}:${group}" in
     all:*|image-cleanup:image-cleanup|adoption-pressure:adoption) return 0 ;;
-    validation:validation|adoption:adoption|inputs:inputs|healthy:healthy|rollback:rollback|restore:restore|recording:recording|ssm-contract:ssm-contract|source-reuse:source-reuse) return 0 ;;
+    validation:validation|adoption:adoption|inputs:inputs|healthy:healthy|rollback:rollback|restore:restore|recording:recording|ssm-contract:ssm-contract|source-reuse:source-reuse|handover:handover) return 0 ;;
     rollback:healthy|restore:healthy|restore:rollback) return 0 ;;
     *) return 1 ;;
   esac
@@ -113,6 +113,8 @@ templates="$(dirname "$0")/../quadlet"
 sed "s|__API_IMAGE_REFERENCE__|${image}|" "${templates}/chalk-api.container.in" >"$output/quadlet/chalk-api.container"
 sed "s|__SYNC_IMAGE_REFERENCE__|$(jq -er '.images.sync' "$1")|" "${templates}/chalk-sync.container.in" >"$output/quadlet/chalk-sync.container"
 printf 'Image=%s\nSecret=chalk-managed-migrator-database-url,type=mount,target=/run/chalk/migrate/database-url\nPodmanArgs=--entrypoint=/usr/local/bin/chalk-migrate\nExec=--database-url-file /run/chalk/migrate/database-url --target %s%s\n' "$image" "$target" "${extra:+ ${extra}}" >"$output/quadlet/chalk-api-migrate.container"
+# Only the handover group runs a Redis unit; without one a cutover has no stand-in.
+[[ -z "${FAKE_REDIS_IMAGE:-}" ]] || printf 'Image=%s\n' "$FAKE_REDIS_IMAGE" >"$output/quadlet/chalk-redis.container"
 printf '[Unit]\nDescription=fake runtime\n' >"$output/systemd/chalk-runtime.target"
 cp "$(dirname "$0")/../systemd/chalk-sfu-window-controller.service" "$output/systemd/chalk-sfu-window-controller.service"
 if jq -e '.images | has("recorder_control")' "$1" >/dev/null; then
@@ -479,6 +481,10 @@ if [[ "$*" == '--user is-active --quiet chalk-'*'.service' ]]; then
   [[ -e "${running_units}/${*: -1}" ]]
   exit
 fi
+if [[ "$*" == '--user show --property ExecMainStatus --value chalk-'*'-standin.service' ]]; then
+  if [[ "${FAKE_STAND_IN_KILLED:-false}" == true ]]; then printf '137\n'; else printf '0\n'; fi
+  exit
+fi
 if [[ "${1:-}" == --user ]]; then
   mkdir -p "$running_units"
   last="${*: -1}"
@@ -540,6 +546,16 @@ fi
 JOURNALCTL
 chmod 0755 "${fixture_root}/bin/journalctl"
 
+cat >"${fixture_root}/bin/systemd-run" <<'SYSTEMD_RUN'
+#!/usr/bin/env bash
+printf 'systemd-run %s\n' "$*" >>"${FAKE_COMMAND_LOG:?}"
+[[ "${FAKE_SYSTEMD_RUN_FAIL:-false}" != true ]] || exit 1
+[[ "$1" == --scope ]] || exit 0
+while [[ "$1" != -- ]]; do shift; done
+shift
+exec "$@"
+SYSTEMD_RUN
+chmod 0755 "${fixture_root}/bin/systemd-run"
 cat >"${fixture_root}/bin/loginctl" <<'LOGINCTL'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -664,15 +680,18 @@ run_controller() {
   "$controller" deploy --request "$request" --manifest "$manifest" --source-root "${fixture_root}/source"
 }
 
+# run_restore <state> [health answers] [command...] runs the restore of a reboot, or another command on the same host.
 run_restore() {
   local state="$1"
   local mode="${2:-ok}"
+  local command=("${@:3}")
+  ((${#command[@]} > 0)) || command=("$controller" restore)
   PATH="${fixture_root}/bin:${PATH}" FAKE_AWS_LOG="${fixture_root}/aws.log" FAKE_COMMAND_LOG="${fixture_root}/commands.log" FAKE_SECRET_STATE="${fixture_root}/secret-state" FAKE_CONTAINER_STATE="${fixture_root}/container-state" FAKE_SYSTEMCTL_FAILURE_STATE="${fixture_root}/systemctl-failed" FAKE_RESTORE_ENABLED_STATE="${fixture_root}/restore-unit-enabled" FAKE_HEALTH_INDEX="${fixture_root}/health-index" FAKE_HEALTH_SEQUENCE="$mode" \
   CHALK_CONTROLLER_STATE_ROOT="$state" CHALK_CONTROLLER_RUN_ROOT="${fixture_root}/run" CHALK_CONTROLLER_LOCK_FILE="${state}/lock" CHALK_ACTIVE_RELEASE_POINTER="${state}/active-release.json" CHALK_DEPLOYMENT_LEDGER="${state}/ledger.jsonl" \
   CHALK_CONTROLLER_SYSTEMD_ROOT="${fixture_root}/systemd" CHALK_CONTROLLER_INSTALL_DIR="${fixture_root}/install" CHALK_RUNTIME_QUADLET_DIR="${fixture_root}/user-quadlet" CHALK_RUNTIME_SYSTEMD_DIR="${fixture_root}/user-systemd" \
   CHALK_AWS_BIN="${fixture_root}/bin/aws" CHALK_PODMAN_BIN="${fixture_root}/bin/podman" CHALK_SYSTEMCTL_BIN="${fixture_root}/bin/systemctl" CHALK_HEALTH_ATTEMPTS=1 CHALK_HEALTH_INTERVAL_SECONDS=1 CHALK_CONTROLLER_DIRECT_USER_COMMANDS=true \
   CHALK_LOGINCTL_BIN="${fixture_root}/bin/loginctl" CHALK_SFU_WINDOW_USER="$(id -un)" CHALK_SFU_WINDOW_HOME="${fixture_root}/sfu-window-home" CHALK_SFU_WINDOW_BINARY="${fixture_root}/chalk-sfu-window-controller" CHALK_RUNTIME_DIR_ROOT="${fixture_root}/runtime-dirs" CHALK_RUNTIME_USER="$(id -un)" CHALK_USER_MANAGER_ATTEMPTS=1 \
-  "$controller" restore
+  "${command[@]}"
 }
 
 # A reboot ends every process the controller started, so its lock is free at once. The test only kills the controller and the fake mv
@@ -1578,7 +1597,7 @@ run_controller "$cutover_state" "${fixture_root}/base-request.json" "${fixture_r
 printf '0' >"${fixture_root}/health-index"
 rm -f "${fixture_root}/systemctl-failed"
 run_controller "$cutover_state" "${fixture_root}/cutover-request.json" "${fixture_root}/cutover-manifest.json" ok 2>"${fixture_root}/cutover-ready.log" >/dev/null || fail "a ready database blocked the cutover"
-grep -Eq '^INFO runtime cutover restarted=[a-z,-]*chalk-api[a-z,-]* kept=[a-z,-]+ stop_to_healthy_ms=[0-9]+$' "${fixture_root}/cutover-ready.log" || fail "the cutover did not report what it restarted and its stop-to-healthy gap"
+grep -Eq '^INFO runtime cutover restarted=[a-z,-]*chalk-api[a-z,-]* kept=[a-z,-]+ stop_to_healthy_ms=[0-9]+ stand_in=redis_not_running$' "${fixture_root}/cutover-ready.log" || fail "the cutover did not report what it restarted and its stop-to-healthy gap"
 check_line="$(grep -n -- '--check-cutover' "${fixture_root}/commands.log" | head -n 1 | cut -d: -f1)"
 recheck_line="$(grep -n -- '--check-cutover' "${fixture_root}/commands.log" | tail -n 1 | cut -d: -f1)"
 migration_line="$(grep -n 'start chalk-api-migrate.service' "${fixture_root}/commands.log" | head -n 1 | cut -d: -f1)"
@@ -2094,6 +2113,186 @@ JOURNAL
   FAKE_API_LAST='{"event":"api.shutdown_complete"}' FAKE_KILLED='user@1001.service: Killing process 7 (chalk-api) with signal SIGKILL.' boot_end killed
   FAKE_API_LAST='{"event":"api.shutdown_complete"}' FAKE_KILLED='user@1001.service: Killing process 7 (chalk-api) with signal SIGKILL.' FAKE_KILL_BEFORE_START=1 boot_end clean
   grep -Fx 'CHALK_HOST_BOOT_ID=boot-1234' "${fixture_root}/boot-end-run/boot.env" >/dev/null || fail "boot-end did not record the boot id"
+fi
+
+if group_enabled handover; then
+# The stand-in answers its readiness check while its unit runs. The first answer keeps a copy of what it was started from.
+cat >"${fixture_root}/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${*: -1}" in
+  http://127.0.0.1:18081/readyz) unit=chalk-api-standin ;;
+  http://127.0.0.1:14101/readyz) unit=chalk-sync-standin ;;
+  http://127.0.0.1:14100/readyz) unit=chalk-sync ;;
+  *) exit 7 ;;
+esac
+# Thirty people are connected to the installed Sync. When it stops they come back to the stand-in ten at a time.
+if [[ "$*" != *--fail* && "$unit" == chalk-sync ]]; then
+  [[ ! -e "${FAKE_COMMAND_LOG}.running-units/chalk-sync-standin.service" || ! -s "${FAKE_COMMAND_LOG}.back" ]] || exit 7
+  printf '{"open_sockets":30}\n'
+  : >"${FAKE_COMMAND_LOG}.back"
+  exit
+fi
+if [[ "$*" != *--fail* && "$unit" == chalk-sync-standin ]]; then
+  back="$(wc -c <"${FAKE_COMMAND_LOG}.back")"
+  ((back >= 3)) || printf . >>"${FAKE_COMMAND_LOG}.back"
+  printf 'sockets %s\n' "$((back * 10))" >>"$FAKE_COMMAND_LOG"
+  printf '{"open_sockets":%s}\n' "$((back * 10))"
+  exit
+fi
+[[ -e "${FAKE_COMMAND_LOG:?}.running-units/${unit}.service" && "${FAKE_STAND_IN_UNREADY:-false}" != true ]] || exit 22
+printf 'ready %s\n' "$unit" >>"$FAKE_COMMAND_LOG"
+seen="${FAKE_COMMAND_LOG}.stand-in"
+mkdir -p "$seen"
+cp "${CHALK_RUNTIME_QUADLET_DIR:?}/${unit}.container" "$seen/"
+cp "${CHALK_CONTROLLER_RUN_ROOT:?}"/env-standin/{api,sync}.env "$seen/"
+CURL
+chmod 0755 "${fixture_root}/bin/curl"
+export CHALK_STAND_IN_ATTEMPTS=1 CHALK_STAND_IN_SETTLE_SECONDS=2 CHALK_STAND_IN_SETTLE_LIMIT=8 CHALK_MEMINFO_FILE="${fixture_root}/meminfo" FAKE_REDIS_IMAGE=redis-one
+printf 'MemAvailable: 900000 kB\n' >"$CHALK_MEMINFO_FILE"
+commands="${fixture_root}/commands.log"
+handover_state="${fixture_root}/handover-state"
+mkdir -p "$handover_state"
+
+# handover <release> <health answers> deploys a release over the active one; its output is in handover.log.
+handover() {
+  make_request "$1" "${fixture_root}/handover-request.json"
+  make_manifest "$1" >"${fixture_root}/handover-manifest.json"
+  : >"$commands"
+  printf '0' >"${fixture_root}/health-index"
+  rm -f "${fixture_root}/systemctl-failed" "${commands}.back"
+  run_controller "$handover_state" "${fixture_root}/handover-request.json" "${fixture_root}/handover-manifest.json" "$2" >"${fixture_root}/handover.log" 2>&1
+}
+command_line() {
+  local line
+  line="$(grep -nE "$1" "$commands" | "${2:-head}" -n 1 | cut -d: -f1)"
+  [[ -n "$line" ]] || fail "handover did not run: $1"
+  printf '%s\n' "$line"
+}
+stops_installed='^systemctl .*stop chalk-(api|sync)\.service'
+starts_installed='^systemctl .*start chalk-runtime\.target'
+starts_stand_in='^systemctl .*start chalk-(api|sync)-standin\.service'
+stops_stand_in='^systemctl .*stop chalk-sync-standin\.service'
+assert_no_stand_in() {
+  [[ ! -e "${fixture_root}/run/env-standin" ]] || fail "$1: the environment of the stand-in stayed on the host"
+  ! compgen -G "${fixture_root}/user-quadlet/*standin*" >/dev/null || fail "$1: a stand-in unit stayed installed"
+  ! compgen -G "${commands}.running-units/*standin*" >/dev/null || fail "$1: a stand-in stayed running"
+}
+assert_report() {
+  grep -Eq "^INFO runtime cutover .* stand_in=$1$" "${fixture_root}/handover.log" || fail "the cutover did not report stand_in=$1"
+}
+
+handover one ok || fail "the first release did not deploy"
+assert_report redis_not_running
+assert_no_stand_in "first deploy"
+
+# The new release serves beside the old one before anything stops, and goes when the installed units are healthy.
+handover two ok || fail "a release with a stand-in did not deploy"
+assert_report used
+ready_line="$(command_line '^ready chalk-sync-standin')"
+(($(command_line "$starts_stand_in") < ready_line)) || fail "the stand-in was asked before it was started"
+((ready_line < $(command_line "$stops_installed"))) || fail "the old release stopped before the stand-in was ready"
+(($(command_line "$starts_installed" tail) < $(command_line "$stops_stand_in"))) || fail "the stand-in stopped before the installed units started again"
+assert_no_stand_in "a deployed release"
+# Nobody is moved twice in a row: the stand-in goes once all thirty are back and nobody has come back for a while.
+(($(command_line '^sockets 30' tail) < $(command_line "$stops_stand_in"))) || fail "the stand-in stopped before everyone was back"
+(($(grep -c '^sockets 30' "$commands") >= 3)) || fail "the stand-in stopped as soon as the last person was back"
+grep -Fq 'INFO stand-in handover sockets_before=30 sockets_after=30 ' "${fixture_root}/handover.log" || fail "the handover did not report how many people came back"
+grep -Fxq 'CHALK_API_STAND_IN=true' "${commands}.stand-in/api.env" || fail "the stand-in API runs the background jobs"
+! grep -q '^CHALK_API_STAND_IN=' "${fixture_root}/run/env/api.env" || fail "the installed API runs no background jobs"
+grep -Eq '^systemd-run --scope .*--property=CPUWeight=1 -- .*chalk-deployment-controller deploy' "$commands" || fail "the deploy took a full share of the CPU from the calls"
+(($(command_line '^systemctl.* stop chalk-api-standin.service') < $(command_line '^systemctl.* stop chalk-sync-standin.service'))) || fail "the stand-in API answered beside the installed one while people settled"
+(($(command_line '^systemd-run .*--unit=chalk-stand-in-guard') < $(command_line "$starts_stand_in"))) || fail "the stand-in was started before its guard"
+jq -e '.release_id == "two"' "${handover_state}/active-release.json" >/dev/null || fail "a release with a stand-in did not become active"
+
+seen="${commands}.stand-in"
+for service in api sync; do
+  unit="${seen}/chalk-${service}-standin.container"
+  for expected in "ContainerName=chalk-${service}-standin" "PodmanArgs=--network-alias=chalk-${service}" "EnvironmentFile=/run/chalk/env-standin/${service}.env" 'Restart=no' 'RuntimeMaxSec=30min'; do
+    grep -Fxq -- "$expected" "$unit" || fail "the stand-in ${service} has no ${expected}"
+  done
+  ! grep -Eq '^\[Install\]|^Restart=on-failure|=/run/chalk/env/|^PublishPort=([0-9]+:[0-9]+$|127\.0\.0\.1:(18080|14100):)' "$unit" || fail "the stand-in ${service} shares a port, an environment or a restart policy with the installed one"
+done
+grep -q '^PublishPort=127\.0\.0\.1:18081:' "${seen}/chalk-api-standin.container" || fail "the stand-in API does not publish its own port"
+grep -q '^PublishPort=127\.0\.0\.1:14101:' "${seen}/chalk-sync-standin.container" || fail "the stand-in Sync does not publish its own port"
+! grep -Eq '^(After|Wants)=.*chalk-api\.service|^PartOf=' "${seen}/chalk-sync-standin.container" || fail "the stand-in Sync stops with the installed API"
+instance_id="$(sed -n 's/^CHALK_SYNC_INSTANCE_ID=//p' "${fixture_root}/run/env/sync.env" | tr -d '"')"
+[[ -n "$instance_id" && "$(sed -n 's/^CHALK_SYNC_INSTANCE_ID=//p' "${seen}/sync.env" | tr -d '"')" == "${instance_id}-standin" ]] || fail "the stand-in Sync has the identity of the installed one"
+
+# A new release that does not get ready never touches the running one.
+if FAKE_STAND_IN_UNREADY=true handover unready ok; then fail "a release whose stand-in never got ready was deployed"; fi
+grep -Fq 'did not get ready beside the running ones' "${fixture_root}/handover.log" || fail "the unready stand-in was not reported"
+! grep -Eq "$stops_installed" "$commands" || fail "an unready stand-in stopped the running release"
+assert_no_stand_in "an unready stand-in"
+jq -e '.release_id == "two"' "${handover_state}/active-release.json" >/dev/null || fail "an unready stand-in changed the active release"
+
+# When the installed units turn out unhealthy, the stand-in serves until the release before is back.
+if handover unhealthy fail,ok; then fail "an unhealthy release was deployed"; fi
+grep -Fq '"status":"rolled_back"' "${fixture_root}/handover.log" || fail "an unhealthy release was not rolled back"
+(($(command_line "$starts_installed" tail) < $(command_line "$stops_stand_in"))) || fail "the stand-in stopped before the release before was started again"
+assert_no_stand_in "a rollback"
+if handover hopeless fail,fail; then fail "a release that is unhealthy after its rollback was deployed"; fi
+assert_no_stand_in "a failed rollback"
+
+# A deploy that was killed leaves its stand-in behind; the next one replaces it.
+handover three ok || fail "the host did not recover from a failed rollback"
+: >"${commands}.running-units/chalk-api-standin.service"
+printf 'Image=left-behind\n' >"${fixture_root}/user-quadlet/chalk-api-standin.container"
+mkdir -p "${fixture_root}/run/env-standin"
+handover four ok || fail "a stand-in from a killed deploy blocked the next one"
+assert_report used
+! grep -Fq left-behind "${seen}/chalk-api-standin.container" || fail "the stand-in from a killed deploy was used again"
+assert_no_stand_in "a deploy after a killed one"
+
+# A deploy that is cancelled is killed. Its guard then puts the active release back and removes the stand-in, here when
+# the kill came with the installed units stopped.
+guard=(bash "${fixture_root}/run/chalk-stand-in-guard" end-stand-in)
+cp "${fixture_root}/run/chalk-stand-in-guard" "${fixture_root}/guard-copy"
+rm -f "${commands}.running-units/"chalk-{api,sync}.service "${commands}.back"
+: >"${commands}.running-units/chalk-api-standin.service"
+: >"${commands}.running-units/chalk-sync-standin.service"
+cp "${seen}/"*.container "${fixture_root}/user-quadlet/"
+mkdir -p "${fixture_root}/run/env-standin"
+cp "${seen}/"*.env "${fixture_root}/run/env-standin/"
+: >"$commands"
+printf '0' >"${fixture_root}/health-index"
+run_restore "$handover_state" ok "${guard[@]}" >"${fixture_root}/guard.log" 2>&1 || fail "the guard did not restore the active release"
+grep -Fq '"status":"restored","release_id":"four"' "${fixture_root}/guard.log" || fail "the guard did not put the active release back"
+(($(command_line "$starts_installed" tail) < $(command_line "$stops_stand_in"))) || fail "the guard removed the stand-in before the installed units were back"
+assert_no_stand_in "a cancelled deploy"
+[[ -e "${commands}.running-units/chalk-api.service" && -e "${commands}.running-units/chalk-sync.service" ]] || fail "the guard left the installed units stopped"
+# After a deploy that ended by itself it has nothing to do.
+cp "${fixture_root}/guard-copy" "${fixture_root}/run/chalk-stand-in-guard"
+: >"$commands"
+run_restore "$handover_state" ok "${guard[@]}" >"${fixture_root}/guard.log" 2>&1 || fail "the guard failed with nothing to do"
+! grep -q '^systemctl' "$commands" || fail "the guard touched a host without a stand-in"
+[[ ! -e "${fixture_root}/run/chalk-stand-in-guard" ]] || fail "the guard left its copy of the controller"
+
+# A host that restarts in the middle comes back without the stand-in: only its unit files are on disk.
+rm -f "${commands}.running-units/"*
+rm -rf "${fixture_root}/run"
+cp "${seen}/"*.container "${fixture_root}/user-quadlet/"
+: >"$commands"
+printf '0' >"${fixture_root}/health-index"
+run_restore "$handover_state" ok >"${fixture_root}/reboot.log" 2>&1 || fail "the host did not come back after a restart in the middle of a deploy"
+! grep -Eq "$starts_stand_in" "$commands" || fail "the restart brought the stand-in back"
+assert_no_stand_in "a restarted host"
+
+# Without a guard, without the memory for two copies, or with a new Redis, the units restart as they did before.
+FAKE_SYSTEMD_RUN_FAIL=true handover unguarded ok || fail "a host that cannot guard a stand-in did not deploy"
+assert_report no_guard
+! grep -Eq "$starts_stand_in" "$commands" || fail "a stand-in was started without its guard"
+printf 'MemAvailable: 600000 kB\n' >"$CHALK_MEMINFO_FILE"
+handover five ok || fail "a host without spare memory did not deploy"
+assert_report memory_available_kb_600000
+! grep -Eq "$starts_stand_in" "$commands" || fail "a stand-in was started without the memory for it"
+printf 'MemAvailable: 900000 kB\n' >"$CHALK_MEMINFO_FILE"
+FAKE_STAND_IN_UNREADY=true FAKE_STAND_IN_KILLED=true handover killed ok || fail "a stand-in that ran out of memory failed the deploy"
+assert_report out_of_memory
+assert_no_stand_in "a stand-in that ran out of memory"
+FAKE_REDIS_IMAGE=redis-two handover six ok || fail "a release with a new Redis did not deploy"
+assert_report redis_changes
+! grep -Eq "$starts_stand_in" "$commands" || fail "a stand-in was started beside a Redis that restarts"
 fi
 
 echo "PASS managed-episode deployment controller tests (group=${test_group})"
