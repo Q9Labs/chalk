@@ -17,6 +17,17 @@ export function classifyProviderStatus(status: number, provider: ProviderResult[
   return provider === "openrouter" && status === 402 ? "retryable" : "nonretryable";
 }
 
+// The control plane never waits longer than an hour between tries of a refused chunk, so a longer or broken header does not either.
+const MAX_RETRY_AFTER_MS = 3_600_000;
+
+/** The wait in a Retry-After header, which holds seconds or an HTTP date. Undefined when it is absent, past or unreadable. */
+export function retryAfterMs(response: Response, now = Date.now()): number | undefined {
+  const header = response.headers.get("retry-after")?.trim();
+  if (!header) return undefined;
+  const wait = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - now;
+  return Number.isFinite(wait) && wait > 0 ? Math.min(wait, MAX_RETRY_AFTER_MS) : undefined;
+}
+
 // OpenRouter names why it refused a request in error.metadata.reason (for example in_flight_budget_exhausted), or only in error.metadata.limit_source when a budget such as the key's own limit is spent (openrouter_key_limit). Only a short snake_case word or number is kept, so the body's free text never reaches a log.
 const REASON_WORD = /^(?:[a-z][a-z_]{0,63}|\d{1,6})$/;
 

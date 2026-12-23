@@ -23,6 +23,13 @@ describe("an OpenRouter 402 on a recording chunk", () => {
     expect(failure).toBeInstanceOf(ProviderError);
     expect(failure).toMatchObject({ kind: "retryable", status: 402, providerCode: "in_flight_budget_exhausted" });
   });
+
+  it("carries the wait OpenRouter asks for", async () => {
+    const fetchImpl: typeof fetch = async () => new Response("{}", { status: 429, headers: { "retry-after": "120" } });
+    const provider = new MaiTranscribeProvider({ fetch: fetchImpl, token: "token", policy });
+    const failure = await provider.transcribe({ audio, contentType: "audio/flac", chunkId: "test", transcriptLanguage: { mode: "auto" } }).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ kind: "retryable", status: 429, retryAfterMs: 120_000 });
+  });
 });
 
 describe("MAI language hints", () => {
