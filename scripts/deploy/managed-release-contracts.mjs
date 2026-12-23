@@ -15,7 +15,7 @@ const releasePattern = /^managed-episode-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8,12}-[0-9a
 const shaPattern = /^[0-9a-f]{40}$/;
 const secretIdPattern = /^[a-z][a-z0-9-]{0,63}$/;
 const expectedDocumentParameters = ["AdoptExistingRelease", "AwsRegion", "ControllerVersion", "Environment", "ExcludedSecrets", "ManifestBase64", "ParameterPrefix", "ReleaseId", "RequestId", "RequestedAt", "SourceRevision"];
-const approvedRunCommandSha256 = "5a520ff5801eb00538d43da8c6136f3e8288b066d51d3dbe79b75a7fb66c89a0";
+const approvedRunCommandSha256 = "ad22273f754835fa83f94b7c24db20438393495130112307032915fa6608748d";
 
 export async function loadAllowedSecretIds(path = runtimeInputsPath) {
   const contract = parseJson(await readFile(path, "utf8"), `runtime input contract is invalid: ${path}`);
