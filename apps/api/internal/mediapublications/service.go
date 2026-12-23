@@ -21,18 +21,16 @@ var (
 	ErrUnavailable        = errors.New("media publication registry unavailable")
 )
 
-const (
-	observationPageSize = 100
-	maxAppendAttempts   = 4
-)
+const maxAppendAttempts = 4
 
 var tracer = otel.Tracer("github.com/q9labs/chalk/apps/api/internal/mediapublications")
 
 type Repository interface {
 	AppendPublicationObservation(context.Context, provideroperations.ObservationInput, PublicationParticipant) (provideroperations.Observation, error)
 	AppendObservation(context.Context, provideroperations.ObservationInput) (provideroperations.Observation, error)
-	ListObservations(context.Context, utilities.ID, utilities.ID, *provideroperations.Cursor, int) (provideroperations.ObservationPage, error)
+	LatestObservation(context.Context, utilities.ID, utilities.ID) (provideroperations.Observation, error)
 	ListPublicationParticipants(context.Context, utilities.ID, utilities.ID) ([]PublicationParticipant, error)
+	SettledPublicationOwners(ctx context.Context, tenantID, episodeID utilities.ID, owners []utilities.ID) ([]utilities.ID, error)
 }
 
 type PublicationParticipant struct {
@@ -154,7 +152,7 @@ func (s Service) RecordPublicationAvailability(ctx context.Context, input Availa
 			return nil
 		}
 		next := provideroperations.ObservationInput{TenantID: input.TenantID, EpisodeID: input.EpisodeID, Incarnation: latest.Incarnation, Sequence: latest.Sequence + 1, Publications: publications}
-		if _, err := s.repository.AppendObservation(ctx, next); err == nil {
+		if _, err := s.appendCurrent(ctx, next); err == nil {
 			return nil
 		} else if !errors.Is(err, provideroperations.ErrObservationConflict) && !errors.Is(err, provideroperations.ErrObservationStale) {
 			return fmt.Errorf("append media publication availability: %w", err)
@@ -238,8 +236,8 @@ func (s Service) Latest(ctx context.Context, tenantID, episodeID utilities.ID) (
 		}
 		// Retirement changes the snapshot, so it must advance the cursor too.
 		next := provideroperations.ObservationInput{TenantID: tenantID, EpisodeID: episodeID, Incarnation: latest.Incarnation, Sequence: latest.Sequence + 1, Publications: publications}
-		if _, err := s.repository.AppendObservation(ctx, next); err == nil {
-			return Snapshot{Incarnation: next.Incarnation, Sequence: next.Sequence, Publications: publications}, nil
+		if kept, err := s.appendCurrent(ctx, next); err == nil {
+			return Snapshot{Incarnation: next.Incarnation, Sequence: next.Sequence, Publications: kept}, nil
 		} else if !errors.Is(err, provideroperations.ErrObservationConflict) && !errors.Is(err, provideroperations.ErrObservationStale) {
 			return Snapshot{}, fmt.Errorf("retire media publications: %w", err)
 		}
@@ -270,6 +268,9 @@ func (s Service) RecordPublishedTracks(ctx context.Context, input RecordInput) (
 			return nil, err
 		}
 		next := merge(latest, input, references)
+		if next.Publications, err = s.current(ctx, input.TenantID, input.EpisodeID, next.Publications); err != nil {
+			return nil, err
+		}
 		if _, err := s.repository.AppendPublicationObservation(ctx, next, PublicationParticipant{ID: input.ParticipantID, Generation: input.ParticipantGeneration, ConnectionID: input.ConnectionID}); err == nil {
 			return references, nil
 		} else if !errors.Is(err, provideroperations.ErrObservationConflict) && !errors.Is(err, provideroperations.ErrObservationStale) {
@@ -335,7 +336,7 @@ func (s Service) RecordClosedPublication(ctx context.Context, input CloseInput) 
 		if state == closeStateStale {
 			return ErrInvalidPublication
 		}
-		if _, err := s.repository.AppendObservation(ctx, next); err == nil {
+		if _, err := s.appendCurrent(ctx, next); err == nil {
 			outcome = "confirmed"
 			return nil
 		} else if !errors.Is(err, provideroperations.ErrObservationConflict) && !errors.Is(err, provideroperations.ErrObservationStale) {
@@ -343,26 +344,6 @@ func (s Service) RecordClosedPublication(ctx context.Context, input CloseInput) 
 		}
 	}
 	return fmt.Errorf("append media publication close observation: %w", provideroperations.ErrObservationConflict)
-}
-
-func (s Service) latest(ctx context.Context, tenantID, episodeID utilities.ID) (*provideroperations.Observation, error) {
-	var cursor *provideroperations.Cursor
-	var latest *provideroperations.Observation
-	for {
-		page, err := s.repository.ListObservations(ctx, tenantID, episodeID, cursor, observationPageSize)
-		if err != nil {
-			return nil, fmt.Errorf("list media publication observations: %w", err)
-		}
-		if len(page.Observations) > 0 {
-			value := page.Observations[len(page.Observations)-1]
-			latest = &value
-		}
-		if page.Next == nil {
-			return latest, nil
-		}
-		next := *page.Next
-		cursor = &next
-	}
 }
 
 func merge(latest *provideroperations.Observation, input RecordInput, references []PublishedReference) provideroperations.ObservationInput {
