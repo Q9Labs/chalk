@@ -8,6 +8,7 @@ import { createEpisode, createSpace } from "./proofs.mjs";
 const strokeIntervalMs = 1_000;
 const messageIntervalMs = 2_000;
 const joinIntervalMs = 3_000;
+const joinsPerClass = 20;
 const originIntervalMs = 250;
 
 /** Runs in the page: records Sync state, the people in the call and every remote track's receive counters, ten times a second. */
@@ -126,27 +127,36 @@ async function openBoards(pages) {
   await pages[0].evaluate(startStrokes, strokeIntervalMs);
 }
 
-// One browser after another joins a second call: what somebody opening their class during the release goes through.
+// One browser after another joins a class of its own: what somebody opening their class during the release goes through. Each class
+// takes a few of them only, because the API lists everybody who was ever in a class and has room for about forty people.
 async function joinLoop(run, origin, joins, state) {
-  const space = await createSpace(run, undefined, { reuse: false });
-  const { episode, end } = await createEpisode(run, space);
-  state.end = end;
   while (!state.stopped) {
-    const startedAt = Date.now();
-    const join = { startedAt, ms: null, error: null };
-    joins.push(join);
-    try {
-      const guests = await launchGuests(run, space, episode, "", origin, true, 1);
-      join.ms = Date.now() - startedAt;
-      await guests.pages[0].evaluate(() => window.proofClient.leave());
-      await guests.pages[0].context().browser().close();
-    } catch (error) {
-      join.ms = Date.now() - startedAt;
-      join.error = String(error?.message ?? error)
-        .split("\n")[0]
-        .slice(0, 160);
+    const space = await createSpace(run, undefined, { reuse: false });
+    const { episode, end } = await createEpisode(run, space);
+    for (let joined = 0; joined < joinsPerClass && !state.stopped; joined++) {
+      const join = await tryJoin(run, space, episode, origin);
+      joins.push(join);
+      await run.wait(Math.max(0, joinIntervalMs - join.ms));
     }
-    await run.wait(Math.max(0, joinIntervalMs - join.ms));
+    await end();
+  }
+}
+
+async function tryJoin(run, space, episode, origin) {
+  const startedAt = Date.now();
+  const joined = (error) => ({ startedAt, ms: Date.now() - startedAt, error });
+  try {
+    const guests = await launchGuests(run, space, episode, "", origin, true, 1);
+    const join = joined(null);
+    await guests.pages[0].evaluate(() => window.proofClient.leave());
+    await guests.pages[0].context().browser().close();
+    return join;
+  } catch (error) {
+    return joined(
+      String(error?.message ?? error)
+        .split("\n")[0]
+        .slice(0, 160),
+    );
   }
 }
 
@@ -192,7 +202,6 @@ export async function startHoldProbe(run, calls, origin, origins) {
     stop: async () => {
       state.stopped = true;
       await failed;
-      await state.end?.();
       return { calls: await Promise.all(calls.map(readCall)), joins, answers };
     },
   };
