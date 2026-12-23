@@ -3863,7 +3863,7 @@ create table provider_operation_observations (
     primary key (tenant_id, episode_id, incarnation, sequence),
     constraint provider_operation_observations_cursor_check check (incarnation >= 0 and sequence >= 0),
     constraint provider_operation_observations_publications_check check (
-        jsonb_typeof(publications) = 'array' and octet_length(publications::text) <= 16384
+        jsonb_typeof(publications) = 'array' and octet_length(publications::text) <= 65536
     ),
     constraint provider_operation_observations_fingerprint_check check (octet_length(observation_fingerprint) = 32)
 );

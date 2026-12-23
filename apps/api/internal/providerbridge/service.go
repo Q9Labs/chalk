@@ -116,24 +116,6 @@ func (s Service) Execute(ctx context.Context, input provideroperations.Operation
 	return s.resume(ctx, prepared.Receipt)
 }
 
-func (s Service) ListObservations(
-	ctx context.Context,
-	tenantID utilities.ID,
-	episodeID utilities.ID,
-	after *provideroperations.Cursor,
-	limit int,
-) (provideroperations.ObservationPage, error) {
-	if s.repository == nil {
-		return provideroperations.ObservationPage{}, ErrUnavailable
-	}
-
-	page, err := s.repository.ListObservations(ctx, tenantID, episodeID, after, limit)
-	if err != nil {
-		return provideroperations.ObservationPage{}, fmt.Errorf("list provider observations: %w", err)
-	}
-	return page, nil
-}
-
 func (s Service) resume(ctx context.Context, receipt provideroperations.Receipt) (Result, error) {
 	switch receipt.State {
 	case provideroperations.ReceiptCompleted:
@@ -313,17 +295,18 @@ func optionalReason(reason string) *string {
 	return &reason
 }
 
-// LatestObservation reads current provider truth without replaying Episode history.
-func (s Service) LatestObservation(ctx context.Context, tenantID, episodeID utilities.ID) (provideroperations.ObservationPage, error) {
+// LatestObservation reads current provider truth without replaying Episode history: the newest observation, or none when
+// nobody has published in the Episode yet.
+func (s Service) LatestObservation(ctx context.Context, tenantID, episodeID utilities.ID) ([]provideroperations.Observation, error) {
 	if s.repository == nil {
-		return provideroperations.ObservationPage{}, ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	observation, err := s.repository.LatestObservation(ctx, tenantID, episodeID)
 	if errors.Is(err, provideroperations.ErrObservationNotFound) {
-		return provideroperations.ObservationPage{Observations: []provideroperations.Observation{}}, nil
+		return nil, nil
 	}
 	if err != nil {
-		return provideroperations.ObservationPage{}, fmt.Errorf("read latest provider observation: %w", err)
+		return nil, fmt.Errorf("read latest provider observation: %w", err)
 	}
-	return provideroperations.ObservationPage{Observations: []provideroperations.Observation{observation}}, nil
+	return []provideroperations.Observation{observation}, nil
 }
