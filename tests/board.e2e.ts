@@ -166,6 +166,14 @@ async function expectFullBoard(page: Page) {
   expect(transforms).not.toContain("data-stage-transform-whiteboard");
 }
 
+async function expectNewStroke(pages: Page[], directory: string) {
+  for (const [index, page] of pages.entries()) {
+    await expect.poll(() => page.locator(".chalk-board").getAttribute("data-elements")).toBe("3");
+    await expect.poll(async () => (await page.evaluate(boardPixels))?.newLowerRight).toBe(true);
+    await page.screenshot({ path: `${directory}/board-stage-drawn-${index + 1}.png` });
+  }
+}
+
 test("the live board keeps its canvas and drawing coordinates after person → board with animations on", async () => {
   const directory = process.env.CHALK_E2E_DIRECTORY ?? ".private/web-proof/board-stage-motion";
   await mkdir(directory, { recursive: true });
@@ -180,11 +188,7 @@ test("the live board keeps its canvas and drawing coordinates after person → b
     await expectFullBoard(a);
     await expectFullBoard(b);
     await drawStroke(a, { x: 0.84, y: 0.84 }, { x: 0.9, y: 0.89 });
-    for (const [index, page] of [a, b].entries()) {
-      await expect.poll(() => page.locator(".chalk-board").getAttribute("data-elements")).toBe("3");
-      await expect.poll(async () => (await page.evaluate(boardPixels))?.newLowerRight).toBe(true);
-      await page.screenshot({ path: `${directory}/board-stage-drawn-${index + 1}.png` });
-    }
+    await expectNewStroke([a, b], directory);
   } catch (error) {
     await saveBoardFailure(browser, "stage-motion");
     throw error;
