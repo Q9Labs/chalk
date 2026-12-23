@@ -36,6 +36,7 @@ for (const fault of FAULTS) {
         assert.notEqual(result.outcome, "error", `${engine} failed to run: ${result.err}`);
         for (const kind of fault.mustNot ?? []) assert.ok(!result.findings.some((found) => found.kind === kind), `${engine} reported ${kind}, which this fault rules out: ${summary(result)}`);
         for (const expected of fault.expect) assert.ok(matching(result, expected), `${engine} did not name ${JSON.stringify(expected)}: ${summary(result)}`);
+        if (fault.only) assert.equal(result.findings.filter((found) => found.level !== "note").length, fault.expect.length, `${engine} reported more than the one fault: ${summary(result)}`);
         const level = worst(fault.expect);
         if (level === null) assert.ok(!["broken", "degraded"].includes(result.outcome), `${engine} flagged a healthy Episode ${result.outcome}: ${summary(result)}`);
         else assert.ok(OUTCOMES[level].includes(result.outcome), `${engine} reached ${result.outcome} for a fault whose worst finding is ${level}: ${summary(result)}`);

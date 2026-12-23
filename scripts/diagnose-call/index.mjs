@@ -10,7 +10,7 @@ import { gapsOf } from "./gaps.mjs";
 import { joinByIds } from "./join.mjs";
 import { render } from "./render.mjs";
 import { normalizeRow } from "./rows.mjs";
-import { audioSilence } from "./audio.mjs";
+import { audioFindings } from "./audio.mjs";
 import { outcomeOf, ranked } from "./kinds.mjs";
 import { covered } from "./live/arrival.mjs";
 import { recordingFindings } from "./recordings.mjs";
@@ -49,7 +49,7 @@ export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(
   const call = buildCall(joined);
   const seats = seatsOf(joined);
   const episode = { ended_at: call.episode ? (attr(call.episode, "ended_at") ?? null) : null };
-  const found = [...findingsOf(call, thresholds), ...audioSilence(call, thresholds), ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers: covered(episode, read, now) }), ...recordingFindings(call, now)];
+  const found = [...findingsOf(call, thresholds), ...audioFindings(call, thresholds), ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers: covered(episode, read, now) }), ...recordingFindings(call, now)];
   // A ghost seat never joins and sends nothing by definition, so its person did arrive: the ghost note says all there is to say.
   const ghosts = new Set(found.filter((finding) => finding.kind === "ghost_seat").map((finding) => finding.participant));
   const findings = ranked(
