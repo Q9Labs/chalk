@@ -61,6 +61,11 @@ func ComposeTrackEpoch(captureEpoch, planRevision uint64) (uint64, error) {
 	return (captureEpoch-1)<<32 | planRevision, nil
 }
 
+// SameCaptureEpoch reports whether two composed track epochs belong to one capture epoch.
+func SameCaptureEpoch(left, right uint64) bool {
+	return left>>32 == right>>32
+}
+
 type CloseReason string
 
 const (

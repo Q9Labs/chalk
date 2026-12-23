@@ -23,6 +23,12 @@ type microphoneFixture struct {
 // fragments are given in capture order. Packet n carries audio level n%128.
 func microphoneFixtureRequest(t *testing.T, bundles ...[]uint64) *microphoneFixture {
 	t.Helper()
+	return microphoneFixtureAtEpochs(t, 1, []int64{1}, bundles...)
+}
+
+// microphoneFixtureAtEpochs stores the track under the recorder's epoch and presents it under each presented one.
+func microphoneFixtureAtEpochs(t *testing.T, recorded uint64, presented []int64, bundles ...[]uint64) *microphoneFixture {
+	t.Helper()
 	const tenant = "00000000-0000-4000-8000-000000000009"
 	const job = "00000000-0000-4000-8000-000000000008"
 	const keyHandle = "00000000-0000-4000-8000-000000000007"
@@ -30,14 +36,16 @@ func microphoneFixtureRequest(t *testing.T, bundles ...[]uint64) *microphoneFixt
 	timeline := decodePresentationFixture(t)
 	timeline.Clock.DurationMillis = end
 	timeline.Events = []recordingpresentation.Event{}
-	track := recordingbundle.TrackIdentity{TrackID: "microphone", Epoch: 1, MID: "0", Codec: "opus", Layer: "auto"}
-	source := recordingpresentation.MediaSource{ParticipantID: timeline.Initial.Participants[0].ID, ParticipantGeneration: 1, Kind: recordingpresentation.MediaKindMicrophone, TrackID: track.TrackID, Epoch: 1}
-	id, err := recordingpresentation.SourceID(recordingpresentation.MediaSourceIdentity{RecordingID: timeline.RecordingID, ParticipantID: source.ParticipantID, ParticipantGeneration: 1, Kind: source.Kind, TrackID: source.TrackID, Epoch: 1})
-	if err != nil {
-		t.Fatal(err)
+	track := recordingbundle.TrackIdentity{TrackID: "microphone", Epoch: recorded, MID: "0", Codec: "opus", Layer: "auto"}
+	for _, epoch := range presented {
+		source := recordingpresentation.MediaSource{ParticipantID: timeline.Initial.Participants[0].ID, ParticipantGeneration: 1, Kind: recordingpresentation.MediaKindMicrophone, TrackID: track.TrackID, Epoch: epoch}
+		id, err := recordingpresentation.SourceID(recordingpresentation.MediaSourceIdentity{RecordingID: timeline.RecordingID, ParticipantID: source.ParticipantID, ParticipantGeneration: 1, Kind: source.Kind, TrackID: source.TrackID, Epoch: epoch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		source.SourceID = id
+		timeline.Initial.Media = append(timeline.Initial.Media, source)
 	}
-	source.SourceID = id
-	timeline.Initial.Media = append(timeline.Initial.Media, source)
 	root := t.TempDir()
 	key := bytes.Repeat([]byte{0x42}, 32)
 	version := recordingbundle.VersionV3
@@ -121,6 +129,36 @@ func TestStreamMicrophonesMergesLateAndRepeatedPacketsAcrossBundles(t *testing.T
 		want := uint64(index + 1)
 		if packet.ExtendedSequenceNumber != want || !packet.HasAudioLevel || packet.AudioLevel != uint8(want) {
 			t.Fatalf("packet %d = seq %d level %d/%t, want seq %d level %d", index, packet.ExtendedSequenceNumber, packet.AudioLevel, packet.HasAudioLevel, want, want)
+		}
+	}
+}
+
+// Observed 21 December 2026: a microphone came on in plan revision 34 and revision 35 followed 81 ms later. The
+// recorder reads only the newest plan, so it stamped the track 35 while the presentation says 34, and the transcript
+// failed on every attempt. The source that covers a revision is the last one that started at or before it.
+func TestStreamMicrophonesFindsTheSourceOfAPlanRevisionTheRecorderSkipped(t *testing.T) {
+	fixture := microphoneFixtureAtEpochs(t, 35, []int64{12, 34, 40}, []uint64{1, 2}, []uint64{3})
+	fixture.track.Epoch = 34
+	delivered, err := fixture.stream(t)
+	if err != nil {
+		t.Fatalf("stream microphones: %v", err)
+	}
+	if len(delivered) != 3 {
+		t.Fatalf("delivered %d packets, want 3", len(delivered))
+	}
+}
+
+func TestStreamMicrophonesRejectsATrackNoSourceCovers(t *testing.T) {
+	const nextCaptureEpoch = 1 << 32
+	for name, epochs := range map[string]struct {
+		recorded  uint64
+		presented []int64
+	}{
+		"recorded before the source started": {5, []int64{7}},
+		"recorded in a later capture epoch":  {nextCaptureEpoch | 5, []int64{3}},
+	} {
+		if _, err := microphoneFixtureAtEpochs(t, epochs.recorded, epochs.presented, []uint64{1}).stream(t); !errors.Is(err, ErrInvalidBundle) || !strings.Contains(err.Error(), "absent from presentation") {
+			t.Errorf("%s: got %v, want the track rejected", name, err)
 		}
 	}
 }
