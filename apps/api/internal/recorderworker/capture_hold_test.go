@@ -201,3 +201,26 @@ func TestAFullHoldStopsReceivingUntilThereIsRoom(t *testing.T) {
 		t.Fatal("the hold did not take packets again once a piece was saved")
 	}
 }
+
+func TestACheckpointStopsAtTheOldestHeldMedia(t *testing.T) {
+	hold := &captureHold{}
+	readers, loop := make(chan captureRuntimeEvent), make(chan captureRuntimeEvent)
+	go hold.pass(t.Context(), readers, loop)
+	arrived := time.Date(2026, 12, 23, 13, 0, 0, 0, time.UTC)
+	now := arrived.Add(30 * time.Second)
+	for second := range 2 {
+		readers <- captureRuntimeEvent{mid: "0", packet: &rtp.Packet{}, at: arrived.Add(time.Duration(second) * time.Second)}
+	}
+	for _, want := range []time.Time{arrived, arrived.Add(time.Second), now} {
+		deadline := time.Now().Add(time.Second)
+		for !hold.writtenUpTo(now).Equal(want) {
+			if time.Now().After(deadline) {
+				t.Fatalf("a checkpoint at %s covers up to %s, want %s", now, hold.writtenUpTo(now), want)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if !want.Equal(now) {
+			<-loop
+		}
+	}
+}

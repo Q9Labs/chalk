@@ -18,11 +18,31 @@ const (
 
 // captureHold counts the media a capture has received and not yet written into a bundle. Such media waits in two places:
 // in pass until the API confirms its plan, then in the captureWriteQueue until the pieces before it are saved.
-type captureHold struct{ bytes atomic.Int64 }
+type captureHold struct {
+	bytes  atomic.Int64
+	oldest atomic.Int64 // when the first event waiting in pass arrived, in Unix nanoseconds; zero while none waits
+}
 
 func (h *captureHold) add(bytes int64) { h.bytes.Add(bytes) }
 
 func (h *captureHold) full() bool { return h.bytes.Load() >= captureHoldBytes }
+
+// writtenUpTo returns at, or when the oldest media still waiting arrived if that is earlier: a checkpoint that says no
+// media came must not reach past media that is only waiting for the API.
+func (h *captureHold) writtenUpTo(at time.Time) time.Time {
+	if oldest := h.oldest.Load(); oldest != 0 && oldest < at.UnixNano() {
+		return time.Unix(0, oldest).UTC()
+	}
+	return at
+}
+
+func (h *captureHold) note(waiting []captureRuntimeEvent) {
+	if len(waiting) == 0 || waiting[0].at.IsZero() {
+		h.oldest.Store(0)
+		return
+	}
+	h.oldest.Store(waiting[0].at.UnixNano())
+}
 
 // pass moves the readers' events to the capture loop in order and keeps those the loop has not taken, so media is still
 // received while the loop waits for the API. When the hold is full it stops receiving: the readers block, the transport
@@ -45,10 +65,12 @@ func (h *captureHold) pass(ctx context.Context, readers <-chan captureRuntimeEve
 		case event := <-receive:
 			waiting = append(waiting, event)
 			h.add(event.heldBytes())
+			h.note(waiting)
 		case send <- next:
 			waiting[0] = captureRuntimeEvent{}
 			waiting = waiting[1:]
 			h.add(-bytes)
+			h.note(waiting)
 		case <-room:
 		case <-ctx.Done():
 			return

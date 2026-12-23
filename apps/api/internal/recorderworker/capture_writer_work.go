@@ -51,7 +51,11 @@ func (w *captureBundleWriter) applyTracks(plan captureplan.Plan, readers map[str
 	})
 }
 
+// checkpoint records that no media came up to at, or up to the oldest media that is still held.
 func (w *captureBundleWriter) checkpoint(at time.Time) error {
+	if w.queue != nil {
+		at = w.queue.hold.writtenUpTo(at)
+	}
 	return w.do(func(ctx context.Context) error { return w.checkpointNoRTP(ctx, at) })
 }
 
