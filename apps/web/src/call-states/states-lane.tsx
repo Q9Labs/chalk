@@ -5,7 +5,8 @@ import { ChalkProvider } from "../../../../sdks/typescript/react/src/bindings/co
 import { useSoundCues } from "../../../../sdks/typescript/react/src/internal/useSoundCues";
 import { mediaFailureToast } from "../../../../sdks/typescript/react/src/components/toast-stack/call-events";
 import { ConnectionStatus } from "../../../../sdks/typescript/react/src/components/connection-status/ConnectionStatus";
-import { PEOPLE, SPACE_NAME, createCallStateClient, liveSnapshot } from "./fixtures";
+import { HOST, PEOPLE, SPACE_NAME, createCallStateClient, liveSnapshot } from "./fixtures";
+import { RecordingStarts } from "./live";
 import { ToastFixture, toastForFixture } from "./toast-fixtures";
 import type { CallState } from "./states";
 
@@ -171,6 +172,8 @@ export const STATES_LANE: readonly CallState[] = [
   { id: "states-command-failures", title: "Typed command failures", render: () => <CommandFailureFixture /> },
   { id: "states-failure-sounds", title: "Failure cue ownership", render: () => <FailureSoundFixture /> },
   { id: "states-ended-join", title: "Already-ended join", render: () => <StatesCall terminal="failed" endedJoin /> },
+  { id: "states-recording-starting", title: "Recording starting, host", render: () => <RecordingStarts waits snapshot={liveSnapshot({ others: PEOPLE.slice(0, 1), capabilities: HOST })} /> },
+  { id: "states-recording-starting-guest", title: "Recording starting, guest", render: () => <RecordingStarts waits snapshot={liveSnapshot({ others: PEOPLE.slice(0, 1) })} /> },
   { id: "states-events", title: "Call event journeys", render: () => <StatesCall /> },
   { id: "states-ready", title: "Alone at call start", render: () => <StatesCall ready /> },
   { id: "states-ready-qr", title: "Alone at call start, QR", render: () => <StatesCall ready shareUrl="https://chalk.example/join/example" /> },

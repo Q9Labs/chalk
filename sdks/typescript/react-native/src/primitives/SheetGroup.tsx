@@ -32,17 +32,21 @@ export type SheetRowProps = {
   readonly accessibilityLabel?: string;
   /** Makes the whole row a button. Leave it out when the row holds its own control. */
   readonly onPress?: () => void;
+  /** Mutes a button row and ignores taps while its action can't run. */
+  readonly disabled?: boolean;
   readonly danger?: boolean;
   readonly testID?: string;
 };
 
 /** A phone sheet row (`.srow`): 52 pt high, 16 pt text, an optional icon in front and a control at the end. */
-export function SheetRow({ label, icon, end, badge, accessibilityLabel = label, onPress, danger = false, testID }: SheetRowProps): React.JSX.Element {
+export function SheetRow({ label, icon, end, badge, accessibilityLabel = label, onPress, disabled = false, danger = false, testID }: SheetRowProps): React.JSX.Element {
   const { colors } = useTheme();
+  const iconColor = danger ? colors.dangerText : colors.textSoft;
+  const labelTone = danger ? "dangerText" : "text";
   const content = (
     <>
-      {icon ? <Icon color={danger ? colors.dangerText : colors.textSoft} name={icon} /> : null}
-      <ChalkText numberOfLines={1} style={badge ? styles.labelShrink : styles.label} tone={danger ? "dangerText" : "text"} variant="phoneRow">
+      {icon ? <Icon color={disabled ? colors.textMuted : iconColor} name={icon} /> : null}
+      <ChalkText numberOfLines={1} style={badge ? styles.labelShrink : styles.label} tone={disabled ? "textMuted" : labelTone} variant="phoneRow">
         {label}
       </ChalkText>
       {badge ? <View style={styles.badge}>{badge}</View> : null}
@@ -57,7 +61,7 @@ export function SheetRow({ label, icon, end, badge, accessibilityLabel = label, 
     );
   }
   return (
-    <Pressable accessibilityLabel={accessibilityLabel} accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.row, pressed ? { backgroundColor: colors.pressed } : null]} testID={testID}>
+    <Pressable accessibilityLabel={accessibilityLabel} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.row, pressed ? { backgroundColor: colors.pressed } : null]} testID={testID}>
       {content}
     </Pressable>
   );

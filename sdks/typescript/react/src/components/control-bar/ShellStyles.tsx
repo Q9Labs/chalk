@@ -394,7 +394,14 @@ ${DOCK_GLYPH_CSS}
 .chalk-shell-dock .chalk-shell-leave {
   margin-inline-start: var(--space-2);
 }
-/* Starting or stopping: the glyph breathes until the server answers, so a click never looks missed. */
+/* Starting or stopping: the glyph breathes until the server answers, so a click never looks missed. Starting also says so in words. */
+.chalk-shell-record[data-pending] .chalk-icon-button {cursor:default;transform:none;}
+.chalk-shell-record .chalk-icon-button > span {display:none;}
+/* The words need room beside Chat; in a narrower call the glyph and its tooltip say it. */
+@container chalk-call (min-width: 800px) {
+  .chalk-shell-record .chalk-icon-button:has(> span) {width:auto;padding-inline:var(--space-3) var(--space-4);border-radius:var(--corner-pill);grid-auto-flow:column;gap:var(--space-2);}
+  .chalk-shell-record .chalk-icon-button > span {display:inline;}
+}
 .chalk-shell-record[data-pending] .chalk-icon-button svg {
   animation: chalk-shell-record-pending 0.6s ease-in-out infinite alternate;
 }
