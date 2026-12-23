@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/pion/rtp"
+
+	"github.com/q9labs/chalk/apps/api/internal/adapters/pion"
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/apps/api/internal/capturesignaling"
@@ -184,12 +186,28 @@ func TestMediaIsKeptWhileTheAPICannotConfirmThePlan(t *testing.T) {
 
 func TestAFullHoldStopsReceivingUntilThereIsRoom(t *testing.T) {
 	// Two captures of one worker: the first one's media fills the room of both.
-	room := newCaptureRoom()
-	first, second := newCaptureHold(room), newCaptureHold(room)
+	storage := &captureTestStorage{key: bytesOf(0x24)}
+	worker, err := NewPionCaptureAttemptFactory(PionCaptureAttemptFactoryConfig{
+		Signaling: &captureTestSignaling{}, Plans: &captureTestPlans{}, Keys: storage, Objects: storage, Bundles: storage, Lifecycle: &captureTestLifecycle{},
+		NewPeer: func(config pion.Config) (CapturePeer, error) {
+			return &captureTestPeer{epoch: config.CaptureEpoch}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holdOfNewCapture := func() *captureHold {
+		attempt, err := worker.NewCaptureAttempt(t.Context(), tapTestClaim(t, time.Now().UTC()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return newCaptureHold(attempt.(*PionCaptureAttempt).room)
+	}
+	first, second := holdOfNewCapture(), holdOfNewCapture()
 	readers := make(chan captureRuntimeEvent)
 	go second.receive(t.Context(), readers)
 	event := captureRuntimeEvent{mid: "0", packet: &rtp.Packet{}}
-	first.add(room.limit - captureEventOverhead)
+	first.add(worker.room.limit - captureEventOverhead)
 	readers <- event // fills it
 	select {
 	case readers <- event:
