@@ -218,6 +218,63 @@ func TestAClassThatLostItsRecorderIsNextInLine(t *testing.T) {
 	}
 }
 
+// Losing a class because no recorder came is a loss of Chalk's own, and the Recording says so.
+func TestAClassThatEndedWhileItWaitedSaysNoRecorderWasFree(t *testing.T) {
+	const stop = `update recording_pipelines set stop_operation_id = gen_random_uuid(), stop_requested_at = now() where recording_id = $1`
+	const end = `update episodes set status = 'ended', ended_at = now() where id = (select episode_id from recordings where id = $1)`
+	const refuse = `update sync_publication_grant_reservations set status = 'failed', failure_code = 'provider_failed', control_revision = null
+		where episode_id = (select episode_id from recordings where id = $1)`
+	for _, scenario := range []struct {
+		name       string
+		mode       string
+		published  bool
+		statements []string
+		want       string
+	}{
+		{name: "the class ended", mode: "automatic", published: true, statements: []string{end, stop}, want: "no_recorder_free"},
+		{name: "the class ended and nobody told the recording", mode: "automatic", published: true, statements: []string{end}, want: "no_recorder_free"},
+		{name: "the class outlived the longest recording", mode: "manual", published: true, statements: []string{`update recording_reservations set ends_at = now() - interval '1 second' where recording_id = $1`}, want: "no_recorder_free"},
+		{name: "nobody had anything on", mode: "automatic", statements: []string{end, stop}, want: "nothing_to_record"},
+		{name: "the only microphone was refused, so no recorder was asked for", mode: "automatic", published: true, statements: []string{refuse, end, stop}, want: "capture_stopped_before_completion"},
+		{name: "a recorder had taken it", mode: "automatic", published: true, statements: []string{`update recording_jobs set attempt_count = 1 where recording_id = $1 and kind = 'capture'`, end, stop}, want: "capture_stopped_before_completion"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			tx, f := unclaimedCapture(t)
+			setRecordingMode(t, tx, f.recordingID, scenario.mode)
+			withdrawPublications(t, tx, f.recordingID)
+			if scenario.published {
+				publishInRecordingEpisode(t, tx, f.recordingID)
+			}
+			reserved := func() (count int) {
+				t.Helper()
+				if err := tx.QueryRow(t.Context(), `select reserved_episodes from recording_capacity where id = 1`).Scan(&count); err != nil {
+					t.Fatal(err)
+				}
+				return count
+			}
+			before := reserved()
+			holdCapacity(t, tx)
+			for _, statement := range append([]string{`update recordings set status = 'pending' where id = $1`}, scenario.statements...) {
+				execCleanupFixture(t, tx, statement, f.recordingID.Bytes())
+			}
+
+			repository := transactionalPipelineRepository(tx)
+			maintain(t, repository)
+
+			if code, message := publicRecordingFailure(t, tx, f.recordingID); code != scenario.want ||
+				(code == "no_recorder_free") != (message == "The call ended before a recorder was free, so nothing was recorded.") {
+				t.Fatalf("the API says %q %q, want %q", code, message, scenario.want)
+			}
+			if facts := readRecordingFacts(t, tx, f.recordingID); facts.status != "failed" || facts.failureCode == nil || *facts.failureCode != scenario.want {
+				t.Fatalf("recording says %+v, want failed as %s", facts, scenario.want)
+			}
+			if after := reserved(); after != before {
+				t.Fatalf("%d recordings are still counted, want %d", after, before)
+			}
+		})
+	}
+}
+
 // waitingQueue lists the recordings no recorder has taken yet, the one that asked first in front.
 func waitingQueue(t *testing.T, pool *pgxpool.Pool) []utilities.ID {
 	t.Helper()
