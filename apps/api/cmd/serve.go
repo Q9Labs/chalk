@@ -11,13 +11,7 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
-	"github.com/q9labs/chalk/apps/api/internal/episodes"
-	"github.com/q9labs/chalk/apps/api/internal/observability"
 	"github.com/q9labs/chalk/apps/api/internal/providerbridge"
-	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
-	"github.com/q9labs/chalk/apps/api/internal/transcriptionpreparation"
-	"github.com/q9labs/chalk/apps/api/internal/utilities"
-	"github.com/q9labs/chalk/apps/api/internal/webhooks"
 )
 
 type serverResults struct {
@@ -53,58 +47,21 @@ func (w *apiWiring) startServersAndWorkers(signalCtx context.Context, server *ht
 		go w.chalkSFU.Watch(signalCtx)
 		// Chalk SFU nodes forward a source only while the API renews its grant.
 		go providerbridge.NewSourceLeases(postgres.NewSourceGrants(w.pool), w.chalkNodes).Run(signalCtx)
-		// Retires owed to the allocations Episodes left are paid until each node acknowledges.
-		go w.mediaPlaneRegistry.RunRetirements(signalCtx)
 	}
-	go observability.RunMediaPlaneChangeRelay(signalCtx, postgres.NewChangeLedger(w.pool))
-	dispatcherOwner, err := utilities.NewID()
-	if err != nil {
-		return serverResults{}, fmt.Errorf("create webhook dispatcher owner: %w", err)
-	}
-	dispatcher := webhooks.NewDispatcher(postgres.NewWebhookDispatchRepository(w.pool), w.webhookProtector, webhooks.NewDeliveryClient(nil), dispatcherOwner.String(), w.logger)
-	dispatcherErr := startWorker(signalCtx, dispatcher.Run)
-	deadlineScheduler := episodes.NewDeadlineScheduler(w.episodeRepository, w.cfg.DeadlineScheduler.Interval, w.cfg.DeadlineScheduler.Batch)
-	deadlineSchedulerErr := startWorker(signalCtx, deadlineScheduler.Run)
 	if w.capturePlanWake != nil {
 		// One LISTEN connection per process wakes every capture plan wait.
 		go w.capturePlanWake.Run(signalCtx)
 	}
-	var recordingMaintenanceErr <-chan error
-	if w.cfg.Capabilities.Recording {
-		recordingMaintenanceErr = startWorker(signalCtx, func(ctx context.Context) error {
-			return w.recordingPipelineService.RunMaintenance(ctx, recordingpipeline.DefaultMaintenanceInterval)
-		})
+	var results serverResults
+	if !w.cfg.API.StandIn {
+		var err error
+		if results, err = w.startBackgroundJobs(signalCtx); err != nil {
+			return serverResults{}, err
+		}
 	}
-	transcriptionPrepErr := w.startTranscriptionPreparation(signalCtx)
-
-	var presentingCleanupErr <-chan error
-	var whiteboardCleanupErr <-chan error
-	if w.whiteboardCleanupScheduler != nil {
-		whiteboardCleanupErr = startWorker(signalCtx, w.whiteboardCleanupScheduler.Run)
-	}
-	var chatCleanupErr <-chan error
-	if w.presentingCleanupScheduler != nil {
-		presentingCleanupErr = startWorker(signalCtx, w.presentingCleanupScheduler.Run)
-	}
-	var presentingReconcileErr <-chan error
-	if w.presentingReconcileScheduler != nil {
-		presentingReconcileErr = startWorker(signalCtx, w.presentingReconcileScheduler.Run)
-	}
-
-	if w.chatCleanupScheduler != nil {
-		chatCleanupErr = startWorker(signalCtx, w.chatCleanupScheduler.Run)
-	}
-	var recordingSourceCleanupErr <-chan error
-	if w.recordingSourceCleanupScheduler != nil {
-		recordingSourceCleanupErr = startWorker(signalCtx, w.recordingSourceCleanupScheduler.Run)
-	}
-	var publicInviteLifecycleErr <-chan error
-	if w.publicInviteLifecycleScheduler != nil {
-		publicInviteLifecycleErr = startWorker(signalCtx, w.publicInviteLifecycleScheduler.Run)
-	}
-	var providerBridgeErr <-chan error
 	if w.providerBridgeServer != nil {
-		providerBridgeErr, err = w.providerBridgeServer.Start()
+		var err error
+		results.providerBridge, err = w.providerBridgeServer.Start()
 		if err != nil {
 			return serverResults{}, fmt.Errorf("start provider bridge listener: %w", err)
 		}
@@ -124,19 +81,8 @@ func (w *apiWiring) startServersAndWorkers(signalCtx context.Context, server *ht
 
 		serverErr <- nil
 	}()
-	return serverResults{
-		server: serverErr, providerBridge: providerBridgeErr,
-		dispatcher: dispatcherErr, deadlineScheduler: deadlineSchedulerErr, recordingMaintenance: recordingMaintenanceErr,
-		presentingCleanup: presentingCleanupErr, presentingReconcile: presentingReconcileErr, whiteboardCleanup: whiteboardCleanupErr, chatCleanup: chatCleanupErr,
-		recordingSourceCleanup: recordingSourceCleanupErr, publicInviteLifecycle: publicInviteLifecycleErr,
-		transcriptionPrep: transcriptionPrepErr,
-	}, nil
-}
-
-func startWorker(ctx context.Context, run func(context.Context) error) <-chan error {
-	done := make(chan error, 1)
-	go func() { done <- run(ctx) }()
-	return done
+	results.server = serverErr
+	return results, nil
 }
 
 func (w *apiWiring) awaitShutdown(signalCtx context.Context, stop context.CancelFunc, server *http.Server, results serverResults) error {
@@ -227,17 +173,4 @@ func (results serverResults) drain(runErr error) error {
 		}
 	}
 	return runErr
-}
-
-// startTranscriptionPreparation runs this replica's transcription preparation
-// workers, or returns nil when transcription or its render authority is off.
-func (w *apiWiring) startTranscriptionPreparation(signalCtx context.Context) <-chan error {
-	if !w.cfg.Capabilities.Transcription || w.options.RecorderRenderAuthority == nil || w.cfg.Transcription.PreparationWorkers <= 0 {
-		return nil
-	}
-	return startWorker(signalCtx, func(ctx context.Context) error {
-		return transcriptionpreparation.Run(ctx, w.recordingPipelineService, w.options.RecorderRenderAuthority, transcriptionpreparation.Config{
-			Workers: w.cfg.Transcription.PreparationWorkers, Environment: w.cfg.Observability.Environment, Logger: w.logger,
-		})
-	})
 }
