@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpresentation"
+	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 type completionWhiteboardEventWire struct {
@@ -37,6 +39,25 @@ func mapWhiteboardEventFacts(values []completionWhiteboardEventWire) []recording
 		})
 	}
 	return result
+}
+
+func mapWhiteboardTail(receipts []sqlc.ListRecordingPresentationWhiteboardTailRow) ([]recordingpresentation.WhiteboardEventFact, error) {
+	result := make([]recordingpresentation.WhiteboardEventFact, 0, len(receipts))
+	for _, receipt := range receipts {
+		fact := recordingpresentation.WhiteboardEventFact{
+			OperationID: receipt.OperationID, Name: receipt.OperationName,
+			SceneID: utilities.IDFromBytes(receipt.SceneID.Bytes).String(), Revision: receipt.Revision,
+			CompletedAt: timestamp(receipt.CompletedAt),
+		}
+		if err := json.Unmarshal(receipt.Elements, &fact.Elements); err != nil {
+			return nil, err
+		}
+		if receipt.EventPresenting.Valid {
+			fact.Presenting = &receipt.EventPresenting.Bool
+		}
+		result = append(result, fact)
+	}
+	return result, nil
 }
 
 func mapWhiteboardFileFacts(values []completionWhiteboardFileWire) ([]recordingpresentation.WhiteboardFileFact, error) {
