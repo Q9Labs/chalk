@@ -28,6 +28,20 @@ function quietHost({ sources, rows, moved = () => true }) {
 
 /** A counter that grows by `rate` a second and stands still while the host's client sends nothing. */
 const stopping = (rate) => (second) => rate * (Math.min(second, FROM) + Math.max(0, second - TO));
+/** A muted host who shared a screen until 80 s and shares another from `FROM` on, of which the node counts `packets` once. Each share has its own media section. */
+const sharesTwice = (packets) =>
+  quietHost({
+    sources: { microphone: stopping(50) },
+    rows(publication, s, host) {
+      publication(FROM, "held", "microphone", { held: true });
+      const counted = (second, mid, total) => s.sfu(second, "sfu.media.ingress", host, { source: "screen", media_kind: "video", mid, packets: total, bytes: total * 1000, lost: 0, repaired: 0, held: false, final: false });
+      publication(20, "started", "screen");
+      for (let second = 30; second <= 80; second += 10) counted(second, "4", second * 10);
+      publication(80, "stopped", "screen", { reason: "closed" });
+      publication(FROM, "started", "screen");
+      counted(FROM + 10, "5", packets);
+    },
+  });
 const NO_FAULT = { expect: [], mustNot: ["publisher_silent", "media_silence"] };
 const SILENT = { expect: [{ kind: "publisher_silent", level: "broken", who: "host", side: "client", stage: "publishing" }] };
 
@@ -109,6 +123,8 @@ export const SILENT_PUBLISHERS = [
     build: () => quietHost({ sources: { microphone: stopping(50), screen: () => 0 }, rows: (publication) => publication(FROM, "held", "microphone", { held: true }) }),
     ...SILENT,
   },
+  { name: "silent: a second shared screen of which no picture ever arrived is dead, whatever the first one sent", build: () => sharesTwice(0), ...SILENT },
+  { name: "silent: a second shared screen that arrived once and does not change is no fault", build: () => sharesTwice(30), ...NO_FAULT },
   {
     // What reached the node outranks what the client counted.
     name: "silent: a quiet microphone whose keep-alives reach the node is no fault",

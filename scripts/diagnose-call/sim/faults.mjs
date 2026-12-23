@@ -15,7 +15,8 @@ import { LOOKALIKES } from "./faults-lookalikes.mjs";
 import { MEDIA_FAULTS } from "./faults-media.mjs";
 import { MISSED } from "./faults-missed.mjs";
 import { SILENT_PUBLISHERS } from "./faults-silent.mjs";
+import { TRICKLES } from "./faults-trickle.mjs";
 
 export { proberAndCustomer } from "./faults-media.mjs";
 
-export const FAULTS = [...JOIN_FAULTS, ...MEDIA_FAULTS, ...LOOKALIKES, ...ENDINGS, ...MISSED, ...SILENT_PUBLISHERS];
+export const FAULTS = [...JOIN_FAULTS, ...MEDIA_FAULTS, ...LOOKALIKES, ...ENDINGS, ...MISSED, ...TRICKLES, ...SILENT_PUBLISHERS];

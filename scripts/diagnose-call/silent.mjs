@@ -15,10 +15,16 @@ import { attr, number } from "./rows.mjs";
 
 const SCREENS = new Set(["screen", "screen_audio"]);
 
-/** Whether the node got as little of a source, in a span in which it was on, as only a dead one sends. Without rows nothing says that it got more. */
-function dead(call, participant, source, span) {
-  const tracks = mediaOf(call).ingress.filter((track) => track.participant === participant && track.source === source);
-  if (SCREENS.has(source)) return tracks.length > 0 && tracks.every((track) => number(track.rows.findLast((row) => row.time <= span.to) ?? track.rows[0], "packets") === 0);
+/**
+ * Whether the node got as little of a source, in a span in which `published` had it on, as only a dead one sends. Without rows nothing says
+ * that it got more. A screen shared again has its own media section and counters, so what an earlier share sent says nothing of this one.
+ */
+function dead(call, published, source, span) {
+  const tracks = mediaOf(call).ingress.filter((track) => track.participant === published.participant && track.source === source);
+  if (SCREENS.has(source)) {
+    const own = tracks.filter((track) => track.connection === published.connection && track.rows[0].time >= published.time);
+    return own.length > 0 && own.every((track) => number(track.rows.findLast((row) => row.time <= span.to) ?? track.rows[0], "packets") === 0);
+  }
   return tracks.map((track) => intake(track, span)).every(({ packets, ms }) => ms === 0 || packets < ms / KEEP_ALIVE_MS / 2);
 }
 
@@ -32,8 +38,10 @@ function deadSource(call, run, thresholds) {
   const opened = call.rowsOf(run.participant).filter((row) => row.event === "sfu.publication.started" && row.time < run.to);
   for (const source of new Set(opened.map((row) => attr(row, "source")))) {
     const spans = openSpans(call, run.participant, source).map((on) => ({ ...on, from: Math.max(on.from, run.from), to: Math.min(on.to, run.to) }));
-    const span = spans.find((on) => overlap(on, inside) > thresholds.silence_ms && dead(call, run.participant, source, on));
-    if (span) return { source, row: opened.findLast((row) => attr(row, "source") === source && row.time <= span.to) };
+    for (const on of spans) {
+      const published = opened.findLast((row) => attr(row, "source") === source && row.time <= on.to);
+      if (published && overlap(on, inside) > thresholds.silence_ms && dead(call, published, source, on)) return { source, row: published };
+    }
   }
   return undefined;
 }

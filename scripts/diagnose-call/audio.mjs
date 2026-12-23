@@ -19,7 +19,7 @@
  */
 import { runsOf, seconds } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
-import { nameOf, soundIn, soundMeasured, stuckFindings, unheardText } from "./missed.mjs";
+import { nameOf, played, soundIn, soundMeasured, stuckFindings, unheardText } from "./missed.mjs";
 import { stuckReports } from "./reports.mjs";
 import { attr, number, tracksOf } from "./rows.mjs";
 
@@ -44,7 +44,7 @@ const unplayed = (row) => {
 const paused = (row) => unplayed(row) && audio(row).every((track) => track.playout === "paused");
 
 /** Some audio played, so the browser lets this page make sound. @param {any} row */
-const heard = (row) => tracksOf(row).some((track) => track.kind === "audio" && track.playout === "playing");
+const heard = (row) => tracksOf(row).some((track) => track.kind === "audio" && played(track));
 
 /** Every arriving audio track decoded to zero energy while video flowed. An element that is not playing decodes nothing, which `unplayed` tells. @param {any} row */
 const zeroEnergy = (row) => {
@@ -54,13 +54,17 @@ const zeroEnergy = (row) => {
 
 const refused = (/** @type {StuckReport} */ report) => report.event.play_result === "NotAllowedError";
 
+/** Whether a report says that bytes of a track arrived and nothing played them. @param {StuckReport} report */
+const arrived = (report) => ["bytes_flowing", "element_bound"].includes(report.event.receive_state);
+
 /**
  * Each stretch in which one person's browser refused to play: the refused reports and the unplayed windows with no played sound between
- * them. A stretch with no refused report is not the browser's autoplay block, and is left to `audio_silent`.
+ * them, and any later report of a track that arrived and did not play. A stretch with no refused report is not the browser's autoplay
+ * block, and is left to `audio_silent`.
  * @param {any} call @param {StuckReport[]} reports @returns {Blocked[]}
  */
 function blockedStretches(call, reports) {
-  const marks = [...call.samples.filter((/** @type {any} */ sample) => paused(sample.row) || heard(sample.row)), ...reports.filter(refused)];
+  const marks = [...call.samples.filter((/** @type {any} */ sample) => paused(sample.row) || heard(sample.row)), ...reports.filter((report) => refused(report) || arrived(report))];
   return [...Map.groupBy(marks, (mark) => mark.participant).entries()].flatMap(([participant, own]) => {
     /** @type {Blocked[]} */
     const stretches = [];
@@ -72,11 +76,12 @@ function blockedStretches(call, reports) {
         continue;
       }
       const [from, to] = [mark.start ?? mark.at, mark.end ?? mark.at];
+      if (!open && !mark.connection && !refused(mark)) continue;
       if (!open) stretches.push((open = { participant, from, to, windows: [], reports: [] }));
       open.to = Math.max(open.to, to);
       (mark.connection ? open.windows : open.reports).push(mark);
     }
-    return stretches.filter((stretch) => stretch.reports.length > 0);
+    return stretches.filter((stretch) => stretch.reports.some(refused));
   });
 }
 
@@ -88,7 +93,7 @@ const tookPart = (call, stretch) => call.rowsOf(stretch.participant).some((/** @
 
 /** @param {any} call @param {Blocked} stretch */
 function blockedFinding(call, stretch) {
-  const [first] = stretch.reports;
+  const first = stretch.reports.find(refused) ?? stretch.reports[0];
   const silent = stretch.windows.reduce((total, sample) => total + sample.end - sample.start, 0);
   const experience = silent > 0 ? `heard nothing for ${seconds(silent)} s while audio packets kept arriving` : unheardText(first);
   const waiting = !tookPart(call, stretch);
@@ -97,7 +102,7 @@ function blockedFinding(call, stretch) {
 }
 
 /** Whether a report tells of the same unplayed sound as a run of unplayed windows: bytes arrived and the element did not play. @param {any} run @param {StuckReport} report */
-const sameSound = (run, report) => report.participant === run.participant && ["bytes_flowing", "element_bound"].includes(report.event.receive_state) && report.at >= run.from && report.at <= run.to;
+const sameSound = (run, report) => report.participant === run.participant && arrived(report) && report.at >= run.from && report.at <= run.to;
 
 /** A run in which every track decoded to silence, unless there was none to hear. @param {any} call @param {any} run @param {(...args: any[]) => any} silent @param {{ silence_ms: number }} thresholds */
 function decodedToSilence(call, run, silent, thresholds) {
@@ -125,7 +130,7 @@ export function audioFindings(call, thresholds) {
   const held = (/** @type {(row: any) => boolean} */ match, /** @type {number} */ minimum) => runsOf(call.samples, match).filter((run) => run.to - run.from >= minimum);
   const silent = (/** @type {any} */ run, /** @type {string} */ text, /** @type {string} */ side, /** @type {any[]} */ told = []) =>
     finding("audio_silent", run.participant, run.from, run.to, `heard nothing for ${seconds(run.to - run.from)} s while audio packets kept arriving`, cause(text, "receiving", side), [...run.samples.map((/** @type {any} */ sample) => sample.row), ...told]);
-  const other = reports.filter((report) => !refused(report));
+  const other = reports.filter((report) => !blocked.some((stretch) => stretch.reports.includes(report)));
   const mute = held((row) => unplayed(row) && !explained.has(row), thresholds.silence_ms);
   const told = (/** @type {any} */ run) => other.filter((report) => sameSound(run, report));
   return [

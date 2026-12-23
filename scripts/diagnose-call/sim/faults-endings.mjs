@@ -23,7 +23,8 @@ function vanishing(ending) {
 
 const page = (s, seat, at, state) => s.client(seat, at, "platform_changed", { platform_state: state });
 const lastWord = (s, seat, at, reason) => s.record(seat, at, "client.call_ended", { end_reason: reason });
-const socketClosed = (s, seat, at, reason) => s.socket(seat, at, "sync.socket.closed", { sync_close_reason: reason, socket_phase: "live" });
+/** Sync's word on why a socket closed, `pinged` ms after the client's last ping. A client that is up pings about once a second. */
+const socketClosed = (s, seat, at, reason, pinged = 300) => s.socket(seat, at, "sync.socket.closed", { sync_close_reason: reason, socket_phase: "live", heartbeat_gap_ms: pinged });
 
 const vanished = (level) => ["dropped", "connection_expired"].map((kind) => ({ kind, level, who: "guest" }));
 const WENT = { expect: vanished("note") };
@@ -80,7 +81,46 @@ export const ENDINGS = [
     build: () =>
       vanishing((s, guest) => {
         page(s, guest, 100, "hidden");
-        socketClosed(s, guest, STOPS + 45, "timeout");
+        socketClosed(s, guest, STOPS + 45, "timeout", 90_000);
+      }),
+    ...LOST,
+  },
+  {
+    // The network cut the socket of a page that was still up: it went on sending media until the network failed for that too.
+    name: "ending: a page out of sight whose socket broke while its media went on lost the call",
+    build: () =>
+      vanishing((s, guest) => {
+        page(s, guest, 100, "hidden");
+        socketClosed(s, guest, STOPS - 15, "transport_error");
+      }),
+    ...LOST,
+  },
+  {
+    // The proxy in front of Sync cuts the socket of a client that it has not heard from for a while.
+    name: "ending: a page out of sight whose pings stopped before its socket broke lost the call",
+    build: () =>
+      vanishing((s, guest) => {
+        page(s, guest, 100, "hidden");
+        socketClosed(s, guest, STOPS + 3, "transport_error", 12_000);
+      }),
+    ...LOST,
+  },
+  {
+    // A phone lets an app that went to the background run for some seconds more.
+    name: "ending: an app that closed its socket as it went to the background is no fault",
+    build: () =>
+      vanishing((s, guest) => {
+        page(s, guest, STOPS - 8, "background");
+        socketClosed(s, guest, STOPS - 6, "client_closed");
+      }),
+    ...WENT,
+  },
+  {
+    name: "ending: a page out of sight that closed its socket and sent media for a minute after it lost the call",
+    build: () =>
+      vanishing((s, guest) => {
+        page(s, guest, 100, "hidden");
+        socketClosed(s, guest, STOPS - 60, "client_closed");
       }),
     ...LOST,
   },

@@ -2,8 +2,8 @@
  * How a seat that vanished ended, and whether its person got back in. The node closes a session `dropped` and the database expires a
  * presence whether the network failed or the person closed the page, so neither row says which it was. Three other rows do:
  * - the client's last word, its `client.call_ended` record: `page_closed` or `left` is the person going;
- * - why Sync's socket closed: `client_closed` or `transport_error` is the device ending the socket over a network that still worked, as
- *   it does when a tab or an app is ended. `timeout` or `delivery_failure` is a network that went away;
+ * - why Sync's socket closed, and what went on around it (`ENDS_WITHIN_MS`): a tab or an app that is ended, or a device that goes to sleep,
+ *   pings to the last and takes its media with it. `timeout` or `delivery_failure` is a network that went away;
  * - whether the page was out of sight by then.
  *
  * A person who closed the page lost nothing, and neither did one whose page ended while out of sight and who never came back, so the
@@ -15,7 +15,17 @@ import { attr, number } from "./rows.mjs";
 import { personKey } from "./seats.mjs";
 
 const PERSON_WENT = { page_closed: "closed the page", left: "left" };
-const DEVICE_CLOSED = new Set(["client_closed", "transport_error"]);
+/**
+ * How long after its Sync socket closed the node calls the media of a page that ended lost, by why the socket closed. The node says so 5 s
+ * after the last packet and looks every 2 s. `client_closed` is the client's own goodbye, and a phone lets an app in the background run on
+ * for some seconds after it. `transport_error` is a socket cut without one, and a failing network does that too. But a page that is still up
+ * goes on sending, or its pings had stopped before. In a week of production calls the 11 sockets of browsers that were killed all had a ping
+ * in their last second and media lost within 6 s. Of 93 sockets that were cut under a client that came back, two did, and both devices had
+ * frozen the page.
+ */
+const ENDS_WITHIN_MS = { client_closed: 15_000, transport_error: 7500 };
+/** A client that is up pings Sync about once a second, so after a longer gap it was gone, or out of reach, before the socket closed. */
+const PINGED_MS = 2000;
 const AWAY = new Set(["hidden", "background"]);
 const SIGHT = new Set([...AWAY, "visible", "foreground"]);
 /** Sync renews a presence at every other 20 s ping, so a client is last seen up to this long before it is gone. */
@@ -65,22 +75,32 @@ function saidSo(client, lost) {
   if (!did || word.at > lost || attr(client.at(-1).row, "source_id") !== attr(word.row, "source_id")) return undefined;
   const state = client.findLast(({ row, at }) => at <= word.at && clientState(row));
   if (state && clientState(state.row) === "reconnecting") return undefined;
-  return { did, text: `the client's last word was ${attr(word.row, "end_reason")}, before its media stopped`, row: word.row };
+  return { did, text: `the client's last word was ${attr(word.row, "end_reason")}, before its media stopped, so the person went and no connection failed`, row: word.row };
+}
+
+/** Whether a socket closed because its page ended, by its last ping and by when the node lost the page's media. */
+function endedWith(closed, lost) {
+  const after = lost - closed.time;
+  return number(closed, "heartbeat_gap_ms") <= PINGED_MS && after >= 0 && after <= (ENDS_WITHIN_MS[attr(closed, "sync_close_reason")] ?? -1);
 }
 
 /**
- * The page ended out of sight: the device closed its Sync socket before the media stopped, the client saw nothing fail, and the person
- * did not look at the page again. One who does look again, and finds the call gone, lost it.
+ * The page ended out of sight: its Sync socket and its media stopped together, the client saw nothing fail, and the person did not look at
+ * the page again. One who does look again, and finds the call gone, lost it.
  */
 function endedUnseen(call, participant, client, lost) {
   const sync = call.rows.filter((row) => row.participant === participant && ["sync.socket.live", "sync.socket.closed"].includes(row.event)).at(-1);
-  if (sync?.event !== "sync.socket.closed" || !DEVICE_CLOSED.has(attr(sync, "sync_close_reason")) || sync.time > lost) return undefined;
+  if (sync?.event !== "sync.socket.closed" || !endedWith(sync, lost)) return undefined;
   const page = client.findLast(({ row }) => SIGHT.has(attr(row, "platform_state")));
   if (!page || page.at > sync.time || !AWAY.has(attr(page.row, "platform_state"))) return undefined;
   const state = client.findLast(({ row }) => clientState(row));
   const word = client.findLast(({ row, at }) => at >= page.at && row.event === "client.call_ended");
   if (["reconnecting", "failed"].includes(state && clientState(state.row)) || (word && !(attr(word.row, "end_reason") in PERSON_WENT))) return undefined;
-  return { did: "ended the page while it was out of sight and never came back", text: `the page was ${attr(page.row, "platform_state")} when the device closed its Sync socket (${attr(sync, "sync_close_reason")}), before its media stopped`, row: sync };
+  return {
+    did: "was away when the page ended and never came back",
+    text: `the page was ${attr(page.row, "platform_state")}, and it pinged Sync until its socket closed (${attr(sync, "sync_close_reason")}) and its media stopped with it, so the device ended the page and no connection failed`,
+    row: sync,
+  };
 }
 
 /** When the trouble a `dropped` or `connection_expired` finding tells of began, and by when the client was gone at the latest. */
@@ -125,6 +145,6 @@ export function withEndings(call, seats, found) {
     const unseen = () => (recoveredAfter(call, seats, { ...one, since }) ? undefined : endedUnseen(call, one.participant, client, lost));
     const gone = saidSo(client, lost) ?? unseen();
     if (!gone) return { ...one, since };
-    return harmless({ ...one, since, experience: `${gone.did}; ${one.experience}` }, cause(`${gone.text}, so the person went and no connection failed`, "leaving", "client"), gone.row);
+    return harmless({ ...one, since, experience: `${gone.did}; ${one.experience}` }, cause(gone.text, "leaving", "client"), gone.row);
   });
 }

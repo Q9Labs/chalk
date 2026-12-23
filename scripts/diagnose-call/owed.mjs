@@ -88,7 +88,8 @@ function arrivals(track) {
 /**
  * What the viewer was owed of one track during the run, or undefined when it was owed none: how long (`ms`), how long of that there was
  * something to see or hear (`contentMs`), how long of it the node held back for congestion (`heldBack`), the packets and bytes of it that
- * reached the node in that time, the simulcast layers that were sending, and the media ids the viewer's stats know it by.
+ * reached the node in that time, the simulcast layers that were sending, and the media ids the viewer's stats know it by. `ingress` is the
+ * node's track.
  */
 export function owedOf(call, run, track) {
   const [hidden, congested] = ["viewer", "congestion"].map((reason) => pausedFor(reason, call, run, track));
@@ -99,6 +100,7 @@ export function owedOf(call, run, track) {
   const ms = owed.reduce((total, span) => total + overlap(span, run), 0);
   const packets = reached("packets");
   return {
+    ingress: track,
     participant: track.participant,
     connection: track.connection,
     source: track.source,
@@ -186,22 +188,28 @@ export function owingDuring(call, run, thresholds) {
   return new Set([...sendersDuring(call, run)].filter((sender) => (!measured.has(sender) && saidSending(sender) > thresholds.silence_ms) || unmeasured(call, run, sender) || owed.some((track) => track.participant === sender) || lostUplink(call, run, sender, thresholds)));
 }
 
+/** What the viewer's stats counted in a span, `count(sample)` for each window: one that lies half inside the span counts for half. */
+const countedIn = (run, span, count) => run.samples.reduce((total, sample) => total + (count(sample) * overlap({ from: sample.start, to: sample.end }, span)) / (sample.end - sample.start), 0);
+
 /**
- * Whether the viewer missed most of a track it was owed, of which its client counted `got` packets: too few of its packets or bytes
- * arrived. Packets alone do not tell, because the node probes a slow link with empty ones.
+ * Whether the viewer got less than its least share of a track in a span of the run: too few of its packets or bytes arrived. Packets alone
+ * do not tell, because the node probes a slow link with empty ones. `by` lays the span that much later on the node's rows.
  */
-function missedMost(run, track, got) {
-  if (track.layers > 1) return got < track.packets * LEAST_SHARE.simulcast;
-  const bytes = run.samples.reduce((total, sample) => total + (number(sample.row, "recv_bitrate_kbps") * (sample.end - sample.start)) / 8, 0);
-  return got < track.packets * LEAST_SHARE.single || bytes < track.bytes * LEAST_SHARE.single;
+function fellShort(call, run, track, span, by = 0) {
+  const owed = owedOf(call, { ...run, from: span.from + by, to: span.to + by }, track.ingress);
+  if (!owed) return false;
+  const packets = countedIn(run, span, (sample) => tracksOf(sample.row).reduce((total, one) => total + (one.kind === "video" && track.mids.has(String(one.mid)) ? Number(one.packets ?? 0) : 0), 0));
+  if (track.layers > 1) return packets < owed.packets * LEAST_SHARE.simulcast;
+  const bytes = countedIn(run, span, (sample) => (number(sample.row, "recv_bitrate_kbps") * (sample.end - sample.start)) / 8);
+  return packets < owed.packets * LEAST_SHARE.single || bytes < owed.bytes * LEAST_SHARE.single;
 }
 
-/** The run's packets of a track as the viewer's stats counted them, or undefined when a sample does not list its tracks. */
-function receivedPackets(run, track) {
-  const listed = run.samples.map((sample) => tracksOf(sample.row));
-  if (listed.some((tracks) => tracks.length === 0)) return undefined;
-  return listed.flat().reduce((total, one) => total + (one.kind === "video" && track.mids.has(String(one.mid)) ? Number(one.packets ?? 0) : 0), 0);
-}
+/**
+ * Whether the viewer missed most of a track it was owed. A client's windows can sit up to a row's length before or after the node's rows of
+ * the same packets, so a loss has to show over the whole run however the two are laid on each other. The bursts that end a quiet run lie
+ * at both its edges, so it has to show over the middle of the run too.
+ */
+const missedMost = (call, run, inside, track) => [-TICK_MS, 0, TICK_MS].every((by) => fellShort(call, run, track, run, by)) && fellShort(call, run, track, inside);
 
 /**
  * Whether a run of little video was less than there was to get: the viewer missed most of a track that reached the node, its camera
@@ -210,7 +218,7 @@ function receivedPackets(run, track) {
  * lost nothing report one. Where the node measured no video, the best sender's own bitrate stands in for what there was.
  *
  * The node's rows and the client's windows do not line up, so a slide that changed as the run began or ended may have reached the viewer
- * just outside it. Only what the node took in a row's length inside the run counts as owed.
+ * just outside it. Only a track that the node took in a row's length inside the run counts as owed.
  */
 export function shortOfVideo(call, run, sender, thresholds) {
   const inside = { ...run, from: run.from + TICK_MS, to: run.to - TICK_MS };
@@ -218,10 +226,10 @@ export function shortOfVideo(call, run, sender, thresholds) {
   const lasting = (track) => track.contentMs > thresholds.silence_ms;
   // The node's own word that it held a track back most of the time needs no counters from the client.
   if (tracks.some((track) => lasting(track) && track.heldBack > track.ms / 2)) return true;
-  const received = tracks.map((track) => receivedPackets(run, track));
+  const unlisted = tracks.length > 0 && run.samples.some((sample) => tracksOf(sample.row).length === 0);
   const measured = mediaOf(call).ingress.some((track) => track.kind === "video" && track.participant !== run.participant);
-  if (!measured || received.includes(undefined)) return sender !== undefined && middle(run.samples.map((sample) => number(sample.row, "recv_bitrate_kbps"))) < sender.kbps * LEAST_SHARE.single;
-  if (tracks.some((track, at) => lasting(track) && missedMost(run, track, received[at]))) return true;
+  if (!measured || unlisted) return sender !== undefined && middle(run.samples.map((sample) => number(sample.row, "recv_bitrate_kbps"))) < sender.kbps * LEAST_SHARE.single;
+  if (tracks.some((track) => lasting(track) && missedMost(call, run, inside, track))) return true;
   const frozen = run.samples.reduce((total, sample) => total + (number(sample.row, "freeze_ms") ?? 0), 0);
   if (frozen >= (run.to - run.from) * FROZEN_SHARE && tracks.length > 0 && tracks.every((track) => track.source === "camera")) return true;
   return [...sendersDuring(call, run)].some((one) => starvedUplink(call, run, one, thresholds));

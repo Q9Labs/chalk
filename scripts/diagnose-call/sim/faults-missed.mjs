@@ -1,15 +1,16 @@
 /**
  * Sound and pictures a viewer did not get: a gap in which there was nothing to miss, next to one that lost something and looks the same.
+ * Video that came at a trickle is in faults-trickle.mjs.
  * See faults-lookalikes.mjs for what a pair is and faults.mjs for what a fault states.
  */
 import { HEALTHY, scenario, settle } from "./timeline.mjs";
 
 /** Packets a microphone sends every 10 s while its person talks, and while it is quiet and sends only keep-alives. */
-const [TALKS, QUIET] = [500, 25];
-const between = (from, to, inside, outside) => (second) => (second >= from && second < to ? inside : outside);
+export const [TALKS, QUIET] = [500, 25];
+export const between = (from, to, inside, outside) => (second) => (second >= from && second < to ? inside : outside);
 
 /** The node's rows of one track of `seat`, `packets(second)` of it every 10 s. `again` of them came a second time, of which the node had asked for `asked`. */
-function sends(s, seat, { source, kind = "audio", mid, packets, layers = 1, active = layers, again = 0, asked = again }) {
+export function sends(s, seat, { source, kind = "audio", mid, packets, layers = 1, active = layers, again = 0, asked = again }) {
   s.sfu(3, "sfu.publication.started", seat, { source, media_kind: kind });
   for (let second = 10, total = 0; second <= 600; second += 10, total += packets(second - 10)) {
     const ticks = second / 10 - 1;
@@ -18,19 +19,19 @@ function sends(s, seat, { source, kind = "audio", mid, packets, layers = 1, acti
 }
 
 const MIDS = { microphone: "2", screen_audio: "3", screen: "4", camera: "5" };
-const ofSeat = (seat, source) => ({ publisher_id: seat.participant, source, media_kind: source === "microphone" || source === "screen_audio" ? "audio" : "video", mid: MIDS[source] });
-const subscribes = (s, viewer, seat, source, at = 3.5) => s.sfu(at, "sfu.subscription.started", viewer, ofSeat(seat, source));
+export const ofSeat = (seat, source) => ({ publisher_id: seat.participant, source, media_kind: source === "microphone" || source === "screen_audio" ? "audio" : "video", mid: MIDS[source] });
+export const subscribes = (s, viewer, seat, source, at = 3.5) => s.sfu(at, "sfu.subscription.started", viewer, ofSeat(seat, source));
 
 /** What a client's stats list for a received track. */
-const sound = (packets, energy, source = "microphone") => ({ mid: MIDS[source], kind: "audio", packets, lost: 0, audio_energy: energy, playout: "playing" });
-const picture = (packets, source = "camera") => ({ mid: MIDS[source], kind: "video", packets, lost: 0 });
-const LOUD = 40;
+export const sound = (packets, energy, source = "microphone") => ({ mid: MIDS[source], kind: "audio", packets, lost: 0, audio_energy: energy, playout: "playing" });
+export const picture = (packets, source = "camera") => ({ mid: MIDS[source], kind: "video", packets, lost: 0 });
+export const LOUD = 40;
 
 /**
  * A call of people who listen to the host. The host sends what `tracks` says, and each listener takes every track of it. `listeners` gives
  * each one's stats, and `more` adds the rows a case is about.
  */
-function hearing({ tracks = { microphone: () => TALKS }, listeners, kbps = () => 40, more = () => {}, skips = [] }) {
+export function hearing({ tracks = { microphone: () => TALKS }, listeners, kbps = () => 40, more = () => {}, skips = [] }) {
   const s = scenario();
   const host = s.seat("host", { role: "host" });
   settle(s, host, (second) => ({ ...HEALTHY, send_bitrate_kbps: kbps(second) }), { publishes: false });
@@ -45,11 +46,26 @@ function hearing({ tracks = { microphone: () => TALKS }, listeners, kbps = () =>
   return s.build();
 }
 
-const FLOWS = { ...HEALTHY, send_bitrate_kbps: undefined };
-const hears = { ...FLOWS, tracks: [sound(TALKS, LOUD), picture(900)] };
+export const FLOWS = { ...HEALTHY, send_bitrate_kbps: undefined };
+export const hears = { ...FLOWS, tracks: [sound(TALKS, LOUD), picture(900)] };
 const NOTHING = { ...FLOWS, recv_bitrate_kbps: 0, recv_height: 0, tracks: [] };
 const stuck = (s, seat, at, state = "announced") => s.client(seat, at, "audio_receive_stuck", { source: "microphone", receive_state: state, duration_ms: 12_000 });
 const wrote = (s, seat, at) => s.client(seat, at, "chat_send", { outcome: "accepted" });
+
+/** A guest who gets `before` packets of the host's microphone in each window from 100 s on, 300 of the 500 in the one that begins at `at`, and all of them after it. */
+const playsFrom = (at, before) => (second) => (second < 100 || second > at ? hears : { ...FLOWS, tracks: [sound(second < at ? before : 300, second < at && before === 0 ? 0 : LOUD), picture(900)] });
+
+/** The host's sound arrives, and the page finds no audio element that plays it. */
+const unseen = { ...FLOWS, tracks: [{ ...sound(TALKS, 0), playout: "unknown" }] };
+
+/** A guest whose browser refused to play the host at 40 s, whose stats go on as `then(second)` from 60 s, and whose client reports the track stuck at 125 s. */
+const refusedAt40 = (then) => ({
+  listeners: { guest: (second) => (second < 60 ? { ...FLOWS, tracks: [{ ...sound(TALKS, 0), playout: "paused" }] } : then(second)) },
+  more(s, { guest }) {
+    s.client(guest, 40, "audio_receive_stuck", { source: "microphone", receive_state: "element_bound", play_result: "NotAllowedError", duration_ms: 10_000 });
+    stuck(s, guest, 125, "bytes_flowing");
+  },
+});
 
 /** The host's connection to the node is down from 100 to 140 s, or up all along while its microphone alone sends nothing. */
 const hostSilent = (down) => ({
@@ -75,52 +91,8 @@ const wentSilent = (before, more) =>
   });
 
 const AUDIO = ["audio_silent", "audio_stuck", "media_silence"];
-const HARMLESS = { expect: [], mustNot: [...AUDIO, "starved_viewer"] };
-const broken = (kind, more = {}) => ({ expect: [{ kind, level: "broken", who: "guest", ...more }] });
-
-/** The guest watches the host's screen, which the node held back for congestion for `paused` of every 10 s from 100 s to 200 s. */
-const heldBack = ({ paused, packets, got }) =>
-  hearing({
-    tracks: { microphone: () => TALKS, screen: () => packets },
-    listeners: { guest: between(60, 300, { ...FLOWS, recv_height: 1080, recv_paused_videos: 0, recv_hidden_videos: 0, recv_bitrate_kbps: 38, freeze_ms: 7500, ...(got === undefined ? {} : { tracks: [sound(TALKS, LOUD), picture(got, "screen")] }) }, hears) },
-    more(s, { host, guest }) {
-      for (let at = 61; at < 300; at += 10) {
-        s.sfu(at, "sfu.subscription.paused", guest, { ...ofSeat(host, "screen"), reason: "congestion" });
-        s.sfu(at + paused, "sfu.subscription.resumed", guest, ofSeat(host, "screen"));
-      }
-    },
-  });
-
-/** The guest watches the host's screen at a trickle from 100 s to 300 s: the node takes in `packets(second)` every 10 s and the guest's client counts `got(second)`. */
-const slide = ({ packets, got, ...repairs }) => {
-  const s = scenario();
-  const [host, guest] = [s.seat("host", { role: "host" }), s.seat("guest", { at: 1 })];
-  settle(s, host, () => ({ ...HEALTHY, send_bitrate_kbps: 90 }), { publishes: false });
-  const seen = (second) => ({ ...FLOWS, recv_height: 1080, recv_paused_videos: 0, recv_hidden_videos: 0, freeze_ms: 7500, recv_bitrate_kbps: Math.max(1, got(second) * 0.8), tracks: [picture(got(second), "screen")] });
-  settle(s, guest, (second) => (second > 100 && second < 300 ? seen(second) : { ...FLOWS, tracks: [picture(got(second), "screen")] }), { publishes: false });
-  sends(s, host, { source: "screen", kind: "video", mid: "1", packets, ...repairs });
-  subscribes(s, guest, host, "screen");
-  return s.build();
-};
-
-/** The guest watches a slide that hardly changes, while the host's client says it sends `kbps(second)` and the node takes in little. */
-const uplink = (kbps) =>
-  hearing({
-    kbps,
-    tracks: { microphone: () => TALKS, screen: () => 10 },
-    listeners: { guest: between(100, 300, { ...FLOWS, recv_height: 1080, recv_paused_videos: 0, recv_hidden_videos: 0, recv_bitrate_kbps: 38, freeze_ms: 7500, tracks: [sound(TALKS, LOUD), picture(10, "screen")] }, hears) },
-  });
-
-/** The guest watches a camera set up to send two layers, of which `active` send, and gets 60 of its 400 packets. */
-const layered = (active) => {
-  const s = scenario();
-  const [host, guest] = [s.seat("host", { role: "host" }), s.seat("guest", { at: 1 })];
-  settle(s, host, () => ({ ...HEALTHY, send_bitrate_kbps: 400 }), { publishes: false });
-  settle(s, guest, between(60, 300, { ...FLOWS, recv_height: 360, recv_paused_videos: 0, recv_hidden_videos: 0, recv_bitrate_kbps: 60, freeze_ms: 0, tracks: [picture(60)] }, { ...FLOWS, tracks: [picture(400)] }), { publishes: false });
-  sends(s, host, { source: "camera", kind: "video", mid: "1", packets: () => 400, layers: 2, active });
-  subscribes(s, guest, host, "camera");
-  return s.build();
-};
+export const HARMLESS = { expect: [], mustNot: [...AUDIO, "starved_viewer"] };
+export const broken = (kind, more = {}) => ({ expect: [{ kind, level: "broken", who: "guest", ...more }] });
 
 export const MISSED = [
   // A report of a track that does not play
@@ -145,6 +117,35 @@ export const MISSED = [
       }),
     ...broken("audio_stuck", { side: "client" }),
     only: true,
+  },
+  {
+    // The report is sent at 125 s, in the middle of the stats window in which the sound began.
+    name: "missed: a track that began to play just after the report was stuck until then",
+    build: () => hearing({ listeners: { guest: playsFrom(123, 0) }, more: (s, { guest }) => stuck(s, guest, 125) }),
+    ...broken("audio_stuck"),
+  },
+  {
+    name: "missed: a track that stopped for a moment around the report is no fault",
+    build: () => hearing({ listeners: { guest: playsFrom(123, TALKS) }, more: (s, { guest }) => stuck(s, guest, 125) }),
+    expect: [{ kind: "audio_stuck", level: "note", who: "guest" }],
+  },
+  {
+    // Its packets arrive, and the page cannot say that anything plays them.
+    name: "missed: a track that arrives and that no audio element is known to play is stuck",
+    build: () => hearing({ listeners: { guest: between(90, 140, unseen, hears) }, more: (s, { guest }) => stuck(s, guest, 125, "bytes_flowing") }),
+    ...broken("audio_stuck", { side: "client" }),
+  },
+  {
+    // The page has played nothing since the browser refused, so the later report tells of the same silence.
+    name: "missed: a track reported stuck on a page nobody has clicked is told once",
+    build: () => hearing(refusedAt40(() => unseen)),
+    expect: [{ kind: "autoplay_blocked", level: "note", who: "guest" }],
+    mustNot: AUDIO,
+  },
+  {
+    name: "missed: a track reported stuck after the page had played sound again is stuck",
+    build: () => hearing(refusedAt40(between(60, 100, hears, unseen))),
+    ...broken("audio_stuck", { side: "client" }),
   },
   { name: "missed: a track reported stuck while its publisher's connection was down is not the viewer's fault", build: () => hearing(hostSilent(true)), expect: [{ kind: "audio_stuck", level: "note", who: "guest" }] },
   { name: "missed: a microphone that sent nothing while its publisher's camera arrived is stuck", build: () => hearing(hostSilent(false)), ...broken("audio_stuck") },
@@ -231,56 +232,4 @@ export const MISSED = [
   },
   { name: "missed: a listener who takes part and stops hearing is silent", build: () => wentSilent(LOUD, (s, { guest }) => wrote(s, guest, 300)), ...broken("audio_silent"), only: true },
   { name: "missed: a listener whose sound never worked is silent", build: () => wentSilent(0), ...broken("audio_silent"), only: true },
-
-  // A trickle of video, because there was no more of it
-  {
-    // A browser fills a quiet link with copies of what it already sent. The node counts them as repairs that it never asked for.
-    name: "missed: a still slide whose publisher filled the link with copies is no fault",
-    build: () => slide({ packets: () => 18, got: () => 8, again: 10, asked: 0 }),
-    expect: [],
-    mustNot: ["starved_viewer", "uplink_degraded"],
-  },
-  {
-    name: "missed: a slide of which the node asked for as many packets again came over a bad uplink",
-    build: () => slide({ packets: () => 18, got: () => 8, again: 10 }),
-    expect: [
-      { kind: "starved_viewer", level: "broken", who: "guest" },
-      { kind: "uplink_degraded", level: "degraded", who: "host" },
-    ],
-  },
-  {
-    // The node counts the new slide in the row that ends inside the quiet stretch, and the viewer got it in the window before.
-    name: "missed: a slide that changed just before a quiet stretch is no fault",
-    build: () => slide({ packets: between(100, 110, 900, 10), got: between(90, 103, 900, 10) }),
-    ...HARMLESS,
-  },
-  {
-    name: "missed: a slide that changed in the middle of a quiet stretch and never arrived is starved",
-    build: () => slide({ packets: between(200, 210, 900, 10), got: () => 10 }),
-    ...broken("starved_viewer"),
-  },
-  {
-    // The end of a camera that is then turned off fills one window of a quiet call.
-    name: "missed: one window in which a camera's last pictures did not all arrive does not starve minutes of a quiet call",
-    build: () => uplink(between(100, 120, 900, 40)),
-    ...HARMLESS,
-  },
-  { name: "missed: an uplink that loses most of what is sent for minutes starves the viewer", build: () => uplink(between(100, 300, 900, 40)), ...broken("starved_viewer", { stage: "publishing" }) },
-  {
-    name: "missed: a camera the viewer's client never asked for is told as that",
-    build: () =>
-      hearing({
-        tracks: { microphone: () => TALKS, camera: () => 900 },
-        skips: ["camera"],
-        listeners: { guest: between(100, 300, { ...FLOWS, recv_paused_videos: 0, recv_hidden_videos: 0, recv_bitrate_kbps: 38, tracks: [sound(TALKS, LOUD)] }, hears) },
-      }),
-    ...broken("starved_viewer", { side: "client", stage: "receiving" }),
-  },
-
-  // Video the node held back, and layers that do not send
-  { name: "missed: a still slide that the node held back for a second at a time is no fault", build: () => heldBack({ paused: 1, packets: 40, got: 39 }), ...HARMLESS },
-  { name: "missed: a slide that the node held back most of the time is starved", build: () => heldBack({ paused: 8, packets: 40, got: 39 }), ...broken("starved_viewer") },
-  { name: "missed: a slide that the node held back is starved when the client lists no tracks", build: () => heldBack({ paused: 8, packets: 900 }), ...broken("starved_viewer") },
-  { name: "missed: a camera with one of its two layers sending is starved at a seventh of it", build: () => layered(1), ...broken("starved_viewer") },
-  { name: "missed: a camera's low layer is a seventh of two layers and is no fault", build: () => layered(2), ...HARMLESS },
 ];
