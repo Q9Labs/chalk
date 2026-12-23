@@ -28,6 +28,34 @@ Failures worth remembering:
 
 **Second node trigger.** One production node carries 6 recorded classes of 3 guests and 3 classes of 6 guests (both derived from the budget and the bench). Alert and ask the SFU lead for a second node when the evening peak passes 3 concurrent 3-guest classes or the first 6-guest class appears.
 
+## Growth past the budget
+
+A class that is already running may take the node's charges to 1.5 times the budget while its measured
+traffic stays under the admission line (`growthShare` in
+`features/media/sfu/internal/media/measured_admission.go`). The budget still decides where a new class
+goes. A 2026-12-23 `sgp1` bench chose the multiple on a 2 vCPU node. Classes of 4 joined with
+microphones only until the node refused. Then everyone's camera and one screen per class came on within
+9 s and stayed on for a minute, after which half the classes switched video off. Two classes were
+recorded over the capture tap on the same node, except in the row marked "no tap".
+
+| Charges | Seated / refused | Peak packets/s | Own CPU while all on, mean / max | Audio packets lost while all on | Cameras while all on |
+|---|---|---|---|---|---|
+| 1.0x (before) | 42 / 22 | 37,459 | 37% / 42% | 0 of 304,000 | some pause |
+| 1.5x | 63 / 1 | 39,635 | 46% / 54% | 0 of 465,000 | all pause in 10 s |
+| 1.5x, cameras at the old 2.5 Mbps cap | 63 / 1 | 49,071 | 52% / 58% | 0 of 465,000 | all pause in 10 s |
+| 2.0x | 84 / 4 | 53,673 | 58% / 62% | 0 of 629,000 | all pause, few return |
+| 2.0x, no tap | 84 / 4 | 65,285 | 55% / 88% | 3,618 of 629,000 | all pause |
+
+- At 1.5x the queues drained within 23 s of the switch. Cameras at the current cap were back 9 to 13 s
+  after half the classes switched video off; at the old cap only a few came back. At 2.0x almost none
+  came back even at the current cap, which is why the multiple is 1.5.
+- Steal spikes cost audio at both limits. In the runs that added WebRTC recorders, 1.5x lost 319 of
+  495,000 audio packets at 25% steal and 1.0x lost 351 of 380,000 at 42%.
+- 1.5x with everything on is above the 31.2% own-CPU line of the steal model, so it would not hold
+  through 52% steal. So is 1.0x once small classes fill it. The 2.0x runs raised `SFU_MAX_SESSIONS` to
+  128; at 1.5x the default of 64 is the next limit a node of small classes meets.
+- Not measured: a 1 vCPU node, a hold longer than a minute, and steal above 42%.
+
 ## Not proved
 
 - The five-hour, three-class staging soak has one pass and one fail. The failing run stalled in its first minute, when steal spiked to 54% and own CPU reached 59%. A start-up ramp or the spike could explain it, so the staging capacity comes from the model, not from a passing soak.

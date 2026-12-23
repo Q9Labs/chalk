@@ -11,8 +11,8 @@ const admitShare = 0.9
 // A charge is the most mandatory media a class could send, and real classes send a fraction of it, so
 // a node can be charged its whole budget while it forwards a sixth of it. A running class never moves,
 // so past the budget its next person or recorder is judged by the measured line. The multiple bounds
-// what the charged classes can send if they all switch everything on at once, which a 2 vCPU node
-// carries with every camera paused and no audio lost (docs/plans/sfu-capacity-calibration.md).
+// what the charged classes can send if they all switch everything on at once. A 2 vCPU node then
+// pauses every camera and keeps audio and screens going (docs/plans/sfu-capacity-calibration.md).
 const growthShare = 1.5
 
 // episodeCharge is what an Episode of that many Participants charges against the node budget: the
