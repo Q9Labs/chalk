@@ -2,11 +2,12 @@
 -- In the week to 22 December 2026 the API called 33 Recordings failed, and in 29 of them nobody had a microphone, camera
 -- or screen on. They stay 'failed', since there is no video, but with a code of their own, so a person or a program can
 -- tell an empty call from a lost one.
+set local lock_timeout = '5s';
 
 -- True when nobody in the Recording's Episode ever had a microphone, camera or screen on: no capture plan held a
--- track, and whatever was published was muted within ten seconds, which is somebody joining with it off. One left on
--- longer, or muted later in the call, answers false, so a capture that lost media is never called empty. So does a
--- Recording that failed while its call goes on, because somebody can still unmute.
+-- track, and any microphone or camera published was muted within ten seconds, which is somebody joining with it off.
+-- One left on longer, muted later in the call, or refused when somebody turned it on answers false, so a capture that
+-- lost media is never called empty. So does a Recording that failed while its call goes on: somebody can still unmute.
 -- +goose StatementBegin
 create function recording_had_nothing_live(target_recording_id uuid) returns boolean language sql stable as $$
     with joined_muted as (
@@ -17,7 +18,7 @@ create function recording_had_nothing_live(target_recording_id uuid) returns boo
             on pauses.tenant_id = published.tenant_id and pauses.episode_id = published.episode_id
             and pauses.participant_id = published.participant_id
             and pauses.participant_generation = published.participant_generation and pauses.source = published.source
-        where recordings.id = target_recording_id and published.status = 'confirmed'
+        where recordings.id = target_recording_id and published.status = 'confirmed' and published.source <> 'screen'
             and pauses.created_at < published.completed_at + interval '10 seconds'
     )
     select exists (
@@ -43,7 +44,7 @@ create function recording_had_nothing_live(target_recording_id uuid) returns boo
         select 1 from recordings
         join sync_publication_grant_reservations published
             on published.tenant_id = recordings.tenant_id and published.episode_id = recordings.episode_id
-        where recordings.id = target_recording_id and published.status = 'confirmed'
+        where recordings.id = target_recording_id
             and not exists (select 1 from joined_muted where joined_muted.reservation_id = published.reservation_id)
     );
 $$;

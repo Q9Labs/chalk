@@ -23,6 +23,10 @@ func TestAnEmptyCaptureSaysWhetherThereWasAnythingToRecord(t *testing.T) {
 			insert into provider_operation_observations (tenant_id, episode_id, incarnation, sequence, publications, observation_fingerprint)
 			select tenant_id, episode_id, 1, 1, jsonb_build_array(jsonb_build_object('participant_id', id, 'source', 'microphone',
 				'enabled', true, 'publication_id', 'microphone-publication')), sha256('observation'::bytea) from recordings where id = $1`
+		refused = `insert into sync_publication_grant_reservations (tenant_id, space_id, episode_id, reservation_id, operation_id, participant_id,
+				participant_generation, source, status, failure_code, expires_at, completed_at)
+			select tenant_id, space_id, episode_id, gen_random_uuid(), 'microphone-publish-1', id, 1, 'microphone', 'failed', 'provider_failed',
+				now() + interval '1 minute', now() from recordings where id = $1`
 		mute = `insert into sync_media_pauses (tenant_id, space_id, episode_id, participant_id, participant_generation, source, publication_id, created_at)
 			select tenant_id, space_id, episode_id, id, 1, 'microphone', 'microphone-publication', now() + interval '2 seconds' from recordings where id = $1`
 		muteLater = `insert into sync_media_pauses (tenant_id, space_id, episode_id, participant_id, participant_generation, source, publication_id, created_at)
@@ -46,6 +50,7 @@ func TestAnEmptyCaptureSaysWhetherThereWasAnythingToRecord(t *testing.T) {
 		{name: "the only microphone was muted on arrival", statements: []string{join, publish, mute}, want: "nothing_to_record"},
 		{name: "a microphone was on", statements: []string{join, publish}, want: "capture_empty"},
 		{name: "a microphone was on for a minute, then muted", statements: []string{join, publish, muteLater}, want: "capture_empty"},
+		{name: "a microphone was refused when somebody turned it on", statements: []string{join, refused}, want: "capture_empty"},
 		{name: "the recorder was given a microphone", statements: []string{join, publish, mute, planTrack}, want: "capture_empty"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
