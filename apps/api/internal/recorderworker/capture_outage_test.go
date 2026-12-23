@@ -258,18 +258,24 @@ func TestPlanPollingWaitsOutAnAPIRestart(t *testing.T) {
 	}
 }
 
-func TestAFaultThatOutlastsARenewedLeaseEndsTheWait(t *testing.T) {
-	attempt := outageAttempt(&outagePlans{}, 2*outageRetry)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*outageRetry)
-	defer cancel()
-	err := attempt.throughOutage(ctx, func() error {
-		// The heartbeat still reaches the API, so only this request is failing.
-		attempt.mu.Lock()
-		attempt.lease.ExpiresAt = time.Now().UTC().Add(2 * outageRetry)
-		attempt.mu.Unlock()
+func TestAFaultThatOutlastsTheOutageLimitEndsTheWait(t *testing.T) {
+	attempt := outageAttempt(&outagePlans{}, time.Hour) // the heartbeat still reaches the API, so only this request is failing
+	clock := time.Now()
+	attempt.config.Now = func() time.Time { clock = clock.Add(outageLimit / 2); return clock }
+	requests := 0
+	err := attempt.throughOutage(t.Context(), func() error {
+		requests++
 		return HTTPError{Status: 502, Retryable: true}
 	})
-	if !errors.Is(err, ErrControlPlaneRetryable) {
-		t.Fatalf("the wait ended with %v; want the request's own failure within one lease", err)
+	if !errors.Is(err, ErrControlPlaneRetryable) || requests != 3 {
+		t.Fatalf("the wait ended with %v after %d requests; want the request's own failure after three", err, requests)
+	}
+}
+
+func TestAStopEndsTheWaitForPacketAuthority(t *testing.T) {
+	attempt := outageAttempt(&outagePlans{down: 1 << 30, err: HTTPError{Status: 500, Retryable: true}}, time.Hour)
+	time.AfterFunc(outageRetry/2, func() { attempt.stopSeen.Store(true) })
+	if err := attempt.consumeQueuedPackets(t.Context(), nil, captureRuntimeEvent{}, nil, nil); err != nil {
+		t.Fatalf("err = %v; want the packets dropped and the loop free to take the stop", err)
 	}
 }
