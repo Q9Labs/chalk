@@ -7,7 +7,13 @@ type ReadyResponse struct {
 	// It is "dev" on a local run.
 	Revision        string `json:"revision,omitempty"`
 	NodeIncarnation string `json:"nodeIncarnation"`
-	Sessions        int    `json:"sessions"`
+	// Sessions is the live sessions: one for each Participant and each recorder that joins over WebRTC.
+	// A recording over the local capture tap opens none. HeldSessions is what the node's holds still
+	// promise. A join that would take the two past MaxSessions is refused. A node that predates the
+	// last two omits them.
+	Sessions     int `json:"sessions"`
+	HeldSessions int `json:"heldSessions,omitempty"`
+	MaxSessions  int `json:"maxSessions,omitempty"`
 	// PacketBudget is the node's packets/s budget and ReservedPackets what live Episodes are charged
 	// against it: their mandatory media (every microphone hop, camera uplink, one screen share and
 	// every capture), which the node never lowers. Camera downlinks are not charged; the node lowers
@@ -41,14 +47,19 @@ type ReadyResponse struct {
 }
 
 // Taken is the packets/s of the node's budget a new charge cannot use now: what live Episodes are
-// charged, and on a node with measured admission at least what the measured line leaves no room for,
-// so a caller that places by PacketBudget - Taken() places only where the node admits. A node that
-// predates measured admission is judged by ReservedPackets alone.
+// charged, and at least what the measured line leaves no room for and the share of its sessions in
+// use, so a caller that places by PacketBudget - Taken() places only where the node admits. A session
+// is worth less of the budget than any class is charged for one, so the room left always has the
+// sessions for the classes that fit it. A node that predates a limit is not judged by it.
 func (r ReadyResponse) Taken() int {
-	if r.AdmitPackets <= 0 {
-		return r.ReservedPackets
+	taken := r.ReservedPackets
+	if r.AdmitPackets > 0 {
+		taken = max(taken, r.PacketBudget-(r.AdmitPackets-r.ActualPackets))
 	}
-	return max(r.ReservedPackets, r.PacketBudget-(r.AdmitPackets-r.ActualPackets))
+	if r.MaxSessions > 0 {
+		taken = max(taken, r.PacketBudget*(r.Sessions+r.HeldSessions)/r.MaxSessions)
+	}
+	return taken
 }
 
 // DrainState is what a restart waits on. The drain and undrain requests answer with it and

@@ -145,6 +145,9 @@ func TestCaptureTapCarriesDecryptedMediaAndControl(t *testing.T) {
 	if videoStream == 0 {
 		t.Fatal("no video stream begin")
 	}
+	if sessions := svc.sessions(t); sessions != 1 {
+		t.Fatalf("%d sessions while the tap records one publisher, want only the publisher's", sessions)
+	}
 
 	// Binding asks for one PLI immediately. After the forwarding path's rate limit
 	// expires, the compact keyframe control frame must cause a second one.
