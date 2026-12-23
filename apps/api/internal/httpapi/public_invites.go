@@ -86,6 +86,8 @@ type publicSpacePresentationResponse struct {
 	Name                          string `json:"name"`
 	Slug                          string `json:"slug"`
 	AdmissionMode                 string `json:"admission_mode"`
+	// LiveCaptions is sent only for a Space in the live captions prototype.
+	LiveCaptions bool `json:"live_captions,omitempty"`
 }
 
 type publicSpaceCreatedResponse struct {
@@ -736,7 +738,7 @@ func newPublicAdmissionRequestPageResponse(page publicinvites.AdmissionRequestPa
 }
 
 func newPublicSpacePresentationResponse(presentation publicinvites.PublicSpacePresentation) publicSpacePresentationResponse {
-	return publicSpacePresentationResponse{Name: presentation.Name, Slug: presentation.Slug, AdmissionMode: string(presentation.AdmissionMode), MaximumEpisodeDurationSeconds: presentation.MaximumEpisodeDurationSeconds}
+	return publicSpacePresentationResponse{Name: presentation.Name, Slug: presentation.Slug, AdmissionMode: string(presentation.AdmissionMode), MaximumEpisodeDurationSeconds: presentation.MaximumEpisodeDurationSeconds, LiveCaptions: presentation.LiveCaptions}
 }
 
 func newPublicSpaceCreatedResponse(created publicinvites.PublicSpaceCreated) publicSpaceCreatedResponse {

@@ -15,6 +15,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/episodes"
 	"github.com/q9labs/chalk/apps/api/internal/httpapi"
+	"github.com/q9labs/chalk/apps/api/internal/livecaptions"
 	"github.com/q9labs/chalk/apps/api/internal/mediapublications"
 	"github.com/q9labs/chalk/apps/api/internal/objectcleanup"
 	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
@@ -120,6 +121,9 @@ func (w *apiWiring) wireServices() error {
 	if err := w.wireRenderAuthority(); err != nil {
 		return err
 	}
+	if err := w.wireLiveCaptions(); err != nil {
+		return err
+	}
 	return w.wirePublicInvites()
 }
 
@@ -135,6 +139,7 @@ type apiWiring struct {
 	evidenceSink    observability.AxiomEvidence
 	telemetryLedger postgres.TelemetryLedger
 
+	liveCaptions                   *livecaptions.Service
 	tenantService                  tenants.Service
 	spaceService                   spaces.Service
 	episodeService                 episodes.Service

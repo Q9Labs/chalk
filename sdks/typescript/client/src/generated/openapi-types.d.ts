@@ -2600,6 +2600,7 @@ export interface components {
       retry_after?: number;
       space?: {
         admission_mode: string;
+        live_captions?: boolean;
         maximum_episode_duration_seconds?: number;
         name: string;
         slug: string;
@@ -2613,6 +2614,7 @@ export interface components {
       lifecycle_until: components["schemas"]["DateTimeString"];
       space: {
         admission_mode: string;
+        live_captions?: boolean;
         maximum_episode_duration_seconds?: number;
         name: string;
         slug: string;

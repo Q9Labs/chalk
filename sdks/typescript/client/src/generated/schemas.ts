@@ -1212,6 +1212,7 @@ export const PublicSpaceArrivalSchema = /* @__PURE__ */ (() =>
       Schema.NullOr(
         Schema.Struct({
           admission_mode: Schema.String,
+          live_captions: Schema.optional(Schema.Boolean),
           maximum_episode_duration_seconds: Schema.optional(Schema.Number),
           name: Schema.String,
           slug: Schema.String,
@@ -1230,6 +1231,7 @@ export const PublicSpaceCreatedSchema = /* @__PURE__ */ (() =>
     lifecycle_until: DateTimeStringSchema,
     space: Schema.Struct({
       admission_mode: Schema.String,
+      live_captions: Schema.optional(Schema.Boolean),
       maximum_episode_duration_seconds: Schema.optional(Schema.Number),
       name: Schema.String,
       slug: Schema.String,

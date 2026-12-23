@@ -7,6 +7,7 @@ import { accountWouldAllowLonger, signUpOffer } from "../../lib/call-policy";
 import { createLocalSpaceClient } from "../../lib/local-space-client";
 import { markCallActive, onPageFailure } from "../../lib/chunkReload";
 import { CallErrorBoundary } from "./CallErrorBoundary";
+import { LiveCaptions } from "./LiveCaptions";
 import { problemReporter, type ReportProblem } from "../../lib/send-problem-report";
 import { useTheme } from "../../lib/theme-context";
 import type { EndedCall, ExitPhase } from "./entrance-machine";
@@ -121,7 +122,7 @@ export function LocalSpace({
   // While the call is on screen a new deploy's chunk failure must not reload the page and cut the media.
   useEffect(() => markCallActive(), []);
   return (
-    <main className="h-full min-h-0 w-full overflow-hidden">
+    <main className="relative h-full min-h-0 w-full overflow-hidden">
       <CallErrorBoundary
         onCrash={() => {
           client.telemetry.renderCrashed("render_error");
@@ -160,6 +161,7 @@ export function LocalSpace({
           }}
         />
       </CallErrorBoundary>
+      {arrival.space?.live_captions ? <LiveCaptions apiBaseUrl={credential.apiBaseURL} mediaProof={session.mediaProof} client={client} /> : null}
     </main>
   );
 }

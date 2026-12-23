@@ -296,6 +296,7 @@ type PublicSpace struct {
 	Slug                          string
 	AdmissionMode                 AdmissionMode
 	Archived                      bool
+	LiveCaptions                  bool
 }
 
 type ManagedInvite struct {
@@ -357,6 +358,7 @@ type PublicSpacePresentation struct {
 	Name                          string
 	Slug                          string
 	AdmissionMode                 AdmissionMode
+	LiveCaptions                  bool
 }
 
 type PublicSpaceArrival struct {

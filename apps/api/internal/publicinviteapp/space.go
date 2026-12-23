@@ -32,6 +32,8 @@ type SpaceConfig struct {
 	// RefuseClient is asked before the Space exists, so a client that the media
 	// plane will refuse leaves no Space behind. Nil asks nothing.
 	RefuseClient func(context.Context, tenants.Tenant, spaces.Space, mediaplane.ClientProviders) error
+	// LiveCaptions says whether a Space is in the live captions prototype. Nil means none is.
+	LiveCaptions func(spaceID utilities.ID) bool
 }
 
 type spaceService interface {
@@ -63,6 +65,7 @@ func NewSpacePort(spaceService spaceService, tenantService tenantService, config
 		ManagedTenantID:   config.ManagedTenantID,
 		DefaultMediaPlane: config.DefaultMediaPlane,
 		RefuseClient:      config.RefuseClient,
+		LiveCaptions:      config.LiveCaptions,
 	}}, nil
 }
 
@@ -124,7 +127,9 @@ func (a spacePort) GetPublicSpace(ctx context.Context, tenantID, spaceID utiliti
 	if space.TenantID != tenantID || space.ID != spaceID {
 		return publicinvites.PublicSpace{}, publicinvites.ErrInviteUnavailable
 	}
-	return mapSpace(space)
+	public, err := mapSpace(space)
+	public.LiveCaptions = a.config.LiveCaptions != nil && a.config.LiveCaptions(space.ID)
+	return public, err
 }
 
 type admissionPolicy struct {

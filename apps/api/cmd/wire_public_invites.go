@@ -50,6 +50,7 @@ func (w *apiWiring) wirePublicInvites() error {
 			ManagedTenantID:   managedTenantID,
 			DefaultMediaPlane: w.publicInviteConfig.DefaultMediaPlane,
 			RefuseClient:      w.episodeMediaBindingResolver.RefuseClient,
+			LiveCaptions:      w.liveCaptions.Allows,
 		})
 		if err != nil {
 			return fmt.Errorf("configure public invite Space port: %w", err)

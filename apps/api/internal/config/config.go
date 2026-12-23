@@ -8,6 +8,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
 	"github.com/q9labs/chalk/apps/api/internal/spaces"
 	"github.com/q9labs/chalk/apps/api/internal/tenantlimits"
+	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
 type Config struct {
@@ -16,8 +17,10 @@ type Config struct {
 	API                             APIConfig
 
 	Capabilities CapabilityConfig
-	TURN         CloudflareTURNConfig
-	ChalkSFU     ChalkSFUConfig
+	// LiveCaptionsSpaces are the only Spaces that may show live captions.
+	LiveCaptionsSpaces []utilities.ID
+	TURN               CloudflareTURNConfig
+	ChalkSFU           ChalkSFUConfig
 	// NewSpace holds what a Create Space request gets for the fields it omits.
 	// Each field is empty when new Spaces keep the existing default.
 	NewSpace          spaces.NewSpaceDefaults
@@ -98,6 +101,10 @@ func (cfg *Config) loadBase(environment string) error {
 		return err
 	}
 	cfg.Capabilities, err = loadCapabilityConfig(environment)
+	if err != nil {
+		return err
+	}
+	cfg.LiveCaptionsSpaces, err = loadLiveCaptionsSpaces()
 	if err != nil {
 		return err
 	}

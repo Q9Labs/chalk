@@ -287,5 +287,5 @@ func (r Runtime) arrivalResult(space PublicSpace, arrival Arrival) PublicSpaceAr
 }
 
 func publicSpacePresentation(space PublicSpace) PublicSpacePresentation {
-	return PublicSpacePresentation{Name: space.Name, Slug: space.Slug, AdmissionMode: space.AdmissionMode, MaximumEpisodeDurationSeconds: space.MaximumEpisodeDurationSeconds}
+	return PublicSpacePresentation{Name: space.Name, Slug: space.Slug, AdmissionMode: space.AdmissionMode, MaximumEpisodeDurationSeconds: space.MaximumEpisodeDurationSeconds, LiveCaptions: space.LiveCaptions}
 }

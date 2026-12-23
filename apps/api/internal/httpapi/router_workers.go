@@ -24,6 +24,9 @@ func NewPrivateWorkerRouter(providerBridge http.Handler, options Options) http.H
 	if providerBridge != nil {
 		mux.Handle("/internal/v1/sync/", providerBridge)
 	}
+	if options.LiveCaptions.Work != nil {
+		mux.Handle("/internal/v1/live-captions/", newLiveCaptionWorkerRouter(options.LiveCaptions.Work, options.LiveCaptions.Verifier))
+	}
 	if options.Capabilities.Recording {
 		mux.Handle("/internal/v1/recorder/fleet/", NewRecorderFleetControllerRouter(options.RecorderFleetController, options.RecorderFleetVerifier, options.RecorderFleetEnvironment, options.RecorderWorkerLogger))
 		mux.Handle("/internal/v1/recorder/", NewRecorderWorkerRouterWithControls(options.RecorderWorker, options.RecorderWorkerVerifier, RecorderWorkerControlServices{

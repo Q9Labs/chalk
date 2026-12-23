@@ -19850,6 +19850,9 @@
               "admission_mode": {
                 "type": "string"
               },
+              "live_captions": {
+                "type": "boolean"
+              },
               "maximum_episode_duration_seconds": {
                 "type": "integer"
               },
@@ -19890,6 +19893,9 @@
             "properties": {
               "admission_mode": {
                 "type": "string"
+              },
+              "live_captions": {
+                "type": "boolean"
               },
               "maximum_episode_duration_seconds": {
                 "type": "integer"

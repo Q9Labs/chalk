@@ -132,6 +132,7 @@ type Options struct {
 	WhiteboardParticipants         WhiteboardParticipantVerifier
 	PublicInvites                  PublicInviteService
 	ProblemReports                 ProblemReportService
+	LiveCaptions                   LiveCaptionsOptions
 	ScheduledEpisodes              ScheduledEpisodeService
 }
 
@@ -163,6 +164,9 @@ func NewRouter(options Options) http.Handler {
 
 	mountWorkerRoutes(r, options)
 
+	if options.LiveCaptions.Viewers != nil {
+		v1Groups = append(v1Groups, liveCaptionsGroup(options))
+	}
 	mountV1Routes(r, v1Groups, options.RateLimit)
 	if options.MCP != nil {
 		r.Handle("/mcp", options.MCP)
