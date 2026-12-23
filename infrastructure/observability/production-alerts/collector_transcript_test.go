@@ -38,7 +38,11 @@ func TestALateTranscriptNamesAProviderThatRefusesItsAudio(t *testing.T) {
 	late("pending", "provider_payment_required")
 	item := read()
 	if item.Value != 4 || item.Refused != 2 || !strings.Contains(item.Headline, "speech provider is refusing") ||
-		!strings.Contains(item.Summary, "2 of 4 late transcripts") || !strings.Contains(item.Next, "credit, key limit") || !strings.Contains(item.Next, "expires at") {
+		!strings.Contains(item.Summary, "continue by themselves") || !strings.Contains(item.Next, "credit, key limit") || !strings.Contains(item.Next, "expires at") {
 		t.Fatalf("two of four late transcripts wait on the provider, got %+v", item)
+	}
+	late("pending", "provider_rate_limited")
+	if next := read(); next.Headline+next.Summary != item.Headline+item.Summary {
+		t.Fatalf("one more refused transcript changed the text, which pages again: %q", next.Summary)
 	}
 }

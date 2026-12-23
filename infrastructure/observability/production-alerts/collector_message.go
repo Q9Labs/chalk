@@ -1,16 +1,14 @@
 package main
 
-import (
-	"fmt"
-	"time"
-)
+import "time"
 
 // formatMessage writes what a person reads: the rule's text, then what this row adds to it.
 func formatMessage(item *snapshot) {
 	item.Headline, item.Summary, item.Next = message(item.Rule)
 	if item.Refused > 0 {
 		item.Headline = "Class transcripts are waiting because the speech provider is refusing them"
-		item.Summary += fmt.Sprintf(" The provider is refusing audio for %d of %d late transcripts over credit or a rate limit; they continue by themselves once it accepts again.", item.Refused, item.Value)
+		// No counts here: the monitor groups by this text, so a changed number would page again.
+		item.Summary += " The provider is refusing audio over credit or a rate limit; the transcripts continue by themselves once it accepts again."
 		item.Next = "An engineer needs to check the provider account's credit, key limit and daily request limit now."
 	}
 	if item.Rule == ruleSyncReadiness || item.Rule == ruleSFUReadiness || item.Rule == ruleRuntimeHealth || (item.Rule == ruleCertificateExpiry && item.Value > 0) {
