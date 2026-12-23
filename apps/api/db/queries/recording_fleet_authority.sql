@@ -1,5 +1,7 @@
 -- name: GetRecordingFleetDemand :one
-with reservation_demand as (
+with held as materialized (
+    select recording_id from recording_captures_held_colocated(sqlc.arg(colocated_grace_seconds)::integer) as captures(recording_id)
+), reservation_demand as (
     select
         count(*) filter (where starts_at is not null and starts_at > sqlc.arg(observed_at)::timestamptz)::integer as scheduled_prewarms,
         count(*) filter (where starts_at is null or starts_at <= sqlc.arg(observed_at)::timestamptz)::integer as held_starts,
@@ -11,7 +13,7 @@ with reservation_demand as (
     where state = 'reserved'
       and ends_at > sqlc.arg(observed_at)::timestamptz
       and coalesce(starts_at, created_at) <= sqlc.arg(observed_at)::timestamptz + interval '5 minutes'
-      and not (sqlc.arg(role)::text = 'capture' and recording_capture_held_colocated(recording_id, sqlc.arg(colocated_grace_seconds)::integer))
+      and not (sqlc.arg(role)::text = 'capture' and recording_id in (select held.recording_id from held))
 ),
 job_demand as (
     select
@@ -27,7 +29,7 @@ job_demand as (
           or state = 'leased'
           or available_at <= sqlc.arg(observed_at)::timestamptz
       )
-      and not (kind = 'capture' and recording_capture_held_colocated(recording_id, sqlc.arg(colocated_grace_seconds)::integer))
+      and not (kind = 'capture' and recording_id in (select held.recording_id from held))
 ),
 preparation_demand as (
     select count(*)::integer as count, max(preparation.updated_at) as revision
