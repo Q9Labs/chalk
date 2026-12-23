@@ -43,6 +43,8 @@ jobs:
         run: bash infrastructure/managed-episode/scripts/test-validate-database-url
       - name: Run the rendered Quadlet units through Podman's generator
         run: bash infrastructure/managed-episode/scripts/test-quadlet-generator
+      - name: Run the deploy document on a host whose /run refuses programs
+        run: node --test scripts/deploy/managed-deploy-document.test.mjs
       - name: Capture real storage behavior without cloud access
         shell: bash
         run: |
