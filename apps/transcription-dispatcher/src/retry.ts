@@ -9,6 +9,8 @@ export class InvocationCircuit {
   private openedUntil = 0;
   // The provider status that work the open circuit turns away is reported under. Chunks run in parallel, so a quota refusal holds until a request succeeds: a 503 that arrives late must not make the next chunk spend an attempt.
   private lastStatus: number | undefined;
+  // When the provider said it may be asked again, so work the open circuit turns away waits as long as the chunk that was refused.
+  private retryAt = 0;
 
   constructor(
     private readonly threshold: number,
@@ -19,8 +21,9 @@ export class InvocationCircuit {
     return this.openedUntil > now;
   }
 
-  recordFailure(now = Date.now(), status?: number): void {
+  recordFailure(now = Date.now(), status?: number, retryAfterMs = 0): void {
     this.failures += 1;
+    this.retryAt = Math.max(this.retryAt, now + retryAfterMs);
     if (QUOTA_STATUSES.has(status) || !QUOTA_STATUSES.has(this.lastStatus)) this.lastStatus = status;
     if (this.failures >= this.threshold) this.openedUntil = now + this.cooldownMs;
   }
@@ -29,10 +32,14 @@ export class InvocationCircuit {
     this.failures = 0;
     this.openedUntil = 0;
     this.lastStatus = undefined;
+    this.retryAt = 0;
   }
 
-  openError(): ProviderError {
-    return new ProviderError("transcription provider circuit is open", "retryable", this.lastStatus === undefined ? undefined : { status: this.lastStatus });
+  openError(now = Date.now()): ProviderError {
+    return new ProviderError("transcription provider circuit is open", "retryable", {
+      ...(this.lastStatus === undefined ? {} : { status: this.lastStatus }),
+      ...(this.retryAt > now ? { retryAfterMs: this.retryAt - now } : {}),
+    });
   }
 }
 
@@ -49,7 +56,7 @@ export async function transcribeWithRetry(options: { provider: TranscriptionProv
     random: options.runtime?.random ?? Math.random,
     now: options.runtime?.now ?? Date.now,
   };
-  if (circuit.isOpen(runtime.now())) throw circuit.openError();
+  if (circuit.isOpen(runtime.now())) throw circuit.openError(runtime.now());
   for (let retry = 0; ; retry += 1) {
     try {
       const result = await provider.transcribe(request);
@@ -57,11 +64,13 @@ export async function transcribeWithRetry(options: { provider: TranscriptionProv
       circuit.recordSuccess();
       return { result, providerAttempts: retry + 1 };
     } catch (error) {
-      circuit.recordFailure(runtime.now(), error instanceof ProviderError ? error.status : undefined);
+      const asked = error instanceof ProviderError ? (error.retryAfterMs ?? 0) : 0;
+      circuit.recordFailure(runtime.now(), error instanceof ProviderError ? error.status : undefined, asked);
       const kind = providerFailureKind(error);
-      const canRetry = (kind === "retryable" || kind === "timeout") && retry < policy.maxRetries && !circuit.isOpen(runtime.now());
+      // A wait longer than our own longest backoff belongs in the queue, not in an invocation that is billed while it sleeps.
+      const canRetry = (kind === "retryable" || kind === "timeout") && retry < policy.maxRetries && asked <= policy.retryMaxDelayMs && !circuit.isOpen(runtime.now());
       if (!canRetry) throw error;
-      await runtime.sleep(backoff(policy, retry, runtime.random()));
+      await runtime.sleep(Math.max(asked, backoff(policy, retry, runtime.random())));
     }
   }
 }

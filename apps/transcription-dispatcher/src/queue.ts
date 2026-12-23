@@ -46,6 +46,27 @@ export async function reportRetry(logger: DispatcherLogger, logPrefix: string, r
   }
 }
 
+/**
+ * How long one invocation keeps claiming. The minute reconcile starts the next one, so a longer run would hold a slot of the function's small reserved concurrency and make a finished transcript wait for its finalizer.
+ */
+export const BACKLOG_WINDOW_MS = 45_000;
+
+/**
+ * Drains batch after batch, so a backlog clears at the speed of the work. After the provider refused everything for seven hours on 21 December 2026, one batch of two a minute took three and a half more hours to work off. A short batch means the queue is empty. A batch with a failure usually means the provider is refusing everyone, so the rest waits for the next minute.
+ */
+export async function drainBacklog<Assignment>(queue: JobQueue<Assignment>, limit: number, journey: JourneyContext, context: DispatcherContext, dependencies: DispatcherDependencies): Promise<RunSummary> {
+  const startedWith = context.getRemainingTimeInMillis();
+  const total: RunSummary = { claimed: 0, completed: 0, failed: 0 };
+  for (;;) {
+    const batch = await drainQueue(queue, limit, journey, context, dependencies);
+    total.claimed += batch.claimed;
+    total.completed += batch.completed;
+    total.failed += batch.failed;
+    const windowOver = startedWith - context.getRemainingTimeInMillis() >= BACKLOG_WINDOW_MS;
+    if (limit <= 0 || batch.claimed < limit || batch.failed > 0 || windowOver) return total;
+  }
+}
+
 export async function drainQueue<Assignment>(queue: JobQueue<Assignment>, limit: number, journey: JourneyContext, context: DispatcherContext, dependencies: DispatcherDependencies): Promise<RunSummary> {
   const logger = loggerOf(dependencies);
   const outOfTime = () => context.getRemainingTimeInMillis() <= dependencies.config.timeoutReserveMs;

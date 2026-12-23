@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RecorderControlApiClient } from "../src/control-api.js";
 import { reportAssignmentFailure } from "../src/transcriber.js";
 import { AssignmentError, ControlApiError, ProviderError } from "../src/errors.js";
-import { classifyProviderStatus, openRouterReason } from "../src/provider-failure.js";
+import { classifyProviderStatus, openRouterReason, retryAfterMs } from "../src/provider-failure.js";
 import type { DispatcherLogger, RelayInput, RetryInput } from "../src/types.js";
 
 const lease = { jobId: "job-1", attempt: 1, leaseToken: "lease-token" };
@@ -53,6 +53,23 @@ describe("reporting a failed assignment", () => {
     const unauthorized = (await report(new ProviderError("OpenRouter request failed", "nonretryable", { status: 401 }))).retries[0];
     expect(unauthorized).toMatchObject({ errorCode: "provider_rejected" });
     expect(unauthorized?.retryAt).toBeUndefined();
+  });
+
+  it("asks the control plane to wait as long as the provider asked", async () => {
+    const before = Date.now();
+    const { retries } = await report(new ProviderError("OpenRouter request failed", "retryable", { status: 429, retryAfterMs: 600_000 }));
+    expect(Date.parse(retries[0]?.retryAt ?? "")).toBeGreaterThanOrEqual(before + 600_000);
+    const unnamed = await report(new ProviderError("OpenRouter request failed", "retryable", { status: 429 }));
+    expect(unnamed.retries[0]?.retryAt).toBeUndefined();
+  });
+
+  it("reads a Retry-After of seconds or of a date, and never waits longer than an hour", () => {
+    const now = Date.parse("2026-12-21T17:00:00Z");
+    const wait = (header?: string) => retryAfterMs(new Response(null, { status: 429, headers: header === undefined ? {} : { "retry-after": header } }), now);
+    expect(wait("30")).toBe(30_000);
+    expect(wait("Mon, 21 Dec 2026 17:05:00 GMT")).toBe(300_000);
+    expect(wait("Tue, 22 Dec 2026 00:00:00 GMT")).toBe(3_600_000);
+    for (const unusable of [undefined, "0", "soon", "Mon, 21 Dec 2026 16:00:00 GMT"]) expect(wait(unusable)).toBeUndefined();
   });
 
   it("keeps only the short reason word from an OpenRouter error body", async () => {

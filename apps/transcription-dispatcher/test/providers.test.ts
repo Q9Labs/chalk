@@ -78,6 +78,22 @@ describe("transcribeWithRetry", () => {
     expect(safeErrorCode(refused)).toBe("provider_payment_required");
   });
 
+  it("leaves a wait longer than its own backoff to the queue, and turns later chunks away for as long", async () => {
+    const circuit = new InvocationCircuit(1, 1_000);
+    const refused = scripted(new ProviderError("OpenRouter request failed", "retryable", { status: 429, retryAfterMs: 60_000 }));
+    await expect(run(refused, new InvocationCircuit(3, 1_000))).rejects.toMatchObject({ retryAfterMs: 60_000 });
+    expect(refused.calls).toBe(1);
+    await expect(run(refused, circuit)).rejects.toMatchObject({ status: 429 });
+    await expect(run(scripted(result), circuit)).rejects.toMatchObject({ message: "transcription provider circuit is open", status: 429, retryAfterMs: 60_000 });
+  });
+
+  it("waits a short Retry-After out before it tries again", async () => {
+    const slept: number[] = [];
+    const provider = scripted(new ProviderError("OpenRouter request failed", "retryable", { status: 429, retryAfterMs: policy.retryMaxDelayMs }), result);
+    await transcribeWithRetry({ provider, request, policy, circuit: new InvocationCircuit(3, 1_000), runtime: { ...runtime, sleep: async (ms) => void slept.push(ms) } });
+    expect(slept).toEqual([policy.retryMaxDelayMs]);
+  });
+
   it.each([
     [402, "provider_payment_required"],
     [429, "provider_rate_limited"],
