@@ -11,5 +11,4 @@ export const workflowGraphRoots = [
   "scripts/releases/live_calls.py",
   "scripts/releases/promote_refusal.py",
   "infrastructure/sfu/deploy",
-  "infrastructure/uptime-worker/src/daily-check.ts",
 ];

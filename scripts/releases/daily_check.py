@@ -11,7 +11,7 @@ def main():
         # An API that does not answer is a fault this check exists to show, so the run turns red instead of skipping.
         sys.exit(f'Daily production check stopped: {live_calls.describe(calls)}')
     running = isinstance(calls, live_calls.Busy)
-    line = 'Skipped today: people are in calls, and the check would take a recording place from them.' if running else 'No live calls. The check runs.'
+    line = 'Skipped: people are in calls, and the check would take a recording place from them.' if running else 'No live calls. The check runs.'
     print(line)
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
         summary.write(line + '\n')
