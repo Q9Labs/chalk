@@ -215,6 +215,9 @@ ${phoneRules(`
 /**
  * Notes stay out here, because a comment inside the string ships to every caller. A call under 300 CSS px wide is a phone
  * at 200% zoom, where a 32px button is still about 64 device pixels, so all five dock buttons, Leave included, fit.
+ * An active split button is an inverted pill whose glyph keeps the canvas colour, so both halves darken the light fill
+ * instead of taking the dock's hover. A pointer press, or a menu it opened handing focus back, draws no ring; the next
+ * key press brings it back. Leave sits one step apart, so a reach for the last control never lands on it.
  */
 const CALL_SHELL_CSS = `.chalk-shell-dock {
   display: flex;
@@ -306,7 +309,6 @@ const CALL_SHELL_CSS = `.chalk-shell-dock {
 .chalk-shell-split[data-active="true"] .chalk-shell-caret {
   color: inherit;
 }
-/* The inverted pill keeps its glyph in the canvas colour, so both halves darken the light fill instead of taking the dock's hover. */
 .chalk-shell-split[data-active="true"] button:hover,
 .chalk-shell-split[data-active="true"] .chalk-shell-caret[aria-expanded="true"] {
   background: color-mix(in oklab, var(--chalk-text) 88%, var(--chalk-canvas));
@@ -318,7 +320,6 @@ const CALL_SHELL_CSS = `.chalk-shell-dock {
   width: 240px;
   min-width: 0;
 }
-/* A pointer press, or a menu it opened handing focus back, draws no ring; the next key press brings it back. */
 [data-chalk] .chalk-shell-dock[data-input="pointer"] :focus-visible {
   outline: none;
 }
@@ -393,7 +394,6 @@ ${DOCK_GLYPH_CSS}
 .chalk-shell-record .chalk-icon-button[aria-pressed="true"]:active {
   background: var(--chalk-pressed);
 }
-/* Leave sits one step apart from the controls, so a reach for the last control never lands on it. */
 .chalk-shell-dock .chalk-shell-leave {
   margin-inline-start: var(--space-2);
 }

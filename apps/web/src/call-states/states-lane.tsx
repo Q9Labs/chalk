@@ -173,6 +173,7 @@ export const STATES_LANE: readonly CallState[] = [
   { id: "states-failure-sounds", title: "Failure cue ownership", render: () => <FailureSoundFixture /> },
   { id: "states-ended-join", title: "Already-ended join", render: () => <StatesCall terminal="failed" endedJoin /> },
   { id: "states-recording-starting", title: "Recording starting, host", render: () => <RecordingStarts waits snapshot={liveSnapshot({ others: PEOPLE.slice(0, 1), capabilities: HOST })} /> },
+  { id: "states-recording-waits-for-media", title: "Automatic recording, nothing on yet", render: () => <RecordingStarts waits automatic snapshot={liveSnapshot({ self: { microphone: false, camera: false }, capabilities: HOST })} /> },
   { id: "states-recording-starting-guest", title: "Recording starting, guest", render: () => <RecordingStarts waits snapshot={liveSnapshot({ others: PEOPLE.slice(0, 1) })} /> },
   { id: "states-events", title: "Call event journeys", render: () => <StatesCall /> },
   { id: "states-ready", title: "Alone at call start", render: () => <StatesCall ready /> },

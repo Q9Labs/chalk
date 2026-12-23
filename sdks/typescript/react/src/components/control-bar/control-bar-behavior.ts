@@ -6,7 +6,7 @@ import type React from "react";
 import { commandFailure, recordingFailure, type MediaCommandSource, type MediaCommandAction } from "./command-failure";
 import { mediaToggleTarget } from "./media-toggle";
 import { useMirrorSetting } from "../../internal/useMirrorSetting";
-import { getNoiseSuppression, setNoiseSuppression, subscribeNoiseSuppression, type ClientFailure } from "@q9labsai/chalk-client";
+import { getNoiseSuppression, setNoiseSuppression, subscribeNoiseSuppression, type ClientFailure, type SpaceSnapshot } from "@q9labsai/chalk-client";
 import { useCan, useCanDrawWhiteboard, useConnection, useChat, useMedia, useParticipants, useRecording, useSelf, useSpaceClient } from "../../bindings/hooks";
 import { NO_DETECTED_DEVICES, watchMediaDevices } from "../../internal/media-devices";
 import { playSpeakerTestTone } from "../../internal/speaker-test";
@@ -207,6 +207,7 @@ export function useConnectedControlBarBehavior(props: ConnectedControlBarProps):
     isScreenSharing: screenSharing,
     isRecording,
     isRecordingPending,
+    isRecordingIdle: recordingWaitsForMedia(recording.current, participants.roster),
     isChatOpen: props.activePanel === "chat",
     isParticipantsOpen: props.activePanel === "participants",
     isHandRaised: self.handRaised,
@@ -253,6 +254,14 @@ function failedMediaNoticeMessage(media: Parameters<typeof failedMediaNotice>[0]
 }
 
 /** A failed start or stop is named for the recording, so it never reads as a device problem. */
+/**
+ * An automatic recording is "starting" from the moment the call opens, but runs only once somebody has something on. Sync
+ * gives it a version 5 id (`automatic_recording.ex`); a recording a host starts has a version 4 id and never waits for media.
+ */
+function recordingWaitsForMedia(recording: SpaceSnapshot["recording"]["current"], roster: SpaceSnapshot["participants"]["roster"]): boolean {
+  return recording?.status === "starting" && recording.recordingId[14] === "5" && !roster.some(({ media }) => [media.microphone, media.camera, media.screenShare].includes("active"));
+}
+
 function toggleRecording(recording: ReturnType<typeof useSpaceClient>["recording"], isRecording: boolean): Promise<unknown> {
   const action = isRecording ? "stop" : "start";
   return (isRecording ? recording.stop() : recording.start()).catch((cause: unknown) => {

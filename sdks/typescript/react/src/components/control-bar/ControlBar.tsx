@@ -138,7 +138,7 @@ export const ControlBarSurface = React.memo((props: ControlBarSurfaceProps) => {
       {reactions}
       {(!reactions || props.reactionsDisabled) && has("handraise") ? iconButton(props.isHandRaised ? "Lower hand" : "Raise hand", <HandIcon />, props.onToggleHandRaise, props.isHandRaised) : null}
       {board && (props.onToggleWhiteboard || props.displayOnly) ? <span className="chalk-shell-desktop">{iconButton("Board", <ShellIcon name="pen" />, props.onToggleWhiteboard, props.isWhiteboardOpen)}</span> : null}
-      {has("record") && (props.onToggleRecording || props.displayOnly) ? <RecordControl recording={props.isRecording} pending={props.isRecordingPending} onToggle={props.onToggleRecording} /> : null}
+      {has("record") && (props.onToggleRecording || props.displayOnly) ? <RecordControl recording={props.isRecording} pending={props.isRecordingPending} idle={props.isRecordingIdle} onToggle={props.onToggleRecording} /> : null}
 
       <span className="chalk-shell-phone">
         <DockLayout

@@ -1,4 +1,4 @@
-import type { SpaceClient, SpaceSnapshot } from "@q9labsai/chalk-client";
+import { callEvents, type CallEvent, type SpaceClient, type SpaceSnapshot } from "@q9labsai/chalk-client";
 import type { ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -44,22 +44,33 @@ import { useCallEventToasts } from "../toasts/CallEventToasts";
 import { RecordingRow } from "./RecordingRow";
 
 type Status = NonNullable<SpaceSnapshot["recording"]["current"]>["status"];
-type CallEventHandler = (payload: { readonly event: { readonly kind: string } }) => void;
+type CallEventHandler = (payload: { readonly event: CallEvent }) => void;
 
-/** A host's call. `move` is the server changing the recording, with the call event the client derives from it. */
-function hostCall() {
-  let snapshot = { self: { can: () => true }, connection: { status: "live" }, reactions: { active: [] }, recording: { current: null } } as unknown as SpaceSnapshot;
+const AUTOMATIC = "6f1c2f0e-3b7a-5c1d-9e42-0a1b2c3d4e5f";
+const BY_A_HOST = "6f1c2f0e-3b7a-4c1d-9e42-0a1b2c3d4e5f";
+const people = (microphone: "active" | "inactive") => ({ roster: [{ participantId: "me", media: { microphone, camera: "inactive", screenShare: "inactive" } }] });
+
+/** A host's call. `move` is the server changing the recording. Every change sends the call events the real client works out from it. */
+function hostCall(recordingId = BY_A_HOST) {
+  let snapshot = {
+    participants: people("inactive"),
+    self: { participantId: "me", can: () => true },
+    connection: { status: "live" },
+    media: { local: { microphone: {} }, incomingRequests: [], selection: {}, devices: { microphones: [], cameras: [] } },
+    reactions: { active: [] },
+    recording: { current: null },
+  } as unknown as SpaceSnapshot;
   const listeners = new Set<() => void>();
-  const callEvents = new Set<CallEventHandler>();
-  const set = (status: Status) => {
-    snapshot = { ...snapshot, recording: { ...snapshot.recording, current: { recordingId: "rec-1", status, failureCode: null } } };
+  const handlers = new Set<CallEventHandler>();
+  const update = (change: object) => {
+    const previous = snapshot;
+    snapshot = { ...snapshot, ...change };
     for (const listener of listeners) listener();
+    for (const event of callEvents(previous, snapshot)) for (const handler of handlers) handler({ event });
   };
-  const move = (status: Status) =>
-    act(async () => {
-      set(status);
-      if (status === "recording") for (const handler of callEvents) handler({ event: { kind: "recordingStarted" } });
-    });
+  const set = (status: Status) => update({ recording: { current: { recordingId, status, failureCode: null } } });
+  const setMicrophone = (state: "active" | "inactive") => act(async () => update({ participants: people(state) }));
+  const move = (status: Status) => act(async () => set(status));
   const client = {
     getSnapshot: () => snapshot,
     subscribe: (listener: () => void) => {
@@ -67,12 +78,12 @@ function hostCall() {
       return () => listeners.delete(listener);
     },
     on: (name: string, handler: CallEventHandler) => {
-      if (name === "callEvent") callEvents.add(handler);
-      return () => callEvents.delete(handler);
+      if (name === "callEvent") handlers.add(handler);
+      return () => handlers.delete(handler);
     },
     recording: { start: async () => set("starting"), stop: async () => set("stopping") },
   } as unknown as SpaceClient;
-  return { client, move };
+  return { client, move, setMicrophone };
 }
 
 function Call() {
@@ -137,7 +148,7 @@ it("says the call is being recorded only once it is", async () => {
   expect(speaker.played).toBe(0);
 
   await call.move("recording");
-  expect(notices(view)).toEqual(["Recording started. Everyone in the call can see it."]);
+  expect(notices(view)).toEqual(["Recording started. Everyone can see it."]);
   expect(speaker.played).toBe(1);
   await act(async () => view.unmount());
 });
@@ -150,5 +161,31 @@ it("offers no stop until the recording runs", async () => {
 
   await call.move("recording");
   expect(row(view).props).toMatchObject({ accessibilityLabel: "Stop recording", accessibilityState: { disabled: false }, disabled: false });
+  await act(async () => view.unmount());
+});
+
+it("says an automatic recording runs once a mic is on", async () => {
+  const call = hostCall(AUTOMATIC);
+  const view = await mount(call.client);
+  await call.move("starting");
+  expect(row(view).props).toMatchObject({ accessibilityLabel: "Records once a mic is on", accessibilityState: { disabled: true }, disabled: true });
+
+  await call.setMicrophone("active");
+  expect(row(view).props).toMatchObject({ accessibilityLabel: "Starting recording…", accessibilityState: { disabled: true }, disabled: true });
+  await act(async () => view.unmount());
+});
+
+it("says the recording is stopping, and says once that it stopped", async () => {
+  const call = hostCall();
+  const view = await mount(call.client);
+  const stopped = () => notices(view).filter((notice) => notice === "Recording stopped");
+  await call.move("recording");
+  await act(async () => row(view).props.onPress());
+  expect(row(view).props).toMatchObject({ accessibilityLabel: "Stopping recording…", accessibilityState: { disabled: true }, disabled: true });
+  expect(stopped()).toHaveLength(1);
+
+  await call.move("stopped");
+  expect(stopped()).toHaveLength(1);
+  expect(row(view).props).toMatchObject({ accessibilityLabel: "Start recording", disabled: false });
   await act(async () => view.unmount());
 });
