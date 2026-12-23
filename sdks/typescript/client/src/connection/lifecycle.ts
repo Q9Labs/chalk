@@ -14,7 +14,7 @@ import type { ConnectionLifecycleSnapshot, ConnectionOptions, ConnectionPorts } 
 import { ConnectionDiagnostics, isReportedDiagnostic, type ConnectionDiagnostic, type ConnectionJoinTraceEvent, type ConnectionJoinTraceStep } from "./diagnostics";
 import { ConnectionPlatformService, makeConnectionPlatformLayer, type ConnectionDependencies, type ConnectionMediaClient, type ConnectionSyncClient } from "./dependencies";
 import { acquireInitialMedia, captureFrom, releaseLocalTracks, type InitialMedia } from "./initial-media";
-import { besideCapture, captureWarning, startInitialCapture, type InitialCapture } from "./initial-capture";
+import { besideCapture, captureWarning, releaseCapture, startInitialCapture, type InitialCapture } from "./initial-capture";
 import { ConnectionLifecycleFailure, lifecycleFailure, type LifecycleFailureCode, mediaDeviceFields, mediaIceFailureField, mediaRefusalField } from "./lifecycle-failure";
 import { classifyMediaFailure, type GrantedMedia } from "../media/failure-diagnostics";
 import { episodeNoLongerActive, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
@@ -520,8 +520,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       };
       const failJoin = (cause: unknown, span: ReturnType<typeof diagnostics.startSpan>, retried: boolean, lostSeat: boolean): Effect.Effect<void, ConnectionLifecycleFailure> =>
         Effect.gen(function* () {
-          if (initialCapture) yield* initialCapture.abandon;
-          yield* releaseLocalTracks(platform.mediaDevices, liveTracks(initialCapture?.settled()?.stream));
+          yield* releaseCapture(platform.mediaDevices, initialCapture);
           const originalFailure = failureFromCause(cause, "internal_error", "The Connection could not start");
           const failure = yield* resolveMediaRejection(originalFailure);
           if (failure.code === "episode_ended" && needsEpisodeCheck(originalFailure)) {
@@ -1351,9 +1350,6 @@ function notifyObservers<Args extends unknown[]>(observers: Iterable<(...args: A
 }
 function localTracksOf(model: Model): MediaStreamTrack[] {
   return (model.media?.getSnapshot().localTracks ?? []).map(({ track }) => track);
-}
-function liveTracks(stream: MediaStream | null | undefined): MediaStreamTrack[] {
-  return (stream?.getTracks() ?? []).filter((track) => track.readyState !== "ended");
 }
 function idleSnapshot(): ConnectionLifecycleSnapshot {
   return Object.freeze({ state: "idle", subject: null, episode: null, connection: Object.freeze({ sync: "idle", media: "idle" }), failure: null });

@@ -275,3 +275,36 @@ it("still fails the join at once on a page that can never capture", async () => 
     client.dispose();
   }
 });
+
+it.each(["microphone", "camera"] as const)("publishes the %s the person picks while the browser is asking about the old one", async (device) => {
+  const { client, prompts, published, state } = promptedCall();
+  const select = device === "microphone" ? client.media.selectMicrophone : client.media.selectCamera;
+  try {
+    await joinWithOpenPrompt(client, { microphone: device === "microphone", camera: device === "camera" });
+    const picking = select("headset");
+    await settle();
+    const first = await prompts[0]!.allow();
+    const second = await prompts[1]!.allow();
+    await picking;
+    await settle();
+    expect(JSON.stringify(prompts[1]!.asked)).toContain("headset");
+    expect([first[device].readyState, second[device].readyState]).toEqual(["ended", "live"]);
+    expect(published).toEqual([device]);
+    expect(state(device)).toBe("enabled");
+  } finally {
+    client.dispose();
+  }
+});
+
+it("says nothing about a device the person turned off before blocking it", async () => {
+  const { client, prompts, state } = promptedCall();
+  try {
+    await joinWithOpenPrompt(client, { microphone: true, camera: false });
+    await client.media.setMicrophoneEnabled(false);
+    await prompts[0]!.block();
+    expect(client.getSnapshot().connection).toMatchObject({ status: "live", lastError: null });
+    expect(state("microphone")).toBe("disabled");
+  } finally {
+    client.dispose();
+  }
+});

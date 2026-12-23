@@ -214,6 +214,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
   selectMicrophone = (deviceId: string): ClientEffect<void> =>
     Effect.suspend(() => {
       const snapshot = this.#store.getSnapshot();
+      const askAgain = this.#joinIsAsking("microphone");
       const state = this.#sources.microphone;
       const revision = state.desired.revision;
       const sameDevice = snapshot.media.selection.microphone === deviceId;
@@ -223,6 +224,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
       this.#selection.selectCapture("microphone", deviceId);
       this.#store.select("microphone", deviceId);
       if (!sameDevice) this.#microphoneSwitchRevision = undefined;
+      if (askAgain) return this.#set("microphone", true);
       return this.#applyMicrophoneSelection(snapshot, revision, retry);
     }).pipe(Effect.mapError(normalizeMediaError));
   #applyMicrophoneSelection(snapshot: SpaceSnapshot, revision: number, retry: boolean): ClientEffect<void> {
@@ -243,13 +245,15 @@ class MediaControllerRuntime implements MediaControllerEffects {
     this.#selection.releaseTrack(track);
   }
   selectCamera = (deviceId: string): ClientEffect<void> =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
+      const askAgain = this.#joinIsAsking("camera");
       const changed = this.#store.getSnapshot().media.selection.camera !== deviceId;
       this.#selection.selectCapture("camera", deviceId);
       if (changed && (!this.#sources.camera.localEnabled || !this.#hasTrack("camera"))) {
         this.#transitionCamera({ status: "ended" });
       }
       this.#store.select("camera", deviceId);
+      return changed && askAgain ? this.#set("camera", true) : Effect.void;
     }).pipe(Effect.mapError(normalizeMediaError));
   selectSpeaker = (deviceId: string): ClientEffect<void> =>
     foreign(() => this.#selection.selectSpeaker(deviceId)).pipe(
@@ -289,8 +293,18 @@ class MediaControllerRuntime implements MediaControllerEffects {
   #joinStillWants(source: MediaSource): boolean {
     return this.#joinStillAsks(source) && this.#hasConsent(source);
   }
-  captureInitial(intent: Readonly<{ microphone: boolean; camera: boolean }>): Effect.Effect<MediaStream, unknown> {
-    if (this.#stillAsking.size > 0) intent = { microphone: intent.microphone && this.#joinStillWants("microphone"), camera: intent.camera && this.#joinStillWants("camera") };
+  /** The call is live and the browser is still asking about this source on the join's behalf. Turning it on again replaces that request. */
+  #joinIsAsking(source: MediaSource): boolean {
+    return this.#stillAsking.has(source) && this.#joinStillWants(source);
+  }
+  captureInitial(asked: Readonly<{ microphone: boolean; camera: boolean }>): Effect.Effect<MediaStream, unknown> {
+    const wanted = () => (this.#stillAsking.size > 0 ? { microphone: asked.microphone && this.#joinStillWants("microphone"), camera: asked.camera && this.#joinStillWants("camera") } : asked);
+    return this.#captureWanted(wanted()).pipe(
+      // Nobody needs to hear that a device they turned off meanwhile was refused.
+      Effect.catch((cause) => (wanted().microphone || wanted().camera ? Effect.fail(cause) : this.#captureInitial(wanted()))),
+    );
+  }
+  #captureWanted(intent: Readonly<{ microphone: boolean; camera: boolean }>): Effect.Effect<MediaStream, unknown> {
     if (!intent.camera) return this.#captureInitial(intent);
     return this.#useCamera(
       (track) =>
@@ -1713,6 +1727,10 @@ class MediaControllerRuntime implements MediaControllerEffects {
       projectedPublicationId: projection.publicationId,
     });
   }
+  #turningOn(source: "microphone" | "camera"): boolean {
+    if (this.#pendingSources.has(source) || this.#sources[source].initialOn?.running) return true;
+    return this.#joinIsAsking(source) || this.#connection.getSnapshot().state === "joining";
+  }
   #confirmedLocal(source: "microphone" | "camera"): MediaSlice["local"][MediaSource] {
     const snapshot = this.#ports?.media.getSnapshot();
     if (snapshot?.connection.phase === "stopped") return { source, state: "unavailable", track: null };
@@ -1720,9 +1738,8 @@ class MediaControllerRuntime implements MediaControllerEffects {
     const sync = this.#ports?.sync.getSnapshot();
     const projected = sync?.media?.items.some((item) => item.participantId === sync.participantId && item.source === source && item.enabled && item.publicationId === publication?.publicationId) ?? false;
     const confirmed = this.#syncLive && livePublication(publication) && projected;
-    const pending = this.#pendingSources.has(source) || (this.#stillAsking.has(source) && this.#joinStillWants(source)) || this.#sources[source].initialOn?.running === true || this.#connection.getSnapshot().state === "joining";
     const track = publication?.track ?? this.#track(source) ?? null;
-    return { source, track, state: confirmedLocalMediaState(track, this.#hasConsent(source), pending, confirmed, this.#syncLive, this.#projection.state(source)) };
+    return { source, track, state: confirmedLocalMediaState(track, this.#hasConsent(source), this.#turningOn(source), confirmed, this.#syncLive, this.#projection.state(source)) };
   }
   #screenShareHasAudio(snapshot: ConnectionMediaSnapshot | undefined): boolean {
     return Boolean(this.#screenAudioTrack?.readyState === "live" && snapshot?.localTracks.some((track) => track.source === "screen_audio" && track.enabled && track.track.readyState === "live"));

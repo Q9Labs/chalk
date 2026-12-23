@@ -1,5 +1,7 @@
 import { Effect, Fiber, type Scope } from "effect";
 import { grantedMediaFromStream, type GrantedMedia } from "../media/failure-diagnostics";
+import type { ConnectionMediaDevices } from "./dependencies";
+import { releaseLocalTracks } from "./initial-media";
 import type { ConnectionLifecycleFailure } from "./lifecycle-failure";
 
 /** How long after asking a join still waits for the devices. Opening one that is already allowed takes less, and the join then carries it as it always did. */
@@ -32,6 +34,18 @@ export const startInitialCapture = (scope: Scope.Scope, capture: Effect.Effect<C
     const patience = yield* Effect.forkIn(Effect.timeoutOption(Fiber.await(fiber), DEVICES_OPEN_WITHIN_MS), scope, { startImmediately: true });
     return { settled: () => settled, result: Fiber.join(fiber), openedOrPrompting: Effect.asVoid(Fiber.await(patience)), abandon: Fiber.interrupt(fiber) };
   });
+
+/** Ends the wait and switches off what the browser already gave. */
+export const releaseCapture = (devices: ConnectionMediaDevices, capture: InitialCapture | null): Effect.Effect<void> => {
+  if (!capture) return Effect.void;
+  const given = Effect.suspend(() =>
+    releaseLocalTracks(
+      devices,
+      (capture.settled()?.stream.getTracks() ?? []).filter((track) => track.readyState !== "ended"),
+    ),
+  );
+  return Effect.andThen(capture.abandon, given);
+};
 
 /** Runs the rest of the join, and ends it at once when the page can never capture. */
 export const besideCapture = <A, E>(capture: InitialCapture, join: Effect.Effect<A, E>): Effect.Effect<A, E | ConnectionLifecycleFailure> => Effect.raceFirst(join, Effect.andThen(capture.result, Effect.never));
