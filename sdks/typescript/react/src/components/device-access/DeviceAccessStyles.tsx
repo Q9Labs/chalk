@@ -174,7 +174,8 @@ const DEVICE_ACCESS_CSS = `
 .chalk-access-menubar { display: flex; align-items: center; gap: var(--space-3); font-size: var(--type-caption); padding: 0 var(--space-2); color: var(--chalk-muted-text); }
 .chalk-access-menubar b { color: var(--chalk-text); font-weight: 700; border-radius: var(--corner-sm); padding: 0 var(--space-1); outline: 2px solid var(--chalk-text); }
 .chalk-access-menubar .chalk-access-step { margin-inline-start: auto; }
-.chalk-access-dim { position: fixed; inset: 0; z-index: 30; background: var(--chalk-canvas); opacity: 0.45; pointer-events: none; }
+.chalk-access-dim { position: fixed; inset: 0; z-index: 30; background: var(--chalk-canvas); opacity: 0; pointer-events: none; animation: chalk-access-dim 4s ease-out; }
+@keyframes chalk-access-dim { 0%, 75% { opacity: 0.45; } 100% { opacity: 0; } }
 .chalk-access-coach {
   position: fixed;
   inset-inline-start: var(--space-8);
