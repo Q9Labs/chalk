@@ -1,0 +1,157 @@
+// The fine probes of a held call (deploy-hold.mjs): what each guest's browser received every 100 ms, how long a whiteboard stroke takes
+// to reach the other guests, and whether somebody can still join. deploy-hold-probe-criteria.mjs turns the samples into seconds lost.
+import { boardOpen } from "../web-proof/board.mjs";
+import { launchGuests } from "./media.mjs";
+import { createEpisode, createSpace } from "./proofs.mjs";
+
+const strokeIntervalMs = 500;
+const joinIntervalMs = 3_000;
+const originIntervalMs = 250;
+
+/** Runs in the page: records Sync state, the people in the call and every remote track's receive counters, ten times a second. */
+function startSampler() {
+  const samples = [];
+  window.proofHoldSamples = samples;
+  const read = async () => {
+    const t = Date.now();
+    const snapshot = window.proofClient.getSnapshot();
+    const received = new Map();
+    for (const connection of window.proofConnections) {
+      if (connection.connectionState === "closed") continue;
+      const rows = await connection.getStats().catch(() => new Map());
+      for (const row of rows.values()) {
+        if (row.type === "inbound-rtp") received.set(row.trackIdentifier, row.kind === "audio" ? [row.packetsReceived, row.concealedSamples, row.totalSamplesReceived] : [row.packetsReceived, row.framesDecoded]);
+      }
+    }
+    samples.push({
+      t,
+      status: snapshot.connection.status,
+      syncHealth: snapshot.connection.syncHealth ?? "healthy",
+      people: snapshot.participants.roster.map((person) => person.participantId ?? person.id),
+      remotes: snapshot.media.remote.map((entry) => ({ participantId: entry.participantId, source: entry.source, counters: received.get(entry.track.id) ?? null })),
+    });
+  };
+  const loop = () => read().finally(() => setTimeout(loop, 100));
+  loop();
+}
+
+/** Runs in the first guest's page: draws one small stroke at a time and notes when each was sent and whether the send was accepted. */
+function startStrokes(intervalMs) {
+  const board = window.proofBoard;
+  const strokes = [];
+  window.proofHoldStrokes = strokes;
+  const payload = {
+    x: 120,
+    y: 360,
+    width: 20,
+    height: 0,
+    angle: 0,
+    strokeColor: "#1f7ad6",
+    backgroundColor: "transparent",
+    fillStyle: "solid",
+    strokeWidth: 1,
+    strokeStyle: "solid",
+    roughness: 0,
+    opacity: 100,
+    groupIds: [],
+    frameId: null,
+    roundness: null,
+    seed: 7,
+    link: null,
+    locked: false,
+    boundElements: null,
+    points: [
+      [0, 0],
+      [20, 0],
+    ],
+    pressures: [],
+    simulatePressure: true,
+    lastCommittedPoint: null,
+  };
+  setInterval(() => {
+    const stroke = { id: crypto.randomUUID(), sentAt: Date.now(), error: null };
+    strokes.push(stroke);
+    const element = { id: stroke.id, type: "freedraw", version: 1, versionNonce: 7, index: "a0", isDeleted: false, payload: { ...payload, updated: stroke.sentAt } };
+    window.proofClient.whiteboard
+      .transport()
+      .submitUpdate({ sceneId: board.sceneId, syncAll: false, elements: [element] })
+      .catch((error) => {
+        stroke.error = String(error?.code ?? error?.name ?? "failed");
+      });
+  }, intervalMs);
+}
+
+/** Runs in every other guest's page: notes when each stroke first reached it. */
+function watchStrokes() {
+  const arrived = {};
+  window.proofHoldArrived = arrived;
+  window.proofClient.whiteboard.transport().subscribe((event) => {
+    if (event.type !== "snapshot" && event.type !== "update") return;
+    for (const element of event.elements) arrived[element.id] ??= Date.now();
+  });
+}
+
+async function openBoards(pages) {
+  for (const page of pages) await page.evaluate(boardOpen);
+  for (const page of pages.slice(1)) await page.evaluate(watchStrokes);
+  await pages[0].evaluate(startStrokes, strokeIntervalMs);
+}
+
+// One browser after another joins a second call: what somebody opening their class during the release goes through.
+async function joinLoop(run, origin, joins, state) {
+  const space = await createSpace(run, undefined, { reuse: false });
+  const { episode, end } = await createEpisode(run, space);
+  state.end = end;
+  while (!state.stopped) {
+    const startedAt = Date.now();
+    const join = { startedAt, ms: null, error: null };
+    joins.push(join);
+    try {
+      const guests = await launchGuests(run, space, episode, "", origin, true, 1);
+      join.ms = Date.now() - startedAt;
+      await guests.pages[0].evaluate(() => window.proofClient.leave());
+      await guests.pages[0].context().browser().close();
+    } catch (error) {
+      join.ms = Date.now() - startedAt;
+      join.error = String(error?.message ?? error)
+        .split("\n")[0]
+        .slice(0, 160);
+    }
+    await run.wait(Math.max(0, joinIntervalMs - join.ms));
+  }
+}
+
+// Asks one origin for its health four times a second, each with its own answer, so a refusal shows as a refusal and not as a wait.
+async function originLoop(url, answers, state) {
+  while (!state.stopped) {
+    const t = Date.now();
+    fetch(url, { signal: AbortSignal.timeout(5_000), cache: "no-store" }).then(
+      (response) => answers.push({ t, ms: Date.now() - t, status: response.status }),
+      () => answers.push({ t, ms: Date.now() - t, status: 0 }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, originIntervalMs));
+  }
+}
+
+/** Starts every probe on a call whose guests are live; `stop()` returns what they saw. `origins` maps a name to a health URL. */
+export async function startHoldProbe(run, call, origin, origins) {
+  const { pages } = call.guests;
+  const state = { stopped: false };
+  const joins = [];
+  const answers = Object.fromEntries(Object.keys(origins).map((name) => [name, []]));
+  await openBoards(pages);
+  for (const page of pages) await page.evaluate(startSampler);
+  const loops = [joinLoop(run, origin, joins, state), ...Object.entries(origins).map(([name, url]) => originLoop(url, answers[name], state))];
+  const failed = Promise.all(loops);
+  failed.catch(() => {}); // stop() reports it.
+  return {
+    stop: async () => {
+      state.stopped = true;
+      await failed;
+      await state.end?.();
+      const guests = await Promise.all(pages.map((page) => page.evaluate(() => ({ samples: window.proofHoldSamples, arrived: window.proofHoldArrived ?? null }))));
+      const strokes = await pages[0].evaluate(() => window.proofHoldStrokes);
+      return { participants: call.guests.participants, guests, strokes, joins, answers };
+    },
+  };
+}
