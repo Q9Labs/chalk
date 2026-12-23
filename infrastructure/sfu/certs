@@ -27,17 +27,17 @@ usage="usage: certs <staging|production|bench> <ca|server|window-server|api|oper
 environment="${1:?$usage}"
 command="${2:?$usage}"
 case "$environment" in
-  staging) spiffe_environment=nightly title_environment=Staging ;;
-  production) spiffe_environment=production title_environment=Production ;;
-  bench) spiffe_environment=bench title_environment=Bench ;;
+  staging) spiffe_environment=nightly title_environment=staging ;;
+  production) spiffe_environment=production title_environment=prod ;;
+  bench) spiffe_environment=bench title_environment=bench ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac
 
 openssl="${OPENSSL:-openssl}"
 dir="${CHALK_SFU_PRIVATE_DIR:-$HOME/.config/chalk-sfu}/${environment}"
-ca_title="Chalk SFU ${title_environment} Service CA Key"
+ca_title="chalk - ${title_environment} - private key - sfu-service-ca"
 ca_ref="op://dev/${ca_title}/credential"
-capture_ca_title="Chalk SFU ${title_environment} Capture CA Key"
+capture_ca_title="chalk - ${title_environment} - private key - sfu-capture-ca"
 capture_ca_ref="op://dev/${capture_ca_title}/credential"
 api_identity="spiffe://chalkmeet.com/environment/${spiffe_environment}/api"
 mkdir -p "$dir"
