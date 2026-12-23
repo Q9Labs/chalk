@@ -77,6 +77,27 @@ func TestAnEmptyCaptureSaysWhetherThereWasAnythingToRecord(t *testing.T) {
 	}
 }
 
+// A host can press Record before class, and a recorder that never claims it lets go after ten minutes. Everybody is still
+// muted then, but the class has not started, so the answer waits for the call to end or the recording to be stopped.
+func TestARecordingThatGaveUpDuringTheCallIsNotCalledEmpty(t *testing.T) {
+	for episodeStatus, want := range map[string]string{"active": "capture_reservation_expired", "ending": "nothing_to_record"} {
+		t.Run(episodeStatus, func(t *testing.T) {
+			tx, f, _ := newStoppedCompletionFixture(t)
+			defer tx.Rollback(t.Context())
+			withdrawPublications(t, tx, f.recordingID)
+			startEmptyCapture(t, tx, f.recordingID)
+			execCleanupFixture(t, tx, `update episodes set status = $2 where id = (select episode_id from recordings where id = $1)`, f.recordingID.Bytes(), episodeStatus)
+			execCleanupFixture(t, tx, `update recording_pipelines set state = 'reserved', stop_operation_id = null, stop_requested_at = null where recording_id = $1`, f.recordingID.Bytes())
+
+			execCleanupFixture(t, tx, `update recording_pipelines set state = 'terminal_failure' where recording_id = $1`, f.recordingID.Bytes())
+
+			if facts := readRecordingFacts(t, tx, f.recordingID); facts.status != "failed" || facts.failureCode == nil || *facts.failureCode != want {
+				t.Fatalf("recording says %+v, want failed as %s", facts, want)
+			}
+		})
+	}
+}
+
 func publicRecordingFailure(t *testing.T, tx pgx.Tx, recordingID utilities.ID) (code, message string) {
 	t.Helper()
 	var tenantID [16]byte

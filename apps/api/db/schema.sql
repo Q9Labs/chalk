@@ -3869,7 +3869,8 @@ create table provider_operation_observations (
 
 -- True when nobody in the Recording's Episode ever had a microphone, camera or screen on: no capture plan held a
 -- track, and whatever was published was muted within ten seconds, which is somebody joining with it off. One left on
--- longer, or muted later in the call, answers false, so a capture that lost media is never called empty.
+-- longer, or muted later in the call, answers false, so a capture that lost media is never called empty. So does a
+-- Recording that failed while its call goes on, because somebody can still unmute.
 create function recording_had_nothing_live(target_recording_id uuid) returns boolean language sql stable as $$
     with joined_muted as (
         select published.reservation_id, pauses.publication_id from recordings
@@ -3882,7 +3883,13 @@ create function recording_had_nothing_live(target_recording_id uuid) returns boo
         where recordings.id = target_recording_id and published.status = 'confirmed'
             and pauses.created_at < published.completed_at + interval '10 seconds'
     )
-    select not exists (
+    select exists (
+        select 1 from recording_pipelines pipelines
+        join recordings on recordings.id = pipelines.recording_id
+        join episodes on episodes.tenant_id = recordings.tenant_id and episodes.id = recordings.episode_id
+        where pipelines.recording_id = target_recording_id
+            and (pipelines.stop_requested_at is not null or episodes.status <> 'active')
+    ) and not exists (
         select 1 from recording_jobs jobs
         join recording_capture_plans plans on plans.job_id = jobs.id
         where jobs.recording_id = target_recording_id
