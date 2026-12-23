@@ -490,7 +490,7 @@ func newExternalOperationResponseFromIntent(intent episodes.Intent) externalOper
 }
 
 func lifecycleWriteErrors(extra ...APIError) []APIError {
-	return append([]APIError{apiErrorUnauthenticated, apiErrorForbidden, apiErrorServiceUnavailable, apiErrorInvalidTenantID, apiErrorInternal}, extra...)
+	return append([]APIError{apiErrorUnauthenticated, apiErrorForbidden, apiErrorServiceUnavailableRetry, apiErrorInvalidTenantID, apiErrorInternal}, extra...)
 }
 
 func lifecycleReadErrors(extra ...APIError) []APIError {
@@ -502,6 +502,7 @@ var episodeLifecycleRules = errorRules{
 	ruleFor(apiErrorMediaConnectionNotFound, mediaplane.ErrConnectionNotFound),
 	ruleFor(apiErrorMediaClientUnsupported, mediaplane.ErrClientUnsupported),
 	ruleFor(apiErrorEpisodeControlBusy, episodes.ErrEpisodeControlBusy),
+	ruleFor(apiErrorServiceUnavailableRetry, episodes.ErrLockWait),
 	ruleFor(apiErrorInvalidRequest, mediapublications.ErrInvalidPublication, mediaplane.ErrInvalidSignalRequest),
 	ruleFor(apiErrorMediaPlaneUnavailable, mediapublications.ErrUnavailable, mediaplaneproviders.ErrUnknownProvider, mediaplaneproviders.ErrInvalidMode, mediaplane.ErrMissingTenantConfig, mediaplane.ErrInvalidTenantConfig, mediaplaneproviders.ErrAdapterUnavailable, mediaplane.ErrPlaneUnavailable, mediaplane.ErrProviderFailed),
 	ruleFor(apiErrorInvalidTenantID, episodes.ErrInvalidTenantID),

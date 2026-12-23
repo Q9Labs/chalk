@@ -77,7 +77,7 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository.Store do
     end
   end
 
-  def current_scene(connection, identity) do
+  defp current_scene(connection, identity) do
     generated_scene_id = UUID.generate()
 
     with {:ok, _result} <-
@@ -113,13 +113,12 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepository.Store do
     end
   end
 
-  # A policy or per-person change commits while holding the scene lock, so the
-  # rule and the policy are read again once this transaction holds it. The
-  # first read takes the participant row lock first, which keeps the lock
-  # order of every other write.
+  # The scene comes first, for two reasons. A policy or per-person change commits while holding it,
+  # so the rule read after it is the current one. And whoever waits for the scene then holds neither
+  # the Episode nor their own row, which ending a call needs: with those locked first, people drawing
+  # at the same time kept the Episode locked between them and the end ran out of time.
   def locked_scene(connection, identity) do
-    with {:ok, _locked} <- authority(connection, identity),
-         {:ok, scene} <- current_scene(connection, identity),
+    with {:ok, scene} <- current_scene(connection, identity),
          {:ok, authority} <- authority(connection, identity) do
       {:ok, authority, scene}
     end
