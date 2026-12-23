@@ -165,10 +165,10 @@ type RemoteTrackObserver interface {
 	ObserveRemoteTracks(context.Context, RemoteTrackObservationInput) error
 }
 
-// Service keeps its absence evidence, receive health and liveness checks in
-// process memory. That is correct only while one API process serves the
-// deployment: production runs a single API container on a single node, and
-// single_instance_test.go fails when the deployment stops declaring that.
+// Service keeps its absence evidence, receive health and liveness checks in process memory, and closes a publication only
+// on evidence that is ten seconds old or more. Production runs one API container. While a deploy restarts it, a stand-in
+// answers beside it for a few seconds at either end. Neither knows what the other saw, so a close can come later. For one
+// to come wrongly, a listener would have to fail, succeed at the other API within those seconds, and fail again.
 type Service struct {
 	repository      Repository
 	absenceEvidence *remoteTrackAbsenceEvidence
