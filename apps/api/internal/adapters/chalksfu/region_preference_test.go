@@ -70,6 +70,23 @@ func TestACallFallsBackToTheNextRegionWhenItsOwnCannotTakeIt(t *testing.T) {
 	}
 }
 
+// A booking of two gets a silent third, so it is sized for three: a Singapore node with room for two
+// but not three no longer takes the class and refuses its last join while Frankfurt is idle.
+func TestAClassBookedForTwoIsPlacedWhereThreeFit(t *testing.T) {
+	for _, country := range []string{"PK", "SA", ""} {
+		fleet, sent := placementFleet(t, testNode{id: "sfu-a", region: "sgp1", budget: 36000, reserved: 36000 - sizes[2] + 1},
+			testNode{id: "sfu-b", region: "fra1", budget: 36000})
+		placement, room := fleet.Place(mediaplane.PlacementRequest{EpisodeID: "episode-1", Country: country, Expected: 2})
+		if !room || placement.Node != "sfu-b" || placement.Short || placement.Expected != 3 {
+			t.Fatalf("a class booked for two from %q got %+v, want room for three on sfu-b in Frankfurt", country, placement)
+		}
+		<-sent.done
+		if hold := sent.sent[0].Shape; hold.Participants != 3 {
+			t.Fatalf("the node held room for %d, want 3", hold.Participants)
+		}
+	}
+}
+
 // When no region has room for the whole class, it starts where its first join fits nearest the caller.
 func TestAShortPlacementStaysInTheNearestRegionWithRoomForAFirstJoin(t *testing.T) {
 	fleet, _ := placementFleet(t, testNode{id: "sfu-a", region: "sgp1", budget: 36000, reserved: 30000},

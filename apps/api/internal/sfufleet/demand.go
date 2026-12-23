@@ -11,6 +11,10 @@ import (
 // (mediaplane.DefaultExpectedParticipants).
 const DefaultExpectedParticipants = 4
 
+// MinimumBookedParticipants is the least a booked class is planned for, as API placement does
+// (mediaplane.MinimumBookedParticipants).
+const MinimumBookedParticipants = 3
+
 // Booking is a scheduled class. Covered means a live Episode already is that class, so the live
 // class carries its demand.
 type Booking struct {
@@ -85,11 +89,11 @@ func bookedSets(bookings []Booking, now time.Time, lookahead time.Duration) [][]
 	return sets
 }
 
-// bookedSize is the size a booking is planned at: its headcount, or DefaultExpectedParticipants
-// when it names none, as API placement sizes it.
+// bookedSize is the size a booking is planned at: its headcount, at least MinimumBookedParticipants,
+// or DefaultExpectedParticipants when it names none, as API placement sizes it.
 func bookedSize(participants int) int {
 	if participants > 0 {
-		return participants
+		return max(participants, MinimumBookedParticipants)
 	}
 	return DefaultExpectedParticipants
 }
