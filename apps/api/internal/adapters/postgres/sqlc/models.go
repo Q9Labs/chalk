@@ -384,6 +384,7 @@ type ParticipantJoinSeat struct {
 	IssuedEntryGeneration    int64              `json:"issued_entry_generation"`
 	ConfirmedEntryGeneration int64              `json:"confirmed_entry_generation"`
 	IssuedEntryExpiresAt     pgtype.Timestamptz `json:"issued_entry_expires_at"`
+	HandedOutAgain           bool               `json:"handed_out_again"`
 }
 
 type ParticipantMediaRefresh struct {
