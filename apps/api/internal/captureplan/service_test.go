@@ -26,6 +26,14 @@ func (r *countingRepository) Reconcile(context.Context, WaitInput) (Plan, error)
 	return Plan{}, ErrNoChange
 }
 
+func (r *countingRepository) Held(context.Context, WaitInput) (Plan, error) {
+	return Plan{}, ErrRepositoryUnavailable
+}
+
+func (r *countingRepository) EndedAgo(context.Context, Plan, []TrackSnapshot, bool) (map[PublicationReference]time.Duration, error) {
+	return nil, ErrRepositoryUnavailable
+}
+
 func (r *countingRepository) answer(err error) { r.next.Store(&err) }
 
 type fakeWake struct {

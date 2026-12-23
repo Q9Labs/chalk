@@ -263,9 +263,9 @@ func (c *ControlPlaneClient) Complete(ctx context.Context, input recordingpipeli
 	return job, nil
 }
 
-func (c *ControlPlaneClient) WaitForPlan(ctx context.Context, input captureplan.WaitInput) (captureplan.Plan, error) {
+func (c *ControlPlaneClient) WaitForPlan(ctx context.Context, input captureplan.WaitInput) (captureplan.Change, error) {
 	if err := input.Validate(time.Now().UTC()); err != nil {
-		return captureplan.Plan{}, fmt.Errorf("%w: plan wait: %v", ErrInvalidControlPlaneRequest, err)
+		return captureplan.Change{}, fmt.Errorf("%w: plan wait: %v", ErrInvalidControlPlaneRequest, err)
 	}
 	payload := recorderprotocol.CapturePlanWaitRequest{
 		PlanHandle: string(input.PlanHandle), TenantID: input.TenantID.String(), SpaceID: input.SpaceID.String(),
@@ -277,23 +277,23 @@ func (c *ControlPlaneClient) WaitForPlan(ctx context.Context, input captureplan.
 	}
 	body, status, err := c.do(ctx, http.MethodPost, recorderprotocol.RoutePlansWait.Path(), payload, ControlPlaneResponseLimit)
 	if err != nil {
-		return captureplan.Plan{}, err
+		return captureplan.Change{}, err
 	}
 	if status == http.StatusNoContent {
-		return captureplan.Plan{}, NoChangeError{}
+		return captureplan.Change{}, NoChangeError{}
 	}
 	var response recorderprotocol.CapturePlanResponse
 	if err := decodeBoundedJSON(body, &response, ControlPlaneResponseLimit); err != nil {
-		return captureplan.Plan{}, ProtocolError{Err: err}
+		return captureplan.Change{}, ProtocolError{Err: err}
 	}
-	plan, err := captureplan.DecodePlan(response.Plan, response.Fingerprint)
+	change, err := response.Change()
 	if err != nil {
-		return captureplan.Plan{}, ProtocolError{Err: err}
+		return captureplan.Change{}, ProtocolError{Err: err}
 	}
-	if err := verifyPlanAuthority(plan, input); err != nil {
-		return captureplan.Plan{}, err
+	if err := verifyPlanAuthority(change.Plan, input); err != nil {
+		return captureplan.Change{}, err
 	}
-	return plan, nil
+	return change, nil
 }
 
 // Execute sends one typed CapturePlane command through one of the six private

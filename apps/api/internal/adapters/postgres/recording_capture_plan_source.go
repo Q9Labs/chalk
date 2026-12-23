@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
@@ -27,14 +28,26 @@ func (r RecordingCapturePlanRepository) unchangedPlan(ctx context.Context, input
 	if err != nil || validateStoredCapturePlan(latest, input) != nil {
 		return captureplan.Plan{}, errCapturePlanUndecided
 	}
-	plan, err := buildRecordingCapturePlan(source, input, latest.Revision, r.now().UTC())
-	if err != nil || !bytes.Equal(latest.PlanFingerprint, plan.FingerprintBytes()) || plan.Revision() < input.AfterRevision {
+	plan, same, err := storedPlanIfSame(source, input, latest, r.now().UTC())
+	if err != nil || !same || plan.Revision() < input.AfterRevision {
 		return captureplan.Plan{}, errCapturePlanUndecided
 	}
 	if plan.Revision() == input.AfterRevision {
 		return captureplan.Plan{}, captureplan.ErrNoChange
 	}
 	return plan, nil
+}
+
+// storedPlanIfSame builds the plan that source describes and reports whether it is latest again. The call server reports
+// its publications anew for much that changes no track, such as the echo of a mute, and a plan that differs from latest
+// only in which report it was built from tells the recorder nothing. So the plan is built with latest's report.
+func storedPlanIfSame(source sqlc.GetRecordingCapturePlanSourceRow, input captureplan.WaitInput, latest sqlc.RecordingCapturePlan, now time.Time) (captureplan.Plan, bool, error) {
+	source.ProviderIncarnation, source.ProviderSequence = latest.ProviderIncarnation, latest.ProviderSequence
+	plan, err := buildRecordingCapturePlan(source, input, latest.Revision, now)
+	if err != nil {
+		return captureplan.Plan{}, false, err
+	}
+	return plan, bytes.Equal(latest.PlanFingerprint, plan.FingerprintBytes()), nil
 }
 
 func capturePlanSourceParams(input captureplan.WaitInput) sqlc.GetRecordingCapturePlanSourceParams {

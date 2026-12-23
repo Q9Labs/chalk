@@ -7,6 +7,10 @@ import (
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
+// localTapPayloads are the sizes of buffer a packet can get, and the last is the largest payload. A packet keeps its
+// whole buffer while the captureHold has it, and speech is under 200 bytes, so one size would hold a tenth of the sound.
+var localTapPayloads = [...]int{256, 1280, localTapMaxPayload}
+
 const (
 	localTapMaxPayload = 2048
 	// localTapAudioLevelExtensionID is a receiver-local RFC 8285 one-byte ID.
@@ -18,20 +22,23 @@ const (
 // localTapBuffer owns everything a pooled packet points at, including the
 // audio-level extension, so microphone packets allocate nothing per read.
 type localTapBuffer struct {
-	payload    [localTapMaxPayload]byte
+	payload    []byte
+	size       int // its index in localTapPayloads
 	level      [1]byte
 	extensions [1]rtp.Extension
 }
 
 type localTapPacketPool struct {
 	packets sync.Pool
-	buffers sync.Pool
+	buffers [len(localTapPayloads)]sync.Pool
 }
 
 func newLocalTapPacketPool() *localTapPacketPool {
 	pool := &localTapPacketPool{}
 	pool.packets.New = func() any { return &rtp.Packet{} }
-	pool.buffers.New = func() any { return &localTapBuffer{} }
+	for size, bytes := range localTapPayloads {
+		pool.buffers[size].New = func() any { return &localTapBuffer{payload: make([]byte, bytes), size: size} }
+	}
 	return pool
 }
 
@@ -39,7 +46,11 @@ func newLocalTapPacketPool() *localTapPacketPool {
 // when the producer flagged one.
 func (p *localTapPacketPool) packet(media protocol.CaptureTapMedia) (*rtp.Packet, *localTapBuffer) {
 	packet := p.packets.Get().(*rtp.Packet)
-	buffer := p.buffers.Get().(*localTapBuffer)
+	size := 0
+	for len(media.Payload) > localTapPayloads[size] {
+		size++
+	}
+	buffer := p.buffers[size].Get().(*localTapBuffer)
 	copied := buffer.payload[:len(media.Payload)]
 	copy(copied, media.Payload)
 	*packet = rtp.Packet{Payload: copied}
@@ -61,5 +72,5 @@ func (p *localTapPacketPool) release(packet *rtp.Packet, buffer *localTapBuffer)
 	}
 	*packet = rtp.Packet{}
 	p.packets.Put(packet)
-	p.buffers.Put(buffer)
+	p.buffers[buffer.size].Put(buffer)
 }

@@ -47,7 +47,16 @@ func (w *captureBundleWriter) addTerminalGapWithContext(ctx context.Context, now
 	return nil
 }
 
+// closeWithContext writes what the queue still holds, then the capture's last bundle.
 func (w *captureBundleWriter) closeWithContext(ctx context.Context, reason recordingbundle.CloseReason, now time.Time) error {
+	if w.queue == nil {
+		return w.closeTail(ctx, reason, now)
+	}
+	drainErr := w.queue.drain(ctx)
+	return errors.Join(drainErr, w.closeTail(ctx, reason, now))
+}
+
+func (w *captureBundleWriter) closeTail(ctx context.Context, reason recordingbundle.CloseReason, now time.Time) error {
 	if err := w.addTerminalGapWithContext(ctx, now); err != nil {
 		return err
 	}
