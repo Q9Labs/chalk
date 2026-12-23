@@ -10,7 +10,7 @@ import { cleanupRun } from "../prod-proof/cleanup.mjs";
 import { createProofKey, createSpace } from "../prod-proof/proofs.mjs";
 import { createRun, loadConfig, maskCredentials, save } from "../prod-proof/runtime.mjs";
 import { observeResponses } from "./listen-only-evidence.mjs";
-import { webMediaFixture } from "./media.mjs";
+import { incomingAudioLevel, webMediaFixture } from "./media.mjs";
 
 // Use nightly-stack/boot --web-https so WebKit stores the Secure guest cookie.
 // Run under xvfb-run with the stack's proof.env and NODE_EXTRA_CA_CERTS pointing to web-ca.crt.
@@ -56,10 +56,14 @@ try {
   const listeners = await Promise.all([join(edge.contexts()[0], entry, "Edge listener", 1), join(await safari.newContext({ ...devices["iPad Pro 11"], ignoreHTTPSErrors: true }), entry, "WebKit listener", 2)]);
   await Promise.all(listeners.map(checkEmptyJoin));
   stage = "background through grant renewal";
-  await Promise.all([backgroundThroughRefresh(listeners[0], hideEdgeTab), backgroundThroughRefresh(listeners[1], hideWebKitPage)]);
+  let publisher;
+  const publishToHiddenTab = async ({ page, evidence }) => {
+    publisher = await join(await edge.newContext(), entry, "Publisher", 3);
+    await control(publisher.page, "Unmute microphone");
+    evidence.journeys.hiddenMicrophone = await waitFor(page, incomingAudioLevel, receiveMs);
+  };
+  await Promise.all([backgroundThroughRefresh(listeners[0], hideEdgeTab, publishToHiddenTab), backgroundThroughRefresh(listeners[1], hideWebKitPage)]);
   stage = "receive from late publisher";
-  const publisher = await join(await edge.newContext(), entry, "Publisher", 3);
-  await control(publisher.page, "Unmute microphone");
   await control(publisher.page, "Turn on camera");
   await Promise.all(listeners.map(checkDelivery));
   failed = listeners.some(({ evidence }) => Object.values(evidence.journeys).some((passed) => !passed));
@@ -174,7 +178,7 @@ async function hideWebKitPage({ page, evidence }) {
   return () => page.evaluate(setVisibility, "visible");
 }
 
-async function backgroundThroughRefresh(participant, hide) {
+async function backgroundThroughRefresh(participant, hide, whileHidden) {
   const { page, name, evidence, responses } = participant;
   const restore = await hide(participant);
   evidence.wentHidden = await waitFor(page, () => document.hidden, 5_000);
@@ -186,6 +190,7 @@ async function backgroundThroughRefresh(participant, hide) {
   // Snapshot response events before the visibility callback can trigger a refresh.
   const refreshesWhileHidden = evidence.refreshes.length - refreshesAtHide;
   evidence.hiddenDurationMs = Math.round(performance.now() - started);
+  await whileHidden?.(participant);
   await restore();
   const foreground = await waitFor(page, () => !document.hidden, 5_000);
   await Promise.all(responses);
