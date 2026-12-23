@@ -459,6 +459,7 @@ type Querier interface {
 	LockRecordingCaptureLifecycleAuthority(ctx context.Context, arg LockRecordingCaptureLifecycleAuthorityParams) (LockRecordingCaptureLifecycleAuthorityRow, error)
 	LockRecordingCaptureLifecycleOperation(ctx context.Context, arg LockRecordingCaptureLifecycleOperationParams) (SyncExternalOperation, error)
 	LockRecordingCapturePlanHandle(ctx context.Context, planHandle string) error
+	LockRecordingCapturePlanJob(ctx context.Context, jobID pgtype.UUID) error
 	LockRecordingCaptureSignalingAuthority(ctx context.Context, arg LockRecordingCaptureSignalingAuthorityParams) (LockRecordingCaptureSignalingAuthorityRow, error)
 	LockRecordingCompletionRecovery(ctx context.Context, arg LockRecordingCompletionRecoveryParams) (pgtype.UUID, error)
 	// No row means the worker has no registration. A colocated worker is authorized to claim only

@@ -368,11 +368,12 @@ func ingestBundles(ctx context.Context, request Request, catalog map[sourceIdent
 					continue
 				}
 			}
-			source, exists := catalog[sourceIdentity{trackID: fragment.Track.TrackID, epoch: fragment.Track.Epoch}]
+			source, exists := presentedSource(catalog, fragment.Track)
 			if !exists {
 				clearBundle(&bundle)
 				return nil, fmt.Errorf("%w: track epoch is absent from presentation: track %q epoch %d", ErrInvalidBundle, fragment.Track.TrackID, fragment.Track.Epoch)
 			}
+			fragment.Track.Epoch = uint64(source.Epoch)
 			if err := validateTrackKind(source.Kind, fragment.Track.Codec); err != nil {
 				clearBundle(&bundle)
 				return nil, err

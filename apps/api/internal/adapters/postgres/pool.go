@@ -18,8 +18,13 @@ const (
 	// A transaction left open by a stuck handler holds its locks and snapshot until Postgres ends it. No API
 	// transaction waits on anything outside the database for this long, so Postgres ends such a session instead.
 	idleInTransactionTimeout = "60s"
-	startRetryMin            = time.Second
-	startRetryMax            = 15 * time.Second
+	// Postgres keeps a plan in the connection for each statement pgx has prepared on it, and pgx keeps 512 by
+	// default, nearly every query the API has. In production (22 December 2026) that grew an API connection to
+	// 30-40 MB on a 512 MB server, and PlanetScale killed the largest connections about 20 times a day. Replaying
+	// a week of traffic, 64 holds the statements that repeat in 17 MB instead of 59.
+	statementCacheCapacity = 64
+	startRetryMin          = time.Second
+	startRetryMax          = 15 * time.Second
 )
 
 // Open returns a pool once Postgres answers. A database that is away at start (a sleeping or failing-over
@@ -79,6 +84,7 @@ func PoolConfig(cfg config.DatabaseConfig) (*pgxpool.Config, error) {
 	poolConfig.MinConns = cfg.MinConns
 	poolConfig.MaxConnIdleTime = defaultMaxConnIdleTime
 	poolConfig.HealthCheckPeriod = defaultHealthCheck
+	poolConfig.ConnConfig.StatementCacheCapacity = statementCacheCapacity
 	runtimeParams := poolConfig.ConnConfig.RuntimeParams
 	if _, set := runtimeParams["idle_in_transaction_session_timeout"]; !set {
 		runtimeParams["idle_in_transaction_session_timeout"] = idleInTransactionTimeout

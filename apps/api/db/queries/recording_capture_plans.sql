@@ -1,6 +1,9 @@
 -- name: LockRecordingCapturePlanHandle :exec
 select pg_advisory_xact_lock(hashtextextended(sqlc.arg(plan_handle)::text, 2));
 
+-- name: LockRecordingCapturePlanJob :exec
+select id from recording_jobs where id = sqlc.arg(job_id) for update;
+
 -- name: GetRecordingCapturePlanSource :one
 select
     authority.envelope_bytes,
@@ -93,8 +96,7 @@ where authority.job_id = sqlc.arg(job_id)
   and jobs.state = 'leased'
   and jobs.lease_token = sqlc.arg(lease_token)
   and jobs.lease_owner = sqlc.arg(lease_owner)
-  and jobs.lease_expires_at > clock_timestamp()
-for update of jobs;
+  and jobs.lease_expires_at > clock_timestamp();
 
 -- name: GetLatestRecordingCapturePlan :one
 select plan_handle, revision, job_id, attempt_count, fencing_generation,

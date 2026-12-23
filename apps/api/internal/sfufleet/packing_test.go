@@ -175,6 +175,18 @@ func TestPlanPrewarmsBookedClassesInsideTheLookahead(t *testing.T) {
 	}
 }
 
+// API placement sizes a class booked for one or two at three, so the window opens room for three.
+func TestPlanSizesASmallBookingForThree(t *testing.T) {
+	for _, booked := range []int{1, 2} {
+		got := bookedSets([]Booking{book(5, 30, booked), book(5, 30, 6)}, planNow, 25*time.Minute)
+		last := got[len(got)-1]
+		slices.Sort(last)
+		if !slices.Equal(last, []int{MinimumBookedParticipants, 6}) {
+			t.Fatalf("a booking of %d and one of 6 planned as %v, want [3 6]", booked, last)
+		}
+	}
+}
+
 func TestBookedSetsAreTheClassesRunningAtEachStart(t *testing.T) {
 	covered := book(-5, 30, 16)
 	covered.Covered = true

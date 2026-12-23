@@ -45,3 +45,15 @@ func TestOpenRejectsABadConfigurationAtOnce(t *testing.T) {
 		t.Fatal("Open retried a configuration error")
 	}
 }
+
+// Every connection keeps a plan for each statement in pgx's cache, so the default of 512 costs about 60 MB per
+// connection on a 512 MB database.
+func TestPoolKeepsFewStatementsPerConnection(t *testing.T) {
+	poolConfig, err := PoolConfig(config.DatabaseConfig{URL: "postgres://chalk@127.0.0.1/chalk", MaxConns: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := poolConfig.ConnConfig.StatementCacheCapacity; got != 64 {
+		t.Fatalf("a connection caches %d statements, want 64", got)
+	}
+}

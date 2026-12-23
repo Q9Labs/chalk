@@ -1341,6 +1341,9 @@ create table sync_whiteboard_operation_receipts (
 );
 create index sync_whiteboard_operation_receipts_retention_idx
     on sync_whiteboard_operation_receipts(tenant_id, space_id, completed_at);
+create index sync_whiteboard_operation_receipts_scene_revision_idx
+    on sync_whiteboard_operation_receipts(tenant_id, episode_id, scene_id, revision)
+    where operation_name in ('submit_update', 'set_presentation');
 
 create table sync_whiteboard_files (
     upload_id uuid primary key,
@@ -2784,6 +2787,8 @@ create table transcription_cleanup_jobs (
 );
 create index transcription_cleanup_jobs_claim_idx on transcription_cleanup_jobs(due_at, created_at, id) where state in ('pending', 'retryable');
 create index transcription_cleanup_jobs_lease_idx on transcription_cleanup_jobs(lease_expires_at) where state = 'leased';
+create index transcription_cleanup_jobs_failed_delete_idx on transcription_cleanup_jobs(updated_at)
+    where object_kind = 'recording_delete' and state = 'dead_letter';
 
 create table recording_capacity (
     id smallint primary key check (id = 1),
@@ -4664,6 +4669,7 @@ create table recording_fleet_nodes (
 
 create index recording_fleet_nodes_role_state_idx
     on recording_fleet_nodes(environment, role, state, provider_id);
+create index recording_fleet_nodes_lease_owner_idx on recording_fleet_nodes((worker_id::text));
 
 create table recording_colocated_capture_workers (
     environment text not null check (octet_length(environment) between 1 and 100),
