@@ -351,7 +351,7 @@ func resolveAdmissionRetry(ctx context.Context, queries *sqlc.Queries, tx pgx.Tx
 	if err != nil {
 		return err
 	}
-	if err := repeatParticipantJoinSeat(ctx, tx, participant, input.StartOver); err != nil {
+	if err := repeatParticipantJoinSeat(ctx, tx, participant, input.StartOver == participant.Generation); err != nil {
 		return err
 	}
 	earlier := participant

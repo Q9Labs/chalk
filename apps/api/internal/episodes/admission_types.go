@@ -22,9 +22,9 @@ type AdmitParticipantInput struct {
 	// Backend reports that a Tenant API key or service, not a person's session, made the request.
 	Backend bool
 	Request Request
-	// StartOver ends the earlier answers of a repeated request and gives the seat a new generation. Without it a seat nobody has
-	// entered keeps its generation, so an earlier answer stays usable.
-	StartOver bool
+	// StartOver is the seat generation whose answers end, and the seat gets a new one. A seat nobody has entered otherwise keeps its
+	// generation, so an earlier answer stays usable. That includes a seat another request has already started over.
+	StartOver int64
 }
 
 type Admission struct {

@@ -110,7 +110,7 @@ func TestStartingOverRefusesTheEarlierAnswer(t *testing.T) {
 	if unbound := newJoiningSeat(t); unbound.admit(t).Earlier != nil || unbound.admit(t).Earlier == nil {
 		t.Fatal("only a repeated request has an earlier answer, also while that answer still opens its media")
 	}
-	seat.input.StartOver = true
+	seat.input.StartOver = first
 	again := seat.admit(t)
 	if again.Participant.Generation != first+1 || again.Earlier != nil {
 		t.Fatalf("starting over answered generation %d with earlier answer %+v, want generation %d and none", again.Participant.Generation, again.Earlier, first+1)
@@ -120,6 +120,16 @@ func TestStartingOverRefusesTheEarlierAnswer(t *testing.T) {
 	}
 	if !seat.cancel(t, again.Participant.Generation, "sfu-2") {
 		t.Fatal("the seat still counts as handed out twice after it started over")
+	}
+}
+
+func TestStartingOverTwiceFromOneAnswerHappensOnce(t *testing.T) {
+	seat := newJoiningSeat(t)
+	seat.input.StartOver = seat.admit(t).Participant.Generation
+	faster := seat.admit(t).Participant.Generation
+	slower := seat.admit(t)
+	if slower.Participant.Generation != faster || slower.Earlier == nil {
+		t.Fatalf("the slower request answered generation %d with earlier answer %+v, want the faster one's generation %d kept", slower.Participant.Generation, slower.Earlier, faster)
 	}
 }
 

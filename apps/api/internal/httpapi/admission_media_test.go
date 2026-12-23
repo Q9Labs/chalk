@@ -16,11 +16,29 @@ type repeatedSeat struct {
 }
 
 func (s *repeatedSeat) AdmitParticipant(_ context.Context, input episodes.AdmitParticipantInput) (episodes.Admission, error) {
-	if input.StartOver {
+	if input.StartOver == s.generation {
 		s.generation++
 		return episodes.Admission{Participant: episodes.Participant{Generation: s.generation}}, nil
 	}
 	return episodes.Admission{Participant: episodes.Participant{Generation: s.generation}, Earlier: &s.earlier}, nil
+}
+
+// Two repeated requests find the first connection timed out. The slower one read the seat before the faster one started it over.
+func TestASlowerRepeatKeepsTheSeatAFasterOneStartedOver(t *testing.T) {
+	seat := &repeatedSeat{earlier: episodes.EarlierAnswer{ConnectionID: "sfu-1"}, generation: 1}
+	admission, _, join, err := admitWithMedia(t.Context(), seat, nil, episodes.AdmitParticipantInput{}, func(participant episodes.Participant) (mediaplane.Join, error) {
+		if participant.Generation == 1 {
+			seat.generation, seat.earlier.ConnectionID = 2, "sfu-3"
+			return mediaplane.Join{ClientPayload: map[string]any{"connectionId": "sfu-2"}, HandsOutUnused: true}, nil
+		}
+		return mediaplane.Join{ClientPayload: map[string]any{"connectionId": "sfu-3"}, HandsOutUnused: true}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if admission.Participant.Generation != 2 || join.ClientPayload["connectionId"] != "sfu-3" {
+		t.Fatalf("answered generation %d with %v, want the faster answer's generation 2 and sfu-3", admission.Participant.Generation, join.ClientPayload)
+	}
 }
 
 func TestARepeatedAdmissionKeepsTheSeatOnlyWithItsConnection(t *testing.T) {
