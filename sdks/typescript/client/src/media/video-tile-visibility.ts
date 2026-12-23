@@ -65,8 +65,8 @@ export class VideoTileSubscriptions {
 
   /**
    * An unreported publication waits briefly for its report and is then pulled, so a UI that never reports keeps every
-   * video. A hidden one is not pulled, and a pulled one that goes off screen is closed after a debounce. On the join's
-   * first pull the UI has not mounted its tiles yet, so the first few unreported videos go out with the audio at once. A
+   * video. While the page is hidden it waits for the page to be shown. A hidden one is not pulled, and a pulled one that goes off screen is closed after a debounce. On the join's
+   * first pull the UI has not mounted its tiles yet, so the first few unreported videos of a visible page go out with the audio at once. A
    * video drawn in a floating call window is always pulled, since someone is watching it while the tab is hidden.
    */
   select(now: number, publicationIds: readonly string[], pulled: ReadonlySet<string>, joining = false, floating = documentPictureInPicturePublications()): VideoTileSelection {
@@ -74,7 +74,7 @@ export class VideoTileSubscriptions {
     // A floating window's videos are always wanted; the rest go through the report rules.
     const wanted = new Set(publicationIds.filter((id) => floating.has(id)));
     let wakeAt: number | undefined;
-    let immediate = joining ? this.#joinUnreportedLimit : 0;
+    let immediate = joining ? this.#joinAllowance() : 0;
     for (const id of publicationIds.filter((each) => !wanted.has(each))) {
       const skipsWait = !reports.has(id) && immediate > 0;
       if (skipsWait) immediate--;
@@ -83,6 +83,11 @@ export class VideoTileSubscriptions {
       if (choice.until !== undefined) wakeAt = Math.min(wakeAt ?? choice.until, choice.until);
     }
     return { wanted, wakeAt };
+  }
+
+  /** How many unreported videos skip the report wait on the join's first pull. A hidden page shows none, so all of them wait. */
+  #joinAllowance(): number {
+    return this.#pageHiddenSince === undefined ? this.#joinUnreportedLimit : 0;
   }
 
   #list(now: number, publicationIds: readonly string[]): void {
@@ -97,6 +102,8 @@ export class VideoTileSubscriptions {
     if (!report) {
       if (this.#unreportedHidden) return { wanted: false };
       if (pulled) return { wanted: true };
+      // Browsers report no tile sizes in a hidden tab, so a camera that opens there waits until the tab is shown.
+      if (this.#pageHiddenSince !== undefined) return { wanted: false };
       const due = this.#firstListed.get(id)! + this.#unreportedWaitMs;
       return now >= due ? { wanted: true } : { wanted: false, until: due };
     }

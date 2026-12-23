@@ -1199,8 +1199,8 @@ export class SFUClient implements ClientMediaPlane {
     const parked = await this.#pauseVideoInPlace(hidden, generation);
     const unresumed = await this.#resumeVideoInPlace(desired, generation);
     const unclosed = await this.#closeVideo([...hidden.filter((entry) => !parked.includes(entry)), ...unresumed], generation);
-    // A hidden tab polls only after a tile change, so a failed close has to ask for the retry itself.
-    if (unclosed.length) this.#poll.markTilesChanged();
+    // A hidden tab skips routine polls, so a failed close has to ask for the retry itself.
+    if (unclosed.length) this.#poll.markInputChanged();
     const pulled = await this.#pullWithRecovery(desired, cursor, generation);
     if (pulled === null) return;
     this.#requireGeneration(generation);
@@ -2122,7 +2122,6 @@ export class SFUClient implements ClientMediaPlane {
   }
   #reconcileVideoTiles(): void {
     if (this.#stopped || (!this.#started && !this.#receivingInitial)) return;
-    this.#poll.markTilesChanged();
     this.#pulls.noteInputChanged();
     this.remotePublicationsChanged();
   }

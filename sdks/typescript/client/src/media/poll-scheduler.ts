@@ -10,7 +10,7 @@ export interface PollSchedulerOps {
   readonly intervalMs: () => number;
   /** Polling is allowed once media started (or is joining) and not stopped. */
   readonly canPoll: () => boolean;
-  /** A hidden tab skips routine polls; a tile change still wakes them. */
+  /** A hidden tab skips routine polls. New input and owed pulls still run, or its listener misses a new microphone. */
   readonly hidden: () => boolean;
   readonly run: () => Promise<void>;
   /** Pulls are still owed, so the next poll comes back on the backoff instead of the idle cadence. */
@@ -27,8 +27,8 @@ export class PollScheduler {
   #failures = 0;
   #failedPull = false;
   #repolls = 0;
-  // A tile change must reach the provider even while the tab is hidden, where routine polls pause.
-  #tilesChanged = false;
+  // A roster or tile change must reach the provider even while the tab is hidden, where routine polls pause.
+  #inputChanged = false;
 
   constructor(ops: PollSchedulerOps) {
     this.#ops = ops;
@@ -40,8 +40,9 @@ export class PollScheduler {
   canPoll(): boolean {
     return this.#ops.canPoll();
   }
-  markTilesChanged(): void {
-    this.#tilesChanged = true;
+  /** The next poll has work to do, so it runs even while the tab is hidden. */
+  markInputChanged(): void {
+    this.#inputChanged = true;
   }
   noteFailedPull(): void {
     this.#failedPull = true;
@@ -68,6 +69,7 @@ export class PollScheduler {
   /** New input arrived: repoll at once unless a refresh is in flight, and count the repolls fresh. */
   repoll(): void {
     this.#repolls = 0;
+    this.#inputChanged = true;
     if (this.#running) {
       this.#afterCurrent = true;
       return;
@@ -81,21 +83,21 @@ export class PollScheduler {
   }
   async #tick(): Promise<void> {
     this.#timer = undefined;
-    // Skip the network round-trip while the tab is hidden; the poll
+    // Skip a routine round-trip while the tab is hidden; the poll
     // reschedules itself and resumes on the next tick after visibility.
-    if (this.#ops.hidden() && !this.#tilesChanged) {
+    if (this.#ops.hidden() && !this.#inputChanged && !this.#ops.pullIncomplete()) {
       this.wake();
       return;
     }
-    const tilesChanged = this.#tilesChanged;
-    this.#tilesChanged = false;
+    const inputChanged = this.#inputChanged;
+    this.#inputChanged = false;
     let nextDelay = this.#ops.intervalMs();
     try {
       await this.#ops.run();
       nextDelay = this.#nextDelay();
     } catch {
-      // A hidden tab polls only after a tile change, so a failed refresh keeps that change for the retry.
-      if (tilesChanged) this.#tilesChanged = true;
+      // A hidden tab skips routine polls, so a failed refresh keeps the change for the retry.
+      if (inputChanged) this.#inputChanged = true;
       nextDelay = this.#failedPull && this.#ops.pullIncomplete() ? this.#incompleteDelay() : this.#failureDelay();
     } finally {
       this.wake(nextDelay);
