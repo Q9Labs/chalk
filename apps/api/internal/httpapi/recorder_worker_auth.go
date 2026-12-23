@@ -25,9 +25,9 @@ func requireRecorderWorker(verifier RecorderWorkerVerifier, next http.Handler) h
 				writeError(w, http.StatusLocked, recorderprotocol.CodeWorkerAdmissionClosed, "Worker admission is closed")
 				return
 			}
-			reason, code := recorderWorkerRejection(identity, err)
-			logRecorderWorkerRejected(request, identity, reason, code)
-			writeError(w, http.StatusUnauthorized, code, "Worker authentication required")
+			reason, refusal := recorderWorkerRejection(identity, err)
+			logRecorderWorkerRejected(request, identity, reason, refusal.Code)
+			writeAPIError(w, refusal)
 			return
 		}
 
@@ -36,26 +36,30 @@ func requireRecorderWorker(verifier RecorderWorkerVerifier, next http.Handler) h
 	})
 }
 
-// recorderWorkerRejection names why a worker was refused and the code it receives. Only a binding marked
-// revoked is permanent, so it alone tells the worker to stay down. Every other cause stays
-// worker.unauthorized and the worker keeps retrying: a node not bound yet (its bootstrap has not
-// activated), stale readiness at claim, and a database error while authorizing.
-func recorderWorkerRejection(identity workeridentity.Identity, err error) (reason, code string) {
+// recorderWorkerRejection names why a worker was refused and the answer it receives. Only a binding marked
+// revoked is permanent, so it alone tells the worker to stay down. A node not bound yet (its bootstrap has not
+// activated) or with stale readiness at claim gets worker.unauthorized and keeps retrying. When the check itself
+// failed, as in a database error, nothing is known about the worker, so it gets a 503: it repeats the request and
+// keeps the recording it holds.
+func recorderWorkerRejection(identity workeridentity.Identity, err error) (reason string, refusal APIError) {
+	refused := func(code string) APIError {
+		return APIError{Status: http.StatusUnauthorized, Code: code, Message: "Worker authentication required"}
+	}
 	switch {
 	case errors.Is(err, recorderfleet.ErrNodeRevoked):
-		return "node_revoked", recorderprotocol.CodeWorkerRevoked
+		return "node_revoked", refused(recorderprotocol.CodeWorkerRevoked)
 	case errors.Is(err, recorderfleet.ErrNodeNotFound):
-		return "node_not_found", recorderprotocol.CodeWorkerUnauthorized
+		return "node_not_found", refused(recorderprotocol.CodeWorkerUnauthorized)
 	case errors.Is(err, workeridentity.ErrInvalidIdentity):
-		return "invalid_identity", recorderprotocol.CodeWorkerUnauthorized
+		return "invalid_identity", refused(recorderprotocol.CodeWorkerUnauthorized)
 	case errors.Is(err, recorderfleet.ErrRoleFence):
-		return "role_fence", recorderprotocol.CodeWorkerUnauthorized
+		return "role_fence", refused(recorderprotocol.CodeWorkerUnauthorized)
 	case errors.Is(err, workeridentity.ErrUnverifiedPeer) && identity.WorkerID.IsZero():
-		return "unverified_peer", recorderprotocol.CodeWorkerUnauthorized
+		return "unverified_peer", refused(recorderprotocol.CodeWorkerUnauthorized)
 	case errors.Is(err, workeridentity.ErrUnverifiedPeer):
-		return "authorization_failed", recorderprotocol.CodeWorkerUnauthorized
+		return "authorization_failed", apiErrorServiceUnavailable
 	default:
-		return "verifier_error", recorderprotocol.CodeWorkerUnauthorized
+		return "verifier_error", apiErrorServiceUnavailable
 	}
 }
 
