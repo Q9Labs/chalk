@@ -43,14 +43,6 @@ type updateProviderObservationHeadParams struct {
 	EpisodeID              pgtype.UUID
 }
 
-type listProviderObservationsParams struct {
-	TenantID         pgtype.UUID
-	EpisodeID        pgtype.UUID
-	AfterIncarnation pgtype.Int8
-	AfterSequence    pgtype.Int8
-	PageLimit        int32
-}
-
 func (q *providerOperationQueries) EnsureProviderObservationHead(ctx context.Context, arg providerObservationIdentityParams) error {
 	query := `insert into provider_operation_observation_heads (tenant_id, episode_id)
 values ($1, $2)
@@ -112,38 +104,6 @@ where tenant_id = $1
   and incarnation = $3
   and sequence = $4`
 	return scanProviderObservation(q.db.QueryRow(ctx, query, arg.TenantID, arg.EpisodeID, arg.Incarnation, arg.Sequence))
-}
-
-func (q *providerOperationQueries) ListProviderObservations(ctx context.Context, arg listProviderObservationsParams) ([]providerOperationObservationRow, error) {
-	query := `select ` + providerObservationColumns + `
-from provider_operation_observations
-where tenant_id = $1
-  and episode_id = $2
-  and (
-      $3::bigint is null
-      or incarnation > $3::bigint
-      or (incarnation = $3::bigint and sequence > $4::bigint)
-  )
-order by incarnation, sequence
-limit least($5, 101)`
-	rows, err := q.db.Query(ctx, query, arg.TenantID, arg.EpisodeID, arg.AfterIncarnation, arg.AfterSequence, arg.PageLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	items := make([]providerOperationObservationRow, 0)
-	for rows.Next() {
-		row, err := scanProviderObservation(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 func (q *providerOperationQueries) LatestProviderObservation(ctx context.Context, arg providerObservationIdentityParams) (providerOperationObservationRow, error) {

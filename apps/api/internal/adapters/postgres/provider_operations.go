@@ -198,7 +198,7 @@ func (r ProviderOperationRepository) appendObservation(ctx context.Context, inpu
 					TenantID: uuid(canonical.TenantID), EpisodeID: uuid(canonical.EpisodeID), Incarnation: canonical.Incarnation, Sequence: canonical.Sequence, Publications: []byte(payload), ObservationFingerprint: fingerprint[:],
 				})
 				if insertErr != nil {
-					return fmt.Errorf("insert provider observation replay: %w", insertErr)
+					return observationInsertError(canonical, insertErr)
 				}
 				result, err = mapProviderObservation(row)
 				return err
@@ -221,7 +221,7 @@ func (r ProviderOperationRepository) appendObservation(ctx context.Context, inpu
 			TenantID: uuid(canonical.TenantID), EpisodeID: uuid(canonical.EpisodeID), Incarnation: canonical.Incarnation, Sequence: canonical.Sequence, Publications: []byte(payload), ObservationFingerprint: fingerprint[:],
 		})
 		if err != nil {
-			return fmt.Errorf("insert provider observation: %w", err)
+			return observationInsertError(canonical, err)
 		}
 		result, err = mapProviderObservation(row)
 		return err
@@ -232,48 +232,13 @@ func (r ProviderOperationRepository) appendObservation(ctx context.Context, inpu
 	return result, nil
 }
 
-func (r ProviderOperationRepository) ListObservations(ctx context.Context, tenantID, episodeID utilities.ID, after *provideroperations.Cursor, limit int) (provideroperations.ObservationPage, error) {
-	if tenantID.IsZero() {
-		return provideroperations.ObservationPage{}, provideroperations.ErrInvalidTenantID
+// observationInsertError names a list the database refused for its size. The database's own error stays out of it, because
+// the log shows one only as "database or network error".
+func observationInsertError(input provideroperations.ObservationInput, err error) error {
+	if checkConstraintViolation(err, "provider_operation_observations_publications_check") {
+		return fmt.Errorf("%w: %d entries", provideroperations.ErrObservationTooLarge, len(input.Publications))
 	}
-	if episodeID.IsZero() {
-		return provideroperations.ObservationPage{}, provideroperations.ErrInvalidEpisodeID
-	}
-	if after != nil && (after.Incarnation < 0 || after.Sequence < 0) {
-		return provideroperations.ObservationPage{}, provideroperations.ErrInvalidObservationCursor
-	}
-	if limit <= 0 {
-		limit = 100
-	}
-	if limit > 100 {
-		limit = 100
-	}
-	params := listProviderObservationsParams{TenantID: uuid(tenantID), EpisodeID: uuid(episodeID), PageLimit: int32(limit + 1)}
-	if after != nil {
-		params.AfterIncarnation = pgtype.Int8{Int64: after.Incarnation, Valid: true}
-		params.AfterSequence = pgtype.Int8{Int64: after.Sequence, Valid: true}
-	}
-	rows, err := r.queries.ListProviderObservations(ctx, params)
-	if err != nil {
-		return provideroperations.ObservationPage{}, fmt.Errorf("list provider observations: %w", err)
-	}
-	hasMore := len(rows) > limit
-	if hasMore {
-		rows = rows[:limit]
-	}
-	page := provideroperations.ObservationPage{Observations: make([]provideroperations.Observation, 0, len(rows))}
-	for _, row := range rows {
-		observation, err := mapProviderObservation(row)
-		if err != nil {
-			return provideroperations.ObservationPage{}, err
-		}
-		page.Observations = append(page.Observations, observation)
-	}
-	if hasMore {
-		last := page.Observations[len(page.Observations)-1]
-		page.Next = &provideroperations.Cursor{Incarnation: last.Incarnation, Sequence: last.Sequence}
-	}
-	return page, nil
+	return fmt.Errorf("insert provider observation: %w", err)
 }
 
 func (r ProviderOperationRepository) resolveTransition(ctx context.Context, operationID string, effect provideroperations.Effect, retry bool) (provideroperations.Receipt, error) {
