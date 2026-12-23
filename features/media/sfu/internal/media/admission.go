@@ -24,9 +24,10 @@ import (
 // (episodeCharge): every microphone hop, every camera uplink and one screen share, which the plan
 // can never lower. Camera downlinks are elastic: when the Episodes together would forward more than
 // the budget, each tick shares what the mandatory media leaves among them (shareBudget), and the plan
-// lowers and pauses cameras to fit. A join is refused when the charges would pass the budget, or when
-// what the node forwards now plus the join's new charge would pass admitShare of it, so the node
-// admits only into room it measurably has. An Episode needs room for two Participants from its first
+// lowers and pauses cameras to fit. The API places an Episode only where the budget has room for its
+// charge. After that a join is refused when the charges would pass growthShare of the budget, or when
+// what the node forwards now plus the join's new charge would pass admitShare of it, so a running
+// Episode grows into any room the node measurably has. An Episode needs room for two Participants from its first
 // join, so a lone Participant is charged what two would be.
 //
 // A call of more than LargeCallParticipants shows its Participants as small tiles, which the SDK
@@ -226,9 +227,11 @@ func (n *Node) reserveCapture(s *Session, cost int) (*captureLease, error) {
 	if hold != nil {
 		held = min(cost, hold.capture)
 	}
-	// A capture's tracks are mandatory and its recording already admitted, so it meets only the
-	// budget, never the measured line: the plan lowers viewers' cameras to make room for it.
-	if total-held+cost > n.cfg.PacketBudget {
+	// A capture's tracks are mandatory and its recording already admitted, so within the budget it
+	// never meets the measured line: the plan lowers viewers' cameras to make room for it. Past the
+	// budget it grows its class as a join does.
+	total += cost - held
+	if total > n.cfg.PacketBudget && !n.fits(total, cost-held) {
 		return nil, n.refuseFor(s.scope, RefusedNodeFull, errNodeFull)
 	}
 	lease := &captureLease{cost: cost}
