@@ -287,9 +287,9 @@ func collectSFUFleetReadiness(ctx context.Context, probes []sfuProbe) snapshot {
 // sfuReadiness is the subset of the SFU /readyz body the alert reads. The node
 // incarnation and every other identifier are deliberately not decoded.
 type sfuReadiness struct {
-	PacketBudget    *int `json:"packetBudget"`
-	ReservedPackets *int `json:"reservedPackets"`
-	Host            struct {
+	AdmitPackets  int `json:"admitPackets"`
+	ActualPackets int `json:"actualPackets"` // omitted while the node forwards nothing
+	Host          struct {
 		AdmissionReason string `json:"admissionReason"`
 	} `json:"host"`
 }
@@ -327,7 +327,7 @@ func collectSFUReadiness(ctx context.Context, probe sfuProbe) snapshot {
 	item.Reason = "invalid_response"
 	var ready sfuReadiness
 	if json.NewDecoder(io.LimitReader(response.Body, 32*1024)).Decode(&ready) != nil ||
-		ready.PacketBudget == nil || ready.ReservedPackets == nil || *ready.PacketBudget <= 0 || *ready.ReservedPackets < 0 {
+		ready.AdmitPackets <= 0 || ready.ActualPackets < 0 {
 		return item
 	}
 	switch ready.Host.AdmissionReason {
@@ -339,7 +339,8 @@ func collectSFUReadiness(ctx context.Context, probe sfuProbe) snapshot {
 	default:
 		return item
 	}
-	if *ready.ReservedPackets*10 >= *ready.PacketBudget*9 {
+	// What the node really forwards, not reservedPackets: a normal evening's classes are charged past the budget.
+	if ready.ActualPackets >= ready.AdmitPackets {
 		item.Reason = "packet_budget"
 		return item
 	}
