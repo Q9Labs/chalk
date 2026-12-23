@@ -53,5 +53,9 @@ defmodule ChalkSync.Transport.NodeSockets do
   @spec count() :: non_neg_integer()
   def count, do: Registry.count(__MODULE__)
 
+  @doc "Whether this process is an open WebSocket."
+  @spec held_by?(pid()) :: boolean()
+  def held_by?(pid), do: Registry.keys(__MODULE__, pid) != []
+
   defp max, do: Application.get_env(:chalk_sync, :max_node_sockets, @default_max)
 end
