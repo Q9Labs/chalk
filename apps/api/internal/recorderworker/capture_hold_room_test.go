@@ -24,11 +24,11 @@ type roomTrack struct {
 }
 
 func (t *roomTrack) CaptureTrack() captureplane.PulledCaptureTrack {
-	return captureplane.PulledCaptureTrack{CaptureTrack: captureplane.CaptureTrack{Kind: t.kind}}
+	return captureplane.PulledCaptureTrack{CaptureTrack: captureplane.CaptureTrack{Kind: t.kind}, MID: "7"}
 }
 func (t *roomTrack) Codec() string { return "vp8" }
 
-// holdInRoom is a hold in a room of 1,000 packets, video up to 900 and given up above 950, with what it asked for keyframes.
+// holdInRoom is a hold in a room of 1,000 packets, video up to 900 of them, with what it asked for keyframes.
 type holdInRoom struct {
 	*captureHold
 	microphone, camera *roomTrack
@@ -37,8 +37,10 @@ type holdInRoom struct {
 	sequence           uint16
 }
 
-func newHoldInRoom() *holdInRoom {
-	return &holdInRoom{captureHold: newCaptureHold(sizedCaptureRoom(1_000 * heldMediaOverhead)), at: time.Now(), microphone: &roomTrack{kind: captureplane.TrackKindAudio}, camera: &roomTrack{kind: captureplane.TrackKindVideo}}
+func newHoldInRoom() *holdInRoom { return newHoldIn(sizedCaptureRoom(1_000 * heldMediaOverhead)) }
+
+func newHoldIn(room *captureRoom) *holdInRoom {
+	return &holdInRoom{captureHold: newCaptureHold(room), at: time.Now(), microphone: &roomTrack{kind: captureplane.TrackKindAudio}, camera: &roomTrack{kind: captureplane.TrackKindVideo}}
 }
 
 // send offers a packet, 20 ms after the last, and says whether the hold took it.
@@ -47,10 +49,8 @@ func (h *holdInRoom) send(t *testing.T, track *roomTrack, payload []byte) bool {
 	h.at = h.at.Add(20 * time.Millisecond)
 	h.sequence++
 	event := captureRuntimeEvent{mid: "7", track: track, at: h.at, packet: &rtp.Packet{Header: rtp.Header{SequenceNumber: h.sequence}, Payload: payload}}
-	h.keep(event, func(mid captureplane.ProviderReference) error {
-		h.asked = append(h.asked, mid)
-		return pion.ErrTrackNotBound // which costs the request, and not the capture
-	})
+	h.keep(event)
+	h.asked = append(h.asked, h.wantedKeyFrames(h.at)...)
 	return len(h.waiting) > 0 && h.waiting[len(h.waiting)-1].sequence == h.sequence
 }
 

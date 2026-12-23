@@ -47,9 +47,11 @@ func holdMedia(event captureRuntimeEvent) heldMedia {
 
 func (m heldMedia) bytes() int64 { return int64(cap(m.payload)) + heldMediaOverhead }
 
-// video says whether m is a packet of a camera or a shared screen.
-func (m heldMedia) video() bool {
-	return m.report == nil && m.track.CaptureTrack().Kind == captureplane.TrackKindVideo
+func (m heldMedia) video() bool { return capturedVideo(m.track, m.report) }
+
+// capturedVideo says whether media is a packet of a camera or a shared screen, and neither sound nor a report.
+func capturedVideo(track CaptureMediaTrack, report *rtcp.SenderReport) bool {
+	return report == nil && track.CaptureTrack().Kind == captureplane.TrackKindVideo
 }
 
 func (m heldMedia) packet() *rtp.Packet {
