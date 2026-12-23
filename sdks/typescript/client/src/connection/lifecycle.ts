@@ -13,10 +13,10 @@ import { accessUnavailableMessage, waitingForRoom, waitingSnapshot, type Capacit
 import type { ConnectionLifecycleSnapshot, ConnectionOptions, ConnectionPorts } from "./index";
 import { ConnectionDiagnostics, isReportedDiagnostic, type ConnectionDiagnostic, type ConnectionJoinTraceEvent, type ConnectionJoinTraceStep } from "./diagnostics";
 import { ConnectionPlatformService, makeConnectionPlatformLayer, type ConnectionDependencies, type ConnectionMediaClient, type ConnectionSyncClient } from "./dependencies";
-import { acquireInitialMedia, releaseLocalTracks, type InitialMedia } from "./initial-media";
+import { acquireInitialMedia, captureFrom, releaseLocalTracks, type InitialMedia } from "./initial-media";
+import { besideCapture, captureWarning, releaseCapture, startInitialCapture, type InitialCapture } from "./initial-capture";
 import { ConnectionLifecycleFailure, lifecycleFailure, type LifecycleFailureCode, mediaDeviceFields, mediaIceFailureField, mediaRefusalField } from "./lifecycle-failure";
-import { streamFromTracks } from "./media-devices";
-import { classifyMediaFailure, grantedMediaFromStream, type GrantedMedia } from "../media/failure-diagnostics";
+import { classifyMediaFailure, type GrantedMedia } from "../media/failure-diagnostics";
 import { episodeNoLongerActive, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
 import { createMediaStateReporter } from "./media-state-report";
 import { refusedByLapsedSeat, SeatRejoinBudget, seatLapsed } from "./seat-rejoin";
@@ -71,7 +71,7 @@ export type ConnectionLifecycleCapability = {
       microphone: boolean;
       camera: boolean;
     }>,
-    start?: (media: ConnectionMediaClient, stream: MediaStream) => Effect.Effect<void, unknown>,
+    start?: (media: ConnectionMediaClient, capture: InitialCapture) => Effect.Effect<void, unknown>,
   ) => Effect.Effect<void>;
   readonly configureJoin: (
     intent: Readonly<{
@@ -102,7 +102,7 @@ type Model = {
   mediaSnapshot: ConnectionMediaSnapshot | null;
   failure: ConnectionFailure | null;
   initialMedia: InitialMedia;
-  startInitialMedia: ((media: ConnectionMediaClient, stream: MediaStream) => Effect.Effect<void, unknown>) | null;
+  startInitialMedia: ((media: ConnectionMediaClient, capture: InitialCapture) => Effect.Effect<void, unknown>) | null;
   initialMediaIntent: (() => Readonly<{ microphone: boolean; camera: boolean }>) | null;
   intent: {
     microphone: boolean;
@@ -169,7 +169,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       telemetry?.bind({ current: () => telemetryCredential(access.currentUnsafe()), refresh: () => toPromise(access.refresh("access_retry", false)).then(() => undefined) });
       const outage = createOutageClock(() => clock.currentTimeMillisUnsafe());
       telemetry?.onClosing(() => (["joining", "live", "reconnecting"].includes(model.state) ? telemetry.obs.fact("client.call_ended", { client_session_id: telemetry.clientSessionId, end_reason: "page_closed" }) : undefined));
-      let grantedMedia: GrantedMedia = { granted_audio: "unknown", granted_video: "unknown" };
+      const grantedMedia = (): GrantedMedia => initialCapture?.settled()?.granted ?? { granted_audio: "unknown", granted_video: "unknown" };
       let mediaFailure: ConnectionDiagnostic["media"];
       const diagnostics = new ConnectionDiagnostics({
         now: () => clock.currentTimeMillisUnsafe(),
@@ -190,6 +190,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       const seatLostListeners = new Set<() => void>();
       let joinDeferred: Deferred.Deferred<void, ConnectionLifecycleFailure> | null = null;
       let activeJoin: Fiber.Fiber<void, ConnectionLifecycleFailure> | null = null;
+      let initialCapture: InitialCapture | null = null;
       const seatRejoins = new SeatRejoinBudget();
       let fallbackIdentifier = 0;
       let emittedPorts: ConnectionPorts | null = null;
@@ -205,11 +206,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         mediaSnapshot: null,
         failure: null,
         startInitialMedia: null,
-        initialMedia: (intent) =>
-          Effect.tryPromise({
-            try: () => (intent.microphone || intent.camera ? platform.mediaDevices.getUserMedia({ audio: intent.microphone, video: intent.camera }) : Promise.resolve(streamFromTracks([]))),
-            catch: (cause) => cause,
-          }),
+        initialMedia: captureFrom(platform.mediaDevices),
         initialMediaIntent: null,
         intent: { microphone: options.initialMicrophoneEnabled ?? false, camera: options.initialCameraEnabled ?? false },
         episodeEndConfirmed: false,
@@ -460,7 +457,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           Effect.tap(() => Effect.sync(() => span.end({ state: model.state, epoch: model.epoch, outcome: "succeeded" }))),
           Effect.tapError((cause) =>
             Effect.sync(() => {
-              const media = step === "acquire_initial_media" || step === "create_media_client" || step === "start_media" ? { ...classifyMediaFailure(cause, step === "acquire_initial_media" ? "local_capture" : "peer_connection"), ...grantedMedia } : undefined;
+              const media = step === "acquire_initial_media" || step === "create_media_client" || step === "start_media" ? { ...classifyMediaFailure(cause, step === "acquire_initial_media" ? "local_capture" : "peer_connection"), ...grantedMedia() } : undefined;
               if (media) mediaFailure = media;
               span.end({ state: model.state, epoch: model.epoch, outcome: "failed", code: failureFromCause(cause, "internal_error", "Connection step failed").code, ...(media ? { media } : {}) });
             }),
@@ -496,10 +493,10 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         const confirmEntered = sync.confirmEntered?.bind(sync);
         return confirmEntered ? trace("confirm_entered", foreign(confirmEntered, "sync_start_failed", "Entry could not be confirmed")) : Effect.void;
       };
-      const startMedia = (media: ConnectionMediaClient, stream: MediaStream) =>
+      const startMedia = (media: ConnectionMediaClient, capture: InitialCapture) =>
         trace(
           "start_media",
-          (model.startInitialMedia ? model.startInitialMedia(media, stream) : Effect.tryPromise({ try: () => media.start(stream), catch: (cause) => cause })).pipe(
+          (model.startInitialMedia ? model.startInitialMedia(media, capture) : Effect.flatMap(capture.result, ({ stream }) => Effect.tryPromise({ try: () => media.start(stream), catch: (cause) => cause }))).pipe(
             Effect.mapError((cause) =>
               sfuAccessRejected(cause)
                 ? lifecycleFailure("invalid_access", false, "Media access was rejected. Another tab or device may be using it. Rejoin explicitly to request access again.", cause)
@@ -521,9 +518,9 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         if (lostSeat) Object.assign(model, { failure: null, timedOut: true }); // a refused rejoin ends where a lost seat ends
         return transition(lostSeat ? "left" : "failed");
       };
-      const failJoin = (cause: unknown, stream: MediaStream | null, span: ReturnType<typeof diagnostics.startSpan>, retried: boolean, lostSeat: boolean): Effect.Effect<void, ConnectionLifecycleFailure> =>
+      const failJoin = (cause: unknown, span: ReturnType<typeof diagnostics.startSpan>, retried: boolean, lostSeat: boolean): Effect.Effect<void, ConnectionLifecycleFailure> =>
         Effect.gen(function* () {
-          yield* releaseLocalTracks(platform.mediaDevices, liveTracks(stream));
+          yield* releaseCapture(platform.mediaDevices, initialCapture);
           const originalFailure = failureFromCause(cause, "internal_error", "The Connection could not start");
           const failure = yield* resolveMediaRejection(originalFailure);
           if (failure.code === "episode_ended" && needsEpisodeCheck(originalFailure)) {
@@ -545,6 +542,11 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           yield* endFailedJoin(lostSeat);
           return yield* Effect.fail(failure);
         });
+      const refusedInCall = (epoch: number, failure: ConnectionLifecycleFailure): Effect.Effect<void> => {
+        if (model.epoch !== epoch || !active(model)) return Effect.void;
+        model.failure = toFailure(failure);
+        return publish();
+      };
       const performJoin = (reason: "join" | "access_retry" = "join", retried = false, lostSeat = false): Effect.Effect<void, ConnectionLifecycleFailure> =>
         Effect.gen(function* () {
           if (model.state === "live") return;
@@ -553,7 +555,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           model.epoch += 1;
           pendingEpisodeEnd = null;
           rejectionCheck = null;
-          grantedMedia = { granted_audio: "unknown", granted_video: "unknown" };
+          initialCapture = null;
           mediaFailure = undefined;
           model.failure = null;
           model.episodeEndConfirmed = false;
@@ -564,16 +566,11 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           const span = diagnostics.startSpan({ step: "join", state: model.state, epoch: model.epoch });
           const scope = yield* Scope.make("sequential");
           model.activeScope = scope;
-          let stream: MediaStream | null = null;
-          let captureWarning: ConnectionLifecycleFailure | null = null;
-          yield* Effect.gen(function* () {
-            if (model.joinCancelled) return yield* Effect.fail(joinCancelledFailure());
-            const captured = yield* trace("acquire_initial_media", acquireInitialMedia(model.initialMedia, model.initialMediaIntent?.() ?? model.intent, platform.mediaDevices, telemetry));
-            const capturedStream = captured.stream;
-            stream = capturedStream;
-            grantedMedia = grantedMediaFromStream(capturedStream);
-            captureWarning = captured.failure;
-            if (model.joinCancelled) return yield* Effect.fail(joinCancelledFailure());
+          const acquire = trace("acquire_initial_media", acquireInitialMedia(model.initialMedia, model.initialMediaIntent?.() ?? model.intent, platform.mediaDevices, telemetry));
+          const capture = yield* startInitialCapture(scope, model.joinCancelled ? Effect.fail(joinCancelledFailure()) : acquire);
+          initialCapture = capture;
+          const { epoch } = model;
+          const connect = Effect.gen(function* () {
             if (retried) recordAccessRetry();
             const grant = yield* trace("access_initialize", waitingForRoom(reason === "access_retry" ? access.initializeAfterRejection() : access.initialize(reason), model, publish));
             model.admissionCleanupConfirmed = false;
@@ -582,16 +579,18 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             const sync = yield* trace("create_sync_client", Effect.try({ try: () => makeSyncClient(grant, media), catch: startFailure("sync_start_failed", "The sync layer could not start") }));
             model.sync = sync;
             yield* bindPorts(scope);
-            yield* Effect.all([startMedia(media, capturedStream), startSync(sync)], { concurrency: "unbounded", discard: true });
+            yield* Effect.all([startMedia(media, capture), startSync(sync)], { concurrency: "unbounded", discard: true });
             if (model.joinCancelled) return yield* Effect.fail(joinCancelledFailure());
             yield* confirmSyncEntry(sync);
-          }).pipe(
+          });
+          yield* besideCapture(capture, connect).pipe(
             Effect.matchEffect({
-              onFailure: (cause) => failJoin(cause, stream, span, retried, lostSeat),
+              onFailure: (cause) => failJoin(cause, span, retried, lostSeat),
               onSuccess: () =>
                 Effect.gen(function* () {
                   readSnapshots();
-                  model.failure = captureWarning ? toFailure(captureWarning) : null;
+                  const warning = yield* captureWarning(scope, capture, (late) => enqueueBackground(Effect.suspend(() => refusedInCall(epoch, late))));
+                  model.failure = warning ? toFailure(warning) : null;
                   yield* transition("live");
                   if (model.mediaSnapshot?.connection.phase !== "live") yield* recover("media");
                   yield* scheduleRefresh();
@@ -608,6 +607,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             return;
           }
           leaveCause.note(initiator);
+          if (initialCapture) yield* initialCapture.abandon;
           yield* releaseLocalTracks(platform.mediaDevices, localTracksOf(model));
           yield* transition("leaving");
           yield* stopRecovery();
@@ -747,7 +747,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
           }
           const code = plan.kind === "media" ? "media_recovery_exhausted" : "sync_recovery_exhausted";
           const transport = model.sync?.getSnapshot().connection.recoveryDiagnostic ?? null;
-          diagnostics.recordRecoveryExhausted({ state: model.state, epoch, code, attempts, transport, media: mediaFailure, grantedMedia });
+          diagnostics.recordRecoveryExhausted({ state: model.state, epoch, code, attempts, transport, media: mediaFailure, grantedMedia: grantedMedia() });
           if (plan.kind === "sync") {
             yield* failForSnapshot(lifecycleFailure(code, true, "Connection lost. Rejoin to continue."));
             return;
@@ -876,7 +876,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             Effect.sync(() => {
               const step = cause.code === "access_unavailable" || cause.code === "invalid_access" ? "access_refresh" : "peer_connection";
               const snapshotDiagnostic = cause.cause === undefined && step === "peer_connection" ? model.media?.getSnapshot().failure?.diagnostic : undefined;
-              mediaFailure = { ...(snapshotDiagnostic ?? classifyMediaFailure(cause, step)), ...grantedMedia };
+              mediaFailure = { ...(snapshotDiagnostic ?? classifyMediaFailure(cause, step)), ...grantedMedia() };
             }),
           ),
           Effect.tap(() =>
@@ -1172,7 +1172,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
               (effect) => withinForegroundBudget(effect, MEDIA_RECOVERY_TIMEOUT_MS, lifecycleFailure("media_start_failed", true, "Automatic media replacement did not finish", new SFUError("Automatic media replacement deadline expired", "negotiation_timeout"))),
               Effect.tapError((cause) =>
                 Effect.sync(() => {
-                  mediaFailure = { ...classifyMediaFailure(cause, "peer_connection"), ...grantedMedia };
+                  mediaFailure = { ...classifyMediaFailure(cause, "peer_connection"), ...grantedMedia() };
                 }),
               ),
               Effect.match({ onSuccess: () => true, onFailure: () => false }),
@@ -1350,9 +1350,6 @@ function notifyObservers<Args extends unknown[]>(observers: Iterable<(...args: A
 }
 function localTracksOf(model: Model): MediaStreamTrack[] {
   return (model.media?.getSnapshot().localTracks ?? []).map(({ track }) => track);
-}
-function liveTracks(stream: MediaStream | null | undefined): MediaStreamTrack[] {
-  return (stream?.getTracks() ?? []).filter((track) => track.readyState !== "ended");
 }
 function idleSnapshot(): ConnectionLifecycleSnapshot {
   return Object.freeze({ state: "idle", subject: null, episode: null, connection: Object.freeze({ sync: "idle", media: "idle" }), failure: null });
