@@ -6,6 +6,7 @@
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { buildCall, mediaPlane } from "./call.mjs";
+import { recoveredAfter, withEndings } from "./endings.mjs";
 import { gapsOf } from "./gaps.mjs";
 import { joinByIds } from "./join.mjs";
 import { render } from "./render.mjs";
@@ -17,7 +18,7 @@ import { recordingFindings } from "./recordings.mjs";
 import { attr } from "./rows.mjs";
 import { capacityOf } from "./capacity.mjs";
 import { findingsOf } from "./rules.mjs";
-import { personKey, seatsOf } from "./seats.mjs";
+import { seatsOf } from "./seats.mjs";
 import { signalFindings } from "./signals.mjs";
 import { readSources } from "./sources.mjs";
 import { timelines } from "./timeline.mjs";
@@ -49,7 +50,8 @@ export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(
   const call = buildCall(joined);
   const seats = seatsOf(joined);
   const episode = { ended_at: call.episode ? (attr(call.episode, "ended_at") ?? null) : null };
-  const found = [...findingsOf(call, thresholds), ...audioFindings(call, thresholds), ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers: covered(episode, read, now) }), ...recordingFindings(call, now)];
+  const covers = covered(episode, read, now);
+  const found = withEndings(call, seats, [...findingsOf(call, thresholds), ...audioFindings(call, thresholds), ...signalFindings(call, seats, { healthyRtt: thresholds.healthy_rtt_ms, covers }), ...recordingFindings(call, now, covers(call.episode?.time ?? Number.NaN))]);
   // A ghost seat never joins and sends nothing by definition, so its person did arrive: the ghost note says all there is to say.
   const ghosts = new Set(found.filter((finding) => finding.kind === "ghost_seat").map((finding) => finding.participant));
   const findings = ranked(
@@ -73,16 +75,6 @@ export function diagnoseRows(episodeId, rows, sourceGaps = [], { now = Date.now(
     timeline: timelines(call, findings),
     unjoined,
   };
-}
-
-/**
- * Whether the person a finding names got back in after it ended: one of their seats' clients went live, or the node saw one of their
- * sessions connect, after the finding's end.
- */
-function recoveredAfter(call, seats, finding) {
-  const person = seats.find((seat) => seat.hash === finding.participant);
-  const hashes = new Set([finding.participant, ...seats.filter((seat) => person && personKey(seat) === personKey(person)).map((seat) => seat.hash)]);
-  return call.rows.some((row) => row.time > finding.to && hashes.has(row.participant) && ((row.event === "sfu.ice.state" && attr(row, "state") === "connected") || (row.event === "sdk.telemetry" && attr(row, "type") === "state_changed" && attr(row, "state") === "live")));
 }
 
 /** 3 when a bad call was found, 2 when something that could hide one is missing, else 0. */

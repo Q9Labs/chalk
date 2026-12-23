@@ -161,6 +161,10 @@ export function scenario({ name = "scenario", episode = 1, tenant = TENANT, tena
     sync(seconds, name, seat, fields = {}) {
       return log("chalk-sync", seconds, { event: name, name, ...(seat ? { participant_id_hash: seat.hash } : {}), ...fields });
     },
+    /** One kernel record of a seat's Sync socket (`sync.socket.closed`). Sync writes it with its own name and no `event`. */
+    socket(seat, seconds, recordName, fields = {}) {
+      return log("chalk-sync", seconds, { kind: "fact", name: recordName, participant_id: seat.participant, generation: seat.generation, est_server_ms: at(seconds), ...fields });
+    },
     /** A recorder line. */
     recorder(seconds, event, fields = {}) {
       return log("chalk-recorder", seconds, { event, ...fields });
@@ -263,7 +267,8 @@ function connect(s, seat, from, to, media, { publishes, close }) {
   s.sfu(from + 0.4, "sfu.ice.state", seat, { state: "connected" });
   if (publishes) {
     s.sfu(from + 0.5, "sfu.publication.started", seat, { source: "microphone", media_kind: "audio" });
-    for (let second = from + 10, packets = 0; second <= to; second += 10) s.sfu(second, "sfu.media.ingress", seat, { source: "microphone", media_kind: "audio", mid: "0", packets: (packets += 500), lost: 0, repaired: 0, jitter_ms: 4, bitrate_bps: 32_000, held: false, final: second + 10 > to });
+    for (let second = from + 10, packets = 0; second <= to; second += 10)
+      s.sfu(second, "sfu.media.ingress", seat, { source: "microphone", media_kind: "audio", mid: "0", packets: (packets += media(second - 10)?.send_bitrate_kbps === 0 ? 0 : 500), bytes: packets * 80, lost: 0, repaired: 0, jitter_ms: 4, bitrate_bps: 32_000, held: false, final: second + 10 > to });
   }
   s.stats(seat, from, to, (second) => media(second));
   if (close === null) return;

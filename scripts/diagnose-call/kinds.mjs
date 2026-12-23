@@ -63,7 +63,7 @@ export const KINDS = Object.keys(LEVELS);
 const ORDER = /** @type {const} */ (["broken", "degraded", "note"]);
 
 /** The kinds a person can recover from by getting back in: a failed join, a lost session or a closed socket, not a silent track. */
-const RECOVERABLE = new Set(["session_refused", "admission_refused", "never_connected", "failed_join", "dropped", "peer_failed", "negotiation_failed", "control_failed", "node_shutdown", "connection_lost", "retired"]);
+const RECOVERABLE = new Set(["session_refused", "admission_refused", "never_connected", "failed_join", "dropped", "peer_failed", "negotiation_failed", "control_failed", "node_shutdown", "connection_lost", "connection_expired", "retired"]);
 
 /** One level lower: broken becomes degraded, degraded becomes a note. @param {Level} level @returns {Level} */
 const lower = (level) => ORDER[Math.min(ORDER.indexOf(level) + 1, ORDER.length - 1)];

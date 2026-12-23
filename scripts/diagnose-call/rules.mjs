@@ -1,11 +1,13 @@
 import { hiddenByViewer, runsOf, seconds, short } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
 import { withGhostSeats } from "./ghost-seats.mjs";
-import { heldThrough, lostUplink, owingDuring, sendersDuring, shortOfVideo } from "./owed.mjs";
+import { missedText, unaskedCause, viewerDownCause } from "./missed.mjs";
+import { lostUplink, missable, owedTracks, owingDuring, sendersDuring, shortOfVideo, starvedUplink } from "./owed.mjs";
 import { qualityFindings, senderUplinkCause, viewerLinkClean, viewerLinkCause } from "./quality.mjs";
 import { clientReports } from "./reports.mjs";
 import { attr, flag, number, participantHash } from "./rows.mjs";
 import { sessions } from "./sessions.mjs";
+import { publisherSilent } from "./silent.mjs";
 import { unmuteFindings } from "./unmute.mjs";
 
 /** True when the Participant took media on any connection before the run, so the run is a stop and not a connection that never carried media. */
@@ -54,7 +56,7 @@ function uplinkLostCause(lost) {
   return { why: cause(text, "publishing", "client"), rows: [lost.row] };
 }
 
-function silenceCause(call, run, senders, thresholds) {
+function silenceCause(call, run, senders, most, thresholds) {
   const events = call.nodeEvents(run.connection);
   const replacement = call.rows.findLast((row) => row.event === "media.connection_replacement" && row.participant === run.participant && row.time >= run.from - thresholds.leave_slack_ms && row.time <= run.to);
   const resumed = events.some((row) => row.time >= run.from && (row.event === "sfu.subscription.resumed" || row.event === "sfu.subscription.started"));
@@ -64,6 +66,8 @@ function silenceCause(call, run, senders, thresholds) {
   if (lost) return { why: cause(`the publisher's ${attr(lost, "source") ?? "source"} lease was lost on the node (${attr(lost, "cause") ?? "cause not logged"}) while the Participant was still in the call`, "publishing", attr(lost, "cause") === "revoked" ? "Sync" : "SFU"), rows: [lost] };
   const uplink = uplinkLostCause([...senders].map((sender) => lostUplink(call, run, sender, thresholds)).find(Boolean));
   if (uplink) return uplink;
+  const known = viewerDownCause(call, run) ?? (most && unaskedCause(call, run, most, thresholds));
+  if (known) return known;
   if (replacement && !resumed) return { why: cause(`the connection was replaced (${attr(replacement, "replacement_cause") ?? "cause not logged"}) and the node logged no subscription starting on the new one`, "reconnecting", "API"), rows: [replacement] };
   if (events.length === 0) return { why: cause("unknown: the SFU node logged no event for this connection", "unknown", "unknown"), rows: [] };
   return { why: cause("unknown: the node events for this connection do not explain it", "unknown", "unknown"), rows: [] };
@@ -76,27 +80,9 @@ function mediaSilence(call, thresholds) {
     if (run.to - run.from <= (receivedBefore(call, run) ? thresholds.silence_ms : thresholds.starved_ms)) continue;
     const senders = owingDuring(call, run, thresholds);
     if (senders.size === 0) continue;
-    const { why, rows } = silenceCause(call, run, senders, thresholds);
-    found.push(finding("media_silence", run.participant, run.from, run.to, `received no media for ${seconds(run.to - run.from)} s while a sender was sending`, why, [...run.samples.map((sample) => sample.row), ...rows]));
-  }
-  return found;
-}
-
-function publisherSilent(call, thresholds) {
-  const found = [];
-  for (const run of runsOf(call.samples, (row) => number(row, "send_bitrate_kbps") === 0)) {
-    const someoneElse = call.samples.some((sample) => sample.participant !== run.participant && sample.end > run.from && sample.start < run.to);
-    if (run.to - run.from <= thresholds.silence_ms || !someoneElse || heldThrough(call, run.participant, run)) continue;
-    const events = call.nodeEvents(run.connection);
-    const stopped = events.findLast((row) => row.event === "sfu.publication.stopped" && row.time <= run.to);
-    const why = stopped
-      ? cause(`the node stopped the publication (${attr(stopped, "reason") ?? "reason not logged"}) and the client sent nothing after it`, "publishing", "SFU")
-      : events.some((row) => row.event === "sfu.publication.started")
-        ? cause("the node accepted the publication and the client's sender then sent 0 kbps", "publishing", "client")
-        : events.length === 0
-          ? cause("the client's sender sent 0 kbps; the SFU node logged no event for this connection, so the node's part is not proved", "publishing", "client")
-          : cause("the node logged no publication for this connection, and the client's sender sent 0 kbps", "publishing", "client");
-    found.push(finding("publisher_silent", run.participant, run.from, run.to, `sent no media for ${seconds(run.to - run.from)} s while another Participant was in the call`, why, [...run.samples.map((sample) => sample.row), ...(stopped ? [stopped] : [])]));
+    const [most] = missable(owedTracks(call, run), thresholds);
+    const { why, rows } = silenceCause(call, run, senders, most, thresholds);
+    found.push(finding("media_silence", run.participant, run.from, run.to, `received no media for ${seconds(run.to - run.from)} s ${most ? `and missed ${missedText(most)}` : "while a sender was sending"}`, why, [...run.samples.map((sample) => sample.row), ...rows]));
   }
   return found;
 }
@@ -165,15 +151,17 @@ function measuredLegCause(call, run, sending, thresholds) {
 }
 
 /**
- * The node's own account of why a viewer's video was held down: its bandwidth estimate, then a pause, then the leg its media rows show
+ * The node's own account of why a viewer's video was held down: a video the viewer's client never asked it for, its bandwidth estimate, then a pause, then the leg its media rows show
  * lost the packets (the node's pacer, the viewer's downlink or the publisher's uplink), then a weak publisher, then the layer it forwarded.
  */
 function starvedCause(call, run, thresholds) {
   const events = call.nodeEvents(run.connection);
   const sender = senderDuring(call, run);
   const sending = sender ? `${short(sender.participant)} was sending ${sender.kbps} kbps${sender.layer ? ` at layer ${sender.layer}` : ""} meanwhile` : "no sender's bitrate was logged";
-  const uplink = uplinkLostCause([...sendersDuring(call, run)].map((one) => lostUplink(call, run, one, thresholds, { share: 0.5, floor: thresholds.starved_floor_kbps })).find(Boolean));
-  const named = uplink ?? estimateCause(events, run, sending) ?? pausedCause(events, run, sendersDuring(call, run), sending) ?? measuredLegCause(call, run, sending, thresholds);
+  const uplink = uplinkLostCause([...sendersDuring(call, run)].map((one) => starvedUplink(call, run, one, thresholds)).find(Boolean));
+  const videos = missable(owedTracks(call, run), thresholds).filter((track) => track.kind === "video");
+  const unasked = videos.map((track) => unaskedCause(call, run, track, thresholds)).find(Boolean);
+  const named = uplink ?? unasked ?? estimateCause(events, run, sending) ?? pausedCause(events, run, sendersDuring(call, run), sending) ?? measuredLegCause(call, run, sending, thresholds);
   if (named) return { ...named, rows: [...named.rows, ...(sender?.rows ?? [])] };
   if (sender && sender.kbps < thresholds.starved_floor_kbps) return { why: cause(`the publisher itself sent only ${sender.kbps} kbps`, "publishing", "client"), rows: sender.rows };
   const layer = layerCause(events, run, sending);
@@ -250,7 +238,7 @@ function expiries(call) {
     .filter((row) => row.event === "db.journey_event" && attr(row, "journey_name") === "participant.connection_expired")
     .map((row) => {
       const unseen = number(row, "last_seen_age_ms");
-      return finding(
+      const expired = finding(
         "connection_expired",
         row.participant,
         row.time,
@@ -259,6 +247,7 @@ function expiries(call) {
         cause(`the client stopped renewing its presence (${attr(row, "expiry_path") ?? "path not logged"}); the app or its network went away without a leave`, "leaving", "client"),
         [row],
       );
+      return { ...expired, since: row.time - (unseen ?? 0) };
     });
 }
 

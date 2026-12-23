@@ -10,6 +10,7 @@ import { readSources } from "../sources.mjs";
 import { runCall, runLive, runSweep, judgedAt } from "./engines.mjs";
 import { FAULTS } from "./faults.mjs";
 import { consumed, consumedNames, declaredFields, emittedEvents, producedKinds, producerLiterals, readFields } from "./static.mjs";
+import { scenario, settle } from "./timeline.mjs";
 import { duplicated, foreignEpisode, sharingIds, shifted, shuffled, without } from "./transforms.mjs";
 
 const UNREAD = JSON.parse(readFileSync(new URL("./unread-events.json", import.meta.url), "utf8"));
@@ -27,7 +28,7 @@ describe("layer 0: the engine's own source", () => {
   });
 
   it("every kind the client-signal, Recording and audio rules name is ranked in KINDS", () => {
-    const files = ["../signals.mjs", "../recordings.mjs", "../audio.mjs", "../live/arrival.mjs", "../live/seat-story.mjs"];
+    const files = ["../signals.mjs", "../recordings.mjs", "../audio.mjs", "../missed.mjs", "../live/arrival.mjs", "../live/seat-story.mjs"];
     const text = files.map((file) => readFileSync(new URL(file, import.meta.url), "utf8")).join("\n");
     const codes = [...text.matchAll(/(?:finding|make)\((?:"(?:broken|degraded|note)", )?"([a-z_]+)"/gu)].map((match) => match[1]);
     assert.ok(codes.length >= 10, `found only ${codes.length} kinds; the pattern no longer matches how the rules name them`);
@@ -136,6 +137,27 @@ describe("layer 0: truncation is a blocking gap, never a silent cut", () => {
     assert.equal(answer.code, 69, answer.err);
     assert.match(answer.err, /more rows than Axiom returns in one answer/u);
   });
+});
+
+describe("layer 0: a read that stops early proves nothing about the rest of the call", () => {
+  // No one had anything on when the read stopped, and then someone talked for minutes that the Recording lost.
+  const s = scenario();
+  const [host, guest] = [s.seat("host", { role: "host" }), s.seat("guest", { at: 1 })];
+  for (const seat of [host, guest]) settle(s, seat, () => ({}), { publishes: false });
+  s.sfu(300, "sfu.publication.started", host, { source: "microphone", media_kind: "audio" });
+  s.recording({ status: "failed", pipeline_state: "terminal_failure", failure_code: "capture_empty", jobs: [{ kind: "capture", state: "terminal_failure", error_code: "capture_empty", attempt_count: 1 }] });
+  const built = s.build();
+  for (const [name, to] of [
+    ["the whole call", judgedAt(built)],
+    ["the call's quiet first minutes", built.start + 200_000],
+  ])
+    it(`sweep: an empty capture is a failed Recording when it read ${name}`, async () => {
+      const result = await runSweep(built, { to });
+      assert.deepEqual(
+        result.findings.filter((finding) => ["recording_failed", "nobody_published"].includes(finding.kind)).map((finding) => [finding.kind, finding.level]),
+        [["recording_failed", "broken"]],
+      );
+    });
 });
 
 describe("layer 0: the command-line contract", () => {

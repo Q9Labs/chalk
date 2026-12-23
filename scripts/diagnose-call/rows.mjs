@@ -21,15 +21,20 @@ function flatten(value, prefix = "", into = {}) {
 const camel = (name) => name.replace(/_([a-z])/gu, (_, letter) => letter.toUpperCase());
 
 /**
- * Reads a field by the last segment of its dotted name, so the same code reads logs (`attributes.x`) and spans
- * (`attributes.custom.x`). The SFU's congestion line still exports camelCase names, so the camelCase spelling is read too.
+ * The keys a field can be under, by the last segment of its dotted name, so the same code reads logs (`attributes.x`) and spans
+ * (`attributes.custom.x`). The SFU's congestion line still exports camelCase names, so the camelCase spelling is read too. The rules read
+ * millions of fields of a few names, so each name's keys are made once.
  */
+const keysOf = new Map();
 function field(flat, name) {
-  for (const spelling of new Set([name, camel(name)])) {
-    for (const key of [spelling, `attributes.${spelling}`, `attributes.custom.${spelling}`]) {
-      const value = flat[key];
-      if (value !== undefined && value !== null && value !== "") return value;
-    }
+  if (!keysOf.has(name))
+    keysOf.set(
+      name,
+      [...new Set([name, camel(name)])].flatMap((spelling) => [spelling, `attributes.${spelling}`, `attributes.custom.${spelling}`]),
+    );
+  for (const key of keysOf.get(name)) {
+    const value = flat[key];
+    if (value !== undefined && value !== null && value !== "") return value;
   }
   return undefined;
 }
@@ -51,6 +56,21 @@ export function flag(row, name) {
   return value === undefined ? undefined : value === true || value === 1 || value === "1" || value === "true";
 }
 
+/** @typedef {{ mid?: string, kind?: string, packets?: number, lost?: number, audio_energy?: number, playout?: string }} Track */
+
+/** The tracks a call_stats row names; an export can hand them over as JSON text. @param {any} row @returns {Track[]} */
+export function tracksOf(row) {
+  const tracks = attr(row, "tracks");
+  if (Array.isArray(tracks)) return tracks;
+  if (typeof tracks !== "string") return [];
+  try {
+    const parsed = JSON.parse(tracks);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Lines logged before the builds that name their event are known by their message. */
 const LEGACY_EVENTS = {
   "SDK call stats": "sdk.call_stats",
@@ -59,8 +79,11 @@ const LEGACY_EVENTS = {
   "media connection replacement": "media.connection_replacement",
 };
 
+/** A fact (`client.call_ended`, `sync.socket.closed`) is a log line with no `event`: its own `name` says what it is. */
+const factOf = (flat) => (field(flat, "kind") === "fact" ? field(flat, "name") : undefined);
+
 function eventOf(flat) {
-  const event = String(field(flat, "event") ?? LEGACY_EVENTS[flat.body] ?? flat.name ?? flat.body ?? "");
+  const event = String(field(flat, "event") ?? LEGACY_EVENTS[flat.body] ?? factOf(flat) ?? flat.name ?? flat.body ?? "");
   // Client telemetry logs one row per event; its measured stats windows are the samples this checker has always read as
   // `sdk.call_stats`. A gap window measured nothing, so it is not a sample and cannot stand for client coverage.
   return event === "sdk.telemetry" && field(flat, "type") === "call_stats" && field(flat, "gap") === undefined ? "sdk.call_stats" : event;
