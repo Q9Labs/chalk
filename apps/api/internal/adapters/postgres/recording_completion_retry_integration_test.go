@@ -114,3 +114,37 @@ func TestACompletionThatLostItsWorkerWaitsWithoutSpendingARetry(t *testing.T) {
 		t.Fatalf("a waiting completion keeps its place among the running recordings: %s", state)
 	}
 }
+
+// The retry gave the recording's place back, which must not cost it the work that follows a finished capture.
+func TestACompletionThatSucceedsAfterARetryQueuesWhatFollows(t *testing.T) {
+	tx, f, lease := newStoppedCompletionFixture(t)
+	defer tx.Rollback(t.Context())
+	execCleanupFixture(t, tx, `update recording_reservations set state = 'reserved' where recording_id = $1`, f.recordingID.Bytes())
+	execCleanupFixture(t, tx, `delete from recording_jobs where recording_id = $1 and kind <> 'capture'`, f.recordingID.Bytes())
+	execCleanupFixture(t, tx, `update tenants set recording_render_mode = 'automatic' where id = (select tenant_id from recordings where id = $1)`, f.recordingID.Bytes())
+	failStoppedCompletion(t, tx, lease, "capture_completion_unavailable")
+	places := func() (count int) {
+		t.Helper()
+		if err := tx.QueryRow(t.Context(), `select reserved_episodes from recording_capacity where id = 1`).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	afterRetry := places()
+	lease = claimStoppedCompletion(t, tx, f)
+	repository := postgres.NewRecordingPipelineRepository(sqlc.New(tx)).WithTranscriptionEnabled(true)
+	if completed, err := repository.CompleteCapture(t.Context(), lease, f.recordingID); err != nil || completed.State != recordingpipeline.JobStateSucceeded {
+		t.Fatalf("complete the retried capture: state=%s err=%v", completed.State, err)
+	}
+	var queued string
+	if err := tx.QueryRow(t.Context(), `select coalesce(string_agg(kind, ' ' order by kind), '') from recording_jobs
+		where recording_id = $1 and kind <> 'capture' and state = 'pending'`, f.recordingID.Bytes()).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != "render transcription" {
+		t.Fatalf("queued after the capture = %q, want a render and a transcription", queued)
+	}
+	if now := places(); now != afterRetry {
+		t.Fatalf("places taken = %d after completion, want %d: the place was given back twice", now, afterRetry)
+	}
+}

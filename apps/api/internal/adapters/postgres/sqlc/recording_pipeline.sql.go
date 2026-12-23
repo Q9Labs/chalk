@@ -571,6 +571,8 @@ with completion_eligibility as materialized (
     where eligibility.completion_available and not eligibility.stop_confirmed
     returning event_id
 ), reservation as (
+    -- A completion that waited out a fault of the API gave its place back earlier, so what follows a finished capture
+    -- must not depend on this release.
     select recording_pipelines.recording_id, recording_reservations.id,
         recording_reservations.participant_count, recording_reservations.input_bitrate_bps
     from pipeline
@@ -601,8 +603,7 @@ with completion_eligibility as materialized (
         $14, 'pending', $15, now(), $16
     from completed
     join tenants on tenants.id = completed.tenant_id
-    where exists (select 1 from reservation_release)
-      and tenants.recording_render_mode = 'automatic'
+    where tenants.recording_render_mode = 'automatic'
     on conflict (recording_id, kind) do nothing
     returning id, tenant_id, episode_id, recording_id, kind, idempotency_key, payload_schema_version, state, priority, available_at, attempt_count, attempt_limit, lease_token, lease_owner, lease_expires_at, fencing_generation, error_code, error_detail, terminal_at, updated_at, created_at, result_metadata
 ), render_journey as (
@@ -629,8 +630,7 @@ with completion_eligibility as materialized (
         $15, now(), $16
     from completed
     join episodes on episodes.id = completed.episode_id
-    where exists (select 1 from reservation_release)
-      and $19::boolean
+    where $19::boolean
       and episodes.config_snapshot -> 'artifact_policy' -> 'transcription' ->> 'mode' in ('automatic', 'on_demand')
     on conflict (recording_id, kind) do nothing
 ), source_cleanup_objects as (
