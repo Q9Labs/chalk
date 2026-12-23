@@ -16,7 +16,6 @@ defmodule ChalkSync.Operations.Readiness do
   alias ChalkSync.Operations
   alias ChalkSync.Operations.Probe
   alias ChalkSync.Operations.Probe.Report
-  alias ChalkSync.Transport.NodeSockets
 
   require Logger
 
@@ -254,8 +253,6 @@ defmodule ChalkSync.Operations.Readiness do
       consecutive_failures: state.consecutive_failures,
       consecutive_successes: state.consecutive_successes,
       last_check_age_ms: check_age_ms(state),
-      # A deploy reads it to wait until everyone is back before it moves them again.
-      open_sockets: NodeSockets.count(),
       dependencies: state.details
     }
   end

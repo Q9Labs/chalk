@@ -49,6 +49,7 @@ defmodule ChalkSync.Application do
         boot_check_child(),
         {ChalkSync.Operations.Readiness, []},
         presence_runtime_child(),
+        ChalkSync.Transport.ListenerStart,
         listener_child()
       ]
       |> List.flatten()

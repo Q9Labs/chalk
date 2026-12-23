@@ -31,7 +31,7 @@ defmodule ChalkSync.Transport.Router do
         503
       end
 
-    send_json(conn, status, health)
+    send_json(conn, status, Map.merge(health, socket_counts(conn)))
   end
 
   get("/metrics") do
@@ -261,6 +261,16 @@ defmodule ChalkSync.Transport.Router do
 
   defp maybe_put_upgrade_header(conn, _status) do
     conn
+  end
+
+  # A deploy asks on the host's own port, and waits until everyone is back before it moves them again. The tunnel and
+  # the direct proxy both name the client, so the public never sees how many people are connected.
+  defp socket_counts(conn) do
+    if get_req_header(conn, "cf-connecting-ip") == [] do
+      %{open_sockets: NodeSockets.count(), newest_socket_age_ms: NodeSockets.newest_age_ms()}
+    else
+      %{}
+    end
   end
 
   defp send_json(conn, status, body) do

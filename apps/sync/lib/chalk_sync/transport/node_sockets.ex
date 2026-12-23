@@ -40,7 +40,7 @@ defmodule ChalkSync.Transport.NodeSockets do
   """
   @spec reserve(%{ip: String.t()} | nil) :: :ok | {:error, denial()}
   def reserve(direct) do
-    {:ok, _owner} = Registry.register(__MODULE__, :socket, nil)
+    {:ok, _owner} = Registry.register(__MODULE__, :socket, now())
 
     cond do
       count() > max() -> {:error, :node_socket_limit}
@@ -53,9 +53,19 @@ defmodule ChalkSync.Transport.NodeSockets do
   @spec count() :: non_neg_integer()
   def count, do: Registry.count(__MODULE__)
 
+  @doc "How long ago the newest of the open sockets came, or nil when none is open."
+  @spec newest_age_ms() :: non_neg_integer() | nil
+  def newest_age_ms do
+    case Registry.select(__MODULE__, [{{:socket, :_, :"$1"}, [], [:"$1"]}]) do
+      [] -> nil
+      opened -> now() - Enum.max(opened)
+    end
+  end
+
   @doc "Whether this process is an open WebSocket."
   @spec held_by?(pid()) :: boolean()
   def held_by?(pid), do: Registry.keys(__MODULE__, pid) != []
 
+  defp now, do: System.monotonic_time(:millisecond)
   defp max, do: Application.get_env(:chalk_sync, :max_node_sockets, @default_max)
 end
