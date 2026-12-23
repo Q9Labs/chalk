@@ -24,13 +24,14 @@ ReadOnly=true
 DropCapability=all
 NoNewPrivileges=true
 PidsLimit=256
-# The SFU keeps the CPU and memory it was admitted against: the worker runs at lower priority, under a
-# hard memory ceiling that its unit's cgroup starts reclaiming below (MemoryHigh), and with the highest
-# OOM score, so when the whole node runs out the kernel kills the worker before it touches the SFU.
+# The SFU keeps the CPU and memory it was admitted against. When both want the CPU, the worker's unit gets
+# a tenth of the SFU's share (CPUWeight). Podman's --cpu-shares cannot do that: it weighs the container only
+# inside its own unit. The worker also runs under a hard memory ceiling that its unit's cgroup starts
+# reclaiming below (MemoryHigh), and with the highest OOM score, so when the whole node runs out the kernel
+# kills the worker before it touches the SFU.
 PodmanArgs=--memory=__MEMORY_LIMIT__
 PodmanArgs=--oom-score-adj=1000
 PodmanArgs=--cpus=__CPU_LIMIT__
-PodmanArgs=--cpu-shares=128
 LogDriver=journald
 PodmanArgs=--log-opt=tag=chalk-recorder-capture
 PodmanArgs=--stop-signal=SIGTERM
@@ -45,7 +46,7 @@ StartLimitIntervalSec=120
 StartLimitBurst=10
 TimeoutStartSec=60
 TimeoutStopSec=40
-Nice=10
+CPUWeight=10
 MemoryHigh=__MEMORY_HIGH__
 OOMScoreAdjust=1000
 
