@@ -8,7 +8,8 @@ The controller plans in packets per second, the unit every SFU node admits in.
 Each pass it reads the live `/readyz` of every standing and window node: its
 `packetBudget`, what it reserves now, and its `episodePackets` table, which says
 what a class of each size reserves. A node that is draining, guarded by its host
-or not admitting gives no room. It then packs, largest first, onto that live
+or not admitting gives no room, and neither does one whose running classes grew
+past its budget. It then packs, largest first, onto that live
 headroom:
 
 - the remaining growth of each live class, on its own node, up to the size it was

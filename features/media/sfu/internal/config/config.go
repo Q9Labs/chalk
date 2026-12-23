@@ -65,7 +65,8 @@ type Config struct {
 	MaxCaptureSubscriptions int
 	MaxRequestBytes         int64
 	// PacketBudget is the node's admission budget in packets/s, in plus out, set by the node size
-	// (SFU_NODE_SIZE). A join that would push the Episodes' reservations above it is refused.
+	// (SFU_NODE_SIZE). It bounds the Episodes placed on the node; joins may take their charges past it
+	// (see growthShare in internal/media).
 	PacketBudget int
 	// VideoStreamCost is the reserved packets/s of one camera sent to one subscriber, at its top
 	// layer. CameraUplinkCost is what the camera's publisher sends the node: every simulcast
