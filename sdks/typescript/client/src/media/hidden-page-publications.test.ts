@@ -9,7 +9,7 @@ const POLL_MS = 15_000;
 const microphone = (person: number) => ({ participantId: `participant-${person}`, source: "microphone" as const, publicationId: versionedPublicationID(`connection-${person}`, "0", "microphone") });
 const camera = { participantId: "participant-2", source: "camera" as const, publicationId: versionedPublicationID("connection-2", "1", "camera") };
 
-async function hiddenListener(...already: readonly ReturnType<typeof microphone>[]) {
+async function hiddenListener(...already: readonly (ReturnType<typeof microphone> | typeof camera)[]) {
   const page = Object.assign(new EventTarget(), { visibilityState: "hidden" as DocumentVisibilityState });
   vi.stubGlobal("document", page);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
@@ -42,6 +42,16 @@ it("hears a microphone that opens while the tab is hidden", async () => {
 it("hears the people already talking when it joins in a hidden tab", async () => {
   const listener = await hiddenListener(microphone(2), microphone(3));
   expect(listener.heard()).toEqual(["participant-2", "participant-3"]);
+});
+
+it("leaves a camera that is already on until the tab is shown when it joins in a hidden tab", async () => {
+  const listener = await hiddenListener(microphone(2), camera);
+  const sources = () => listener.client.getSnapshot().remoteTracks.map((track) => track.source);
+  await vi.advanceTimersByTimeAsync(2 * POLL_MS);
+  expect(sources()).toEqual(["microphone"]);
+  listener.show();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(sources()).toEqual(["microphone", "camera"]);
 });
 
 it("retries a failed pull without waiting for the tab to be shown", async () => {
