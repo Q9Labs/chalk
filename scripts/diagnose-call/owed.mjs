@@ -7,13 +7,16 @@
  * publisher held it (muted), closed it, or no packet of it arrived for 5 s (`activeWindow`, features/media/sfu/internal/media/tracks.go).
  * The first two are the publisher's choice. The third is a quiet screen share or an uplink that failed, and `lostUplink` tells those apart.
  */
-import { tracksOf } from "./audio.mjs";
-import { mediaOf, middle } from "./quality.mjs";
-import { attr, flag, number, participantHash } from "./rows.mjs";
+import { downSpans, during, heldThrough, overlap, quietDuring, spansOf } from "./published.mjs";
+import { fillerOf, mediaOf, middle } from "./quality.mjs";
+import { attr, flag, number, participantHash, tracksOf } from "./rows.mjs";
 
 /** The node writes a track's counters every 10 s while they move, so after a longer gap they moved only in the last of it. */
-const TICK_MS = 10_000;
-const STILL_MS = 35_000;
+export const TICK_MS = 10_000;
+const STILL_MS = TICK_MS * 1.5;
+/** A voice sends a packet for each 20 ms of sound and, while it is quiet, one keep-alive each 400 ms, so its packets tell how long there was something to hear. */
+const OPUS_FRAME_MS = 20;
+export const KEEP_ALIVE_MS = 400;
 /** Fewer packets than this over a run are the odd refresh of a still picture, too few to call a share of them missing. */
 const FEW_PACKETS = 15;
 /**
@@ -24,89 +27,96 @@ const LEAST_SHARE = { single: 0.5, simulcast: 0.1 };
 /** Camera pictures frozen for this share of a run are a fault. Production cameras that lost nothing froze for a hundredth of it, or never. */
 const FROZEN_SHARE = 0.1;
 
-const overlap = (a, b) => Math.max(0, Math.min(a.to, b.to) - Math.max(a.from, b.from));
-const PUBLICATION_EVENTS = new Set(["sfu.publication.started", "sfu.publication.stopped", "sfu.publication.held"]);
 const HIDDEN = new Set(["hidden", "background"]);
 const SHOWN = new Set(["visible", "foreground"]);
 
-/** Whether a state that `turnsOn` and `turnsOff` rows switch was on at any time in the span. The rows are in time order. */
-function onDuring(rows, span, { turnsOn, turnsOff, timeOf = (row) => row.time }) {
-  let on = false;
-  for (const row of rows) {
-    const time = timeOf(row);
-    if (time > span.to) break;
-    if (time > span.from && on) return true;
-    if (turnsOn(row)) on = true;
-    else if (turnsOff(row)) on = false;
-  }
-  return on;
+const timeIn = (spans, span) => spans.reduce((total, on) => total + overlap(on, span), 0);
+
+/**
+ * What the node counted of a track in a span: its packets, and how much of the span the rows that counted them cover. Rows outside a span
+ * count what came before and after it too, so they are read only when fewer than two lie inside. A track with no row before the span began
+ * in it, from nothing.
+ */
+export function intake(track, span) {
+  const inside = track.rows.filter((row) => row.time >= span.from && row.time <= span.to);
+  const before = inside.length > 1 ? inside[0] : track.rows.findLast((row) => row.time <= span.from);
+  const after = inside.length > 1 ? inside.at(-1) : (track.rows.find((row) => row.time >= span.to) ?? track.rows.at(-1));
+  const from = before?.time ?? span.from;
+  if (after.time <= from || (!before && after.time > span.to + TICK_MS)) return { packets: 0, ms: 0 };
+  return { packets: number(after, "packets") - (before ? number(before, "packets") : 0), ms: Math.min(after.time - from, span.to - span.from) };
 }
 
 /**
- * Whether the publisher held (muted) or closed a track at any time in the span. A track that ends with its whole session
- * (`session_closed`) was open until then: the publisher may have dropped, so its last moments are not a choice.
+ * Whether the viewer's page was out of sight at any time in the span. Its client then stops taking video and keeps the audio. A client
+ * reports changes only, so a tab whose first one is `visible` was opened in the background. (An app says `foreground` at other times too.)
  */
-function quietDuring(call, track, span) {
-  const stopped = (row) => row.event === "sfu.publication.stopped" && (attr(row, "reason") !== "session_closed" || row.time <= span.from);
-  const rows = call.nodeEvents(track.connection).filter((row) => PUBLICATION_EVENTS.has(row.event) && attr(row, "source") === track.source && attr(row, "media_kind") === track.kind);
-  return onDuring(rows, span, { turnsOn: (row) => stopped(row) || (row.event === "sfu.publication.held" && flag(row, "held") === true), turnsOff: (row) => row.event !== "sfu.publication.stopped" });
+export function awayDuring(call, run, span) {
+  const sight = (row) => attr(row, "platform_state");
+  const changes = call
+    .rowsOf(run.participant)
+    .filter((row) => row.event === "sdk.telemetry" && attr(row, "type") === "platform_changed" && (HIDDEN.has(sight(row)) || SHOWN.has(sight(row))))
+    .sort((a, b) => call.happenedAt(a) - call.happenedAt(b));
+  const opened = changes[0] && sight(changes[0]) === "visible" ? [{ from: -Infinity, to: call.happenedAt(changes[0]) }] : [];
+  return during([...opened, ...spansOf(changes, { turnsOn: (row) => HIDDEN.has(sight(row)), turnsOff: (row) => SHOWN.has(sight(row)), timeOf: call.happenedAt })], span);
 }
-
-/** Whether the viewer's page was out of sight at any time in the span. Its client then stops taking video and keeps the audio. */
-const awayDuring = (call, run, span) =>
-  onDuring(
-    call.rows.filter((row) => row.participant === run.participant && attr(row, "type") === "platform_changed").sort((a, b) => call.happenedAt(a) - call.happenedAt(b)),
-    span,
-    { turnsOn: (row) => HIDDEN.has(attr(row, "platform_state")), turnsOff: (row) => SHOWN.has(attr(row, "platform_state")), timeOf: call.happenedAt },
-  );
 
 /** The node's rows of the viewer's subscriptions to one published track, in time order. */
-const subscriptionRows = (call, run, track) => call.nodeEvents(run.connection).filter((row) => row.event.startsWith("sfu.subscription.") && attr(row, "source") === track.source && attr(row, "media_kind") === track.kind && participantHash(String(attr(row, "publisher_id"))) === track.participant);
+export const subscriptionRows = (call, run, track) =>
+  call.nodeEvents(run.connection).filter((row) => row.event.startsWith("sfu.subscription.") && attr(row, "source") === track.source && attr(row, "media_kind") === track.kind && participantHash(String(attr(row, "publisher_id"))) === track.participant);
 
 /**
- * Whether the node had the viewer's subscription to the track paused for a reason at any time in the span: `viewer` when its own client
- * asked, as it does for a tile that is out of view, or `congestion` when the node held the track back.
+ * The spans in which the node had the viewer's subscription to the track paused for a reason: `viewer` when its own client asked, as it
+ * does for a tile that is out of view, or `congestion` when the node held the track back.
  */
-const pausedFor = (reason, call, run, track, span) =>
-  onDuring(subscriptionRows(call, run, track), span, { turnsOn: (row) => row.event === "sfu.subscription.paused" && attr(row, "reason") === reason, turnsOff: (row) => ["sfu.subscription.paused", "sfu.subscription.resumed", "sfu.subscription.started"].includes(row.event) });
+const pausedFor = (reason, call, run, track) =>
+  spansOf(subscriptionRows(call, run, track), { turnsOn: (row) => row.event === "sfu.subscription.paused" && attr(row, "reason") === reason, turnsOff: (row) => ["sfu.subscription.paused", "sfu.subscription.resumed", "sfu.subscription.started"].includes(row.event) });
 
-/** The spans in which a track's packets reached the node, with how many did and their bytes. A counter that fell was reset and says nothing. */
+/** How many simulcast layers were sending between two rows of a track. A layer that is set up and sends nothing adds no packets. A node from before it logged the active ones names only those set up. */
+const sending = (a, b) => Math.max(number(a, "layers_active") ?? 0, number(b, "layers_active") ?? 0) || (number(b, "layers") ?? 1);
+
+/** The spans in which a track's packets reached the node, with how many a viewer can get of them and their bytes. A counter that fell was reset and says nothing. */
 function arrivals(track) {
   return track.rows.slice(1).flatMap((b, at) => {
     const a = track.rows[at];
-    const packets = number(b, "packets") - number(a, "packets");
+    const counted = number(b, "packets") - number(a, "packets");
+    const packets = counted - fillerOf(a, b);
     const still = b.time - a.time > STILL_MS;
-    return packets > 0 ? [{ from: still ? b.time - TICK_MS : a.time, to: b.time, packets, bytes: number(b, "bytes") - number(a, "bytes"), held: flag(b, "held") === true || (!still && flag(a, "held") === true), layers: number(b, "layers") ?? 1 }] : [];
+    return packets > 0 ? [{ from: still ? b.time - TICK_MS : a.time, to: b.time, packets, bytes: ((number(b, "bytes") - number(a, "bytes")) * packets) / counted, held: flag(b, "held") === true || (!still && flag(a, "held") === true), layers: sending(a, b) }] : [];
   });
 }
 
 /**
- * The tracks of other Participants the viewer was owed during the run: how long each was owed (`ms`), how long of that the node held it
- * back for congestion (`heldBack`), the packets and bytes of it that reached the node in that time, its simulcast layers, and the media
- * ids the viewer's stats know it by.
+ * What the viewer was owed of one track during the run, or undefined when it was owed none: how long (`ms`), how long of that there was
+ * something to see or hear (`contentMs`), how long of it the node held back for congestion (`heldBack`), the packets and bytes of it that
+ * reached the node in that time, the simulcast layers that were sending, and the media ids the viewer's stats know it by. `ingress` is the
+ * node's track.
  */
-function owedTracks(call, run) {
-  return mediaOf(call)
-    .ingress.filter((track) => track.participant !== run.participant)
-    .map((track) => {
-      const wanted = (span) => track.kind !== "video" || (!awayDuring(call, run, span) && !pausedFor("viewer", call, run, track, span));
-      const owed = arrivals(track).filter((span) => overlap(span, run) > 0 && !span.held && !quietDuring(call, track, span) && wanted(span));
-      const reached = (name) => owed.reduce((total, span) => total + (span[name] * overlap(span, run)) / (span.to - span.from), 0);
-      const lasted = (spans) => spans.reduce((total, span) => total + overlap(span, run), 0);
-      return {
-        participant: track.participant,
-        source: track.source,
-        kind: track.kind,
-        ms: lasted(owed),
-        heldBack: lasted(owed.filter((span) => pausedFor("congestion", call, run, track, span))),
-        packets: reached("packets"),
-        bytes: reached("bytes"),
-        layers: Math.max(1, ...owed.map((span) => span.layers)),
-        mids: new Set(subscriptionRows(call, run, track).map((row) => String(attr(row, "mid")))),
-      };
-    })
-    .filter((track) => track.ms > 0);
+export function owedOf(call, run, track) {
+  const [hidden, congested] = ["viewer", "congestion"].map((reason) => pausedFor(reason, call, run, track));
+  const wanted = (span) => track.kind !== "video" || (!awayDuring(call, run, span) && !during(hidden, span));
+  const owed = arrivals(track).filter((span) => overlap(span, run) > 0 && !span.held && !quietDuring(call, track, span) && wanted(span));
+  if (owed.length === 0) return undefined;
+  const reached = (name) => owed.reduce((total, span) => total + (span[name] * overlap(span, run)) / (span.to - span.from), 0);
+  const ms = owed.reduce((total, span) => total + overlap(span, run), 0);
+  const packets = reached("packets");
+  return {
+    ingress: track,
+    participant: track.participant,
+    connection: track.connection,
+    source: track.source,
+    kind: track.kind,
+    ms,
+    contentMs: track.kind === "audio" ? Math.min(ms, packets * OPUS_FRAME_MS) : packets < FEW_PACKETS ? 0 : ms,
+    heldBack: owed.reduce((total, span) => total + timeIn(congested, { from: Math.max(span.from, run.from), to: Math.min(span.to, run.to) }), 0),
+    packets,
+    bytes: reached("bytes"),
+    layers: Math.max(1, ...owed.map((span) => span.layers)),
+    mids: new Set(subscriptionRows(call, run, track).map((row) => String(attr(row, "mid")))),
+  };
 }
+
+/** Every track of the other Participants the viewer was owed during the run. */
+export const owedTracks = (call, run) => mediaOf(call).ingress.flatMap((track) => (track.participant === run.participant ? [] : (owedOf(call, run, track) ?? [])));
 
 /** The most the node can have taken in of a track during a window: its bytes between the rows around the window. */
 function intakeBytes(track, window) {
@@ -119,43 +129,33 @@ function intakeBytes(track, window) {
 }
 
 /**
- * A publisher's stats window, more than `silence_ms` of it inside the run, in which its client sent more than `floor` kbps while it had
+ * The publisher's stats windows, more than `silence_ms` of each inside the run, in which its client sent more than `floor` kbps while it had
  * something neither muted nor closed, and at most `share` of it reached the node: the uplink failed. `source_inactive` is what the node
- * calls the case where nothing did.
+ * calls the case where nothing did. A client counts what it sends into a dead connection too, so a window in which the node had the
+ * connection down does not count: that is the publisher's own lost connection, which its own findings tell.
  */
-export function lostUplink(call, run, participant, thresholds, { share = 0, floor = 0 } = {}) {
+function lostWindows(call, run, participant, thresholds, { share = 0, floor = 0 } = {}) {
   const tracks = mediaOf(call).ingress.filter((track) => track.participant === participant);
-  return call.samples.find((sample) => {
+  const down = downSpans(call, participant);
+  return call.samples.filter((sample) => {
     const window = { from: sample.start, to: sample.end };
     const sent = number(sample.row, "send_bitrate_kbps");
-    if (sample.participant !== participant || overlap(window, run) <= thresholds.silence_ms || !(sent > floor)) return false;
+    if (sample.participant !== participant || overlap(window, run) <= thresholds.silence_ms || !(sent > floor) || during(down, window)) return false;
     const intakeKbps = (8 * tracks.reduce((bytes, track) => bytes + intakeBytes(track, window), 0)) / (window.to - window.from);
     return tracks.some((track) => !quietDuring(call, track, window)) && intakeKbps <= sent * share;
   });
 }
 
-/** A client stops sending when the person mutes, and the node hears of it a moment later. */
-const HOLD_LAG_MS = 2000;
+/** The first window in which nothing a publisher sent reached the node. */
+export const lostUplink = (call, run, participant, thresholds) => lostWindows(call, run, participant, thresholds)[0];
 
 /**
- * True when the node held (muted) every publication the Participant still had when `run` began, and released none of them before
- * the run's last stats window began: that window can still be silent from before the release. Such a Participant owes no media, so
- * its silence, and its viewers' silence, is what the person chose.
+ * The first window of an uplink that lost at least half of what a publisher sent, for at least half of the run. A single such window is a
+ * burst whose bytes the node counted in its next row, or the end of a camera that was turned off, and says nothing of a run of minutes.
  */
-export function heldThrough(call, participant, run) {
-  const at = run.from + HOLD_LAG_MS;
-  const until = run.samples.at(-1)?.start ?? run.to;
-  const latest = new Map();
-  for (const row of call.rows) {
-    if (row.participant !== participant || row.time > at || !PUBLICATION_EVENTS.has(row.event)) continue;
-    const key = `${attr(row, "source")}/${attr(row, "media_kind")}`;
-    if ((latest.get(key)?.time ?? -Infinity) <= row.time) latest.set(key, row);
-  }
-  const live = [...latest.values()].filter((row) => row.event !== "sfu.publication.stopped");
-  if (live.length === 0 || !live.every((row) => row.event === "sfu.publication.held" && flag(row, "held"))) return false;
-  // Unholding a publication or starting a new one, such as a screen share, ends the exemption.
-  const resumed = (row) => row.event === "sfu.publication.started" || (row.event === "sfu.publication.held" && flag(row, "held") === false);
-  return !call.rows.some((row) => row.participant === participant && row.time > at && row.time < until && resumed(row));
+export function starvedUplink(call, run, participant, thresholds) {
+  const lost = lostWindows(call, run, participant, thresholds, { share: LEAST_SHARE.single, floor: thresholds.starved_floor_kbps });
+  return lost.reduce((ms, sample) => ms + overlap({ from: sample.start, to: sample.end }, run), 0) >= (run.to - run.from) / 2 ? lost[0] : undefined;
 }
 
 /** Participants other than `run`'s whose samples overlap it with a sender above zero, leaving out any who held everything they published. */
@@ -173,48 +173,64 @@ const unmeasured = (call, run, sender) =>
     return !counted && !quietDuring(call, track, { from: Math.max(row.time, run.from), to: run.to });
   });
 
+/** The tracks with more than `silence_ms` to see or hear, the most first. */
+export const missable = (tracks, thresholds) => tracks.filter((track) => track.contentMs > thresholds.silence_ms).sort((a, b) => b.contentMs - a.contentMs);
+
 /**
  * The senders that owed the run's viewer media: the node took in something of theirs the viewer wanted for longer than `silence_ms`, or
- * their client sent and none of it reached the node. A sender the node did not measure is taken at its client's word.
+ * their client sent and none of it reached the node. A sender the node did not measure is taken at its client's word, for as long as
+ * that client said it was sending.
  */
 export function owingDuring(call, run, thresholds) {
-  const owed = owedTracks(call, run).filter((track) => track.ms > thresholds.silence_ms);
+  const owed = missable(owedTracks(call, run), thresholds);
   const measured = new Set(mediaOf(call).ingress.map((track) => track.participant));
-  return new Set([...sendersDuring(call, run)].filter((sender) => !measured.has(sender) || unmeasured(call, run, sender) || owed.some((track) => track.participant === sender) || lostUplink(call, run, sender, thresholds)));
+  const saidSending = (sender) => call.samples.reduce((ms, one) => ms + (one.participant === sender && number(one.row, "send_bitrate_kbps") > 0 ? overlap({ from: one.start, to: one.end }, run) : 0), 0);
+  return new Set([...sendersDuring(call, run)].filter((sender) => (!measured.has(sender) && saidSending(sender) > thresholds.silence_ms) || unmeasured(call, run, sender) || owed.some((track) => track.participant === sender) || lostUplink(call, run, sender, thresholds)));
+}
+
+/** What the viewer's stats counted in a span, `count(sample)` for each window: one that lies half inside the span counts for half. */
+const countedIn = (run, span, count) => run.samples.reduce((total, sample) => total + (count(sample) * overlap({ from: sample.start, to: sample.end }, span)) / (sample.end - sample.start), 0);
+
+/**
+ * Whether the viewer got less than its least share of a track in a span of the run: too few of its packets or bytes arrived. Packets alone
+ * do not tell, because the node probes a slow link with empty ones. `by` lays the span that much later on the node's rows.
+ */
+function fellShort(call, run, track, span, by = 0) {
+  const owed = owedOf(call, { ...run, from: span.from + by, to: span.to + by }, track.ingress);
+  if (!owed) return false;
+  const packets = countedIn(run, span, (sample) => tracksOf(sample.row).reduce((total, one) => total + (one.kind === "video" && track.mids.has(String(one.mid)) ? Number(one.packets ?? 0) : 0), 0));
+  if (track.layers > 1) return packets < owed.packets * LEAST_SHARE.simulcast;
+  const bytes = countedIn(run, span, (sample) => (number(sample.row, "recv_bitrate_kbps") * (sample.end - sample.start)) / 8);
+  return packets < owed.packets * LEAST_SHARE.single || bytes < owed.bytes * LEAST_SHARE.single;
 }
 
 /**
- * Whether the viewer missed most of a track it was owed, of which its client counted `got` packets: the node held the track back most of
- * the time, or too few of its packets or bytes arrived. Packets alone do not tell, because the node probes a slow link with empty ones.
+ * Whether the viewer missed most of a track it was owed. A client's windows can sit up to a row's length before or after the node's rows of
+ * the same packets, so a loss has to show over the whole run however the two are laid on each other. The bursts that end a quiet run lie
+ * at both its edges, so it has to show over the middle of the run too.
  */
-function missedMost(run, track, got) {
-  if (track.heldBack > track.ms / 2) return true;
-  if (track.layers > 1) return got < track.packets * LEAST_SHARE.simulcast;
-  const bytes = run.samples.reduce((total, sample) => total + (number(sample.row, "recv_bitrate_kbps") * (sample.end - sample.start)) / 8, 0);
-  return got < track.packets * LEAST_SHARE.single || bytes < track.bytes * LEAST_SHARE.single;
-}
-
-/** The run's packets of a track as the viewer's stats counted them, or undefined when a sample does not list its tracks. */
-function receivedPackets(run, track) {
-  const listed = run.samples.map((sample) => tracksOf(sample.row));
-  if (listed.some((tracks) => tracks.length === 0)) return undefined;
-  return listed.flat().reduce((total, one) => total + (one.kind === "video" && track.mids.has(String(one.mid)) ? Number(one.packets ?? 0) : 0), 0);
-}
+const missedMost = (call, run, inside, track) => [-TICK_MS, 0, TICK_MS].every((by) => fellShort(call, run, track, run, by)) && fellShort(call, run, track, inside);
 
 /**
  * Whether a run of little video was less than there was to get: the viewer missed most of a track that reached the node, its camera
  * pictures froze, or a sender's video never reached the node. A freeze counts only for cameras. A screen share sends a frame when the
  * screen changes, and the browser calls the wait between two of them a freeze: nine in ten windows of production screen shares that
  * lost nothing report one. Where the node measured no video, the best sender's own bitrate stands in for what there was.
+ *
+ * The node's rows and the client's windows do not line up, so a slide that changed as the run began or ended may have reached the viewer
+ * just outside it. Only a track that the node took in a row's length inside the run counts as owed.
  */
 export function shortOfVideo(call, run, sender, thresholds) {
-  const tracks = owedTracks(call, run).filter((track) => track.kind === "video");
-  const received = tracks.map((track) => receivedPackets(run, track));
+  const inside = { ...run, from: run.from + TICK_MS, to: run.to - TICK_MS };
+  const tracks = owedTracks(call, inside).filter((track) => track.kind === "video");
+  const lasting = (track) => track.contentMs > thresholds.silence_ms;
+  // The node's own word that it held a track back most of the time needs no counters from the client.
+  if (tracks.some((track) => lasting(track) && track.heldBack > track.ms / 2)) return true;
+  const unlisted = tracks.length > 0 && run.samples.some((sample) => tracksOf(sample.row).length === 0);
   const measured = mediaOf(call).ingress.some((track) => track.kind === "video" && track.participant !== run.participant);
-  if (!measured || received.includes(undefined)) return sender !== undefined && middle(run.samples.map((sample) => number(sample.row, "recv_bitrate_kbps"))) < sender.kbps * LEAST_SHARE.single;
-  const lasting = (track) => track.ms > thresholds.silence_ms && track.packets >= FEW_PACKETS;
-  if (tracks.some((track, at) => lasting(track) && missedMost(run, track, received[at]))) return true;
+  if (!measured || unlisted) return sender !== undefined && middle(run.samples.map((sample) => number(sample.row, "recv_bitrate_kbps"))) < sender.kbps * LEAST_SHARE.single;
+  if (tracks.some((track) => lasting(track) && missedMost(call, run, inside, track))) return true;
   const frozen = run.samples.reduce((total, sample) => total + (number(sample.row, "freeze_ms") ?? 0), 0);
   if (frozen >= (run.to - run.from) * FROZEN_SHARE && tracks.length > 0 && tracks.every((track) => track.source === "camera")) return true;
-  return [...sendersDuring(call, run)].some((one) => lostUplink(call, run, one, thresholds, { share: LEAST_SHARE.single, floor: thresholds.starved_floor_kbps }));
+  return [...sendersDuring(call, run)].some((one) => starvedUplink(call, run, one, thresholds));
 }

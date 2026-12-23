@@ -15,14 +15,15 @@ export function cite(rows) {
 /**
  * When a client event happened. Its row's time is when the upload arrived, which for a tab in the background can be long after. The
  * events of one client (`source_id`; an older SDK names only its connection) share a clock, `elapsed_ms`, so the earliest
- * `time - elapsed_ms` of that client is where its clock started. An event without that clock happened when its row says.
+ * `time - elapsed_ms` of that client is where its clock started. A fact carries the server's time itself (`est_server_ms`). An event
+ * with neither happened when its row says.
  */
 function clientClock(rows) {
   const origin = new Map();
   const client = (row) => attr(row, "source_id") ?? row.connection;
   const started = (row) => (client(row) ? row.time - Number(attr(row, "elapsed_ms") ?? NaN) : NaN);
   for (const row of rows) if (Number.isFinite(started(row))) origin.set(client(row), Math.min(origin.get(client(row)) ?? Infinity, started(row)));
-  return (row) => (Number.isFinite(started(row)) ? origin.get(client(row)) + number(row, "elapsed_ms") : row.time);
+  return (row) => (Number.isFinite(started(row)) ? origin.get(client(row)) + number(row, "elapsed_ms") : (number(row, "est_server_ms") ?? row.time));
 }
 
 /**
@@ -89,6 +90,10 @@ export function buildCall(rows) {
   for (const row of rows) {
     if (row.participant) byParticipant.set(row.participant, [...(byParticipant.get(row.participant) ?? []), row]);
   }
+  const byConnection = Map.groupBy(
+    rows.filter((row) => row.source === "sfu"),
+    (row) => row.connection,
+  );
   const database = (participant) => rows.find((row) => row.event === "db.participant" && row.participant === participant);
   return {
     rows,
@@ -100,7 +105,7 @@ export function buildCall(rows) {
     rowsOf: (participant) => byParticipant.get(participant) ?? [],
     database,
     /** SFU node events of one connection id. */
-    nodeEvents: (connection) => rows.filter((row) => row.source === "sfu" && row.connection === connection),
+    nodeEvents: (connection) => byConnection.get(connection) ?? [],
     /** When the Participant left: the database's `left_at`, else the first SFU session close of theirs. */
     departedAt(participant) {
       const left = attr(database(participant) ?? { attrs: {} }, "left_at");

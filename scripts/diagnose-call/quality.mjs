@@ -36,17 +36,27 @@ function intervalsOf(rows, build) {
 }
 
 /**
+ * The packets between two rows that nobody asked the publisher to send again. A browser fills a quiet link with copies of what it already
+ * sent, and the node counts each one as a repair. Nothing was lost, and no viewer gets them. A still slide sends about 60 packets a minute
+ * and 48 of these. The node counts what it asked for in `nack_requested`; without that field every repair counts as one it asked for.
+ */
+export function fillerOf(a, b) {
+  const grown = (name) => (number(b, name) ?? 0) - (number(a, name) ?? 0);
+  return number(b, "nack_requested") === undefined ? 0 : Math.max(0, grown("repaired") - Math.max(0, grown("nack_requested")));
+}
+
+/**
  * One interval of a publisher's track at the node. `lost` counts packets still missing, so a late repair lowers it: the packets that
  * did not arrive first time are what it grew plus what was repaired, and the packets still missing are what it grew, never below zero.
- * The packet counter holds repair packets too, so the packets that arrived first time are the counter's growth less the repairs. A packet counter that fell means the track was recreated, and that interval says nothing about loss.
+ * The packet counter holds repair packets and filler too, so the packets that arrived first time are the counter's growth less both. A packet counter that fell means the track was recreated, and that interval says nothing about loss.
  */
 function ingressInterval(a, b) {
   const packets = growth(a, b, "packets");
   const reset = packets === undefined;
   const lostBy = (number(b, "lost") ?? 0) - (number(a, "lost") ?? 0);
-  const repaired = Math.max(0, (number(b, "repaired") ?? 0) - (number(a, "repaired") ?? 0));
-  const missing = Math.max(0, lostBy + repaired);
-  const firstArrived = packets === undefined ? undefined : Math.max(0, packets - repaired);
+  const again = Math.max(0, (number(b, "repaired") ?? 0) - (number(a, "repaired") ?? 0));
+  const missing = Math.max(0, lostBy + again - fillerOf(a, b));
+  const firstArrived = packets === undefined ? undefined : Math.max(0, packets - again);
   const unrepaired = Math.max(0, lostBy);
   return {
     rows: [a, b],

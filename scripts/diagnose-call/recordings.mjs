@@ -5,7 +5,8 @@
  * - `nobody_published` (note): there was nothing to record, which is the call's shape and not a fault. Newer rows say so themselves
  *   (`nothing_to_record`). Older ones carry the code of a real failure: the recorder found no media (`capture_empty`), or the capture
  *   stopped before any recorder claimed it (`capture_stopped_before_completion` with no attempt made). Those are a note only when the
- *   node's rows prove no one had a microphone, camera or screen on, not even for a second. Without that proof they stay a fault.
+ *   node's rows prove no one had a microphone, camera or screen on, not even for a second. Without that proof they stay a fault, and
+ *   so they do when the read stopped before the Episode did: someone may have turned a microphone on after it.
  * - `recording_not_completed` (degraded): a Recording still not completed an hour after its Episode ended, unless it is an on-demand
  *   Tenant's capture waiting in `capture_complete` for someone to ask for its render.
  */
@@ -46,8 +47,9 @@ function mayBeEmpty(row) {
 /**
  * @param {any} call
  * @param {number} now
+ * @param {boolean} whole whether the rows were read from before the first seat to the end of the Episode
  */
-export function recordingFindings(call, now) {
+export function recordingFindings(call, now, whole) {
   const ended = Date.parse(String(attr(call.episode ?? { attrs: {} }, "ended_at") ?? ""));
   return call.rows
     .filter((row) => row.event === "db.recording")
@@ -56,7 +58,7 @@ export function recordingFindings(call, now) {
       const status = String(attr(row, "status"));
       const jobs = jobsOf(row);
       const make = (/** @type {string} */ kind, /** @type {string} */ text, /** @type {string} */ side) => ({ ...finding(kind, undefined, row.time, row.time, text, cause(text, "recording", side), [row]), recording: id, who: `recording ${id}` });
-      if (attr(row, "failure_code") === "nothing_to_record" || (status === "failed" && mayBeEmpty(row) && provedQuiet(call))) return [make("nobody_published", "there was nothing to record: no one had a microphone, camera or screen on", "unknown")];
+      if (attr(row, "failure_code") === "nothing_to_record" || (status === "failed" && mayBeEmpty(row) && whole && provedQuiet(call))) return [make("nobody_published", "there was nothing to record: no one had a microphone, camera or screen on", "unknown")];
       if (status === "failed") return [make("recording_failed", `the Recording failed: ${attr(row, "failure_code") ?? "no failure code"}; jobs ${jobText(jobs)}`, "recorder")];
       const awaitingRender = attr(row, "pipeline_state") === "capture_complete" && attr(row, "render_mode") !== "automatic";
       if (["completed", "deleted"].includes(status) || awaitingRender || !Number.isFinite(ended) || now - ended < RECORDING_DUE_MS) return [];
