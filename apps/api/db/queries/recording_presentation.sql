@@ -235,6 +235,20 @@ where sources.tenant_id = sqlc.arg(tenant_id)
   and sources.recording_id = sqlc.arg(recording_id)
   and sources.capture_epoch = sqlc.arg(capture_epoch);
 
+-- name: ListRecordingPresentationWhiteboardTail :many
+-- A busy board leaves thousands of receipts. The database sends them as rows in a few megabytes of memory, where one JSON
+-- value holding them all took over a hundred and got the connection killed.
+select operation_name, operation_id, scene_id, revision,
+    coalesce(event_elements, '[]'::jsonb)::jsonb as elements, event_presenting, completed_at
+from sync_whiteboard_operation_receipts
+where tenant_id = sqlc.arg(tenant_id)
+  and space_id = sqlc.arg(space_id)
+  and episode_id = sqlc.arg(episode_id)
+  and completed_at > sqlc.arg(capture_ready_at)
+  and completed_at <= sqlc.arg(ended_at)
+order by completed_at, operation_id
+limit 100001;
+
 -- name: GetRecordingPresentationCompletionSource :one
 with authority as (
     select jobs.tenant_id, reservations.space_id, jobs.episode_id,
@@ -479,18 +493,6 @@ select boundary.*,
             limit 100001
         ) messages
     ), '[]'::jsonb)::text as chat_tail_messages_json,
-    coalesce((
-        select jsonb_agg(jsonb_build_object(
-            'operation_name', receipts.operation_name,
-            'operation_id', receipts.operation_id,
-            'scene_id', receipts.scene_id,
-            'revision', receipts.revision,
-            'elements', coalesce(receipts.event_elements, '[]'::jsonb),
-            'presenting', receipts.event_presenting,
-            'completed_at', receipts.completed_at
-        ) order by receipts.completed_at, receipts.operation_id)
-        from whiteboard_tail receipts
-    ), '[]'::jsonb)::text as whiteboard_tail_events_json,
     coalesce((
         select jsonb_agg(jsonb_build_object(
             'scene_id', files.scene_id,

@@ -381,6 +381,9 @@ type Querier interface {
 	ListRecordingJobsForReconciliation(ctx context.Context, arg ListRecordingJobsForReconciliationParams) ([]RecordingJob, error)
 	ListRecordingPresentationAssetsForRender(ctx context.Context, arg ListRecordingPresentationAssetsForRenderParams) ([]ListRecordingPresentationAssetsForRenderRow, error)
 	ListRecordingPresentationReactions(ctx context.Context, arg ListRecordingPresentationReactionsParams) ([]RecordingPresentationReaction, error)
+	// A busy board leaves thousands of receipts. The database sends them as rows in a few megabytes of memory, where one JSON
+	// value holding them all took over a hundred and got the connection killed.
+	ListRecordingPresentationWhiteboardTail(ctx context.Context, arg ListRecordingPresentationWhiteboardTailParams) ([]ListRecordingPresentationWhiteboardTailRow, error)
 	ListRecordingRenderBackfillCandidates(ctx context.Context, arg ListRecordingRenderBackfillCandidatesParams) ([]ListRecordingRenderBackfillCandidatesRow, error)
 	ListRecordingRenderCaptureObjects(ctx context.Context, arg ListRecordingRenderCaptureObjectsParams) ([]ListRecordingRenderCaptureObjectsRow, error)
 	ListRecordingRetiredCaptureBundleKeys(ctx context.Context, arg ListRecordingRetiredCaptureBundleKeysParams) ([]string, error)

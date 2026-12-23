@@ -20,7 +20,7 @@ func TestRecordingCompletionOmitsOverBudgetAnnotation(t *testing.T) {
 		DurationMillis:       1000,
 		EpisodeControlEvents: empty, EpisodeControlTailEventsJson: "[]",
 		InitialChatMessages: empty, ChatTailMessagesJson: "[]",
-		WhiteboardEvents: empty, WhiteboardTailEventsJson: "[]", WhiteboardFilesJson: "[]",
+		WhiteboardEvents: empty, WhiteboardFilesJson: "[]",
 		CapturePlansJson: "[]", ReactionsJson: "[]",
 		ScreenAnnotationOverflow: pgtype.Bool{Bool: true, Valid: true}, ScreenAnnotationJson: "[]",
 	})

@@ -304,18 +304,6 @@ select boundary.presentation_handle, boundary.tenant_id, boundary.space_id, boun
     ), '[]'::jsonb)::text as chat_tail_messages_json,
     coalesce((
         select jsonb_agg(jsonb_build_object(
-            'operation_name', receipts.operation_name,
-            'operation_id', receipts.operation_id,
-            'scene_id', receipts.scene_id,
-            'revision', receipts.revision,
-            'elements', coalesce(receipts.event_elements, '[]'::jsonb),
-            'presenting', receipts.event_presenting,
-            'completed_at', receipts.completed_at
-        ) order by receipts.completed_at, receipts.operation_id)
-        from whiteboard_tail receipts
-    ), '[]'::jsonb)::text as whiteboard_tail_events_json,
-    coalesce((
-        select jsonb_agg(jsonb_build_object(
             'scene_id', files.scene_id,
             'file_id', files.file_id,
             'object_key', files.object_key,
@@ -404,7 +392,6 @@ type GetRecordingPresentationCompletionSourceRow struct {
 	CapturePlansJson             string             `json:"capture_plans_json"`
 	EpisodeControlTailEventsJson string             `json:"episode_control_tail_events_json"`
 	ChatTailMessagesJson         string             `json:"chat_tail_messages_json"`
-	WhiteboardTailEventsJson     string             `json:"whiteboard_tail_events_json"`
 	WhiteboardFilesJson          string             `json:"whiteboard_files_json"`
 	ReactionsJson                string             `json:"reactions_json"`
 }
@@ -454,7 +441,6 @@ func (q *Queries) GetRecordingPresentationCompletionSource(ctx context.Context, 
 		&i.CapturePlansJson,
 		&i.EpisodeControlTailEventsJson,
 		&i.ChatTailMessagesJson,
-		&i.WhiteboardTailEventsJson,
 		&i.WhiteboardFilesJson,
 		&i.ReactionsJson,
 	)
@@ -1284,6 +1270,73 @@ func (q *Queries) ListRecordingPresentationReactions(ctx context.Context, arg Li
 			&i.OccurredAt,
 			&i.ExpiresAt,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecordingPresentationWhiteboardTail = `-- name: ListRecordingPresentationWhiteboardTail :many
+select operation_name, operation_id, scene_id, revision,
+    coalesce(event_elements, '[]'::jsonb)::jsonb as elements, event_presenting, completed_at
+from sync_whiteboard_operation_receipts
+where tenant_id = $1
+  and space_id = $2
+  and episode_id = $3
+  and completed_at > $4
+  and completed_at <= $5
+order by completed_at, operation_id
+limit 100001
+`
+
+type ListRecordingPresentationWhiteboardTailParams struct {
+	TenantID       pgtype.UUID        `json:"tenant_id"`
+	SpaceID        pgtype.UUID        `json:"space_id"`
+	EpisodeID      pgtype.UUID        `json:"episode_id"`
+	CaptureReadyAt pgtype.Timestamptz `json:"capture_ready_at"`
+	EndedAt        pgtype.Timestamptz `json:"ended_at"`
+}
+
+type ListRecordingPresentationWhiteboardTailRow struct {
+	OperationName   string             `json:"operation_name"`
+	OperationID     string             `json:"operation_id"`
+	SceneID         pgtype.UUID        `json:"scene_id"`
+	Revision        int64              `json:"revision"`
+	Elements        []byte             `json:"elements"`
+	EventPresenting pgtype.Bool        `json:"event_presenting"`
+	CompletedAt     pgtype.Timestamptz `json:"completed_at"`
+}
+
+// A busy board leaves thousands of receipts. The database sends them as rows in a few megabytes of memory, where one JSON
+// value holding them all took over a hundred and got the connection killed.
+func (q *Queries) ListRecordingPresentationWhiteboardTail(ctx context.Context, arg ListRecordingPresentationWhiteboardTailParams) ([]ListRecordingPresentationWhiteboardTailRow, error) {
+	rows, err := q.db.Query(ctx, listRecordingPresentationWhiteboardTail,
+		arg.TenantID,
+		arg.SpaceID,
+		arg.EpisodeID,
+		arg.CaptureReadyAt,
+		arg.EndedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecordingPresentationWhiteboardTailRow
+	for rows.Next() {
+		var i ListRecordingPresentationWhiteboardTailRow
+		if err := rows.Scan(
+			&i.OperationName,
+			&i.OperationID,
+			&i.SceneID,
+			&i.Revision,
+			&i.Elements,
+			&i.EventPresenting,
+			&i.CompletedAt,
 		); err != nil {
 			return nil, err
 		}
