@@ -127,16 +127,34 @@ func (r Registry) ResolveEpisode(ctx context.Context, tenant tenants.Tenant, spa
 			return nil, err
 		}
 	}
+	node, err := r.boundNode(tenant.ID, episodeID, *binding)
+	if err != nil {
+		return nil, err
+	}
+	if r.recovery != nil && episode.Status == episodes.EpisodeStatusActive {
+		node = node.WithMove(func(ctx context.Context) (*chalksfu.Adapter, error) {
+			moved, err := r.moveBinding(ctx, tenant.ID, episodeID, *binding, chalksfu.LossDraining)
+			if err != nil {
+				return nil, err
+			}
+			return r.boundNode(tenant.ID, episodeID, moved)
+		})
+	}
+	resolved := mediaplane.NewServiceForProvider(mediaplane.ProviderChalkSFU, node)
+	return &resolved, nil
+}
+
+// boundNode is the adapter of the node binding names, for calls on its Episode.
+func (r Registry) boundNode(tenantID, episodeID utilities.ID, binding mediaplane.Binding) (*chalksfu.Adapter, error) {
 	node, err := r.chalk.Node(binding.Current().Node)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", providercontracts.ErrAdapterUnavailable, err)
 	}
-	node = node.Bound(binding.Current().Incarnation, binding.Generation).WithFence(r.bindingFence(tenant.ID, episodeID, *binding))
+	node = node.Bound(binding.Current().Incarnation, binding.Generation).WithFence(r.bindingFence(tenantID, episodeID, binding))
 	if r.turn != nil {
 		node = node.WithRelay(r.turn)
 	}
-	resolved := mediaplane.NewServiceForProvider(mediaplane.ProviderChalkSFU, node)
-	return &resolved, nil
+	return node, nil
 }
 
 func resolutionResult(service *mediaplane.Service, err error, source string) (string, string) {

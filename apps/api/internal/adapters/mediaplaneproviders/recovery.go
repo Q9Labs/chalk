@@ -35,6 +35,11 @@ func (r Registry) recoverBinding(ctx context.Context, tenantID, episodeID utilit
 	if !lost {
 		return binding, nil
 	}
+	return r.moveBinding(ctx, tenantID, episodeID, binding, reason)
+}
+
+// moveBinding makes the transition recoverBinding describes, away from the node of binding.
+func (r Registry) moveBinding(ctx context.Context, tenantID, episodeID utilities.ID, binding mediaplane.Binding, reason chalksfu.LossReason) (mediaplane.Binding, error) {
 	participants, err := r.recovery.LiveParticipants(ctx, tenantID, episodeID)
 	if err != nil {
 		return binding, fmt.Errorf("%w: %w: read the episode's shape: %v", mediaplane.ErrPlaneUnavailable, mediaplane.ErrProviderRateLimited, err)
