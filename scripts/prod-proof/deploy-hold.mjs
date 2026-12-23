@@ -1,10 +1,11 @@
 import { access } from "node:fs/promises";
 import { launchGuests } from "./media.mjs";
-import { availableSource, createEpisode, createSpace, startCapture } from "./proofs.mjs";
+import { availableSource, createEpisode, createSpace, exportProof, startCapture } from "./proofs.mjs";
 import { sampleGuest } from "./long-call.mjs";
 import { judgeCall, judgeRecording, longestGaps, longestSyncGap, sampleUntilTail } from "./deploy-hold-criteria.mjs";
 import { startHoldProbe } from "./deploy-hold-probe.mjs";
-import { holdLoss } from "./deploy-hold-probe-criteria.mjs";
+import { holdLoss, lossFailures } from "./deploy-hold-probe-criteria.mjs";
+import { recordingSamples, recordingSoundFailures } from "./deploy-hold-recording.mjs";
 import { joinWebTab } from "./deploy-hold-web.mjs";
 import { check, mediaPlane, save } from "./runtime.mjs";
 
@@ -21,6 +22,8 @@ const [width, height] = (process.env.DEPLOY_HOLD_CAMERA ?? "1280x720").split("x"
 const camera = { width, height };
 // The first call records and has a web app tab in it, unless CHALK_PROOF_RECORDING=off or DEPLOY_HOLD_WEB_TAB=off.
 const recording = process.env.CHALK_PROOF_RECORDING !== "off";
+// Exporting the finished Recording starts a render machine, so only the run that judges its sound asks for it.
+const judgeSound = process.env.DEPLOY_HOLD_EXPORT === "on";
 const webTab = process.env.DEPLOY_HOLD_WEB_TAB !== "off";
 // Health addresses to ask during the hold, as name=url pairs separated by commas.
 const origins = Object.fromEntries(
@@ -70,10 +73,13 @@ export async function deployHoldProof(run, receiver) {
   for (const call of joined) for (const page of call.guests.pages) await page.context().close();
   const recorded = joined.find((call) => call.recordingId);
   if (recorded) evidence.recordingFinalized = await recordingFinalized(run, results[recorded.index]);
+  if (evidence.recordingFinalized && judgeSound) await judgeRecordingSound(run, results[recorded.index], hold);
   evidence.callsSurvived = results.filter((result) => result.survived).length;
   console.log(`DEPLOY_HOLD_RESULT ${JSON.stringify(evidence)}`);
   const failures = results.flatMap((result) => result.failures.map((failure) => `call ${result.call}: ${failure}`));
+  const lost = lossFailures(evidence.loss);
   check(evidence.callsSurvived === evidence.callsLive, `${evidence.callsLive - evidence.callsSurvived} of ${evidence.callsLive} calls did not survive the deploy: ${failures.join("; ")}`);
+  check(lost.length === 0, `The deploy cost the people in the calls something: ${lost.join("; ")}`);
   return evidence;
 }
 
@@ -174,4 +180,12 @@ async function recordingFinalized(run, result) {
   result.survived = false;
   result.failures.push(`the Recording did not finalize after the deploy: ${failure}`);
   return false;
+}
+
+// The finished Recording must hold every guest's sound, without a hole, for at least as long as the call was held.
+async function judgeRecordingSound(run, result, hold) {
+  await exportProof(run);
+  const failures = recordingSoundFailures(await recordingSamples(`${run.directory}/export.mp4`), guestsPerCall, (hold.deployDoneAtMs + tailMs - hold.readyAtMs) / 1000);
+  result.failures.push(...failures);
+  result.survived &&= failures.length === 0;
 }

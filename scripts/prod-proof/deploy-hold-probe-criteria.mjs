@@ -143,3 +143,20 @@ export const holdLoss = ({ calls, joins, answers }) => ({
   joins: joinLoss({ joins }),
   origins: originLoss({ answers }),
 });
+
+/** The longest a release may keep one person from hearing another. */
+export const soundStoppedBoundMs = 1_000;
+
+/** What a release and a rollback may never cost, as failures. The messages name people by position: they are printed to workflow logs. */
+export function lossFailures({ calls, joins }) {
+  const failures = joins.failed ? [`${joins.failed} of ${joins.tried} joins failed (${joins.errors.join("; ")})`] : [];
+  if (joins.tried === 0) failures.push("nobody tried to join");
+  calls.forEach(({ media, sync, strokes, chat }, index) => {
+    const add = (failure) => failures.push(`call ${index + 1}: ${failure}`);
+    for (const { guest, from, soundStoppedMs } of media) if (soundStoppedMs >= soundStoppedBoundMs) add(`guest ${guest} did not hear guest ${from} for ${soundStoppedMs} ms`);
+    for (const { guest, fewestPeople } of sync) if (fewestPeople < sync.length) add(`guest ${guest} saw only ${fewestPeople} of ${sync.length} people`);
+    for (const { guest, lost } of strokes) if (lost) add(`guest ${guest} never got ${lost} board changes`);
+    for (const { guest, lost } of chat) if (lost) add(`guest ${guest} never got ${lost} chat messages`);
+  });
+  return failures;
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatLoss, concealedMs, handovers, joinLoss, mediaLoss, originLoss, stalls, strokeLoss, syncLoss } from "./deploy-hold-probe-criteria.mjs";
+import { chatLoss, concealedMs, handovers, joinLoss, lossFailures, mediaLoss, originLoss, stalls, strokeLoss, syncLoss } from "./deploy-hold-probe-criteria.mjs";
 
 const people = ["a", "b"];
 const gap = (from, to) => (t) => t >= from && t < to;
@@ -133,4 +133,20 @@ test("an origin is down from its first refusal to its next answer", () => {
     ],
   };
   assert.deepEqual(originLoss({ answers }).api, { asked: 4, refused: 2, downMs: 500, slowestMs: 400, statuses: [503, 0] });
+});
+
+test("a release may cost no join, no seat, no board change, no message and no second of sound", () => {
+  const joins = { tried: 9, failed: 0, slowestMs: 900, usualMs: 800, errors: [] };
+  const people = [1, 2].map((guest) => ({ guest, fewestPeople: 2 }));
+  const kept = { media: [{ guest: 1, from: 2, soundStoppedMs: 999 }], sync: people, strokes: [{ guest: 2, lost: 0 }], chat: [{ guest: 2, lost: 0 }] };
+  assert.deepEqual(lossFailures({ calls: [kept], joins }), []);
+  const lost = { media: [{ guest: 1, from: 2, soundStoppedMs: 1_000 }], sync: [people[0], { guest: 2, fewestPeople: 1 }], strokes: [{ guest: 2, lost: 3 }], chat: [{ guest: 2, lost: 1 }] };
+  assert.deepEqual(lossFailures({ calls: [kept, lost], joins: { ...joins, failed: 1, errors: ["HTTP 503"] } }), [
+    "1 of 9 joins failed (HTTP 503)",
+    "call 2: guest 1 did not hear guest 2 for 1000 ms",
+    "call 2: guest 2 saw only 1 of 2 people",
+    "call 2: guest 2 never got 3 board changes",
+    "call 2: guest 2 never got 1 chat messages",
+  ]);
+  assert.deepEqual(lossFailures({ calls: [], joins: { ...joins, tried: 0 } }), ["nobody tried to join"]);
 });

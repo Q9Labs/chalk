@@ -18,7 +18,9 @@
 # --hold-call (with --then, and implying --call-proof) delivers the --then release during a live call instead of between calls: three
 # guests and the deployed web app in one call that records, held by `pnpm prod:proof deploy-hold` from before the deploy until 90 s
 # after it. The call must keep its media (no guest's audio from another stops for more than 2 s), see Sync again within 10 s, keep
-# recording and finalize its Recording afterwards, and the web tab must never reload. The Nightly
+# recording and finalize its Recording afterwards, and the web tab must never reload. With --rollback-manifest the same call is held
+# through the rollback too, which starts 60 s after the release. Nobody who tries to join meanwhile may fail, nobody may lose their
+# place, a board change, a message or a second of sound, and the finished Recording may miss no second of anybody's sound. The Nightly
 # host must stay stopped, and the workflow's concurrency group keeps one host at a time. Recording is proved by the per-cut lanes.
 #
 # AWS credentials come from the environment (the workflow assumes the host-proof role; infrastructure/nightly/host-proof).
@@ -170,7 +172,15 @@ call_proof() {
   step "Camera-share call through the host's public address passed ($leg)"
 }
 
-# Delivers the --then release while a recorded call with the web app in it is live, and fails unless the call came through
+# Delivers a fresh envelope of the --rollback-manifest release, because a host refuses a release id it already holds.
+roll_back() {
+  local fresh="${RUNNER_TEMP:-/tmp}/host-proof-rollback-manifest.json"
+  python3 -c 'import pathlib, sys; sys.path.insert(0, sys.argv[1]); import release; release.fresh_envelope(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]))' \
+    "$root/scripts/releases" "$rollback_manifest" "$fresh"
+  deliver "$fresh" rollback
+}
+
+# Delivers the --then release, and the rollback when there is one, while a recorded call with the web app in it is live, and fails unless the call came through
 # (scripts/prod-proof/deploy-hold.mjs judges it). The proof's output is streamed to the job log and kept for the summary.
 hold_deploy() {
   local log result deadline
@@ -182,7 +192,7 @@ hold_deploy() {
     # shellcheck disable=SC1091 # Written by seed_call.
     . "$call_dir/proof.env"
     set +a
-    CHALK_PROOF_RUN_ID="host-proof-$run_id-hold" DEPLOY_HOLD_CALLS=1 DEPLOY_HOLD_STARTED_FILE="$call_dir/deploy-started" \
+    CHALK_PROOF_RUN_ID="host-proof-$run_id-hold" DEPLOY_HOLD_CALLS=1 DEPLOY_HOLD_EXPORT=on DEPLOY_HOLD_MAX_MS=2700000 DEPLOY_HOLD_STARTED_FILE="$call_dir/deploy-started" \
       DEPLOY_HOLD_DONE_FILE="$call_dir/deploy-done" exec pnpm prod:proof deploy-hold
   ) > >(tee "$log") 2>&1 &
   hold_pid=$!
@@ -195,6 +205,10 @@ hold_deploy() {
   step "Call live: three guests and the web app, recording"
   touch "$call_dir/deploy-started"
   deliver "$then_manifest" hotfix
+  if [ -n "$rollback_manifest" ]; then
+    sleep 60
+    roll_back
+  fi
   touch "$call_dir/deploy-done"
   if ! wait "$hold_pid"; then
     hold_pid=""
@@ -233,11 +247,8 @@ elif [ -n "$then_manifest" ]; then
   deliver "$then_manifest" hotfix
   [ "$with_call" = false ] || call_proof hotfix
 fi
-if [ -n "$rollback_manifest" ]; then
-  fresh="${RUNNER_TEMP:-/tmp}/host-proof-rollback-manifest.json"
-  python3 -c 'import pathlib, sys; sys.path.insert(0, sys.argv[1]); import release; release.fresh_envelope(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]))' \
-    "$root/scripts/releases" "$rollback_manifest" "$fresh"
-  deliver "$fresh" rollback
+if [ -n "$rollback_manifest" ] && [ "$hold_call" = false ]; then
+  roll_back
   [ "$with_call" = false ] || call_proof rollback
 fi
 
