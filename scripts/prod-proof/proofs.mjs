@@ -1,5 +1,6 @@
 import { readCapturePool, waitForCapture } from "./capture-pool.mjs";
 import { contactSheetFont } from "./contact-sheet.mjs";
+import { downloadExport } from "./download.mjs";
 import { recordingRejoinWindow } from "./recording-rejoin.mjs";
 import { requestEpisodeEnd } from "./episode-end.mjs";
 import { randomUUID } from "node:crypto";
@@ -337,9 +338,7 @@ export async function exportProof(run, execute = command) {
   const wallSeconds = (Date.now() - started) / 1000;
   // Download immediately; one minute stays below the API artifact URL cap.
   const download = await run.apiRequest("POST", `${run.tenantPath}/recordings/${run.recordingId}/download-url`, { expires_in_seconds: 60 });
-  const response = await fetch(download.url, { headers: download.signed_headers ?? {}, signal: AbortSignal.timeout(120_000) });
-  check(response.ok, `MP4 download failed: HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const bytes = await downloadExport(download.url, download.signed_headers ?? {}, run.signal);
   check(bytes.length > 1024 && bytes.subarray(4, 8).toString() === "ftyp", "Download is not an MP4");
   const mp4 = `${run.directory}/export.mp4`;
   await writeFile(mp4, bytes, { mode: 0o600 });
