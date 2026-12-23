@@ -1,0 +1,23 @@
+# The real name is part of the address, which is a secret: deploy with --name (see ../README.md).
+name = "webhook-catcher"
+main = "worker.mjs"
+compatibility_date = "2026-07-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+# Longer than the 60 minutes a proof step may run. The catcher then deletes itself, also after a run that crashed.
+KEEP_SECONDS = 21600
+
+[[durable_objects.bindings]]
+name = "CATCHER"
+class_name = "Catcher"
+
+# SQLite storage is the kind the free allowance covers.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Catcher"]
+
+# A log line would hold the address.
+[observability]
+enabled = false

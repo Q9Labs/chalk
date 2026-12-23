@@ -36,9 +36,10 @@ function canRetry(error, state) {
   return isTransportFailure(error) && state.transportFailures < 3;
 }
 
-function requireRetry(error, method, state, signal) {
+// Every catcher call is safe to repeat: an extra catcher from a repeated create deletes itself.
+function requireRetry(error, state, signal) {
   signal?.throwIfAborted();
-  if (method !== "GET" || !canRetry(error, state)) throw error;
+  if (!canRetry(error, state)) throw error;
 }
 
 async function readCatcher(url, options, deadline, signal, responseType) {
@@ -74,7 +75,7 @@ export async function catcherRequest(base, path, method = "GET", body, signal, r
     try {
       return await readCatcher(url, options, deadline, signal, responseType);
     } catch (error) {
-      requireRetry(error, method, state, signal);
+      requireRetry(error, state, signal);
       const waitMs = retryDelay(error.retryAfter, attempt);
       check(waitMs < deadline - Date.now(), `${error.message}; retry budget exhausted`);
       await timers.setTimeout(waitMs, undefined, { signal });

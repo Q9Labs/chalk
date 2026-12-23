@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Deploys the webhook catcher and checks it: deploy <address file>
+# The address is a secret, because whoever knows it can store webhooks there. It has a random name, goes only to the given
+# file (mode 600) and is never printed. With an existing file the same catcher is updated.
+set -euo pipefail
+address_file=${1:?usage: deploy <address file>}
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+umask 077
+if [[ -s "$address_file" ]]; then
+  name=$(sed -E 's#^https://([^.]+)\..*#\1#' "$address_file")
+else
+  name="chalk-proof-hooks-$(openssl rand -hex 12)"
+fi
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+# The Wrangler sign-in needs Workers write access; a narrower CLOUDFLARE_API_TOKEN in the shell would win over it.
+unset CLOUDFLARE_API_TOKEN
+if ! "$here/../../../node_modules/.bin/wrangler" deploy --config "$here/wrangler.toml" --name "$name" > "$log" 2>&1; then
+  sed "s/${name}/<name>/g" "$log" >&2
+  exit 1
+fi
+address=$(grep -oE "https://${name}\.[a-z0-9-]+\.workers\.dev" "$log" | head -n 1 || true)
+[[ -n "$address" ]] || { echo "Wrangler deployed the catcher but named no workers.dev address." >&2; exit 1; }
+printf '%s\n' "$address" > "$address_file"
+# A new workers.dev name takes a while to answer.
+for _ in {1..30}; do
+  status=$(curl -s -o /dev/null -m 10 -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$address/token" || true)
+  [[ "$status" == 201 ]] && break
+  sleep 5
+done
+node "$here/check.mjs" "$address_file"

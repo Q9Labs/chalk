@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { check, createRun, request, save, waitFor, errorEvidence, ProofError } from "./runtime.mjs";
 import { rotateAndPatchEndpoint } from "./webhook-endpoint.mjs";
 import { requestCleanupEnd } from "./episode-end.mjs";
+import { catcherRequest } from "./webhook-transport.mjs";
 
 export function runLabel(runId) {
   check(/^[A-Za-z0-9_-]{1,51}$/.test(runId), "Invalid proof run ID");
@@ -143,9 +144,7 @@ async function cleanupWebhook(call, config, known, base, attempt) {
 async function deleteCatcher(config, attempt, catcherId) {
   if (!catcherId) return;
   await attempt("webhook-catcher", catcherId, async () => {
-    const response = await fetch(new URL(`/token/${catcherId}`, config.webhook_service_url), { method: "DELETE", signal: AbortSignal.timeout(15_000) });
-    await response.body?.cancel();
-    check([response.ok, response.status === 404].some(Boolean), "Catcher deletion failed");
+    await catcherRequest(config.webhook_service_url, `/token/${catcherId}`, "DELETE", undefined, undefined, "arrayBuffer");
   });
 }
 async function readOwnership(directory) {
