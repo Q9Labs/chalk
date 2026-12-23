@@ -225,7 +225,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			watchDeadline(runCtx, a.authority, a.config.After, a.config.Now, func() { cancel(recordercapture.ErrDeadlineExpired) })
 		}()
 	}
-	plan, err := a.waitForPlanThroughOutage(runCtx, 0, a.config.InitialPlanWait)
+	plan, err := a.waitForPlan(runCtx, 0, a.config.InitialPlanWait)
 	if err != nil {
 		return finish(err, nil)
 	}
@@ -477,7 +477,7 @@ func (a *PionCaptureAttempt) planLoop(ctx context.Context, output chan<- capture
 		if err := ctx.Err(); err != nil {
 			return
 		}
-		plan, err := a.waitForPlanThroughOutage(ctx, afterRevision, a.config.PlanWait)
+		plan, err := a.waitForPlan(ctx, afterRevision, a.config.PlanWait)
 		if err != nil {
 			if errors.Is(err, ErrNoChange) || errors.Is(err, captureplan.ErrNoChange) || errors.Is(err, captureplan.ErrWaitTimeout) {
 				if sendCapturePlanEvent(ctx, output, capturePlanEvent{checkpointNoRTP: true, at: a.config.Now().UTC()}) != nil {
@@ -803,7 +803,7 @@ func (a *PionCaptureAttempt) packetAuthority(ctx context.Context) (captureplan.P
 	if !a.authority.EndsAt().IsZero() && !a.config.Now().UTC().Before(a.authority.EndsAt()) {
 		return captureplan.Plan{}, recordercapture.ErrDeadlineExpired
 	}
-	plan, err := a.waitForPlanThroughOutage(ctx, 0, captureplan.MinimumWait)
+	plan, err := a.waitForPlan(ctx, 0, captureplan.MinimumWait)
 	if err != nil {
 		return captureplan.Plan{}, fmt.Errorf("authorize capture packets: %w", err)
 	}
@@ -834,11 +834,15 @@ func (a *PionCaptureAttempt) emitReadyAt(ctx context.Context, noPublisher bool, 
 	event := CaptureReadyEvent{
 		TenantID: a.authority.TenantID.String(), SpaceID: a.authority.SpaceID.String(), EpisodeID: a.authority.EpisodeID.String(), RecordingID: a.authority.RecordingID.String(), JobID: a.authority.JobID.String(),
 		CaptureEpoch: uint64(a.authority.CaptureEpoch), Attempt: a.authority.AttemptCount, FencingGeneration: a.authority.FencingGeneration,
-		EnvelopeDigest: hex.EncodeToString(a.authority.EnvelopeDigest), LeaseOwner: a.lease.Owner, LeaseToken: a.lease.Token, LeaseExpiresAt: a.lease.ExpiresAt,
-		At: readyAt.UTC(), IdempotencyKey: key, NoPublisher: noPublisher,
+		EnvelopeDigest: hex.EncodeToString(a.authority.EnvelopeDigest),
+		At:             readyAt.UTC(), IdempotencyKey: key, NoPublisher: noPublisher,
 	}
 	a.mu.Unlock()
-	if err := a.lifecycle.Ready(ctx, event); err != nil {
+	if err := a.throughOutage(ctx, func() error {
+		lease := a.currentLease()
+		event.LeaseOwner, event.LeaseToken, event.LeaseExpiresAt = lease.Owner, lease.Token, lease.ExpiresAt
+		return a.lifecycle.Ready(ctx, event)
+	}); err != nil {
 		return fmt.Errorf("emit capture ready: %w", err)
 	}
 	a.mu.Lock()

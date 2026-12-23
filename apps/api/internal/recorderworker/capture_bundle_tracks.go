@@ -21,12 +21,16 @@ func (w *captureBundleWriter) ensureAssembler(ctx context.Context) error {
 	if w.assembler != nil {
 		return nil
 	}
-	lease := w.attempt.currentLease()
 	if w.key == nil {
-		dataKey, err := w.attempt.keys.AccessKey(ctx, CaptureKeyRequest{
-			TenantID: w.attempt.authority.TenantID.String(), SpaceID: w.attempt.authority.SpaceID.String(), EpisodeID: w.attempt.authority.EpisodeID.String(), RecordingID: w.attempt.authority.RecordingID.String(), JobID: w.attempt.authority.JobID.String(),
-			KeyHandle: w.attempt.authority.Envelope.KeyHandle, CaptureEpoch: uint64(w.attempt.authority.CaptureEpoch), Attempt: w.attempt.authority.AttemptCount, FencingGeneration: w.attempt.authority.FencingGeneration,
-			LeaseOwner: lease.Owner, LeaseToken: lease.Token, LeaseExpiresAt: lease.ExpiresAt, EnvelopeDigest: hex.EncodeToString(w.attempt.authority.EnvelopeDigest),
+		var dataKey CaptureDataKey
+		err := w.attempt.throughOutage(ctx, func() (err error) {
+			lease := w.attempt.currentLease()
+			dataKey, err = w.attempt.keys.AccessKey(ctx, CaptureKeyRequest{
+				TenantID: w.attempt.authority.TenantID.String(), SpaceID: w.attempt.authority.SpaceID.String(), EpisodeID: w.attempt.authority.EpisodeID.String(), RecordingID: w.attempt.authority.RecordingID.String(), JobID: w.attempt.authority.JobID.String(),
+				KeyHandle: w.attempt.authority.Envelope.KeyHandle, CaptureEpoch: uint64(w.attempt.authority.CaptureEpoch), Attempt: w.attempt.authority.AttemptCount, FencingGeneration: w.attempt.authority.FencingGeneration,
+				LeaseOwner: lease.Owner, LeaseToken: lease.Token, LeaseExpiresAt: lease.ExpiresAt, EnvelopeDigest: hex.EncodeToString(w.attempt.authority.EnvelopeDigest),
+			})
+			return err
 		})
 		if err != nil {
 			return fmt.Errorf("access recording key: %w", err)
@@ -46,10 +50,16 @@ func (w *captureBundleWriter) ensureAssembler(ctx context.Context) error {
 		TenantID: w.attempt.authority.TenantID.String(), SpaceID: w.attempt.authority.SpaceID.String(), EpisodeID: w.attempt.authority.EpisodeID.String(), RecordingID: w.attempt.authority.RecordingID.String(), JobID: w.attempt.authority.JobID.String(),
 		ObjectHandle: w.attempt.authority.Envelope.ObjectHandle,
 		CaptureEpoch: uint64(w.attempt.authority.CaptureEpoch), Attempt: w.attempt.authority.AttemptCount, FencingGeneration: w.attempt.authority.FencingGeneration,
-		LeaseOwner: lease.Owner, LeaseToken: lease.Token, LeaseExpiresAt: lease.ExpiresAt, EnvelopeDigest: hex.EncodeToString(w.attempt.authority.EnvelopeDigest),
+		EnvelopeDigest:       hex.EncodeToString(w.attempt.authority.EnvelopeDigest),
 		ReservationRequestID: reservationRequestID.String(), EncryptionContextDigest: append([]byte(nil), w.contextDigest...),
 	}
-	reservation, err := w.attempt.bundles.Reserve(ctx, request)
+	var reservation BundleReservation
+	err = w.attempt.throughOutage(ctx, func() (err error) {
+		lease := w.attempt.currentLease()
+		request.LeaseOwner, request.LeaseToken, request.LeaseExpiresAt = lease.Owner, lease.Token, lease.ExpiresAt
+		reservation, err = w.attempt.bundles.Reserve(ctx, request)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("reserve recording bundle: %w", err)
 	}
