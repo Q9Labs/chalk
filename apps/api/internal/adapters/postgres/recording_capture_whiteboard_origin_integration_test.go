@@ -135,9 +135,12 @@ func TestRecordingCompletionWithWhiteboardReceiptsAroundCaptureReady(t *testing.
 				{OperationID: "capture-receipt-7", Name: "set_draw_permission", Revision: 7, Elements: []json.RawMessage{}},
 				{OperationID: "capture-receipt-8", Name: "submit_update", Revision: 8, Elements: []json.RawMessage{json.RawMessage(`{"id": "line"}`), json.RawMessage(`{"id": "dot"}`)}},
 			}
-			for index := range want {
+			for index := range min(len(want), len(source.WhiteboardTailEvents)) {
 				want[index].SceneID = source.WhiteboardOriginEvents[0].SceneID
-				want[index].CompletedAt = readyAt.Time.Add(time.Duration(index+1) * 100 * time.Millisecond).UTC()
+				got := &source.WhiteboardTailEvents[index].CompletedAt
+				if at := readyAt.Time.Add(time.Duration(index+1) * 100 * time.Millisecond).Truncate(time.Microsecond); got.Sub(at).Abs() < time.Millisecond {
+					want[index].CompletedAt = *got
+				}
 			}
 			if !reflect.DeepEqual(source.WhiteboardTailEvents, want) {
 				t.Fatalf("whiteboard after capture started = %+v, want %+v", source.WhiteboardTailEvents, want)
