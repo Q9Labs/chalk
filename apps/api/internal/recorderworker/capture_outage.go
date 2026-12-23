@@ -19,11 +19,14 @@ const outageRetry = 500 * time.Millisecond
 
 // throughOutage sends a capture's request to the API. When the API is unreachable, as during a deploy that restarts it,
 // the request repeats while the capture lease holds instead of ending the attempt. Every request that keeps a capture
-// running goes through here, because one that does not ends the capture at the first refused connection. The request reads
+// running goes through here, because one that does not ends the capture at the first refused connection. The wait ends with
+// the lease held at the first failure, even when the heartbeat renews it: a renewal means the API is back, so a request
+// that still fails has a fault of its own, and waiting on it would keep the capture from seeing a stop. The request reads
 // the lease itself each time, since the heartbeat renews it meanwhile, and must be safe to repeat: the API may have
 // applied it before the connection broke. Track signaling stays outside, because the coordinator holds the lock that a
 // renewal needs while it waits for the API.
 func (a *PionCaptureAttempt) throughOutage(ctx context.Context, request func() error) error {
+	var deadline time.Time
 	for {
 		err := request()
 		if err == nil || !errors.Is(err, ErrControlPlaneRetryable) || errors.Is(err, ErrControlPlaneFenced) || errors.Is(err, ErrControlPlaneTerminal) {
@@ -34,7 +37,10 @@ func (a *PionCaptureAttempt) throughOutage(ctx context.Context, request func() e
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if !a.config.Now().UTC().Add(outageRetry).Before(a.currentLease().ExpiresAt) {
+		if deadline.IsZero() {
+			deadline = a.currentLease().ExpiresAt
+		}
+		if !a.config.Now().UTC().Add(outageRetry).Before(deadline) {
 			return err
 		}
 		timer := time.NewTimer(outageRetry)

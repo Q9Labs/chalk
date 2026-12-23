@@ -321,3 +321,19 @@ func TestBundlesAreSavedThroughAnAPIRestart(t *testing.T) {
 		t.Fatalf("refused=%v commits=%d uploads=%d, want all four calls refused once and the bundle saved once", storage.refused, saved.commits, saved.uploads)
 	}
 }
+
+func TestAFaultThatOutlastsARenewedLeaseEndsTheWait(t *testing.T) {
+	attempt := outageAttempt(&outagePlans{}, 2*outageRetry)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*outageRetry)
+	defer cancel()
+	err := attempt.throughOutage(ctx, func() error {
+		// The heartbeat still reaches the API, so only this request is failing.
+		attempt.mu.Lock()
+		attempt.lease.ExpiresAt = time.Now().UTC().Add(2 * outageRetry)
+		attempt.mu.Unlock()
+		return HTTPError{Status: 502, Retryable: true}
+	})
+	if !errors.Is(err, ErrControlPlaneRetryable) {
+		t.Fatalf("the wait ended with %v; want the request's own failure within one lease", err)
+	}
+}
