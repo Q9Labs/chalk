@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const { play } = vi.hoisted(() => ({ play: vi.fn() }));
+/** Sounds the phone has played. */
+const speaker = vi.hoisted(() => ({ played: 0 }));
 
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
@@ -32,7 +33,7 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
 }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", G: "G", Path: "Path", Rect: "Rect", Text: "SvgText" }));
-vi.mock("expo-audio", () => ({ createAudioPlayer: () => ({ play, seekTo: async () => undefined, remove: () => undefined }) }));
+vi.mock("expo-audio", () => ({ createAudioPlayer: () => ({ play: () => void speaker.played++, seekTo: async () => undefined, remove: () => undefined }) }));
 
 import { ChalkProvider } from "../context/space-client-context";
 import { DeviceLayoutProvider } from "../frame/device-layout";
@@ -59,7 +60,6 @@ function hostCall() {
       set(status);
       if (status === "recording") for (const handler of callEvents) handler({ event: { kind: "recordingStarted" } });
     });
-  const start = vi.fn(async () => set("starting"));
   const client = {
     getSnapshot: () => snapshot,
     subscribe: (listener: () => void) => {
@@ -70,9 +70,9 @@ function hostCall() {
       if (name === "callEvent") callEvents.add(handler);
       return () => callEvents.delete(handler);
     },
-    recording: { start, stop: vi.fn(async () => set("stopping")) },
+    recording: { start: async () => set("starting"), stop: async () => set("stopping") },
   } as unknown as SpaceClient;
-  return { client, move, start };
+  return { client, move };
 }
 
 function Call() {
@@ -125,7 +125,7 @@ function notices(view: ReactTestRenderer): string[] {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  play.mockClear();
+  speaker.played = 0;
 });
 
 it("says the call is being recorded only once it is", async () => {
@@ -133,13 +133,12 @@ it("says the call is being recorded only once it is", async () => {
   const view = await mount(call.client);
   await act(async () => row(view).props.onPress());
 
-  expect(call.start).toHaveBeenCalledOnce();
   expect(notices(view)).toEqual(["Starting recording…"]);
-  expect(play).not.toHaveBeenCalled();
+  expect(speaker.played).toBe(0);
 
   await call.move("recording");
   expect(notices(view)).toEqual(["Recording started. Everyone in the call can see it."]);
-  expect(play).toHaveBeenCalledOnce();
+  expect(speaker.played).toBe(1);
   await act(async () => view.unmount());
 });
 

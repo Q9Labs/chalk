@@ -27,7 +27,8 @@ it("keeps Record in the dock and shows it pressed while recording", () => {
 
 it("says the recording is starting, and takes no click, until it runs", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const onToggleRecording = vi.fn();
+  let toggles = 0;
+  const onToggleRecording = () => void toggles++;
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   const render = (state: { readonly isRecording?: boolean; readonly isRecordingPending?: boolean }) => act(() => root.render(<ControlBarSurface buttons={["record"]} detectDevices={false} onToggleRecording={onToggleRecording} {...state} />));
   render({});
@@ -39,7 +40,7 @@ it("says the recording is starting, and takes no click, until it runs", () => {
   expect(control?.getAttribute("aria-disabled")).toBe("true");
   expect(control?.getAttribute("aria-pressed")).not.toBe("true");
   act(() => control?.click());
-  expect(onToggleRecording).not.toHaveBeenCalled();
+  expect(toggles).toBe(0);
   render({ isRecording: true });
   expect(control?.textContent).toBe("");
   expect(control?.getAttribute("aria-label")).toBe("Stop recording");
