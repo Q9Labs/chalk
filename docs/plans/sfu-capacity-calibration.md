@@ -38,13 +38,13 @@ microphones only until the node refused. Then everyone's camera and one screen p
 9 s and stayed on for a minute, after which half the classes switched video off. Two classes were
 recorded over the capture tap on the same node, except in the row marked "no tap".
 
-| Charges | Seated / refused | Peak packets/s | Own CPU while all on, mean / max | Audio packets lost while all on | Cameras while all on |
-|---|---|---|---|---|---|
-| 1.0x (before) | 42 / 22 | 37,459 | 37% / 42% | 0 of 304,000 | some pause |
-| 1.5x | 63 / 1 | 39,635 | 46% / 54% | 0 of 465,000 | all pause in 10 s |
-| 1.5x, cameras at the old 2.5 Mbps cap | 63 / 1 | 49,071 | 52% / 58% | 0 of 465,000 | all pause in 10 s |
-| 2.0x | 84 / 4 | 53,673 | 58% / 62% | 0 of 629,000 | all pause, few return |
-| 2.0x, no tap | 84 / 4 | 65,285 | 55% / 88% | 3,618 of 629,000 | all pause |
+| Charges                               | Seated / refused | Peak packets/s | Own CPU while all on, mean / max | Audio packets lost while all on | Cameras while all on  |
+| ------------------------------------- | ---------------- | -------------- | -------------------------------- | ------------------------------- | --------------------- |
+| 1.0x (before)                         | 42 / 22          | 37,459         | 37% / 42%                        | 0 of 304,000                    | some pause            |
+| 1.5x                                  | 63 / 1           | 39,635         | 46% / 54%                        | 0 of 465,000                    | all pause in 10 s     |
+| 1.5x, cameras at the old 2.5 Mbps cap | 63 / 1           | 49,071         | 52% / 58%                        | 0 of 465,000                    | all pause in 10 s     |
+| 2.0x                                  | 84 / 4           | 53,673         | 58% / 62%                        | 0 of 629,000                    | all pause, few return |
+| 2.0x, no tap                          | 84 / 4           | 65,285         | 55% / 88%                        | 3,618 of 629,000                | all pause             |
 
 - At 1.5x the queues drained within 23 s of the switch. Cameras at the current cap were back 9 to 13 s
   after half the classes switched video off; at the old cap only a few came back. At 2.0x almost none
