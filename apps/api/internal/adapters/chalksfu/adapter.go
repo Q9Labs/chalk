@@ -398,7 +398,9 @@ func (a *Adapter) CreateJoin(ctx context.Context, input mediaplane.CreateJoinInp
 	if participantRef == "" {
 		participantRef = input.ParticipantName
 	}
-	return a.join(input.Episode.Ref, participantRef, created.ConnectionID, a.iceServersFor(ctx, input.Scope.EpisodeID, input.AllowRelay)), nil
+	join := a.join(input.Episode.Ref, participantRef, created.ConnectionID, a.iceServersFor(ctx, input.Scope.EpisodeID, input.AllowRelay))
+	join.HandsOutUnused = created.HandsOutUnused
+	return join, nil
 }
 
 // explainStale turns a node's stale-generation refusal of a create into the binding's retry error

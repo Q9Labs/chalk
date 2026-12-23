@@ -351,9 +351,10 @@ func resolveAdmissionRetry(ctx context.Context, queries *sqlc.Queries, tx pgx.Tx
 	if err != nil {
 		return err
 	}
-	if err := retryParticipantJoinSeat(ctx, tx, participant); err != nil {
+	if err := repeatParticipantJoinSeat(ctx, tx, participant, input.StartOver); err != nil {
 		return err
 	}
+	earlier := participant
 	participant, err = lockLifecycleParticipant(ctx, queries, input.TenantID, input.SpaceID, input.EpisodeID, nullableID(intent.ParticipantID))
 	if err != nil {
 		return err
@@ -362,7 +363,7 @@ func resolveAdmissionRetry(ctx context.Context, queries *sqlc.Queries, tx pgx.Tx
 	if err != nil {
 		return err
 	}
-	admission := episodes.Admission{Episode: mapLifecycleEpisode(episode), Participant: mapLifecycleParticipant(participant), Intent: mapLifecycleIntent(intent), JoinIntent: mapLifecycleIntent(intent)}
+	admission := episodes.Admission{Episode: mapLifecycleEpisode(episode), Participant: mapLifecycleParticipant(participant), Intent: mapLifecycleIntent(intent), JoinIntent: mapLifecycleIntent(intent), Earlier: earlierAnswer(earlier, participant)}
 	request, err := queries.LockAdmissionRequestForParticipant(ctx, sqlc.LockAdmissionRequestForParticipantParams{TenantID: uuid(input.TenantID), SpaceID: uuid(input.SpaceID), EpisodeID: uuid(input.EpisodeID), ParticipantID: participant.ID})
 	if err == nil {
 		if !bytes.Equal(request.RequestFingerprint, input.Request.Fingerprint[:]) {

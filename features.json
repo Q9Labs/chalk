@@ -465,6 +465,8 @@
         "apps/api/internal/httpapi/access_grants.go",
         "apps/api/internal/httpapi/access_grants_gone_session_test.go",
         "apps/api/internal/httpapi/access_grants_replacement_test.go",
+        "apps/api/internal/httpapi/admission_media.go",
+        "apps/api/internal/httpapi/admission_media_test.go",
         "apps/api/internal/httpapi/api_keys.go",
         "apps/api/internal/httpapi/forbidden_reason.go",
         "apps/api/internal/httpapi/forbidden_reason_test.go",

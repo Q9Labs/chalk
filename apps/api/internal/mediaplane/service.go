@@ -140,6 +140,8 @@ type Join struct {
 	ClientPayload  map[string]any
 	ExpiresAt      time.Time
 	Metadata       map[string]string
+	// HandsOutUnused reports a call server that gives a repeated create the connection nobody has used yet.
+	HandsOutUnused bool
 }
 
 type Usage struct {

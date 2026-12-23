@@ -234,24 +234,6 @@ func (r Request) Payload() json.RawMessage {
 	return payload
 }
 
-type AdmitParticipantInput struct {
-	Admission          AdmissionMode
-	TenantID           utilities.ID
-	SpaceID            utilities.ID
-	EpisodeID          utilities.ID
-	ParticipantID      utilities.ID
-	Name               string
-	Description        string
-	Metadata           json.RawMessage
-	Role               string
-	IdentityID         utilities.ID
-	IdentityExternalID string
-	IdentityKind       IdentityKind
-	// Backend reports that a Tenant API key or service, not a person's session, made the request.
-	Backend bool
-	Request Request
-}
-
 type RequestParticipantRemovalInput struct {
 	TenantID              utilities.ID
 	SpaceID               utilities.ID
@@ -318,14 +300,6 @@ type Intent struct {
 	ParticipantGeneration int64
 	Status                string
 	CreatedAt             time.Time
-}
-
-type Admission struct {
-	Episode          Episode
-	Participant      Participant
-	Intent           Intent
-	JoinIntent       Intent
-	AdmissionRequest *AdmissionRequest
 }
 
 type AdmissionRequest struct {
