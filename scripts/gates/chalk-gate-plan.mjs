@@ -35,6 +35,7 @@ export const workflowGraphNodeTests = [
   "features/scorecard/nightly-graph.test.mjs",
   "features/scorecard/nightly-latency-graph.test.mjs",
   "features/scorecard/deployment-records.test.mjs",
+  "features/scorecard/daily-check-graph.test.mjs",
   "apps/mobile/scripts/release/nightly-current-cut.test.mjs",
   "scripts/gates/gate-runner-label.test.mjs",
   "scripts/gates/stale-merge-group.test.mjs",
