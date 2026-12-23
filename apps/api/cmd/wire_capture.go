@@ -35,7 +35,7 @@ func (w *apiWiring) wireRecordingPipeline() error {
 			return fmt.Errorf("configure recording presentation profile: %w", err)
 		}
 	}
-	w.recordingCapturePlanRepository = postgres.NewRecordingCapturePlanRepositoryWithTransactor(w.pool, w.diagnostics.Queries)
+	w.recordingCapturePlanRepository = postgres.NewRecordingCapturePlanRepositoryWithQueriesAndTransactor(w.queries, w.pool, w.diagnostics.Queries)
 	var wake captureplan.Wake
 	if w.cfg.Capabilities.Recording {
 		w.capturePlanWake = postgres.NewCapturePlanWake(w.pool, w.logger)

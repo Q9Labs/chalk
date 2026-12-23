@@ -201,7 +201,6 @@ where authority.job_id = $1
   and jobs.lease_token = $6
   and jobs.lease_owner = $7
   and jobs.lease_expires_at > clock_timestamp()
-for update of jobs
 `
 
 type GetRecordingCapturePlanSourceParams struct {
@@ -375,6 +374,15 @@ select pg_advisory_xact_lock(hashtextextended($1::text, 2))
 
 func (q *Queries) LockRecordingCapturePlanHandle(ctx context.Context, planHandle string) error {
 	_, err := q.db.Exec(ctx, lockRecordingCapturePlanHandle, planHandle)
+	return err
+}
+
+const lockRecordingCapturePlanJob = `-- name: LockRecordingCapturePlanJob :exec
+select id from recording_jobs where id = $1 for update
+`
+
+func (q *Queries) LockRecordingCapturePlanJob(ctx context.Context, jobID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockRecordingCapturePlanJob, jobID)
 	return err
 }
 

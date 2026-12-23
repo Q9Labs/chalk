@@ -28,26 +28,35 @@ type recordingCapturePlanQuerier interface {
 	GetRecordingCapturePlanSource(context.Context, sqlc.GetRecordingCapturePlanSourceParams) (sqlc.GetRecordingCapturePlanSourceRow, error)
 	InsertRecordingCapturePlan(context.Context, sqlc.InsertRecordingCapturePlanParams) (sqlc.RecordingCapturePlan, error)
 	LockRecordingCapturePlanHandle(context.Context, string) error
+	LockRecordingCapturePlanJob(context.Context, pgtype.UUID) error
 	GetRecordingCapturePlanForCommand(context.Context, sqlc.GetRecordingCapturePlanForCommandParams) (sqlc.RecordingCapturePlan, error)
 	RetireRecordingCapturePublication(context.Context, sqlc.RetireRecordingCapturePublicationParams) (int64, error)
 }
 
 type RecordingCapturePlanRepository struct {
+	queries    sqlc.Querier
 	transactor recordingPipelineTransactor
 	decorate   func(sqlc.Querier) sqlc.Querier
 	now        func() time.Time
 }
 
-func NewRecordingCapturePlanRepositoryWithTransactor(
+func NewRecordingCapturePlanRepositoryWithQueriesAndTransactor(
+	queries sqlc.Querier,
 	transactor recordingPipelineTransactor,
 	decorate func(sqlc.Querier) sqlc.Querier,
 ) RecordingCapturePlanRepository {
-	return RecordingCapturePlanRepository{transactor: transactor, decorate: decorate, now: time.Now}
+	return RecordingCapturePlanRepository{queries: queries, transactor: transactor, decorate: decorate, now: time.Now}
 }
 
+// Reconcile answers with the plan the database describes now, storing it as a new revision when it changed. A
+// recorder asks before it keeps each 20 ms of packets, 7.2 million times in the week to 22 December 2026, and
+// nearly every answer is the plan it has, so that answer takes no transaction and no lock.
 func (r RecordingCapturePlanRepository) Reconcile(ctx context.Context, input captureplan.WaitInput) (captureplan.Plan, error) {
-	if r.transactor == nil {
+	if r.queries == nil || r.transactor == nil {
 		return captureplan.Plan{}, captureplan.ErrRepositoryUnavailable
+	}
+	if plan, err := r.unchangedPlan(ctx, input); !errors.Is(err, errCapturePlanUndecided) {
+		return plan, err
 	}
 	transaction, err := r.transactor.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -153,19 +162,9 @@ func (r RecordingCapturePlanRepository) RetireGone(ctx context.Context, command 
 }
 
 func (r RecordingCapturePlanRepository) reconcile(ctx context.Context, queries recordingCapturePlanQuerier, input captureplan.WaitInput) (captureplan.Plan, error) {
-	if err := queries.LockRecordingCapturePlanHandle(ctx, string(input.PlanHandle)); err != nil {
-		return captureplan.Plan{}, fmt.Errorf("lock capture plan handle: %w", err)
-	}
-	source, err := queries.GetRecordingCapturePlanSource(ctx, sqlc.GetRecordingCapturePlanSourceParams{
-		JobID: uuid(input.JobID), AttemptCount: int32(input.AttemptCount),
-		FencingGeneration: input.FencingGeneration, CaptureEpoch: int64(input.CaptureEpoch),
-		EnvelopeDigest: input.EnvelopeDigest, LeaseToken: input.LeaseToken, LeaseOwner: input.LeaseOwner,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return captureplan.Plan{}, captureplan.ErrPlanAuthorityMismatch
-	}
+	source, err := lockRecordingCapturePlanSource(ctx, queries, input)
 	if err != nil {
-		return captureplan.Plan{}, fmt.Errorf("read capture plan source: %w", err)
+		return captureplan.Plan{}, err
 	}
 
 	latest, latestErr := queries.GetLatestRecordingCapturePlan(ctx, uuidString(string(input.PlanHandle)))
