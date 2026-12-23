@@ -7,7 +7,7 @@ import { useSpaceClient } from "../context/space-client-context";
 import { useMeasuredRef } from "../frame/measurement";
 import { usePreferences } from "../frame/preferences";
 import { haptics } from "../haptics/haptics";
-import { useCan, useCanDrawWhiteboard, useConnection, useChat, useMedia, useParticipants, useRecording, useSelf } from "../hooks/space-hooks";
+import { useCan, useCanDrawWhiteboard, useConnection, useChat, useMedia, useParticipants, useSelf } from "../hooks/space-hooks";
 import { canShareScreenNatively } from "../media/native-screen-share";
 import { Icon } from "../icons/Icon";
 import { usePressAnimation } from "../motion/press";
@@ -23,6 +23,7 @@ import { useStageView, type StageLayoutChoice } from "../stage/stage-view";
 import { presentNativeBoard } from "../whiteboard/board-presentation";
 import { useTheme } from "../theme/theme";
 import { durations, fixed, space, corners, fontSizes } from "../theme/tokens";
+import { RecordingRow } from "./RecordingRow";
 
 export type MoreSheetProps = {
   readonly open: boolean;
@@ -218,38 +219,6 @@ function PeopleCount({ count }: { readonly count: number }): React.JSX.Element {
       <Icon color={colors.textMuted} name="right" />
     </View>
   );
-}
-
-/** Hosts start and stop recording; the header's Rec dot shows it to everyone (K5). */
-function RecordingRow({ onDone }: { readonly onDone: () => void }): React.JSX.Element | null {
-  const client = useSpaceClient();
-  const toasts = useToasts();
-  const { soundsEnabled } = usePreferences();
-  const { colors } = useTheme();
-  const canRecord = useCan("manageRecording");
-  const status = useRecording().current?.status;
-  if (!canRecord) return null;
-  const recording = status === "starting" || status === "recording";
-  const toggle = () => {
-    onDone();
-    if (recording) {
-      client.recording
-        .stop()
-        .then(() => {
-          toasts.show({ leading: <Icon color={colors.textMuted} name="rec" />, message: "Recording stopped" });
-        })
-        .catch(() => toasts.show({ kind: "error", dismissible: true, message: "Couldn't stop recording." }));
-      return;
-    }
-    client.recording
-      .start()
-      .then(() => {
-        playSound("recording", soundsEnabled);
-        toasts.show({ leading: <Icon color={colors.dangerText} name="rec" />, message: [{ strong: "Recording started." }, " Everyone in the call can see it."] });
-      })
-      .catch(() => toasts.show({ kind: "error", dismissible: true, message: "Couldn't start recording." }));
-  };
-  return <SheetRow icon="rec" label={recording ? "Stop recording" : "Start recording"} onPress={toggle} testID="more.recording" />;
 }
 
 const styles = StyleSheet.create({

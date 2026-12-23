@@ -60,8 +60,9 @@ export function Live({
   );
 }
 
-/** Recording that has just started: the call opens with the start still pending, then the recording confirms. */
-export function RecordingStarts({ snapshot }: { readonly snapshot: SpaceSnapshot }) {
-  const starting = { ...snapshot, recording: { ...snapshot.recording, current: { recordingId: "rec-1", status: "starting" as const, failureCode: null } } };
-  return <Live snapshot={starting} step={(client) => client.updateSnapshot(() => snapshot)} />;
+/** Recording that has just started: the call opens with the start still pending, then the recording confirms. With `waits` it stays pending. `automatic` gives it the version 5 id of a recording nobody started by hand. */
+export function RecordingStarts({ snapshot, waits = false, automatic = false }: { readonly snapshot: SpaceSnapshot; readonly waits?: boolean; readonly automatic?: boolean }) {
+  const recordingId = automatic ? "6f1c2f0e-3b7a-5c1d-9e42-0a1b2c3d4e5f" : "rec-1";
+  const starting = { ...snapshot, recording: { ...snapshot.recording, current: { recordingId, status: "starting" as const, failureCode: null } } };
+  return <Live snapshot={starting} step={waits ? undefined : (client) => client.updateSnapshot(() => snapshot)} />;
 }
