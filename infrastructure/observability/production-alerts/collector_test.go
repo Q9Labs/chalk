@@ -94,17 +94,13 @@ func ready(status int, body string) http.HandlerFunc {
 	}
 }
 
-// sfuBody is a node whose classes are charged past its budget, as on a normal evening, while it forwards actual packets/s.
+// sfuBody is a node charged past its budget, as on a normal evening, that forwards actual packets/s.
 func sfuBody(actual int, admission string) string {
-	reason := ""
-	if admission != "" {
-		reason = `"admissionReason":"` + admission + `",`
-	}
-	return fmt.Sprintf(`{"nodeIncarnation":"incarnation-private-test","packetBudget":16000,"reservedPackets":20000,"admitPackets":14400,"actualPackets":%d,"host":{%s"queueDelayP95Ms":1.5}}`, actual, reason)
+	return fmt.Sprintf(`{"nodeIncarnation":"incarnation-private-test","packetBudget":16000,"reservedPackets":20000,"admitPackets":14400,"actualPackets":%d,"host":{"admissionReason":%q,"queueDelayP95Ms":1.5}}`, actual, admission)
 }
 
 func TestSFUFleetReadinessIsOneRowThatFollowsAnyUnhealthyNode(t *testing.T) {
-	healthy, draining, closed := ready(200, sfuBody(100, "")), ready(503, sfuBody(0, "")), ready(200, sfuBody(100, "cpu_steal"))
+	healthy, draining, closed := ready(200, sfuBody(14399, "")), ready(503, sfuBody(0, "")), ready(200, sfuBody(100, "cpu_steal"))
 	for _, fixture := range []struct {
 		name     string
 		handlers []http.HandlerFunc
@@ -115,7 +111,6 @@ func TestSFUFleetReadinessIsOneRowThatFollowsAnyUnhealthyNode(t *testing.T) {
 		{"one draining node", []http.HandlerFunc{draining}, "draining", 1},
 		{"all nodes healthy", []http.HandlerFunc{healthy, healthy, healthy}, "ready", 0},
 		{"a draining standby", []http.HandlerFunc{healthy, draining}, "draining", 1},
-		{"a node just under its measured line", []http.HandlerFunc{ready(200, sfuBody(14399, ""))}, "ready", 0},
 		{"a node at its measured line", []http.HandlerFunc{ready(200, sfuBody(14400, ""))}, "packet_budget", 1},
 		{"an idle node, which omits actualPackets", []http.HandlerFunc{ready(200, `{"admitPackets":14400}`)}, "ready", 0},
 		{"a node that reports no measured line", []http.HandlerFunc{ready(200, `{"packetBudget":16000,"reservedPackets":0}`)}, "invalid_response", 1},
