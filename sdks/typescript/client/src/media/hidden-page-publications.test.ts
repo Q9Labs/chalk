@@ -46,7 +46,7 @@ it("hears the people already talking when it joins in a hidden tab", async () =>
 
 it("retries a failed pull without waiting for the tab to be shown", async () => {
   const listener = await hiddenListener();
-  listener.transport.remotePullFailures.push(...Array.from({ length: 3 }, () => new SFUError("remote pull timed out", "signaling_timeout")));
+  listener.transport.remotePullFailures.push(...Array.from({ length: 3 }, () => new SFUError("remote pull failed", "signaling_failed", { status: 503 })));
   listener.publish(microphone(2));
   await vi.advanceTimersByTimeAsync(2 * POLL_MS);
   expect(listener.heard()).toEqual(["participant-2"]);
