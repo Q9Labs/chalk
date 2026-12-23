@@ -133,7 +133,7 @@ func (r Registry) ResolveEpisode(ctx context.Context, tenant tenants.Tenant, spa
 	}
 	if r.recovery != nil && episode.Status == episodes.EpisodeStatusActive {
 		node = node.WithMove(func(ctx context.Context) (*chalksfu.Adapter, error) {
-			moved, err := r.moveBinding(ctx, tenant.ID, episodeID, *binding, chalksfu.LossDraining)
+			moved, err := r.leaveDraining(ctx, tenant.ID, episodeID, *binding)
 			if err != nil {
 				return nil, err
 			}

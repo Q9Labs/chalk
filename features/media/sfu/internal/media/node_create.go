@@ -144,8 +144,8 @@ func (n *Node) staleCreate(key participantKey, scope protocol.Scope, kind *Sessi
 // while its recording goes on: the people who come back are recorded without a break. A held Episode is not new either:
 // its reserve passed the drain check. The caller holds n.mu.
 func (n *Node) newHere(key episodeKey) bool {
-	recorded := n.episodes[key].count(false, nil, 0) > 0 || n.captureTap != nil && len(n.captureTap.registrations(key)) > 0
-	return !recorded && !n.hostsEpisode(key) && n.heldParticipants(key) == 0
+	recorded := n.episodes[key].count(false, nil, 0) > 0
+	return !recorded && !n.captureTap.records(key) && !n.hostsEpisode(key) && n.heldParticipants(key) == 0
 }
 
 // hostsEpisode reports whether a live Participant session belongs to the Episode. A capture does not host one.

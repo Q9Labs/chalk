@@ -38,6 +38,19 @@ func (r Registry) recoverBinding(ctx context.Context, tenantID, episodeID utilit
 	return r.moveBinding(ctx, tenantID, episodeID, binding, reason)
 }
 
+// leaveDraining returns the binding of an Episode whose node refused a join: the stored one when another join moved
+// it in the meantime, else the one it moves to now.
+func (r Registry) leaveDraining(ctx context.Context, tenantID, episodeID utilities.ID, issued mediaplane.Binding) (mediaplane.Binding, error) {
+	current, err := r.recovery.Binding(ctx, tenantID, episodeID)
+	if err != nil {
+		return issued, fmt.Errorf("%w: read the episode's binding after the refusal: %v", mediaplane.ErrPlaneUnavailable, err)
+	}
+	if current != nil && current.Generation != issued.Generation {
+		return *current, nil
+	}
+	return r.moveBinding(ctx, tenantID, episodeID, issued, chalksfu.LossDraining)
+}
+
 // moveBinding makes the transition recoverBinding describes, away from the node of binding.
 func (r Registry) moveBinding(ctx context.Context, tenantID, episodeID utilities.ID, binding mediaplane.Binding, reason chalksfu.LossReason) (mediaplane.Binding, error) {
 	participants, err := r.recovery.LiveParticipants(ctx, tenantID, episodeID)

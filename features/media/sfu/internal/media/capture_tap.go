@@ -209,6 +209,30 @@ func (s *captureTapServer) attachSession(session *Session) {
 		}
 	}
 }
+
+// episodes lists the Episodes a recording worker takes media of. A node without a tap has none.
+func (s *captureTapServer) episodes() map[episodeKey]struct{} {
+	if s == nil {
+		return nil
+	}
+	recorded := map[episodeKey]struct{}{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for conn := range s.conns {
+		conn.mu.Lock()
+		for _, registration := range conn.regs {
+			recorded[episodeKey{tenant: registration.tenant, episode: registration.episode}] = struct{}{}
+		}
+		conn.mu.Unlock()
+	}
+	return recorded
+}
+
+func (s *captureTapServer) records(key episodeKey) bool {
+	_, recorded := s.episodes()[key]
+	return recorded
+}
+
 func (s *captureTapServer) registrations(key episodeKey) []*captureTapRegistration {
 	s.mu.Lock()
 	conns := make([]*captureTapConn, 0, len(s.conns))

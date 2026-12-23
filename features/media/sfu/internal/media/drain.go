@@ -44,14 +44,26 @@ func (n *Node) DrainState() protocol.DrainState {
 
 // allocations counts what the node holds for live Episodes: its sessions, capture sessions
 // included because they live in n.sessions, and Episode holds no join has used yet (see
-// ReserveEpisode), which expire on their own deadline. A restart cuts these, so drain waits for them. Every
+// ReserveEpisode), which expire on their own deadline, and Episodes that everybody left while the local tap records
+// them, which their people may come back to. A restart cuts these, so drain waits for them. Every
 // new kind of hard per-Episode holding outside n.sessions is added here so that drain, readiness
 // and the restart gate all see it. Source leases are not counted: they are soft state, which a
 // restart drops and the API grants again when a Participant rejoins, and the API keeps renewing
 // standing grants while no session exists. The caller holds n.mu.
 func (n *Node) allocations() int {
 	n.expireHolds()
-	return len(n.sessions) + n.heldEpisodes()
+	return len(n.sessions) + n.heldEpisodes() + n.recordedEmpty()
+}
+
+// recordedEmpty counts the Episodes the local tap records that have no session here. The caller holds n.mu.
+func (n *Node) recordedEmpty() int {
+	count := 0
+	for key := range n.captureTap.episodes() {
+		if n.episodes[key] == nil {
+			count++
+		}
+	}
+	return count
 }
 
 // sourceLeases counts the source leases that are open now. It only informs: a lease with no
