@@ -10,11 +10,6 @@ import (
 )
 
 const (
-	// Far above the classes that want a recording at once, 23 at the peak in December 2026: a class that finds every
-	// recorder busy waits its turn, and only this limit refuses it. The fleet's own MAX_NODES bounds the machines.
-	// The checks on recording_capacity hold the same two numbers.
-	MaximumEpisodes            = 60
-	MaximumParticipants        = 600
 	MinimumEpisodeParticipants = 1
 	MaximumEpisodeParticipants = 10
 	MaximumRecordingDuration   = artifactpolicy.MaximumRecordingDuration
