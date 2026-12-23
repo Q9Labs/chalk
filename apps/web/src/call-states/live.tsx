@@ -1,5 +1,6 @@
 import { Chalk, type ScreenAnnotationSetup, type SpaceLayout } from "@q9labsai/chalk-react";
 import type { SpaceSnapshot } from "@q9labsai/chalk-client";
+import { LiveCaptions } from "../components/space/LiveCaptions";
 import { useEffect, useState } from "react";
 import { readThemePreference, persistThemePreference } from "../lib/theme";
 import { SELF_NAME, SPACE_NAME, createCallStateClient, type BoardFixture, type CallStateClient } from "./fixtures";
@@ -41,7 +42,7 @@ export function Live({
     return () => clearTimeout(timer);
   }, [client, step]);
   return (
-    <main className="h-dvh min-h-0 w-full overflow-hidden" style={width || height ? { width, height } : undefined}>
+    <main className="relative h-dvh min-h-0 w-full overflow-hidden" style={width || height ? { width, height } : undefined}>
       <Chalk
         theme={{ colorScheme }}
         onColorSchemeChange={(next) => {
@@ -56,6 +57,7 @@ export function Live({
         onLeft={() => undefined}
         onHome={() => undefined}
       />
+      <LiveCaptions apiBaseUrl="https://api.chalk.test" mediaProof={() => "x"} client={client} />
     </main>
   );
 }

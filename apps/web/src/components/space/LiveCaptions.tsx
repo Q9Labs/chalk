@@ -22,17 +22,20 @@ export function LiveCaptions({ apiBaseUrl, mediaProof, client }: { readonly apiB
   if (!inCall) return null;
   const nameOf = (participantId: string) => (participantId === self.participantId ? "You" : (participants.roster.find((participant) => participant.participantId === participantId)?.displayName ?? "Someone"));
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-24 z-10 flex flex-col items-center gap-2 px-4">
+    <div className="pointer-events-none absolute inset-x-0 bottom-28 z-10 sm:bottom-24 flex flex-col items-center gap-2 px-4">
       <div role="log" aria-label="Live captions" className="flex w-full max-w-3xl flex-col items-center gap-1">
         {captions.lines.map((line) => (
-          <p key={`${line.participantId} ${line.id}`} className="flex max-h-24 max-w-full flex-col justify-end overflow-hidden rounded-xl bg-black/80 px-4 py-2 text-lg leading-snug text-white">
-            <span className="shrink-0 text-sm font-semibold text-white/75">{nameOf(line.participantId)}</span>
-            <span dir="auto">{line.text}</span>
+          <p key={`${line.participantId} ${line.id}`} dir={language === "ur" || language === "ar" ? "rtl" : undefined} className="max-w-full rounded-xl bg-black/80 px-4 py-2 text-white">
+            <bdi className="text-sm font-semibold text-white/75">{nameOf(line.participantId)}</bdi>
+            {/* A long phrase keeps its newest words in sight. */}
+            <span className="flex max-h-20 flex-col justify-end overflow-hidden text-lg leading-snug">
+              <span dir="auto">{line.text}</span>
+            </span>
           </p>
         ))}
         {captions.unavailable && captions.lines.length === 0 ? <p className="rounded-xl bg-black/80 px-4 py-2 text-sm text-white">Captions aren’t available right now. The call isn’t affected.</p> : null}
       </div>
-      <label className="pointer-events-auto flex h-11 items-center gap-2 rounded-full bg-black/80 px-4 text-sm text-white focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-white">
+      <label className="pointer-events-auto flex h-11 max-sm:self-end items-center gap-2 rounded-full bg-black/80 px-4 text-sm text-white focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-white">
         Captions
         <select value={language} onChange={(event) => setLanguage(captionLanguages.find(({ code }) => code === event.target.value)?.code ?? "off")} className="h-full bg-transparent font-semibold outline-none [&>option]:text-black">
           <option value="off">Off</option>
