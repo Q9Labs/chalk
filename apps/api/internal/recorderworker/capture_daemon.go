@@ -94,6 +94,9 @@ type CaptureDaemon struct {
 	drain           chan struct{}
 	admissionClosed atomic.Bool
 	admissionStop   chan struct{}
+	// claimTurn holds one token. Only the slot that holds it asks for work, so a worker with many idle slots asks as
+	// often as one with a single slot. Each ask is a database transaction.
+	claimTurn chan struct{}
 }
 
 func NewCaptureDaemon(control CaptureControlPlane, factory CaptureAttemptFactory, config CaptureDaemonConfig) (*CaptureDaemon, error) {
@@ -110,7 +113,10 @@ func NewCaptureDaemon(control CaptureControlPlane, factory CaptureAttemptFactory
 		config.HandoffShutdown >= ReadinessShutdownGrace-config.RelinquishTimeout {
 		return nil, ErrInvalidCaptureDaemon
 	}
-	return &CaptureDaemon{control: control, factory: factory, config: config, drain: make(chan struct{}), admissionStop: make(chan struct{})}, nil
+	return &CaptureDaemon{
+		control: control, factory: factory, config: config,
+		drain: make(chan struct{}), admissionStop: make(chan struct{}), claimTurn: make(chan struct{}, 1),
+	}, nil
 }
 
 func (d *CaptureDaemon) Run(ctx context.Context) error {
@@ -218,32 +224,51 @@ func (d *CaptureDaemon) runLoop(ctx, claimCtx context.Context) error {
 		if d.admissionClosed.Load() {
 			return ErrWorkerDraining
 		}
-		claimRequestID, err := utilities.NewID()
+		claim, err := d.nextClaim(claimCtx)
 		if err != nil {
-			return fmt.Errorf("create recorder claim request id: %w", err)
+			return err
 		}
-		claim, err := d.claimJob(claimCtx, claimRequestID)
-		if err != nil {
-			if errors.Is(err, ErrWorkerDraining) || d.admissionClosed.Load() {
-				d.CloseAdmission()
-				return ErrWorkerDraining
-			}
-			if errors.Is(err, ErrNoWork) {
-				if waitErr := d.config.Wait(claimCtx, d.config.NoWorkWait); waitErr != nil {
-					if d.admissionClosed.Load() {
-						return ErrWorkerDraining
-					}
-					return errors.Join(ErrCaptureDaemonStopped, waitErr)
-				}
-				continue
-			}
-			return fmt.Errorf("claim recorder capture job: %w", err)
-		}
-
 		if err := d.runClaim(ctx, claim); err != nil {
 			return err
 		}
 	}
+}
+
+// nextClaim waits for this slot's turn, then asks for work until there is some. The turn passes to another idle slot
+// the moment a claim succeeds, so two captures that start together are both taken at once.
+func (d *CaptureDaemon) nextClaim(ctx context.Context) (ClaimResult, error) {
+	select {
+	case d.claimTurn <- struct{}{}:
+		defer func() { <-d.claimTurn }()
+	case <-ctx.Done():
+		return ClaimResult{}, d.claimStopped(ctx.Err())
+	}
+	for {
+		claimRequestID, err := utilities.NewID()
+		if err != nil {
+			return ClaimResult{}, fmt.Errorf("create recorder claim request id: %w", err)
+		}
+		claim, err := d.claimJob(ctx, claimRequestID)
+		switch {
+		case err == nil:
+			return claim, nil
+		case errors.Is(err, ErrWorkerDraining) || d.admissionClosed.Load():
+			d.CloseAdmission()
+			return ClaimResult{}, ErrWorkerDraining
+		case !errors.Is(err, ErrNoWork):
+			return ClaimResult{}, fmt.Errorf("claim recorder capture job: %w", err)
+		}
+		if err := d.config.Wait(ctx, d.config.NoWorkWait); err != nil {
+			return ClaimResult{}, d.claimStopped(err)
+		}
+	}
+}
+
+func (d *CaptureDaemon) claimStopped(err error) error {
+	if d.admissionClosed.Load() {
+		return ErrWorkerDraining
+	}
+	return errors.Join(ErrCaptureDaemonStopped, err)
 }
 
 func (d *CaptureDaemon) claimJob(ctx context.Context, claimRequestID utilities.ID) (ClaimResult, error) {
