@@ -161,3 +161,14 @@ func TestTheFleetTakesTheClassesOfACallServerGoneQuiet(t *testing.T) {
 	server.wantDemand(t, "36 seconds without a word", 2)
 	server.wantTakes(t, "36 seconds without a word", anyMachine, class)
 }
+
+// A class that ended before anyone turned anything on has nothing left to record, so its slot goes to the next class.
+func TestAStoppedClassHoldsNoSlot(t *testing.T) {
+	server := newCallServer(t, 1)
+	ended := server.start(t, false)
+	runWaitingSQL(t, server.pool, `update recording_pipelines set stop_operation_id = gen_random_uuid(), stop_requested_at = now() where recording_id = $1`, ended.recording.Bytes())
+	next := server.start(t, true)
+	server.wantFindsNothing(t, "the only class that can record is the call server's", anyMachine)
+	server.wantDemand(t, "the only class that can record is the call server's", 0)
+	server.wantTakes(t, "the slot is free", server.recorder, next)
+}
