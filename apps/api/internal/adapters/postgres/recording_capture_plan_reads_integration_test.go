@@ -128,7 +128,14 @@ func capturePlanReadFixture(t *testing.T) (*pgxpool.Pool, captureplan.WaitInput,
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
+	t.Cleanup(func() {
+		// The fixture is committed, so a job left leased would be recovered by whichever test reconciles expired leases next.
+		if _, err := pool.Exec(context.Background(), `update recording_jobs set state = 'cancelled', lease_owner = null, lease_token = null,
+			lease_expires_at = null, terminal_at = now() where id = $1`, fixture.jobID.Bytes()); err != nil {
+			t.Errorf("retire the committed capture job: %v", err)
+		}
+		pool.Close()
+	})
 	return pool, captureplan.NewWaitInput(captureplan.PlanAuthority{
 		PlanHandle: captureplan.PlanHandle(authority.Envelope.PlanHandle), TenantID: job.TenantID, SpaceID: utilities.IDFromBytes(space),
 		EpisodeID: job.EpisodeID, RecordingID: job.RecordingID, JobID: job.ID, AttemptCount: 2, FencingGeneration: 2,

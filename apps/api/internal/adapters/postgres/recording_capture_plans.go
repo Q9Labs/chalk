@@ -55,11 +55,8 @@ func (r RecordingCapturePlanRepository) Reconcile(ctx context.Context, input cap
 	if r.queries == nil || r.transactor == nil {
 		return captureplan.Plan{}, captureplan.ErrRepositoryUnavailable
 	}
-	if plan, unchanged := r.unchangedPlan(ctx, input); unchanged && plan.Revision() >= input.AfterRevision {
-		if plan.Revision() == input.AfterRevision {
-			return captureplan.Plan{}, captureplan.ErrNoChange
-		}
-		return plan, nil
+	if plan, err := r.unchangedPlan(ctx, input); !errors.Is(err, errCapturePlanUndecided) {
+		return plan, err
 	}
 	transaction, err := r.transactor.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -79,34 +76,6 @@ func (r RecordingCapturePlanRepository) Reconcile(ctx context.Context, input cap
 		return captureplan.Plan{}, fmt.Errorf("commit capture plan reconciliation: %w", err)
 	}
 	return plan, nil
-}
-
-// unchangedPlan is the newest stored plan when it still says what its source tables say. The source is read
-// first, so a mute committed before the call is in it and never matches the plan from before that mute, and the
-// plan is read second, so a revision stored in between is the one returned. Every other case, a failed read
-// included, is false: the locked path reads again and answers it.
-func (r RecordingCapturePlanRepository) unchangedPlan(ctx context.Context, input captureplan.WaitInput) (captureplan.Plan, bool) {
-	source, err := r.queries.GetRecordingCapturePlanSource(ctx, capturePlanSourceParams(input))
-	if err != nil {
-		return captureplan.Plan{}, false
-	}
-	latest, err := r.queries.GetLatestRecordingCapturePlan(ctx, uuidString(string(input.PlanHandle)))
-	if err != nil || validateStoredCapturePlan(latest, input) != nil {
-		return captureplan.Plan{}, false
-	}
-	plan, err := buildRecordingCapturePlan(source, input, latest.Revision, r.now().UTC())
-	if err != nil || !bytes.Equal(latest.PlanFingerprint, plan.FingerprintBytes()) {
-		return captureplan.Plan{}, false
-	}
-	return plan, true
-}
-
-func capturePlanSourceParams(input captureplan.WaitInput) sqlc.GetRecordingCapturePlanSourceParams {
-	return sqlc.GetRecordingCapturePlanSourceParams{
-		JobID: uuid(input.JobID), AttemptCount: int32(input.AttemptCount),
-		FencingGeneration: input.FencingGeneration, CaptureEpoch: int64(input.CaptureEpoch),
-		EnvelopeDigest: input.EnvelopeDigest, LeaseToken: input.LeaseToken, LeaseOwner: input.LeaseOwner,
-	}
 }
 
 // RetireGone fences the observed pull to its immutable plan, records only the
@@ -193,19 +162,9 @@ func (r RecordingCapturePlanRepository) RetireGone(ctx context.Context, command 
 }
 
 func (r RecordingCapturePlanRepository) reconcile(ctx context.Context, queries recordingCapturePlanQuerier, input captureplan.WaitInput) (captureplan.Plan, error) {
-	if err := queries.LockRecordingCapturePlanHandle(ctx, string(input.PlanHandle)); err != nil {
-		return captureplan.Plan{}, fmt.Errorf("lock capture plan handle: %w", err)
-	}
-	// The job row stays locked until the plan is stored, so the lease cannot end under it.
-	if err := queries.LockRecordingCapturePlanJob(ctx, uuid(input.JobID)); err != nil {
-		return captureplan.Plan{}, fmt.Errorf("lock capture plan job: %w", err)
-	}
-	source, err := queries.GetRecordingCapturePlanSource(ctx, capturePlanSourceParams(input))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return captureplan.Plan{}, captureplan.ErrPlanAuthorityMismatch
-	}
+	source, err := lockRecordingCapturePlanSource(ctx, queries, input)
 	if err != nil {
-		return captureplan.Plan{}, fmt.Errorf("read capture plan source: %w", err)
+		return captureplan.Plan{}, err
 	}
 
 	latest, latestErr := queries.GetLatestRecordingCapturePlan(ctx, uuidString(string(input.PlanHandle)))
