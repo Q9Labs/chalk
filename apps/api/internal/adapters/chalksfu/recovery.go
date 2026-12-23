@@ -190,15 +190,15 @@ func (f *Fleet) recoveryHoldSeconds() int {
 	return recoveryHoldSeconds
 }
 
-// ChargeRecovered counts a recovered Episode against the node until the next probe shows its
+// ChargeRecovered counts a recovered Episode, at its whole size, against the node until the next probe shows its
 // hold, as Place does for a new Episode. The node already acknowledged that hold, so a probe read
 // after now shows it. Only the caller whose binding commit won charges it, so replicas and racing
 // requests that reserved the same Episode charge it once.
-func (f *Fleet) ChargeRecovered(node string) {
+func (f *Fleet) ChargeRecovered(node string, participants int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := time.Now()
-	f.inflight[node] = append(f.inflight[node], &charge{at: now, packets: f.loads[node].episode, heldAt: now})
+	f.inflight[node] = append(f.inflight[node], &charge{at: now, packets: f.loads[node].reservation(participants), heldAt: now})
 }
 
 func (f *Fleet) logRecovery(ctx context.Context, message, node string, err error) {

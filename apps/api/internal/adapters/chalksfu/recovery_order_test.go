@@ -31,3 +31,14 @@ func TestARecoveryAsksTheNodesWithRoomFirst(t *testing.T) {
 		}
 	}
 }
+
+// After a restart many classes recover between two probes. Each counts at its whole size at once, so
+// the next one goes to the node that still has room.
+func TestARecoveredClassCountsAtItsWholeSizeBeforeTheNextProbe(t *testing.T) {
+	fleet, _ := placementFleet(t, testNode{id: "sfu-a", budget: 36000}, testNode{id: "sfu-b", budget: 36000})
+	size := 13 // two of these overfill a node, and one with a first join does not
+	fleet.ChargeRecovered("sfu-a", size)
+	if first := fleet.recoveryCandidates(size)[0].node; first != "sfu-b" {
+		t.Errorf("the second class of %d recovers on %s, want sfu-b", size, first)
+	}
+}

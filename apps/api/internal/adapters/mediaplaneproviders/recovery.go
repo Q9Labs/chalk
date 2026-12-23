@@ -39,7 +39,8 @@ func (r Registry) recoverBinding(ctx context.Context, tenantID, episodeID utilit
 	if err != nil {
 		return binding, fmt.Errorf("%w: %w: read the episode's shape: %v", mediaplane.ErrPlaneUnavailable, mediaplane.ErrProviderRateLimited, err)
 	}
-	placement, err := r.chalk.Recover(ctx, reason, binding, tenantID.String(), episodeID.String(), max(participants, 1))
+	participants = max(participants, 1)
+	placement, err := r.chalk.Recover(ctx, reason, binding, tenantID.String(), episodeID.String(), participants)
 	if err != nil {
 		slog.WarnContext(ctx, "chalk sfu episode recovery refused", "event", "chalk_sfu.recovery_refused", "episode_id", episodeID.String(), "node", binding.Node, "reason", string(reason), "error", err.Error())
 		return binding, fmt.Errorf("%w: %w: %w", mediaplane.ErrPlaneUnavailable, mediaplane.ErrProviderRateLimited, err)
@@ -51,7 +52,7 @@ func (r Registry) recoverBinding(ctx context.Context, tenantID, episodeID utilit
 	current, err := r.recovery.MoveBinding(ctx, tenantID, episodeID, binding.Generation, next)
 	switch {
 	case err == nil:
-		r.chalk.ChargeRecovered(placement.Node)
+		r.chalk.ChargeRecovered(placement.Node, participants)
 		chalksfu.RecordMoved(ctx, reason)
 		r.retireLeft(ctx, retirementDebts(tenantID, episodeID, current))
 		slog.InfoContext(ctx, "chalk sfu episode recovered", "event", "chalk_sfu.recovered", "episode_id", episodeID.String(),
