@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boardFrameLine } from "./board-failure.mjs";
+import { boardFrameLine } from "./board-participants.mjs";
 
 test("a board frame in the job log keeps what opened the board and drops the token and the drawing", () => {
   assert.equal(boardFrameLine(JSON.stringify({ type: "hello", token: "secret" })), '{"type":"hello"}');

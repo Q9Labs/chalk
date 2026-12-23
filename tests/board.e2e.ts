@@ -1,6 +1,6 @@
 import { expect } from "e2e";
 import { test } from "@e2e-dev/web";
-import { saveBoardFailure, watchBoardPage } from "../scripts/web-proof/board-failure.mjs";
+import { closeBoardParticipants, saveBoardFailure, watchBoardPage } from "../scripts/web-proof/board-participants.mjs";
 import { proofPages, withProofCall } from "../scripts/web-proof/guest.mjs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -164,18 +164,6 @@ async function expectFullBoard(page: Page) {
   );
   expect(transforms.length).toBeGreaterThan(0);
   expect(transforms).not.toContain("data-stage-transform-whiteboard");
-}
-
-async function closeBoardParticipants(browser: Browser) {
-  for (const context of browser.contexts()) {
-    for (const page of context.pages()) {
-      await page
-        .getByRole("button", { name: "Leave call", exact: true })
-        .click({ timeout: 2000 })
-        .catch(() => {});
-    }
-    await context.close();
-  }
 }
 
 test("the live board keeps its canvas and drawing coordinates after person → board with animations on", async () => {

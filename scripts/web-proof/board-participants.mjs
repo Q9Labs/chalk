@@ -1,4 +1,4 @@
-// Says why a board proof failed: each participant's tiles, the state of their board, what Sync told their board, and a screenshot.
+// The participants of a board proof: what their pages did, why the proof failed, and leaving the call.
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -28,9 +28,9 @@ export function boardFrameLine(payload) {
 export function watchBoardPage(page) {
   const lines = [];
   logs.set(page, lines);
-  const add = (line) => lines.push(`${new Date().toISOString()} ${line}`.slice(0, 300));
-  // The nightly run prints this in a public log, so no address, which could be an invite, is kept.
-  page.on("console", (message) => message.type() === "error" && add(`console: ${message.text().replace(/\w+:\/\/\S+/g, "<url>")}`));
+  // The nightly run prints this in a public log, so no address is kept: it could be an invite.
+  const add = (line) => lines.push(`${new Date().toISOString()} ${line.replace(/\w+:\/\/\S+/g, "<url>")}`.slice(0, 300));
+  page.on("console", (message) => message.type() === "error" && add(`console: ${message.text()}`));
   page.on("pageerror", (error) => add(`page error: ${error.message}`));
   page.on("requestfailed", (request) => add(`request failed: ${request.resourceType()} ${request.failure()?.errorText}`));
   page.on("websocket", (socket) => {
@@ -59,5 +59,17 @@ export async function saveBoardFailure(browser, name) {
     console.log(report);
     await writeFile(`${file}.json`, report);
     await page.screenshot({ path: `${file}.png`, timeout: 5000 }).catch((error) => console.log(`${file}: no screenshot: ${error.message}`));
+  }
+}
+
+export async function closeBoardParticipants(browser) {
+  for (const context of browser.contexts()) {
+    for (const page of context.pages()) {
+      await page
+        .getByRole("button", { name: "Leave call", exact: true })
+        .click({ timeout: 2000 })
+        .catch(() => {});
+    }
+    await context.close();
   }
 }
