@@ -391,14 +391,26 @@ from (
              where participant.tenant_id = $1 and participant.episode_id = $2
                and participant.id = (held.value->>'participant_id')::uuid
                and participant.status = 'left' and participant.last_left_reason is distinct from 'episode_ended'),
-            (select min(observation.created_at) from provider_operation_observations observation
-             where observation.tenant_id = $1 and observation.episode_id = $2
-               and (observation.incarnation, observation.sequence) > ($3::bigint, $4::bigint)
-               and not exists (
-                   select 1 from jsonb_array_elements(observation.publications) as publication(value)
-                   where publication.value->>'publication_id' = held.value->>'publication_id'
-                     and (publication.value->>'enabled')::boolean
-               )),
+            -- The first report after the last one that had the track on. A track can go off and on again between two reads
+            -- of the plan, and that earlier time is not when it ended.
+            (select report.created_at
+             from (
+                 select observation.incarnation, observation.sequence from provider_operation_observations observation
+                 where observation.tenant_id = $1 and observation.episode_id = $2
+                   and (observation.incarnation, observation.sequence) >= ($3::bigint, $4::bigint)
+                   and exists (
+                       select 1 from jsonb_array_elements(observation.publications) as publication(value)
+                       where publication.value->>'publication_id' = held.value->>'publication_id'
+                         and (publication.value->>'enabled')::boolean
+                   )
+                 order by observation.incarnation desc, observation.sequence desc
+                 limit 1
+             ) last_on
+             join provider_operation_observations report
+               on report.tenant_id = $1 and report.episode_id = $2
+              and (report.incarnation, report.sequence) > (last_on.incarnation, last_on.sequence)
+             order by report.incarnation, report.sequence
+             limit 1),
             (select least(pipeline.stop_requested_at, reservation.ends_at) from recording_pipelines pipeline
              join recording_reservations reservation on reservation.id = pipeline.reservation_id
              where pipeline.recording_id = $5 and $6::boolean)

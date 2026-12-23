@@ -31,6 +31,14 @@ func TestACapturePlanChangeSaysWhenTheMicrophoneEnded(t *testing.T) {
 			`update provider_operation_observations set created_at = now() - interval '3 seconds'
 			where sequence = 3 and episode_id = (select episode_id from recordings where id = $1) and $2::uuid is not null and $3::text <> ''`,
 		},
+		"microphone closed again": {
+			// It was closed and opened once before, and the recorder did not ask in between.
+			`insert into provider_operation_observations (tenant_id, episode_id, incarnation, sequence, publications, observation_fingerprint, created_at)
+			select tenant_id, episode_id, 1, observed.sequence, jsonb_build_array(jsonb_build_object('participant_id', $2::uuid::text, 'source', 'microphone',
+				'enabled', observed.sequence = 3, 'publication_id', case when observed.sequence = 3 then $3::text end)),
+				sha256(observed.sequence::text::bytea), now() - make_interval(secs => 9 - 3 * (observed.sequence - 2))
+			from recordings, generate_series(2, 4) as observed(sequence) where id = $1`,
+		},
 		"leave": {
 			`update participants set status = 'left', left_at = now() - interval '3 seconds', last_left_reason = 'left' where id = $2::uuid and $1::uuid is not null and $3::text <> ''`,
 			`update sync_episode_control set control_revision = 2, folded_state = '{"control_revision": 2, "status": "active", "participants": []}'
