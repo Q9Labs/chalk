@@ -30,13 +30,22 @@ export async function joinWebTab(run, space) {
   // A load event means a new document: a reload or a full navigation. Same-document route changes do not fire it.
   const reloads = [];
   page.on("load", () => reloads.push(Date.now()));
+  // What the person in the tab is told about the connection, each text once, with when it first showed.
+  const notices = new Map();
+  const notice = page.locator('[data-part="connection-status"]').or(page.getByText(/^Back in the call/));
+  const watch = setInterval(async () => {
+    for (const text of await notice.allInnerTexts().catch(() => [])) if (!notices.has(text)) notices.set(text, Date.now());
+  }, 200);
+  run.resources.push({ kind: "web-tab-watch", dispose: async () => clearInterval(watch) });
   return {
     async judge() {
+      clearInterval(watch);
       const onStage = await stage.isVisible().catch(() => false);
-      const evidence = { reloads: reloads.length, reloadedAtMs: reloads, onStageAtEnd: onStage };
+      const evidence = { reloads: reloads.length, reloadedAtMs: reloads, onStageAtEnd: onStage, notices: Object.fromEntries(notices) };
       await save(`${run.directory}/deploy-hold-web.json`, evidence);
       const failures = [];
       if (reloads.length > 0) failures.push(`the web tab reloaded ${reloads.length} time(s) during the call`);
+      if (notices.size > 0) failures.push(`the web tab told its person: ${[...notices.keys()].join(", ")}`);
       if (!onStage) failures.push("the web tab was no longer on the call stage at the end");
       return { evidence, failures };
     },

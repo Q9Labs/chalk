@@ -1,10 +1,12 @@
-// The fine probes of a held call (deploy-hold.mjs): what each guest's browser received every 100 ms, how long a whiteboard stroke takes
-// to reach the other guests, and whether somebody can still join. deploy-hold-probe-criteria.mjs turns the samples into seconds lost.
+// The fine probes of the held calls (deploy-hold.mjs): what each guest's browser received every 100 ms, how long whiteboard strokes and
+// chat messages take to reach the other guests, and whether somebody can still join. deploy-hold-probe-criteria.mjs turns the samples
+// into seconds lost.
 import { boardOpen } from "../web-proof/board.mjs";
 import { launchGuests } from "./media.mjs";
 import { createEpisode, createSpace } from "./proofs.mjs";
 
 const strokeIntervalMs = 500;
+const messageIntervalMs = 1_000;
 const joinIntervalMs = 3_000;
 const originIntervalMs = 250;
 
@@ -91,6 +93,33 @@ function watchStrokes() {
   });
 }
 
+/** Runs in the first guest's page: sends one chat message at a time, as a person would, and notes whether the send was accepted. */
+function startChat(intervalMs) {
+  const messages = [];
+  window.proofHoldMessages = messages;
+  setInterval(() => {
+    const message = { id: crypto.randomUUID(), sentAt: Date.now(), error: null };
+    messages.push(message);
+    window.proofClient.chat.send({ text: message.id }).catch((error) => {
+      message.error = String(error?.code ?? error?.name ?? "failed");
+    });
+  }, intervalMs);
+}
+
+/** Runs in every other guest's page: notes when each chat message first showed there. */
+function watchChat() {
+  const read = {};
+  window.proofHoldRead = read;
+  window.proofClient.subscribe(() => {
+    for (const { text } of window.proofClient.getSnapshot().chat.messages) read[text] ??= Date.now();
+  });
+}
+
+async function openChat(pages) {
+  for (const page of pages.slice(1)) await page.evaluate(watchChat);
+  await pages[0].evaluate(startChat, messageIntervalMs);
+}
+
 async function openBoards(pages) {
   for (const page of pages) await page.evaluate(boardOpen);
   for (const page of pages.slice(1)) await page.evaluate(watchStrokes);
@@ -133,14 +162,22 @@ async function originLoop(url, answers, state) {
   }
 }
 
-/** Starts every probe on a call whose guests are live; `stop()` returns what they saw. `origins` maps a name to a health URL. */
-export async function startHoldProbe(run, call, origin, origins) {
-  const { pages } = call.guests;
+async function readCall({ guests: { pages, participants } }) {
+  const guests = await Promise.all(pages.map((page) => page.evaluate(() => ({ samples: window.proofHoldSamples, arrived: window.proofHoldArrived ?? null, read: window.proofHoldRead ?? null }))));
+  const sent = await pages[0].evaluate(() => ({ strokes: window.proofHoldStrokes, messages: window.proofHoldMessages }));
+  return { participants, guests, ...sent };
+}
+
+/** Starts every probe on calls whose guests are live; `stop()` returns what they saw. `origins` maps a name to a health URL. */
+export async function startHoldProbe(run, calls, origin, origins) {
   const state = { stopped: false };
   const joins = [];
   const answers = Object.fromEntries(Object.keys(origins).map((name) => [name, []]));
-  await openBoards(pages);
-  for (const page of pages) await page.evaluate(startSampler);
+  for (const { guests } of calls) {
+    await openBoards(guests.pages);
+    await openChat(guests.pages);
+    for (const page of guests.pages) await page.evaluate(startSampler);
+  }
   const loops = [joinLoop(run, origin, joins, state), ...Object.entries(origins).map(([name, url]) => originLoop(url, answers[name], state))];
   const failed = Promise.all(loops);
   failed.catch(() => {}); // stop() reports it.
@@ -149,9 +186,7 @@ export async function startHoldProbe(run, call, origin, origins) {
       state.stopped = true;
       await failed;
       await state.end?.();
-      const guests = await Promise.all(pages.map((page) => page.evaluate(() => ({ samples: window.proofHoldSamples, arrived: window.proofHoldArrived ?? null }))));
-      const strokes = await pages[0].evaluate(() => window.proofHoldStrokes);
-      return { participants: call.guests.participants, guests, strokes, joins, answers };
+      return { calls: await Promise.all(calls.map(readCall)), joins, answers };
     },
   };
 }

@@ -1,8 +1,8 @@
 // Turns the 100 ms samples of deploy-hold-probe.mjs into the seconds each guest lost. Every function takes what `stop()` returned.
 
 const audioHz = 48_000;
-// The last strokes were still on their way when the call was read.
-const strokeGraceMs = 3_000;
+// The last strokes and messages were still on their way when the call was read.
+const deliveryGraceMs = 3_000;
 
 /** The stretches, longest first, in which a counter did not move, from [t, value] pairs in time order. A value of null is a counter that was not there. */
 export function stalls(points, minimumMs) {
@@ -56,28 +56,54 @@ export function mediaLoss({ participants, guests }) {
 export function syncLoss({ participants, guests }) {
   return guests.map(({ samples }, guest) => {
     let since = null;
-    let worst = 0;
-    let total = 0;
+    const gaps = [];
     for (const { t, status, syncHealth } of [...samples, { t: samples.at(-1).t, status: "live", syncHealth: "healthy" }]) {
       const connected = status === "live" && syncHealth === "healthy";
       if (!connected) since ??= t;
       else if (since !== null) {
-        worst = Math.max(worst, t - since);
-        total += t - since;
+        gaps.push({ fromMs: since, ms: t - since });
         since = null;
       }
     }
     const fewest = Math.min(...samples.map(({ people }) => participants.filter((id) => people.includes(id)).length));
-    return { guest: guest + 1, longestMs: worst, totalMs: total, fewestPeople: fewest };
+    return { guest: guest + 1, longestMs: Math.max(0, ...gaps.map(({ ms }) => ms)), totalMs: gaps.reduce((sum, { ms }) => sum + ms, 0), gaps, fewestPeople: fewest };
   });
 }
 
+const deliveryLoss = (sent, guests, arrivals) => {
+  const due = sent.filter(({ sentAt }) => sentAt < sent.at(-1).sentAt - deliveryGraceMs);
+  return guests.slice(1).map((seen, index) => {
+    const delays = due.map(({ id, sentAt }) => (seen[arrivals][id] === undefined ? null : seen[arrivals][id] - sentAt));
+    return { guest: index + 2, sent: due.length, refused: due.filter(({ error }) => error).length, lost: delays.filter((ms) => ms === null).length, slowestMs: Math.max(0, ...delays.filter((ms) => ms !== null)) };
+  });
+};
+
 /** Strokes that never reached another guest, and the slowest one that did. */
-export function strokeLoss({ guests, strokes: drawn }) {
-  const strokes = drawn.filter(({ sentAt }) => sentAt < drawn.at(-1).sentAt - strokeGraceMs);
-  return guests.slice(1).map(({ arrived }, index) => {
-    const delays = strokes.map(({ id, sentAt }) => (arrived[id] === undefined ? null : arrived[id] - sentAt));
-    return { guest: index + 2, sent: strokes.length, refused: strokes.filter(({ error }) => error).length, lost: delays.filter((ms) => ms === null).length, slowestMs: Math.max(0, ...delays.filter((ms) => ms !== null)) };
+export const strokeLoss = ({ guests, strokes }) => deliveryLoss(strokes, guests, "arrived");
+
+/** Chat messages that never showed for another guest, and the slowest one that did. */
+export const chatLoss = ({ guests, messages }) => deliveryLoss(messages, guests, "read");
+
+/**
+ * The times everybody was moved to another Sync: gaps of all calls that lie within `apartMs` of each other are one handover. `closestMs`
+ * is the least time one person had between being back from one handover and being moved again by the next.
+ */
+export function handovers(calls, apartMs = 5_000) {
+  const gaps = calls.flatMap((call, index) => syncLoss(call).flatMap(({ guest, gaps: own }) => own.map((gap) => ({ ...gap, person: `${index + 1}.${guest}` })))).sort((a, b) => a.fromMs - b.fromMs);
+  const found = [];
+  const back = new Map();
+  for (const { fromMs, ms, person } of gaps) {
+    if (!found.length || fromMs - found.at(-1).endMs > apartMs) found.push({ startMs: fromMs, endMs: fromMs, times: [], people: new Set(), closestMs: null });
+    const handover = found.at(-1);
+    if (back.has(person)) handover.closestMs = Math.min(handover.closestMs ?? Infinity, fromMs - back.get(person));
+    back.set(person, fromMs + ms);
+    handover.endMs = Math.max(handover.endMs, fromMs + ms);
+    handover.people.add(person);
+    handover.times.push(ms);
+  }
+  return found.map(({ startMs, endMs, times, people, closestMs }) => {
+    times.sort((a, b) => a - b);
+    return { startMs, tookMs: endMs - startMs, people: people.size, gaps: times.length, p50Ms: times[Math.ceil(times.length * 0.5) - 1], p95Ms: times[Math.ceil(times.length * 0.95) - 1], worstMs: times.at(-1), closestMs };
   });
 }
 
@@ -111,4 +137,9 @@ export function originLoss({ answers }) {
   );
 }
 
-export const holdLoss = (seen) => ({ media: mediaLoss(seen), sync: syncLoss(seen), strokes: strokeLoss(seen), joins: joinLoss(seen), origins: originLoss(seen) });
+export const holdLoss = ({ calls, joins, answers }) => ({
+  calls: calls.map((call) => ({ media: mediaLoss(call), sync: syncLoss(call), strokes: strokeLoss(call), chat: chatLoss(call) })),
+  handovers: handovers(calls),
+  joins: joinLoss({ joins }),
+  origins: originLoss({ answers }),
+});

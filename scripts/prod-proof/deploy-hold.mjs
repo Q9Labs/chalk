@@ -16,6 +16,9 @@ const callCount = Number(process.env.DEPLOY_HOLD_CALLS ?? 3);
 const startedFile = process.env.DEPLOY_HOLD_STARTED_FILE;
 const doneFile = process.env.DEPLOY_HOLD_DONE_FILE;
 const maxHoldMs = Number(process.env.DEPLOY_HOLD_MAX_MS ?? 25 * 60_000);
+// A smaller camera, as WIDTHxHEIGHT, lets one machine hold many calls.
+const [width, height] = (process.env.DEPLOY_HOLD_CAMERA ?? "1280x720").split("x").map(Number);
+const camera = { width, height };
 // The first call records and has a web app tab in it, unless CHALK_PROOF_RECORDING=off or DEPLOY_HOLD_WEB_TAB=off.
 const recording = process.env.CHALK_PROOF_RECORDING !== "off";
 const webTab = process.env.DEPLOY_HOLD_WEB_TAB !== "off";
@@ -44,7 +47,7 @@ export async function deployHoldProof(run, receiver) {
   check(startedFile && doneFile, "DEPLOY_HOLD_STARTED_FILE and DEPLOY_HOLD_DONE_FILE are required");
   check(!(await exists(doneFile)), `${doneFile} exists from an earlier run: remove it before the proof starts`);
   const joined = await joinCalls(run, receiver);
-  const probe = await startHoldProbe(run, joined[0], receiver.origin, origins);
+  const probe = await startHoldProbe(run, joined, receiver.origin, origins);
   const hold = await holdThroughDeploy(run, joined);
   const seen = await probe.stop();
   await save(`${run.directory}/deploy-hold-probe.json`, seen);
@@ -80,7 +83,7 @@ async function joinCalls(run, receiver) {
     const space = await createSpace(run);
     check(!joined.some((call) => call.space.id === space.id), `Calls ${index} and ${index + 1} would share Space ${space.id}: unset the pinned Space variable`);
     const { episode, end } = await createEpisode(run, space);
-    const guests = await launchGuests(run, space, episode, "", receiver.origin, true, guestsPerCall);
+    const guests = await launchGuests(run, space, episode, "", receiver.origin, true, guestsPerCall, { camera });
     const call = { index, space, episode, guests, end, ticks: [], ids: new Set(guests.participants) };
     joined.push(call);
     if (index === 0 && recording) {
