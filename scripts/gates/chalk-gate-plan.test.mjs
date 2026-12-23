@@ -44,6 +44,10 @@ test("an infrastructure workspace path is classified on both pull requests and t
   assert.equal(createGatePlan([file], { scope: "merge base to HEAD", services: "external", event: "merge_group" }).full, false);
 });
 
+test("an edit to the production alert query runs the API gate, because an API test runs that query", () => {
+  for (const event of ["pull_request", "merge_group"]) assert.equal(jobs(["infrastructure/observability/production-alerts/state.sql"], event).api, true);
+});
+
 test("the feature map is read only by the always-on feature-map lane, so editing it selects no more than that on every event", () => {
   for (const event of ["pull_request", "merge_group"]) {
     const plan = createGatePlan(["features.json"], { scope: "merge base to HEAD", services: "external", event });

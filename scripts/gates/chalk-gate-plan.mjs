@@ -414,7 +414,8 @@ export function createGatePlan(files, options = {}) {
   const workspaceConcurrency = `--workspace-concurrency=${options.workspaceConcurrency ?? 1}`;
   // The API's chalksfu conformance tests build and run the SFU from features/media/sfu.
   const isApiInput = (file) => startsWithAny(file, ["apps/api", "features/media/sfu", ...deploymentRoots]);
-  const api = full || nonDocumentationFiles.some(isApiInput);
+  // TestCaptureCompletionReleasesCapacityDuringPublicationOutage runs the production alert query and reads its columns.
+  const api = full || nonDocumentationFiles.some((file) => isApiInput(file) || file === "infrastructure/observability/production-alerts/state.sql");
   const queue = mergeGroup && nonDocumentationFiles.length > 0;
   const shippedFiles = narrow ? nonDocumentationFiles.filter((file) => !isTestFile(file)) : nonDocumentationFiles;
   const dashboardEngine = queue || (narrow ? full || shippedFiles.some(isApiInput) || affectedWorkspaces(shippedFiles, workspaces, allJavaScript).some((workspace) => workspace.name === "web") : api || selectedWorkspaces.some((workspace) => workspace.name === "web"));
