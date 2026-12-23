@@ -65,9 +65,11 @@ class NodeFullRule(unittest.TestCase):
 
     def test_it_reads_the_event_and_reason_the_node_logs(self):
         event = re.search(r"== '(sfu\.admission\.refused)'", self.query).group(1)
-        reason = re.search(r"== '(node_full)'", self.query).group(1)
+        full, sessions = re.search(r"in \('(\w+)', '(\w+)'\)", self.query).groups()
         self.assertIn(f'EventAdmissionRefused       = "{event}"', (self.media / "events.go").read_text())
-        self.assertIn(f'RefusedNodeFull         = "{reason}"', (self.media / "telemetry.go").read_text())
+        reasons = (self.media / "telemetry.go").read_text()
+        self.assertIn(f'RefusedNodeFull         = "{full}"', reasons)
+        self.assertIn(f'RefusedSessions         = "{sessions}"', reasons)
 
     def test_only_a_refused_person_pages(self):
         # A placement hold the node refuses carries no Participant; the API falls back and the controller adds room.

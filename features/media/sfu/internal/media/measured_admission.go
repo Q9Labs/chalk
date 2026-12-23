@@ -41,7 +41,7 @@ func (n *Node) actualPackets() int {
 // there is any, still fits under AdmitPackets on top of what the node forwards now. A change that adds
 // no charge, such as a join a hold already promised, needs only the first. The budget itself bounds
 // placement: the API places a class only where PacketBudget has room, and a hold is refused past it
-// (see holdFits). The caller holds n.mu.
+// unless it recovers a class the fleet already carried (see holdFits). The caller holds n.mu.
 func (n *Node) fits(total, growth int) bool {
 	return float64(total) <= growthShare*float64(n.cfg.PacketBudget) && (growth <= 0 || n.actualPackets()+growth <= n.AdmitPackets())
 }

@@ -17,10 +17,13 @@ func productionNode(t *testing.T) *Node {
 	t.Helper()
 	cfg := config.Config{
 		PacketBudget: 36000, VideoStreamCost: 300, CameraUplinkCost: 390, CamerasPerParticipant: 1, AudioStreamCost: 50,
-		MaxEpisodeParticipants: 16, EpisodePacketCeiling: 11520, LargeCallParticipants: 6, SmallTileStreamCost: 90, ScreenStreamCost: 210,
+		MaxSessions: 64, MaxEpisodeParticipants: 16, EpisodePacketCeiling: 11520, LargeCallParticipants: 6, SmallTileStreamCost: 90, ScreenStreamCost: 210,
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return &Node{cfg: cfg, log: log, guard: newGuard(cfg.Guard, log), episodes: map[episodeKey]*episodeRecord{}, refusals: map[string]uint64{}, now: time.Now}
+	return &Node{
+		cfg: cfg, log: log, guard: newGuard(cfg.Guard, log), episodes: map[episodeKey]*episodeRecord{}, refusals: map[string]uint64{}, now: time.Now,
+		sessions: map[string]*Session{}, reserves: newOrderedTable[string, reserveRecord](defaultReserveLimit), retired: newOrderedTable[episodeKey, retirement](retiredLimit),
+	}
 }
 
 func (n *Node) forward(packets float64) { n.stats.Store(&mediaStats{packets: packets}) }
@@ -89,8 +92,6 @@ func TestAJoinIsRefusedPastTheMeasuredLine(t *testing.T) {
 func fullNode(t *testing.T) *Node {
 	t.Helper()
 	n := productionNode(t)
-	n.sessions, n.reserves = map[string]*Session{}, newOrderedTable[string, reserveRecord](defaultReserveLimit)
-	n.retired, n.cfg.MaxSessions = newOrderedTable[episodeKey, retirement](retiredLimit), 64
 	for i := range 15 {
 		n.holdClass(fmt.Sprint("class-", i), 3)
 	}
@@ -167,6 +168,45 @@ func TestANodePastItsBudgetTakesNoNewClassAndKeepsItsPromises(t *testing.T) {
 			t.Fatalf("a reconnect was refused on a node past its budget: %v", err)
 		}
 		break
+	}
+}
+
+// A node that restarts under 1.5 times its budget takes back every class it carried a minute earlier,
+// even when no other node has room. A booking still stops at the budget.
+func TestARestartedNodeRecoversEveryClassItGrewToCarry(t *testing.T) {
+	before, sizes := fullNode(t), map[string]int{}
+	for i := range 15 {
+		id := fmt.Sprint("class-", i)
+		before.seat(id, 3)
+		sizes[id] = 3
+	}
+	for i := 0; before.admitFirstJoin(fmt.Sprint("class-", i%15)) == nil; i++ {
+		id := fmt.Sprint("class-", i%15)
+		before.seat(id, 1)
+		sizes[id]++
+	}
+	limit, carried := int(growthShare*float64(before.cfg.PacketBudget)), before.reservedPackets()
+	if carried <= limit-1500 {
+		t.Fatalf("the classes grew to %d of %d; the scenario no longer fills the node", carried, limit)
+	}
+
+	after := productionNode(t)
+	reserve := func(id string, participants int, allocation *int64) error {
+		_, err := after.ReserveEpisode(protocol.ReserveEpisodeRequest{OperationID: "reserve-" + id, TenantID: "tenant", EpisodeID: id, Generation: 1, AllocationGeneration: allocation,
+			Shape: protocol.EpisodeShape{Participants: participants, CamerasPerParticipant: 1, ScreenShare: true}})
+		return err
+	}
+	moved := int64(2)
+	for id, participants := range sizes {
+		if err := reserve(id, participants, &moved); err != nil {
+			t.Fatalf("a class of %d was refused by the restarted node at %d of the %d it carried: %v", participants, after.reservedPackets(), carried, err)
+		}
+	}
+	if err := reserve("booking", 3, nil); err == nil {
+		t.Fatal("a booking was held past the budget")
+	}
+	if err := after.admitFirstJoin("class-0"); err != nil {
+		t.Fatalf("a person of a recovered class was refused: %v", err)
 	}
 }
 
