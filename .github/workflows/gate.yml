@@ -331,6 +331,15 @@ jobs:
           overwrite: true
           if-no-files-found: ignore
 
+      # Each participant's screenshot and board state; the job log prints the same state.
+      - name: Save why a board proof failed
+        if: ${{ failure() && matrix.group == 'dashboard-board' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: board-failure-attempt-${{ github.run_attempt }}
+          path: artifacts/board-failure
+          if-no-files-found: ignore
+
       - name: Save leak shard report
         if: always() && startsWith(matrix.group, 'call-leaks-')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

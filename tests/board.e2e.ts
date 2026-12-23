@@ -1,5 +1,6 @@
 import { expect } from "e2e";
 import { test } from "@e2e-dev/web";
+import { saveBoardFailure, watchBoardPage } from "../scripts/web-proof/board-failure.mjs";
 import { proofPages, withProofCall } from "../scripts/web-proof/guest.mjs";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { mkdir } from "node:fs/promises";
@@ -82,6 +83,7 @@ async function trackStageMotion(context: BrowserContext) {
 async function joinBoardParticipants(contexts: BrowserContext[]) {
   await routeLocalBoardBuild(contexts);
   const [a, b] = await proofPages(contexts);
+  for (const page of [a, b]) watchBoardPage(page);
   await a.goto(new URL("/space/", process.env.CHALK_PROOF_WEB_URL ?? `http://localhost:${ports.web}`).href);
   await a.getByLabel("Your name", { exact: true }).fill("BoardA");
   const created = a.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/v1/public/spaces");
@@ -195,6 +197,9 @@ test("the live board keeps its canvas and drawing coordinates after person → b
       await expect.poll(async () => (await page.evaluate(boardPixels))?.newLowerRight).toBe(true);
       await page.screenshot({ path: `${directory}/board-stage-drawn-${index + 1}.png` });
     }
+  } catch (error) {
+    await saveBoardFailure(browser, "stage-motion");
+    throw error;
   } finally {
     try {
       await closeBoardParticipants(browser);
@@ -388,6 +393,9 @@ test("whiteboard keeps local zoom with desktop teacher and phone follower", asyn
     await resizeAndReconnect(a, b, follower);
     await checkManualZoom(a, b);
     await captureZoomProof(pages, directory, "manual");
+  } catch (error) {
+    await saveBoardFailure(browser, "zoom");
+    throw error;
   } finally {
     await disposeZoomProof(browser, pages, directory);
   }
