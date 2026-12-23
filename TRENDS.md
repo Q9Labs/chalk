@@ -16,23 +16,23 @@ The last 14 nightly values of every metric, oldest first. A metric with a p95 bu
 
 | Metric | Unit | Values |
 |---|---|---|
-| `action.camera_toggle.off_ms` |  | 19 – 20 – – – – 19 – – – – – – |
-| `action.camera_toggle.on_ms` |  | 524 – 494 – – – – 494 – – – – – – |
-| `action.join.first_audio_ms` |  | 1328 – 1277 – – – – 1317 – – – – – – |
-| `action.join.first_video_ms` |  | 2240 – 2193 – – – – 2463 – – – – – – |
-| `action.leave_ack_ms` |  | 21 – 31 – – – – 30 – – – – – – |
-| `action.leave_media_removed_ms` |  | 50 – 72 – – – – 63 – – – – – – |
-| `action.leave_ms` |  | 31 – 41 – – – – 40 – – – – – – |
-| `action.mic_toggle.off_ms` |  | 10 – 19 – – – – 19 – – – – – – |
-| `action.mic_toggle.on_ms` |  | 271 – 252 – – – – 252 – – – – – – |
-| `action.publish.first_audio_ms` |  | 311 – 268 – – – – 266 – – – – – – |
-| `action.publish.first_frame_ms` |  | 1706 – 1391 – – – – 1387 – – – – – – |
-| `action.screenshare.start_ms` |  | 1895 – 2027 – – – – 1581 – – – – – – |
-| `action.screenshare.start_signal_ms` |  | 787 – 737 – – – – 736 – – – – – – |
-| `action.screenshare.stop_ms` |  | 586 – 587 – – – – 585 – – – – – – |
-| `action.screenshare.stop_signal_ms` |  | 21 – 30 – – – – 29 – – – – – – |
-| `action.spinup_ms` |  | 1619 – 1592 – – – – 1580 – – – – – – |
-| `action.unpublish.audio_removed_ms` |  | 265 – 266 – – – – 263 – – – – – – |
-| `action.unpublish.removed_ms` |  | 354 – 352 – – – – 354 – – – – – – |
-| `proof.leave_median_ms` | ms | – 28.8 – 15.2 16.7 28.7 31.9 – 32.4 38.8 32 34.1 28.8 30.9 |
+| `action.camera_toggle.off_ms` | ms | – 20 – – – – 19 – – – – – – 19 |
+| `action.camera_toggle.on_ms` | ms | – 494 – – – – 494 – – – – – – 495 |
+| `action.join.first_audio_ms` | ms | – 1277 – – – – 1317 – – – – – – 1282 |
+| `action.join.first_video_ms` | ms | – 2193 – – – – 2463 – – – – – – 2629 |
+| `action.leave_ack_ms` | ms | – 31 – – – – 30 – – – – – – 22 |
+| `action.leave_media_removed_ms` | ms | – 72 – – – – 63 – – – – – – 50 |
+| `action.leave_ms` | ms | – 41 – – – – 40 – – – – – – 31 |
+| `action.mic_toggle.off_ms` | ms | – 19 – – – – 19 – – – – – – 11 |
+| `action.mic_toggle.on_ms` | ms | – 252 – – – – 252 – – – – – – 252 |
+| `action.publish.first_audio_ms` | ms | – 268 – – – – 266 – – – – – – 263 |
+| `action.publish.first_frame_ms` | ms | – 1391 – – – – 1387 – – – – – – 1442 |
+| `action.screenshare.start_ms` | ms | – 2027 – – – – 1581 – – – – – – 1584 |
+| `action.screenshare.start_signal_ms` | ms | – 737 – – – – 736 – – – – – – 746 |
+| `action.screenshare.stop_ms` | ms | – 587 – – – – 585 – – – – – – 587 |
+| `action.screenshare.stop_signal_ms` | ms | – 30 – – – – 29 – – – – – – 22 |
+| `action.spinup_ms` | ms | – 1592 – – – – 1580 – – – – – – 1596 |
+| `action.unpublish.audio_removed_ms` | ms | – 266 – – – – 263 – – – – – – 268 |
+| `action.unpublish.removed_ms` | ms | – 352 – – – – 354 – – – – – – 353 |
+| `proof.leave_median_ms` |  | 28.8 – 15.2 16.7 28.7 31.9 – 32.4 38.8 32 34.1 28.8 30.9 – |
 
