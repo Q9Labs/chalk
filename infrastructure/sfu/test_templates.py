@@ -121,6 +121,7 @@ class DeployBranchesTest(DeployHarness):
         capture_memory = int(TABLE['sizes'][next(iter(TABLE['sizes']))]['capture']['memory'].removesuffix('m'))
         self.assertIn(f'MemoryHigh={capture_memory * 9 // 10}M', unit)
         self.assertIn('OOMScoreAdjust=1000', unit)
+        self.assertIn('\nCPUWeight=', unit.split('[Service]')[1], 'the call server comes first only by the weight of its unit')
         self.assertIn('PodmanArgs=--oom-score-adj=1000', unit)
         certs = self.read('certs-calls')
         self.assertIn(f'{environment} capture-worker sfu-1', certs)
