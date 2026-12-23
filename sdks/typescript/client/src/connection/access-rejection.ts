@@ -2,6 +2,12 @@ import { ConnectionAccessFailure } from "../access/manager";
 import { SFUError } from "../media";
 import type { ConnectionLifecycleFailure } from "./lifecycle-failure";
 import { arrivalErrorCode } from "../public-invites/entrance.js";
+import { ConnectionError } from "./types";
+
+/** The access itself was refused, by the host or because another tab or device took the seat. */
+export function accessRejected(cause: unknown): boolean {
+  return cause instanceof ConnectionError ? cause.code === "invalid_access" : typeof cause === "object" && cause !== null && "code" in cause && (cause.code === "access.invalid" || cause.code === "participant.connection_superseded");
+}
 
 /** The media API refused the credential. */
 export function sfuAccessRejected(cause: unknown): boolean {
