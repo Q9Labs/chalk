@@ -48,7 +48,7 @@ func TestPacketAuthorizationWaitsOutAnAPIRestartOnTheRenewedLease(t *testing.T) 
 		attempt.lease.Token = "renewed"
 		attempt.mu.Unlock()
 	}()
-	if _, err := attempt.waitForPlanThroughOutage(context.Background()); err != nil {
+	if _, err := attempt.waitForPlanThroughOutage(context.Background(), 0, captureplan.MinimumWait); err != nil {
 		t.Fatalf("an API restart inside the lease ended packet authorization: %v", err)
 	}
 	if len(plans.tokens) != 3 || plans.tokens[2] != "renewed" {
@@ -59,7 +59,7 @@ func TestPacketAuthorizationWaitsOutAnAPIRestartOnTheRenewedLease(t *testing.T) 
 func TestPacketAuthorizationGivesUpBeforeTheLeaseRunsOut(t *testing.T) {
 	plans := &outagePlans{down: 1 << 30, err: TransportError{Err: errors.New("connection refused")}}
 	attempt := outageAttempt(plans, capturePlanOutageRetry+capturePlanOutageRetry/2)
-	_, err := attempt.waitForPlanThroughOutage(context.Background())
+	_, err := attempt.waitForPlanThroughOutage(context.Background(), 0, captureplan.MinimumWait)
 	if !errors.Is(err, ErrControlPlaneRetryable) {
 		t.Fatalf("err = %v; want the outage once the lease would run out", err)
 	}
@@ -75,7 +75,7 @@ func TestPacketAuthorizationNeverRetriesAFencedOrTerminalAnswer(t *testing.T) {
 		HTTPError{Status: 400},
 	} {
 		plans := &outagePlans{down: 1 << 30, err: answer}
-		if _, err := outageAttempt(plans, time.Minute).waitForPlanThroughOutage(context.Background()); !errors.Is(err, answer) || len(plans.tokens) != 1 {
+		if _, err := outageAttempt(plans, time.Minute).waitForPlanThroughOutage(context.Background(), 0, captureplan.MinimumWait); !errors.Is(err, answer) || len(plans.tokens) != 1 {
 			t.Fatalf("%v: err = %v after %d requests; want it at once", answer, err, len(plans.tokens))
 		}
 	}
@@ -238,5 +238,22 @@ func TestReadinessStopsTheWorkerOnceAnOutageOutlastsTheLease(t *testing.T) {
 func TestReadinessStopsTheWorkerOnARejectedRefresh(t *testing.T) {
 	if err, _ := runReadinessThroughOutage(t, map[int]error{2: HTTPError{Status: 400}}, 1<<30); !errors.Is(err, ErrReadinessFailure) {
 		t.Fatalf("err = %v; want a readiness failure on the first rejected refresh", err)
+	}
+}
+
+func TestPlanPollingWaitsOutAnAPIRestart(t *testing.T) {
+	plans := &outagePlans{down: 2, err: TransportError{Err: errors.New("connection refused")}}
+	ctx, cancel := context.WithCancel(context.Background())
+	events := make(chan capturePlanEvent)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		outageAttempt(plans, time.Minute).planLoop(ctx, events, 0)
+	}()
+	event := <-events
+	cancel()
+	<-stopped
+	if event.err != nil {
+		t.Fatalf("an API restart inside the lease ended the capture: %v", event.err)
 	}
 }

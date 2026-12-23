@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
+	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 )
 
 // An active capture rides through an API restart on its lease. DefaultCaptureLease is 90 s and the heartbeat renews it
@@ -16,11 +17,12 @@ import (
 // capturePlanOutageRetry spaces the plan requests an attempt repeats while the API is unreachable.
 const capturePlanOutageRetry = 500 * time.Millisecond
 
-// waitForPlanThroughOutage asks the API for the plan that authorizes the next packets. When the API is unreachable, as
-// during a deploy that restarts it, the attempt keeps asking while its capture lease holds instead of ending. The packets
-// wait unwritten meanwhile (the readers block, so a long outage becomes a gap), and are checked against the plan the API
-// returns once it is back, so no packet is written on a plan older than itself.
-func (a *PionCaptureAttempt) waitForPlanThroughOutage(ctx context.Context) (captureplan.Plan, error) {
+// waitForPlanThroughOutage asks the API for a plan newer than afterRevision; zero asks for the current one. When the API
+// is unreachable, as during a deploy that restarts it, the attempt keeps asking while its capture lease holds instead of
+// ending. Every plan request of an attempt goes through here, because one that does not ends the capture at the first
+// refused connection. Packets that need the plan wait unwritten meanwhile (the readers block, so a long outage becomes a
+// gap), and are checked against the plan the API returns once it is back, so no packet is written on a plan older than itself.
+func (a *PionCaptureAttempt) waitForPlanThroughOutage(ctx context.Context, afterRevision captureplane.PlanRevision, wait time.Duration) (captureplan.Plan, error) {
 	for {
 		lease := a.currentLease()
 		authority := captureplan.PlanAuthority{
@@ -29,7 +31,7 @@ func (a *PionCaptureAttempt) waitForPlanThroughOutage(ctx context.Context) (capt
 			AttemptCount: a.authority.AttemptCount, FencingGeneration: a.authority.FencingGeneration,
 			CaptureEpoch: a.authority.CaptureEpoch, EnvelopeDigest: a.authority.EnvelopeDigest,
 		}
-		input := captureplan.NewWaitInput(authority, captureplan.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt}, 0, captureplan.MinimumWait)
+		input := captureplan.NewWaitInput(authority, captureplan.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt}, afterRevision, wait)
 		plan, err := a.plans.WaitForPlan(ctx, input)
 		if err == nil || !errors.Is(err, ErrControlPlaneRetryable) || errors.Is(err, ErrControlPlaneFenced) || errors.Is(err, ErrControlPlaneTerminal) {
 			return plan, err

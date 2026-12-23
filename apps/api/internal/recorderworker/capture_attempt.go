@@ -225,7 +225,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			watchDeadline(runCtx, a.authority, a.config.After, a.config.Now, func() { cancel(recordercapture.ErrDeadlineExpired) })
 		}()
 	}
-	plan, err := a.initialPlan(runCtx)
+	plan, err := a.waitForPlanThroughOutage(runCtx, 0, a.config.InitialPlanWait)
 	if err != nil {
 		return finish(err, nil)
 	}
@@ -472,36 +472,12 @@ func (a *PionCaptureAttempt) bootstrapWhileWatchingPlans(ctx context.Context, in
 	}
 }
 
-func (a *PionCaptureAttempt) initialPlan(ctx context.Context) (captureplan.Plan, error) {
-	a.mu.Lock()
-	lease := a.lease
-	a.mu.Unlock()
-	authority := captureplan.PlanAuthority{
-		PlanHandle: a.authority.PlanHandle, TenantID: a.authority.TenantID, SpaceID: a.authority.SpaceID,
-		EpisodeID: a.authority.EpisodeID, RecordingID: a.authority.RecordingID, JobID: a.authority.JobID,
-		AttemptCount: a.authority.AttemptCount, FencingGeneration: a.authority.FencingGeneration,
-		CaptureEpoch: a.authority.CaptureEpoch, EnvelopeDigest: a.authority.EnvelopeDigest,
-	}
-	input := captureplan.NewWaitInput(authority, captureplan.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt}, 0, a.config.InitialPlanWait)
-	return a.plans.WaitForPlan(ctx, input)
-}
-
 func (a *PionCaptureAttempt) planLoop(ctx context.Context, output chan<- capturePlanEvent, afterRevision captureplane.PlanRevision) {
 	for {
 		if err := ctx.Err(); err != nil {
 			return
 		}
-		a.mu.Lock()
-		lease := a.lease
-		a.mu.Unlock()
-		authority := captureplan.PlanAuthority{
-			PlanHandle: a.authority.PlanHandle, TenantID: a.authority.TenantID, SpaceID: a.authority.SpaceID,
-			EpisodeID: a.authority.EpisodeID, RecordingID: a.authority.RecordingID, JobID: a.authority.JobID,
-			AttemptCount: a.authority.AttemptCount, FencingGeneration: a.authority.FencingGeneration,
-			CaptureEpoch: a.authority.CaptureEpoch, EnvelopeDigest: a.authority.EnvelopeDigest,
-		}
-		input := captureplan.NewWaitInput(authority, captureplan.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt}, afterRevision, a.config.PlanWait)
-		plan, err := a.plans.WaitForPlan(ctx, input)
+		plan, err := a.waitForPlanThroughOutage(ctx, afterRevision, a.config.PlanWait)
 		if err != nil {
 			if errors.Is(err, ErrNoChange) || errors.Is(err, captureplan.ErrNoChange) || errors.Is(err, captureplan.ErrWaitTimeout) {
 				if sendCapturePlanEvent(ctx, output, capturePlanEvent{checkpointNoRTP: true, at: a.config.Now().UTC()}) != nil {
@@ -827,7 +803,7 @@ func (a *PionCaptureAttempt) packetAuthority(ctx context.Context) (captureplan.P
 	if !a.authority.EndsAt().IsZero() && !a.config.Now().UTC().Before(a.authority.EndsAt()) {
 		return captureplan.Plan{}, recordercapture.ErrDeadlineExpired
 	}
-	plan, err := a.waitForPlanThroughOutage(ctx)
+	plan, err := a.waitForPlanThroughOutage(ctx, 0, captureplan.MinimumWait)
 	if err != nil {
 		return captureplan.Plan{}, fmt.Errorf("authorize capture packets: %w", err)
 	}
