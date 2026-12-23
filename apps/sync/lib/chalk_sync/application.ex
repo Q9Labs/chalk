@@ -56,8 +56,25 @@ defmodule ChalkSync.Application do
 
   @impl true
   def prep_stop(state) do
+    :ok = stop_listening()
     _result = ChalkSync.Operations.begin_drain(3000)
     state
+  end
+
+  @listener ChalkSync.Transport.Listener
+
+  @doc """
+  Closes the listening port and keeps the open connections. A stopping Sync calls it before it closes its sockets, so a
+  client that dials again is refused at once and reaches the Sync that takes over, instead of being answered 503 here
+  until its retries slow down.
+  """
+  @spec stop_listening(Supervisor.supervisor()) :: :ok
+  def stop_listening(listener \\ @listener) do
+    # A supervisor that is not there, as in a node without a listener or one that stops while booting, has no port open.
+    if GenServer.whereis(listener), do: ThousandIsland.suspend(listener)
+    :ok
+  catch
+    :exit, _reason -> :ok
   end
 
   # Board access pollers stay out of the Episode supervisor, which drains and counts Coordinators,
@@ -259,7 +276,8 @@ defmodule ChalkSync.Application do
          plug: ChalkSync.Transport.Router,
          ip: Application.fetch_env!(:chalk_sync, :listen_ip),
          port: port,
-         websocket_options: websocket_options()}
+         websocket_options: websocket_options(),
+         thousand_island_options: [supervisor_options: [name: @listener]]}
     end
   end
 
