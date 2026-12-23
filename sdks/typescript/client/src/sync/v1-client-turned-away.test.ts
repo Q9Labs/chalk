@@ -4,14 +4,12 @@ import { recordingClient, recoverSocket, settle, stateWithPeer, wireSnapshot } f
 beforeEach(() => vi.spyOn(Math, "random").mockReturnValue(0.5));
 afterEach(() => vi.restoreAllMocks());
 
-const FRESH_ACCESS_EVERY_MS = 3000;
-
 /** Records which dials asked the server for new access, and when. */
 function dialing(freshAccess: () => Promise<string> = async () => "fresh-token") {
   const asked: number[] = [];
   const harness = recordingClient({
-    token: async (fresh?: boolean) => {
-      if (!fresh) return "held-token";
+    token: async (turnedAway?: boolean) => {
+      if (!turnedAway) return "held-token";
       asked.push(harness.clock.now());
       return freshAccess();
     },
@@ -53,13 +51,11 @@ describe("a seat Sync turns away under another close code", () => {
     expect(harness.client.getSnapshot().connection).toMatchObject({ phase: "terminal", terminalReason: "access_rejected" });
   });
 
-  it("dials with the fresh token when the server still knows the seat, and asks again only every few seconds", async () => {
+  it("keeps dialing, and saying so, while Sync keeps turning the seat away", async () => {
     const harness = dialing();
     await harness.client.start();
     await run(harness, 20_000, turnAway);
-    expect(harness.asked.length).toBeGreaterThan(1);
-    const gaps = harness.asked.slice(1).map((at, index) => at - harness.asked[index]!);
-    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(FRESH_ACCESS_EVERY_MS);
+    expect(harness.asked).toHaveLength(harness.sockets.length - 2);
     expect(harness.client.getSnapshot().connection.phase).not.toBe("terminal");
   });
 
