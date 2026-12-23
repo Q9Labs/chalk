@@ -150,7 +150,7 @@ func (d *CaptureDaemon) reportCompletionFailure(ctx context.Context, lease recor
 		}
 		if d.config.Wait(reportCtx, d.config.ClaimRetryWait) != nil {
 			// The API puts the job back by itself once the lease runs out.
-			slog.WarnContext(ctx, "recording completion failure was not reported", "event", "recording.completion_failure_unreported", "detail", completionFailureDetail(cause))
+			slog.WarnContext(ctx, "recording completion failure was not reported", "detail", completionFailureDetail(cause))
 			return nil
 		}
 	}
