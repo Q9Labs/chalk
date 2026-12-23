@@ -1570,14 +1570,47 @@
       "sample": "0 failures in the audit sample."
     },
     {
+      "id": "workflow:daily-production-check.yml#classes",
+      "owner": "Real-call proofs",
+      "catches": "The daily check taking a recording place while people are in calls, and a production API that does not answer.",
+      "runs": ["daily"],
+      "blocks": "advisory",
+      "minutes": 0.3,
+      "record": "unmeasured",
+      "sample": "New job, no runs yet.",
+      "reason": "It watches a release that already serves people, so there is nothing left to block."
+    },
+    {
+      "id": "workflow:daily-production-check.yml#proof",
+      "owner": "Real-call proofs",
+      "catches": "A real call, transcript or recording that stopped working in production between releases.",
+      "runs": ["daily"],
+      "blocks": "advisory",
+      "minutes": 21.6,
+      "record": "unmeasured",
+      "sample": "New job, no runs yet. It calls real-call-proof.yml#smoke, which holds the daily check's record.",
+      "reason": "It watches a release that already serves people, so there is nothing left to block."
+    },
+    {
+      "id": "workflow:daily-production-check.yml#tell",
+      "owner": "Real-call proofs",
+      "catches": "A skipped or failed daily check that nobody hears about; it posts to Discord.",
+      "runs": ["daily"],
+      "blocks": "advisory",
+      "minutes": 0.1,
+      "record": "unmeasured",
+      "sample": "New job, no runs yet.",
+      "reason": "It only sends the message about a run that already ended."
+    },
+    {
       "id": "workflow:real-call-proof.yml#smoke",
       "owner": "Real-call proofs",
-      "catches": "A real call failing on the nightly or production Spaces; the daily production run pages Discord.",
+      "catches": "A real call failing on the nightly or production Spaces.",
       "runs": ["cut", "promote", "daily"],
       "blocks": "release",
       "minutes": 21.6,
       "record": "unmeasured",
-      "sample": "7 of the last 20 daily runs failed up to 7 November and none since; the causes were not reviewed."
+      "sample": "6 daily runs failed between 17 and 23 December: 3 for faults that customers met, 2 for the outside webhook catcher and 1 for the proof's own download limit."
     },
     {
       "id": "workflow:release-contracts.yml#podman-image-cleanup",
