@@ -2,7 +2,6 @@ package recorderworker
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
@@ -55,14 +54,10 @@ func (w *captureBundleWriter) endMedia(now time.Time) error {
 	return w.do(func(ctx context.Context) error { return w.addTerminalGapWithContext(ctx, now) })
 }
 
-// captureWriteBatch is how many packets give their room back together, once written.
-const captureWriteBatch = 256
-
 // takePackets writes media the API has confirmed. After an outage that is everything the capture held, so it goes to the
 // queue in parts: the room of each is free as soon as it is written, and video can come back before all of it is.
-func (w *captureBundleWriter) takePackets(confirmed []heldMedia) error {
-	for media := range slices.Chunk(confirmed, captureWriteBatch) {
-		batch := w.queue.hold.confirm(media)
+func (w *captureBundleWriter) takePackets(confirmed []*heldBatch) error {
+	for _, batch := range confirmed {
 		if err := w.do(func(ctx context.Context) error {
 			media, wrote := w.queue.hold.begin(batch)
 			defer wrote()

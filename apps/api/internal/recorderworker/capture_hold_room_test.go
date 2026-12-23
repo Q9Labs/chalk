@@ -116,19 +116,24 @@ func TestConfirmedVideoMakesRoomForSoundToo(t *testing.T) {
 		hold.send(t, hold.camera, vp8Delta)
 		hold.send(t, hold.microphone, nil)
 	}
-	batch := hold.confirm(hold.take(func(heldMedia) captureRuling { return captureKeep }))
+	batches := hold.take(func(heldMedia) captureRuling { return captureKeep })
+	if left := hold.worker.bytes.Load(); left < 600*heldMediaOverhead {
+		t.Fatalf("the room counts %d bytes for 600 packets the API confirmed and nothing wrote", left)
+	}
 	for i := range 600 {
 		if !hold.send(t, hold.microphone, nil) {
 			t.Fatalf("sound packet %d was dropped while confirmed video was held", i)
 		}
 	}
-	media, wrote := hold.begin(batch)
-	for _, held := range media {
-		if held.video() && held.sequence > media[len(media)-1].sequence-300 {
-			t.Fatal("a newer picture was kept than one that was given up")
+	for _, batch := range batches {
+		media, wrote := hold.begin(batch)
+		for _, held := range media {
+			if held.video() && held.sequence > 300 {
+				t.Fatal("a newer picture was kept than one that was given up")
+			}
 		}
+		wrote()
 	}
-	wrote()
 	if left := int64(len(hold.waiting)) * heldMediaOverhead; hold.worker.bytes.Load() != left || hold.videos != 0 {
 		t.Fatalf("the hold counts %d bytes and %d pictures, want %d and none", hold.worker.bytes.Load(), hold.videos, left)
 	}

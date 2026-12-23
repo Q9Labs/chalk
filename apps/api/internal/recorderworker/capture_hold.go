@@ -118,35 +118,35 @@ func (h *captureHold) receive(ctx context.Context, readers <-chan captureRuntime
 
 // keep takes the media of event when there is room for it.
 func (h *captureHold) keep(event captureRuntimeEvent) {
-	if !capturedVideo(event.track, event.report) && h.worker.bytes.Load() >= h.worker.limit {
-		h.worker.giveUpVideo()
-	}
+	media := holdMedia(event)
+	// Room for sound may come from another hold, so this one is not locked yet.
+	room := media.video() || h.worker.reserveForSound(media.bytes())
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	lost := h.dropped[event.track]
-	if !h.admits(event, lost) {
-		if event.report == nil {
-			h.lose(event.track, 1)
+	lost := h.dropped[media.track]
+	if media.video() {
+		room = h.worker.reserveForVideo(media, lost)
+	}
+	switch {
+	case media.report != nil:
+		if !room {
+			return // only the track's clock is refined later
 		}
+	case !room:
+		h.lose(media.track, 1)
 		return
-	}
-	media := holdMedia(event)
-	if lost != nil && event.report == nil {
+	case lost != nil:
 		media.dropped = lost.packets
-		delete(h.dropped, event.track)
+		delete(h.dropped, media.track)
 	}
-	h.count(media)
-	h.waiting = append(h.waiting, media)
-}
-
-// count and forget keep the room and the number of held video packets in step with the lists.
-func (h *captureHold) count(media heldMedia) {
-	h.add(media.bytes())
+	h.bytes.Add(media.bytes())
 	if media.video() {
 		h.videos++
 	}
+	h.waiting = append(h.waiting, media)
 }
 
+// forget gives back the room of media that leaves the hold unwritten.
 func (h *captureHold) forget(media heldMedia) {
 	h.add(-media.bytes())
 	if media.video() {
@@ -154,32 +154,24 @@ func (h *captureHold) forget(media heldMedia) {
 	}
 }
 
+// captureWriteBatch is how many packets give their room back together, once written.
+const captureWriteBatch = 256
+
 // heldBatch is media the API has confirmed and the writer has not begun to write.
 type heldBatch struct{ media []heldMedia }
 
-// confirm holds media for the writer, which begins the batches in the order they came.
-func (h *captureHold) confirm(media []heldMedia) *heldBatch {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, held := range media {
-		h.count(held)
-	}
-	batch := &heldBatch{media: media}
-	h.confirmed = append(h.confirmed, batch)
-	return batch
-}
-
-// begin takes what is left of batch out of the hold. The writer gives its room back with wrote.
+// begin takes what is left of batch out of the hold's reach. It keeps its room until the writer calls wrote.
 func (h *captureHold) begin(batch *heldBatch) (media []heldMedia, wrote func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.confirmed = slices.DeleteFunc(h.confirmed, func(other *heldBatch) bool { return other == batch })
 	var bytes int64
 	for _, held := range batch.media {
-		h.forget(held)
 		bytes += held.bytes()
+		if held.video() {
+			h.videos--
+		}
 	}
-	h.add(bytes)
 	return batch.media, func() { h.add(-bytes) }
 }
 
@@ -191,8 +183,9 @@ const (
 	captureDrop
 )
 
-// take removes the waiting media that rule keeps or drops, and returns what it keeps in the order it came.
-func (h *captureHold) take(rule func(heldMedia) captureRuling) []heldMedia {
+// take rules on the waiting media. What it keeps goes to the writer's batches in the order it came. It stays in the room
+// and can still make way for sound, so there is no moment in which it is counted nowhere.
+func (h *captureHold) take(rule func(heldMedia) captureRuling) []*heldBatch {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var kept, waiting []heldMedia
@@ -200,15 +193,19 @@ func (h *captureHold) take(rule func(heldMedia) captureRuling) []heldMedia {
 		switch rule(media) {
 		case captureWait:
 			waiting = append(waiting, media)
-			continue
 		case captureKeep:
 			kept = append(kept, media)
 		case captureDrop:
+			h.forget(media)
 		}
-		h.forget(media)
 	}
 	h.waiting = waiting
-	return kept
+	var batches []*heldBatch
+	for media := range slices.Chunk(kept, captureWriteBatch) {
+		batches = append(batches, &heldBatch{media: media})
+	}
+	h.confirmed = append(h.confirmed, batches...)
+	return batches
 }
 
 func (h *captureHold) empty() bool {

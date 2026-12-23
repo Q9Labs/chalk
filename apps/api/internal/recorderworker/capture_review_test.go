@@ -215,7 +215,10 @@ func TestMediaIsHeldUntilAnAnswerCoversIt(t *testing.T) {
 			}
 			fill()
 			for index, step := range steps {
-				kept := review.review(step.answer)
+				var kept []heldMedia
+				for _, batch := range review.review(step.answer) {
+					kept = append(kept, batch.media...)
+				}
 				if !slices.Equal(seconds(kept), step.keep) || !slices.Equal(seconds(hold.waiting), step.wait) {
 					t.Fatalf("answer %d kept %v and holds %v, want %v and %v", index+1, seconds(kept), seconds(hold.waiting), step.keep, step.wait)
 				}

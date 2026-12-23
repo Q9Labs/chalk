@@ -22,43 +22,65 @@ type droppedMedia struct {
 // that does not change, which answers the first one, or a track that has ended.
 const captureUnansweredRequests = 3
 
-// giveUpVideo frees room for sound at the capture that holds the most video.
-func (r *captureRoom) giveUpVideo() {
+// reserve takes bytes of the room unless they would fill it past line.
+func (r *captureRoom) reserve(bytes, line int64) bool {
+	for {
+		used := r.bytes.Load()
+		if used+bytes > line {
+			return false
+		}
+		if r.bytes.CompareAndSwap(used, used+bytes) {
+			return true
+		}
+	}
+}
+
+// reserveForSound takes room for sound, and gets it from held video when the room is full. It fails only once there is
+// no video left. The caller must not have a hold locked.
+func (r *captureRoom) reserveForSound(bytes int64) bool {
+	for !r.reserve(bytes, r.limit) {
+		if !r.giveUpVideo() {
+			return false
+		}
+	}
+	return true
+}
+
+// reserveForVideo takes room for a packet of video. Every capture sees the same room, and each fills it as fast as its
+// media arrives, so they all ride out the same time. A track that lost packets comes back with a keyframe, because the
+// pictures before one would refer to pictures the recording does not have.
+func (r *captureRoom) reserveForVideo(media heldMedia, lost *droppedMedia) bool {
+	if lost != nil {
+		lost.unanswered = 0
+		if !r.takesVideoBack() || !recordingdecode.StartsKeyFrame(media.track.Codec(), media.payload) {
+			return false
+		}
+	}
+	return r.reserve(media.bytes(), r.video)
+}
+
+// giveUpVideo frees a part of the room at the capture that holds the most video, and says whether there was any.
+func (r *captureRoom) giveUpVideo() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for r.bytes.Load() >= r.limit {
-		var fullest *captureHold
-		most := 0
-		for hold := range r.holds {
-			if videos := hold.heldVideos(); videos > most {
-				fullest, most = hold, videos
-			}
+	var fullest *captureHold
+	most := 0
+	for hold := range r.holds {
+		if videos := hold.heldVideos(); videos > most {
+			fullest, most = hold, videos
 		}
-		if fullest == nil {
-			return
-		}
-		fullest.giveUpVideo(r.limit / 100 * captureVideoGivenUpPercent)
 	}
+	if fullest == nil {
+		return false
+	}
+	fullest.giveUpVideo(r.limit / 100 * captureVideoGivenUpPercent)
+	return true
 }
 
 func (h *captureHold) heldVideos() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.videos
-}
-
-// admits says whether the hold takes the media of event. Every capture sees the same room, and each fills it as fast as its media
-// arrives, so they all ride out the same time. A video track that lost packets comes back with a keyframe, because the
-// pictures before one would refer to pictures the recording does not have.
-func (h *captureHold) admits(event captureRuntimeEvent, lost *droppedMedia) bool {
-	if !capturedVideo(event.track, event.report) {
-		return h.worker.bytes.Load() < h.worker.limit
-	}
-	if lost == nil {
-		return h.worker.bytes.Load() < h.worker.video
-	}
-	lost.unanswered = 0
-	return h.worker.takesVideoBack() && recordingdecode.StartsKeyFrame(event.track.Codec(), event.packet.Payload)
 }
 
 // takesVideoBack says whether there is room for tracks that lost video. It takes a quarter of the room for video, or they

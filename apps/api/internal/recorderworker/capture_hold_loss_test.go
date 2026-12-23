@@ -1,6 +1,8 @@
 package recorderworker
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,8 +26,34 @@ func TestOneRecordingsVideoMakesRoomForAnothersSound(t *testing.T) {
 			t.Fatalf("sound packet %d was dropped while another recording held %d packets of video", i, pictures)
 		}
 	}
-	if used := screen.worker.bytes.Load(); used >= screen.worker.limit+heldMediaOverhead {
+	if used := screen.worker.bytes.Load(); used > screen.worker.limit {
 		t.Fatalf("the recordings hold %d bytes in a room of %d", used, screen.worker.limit)
+	}
+}
+
+// Several recordings receive sound at once, each into the room that the others fill.
+func TestSoundThatArrivesAtOnceIsNotLostWhileVideoIsHeld(t *testing.T) {
+	for range 200 {
+		screen := newHoldInRoom()
+		for range 900 {
+			screen.send(t, screen.camera, vp8Delta)
+		}
+		var speakers sync.WaitGroup
+		var lost atomic.Int64
+		for range 8 {
+			speech := newHoldIn(screen.worker)
+			speakers.Go(func() {
+				for range 110 {
+					if !speech.send(t, speech.microphone, nil) {
+						lost.Add(1)
+					}
+				}
+			})
+		}
+		speakers.Wait()
+		if pictures, _ := screen.received(screen.camera); lost.Load() > 0 && pictures > 0 {
+			t.Fatalf("%d packets of sound were dropped while a recording still held %d packets of video", lost.Load(), pictures)
+		}
 	}
 }
 
