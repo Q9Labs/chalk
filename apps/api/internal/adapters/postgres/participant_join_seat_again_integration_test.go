@@ -46,7 +46,11 @@ func TestASecondRequestForAPendingSeatKeepsTheFirstAnswerUsable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second := seat.admit(t).Participant.Generation
+	repeated := seat.admit(t)
+	if repeated.Earlier == nil || repeated.Earlier.ConnectionID != "sfu-shared" {
+		t.Fatalf("the second request reports the earlier answer as %+v", repeated.Earlier)
+	}
+	second := repeated.Participant.Generation
 	if second != first {
 		t.Fatalf("the second request moved the seat from generation %d to %d, which refuses every credential of the first", first, second)
 	}
@@ -92,5 +96,46 @@ func TestAPageThatHoldsTheSeatAloneCanStillCancelIt(t *testing.T) {
 	}
 	if !seat.cancel(t, second, "sfu-2") {
 		t.Fatal("a seat reopened after a cancel cannot be cancelled")
+	}
+}
+
+// A call server that could not hand the connection out again has closed it. The earlier answer must then be refused, so its page
+// asks for new access instead of joining a call it cannot hear.
+func TestStartingOverRefusesTheEarlierAnswer(t *testing.T) {
+	seat := newJoiningSeat(t)
+	first := seat.admit(t).Participant.Generation
+	if err := seat.repository.SetParticipantMediaConnection(seat.ctx, seat.key(), first, "sfu-1"); err != nil {
+		t.Fatal(err)
+	}
+	if unbound := newJoiningSeat(t); unbound.admit(t).Earlier != nil || unbound.admit(t).Earlier == nil {
+		t.Fatal("only a repeated request has an earlier answer, also while that answer still opens its media")
+	}
+	seat.input.StartOver = true
+	again := seat.admit(t)
+	if again.Participant.Generation != first+1 || again.Earlier != nil {
+		t.Fatalf("starting over answered generation %d with earlier answer %+v, want generation %d and none", again.Participant.Generation, again.Earlier, first+1)
+	}
+	if err := seat.repository.SetParticipantMediaConnection(seat.ctx, seat.key(), again.Participant.Generation, "sfu-2"); err != nil {
+		t.Fatal(err)
+	}
+	if !seat.cancel(t, again.Participant.Generation, "sfu-2") {
+		t.Fatal("the seat still counts as handed out twice after it started over")
+	}
+}
+
+// The API before this change knows only this action, and its call server closes the first answer's connection.
+func TestAnOlderAPIStillStartsOver(t *testing.T) {
+	seat := newJoiningSeat(t)
+	first := seat.admit(t).Participant.Generation
+	if _, err := seat.pool.Exec(seat.ctx, `select transition_participant_join_seat($1,$2,$3,$4,$5,'retry')`,
+		seat.input.TenantID.Bytes(), seat.input.SpaceID.Bytes(), seat.input.EpisodeID.Bytes(), seat.input.ParticipantID.Bytes(), first); err != nil {
+		t.Fatal(err)
+	}
+	var generation int64
+	if err := seat.pool.QueryRow(seat.ctx, `select generation from participants where id = $1`, seat.input.ParticipantID.Bytes()).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	if generation != first+1 {
+		t.Fatalf("generation after the older action = %d, want %d", generation, first+1)
 	}
 }

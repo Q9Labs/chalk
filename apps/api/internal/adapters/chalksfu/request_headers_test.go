@@ -43,3 +43,24 @@ func TestTheNodeLearnsWhichRequestsMayReuseASessionAndWhoUsesIt(t *testing.T) {
 		t.Fatalf("the page's request named credential %q, want credential-1", got)
 	}
 }
+
+func TestAJoinSaysWhetherItsNodeHandsOutUnusedSessions(t *testing.T) {
+	for answer, want := range map[string]bool{
+		`{"connectionId":"boot-1.session","nodeIncarnation":"boot-1","handsOutUnused":true}`: true,
+		`{"connectionId":"boot-1.session","nodeIncarnation":"boot-1"}`:                       false,
+	} {
+		node := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(answer)) }))
+		defer node.Close()
+		adapter, err := newAdapter(config.ChalkSFUConfig{ApplicationID: "test", ServerName: "sfu", RequestTimeout: time.Second}, config.ChalkSFUNode{ID: "node-1", ControlURL: node.URL}, node.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		join, err := adapter.CreateJoin(t.Context(), mediaplane.CreateJoinInput{Provider: mediaplane.ProviderChalkSFU, Scope: mediaplane.Scope{TenantID: "tenant", EpisodeID: "episode", ParticipantID: "student", Generation: 1}, ReuseUnused: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if join.HandsOutUnused != want {
+			t.Fatalf("node answering %s gives HandsOutUnused=%v, want %v", answer, join.HandsOutUnused, want)
+		}
+	}
+}

@@ -5082,7 +5082,7 @@ declare
     intent sync_lifecycle_intents%rowtype;
     terminal_state text;
 begin
-    if action not in ('confirm', 'cancel', 'expire', 'retry') then
+    if action not in ('confirm', 'cancel', 'expire', 'retry', 'repeat') then
         raise exception 'invalid participant join transition';
     end if;
     perform 1 from sync_episode_control
@@ -5099,19 +5099,37 @@ begin
       and participant_id = seat_participant for update;
     if not found then return 'legacy'; end if;
     if seat.generation != seat_generation then return 'stale'; end if;
-    if action='retry' and not exists (select 1 from episodes
+    if action in ('retry', 'repeat') and not exists (select 1 from episodes
         where tenant_id=seat_tenant and space_id=seat_space and id=seat_episode and status='active') then
         return 'episode_ended';
+    end if;
+
+    if action='repeat' then
+        -- Nobody has entered with this seat, so the earlier answer may be the one a browser uses. Both answers keep working,
+        -- and the lease starts again.
+        if seat.state='pending' and seat.expires_at > now() and exists (select 1 from participants where id=seat_participant
+             and status='joining' and first_joined_at is null) then
+            update participant_join_seats set handed_out_again=true,
+                expires_at=now()+interval '2 minutes', updated_at=now() where participant_id=seat_participant;
+            update sync_lifecycle_intents set next_attempt_at=now()+interval '2 minutes'
+            where tenant_id=seat_tenant and space_id=seat_space and episode_id=seat_episode
+              and participant_id=seat_participant and participant_generation=seat_generation
+              and intent_name='participant_joined' and status='pending';
+            return 'pending';
+        end if;
+        action := 'retry';
     end if;
 
     if action='retry' and seat.state='pending' and seat.expires_at > now()
        and exists (select 1 from participants where id=seat_participant
          and status='joining' and first_joined_at is null) then
-        -- Nobody has entered with this seat, so the earlier answer may be the one a browser uses. Both answers keep working,
-        -- and the lease starts again.
-        update participant_join_seats set handed_out_again=true,
+        -- Each explicit attempt owns a new generation, even if cleanup was lost.
+        update participants set generation=generation+1, media_connection_id=null,
+            media_connection_generation=null, updated_at=now() where id=seat_participant;
+        update participant_join_seats set handed_out_again=false, generation=generation+1,
             expires_at=now()+interval '2 minutes', updated_at=now() where participant_id=seat_participant;
-        update sync_lifecycle_intents set next_attempt_at=now()+interval '2 minutes'
+        update sync_lifecycle_intents set participant_generation=seat_generation+1,
+            next_attempt_at=now()+interval '2 minutes'
         where tenant_id=seat_tenant and space_id=seat_space and episode_id=seat_episode
           and participant_id=seat_participant and participant_generation=seat_generation
           and intent_name='participant_joined' and status='pending';

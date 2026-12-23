@@ -286,7 +286,9 @@ func admitParticipantEndpoint(service EpisodeLifecycleService, refresh SyncToken
 		if err := checkAdmissionPreconditions(ctx, request, media, spacesService, tenantsService); err != nil {
 			return participantLifecycleResponse{}, err
 		}
-		admission, err := service.AdmitParticipant(ctx, episodes.AdmitParticipantInput{Admission: request.Body.Admission, TenantID: request.TenantID, SpaceID: request.SpaceID, EpisodeID: request.EpisodeID, ParticipantID: request.ParticipantID, Name: request.Body.Name, Description: request.Body.Description, Metadata: request.Body.Metadata.Value, Role: request.Body.Role, IdentityID: request.IdentityID, IdentityExternalID: request.Body.IdentityExternalID, IdentityKind: request.Body.IdentityKind, Backend: backendCaller(ctx), Request: episodes.Request{Key: request.RequestKey}})
+		admission, syncCredential, join, err := admitWithMedia(ctx, service, refresh, episodes.AdmitParticipantInput{Admission: request.Body.Admission, TenantID: request.TenantID, SpaceID: request.SpaceID, EpisodeID: request.EpisodeID, ParticipantID: request.ParticipantID, Name: request.Body.Name, Description: request.Body.Description, Metadata: request.Body.Metadata.Value, Role: request.Body.Role, IdentityID: request.IdentityID, IdentityExternalID: request.Body.IdentityExternalID, IdentityKind: request.Body.IdentityKind, Backend: backendCaller(ctx), Request: episodes.Request{Key: request.RequestKey}}, func(participant episodes.Participant) (mediaplane.Join, error) {
+			return createParticipantJoin(ctx, spacesService, tenantsService, media, participant, request.MediaClients)
+		})
 		if err != nil {
 			return participantLifecycleResponse{}, err
 		}
@@ -295,18 +297,8 @@ func admitParticipantEndpoint(service EpisodeLifecycleService, refresh SyncToken
 			response.AdmissionRequest = &admissionRequestResponse{ID: admission.AdmissionRequest.ID.String(), Status: admission.AdmissionRequest.Status, ExpiresAt: admission.AdmissionRequest.ExpiresAt.UTC().Format(time.RFC3339)}
 			return response, nil
 		}
-		var syncCredential synctokens.Token
-		if refresh != nil {
-			token, err := refresh.IssueForParticipant(ctx, synctokens.SubjectKey{TenantID: admission.Participant.TenantID, SpaceID: admission.Participant.SpaceID, EpisodeID: admission.Participant.EpisodeID, ParticipantID: admission.Participant.ID}, backendCaller(ctx))
-			if err != nil {
-				return participantLifecycleResponse{}, err
-			}
-			syncCredential = token
-			response.SyncToken, response.ExpiresAt = token.Value, token.ExpiresAt.UTC().Format(time.RFC3339)
-		}
-		join, err := createParticipantJoin(ctx, spacesService, tenantsService, media, admission.Participant, request.MediaClients)
-		if err != nil {
-			return participantLifecycleResponse{}, err
+		if syncCredential.Value != "" {
+			response.SyncToken, response.ExpiresAt = syncCredential.Value, syncCredential.ExpiresAt.UTC().Format(time.RFC3339)
 		}
 		if join.Provider != "" {
 			response.MediaPlane = &mediaPlaneResponse{Provider: string(join.Provider), ClientPayload: join.ClientPayload}

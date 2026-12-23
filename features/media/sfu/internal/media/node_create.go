@@ -164,7 +164,7 @@ func (n *Node) raiseFence(key participantKey, generation int64) {
 }
 
 func (n *Node) responseFor(id string) protocol.CreateSessionResponse {
-	return protocol.CreateSessionResponse{ConnectionID: id, NodeIncarnation: n.incarnation}
+	return protocol.CreateSessionResponse{ConnectionID: id, NodeIncarnation: n.incarnation, HandsOutUnused: true}
 }
 
 // claimScreen reserves the Episode's one screen share for the session. It returns a track error
