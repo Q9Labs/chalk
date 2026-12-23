@@ -3868,9 +3868,20 @@ create table provider_operation_observations (
 );
 
 -- True when nobody in the Recording's Episode ever had a microphone, camera or screen on: no capture plan held a
--- track, and everything the media plane observed or Sync confirmed as published is still paused. Any of the three
--- says otherwise and the answer is false, so a capture that lost media is never called empty.
+-- track, and whatever was published was muted within ten seconds, which is somebody joining with it off. One left on
+-- longer, or muted later in the call, answers false, so a capture that lost media is never called empty.
 create function recording_had_nothing_live(target_recording_id uuid) returns boolean language sql stable as $$
+    with joined_muted as (
+        select published.reservation_id, pauses.publication_id from recordings
+        join sync_publication_grant_reservations published
+            on published.tenant_id = recordings.tenant_id and published.episode_id = recordings.episode_id
+        join sync_media_pauses pauses
+            on pauses.tenant_id = published.tenant_id and pauses.episode_id = published.episode_id
+            and pauses.participant_id = published.participant_id
+            and pauses.participant_generation = published.participant_generation and pauses.source = published.source
+        where recordings.id = target_recording_id and published.status = 'confirmed'
+            and pauses.created_at < published.completed_at + interval '10 seconds'
+    )
     select not exists (
         select 1 from recording_jobs jobs
         join recording_capture_plans plans on plans.job_id = jobs.id
@@ -3883,19 +3894,13 @@ create function recording_had_nothing_live(target_recording_id uuid) returns boo
         cross join lateral jsonb_array_elements(observations.publications) live
         where recordings.id = target_recording_id
             and live ->> 'enabled' = 'true' and live ->> 'publication_id' is not null
-            and not exists (
-                select 1 from sync_media_pauses pauses
-                where pauses.tenant_id = recordings.tenant_id and pauses.episode_id = recordings.episode_id
-                    and pauses.publication_id = live ->> 'publication_id')
+            and not exists (select 1 from joined_muted where joined_muted.publication_id = live ->> 'publication_id')
     ) and not exists (
         select 1 from recordings
         join sync_publication_grant_reservations published
             on published.tenant_id = recordings.tenant_id and published.episode_id = recordings.episode_id
         where recordings.id = target_recording_id and published.status = 'confirmed'
-            and not exists (
-                select 1 from sync_media_pauses pauses
-                where pauses.tenant_id = recordings.tenant_id and pauses.episode_id = recordings.episode_id
-                    and pauses.participant_id = published.participant_id and pauses.source = published.source)
+            and not exists (select 1 from joined_muted where joined_muted.reservation_id = published.reservation_id)
     );
 $$;
 
