@@ -1,7 +1,6 @@
-import { DAILY_CHECK_CRON, startDailyCheck, type DailyCheckEnv } from "./daily-check.ts";
-import { runJoinProbe, type ProbeEnv } from "./probe.ts";
+import { runJoinProbe, type ProbeEnv } from "./probe";
 
-export interface Env extends ProbeEnv, DailyCheckEnv {
+export interface Env extends ProbeEnv {
   API_BASE_URL?: string;
   API_MONITOR_BASE_URL?: string;
   SYNC_BASE_URL?: string;
@@ -40,15 +39,10 @@ async function notify(webhook: URL, content: string): Promise<void> {
   if (!response.ok) throw new Error(`Discord alert delivery failed (HTTP ${response.status})`);
 }
 
-function discordWebhook(env: Env): URL {
+export async function runMonitorCycle(env: Env): Promise<{ readonly checked: number; readonly failed: number }> {
   if (!env.DISCORD_WEBHOOK_URL) throw new Error("DISCORD_WEBHOOK_URL must be set for this environment");
   const webhook = new URL(env.DISCORD_WEBHOOK_URL);
   if (webhook.protocol !== "https:" || !["discord.com", "discordapp.com"].includes(webhook.hostname) || !webhook.pathname.startsWith("/api/webhooks/")) throw new Error("Invalid Discord webhook configuration");
-  return webhook;
-}
-
-export async function runMonitorCycle(env: Env): Promise<{ readonly checked: number; readonly failed: number }> {
-  const webhook = discordWebhook(env);
   const apiTarget = env.API_MONITOR_BASE_URL ?? env.API_BASE_URL;
   if (!apiTarget || !env.SYNC_BASE_URL) throw new Error("API_BASE_URL and SYNC_BASE_URL must be set in this Worker's wrangler vars");
   const api = baseURL(apiTarget);
@@ -69,9 +63,8 @@ export async function runMonitorCycle(env: Env): Promise<{ readonly checked: num
 }
 
 export default {
-  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
-    if (controller.cron === DAILY_CHECK_CRON) await startDailyCheck(env, (message) => notify(discordWebhook(env), message));
-    else await runMonitorCycle(env);
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    await runMonitorCycle(env);
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     if (request.method !== "POST" || new URL(request.url).pathname !== "/run") return Response.json({ worker: "chalk-uptime-worker" });

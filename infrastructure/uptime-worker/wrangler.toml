@@ -3,8 +3,7 @@ main = "src/index.ts"
 compatibility_date = "2026-07-05"
 
 [triggers]
-# The second one starts the daily production check at 06:00 in Dubai (src/daily-check.ts).
-crons = ["*/5 * * * *", "0 2 * * *"]
+crons = ["*/5 * * * *"]
 
 [vars]
 API_BASE_URL = "https://api.chalkmeet.com"
@@ -15,5 +14,3 @@ SYNC_BASE_URL = "https://sync.chalkmeet.com"
 # Reuse the existing Axiom monitor provisioner's Discord alert channel webhook;
 # binding it to this Worker is deployment configuration, not a new channel/secret.
 # Optional secret OPS_MANUAL_RUN_TOKEN enables authenticated POST /run.
-# Worker secret DAILY_CHECK_GITHUB_TOKEN: a fine-grained GitHub token for this repository only, with Actions write. Without it the
-# daily check does not start and Discord says so.

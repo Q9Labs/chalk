@@ -21,7 +21,7 @@ class DailyCheckTests(unittest.TestCase):
         self.assertEqual(self.run_check(QUIET)[0], 'running=false\n')
         output, summary = self.run_check(BUSY)
         self.assertEqual(output, 'running=true\n')
-        self.assertIn('Skipped today', summary)
+        self.assertIn('Skipped: people are in calls', summary)
         self.assertNotRegex(summary, r'\d')  # The count is usage data and this log is public.
 
     def test_an_api_that_does_not_answer_fails_the_run_instead_of_skipping_it(self):
