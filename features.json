@@ -183,6 +183,8 @@
         "apps/api/db/migrations/20261223120000_recording_nothing_to_record.sql",
         "apps/api/internal/adapters/postgres/recording_nothing_to_record_integration_test.go",
         "apps/api/db/migrations/20261223190000_recording_waits_for_a_recorder.sql",
+        "apps/api/db/migrations/20261223200000_hold_captures_for_a_free_recorder.sql",
+        "apps/api/internal/adapters/postgres/recording_colocated_free_slot_integration_test.go",
         "apps/api/internal/adapters/postgres/recording_waiting_integration_test.go",
         "apps/api/internal/adapters/postgres/recording_waiting_outcome_integration_test.go",
         "apps/api/internal/adapters/postgres/capture_plan_wake.go",
