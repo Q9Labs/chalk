@@ -7,10 +7,12 @@
  * - `expect`: the findings the fault must produce, by canonical kind, level (`broken`, `degraded` or `note`) and person.
  *   `headline` is the kind the one-line verdict must lead with when another finding competes with it.
  * - `mustNot`: kinds no engine may report, such as a call blamed for a slow speaker.
+ * - `only`: the expected findings are all there is above a note, so one fault is not counted twice.
  */
 import { JOIN_FAULTS } from "./faults-join.mjs";
+import { LOOKALIKES } from "./faults-lookalikes.mjs";
 import { MEDIA_FAULTS } from "./faults-media.mjs";
 
 export { proberAndCustomer } from "./faults-media.mjs";
 
-export const FAULTS = [...JOIN_FAULTS, ...MEDIA_FAULTS];
+export const FAULTS = [...JOIN_FAULTS, ...MEDIA_FAULTS, ...LOOKALIKES];
