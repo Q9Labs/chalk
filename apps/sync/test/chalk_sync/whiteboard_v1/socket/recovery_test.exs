@@ -190,6 +190,49 @@ defmodule ChalkSync.WhiteboardV1.SocketRecoveryTest do
     assert finished.phase == :live
   end
 
+  test "a board opened between the welcome and the snapshot still opens for the person joining" do
+    presenter = "50000000-0000-4000-8000-000000000005"
+    live = %{live_access_state() | extensions: extensions(presentation: :presenter)}
+
+    # The board opened after this socket's welcome (revision 4) and before its snapshot was read.
+    Process.put(:whiteboard_snapshot_scene, %{
+      revision: 5,
+      is_presenting: true,
+      presenter_id: presenter
+    })
+
+    assert {:push, {:text, _page}, recovering} =
+             receive_frame(
+               %{"type" => "request_snapshot", "request_id" => "snapshot-request-0001"},
+               live
+             )
+
+    opened = %{
+      "type" => "presentation_updated",
+      "scene_id" => live.scene_id,
+      "revision" => "5",
+      "presenting" => true,
+      "presenter_id" => presenter
+    }
+
+    # The notice was sent before this socket subscribed, or arrives while the snapshot is on its way.
+    assert {:ok, noticed} =
+             SocketWhiteboardV1.handle_info({:whiteboard_v1_frame, opened}, recovering)
+
+    for state <- [recovering, noticed] do
+      assert {:ok, resumed} = receive_frame(snapshot_ack(state), state)
+      assert resumed.phase == :live
+      assert_received :whiteboard_drain
+
+      assert {:push, {:text, encoded}, delivered} =
+               SocketWhiteboardV1.handle_info(:whiteboard_drain, resumed)
+
+      assert JSON.decode!(encoded) == opened
+      assert delivered.revision == 5
+      refute_received :whiteboard_drain
+    end
+  end
+
   test "drops ephemeral cursors during recovery and still answers ping" do
     state = recovering_state()
     assert {:ok, ^state} = receive_frame(%{"type" => "cursor", "x" => 1, "y" => 2}, state)
