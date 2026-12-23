@@ -13,6 +13,8 @@ else
 fi
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
+touch "$address_file"
+chmod 600 "$address_file" # A file that was already there keeps its own mode under umask.
 # The Wrangler sign-in needs Workers write access; a narrower CLOUDFLARE_API_TOKEN in the shell would win over it.
 unset CLOUDFLARE_API_TOKEN
 if ! "$here/../../../node_modules/.bin/wrangler" deploy --config "$here/wrangler.toml" --name "$name" > "$log" 2>&1; then
