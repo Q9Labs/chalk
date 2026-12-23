@@ -26,13 +26,14 @@ function passed(deadline: string | null, now: number): boolean {
   return deadline !== null && Date.parse(deadline) <= now;
 }
 
-export type VideoState = "play" | "capture_failed" | "expired" | "capturing" | "preparing" | "preparable" | "retryable" | "export_failed";
+export type VideoState = "play" | "capture_failed" | "nothing_recorded" | "expired" | "capturing" | "preparing" | "preparable" | "retryable" | "export_failed";
 export type VideoAction = "play" | "prepare" | "retry" | null;
 
 /** What the page says about a recording's video, and the one action the API accepts for it. */
 export const VIDEO: Record<VideoState, { readonly title: string; readonly detail: string; readonly action: VideoAction }> = {
   play: { title: "", detail: "", action: "play" },
   capture_failed: { title: "The recording couldn’t be made", detail: "Who joined and when is still kept below.", action: null },
+  nothing_recorded: { title: "Nothing was recorded", detail: "Nobody had a microphone, camera or screen on. Who joined and when is still kept below.", action: null },
   expired: { title: "The recording is no longer available", detail: "Who joined and when is still kept below.", action: null },
   capturing: { title: "Processing the recording", detail: "You can leave this page and return when the video is ready.", action: null },
   preparing: { title: "Preparing the recording", detail: "You can leave this page and return when the video is ready.", action: null },
@@ -43,7 +44,7 @@ export const VIDEO: Record<VideoState, { readonly title: string; readonly detail
 
 export function videoState(recording: RecordingDTO): VideoState {
   if (recording.exportStatus === "ready") return recording.status === "completed" ? "play" : "preparing";
-  if (recording.sourceStatus === "failed") return "capture_failed";
+  if (recording.sourceStatus === "failed") return recording.failureCode === "nothing_to_record" ? "nothing_recorded" : "capture_failed";
   if (recording.sourceStatus === "pending") return "capturing";
   if (recording.sourceStatus === "expired" || recording.exportStatus === "unavailable") return "expired";
   if (recording.exportStatus === "pending") return "preparing";
@@ -52,9 +53,9 @@ export function videoState(recording: RecordingDTO): VideoState {
 }
 
 /** The words a list uses for a video: Recordings filters by these, and rows draw one pill for each. */
-export type VideoGroup = "ready" | "processing" | "prepare" | "failed" | "expired";
+export type VideoGroup = "ready" | "processing" | "prepare" | "failed" | "empty" | "expired";
 
-const GROUP: Record<VideoState, VideoGroup> = { play: "ready", capturing: "processing", preparing: "processing", preparable: "prepare", capture_failed: "failed", retryable: "failed", export_failed: "failed", expired: "expired" };
+const GROUP: Record<VideoState, VideoGroup> = { play: "ready", capturing: "processing", preparing: "processing", preparable: "prepare", capture_failed: "failed", nothing_recorded: "empty", retryable: "failed", export_failed: "failed", expired: "expired" };
 
 export const videoGroup = (state: VideoState): VideoGroup => GROUP[state];
 

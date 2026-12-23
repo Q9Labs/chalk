@@ -2867,6 +2867,7 @@ begin
         update recordings
         set status = 'failed', failed_at = now(), updated_at = now(),
             failure_code = coalesce(
+                case when new.capture_completed_at is null and recording_had_nothing_live(new.recording_id) then 'nothing_to_record' end,
                 (select jobs.error_code from recording_jobs jobs
                  where jobs.recording_id = new.recording_id and jobs.state = 'terminal_failure'
                    and jobs.kind <> 'transcription' and jobs.error_code is not null
@@ -3860,6 +3861,38 @@ create table provider_operation_observations (
     ),
     constraint provider_operation_observations_fingerprint_check check (octet_length(observation_fingerprint) = 32)
 );
+
+-- True when nobody in the Recording's Episode ever had a microphone, camera or screen on: no capture plan held a
+-- track, and everything the media plane observed or Sync confirmed as published is still paused. Any of the three
+-- says otherwise and the answer is false, so a capture that lost media is never called empty.
+create function recording_had_nothing_live(target_recording_id uuid) returns boolean language sql stable as $$
+    select not exists (
+        select 1 from recording_jobs jobs
+        join recording_capture_plans plans on plans.job_id = jobs.id
+        where jobs.recording_id = target_recording_id
+            and convert_from(plans.plan_bytes, 'UTF8')::jsonb -> 'tracks' <> '[]'::jsonb
+    ) and not exists (
+        select 1 from recordings
+        join provider_operation_observations observations
+            on observations.tenant_id = recordings.tenant_id and observations.episode_id = recordings.episode_id
+        cross join lateral jsonb_array_elements(observations.publications) live
+        where recordings.id = target_recording_id
+            and live ->> 'enabled' = 'true' and live ->> 'publication_id' is not null
+            and not exists (
+                select 1 from sync_media_pauses pauses
+                where pauses.tenant_id = recordings.tenant_id and pauses.episode_id = recordings.episode_id
+                    and pauses.publication_id = live ->> 'publication_id')
+    ) and not exists (
+        select 1 from recordings
+        join sync_publication_grant_reservations published
+            on published.tenant_id = recordings.tenant_id and published.episode_id = recordings.episode_id
+        where recordings.id = target_recording_id and published.status = 'confirmed'
+            and not exists (
+                select 1 from sync_media_pauses pauses
+                where pauses.tenant_id = recordings.tenant_id and pauses.episode_id = recordings.episode_id
+                    and pauses.participant_id = published.participant_id and pauses.source = published.source)
+    );
+$$;
 
 
 create function notify_provider_publication_observation() returns trigger

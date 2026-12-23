@@ -20,6 +20,7 @@ const VIDEO_BADGE: Record<VideoGroup, Badge> = {
   processing: { label: "Processing", tone: "acc", icon: "spin" },
   prepare: { label: "Not prepared", tone: "plain" },
   failed: { label: "Failed", tone: "bad", icon: "dot" },
+  empty: { label: "Nothing recorded", tone: "mu" },
   expired: { label: "Expired", tone: "mu" },
 };
 

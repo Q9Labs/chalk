@@ -218,6 +218,13 @@ interface RecordingArtifactStatusProps {
 function RecordingArtifactStatus({ downloading, onDownload, onReadTranscript, onRefreshExport, onRequestExport, onRequestTranscript, onWatch, readingTranscript, recording, refreshingExport, requestingExport, requestingTranscript }: RecordingArtifactStatusProps): React.JSX.Element {
   const video = recording.export;
   if (!video) throw new Error("Recording export is required when rendering artifact status");
+  if (video.failure_code === "nothing_to_record") {
+    return (
+      <div className="mt-3 grid gap-2 border-t border-[var(--chalk-app-line)] pt-3">
+        <ArtifactStatus icon={<Video01Icon className="size-4" />} label="Capture" detail={video.failure_message ?? "There was nothing to record."} status="Nothing recorded" tone="neutral" />
+      </div>
+    );
+  }
   const transcriptStatus = recording.transcript?.status === "none" && recording.transcript.requestable ? "requestable" : recording.transcript?.status;
   return (
     <div className="mt-3 grid gap-2 border-t border-[var(--chalk-app-line)] pt-3">

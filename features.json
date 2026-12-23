@@ -180,6 +180,8 @@
       "summary": "Captures an Episode and manages its recording artifacts, rendering, and retention.",
       "paths": [
         "apps/api/db/migrations/20261209130000_notify_capture_plan_source.sql",
+        "apps/api/db/migrations/20261223120000_recording_nothing_to_record.sql",
+        "apps/api/internal/adapters/postgres/recording_nothing_to_record_integration_test.go",
         "apps/api/internal/adapters/postgres/capture_plan_wake.go",
         "apps/api/internal/adapters/postgres/capture_plan_wake_integration_test.go",
         "apps/api/internal/adapters/postgres/capture_plan_wake_test.go",

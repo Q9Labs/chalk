@@ -17,6 +17,7 @@ export function recordingDTO(recording: Recording): RecordingDTO {
     sourceExpiresAt: recording.source.expires_at ?? null,
     exportStatus: recording.export.status,
     exportRetryable: recording.export.retryable,
+    failureCode: recording.export.failure_code ?? null,
     failureMessage: recording.export.failure_message ?? null,
     transcriptionStatus: recording.transcription_preparation.status,
     transcriptionExpiresAt: recording.transcription_preparation.expires_at ?? null,
