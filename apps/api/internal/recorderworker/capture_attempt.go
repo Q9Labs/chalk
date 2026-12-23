@@ -274,11 +274,6 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 		return finish(capturesignaling.ErrMediaStopped, writer)
 	}
 	readers := make(map[string]CaptureMediaTrack)
-	if len(snapshot.Tracks) == 0 {
-		if err := writer.startWithoutMedia(a.config.Now().UTC()); err != nil {
-			return finish(err, writer)
-		}
-	}
 	if emptyBootstrap {
 		startPlanLoop(plan.Revision())
 	}
@@ -295,7 +290,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			return finish(capturesignaling.ErrMediaStopped, writer)
 		}
 	}
-	if len(readers) == 0 && len(snapshot.Tracks) > 0 {
+	if len(readers) == 0 {
 		if err := writer.startWithoutMedia(a.config.Now().UTC()); err != nil {
 			return finish(err, writer)
 		}
