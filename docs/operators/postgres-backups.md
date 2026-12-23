@@ -19,7 +19,7 @@ pscale backup policy list chalk-production main
 pscale backup list chalk-production main
 ```
 
-To recheck the archive from a shell with the production runtime credential (the `dev` vault item `Chalk production database runtime 2026-11-12`, with `PGSSLROOTCERT=system`), run read-only:
+To recheck the archive from a shell with the production runtime credential (the `dev` vault item `chalk - prod - PlanetScale DB password - runtime-2026-11`, with `PGSSLROOTCERT=system`), run read-only:
 
 ```sql
 select name, setting from pg_settings where name in ('archive_mode', 'archive_timeout');

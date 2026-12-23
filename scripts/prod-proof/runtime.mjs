@@ -68,7 +68,7 @@ function checkCapabilities(readiness) {
 }
 async function configurationFields(source) {
   if (source === "env") return environmentConfig(process.env);
-  return Object.fromEntries(JSON.parse(await command("op", ["item", "get", "Chalk production proof Tenant", "--vault", "dev", "--format", "json"])).fields.map((field) => [field.label, field.value]));
+  return Object.fromEntries(JSON.parse(await command("op", ["item", "get", "chalk - prod - tenant credentials - proof", "--vault", "dev", "--format", "json"])).fields.map((field) => [field.label, field.value]));
 }
 // capabilities: false skips the Recording and Transcription check, for a proof that runs against a stack without the recorder fleet.
 export async function loadConfig({ readiness = true, capabilities = true } = {}) {
