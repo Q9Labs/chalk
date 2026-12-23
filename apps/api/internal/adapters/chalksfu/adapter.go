@@ -32,7 +32,6 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
-	"go.opentelemetry.io/otel/propagation"
 )
 
 const (
@@ -289,9 +288,7 @@ func (a *Adapter) send(ctx context.Context, endpoint string, body []byte) (int, 
 	if err != nil {
 		return 0, nil, err
 	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json")
-	propagation.TraceContext{}.Inject(ctx, propagation.HeaderCarrier(request.Header))
+	setRequestHeaders(ctx, request.Header)
 	reply, err := a.client.Do(request)
 	if err != nil {
 		return 0, nil, err
@@ -386,7 +383,7 @@ func (a *Adapter) CreateJoin(ctx context.Context, input mediaplane.CreateJoinInp
 	}
 	var created protocol.CreateSessionResponse
 	request := protocol.CreateSessionRequest{OperationID: operationID, Scope: wireScopeOf(input.Scope), AllocationGeneration: a.allocation}
-	if err := a.call(ctx, protocol.RouteSessions, request, &created); err != nil {
+	if err := a.call(withReuseUnused(ctx, input.ReuseUnused), protocol.RouteSessions, request, &created); err != nil {
 		return mediaplane.Join{}, a.explainStale(ctx, waitForRoom(err))
 	}
 	if err := a.checkIncarnation(created.NodeIncarnation); err != nil {

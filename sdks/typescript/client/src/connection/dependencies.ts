@@ -115,7 +115,7 @@ export type ConnectionMediaFactoryInput = {
 };
 export type ConnectionSyncFactoryInput = {
   readonly access: ParsedAccessGrant;
-  readonly token: () => Promise<string>;
+  readonly token: (fresh?: boolean) => Promise<string>;
   readonly media: ConnectionMediaClient;
   readonly traceparent?: string;
   readonly telemetry?: TelemetrySink;

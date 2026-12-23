@@ -5107,13 +5107,11 @@ begin
     if action='retry' and seat.state='pending' and seat.expires_at > now()
        and exists (select 1 from participants where id=seat_participant
          and status='joining' and first_joined_at is null) then
-        -- Each explicit attempt owns a new generation, even if cleanup was lost.
-        update participants set generation=generation+1, media_connection_id=null,
-            media_connection_generation=null, updated_at=now() where id=seat_participant;
-        update participant_join_seats set generation=generation+1,
+        -- Nobody has entered with this seat, so the earlier answer may be the one a browser uses. Both answers keep working,
+        -- and the lease starts again.
+        update participant_join_seats set handed_out_again=true,
             expires_at=now()+interval '2 minutes', updated_at=now() where participant_id=seat_participant;
-        update sync_lifecycle_intents set participant_generation=seat_generation+1,
-            next_attempt_at=now()+interval '2 minutes'
+        update sync_lifecycle_intents set next_attempt_at=now()+interval '2 minutes'
         where tenant_id=seat_tenant and space_id=seat_space and episode_id=seat_episode
           and participant_id=seat_participant and participant_generation=seat_generation
           and intent_name='participant_joined' and status='pending';
@@ -5125,6 +5123,8 @@ begin
             -- A late failure from an older attempt cannot cancel a newer grant.
             if not exists (select 1 from participants where id = seat_participant
                 and media_connection_id = expected_connection) then return 'stale'; end if;
+            -- The page that gives up may not be the only one holding this seat. The lease ends a seat nobody uses.
+            if seat.handed_out_again then return 'stale'; end if;
             terminal_state := 'cancelled';
         elsif seat.expires_at <= now() then
             terminal_state := 'expired';
@@ -5191,7 +5191,7 @@ begin
         if not found then return 'capacity_exceeded'; end if;
         update participants set status='joining', generation=generation+1, left_at=null, media_connection_id=null,
             media_connection_generation=null, updated_at=now() where id=seat_participant;
-        update participant_join_seats set state='pending', generation=generation+1, expires_at=now()+interval '2 minutes', updated_at=now()
+        update participant_join_seats set state='pending', handed_out_again=false, generation=generation+1, expires_at=now()+interval '2 minutes', updated_at=now()
         where participant_id=seat_participant;
         update sync_lifecycle_intents set status='pending', participant_generation=seat_generation+1, terminal_reason=null, completed_at=null,
             attempt_count=0, last_error_code=null, next_attempt_at=now()+interval '2 minutes'
@@ -5231,6 +5231,9 @@ alter table participant_join_seats
     add column confirmed_entry_generation bigint not null default 0
         check (confirmed_entry_generation between 0 and issued_entry_generation),
     add column issued_entry_expires_at timestamptz not null default now() + interval '120 seconds';
+
+-- A second request for a seat nobody has entered yet returns the same seat, so the first answer stays usable.
+alter table participant_join_seats add column handed_out_again boolean not null default false;
 
 create table sync_entry_rollout (
     singleton boolean primary key default true check (singleton),
