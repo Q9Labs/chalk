@@ -663,6 +663,11 @@ func collect(ctx context.Context, databaseURL string) ([]snapshot, error) {
 		return snapshots, err
 	}
 	snapshots = append(snapshots, finish)
+	waiting, err := collectRecordingWaiting(ctx, tx)
+	if err != nil {
+		return snapshots, err
+	}
+	snapshots = append(snapshots, waiting...)
 	// A failed debt read keeps the job and webhook rows, but still fails the service.
 	var oldestDebtSeconds int64
 	if err := tx.QueryRow(ctx, sfuRetirementDebtSQL).Scan(&oldestDebtSeconds); err != nil {
