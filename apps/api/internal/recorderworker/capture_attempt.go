@@ -311,7 +311,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 	}
 
 	received, settled := make(chan captureRuntimeEvent, 256), make(chan struct{})
-	go func() { defer close(settled); hold.receive(runCtx, received) }()
+	go func() { defer close(settled); hold.receive(runCtx, received, a.peer.RequestKeyFrame) }()
 	defer func() { cancel(nil); <-settled }() // before hold.close, so that nothing is counted after it
 	readerCancels, readerCancel, startErr := startCaptureReaders(runCtx, a.peer, readers, a.config.RTPReadDeadline, a.config.KeyFrameInterval, received, firstPacketAt)
 	if startErr != nil {
@@ -674,22 +674,19 @@ func (a *PionCaptureAttempt) applyBoundTracks(ctx context.Context, writer *captu
 	return nil
 }
 
-func (a *PionCaptureAttempt) consumeAuthorizedPacket(ctx context.Context, writer *captureBundleWriter, event captureRuntimeEvent) error {
-	if (event.packet == nil && event.report == nil) || event.track == nil {
-		return fmt.Errorf("%w: empty RTP event", ErrInvalidCaptureAttempt)
-	}
-	if event.report != nil {
-		writer.addSenderReport(event.track, event.report)
+func (a *PionCaptureAttempt) consumeAuthorizedPacket(ctx context.Context, writer *captureBundleWriter, media heldMedia) error {
+	if media.report != nil {
+		writer.addSenderReport(media.track, media.report)
 		return nil
 	}
 	if !a.ready {
-		origin := writer.firstPacketOrigin(event.at)
+		origin := writer.firstPacketOrigin(media.at)
 		if err := a.emitReadyAt(ctx, false, origin); err != nil {
 			return err
 		}
 		writer.setOrigin(origin)
 	}
-	return writer.addPacket(ctx, event.track, event.packet, event.at)
+	return writer.addPacket(ctx, media)
 }
 
 func (a *PionCaptureAttempt) emitReadyAt(ctx context.Context, noPublisher bool, readyAt time.Time) error {

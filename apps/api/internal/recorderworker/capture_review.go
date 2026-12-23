@@ -56,18 +56,18 @@ func (r *captureReview) settle(answer capturePlanEvent) error {
 	return r.writer.checkpoint(r.until)
 }
 
-// review takes the media that answer confirms out of the hold and drops what came after its track ended. The rest goes
+// review takes the media that answer confirms for the writer and drops what came after its track ended. The rest goes
 // on waiting for the next answer.
-func (r *captureReview) review(answer capturePlanEvent) []captureRuntimeEvent {
+func (r *captureReview) review(answer capturePlanEvent) []*heldBatch {
 	limits := make(map[captureplane.PulledCaptureTrack]captureLimit)
-	confirmed := r.hold.take(func(event captureRuntimeEvent) captureRuling {
-		track := event.track.CaptureTrack()
+	confirmed := r.hold.take(func(media heldMedia) captureRuling {
+		track := media.track.CaptureTrack()
 		limit, known := limits[track]
 		if !known {
 			limit = r.limit(track, answer)
 			limits[track] = limit
 		}
-		if event.at.After(limit.until) {
+		if media.at.After(limit.until) {
 			return limit.after
 		}
 		return captureKeep
