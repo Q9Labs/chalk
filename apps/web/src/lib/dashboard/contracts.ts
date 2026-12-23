@@ -177,6 +177,7 @@ export type RecordingDTO = {
   sourceExpiresAt: string | null;
   exportStatus: Recording["export"]["status"];
   exportRetryable: boolean;
+  failureCode: string | null;
   failureMessage: string | null;
   transcriptionStatus: Recording["transcription_preparation"]["status"];
   transcriptionExpiresAt: string | null;

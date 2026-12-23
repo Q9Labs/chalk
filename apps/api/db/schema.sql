@@ -2872,6 +2872,7 @@ begin
         update recordings
         set status = 'failed', failed_at = now(), updated_at = now(),
             failure_code = coalesce(
+                case when new.capture_completed_at is null and recording_had_nothing_live(new.recording_id) then 'nothing_to_record' end,
                 (select jobs.error_code from recording_jobs jobs
                  where jobs.recording_id = new.recording_id and jobs.state = 'terminal_failure'
                    and jobs.kind <> 'transcription' and jobs.error_code is not null
@@ -3865,6 +3866,50 @@ create table provider_operation_observations (
     ),
     constraint provider_operation_observations_fingerprint_check check (octet_length(observation_fingerprint) = 32)
 );
+
+-- True when nobody in the Recording's Episode ever had a microphone, camera or screen on: no capture plan held a
+-- track, and any microphone or camera published was muted within ten seconds, which is somebody joining with it off.
+-- One left on longer, muted later in the call, or refused when somebody turned it on answers false, so a capture that
+-- lost media is never called empty. So does a Recording that failed while its call goes on: somebody can still unmute.
+create function recording_had_nothing_live(target_recording_id uuid) returns boolean language sql stable as $$
+    with joined_muted as (
+        select published.reservation_id, pauses.publication_id from recordings
+        join sync_publication_grant_reservations published
+            on published.tenant_id = recordings.tenant_id and published.episode_id = recordings.episode_id
+        join sync_media_pauses pauses
+            on pauses.tenant_id = published.tenant_id and pauses.episode_id = published.episode_id
+            and pauses.participant_id = published.participant_id
+            and pauses.participant_generation = published.participant_generation and pauses.source = published.source
+        where recordings.id = target_recording_id and published.status = 'confirmed' and published.source <> 'screen'
+            and pauses.created_at < published.completed_at + interval '10 seconds'
+    )
+    select exists (
+        select 1 from recording_pipelines pipelines
+        join recordings on recordings.id = pipelines.recording_id
+        join episodes on episodes.tenant_id = recordings.tenant_id and episodes.id = recordings.episode_id
+        where pipelines.recording_id = target_recording_id
+            and (pipelines.stop_requested_at is not null or episodes.status <> 'active')
+    ) and not exists (
+        select 1 from recording_jobs jobs
+        join recording_capture_plans plans on plans.job_id = jobs.id
+        where jobs.recording_id = target_recording_id
+            and convert_from(plans.plan_bytes, 'UTF8')::jsonb -> 'tracks' <> '[]'::jsonb
+    ) and not exists (
+        select 1 from recordings
+        join provider_operation_observations observations
+            on observations.tenant_id = recordings.tenant_id and observations.episode_id = recordings.episode_id
+        cross join lateral jsonb_array_elements(observations.publications) live
+        where recordings.id = target_recording_id
+            and live ->> 'enabled' = 'true' and live ->> 'publication_id' is not null
+            and not exists (select 1 from joined_muted where joined_muted.publication_id = live ->> 'publication_id')
+    ) and not exists (
+        select 1 from recordings
+        join sync_publication_grant_reservations published
+            on published.tenant_id = recordings.tenant_id and published.episode_id = recordings.episode_id
+        where recordings.id = target_recording_id
+            and not exists (select 1 from joined_muted where joined_muted.reservation_id = published.reservation_id)
+    );
+$$;
 
 
 create function notify_provider_publication_observation() returns trigger

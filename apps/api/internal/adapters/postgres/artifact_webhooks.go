@@ -22,7 +22,10 @@ func produceRecordingWebhook(ctx context.Context, tx pgx.Tx, tenantID, recording
 	}
 	startedAt := timestamp(row.CreatedAt)
 	var captureReadyAt *time.Time
-	if err := tx.QueryRow(ctx, `select capture_ready_at from recording_pipelines where tenant_id=$1 and recording_id=$2`, uuid(tenantID), uuid(recordingID)).Scan(&captureReadyAt); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	// The stored code wins over the job's: it also says when a capture failed because there was nothing to record.
+	var storedFailureCode *string
+	if err := tx.QueryRow(ctx, `select pipelines.capture_ready_at, recordings.failure_code from recording_pipelines pipelines join recordings on recordings.id = pipelines.recording_id
+		where pipelines.tenant_id=$1 and pipelines.recording_id=$2`, uuid(tenantID), uuid(recordingID)).Scan(&captureReadyAt, &storedFailureCode); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return webhookCommitMetric{}, fmt.Errorf("load Recording webhook origin: %w", err)
 	}
 	if captureReadyAt != nil {
@@ -34,6 +37,9 @@ func produceRecordingWebhook(ctx context.Context, tx pgx.Tx, tenantID, recording
 		snapshot.CompletedAt = &occurredAt
 	case "failed":
 		snapshot.FailedAt = &occurredAt
+		if storedFailureCode != nil {
+			failureCode = *storedFailureCode
+		}
 		snapshot.Failure = &webhooks.ArtifactFailure{Code: publicArtifactFailureCode(failureCode)}
 	case "deleted":
 		deletedAt := occurredAt

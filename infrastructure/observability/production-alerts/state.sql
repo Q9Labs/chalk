@@ -11,19 +11,9 @@ WITH failures AS (
   LEFT JOIN episodes ON episodes.id = jobs.episode_id
   WHERE (jobs.kind = 'capture' AND jobs.state = 'terminal_failure'
       AND jobs.terminal_at >= now() - interval '15 minutes'
-      -- A call nobody brought media into has nothing to record, so its capture failing is not a lost class.
-      AND NOT ((jobs.error_code IS NOT DISTINCT FROM 'capture_empty'
-          AND NOT EXISTS (SELECT 1 FROM participant_media_sessions sessions
-            WHERE sessions.tenant_id = jobs.tenant_id AND sessions.episode_id = jobs.episode_id
-              AND sessions.connected))
-        -- Since #1966 an automatic capture is claimable only after a confirmed publication, so its stop before the
-        -- claim with no publication is a silent call. A manual capture is claimable at once, and an automatic one
-        -- with a publication should have been claimed, so those still page.
-        OR (jobs.error_detail IS NOT DISTINCT FROM 'stage=capture_start outcome=stopped_before_claim error_class=none'
-          AND episodes.config_snapshot->'artifact_policy'->'recording'->>'mode' IS NOT DISTINCT FROM 'automatic'
-          AND NOT EXISTS (SELECT 1 FROM sync_publication_grant_reservations published
-            WHERE published.tenant_id = jobs.tenant_id AND published.episode_id = jobs.episode_id
-              AND published.status = 'confirmed' AND published.control_revision IS NOT NULL))))
+      -- The Recording says when nobody had a microphone, camera or screen on, so its capture failing lost nothing.
+      AND NOT EXISTS (SELECT 1 FROM recordings WHERE recordings.id = jobs.recording_id
+        AND recordings.failure_code IS NOT DISTINCT FROM 'nothing_to_record'))
     OR (jobs.kind = 'render' AND (
       (jobs.state = 'terminal_failure' AND jobs.terminal_at >= now() - interval '15 minutes')
       OR (jobs.state IN ('pending', 'leased', 'retryable_failure')
