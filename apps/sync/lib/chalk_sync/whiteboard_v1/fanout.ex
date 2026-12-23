@@ -52,9 +52,8 @@ defmodule ChalkSync.WhiteboardV1.Fanout do
       Keyword.get_lazy(options, :url, fn -> Application.fetch_env!(:chalk_sync, :database_url) end)
 
     {:ok, connection_options} = Database.connection_options(url)
-
-    {:ok, notifications} =
-      Postgrex.Notifications.start_link(Keyword.put(connection_options, :auto_reconnect, true))
+    {:ok, listener_options} = Database.listener_options(url)
+    {:ok, notifications} = Postgrex.Notifications.start_link(listener_options)
 
     head_ref = Database.listen(notifications, @head_channel)
     cursor_ref = Database.listen(notifications, @cursor_channel)
