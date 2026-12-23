@@ -1,40 +1,12 @@
 import { hiddenByViewer, runsOf, seconds, short } from "./call.mjs";
 import { cause, finding } from "./finding.mjs";
 import { withGhostSeats } from "./ghost-seats.mjs";
+import { heldThrough, lostUplink, owingDuring, sendersDuring, shortOfVideo } from "./owed.mjs";
 import { qualityFindings, senderUplinkCause, viewerLinkClean, viewerLinkCause } from "./quality.mjs";
 import { clientReports } from "./reports.mjs";
 import { attr, flag, number, participantHash } from "./rows.mjs";
 import { sessions } from "./sessions.mjs";
 import { unmuteFindings } from "./unmute.mjs";
-
-const PUBLICATION_EVENTS = new Set(["sfu.publication.started", "sfu.publication.stopped", "sfu.publication.held"]);
-
-/**
- * True when the node held (muted) every publication the Participant still had when `run` began, and released none of them before
- * the run's last stats window began: that window can still be silent from before the release. Such a Participant owes no media, so
- * its silence, and its viewers' silence, is what the person chose.
- */
-function heldThrough(call, participant, run) {
-  const at = run.from;
-  const until = run.samples.at(-1)?.start ?? run.to;
-  const latest = new Map();
-  for (const row of call.rows) {
-    if (row.participant !== participant || row.time > at || !PUBLICATION_EVENTS.has(row.event)) continue;
-    const key = `${attr(row, "source")}/${attr(row, "media_kind")}`;
-    if ((latest.get(key)?.time ?? -Infinity) <= row.time) latest.set(key, row);
-  }
-  const live = [...latest.values()].filter((row) => row.event !== "sfu.publication.stopped");
-  if (live.length === 0 || !live.every((row) => row.event === "sfu.publication.held" && flag(row, "held"))) return false;
-  // Unholding a publication or starting a new one, such as a screen share, ends the exemption.
-  const resumed = (row) => row.event === "sfu.publication.started" || (row.event === "sfu.publication.held" && flag(row, "held") === false);
-  return !call.rows.some((row) => row.participant === participant && row.time > at && row.time < until && resumed(row));
-}
-
-/** Participants other than `run`'s whose samples overlap it with a sender above zero, leaving out any who held everything they published. */
-function sendersDuring(call, run) {
-  const sending = call.samples.filter((sample) => sample.participant !== run.participant && sample.end > run.from && sample.start < run.to && number(sample.row, "send_bitrate_kbps") > 0);
-  return new Set(sending.map((sample) => sample.participant).filter((participant) => !heldThrough(call, participant, run)));
-}
 
 /** True when the Participant took media on any connection before the run, so the run is a stop and not a connection that never carried media. */
 function receivedBefore(call, run) {
@@ -48,14 +20,17 @@ const PAUSE_SIDES = { viewer: "client", congestion: "client" };
 /** True when a subscription event names a publisher who is not among `senders`: another Participant's media, not what the viewer waited for. */
 const foreignPublisher = (row, senders) => attr(row, "publisher_id") !== undefined && !senders.has(participantHash(String(attr(row, "publisher_id"))));
 
-/** The latest pause that no later resume, start or stop of the same subscription ended by the time the run ended. */
+/**
+ * The latest pause that no later resume, start or stop of the same subscription ended by the time the run ended. A `source_inactive`
+ * pause explains nothing here: its source sent the node nothing, so it kept back none of what the viewer was owed (owed.mjs).
+ */
 function openPause(events, run, senders) {
   const last = new Map();
   for (const row of [...events].sort((a, b) => a.time - b.time)) {
     if (row.time <= run.to && SUBSCRIPTION_EVENTS.includes(row.event) && !foreignPublisher(row, senders)) last.set(SUBSCRIPTION_KEY.map((name) => attr(row, name) ?? "").join("/"), row);
   }
   return [...last.values()]
-    .filter((row) => row.event === "sfu.subscription.paused")
+    .filter((row) => row.event === "sfu.subscription.paused" && attr(row, "reason") !== "source_inactive")
     .sort((a, b) => a.time - b.time)
     .at(-1);
 }
@@ -72,15 +47,23 @@ function lostLease(call, run, senders, thresholds) {
   });
 }
 
-function silenceCause(call, run, thresholds) {
+/** The window in which a sender's packets left its client and did not reach the node, as the cause of what the viewer missed. */
+function uplinkLostCause(lost) {
+  if (!lost) return undefined;
+  const text = `${short(lost.participant)}'s client was sending ${number(lost.row, "send_bitrate_kbps")} kbps with something neither muted nor closed, and it did not reach the node`;
+  return { why: cause(text, "publishing", "client"), rows: [lost.row] };
+}
+
+function silenceCause(call, run, senders, thresholds) {
   const events = call.nodeEvents(run.connection);
-  const senders = sendersDuring(call, run);
   const replacement = call.rows.findLast((row) => row.event === "media.connection_replacement" && row.participant === run.participant && row.time >= run.from - thresholds.leave_slack_ms && row.time <= run.to);
   const resumed = events.some((row) => row.time >= run.from && (row.event === "sfu.subscription.resumed" || row.event === "sfu.subscription.started"));
   const paused = openPause(events, run, senders);
   if (paused) return { why: cause(`the node paused the subscription (${attr(paused, "reason") ?? "reason not logged"}) and did not resume it`, "forwarding", PAUSE_SIDES[attr(paused, "reason")] ?? "SFU"), rows: [paused] };
   const lost = lostLease(call, run, senders, thresholds);
   if (lost) return { why: cause(`the publisher's ${attr(lost, "source") ?? "source"} lease was lost on the node (${attr(lost, "cause") ?? "cause not logged"}) while the Participant was still in the call`, "publishing", attr(lost, "cause") === "revoked" ? "Sync" : "SFU"), rows: [lost] };
+  const uplink = uplinkLostCause([...senders].map((sender) => lostUplink(call, run, sender, thresholds)).find(Boolean));
+  if (uplink) return uplink;
   if (replacement && !resumed) return { why: cause(`the connection was replaced (${attr(replacement, "replacement_cause") ?? "cause not logged"}) and the node logged no subscription starting on the new one`, "reconnecting", "API"), rows: [replacement] };
   if (events.length === 0) return { why: cause("unknown: the SFU node logged no event for this connection", "unknown", "unknown"), rows: [] };
   return { why: cause("unknown: the node events for this connection do not explain it", "unknown", "unknown"), rows: [] };
@@ -90,8 +73,10 @@ function mediaSilence(call, thresholds) {
   const found = [];
   for (const run of runsOf(call.samples, (row) => number(row, "recv_bitrate_kbps") === 0 && !hiddenByViewer(row))) {
     // A receiver that has taken no media yet is still starting up, so only a start that fails to finish within the starved window counts.
-    if (run.to - run.from <= (receivedBefore(call, run) ? thresholds.silence_ms : thresholds.starved_ms) || sendersDuring(call, run).size === 0) continue;
-    const { why, rows } = silenceCause(call, run, thresholds);
+    if (run.to - run.from <= (receivedBefore(call, run) ? thresholds.silence_ms : thresholds.starved_ms)) continue;
+    const senders = owingDuring(call, run, thresholds);
+    if (senders.size === 0) continue;
+    const { why, rows } = silenceCause(call, run, senders, thresholds);
     found.push(finding("media_silence", run.participant, run.from, run.to, `received no media for ${seconds(run.to - run.from)} s while a sender was sending`, why, [...run.samples.map((sample) => sample.row), ...rows]));
   }
   return found;
@@ -187,7 +172,8 @@ function starvedCause(call, run, thresholds) {
   const events = call.nodeEvents(run.connection);
   const sender = senderDuring(call, run);
   const sending = sender ? `${short(sender.participant)} was sending ${sender.kbps} kbps${sender.layer ? ` at layer ${sender.layer}` : ""} meanwhile` : "no sender's bitrate was logged";
-  const named = estimateCause(events, run, sending) ?? pausedCause(events, run, sendersDuring(call, run), sending) ?? measuredLegCause(call, run, sending, thresholds);
+  const uplink = uplinkLostCause([...sendersDuring(call, run)].map((one) => lostUplink(call, run, one, thresholds, { share: 0.5, floor: thresholds.starved_floor_kbps })).find(Boolean));
+  const named = uplink ?? estimateCause(events, run, sending) ?? pausedCause(events, run, sendersDuring(call, run), sending) ?? measuredLegCause(call, run, sending, thresholds);
   if (named) return { ...named, rows: [...named.rows, ...(sender?.rows ?? [])] };
   if (sender && sender.kbps < thresholds.starved_floor_kbps) return { why: cause(`the publisher itself sent only ${sender.kbps} kbps`, "publishing", "client"), rows: sender.rows };
   const layer = layerCause(events, run, sending);
@@ -197,13 +183,16 @@ function starvedCause(call, run, thresholds) {
   return { why: cause(`unknown: ${nothing}; ${sending}, ${where}`, "forwarding", "unknown"), rows: sender?.rows ?? [] };
 }
 
-/** Video that arrived at a trickle: on a measured-clear link it is starvation, on a faulty link it is the viewer's network. */
+/**
+ * Video that arrived at a trickle: on a measured-clear link it is starvation when the viewer got less than there was (`shortOfVideo`: a
+ * still slide is a trickle at its source), on a faulty link it is the viewer's network.
+ */
 function lowBitrate(call, thresholds) {
   const found = [];
   const peak = (run) => Math.max(...run.samples.map((sample) => number(sample.row, "recv_bitrate_kbps")));
   const rowsOf = (run) => run.samples.map((sample) => sample.row);
   for (const run of runsOf(call.samples, (row) => lowVideo(row, thresholds) && !faulty(row, thresholds))) {
-    if (run.to - run.from <= thresholds.starved_ms) continue;
+    if (run.to - run.from <= thresholds.starved_ms || !shortOfVideo(call, run, senderDuring(call, run), thresholds)) continue;
     const measured = run.samples.every((sample) => number(sample.row, "available_incoming_kbps") !== undefined);
     const link = measured ? "on a link that measured clear" : "while loss and round trip were normal and the downlink was not measured";
     const { why, rows } = starvedCause(call, run, thresholds);

@@ -13,18 +13,25 @@ export function cite(rows) {
 }
 
 /**
- * The call_stats row's time is when the upload arrived and one upload carries several samples, so a sample's own
- * time is the connection's media start plus `elapsed_ms`. The start is the earliest `time - elapsed_ms` of the connection.
- * A sample measures the `window_ms` before it; one that does not say (an older SDK) measured since the connection's sample before it.
+ * When a client event happened. Its row's time is when the upload arrived, which for a tab in the background can be long after. The
+ * events of one client (`source_id`; an older SDK names only its connection) share a clock, `elapsed_ms`, so the earliest
+ * `time - elapsed_ms` of that client is where its clock started. An event without that clock happened when its row says.
  */
-function samplesOf(rows) {
-  const stats = rows.filter((row) => row.event === "sdk.call_stats" && row.connection);
+function clientClock(rows) {
   const origin = new Map();
-  for (const row of stats) {
-    const start = row.time - Number(attr(row, "elapsed_ms") ?? 0);
-    origin.set(row.connection, Math.min(origin.get(row.connection) ?? Infinity, start));
-  }
-  const ended = stats.map((row) => ({ row, participant: row.participant, connection: row.connection, end: origin.get(row.connection) + Number(attr(row, "elapsed_ms") ?? 0) })).sort((a, b) => a.end - b.end);
+  const client = (row) => attr(row, "source_id") ?? row.connection;
+  const started = (row) => (client(row) ? row.time - Number(attr(row, "elapsed_ms") ?? NaN) : NaN);
+  for (const row of rows) if (Number.isFinite(started(row))) origin.set(client(row), Math.min(origin.get(client(row)) ?? Infinity, started(row)));
+  return (row) => (Number.isFinite(started(row)) ? origin.get(client(row)) + number(row, "elapsed_ms") : row.time);
+}
+
+/**
+ * The stats windows of every client, in the order they began. A sample measures the `window_ms` before it; one that does not say (an
+ * older SDK) measured since the connection's sample before it.
+ */
+function samplesOf(rows, happenedAt) {
+  const stats = rows.filter((row) => row.event === "sdk.call_stats" && row.connection);
+  const ended = stats.map((row) => ({ row, participant: row.participant, connection: row.connection, end: happenedAt(row) })).sort((a, b) => a.end - b.end);
   const previous = new Map();
   return ended
     .map((sample) => {
@@ -76,7 +83,8 @@ function endsOf(rows) {
 
 /** What the rows of one Episode say, in the shape the rules and the timeline both read. */
 export function buildCall(rows) {
-  const samples = samplesOf(rows);
+  const happenedAt = clientClock(rows);
+  const samples = samplesOf(rows, happenedAt);
   const byParticipant = new Map();
   for (const row of rows) {
     if (row.participant) byParticipant.set(row.participant, [...(byParticipant.get(row.participant) ?? []), row]);
@@ -85,6 +93,7 @@ export function buildCall(rows) {
   return {
     rows,
     samples,
+    happenedAt,
     participants: [...byParticipant.keys()],
     episode: rows.find((row) => row.event === "db.episode"),
     ends: endsOf(rows),

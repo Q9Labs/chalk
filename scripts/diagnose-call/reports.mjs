@@ -6,17 +6,6 @@ import { attr, number } from "./rows.mjs";
 const JOIN_STEP_SIDES = { acquire_initial_media: "client", access_initialize: "API", create_media_client: "SFU", start_media: "SFU", create_sync_client: "Sync", start_sync: "Sync", wait_for_sync_live: "Sync", confirm_entered: "Sync" };
 /** The step of the media path a report names when media failed. */
 const MEDIA_STEP_SIDES = { local_capture: "client", peer_connection: "client", access_refresh: "API", sfu_tracks: "SFU", sfu_close_tracks: "SFU", sfu_renegotiate: "SFU", sfu_publications: "SFU", sfu_subscriptions: "SFU" };
-/** How far a received audio track got before it stopped, and which side owns the next step. */
-const RECEIVE_STOPS = {
-  announced: ["the track was announced but the client never asked for it", "client"],
-  pull_requested: ["the client asked for the track and got no answer", "SFU"],
-  pull_failed: ["the client's request for the track failed", "SFU"],
-  pull_succeeded: ["the track was pulled but never arrived", "SFU"],
-  track_received: ["the track arrived but no bytes flowed", "SFU"],
-  bytes_flowing: ["bytes flowed but the audio element did not play", "client"],
-  element_bound: ["the audio element was bound but did not play", "client"],
-};
-
 /** The client report carries its events as a JSON string; a report that does not parse names no step. */
 function reportOf(report) {
   try {
@@ -42,21 +31,6 @@ function joinCause(rows, report, events) {
 function failedJoin(call, report, events) {
   const { why, proof } = joinCause(call.rows, report, events);
   return [finding("failed_join", report.participant, report.time, report.time, "could not join", why, proof)];
-}
-
-/** One finding per audio track the viewer could not hear, named by how far the receive got. */
-function stuckAudio(_call, report, events) {
-  return events
-    .filter((event) => event.event === "audio_receive_stuck" && ["microphone", "screen_audio"].includes(event.source))
-    .map((stuck) => {
-      // play() refused with NotAllowedError is the browser's autoplay policy: the track plays after the viewer's next click on the page.
-      const autoplay = stuck.play_result === "NotAllowedError";
-      const [stop, side] = autoplay
-        ? [`the browser blocked playback until the viewer clicks the page (play() refused with NotAllowedError, receive state ${stuck.receive_state ?? "not logged"})`, "client"]
-        : (RECEIVE_STOPS[stuck.receive_state] ?? [`the furthest receive state was ${stuck.receive_state ?? "not logged"}`, "unknown"]);
-      const detail = [stuck.media_error_kind && stuck.media_error_kind !== "unknown" ? `error ${stuck.media_error_kind}` : undefined, stuck.media_error_step ? `at ${stuck.media_error_step}` : undefined].filter(Boolean).join(" ");
-      return finding(autoplay ? "autoplay_blocked" : "audio_stuck", report.participant, report.time, report.time, `could not hear the ${stuck.source.replace("_", " ")} for ${seconds(stuck.duration_ms ?? 0)} s`, cause(`${stop}${detail ? ` (${detail})` : ""}`, "receiving", side), [report]);
-    });
 }
 
 function projectionMismatch(_call, report) {
@@ -116,20 +90,28 @@ function failedAnnotation(_call, row) {
 }
 
 /** What a connection report says went wrong, by its trigger. */
-const REPORT_RULES = { join_failed: failedJoin, audio_receive_stuck: stuckAudio, media_projection_mismatch: projectionMismatch, connection_lost: lostConnection, recovery_exhausted: lostConnection };
+const REPORT_RULES = { join_failed: failedJoin, media_projection_mismatch: projectionMismatch, connection_lost: lostConnection, recovery_exhausted: lostConnection };
 
-/** What the client itself reported: join failures, lost connections, audio it could not hear. */
+/** What the client itself reported: join failures, lost connections, sends that failed. Audio it could not hear is read with the rest of the audio (audio.mjs). */
 export function clientReports(call) {
-  return [...connectionReports(call), ...telemetryReports(call)];
+  return [...connectionReports(call, REPORT_RULES), ...telemetryReports(call, EVENT_RULES)];
+}
+
+/** Each track of audio a client reported it could not hear, and when. */
+export function stuckReports(call) {
+  const rules = {
+    audio_receive_stuck: (_call, row, events) => events.filter((event) => event.event === "audio_receive_stuck" && ["microphone", "screen_audio"].includes(event.source)).map((event) => ({ participant: row.participant, at: call.happenedAt(row), row, event })),
+  };
+  return [...connectionReports(call, rules), ...telemetryReports(call, rules)];
 }
 
 /** Rows of an API from before client telemetry: one row holds a whole report. */
-function connectionReports(call) {
+function connectionReports(call, rules) {
   return call.rows
     .filter((row) => row.event === "sdk.connection_report")
     .flatMap((report) => {
       const { trigger, events } = reportOf(report);
-      return (REPORT_RULES[trigger] ?? (() => []))(call, report, events);
+      return (rules[trigger] ?? (() => []))(call, report, events);
     });
 }
 
@@ -149,7 +131,6 @@ function failedJoinSteps(call, terminal) {
 const EVENT_RULES = {
   connection_failed: (call, row, [event]) => (event.state === "joining" ? failedJoin(call, row, failedJoinSteps(call, row)) : lostConnection(call, row, [event])),
   recovery_exhausted: lostConnection,
-  audio_receive_stuck: stuckAudio,
   media_projection_mismatch: projectionMismatch,
   chat_send: failedChatSend,
   annotation_failed: failedAnnotation,
@@ -164,12 +145,12 @@ const LEGACY_TRIGGER_TYPES = {
   media_projection_mismatch: ["media_projection_mismatch"],
 };
 
-function telemetryReports(call) {
+function telemetryReports(call, rules) {
   return call.rows
     .filter((row) => row.event === "sdk.telemetry")
     .flatMap((row) => {
       const type = attr(row, "type");
       if (attr(row, "legacy_route") && !LEGACY_TRIGGER_TYPES[attr(row, "trigger")]?.includes(type)) return [];
-      return (EVENT_RULES[type] ?? (() => []))(call, row, [eventOf(row)]);
+      return (rules[type] ?? (() => []))(call, row, [eventOf(row)]);
     });
 }
