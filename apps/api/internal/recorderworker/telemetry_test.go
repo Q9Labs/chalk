@@ -23,7 +23,7 @@ type recorderWorkerVerifier struct{ refuse bool }
 
 func (v recorderWorkerVerifier) Verify(*http.Request) (workeridentity.Identity, error) {
 	if v.refuse {
-		return workeridentity.Identity{}, errors.New("no client certificate")
+		return workeridentity.Identity{}, workeridentity.ErrUnverifiedPeer
 	}
 	workerID, err := utilities.NewID()
 	return workeridentity.Identity{Role: workeridentity.RoleCapture, WorkerID: workerID}, err
