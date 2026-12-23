@@ -112,9 +112,14 @@ test("the proof receives a signed webhook through the catcher and cleanup remove
   await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve));
   t.after(() => api.close());
   const apiUrl = `http://127.0.0.1:${api.address().port}`;
-  const results = await cleanupByRunId({ ...config, api_key: "chalk_sk_test", api_url: apiUrl, web_url: apiUrl }, "run-1", directory, run.ownership);
-  assert.deepEqual(results.find((entry) => entry.kind === "webhook-catcher")?.result, "passed");
+  const cleanCatcher = async () => {
+    const results = await cleanupByRunId({ ...config, api_key: "chalk_sk_test", api_url: apiUrl, web_url: apiUrl }, "run-1", directory, run.ownership);
+    return results.find((entry) => entry.kind === "webhook-catcher")?.result;
+  };
+  assert.equal(await cleanCatcher(), "passed");
   await assert.rejects(list(run.ownership.webhook.catcherId), { status: 404 });
+  // A second cleanup, or a delete whose answer was lost and is tried again, finds the catcher already gone.
+  assert.equal(await cleanCatcher(), "passed");
 });
 
 test("one failed answer does not end the run: creating and deleting a catcher are tried again", async () => {

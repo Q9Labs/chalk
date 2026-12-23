@@ -144,7 +144,9 @@ async function cleanupWebhook(call, config, known, base, attempt) {
 async function deleteCatcher(config, attempt, catcherId) {
   if (!catcherId) return;
   await attempt("webhook-catcher", catcherId, async () => {
-    await catcherRequest(config.webhook_service_url, `/token/${catcherId}`, "DELETE", undefined, undefined, "arrayBuffer");
+    await catcherRequest(config.webhook_service_url, `/token/${catcherId}`, "DELETE", undefined, undefined, "arrayBuffer").catch((error) => {
+      if (error.status !== 404) throw error; // Already gone: an earlier delete got through.
+    });
   });
 }
 async function readOwnership(directory) {
