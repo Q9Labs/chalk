@@ -24,6 +24,12 @@ describe("a recording without a video", () => {
     expect(recordingBadge(state)).toEqual({ label: "Nothing recorded", tone: "mu" });
   });
 
+  it("says the call ended first when its recording never got to start", () => {
+    const state = videoState(failed("no_recorder_free"));
+    expect(VIDEO[state].title).toBe("The call ended before recording could start");
+    expect(recordingBadge(state)).toEqual({ label: "Ended before recording", tone: "mu" });
+  });
+
   it("reads as a failure when something was on and it was lost", () => {
     const state = videoState(failed("capture_empty"));
     expect(VIDEO[state].title).toBe("The recording couldn’t be made");
