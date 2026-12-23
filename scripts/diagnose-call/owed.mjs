@@ -85,7 +85,7 @@ function arrivals(track) {
  * back for congestion (`heldBack`), the packets and bytes of it that reached the node in that time, its simulcast layers, and the media
  * ids the viewer's stats know it by.
  */
-export function owedTracks(call, run) {
+function owedTracks(call, run) {
   return mediaOf(call)
     .ingress.filter((track) => track.participant !== run.participant)
     .map((track) => {
