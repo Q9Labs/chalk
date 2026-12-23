@@ -65,7 +65,7 @@ export class VideoTileSubscriptions {
 
   /**
    * An unreported publication waits briefly for its report and is then pulled, so a UI that never reports keeps every
-   * video. A hidden one is not pulled, and a pulled one that goes off screen is closed after a debounce. On the join's
+   * video. While the page is hidden it waits for the page to be shown. A hidden one is not pulled, and a pulled one that goes off screen is closed after a debounce. On the join's
    * first pull the UI has not mounted its tiles yet, so the first few unreported videos go out with the audio at once. A
    * video drawn in a floating call window is always pulled, since someone is watching it while the tab is hidden.
    */
@@ -97,6 +97,8 @@ export class VideoTileSubscriptions {
     if (!report) {
       if (this.#unreportedHidden) return { wanted: false };
       if (pulled) return { wanted: true };
+      // Browsers report no tile sizes in a hidden tab, so a camera that opens there waits until the tab is shown.
+      if (this.#pageHiddenSince !== undefined) return { wanted: false };
       const due = this.#firstListed.get(id)! + this.#unreportedWaitMs;
       return now >= due ? { wanted: true } : { wanted: false, until: due };
     }

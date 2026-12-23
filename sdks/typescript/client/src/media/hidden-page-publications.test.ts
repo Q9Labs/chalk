@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { FakePeerConnection } from "./fake-peer-connection.test.helpers";
 import { createSfuHarness, fakeStream, versionedPublicationID } from "./sfu.test.helpers";
+import { SFUError } from "./types";
 
 // A person listens to a class from a tab they are not looking at. Browsers keep playing its sound, so every microphone
 // that opens while the tab is hidden has to be asked for then, not when the tab is shown again.
@@ -9,7 +10,8 @@ const microphone = (person: number) => ({ participantId: `participant-${person}`
 const camera = { participantId: "participant-2", source: "camera" as const, publicationId: versionedPublicationID("connection-2", "1", "camera") };
 
 async function hiddenListener(...already: readonly ReturnType<typeof microphone>[]) {
-  vi.stubGlobal("document", Object.assign(new EventTarget(), { visibilityState: "hidden" as DocumentVisibilityState }));
+  const page = Object.assign(new EventTarget(), { visibilityState: "hidden" as DocumentVisibilityState });
+  vi.stubGlobal("document", page);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   const h = createSfuHarness({ pollIntervalMs: POLL_MS }, (autoConnect) => new FakePeerConnection(autoConnect));
   h.transport.snapshot = { incarnation: 1, sequence: 1, publications: [...already] };
@@ -22,7 +24,11 @@ async function hiddenListener(...already: readonly ReturnType<typeof microphone>
     h.client.remotePublicationsChanged(publications.map((publication) => ({ ...publication, enabled: true })));
   };
   const heard = () => h.client.getSnapshot().remoteTracks.map((track) => track.participantId);
-  return { ...h, publish, heard };
+  const show = () => {
+    page.visibilityState = "visible";
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+  return { ...h, publish, heard, show };
 }
 
 it("hears a microphone that opens while the tab is hidden", async () => {
@@ -40,7 +46,7 @@ it("hears the people already talking when it joins in a hidden tab", async () =>
 
 it("retries a failed pull without waiting for the tab to be shown", async () => {
   const listener = await hiddenListener();
-  listener.transport.failRemotePullCount = 3;
+  listener.transport.remotePullFailures.push(...Array.from({ length: 3 }, () => new SFUError("remote pull timed out", "signaling_timeout")));
   listener.publish(microphone(2));
   await vi.advanceTimersByTimeAsync(2 * POLL_MS);
   expect(listener.heard()).toEqual(["participant-2"]);
@@ -54,9 +60,13 @@ it("still skips routine polls while the tab is hidden", async () => {
   expect(listener.transport.listPublicationCalls).toBe(listings);
 });
 
-it("leaves a camera that opens while the tab is hidden until someone can see it", async () => {
+it("leaves a camera that opens while the tab is hidden until the tab is shown", async () => {
   const listener = await hiddenListener(microphone(2));
+  const sources = () => listener.client.getSnapshot().remoteTracks.map((track) => track.source);
   listener.publish(microphone(2), camera);
   await vi.advanceTimersByTimeAsync(2 * POLL_MS);
-  expect(listener.client.getSnapshot().remoteTracks.map((track) => track.source)).toEqual(["microphone"]);
+  expect(sources()).toEqual(["microphone"]);
+  listener.show();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(sources()).toEqual(["microphone", "camera"]);
 });
