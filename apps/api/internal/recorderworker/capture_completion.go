@@ -32,40 +32,17 @@ func (d *CaptureDaemon) completeCapture(ctx context.Context, lease recordingpipe
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	result := make(chan error, 1)
-	// A timeout would otherwise hide the API answer that kept the retries going.
-	var lastRetryable atomic.Pointer[error]
-	var lastHTTP atomic.Pointer[error]
+	var last atomic.Pointer[error]
 	timedOut := func() error {
 		cause := ctx.Err()
-		last := lastHTTP.Load()
-		if last == nil {
-			last = lastRetryable.Load()
-		}
-		if last != nil {
-			cause = errors.Join(cause, *last)
+		if answer := last.Load(); answer != nil {
+			cause = errors.Join(cause, *answer)
 		}
 		return completionStageError{stage: "api_complete", outcome: "timed_out", cause: cause}
 	}
 	// Freezing the presentation performs object I/O; preserve the same capture
 	// authority while it runs, without starting another media attempt.
-	go func() {
-		for wait := d.config.ClaimRetryWait; ; wait = min(2*wait, longestCompletionWait) {
-			err := captureOperation(func() error { _, err := d.control.Complete(ctx, lease); return err })
-			if err == nil || retry || !errors.Is(err, ErrControlPlaneRetryable) {
-				result <- err
-				return
-			}
-			lastRetryable.Store(&err)
-			var httpErr HTTPError
-			if errors.As(err, &httpErr) {
-				lastHTTP.Store(&err)
-			}
-			if waitErr := d.config.Wait(ctx, wait); waitErr != nil {
-				result <- errors.Join(err, waitErr)
-				return
-			}
-		}
-	}()
+	go func() { result <- d.requestCompletion(ctx, lease, retry, &last) }()
 	for {
 		select {
 		case err := <-result:
@@ -87,6 +64,24 @@ func (d *CaptureDaemon) completeCapture(ctx context.Context, lease recordingpipe
 				return completionStageError{stage: "lease_renewal", outcome: "returned", cause: err}
 			}
 			expiresAt = job.LeaseExpiresAt.UTC()
+		}
+	}
+}
+
+// requestCompletion keeps in last what the API last said, or the first fault while it says nothing: a timeout would
+// otherwise hide the answer that kept the retries going.
+func (d *CaptureDaemon) requestCompletion(ctx context.Context, lease recordingpipeline.LeaseInput, retry bool, last *atomic.Pointer[error]) error {
+	for wait := d.config.ClaimRetryWait; ; wait = min(2*wait, longestCompletionWait) {
+		err := captureOperation(func() error { _, err := d.control.Complete(ctx, lease); return err })
+		if err == nil || retry || !errors.Is(err, ErrControlPlaneRetryable) {
+			return err
+		}
+		var httpErr HTTPError
+		if errors.As(err, &httpErr) || last.Load() == nil {
+			last.Store(&err)
+		}
+		if waitErr := d.config.Wait(ctx, wait); waitErr != nil {
+			return errors.Join(err, waitErr)
 		}
 	}
 }
