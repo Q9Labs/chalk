@@ -158,17 +158,18 @@ export async function reportAssignmentFailure(error: unknown, assignment: Transc
     reason: failureReason(error),
   };
   logger.warn("dispatcher_assignment_failed", failure);
-  await safeRetry(control, assignment, journey, errorCode, terminal, logger, creditRetryAt(error, assignment));
+  await safeRetry(control, assignment, journey, errorCode, terminal, logger, providerRetryAt(error, assignment));
   if (schema !== undefined) {
     await relayEvent(control, logger, assignment.jobId, "provider_schema_invalid", relayFields({ ...schema }, { fieldPath: "field_path", expectedType: "expected_type", actualType: "actual_type", responseSizeBytes: "response_size_bytes", providerRequestId: "provider_request_id" }), journey);
   }
   await relayEvent(control, logger, assignment.jobId, "dispatcher_assignment_failed", relayFields(failure, { errorCode: "error_code", kind: "kind", terminal: "terminal", attempt: "attempt", providerStatus: "provider_status", providerReason: "provider_reason", reason: "reason" }), journey);
 }
 
-// OpenRouter answers 402 when the credit is short or the chunks of one recording together exceed its in-flight budget; both pass within minutes, so the attempts wait 20, 40 and 60 seconds instead of burning the control plane's four attempts at once.
-function creditRetryAt(error: unknown, assignment: Pick<TranscriptionAssignment, "attempt">): string | undefined {
-  if (!(error instanceof ProviderError) || error.status !== 402 || error.kind !== "retryable") return undefined;
-  return new Date(Date.now() + 20_000 * assignment.attempt).toISOString();
+// A provider that names its own wait is believed. Otherwise only a 402 waits: OpenRouter answers it when the credit is short or the chunks of one recording together exceed its in-flight budget, and both pass within minutes, so the attempts wait 20, 40 and 60 seconds instead of burning the control plane's four attempts at once.
+function providerRetryAt(error: unknown, assignment: Pick<TranscriptionAssignment, "attempt">): string | undefined {
+  if (!(error instanceof ProviderError) || error.kind !== "retryable") return undefined;
+  const wait = error.retryAfterMs ?? (error.status === 402 ? 20_000 * assignment.attempt : undefined);
+  return wait === undefined ? undefined : new Date(Date.now() + wait).toISOString();
 }
 
 // Only our own errors have fixed messages; anything else can carry a signed URL or provider data, so it logs only its class.

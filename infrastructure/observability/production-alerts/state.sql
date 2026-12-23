@@ -3,7 +3,9 @@ WITH failures AS (
     jobs.tenant_id, jobs.recording_id::text AS item,
     CASE WHEN jobs.kind = 'render' THEN pipelines.capture_completed_at +
       recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second'
-    END AS expires_at
+    END AS expires_at,
+    -- Set on a late transcript only: the speech provider is refusing its audio for credit or rate limit.
+    false AS refused
   FROM recording_jobs jobs
   LEFT JOIN recording_pipelines pipelines ON pipelines.recording_id = jobs.recording_id
   LEFT JOIN episodes ON episodes.id = jobs.episode_id
@@ -17,14 +19,16 @@ WITH failures AS (
       OR (jobs.state IN ('pending', 'leased', 'retryable_failure')
         AND jobs.created_at < now() - interval '14 hours')))
   UNION ALL
-  SELECT 'recording-stop', recordings.tenant_id, recordings.recording_id::text, NULL::timestamptz
+  SELECT 'recording-stop', recordings.tenant_id, recordings.recording_id::text, NULL::timestamptz, false
   FROM sync_recordings recordings
   JOIN recording_pipelines pipelines ON pipelines.tenant_id = recordings.tenant_id
     AND pipelines.recording_id = recordings.recording_id
   WHERE recordings.status = 'stopping'
     AND pipelines.capture_completed_at < now() - interval '2 minutes'
   UNION ALL
-  SELECT 'transcript', tenant_id, recording_id::text, source_expires_at
+  SELECT 'transcript', tenant_id, recording_id::text, source_expires_at, EXISTS (SELECT 1 FROM artifact_jobs chunks
+      WHERE chunks.transcript_id = transcriptions.id AND chunks.state IN ('pending', 'leased', 'retryable')
+        AND chunks.error_code IN ('provider_payment_required', 'provider_rate_limited'))
   FROM transcriptions
   WHERE (status = 'terminal_failure' AND updated_at >= now() - interval '15 minutes')
     OR (status IN ('preparing', 'transcribing', 'verifying', 'retryable_failure')
@@ -37,14 +41,14 @@ WITH failures AS (
       -- No transcript row exists until a worker prepares the source, so the deadline comes from the capture and its renewals.
       WHEN 'transcription' THEN recording_transcription_source_expires_at(jobs.recording_id, pipelines.capture_completed_at, episodes.config_snapshot)
       ELSE pipelines.capture_completed_at + recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second'
-    END
+    END, false
   FROM recording_jobs jobs
   LEFT JOIN recording_pipelines pipelines ON pipelines.recording_id = jobs.recording_id
   LEFT JOIN episodes ON episodes.id = jobs.episode_id
   WHERE jobs.kind IN ('render', 'transcription') AND jobs.state IN ('pending', 'retryable_failure')
     AND jobs.available_at < now() - interval '30 minutes'
   UNION ALL
-  SELECT 'webhook', tenant_id, id::text, NULL::timestamptz
+  SELECT 'webhook', tenant_id, id::text, NULL::timestamptz, false
   FROM webhook_deliveries
   WHERE state = 'exhausted' AND terminal_at >= now() - interval '15 minutes'
 ), subjects AS (
@@ -54,7 +58,8 @@ WITH failures AS (
   SELECT unnest(ARRAY['recording', 'recording-stop', 'export', 'transcript', 'unclaimed-work', 'webhook']) AS rule
 )
 SELECT rules.rule, subjects.tenant, subjects.name, count(DISTINCT failures.item),
-  min(failures.expires_at), count(*) FILTER (WHERE failures.item IS NOT NULL AND failures.expires_at IS NULL)
+  min(failures.expires_at), count(*) FILTER (WHERE failures.item IS NOT NULL AND failures.expires_at IS NULL),
+  count(DISTINCT failures.item) FILTER (WHERE failures.refused)
 FROM subjects CROSS JOIN rules
 LEFT JOIN failures ON failures.tenant_id::text = subjects.tenant AND failures.rule = rules.rule
 GROUP BY rules.rule, subjects.tenant, subjects.name;

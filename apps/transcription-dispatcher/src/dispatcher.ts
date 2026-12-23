@@ -1,6 +1,6 @@
 import { cleanupQueue } from "./cleanup.js";
 import { finalizeQueue } from "./finalizer.js";
-import { drainQueue, journeyFor, splitBudget } from "./queue.js";
+import { drainBacklog, drainQueue, journeyFor, splitBudget } from "./queue.js";
 import type { RunSummary } from "./queue.js";
 import { transcriptionQueue } from "./transcriber.js";
 import type { DispatcherContext, DispatcherDependencies, DispatcherEvent } from "./types.js";
@@ -28,8 +28,8 @@ export async function runDispatcher(event: DispatcherEvent = {}, context: Dispat
   const results = await Promise.all(
     queues.map((name) => {
       const limit = name === "cleanup" ? CLEANUP_BATCH : (budgets[providerQueues.indexOf(name)] ?? 0);
-      if (name === "transcription") return drainQueue(transcriptionQueue(context, dependencies), limit, journey, context, dependencies);
-      if (name === "finalize") return drainQueue(finalizeQueue(context, dependencies), limit, journey, context, dependencies);
+      if (name === "transcription") return drainBacklog(transcriptionQueue(context, dependencies), limit, journey, context, dependencies);
+      if (name === "finalize") return drainBacklog(finalizeQueue(context, dependencies), limit, journey, context, dependencies);
       return drainQueue(cleanupQueue(dependencies), limit, journey, context, dependencies);
     }),
   );

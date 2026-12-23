@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drainQueue, splitBudget, type JobQueue } from "../src/queue.js";
+import { BACKLOG_WINDOW_MS, drainBacklog, drainQueue, splitBudget, type JobQueue } from "../src/queue.js";
 import type { DispatcherContext, DispatcherDependencies, JourneyContext } from "../src/types.js";
 
 const journey: JourneyContext = { journeyId: "journey" };
@@ -43,6 +43,49 @@ describe("draining a job queue", () => {
     };
     expect(await drainQueue(slowQueue, 2, journey, context, dependencies)).toEqual({ claimed: 2, completed: 0, failed: 2 });
     expect(released).toEqual(["a", "b"]);
+  });
+});
+
+describe("draining a backlog", () => {
+  // Each claim takes the next assignments and each processed one costs tickMs of the invocation.
+  function backlogOf(size: number, tickMs: number, failing: ReadonlySet<number> = new Set()) {
+    let next = 0;
+    let remaining = 840_000;
+    const context: DispatcherContext = { getRemainingTimeInMillis: () => remaining };
+    const queue: JobQueue<number> = {
+      logPrefix: "test",
+      claim: async (limit) => {
+        const batch = Array.from({ length: Math.min(limit, size - next) }, (_, index) => next + index);
+        next += batch.length;
+        return batch;
+      },
+      process: async (assignment) => {
+        remaining -= tickMs;
+        return failing.has(assignment) ? "failed" : "completed";
+      },
+      release: async () => undefined,
+    };
+    return { queue, context };
+  }
+
+  it("claims again until the queue is empty", async () => {
+    const { queue, context } = backlogOf(7, 10);
+    expect(await drainBacklog(queue, 2, journey, context, dependencies)).toEqual({ claimed: 7, completed: 7, failed: 0 });
+  });
+
+  it("stops at the first failed batch, because a provider that refused one chunk refuses the next", async () => {
+    const { queue, context } = backlogOf(20, 10, new Set([3]));
+    expect(await drainBacklog(queue, 2, journey, context, dependencies)).toEqual({ claimed: 4, completed: 3, failed: 1 });
+  });
+
+  it("stops claiming when the window is over, so the next minute's run takes the rest", async () => {
+    const { queue, context } = backlogOf(1000, BACKLOG_WINDOW_MS / 10);
+    expect(await drainBacklog(queue, 2, journey, context, dependencies)).toEqual({ claimed: 10, completed: 10, failed: 0 });
+  });
+
+  it("claims nothing without a budget", async () => {
+    const { queue, context } = backlogOf(5, 10);
+    expect(await drainBacklog(queue, 0, journey, context, dependencies)).toEqual({ claimed: 0, completed: 0, failed: 0 });
   });
 });
 

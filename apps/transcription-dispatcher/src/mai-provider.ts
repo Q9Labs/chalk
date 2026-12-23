@@ -1,5 +1,5 @@
 import { ProviderError, providerSchemaError } from "./errors.js";
-import { classifyProviderStatus, openRouterReason } from "./provider-failure.js";
+import { classifyProviderStatus, openRouterReason, retryAfterMs } from "./provider-failure.js";
 import { parseJson, parseProviderResponse, parseProviderResult, readProviderBody, valueAt } from "./provider-response.js";
 import { prepareSpeechAudio, type SpeechBatch } from "./speech-audio.js";
 import type { ProviderPolicy, ProviderRequest, ProviderResult, ScriptFailureReason, TranscriptionProvider } from "./provider-types.js";
@@ -221,8 +221,9 @@ export class MaiTranscribeProvider implements TranscriptionProvider {
     try {
       const response = await this.options.fetch(`https://openrouter.ai/api/v1/${path}`, { method: "POST", headers: { authorization: `Bearer ${this.options.token}`, "content-type": "application/json" }, body: JSON.stringify({ ...body, provider: { zdr: true, data_collection: "deny" } }), signal });
       if (!response.ok) {
+        const wait = retryAfterMs(response);
         const providerCode = await openRouterReason(response);
-        throw new ProviderError("OpenRouter request failed", classifyProviderStatus(response.status, "openrouter"), { status: response.status, ...(providerCode === undefined ? {} : { providerCode }) });
+        throw new ProviderError("OpenRouter request failed", classifyProviderStatus(response.status, "openrouter"), { status: response.status, ...(providerCode === undefined ? {} : { providerCode }), ...(wait === undefined ? {} : { retryAfterMs: wait }) });
       }
       return response;
     } catch (error) {

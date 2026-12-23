@@ -40,7 +40,8 @@ func openStateFixture(t *testing.T, retentionSeconds int) (context.Context, *pgx
 			tenant_id uuid NOT NULL, recording_id uuid NOT NULL, episode_id uuid NOT NULL, error_code text, error_detail text,
 			terminal_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(), available_at timestamptz NOT NULL DEFAULT now());
 		CREATE TABLE sync_recordings(tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL);
-		CREATE TABLE transcriptions(tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL,
+		CREATE TABLE artifact_jobs(transcript_id uuid, state text NOT NULL, error_code text);
+		CREATE TABLE transcriptions(id uuid NOT NULL DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, recording_id uuid NOT NULL, status text NOT NULL,
 			updated_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now(), source_expires_at timestamptz);
 		CREATE TABLE webhook_deliveries(tenant_id uuid NOT NULL, id uuid NOT NULL, state text NOT NULL, terminal_at timestamptz);
 		CREATE TABLE recordings(id uuid PRIMARY KEY, failure_code text);

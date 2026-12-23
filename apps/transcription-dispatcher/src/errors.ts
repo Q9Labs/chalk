@@ -14,14 +14,17 @@ export class ProviderError extends Error {
   readonly kind: ProviderFailureKind;
   readonly status: number | undefined;
   readonly providerCode: string | undefined;
+  /** How long the provider asked callers to wait, from its Retry-After header. */
+  readonly retryAfterMs: number | undefined;
   schemaFailure: ProviderSchemaFailure | undefined;
 
-  constructor(message: string, kind: ProviderFailureKind, options?: { status?: number; providerCode?: string }) {
+  constructor(message: string, kind: ProviderFailureKind, options?: { status?: number; providerCode?: string; retryAfterMs?: number }) {
     super(message);
     this.name = "ProviderError";
     this.kind = kind;
     this.status = options?.status;
     this.providerCode = options?.providerCode;
+    this.retryAfterMs = options?.retryAfterMs;
   }
 }
 

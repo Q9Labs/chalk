@@ -50,6 +50,7 @@ type snapshot struct {
 	TenantName    string     `json:"chalk_alert_tenant_name"`
 	ExpiresAt     *time.Time `json:"-"`
 	UnknownExpiry int64      `json:"-"`
+	Refused       int64      `json:"-"`
 	Time          string     `json:"_time"`
 	Stream        string     `json:"chalk_alert_stream"`
 	Rule          string     `json:"chalk_alert_rule"`
@@ -163,27 +164,6 @@ func message(rule string) (headline, impact, next string) {
 		return "A customer's system was not told about a class event", "Chalk tried several times to reach the customer's server and gave up, so their attendance or Recording records may be out of date.", "An engineer must check the customer's server now, then redeliver the event; automatic retries have ended."
 	default:
 		return healthMessage(rule)
-	}
-}
-
-func formatMessage(item *snapshot) {
-	item.Headline, item.Summary, item.Next = message(item.Rule)
-	if item.Rule == ruleSyncReadiness || item.Rule == ruleSFUReadiness || item.Rule == ruleRuntimeHealth || (item.Rule == ruleCertificateExpiry && item.Value > 0) {
-		item.Summary += " Latest readiness reason: " + item.Reason + "."
-	}
-	if item.Tenant != "" {
-		item.TenantName = safeTenantName(item.TenantName)
-		item.Summary = "Tenant: " + item.TenantName + ". " + item.Summary
-	}
-	if item.ExpiresAt != nil {
-		if item.ExpiresAt.Before(time.Now()) {
-			item.Next = "The earliest affected source expired at " + item.ExpiresAt.UTC().Format(time.RFC3339) + "; recovery is not promised. An engineer must check what remains now."
-		} else {
-			item.Next += " Earliest affected source expires at " + item.ExpiresAt.UTC().Format(time.RFC3339) + "."
-		}
-	}
-	if (item.Rule == ruleExport || item.Rule == ruleTranscript) && item.Value > 0 && item.UnknownExpiry > 0 {
-		item.Next += " Some source expiry times are unknown; an engineer must check them now."
 	}
 }
 
@@ -668,7 +648,7 @@ func collect(ctx context.Context, databaseURL string) ([]snapshot, error) {
 	seenRules := make(map[string]bool)
 	for rows.Next() {
 		var item snapshot
-		if err := rows.Scan(&item.Rule, &item.Tenant, &item.TenantName, &item.Value, &item.ExpiresAt, &item.UnknownExpiry); err != nil {
+		if err := rows.Scan(&item.Rule, &item.Tenant, &item.TenantName, &item.Value, &item.ExpiresAt, &item.UnknownExpiry, &item.Refused); err != nil {
 			return nil, errors.New("alert state result decoding failed")
 		}
 		seenRules[item.Rule] = true
