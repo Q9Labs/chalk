@@ -10,13 +10,18 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
 )
 
-// joinRefused answers a join its node refused: on the Episode's next node when this one drains, else with what the
-// caller should do about it.
+// joinRefused answers a join its node refused: on the Episode's next node when this one drains or the Episode moved
+// away under the join, else with what the caller should do about it. When no node takes the Episode the caller waits
+// and asks again: a draining node opens as soon as it has restarted.
 func (a *Adapter) joinRefused(ctx context.Context, input mediaplane.CreateJoinInput, refusal error) (mediaplane.Join, error) {
-	if a.move == nil || !refusedDraining(refusal) {
-		return mediaplane.Join{}, a.explainStale(ctx, waitForRoom(refusal))
+	explained := a.explainStale(ctx, waitForRoom(refusal))
+	if a.move == nil || !refusedDraining(refusal) && !errors.Is(explained, mediaplane.ErrBindingStale) {
+		return mediaplane.Join{}, explained
 	}
 	next, err := a.move(ctx)
+	if errors.Is(err, mediaplane.ErrRecoveryRefused) {
+		return mediaplane.Join{}, &mediaplane.CapacityWaitError{RetryAfter: joinRoomWait, Err: errors.Join(err, refusal)}
+	}
 	if err != nil {
 		return mediaplane.Join{}, errors.Join(err, refusal)
 	}

@@ -58,7 +58,8 @@ type DrainState struct {
 	// still take joins.
 	Draining bool `json:"draining"`
 	// Allocations counts what the node holds for live Episodes: its sessions, capture sessions
-	// included. Source leases are not in it.
+	// included, and Episodes that everybody left while the node's own worker records them. Source
+	// leases are not in it.
 	Allocations int `json:"allocations"`
 	// CleanupDebt counts closes that have begun and not finished.
 	CleanupDebt int `json:"cleanupDebt"`

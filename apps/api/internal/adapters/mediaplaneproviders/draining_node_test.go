@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -28,13 +29,15 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-// callServer is one SFU node: a draining one refuses the sessions of an Episode it does not host, as the real one does.
+// callServer is one SFU node: a draining one refuses the sessions of an Episode it does not host, and one that retired
+// the Episode calls every later join of it stale, as the real one does.
 type callServer struct {
 	name            string
 	draining, hosts bool
 
-	mu    sync.Mutex
-	calls []string
+	mu      sync.Mutex
+	calls   []string
+	retired bool
 }
 
 func (s *callServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,12 +54,16 @@ func (s *callServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.draining {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
+	case s.retired && r.URL.Path == protocol.RouteSessions:
+		w.WriteHeader(http.StatusConflict)
+		reply = map[string]any{"error": map[string]string{"code": protocol.CodeStaleGeneration}}
 	case refused && (r.URL.Path == protocol.RouteSessions || r.URL.Path == protocol.RouteEpisodesReserve):
 		w.WriteHeader(http.StatusServiceUnavailable)
 		reply = map[string]any{"error": map[string]string{"code": protocol.CodeDraining}}
 	case r.URL.Path == protocol.RouteSessions:
 		reply = protocol.CreateSessionResponse{ConnectionID: fmt.Sprintf("%s-%d", s.name, len(s.calls)), NodeIncarnation: s.name}
 	default:
+		s.retired = s.retired || r.URL.Path == protocol.RouteEpisodesRetire
 		reply = map[string]string{"nodeIncarnation": s.name}
 	}
 	_ = json.NewEncoder(w).Encode(reply)
@@ -105,8 +112,8 @@ func (c *class) MoveBinding(_ context.Context, _, _ utilities.ID, from int64, ne
 
 func (c *class) SettleRetirementDebt(context.Context, mediaplane.RetirementDebt) error { return nil }
 
-// startClass binds a live class to the first server and returns the way to join it.
-func startClass(t *testing.T, servers ...*callServer) (*class, func() (mediaplane.Join, error)) {
+// startClass binds a live class to the first server and returns the way to find that server and the way to join there.
+func startClass(t *testing.T, servers ...*callServer) (*class, func() func() (mediaplane.Join, error)) {
 	t.Helper()
 	settings := config.ChalkSFUConfig{Enabled: true, ApplicationID: "pool", ServerName: "example.com", RequestTimeout: 5 * time.Second}
 	for _, server := range servers {
@@ -145,12 +152,15 @@ func startClass(t *testing.T, servers ...*callServer) (*class, func() (mediaplan
 	}
 	live := &class{binding: binding}
 	registry := NewRegistry(Config{ChalkSFU: fleet, Episodes: live, Recovery: live})
-	return live, func() (mediaplane.Join, error) {
+	return live, func() func() (mediaplane.Join, error) {
 		service, err := registry.ResolveEpisode(t.Context(), tenants.Tenant{}, spaces.Space{}, utilities.ID{})
 		if err != nil {
-			return mediaplane.Join{}, err
+			t.Error(err)
+			return func() (mediaplane.Join, error) { return mediaplane.Join{}, err }
 		}
-		return service.CreateJoin(t.Context(), mediaplane.CreateJoinInput{Provider: mediaplane.ProviderChalkSFU, Episode: mediaplane.Episode{Provider: mediaplane.ProviderChalkSFU, Ref: "class"}, ParticipantName: "someone", ParticipantPreset: "member"})
+		return func() (mediaplane.Join, error) {
+			return service.CreateJoin(t.Context(), mediaplane.CreateJoinInput{Provider: mediaplane.ProviderChalkSFU, Episode: mediaplane.Episode{Provider: mediaplane.ProviderChalkSFU, Ref: "class"}, ParticipantName: "someone", ParticipantPreset: "member"})
+		}
 	}
 }
 
@@ -158,11 +168,11 @@ func startClass(t *testing.T, servers ...*callServer) (*class, func() (mediaplan
 // come back must not find the class closed until the restart.
 func TestAnEmptyClassOnADrainingServerIsPlacedAgain(t *testing.T) {
 	old, other := &callServer{name: "sfu-a", draining: true}, &callServer{name: "sfu-b"}
-	live, join := startClass(t, old, other)
+	live, find := startClass(t, old, other)
 	var together sync.WaitGroup
 	for range 8 {
 		together.Go(func() {
-			joined, err := join()
+			joined, err := find()()
 			if err != nil || !strings.HasPrefix(fmt.Sprint(joined.ClientPayload["connectionId"]), "sfu-b-") {
 				t.Errorf("the class joined %v, %v, want a session on the other server", joined.ClientPayload["connectionId"], err)
 			}
@@ -174,18 +184,33 @@ func TestAnEmptyClassOnADrainingServerIsPlacedAgain(t *testing.T) {
 	}
 }
 
+// Somebody who was sent to the draining server just before another join moved the class follows it.
+func TestAJoinThatLostTheRaceFollowsTheMovedClass(t *testing.T) {
+	old, other := &callServer{name: "sfu-a", draining: true}, &callServer{name: "sfu-b"}
+	live, find := startClass(t, old, other)
+	late := find()
+	if _, err := find()(); err != nil {
+		t.Fatal(err)
+	}
+	if joined, err := late(); err != nil || joined.ClientPayload["connectionId"] != "sfu-b-3" || live.binding.Generation != 1 || other.count(protocol.RouteEpisodesReserve) != 1 {
+		t.Fatalf("the late join answered %v, %v at %+v with %d holds, want the moved class", joined.ClientPayload["connectionId"], err, live.binding, other.count(protocol.RouteEpisodesReserve))
+	}
+}
+
 func TestAClassInProgressStaysOnItsDrainingServer(t *testing.T) {
 	old, other := &callServer{name: "sfu-a", draining: true, hosts: true}, &callServer{name: "sfu-b"}
-	live, join := startClass(t, old, other)
-	if joined, err := join(); err != nil || joined.ClientPayload["connectionId"] != "sfu-a-1" || live.binding.Generation != 0 {
+	live, find := startClass(t, old, other)
+	if joined, err := find()(); err != nil || joined.ClientPayload["connectionId"] != "sfu-a-1" || live.binding.Generation != 0 {
 		t.Fatalf("the class joined %v, %v at %+v, want its own server", joined.ClientPayload["connectionId"], err, live.binding)
 	}
 }
 
-// Without another server the class waits, and the refusal says so.
+// Without another server the caller is told to wait and ask again, because the server opens as soon as it has restarted.
 func TestAnEmptyClassWaitsWhileEveryServerDrains(t *testing.T) {
-	_, join := startClass(t, &callServer{name: "sfu-a", draining: true}, &callServer{name: "sfu-b", draining: true})
-	if _, err := join(); err == nil || !strings.Contains(err.Error(), mediaplane.ErrRecoveryRefused.Error()) {
-		t.Fatalf("joining answered %v, want a refused move", err)
+	_, find := startClass(t, &callServer{name: "sfu-a", draining: true}, &callServer{name: "sfu-b", draining: true})
+	_, err := find()()
+	var wait *mediaplane.CapacityWaitError
+	if !errors.As(err, &wait) || wait.RetryAfter <= 0 || !errors.Is(err, mediaplane.ErrRecoveryRefused) {
+		t.Fatalf("joining answered %v, want a wait", err)
 	}
 }
