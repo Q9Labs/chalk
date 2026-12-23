@@ -733,6 +733,7 @@ type RecordingCaptureProviderRateBudget struct {
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
 
+// Attempts that failed for a reason outside the capture and count toward no attempt limit.
 type RecordingCapturePublicationFailure struct {
 	JobID             pgtype.UUID `json:"job_id"`
 	AttemptCount      int32       `json:"attempt_count"`
