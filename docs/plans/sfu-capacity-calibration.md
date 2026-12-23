@@ -54,8 +54,31 @@ recorded over the capture tap on the same node, except in the row marked "no tap
 - 1.5x with everything on is above the 31.2% own-CPU line of the steal model, so it would not hold
   through 52% steal. So is 1.0x once small classes fill it. The 2.0x runs raised `SFU_MAX_SESSIONS` to
   128; at 1.5x the default of 64 is the next limit a node of small classes meets.
-- Not measured: a 1 vCPU node, a hold longer than a minute, and 1.5x with everything on at more than 25%
-  steal.
+- Not measured: a 1 vCPU node, and 1.5x with everything on under steady steal. The benches saw only
+  spikes, up to 38%.
+
+### Ten minutes at 1.5x, with recordings
+
+The same fill ran in the production containers with their limits: 1,400 MB for the SFU, and 384 MB and
+half a CPU (25% of the node) for the capture worker. Everything stayed on for ten minutes. The worker
+recorded that many classes over the tap and uploaded them to a stand-in control plane.
+
+| Recordings             | Worker CPU, mean of its 25% | Worker peak memory | Recorded audio lost | Recorded video lost | Longest hole in video |
+| ---------------------- | --------------------------- | ------------------ | ------------------- | ------------------- | --------------------- |
+| 4                      | 20.2%                       | 195 MB             | 0                   | 20 of 1,700,306     | 0.03 s                |
+| 5                      | 22.4%                       | 267 MB             | 0                   | 0.2%                | 1.4 s                 |
+| 6                      | 23.3%                       | 313 MB             | 0.05%               | 1.6%                | 4.2 s                 |
+| 8                      | 23.8%                       | 319 MB             | 0                   | 3.1%                | 3.0 s                 |
+| 8, cameras at 1.5 Mbps | 23.9%                       | 319 MB             | 0.05%               | 19%                 | 3.8 s                 |
+| 12, on for two minutes | 25.0%                       | 319 MB             | 0.3%                | 8.5%                | 5.0 s                 |
+
+- **Four recordings is the most one worker keeps whole.** It runs out of CPU, not memory. Above four it
+  is held at its limit and drops video first. Cameras sent 900 and 350 kbps, the current caps, except in
+  the row marked 1.5 Mbps.
+- The calls held. Over nine minutes with everything on, each ten-minute run lost 0 to 525 of 5.48 million
+  live audio packets, in minutes when steal reached 18% or more. The SFU's own CPU averaged 43% to 46% and reached
+  69%, and its memory peaked at 293 MB.
+- Neither container was killed or restarted during a run.
 
 ## Not proved
 
