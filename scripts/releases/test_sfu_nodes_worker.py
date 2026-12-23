@@ -198,7 +198,13 @@ class WorkerBundleTest(unittest.TestCase):
             fake = root / 'bin'
             fake.mkdir()
             # 2password hands certs the CA key the item names; gh keeps the secret it is given.
-            (fake / '2password').write_text(f'#!/bin/sh\ncase "$2" in *Capture*) cat {keys}/capture-ca.key ;; *) cat {keys}/ca.key ;; esac\n')
+            (fake / '2password').write_text(f'''#!/bin/sh
+case "$2" in
+  'op://dev/chalk - prod - private key - sfu-service-ca/credential') cat {keys}/ca.key ;;
+  'op://dev/chalk - prod - private key - sfu-capture-ca/credential') cat {keys}/capture-ca.key ;;
+  *) echo "no such item: $2" >&2; exit 1 ;;
+esac
+''')
             (fake / 'gh').write_text(f'#!/bin/sh\ncat > {root}/secret\n')
             for tool in ('2password', 'gh'):
                 (fake / tool).chmod(0o755)
