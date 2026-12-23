@@ -347,7 +347,7 @@ func createParticipantJoin(ctx context.Context, spacesService SpaceService, tena
 	if err != nil || service == nil {
 		return mediaplane.Join{}, err
 	}
-	return service.CreateJoin(ctx, mediaplane.CreateJoinInput{Provider: service.Provider(), Scope: participantScope(participant), Episode: episode, ParticipantName: participant.ID.String(), ExternalParticipantID: participant.ID.String(), ParticipantPreset: "contributor", AllowRelay: true})
+	return service.CreateJoin(ctx, mediaplane.CreateJoinInput{Provider: service.Provider(), Scope: participantScope(participant), Episode: episode, ParticipantName: participant.ID.String(), ExternalParticipantID: participant.ID.String(), ParticipantPreset: "contributor", AllowRelay: true, ReuseUnused: true})
 }
 
 func participantScope(participant episodes.Participant) mediaplane.Scope {

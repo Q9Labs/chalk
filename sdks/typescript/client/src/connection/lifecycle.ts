@@ -17,7 +17,7 @@ import { acquireInitialMedia, captureFrom, releaseLocalTracks, type InitialMedia
 import { besideCapture, captureWarning, releaseCapture, startInitialCapture, type InitialCapture } from "./initial-capture";
 import { ConnectionLifecycleFailure, lifecycleFailure, type LifecycleFailureCode, mediaDeviceFields, mediaIceFailureField, mediaRefusalField } from "./lifecycle-failure";
 import { classifyMediaFailure, type GrantedMedia } from "../media/failure-diagnostics";
-import { episodeNoLongerActive, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
+import { episodeNoLongerActive, joinNeedsNewAccess, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
 import { createMediaStateReporter } from "./media-state-report";
 import { refusedByLapsedSeat, SeatRejoinBudget, seatLapsed } from "./seat-rejoin";
 import { episodeEnded, episodeFor, needsEpisodeCheck, subjectFor, syncSubjectMismatched, transportPhase } from "./snapshot-fields";
@@ -488,7 +488,8 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         });
         return media;
       };
-      const makeSyncClient = (grant: ParsedAccessGrant, media: ConnectionMediaClient): ConnectionSyncClient => platform.createSyncClient({ access: grant, token: () => toPromise(access.getSyncToken()), media, onTransportDiagnostic, onTransportPath, traceparent: telemetry?.traceparent, telemetry });
+      const makeSyncClient = (grant: ParsedAccessGrant, media: ConnectionMediaClient): ConnectionSyncClient =>
+        platform.createSyncClient({ access: grant, token: (fresh) => toPromise(fresh ? Effect.map(access.refresh("access_retry", false), ({ sync }) => sync.token) : access.getSyncToken()), media, onTransportDiagnostic, onTransportPath, traceparent: telemetry?.traceparent, telemetry });
       const confirmSyncEntry = (sync: ConnectionSyncClient): Effect.Effect<void, ConnectionLifecycleFailure> => {
         const confirmEntered = sync.confirmEntered?.bind(sync);
         return confirmEntered ? trace("confirm_entered", foreign(confirmEntered, "sync_start_failed", "Entry could not be confirmed")) : Effect.void;
@@ -534,7 +535,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
             return yield* Effect.fail(joinCancelledFailure());
           }
           span.end({ state: model.state, epoch: model.epoch, outcome: "failed", code: failure.code });
-          const retry = !retried && failure.code === "invalid_access" && !sfuAccessRejected(failure.cause);
+          const retry = !retried && joinNeedsNewAccess(failure);
           if (!retry) yield* recordFailure(failure);
           model.admissionCleanupConfirmed = yield* cancelPendingAdmission();
           yield* stopPorts();
