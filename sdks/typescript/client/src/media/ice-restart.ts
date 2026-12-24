@@ -3,7 +3,7 @@
 // the restart record — running, succeeded or failed — and the stall windows that bound the
 // attempt; the SDP work runs through the coordinator's serialized lane.
 import type { TransportDiagnostic } from "../transport-diagnostics";
-import { connectionIsLive, observeConnectionState, waitForConnectionLive, withDeadline } from "./peer-connection";
+import { connectionIsClosed, connectionIsLive, observeConnectionState, waitForConnectionLive, withDeadline } from "./peer-connection";
 import { ICE_RESTART_FAILURE } from "./sfu-limits";
 import { SFUError } from "./types";
 import type { SFUFailureCode, SFUSessionDescription, SFUSnapshot, SFUTrackRequest, SFUTracksResponse } from "./types";
@@ -71,6 +71,8 @@ export class IceRestartController {
   // the failure until replacement: the attempt dropped an answer the SFU may have applied, so the
   // session's ICE credentials can no longer be trusted.
   observe(connection: RTCPeerConnection, connectionEpoch: number, observation: ConnectionObservation): ConnectionObservation {
+    // Nothing restarts ICE on a closed connection, and a restart that was running on it cannot end.
+    if (connectionIsClosed(connection)) return observation;
     if (observation?.phase === "failed") this.begin(connection, this.#ops.generation(), connectionEpoch);
     const restart = this.of(connection, connectionEpoch);
     if (!restart) return observation;

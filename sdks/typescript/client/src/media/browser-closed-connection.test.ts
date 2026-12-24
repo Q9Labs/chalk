@@ -31,16 +31,27 @@ const liveOn = (connection: string) => ({ status: "live", connections: 1, sent: 
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 /** The real space client, its recovery and the real media client in a live call: this person and one other, both with sound and picture. */
 async function liveCall(iceRestart = false) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
-  const h = createSfuHarness({ bootstrap: { ...bootstrap("connection-1"), capabilities: { ...NO_CAPABILITIES, iceRestart } } }, (autoConnect) => new BrowserPeerConnection(autoConnect));
+  let access: Parameters<ReturnType<typeof createCoreTestPlatform>["dependencies"]["createMediaClient"]>[0] | undefined;
+  const replaceMediaConnection = async (observed: string) => mediaBootstrap(await access!.replaceMediaConnection!(observed));
+  const h = createSfuHarness({ bootstrap: { ...bootstrap("connection-1"), capabilities: { ...NO_CAPABILITIES, iceRestart } }, replaceMediaConnection }, (autoConnect) => new BrowserPeerConnection(autoConnect));
   h.transport.uniqueRemoteMids = true;
   h.transport.snapshot = { incarnation: 1, sequence: 1, publications: OTHERS };
   const media = bindConnectionMediaClient(h.client, (input) => h.client.restart("provider" in input ? mediaBootstrap(input) : input));
   const platform = createCoreTestPlatform();
+  // Sync tells everybody what the server has.
+  const addTracks = h.transport.addTracks.bind(h.transport);
+  h.transport.addTracks = async (input) => {
+    const added = await addTracks(input);
+    const items = [...h.transport.localPublications.values()].map((publication) => ({ ...publication, enabled: true }));
+    platform.emitSync({ ...platform.sync.getSnapshot(), participantId: "participant-1", media: { projectionId: "media", sequence: 0, items } });
+    return added;
+  };
   const network = { up: true, grants: 0 };
   const getAccess = async () => {
     if (!network.up) throw new TypeError("Failed to fetch");
@@ -58,7 +69,12 @@ async function liveCall(iceRestart = false) {
         ...platform.dependencies,
         clock: { now: () => Date.now(), setTimeout: (callback, ms) => setTimeout(callback, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) },
         mediaDevices: { getUserMedia: async () => stream(tracks), getDisplayMedia: async () => stream([]), enumerateDevices: async () => [], releaseTrack: (released) => released.stop() },
-        createMediaClient: () => media,
+        createMediaClient: (input) => {
+          access = input;
+          return media;
+        },
+        // Today's Sync says why a source is off, and its own link did not drop for long.
+        createSyncClient: () => ({ ...platform.sync, offReasonNegotiated: () => true, link: { proof: () => null, longSince: () => false } }),
       },
     },
   );
@@ -99,8 +115,28 @@ it.each([
   await vi.advanceTimersByTimeAsync(3000);
   expect(call.flowing()).toEqual(liveOn("connection-3"));
   await vi.advanceTimersByTimeAsync(120_000);
+  expect(call.flowing()).toEqual(liveOn("connection-3"));
   expect(call.network.grants).toBe(3);
   expect(call.peers).toHaveLength(3);
+  call.client.dispose();
+});
+
+it("opens one connection, not two, when a page that was hidden for long comes back to a closed one", async () => {
+  const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  vi.stubGlobal("document", page);
+  const call = await liveCall();
+  const show = (visibilityState: string) => {
+    page.visibilityState = visibilityState;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+  show("hidden");
+  vi.setSystemTime(Date.now() + 30_000);
+  call.peers[0]!.closeByBrowser(true);
+  show("visible");
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(call.flowing()).toEqual(liveOn("connection-2"));
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(call.peers).toHaveLength(2);
   call.client.dispose();
 });
 

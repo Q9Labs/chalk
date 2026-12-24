@@ -1969,6 +1969,8 @@ export class SFUClient implements ClientMediaPlane {
         cameraPolicy.reset();
       } finally {
         if (observed()) cameraTimer = globalThis.setTimeout(adaptCamera, 1000);
+        // A browser may close the connection without an event.
+        else observe();
       }
     };
     const dispose = () => {
@@ -1978,9 +1980,9 @@ export class SFUClient implements ClientMediaPlane {
       if (cameraTimer !== undefined) globalThis.clearTimeout(cameraTimer);
       if (disconnectedTimer !== undefined) globalThis.clearTimeout(disconnectedTimer);
       stopWatchingNetwork();
-      connection.removeEventListener("connectionstatechange", capture);
-      connection.removeEventListener("iceconnectionstatechange", capture);
-      connection.removeEventListener("signalingstatechange", capture);
+      connection.removeEventListener("connectionstatechange", observe);
+      connection.removeEventListener("iceconnectionstatechange", observe);
+      connection.removeEventListener("signalingstatechange", observe);
     };
     const observe = () => {
       if (!owned()) return;
@@ -1990,6 +1992,7 @@ export class SFUClient implements ClientMediaPlane {
       else this.#publishSnapshot();
       this.#hiddenPage.check(Date.now());
       watchDisconnected();
+      if (connectionIsClosed(connection)) dispose();
     };
     // A disconnected path often never reaches "failed" quickly, so restart ICE after a short wait.
     const watchDisconnected = () => {
@@ -2005,17 +2008,12 @@ export class SFUClient implements ClientMediaPlane {
         observe();
       }, ICE_DISCONNECTED_RESTART_MS);
     };
-    const capture = () => {
-      if (!owned()) return;
-      observe();
-      if (connection.connectionState === "closed") dispose();
-    };
     this.#disposeConnectionObservation = dispose;
     cameraTimer = globalThis.setTimeout(adaptCamera, 1000);
-    connection.addEventListener("connectionstatechange", capture);
-    connection.addEventListener("iceconnectionstatechange", capture);
-    connection.addEventListener("signalingstatechange", capture);
-    capture();
+    connection.addEventListener("connectionstatechange", observe);
+    connection.addEventListener("iceconnectionstatechange", observe);
+    connection.addEventListener("signalingstatechange", observe);
+    observe();
   }
   #restartsIceInPlace(): boolean {
     // After a long hide the session is gone, so a fresh session replaces it. Without a way to open one, the ICE restart is the only recovery left.
