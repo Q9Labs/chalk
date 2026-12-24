@@ -25,10 +25,10 @@ func TestAnUntimedAPICostsLittleSoundOnEitherTransport(t *testing.T) {
 		muted := time.Now()
 		rig.plan(captureplan.StopStateRunning, bob)
 		time.Sleep(time.Second)
-		stopped := time.Now()
-		stored := rig.finish(bob)
 		aliceSends.end()
-		bobSends.end()
+		stopped := time.Now().Add(500 * time.Millisecond) // finish stops the recording then
+		time.AfterFunc(500*time.Millisecond, bobSends.end)
+		stored := rig.finish(bob)
 
 		for track, ended := range map[captureplane.PulledCaptureTrack]time.Time{alice: muted, bob: stopped} {
 			name := track.TrackReference.String()
