@@ -15,7 +15,7 @@ func logRecoveredRecordingJob(ctx context.Context, job recordingpipeline.Job) {
 	if job.ErrorCode != nil {
 		switch *job.ErrorCode {
 		case "recording_source_expired", "render_deadline_exceeded", "capture_completion_expired",
-			"capture_stopped_before_completion", "lease_expired":
+			"capture_stopped_before_completion", "lease_expired", "recorder_process_ended":
 			reason = *job.ErrorCode
 		}
 	}

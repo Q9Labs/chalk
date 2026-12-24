@@ -29,7 +29,7 @@ type recordingPipelineQuerier interface {
 	ClaimRecordingJob(context.Context, sqlc.ClaimRecordingJobParams) (sqlc.ClaimRecordingJobRow, error)
 	InsertRecordingClaimedEvent(context.Context, sqlc.InsertRecordingClaimedEventParams) error
 	LockRecordingJobClaimRequest(context.Context, string) error
-	LockRecordingFleetWorkerClaim(context.Context, sqlc.LockRecordingFleetWorkerClaimParams) (bool, error)
+	captureProcessQuerier
 	GetRecordingJobAttemptAuthorityByClaimRequest(context.Context, pgtype.UUID) (sqlc.GetRecordingJobAttemptAuthorityByClaimRequestRow, error)
 	GetRecordingCaptureJobEnvelope(context.Context, pgtype.UUID) (sqlc.GetRecordingCaptureJobEnvelopeRow, error)
 	InsertRecordingJobAttemptAuthority(context.Context, sqlc.InsertRecordingJobAttemptAuthorityParams) (sqlc.RecordingJobAttemptAuthority, error)
@@ -508,7 +508,7 @@ func (r RecordingPipelineRepository) Claim(ctx context.Context, input recordingp
 		}
 		// Admission closure updates this row, so it cannot overtake an in-flight claim.
 		authorized, err := queries.LockRecordingFleetWorkerClaim(ctx, sqlc.LockRecordingFleetWorkerClaimParams{
-			Role: string(input.Kind), LeaseOwner: input.Owner, ColocatedEnabled: r.colocatedGrace > 0,
+			Role: string(input.Kind), LeaseOwner: input.Owner, ColocatedEnabled: r.colocatedGrace > 0, ProcessID: nullableUUID(input.ProcessID),
 		})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("lock recording worker admission: %w", err)

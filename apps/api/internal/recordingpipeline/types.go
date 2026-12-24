@@ -302,8 +302,8 @@ type ClaimInput struct {
 	ClaimRequestID                              utilities.ID
 	Kind                                        JobKind
 	SupportsCompletionOnly, SupportsAudioLevels bool // SupportsAudioLevels: the worker writes recording_bundle.v3.
-	Owner                                       string
-	LeaseToken                                  string
+	Owner, LeaseToken                           string
+	ProcessID                                   utilities.ID // The recorder process that asks, zero from one that registered none.
 	LeaseFor                                    time.Duration
 }
 
@@ -438,7 +438,7 @@ type Repository interface {
 	CompleteCapture(ctx context.Context, input LeaseInput, renderJobID utilities.ID) (Job, error)
 	RelinquishCapture(ctx context.Context, input LeaseInput) (Job, error)
 	Fail(ctx context.Context, input FailureInput) (Job, error)
-	RecoverExpired(ctx context.Context) ([]Job, error)
+	LeaseRecovery
 	ListDeadLetters(ctx context.Context, tenantID utilities.ID, limit int) ([]Job, error)
 	ListForReconciliation(ctx context.Context, query ReconciliationQuery) ([]Job, error)
 	InsertBundle(ctx context.Context, input BundleInput) (Bundle, error)

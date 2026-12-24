@@ -8,7 +8,8 @@ Image=__IMAGE__
 Pull=never
 ContainerName=chalk-recorder-capture
 # Host networking: the worker reaches the SFU's announced address from the same host, and the
-# control plane and object store over the host's outbound route.
+# control plane and object store over the host's outbound route. The lock that keeps two recorders of one
+# worker apart lives in the host's network namespace too.
 Network=host
 EnvironmentFile=%h/.config/chalk-sfu/capture.env
 Secret=chalk-capture-worker-cert,type=mount,target=/run/chalk-capture/worker.crt,uid=65532,gid=65532,mode=0400

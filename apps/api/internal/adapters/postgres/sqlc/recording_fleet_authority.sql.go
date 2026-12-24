@@ -148,6 +148,7 @@ select (exists (
       and $2::text = 'capture'
       and colocated.worker_id = $3
       and colocated.state = 'active'
+      and ($4::uuid is null or colocated.process_id = $4)
 ))::boolean as authorized
 `
 
@@ -155,12 +156,19 @@ type AuthorizeRecordingFleetWorkerParams struct {
 	Environment string      `json:"environment"`
 	Role        string      `json:"role"`
 	WorkerID    pgtype.UUID `json:"worker_id"`
+	ProcessID   pgtype.UUID `json:"process_id"`
 }
 
 // The colocated switch gates new claims only (the claim queries below). A worker that is not
-// revoked keeps heartbeating and committing the leases it already holds.
+// revoked keeps heartbeating and committing the leases it already holds. A process that names itself must be the one
+// that is registered; one of an earlier release names none.
 func (q *Queries) AuthorizeRecordingFleetWorker(ctx context.Context, arg AuthorizeRecordingFleetWorkerParams) (bool, error) {
-	row := q.db.QueryRow(ctx, authorizeRecordingFleetWorker, arg.Environment, arg.Role, arg.WorkerID)
+	row := q.db.QueryRow(ctx, authorizeRecordingFleetWorker,
+		arg.Environment,
+		arg.Role,
+		arg.WorkerID,
+		arg.ProcessID,
+	)
 	var authorized bool
 	err := row.Scan(&authorized)
 	return authorized, err
@@ -183,6 +191,7 @@ with worker as (
       and $2::text = 'capture'
       and colocated.worker_id = $3
       and colocated.state = 'active'
+      and ($5::uuid is null or colocated.process_id = $5)
 )
 select exists (
     select 1 from worker
@@ -203,6 +212,7 @@ type AuthorizeRecordingFleetWorkerClaimParams struct {
 	Role             string      `json:"role"`
 	WorkerID         pgtype.UUID `json:"worker_id"`
 	ColocatedEnabled bool        `json:"colocated_enabled"`
+	ProcessID        pgtype.UUID `json:"process_id"`
 }
 
 type AuthorizeRecordingFleetWorkerClaimRow struct {
@@ -216,6 +226,7 @@ func (q *Queries) AuthorizeRecordingFleetWorkerClaim(ctx context.Context, arg Au
 		arg.Role,
 		arg.WorkerID,
 		arg.ColocatedEnabled,
+		arg.ProcessID,
 	)
 	var i AuthorizeRecordingFleetWorkerClaimRow
 	err := row.Scan(&i.Authorized, &i.AdmissionClosed)
@@ -512,7 +523,8 @@ with fleet as (
 ), colocated as (
     select ($1::text = 'capture' and $3::boolean and state = 'active' and ready and admission_open
         and ready_capacity > 0 and observed_at > clock_timestamp() - interval '2 minutes'
-        and observed_at <= clock_timestamp()) as authorized
+        and observed_at <= clock_timestamp()
+        and ($4::uuid is null or process_id = $4)) as authorized
     from recording_colocated_capture_workers
     where worker_id::text = $2::text
     for share
@@ -523,16 +535,22 @@ limit 1
 `
 
 type LockRecordingFleetWorkerClaimParams struct {
-	Role             string `json:"role"`
-	LeaseOwner       string `json:"lease_owner"`
-	ColocatedEnabled bool   `json:"colocated_enabled"`
+	Role             string      `json:"role"`
+	LeaseOwner       string      `json:"lease_owner"`
+	ColocatedEnabled bool        `json:"colocated_enabled"`
+	ProcessID        pgtype.UUID `json:"process_id"`
 }
 
 // No row means the worker has no registration. A colocated worker is authorized to claim only
 // while the switch is on. Each registration is locked in its own CTE, since FOR SHARE cannot
 // apply to a UNION.
 func (q *Queries) LockRecordingFleetWorkerClaim(ctx context.Context, arg LockRecordingFleetWorkerClaimParams) (bool, error) {
-	row := q.db.QueryRow(ctx, lockRecordingFleetWorkerClaim, arg.Role, arg.LeaseOwner, arg.ColocatedEnabled)
+	row := q.db.QueryRow(ctx, lockRecordingFleetWorkerClaim,
+		arg.Role,
+		arg.LeaseOwner,
+		arg.ColocatedEnabled,
+		arg.ProcessID,
+	)
 	var authorized bool
 	err := row.Scan(&authorized)
 	return authorized, err
@@ -643,6 +661,7 @@ where environment = $6
   and $7::text = 'capture'
   and worker_id = $8
   and state = 'active'
+  and ($9::uuid is null or process_id = $9)
 returning ('sfu:' || sfu_node)::text as provider_id, worker_id, 'capture'::text as role, 1::bigint as boot_generation,
     ready, admission_open, ready_capacity, observed_at, sfu_node as node_name,
     (select id from recording_jobs where lease_owner = recording_colocated_capture_workers.worker_id::text and state = 'leased' and lease_expires_at > now() limit 1) as current_job_id
@@ -657,6 +676,7 @@ type RecordRecordingColocatedWorkerObservationParams struct {
 	Environment     string      `json:"environment"`
 	Role            string      `json:"role"`
 	WorkerID        pgtype.UUID `json:"worker_id"`
+	ProcessID       pgtype.UUID `json:"process_id"`
 }
 
 type RecordRecordingColocatedWorkerObservationRow struct {
@@ -682,6 +702,7 @@ func (q *Queries) RecordRecordingColocatedWorkerObservation(ctx context.Context,
 		arg.Environment,
 		arg.Role,
 		arg.WorkerID,
+		arg.ProcessID,
 	)
 	var i RecordRecordingColocatedWorkerObservationRow
 	err := row.Scan(

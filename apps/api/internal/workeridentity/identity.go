@@ -23,6 +23,8 @@ type Role = spiffe.Role
 type Identity struct {
 	WorkerID utilities.ID
 	Role     Role
+	// ProcessID is the recorder process that sent the request, zero when it named none.
+	ProcessID utilities.ID
 }
 
 // Verifier accepts the capture and render worker roles.

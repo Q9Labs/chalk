@@ -775,6 +775,8 @@ type RecordingColocatedCaptureWorker struct {
 	RevokedAt       pgtype.Timestamptz `json:"revoked_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ProcessNumber   int64              `json:"process_number"`
+	ProcessID       pgtype.UUID        `json:"process_id"`
 }
 
 type RecordingCompletionRecovery struct {

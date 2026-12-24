@@ -26,6 +26,7 @@ type recordingFleetAuthorityQuerier interface {
 	AuthorizeRecordingFleetWorker(context.Context, sqlc.AuthorizeRecordingFleetWorkerParams) (bool, error)
 	AuthorizeRecordingFleetWorkerClaim(context.Context, sqlc.AuthorizeRecordingFleetWorkerClaimParams) (sqlc.AuthorizeRecordingFleetWorkerClaimRow, error)
 	RecordingFleetWorkerRevoked(context.Context, sqlc.RecordingFleetWorkerRevokedParams) (bool, error)
+	RecordingCaptureProcessReplaced(context.Context, sqlc.RecordingCaptureProcessReplacedParams) (bool, error)
 	CloseRecordingFleetNodeAdmission(context.Context, sqlc.CloseRecordingFleetNodeAdmissionParams) (string, error)
 	EnsureRecordingColocatedCaptureWorker(context.Context, sqlc.EnsureRecordingColocatedCaptureWorkerParams) error
 	RecordRecordingColocatedWorkerObservation(context.Context, sqlc.RecordRecordingColocatedWorkerObservationParams) (sqlc.RecordRecordingColocatedWorkerObservationRow, error)
@@ -279,7 +280,7 @@ func (r RecordingFleetAuthorityRepository) RecordWorkerObservation(ctx context.C
 		colocated, colocatedErr := r.queries.RecordRecordingColocatedWorkerObservation(ctx, sqlc.RecordRecordingColocatedWorkerObservationParams{
 			Ready: observation.Ready, AdmissionOpen: observation.AdmissionOpen, ReadyCapacity: int32(observation.ReadyCapacity),
 			ResourcesLatest: resources, PeakRssBytes: peakRSS,
-			Environment: environment, Role: string(observation.Identity.Role), WorkerID: uuid(observation.Identity.WorkerID),
+			Environment: environment, Role: string(observation.Identity.Role), WorkerID: uuid(observation.Identity.WorkerID), ProcessID: nullableUUID(observation.Identity.ProcessID),
 		})
 		if errors.Is(colocatedErr, pgx.ErrNoRows) {
 			return recorderfleet.NodeObservation{}, recorderfleet.ErrNodeNotFound

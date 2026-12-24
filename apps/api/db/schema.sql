@@ -4711,10 +4711,14 @@ create table recording_colocated_capture_workers (
     revoked_at timestamptz,
     updated_at timestamptz not null default now(),
     created_at timestamptz not null default now(),
+    process_number bigint not null default 0,
+    process_id uuid,
     primary key (environment, sfu_node),
     check (not admission_open or (state = 'active' and ready and ready_capacity > 0)),
     check ((state = 'revoked') = (revoked_at is not null)),
-    check (state <> 'revoked' or (not ready and not admission_open and ready_capacity = 0))
+    check (state <> 'revoked' or (not ready and not admission_open and ready_capacity = 0)),
+    constraint recording_colocated_capture_workers_process_check
+        check (process_number >= 0 and (process_number = 0) = (process_id is null))
 );
 
 create table recording_preparations (
