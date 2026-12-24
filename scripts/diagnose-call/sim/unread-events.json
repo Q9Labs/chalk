@@ -62,7 +62,6 @@
     "recording.capture_tap_arrival_invalid": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.capture_tap_lost_packets": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.capture_track_attached": "a Recording's capture, render or recovery step: only Postgres job state is read",
-    "recording.capture_track_missing": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.capture_track_pending": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.completion.recovery.request": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.entrance.failed": "a Recording's capture, render or recovery step: only Postgres job state is read",

@@ -21,12 +21,15 @@ type lateTrackWatch struct {
 	ctx      context.Context
 	results  chan lateTrackResult
 	watching map[string]*lateTrackEntry
+	// delivered is set once any track sent something on this connection.
+	delivered bool
 }
 
 type lateTrackEntry struct {
-	track  captureplane.PulledCaptureTrack
-	since  time.Time
-	cancel context.CancelFunc
+	track   captureplane.PulledCaptureTrack
+	since   time.Time
+	logNext time.Duration // the silence that the log says next
+	cancel  context.CancelFunc
 }
 
 type lateTrackResult struct {
@@ -34,6 +37,22 @@ type lateTrackResult struct {
 	bound CaptureMediaTrack
 	err   error
 }
+
+const (
+	// silentTrackLogEvery is how often the log repeats that a track is silent, in
+	// SilentTrackWait: once a minute.
+	silentTrackLogEvery = 6
+	// A connection that delivered nothing at all is given up after 30 seconds in the
+	// first attempt, twice as long in each one after it, and 10 minutes at most. A
+	// Recording has ten attempts, and a person whose microphone is on and sends
+	// nothing must not use them up.
+	silentConnectionWait = 3
+	silentConnectionMax  = 60
+)
+
+// errCaptureConnectionSilent ends an attempt whose connection is up and delivers
+// nothing, so that the next attempt makes a new one.
+var errCaptureConnectionSilent = errors.New("capture connection delivered no media although a microphone is planned")
 
 func newLateTrackWatch(ctx context.Context, attempt *PionCaptureAttempt) *lateTrackWatch {
 	return &lateTrackWatch{
@@ -56,8 +75,9 @@ func (w *lateTrackWatch) bindable(planned []captureplane.PulledCaptureTrack) []c
 }
 
 // update drops watches whose binding left the plan, then starts a wait for each
-// newly missing track.
-func (w *lateTrackWatch) update(planned, missing []captureplane.PulledCaptureTrack) {
+// track that bound did not find. The wait counts from since.
+func (w *lateTrackWatch) update(planned []captureplane.PulledCaptureTrack, bound captureTrackBindResult, since time.Time) {
+	w.delivered = w.delivered || len(bound.tracks) > 0
 	inPlan := make(map[string]captureplane.PulledCaptureTrack, len(planned))
 	for _, track := range planned {
 		inPlan[string(track.MID)] = track
@@ -68,20 +88,26 @@ func (w *lateTrackWatch) update(planned, missing []captureplane.PulledCaptureTra
 			delete(w.watching, mid)
 		}
 	}
-	for _, track := range missing {
-		w.start(track)
+	for _, track := range bound.missing {
+		if _, ok := w.watching[string(track.MID)]; !ok {
+			entry := &lateTrackEntry{track: track, since: since, logNext: w.attempt.config.SilentTrackWait}
+			w.watching[string(track.MID)] = entry
+			w.wait(entry)
+		}
 	}
 }
 
-func (w *lateTrackWatch) start(track captureplane.PulledCaptureTrack) {
-	mid := string(track.MID)
-	if _, ok := w.watching[mid]; ok {
-		return
+// wait lets a goroutine wait for entry's track until it sends, or until its silence
+// is to be looked at.
+func (w *lateTrackWatch) wait(entry *lateTrackEntry) {
+	look := entry.logNext
+	if w.provesConnection(entry) {
+		look = min(look, w.connectionWait())
 	}
-	waitCtx, cancel := context.WithCancel(w.ctx)
-	w.watching[mid] = &lateTrackEntry{track: track, since: w.attempt.config.Now(), cancel: cancel}
+	ctx, cancel := context.WithTimeout(w.ctx, look-w.silence(entry))
+	entry.cancel = cancel
+	result := lateTrackResult{track: entry.track}
 	go func() {
-		result := lateTrackResult{track: track}
 		defer func() {
 			if recover() != nil {
 				result.err = capturePanicError()
@@ -91,35 +117,51 @@ func (w *lateTrackWatch) start(track captureplane.PulledCaptureTrack) {
 			case <-w.ctx.Done():
 			}
 		}()
-		result.bound, result.err = w.wait(waitCtx, track)
+		result.bound, result.err = w.attempt.bindTrack(ctx, result.track)
 	}()
 }
 
-// wait returns once the track sends. It says in the log when the usual time to
-// start has passed, and again when the track counts as missing.
-func (w *lateTrackWatch) wait(ctx context.Context, track captureplane.PulledCaptureTrack) (CaptureMediaTrack, error) {
-	config := w.attempt.config
-	bound, err := w.waitFor(ctx, track, config.InitialPlanWait)
-	if !errors.Is(err, errCaptureTrackSilent) {
-		return bound, err
-	}
-	slog.WarnContext(ctx, "recording capture track sent no RTP; attaching it if media starts",
-		"event", "recording.capture_track_pending", "mid", string(track.MID), "kind", string(track.Kind), "source", string(track.Source),
-		"missing_after_ms", config.LateTrackWait.Milliseconds())
-	bound, err = w.waitFor(ctx, track, config.LateTrackWait)
-	if !errors.Is(err, errCaptureTrackSilent) {
-		return bound, err
-	}
-	slog.WarnContext(ctx, "recording capture track still sent no RTP; the Recording has no media for it so far",
-		"event", "recording.capture_track_missing", "mid", string(track.MID), "kind", string(track.Kind), "source", string(track.Source),
-		"waited_ms", (config.InitialPlanWait + config.LateTrackWait).Milliseconds())
-	return w.attempt.bindTrack(ctx, track)
+func (w *lateTrackWatch) silence(entry *lateTrackEntry) time.Duration {
+	return w.attempt.config.Now().Sub(entry.since)
 }
 
-func (w *lateTrackWatch) waitFor(ctx context.Context, track captureplane.PulledCaptureTrack, limit time.Duration) (CaptureMediaTrack, error) {
-	limitCtx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	return w.attempt.bindTrack(limitCtx, track)
+// provesConnection reports whether entry's silence can mean that the connection is
+// dead. A microphone that is on normally sends even when its owner says nothing,
+// and a camera or a screen may not.
+func (w *lateTrackWatch) provesConnection(entry *lateTrackEntry) bool {
+	return !w.delivered && entry.track.Source == captureplane.TrackSourceMicrophone
+}
+
+func (w *lateTrackWatch) connectionWait() time.Duration {
+	units := silentConnectionWait
+	for attempt := 1; attempt < w.attempt.authority.AttemptCount && units < silentConnectionMax; attempt++ {
+		units *= 2
+	}
+	return time.Duration(min(units, silentConnectionMax)) * w.attempt.config.SilentTrackWait
+}
+
+// stillSilent looks at a track whose wait ran out, and goes on waiting for it unless
+// the connection is dead.
+func (w *lateTrackWatch) stillSilent(entry *lateTrackEntry) error {
+	silence := w.silence(entry)
+	if w.provesConnection(entry) && silence >= w.connectionWait() {
+		// It may have started since its wait ended, and then it binds next.
+		silent, err := w.attempt.bindReadyTracks(w.ctx, []captureplane.PulledCaptureTrack{entry.track}, map[string]CaptureMediaTrack{})
+		if err != nil {
+			return err
+		}
+		if len(silent) > 0 {
+			return errCaptureConnectionSilent
+		}
+	}
+	if silence >= entry.logNext {
+		slog.WarnContext(w.ctx, "recording capture track sends nothing; attaching it if media starts",
+			"event", "recording.capture_track_pending", "mid", string(entry.track.MID), "kind", string(entry.track.Kind), "source", string(entry.track.Source),
+			"waited_s", int64(silence.Seconds()))
+		entry.logNext = silence + silentTrackLogEvery*w.attempt.config.SilentTrackWait
+	}
+	w.wait(entry)
+	return nil
 }
 
 // collect applies first and every other result that is already in, and returns
@@ -151,10 +193,14 @@ func (w *lateTrackWatch) handle(result lateTrackResult) (CaptureMediaTrack, erro
 		return nil, nil
 	}
 	entry.cancel()
+	if errors.Is(result.err, errCaptureTrackSilent) {
+		return nil, w.stillSilent(entry)
+	}
 	delete(w.watching, mid)
-	waitedMS := w.attempt.config.Now().Sub(entry.since).Milliseconds()
+	waitedMS := w.silence(entry).Milliseconds()
 	switch {
 	case result.err == nil:
+		w.delivered = true
 		slog.InfoContext(w.ctx, "recording capture track sent its first RTP and is attached",
 			"event", "recording.capture_track_attached", "mid", mid, "kind", string(result.track.Kind), "source", string(result.track.Source), "waited_ms", waitedMS)
 		return result.bound, nil

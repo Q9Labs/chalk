@@ -22,7 +22,7 @@ import (
 const (
 	defaultCaptureInitialPlanWait  = 10 * time.Second
 	defaultCapturePlanWait         = 2 * time.Second
-	defaultCaptureLateTrackWait    = time.Minute
+	defaultCaptureSilentTrackWait  = 10 * time.Second
 	defaultCaptureRTPDeadline      = 250 * time.Millisecond
 	defaultCaptureCloseTimeout     = 15 * time.Second
 	defaultCaptureLifecycleRetry   = 100 * time.Millisecond
@@ -545,6 +545,7 @@ func (a *PionCaptureAttempt) bindTracksWhileWatchingPlans(ctx context.Context, w
 	if err := writer.observePlan(plan); err != nil {
 		return nil, captureplan.Plan{}, false, err
 	}
+	since := a.config.Now()
 bindPlan:
 	for {
 		bindCtx, cancelBind := context.WithTimeout(ctx, a.config.InitialPlanWait)
@@ -574,7 +575,7 @@ bindPlan:
 					return nil, captureplan.Plan{}, false, err
 				}
 				if bound.err == nil {
-					late.update(snapshot.Tracks, bound.missing)
+					late.update(snapshot.Tracks, bound, since)
 				}
 				return bound.tracks, plan, false, bound.err
 			case event := <-runtimeEvents:
