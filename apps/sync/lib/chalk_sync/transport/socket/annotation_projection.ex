@@ -6,8 +6,18 @@ defmodule ChalkSync.Transport.Socket.AnnotationProjection do
 
   @witness_ms 2_000
 
+  # With nothing shared and no layer stored, a socket projects nothing and holds no access, and only a
+  # new layer can change that. Its insert sends a notification, and every (re)LISTEN wakes each socket,
+  # so this read only backstops a lost wake-up. The jitter spreads out a class that joined together.
+  @rest_ms 8_000
+  @rest_jitter_ms 4_000
+
+  @doc "Whether the last read found nothing to project, so the poll can leave the next one to a wake-up."
+  def resting?(state, now), do: now < Map.get(state, :annotation_rest_until, now)
+
   def refresh(state, forced?) do
     epoch = Presence.begin_refresh(state.identity)
+    state = Map.delete(state, :annotation_rest_until)
 
     case Repository.read(state.identity) do
       {:ok, actor, layer, now, share} ->
@@ -20,6 +30,9 @@ defmodule ChalkSync.Transport.Socket.AnnotationProjection do
 
       _failure when is_map_key(state, :attachment) ->
         end_attachment(state, epoch)
+
+      {:empty, now} ->
+        close_layer(state, forced?, now, nil, epoch, :nothing_shared)
 
       {:error, "not_active"} ->
         close_layer(state, forced?, System.system_time(:millisecond), nil, epoch, :lost_seat)
@@ -60,17 +73,20 @@ defmodule ChalkSync.Transport.Socket.AnnotationProjection do
     }
 
     case Presence.confirm(epoch, witness) do
-      :ok ->
-        frames = projection_frames(state.annotation, witness, layer, actor, now, forced?)
-        push(%{state | annotation: witness}, frames)
-
       :stale ->
         suspend(state, forced?, now, epoch)
+
+      _confirmed ->
+        frames = projection_frames(state.annotation, witness, layer, actor, now, forced?)
+        push(%{state | annotation: witness}, frames)
     end
   end
 
   defp close_layer(state, forced?, now, share, epoch, cause) do
-    _ = Presence.confirm(epoch, nil)
+    # Only a socket whose wake-ups arrive may rest: not one whose read raced a change,
+    # nor any while LISTEN is down.
+    heard? = Presence.confirm(epoch, nil) == :ok
+    state = if heard? and cause == :nothing_shared, do: rest(state), else: state
 
     closing =
       case state.annotation do
@@ -84,6 +100,11 @@ defmodule ChalkSync.Transport.Socket.AnnotationProjection do
 
     frames = if forced?, do: closing ++ [snapshot(nil, now)], else: closing
     push(%{state | annotation: nil}, frames)
+  end
+
+  defp rest(state) do
+    until = System.monotonic_time(:millisecond) + @rest_ms + :rand.uniform(@rest_jitter_ms)
+    Map.put(state, :annotation_rest_until, until)
   end
 
   defp retirement_reason(identity, _share, _publication, :lost_seat),

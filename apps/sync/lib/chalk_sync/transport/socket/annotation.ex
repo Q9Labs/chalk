@@ -45,11 +45,18 @@ defmodule ChalkSync.Transport.Socket.Annotation do
 
     case Map.get(state, :annotation_snapshot_request) do
       {due, true} when now >= due -> send_requested_snapshot(state, now)
-      _ -> refresh(state, refresh_snapshot?)
+      _ -> poll(state, refresh_snapshot?, now)
     end
   end
 
   def tick(state, _refresh_snapshot?), do: {:ok, state}
+
+  # A resting socket still checks the cached switch, so turning annotation off withdraws it as before.
+  defp poll(state, refresh_snapshot?, now) do
+    if Availability.enabled?() and Projection.resting?(state, now),
+      do: {:ok, state},
+      else: refresh(state, refresh_snapshot?)
+  end
 
   def changed(%{phase: :live, screen_annotation: true} = state), do: refresh(state, false)
   def changed(state), do: {:ok, state}
@@ -103,7 +110,7 @@ defmodule ChalkSync.Transport.Socket.Annotation do
       state
       |> Map.put(:annotation_withdrawn, true)
       |> Map.put(:annotation, nil)
-      |> Map.delete(:annotation_snapshot_request)
+      |> Map.drop([:annotation_snapshot_request, :annotation_rest_until])
 
     snapshot = Projection.snapshot(nil, System.system_time(:millisecond))
 
