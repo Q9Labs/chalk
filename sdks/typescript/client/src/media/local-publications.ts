@@ -126,6 +126,8 @@ export class LocalPublicationLedger {
     for (const publication of this.owned) this.markRetiring(publication);
   }
   retireGone(publication: OwnedLocalPublication, error: unknown): boolean {
+    // A replacement fenced it meanwhile: the server ends what the old connection published.
+    if (publication.lifecycle.kind === "retired" && connectionIsClosed(publication.connection)) return true;
     if (!isGonePublicationFailure(error)) return false;
     publication.lifecycle = { kind: "retired" };
     this.owned.delete(publication);
@@ -220,8 +222,7 @@ export class LocalPublicationLedger {
       try {
         await this.#ops.serialize(() => this.#ops.closePublication(publication), true);
       } catch (error) {
-        // A replacement fenced it meanwhile: the server ends what the old connection published.
-        if ((publication.lifecycle.kind === "retired" && connectionIsClosed(publication.connection)) || this.retireGone(publication, error)) continue;
+        if (this.retireGone(publication, error)) continue;
         errors.push(error);
         if (!this.#ops.stopped()) reportFailure(error);
       }
