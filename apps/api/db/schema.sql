@@ -2792,8 +2792,8 @@ create index transcription_cleanup_jobs_failed_delete_idx on transcription_clean
 
 create table recording_capacity (
     id smallint primary key check (id = 1),
-    reserved_episodes integer not null default 0 check (reserved_episodes between 0 and 20),
-    reserved_participants integer not null default 0 constraint recording_capacity_reserved_participants_check1 check (reserved_participants between 0 and 200),
+    reserved_episodes integer not null default 0 check (reserved_episodes between 0 and 60),
+    reserved_participants integer not null default 0 constraint recording_capacity_reserved_participants_check1 check (reserved_participants between 0 and 600),
     reserved_input_bitrate_bps bigint not null default 0 check (reserved_input_bitrate_bps >= 0),
     updated_at timestamptz not null default now()
 );
@@ -2873,6 +2873,7 @@ begin
         set status = 'failed', failed_at = now(), updated_at = now(),
             failure_code = coalesce(
                 case when new.capture_completed_at is null and recording_had_nothing_live(new.recording_id) then 'nothing_to_record' end,
+                case when recording_had_no_recorder(new.recording_id) then 'no_recorder_free' end,
                 (select jobs.error_code from recording_jobs jobs
                  where jobs.recording_id = new.recording_id and jobs.state = 'terminal_failure'
                    and jobs.kind <> 'transcription' and jobs.error_code is not null
@@ -3911,6 +3912,19 @@ create function recording_had_nothing_live(target_recording_id uuid) returns boo
     );
 $$;
 
+-- True when the class ran out before a recorder took its recording: nobody ever claimed the capture, though it could be
+-- claimed. An automatic recording can be claimed only once somebody's media is confirmed.
+create function recording_had_no_recorder(target_recording_id uuid) returns boolean language sql stable as $$
+    select exists (
+        select 1 from recording_jobs jobs
+        join episodes on episodes.id = jobs.episode_id
+        where jobs.recording_id = target_recording_id and jobs.kind = 'capture' and jobs.attempt_count = 0
+          and (episodes.config_snapshot->'artifact_policy'->'recording'->>'mode' is distinct from 'automatic' or exists (
+              select 1 from sync_publication_grant_reservations published
+              where published.tenant_id = jobs.tenant_id and published.episode_id = jobs.episode_id
+                and published.status = 'confirmed' and published.control_revision is not null))
+    );
+$$;
 
 create function notify_provider_publication_observation() returns trigger
 language plpgsql as $$

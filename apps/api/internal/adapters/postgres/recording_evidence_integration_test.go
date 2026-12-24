@@ -151,14 +151,14 @@ func stoppedBeforeClaim(t *testing.T) evidenceRun {
 func reservationExpired(t *testing.T) evidenceRun {
 	tx, f := unclaimedCapture(t)
 	holdCapacity(t, tx)
-	execCleanupFixture(t, tx, `update recording_reservations set starts_at = now() - interval '11 minutes' where recording_id = $1`, f.recordingID.Bytes())
+	execCleanupFixture(t, tx, `update recording_reservations set ends_at = now() - interval '1 minute' where recording_id = $1`, f.recordingID.Bytes())
 	publishInRecordingEpisode(t, tx, f.recordingID)
 	execCleanupFixture(t, tx, `update sync_publication_grant_reservations set completed_at = now() - interval '11 minutes', created_at = now() - interval '11 minutes'
 		where (tenant_id, episode_id) = (select tenant_id, episode_id from recordings where id = $1)`, f.recordingID.Bytes())
 	if _, err := transactionalPipelineRepository(tx).ExpireReservations(t.Context(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	return evidenceRun{tx: tx, recording: f.recordingID, job: f.jobID, description: "No recorder claimed the capture within 10 minutes of its reservation's start, so the reservation expired."}
+	return evidenceRun{tx: tx, recording: f.recordingID, job: f.jobID, description: "No recorder claimed the capture before its reservation ended, so the reservation expired."}
 }
 
 func renderFailed(t *testing.T) evidenceRun {
