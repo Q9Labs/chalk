@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pion/interceptor"
 	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
@@ -177,12 +176,22 @@ type CaptureLifecyclePort interface {
 
 // CaptureMediaTrack is the bounded RTP surface required by the runtime. The
 // concrete Pion track is wrapped so tests can use a deterministic reader.
+//
+// Everything that places a track on the Recording's clock is required here, so
+// a transport that cannot say it does not compile. An optional method once
+// went missing on the local tap, and every late joiner played seconds late.
 type CaptureMediaTrack interface {
+	captureSenderReportTrack
 	CaptureTrack() captureplane.PulledCaptureTrack
 	MID() captureplane.ProviderReference
 	Codec() string
 	RID() string
-	ReadRTP() (*rtp.Packet, interceptor.Attributes, error)
+	// FirstPacketAt is when the track's first media packet arrived, or zero
+	// while none has. It is neither when the track was announced nor when the
+	// packet was read.
+	FirstPacketAt() time.Time
+	// ReadRTP returns the next packet and when it arrived.
+	ReadRTP() (*rtp.Packet, time.Time, error)
 	SetReadDeadline(time.Time) error
 }
 

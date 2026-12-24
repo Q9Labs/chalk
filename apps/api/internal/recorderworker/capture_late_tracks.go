@@ -9,8 +9,8 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 )
 
-// lateTrackWatch waits for planned MIDs that sent no RTP when the attempt bound
-// the others. Each MID has its own bounded wait that starts when it is first
+// lateTrackWatch waits for planned MIDs that sent no RTP yet, so no track waits
+// for another. Each MID has its own bounded wait that starts when it is first
 // missing and ends in an attach or in a recording.capture_track_missing line.
 // Waiting on the first packet itself, not on a checkpoint, starts the reader the
 // moment the track arrives, so the late track keeps its true place on the
@@ -87,11 +87,8 @@ func (w *lateTrackWatch) start(track captureplane.PulledCaptureTrack) {
 	if _, ok := w.watching[mid]; ok {
 		return
 	}
-	waitCtx, cancel := context.WithTimeout(w.ctx, w.attempt.config.LateTrackWait)
+	waitCtx, cancel := context.WithCancel(w.ctx)
 	w.watching[mid] = &lateTrackEntry{track: track, since: w.attempt.config.Now(), cancel: cancel}
-	slog.WarnContext(w.ctx, "recording capture track sent no RTP; attaching it if media starts",
-		"event", "recording.capture_track_pending", "mid", mid, "kind", string(track.Kind), "source", string(track.Source),
-		"give_up_after_ms", w.attempt.config.LateTrackWait.Milliseconds())
 	go func() {
 		result := lateTrackResult{track: track}
 		defer func() {
@@ -103,39 +100,75 @@ func (w *lateTrackWatch) start(track captureplane.PulledCaptureTrack) {
 			case <-w.ctx.Done():
 			}
 		}()
-		result.bound, result.err = w.attempt.bindTrack(waitCtx, track)
+		result.bound, result.err = w.wait(waitCtx, track)
 	}()
+}
+
+// wait gives a new track the usual time to start, then says that it is silent
+// and keeps waiting for as long as a late track may take.
+func (w *lateTrackWatch) wait(ctx context.Context, track captureplane.PulledCaptureTrack) (CaptureMediaTrack, error) {
+	config := w.attempt.config
+	bound, err := w.waitFor(ctx, track, config.InitialPlanWait)
+	if !errors.Is(err, errCaptureTrackSilent) {
+		return bound, err
+	}
+	slog.WarnContext(ctx, "recording capture track sent no RTP; attaching it if media starts",
+		"event", "recording.capture_track_pending", "mid", string(track.MID), "kind", string(track.Kind), "source", string(track.Source),
+		"give_up_after_ms", config.LateTrackWait.Milliseconds())
+	return w.waitFor(ctx, track, config.LateTrackWait)
+}
+
+func (w *lateTrackWatch) waitFor(ctx context.Context, track captureplane.PulledCaptureTrack, limit time.Duration) (CaptureMediaTrack, error) {
+	limitCtx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return w.attempt.bindTrack(limitCtx, track)
+}
+
+// collect applies first and every other result that is already in, and returns
+// the tracks that bound.
+func (w *lateTrackWatch) collect(first lateTrackResult) ([]CaptureMediaTrack, error) {
+	var bound []CaptureMediaTrack
+	for result := first; ; {
+		track, err := w.handle(result)
+		if err != nil {
+			return nil, err
+		}
+		if track != nil {
+			bound = append(bound, track)
+		}
+		select {
+		case result = <-w.results:
+		default:
+			return bound, nil
+		}
+	}
 }
 
 // handle applies one wait result. It returns the bound track when the MID
 // attached, and an error only when the attempt must fail.
-func (w *lateTrackWatch) handle(result lateTrackResult) (CaptureMediaTrack, time.Time, error) {
+func (w *lateTrackWatch) handle(result lateTrackResult) (CaptureMediaTrack, error) {
 	mid := string(result.track.MID)
 	entry, ok := w.watching[mid]
 	if !ok || entry.track != result.track {
-		return nil, time.Time{}, nil
+		return nil, nil
 	}
 	entry.cancel()
 	delete(w.watching, mid)
 	waitedMS := w.attempt.config.Now().Sub(entry.since).Milliseconds()
 	switch {
 	case result.err == nil:
-		slog.InfoContext(w.ctx, "recording capture track sent its first RTP late and is attached",
+		slog.InfoContext(w.ctx, "recording capture track sent its first RTP and is attached",
 			"event", "recording.capture_track_attached", "mid", mid, "kind", string(result.track.Kind), "source", string(result.track.Source), "waited_ms", waitedMS)
-		var boundAt time.Time
-		if bound, ok := result.bound.(interface{ BoundAt() time.Time }); ok {
-			boundAt = bound.BoundAt()
-		}
-		return result.bound, boundAt, nil
+		return result.bound, nil
 	case w.ctx.Err() != nil:
-		return nil, time.Time{}, w.ctx.Err()
+		return nil, w.ctx.Err()
 	case errors.Is(result.err, errCaptureTrackSilent):
 		w.expired[mid] = result.track
 		slog.WarnContext(w.ctx, "recording capture track never sent RTP; the Recording has no media for it",
 			"event", "recording.capture_track_missing", "mid", mid, "kind", string(result.track.Kind), "source", string(result.track.Source), "waited_ms", waitedMS)
-		return nil, time.Time{}, nil
+		return nil, nil
 	default:
-		return nil, time.Time{}, result.err
+		return nil, result.err
 	}
 }
 

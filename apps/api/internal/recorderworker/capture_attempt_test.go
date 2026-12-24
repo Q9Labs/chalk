@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pion/interceptor"
 	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/pion"
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
@@ -79,7 +78,7 @@ func TestCaptureReaderPropagatesTerminalPeerError(t *testing.T) {
 	peer := &captureTestPeer{err: errors.New("peer failed")}
 	track := &captureTestTrack{capture: captureplane.PulledCaptureTrack{MID: "0"}, readErr: captureTimeoutError{}}
 	events := make(chan captureRuntimeEvent, 1)
-	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Millisecond, 0, events, time.Time{})
+	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Millisecond, 0, events)
 	if err != nil {
 		t.Fatalf("start reader: %v", err)
 	}
@@ -96,7 +95,7 @@ func TestCaptureReaderPropagatesTerminalPeerError(t *testing.T) {
 
 func TestCaptureReaderStopWaitsForReadLoopToSettle(t *testing.T) {
 	track := &captureBlockingTestTrack{started: make(chan struct{}), release: make(chan struct{})}
-	stop, err := startCaptureReader(context.Background(), &captureTestPeer{}, "0", track, time.Second, 0, make(chan captureRuntimeEvent, 1), time.Time{})
+	stop, err := startCaptureReader(context.Background(), &captureTestPeer{}, "0", track, time.Second, 0, make(chan captureRuntimeEvent, 1))
 	if err != nil {
 		t.Fatalf("start reader: %v", err)
 	}
@@ -150,7 +149,7 @@ func TestCaptureReaderPropagatesLossKeyFrameRequestError(t *testing.T) {
 	sequence := append([]uint16{100}, captureTestSequence(102, 118)...)
 	track := capturePacketTestTrack(captureplane.TrackKindVideo, sequence)
 	events := make(chan captureRuntimeEvent, len(sequence)+1)
-	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Second, 0, events, time.Time{})
+	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Second, 0, events)
 	if err != nil {
 		t.Fatalf("start reader: %v", err)
 	}
@@ -245,7 +244,7 @@ func capturePacketTestTrack(kind captureplane.TrackKind, sequence []uint16) *cap
 func captureTestReadPackets(t *testing.T, peer *captureTestPeer, track *captureTestTrack, packetCount int) {
 	t.Helper()
 	events := make(chan captureRuntimeEvent, packetCount+1)
-	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Second, 0, events, time.Time{})
+	cancel, err := startCaptureReader(context.Background(), peer, "0", track, time.Second, 0, events)
 	if err != nil {
 		t.Fatalf("start reader: %v", err)
 	}
@@ -518,15 +517,16 @@ func (captureTimeoutError) Timeout() bool   { return true }
 func (captureTimeoutError) Temporary() bool { return true }
 
 type captureTestTrack struct {
-	capture  captureplane.PulledCaptureTrack
-	codec    string
-	packets  []*rtp.Packet
-	readAt   int
-	readErr  error
-	deadline time.Time
+	captureTestClock
+	capture captureplane.PulledCaptureTrack
+	codec   string
+	packets []*rtp.Packet
+	readAt  int
+	readErr error
 }
 
 type captureBlockingTestTrack struct {
+	captureTestClock
 	started chan struct{}
 	release chan struct{}
 }
@@ -537,10 +537,10 @@ func (*captureBlockingTestTrack) CaptureTrack() captureplane.PulledCaptureTrack 
 func (*captureBlockingTestTrack) MID() captureplane.ProviderReference { return "0" }
 func (*captureBlockingTestTrack) Codec() string                       { return "opus" }
 func (*captureBlockingTestTrack) RID() string                         { return "" }
-func (t *captureBlockingTestTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
+func (t *captureBlockingTestTrack) ReadRTP() (*rtp.Packet, time.Time, error) {
 	close(t.started)
 	<-t.release
-	return nil, nil, errors.New("reader released")
+	return nil, time.Time{}, errors.New("reader released")
 }
 func (*captureBlockingTestTrack) SetReadDeadline(time.Time) error { return nil }
 
@@ -548,18 +548,15 @@ func (t *captureTestTrack) CaptureTrack() captureplane.PulledCaptureTrack { retu
 func (t *captureTestTrack) MID() captureplane.ProviderReference           { return t.capture.MID }
 func (t *captureTestTrack) Codec() string                                 { return t.codec }
 func (t *captureTestTrack) RID() string                                   { return "" }
-func (t *captureTestTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
+func (t *captureTestTrack) ReadRTP() (*rtp.Packet, time.Time, error) {
 	if t.readAt < len(t.packets) {
 		packet := t.packets[t.readAt]
 		t.readAt++
-		return packet, nil, nil
+		return packet, time.Now(), nil
 	}
-	return nil, nil, t.readErr
+	return nil, time.Time{}, t.readErr
 }
-func (t *captureTestTrack) SetReadDeadline(deadline time.Time) error {
-	t.deadline = deadline
-	return nil
-}
+func (t *captureTestTrack) SetReadDeadline(time.Time) error { return nil }
 
 type captureTestPeer struct {
 	err                error

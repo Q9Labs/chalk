@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -302,28 +302,24 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 	}
 
 	events := make(chan captureRuntimeEvent, 256)
-	firstPacketAt := bindAnchors(writer, readers, nil)
-	writer.startAt(firstPacketAt)
-	readerCancels, readerCancel, startErr := startCaptureReaders(runCtx, a.peer, readers, a.config.RTPReadDeadline, a.config.KeyFrameInterval, events, firstPacketAt)
+	readerCancels, readerCancel, startErr := startCaptureReaders(runCtx, a.peer, readers, a.config.RTPReadDeadline, a.config.KeyFrameInterval, events)
 	if startErr != nil {
 		return finish(startErr, writer)
 	}
 	defer readerCancel()
 
 	// A late track's first packet is already queued, so it attaches before the
-	// loop takes any other event.
+	// loop takes any other event, together with every other track that is ready.
 	attachLate := func(result lateTrackResult) error {
-		bound, boundAt, err := late.handle(result)
-		if err != nil || bound == nil {
+		bound, err := late.collect(result)
+		if err != nil || len(bound) == 0 {
 			return err
 		}
-		next := make(map[string]CaptureMediaTrack, len(readers)+1)
-		for mid, track := range readers {
-			next[mid] = track
+		next := maps.Clone(readers)
+		for _, track := range bound {
+			next[string(track.MID())] = track
 		}
-		mid := string(bound.MID())
-		next[mid] = bound
-		if err := a.applyBoundTracks(runCtx, writer, plan, next, readers, readerCancels, events, map[string]time.Time{mid: writer.clampAnchor(boundAt)}); err != nil {
+		if err := a.applyBoundTracks(runCtx, writer, plan, next, readers, readerCancels, events); err != nil {
 			return err
 		}
 		readers = next
@@ -403,7 +399,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 				cancel(nil)
 				return finish(capturesignaling.ErrMediaStopped, writer)
 			}
-			if err := a.applyBoundTracks(runCtx, writer, appliedPlan, updatedReaders, readers, readerCancels, events, bindAnchors(writer, updatedReaders, readers)); err != nil {
+			if err := a.applyBoundTracks(runCtx, writer, appliedPlan, updatedReaders, readers, readerCancels, events); err != nil {
 				cancel(nil)
 				return finish(err, writer)
 			}
@@ -539,89 +535,6 @@ func sendCapturePlanEvent(ctx context.Context, output chan<- capturePlanEvent, e
 	}
 }
 
-// bindTracks binds every expected MID that sends its first RTP packet before ctx
-// ends. A MID that stays silent is returned in missing instead of failing the
-// attempt, so one dead microphone cannot cost the Recording of everyone else.
-// With nothing bound at all the attempt still fails: the pull itself is broken.
-func (a *PionCaptureAttempt) bindTracks(ctx context.Context, tracks []captureplane.PulledCaptureTrack) (map[string]CaptureMediaTrack, []captureplane.PulledCaptureTrack, error) {
-	ordered := append([]captureplane.PulledCaptureTrack(nil), tracks...)
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].MID < ordered[j].MID })
-	bound := make(map[string]CaptureMediaTrack, len(ordered))
-	var missing []captureplane.PulledCaptureTrack
-	var firstMiss error
-	for _, expected := range ordered {
-		track, err := a.bindTrack(ctx, expected)
-		switch {
-		case err == nil:
-			bound[string(expected.MID)] = track
-		case errors.Is(err, errCaptureTrackSilent):
-			missing = append(missing, expected)
-			if firstMiss == nil {
-				firstMiss = err
-			}
-		default:
-			return nil, nil, err
-		}
-	}
-	if len(bound) == 0 && firstMiss != nil {
-		return nil, nil, firstMiss
-	}
-	return bound, missing, nil
-}
-
-// bindAnchors returns the first-packet time for each track that is new in next.
-// Binding waits for every planned track before any reader starts, and each
-// bound track queues its packets meanwhile, so a reader's first read comes
-// after the track's first packet: by the rest of the bind for an early track,
-// and by seconds when a planned track is silent. Stamping a track with the time
-// the peer bound it keeps its place on the Recording's clock. Stamping the read
-// instead would give every track one shared start, and an audio track bound
-// hundreds of milliseconds before a camera would sound that much later than the
-// picture it belongs to.
-func bindAnchors(writer *captureBundleWriter, next, previous map[string]CaptureMediaTrack) map[string]time.Time {
-	anchors := make(map[string]time.Time, len(next))
-	for mid, track := range next {
-		if before, ok := previous[mid]; ok && sameCaptureBinding(before, track) {
-			continue
-		}
-		if bound, ok := track.(interface{ BoundAt() time.Time }); ok {
-			anchors[mid] = writer.clampAnchor(bound.BoundAt())
-		}
-	}
-	return anchors
-}
-
-// errCaptureTrackSilent marks a planned MID that sent no RTP before the wait ended.
-var errCaptureTrackSilent = errors.New("capture track sent no RTP")
-
-// bindTrack waits for one MID's first packet. It wraps errCaptureTrackSilent only
-// when the wait itself ran out while the attempt is still live.
-func (a *PionCaptureAttempt) bindTrack(ctx context.Context, expected captureplane.PulledCaptureTrack) (CaptureMediaTrack, error) {
-	track, err := a.peer.WaitForTrack(ctx, expected.MID)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("wait for capture MID %s: %w: %w", expected.MID, errCaptureTrackSilent, err)
-		}
-		return nil, fmt.Errorf("wait for capture MID %s: %w", expected.MID, err)
-	}
-	if track == nil || track.MID() != expected.MID {
-		return nil, fmt.Errorf("%w: expected MID %s", ErrInvalidCaptureAttempt, expected.MID)
-	}
-	identity := track.CaptureTrack()
-	if identity.MID != expected.MID || identity.TrackReference != expected.TrackReference || identity.OwnerReference != expected.OwnerReference {
-		return nil, fmt.Errorf("%w: capture MID %s identity changed", ErrInvalidCaptureAttempt, expected.MID)
-	}
-	if err := validateCaptureCodec(expected.Kind, track.Codec()); err != nil {
-		return nil, fmt.Errorf("capture MID %s: %w", expected.MID, err)
-	}
-	if expected.Kind == captureplane.TrackKindVideo {
-		if err := a.peer.RequestKeyFrame(expected.MID); err != nil {
-			return nil, fmt.Errorf("request keyframe for capture MID %s: %w", expected.MID, err)
-		}
-	}
-	return track, nil
-}
-
 type captureTrackBindResult struct {
 	tracks  map[string]CaptureMediaTrack
 	missing []captureplane.PulledCaptureTrack
@@ -637,6 +550,7 @@ bindPlan:
 		bindCtx, cancelBind := context.WithTimeout(ctx, a.config.InitialPlanWait)
 		result := make(chan captureTrackBindResult, 1)
 		expected := late.bindable(snapshot.Tracks)
+		recording := recordingAny(snapshot.Tracks, currentReaders, late)
 		go func() {
 			var bound captureTrackBindResult
 			defer func() {
@@ -645,7 +559,7 @@ bindPlan:
 				}
 				result <- bound
 			}()
-			bound.tracks, bound.missing, bound.err = a.bindTracks(bindCtx, expected)
+			bound.tracks, bound.missing, bound.err = a.bindTracks(bindCtx, expected, recording)
 		}()
 
 		for {
@@ -733,7 +647,7 @@ func captureRuntimeEventMatchesPlannedReaders(event captureRuntimeEvent, readers
 	return false
 }
 
-func (a *PionCaptureAttempt) applyBoundTracks(ctx context.Context, writer *captureBundleWriter, plan captureplan.Plan, next, previous map[string]CaptureMediaTrack, readerCancels map[string]func(), events chan<- captureRuntimeEvent, firstPacketAt map[string]time.Time) error {
+func (a *PionCaptureAttempt) applyBoundTracks(ctx context.Context, writer *captureBundleWriter, plan captureplan.Plan, next, previous map[string]CaptureMediaTrack, readerCancels map[string]func(), events chan<- captureRuntimeEvent) error {
 	if err := writer.reconcileTracks(ctx, plan, next, a.config.Now()); err != nil {
 		return err
 	}
@@ -750,7 +664,7 @@ func (a *PionCaptureAttempt) applyBoundTracks(ctx context.Context, writer *captu
 		if previousTrack, ok := previous[mid]; ok && sameCaptureBinding(previousTrack, track) {
 			continue
 		}
-		cancel, err := startCaptureReader(ctx, a.peer, mid, track, a.config.RTPReadDeadline, a.config.KeyFrameInterval, events, firstPacketAt[mid])
+		cancel, err := startCaptureReader(ctx, a.peer, mid, track, a.config.RTPReadDeadline, a.config.KeyFrameInterval, events)
 		if err != nil {
 			return err
 		}

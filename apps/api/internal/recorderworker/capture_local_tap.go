@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/pion/interceptor"
+	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
@@ -39,7 +39,8 @@ func releaseCaptureRTP(track CaptureMediaTrack, packet *rtp.Packet) {
 }
 
 type localTapPacket struct {
-	packet *rtp.Packet
+	packet    *rtp.Packet
+	arrivedAt time.Time
 }
 type localTapTrack struct {
 	peer     *LocalTapPeer
@@ -59,9 +60,18 @@ type localTapTrack struct {
 	releaseMu sync.Mutex
 	releases  map[*rtp.Packet]*localTapBuffer
 
+	// retired is set once the plan dropped the track.
+	retired        atomic.Bool
+	firstPacketAt  atomic.Int64
+	reports        chan *rtcp.SenderReport
+	reportDeadline atomic.Int64
+
 	// Owned by the peer read goroutine.
-	sequenceInit bool
-	lastSequence uint64
+	sequenceInit    bool
+	lastSequence    uint64
+	loss            localTapLoss
+	clockReportedAt time.Time
+	arrivalWarned   bool
 
 	// Owned by the single ReadRTP goroutine.
 	timer *time.Timer
@@ -94,12 +104,12 @@ type localTapTimeoutError struct{}
 func (localTapTimeoutError) Error() string   { return "local capture tap read timeout" }
 func (localTapTimeoutError) Timeout() bool   { return true }
 func (localTapTimeoutError) Temporary() bool { return true }
-func (t *localTapTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
+func (t *localTapTrack) ReadRTP() (*rtp.Packet, time.Time, error) {
 	for {
 		// Queued tail media wins over a close, which is the zero-tail-loss rule on EOF.
 		select {
 		case item := <-t.queue:
-			return item.packet, nil, nil
+			return item.packet, item.arrivedAt, nil
 		default:
 		}
 		deadline := t.deadline.Load()
@@ -107,7 +117,7 @@ func (t *localTapTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
 		if deadline != 0 {
 			delay := time.Until(time.Unix(0, deadline))
 			if delay <= 0 {
-				return nil, nil, localTapTimeoutError{}
+				return nil, time.Time{}, localTapTimeoutError{}
 			}
 			if t.timer == nil {
 				t.timer = time.NewTimer(delay)
@@ -118,16 +128,16 @@ func (t *localTapTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
 		}
 		select {
 		case item := <-t.queue:
-			return item.packet, nil, nil
+			return item.packet, item.arrivedAt, nil
 		case <-t.done:
 			if len(t.queue) == 0 && t.peer.drainedForEOF() {
-				return nil, nil, io.EOF
+				return nil, time.Time{}, io.EOF
 			}
 			if err := t.waitDrain(timeout); err != nil {
-				return nil, nil, err
+				return nil, time.Time{}, err
 			}
 		case <-timeout:
-			return nil, nil, localTapTimeoutError{}
+			return nil, time.Time{}, localTapTimeoutError{}
 		}
 	}
 }
@@ -204,27 +214,10 @@ func (t *localTapTrack) ReleaseRTP(packet *rtp.Packet) {
 	buffer := t.releases[packet]
 	delete(t.releases, packet)
 	t.releaseMu.Unlock()
+	if buffer != nil {
+		t.peer.queuedBytes.Add(-int64(cap(buffer.payload)))
+	}
 	t.peer.pool.release(packet, buffer)
-}
-func (t *localTapTrack) enqueue(media protocol.CaptureTapMedia, pool *localTapPacketPool) bool {
-	if len(media.Payload) > localTapMaxPayload {
-		return false
-	}
-	packet, buffer := pool.packet(media)
-	item := localTapPacket{packet: packet}
-	t.releaseMu.Lock()
-	t.releases[packet] = buffer
-	t.releaseMu.Unlock()
-	select {
-	case t.queue <- item:
-		return true
-	default:
-		t.releaseMu.Lock()
-		delete(t.releases, packet)
-		t.releaseMu.Unlock()
-		pool.release(packet, buffer)
-		return false
-	}
 }
 func (t *localTapTrack) close() {
 	t.closeOnce.Do(func() {
@@ -259,6 +252,7 @@ type LocalTapPeer struct {
 	readErr            error
 	sfuDropped         atomic.Uint64
 	receiverDropped    atomic.Uint64
+	queuedBytes        atomic.Int64
 	sequenceGapPackets atomic.Uint64
 	sequenceErrors     atomic.Uint64
 }

@@ -115,7 +115,7 @@ func (w *captureBundleWriter) addPacket(ctx context.Context, track CaptureMediaT
 		clock = &captureTrackClock{}
 		w.clocks[clockKey] = clock
 	}
-	arrivalMono := w.relative(at)
+	arrivalMono := w.relative(w.clampAnchor(at))
 	trackMedia, normalizedTimestamp := clock.normalize(packet, identity.Kind, arrivalMono)
 	mono := max(arrivalMono, w.lastMono)
 	// Bundle ranges share one non-regressing recording clock. Per-track sender
@@ -258,6 +258,7 @@ func (w *captureBundleWriter) reconcileTracks(ctx context.Context, plan capturep
 	}
 	w.active = next
 	w.bindings = nextBindings
+	w.readers = tracks
 	if changed && w.assembler != nil {
 		eventMono, eventMedia := w.controlEventClocks(now)
 		keys := make([]string, 0, len(w.active))
