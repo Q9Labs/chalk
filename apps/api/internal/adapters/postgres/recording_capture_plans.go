@@ -31,6 +31,7 @@ type recordingCapturePlanQuerier interface {
 	LockRecordingCapturePlanJob(context.Context, pgtype.UUID) error
 	GetRecordingCapturePlanForCommand(context.Context, sqlc.GetRecordingCapturePlanForCommandParams) (sqlc.RecordingCapturePlan, error)
 	RetireRecordingCapturePublication(context.Context, sqlc.RetireRecordingCapturePublicationParams) (int64, error)
+	NoteRecordingParticipantsLeftOut(context.Context, sqlc.NoteRecordingParticipantsLeftOutParams) error
 }
 
 type RecordingCapturePlanRepository struct {
@@ -220,6 +221,9 @@ func (r RecordingCapturePlanRepository) reconcile(ctx context.Context, queries r
 	if !bytes.Equal(inserted.PlanFingerprint, plan.FingerprintBytes()) || !bytes.Equal(inserted.PlanBytes, plan.CanonicalJSON()) {
 		return captureplan.Plan{}, captureplan.ErrInvalidPlan
 	}
+	if err := noteWhoIsLeftOut(ctx, queries, source, plan, now); err != nil {
+		return captureplan.Plan{}, err
+	}
 	return plan, nil
 }
 
@@ -227,18 +231,6 @@ type foldedCapturePlanState struct {
 	ControlRevision int64                          `json:"control_revision"`
 	Status          string                         `json:"status"`
 	Participants    []foldedCapturePlanParticipant `json:"participants"`
-}
-
-type foldedCapturePlanParticipant struct {
-	ParticipantID     string `json:"participant_id"`
-	DisplayName       string `json:"display_name"`
-	AdmissionRevision int64  `json:"admission_revision"`
-}
-
-type persistedCapturePlanParticipant struct {
-	ParticipantID string `json:"participant_id"`
-	Generation    int64  `json:"generation"`
-	Status        string `json:"status"`
 }
 
 type persistedCapturePlanPublication struct {
@@ -267,22 +259,11 @@ func buildRecordingCapturePlan(source sqlc.GetRecordingCapturePlanSourceRow, inp
 	if folded.ControlRevision != source.EpisodeControlRevision || (folded.Status != "active" && !stoppedEpisode) {
 		return captureplan.Plan{}, fmt.Errorf("capture plan folded state is neither active nor durably stopped: %w", captureplan.ErrInvalidPlan)
 	}
-	var persistedParticipants []persistedCapturePlanParticipant
-	if err := strictCapturePlanJSON(source.EpisodeParticipants, &persistedParticipants); err != nil {
-		return captureplan.Plan{}, fmt.Errorf("decode capture plan participants: %w", captureplan.ErrInvalidPlan)
-	}
-	participants, participantGenerations, err := capturePlanParticipants(folded.Participants, persistedParticipants)
+	class, err := readCapturePlanClass(source, folded.Participants)
 	if err != nil {
 		return captureplan.Plan{}, err
 	}
-	var publications []persistedCapturePlanPublication
-	if err := strictCapturePlanJSON(source.ProviderPublications, &publications); err != nil {
-		return captureplan.Plan{}, fmt.Errorf("decode capture plan publications: %w", captureplan.ErrInvalidPlan)
-	}
-	tracks, err := capturePlanTracks(publications, participantGenerations)
-	if err != nil {
-		return captureplan.Plan{}, err
-	}
+	participants, tracks := class.recorded(envelope.ParticipantLimit, now)
 
 	signedDeadline, err := time.Parse(time.RFC3339Nano, envelope.HardDeadline)
 	effectiveDeadline := timestamp(source.EndsAt)

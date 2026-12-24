@@ -73,17 +73,25 @@ left join lateral (
 left join lateral (
     select jsonb_agg(
         jsonb_build_object(
-            'participant_id', id,
-            'generation', generation,
-            'status', status
+            'participant_id', entry.id,
+            'generation', entry.generation,
+            'status', entry.status,
+            'identity', coalesce(entry.account_id, entry.identity_id),
+            'present_until', lease.expires_at
         )
-        order by id
+        order by entry.id
     ) as participants
-    from participants
-    where tenant_id = jobs.tenant_id
-      and space_id = reservations.space_id
-      and episode_id = jobs.episode_id
-      and status in ('active', 'leaving')
+    from participants entry
+    left join participant_presence_leases lease
+      on lease.tenant_id = entry.tenant_id
+     and lease.space_id = entry.space_id
+     and lease.episode_id = entry.episode_id
+     and lease.participant_id = entry.id
+     and lease.generation = entry.generation
+    where entry.tenant_id = jobs.tenant_id
+      and entry.space_id = reservations.space_id
+      and entry.episode_id = jobs.episode_id
+      and entry.status in ('active', 'leaving')
 ) participant_snapshot on true
 where authority.job_id = sqlc.arg(job_id)
   and authority.attempt_count = sqlc.arg(attempt_count)
@@ -127,6 +135,21 @@ where job_id = sqlc.arg(job_id)
 insert into recording_capture_retired_publications (tenant_id, episode_id, publication_id)
 values (sqlc.arg(tenant_id), sqlc.arg(episode_id), sqlc.arg(publication_id))
 on conflict do nothing;
+
+-- name: NoteRecordingParticipantsLeftOut :exec
+update recordings
+set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('participants_left_out', (
+        select jsonb_agg(listed.id order by listed.id)
+        from (
+            select jsonb_array_elements_text(coalesce(metadata->'participants_left_out', '[]'::jsonb)) as id
+            union
+            select unnest(sqlc.arg(participant_ids)::text[])
+        ) listed
+    )),
+    updated_at = now()
+where id = sqlc.arg(recording_id)
+  and status <> 'deleted'
+  and not coalesce(metadata->'participants_left_out' @> to_jsonb(sqlc.arg(participant_ids)::text[]), false);
 
 -- name: InsertRecordingCapturePlan :one
 insert into recording_capture_plans (

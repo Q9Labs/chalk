@@ -177,17 +177,25 @@ left join lateral (
 left join lateral (
     select jsonb_agg(
         jsonb_build_object(
-            'participant_id', id,
-            'generation', generation,
-            'status', status
+            'participant_id', entry.id,
+            'generation', entry.generation,
+            'status', entry.status,
+            'identity', coalesce(entry.account_id, entry.identity_id),
+            'present_until', lease.expires_at
         )
-        order by id
+        order by entry.id
     ) as participants
-    from participants
-    where tenant_id = jobs.tenant_id
-      and space_id = reservations.space_id
-      and episode_id = jobs.episode_id
-      and status in ('active', 'leaving')
+    from participants entry
+    left join participant_presence_leases lease
+      on lease.tenant_id = entry.tenant_id
+     and lease.space_id = entry.space_id
+     and lease.episode_id = entry.episode_id
+     and lease.participant_id = entry.id
+     and lease.generation = entry.generation
+    where entry.tenant_id = jobs.tenant_id
+      and entry.space_id = reservations.space_id
+      and entry.episode_id = jobs.episode_id
+      and entry.status in ('active', 'leaving')
 ) participant_snapshot on true
 where authority.job_id = $1
   and authority.attempt_count = $2
@@ -480,6 +488,32 @@ select id from recording_jobs where id = $1 for update
 
 func (q *Queries) LockRecordingCapturePlanJob(ctx context.Context, jobID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockRecordingCapturePlanJob, jobID)
+	return err
+}
+
+const noteRecordingParticipantsLeftOut = `-- name: NoteRecordingParticipantsLeftOut :exec
+update recordings
+set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('participants_left_out', (
+        select jsonb_agg(listed.id order by listed.id)
+        from (
+            select jsonb_array_elements_text(coalesce(metadata->'participants_left_out', '[]'::jsonb)) as id
+            union
+            select unnest($1::text[])
+        ) listed
+    )),
+    updated_at = now()
+where id = $2
+  and status <> 'deleted'
+  and not coalesce(metadata->'participants_left_out' @> to_jsonb($1::text[]), false)
+`
+
+type NoteRecordingParticipantsLeftOutParams struct {
+	ParticipantIds []string    `json:"participant_ids"`
+	RecordingID    pgtype.UUID `json:"recording_id"`
+}
+
+func (q *Queries) NoteRecordingParticipantsLeftOut(ctx context.Context, arg NoteRecordingParticipantsLeftOutParams) error {
+	_, err := q.db.Exec(ctx, noteRecordingParticipantsLeftOut, arg.ParticipantIds, arg.RecordingID)
 	return err
 }
 

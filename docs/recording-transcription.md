@@ -51,6 +51,13 @@ every reported object independently before it commits completion.
 The render worker image and the API's allowed presentation UI hash must move
 together. Treat them as one release tuple.
 
+## A class with more people than a plan holds
+
+A capture plan holds ten participants. A class can have more, because someone who closed the tab and came back has two entries until the old one's presence lease ends. A plan with too many entries never fails the Recording: `apps/api/internal/adapters/postgres/recording_capture_plan_places.go` chooses ten each time it builds a plan.
+
+- **Who keeps a place, in order.** Whoever shares a screen, the teacher (`endEpisode`), people who are connected, people whose browser stopped answering, and last the old entries of someone who came back. Of the connected people, those with sound or picture on come first, then those who joined first. Of those who stopped answering, the longest gone loses its place first.
+- **What the Recording says.** The `metadata.participants_left_out` field of the Recording lists the participant IDs of everyone who was connected with sound or picture on while the plan had no place for them, for all or part of the class. It is absent when nobody was left out. They stay in the video as a participant without sound or picture.
+
 ## Capture beside the SFU
 
 An Episode on the Chalk SFU can have its capture run in a worker that stays on the SFU's node, so a Recording starts when that worker next polls, not when an on-demand machine boots. The worker is the same `recorder-capture` binary and the same claim, lease, fencing and bundle path as a fleet worker. What differs is placement and identity.
