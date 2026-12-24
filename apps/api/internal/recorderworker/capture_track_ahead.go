@@ -75,10 +75,10 @@ func (c *captureTrackClock) moveBack(milliseconds, ticks int64, sequence uint64,
 func (c *captureTrackClock) absorb(packet *rtp.Packet, level uint8, hasLevel bool, advance, ticks int64, sequence uint64, rate int64) bool {
 	follows := sequence == c.ahead.sequence+1
 	c.ahead.sequence = max(c.ahead.sequence, sequence)
-	if hasLevel && level&0x7f >= captureQuietLevel {
-		c.ahead.quietPackets++
+	if !follows || !hasLevel || level&0x7f < captureQuietLevel {
+		c.ahead.quietPackets = 0 // a missing packet may be a word
 	} else {
-		c.ahead.quietPackets = 0
+		c.ahead.quietPackets++
 	}
 	previousTicks := c.ahead.packetTicks
 	c.ahead.packetTicks = int64(1) << 32
@@ -94,8 +94,8 @@ func (c *captureTrackClock) absorb(packet *rtp.Packet, level uint8, hasLevel boo
 		c.moveBack(room, ticks, sequence, c.position(ticks, rate)-room*rate/1000)
 		return false
 	}
-	length := advance * 1000 / rate
-	if c.ahead.quietPackets < captureQuietPackets || length <= 0 || length > c.ahead.ms || length*rate != advance*1000 {
+	length := c.ahead.packetTicks * 1000 / rate
+	if c.ahead.quietPackets < captureQuietPackets || length > c.ahead.ms || length*rate != c.ahead.packetTicks*1000 {
 		return false
 	}
 	c.ahead.ms -= length

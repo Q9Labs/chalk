@@ -8,16 +8,25 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 )
 
-// aheadFrame is one 20 ms sound: when it was sent, and how loud it is.
+// aheadFrame is one sound: when it was sent, and how loud it is.
 type aheadFrame struct {
 	sentMS  int64
 	level   uint8 // in -dBov, so 127 is silence
 	unknown bool  // the packet carries no level
+	short   bool  // it lasts 10 ms and not 20
 	lost    bool
 	lateBy  int // it arrives after this many frames that were sent after it
 }
 
 const aheadHeldMS = int64(1000)
+
+// opus is the frame as an Opus packet, and how long it lasts.
+func (f aheadFrame) opus() ([]byte, int64) {
+	if f.short {
+		return []byte{0xf0, 0xff, 0xfe}, 10
+	}
+	return []byte{0xf8, 0xff, 0xfe}, 20
+}
 
 // placeAhead gives a microphone's frames to a clock. The network held everything
 // from the first second, so the track starts a second too late. It returns where
@@ -35,19 +44,22 @@ func placeAhead(t *testing.T, frames []aheadFrame) map[int]int64 {
 	clock, placed := &captureTrackClock{}, map[int]int64{}
 	for _, next := range arrivals {
 		frame := frames[next.frame]
-		packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(next.frame + 1), Timestamp: uint32(frame.sentMS * 48)}, Payload: []byte{0xf8, 0xff, 0xfe}}
+		payload, _ := frame.opus()
+		packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(next.frame + 1), Timestamp: uint32(frame.sentMS * 48)}, Payload: payload}
 		media, _, keep := clock.normalize(packet, captureplane.TrackKindAudio, max(aheadHeldMS, frames[next.after].sentMS), frame.level, !frame.unknown)
 		if keep {
 			placed[next.frame] = media
 		}
 	}
-	last := int64(-1)
-	for index := range frames {
+	// The decoder refuses a recording in which two sounds overlap.
+	ends := int64(0)
+	for index, frame := range frames {
 		if at, ok := placed[index]; ok {
-			if last >= 0 && at < last+20 {
-				t.Fatalf("frame %d plays at %d ms and the one before it at %d ms", index, at, last)
+			if at < ends {
+				t.Fatalf("frame %d plays at %d ms and the one before it ends at %d ms", index, at, ends)
 			}
-			last = at
+			_, lasts := frame.opus()
+			ends = at + lasts
 		}
 	}
 	return placed
@@ -121,5 +133,35 @@ func TestALateMicrophoneKeepsTheRoomOfAPacketThatIsMissing(t *testing.T) {
 	}
 	if late := placed[305] - frames[305].sentMS; late != aheadHeldMS {
 		t.Fatalf("the packet that came late is %d ms late, want %d like its neighbours", late, aheadHeldMS)
+	}
+}
+
+// A browser may change how long its packets last. A quiet packet gives its own
+// length away, not that of the one before it.
+func TestALateMicrophoneLeavesOutPacketsOfAnyLength(t *testing.T) {
+	frames := slices.Concat(talk(0, 5_000, 20, 30), talk(5_000, 400, 20, 90), []aheadFrame{{sentMS: 5_400, level: 90, short: true}}, talk(5_410, 3_000, 20, 30))
+	placed := placeAhead(t, frames)
+	left := int64(0)
+	for index, frame := range frames {
+		if _, kept := placed[index]; !kept {
+			_, lasts := frame.opus()
+			left += lasts
+		}
+	}
+	if late := lastLateness(frames, placed); left != 230 || late != aheadHeldMS-left {
+		t.Fatalf("%d ms are left out and the last frame is %d ms late, want 230 and %d", left, late, aheadHeldMS-left)
+	}
+}
+
+// The end of a word stays when the word itself comes after it.
+func TestALateMicrophoneKeepsTheEndOfAWordThatComesLate(t *testing.T) {
+	frames := slices.Concat(talk(0, 5_000, 20, 30), talk(5_000, 240, 20, 90), talk(5_240, 20, 20, 30), talk(5_260, 80, 20, 90), talk(5_340, 3_000, 20, 30))
+	word := 262
+	frames[word].lateBy = 5
+	placed := placeAhead(t, frames)
+	for index := word; index < word+5; index++ {
+		if _, kept := placed[index]; !kept {
+			t.Fatalf("the frame at %d ms is left out", frames[index].sentMS)
+		}
 	}
 }
