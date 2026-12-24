@@ -205,6 +205,9 @@ on:
       live_calls_refused:
         description: The live-call recheck refused before anything drained or restarted, so nothing deployed
         value: ${{ jobs.deploy-managed.outputs.live_calls_refused }}
+      recorders_left:
+        description: The Chalk SFU nodes whose recorder a rollback could not confirm off, although the API is back
+        value: ${{ jobs.deploy-managed.outputs.recorders_left }}
       pages_deployment_id:
         value: ${{ jobs.deploy-web.outputs.pages_deployment_id }}
 
@@ -1071,6 +1074,7 @@ jobs:
       release_id: ${{ steps.result.outputs.release_id }}
       restored_source_release_id: ${{ steps.result.outputs.restored_source_release_id }}
       live_calls_refused: ${{ steps.live-calls-recheck.outputs.refused }}
+      recorders_left: ${{ steps.recorders-confirm.outputs.left }}
     runs-on: ubuntu-24.04
     env:
       CHALK_RELEASE_SEAL_KEY: ${{ secrets.CHALK_RELEASE_SEAL_KEY }}
@@ -1192,6 +1196,20 @@ jobs:
           path: release-source
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Switch off the recorders newer than the API before the API goes back
+        # Nodes only move forward, so on the way back the recorder beside each node would run in front of an API older than itself, which does
+        # not tell it when a track ended. Only a run that goes back to an earlier release does this, never a normal one; separate machines record
+        # then. Bringing a working API back always wins: a node gets 15 seconds, a recorder seen still running one minute, and the run goes on.
+        # The confirm step below, once the API is back, is the one that fails.
+        id: recorders-off
+        if: always() && !failure() && (!cancelled() || inputs.pages_rollback_id != '') && inputs.managed_environment == 'production' && (inputs.pages_rollback_id != '' || (inputs.sfu_best_effort && !inputs.release_managed))
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          CHALK_SFU_DEPLOY_BUNDLE: ${{ secrets.CHALK_SFU_DEPLOY_BUNDLE }}
+          SFU_FROM_CI: "1"
+        run: python3 scripts/releases/sfu_recorders.py off --environment production --target-sha "$TARGET_SHA" --repository release-source
 
       - name: Bring the Chalk SFU nodes to this release before the API deploys
         # Managed releases deploy the API, Sync and web, never the nodes, and a node behind the API refuses what the API sends. A node already
@@ -1324,6 +1342,17 @@ jobs:
           RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
           DEPLOYMENT_RESULT: ${{ runner.temp }}/managed-deployment.json
         run: python3 scripts/releases/release.py complete_production
+
+      - name: Confirm that no recorder newer than the API is left
+        # The API is back and its release is recorded, so this fails the run only to make somebody look: "API is back, recorder on <node> not
+        # confirmed off". Promote and Hotfix read `left` and still count the API as restored.
+        id: recorders-confirm
+        if: always() && !failure() && (!cancelled() || inputs.pages_rollback_id != '') && inputs.managed_environment == 'production' && (inputs.pages_rollback_id != '' || (inputs.sfu_best_effort && !inputs.release_managed))
+        timeout-minutes: 5
+        env:
+          CHALK_SFU_DEPLOY_BUNDLE: ${{ secrets.CHALK_SFU_DEPLOY_BUNDLE }}
+          SFU_FROM_CI: "1"
+        run: python3 scripts/releases/sfu_recorders.py confirm --environment production --target-sha "$TARGET_SHA" --repository release-source
 
       - name: Managed deployment summary
         if: always()

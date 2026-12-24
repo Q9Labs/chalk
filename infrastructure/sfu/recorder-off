@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Switches off the recorder (the capture worker) beside the SFU on one Chalk SFU node.
+#
+#   recorder-off <staging|production|bench> <node address>
+#
+# It asks the worker to stop, takes its unit off the node so a reboot does not start it again, waits a few seconds and
+# exits 0 when no recorder runs there, 4 while one still does, and anything else when the node could not say. Run it
+# again until it exits 0. A stopping worker gives its class back within about 20 seconds, and a separate recorder machine
+# takes it. The SFU and its calls are not touched. The worker's settings file stays, because a release run reads there
+# that the SFU keeps its capture tap (deploy). `deploy --worker-only` installs a recorder again. It needs SSH only, so it
+# works on a node whose SFU is down.
+set -euo pipefail
+
+usage="usage: recorder-off <staging|production|bench> <node address>"
+environment="${1:?$usage}"
+host="${2:?$usage}"
+case "$environment" in staging | production | bench) ;; *) echo "$usage" >&2; exit 2 ;; esac
+
+source "$(dirname "$0")/lib.sh"
+[[ -r "$SFU_SSH_KEY" ]] || { echo "no readable SSH key at ${SFU_SSH_KEY}" >&2; exit 1; }
+sfu_ssh_options "${CHALK_SFU_PRIVATE_DIR}/${environment}/known_hosts" -o ConnectTimeout=8
+exec ssh "${ssh_options[@]}" "root@${host}" bash -s <<'RECORDER'
+unit=/home/chalk-sfu/.config/containers/systemd/chalk-recorder-capture.container
+uid="$(id -u chalk-sfu)" || exit 1
+podman() { (cd /home/chalk-sfu && runuser -u chalk-sfu -- env -i HOME=/home/chalk-sfu PATH=/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/${uid}" podman "$@"); }
+# A failed stop, such as one of a unit that is not there, is judged by what still runs below.
+systemctl --user -M chalk-sfu@ stop --no-block chalk-recorder-capture 2>/dev/null
+rm -f "$unit" || { echo "could not take the recorder's unit off the node" >&2; exit 1; }
+for _ in 1 2 3 4 5; do
+  # Every state, because a plain `podman ps` leaves out a container that is stopping, and one that is stopping still records.
+  container="$(podman ps --all --format '{{.State}}' --filter 'name=^chalk-recorder-capture$')" || { echo "could not read which containers run" >&2; exit 1; }
+  state="$(systemctl --user -M chalk-sfu@ show --property ActiveState --value chalk-recorder-capture)" || { echo "could not read the recorder's unit" >&2; exit 1; }
+  if [[ "$container" =~ ^(|exited|created)$ ]] && { [ "$state" = inactive ] || [ "$state" = failed ]; }; then
+    # Only now, because systemd forgets how a unit stops when it reloads without the unit's file.
+    systemctl --user -M chalk-sfu@ daemon-reload || { echo "could not reload the node's units" >&2; exit 1; }
+    exit 0
+  fi
+  sleep 1
+done
+echo "the recorder still runs" >&2
+exit 4
+RECORDER

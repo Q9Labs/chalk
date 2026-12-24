@@ -72,7 +72,9 @@ A release installs the worker with the SFU. When the deploy bundle has a `captur
 
 The worker container runs at `OOMScoreAdjust=1000`, with `MemoryHigh` at nine tenths of `MemoryMax` and `GOMEMLIMIT` below both (`features/media/sfu/internal/config/node.json`), so when the node runs short of memory the kernel throttles and then kills the worker, never the SFU beside it. A killed worker loses at most the bundle it had open: bundles close every 10 s (15 s at most), an upload lands whole or not at all, and every committed bundle stays intact (`TestSIGKILLMidRecordingKeepsEveryCommittedBundle`). Its lease lapses within 90 s and the capture retries on the node, then on the fleet.
 
-There are two ways back to the fleet:
+On a rollback the release first switches off every worker that is newer than the API that returns, and leaves its unit off the node ([Promote](managed-release.md#promote)). The fleet records from then on, until a deploy installs a worker again.
+
+There are two ways back to the fleet by hand:
 
 1. **One node, live, no release.** Revoke the node's worker with the operator role on the application's direct database connection:
 
