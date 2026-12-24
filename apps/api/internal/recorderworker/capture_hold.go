@@ -62,13 +62,14 @@ type captureHold struct {
 	confirmed []*heldBatch // for the writer to begin
 	videos    int          // packets of video in both
 	dropped   map[CaptureMediaTrack]*droppedMedia
+	unlogged  map[CaptureMediaTrack]*roomLoss
 }
 
 func newCaptureHold(worker *captureRoom) *captureHold {
 	if worker == nil {
 		worker = newCaptureRoom()
 	}
-	hold := &captureHold{worker: worker, failed: make(chan captureRuntimeEvent, 256), dropped: make(map[CaptureMediaTrack]*droppedMedia)}
+	hold := &captureHold{worker: worker, failed: make(chan captureRuntimeEvent, 256), dropped: make(map[CaptureMediaTrack]*droppedMedia), unlogged: make(map[CaptureMediaTrack]*roomLoss)}
 	worker.mu.Lock()
 	defer worker.mu.Unlock()
 	worker.holds[hold] = struct{}{}
@@ -87,6 +88,7 @@ func (h *captureHold) close() {
 	h.worker.mu.Unlock()
 	h.take(func(heldMedia) captureRuling { return captureDrop })
 	h.worker.bytes.Add(-h.bytes.Swap(0))
+	h.logLosses()
 }
 
 // receive keeps the readers' media in the order it came. It never makes a reader wait: what finds no room is dropped
@@ -133,12 +135,13 @@ func (h *captureHold) keep(event captureRuntimeEvent) {
 			return // only the track's clock is refined later
 		}
 	case !room:
-		h.lose(media.track, 1)
+		h.lose(media)
 		return
 	case lost != nil:
 		media.dropped = lost.packets
 		delete(h.dropped, media.track)
 	}
+	h.lossEnded(media)
 	h.bytes.Add(media.bytes())
 	if media.video() {
 		h.videos++
