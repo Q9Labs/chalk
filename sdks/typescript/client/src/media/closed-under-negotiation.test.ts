@@ -16,7 +16,11 @@ async function classOfThree(lateMs = NEVER, muteInPlace = false) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   let handOut: (bootstrap: SFUBootstrap) => void = () => {};
   const errors: unknown[] = [];
-  const replaceMediaConnection = vi.fn(() => new Promise<SFUBootstrap>((resolve) => (handOut = resolve)));
+  let replacements = 0;
+  const replaceMediaConnection = () => {
+    replacements += 1;
+    return new Promise<SFUBootstrap>((resolve) => (handOut = resolve));
+  };
   const h = createSfuHarness({ bootstrap: bootstrap("connection-1"), replaceMediaConnection, onError: (error) => errors.push(error) }, (autoConnect) => new SlowPeerConnection(autoConnect, lateMs));
   h.transport.uniqueRemoteMids = true;
   h.transport.snapshot = { incarnation: 1, sequence: 1, publications: others("before", 2, 3) };
@@ -36,7 +40,7 @@ async function classOfThree(lateMs = NEVER, muteInPlace = false) {
     expect(snapshot.remoteTracks.map((track) => `${track.participantId} ${track.source}`).toSorted()).toEqual(["participant-2 camera", "participant-2 microphone", "participant-3 camera", "participant-3 microphone"]);
     expect(snapshot.remoteTracks.every((track) => track.track.readyState === "live" && h.transport.snapshot.publications.some((publication) => publication.publicationId === track.publicationId))).toBe(true);
     expect(h.peers).toHaveLength(2);
-    expect(replaceMediaConnection).toHaveBeenCalledTimes(1);
+    expect(replacements).toBe(1);
     expect(h.transport.addInputs.at(-1)?.connectionId).toBe("connection-2");
   };
   /** The call server is back without this connection, and the others have published again. */

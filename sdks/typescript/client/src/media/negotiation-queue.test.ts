@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { ConnectionClosedError, NegotiationQueue, type NegotiationOptions, type NegotiationStep } from "./negotiation-queue";
 import { SFUError } from "./types";
 
@@ -7,10 +7,10 @@ const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function queue() {
   const sdp = new NegotiationQueue();
-  const failed = vi.fn();
+  const failures: unknown[] = [];
   const timeout = new SFUError("too long", "negotiation_timeout");
-  const run = <T>(operation: (step: NegotiationStep) => Promise<T>, options: Partial<NegotiationOptions> = {}) => sdp.run(operation, { requireCurrent: () => {}, timeoutMs: 1000, timeout, failed, ...options });
-  return { sdp, failed, timeout, run };
+  const run = <T>(operation: (step: NegotiationStep) => Promise<T>, options: Partial<NegotiationOptions> = {}) => sdp.run(operation, { requireCurrent: () => {}, timeoutMs: 1000, timeout, failed: (error) => failures.push(error), ...options });
+  return { sdp, failures, timeout, run };
 }
 
 it("runs one step at a time, in order", async () => {
@@ -28,14 +28,14 @@ it("runs one step at a time, in order", async () => {
 });
 
 it("ends a hanging step with its connection and runs the next one", async () => {
-  const { sdp, failed, run } = queue();
+  const { sdp, failures, run } = queue();
   const hanging = expect(run(never)).rejects.toBeInstanceOf(ConnectionClosedError);
   const next = run(async () => "on the new connection");
   await settled();
   sdp.connectionClosed(true);
   await hanging;
   expect(await next).toBe("on the new connection");
-  expect(failed).not.toHaveBeenCalled();
+  expect(failures).toEqual([]);
 });
 
 it("keeps the turn of the step that replaces its own connection", async () => {
@@ -60,12 +60,12 @@ it("ends the step that waits for a replacement when the call starts over meanwhi
 
 it("never lets a step of a closed connection replace the next one", async () => {
   const { sdp, run } = queue();
-  const replace = vi.fn(async () => {});
+  let connection = "new";
   let late: Promise<unknown> = Promise.resolve();
   let answer = () => {};
   const old = run(async (step) => {
     await new Promise<void>((resolve) => (answer = resolve));
-    late = step.replacesConnection(replace).catch((error: unknown) => error);
+    late = step.replacesConnection(async () => void (connection = "replaced again")).catch((error: unknown) => error);
   }).catch(() => {});
   await settled();
   sdp.connectionClosed(true);
@@ -73,7 +73,7 @@ it("never lets a step of a closed connection replace the next one", async () => 
   answer();
   await settled();
   expect(await late).toBeInstanceOf(ConnectionClosedError);
-  expect(replace).not.toHaveBeenCalled();
+  expect(connection).toBe("new");
 });
 
 it("lets a close request finish without holding up the next connection", async () => {
@@ -89,9 +89,9 @@ it("lets a close request finish without holding up the next connection", async (
 });
 
 it("reports a step that runs out of time on an open connection, once", async () => {
-  const { failed, timeout, run } = queue();
+  const { failures, timeout, run } = queue();
   await expect(run(never, { timeoutMs: 5 })).rejects.toBe(timeout);
-  expect(failed.mock.calls).toEqual([[timeout]]);
+  expect(failures).toEqual([timeout]);
 });
 
 it("stops waiting for the browser when the connection closes", async () => {
