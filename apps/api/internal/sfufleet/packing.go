@@ -81,8 +81,9 @@ func PlanPackets(demand Demand, supply []Supply, nodeBudget int, now time.Time, 
 			classes = append(classes, expected)
 			continue
 		}
-		// A class placed with a hold already reserves its full size until the hold ends, so this may
-		// count up to two minutes of growth twice. A short placement has no hold, and counting too
+		// A booked class's hold already reserves its full size until the hold ends, so this may count
+		// up to two minutes of growth twice. Any other class holds only its first join, which counts
+		// twice until somebody joins, for 30 s at most. A node can refuse a hold, and counting too
 		// little would let the plan spend room the class will take.
 		node := &fleet.nodes[i]
 		if growth := max(0, node.cost(expected)-node.reserved(class.Participants)); supply[i].Admitting {
