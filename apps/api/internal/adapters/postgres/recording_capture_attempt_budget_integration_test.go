@@ -9,7 +9,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
 )
 
-func TestCaptureAttemptsThatStoreMediaNeverUseUpTheBudget(t *testing.T) {
+func TestCaptureAttemptsThatStoreMediaKeepTheQuickPace(t *testing.T) {
 	for name, end := range endings {
 		t.Run(name, func(t *testing.T) {
 			b := newCaptureBudget(t)
@@ -33,69 +33,104 @@ func TestCaptureAttemptsThatStoreMediaNeverUseUpTheBudget(t *testing.T) {
 	}
 }
 
-func TestCaptureOutOfAttemptsIsFinishedFromItsPieces(t *testing.T) {
-	for name, end := range endings {
-		t.Run(name, func(t *testing.T) {
-			b := newCaptureBudget(t)
-			b.store(t, "opus")
-			b.store(t, "opus")
-			end(t, b)
-			queued := b.queuedForTheFleet(t, time.Now())
-			job := b.spendWithoutMedia(t, end, budgetAttemptLimit)
-			recording, reservation, reservationEnds := b.states(t)
-			if job.State != recordingpipeline.JobStatePending || recording != "pending" {
-				t.Fatalf("a capture with pieces must wait for the class to end: job=%s recording=%s", job.State, recording)
-			}
-			// A class may outlast the reserved time of its recording.
-			if reservation != "released" || b.queuedForTheFleet(t, reservationEnds.Add(time.Hour)) != queued-1 {
-				t.Fatalf("a waiting capture must hold no recorder place: available=%s ends=%s reservation=%s", job.AvailableAt, reservationEnds, reservation)
-			}
-			if _, err := b.claim(t); !errors.Is(err, pgx.ErrNoRows) {
-				t.Fatalf("the budget is gone, yet the capture was claimed: %v", err)
-			}
-			if _, err := b.repository.Fail(t.Context(), recordingpipeline.FailureInput{LeaseInput: b.lease, AvailableAt: time.Now(), ErrorCode: "capture_attempt_failed", ErrorDetail: "late"}); !errors.Is(err, recordingpipeline.ErrJobNotFound) {
-				t.Fatalf("a worker without the lease changed the waiting capture: %v", err)
-			}
-			b.endClass(t)
-			if job := b.recover(t); job.State != recordingpipeline.JobStatePending {
-				t.Fatalf("the class ended and its pieces were dropped: %s", job.State)
-			}
-			// Only the first epoch stored media, so only it has a key.
-			b.finish(t, 1)
-		})
-	}
-}
-
-func TestCaptureBudgetCountsOnlyAttemptsInARowWithoutMedia(t *testing.T) {
-	for name, end := range endings {
-		t.Run(name, func(t *testing.T) {
-			b := newCaptureBudget(t)
-			b.store(t, "opus")
-			end(t, b)
-			b.spendWithoutMedia(t, end, budgetAttemptLimit-1)
-			b.claimMedia(t)
-			b.store(t, "opus")
-			end(t, b)
-			b.spendWithoutMedia(t, end, budgetAttemptLimit-1)
-			b.claimMedia(t)
-		})
-	}
-}
-
-func TestCaptureWithoutAnyMediaStillFails(t *testing.T) {
-	for _, stored := range []string{"nothing", "gap"} {
+// A fault of fifteen minutes takes the ten quick attempts and then two slow ones. In a class where nobody sends anything
+// yet the attempts end the same way.
+func TestCaptureRecordsAgainAfterFifteenMinutesWithoutMedia(t *testing.T) {
+	for _, before := range []string{"media stored before the fault", "nobody spoke yet", "only a gap stored"} {
 		for name, end := range endings {
-			t.Run(stored+" "+name, func(t *testing.T) {
+			t.Run(before+" "+name, func(t *testing.T) {
 				b := newCaptureBudget(t)
-				if stored == "gap" {
+				quick := budgetAttemptLimit
+				switch before {
+				case "media stored before the fault":
+					b.store(t, "opus")
+					end(t, b)
+				case "only a gap stored":
 					b.store(t, "gap")
+					fallthrough
+				default:
+					end(t, b)
+					quick--
+				}
+				job := b.spendWithoutMedia(t, end, quick)
+				for slow := range 3 {
+					b.wantSlowRetry(t, job)
+					b.pass(t, slowRetryPause)
+					b.claimMedia(t)
+					if slow < 2 {
+						job = end(t, b)
+					}
+				}
+				// Somebody speaks and the fault is over: the class is recorded, and the next fault is retried quickly.
+				b.store(t, "opus")
+				spoken := b.lease.CaptureEpoch
+				end(t, b)
+				b.spendWithoutMedia(t, end, budgetAttemptLimit-1)
+				b.claimMedia(t)
+				b.endClass(t)
+				end(t, b)
+				b.finish(t, spoken)
+			})
+		}
+	}
+}
+
+func TestClassEndsWhileItsCaptureRetriesSlowly(t *testing.T) {
+	for _, stored := range []bool{true, false} {
+		for name, end := range endings {
+			t.Run(map[bool]string{true: "media stored ", false: "nothing stored "}[stored]+name, func(t *testing.T) {
+				b := newCaptureBudget(t)
+				quick := budgetAttemptLimit
+				if stored {
+					b.store(t, "opus")
+				} else {
+					quick--
 				}
 				end(t, b)
-				job := b.spendWithoutMedia(t, end, budgetAttemptLimit-1)
+				b.wantSlowRetry(t, b.spendWithoutMedia(t, end, quick))
+				// Past its reservation nothing can record the class, so its capture asks for no machine before the stop.
+				_, _, reservationEnds := b.states(t)
+				queued := b.queuedForTheFleet(t, reservationEnds.Add(time.Hour))
+				b.endClass(t)
+				if after := b.queuedForTheFleet(t, reservationEnds.Add(time.Hour)); after != queued+1 {
+					t.Fatalf("captures that ask for a machine: %d before the stop, %d after", queued, after)
+				}
+				// The stop does not wait for the slow retry.
+				job := b.recover(t)
+				if stored {
+					if job.State != recordingpipeline.JobStatePending {
+						t.Fatalf("the class ended and its pieces were dropped: %s", job.State)
+					}
+					// Only the first epoch stored media, so only it has a key.
+					b.finish(t, 1)
+					return
+				}
 				if recording, reservation, _ := b.states(t); job.State != recordingpipeline.JobStateTerminalFailure || recording != "failed" || reservation != "released" {
 					t.Fatalf("nothing was recorded, so there is nothing to finish: job=%s recording=%s reservation=%s", job.State, recording, reservation)
 				}
 			})
 		}
 	}
+}
+
+// wantSlowRetry checks a capture between two slow attempts: the class still counts as being recorded and keeps its
+// reservation, and nothing claims it before its time.
+func (b *captureBudget) wantSlowRetry(t *testing.T, job recordingpipeline.Job) {
+	t.Helper()
+	recording, reservation, _ := b.states(t)
+	if job.State != recordingpipeline.JobStatePending || recording != "pending" || reservation != "reserved" {
+		t.Fatalf("the class still runs: job=%s recording=%s reservation=%s", job.State, recording, reservation)
+	}
+	if wait := time.Until(job.AvailableAt); wait < slowRetryPause-time.Minute || wait > slowRetryPause {
+		t.Fatalf("the next attempt is due in %s, want %s", wait, slowRetryPause)
+	}
+	if _, err := b.claim(t); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("the capture was claimed before its slow retry was due: %v", err)
+	}
+}
+
+// pass moves the capture's next attempt closer, because the time stands still inside the test's transaction.
+func (b *captureBudget) pass(t *testing.T, wait time.Duration) {
+	t.Helper()
+	execCleanupFixture(t, b.tx, `update recording_jobs set available_at=available_at-$2::bigint*interval '1 second' where id=$1`, b.f.jobID.Bytes(), int64(wait.Seconds()))
 }

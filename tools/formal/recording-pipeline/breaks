@@ -7,6 +7,7 @@ claim_ignores_job_state	NoLeaseSteal	ClaimRecordingJob drops recording_jobs.stat
 claim_ignores_stop	NoFreshCaptureAfterStop	ClaimRecordingJob drops the stop_operation_id and stop_requested_at guards
 segment_after_complete	SegmentsFrozenAtCompletion	InsertRecordingBundle drops state = 'leased'
 salvage_not_flagged	LostTailIsSalvaged	CompleteCaptureRecordingJob drops the recording.capture.salvaged event
-spent_drops_media	StoredMediaOutlivesTheClass	FailRecordingJob and RecoverExpiredRecordingJobs drop waits_until
+limit_ends_capture	RunningClassNeverFails	FailRecordingJob and RecoverExpiredRecordingJobs apply the attempt limit to captures
+limit_stops_claims	RunningClassStaysClaimable	ClaimRecordingJob applies the attempt limit to captures
 recover_skips_stopped	EndedEpisodeResolves	RecoverExpiredRecordingJobs drops the pending-job-after-stop clause
 end_skips_recording_stop	EndedEpisodeHasNoUnstoppedCapture	invoke_end_cleanup ends the Episode without calling the API stop_recording

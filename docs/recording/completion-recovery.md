@@ -19,10 +19,9 @@ go run ./cmd/recording-recover \
 ```
 
 It also accepts a stopped Capture that ended before any completion attempt, as
-long as it stored media. Releases before the attempt budget counted only idle
-attempts ended a Capture on its tenth attempt and left its pieces behind. Such
-a Capture gets the three automatic completion attempts, and the Recording ends
-as `partial`.
+long as it stored media. Earlier releases ended a Capture on its tenth attempt,
+also in the middle of a class, and left its pieces behind. Such a Capture gets
+the three automatic completion attempts, and the Recording ends as `partial`.
 
 Use a fresh UUID for the first request. To replay after an uncertain response,
 keep the UUID, operator and reason unchanged: the replay succeeds without new

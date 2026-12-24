@@ -13,10 +13,10 @@ import (
 )
 
 // A capture attempt on the colocated worker ends when its node dies, its process dies or it
-// reports a failure. The worker beside the node retries it, up to three attempts in all, while the
-// fleet waits; then the fleet takes the next attempt at once and never hands it back, whatever the
-// worker's health, so a worker that reports ready but cannot capture cannot use up the job's
-// attempts alone. A node that stops reporting hands its failed capture to the fleet straight away.
+// reports a failure. The worker beside the node retries it while the fleet waits, until three of its
+// attempts failed within ten minutes; then the fleet takes the next attempt at once, whatever the
+// worker's health, so a worker that reports ready but cannot capture does not keep the class. A node
+// that stops reporting hands its failed capture to the fleet straight away.
 func TestColocatedCaptureRetriesOnItsWorkerThenGoesToFleet(t *testing.T) {
 	failColocated := func(t *testing.T, s colocatedScenario, times int) {
 		t.Helper()
@@ -34,11 +34,38 @@ func TestColocatedCaptureRetriesOnItsWorkerThenGoesToFleet(t *testing.T) {
 		s.wantNoClaim(t, fleetTestWorker, colocatedTestGrace)
 		s.wantClaim(t, s.worker, colocatedTestGrace)
 	})
-	t.Run("three colocated attempts spent: the fleet takes the next without waiting for the grace", func(t *testing.T) {
+	t.Run("three failures within ten minutes: the fleet takes the next without waiting for the grace", func(t *testing.T) {
 		s := newColocatedScenario(t)
 		failColocated(t, s, 3)
 		s.wantNoClaim(t, s.worker, colocatedTestGrace)
 		s.wantClaim(t, fleetTestWorker, colocatedTestGrace)
+	})
+	failuresAge := func(t *testing.T, s colocatedScenario) {
+		t.Helper()
+		execCleanupFixture(t, s.tx, `update recording_job_attempt_failures set failed_at=failed_at-interval '11 minutes' where job_id=$1`, s.fixture.jobID.Bytes())
+	}
+	t.Run("three failures spread over a long class: it stays on its node", func(t *testing.T) {
+		s := newColocatedScenario(t)
+		failColocated(t, s, 2)
+		failuresAge(t, s)
+		failColocated(t, s, 2)
+		s.wantNoClaim(t, fleetTestWorker, colocatedTestGrace)
+		s.wantClaim(t, s.worker, colocatedTestGrace)
+	})
+	t.Run("no fleet worker came for ten minutes: the node tries again", func(t *testing.T) {
+		s := newColocatedScenario(t)
+		failColocated(t, s, 3)
+		s.wantNoClaim(t, s.worker, colocatedTestGrace)
+		failuresAge(t, s)
+		s.wantClaim(t, s.worker, colocatedTestGrace)
+	})
+	t.Run("failures on the call's earlier node do not count against this one", func(t *testing.T) {
+		s := newColocatedScenario(t)
+		failColocated(t, s, 3)
+		execCleanupFixture(t, s.tx, `with earlier as (
+			insert into recording_colocated_capture_workers(environment,sfu_node,worker_id) values ($2,$3,gen_random_uuid()) returning worker_id
+		) update recording_job_attempt_failures set lease_owner=earlier.worker_id::text from earlier where job_id=$1`, s.fixture.jobID.Bytes(), colocatedTestEnvironment, s.node+"-earlier")
+		s.wantClaim(t, s.worker, colocatedTestGrace)
 	})
 	t.Run("node died: reports stopped and the fleet takes it", func(t *testing.T) {
 		s := newColocatedScenario(t)
