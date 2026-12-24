@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/apps/api/internal/capturesignaling"
 	"github.com/q9labs/chalk/apps/api/internal/observability"
@@ -263,39 +262,6 @@ func (c *ControlPlaneClient) Complete(ctx context.Context, input recordingpipeli
 	return job, nil
 }
 
-func (c *ControlPlaneClient) WaitForPlan(ctx context.Context, input captureplan.WaitInput) (captureplan.Change, error) {
-	if err := input.Validate(time.Now().UTC()); err != nil {
-		return captureplan.Change{}, fmt.Errorf("%w: plan wait: %v", ErrInvalidControlPlaneRequest, err)
-	}
-	payload := recorderprotocol.CapturePlanWaitRequest{
-		PlanHandle: string(input.PlanHandle), TenantID: input.TenantID.String(), SpaceID: input.SpaceID.String(),
-		EpisodeID: input.EpisodeID.String(), RecordingID: input.RecordingID.String(), JobID: input.JobID.String(),
-		AttemptCount: input.AttemptCount, FencingGeneration: input.FencingGeneration,
-		CaptureEpoch: int64(input.CaptureEpoch), EnvelopeDigest: hex.EncodeToString(input.EnvelopeDigest),
-		LeaseToken: input.LeaseToken, LeaseExpiresAt: input.LeaseExpiresAt.UTC().Format(time.RFC3339Nano),
-		AfterRevision: int64(input.AfterRevision), WaitMilliseconds: input.MaxWait.Milliseconds(),
-	}
-	body, status, err := c.do(ctx, http.MethodPost, recorderprotocol.RoutePlansWait.Path(), payload, ControlPlaneResponseLimit)
-	if err != nil {
-		return captureplan.Change{}, err
-	}
-	if status == http.StatusNoContent {
-		return captureplan.Change{}, NoChangeError{}
-	}
-	var response recorderprotocol.CapturePlanResponse
-	if err := decodeBoundedJSON(body, &response, ControlPlaneResponseLimit); err != nil {
-		return captureplan.Change{}, ProtocolError{Err: err}
-	}
-	change, err := response.Change()
-	if err != nil {
-		return captureplan.Change{}, ProtocolError{Err: err}
-	}
-	if err := verifyPlanAuthority(change.Plan, input); err != nil {
-		return captureplan.Change{}, err
-	}
-	return change, nil
-}
-
 // Execute sends one typed CapturePlane command through one of the six private
 // signaling routes. The command identity is copied into the body unchanged,
 // which makes retries use the same durable idempotency key.
@@ -535,35 +501,28 @@ func verifyJobAuthority(job recordingpipeline.Job, input recordingpipeline.Lease
 	return nil
 }
 
-func verifyPlanAuthority(plan captureplan.Plan, input captureplan.WaitInput) error {
-	actual := plan.Authority()
-	expected := input.Authority()
-	if actual.PlanHandle != expected.PlanHandle || actual.TenantID != expected.TenantID || actual.SpaceID != expected.SpaceID || actual.EpisodeID != expected.EpisodeID || actual.RecordingID != expected.RecordingID || actual.JobID != expected.JobID || actual.AttemptCount != expected.AttemptCount || actual.FencingGeneration != expected.FencingGeneration || actual.CaptureEpoch != expected.CaptureEpoch || !bytes.Equal(actual.EnvelopeDigest, expected.EnvelopeDigest) {
-		return ProtocolError{Err: protocolCheck("plan response authority mismatch")}
-	}
-	return nil
-}
-
 func (c *ControlPlaneClient) do(ctx context.Context, method, path string, payload any, responseLimit int) ([]byte, int, error) {
-	return c.doRequest(ctx, method, path, payload, responseLimit, false)
+	body, status, _, err := c.doRequest(ctx, method, path, payload, responseLimit, false)
+	return body, status, err
 }
 
 // Only replay-safe Render finishing calls can recover an interrupted success body.
 func (c *ControlPlaneClient) doRenderFinish(ctx context.Context, path string, payload any) ([]byte, int, error) {
-	return c.doRequest(ctx, http.MethodPost, path, payload, ControlPlaneResponseLimit, true)
+	body, status, _, err := c.doRequest(ctx, http.MethodPost, path, payload, ControlPlaneResponseLimit, true)
+	return body, status, err
 }
 
-func (c *ControlPlaneClient) doRequest(ctx context.Context, method, path string, payload any, responseLimit int, retryResponseRead bool) ([]byte, int, error) {
+func (c *ControlPlaneClient) doRequest(ctx context.Context, method, path string, payload any, responseLimit int, retryResponseRead bool) ([]byte, int, http.Header, error) {
 	if c == nil || c.client == nil || c.baseURL == nil {
-		return nil, 0, ErrInvalidControlPlaneClient
+		return nil, 0, nil, ErrInvalidControlPlaneClient
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return nil, 0, ProtocolError{Err: errors.Join(errRequestNotEncodable, err)}
+		return nil, 0, nil, ProtocolError{Err: errors.Join(errRequestNotEncodable, err)}
 	}
 	if len(body) > ControlPlaneRequestLimit {
 		clear(body)
-		return nil, 0, ProtocolError{Err: errRequestNotEncodable}
+		return nil, 0, nil, ProtocolError{Err: errRequestNotEncodable}
 	}
 	defer clear(body)
 	endpoint := *c.baseURL
@@ -571,7 +530,7 @@ func (c *ControlPlaneClient) doRequest(ctx context.Context, method, path string,
 	endpoint.RawPath = ""
 	request, err := http.NewRequestWithContext(ctx, method, endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return nil, 0, ProtocolError{Err: errors.Join(errRequestNotEncodable, err)}
+		return nil, 0, nil, ProtocolError{Err: errors.Join(errRequestNotEncodable, err)}
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/json")
@@ -586,21 +545,21 @@ func (c *ControlPlaneClient) doRequest(ctx context.Context, method, path string,
 	}
 	response, err := c.client.Do(request)
 	if err != nil {
-		return nil, 0, TransportError{Err: err}
+		return nil, 0, nil, TransportError{Err: err}
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, int64(responseLimit)))
-		return nil, response.StatusCode, withAPIErrorCode(classifyHTTPError(response.StatusCode), body)
+		return nil, response.StatusCode, response.Header, withAPIErrorCode(classifyHTTPError(response.StatusCode), body)
 	}
 	data, readErr := readBounded(response.Body, responseLimit)
 	if readErr != nil {
 		if retryResponseRead && !errors.Is(readErr, errResponseTooLarge) {
-			return nil, response.StatusCode, TransportError{Err: readErr}
+			return nil, response.StatusCode, response.Header, TransportError{Err: readErr}
 		}
-		return nil, response.StatusCode, ProtocolError{Err: errors.Join(errMalformedResponse, readErr)}
+		return nil, response.StatusCode, response.Header, ProtocolError{Err: errors.Join(errMalformedResponse, readErr)}
 	}
-	return data, response.StatusCode, nil
+	return data, response.StatusCode, response.Header, nil
 }
 
 func classifyHTTPError(status int) error {

@@ -15,6 +15,8 @@ type Change struct {
 	// Ended is when each track of the held plan that this plan does not record stopped being allowed. It is negative
 	// when that was before the request, as after an outage. A track that no record explains is missing.
 	Ended map[PublicationReference]time.Duration
+	// Untimed is set when the API that answered is of an earlier release and says neither.
+	Untimed bool
 }
 
 // removedTracks are the tracks of held that next does not record. A plan that stops the capture records none.
