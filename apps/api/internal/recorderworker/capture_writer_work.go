@@ -18,15 +18,17 @@ func (w *captureBundleWriter) do(run func(context.Context) error) error {
 	return run(context.Background())
 }
 
-// startWithoutMedia reports the recording ready and starts its clock when nobody publishes yet.
-func (w *captureBundleWriter) startWithoutMedia(readyAt time.Time) error {
-	return w.do(func(ctx context.Context) error {
-		if err := w.attempt.emitReadyAt(ctx, true, readyAt); err != nil {
-			return err
-		}
-		w.setOrigin(readyAt)
+// startWithoutMedia reports the recording ready and starts its clock when nobody has anything on. A track that is on and
+// sends nothing yet does not count: then the recording starts with the first packet.
+func (w *captureBundleWriter) startWithoutMedia(ctx context.Context, plan captureplan.Plan, readyAt time.Time) error {
+	if len(plan.Tracks()) > 0 {
 		return nil
-	})
+	}
+	if err := w.attempt.emitReadyAt(ctx, true, readyAt); err != nil {
+		return err
+	}
+	w.setOrigin(readyAt)
+	return nil
 }
 
 func (w *captureBundleWriter) notePlan(plan captureplan.Plan) error {
@@ -35,7 +37,12 @@ func (w *captureBundleWriter) notePlan(plan captureplan.Plan) error {
 
 // applyTracks makes readers the recorded track set.
 func (w *captureBundleWriter) applyTracks(plan captureplan.Plan, readers map[string]CaptureMediaTrack, now time.Time) error {
-	return w.do(func(ctx context.Context) error { return w.reconcileTracks(ctx, plan, readers, now) })
+	return w.do(func(ctx context.Context) error {
+		if err := w.startWithoutMedia(ctx, plan, now); err != nil {
+			return err
+		}
+		return w.reconcileTracks(ctx, plan, readers, now)
+	})
 }
 
 // checkpoint records that no media came between the last written and at.
