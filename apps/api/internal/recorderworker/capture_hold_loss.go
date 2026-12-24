@@ -107,11 +107,13 @@ func (h *captureHold) wantedKeyFrames(now time.Time) (mids []captureplane.Provid
 	return mids
 }
 
-func (h *captureHold) lose(track CaptureMediaTrack, packets uint32) {
-	if h.dropped[track] == nil {
-		h.dropped[track] = &droppedMedia{}
+// lose counts media as dropped, with what was dropped just before it.
+func (h *captureHold) lose(media heldMedia) {
+	if h.dropped[media.track] == nil {
+		h.dropped[media.track] = &droppedMedia{}
 	}
-	h.dropped[track].packets += packets
+	h.dropped[media.track].packets += media.dropped + 1
+	h.countLoss(media)
 }
 
 // giveUpVideo drops the newest video the capture holds, so that each track's gap only starts earlier.
@@ -138,7 +140,7 @@ func (h *captureHold) withoutNewestVideo(held []heldMedia, bytes int64) ([]heldM
 		if !media.video() {
 			return false
 		}
-		h.lose(media.track, media.dropped+1)
+		h.lose(media)
 		h.forget(media)
 		return true
 	})
