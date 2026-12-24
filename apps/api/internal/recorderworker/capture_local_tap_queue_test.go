@@ -24,13 +24,18 @@ func TestTapQueueLossShowsInTheLogAndInTheRecording(t *testing.T) {
 	screenSends := rig.announce(screen).start()
 	time.Sleep(500 * time.Millisecond)
 
-	// The next bundle to close waits for storage while the screen keeps sending.
+	// The other classes of this worker have filled the room that held media shares,
+	// so the readers stop while the next bundle to close waits for storage.
+	room := rig.attempt.room
+	room.bytes.Add(room.limit)
 	bob := tapTimingTrack(t, "2", "bob-microphone")
 	rig.bundles.stall.Store(int64(6 * time.Second))
 	rig.plan(captureplan.StopStateRunning, alice, screen, bob)
 	rig.awaitStart(bob)
 	bobSends := rig.announce(bob).start()
-	time.Sleep(7 * time.Second)
+	time.Sleep(6 * time.Second)
+	room.bytes.Add(-room.limit)
+	time.Sleep(time.Second)
 	aliceSends.end()
 	screenSends.end()
 	bobSends.end()

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSpaceClient } from "../../bindings/hooks";
+import { isDeviceAccessFailure } from "../device-access/model";
 import { callEventToast, mediaFailureToast } from "./call-events";
 import type { Toast } from "./ToastStack";
 
@@ -26,6 +27,8 @@ export function useCallToasts() {
     let disposed = false;
     const offError = client.on("error", ({ error }) => {
       if (!error.code.startsWith("media.")) return;
+      // A refusal of the join's own prompt already opens the access card on that button, and a toast would cover it.
+      if (error.devices?.every((device) => isDeviceAccessFailure(error, device))) return;
       // The client emits its error before publishing the changed media snapshot.
       queueMicrotask(() => {
         if (disposed) return;

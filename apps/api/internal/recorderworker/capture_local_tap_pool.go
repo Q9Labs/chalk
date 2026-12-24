@@ -7,10 +7,11 @@ import (
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
+// localTapPayloads are the sizes of buffer a packet can get, and the last is the largest payload. A packet keeps its
+// whole buffer while the captureHold has it, and speech is under 200 bytes, so one size would hold a tenth of the sound.
+var localTapPayloads = [...]int{256, 1280, protocol.CaptureTapMaxRTPPayload}
+
 const (
-	// localTapSoundPayload holds any Opus packet a browser sends for speech, so
-	// a queued sound packet does not cost a picture packet's memory.
-	localTapSoundPayload = 256
 	// localTapAudioLevelExtensionID is a receiver-local RFC 8285 one-byte ID.
 	// The tap carries the audio level as a field, not as a negotiated header
 	// extension, so any valid one-byte ID works as long as the track reports it.
@@ -21,44 +22,42 @@ const (
 // audio-level extension, so microphone packets allocate nothing per read.
 type localTapBuffer struct {
 	payload    []byte
+	size       int // its index in localTapPayloads
 	level      [1]byte
 	extensions [1]rtp.Extension
 }
 
 type localTapPacketPool struct {
 	packets sync.Pool
-	sound   sync.Pool
-	picture sync.Pool
+	buffers [len(localTapPayloads)]sync.Pool
 }
 
 func newLocalTapPacketPool() *localTapPacketPool {
 	pool := &localTapPacketPool{}
 	pool.packets.New = func() any { return &rtp.Packet{} }
-	pool.sound.New = func() any { return &localTapBuffer{payload: make([]byte, localTapSoundPayload)} }
-	pool.picture.New = func() any { return &localTapBuffer{payload: make([]byte, protocol.CaptureTapMaxRTPPayload)} }
+	for size, bytes := range localTapPayloads {
+		pool.buffers[size].New = func() any { return &localTapBuffer{payload: make([]byte, bytes), size: size} }
+	}
 	return pool
 }
 
-// localTapBufferSize is the memory one queued payload takes.
-func localTapBufferSize(payload int) int {
-	if payload <= localTapSoundPayload {
-		return localTapSoundPayload
+// localTapSize is the index of the smallest buffer that holds payload.
+func localTapSize(payload int) int {
+	size := 0
+	for payload > localTapPayloads[size] {
+		size++
 	}
-	return protocol.CaptureTapMaxRTPPayload
+	return size
 }
 
-func (p *localTapPacketPool) buffers(size int) *sync.Pool {
-	if size == localTapSoundPayload {
-		return &p.sound
-	}
-	return &p.picture
-}
+// localTapBufferSize is the memory one queued payload takes.
+func localTapBufferSize(payload int) int { return localTapPayloads[localTapSize(payload)] }
 
 // packet rebuilds the RTP packet the SFU tapped, including the RFC 6464 byte
 // when the producer flagged one.
 func (p *localTapPacketPool) packet(media protocol.CaptureTapMedia) (*rtp.Packet, *localTapBuffer) {
 	packet := p.packets.Get().(*rtp.Packet)
-	buffer := p.buffers(localTapBufferSize(len(media.Payload))).Get().(*localTapBuffer)
+	buffer := p.buffers[localTapSize(len(media.Payload))].Get().(*localTapBuffer)
 	copied := buffer.payload[:len(media.Payload)]
 	copy(copied, media.Payload)
 	*packet = rtp.Packet{Payload: copied}
@@ -80,5 +79,5 @@ func (p *localTapPacketPool) release(packet *rtp.Packet, buffer *localTapBuffer)
 	}
 	*packet = rtp.Packet{}
 	p.packets.Put(packet)
-	p.buffers(len(buffer.payload)).Put(buffer)
+	p.buffers[buffer.size].Put(buffer)
 }

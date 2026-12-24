@@ -605,14 +605,14 @@ func (*captureTestSignaling) Execute(context.Context, capturesignaling.ExecuteRe
 
 type captureTestPlans struct{}
 
-func (*captureTestPlans) WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Plan, error) {
-	return captureplan.Plan{}, errors.New("capture test plan source is not called")
+func (*captureTestPlans) WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Change, error) {
+	return captureplan.Change{}, errors.New("capture test plan source is not called")
 }
 
 type captureTestPlanSource struct{ plan captureplan.Plan }
 
-func (p *captureTestPlanSource) WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Plan, error) {
-	return p.plan, nil
+func (p *captureTestPlanSource) WaitForPlan(context.Context, captureplan.WaitInput) (captureplan.Change, error) {
+	return captureplan.Change{Plan: p.plan}, nil
 }
 
 type captureTestCoordinator struct {

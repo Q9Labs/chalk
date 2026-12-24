@@ -56,9 +56,12 @@ func (i Issuer) sign(subject Subject, kind credentialKind) (string, time.Time, e
 		return "", time.Time{}, ErrInvalidTimeClaims
 	}
 	expiresAt := now.Add(kind.lifetime)
-	tokenID, err := newTokenID()
-	if err != nil {
-		return "", time.Time{}, ErrSigningFailed
+	tokenID := subject.CredentialID
+	if tokenID == "" {
+		var err error
+		if tokenID, err = newTokenID(); err != nil {
+			return "", time.Time{}, ErrSigningFailed
+		}
 	}
 
 	header, err := encodeJWTPart(jwtHeader{Algorithm: "EdDSA", Type: "JWT", KeyID: i.config.KeyID})

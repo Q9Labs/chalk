@@ -21,7 +21,7 @@ import (
 
 const (
 	defaultCaptureInitialPlanWait  = 10 * time.Second
-	defaultCapturePlanWait         = 2 * time.Second
+	defaultCapturePlanWait         = captureplan.WakeFallback // one read of the database for each question
 	defaultCaptureLateTrackWait    = time.Minute
 	defaultCaptureRTPDeadline      = 250 * time.Millisecond
 	defaultCaptureCloseTimeout     = 15 * time.Second
@@ -53,6 +53,7 @@ type PionCaptureAttemptFactory struct {
 	tapPath   string
 	coord     recordercapture.Config
 	config    CaptureAttemptConfig
+	room      *captureRoom
 }
 
 // PionCaptureAttemptFactoryConfig contains the runtime edges. The production
@@ -93,6 +94,7 @@ func NewPionCaptureAttemptFactory(config PionCaptureAttemptFactoryConfig) (*Pion
 		objects:   config.Objects,
 		bundles:   config.Bundles,
 		lifecycle: config.Lifecycle,
+		room:      newCaptureRoom(),
 		peer:      config.NewPeer,
 		tapPath:   config.CaptureTapPath,
 		coord:     config.Coordinator,
@@ -125,6 +127,7 @@ func (f *PionCaptureAttemptFactory) NewCaptureAttempt(ctx context.Context, claim
 		bundles:     f.bundles,
 		lifecycle:   f.lifecycle,
 		config:      f.config,
+		room:        f.room,
 		ready:       authority.CaptureReadyAt != nil,
 		observer:    captureObserver{enabled: !claim.JourneyID.IsZero()},
 	}
@@ -146,15 +149,18 @@ type PionCaptureAttempt struct {
 	bundles     CaptureBundleSink
 	lifecycle   CaptureLifecyclePort
 	config      CaptureAttemptConfig
+	room        *captureRoom
 
-	running    bool
-	closing    bool
-	closed     bool
-	closeDone  chan struct{}
-	closeErr   error
-	ready      bool
-	readyEvent CaptureReadyEvent
-	observer   captureObserver
+	running   bool
+	closing   bool
+	closed    bool
+	closeDone chan struct{}
+	// interrupted closes when the daemon wants the attempt gone, as in a drain: held pieces no longer get their time.
+	interrupted <-chan struct{}
+	closeErr    error
+	ready       bool
+	readyEvent  CaptureReadyEvent
+	observer    captureObserver
 }
 
 type captureCoordinator interface {
@@ -206,11 +212,14 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 		return ErrInvalidCaptureAttempt
 	}
 	a.running = true
+	a.interrupted = ctx.Done()
 	a.mu.Unlock()
 
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	var review *captureReview
 	finish := func(err error, writer *captureBundleWriter) error {
+		review.finish(runCtx)
 		result := a.finishByCause(runCtx, err, writer)
 		logCaptureSummary(ctx, writer, err, result)
 		a.observer.record(writer)
@@ -225,10 +234,14 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			watchDeadline(runCtx, a.authority, a.config.After, a.config.Now, func() { cancel(recordercapture.ErrDeadlineExpired) })
 		}()
 	}
-	plan, err := a.waitForPlan(runCtx, 0, a.config.InitialPlanWait)
+	first, err := a.waitForPlan(runCtx, 0, a.config.InitialPlanWait)
+	if err == nil && first.unchanged {
+		err = captureplan.ErrWaitTimeout
+	}
 	if err != nil {
 		return finish(err, nil)
 	}
+	plan := first.change.Plan
 	planEvents := make(chan capturePlanEvent, 1)
 	var planDone chan struct{}
 	defer func() {
@@ -263,17 +276,14 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 		return finish(err, nil)
 	}
 	writer := newCaptureBundleWriter(a)
+	hold := newCaptureHold(a.room)
+	defer hold.close()
+	writer.queue = startCaptureWriteQueue(hold)
+	review = &captureReview{attempt: a, hold: hold, writer: writer, plan: plan, until: a.config.Now().UTC()}
 	if plan.StopState() != captureplan.StopStateRunning {
 		return finish(capturesignaling.ErrMediaStopped, writer)
 	}
 	readers := make(map[string]CaptureMediaTrack)
-	if len(snapshot.Tracks) == 0 {
-		readyAt := a.config.Now().UTC()
-		if err := a.emitReadyAt(runCtx, true, readyAt); err != nil {
-			return finish(err, writer)
-		}
-		writer.setOrigin(readyAt)
-	}
 	if emptyBootstrap {
 		startPlanLoop(plan.Revision())
 	}
@@ -281,7 +291,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 	defer late.stop()
 	if len(snapshot.Tracks) > 0 {
 		var stopped bool
-		readers, plan, stopped, err = a.bindTracksWhileWatchingPlans(runCtx, writer, plan, snapshot, planEvents, nil, nil, late)
+		readers, plan, stopped, err = a.bindTracksWhileWatchingPlans(runCtx, review, plan, snapshot, planEvents, nil, late)
 		if err != nil {
 			return finish(err, writer)
 		}
@@ -290,19 +300,19 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 			return finish(capturesignaling.ErrMediaStopped, writer)
 		}
 	}
-	if len(readers) == 0 && len(snapshot.Tracks) > 0 {
-		readyAt := a.config.Now().UTC()
-		if err := a.emitReadyAt(runCtx, true, readyAt); err != nil {
+	if len(readers) == 0 {
+		if err := writer.startWithoutMedia(a.config.Now().UTC()); err != nil {
 			return finish(err, writer)
 		}
-		writer.setOrigin(readyAt)
 	}
-	if err := writer.reconcileTracks(runCtx, plan, readers, a.config.Now()); err != nil {
+	if err := writer.applyTracks(plan, readers, a.config.Now()); err != nil {
 		return a.finishFailure(err, writer)
 	}
 
-	events := make(chan captureRuntimeEvent, 256)
-	readerCancels, readerCancel, startErr := startCaptureReaders(runCtx, a.peer, readers, a.config.RTPReadDeadline, a.config.KeyFrameInterval, events)
+	received, settled := make(chan captureRuntimeEvent, 256), make(chan struct{})
+	go func() { defer close(settled); hold.receive(runCtx, received) }()
+	defer func() { cancel(nil); <-settled }() // before hold.close, so that nothing is counted after it
+	readerCancels, readerCancel, startErr := startCaptureReaders(runCtx, a.peer, readers, a.config.RTPReadDeadline, a.config.KeyFrameInterval, received)
 	if startErr != nil {
 		return finish(startErr, writer)
 	}
@@ -319,7 +329,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 		for _, track := range bound {
 			next[string(track.MID())] = track
 		}
-		if err := a.applyBoundTracks(runCtx, writer, plan, next, readers, readerCancels, events); err != nil {
+		if err := a.applyBoundTracks(runCtx, writer, plan, next, readers, readerCancels, received); err != nil {
 			return err
 		}
 		readers = next
@@ -338,33 +348,30 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 		select {
 		case <-runCtx.Done():
 			return finish(runCtx.Err(), writer)
-		case event := <-events:
+		case err := <-writer.queue.failed:
+			cancel(nil)
+			return finish(err, writer)
+		case event := <-hold.failed:
 			if !captureRuntimeEventMatchesReaders(event, readers) {
-				releaseCaptureRTP(event.track, event.packet)
 				continue
 			}
-			if event.err != nil {
-				if gapErr := writer.addTerminalGap(a.config.Now()); gapErr != nil {
-					event.err = errors.Join(event.err, gapErr)
-				}
-				cancel(nil)
-				return finish(event.err, writer)
-			}
-			if err := a.consumeQueuedPackets(runCtx, writer, event, events, func(next captureRuntimeEvent) bool { return captureRuntimeEventMatchesReaders(next, readers) }); err != nil {
-				cancel(nil)
-				return finish(err, writer)
-			}
+			err := review.mediaFailed(runCtx, event.err)
+			cancel(nil)
+			return finish(err, writer)
 		case result := <-late.results:
 			if err := attachLate(result); err != nil {
 				cancel(nil)
 				return finish(err, writer)
 			}
-		case event := <-planEvents:
-			if event.checkpointNoRTP {
-				if err := writer.checkpointNoRTP(runCtx, event.at); err != nil {
-					cancel(nil)
-					return finish(err, writer)
-				}
+		case answer := <-planEvents:
+			if answer.err == nil {
+				answer.err = review.settle(answer)
+			}
+			if answer.err != nil {
+				cancel(nil)
+				return finish(answer.err, writer)
+			}
+			if answer.unchanged {
 				pending, err := a.coordinator.Snapshot()
 				if err != nil {
 					return finish(err, writer)
@@ -372,25 +379,17 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 				if !pending.PendingTracks {
 					continue
 				}
-				event.plan = plan
 			}
-			if event.err != nil {
-				if errors.Is(event.err, captureplan.ErrNoChange) || errors.Is(event.err, ErrNoChange) || errors.Is(event.err, captureplan.ErrWaitTimeout) {
-					continue
-				}
-				cancel(nil)
-				return finish(event.err, writer)
-			}
-			snapshot, err := a.coordinator.Reconcile(runCtx, event.plan)
+			snapshot, err := a.coordinator.Reconcile(runCtx, review.plan)
 			if err != nil {
 				cancel(nil)
 				return finish(err, writer)
 			}
-			if event.plan.StopState() != captureplan.StopStateRunning {
+			if review.plan.StopState() != captureplan.StopStateRunning {
 				cancel(nil)
 				return finish(capturesignaling.ErrMediaStopped, writer)
 			}
-			updatedReaders, appliedPlan, stopped, err := a.bindTracksWhileWatchingPlans(runCtx, writer, event.plan, snapshot, planEvents, events, readers, late)
+			updatedReaders, appliedPlan, stopped, err := a.bindTracksWhileWatchingPlans(runCtx, review, review.plan, snapshot, planEvents, readers, late)
 			if err != nil {
 				cancel(nil)
 				return finish(err, writer)
@@ -399,7 +398,7 @@ func (a *PionCaptureAttempt) Run(ctx context.Context) error {
 				cancel(nil)
 				return finish(capturesignaling.ErrMediaStopped, writer)
 			}
-			if err := a.applyBoundTracks(runCtx, writer, appliedPlan, updatedReaders, readers, readerCancels, events); err != nil {
+			if err := a.applyBoundTracks(runCtx, writer, appliedPlan, updatedReaders, readers, readerCancels, received); err != nil {
 				cancel(nil)
 				return finish(err, writer)
 			}
@@ -441,11 +440,11 @@ func (a *PionCaptureAttempt) bootstrapWhileWatchingPlans(ctx context.Context, in
 			}
 			return completed.snapshot, latest, nil
 		case event := <-events:
-			if event.checkpointNoRTP {
+			if event.unchanged {
 				continue
 			}
-			if event.err == nil && event.plan.StopState() == captureplan.StopStateRunning {
-				latest = event.plan
+			if event.err == nil && event.change.Plan.StopState() == captureplan.StopStateRunning {
+				latest = event.change.Plan
 				continue
 			}
 			cancel()
@@ -456,7 +455,7 @@ func (a *PionCaptureAttempt) bootstrapWhileWatchingPlans(ctx context.Context, in
 			if event.err != nil {
 				return recordercapture.Snapshot{}, latest, event.err
 			}
-			return completed.snapshot, event.plan, nil
+			return completed.snapshot, event.change.Plan, nil
 		case <-ctx.Done():
 			cancel()
 			completed := <-done
@@ -468,57 +467,14 @@ func (a *PionCaptureAttempt) bootstrapWhileWatchingPlans(ctx context.Context, in
 	}
 }
 
-func (a *PionCaptureAttempt) planLoop(ctx context.Context, output chan<- capturePlanEvent, afterRevision captureplane.PlanRevision) {
-	for {
-		if err := ctx.Err(); err != nil {
-			return
-		}
-		plan, err := a.waitForPlan(ctx, afterRevision, a.config.PlanWait)
-		if err != nil {
-			if errors.Is(err, ErrNoChange) || errors.Is(err, captureplan.ErrNoChange) || errors.Is(err, captureplan.ErrWaitTimeout) {
-				if sendCapturePlanEvent(ctx, output, capturePlanEvent{checkpointNoRTP: true, at: a.config.Now().UTC()}) != nil {
-					return
-				}
-				continue
-			}
-			if sendCapturePlanEvent(ctx, output, capturePlanEvent{err: err}) != nil {
-				return
-			}
-			return
-		}
-		// The packet consumer applies each plan before the next one can retire
-		// its tracks. Polling must not mutate the peer ahead of that consumer.
-		if sendCapturePlanEvent(ctx, output, capturePlanEvent{plan: plan}) != nil {
-			return
-		}
-		afterRevision = plan.Revision()
-	}
-}
-
-type capturePlanEvent struct {
-	plan            captureplan.Plan
-	err             error
-	checkpointNoRTP bool
-	at              time.Time
-}
-
-func sendCapturePlanEvent(ctx context.Context, output chan<- capturePlanEvent, event capturePlanEvent) error {
-	select {
-	case output <- event:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
 type captureTrackBindResult struct {
 	tracks  map[string]CaptureMediaTrack
 	missing []captureplane.PulledCaptureTrack
 	err     error
 }
 
-func (a *PionCaptureAttempt) bindTracksWhileWatchingPlans(ctx context.Context, writer *captureBundleWriter, plan captureplan.Plan, snapshot recordercapture.Snapshot, planEvents <-chan capturePlanEvent, runtimeEvents <-chan captureRuntimeEvent, currentReaders map[string]CaptureMediaTrack, late *lateTrackWatch) (map[string]CaptureMediaTrack, captureplan.Plan, bool, error) {
-	if err := writer.observePlan(plan); err != nil {
+func (a *PionCaptureAttempt) bindTracksWhileWatchingPlans(ctx context.Context, review *captureReview, plan captureplan.Plan, snapshot recordercapture.Snapshot, planEvents <-chan capturePlanEvent, currentReaders map[string]CaptureMediaTrack, late *lateTrackWatch) (map[string]CaptureMediaTrack, captureplan.Plan, bool, error) {
+	if err := review.writer.notePlan(plan); err != nil {
 		return nil, captureplan.Plan{}, false, err
 	}
 bindPlan:
@@ -553,49 +509,33 @@ bindPlan:
 					late.update(snapshot.Tracks, bound.missing)
 				}
 				return bound.tracks, plan, false, bound.err
-			case event := <-runtimeEvents:
+			case event := <-review.hold.failed:
 				if !captureRuntimeEventMatchesPlannedReaders(event, currentReaders, snapshot.Tracks) {
-					releaseCaptureRTP(event.track, event.packet)
 					continue
-				}
-				if event.err != nil {
-					cancelBind()
-					<-result
-					if gapErr := writer.addTerminalGap(a.config.Now()); gapErr != nil {
-						event.err = errors.Join(event.err, gapErr)
-					}
-					return nil, captureplan.Plan{}, false, event.err
-				}
-				if err := a.consumeQueuedPackets(ctx, writer, event, runtimeEvents, func(next captureRuntimeEvent) bool {
-					return captureRuntimeEventMatchesPlannedReaders(next, currentReaders, snapshot.Tracks)
-				}); err != nil {
-					cancelBind()
-					<-result
-					return nil, captureplan.Plan{}, false, err
-				}
-			case event := <-planEvents:
-				if event.checkpointNoRTP {
-					if err := writer.checkpointNoRTP(ctx, event.at); err == nil {
-						continue
-					} else {
-						cancelBind()
-						<-result
-						return nil, captureplan.Plan{}, false, err
-					}
 				}
 				cancelBind()
 				<-result
-				if event.err != nil {
-					return nil, captureplan.Plan{}, false, event.err
+				return nil, captureplan.Plan{}, false, review.mediaFailed(ctx, event.err)
+			case answer := <-planEvents:
+				if answer.err == nil {
+					answer.err = review.settle(answer)
 				}
-				latest, err := a.coordinator.Reconcile(ctx, event.plan)
+				if answer.err == nil && answer.unchanged {
+					continue
+				}
+				cancelBind()
+				<-result
+				if answer.err != nil {
+					return nil, captureplan.Plan{}, false, answer.err
+				}
+				latest, err := a.coordinator.Reconcile(ctx, review.plan)
 				if err != nil {
 					return nil, captureplan.Plan{}, false, err
 				}
-				if err := writer.observePlan(event.plan); err != nil {
+				if err := review.writer.notePlan(review.plan); err != nil {
 					return nil, captureplan.Plan{}, false, err
 				}
-				plan = event.plan
+				plan = review.plan
 				snapshot = latest
 				if plan.StopState() != captureplan.StopStateRunning {
 					return nil, plan, true, nil
@@ -624,7 +564,7 @@ func captureRuntimeEventMatchesPlannedReaders(event captureRuntimeEvent, readers
 }
 
 func (a *PionCaptureAttempt) applyBoundTracks(ctx context.Context, writer *captureBundleWriter, plan captureplan.Plan, next, previous map[string]CaptureMediaTrack, readerCancels map[string]func(), events chan<- captureRuntimeEvent) error {
-	if err := writer.reconcileTracks(ctx, plan, next, a.config.Now()); err != nil {
+	if err := writer.applyTracks(plan, next, a.config.Now()); err != nil {
 		return err
 	}
 	for mid, previousTrack := range previous {
@@ -649,55 +589,9 @@ func (a *PionCaptureAttempt) applyBoundTracks(ctx context.Context, writer *captu
 	return nil
 }
 
-// Read authority only after collecting the batch. Reusing an earlier "on"
-// decision for packets that arrive later would store media after a mute.
-func (a *PionCaptureAttempt) consumeQueuedPackets(ctx context.Context, writer *captureBundleWriter, first captureRuntimeEvent, events <-chan captureRuntimeEvent, matches func(captureRuntimeEvent) bool) error {
-	batch := []captureRuntimeEvent{first}
-	timer := time.NewTimer(20 * time.Millisecond)
-	defer timer.Stop()
-collect:
-	for len(batch) < 256 {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-			break collect
-		case event, ok := <-events:
-			if !ok {
-				break collect
-			}
-			if matches(event) {
-				batch = append(batch, event)
-			} else if event.packet != nil && event.track != nil {
-				releaseCaptureRTP(event.track, event.packet)
-			}
-		}
-	}
-	plan, err := a.packetAuthority(ctx)
-	if err != nil {
-		return err
-	}
-	for _, event := range batch {
-		if event.err != nil {
-			return errors.Join(event.err, writer.addTerminalGap(a.config.Now()))
-		}
-		err := a.consumeAuthorizedPacket(ctx, writer, event, plan)
-		if event.packet != nil {
-			releaseCaptureRTP(event.track, event.packet)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (a *PionCaptureAttempt) consumeAuthorizedPacket(ctx context.Context, writer *captureBundleWriter, event captureRuntimeEvent, plan captureplan.Plan) error {
+func (a *PionCaptureAttempt) consumeAuthorizedPacket(ctx context.Context, writer *captureBundleWriter, event captureRuntimeEvent) error {
 	if (event.packet == nil && event.report == nil) || event.track == nil {
 		return fmt.Errorf("%w: empty RTP event", ErrInvalidCaptureAttempt)
-	}
-	if !capturePacketAllowed(plan, event.track.CaptureTrack()) {
-		return nil
 	}
 	if event.report != nil {
 		writer.addSenderReport(event.track, event.report)
@@ -711,31 +605,6 @@ func (a *PionCaptureAttempt) consumeAuthorizedPacket(ctx context.Context, writer
 		writer.setOrigin(origin)
 	}
 	return writer.addPacket(ctx, event.track, event.packet, event.at)
-}
-
-func (a *PionCaptureAttempt) packetAuthority(ctx context.Context) (captureplan.Plan, error) {
-	if !a.authority.EndsAt().IsZero() && !a.config.Now().UTC().Before(a.authority.EndsAt()) {
-		return captureplan.Plan{}, recordercapture.ErrDeadlineExpired
-	}
-	plan, err := a.waitForPlan(ctx, 0, captureplan.MinimumWait)
-	if err != nil {
-		return captureplan.Plan{}, fmt.Errorf("authorize capture packets: %w", err)
-	}
-	return plan, nil
-}
-
-func capturePacketAllowed(plan captureplan.Plan, track captureplane.PulledCaptureTrack) bool {
-	if plan.StopState() != captureplan.StopStateRunning {
-		return false
-	}
-	for _, desired := range plan.Tracks() {
-		if desired.OwnerReference == track.OwnerReference && desired.TrackReference == track.TrackReference &&
-			desired.ParticipantID == track.ParticipantID && desired.ParticipantGeneration == track.ParticipantGeneration &&
-			desired.Source == track.Source && desired.Kind == track.Kind {
-			return true
-		}
-	}
-	return false
 }
 
 func (a *PionCaptureAttempt) emitReadyAt(ctx context.Context, noPublisher bool, readyAt time.Time) error {
@@ -873,15 +742,17 @@ func (a *PionCaptureAttempt) closeLocal(ctx context.Context, writer *captureBund
 	// fail the attempt, but it must not consume the provider shutdown budget first.
 	result = captureStageError("close capture connection", a.coordinator.Close(ctx, true))
 	result = errors.Join(result, captureStageError("close capture peer", a.peer.Close()))
+	result = errors.Join(result, ctx.Err())
 	if writer != nil {
 		endedAt := a.config.Now().UTC()
 		if endsAt := a.authority.EndsAt(); !endsAt.IsZero() && (reason == recordingbundle.CloseReasonMaxDuration || endedAt.After(endsAt)) {
 			endedAt = endsAt
 		}
-		result = errors.Join(result, captureStageError("flush capture tail", writer.closeWithContext(ctx, reason, endedAt)))
+		flushCtx, cancel := a.flushContext(ctx, reason)
+		result = errors.Join(result, captureStageError("flush capture tail", writer.closeWithContext(flushCtx, reason, endedAt)), flushCtx.Err())
+		cancel()
 		writer.clearTerminalState()
 	}
-	result = errors.Join(result, ctx.Err())
 	a.mu.Lock()
 	a.closeErr = result
 	a.closing = false

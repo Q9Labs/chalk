@@ -4,9 +4,11 @@ import (
 	"net"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 	"github.com/q9labs/chalk/features/media/sfu/protocol/taptest"
 )
@@ -32,8 +34,18 @@ type tapTestSFU struct {
 }
 type tapTestStream struct {
 	id   uint32
+	sent atomic.Uint64 // the last packet's sequence number
 	stop chan struct{}
 	done chan struct{}
+}
+
+const tapTestPacketInterval = 5 * time.Millisecond
+
+// sent returns the sequence number of the last packet of track.
+func (s *tapTestSFU) sent(track captureplane.PulledCaptureTrack) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.streams[localTapStreamKey{owner: track.OwnerReference.String(), track: track.TrackReference.String()}].sent.Load()
 }
 
 func startTapTestSFU(t *testing.T) *tapTestSFU {
@@ -129,7 +141,7 @@ func (s *tapTestSFU) begin(tapID uint32, selector protocol.CaptureTapTrackSelect
 func (s *tapTestSFU) publish(tapID uint32, stream *tapTestStream) {
 	defer close(stream.done)
 	speech := opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 2_000))
-	interval := 5 * time.Millisecond
+	interval := tapTestPacketInterval
 	if s.realTime {
 		interval = 20 * time.Millisecond
 	}
@@ -148,6 +160,7 @@ func (s *tapTestSFU) publish(tapID uint32, stream *tapTestStream) {
 			ArrivalUnixNano: time.Now().UnixNano(), AudioLevel: packet.AudioLevel, Flags: protocol.CaptureTapMediaHasAudioLevel | protocol.CaptureTapMediaMarker,
 			DroppedSinceLast: dropped, PayloadType: 111, Payload: packet.RTP.Payload,
 		}
+		stream.sent.Store(media.ExtendedSequence)
 		if s.writer.EnqueueMedia(media) {
 			dropped = 0
 		} else {
