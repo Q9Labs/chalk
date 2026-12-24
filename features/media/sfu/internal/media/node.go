@@ -73,7 +73,7 @@ type Node struct {
 	sessions      map[string]*Session
 	participants  map[participantKey]*Session
 	creates       map[string]createRecord
-	closedCreates *orderedTable[string, struct{}]            // create operation IDs whose session closed; bounded
+	replayCreates *orderedTable[string, struct{}]            // creates kept only for a retry (see keepForReplay); bounded
 	fences        *orderedTable[participantKey, int64]       // highest generation seen per Participant; outlives sessions
 	retired       *orderedTable[episodeKey, retirement]      // Episodes retired at an allocation generation (see RetireEpisode)
 	outcomes      *orderedTable[episodeKey, outcomeLog]      // how Participant sessions ended, for EndEpisode to report; bounded
@@ -139,7 +139,7 @@ func NewNode(cfg config.Config, log *slog.Logger) (*Node, error) {
 		sessions:      map[string]*Session{},
 		participants:  map[participantKey]*Session{},
 		creates:       map[string]createRecord{},
-		closedCreates: newOrderedTable[string, struct{}](defaultClosedCreateLimit),
+		replayCreates: newOrderedTable[string, struct{}](defaultReplayLimit),
 		fences:        newOrderedTable[participantKey, int64](defaultFenceLimit),
 		sources:       newOrderedTable[sourceKey, *sourceAuthority](defaultSourceLimit),
 		sourceFloors:  map[episodeKey]int64{},
@@ -243,15 +243,8 @@ func (n *Node) remove(session *Session) {
 	if n.participants[session.key()] == session {
 		delete(n.participants, session.key())
 	}
-	// The create record outlives the session, so a delayed retry of the same create replays the
-	// closed connection ID instead of creating a second session. Closed records are bounded.
-	for _, operation := range append([]string{session.createOperation}, session.handOperations...) {
-		if record, ok := n.creates[operation]; !ok || record.id != session.id {
-			continue
-		}
-		if forgotten, _, forgot := n.closedCreates.Remember(operation, struct{}{}); forgot {
-			delete(n.creates, forgotten)
-		}
+	if record, ok := n.creates[session.createOperation]; ok && record.id == session.id {
+		n.keepForReplay(session.createOperation)
 	}
 }
 
