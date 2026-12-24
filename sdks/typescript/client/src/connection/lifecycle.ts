@@ -17,8 +17,9 @@ import { acquireInitialMedia, captureFrom, releaseLocalTracks, type InitialMedia
 import { besideCapture, captureWarning, releaseCapture, startInitialCapture, type InitialCapture } from "./initial-capture";
 import { ConnectionLifecycleFailure, lifecycleFailure, type LifecycleFailureCode, mediaDeviceFields, mediaIceFailureField, mediaRefusalField } from "./lifecycle-failure";
 import { classifyMediaFailure, type GrantedMedia } from "../media/failure-diagnostics";
-import { episodeNoLongerActive, joinNeedsNewAccess, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
+import { accessRejected, episodeNoLongerActive, joinNeedsNewAccess, mediaAccessRejected, sfuAccessRejected } from "./access-rejection";
 import { createMediaStateReporter } from "./media-state-report";
+import { FreshAccessPace } from "./fresh-access-pace";
 import { refusedByLapsedSeat, SeatRejoinBudget, seatLapsed } from "./seat-rejoin";
 import { episodeEnded, episodeFor, needsEpisodeCheck, subjectFor, syncSubjectMismatched, transportPhase } from "./snapshot-fields";
 import { createDefaultConnectionDependencies } from "./production";
@@ -192,6 +193,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
       let activeJoin: Fiber.Fiber<void, ConnectionLifecycleFailure> | null = null;
       let initialCapture: InitialCapture | null = null;
       const seatRejoins = new SeatRejoinBudget();
+      const freshAccess = new FreshAccessPace();
       let fallbackIdentifier = 0;
       let emittedPorts: ConnectionPorts | null = null;
       let foregroundRecoveryDeadline = 0;
@@ -489,7 +491,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         return media;
       };
       const makeSyncClient = (grant: ParsedAccessGrant, media: ConnectionMediaClient): ConnectionSyncClient =>
-        platform.createSyncClient({ access: grant, token: (fresh) => toPromise(fresh ? Effect.map(access.refresh("access_retry", false), ({ sync }) => sync.token) : access.getSyncToken()), media, onTransportDiagnostic, onTransportPath, traceparent: telemetry?.traceparent, telemetry });
+        platform.createSyncClient({ access: grant, token: (turnedAway) => toPromise(turnedAway ? freshAccess.syncToken(access, platform.clock.now()) : access.getSyncToken()), media, onTransportDiagnostic, onTransportPath, traceparent: telemetry?.traceparent, telemetry });
       const confirmSyncEntry = (sync: ConnectionSyncClient): Effect.Effect<void, ConnectionLifecycleFailure> => {
         const confirmEntered = sync.confirmEntered?.bind(sync);
         return confirmEntered ? trace("confirm_entered", foreign(confirmEntered, "sync_start_failed", "Entry could not be confirmed")) : Effect.void;
@@ -965,6 +967,7 @@ const makeConnectionLifecycleLayerFromServices = (options: Omit<ConnectionOption
         Effect.gen(function* handleSyncSnapshotEffect() {
           if (!isCurrentSyncSnapshot(sync, snapshot)) return;
           model.syncSnapshot = snapshot;
+          if (snapshot.connection.phase === "live") freshAccess.recovered();
           if (syncSubjectMismatched(access.currentUnsafe()?.subject ?? null, snapshot)) return yield* failForSnapshot(lifecycleFailure("invalid_access", false, "Sync authenticated a different participant subject"));
           if (yield* settleTerminalSnapshot(snapshot)) return;
           if (syncNeedsRecovery(snapshot)) yield* recover("sync");
@@ -1410,9 +1413,6 @@ function failureFromCause(cause: unknown, code: LifecycleFailureCode, message: s
   // Only the person can undo a refusal, so recovery must not run it again.
   if (cause instanceof DOMException && cause.name === "NotAllowedError") return lifecycleFailure("permission_denied", false, "Media permission was denied", cause);
   return lifecycleFailure(code, true, message, cause);
-}
-function accessRejected(cause: unknown): boolean {
-  return cause instanceof ConnectionError ? cause.code === "invalid_access" : typeof cause === "object" && cause !== null && "code" in cause && (cause.code === "access.invalid" || cause.code === "participant.connection_superseded");
 }
 function boundedInteger(value: number | undefined, fallback: number, minimum: number, maximum: number): number {
   const result = value ?? fallback;

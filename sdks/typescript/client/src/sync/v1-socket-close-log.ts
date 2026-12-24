@@ -5,7 +5,6 @@ export const SERVER_RESTART_CLOSE_CODE = 1012;
 const MAX_SOCKET_CLOSES = 50;
 /** One refused socket can be a server restarting. Two in a row look like a seat that is gone. */
 const REFUSED_SOCKETS = 2;
-const FRESH_ACCESS_INTERVAL_MS = 3000;
 
 /**
  * The socket closes of one client run, kept for the recovery diagnostic (the latest 50 and how many older ones were dropped), and
@@ -19,7 +18,6 @@ export class V1SocketCloseLog {
   omitted = 0;
   #serverDrain = false;
   #refused = 0;
-  #askedAt = Number.NEGATIVE_INFINITY;
 
   reset(): void {
     this.#refused = 0;
@@ -49,11 +47,9 @@ export class V1SocketCloseLog {
     this.#refused = 0;
   }
 
-  /** Whether the next dial should ask for fresh access instead of using the token it holds. True at most once every few seconds. */
-  takeFreshAccess(now: number): boolean {
-    if (this.#refused < REFUSED_SOCKETS || now - this.#askedAt < FRESH_ACCESS_INTERVAL_MS) return false;
-    this.#askedAt = now;
-    return true;
+  /** Whether the token this client holds may be for a seat that is gone. */
+  get seatTurnedAway(): boolean {
+    return this.#refused >= REFUSED_SOCKETS;
   }
 
   /** Sync is live again, so the drain is over. */

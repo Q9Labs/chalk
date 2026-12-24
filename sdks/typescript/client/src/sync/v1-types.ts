@@ -280,8 +280,7 @@ export type V1SyncClientOptions = {
   readonly telemetry?: TelemetrySink;
   readonly onDiagnostic?: (event: TransportDiagnostic) => void;
   readonly url: string;
-  /** `fresh` asks the server for new access even though the token held has not expired. */
-  readonly token: (fresh?: boolean) => Promise<string>;
+  readonly token: (/** Sync keeps closing this seat's sockets, so the token held may be dead. */ turnedAway?: boolean) => Promise<string>;
   readonly webSocket: SyncWebSocketFactory;
   readonly pendingStore?: V1PendingTargetStore;
   readonly mediaPlane?: V1ClientMediaPlane;
