@@ -9,7 +9,7 @@ import (
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
-// cameraPublisher is one Participant's connection that publishes cameras on new sections.
+// cameraPublisher is one Participant's connection that publishes cameras and microphones on new sections.
 type cameraPublisher struct {
 	svc  *service
 	peer *peer
@@ -21,7 +21,11 @@ type cameraPublisher struct {
 // the push response.
 func (p *cameraPublisher) publish(t *testing.T, name, source string) (string, protocol.TracksResponse) {
 	t.Helper()
-	track, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000}, name, scopeA.ParticipantID)
+	codec := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000}
+	if source == "microphone" {
+		codec = webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}
+	}
+	track, err := webrtc.NewTrackLocalStaticRTP(codec, name, scopeA.ParticipantID)
 	if err != nil {
 		t.Fatal(err)
 	}

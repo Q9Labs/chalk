@@ -108,19 +108,29 @@ func newStoppedCompletionFixture(t *testing.T) (pgx.Tx, transcriptionAllocationC
 	if failed, err := queries.FailRecordingJob(ctx, failure); err != nil || failed.State != "pending" {
 		t.Fatalf("provider-close failure must retain committed source: state=%s err=%v", failed.State, err)
 	}
+	lease := claimStoppedCompletion(t, tx, f)
+	if lease.AttemptCount != 2 {
+		t.Fatalf("completion attempt = %d, want 2", lease.AttemptCount)
+	}
+	return tx, f, lease
+}
+
+// claimStoppedCompletion claims the stopped capture for its next completion and records the attempt's authority.
+func claimStoppedCompletion(t *testing.T, tx pgx.Tx, f transcriptionAllocationCleanupFixture) recordingpipeline.LeaseInput {
+	t.Helper()
+	ctx, queries := t.Context(), sqlc.New(tx)
 	claim, err := queries.ClaimRecordingJob(ctx, sqlc.ClaimRecordingJobParams{
 		Kind: "capture", MaximumRenderSeconds: 7200, SupportsCompletionOnly: true,
 		LeaseOwner: "completion-worker", LeaseToken: pgtype.Text{String: "completion-token", Valid: true},
 		LeaseExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(time.Minute), Valid: true},
 	})
-	if err != nil || !claim.CompletionOnly || claim.CaptureEpoch != f.captureEpoch || claim.AttemptCount != 2 {
+	if err != nil || !claim.CompletionOnly || claim.CaptureEpoch != f.captureEpoch {
 		t.Fatalf("completion-only attempt must retain epoch: claim=%+v err=%v", claim, err)
 	}
 	execCleanupFixture(t, tx, `insert into recording_job_attempt_authorities(job_id,attempt_count,fencing_generation,capture_epoch,claim_request_id,kind,lease_owner,lease_token,lease_expires_at,envelope_bytes,envelope_digest)
 		select id,attempt_count,fencing_generation,$2,gen_random_uuid(),kind,lease_owner,lease_token,lease_expires_at,'{"completion_only":true}',$3 from recording_jobs where id=$1`, f.jobID.Bytes(), f.captureEpoch, f.digest)
-	lease := recordingpipeline.LeaseInput{
+	return recordingpipeline.LeaseInput{
 		JobID: f.jobID, AttemptCount: int(claim.AttemptCount), FencingGeneration: claim.FencingGeneration,
 		LeaseOwner: claim.LeaseOwner.String, LeaseToken: claim.LeaseToken.String, CaptureEpoch: claim.CaptureEpoch, EnvelopeDigest: f.digest,
 	}
-	return tx, f, lease
 }

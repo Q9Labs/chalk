@@ -239,19 +239,19 @@ func (n *Node) holdFits(key episodeKey, request protocol.ReserveEpisodeRequest, 
 	}
 	captureHold = max(0, n.captureBound(request.Shape)-liveCapture)
 	reserved = n.episodeCharge(participants) + liveCapture + captureHold
-	budget := n.cfg.PacketBudget
-	if request.PacketCeiling > 0 {
-		budget = min(budget, request.PacketCeiling)
+	total += reserved - current
+	if request.PacketCeiling > 0 && total > request.PacketCeiling {
+		return reserved, captureHold, false
 	}
-	// A hold is room the node promises before anyone joins, so its growth meets the measured line
-	// as a join's does. A recovery (AllocationGeneration set) restores a class the fleet already
-	// carried, which may have grown past the line one join at a time, so it meets only the budget.
-	growth := reserved - current
+	// A recovery (AllocationGeneration set) restores a class the fleet already carried, which may have
+	// grown past the budget and the measured line one join at a time, so it meets only growthShare: a
+	// node that restarts takes back every class it carried.
 	if request.AllocationGeneration != nil {
-		growth = 0
+		return reserved, captureHold, n.fits(total, 0)
 	}
-	fits = total-current+reserved <= budget && (growth <= 0 || n.actualPackets()+growth <= n.AdmitPackets())
-	return reserved, captureHold, fits
+	// Any other hold is room the node promises before anyone joins, so it stays within the budget and
+	// its growth meets the measured line as a join's does.
+	return reserved, captureHold, total <= n.cfg.PacketBudget && n.fits(total, reserved-current)
 }
 
 // newerSession reports whether a live Participant of the Episode holds a newer generation than the

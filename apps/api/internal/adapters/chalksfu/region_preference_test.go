@@ -249,3 +249,19 @@ func TestAnUnbookedCallTakesTheRoomierNodeWhateverItsSize(t *testing.T) {
 		t.Errorf("an unbooked call went to %s, want sfu-b, the node with the most room", got.Node)
 	}
 }
+
+// A node's running classes may grow past its budget. It is then full for a new class, so the class goes
+// to a farther node with room, and with no such node it is refused rather than added to the full one.
+func TestANodeChargedPastItsBudgetGetsNoNewClass(t *testing.T) {
+	over := testNode{id: "sfu-a", region: "sgp1", budget: 36000, reserved: 45000, admit: 32400, actual: 7000}
+	for _, expected := range []int{0, 3} {
+		fleet, _ := placementFleet(t, over, testNode{id: "sfu-c", region: "fra1", budget: 36000})
+		if got := placeFrom(t, fleet, "PK", expected); got.Node != "sfu-c" {
+			t.Errorf("an Episode of %d went to %s, want sfu-c, the only node with room", expected, got.Node)
+		}
+		alone, _ := placementFleet(t, over)
+		if got, room := alone.Place(mediaplane.PlacementRequest{Expected: expected}); room {
+			t.Errorf("an Episode of %d was placed on %s, which is past its budget", expected, got.Node)
+		}
+	}
+}

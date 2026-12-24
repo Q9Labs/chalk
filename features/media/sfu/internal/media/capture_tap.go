@@ -65,7 +65,7 @@ type captureTapStream struct {
 
 	mu   sync.Mutex
 	live *publication
-	// follow picks the layer of an auto video stream; nil forwards every matching packet.
+	// follow maps the publication onto one continuous stream. TrackBegin sets it.
 	follow *captureTapFollow
 }
 

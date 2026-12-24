@@ -46,6 +46,9 @@ func localTapSelector(track captureplane.PulledCaptureTrack) (protocol.CaptureTa
 	}
 	return selector, nil
 }
+
+// WaitForTrack returns mid's track once it sent a packet, as the Pion peer does. An
+// announcement alone does not count: a track may be announced and send nothing.
 func (p *LocalTapPeer) WaitForTrack(ctx context.Context, mid captureplane.ProviderReference) (CaptureMediaTrack, error) {
 	p.mu.Lock()
 	track := p.byMID[mid.String()]
@@ -54,20 +57,28 @@ func (p *LocalTapPeer) WaitForTrack(ctx context.Context, mid captureplane.Provid
 		return nil, fmt.Errorf("local capture tap MID %s is not registered", mid)
 	}
 	select {
-	case <-track.boundCh:
+	case <-track.startedCh:
 		return track, nil
 	default:
 	}
 	select {
-	case <-track.boundCh:
+	case <-track.startedCh:
 		return track, nil
 	case <-track.done:
-		return nil, io.EOF
 	case <-p.done:
-		return nil, io.EOF
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	// The attempt stops at this EOF as it does at a reader's, so it waits for the
+	// other tracks' tail in the same way.
+	for !p.drainedForEOF() {
+		select {
+		case <-time.After(time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return nil, io.EOF
 }
 func (p *LocalTapPeer) RequestKeyFrame(mid captureplane.ProviderReference) error {
 	p.mu.Lock()
@@ -185,9 +196,7 @@ func (p *LocalTapPeer) media(media protocol.CaptureTapMedia) {
 		p.sfuDropped.Add(uint64(media.DroppedSinceLast))
 	}
 	p.accountSequence(track, media)
-	if !track.enqueue(media, p.pool) {
-		p.receiverDropped.Add(1)
-	}
+	track.accept(media, time.Now())
 }
 
 // accountSequence makes loss explicit at the receiver. DroppedSinceLast is the
@@ -221,8 +230,12 @@ func (p *LocalTapPeer) accountSequence(track *localTapTrack, media protocol.Capt
 // socket death ends a track's reads, because one EOF stops the whole attempt.
 func (p *LocalTapPeer) endTrack(streamID uint32) {
 	p.mu.Lock()
+	track := p.byStream[streamID]
 	delete(p.byStream, streamID)
 	p.mu.Unlock()
+	if track != nil {
+		track.reportLoss()
+	}
 }
 func (p *LocalTapPeer) closeAll() {
 	p.mu.Lock()
@@ -237,6 +250,7 @@ func (p *LocalTapPeer) closeAll() {
 	}
 	p.mu.Unlock()
 	for _, track := range tracks {
+		track.reportLoss()
 		track.close()
 	}
 }

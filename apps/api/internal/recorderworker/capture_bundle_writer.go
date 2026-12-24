@@ -20,6 +20,7 @@ type plannedTrackEpoch struct {
 
 type captureBundleWriter struct {
 	attempt        *PionCaptureAttempt
+	queue          *captureWriteQueue
 	key            []byte
 	contextDigest  []byte
 	assembler      *recordingbundle.Assembler
@@ -36,7 +37,7 @@ type captureBundleWriter struct {
 	clocks         map[string]*captureTrackClock
 	lastMono       int64
 	recoveryStart  time.Time
-	earliestAnchor time.Time
+	readers        map[string]CaptureMediaTrack
 	lastMedia      int64
 	terminalGap    bool
 	packets        uint64
@@ -67,7 +68,7 @@ func newCaptureBundleWriter(attempt *PionCaptureAttempt) *captureBundleWriter {
 	return writer
 }
 
-// clampAnchor keeps a first-packet time out of the recovery gap: a replacement
+// clampAnchor keeps an arrival time out of the recovery gap: a replacement
 // attempt starts its clock at its own recovery boundary. A first attempt has
 // none, so tracks bound during negotiation keep their offsets from each other.
 func (w *captureBundleWriter) clampAnchor(at time.Time) time.Time {
@@ -77,21 +78,14 @@ func (w *captureBundleWriter) clampAnchor(at time.Time) time.Time {
 	return at
 }
 
-// startAt records the earliest first-packet time among the initial readers. The
-// Recording's clock starts there, not at the first event the loop happens to
-// take, so a track stamped earlier than that event keeps its offset.
-func (w *captureBundleWriter) startAt(anchors map[string]time.Time) {
-	for _, at := range anchors {
-		if w.earliestAnchor.IsZero() || at.Before(w.earliestAnchor) {
-			w.earliestAnchor = at
-		}
-	}
-}
-
-// firstPacketOrigin returns the Recording's start for a first event taken at at.
+// firstPacketOrigin returns the Recording's start for a first event taken at at:
+// the earliest first packet among the bound tracks, which need not be the first
+// event the loop happens to take.
 func (w *captureBundleWriter) firstPacketOrigin(at time.Time) time.Time {
-	if !w.earliestAnchor.IsZero() && w.earliestAnchor.Before(at) {
-		return w.earliestAnchor
+	for _, track := range w.readers {
+		if first := track.FirstPacketAt(); !first.IsZero() && first.Before(at) {
+			at = first
+		}
 	}
 	return at
 }

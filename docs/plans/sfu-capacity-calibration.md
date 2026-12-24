@@ -28,6 +28,83 @@ Failures worth remembering:
 
 **Second node trigger.** One production node carries 6 recorded classes of 3 guests and 3 classes of 6 guests (both derived from the budget and the bench). Alert and ask the SFU lead for a second node when the evening peak passes 3 concurrent 3-guest classes or the first 6-guest class appears.
 
+## Growth past the budget
+
+A class that is already running may take the node's charges to 1.5 times the budget while its measured
+traffic stays under the admission line (`growthShare` in
+`features/media/sfu/internal/media/measured_admission.go`). The budget still decides where a new class
+goes. A 2026-12-23 `sgp1` bench chose the multiple on a 2 vCPU node. Classes of 4 joined with
+microphones only until the node refused. Then everyone's camera and one screen per class came on within
+9 s and stayed on for a minute, after which half the classes switched video off. Two classes were
+recorded over the capture tap on the same node, except in the row marked "no tap".
+
+| Charges                               | Seated / refused | Peak packets/s | Own CPU while all on, mean / max | Audio packets lost while all on | Cameras while all on  |
+| ------------------------------------- | ---------------- | -------------- | -------------------------------- | ------------------------------- | --------------------- |
+| 1.0x (before)                         | 42 / 22          | 37,459         | 37% / 42%                        | 0 of 304,000                    | some pause            |
+| 1.5x                                  | 63 / 1           | 39,635         | 46% / 54%                        | 0 of 465,000                    | all pause in 10 s     |
+| 1.5x, cameras at the old 2.5 Mbps cap | 63 / 1           | 49,071         | 52% / 58%                        | 0 of 465,000                    | all pause in 10 s     |
+| 2.0x                                  | 84 / 4           | 53,673         | 58% / 62%                        | 0 of 629,000                    | all pause, few return |
+| 2.0x, no tap                          | 84 / 4           | 65,285         | 55% / 88%                        | 3,618 of 629,000                | all pause             |
+
+- At 1.5x the queues drained within 23 s of the switch. Cameras at the current cap were back 9 to 13 s
+  after half the classes switched video off; at the old cap only a few came back. At 2.0x almost none
+  came back even at the current cap, which is why the multiple is 1.5.
+- Steal spikes cost audio at both limits. In the runs that added WebRTC recorders, 1.5x lost 319 of
+  495,000 audio packets at 25% steal and 1.0x lost 351 of 380,000 at 42%.
+- 1.5x with everything on is above the 31.2% own-CPU line of the steal model, so it would not hold
+  through 52% steal. So is 1.0x once small classes fill it. The 2.0x runs raised the session
+  limit from 64 to 128.
+- A node's session limit (`maxSessions` in node.json) is 128 on 2 vCPU and 80 on 1 vCPU, just above the
+  127 and 78 sessions its charges can seat at 1.5x: classes of two, each with two WebRTC recorders. So
+  charges fill a node first. At 1.5x the 2 vCPU node seats about 66 people in classes of three.
+- Not measured: a 1 vCPU node, and 1.5x with everything on under steady steal. The benches saw only
+  spikes, up to 38%.
+
+### Ten minutes at 1.5x, with recordings
+
+The same fill ran in the production containers with their limits: 1,400 MB for the SFU, and 384 MB and
+half a CPU (25% of the node) for the capture worker. Everything stayed on for ten minutes. The worker
+recorded that many classes over the tap and uploaded them to a stand-in control plane.
+
+| Recordings             | Worker CPU, mean of its 25% | Worker peak memory | Recorded audio lost | Recorded video lost | Longest hole in video |
+| ---------------------- | --------------------------- | ------------------ | ------------------- | ------------------- | --------------------- |
+| 4                      | 20.2%                       | 195 MB             | 0                   | 20 of 1,700,306     | 0.03 s                |
+| 5                      | 22.4%                       | 267 MB             | 0                   | 0.2%                | 1.4 s                 |
+| 6                      | 23.3%                       | 313 MB             | 0.05%               | 1.6%                | 4.2 s                 |
+| 8                      | 23.8%                       | 319 MB             | 0                   | 3.1%                | 3.0 s                 |
+| 8, cameras at 1.5 Mbps | 23.9%                       | 319 MB             | 0.05%               | 19%                 | 3.8 s                 |
+| 12, on for two minutes | 25.0%                       | 319 MB             | 0.3%                | 8.5%                | 5.0 s                 |
+
+- **Four recordings is the most one worker keeps whole.** It runs out of CPU, not memory. Above four it
+  is held at its limit and drops video first. Cameras sent 900 and 350 kbps, the current caps, except in
+  the row marked 1.5 Mbps.
+- The calls held. Over nine minutes with everything on, each ten-minute run lost 0 to 525 of 5.48 million
+  live audio packets, in minutes when steal reached 18% or more. The SFU's own CPU averaged 43% to 46% and reached
+  69%, and its memory peaked at 293 MB.
+- Neither container was killed or restarted during a run.
+
+### Twelve recordings with a whole CPU
+
+The capture worker's cap went from half a CPU to one, and a second bench on 2026-12-23 ran it beside the
+SFU, with the worker's held pieces from #2135 and its control plane stopped for 60 s, eight minutes in.
+"Evening" is 99 people in 33 classes, mostly microphones, with 20 cameras and 12 screens in the 12
+recorded classes. Admission would stop such a node at about 66 people, so that run raised the packet budget.
+
+| Run                     | Recorded | Worker CPU, mean of one CPU | Worker peak of 512 MB | Lost before the stop, sound / video | Sound lost in the stop | Live audio lost, with / without the worker |
+| ----------------------- | -------- | --------------------------- | --------------------- | ----------------------------------- | ---------------------- | ------------------------------------------ |
+| Evening                 | 4.1 MB/s | 42%                         | 337 MB                | 0 / 0.001%                          | 48 s                   | 0 / 2 of 5.84 million                      |
+| 1.5x, everything on, 8  | 4.7 MB/s | 44%                         | 380 MB                | 0 / 0.001%                          | 49 s                   | 3 / 4 of 5.49 million                      |
+| 1.5x, everything on, 12 | 6.7 MB/s | 72%                         | 445 MB                | 0 / 0.001%                          | 57 s                   | 1 / 4 of 5.49 million                      |
+
+- **Twelve recordings stay whole beside a full node** while the control plane answers. The node was 87%
+  busy at the most loaded of these, so there is little left for steady steal.
+- **The worker needs the 512 MB.** At 384 MB, saving the held pieces after the stop took it past
+  `MemoryHigh`. The kernel slowed it to 5% of a CPU, and none of the eight recordings with everything on finished.
+- **A stop costs sound as well as video.** The worker holds 96 MB, which these loads fill in 3 to 12 s.
+  With everything on, twelve recordings also lost up to 2.3 s of sound at a time for a minute after it.
+- **The SFU comes first by its unit's weight.** With two spinning processes in each container and no
+  cap, `--cpu-shares=128` gave each container one CPU. `CPUWeight=10` gave the SFU 1.81 and the worker 0.18.
+
 ## Not proved
 
 - The five-hour, three-class staging soak has one pass and one fail. The failing run stalled in its first minute, when steal spiked to 54% and own CPU reached 59%. A start-up ramp or the spike could explain it, so the staging capacity comes from the model, not from a passing soak.

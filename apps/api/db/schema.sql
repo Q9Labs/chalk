@@ -2792,8 +2792,8 @@ create index transcription_cleanup_jobs_failed_delete_idx on transcription_clean
 
 create table recording_capacity (
     id smallint primary key check (id = 1),
-    reserved_episodes integer not null default 0 check (reserved_episodes between 0 and 20),
-    reserved_participants integer not null default 0 constraint recording_capacity_reserved_participants_check1 check (reserved_participants between 0 and 200),
+    reserved_episodes integer not null default 0 check (reserved_episodes between 0 and 60),
+    reserved_participants integer not null default 0 constraint recording_capacity_reserved_participants_check1 check (reserved_participants between 0 and 600),
     reserved_input_bitrate_bps bigint not null default 0 check (reserved_input_bitrate_bps >= 0),
     updated_at timestamptz not null default now()
 );
@@ -2873,6 +2873,7 @@ begin
         set status = 'failed', failed_at = now(), updated_at = now(),
             failure_code = coalesce(
                 case when new.capture_completed_at is null and recording_had_nothing_live(new.recording_id) then 'nothing_to_record' end,
+                case when recording_had_no_recorder(new.recording_id) then 'no_recorder_free' end,
                 (select jobs.error_code from recording_jobs jobs
                  where jobs.recording_id = new.recording_id and jobs.state = 'terminal_failure'
                    and jobs.kind <> 'transcription' and jobs.error_code is not null
@@ -3862,7 +3863,7 @@ create table provider_operation_observations (
     primary key (tenant_id, episode_id, incarnation, sequence),
     constraint provider_operation_observations_cursor_check check (incarnation >= 0 and sequence >= 0),
     constraint provider_operation_observations_publications_check check (
-        jsonb_typeof(publications) = 'array' and octet_length(publications::text) <= 16384
+        jsonb_typeof(publications) = 'array' and octet_length(publications::text) <= 65536
     ),
     constraint provider_operation_observations_fingerprint_check check (octet_length(observation_fingerprint) = 32)
 );
@@ -3911,6 +3912,19 @@ create function recording_had_nothing_live(target_recording_id uuid) returns boo
     );
 $$;
 
+-- True when the class ran out before a recorder took its recording: nobody ever claimed the capture, though it could be
+-- claimed. An automatic recording can be claimed only once somebody's media is confirmed.
+create function recording_had_no_recorder(target_recording_id uuid) returns boolean language sql stable as $$
+    select exists (
+        select 1 from recording_jobs jobs
+        join episodes on episodes.id = jobs.episode_id
+        where jobs.recording_id = target_recording_id and jobs.kind = 'capture' and jobs.attempt_count = 0
+          and (episodes.config_snapshot->'artifact_policy'->'recording'->>'mode' is distinct from 'automatic' or exists (
+              select 1 from sync_publication_grant_reservations published
+              where published.tenant_id = jobs.tenant_id and published.episode_id = jobs.episode_id
+                and published.status = 'confirmed' and published.control_revision is not null))
+    );
+$$;
 
 create function notify_provider_publication_observation() returns trigger
 language plpgsql as $$
@@ -4970,7 +4984,12 @@ returns integer language sql stable as $$
     select count(*)::integer
     from recording_job_attempt_authorities authority
     join recording_colocated_capture_workers worker on worker.worker_id::text = authority.lease_owner
-    where authority.job_id = target_job_id and authority.kind = 'capture';
+    where authority.job_id = target_job_id and authority.kind = 'capture'
+      and not exists (
+          select 1 from recording_capture_publication_failures failure
+          where failure.job_id = authority.job_id and failure.attempt_count = authority.attempt_count
+            and failure.fencing_generation = authority.fencing_generation
+      );
 $$;
 
 -- True while the colocated worker may take another attempt of the capture job: fewer than three
@@ -4981,7 +5000,8 @@ returns boolean language sql stable as $$
     select recording_capture_colocated_attempts(target_job_id) < 3;
 $$;
 
--- True while the Recording's capture is the colocated worker's: leased by one, or waiting no
+-- Read only by releases before the hold for a free slot (20261223200000); recording_captures_held_colocated
+-- replaces it. True while the Recording's capture is the colocated worker's: leased by one, or waiting no
 -- longer than the grace past its retry time for the healthy one beside the Episode's own-SFU node,
 -- while that worker may still retry it. After the grace, when that worker is not healthy, or once
 -- its attempts are spent, the fleet may claim the job and its demand counts again. Only a Chalk SFU
@@ -5001,6 +5021,52 @@ returns boolean language sql stable as $$
                   and recording_colocated_worker_healthy(episodes.config_snapshot->'media_plane_binding'->>'node'))
           )
     );
+$$;
+
+-- The captures the fleet leaves alone: those a recorder beside a call server has leased, and per call server at most
+-- as many waiting ones as it has free slots, first asked first. A waiting one is held
+--   while the recorder is healthy and may still retry it, and
+--   until the grace has passed since it could be claimed. An automatic recording can be claimed once somebody's media is
+--   confirmed, and is held without a limit before that.
+-- Only a Chalk SFU binding names a node, and only Chalk SFU nodes have recorders, so the node alone finds the recorder.
+-- One call answers for every capture, so a claim or a demand read ranks the line once.
+CREATE FUNCTION recording_captures_held_colocated(grace_seconds integer)
+returns setof uuid language sql stable as $$
+    with recorder as (
+        select worker.sfu_node, worker.ready_capacity - (
+            select count(*) from recording_jobs leased
+            where leased.kind = 'capture' and leased.state = 'leased' and leased.lease_owner = worker.worker_id::text) as free_slots
+        from recording_colocated_capture_workers worker
+        where grace_seconds > 0 and worker.state = 'active' and recording_colocated_worker_healthy(worker.sfu_node)
+    ), waiting as (
+        select job.id, job.recording_id, job.priority, job.created_at, job.available_at, job.attempt_count,
+            job.tenant_id, job.episode_id, recorder.sfu_node, recorder.free_slots,
+            job.attempt_count = 0 and episodes.config_snapshot->'artifact_policy'->'recording'->>'mode' = 'automatic' as needs_media,
+            pipeline.stop_requested_at is not null and not recording_capture_completion_available(job.recording_id) as nothing_left
+        from recorder
+        join recording_jobs job on job.kind = 'capture' and job.state in ('pending', 'retryable_failure')
+        join episodes on episodes.id = job.episode_id
+            and episodes.config_snapshot->'media_plane_binding'->>'node' = recorder.sfu_node
+        join recording_pipelines pipeline on pipeline.recording_id = job.recording_id
+        where recorder.free_slots > 0
+    ), line as (
+        select waiting.recording_id, waiting.free_slots, waiting.nothing_left,
+            row_number() over (partition by waiting.sfu_node, waiting.nothing_left order by waiting.priority desc, waiting.created_at, waiting.id) as place
+        from waiting
+        left join lateral (
+            select min(published.completed_at) as first_at from sync_publication_grant_reservations published
+            where waiting.needs_media and published.tenant_id = waiting.tenant_id and published.episode_id = waiting.episode_id
+              and published.status = 'confirmed' and published.control_revision is not null
+        ) media on true
+        where ((waiting.needs_media and media.first_at is null)
+                or greatest(waiting.available_at, waiting.created_at, media.first_at) + grace_seconds * interval '1 second' > clock_timestamp())
+          and (waiting.attempt_count = 0 or recording_capture_colocated_retry_open(waiting.id))
+    )
+    select line.recording_id from line where line.nothing_left or line.place <= line.free_slots
+    union all
+    select job.recording_id from recording_jobs job
+    join recording_colocated_capture_workers worker on worker.worker_id::text = job.lease_owner
+    where grace_seconds > 0 and job.kind = 'capture' and job.state = 'leased';
 $$;
 
 CREATE FUNCTION recording_capture_completion_available(target_recording_id uuid)
@@ -5082,7 +5148,7 @@ declare
     intent sync_lifecycle_intents%rowtype;
     terminal_state text;
 begin
-    if action not in ('confirm', 'cancel', 'expire', 'retry') then
+    if action not in ('confirm', 'cancel', 'expire', 'retry', 'repeat') then
         raise exception 'invalid participant join transition';
     end if;
     perform 1 from sync_episode_control
@@ -5099,9 +5165,25 @@ begin
       and participant_id = seat_participant for update;
     if not found then return 'legacy'; end if;
     if seat.generation != seat_generation then return 'stale'; end if;
-    if action='retry' and not exists (select 1 from episodes
+    if action in ('retry', 'repeat') and not exists (select 1 from episodes
         where tenant_id=seat_tenant and space_id=seat_space and id=seat_episode and status='active') then
         return 'episode_ended';
+    end if;
+
+    if action='repeat' then
+        -- Nobody has entered with this seat, so the earlier answer may be the one a browser uses. Both answers keep working,
+        -- and the lease starts again.
+        if seat.state='pending' and seat.expires_at > now() and exists (select 1 from participants where id=seat_participant
+             and status='joining' and first_joined_at is null) then
+            update participant_join_seats set handed_out_again=true,
+                expires_at=now()+interval '2 minutes', updated_at=now() where participant_id=seat_participant;
+            update sync_lifecycle_intents set next_attempt_at=now()+interval '2 minutes'
+            where tenant_id=seat_tenant and space_id=seat_space and episode_id=seat_episode
+              and participant_id=seat_participant and participant_generation=seat_generation
+              and intent_name='participant_joined' and status='pending';
+            return 'pending';
+        end if;
+        action := 'retry';
     end if;
 
     if action='retry' and seat.state='pending' and seat.expires_at > now()
@@ -5110,7 +5192,7 @@ begin
         -- Each explicit attempt owns a new generation, even if cleanup was lost.
         update participants set generation=generation+1, media_connection_id=null,
             media_connection_generation=null, updated_at=now() where id=seat_participant;
-        update participant_join_seats set generation=generation+1,
+        update participant_join_seats set handed_out_again=false, generation=generation+1,
             expires_at=now()+interval '2 minutes', updated_at=now() where participant_id=seat_participant;
         update sync_lifecycle_intents set participant_generation=seat_generation+1,
             next_attempt_at=now()+interval '2 minutes'
@@ -5125,6 +5207,8 @@ begin
             -- A late failure from an older attempt cannot cancel a newer grant.
             if not exists (select 1 from participants where id = seat_participant
                 and media_connection_id = expected_connection) then return 'stale'; end if;
+            -- The page that gives up may not be the only one holding this seat. The lease ends a seat nobody uses.
+            if seat.handed_out_again then return 'stale'; end if;
             terminal_state := 'cancelled';
         elsif seat.expires_at <= now() then
             terminal_state := 'expired';
@@ -5191,7 +5275,7 @@ begin
         if not found then return 'capacity_exceeded'; end if;
         update participants set status='joining', generation=generation+1, left_at=null, media_connection_id=null,
             media_connection_generation=null, updated_at=now() where id=seat_participant;
-        update participant_join_seats set state='pending', generation=generation+1, expires_at=now()+interval '2 minutes', updated_at=now()
+        update participant_join_seats set state='pending', handed_out_again=false, generation=generation+1, expires_at=now()+interval '2 minutes', updated_at=now()
         where participant_id=seat_participant;
         update sync_lifecycle_intents set status='pending', participant_generation=seat_generation+1, terminal_reason=null, completed_at=null,
             attempt_count=0, last_error_code=null, next_attempt_at=now()+interval '2 minutes'
@@ -5231,6 +5315,9 @@ alter table participant_join_seats
     add column confirmed_entry_generation bigint not null default 0
         check (confirmed_entry_generation between 0 and issued_entry_generation),
     add column issued_entry_expires_at timestamptz not null default now() + interval '120 seconds';
+
+-- A second request for a seat nobody has entered yet returns the same seat, so the first answer stays usable.
+alter table participant_join_seats add column handed_out_again boolean not null default false;
 
 create table sync_entry_rollout (
     singleton boolean primary key default true check (singleton),
@@ -5340,9 +5427,6 @@ create table participant_presence_leases (
 );
 create index participant_presence_leases_expiry_idx on participant_presence_leases(expires_at);
 
--- Publication runs after completion has locked the capture job. A volatile
--- function gets a fresh snapshot, including a worker callback that committed
--- while completion waited for that lock.
 create table recording_capture_publication_failures (
     job_id uuid not null,
     attempt_count integer not null,
@@ -5351,6 +5435,18 @@ create table recording_capture_publication_failures (
     foreign key (job_id, attempt_count, fencing_generation)
         references recording_job_attempt_authorities(job_id, attempt_count, fencing_generation)
 );
+comment on table recording_capture_publication_failures is
+    'Attempts that failed for a reason outside the capture and count toward no attempt limit.';
+
+-- A day covers a fault that starts in the evening and is fixed the next working day. The pieces are kept far longer.
+create function recording_capture_completion_retry_open(target_recording_id uuid)
+returns boolean language sql stable as $$
+    select exists (
+        select 1 from recording_pipelines pipeline
+        where pipeline.recording_id = target_recording_id
+          and pipeline.stop_requested_at + interval '24 hours' > clock_timestamp()
+    );
+$$;
 
 create function recording_capture_completion_attempts(target_job_id uuid)
 returns integer language sql stable as $$
@@ -5364,6 +5460,9 @@ returns integer language sql stable as $$
       );
 $$;
 
+-- Publication runs after completion has locked the capture job. A volatile
+-- function gets a fresh snapshot, including a worker callback that committed
+-- while completion waited for that lock.
 create function recording_publish_completed_capture_stop(source_recording_id uuid, trace_id text, span_id text)
 returns boolean
 language plpgsql

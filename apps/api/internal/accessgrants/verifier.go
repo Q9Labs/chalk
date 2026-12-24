@@ -164,6 +164,7 @@ func subjectFromClaims(claims jwtClaims) (Subject, error) {
 		ParticipantGeneration: claims.ParticipantGeneration,
 		Provider:              claims.MediaProvider,
 		ConnectionID:          connectionID,
+		CredentialID:          claims.TokenID,
 	}, nil
 }
 

@@ -83,7 +83,7 @@ function neverClaimed(job) {
     module: "recorder.claim",
     upstream: "witnessed",
     observed: expired
-      ? "no recorder claimed the capture within 10 minutes of its reservation's start, so the reservation expired"
+      ? "no recorder claimed the capture before its reservation ended, so the reservation expired"
       : `the Episode stopped the Recording ${typeof stopAfter === "number" ? `${Math.round(stopAfter / 1000)} s` : "some time"} after the capture job was created, before any recorder claimed it`,
     facts: [],
     attribution: "an attempt authority row for the job, which every claim writes",

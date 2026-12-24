@@ -9,6 +9,7 @@ import { HandIcon } from "../../utils/icons";
 import { DevicePopover, preloadDeviceSheet } from "../device-popover/DevicePopover";
 import { ToastStack, type Toast } from "../toast-stack/ToastStack";
 import { DockLayout } from "./DockLayout";
+import { RecordControl } from "./RecordControl";
 import { ShareControl } from "./ShareControl";
 import { DockDeviceRows, DockLeave } from "./DockControls";
 import { useConnectedControlBarBehavior, useControlBarSurfaceBehavior } from "./control-bar-behavior";
@@ -137,11 +138,7 @@ export const ControlBarSurface = React.memo((props: ControlBarSurfaceProps) => {
       {reactions}
       {(!reactions || props.reactionsDisabled) && has("handraise") ? iconButton(props.isHandRaised ? "Lower hand" : "Raise hand", <HandIcon />, props.onToggleHandRaise, props.isHandRaised) : null}
       {board && (props.onToggleWhiteboard || props.displayOnly) ? <span className="chalk-shell-desktop">{iconButton("Board", <ShellIcon name="pen" />, props.onToggleWhiteboard, props.isWhiteboardOpen)}</span> : null}
-      {has("record") && (props.onToggleRecording || props.displayOnly) ? (
-        <span className="chalk-shell-record chalk-shell-desktop" data-pending={props.isRecordingPending || undefined}>
-          {iconButton(props.isRecording ? "Stop recording" : "Record", <ShellIcon name="rec" />, props.isRecordingPending ? undefined : props.onToggleRecording, props.isRecording)}
-        </span>
-      ) : null}
+      {has("record") && (props.onToggleRecording || props.displayOnly) ? <RecordControl recording={props.isRecording} pending={props.isRecordingPending} idle={props.isRecordingIdle} onToggle={props.onToggleRecording} /> : null}
 
       <span className="chalk-shell-phone">
         <DockLayout

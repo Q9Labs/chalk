@@ -42,6 +42,8 @@ export interface ControlBarSurfaceProps {
   isScreenSharing?: boolean;
   isRecording?: boolean;
   isRecordingPending?: boolean;
+  /** An automatic recording is pending until somebody has a microphone, camera or screen on. */
+  isRecordingIdle?: boolean;
   isChatOpen?: boolean;
   isParticipantsOpen?: boolean;
   isHandRaised?: boolean;

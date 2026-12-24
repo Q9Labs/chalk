@@ -131,6 +131,40 @@ test("every production deploy brings the Chalk SFU nodes to the release before t
   assert.equal(release.on.workflow_call.inputs.sfu_force_restart.default, false);
 });
 
+// Nodes only move forward, so after a rollback the recorder beside each node would run in front of an API older than itself.
+test("only a run that goes back switches recorders off, before the API, and says after it when one is left", () => {
+  const steps = release.jobs["deploy-managed"].steps;
+  const at = (id) => steps.findIndex((step) => step.id === id);
+  const named = (name) => steps.findIndex((step) => step.name === name);
+  const [off, confirm] = [steps[at("recorders-off")], steps[at("recorders-confirm")]];
+  assert.ok(at("recorders-off") < at("sfu-nodes") && at("sfu-nodes") < named("Deploy, health-check, and prove release"), "off before the API moves");
+  assert.ok(at("recorders-confirm") > named("Mark the retained production manifest healthy"), "a recorder that is left never hides that the API is back");
+  assert.match(off.run, /sfu_recorders\.py off .*--target-sha "\$TARGET_SHA"/);
+  assert.match(confirm.run, /sfu_recorders\.py confirm .*--target-sha "\$TARGET_SHA"/);
+  assert.equal(off["continue-on-error"], true, "bringing a working API back always wins");
+  assert.ok(off["timeout-minutes"] <= 5);
+  assert.equal(confirm["continue-on-error"], undefined, "a recorder that is left ends the run red");
+  assert.equal(release.jobs["deploy-managed"].outputs.recorders_left, "${{ steps.recorders-confirm.outputs.left }}");
+  assert.equal(release.on.workflow_call.outputs.recorders_left.value, "${{ jobs.deploy-managed.outputs.recorders_left }}");
+
+  const goesBack = "(inputs.pages_rollback_id != '' || (inputs.sfu_best_effort && !inputs.release_managed))";
+  const hotfix = load(readFileSync(resolve(root, ".github/workflows/hotfix.yml"), "utf8"));
+  for (const step of [off, confirm]) assert.ok(step.if.endsWith(`&& ${goesBack}`), step.name);
+  const runsFor = (inputs) => Boolean(inputs.pages_rollback_id) || (inputs.sfu_best_effort === true && inputs.release_managed !== true);
+  assert.equal(runsFor(promote.jobs.release.with), false, "a normal Promote touches no recorder");
+  assert.equal(runsFor(hotfix.jobs.release.with), false, "a Hotfix going out touches no recorder");
+  assert.equal(runsFor(promote.jobs.rollback.with), true);
+  assert.equal(runsFor(hotfix.jobs.rollback.with), true);
+  // `hotfix.py rollback-command` prints the return by hand, which may leave the web alone and then has no Pages ID.
+  assert.equal(runsFor({ sfu_best_effort: true, release_managed: false }), true);
+});
+
+test("a Promote refuses a bundle whose recorder is newer than the live API before anything changes", () => {
+  const read = promote.jobs["sfu-nodes"].steps.find((step) => /sfu_recorders\.py check/.test(step.run ?? ""));
+  assert.match(read.run, /sfu_recorders\.py check .*--target-sha "\$TARGET_SHA" --live-sha "\$LIVE_SHA"/);
+  assert.equal(read.env.LIVE_SHA, "${{ fromJSON(needs.select.outputs.selection).previous.target_sha }}");
+});
+
 test("a Promote reads the nodes before it waits for calls, and restarts a node without waiting only when it already allows live calls", () => {
   const preflight = promote.jobs["sfu-nodes"];
   assert.deepEqual(needsOf(preflight).sort(), ["approve", "select"]);

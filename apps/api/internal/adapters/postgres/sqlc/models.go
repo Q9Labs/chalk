@@ -384,6 +384,7 @@ type ParticipantJoinSeat struct {
 	IssuedEntryGeneration    int64              `json:"issued_entry_generation"`
 	ConfirmedEntryGeneration int64              `json:"confirmed_entry_generation"`
 	IssuedEntryExpiresAt     pgtype.Timestamptz `json:"issued_entry_expires_at"`
+	HandedOutAgain           bool               `json:"handed_out_again"`
 }
 
 type ParticipantMediaRefresh struct {
@@ -733,6 +734,7 @@ type RecordingCaptureProviderRateBudget struct {
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
 
+// Attempts that failed for a reason outside the capture and count toward no attempt limit.
 type RecordingCapturePublicationFailure struct {
 	JobID             pgtype.UUID `json:"job_id"`
 	AttemptCount      int32       `json:"attempt_count"`
