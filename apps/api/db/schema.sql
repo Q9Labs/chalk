@@ -5081,18 +5081,24 @@ returns setof uuid language sql stable as $$
     where grace_seconds > 0 and job.kind = 'capture' and job.state = 'leased';
 $$;
 
+create function recording_capture_idle_attempts(target_job_id uuid)
+returns integer language sql stable as $$
+    select job.attempt_count - coalesce((
+        select max(authority.attempt_count) from recording_job_attempt_authorities authority
+        where authority.job_id = job.id and authority.fencing_generation = (
+            select max(bundle.fencing_generation) from recording_bundles bundle
+            where bundle.recording_id = job.recording_id and bundle.codec <> 'gap')
+    ), 0)
+    from recording_jobs job where job.id = target_job_id;
+$$;
+
 create function recording_capture_slow_retry_at(target_job_id uuid)
 returns timestamptz language sql stable as $$
     select now() + interval '5 minutes'
     from recording_jobs job
     join recording_pipelines pipeline on pipeline.recording_id = job.recording_id
     where job.id = target_job_id and job.kind = 'capture' and pipeline.stop_requested_at is null
-      and job.attempt_count - coalesce((
-          select max(authority.attempt_count) from recording_job_attempt_authorities authority
-          where authority.job_id = job.id and authority.fencing_generation = (
-              select max(bundle.fencing_generation) from recording_bundles bundle
-              where bundle.recording_id = job.recording_id and bundle.codec <> 'gap')
-      ), 0) >= job.attempt_limit;
+      and recording_capture_idle_attempts(job.id) >= job.attempt_limit;
 $$;
 
 create function recording_capture_finish_epoch(target_recording_id uuid)
