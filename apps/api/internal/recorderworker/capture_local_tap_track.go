@@ -62,12 +62,20 @@ func (p *LocalTapPeer) WaitForTrack(ctx context.Context, mid captureplane.Provid
 	case <-track.boundCh:
 		return track, nil
 	case <-track.done:
-		return nil, io.EOF
 	case <-p.done:
-		return nil, io.EOF
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	// The attempt stops at this EOF as it does at a reader's, so it waits for the
+	// other tracks' tail in the same way.
+	for !p.drainedForEOF() {
+		select {
+		case <-time.After(time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return nil, io.EOF
 }
 func (p *LocalTapPeer) RequestKeyFrame(mid captureplane.ProviderReference) error {
 	p.mu.Lock()
