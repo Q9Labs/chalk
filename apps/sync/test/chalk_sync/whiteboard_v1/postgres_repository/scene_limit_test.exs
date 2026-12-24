@@ -38,7 +38,7 @@ defmodule ChalkSync.WhiteboardV1.PostgresRepositorySceneLimitTest do
     assert {:ok, %{outcome: :committed, revision: 2}} =
              PostgresRepository.commit_update(host, update(scene_id, 3, fits))
 
-    assert {:ok, pages} = Episode.snapshot(host, "whiteboard-snapshot-0001")
+    assert {:ok, pages, _presentation} = Episode.snapshot(host, "whiteboard-snapshot-0001")
     assert pages |> Enum.flat_map(& &1["elements"]) |> length() == length(fits) + 1
   end
 
