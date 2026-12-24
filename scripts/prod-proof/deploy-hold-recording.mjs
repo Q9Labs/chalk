@@ -10,7 +10,7 @@ const edgeSeconds = 3;
 // The tones are published at an amplitude of 0.15, and the Recording's mix may turn them down.
 const heardAmplitude = 0.01;
 /** The longest hole in one guest's sound that a release may leave in the Recording. */
-export const recordingGapBoundMs = 1_000;
+const recordingGapBoundMs = 1_000;
 
 /** The amplitude of one frequency in one window (Goertzel). */
 function amplitude(samples, from, length, hz) {

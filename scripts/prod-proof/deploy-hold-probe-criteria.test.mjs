@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatLoss, concealedMs, handovers, joinLoss, lossFailures, mediaLoss, originLoss, stalls, strokeLoss, syncLoss } from "./deploy-hold-probe-criteria.mjs";
+import { chatLoss, concealedMs, handovers, heard, joinLoss, lossFailures, mediaLoss, originLoss, stalls, strokeLoss, syncLoss } from "./deploy-hold-probe-criteria.mjs";
 
 const people = ["a", "b"];
 const gap = (from, to) => (t) => t >= from && t < to;
 
-/** One guest's samples, ten a second: `away` says when Sync was gone, `silent` when nothing arrived from the other guest. */
-const watched = (other, { seconds = 60, away = () => false, silent = () => false, roster = () => people } = {}) => {
+/** One guest's samples, ten a second: `away` says when Sync was gone, `silent` when nothing arrived from the other guest, `late` when it came too late to be played. */
+const watched = (other, { seconds = 60, away = () => false, silent = () => false, late = () => false, roster = () => people } = {}) => {
   let packets = 0;
+  let madeUp = 0;
   return Array.from({ length: seconds * 10 }, (_, i) => {
     const t = i * 100;
     if (!silent(t)) packets += 5;
-    const counters = [packets, silent(t) ? 48 * t : 0, 0];
+    if (silent(t) || late(t)) madeUp += 4_800;
+    const counters = [packets, madeUp, 4_800 * (i + 1)];
     return {
       t,
       status: away(t) ? "reconnecting" : "live",
@@ -72,6 +74,38 @@ test("media that stops for one guest shows for that guest only", () => {
   assert.equal(first.soundStoppedMs, 3_100);
   assert.equal(first.pictureStoppedMs, 3_100);
   assert.equal(second.soundStoppedMs, 100);
+});
+
+test("sound that comes too late to be played is lost, although its packets arrive", () => {
+  const [first, second] = mediaLoss(call({ late: gap(10_000, 11_000) }));
+  assert.equal(first.soundStoppedMs, 1_100);
+  assert.equal(first.pictureStoppedMs, 100);
+  assert.equal(second.soundStoppedMs, 100);
+});
+
+test("a correction of the made up sound is not sound, and a replaced connection is heard from its first played samples", () => {
+  // [packets, made up, all], as Chromium reported them while every frame was dropped: the difference wanders by up to 214 samples.
+  const outage = [
+    [0, [5, 0, 48_000]],
+    [100, [10, 3_052, 53_280]],
+    [200, [15, 8_066, 58_080]],
+    [300, [23, 12_862, 62_880]],
+    [400, [34, 17_658, 67_680]],
+    [500, [40, 22_804, 72_960]],
+  ];
+  assert.deepEqual(heard(outage), [
+    [0, 1],
+    [100, 2],
+    [200, 2],
+    [300, 2],
+    [400, 2],
+    [500, 2],
+  ]);
+  assert.deepEqual(heard([...outage, [600, null], [700, [1, 4_800, 4_800]], [800, [6, 4_800, 9_600]]]).slice(-3), [
+    [600, null],
+    [700, 2],
+    [800, 3],
+  ]);
 });
 
 test("Sync gaps carry when each began, and a seat that vanishes shows", () => {

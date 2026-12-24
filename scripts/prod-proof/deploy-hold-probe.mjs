@@ -2,6 +2,7 @@
 // chat messages take to reach the other guests, and whether somebody can still join. deploy-hold-probe-criteria.mjs turns the samples
 // into seconds lost.
 import { boardOpen } from "../web-proof/board.mjs";
+import { withOwnResources } from "./cleanup.mjs";
 import { launchGuests } from "./media.mjs";
 import { createEpisode, createSpace } from "./proofs.mjs";
 
@@ -19,12 +20,8 @@ function startSampler() {
     const t = Date.now();
     const snapshot = window.proofClient.getSnapshot();
     const received = new Map();
-    for (const connection of window.proofConnections) {
-      if (connection.connectionState === "closed") continue;
-      const rows = await connection.getStats().catch(() => new Map());
-      for (const row of rows.values()) {
-        if (row.type === "inbound-rtp") received.set(row.trackIdentifier, row.kind === "audio" ? [row.packetsReceived, row.concealedSamples, row.totalSamplesReceived] : [row.packetsReceived, row.framesDecoded]);
-      }
+    for (const row of await window.proofRtpRows()) {
+      if (row.type === "inbound-rtp") received.set(row.trackIdentifier, row.kind === "audio" ? [row.packetsReceived, row.concealedSamples, row.totalSamplesReceived] : [row.packetsReceived, row.framesDecoded]);
     }
     samples.push({
       t,
@@ -146,11 +143,12 @@ async function tryJoin(run, space, episode, origin) {
   const startedAt = Date.now();
   const joined = (error) => ({ startedAt, ms: Date.now() - startedAt, error });
   try {
-    const guests = await launchGuests(run, space, episode, "", origin, true, 1);
-    const join = joined(null);
-    await guests.pages[0].evaluate(() => window.proofClient.leave());
-    await guests.pages[0].context().browser().close();
-    return join;
+    return await withOwnResources(run, async () => {
+      const guests = await launchGuests(run, space, episode, "", origin, true, 1);
+      const join = joined(null);
+      await guests.pages[0].evaluate(() => window.proofClient.leave());
+      return join;
+    });
   } catch (error) {
     return joined(
       String(error?.message ?? error)

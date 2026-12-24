@@ -1,6 +1,7 @@
 // Turns the 100 ms samples of deploy-hold-probe.mjs into the seconds each guest lost. Every function takes what `stop()` returned.
 
 const audioHz = 48_000;
+const audibleSamples = audioHz / 100;
 // The last strokes and messages were still on their way when the call was read.
 const deliveryGraceMs = 3_000;
 
@@ -34,11 +35,25 @@ export function concealedMs(points) {
   return Math.round((total / audioHz) * 1000);
 }
 
-const longest = (points, index) =>
-  stalls(
-    points.map(([t, value]) => [t, value?.[index] ?? null]),
-    0,
-  )[0]?.ms ?? 0;
+/**
+ * A counter that moves only while somebody else's sound is really played: from one sample to the next the browser must play at least
+ * 10 ms that it did not make up. Packets do not say that, because they also count when they come too late to be played. The browser
+ * corrects its made up samples by a few milliseconds during an outage, so a smaller step is not sound.
+ */
+export function heard(points) {
+  let last = 0;
+  let steps = 0;
+  return points.map(([t, value]) => {
+    if (value === null) return [t, null];
+    const played = value[2] - value[1];
+    // A replaced connection starts at zero again.
+    if (played - (played < last - audibleSamples ? 0 : last) >= audibleSamples) steps++;
+    last = played;
+    return [t, steps];
+  });
+}
+
+const longestStall = (points) => stalls(points, 0)[0]?.ms ?? 0;
 
 /** What each guest lost of every other guest's microphone and camera. */
 export function mediaLoss({ participants, guests }) {
@@ -47,7 +62,7 @@ export function mediaLoss({ participants, guests }) {
       if (from === guest) return [];
       const sound = counters(samples, participantId, "microphone");
       const picture = counters(samples, participantId, "camera");
-      return [{ guest: guest + 1, from: from + 1, soundStoppedMs: longest(sound, 0), soundConcealedMs: concealedMs(sound), pictureStoppedMs: longest(picture, 1) }];
+      return [{ guest: guest + 1, from: from + 1, soundStoppedMs: longestStall(heard(sound)), soundConcealedMs: concealedMs(sound), pictureStoppedMs: longestStall(picture.map(([t, value]) => [t, value?.[1] ?? null])) }];
     }),
   );
 }
@@ -145,7 +160,7 @@ export const holdLoss = ({ calls, joins, answers }) => ({
 });
 
 /** The longest a release may keep one person from hearing another. */
-export const soundStoppedBoundMs = 1_000;
+const soundStoppedBoundMs = 1_000;
 
 /** What a release and a rollback may never cost, as failures. The messages name people by position: they are printed to workflow logs. */
 export function lossFailures({ calls, joins }) {
