@@ -476,7 +476,7 @@ SegmentsFrozenAtCompletion ==
 LostTailIsSalvaged == (pipe \in {"complete", "rendering", "committed"} /\ lostTail) => salvaged
 
 \* A capture that stored media never fails while the class still runs, so its media can always be finished.
-StoredMediaOutlivesTheClass == (pipe = "terminal" /\ ready /\ committed > 0) => pipeStop # "none"
+StoredMediaOutlivesTheClass == (job = "terminal" /\ ready /\ committed > 0) => pipeStop # "none"
 
 \* After Sync ended the Episode, no capture runs without a stop request.
 EndedEpisodeHasNoUnstoppedCapture ==
