@@ -13,6 +13,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
 	"github.com/q9labs/chalk/apps/api/internal/config"
+	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpreparation"
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
@@ -137,7 +138,7 @@ func TestExistingPreparationStopsCountingWhenSFUCaptureIsDisabled(t *testing.T) 
 	}
 	queries := sqlc.New(pool)
 	demand := func(ownCapture bool) int32 {
-		row, err := queries.GetRecordingFleetDemand(t.Context(), sqlc.GetRecordingFleetDemandParams{Role: "capture", ObservedAt: pgtype.Timestamptz{Time: now, Valid: true}, OwnCapture: ownCapture})
+		row, err := queries.GetRecordingFleetDemand(t.Context(), sqlc.GetRecordingFleetDemandParams{Role: "capture", ObservedAt: pgtype.Timestamptz{Time: now, Valid: true}, OwnCapture: ownCapture, RecordingCap: recordingpipeline.MaximumEpisodes})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -84,6 +84,14 @@ There are two ways back to the fleet:
 
 2. **Every node, by release.** Set `CHALK_SFU_COLOCATED_CAPTURE=false` in the production `api.env` SSM SecureString and ship a managed release (Promote). Workers stop claiming and the fleet takes every new capture; captures already leased finish where they are. The API reads its environment only when a release with a different release ID deploys, so a restart by hand changes nothing.
 
+## Waiting for a recorder
+
+A class is refused a Recording only when 60 already run or wait (`recordingpipeline.MaximumEpisodes`). Below that, the number of recorders does not matter: a class with no free recorder waits. The one that asked first goes first, and a class that lost its recorder keeps its place in front of newer ones.
+
+Nothing gives up on a waiting class while it runs. It has no attempt limit, and its reservation lasts as long as the class may, up to the longest allowed Recording. The class's end gives the place back, and the Recording then fails with `no_recorder_free`, or with `nothing_to_record` when nobody published anything.
+
+The Recording stays `pending` in the API and `starting` in the call while it waits. `recording.started` goes out only when a recorder is capturing.
+
 ## Local capture tap
 
 A colocated worker can read media from the SFU over a Unix socket instead of a WebRTC capture subscription. The SFU listens, and `cmd/recorder-capture` captures from the socket, when `SFU_CAPTURE_TAP_PATH` is set; it is off by default and in every deployed environment. It copies each decrypted ingress packet before subscription translation, strips RED to the primary Opus block, and writes it as a length-prefixed frame (`features/media/sfu/protocol/capture_tap*.go`). Microphone frames carry the publisher's RFC 6464 byte, and `LocalTapPeer` (`apps/api/internal/recorderworker/capture_local_tap*.go`) rebuilds it as a header extension, so a `recording_bundle.v3` capture stores the same audio levels it stores from WebRTC.

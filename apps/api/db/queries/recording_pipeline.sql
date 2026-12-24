@@ -23,11 +23,9 @@ with existing as (
         updated_at = now()
     from locked_capacity
     where recording_capacity.id = 1
-      -- Storage retains the prior bound so grandfathered reservations can drain;
-      -- these predicates are the launch policy for new admission.
-      and locked_capacity.reserved_episodes + sqlc.arg(episode_count)::integer <= coalesce(nullif(sqlc.arg(recording_cap)::integer, 0), 10)
-      and locked_capacity.reserved_participants + sqlc.arg(participant_count)::integer <= coalesce(nullif(sqlc.arg(participant_cap)::integer, 0), 100)
-      and locked_capacity.reserved_input_bitrate_bps + sqlc.arg(input_bitrate_bps)::bigint <= coalesce(nullif(sqlc.arg(bitrate_cap_bps)::bigint, 0), 40000000)
+      and locked_capacity.reserved_episodes + sqlc.arg(episode_count)::integer <= sqlc.arg(recording_cap)::integer
+      and locked_capacity.reserved_participants + sqlc.arg(participant_count)::integer <= sqlc.arg(participant_cap)::integer
+      and locked_capacity.reserved_input_bitrate_bps + sqlc.arg(input_bitrate_bps)::bigint <= sqlc.arg(bitrate_cap_bps)::bigint
       and exists (
           select 1 from episodes
           where episodes.tenant_id = sqlc.arg(tenant_id)
@@ -346,7 +344,10 @@ with claimant as (
         or (recording_jobs.kind = 'transcription' and recording_pipelines.capture_completed_at is not null
             and recording_pipelines.state <> 'deleted')
         or (recording_jobs.kind = 'render' and recording_pipelines.state in ('render_queued', 'retryable_failure')))
-    order by recording_jobs.priority desc, recording_jobs.available_at, recording_jobs.id
+    -- Captures go to the class that has waited longest. Every capture is available from the epoch, so available_at says
+    -- nothing about its turn, and a class whose recorder died keeps its place ahead of younger ones.
+    order by recording_jobs.priority desc,
+        case when recording_jobs.kind = 'capture' then recording_jobs.created_at else recording_jobs.available_at end, recording_jobs.id
     for update of recording_jobs, recording_pipelines skip locked
     limit 1
 ), leased as (
@@ -726,7 +727,7 @@ select selected.id as recording_id,
     case
         when selected.has_artifact and selected.artifact_expires_at <= clock_timestamp() then 'recording_expired'
         when selected.has_artifact or (selected.recording_status = 'completed' and selected.storage_key is not null) then ''
-        when selected.recording_failure_code = 'nothing_to_record' then 'nothing_to_record'
+        when selected.recording_failure_code in ('nothing_to_record', 'no_recorder_free') then selected.recording_failure_code
         when selected.capture_completed_at is null and (selected.pipeline_state = 'terminal_failure' or selected.recording_status = 'failed') then coalesce(selected.capture_error_code, 'capture_failed')
         when selected.capture_completed_at is null then ''
         when selected.source_expires_at <= clock_timestamp() then 'recording_source_expired'
@@ -737,6 +738,7 @@ select selected.id as recording_id,
         when selected.has_artifact and selected.artifact_expires_at <= clock_timestamp() then 'The recording has expired.'
         when selected.has_artifact or (selected.recording_status = 'completed' and selected.storage_key is not null) then ''
         when selected.recording_failure_code = 'nothing_to_record' then 'Nobody had a microphone, camera or screen on, so there was nothing to record.'
+        when selected.recording_failure_code = 'no_recorder_free' then 'The call ended before a recorder was free, so nothing was recorded.'
         when selected.capture_completed_at is null and (selected.pipeline_state = 'terminal_failure' or selected.recording_status = 'failed') then 'The recording capture did not complete.'
         when selected.capture_completed_at is null then ''
         when selected.source_expires_at <= clock_timestamp() or export_job.error_code = 'recording_source_expired' then 'The recording source expired before rendering completed.'
@@ -1445,23 +1447,10 @@ with expired_annotations as (
     join recording_jobs on recording_jobs.recording_id = recording_reservations.recording_id
         and recording_jobs.kind = 'capture'
     join episodes on episodes.id = recording_reservations.episode_id
-    cross join lateral (
-        select min(published.completed_at) as first_at
-        from sync_publication_grant_reservations published
-        where published.tenant_id = recording_reservations.tenant_id
-          and published.episode_id = recording_reservations.episode_id
-          and published.status = 'confirmed' and published.control_revision is not null
-    ) publication
     where recording_reservations.state = 'reserved'
-      -- An automatic recording's capture is claimable only after the first publication (#1910), so the 10 minutes a
-      -- recorder gets to claim it count from then. A live call nobody publishes in yet keeps its reservation until the
-      -- call ends or the reservation's own end passes, after which no claim could start it.
-      and (recording_reservations.ends_at <= sqlc.arg(now) or
-           case when episodes.config_snapshot->'artifact_policy'->'recording'->>'mode' is distinct from 'automatic'
-                    then coalesce(recording_reservations.starts_at, recording_reservations.created_at) + interval '10 minutes' <= sqlc.arg(now)
-                when publication.first_at is null then episodes.status <> 'active'
-                else greatest(coalesce(recording_reservations.starts_at, recording_reservations.created_at), publication.first_at)
-                    + interval '10 minutes' <= sqlc.arg(now) end)
+      -- A class waits for a recorder as long as it runs, and one whose end failed runs again. Only a finished end, or
+      -- the reservation's own end, after which no claim could start it, gives the place back.
+      and (recording_reservations.ends_at <= sqlc.arg(now) or episodes.status = 'ended')
       and recording_pipelines.state = 'reserved'
       and recording_jobs.state = 'pending'
       and recording_jobs.attempt_count = 0

@@ -10,8 +10,6 @@ import (
 )
 
 const (
-	MaximumEpisodes            = 10
-	MaximumParticipants        = 100
 	MinimumEpisodeParticipants = 1
 	MaximumEpisodeParticipants = 10
 	MaximumRecordingDuration   = artifactpolicy.MaximumRecordingDuration
