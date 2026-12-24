@@ -35,6 +35,7 @@ health_script="${CHALK_HEALTH_SCRIPT:-}"
 health_attempts="${CHALK_HEALTH_ATTEMPTS:-36}"
 health_interval_seconds="${CHALK_HEALTH_INTERVAL_SECONDS:-5}"
 stand_in_attempts="${CHALK_STAND_IN_ATTEMPTS:-120}"
+stand_in_back_limit="${CHALK_STAND_IN_BACK_LIMIT:-10}"
 stand_in_settle_seconds="${CHALK_STAND_IN_SETTLE_SECONDS:-12}"
 stand_in_settle_limit="${CHALK_STAND_IN_SETTLE_LIMIT:-60}"
 lock_wait_seconds=0
@@ -2294,15 +2295,29 @@ open_sockets() {
   printf '%s %s\n' "$total" "$newest"
 }
 
+# Starting the installed units takes much of the CPU for ten seconds, which people then lack to come back. So they start
+# when as many are at the stand-in as were connected before. People also leave, so the wait has a limit.
+wait_until_back() {
+  local before="$1" now=0 started="$SECONDS" started_ms
+  started_ms="$(now_ms)"
+  while ((SECONDS - started < stand_in_back_limit)); do
+    read -r now _ < <(open_sockets)
+    if ((now >= before)) || ! stand_in_running; then break; fi
+    sleep 0.2
+  done
+  printf 'INFO stand-in reached sockets_before=%s sockets_after=%s waited_ms=%s\n' "$before" "$now" "$(($(now_ms) - started_ms))" >&2
+}
+
 # Stopping the stand-in moves people a second time. A client takes a connection that lasted ten seconds as settled and
 # dials again at once when it closes, so the move waits until nobody has come back for a little longer than that, and
 # until as many are back as were there before. People also leave, so the wait has a limit.
 wait_until_settled() {
-  local before="$1" now=0 newest waited
-  for ((waited = 0; waited < stand_in_settle_limit; waited++)); do
+  local before="$1" now=0 newest waited=0 started="$SECONDS"
+  while ((waited < stand_in_settle_limit)); do
     read -r now newest < <(open_sockets)
     if ((waited >= stand_in_settle_seconds && newest >= stand_in_settle_seconds * 1000 && now >= before)); then break; fi
     sleep 1
+    waited=$((SECONDS - started))
   done
   printf 'INFO stand-in handover sockets_before=%s sockets_after=%s waited_s=%s\n' "$before" "$now" "$waited" >&2
 }
@@ -2327,6 +2342,7 @@ run_candidate() {
   : >"${stage_root}/cutover-started"
   stop_changed_runtime || fail "runtime services could not be stopped for cutover"
   activate_runtime_inputs
+  [[ "$stand_in" != used ]] || wait_until_back "$sockets"
   start_runtime
   record_runtime_fingerprints
   local health=0

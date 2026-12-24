@@ -483,6 +483,10 @@ if [[ "$*" == '--user is-active --quiet chalk-'*'.service' ]]; then
   [[ -e "${running_units}/${*: -1}" ]]
   exit
 fi
+# The stand-ins end by themselves once the installed Sync has stopped.
+if [[ "${FAKE_STAND_IN_ENDS:-false}" == true && "$*" == *'stop chalk-sync.service' ]]; then
+  rm -f "${running_units}/"chalk-{api,sync}-standin.service
+fi
 if [[ "$*" == '--user show --property ExecMainStatus --value chalk-'*'-standin.service' ]]; then
   if [[ "${FAKE_STAND_IN_KILLED:-false}" == true ]]; then printf '137\n'; else printf '0\n'; fi
   exit
@@ -2150,8 +2154,11 @@ if [[ "$*" != *--fail* && "$unit" == chalk-sync-standin ]]; then
   back="$(wc -c <"${FAKE_COMMAND_LOG}.back")"
   printf . >>"${FAKE_COMMAND_LOG}.back"
   age=$((back >= 5 ? (back - 5) * 1000 : back >= 3 ? (back - 3) * 1000 : 0))
-  printf 'sockets %s newest %s\n' "$((back > 3 ? 30 : back * 10))" "$age" >>"$FAKE_COMMAND_LOG"
-  printf '{"open_sockets":%s,"newest_socket_age_ms":%s}\n' "$((back > 3 ? 30 : back * 10))" "$age"
+  count=$((back > 3 ? 30 : back * 10))
+  # Ten of the thirty closed their page during the handover.
+  [[ "${FAKE_SOME_LEFT:-false}" != true ]] || count=$((count > 20 ? 20 : count))
+  printf 'sockets %s newest %s\n' "$count" "$age" >>"$FAKE_COMMAND_LOG"
+  printf '{"open_sockets":%s,"newest_socket_age_ms":%s}\n' "$count" "$age"
   exit
 fi
 [[ -e "${FAKE_COMMAND_LOG:?}.running-units/${unit}.service" && "${FAKE_STAND_IN_UNREADY:-false}" != true ]] || exit 22
@@ -2162,7 +2169,7 @@ cp "${CHALK_RUNTIME_QUADLET_DIR:?}/${unit}.container" "$seen/"
 cp "${CHALK_CONTROLLER_RUN_ROOT:?}"/env-standin/{api,sync}.env "$seen/"
 CURL
 chmod 0755 "${fixture_root}/bin/curl"
-export CHALK_STAND_IN_ATTEMPTS=1 CHALK_STAND_IN_SETTLE_SECONDS=2 CHALK_STAND_IN_SETTLE_LIMIT=8 CHALK_MEMINFO_FILE="${fixture_root}/meminfo" FAKE_REDIS_IMAGE=redis-one
+export CHALK_STAND_IN_ATTEMPTS=1 CHALK_STAND_IN_SETTLE_SECONDS=2 CHALK_STAND_IN_SETTLE_LIMIT=60 CHALK_STAND_IN_BACK_LIMIT=60 CHALK_MEMINFO_FILE="${fixture_root}/meminfo" FAKE_REDIS_IMAGE=redis-one
 printf 'MemTotal: 4000000 kB\nMemAvailable: 950000 kB\n' >"$CHALK_MEMINFO_FILE"
 commands="${fixture_root}/commands.log"
 handover_state="${fixture_root}/handover-state"
@@ -2207,6 +2214,9 @@ ready_line="$(command_line '^ready chalk-sync-standin')"
 (($(command_line "$starts_stand_in") < ready_line)) || fail "the stand-in was asked before it was started"
 ((ready_line < $(command_line "$stops_installed"))) || fail "the old release stopped before the stand-in was ready"
 (($(command_line "$starts_installed" tail) < $(command_line "$stops_stand_in"))) || fail "the stand-in stopped before the installed units started again"
+# Starting takes the CPU that people need to come back, so the installed units start once all thirty are at the stand-in.
+(($(command_line '^sockets 30') < $(command_line "$starts_installed" tail))) || fail "the installed units started before everyone was back at the stand-in"
+grep -Eq '^INFO stand-in reached sockets_before=30 sockets_after=30 waited_ms=[0-9]+$' "${fixture_root}/handover.log" || fail "the deploy did not report how long people took to reach the stand-in"
 assert_no_stand_in "a deployed release"
 # Nobody is moved twice in a row: the stand-in goes once all thirty are back and nobody has come back for a while.
 (($(command_line '^sockets 30' tail) < $(command_line "$stops_stand_in"))) || fail "the stand-in stopped before everyone was back"
@@ -2325,6 +2335,13 @@ printf '0' >"${fixture_root}/health-index"
 run_restore "$handover_state" ok >"${fixture_root}/reboot.log" 2>&1 || fail "the host did not come back after a restart in the middle of a deploy"
 ! grep -Eq "$starts_stand_in" "$commands" || fail "the restart brought the stand-in back"
 assert_no_stand_in "a restarted host"
+
+# People who left do not hold the deploy, and neither does a stand-in that stopped.
+CHALK_STAND_IN_BACK_LIMIT=6 CHALK_STAND_IN_SETTLE_LIMIT=3 FAKE_SOME_LEFT=true handover left ok || fail "people who left failed the deploy"
+grep -Eq '^INFO stand-in reached sockets_before=30 sockets_after=(0|10|20) ' "${fixture_root}/handover.log" || fail "the deploy did not go on without the people who left"
+gone_at="$SECONDS"
+FAKE_STAND_IN_ENDS=true FAKE_SOME_LEFT=true CHALK_STAND_IN_BACK_LIMIT=600 CHALK_STAND_IN_SETTLE_LIMIT=3 handover gone ok || fail "a stand-in that stopped by itself failed the deploy"
+((SECONDS - gone_at < 300)) || fail "the deploy waited for people to reach a stand-in that had stopped"
 
 # Without a guard, without the memory for two copies, or with a new Redis, the units restart as they did before.
 FAKE_SYSTEMD_RUN_FAIL=true handover unguarded ok || fail "a host that cannot guard a stand-in did not deploy"
