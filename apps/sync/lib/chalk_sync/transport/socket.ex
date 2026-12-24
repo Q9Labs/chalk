@@ -169,6 +169,7 @@ defmodule ChalkSync.Transport.SocketV1 do
   def handle_info(:presenting_tick, state), do: Presenting.tick(state)
 
   def handle_info(:presenting_changed, state), do: Presenting.changed(state)
+  def handle_info(:presenting_retry, state), do: Presenting.retry(state)
   def handle_info({:document_annotation, event}, state), do: DocumentAnnotation.info(event, state)
 
   def handle_info(:collaboration_drain, state), do: Collaboration.push_collaboration(state)

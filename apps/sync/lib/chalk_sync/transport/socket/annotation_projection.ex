@@ -28,6 +28,12 @@ defmodule ChalkSync.Transport.Socket.AnnotationProjection do
           end_attachment(state, epoch)
         end
 
+      # The helper app leaves for good on a close or an empty state, so it hears nothing until a later poll succeeds.
+      # Its attachment still ends at its own time.
+      {:retryable, _reason} when is_map_key(state, :attachment) ->
+        _ = Presence.confirm(epoch, nil)
+        {:ok, state}
+
       _failure when is_map_key(state, :attachment) ->
         end_attachment(state, epoch)
 

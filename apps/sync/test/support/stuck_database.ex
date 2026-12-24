@@ -44,11 +44,13 @@ defmodule ChalkSync.StuckDatabase do
         Postgrex.transaction(
           connection,
           fn transaction ->
+            # Postgres ends a session that idles in a transaction for a minute; this lock may be held for longer.
+            Postgrex.query!(transaction, "set local idle_in_transaction_session_timeout = 0", [])
             Postgrex.query!(transaction, "lock table #{table} in access exclusive mode", [])
             send(parent, {:locked, self()})
             receive do: (:release -> :ok)
           end,
-          timeout: 30_000
+          timeout: :infinity
         )
       end)
 

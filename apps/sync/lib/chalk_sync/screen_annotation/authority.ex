@@ -1,6 +1,7 @@
 defmodule ChalkSync.ScreenAnnotation.Authority do
   @moduledoc "Reconstructs the live draw and publication witness from Postgres."
 
+  alias ChalkSync.Database
   alias ChalkSync.ScreenAnnotation.{Layer, SQL}
   alias ChalkSync.WhiteboardV1.PostgresRepository.Store
 
@@ -9,7 +10,7 @@ defmodule ChalkSync.ScreenAnnotation.Authority do
       Store.context(identity) ++
         [Store.uuid(identity.participant_id), identity.participant_generation]
 
-    case Postgrex.query(connection, SQL.read(), params, log: nil) do
+    case Postgrex.query(connection, SQL.read(), params, Database.projection_read()) do
       {:ok, %{rows: [row]}} -> decode(row, identity)
       {:ok, %{rows: []}} -> {:error, "not_active"}
       {:error, _reason} -> {:retryable, :storage_unavailable}
