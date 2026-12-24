@@ -147,8 +147,9 @@ func (c *captureTrackClock) normalize(packet *rtp.Packet, kind captureplane.Trac
 		correction := min(c.pendingCorrectionMS, c.previousArrivalMinMS, c.arrivalWindowMinMS)
 		if correction-c.correctionMS >= captureClockCorrectionThresholdMS {
 			c.largestCorrectionMS = max(c.largestCorrectionMS, correction-c.correctionMS)
+			filled := c.position(ticks, rate) // the track may still be moving back
 			c.correctionMS = correction
-			c.corrections = append(c.corrections, captureClockCorrection{ticks: ticks, sequence: extended, milliseconds: c.correctionMS})
+			c.corrections = append(c.corrections, captureClockCorrection{ticks: ticks, sequence: extended, milliseconds: c.correctionMS, filled: filled})
 		}
 	}
 	// Keep the old mapping for late packets of a picture already recorded.

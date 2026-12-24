@@ -82,7 +82,7 @@ func (r *tapTimingRig) checkSettled(packets []tapTimingPacket, sends *tapTimingP
 		if int(at/time.Second) >= len(late) {
 			late = append(late, packet.late.Round(10*time.Millisecond))
 		}
-		if at >= trackAheadCallLength-trackAheadSettled && packet.late.Abs() > tapTimingTolerance {
+		if at >= trackAheadCallLength-trackAheadSettled && packet.late.Abs() > time.Duration(captureAheadThresholdMS)*time.Millisecond {
 			r.t.Errorf("%s: packet %d, sent %v into the call, still plays %v from its true time", name, packet.sequence, at.Round(time.Millisecond), packet.late.Round(time.Millisecond))
 			break
 		}

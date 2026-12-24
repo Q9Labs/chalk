@@ -3,7 +3,9 @@ package recorderworker
 import (
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 )
@@ -163,5 +165,32 @@ func TestALateMicrophoneKeepsTheEndOfAWordThatComesLate(t *testing.T) {
 		if _, kept := placed[index]; !kept {
 			t.Fatalf("the frame at %d ms is left out", frames[index].sentMS)
 		}
+	}
+}
+
+// A camera that moves back passes the stretch it filled very slowly. When its clock
+// stops meanwhile, it moves later again, but not into that stretch.
+func TestAPictureStaysInOrderWhenItsClockStopsWhileItMovesBack(t *testing.T) {
+	clock := &captureTrackClock{}
+	start := time.Unix(1_800_000_000, 0)
+	var last uint32
+	for frame := range 900 {
+		sentMS := int64(frame) * 1000 / 30
+		mediaMS := sentMS
+		if sentMS >= 13_000 {
+			mediaMS -= 500
+			if sentMS < 13_500 {
+				continue
+			}
+		}
+		ts := uint32(mediaMS * 90)
+		if frame%30 == 0 && sentMS >= 10_000 {
+			clock.observeSenderReport(&rtcp.SenderReport{SSRC: 1, NTPTime: captureNTPTime(start.Add(time.Duration(sentMS) * time.Millisecond)), RTPTime: ts}, captureplane.TrackKindVideo)
+		}
+		_, at, _ := clock.normalize(&rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(frame + 1), Timestamp: ts, SSRC: 1}}, captureplane.TrackKindVideo, max(10_000, sentMS), 0, false)
+		if at < last {
+			t.Fatalf("the picture sent at %d ms is stored at %d ms, before the one ahead of it at %d ms", sentMS, at/90, last/90)
+		}
+		last = at
 	}
 }

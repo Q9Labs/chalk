@@ -80,13 +80,16 @@ func (c *captureTrackClock) absorb(packet *rtp.Packet, level uint8, hasLevel boo
 	} else {
 		c.ahead.quietPackets++
 	}
+	if advance <= 0 {
+		return false // a late packet says nothing about the newest one's length
+	}
 	previousTicks := c.ahead.packetTicks
 	c.ahead.packetTicks = int64(1) << 32
 	if samples, err := recordingbundle.OpusPacketSamples(packet.Payload); err == nil {
 		c.ahead.packetTicks = int64(samples)
 	}
 	// Room that a missing packet left is not free: the packet may still come.
-	if c.ahead.ms <= 0 || advance <= 0 || !follows {
+	if c.ahead.ms <= 0 || !follows {
 		return false
 	}
 	if room := min((advance-previousTicks)*1000/rate, c.ahead.ms); room > 0 {
