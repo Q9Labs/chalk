@@ -31,10 +31,10 @@ Private artifacts: .private/prod-proof/<run>/ (never commit). Configuration is l
 const nodeOption = "--sfu-node=";
 const args = process.argv.slice(2).filter((argument) => !argument.startsWith(nodeOption));
 const node = process.argv.slice(2).find((argument) => argument.startsWith(nodeOption));
-if (node) process.env.CHALK_PROOF_SFU_NODE = node.slice(nodeOption.length);
+if (node !== undefined) process.env.CHALK_PROOF_SFU_NODE = node.slice(nodeOption.length);
 const mode = args.find((argument) => !argument.startsWith("--")) ?? "all";
 const known = new Set([...Object.keys(plans), "--force-layer-switch", "--no-layer-switch", "--dry-run"]);
-const invalid = [!plans[mode], args.some((arg) => !known.has(arg)), args.filter((arg) => Object.hasOwn(plans, arg)).length > 1, args.includes("--force-layer-switch") && args.includes("--no-layer-switch"), args.includes("--dry-run") && !dryRuns[mode]].some(Boolean);
+const invalid = [!plans[mode], node === nodeOption, args.some((arg) => !known.has(arg)), args.filter((arg) => Object.hasOwn(plans, arg)).length > 1, args.includes("--force-layer-switch") && args.includes("--no-layer-switch"), args.includes("--dry-run") && !dryRuns[mode]].some(Boolean);
 if (args.includes("--help")) console.log(usage);
 else if (!invalid && args.includes("--dry-run")) console.log(dryRuns[mode]());
 else if (mode === "cleanup") {

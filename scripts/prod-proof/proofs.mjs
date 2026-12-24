@@ -15,7 +15,7 @@ import { findChalkSfuSpace, chalkSfuSpaceKind, chalkSfuSpaces, spacePlane } from
 import { manualPolicy, spacePayload } from "./space-fixture.mjs";
 import { createEpisodeWhenSpaceClears } from "./space-clears.mjs";
 import { startProofScreenShare } from "./screen-share.mjs";
-import { trackEpisode } from "./tracked-episode.mjs";
+import { startTrackedEpisode, trackEpisode } from "./tracked-episode.mjs";
 
 // Each key lives 55 minutes; a longer run creates another one and the earlier key stays valid until it expires.
 export async function createProofKey(run) {
@@ -110,8 +110,8 @@ export function episodeEnd(run, path) {
 // One Space with one Episode for a proof that needs no media, and the handle that ends it.
 export async function openEpisode(run) {
   const space = await createSpace(run);
-  const episode = await run.apiRequest("POST", `${run.tenantPath}/spaces/${space.id}/episodes`, { metadata: { proof_run_id: run.runId } });
-  const path = `${run.tenantPath}/spaces/${space.id}/episodes/${episode.id}`;
+  const { path: episodes, episode } = await startTrackedEpisode(run, space);
+  const path = `${episodes}/${episode.id}`;
   return { path, ending: episodeEnd(run, path) };
 }
 // A reused Space is not the run's own, so cleanup learns of an Episode created in it from the

@@ -45,7 +45,8 @@ async function configurationFields(source) {
 export async function loadConfig({ readiness = true, capabilities = true } = {}) {
   const source = process.env.CHALK_PROOF_CONFIG_SOURCE ?? "1password";
   check(["env", "1password"].includes(source), "CHALK_PROOF_CONFIG_SOURCE must be env or 1password", "configuration");
-  const fields = { ...(await configurationFields(source)), ...(await sfuNodeConfig(source)) };
+  const configured = await configurationFields(source);
+  const fields = { ...configured, ...(await sfuNodeConfig(source, configured.api_url)) };
   for (const name of requiredConfigFields) {
     check(fields[name], `Proof configuration is missing ${name}`, "configuration");
   }
@@ -76,6 +77,8 @@ export async function request(config, method, path, body, authorization = {}, ex
         ...sfuNodeHeaders(config, method, path),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      // fetch keeps the operator token's header when it follows a redirect to another host.
+      redirect: config.sfu_node ? "error" : "follow",
       signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
     });
   } catch (error) {

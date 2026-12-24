@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { openEpisode } from "./proofs.mjs";
 import { createRun, loadConfig, request } from "./runtime.mjs";
 import { checkEpisodesStayedOnSfuNode } from "./sfu-node.mjs";
 import { startTrackedEpisode } from "./tracked-episode.mjs";
 
-const space = { id: "s" };
+const space = { id: "s", media_plane: "chalk_sfu", recording_policy: "manual", transcription_policy: "on_demand" };
 const proofEnvironment = {
   CHALK_PROOF_CONFIG_SOURCE: "env",
   CHALK_PROOF_API_KEY: "chalk_sk_test",
@@ -26,7 +29,7 @@ async function api(context, { knowsTheOption = true } = {}) {
     seen.push({ method: incoming.method, url: incoming.url, node: incoming.headers["x-chalk-operator-node"], token: incoming.headers["x-chalk-operator-token"], tenant: incoming.headers.authorization });
     if (incoming.method === "POST") nodes.push((knowsTheOption && incoming.headers["x-chalk-operator-node"]) || "sgp1-a");
     response.writeHead(200, { "Content-Type": "application/json" });
-    response.end(JSON.stringify({ id: "e", config_snapshot: { media_plane_binding: { node: nodes.at(-1) } } }));
+    response.end(JSON.stringify(incoming.url.endsWith("/spaces") ? space : { id: "e", config_snapshot: { media_plane_binding: { node: nodes.at(-1) } } }));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   context.after(() => server.close());
@@ -77,6 +80,29 @@ test("a call that left the node while the proof ran fails it", async (context) =
   await startTrackedEpisode(run, space);
   server.move("sgp1-a");
   await assert.rejects(checkEpisodesStayedOnSfuNode(run), /runs on sgp1-a, not on fra1-a/);
+});
+
+test("a proof that needs no media is checked on the node too", async (context) => {
+  const run = await proofRun(await api(context), frankfurt);
+  await openEpisode(run);
+  assert.deepEqual(await checkEpisodesStayedOnSfuNode(run), { node: "fra1-a", episodes: 1 });
+});
+
+test("the operator token goes only over https and never follows a redirect", async (context) => {
+  const other = await api(context);
+  const redirecting = createServer((_, response) => response.writeHead(307, { Location: other.url }).end());
+  await new Promise((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
+  context.after(() => redirecting.close());
+  const run = await proofRun({ url: `http://127.0.0.1:${redirecting.address().port}` }, frankfurt);
+  await assert.rejects(startTrackedEpisode(run, space), /fetch failed/);
+  assert.deepEqual(other.seen, []);
+  await assert.rejects(proofRun({ url: "http://api.example.test" }, frankfurt), /only over https/);
+});
+
+test("an empty --sfu-node is refused, so an unset shell variable cannot leave the node to placement", () => {
+  const { status, stderr } = spawnSync(process.execPath, [fileURLToPath(new URL("index.mjs", import.meta.url)), "smoke", "--sfu-node="], { encoding: "utf8", timeout: 30_000, env: { PATH: process.env.PATH, CHALK_PROOF_SFU_NODE: "fra1-a" } });
+  assert.notEqual(status, 0);
+  assert.match(stderr, /Usage: pnpm prod:proof/);
 });
 
 test("a proof that started no Episode proved nothing about the node", async (context) => {

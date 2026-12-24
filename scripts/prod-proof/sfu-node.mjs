@@ -13,10 +13,12 @@ async function operatorToken(source, environment) {
 }
 
 // The configuration fields that name the node, or none when the run leaves placement to the fleet.
-export async function sfuNodeConfig(source, environment = process.env) {
+export async function sfuNodeConfig(source, apiUrl, environment = process.env) {
   const node = environment.CHALK_PROOF_SFU_NODE;
   if (!node) return {};
   check(nodeName.test(node), "The SFU node must be a node name, such as fra1-a", "configuration");
+  const { protocol, hostname } = new URL(apiUrl);
+  check(protocol === "https:" || hostname === "127.0.0.1", "The operator token is sent only over https", "configuration");
   const token = await operatorToken(source, environment);
   check(token, "Naming an SFU node needs the operator token (CHALK_OPERATOR_READ_TOKEN)", "configuration");
   return { sfu_node: node, operator_token: token };
