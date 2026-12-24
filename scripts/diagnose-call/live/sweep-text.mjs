@@ -1,14 +1,14 @@
 // @ts-check
 /**
- * Runs `diagnose sweep` and prints it: one head line, then every flagged Episode with its people, findings and the commands that open
- * it, then one line per clean Episode. `--json` prints the same judgement as one object. Every line starts with a keyword.
+ * Runs `diagnose sweep` and prints it: one head line, then what separates the bad Episodes from the clean ones, then every flagged
+ * Episode with its people, findings and the commands that open it, then one line per clean Episode. `--json` prints the same judgement as one object. Every line starts with a keyword.
  *
  * Names and roles are whatever a guest or a Tenant typed, so every control character (a newline, an ANSI escape, a C1 code) prints
  * as a visible `\u` escape: a name can't add a line, fake a finding or move the terminal's cursor.
  */
 import { capacityLine } from "../capacity.mjs";
 import { visible } from "../seats.mjs";
-import { judgeSweep, parseSweep, stamp } from "./sweep.mjs";
+import { judgeSweep, parseSweep, shownEpisodes, stamp } from "./sweep.mjs";
 
 /** @typedef {ReturnType<typeof judgeSweep>} Sweep */
 /** @typedef {Sweep["episodes"][number]} JudgedEpisode */
@@ -25,14 +25,11 @@ export async function runSweep(argv, { stores, now = Date.now() }) {
   const sweep = judgeSweep(await stores.sweep(window), window, now, person);
   // --strict exits like `diagnose call --strict`: 3 when a call is broken or degraded, 2 when a missing source could hide one, else 0.
   // Folded traffic (synthetic Tenants, bursts) counts only when --tenant or --person asks for it.
-  const outcomes = new Set(sweep.episodes.filter((episode) => unfolded(sweep) || episode.traffic === "real").map((episode) => episode.outcome));
+  const outcomes = new Set(shownEpisodes(sweep).map((episode) => episode.outcome));
   const code = !strict ? 0 : outcomes.has("broken") || outcomes.has("degraded") ? 3 : outcomes.has("unknown") ? 2 : 0;
   if (json) return { code, out: `${JSON.stringify({ version: 1, ...sweep })}\n`, err: "" };
   return { code, out: `${renderSweep(sweep).map(visible).join("\n")}\n`, err: "" };
 }
-
-/** Whether the sweep shows folded traffic in full: `--tenant` names its Tenant, or `--person` names someone in it. @param {Sweep} sweep */
-const unfolded = (sweep) => sweep.window.tenant !== null || sweep.person.length > 0;
 
 /**
  * The head line, every real Episode (flagged ones with their people, findings and next: lines, clean ones as one line), then one line
@@ -43,7 +40,7 @@ const unfolded = (sweep) => sweep.window.tenant !== null || sweep.person.length 
 function renderSweep(sweep) {
   const { window, person, asof, episodes } = sweep;
   const span = `${stamp(window.from_ms)}..${stamp(window.to_ms)}`;
-  const shown = unfolded(sweep) ? episodes : episodes.filter((episode) => episode.traffic === "real");
+  const shown = shownEpisodes(sweep);
   const folded = episodes.filter((episode) => !shown.includes(episode));
   const count = (/** @type {JudgedEpisode[]} */ list, /** @type {string} */ outcome) => list.filter((episode) => episode.outcome === outcome).length;
   const counts = (/** @type {JudgedEpisode[]} */ list) => ["broken", "degraded", "unknown", "clean"].map((outcome) => `${outcome}=${count(list, outcome)}`).join(" ");
@@ -52,6 +49,7 @@ function renderSweep(sweep) {
   const lines = [
     `sweep window=${span} tenant=${window.tenant ?? "all"}${excluded}${named} episodes=${shown.length} ${counts(shown)} synthetic=${folded.filter((episode) => episode.traffic === "synthetic").length} burst=${folded.filter((episode) => episode.traffic === "burst").length} read=fresh asof=${asof.slice(0, 19)}Z`,
     "note: client reports are reported, not ledger-checked; clean means the rules found nothing in the rows read, not that every second was fine",
+    ...outlierLines(sweep),
   ];
   for (const episode of shown) lines.push(...(person.length === 0 && episode.outcome === "clean" && episode.findings.length === 0 ? [episodeLine(episode)] : episodeBlock(episode)));
   for (const list of Map.groupBy(folded, (episode) => `${episode.traffic} ${episode.tenant}`).values()) {
@@ -63,6 +61,21 @@ function renderSweep(sweep) {
   }
   if (episodes.length === 0) lines.push(person.length > 0 ? `none: no Episode open in the window had a seat named like ${person.map(quoted).join(" or ")}` : "none: no Episode was open in the window");
   return lines;
+}
+
+/** What the bad Episodes have more or less of than the clean ones, one line per attribute; nothing when a side is empty. @param {Sweep} sweep */
+function outlierLines({ outliers, episodes }) {
+  if (outliers === null) return [];
+  const { bad, clean, fields } = outliers;
+  const tenants = new Map(episodes.map((episode) => [episode.tenant, episode.tenant_name ?? episode.tenant]));
+  const share = (/** @type {number} */ count, /** @type {number} */ total) => `${Math.round((100 * count) / total)}%`;
+  return [
+    `outliers bad=${bad} clean=${clean} ${fields.length === 0 ? "none: no attribute separates the bad calls from the clean ones by more than chance" : "note: what the bad calls, or the people in them, have more or less of than the clean ones; a lead, not a cause"}`,
+    ...fields.map(({ field, by, shift, bad_total, clean_total, values }) => {
+      const top = values.map((one) => `${quoted(field === "tenant" ? (tenants.get(one.value) ?? one.value) : one.value)}(${share(one.bad, bad_total)} bad ${one.bad}/${bad_total} vs ${share(one.clean, clean_total)} clean ${one.clean}/${clean_total})`);
+      return `outlier field=${field} by=${by} shift=${shift.toFixed(2)} top=${top.join(",")}`;
+    }),
+  ];
 }
 
 /** @param {JudgedEpisode} episode */

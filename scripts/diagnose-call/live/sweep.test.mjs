@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { run } from "../diagnose.mjs";
 import { roleOf } from "../seats.mjs";
-import { episodeRows, serverRows, sweepStores, telemetryRow } from "./sweep-fixture.mjs";
+import { episodeRows, lessonRows, serverRows, sweepStores, telemetryRow } from "./sweep-fixture.mjs";
 import { realStores } from "./stores.mjs";
 import { sweepQueries, timeMs } from "./sweep-read.mjs";
 
@@ -208,6 +208,20 @@ test("synthetic traffic folds into one line per Tenant, and --tenant opens it", 
       .toSorted(),
     [id("e8"), id("e9")],
   );
+});
+
+test("the sweep says what separates the bad calls it shows from the clean ones, in text and in --json", async () => {
+  const bad = [1, 2, 3].flatMap((n) => lessonRows(n, { now: NOW, tenant: TENANT, os: "ios", region: "sgp", failed: true }));
+  const clean = [4, 5, 6, 7].flatMap((n) => lessonRows(n, { now: NOW, tenant: TENANT, failed: false }));
+  const lines = (await run(["sweep", "--live"], { stores: sweepStores([...bad, ...clean]), now: NOW })).out.split("\n");
+  assert.match(lines[2], /^outliers bad=3 clean=4 note: /u);
+  assert.equal(lines[3], "outlier field=region by=calls shift=1.00 top=sgp(100% bad 3/3 vs 0% clean 0/4),fra(0% bad 0/3 vs 100% clean 4/4)");
+  assert.equal(lines[4], "outlier field=os by=people shift=1.00 top=ios(100% bad 6/6 vs 0% clean 0/8),windows(0% bad 0/6 vs 100% clean 8/8)");
+  assert.match(lines[5], /^episode /u);
+  const { version, outliers } = await sweepJson([...bad, ...clean]);
+  assert.deepEqual([version, outliers.bad, outliers.clean], [1, 3, 4]);
+  const values = [1, -1].map((shift) => (shift > 0 ? { value: "sgp", shift, bad: 3, clean: 0 } : { value: "fra", shift, bad: 0, clean: 4 }));
+  assert.deepEqual(outliers.fields[0], { field: "region", by: "calls", shift: 1, bad_total: 3, clean_total: 4, values });
 });
 
 test("two public-link guests who share a name stay two people; a guest the Tenant keyed rejoining stays one", async () => {
