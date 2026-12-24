@@ -43,12 +43,12 @@ func TestPacketAuthorizationWaitsOutAnAPIRestartOnTheRenewedLease(t *testing.T) 
 	attempt := outageAttempt(plans, time.Minute)
 	go func() {
 		// The daemon's heartbeat renews the lease while the API is away.
-		time.Sleep(capturePlanOutageRetry / 2)
+		time.Sleep(outageRetry / 2)
 		attempt.mu.Lock()
 		attempt.lease.Token = "renewed"
 		attempt.mu.Unlock()
 	}()
-	if _, err := attempt.waitForPlanThroughOutage(context.Background()); err != nil {
+	if _, err := attempt.waitForPlan(context.Background(), 0, captureplan.MinimumWait); err != nil {
 		t.Fatalf("an API restart inside the lease ended packet authorization: %v", err)
 	}
 	if len(plans.tokens) != 3 || plans.tokens[2] != "renewed" {
@@ -58,8 +58,8 @@ func TestPacketAuthorizationWaitsOutAnAPIRestartOnTheRenewedLease(t *testing.T) 
 
 func TestPacketAuthorizationGivesUpBeforeTheLeaseRunsOut(t *testing.T) {
 	plans := &outagePlans{down: 1 << 30, err: TransportError{Err: errors.New("connection refused")}}
-	attempt := outageAttempt(plans, capturePlanOutageRetry+capturePlanOutageRetry/2)
-	_, err := attempt.waitForPlanThroughOutage(context.Background())
+	attempt := outageAttempt(plans, outageRetry+outageRetry/2)
+	_, err := attempt.waitForPlan(context.Background(), 0, captureplan.MinimumWait)
 	if !errors.Is(err, ErrControlPlaneRetryable) {
 		t.Fatalf("err = %v; want the outage once the lease would run out", err)
 	}
@@ -75,7 +75,7 @@ func TestPacketAuthorizationNeverRetriesAFencedOrTerminalAnswer(t *testing.T) {
 		HTTPError{Status: 400},
 	} {
 		plans := &outagePlans{down: 1 << 30, err: answer}
-		if _, err := outageAttempt(plans, time.Minute).waitForPlanThroughOutage(context.Background()); !errors.Is(err, answer) || len(plans.tokens) != 1 {
+		if _, err := outageAttempt(plans, time.Minute).waitForPlan(context.Background(), 0, captureplan.MinimumWait); !errors.Is(err, answer) || len(plans.tokens) != 1 {
 			t.Fatalf("%v: err = %v after %d requests; want it at once", answer, err, len(plans.tokens))
 		}
 	}
@@ -94,7 +94,7 @@ func TestADeadlineDuringAnOutageEndsPacketAuthorizationAsAStop(t *testing.T) {
 	t.Run("during the retry delay", func(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(context.Background())
 		plans := &outagePlans{down: 1 << 30, err: outage}
-		time.AfterFunc(capturePlanOutageRetry/2, func() { cancel(recordercapture.ErrDeadlineExpired) })
+		time.AfterFunc(outageRetry/2, func() { cancel(recordercapture.ErrDeadlineExpired) })
 		_, err := outageAttempt(plans, time.Minute).packetAuthority(ctx)
 		if rootCause(err) != context.Canceled {
 			t.Fatalf("err = %v; want the cancellation alone, so the deadline finishes the capture as a stop", err)
@@ -238,5 +238,38 @@ func TestReadinessStopsTheWorkerOnceAnOutageOutlastsTheLease(t *testing.T) {
 func TestReadinessStopsTheWorkerOnARejectedRefresh(t *testing.T) {
 	if err, _ := runReadinessThroughOutage(t, map[int]error{2: HTTPError{Status: 400}}, 1<<30); !errors.Is(err, ErrReadinessFailure) {
 		t.Fatalf("err = %v; want a readiness failure on the first rejected refresh", err)
+	}
+}
+
+func TestPlanPollingWaitsOutAnAPIRestart(t *testing.T) {
+	plans := &outagePlans{down: 2, err: TransportError{Err: errors.New("connection refused")}}
+	ctx, cancel := context.WithCancel(context.Background())
+	events := make(chan capturePlanEvent)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		outageAttempt(plans, time.Minute).planLoop(ctx, events, 0)
+	}()
+	event := <-events
+	cancel()
+	<-stopped
+	if event.err != nil {
+		t.Fatalf("an API restart inside the lease ended the capture: %v", event.err)
+	}
+}
+
+func TestAFaultThatOutlastsARenewedLeaseEndsTheWait(t *testing.T) {
+	attempt := outageAttempt(&outagePlans{}, 2*outageRetry)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*outageRetry)
+	defer cancel()
+	err := attempt.throughOutage(ctx, func() error {
+		// The heartbeat still reaches the API, so only this request is failing.
+		attempt.mu.Lock()
+		attempt.lease.ExpiresAt = time.Now().UTC().Add(2 * outageRetry)
+		attempt.mu.Unlock()
+		return HTTPError{Status: 502, Retryable: true}
+	})
+	if !errors.Is(err, ErrControlPlaneRetryable) {
+		t.Fatalf("the wait ended with %v; want the request's own failure within one lease", err)
 	}
 }
