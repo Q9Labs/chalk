@@ -38,7 +38,7 @@ func TestVP8ResolutionChangesPreserveRecordedFrames(t *testing.T) {
 				}
 				frames = append(frames, readIVFFrames(t, path)[0])
 			}
-			request := policyBundleRequest(t, [][]recordingbundle.RTPPacket{packetizeVP8(frames)}, 1000)
+			request := policyBundleRequest(t, "vp8", [][]recordingbundle.RTPPacket{packetizeVP8(frames)}, 1000)
 			result, err := Write(context.Background(), request)
 			if err != nil {
 				t.Fatal(err)

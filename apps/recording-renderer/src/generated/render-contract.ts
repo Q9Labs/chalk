@@ -14,5 +14,5 @@ export const DECODED_MEDIA_SCHEMA_VERSION = "decoded_media.v1";
 export const DECODED_AUDIO_SAMPLE_RATE_HZ = 48000;
 export const DECODED_MICROPHONE_CHANNELS = 1;
 export const DECODED_MIX_CHANNELS = 2;
-export const DECODED_DISCONTINUITY_REASONS = ["packet_loss", "source_gap", "attempt_recovery", "decode_failure"] as const;
+export const DECODED_DISCONTINUITY_REASONS = ["packet_loss", "source_gap", "attempt_recovery", "decode_failure", "timestamp_regression"] as const;
 export type DecodedDiscontinuityReason = (typeof DECODED_DISCONTINUITY_REASONS)[number];

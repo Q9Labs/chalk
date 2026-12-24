@@ -120,7 +120,8 @@ func (c *captureTrackClock) normalize(packet *rtp.Packet, kind captureplane.Trac
 		c.pendingCorrectionMS = 0
 		return c.baseMS, uint32(c.baseMS * rate / 1000)
 	}
-	ticks := max(int64(0), c.highestTicks+int64(int32(packet.Timestamp-c.highestTS)))
+	// Below zero is a packet sent before the one that came first, but none is before the recording.
+	ticks := max(-c.baseMS*rate/1000, c.highestTicks+int64(int32(packet.Timestamp-c.highestTS)))
 	if ticks > c.highestTicks {
 		c.highestTicks = ticks
 		c.highestTS = packet.Timestamp
@@ -157,7 +158,7 @@ func (c *captureTrackClock) normalize(packet *rtp.Packet, kind captureplane.Trac
 	}
 	// Bundle bounds are whole milliseconds, but RTP retains fractional time.
 	// Round the bound up so the frozen presentation covers the packet's start.
-	media := c.baseMS + (ticks*1000+rate-1)/rate + correction
+	media := (c.baseMS*rate+ticks*1000+rate-1)/rate + correction
 	timestamp := uint32(c.baseMS*rate/1000) + uint32(ticks) + uint32(correction*rate/1000)
 	return media, timestamp
 }

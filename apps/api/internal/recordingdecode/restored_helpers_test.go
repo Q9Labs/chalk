@@ -39,7 +39,7 @@ func readIVFFrames(t *testing.T, path string) [][]byte {
 	return frames
 }
 
-func policyBundleRequest(t *testing.T, packets [][]recordingbundle.RTPPacket, duration int64) Request {
+func policyBundleRequest(t *testing.T, codec string, packets [][]recordingbundle.RTPPacket, duration int64) Request {
 	t.Helper()
 	presentation := decodePresentationFixture(t)
 	presentation.Clock.DurationMillis = duration
@@ -47,7 +47,7 @@ func policyBundleRequest(t *testing.T, packets [][]recordingbundle.RTPPacket, du
 	presentation.Initial.Media = []recordingpresentation.MediaSource{}
 	fragments := make([]recordingbundle.RTPFragment, 0, len(packets))
 	for index, sourcePackets := range packets {
-		track := recordingbundle.TrackIdentity{TrackID: fmt.Sprintf("camera-%d", index), Epoch: 1, MID: fmt.Sprint(index), Codec: "vp8", Layer: "auto"}
+		track := recordingbundle.TrackIdentity{TrackID: fmt.Sprintf("camera-%d", index), Epoch: 1, MID: fmt.Sprint(index), Codec: codec, Layer: "auto"}
 		participant := presentation.Initial.Participants[0]
 		if index > 0 {
 			participant.ID = fmt.Sprintf("guest-%d", index)
@@ -64,7 +64,7 @@ func policyBundleRequest(t *testing.T, packets [][]recordingbundle.RTPPacket, du
 	const job = "00000000-0000-4000-8000-000000000008"
 	const tenant = "00000000-0000-4000-8000-000000000009"
 	version := recordingbundle.LegacyVersion
-	bundle := recordingbundle.Bundle{Version: version, Manifest: recordingbundle.Manifest{Version: version, RecordingID: presentation.RecordingID, CaptureEpoch: 1, Sequence: 1, RecorderEnvelopeDigest: strings.Repeat("42", 32), MonotonicRange: recordingbundle.TimeRange{StartMilliseconds: 0, EndMilliseconds: 1000}, MediaRange: recordingbundle.TimeRange{StartMilliseconds: 0, EndMilliseconds: 1000}, CloseReason: recordingbundle.CloseReasonFinalStop, AllocationVersion: 1, Encryption: recordingbundle.EncryptionContext{Environment: "test", TenantID: tenant, EpisodeID: presentation.EpisodeID, RecordingID: presentation.RecordingID, JobID: job, BundleSchema: version}}, Fragments: fragments, TrackTimeline: []recordingbundle.TrackTimelineEvent{}, LayoutTimeline: []recordingbundle.LayoutTimelineEvent{}, Gaps: []recordingbundle.Gap{}}
+	bundle := recordingbundle.Bundle{Version: version, Manifest: recordingbundle.Manifest{Version: version, RecordingID: presentation.RecordingID, CaptureEpoch: 1, Sequence: 1, RecorderEnvelopeDigest: strings.Repeat("42", 32), MonotonicRange: recordingbundle.TimeRange{StartMilliseconds: 0, EndMilliseconds: 1000}, MediaRange: recordingbundle.TimeRange{StartMilliseconds: max(0, duration-10_000), EndMilliseconds: duration}, CloseReason: recordingbundle.CloseReasonFinalStop, AllocationVersion: 1, Encryption: recordingbundle.EncryptionContext{Environment: "test", TenantID: tenant, EpisodeID: presentation.EpisodeID, RecordingID: presentation.RecordingID, JobID: job, BundleSchema: version}}, Fragments: fragments, TrackTimeline: []recordingbundle.TrackTimelineEvent{}, LayoutTimeline: []recordingbundle.LayoutTimelineEvent{}, Gaps: []recordingbundle.Gap{}}
 	key := bytes.Repeat([]byte{0x2a}, 32)
 	encrypted, err := recordingbundle.Encrypt(key, bundle)
 	if err != nil {
