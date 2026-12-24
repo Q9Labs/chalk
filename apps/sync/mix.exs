@@ -30,7 +30,7 @@ defmodule ChalkSync.MixProject do
   defp deps do
     [
       {:bandit, "~> 1.14.0", override: true},
-      {:postgrex, "~> 0.22.4"},
+      {:postgrex, "~> 0.23.1"},
       {:telemetry, "~> 1.3"},
       {:websock_adapter, "~> 0.5"},
       {:opentelemetry_exporter, "~> 1.10"},
