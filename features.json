@@ -609,6 +609,7 @@
         ".github/workflows/ci-janitor.yml",
         ".github/workflows/ci.yml",
         ".github/workflows/codeql.yml",
+        ".github/workflows/daily-production-check.yml",
         ".github/workflows/formal-models.yml",
         ".github/workflows/gate.yml",
         ".github/workflows/host-change-check.yml",
