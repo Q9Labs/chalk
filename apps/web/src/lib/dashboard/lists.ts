@@ -27,6 +27,7 @@ const VIDEO_BADGE: Record<VideoGroup, Badge> = {
 /** A session row calls a ready video "Recording", since the column is about what the session kept. */
 export function recordingBadge(video: VideoState | null): Badge {
   if (video === null) return { label: "No recording", tone: "mu" };
+  if (video === "never_started") return { label: "Ended before recording", tone: "mu" };
   const group = videoGroup(video);
   return group === "ready" ? { label: "Recording", tone: "plain", icon: "check" } : VIDEO_BADGE[group];
 }
