@@ -2,10 +2,14 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"go.opentelemetry.io/otel"
@@ -23,8 +27,12 @@ const (
 	// 30-40 MB on a 512 MB server, and PlanetScale killed the largest connections about 20 times a day. Replaying
 	// a week of traffic, 64 holds the statements that repeat in 17 MB instead of 59.
 	statementCacheCapacity = 64
-	startRetryMin          = time.Second
-	startRetryMax          = 15 * time.Second
+	// A connection still grows with use, to 23-29 MB after an hour in production (24 December 2026), and the server
+	// ends the largest ones when memory runs out. A young connection is a small one, and pgx only closes it between uses.
+	maxConnLifetime       = 10 * time.Minute
+	maxConnLifetimeJitter = 2 * time.Minute
+	startRetryMin         = time.Second
+	startRetryMax         = 15 * time.Second
 )
 
 // Open returns a pool once Postgres answers. A database that is away at start (a sleeping or failing-over
@@ -84,6 +92,9 @@ func PoolConfig(cfg config.DatabaseConfig) (*pgxpool.Config, error) {
 	poolConfig.MinConns = cfg.MinConns
 	poolConfig.MaxConnIdleTime = defaultMaxConnIdleTime
 	poolConfig.HealthCheckPeriod = defaultHealthCheck
+	poolConfig.MaxConnLifetime = maxConnLifetime
+	poolConfig.MaxConnLifetimeJitter = maxConnLifetimeJitter
+	poolConfig.PrepareConn = skipEndedConnection
 	poolConfig.ConnConfig.StatementCacheCapacity = statementCacheCapacity
 	runtimeParams := poolConfig.ConnConfig.RuntimeParams
 	if _, set := runtimeParams["idle_in_transaction_session_timeout"]; !set {
@@ -94,4 +105,36 @@ func PoolConfig(cfg config.DatabaseConfig) (*pgxpool.Config, error) {
 	}
 
 	return poolConfig, nil
+}
+
+// skipEndedConnection makes the pool drop a connection the server ended while it lay idle and take another. pgx
+// reads nothing from an idle connection and pings only one idle for over a second, so on a busy pool the next
+// request would write to the ended connection and fail.
+func skipEndedConnection(ctx context.Context, conn *pgx.Conn) (bool, error) {
+	return !serverSpoke(conn.PgConn().Conn()) || conn.Ping(ctx) == nil, nil
+}
+
+// serverSpoke reports whether something from the server waits unread, be it a message or the end of the
+// connection. It takes one system call and no wait. When it cannot tell, it says yes and a ping decides.
+func serverSpoke(conn net.Conn) bool {
+	if secure, ok := conn.(interface{ NetConn() net.Conn }); ok {
+		conn = secure.NetConn()
+	}
+	socket, ok := conn.(syscall.Conn)
+	if !ok {
+		return true
+	}
+	raw, err := socket.SyscallConn()
+	if err != nil {
+		return true
+	}
+	spoke := true
+	if err := raw.Read(func(fd uintptr) bool {
+		_, _, err := syscall.Recvfrom(int(fd), make([]byte, 1), syscall.MSG_PEEK|syscall.MSG_DONTWAIT)
+		spoke = !errors.Is(err, syscall.EAGAIN)
+		return true
+	}); err != nil {
+		return true
+	}
+	return spoke
 }
