@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,6 +15,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres/sqlc"
+	"github.com/q9labs/chalk/apps/api/internal/objectstorage"
+	"github.com/q9labs/chalk/apps/api/internal/recordingobjects"
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
 	"github.com/q9labs/chalk/apps/api/internal/workeridentity"
 )
@@ -54,7 +57,9 @@ func TestAnEndedLeaseRefusesEveryWrite(t *testing.T) {
 }
 
 // Every statement that takes a lease must compare the job's own token, which is what ending a lease changes. The four
-// exceptions make a lease or only read what a finished one left.
+// exceptions make a lease or only read what a finished one left. One that writes must hold the job's row as well, or a
+// lease could end, and its class be judged by what is stored, while the write is still on its way. Render objects are
+// exempt from that: a restart ends only the leases of captures.
 func TestEveryStatementThatTakesALeaseComparesTheJobsToken(t *testing.T) {
 	exempt := map[string]bool{
 		"ClaimRecordingJob": true, "InsertRecordingJobAttemptAuthority": true,
@@ -65,6 +70,9 @@ func TestEveryStatementThatTakesALeaseComparesTheJobsToken(t *testing.T) {
 		t.Fatalf("no queries: %v", err)
 	}
 	token := regexp.MustCompile(`(?:recording_jobs|jobs|render_jobs)\.lease_token\s*=\s*sqlc\.arg\(lease_token\)`)
+	writes := regexp.MustCompile(`(?m)^\s*(?:with \w+ as \(\s*)?(?:insert into|update|delete from) `)
+	holds := regexp.MustCompile(`for (?:share|update) of (?:recording_)?jobs|update recording_jobs`)
+	exemptFromHolding := map[string]bool{"InsertRecordingRenderInput": true, "FinalizeRecordingRenderObject": true, "CommitRecordingRenderObject": true}
 	checked := 0
 	for _, file := range files {
 		data, err := os.ReadFile(file)
@@ -79,6 +87,9 @@ func TestEveryStatementThatTakesALeaseComparesTheJobsToken(t *testing.T) {
 			checked++
 			if !token.MatchString(statement) {
 				t.Errorf("%s in %s takes a lease and does not compare the job's token", name, filepath.Base(file))
+			}
+			if writes.MatchString(statement) && !holds.MatchString(statement) && !exemptFromHolding[name] {
+				t.Errorf("%s in %s writes under a lease and does not hold the job's row", name, filepath.Base(file))
 			}
 		}
 	}
@@ -149,4 +160,63 @@ func TestARegistrationWaitsForWhatHoldsItsWorker(t *testing.T) {
 			t.Fatalf("second = %+v, want a refusal with number 1", process)
 		}
 	})
+}
+
+// The dead process's last request stores the class's only piece while its replacement registers. The class has ended, so
+// a recovery that did not see the piece would fail the recording for good.
+func TestARestartSeesThePieceThatIsBeingStored(t *testing.T) {
+	pool := stoppedCompletionPool(t)
+	b := newCaptureBudget(t)
+	node := "sfu-storing"
+	workerID := workeridentity.ColocatedWorkerID(colocatedTestEnvironment, node)
+	execCleanupFixture(t, b.tx, `insert into recording_colocated_capture_workers(environment,sfu_node,worker_id) values ($1,$2,$3)`, colocatedTestEnvironment, node, workerID.Bytes())
+	execCleanupFixture(t, b.tx, `update recording_jobs set lease_owner=$2, lease_expires_at=now()+interval '5 minutes' where id=$1`, b.f.jobID.Bytes(), workerID.String())
+	execCleanupFixture(t, b.tx, `set local session_replication_role = replica`)
+	execCleanupFixture(t, b.tx, `update recording_job_attempt_authorities set lease_owner=$2, lease_expires_at=now()+interval '5 minutes' where job_id=$1`, b.f.jobID.Bytes(), workerID.String())
+	execCleanupFixture(t, b.tx, `set local session_replication_role = origin`)
+	execCleanupFixture(t, b.tx, `insert into recording_data_keys(recording_id,capture_epoch,tenant_id,episode_id,job_id,attempt_count,fencing_generation,key_handle,environment,envelope_digest,encryption_context_digest,ciphertext_blob)
+		select recording_id,1,tenant_id,episode_id,id,1,1,gen_random_uuid(),'test',$2,$2,'key' from recording_jobs where id=$1`, b.f.jobID.Bytes(), b.f.digest)
+	b.endClass(t)
+	var allocationID string
+	if err := b.tx.QueryRow(t.Context(), `select id::text from recording_bundle_allocations where job_id=$1 and state='allocated'`, b.f.jobID.Bytes()).Scan(&allocationID); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	storing, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = storing.Rollback(context.Background()) })
+	objects := postgres.NewRecordingObjectRepository(sqlc.New(storing))
+	allocation, err := objects.GetAllocation(t.Context(), allocationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allocation.Authority.LeaseOwner, allocation.Authority.LeaseToken = workerID.String(), b.f.leaseToken
+	allocation.Authority.LeaseExpiresAt = time.Now().Add(time.Minute)
+	store := func(objects recordingobjects.Repository) error {
+		_, err := objects.CommitAllocation(t.Context(), allocation, objectstorage.ObjectFacts{
+			Object: objectstorage.Object{ETag: "etag", VersionID: "version"}, Metadata: map[string]string{"chalk-sha256": hex.EncodeToString(allocation.ExpectedChecksumSHA256)},
+		}, b.f.digest, time.Now())
+		return err
+	}
+	if err := store(objects); err != nil {
+		t.Fatalf("store the piece: %v", err)
+	}
+	if process := registerWhile(t, pool, storing, node); process.EndedCaptures != 1 {
+		t.Fatalf("registration after the piece = %+v", process)
+	}
+
+	if b.tx, err = pool.Begin(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.tx.Rollback(context.Background()) })
+	b.queries = sqlc.New(b.tx)
+	b.repository = postgres.NewRecordingPipelineRepositoryWithQueriesAndTransactor(b.queries, captureRetryTransaction{b.tx}, nil)
+	if job := b.recover(t); job.State != recordingpipeline.JobStatePending {
+		t.Fatalf("a class with a stored piece must be left to finish: %+v", job)
+	}
 }

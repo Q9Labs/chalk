@@ -15,6 +15,7 @@ where worker_id = sqlc.arg(worker_id);
 -- job of any other kind keeps its lease until it runs out. Nothing the dead process still has under way can revive or use
 -- a lease, because every write names the lease's token and the token changes here. The time alone would not do: a statement
 -- that began before this one and waited for the row still compares with its own, earlier now().
+-- A piece being stored at this moment holds the row too, so this waits for it and the recovery sees it.
 update recording_jobs
 set lease_token = gen_random_uuid()::text, lease_expires_at = clock_timestamp(),
     error_code = 'recorder_process_ended', error_detail = 'stage=capture outcome=process_ended error_class=unknown',

@@ -24,6 +24,7 @@ returning id
 // job of any other kind keeps its lease until it runs out. Nothing the dead process still has under way can revive or use
 // a lease, because every write names the lease's token and the token changes here. The time alone would not do: a statement
 // that began before this one and waited for the row still compares with its own, earlier now().
+// A piece being stored at this moment holds the row too, so this waits for it and the recovery sees it.
 func (q *Queries) EndRecordingCaptureLeases(ctx context.Context, workerID pgtype.UUID) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, endRecordingCaptureLeases, workerID)
 	if err != nil {
