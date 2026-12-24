@@ -1,5 +1,6 @@
 import { readCapturePool, waitForCapture } from "./capture-pool.mjs";
 import { contactSheetFont } from "./contact-sheet.mjs";
+import { holdEndTone, proveRecordingEnd } from "./recording-end.mjs";
 import { recordingRejoinWindow } from "./recording-rejoin.mjs";
 import { requestEpisodeEnd } from "./episode-end.mjs";
 import { randomUUID } from "node:crypto";
@@ -277,10 +278,6 @@ function cameraResult(share, baselineError, forceLayerSwitch) {
   if (error) result.error = error;
   return result;
 }
-async function shortRecordingWindow(run, guests, rejoin) {
-  if (rejoin) await recordingRejoinWindow(run, guests);
-  else await run.wait(5000);
-}
 export async function recordProof(run, receiver, cameraShare, forceLayerSwitch, rejoin = false, recordingRequired = false) {
   const space = await createSpace(run);
   const { episode, end, useSDK } = await createEpisode(run, space);
@@ -300,7 +297,8 @@ export async function recordProof(run, receiver, cameraShare, forceLayerSwitch, 
   const baselineError = await baselineLayers(run, sample);
   let share = { seconds: 0 };
   if (cameraShare) share = await cameraShareWindow(run, pages, sample, forceLayerSwitch);
-  else await shortRecordingWindow(run, guests, rejoin);
+  else if (rejoin) await recordingRejoinWindow(run, guests);
+  else await run.wait(5000);
   console.log("Holding the real call through scheduled credential refresh and original expiry");
   await guests.waitForRefresh();
   const refreshedBefore = await sample("refreshed-start");
@@ -309,6 +307,7 @@ export async function recordProof(run, receiver, cameraShare, forceLayerSwitch, 
   checkMediaProgress(refreshedBefore, refreshedAfter);
   // Bytes advancing after the refresh is not audio: each guest must still decode the other's.
   await save(`${run.directory}/audio-decode-refreshed.json`, await proveAudioDecoded(guests));
+  if (run.recordingId && !rejoin) run.endTone = await holdEndTone(run, pages[0]);
   // End the active Episode once; its lifecycle stops any Capture and finalizes the Recording.
   console.log("Ending own Episode");
   await end();
@@ -372,6 +371,7 @@ export async function exportProof(run, execute = command) {
     contactSheet: `${run.directory}/contact-sheet.png`,
   };
   await save(`${run.directory}/export-proof.json`, result);
+  if (run.endTone) result.endsAfterCallMs = await proveRecordingEnd(mp4, run.endTone, probe);
   return result;
 }
 export async function transcriptProof(run, receiver) {

@@ -120,6 +120,12 @@ test("media that outlives the mute or the host stop beyond the bound fails", () 
   assert.ok(mute.failures.some((failure) => /still carries guest 3's tone .* after the host stop/.test(failure)));
 });
 
+test("a Recording that loses its last seconds before the host stop fails", () => {
+  const lost = (seconds) => judge(baseScript(), { hole: [84 - seconds, 90] }).failures.filter((failure) => /before the host stop, beyond 2000 ms/.test(failure));
+  assert.equal(lost(5).length, 1);
+  assert.deepEqual(lost(1), []);
+});
+
 test("a screen that never appears fails", () => {
   assert.ok(judge(baseScript(), { shareFrames: false }).failures.some((failure) => /shared screen in only 0%/.test(failure)));
 });
