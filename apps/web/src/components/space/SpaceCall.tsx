@@ -13,6 +13,7 @@ import type { EndedCall, ExitPhase } from "./entrance-machine";
 
 // The call UI and media stack, which SpacePage loads only once the participant asks to join.
 export { ReportProblemDialog, reportDiagnostics, StatusSurface, statusFailure } from "@q9labsai/chalk-react";
+export { HomeCountdown } from "./HomeCountdown";
 
 export function LocalSpace({
   admission,
@@ -56,6 +57,7 @@ export function LocalSpace({
   const pendingRelease = useRef<ReturnType<typeof globalThis.setTimeout> | undefined>(undefined);
   const intentionallyLeft = useRef(false);
   const endObserved = useRef(false);
+  const entered = useRef(false);
   const releaseFromLifecycle = useCallback(
     (phase: ExitPhase, failure?: ClientFailure | null) => {
       if (endObserved.current) return;
@@ -74,6 +76,7 @@ export function LocalSpace({
         offerSignUp,
         tenantId,
         callName: spaceName,
+        entered: entered.current,
         endReason: client.getSnapshot().connection.episodeEndReason,
         reportProblem: problemReporter({ baseURL: credential.apiBaseURL, tenantId, mediaProof: () => terminalProof, connection: () => ({ status: phase, lastError: failure ?? null }), telemetry: client.telemetry }),
         reportExpiresAt: session.mediaExpiresAt(),
@@ -151,6 +154,7 @@ export function LocalSpace({
             releaseFromLifecycle(sessionExit(client.getSnapshot().connection) ?? "left");
           }}
           onJoined={() => {
+            entered.current = true;
             intentionallyLeft.current = false;
           }}
           onHome={() => {

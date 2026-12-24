@@ -80,6 +80,12 @@ export async function leaveArrival(client: ChalkPublicClient, arrival: PublicSpa
   if (arrival.arrival_handle) await client.leave({ arrivalHandle: arrival.arrival_handle });
 }
 
+/** A visitor who was let in without access asks the same invite again with the same handle, which returns the access. */
+export async function reArrive(client: ChalkPublicClient, arrivalHandle: string, displayName: string, inviteToken: string | undefined): Promise<PublicSpaceArrival> {
+  if (!inviteToken) throw new Error(neutralSpaceError);
+  return client.arrive({ spaceInviteToken: inviteToken, displayName: displayName.trim() }, { arrivalHandle });
+}
+
 /** Turns the server's answer about an arrival into what the entrance does next. */
 export async function arrivalEvent(client: ChalkPublicClient, arrival: PublicSpaceArrival, link: Pick<ArrivedSpace, "inviteLink" | "spaceName">, again: (arrivalHandle: string) => Promise<PublicSpaceArrival>): Promise<ArrivalOutcome> {
   const step = entranceStep(arrival);

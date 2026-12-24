@@ -1,3 +1,5 @@
+import { onceOnline } from "./online";
+
 const RELOAD_GUARD_KEY = "__chalk_chunk_reload_guard_v1";
 // A page that has run this long after boot loaded fine, so a later chunk failure (the next deploy) may reload again.
 export const HEALTHY_BOOT_MS = 10_000;
@@ -90,6 +92,15 @@ export function reloadAfterChunkLoadFailure(reason: unknown): boolean {
 }
 
 function reloadOnce(afterCall = false): boolean {
+  // Offline, the reload would trade the page for the browser's own error page.
+  if (window.navigator.onLine === false) {
+    void onceOnline().then(() => reloadNow(afterCall));
+    return true;
+  }
+  return reloadNow(afterCall);
+}
+
+function reloadNow(afterCall: boolean): boolean {
   if (!shouldReloadOnce()) return false;
   announce("chunk_reload");
   reloadLatest(afterCall);

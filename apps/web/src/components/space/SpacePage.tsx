@@ -2,20 +2,22 @@ import { PrivacyNotice } from "../privacy/PrivacyNotice";
 import { automaticEntryDecision } from "./browser-autoplay";
 import { useTheme } from "../../lib/theme-context";
 import { LazyCallLimbo, LazyFailedEntry, warmLimbo } from "./lazy-limbo";
-import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readSpaceInviteToken, type ChalkPublicClient, type JoinOptions, type PublicSpaceArrival } from "@q9labsai/chalk-client";
+import { arrivalRetryDelayMs, entranceStep, isTerminalArrivalError, preconnect, readSpaceInviteToken, type JoinOptions } from "@q9labsai/chalk-client";
 import { listedRememberedDevices, PreJoinStep, readRememberedDevices, unlockAudioOutput, type AudioOutputUnlock, type PreJoinJoinOptions } from "@q9labsai/chalk-react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
 import { reloadAfterChunkLoadFailure, takeAfterCallReload } from "../../lib/chunkReload";
+import { onceOnline } from "../../lib/online";
 import type * as CallSurface from "./SpaceCall";
+import { OfflineHold } from "./OfflineHold";
 import { useEntrance } from "./useEntrance";
+import { useNetworkHold } from "./useNetworkHold";
 import { useLobbyParticipants } from "./useLobbyParticipants";
 import { reportCredentialExpiredReason, useProblemReports, useReportCredentialExpired, type ReportProblem } from "../../lib/problem-reports";
-import { arriveForEntrance, arrivalEvent, arrivingCopy, leaveArrival, readInitialReloadMarker, resumeReloadAdmission } from "./arrival";
+import { arriveForEntrance, arrivalEvent, arrivingCopy, leaveArrival, reArrive, readInitialReloadMarker, resumeReloadAdmission } from "./arrival";
 import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
 import { entryFailure, neutralSpaceError } from "./entry-failure";
-import { HomeCountdown } from "./HomeCountdown";
 type WebJoinSettings = Required<Pick<JoinOptions, "displayName" | "microphone" | "camera">> & Pick<JoinOptions, "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
 const displayNameStorageKey = "chalk.display-name";
 const devicesOff = { microphone: false, camera: false };
@@ -165,10 +167,11 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
       send({ type: "started", fromStep });
       setWaitingForRoom(false);
       let { attempt } = latest.current;
-      warmCall();
-      warmLimbo();
-      void loadCallSurface().catch(() => undefined);
       void (async () => {
+        await onceOnline(arrivals.current?.signal); // A chunk asked for while offline stays broken on this page.
+        warmCall();
+        warmLimbo();
+        void loadCallSurface().catch(() => undefined);
         const release = pendingRelease(previous);
         if (release) {
           await release();
@@ -182,6 +185,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
         setCallName(arrived.spaceName);
         settle(attempt, await arrivalEvent(client, arrived.arrival, arrived, (arrivalHandle) => reArrive(client, arrivalHandle, normalizedDisplayName, inviteToken)));
       })().catch((cause: unknown) => {
+        if (globalThis.navigator?.onLine !== false) reloadAfterChunkLoadFailure(cause); // This page can never load that chunk.
         if (active.current) send({ type: "failed", attempt, failure: entryFailure(cause) });
       });
     },
@@ -217,6 +221,8 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
     const poll = async () => {
       try {
+        await onceOnline();
+        if (cancelled) return;
         const answer = await client.status({ arrivalHandle });
         if (cancelled) return;
         if (entranceStep(answer).state === "pending") {
@@ -226,7 +232,11 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
         // Building the outcome can make another request, and a Cancel and a new Join may have happened meanwhile: the stamp then marks this answer as stale and settle gives it back.
         settle(waitingAttempt, await arrivalEvent(client, answer, { inviteLink: waiting.inviteLink ?? "", spaceName: waiting.spaceName }, (handle) => reArrive(client, handle, displayName, inviteCode ?? readSpaceInviteToken(globalThis.location?.hash ?? ""))));
       } catch (cause) {
-        if (!cancelled) settle(waitingAttempt, { type: "failed", failure: entryFailure(cause) });
+        if (cancelled) return;
+        const failure = entryFailure(cause);
+        // The request to join still stands without a network, so ask about it again.
+        if (failure.unreachable && globalThis.navigator?.onLine === false) timer = globalThis.setTimeout(poll, arrivalRetryDelayMs(undefined));
+        else settle(waitingAttempt, { type: "failed", failure });
       }
     };
     timer = globalThis.setTimeout(poll, arrivalRetryDelayMs(arrival.retry_after));
@@ -281,10 +291,11 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     [latest, send],
   );
   const settings = entranceSettings ?? defaultJoinOptions;
+  const offline = useNetworkHold(entrance, latest, start);
   const renderSurface = () => {
-    if (entrance.phase === "ended" && callSurface) {
+    if (entrance.phase === "ended" && callSurface && !offline) {
       const { call, rejoining, failure, attempt } = entrance;
-      const { StatusSurface, statusFailure } = callSurface;
+      const { HomeCountdown, StatusSurface, statusFailure } = callSurface;
       const goHome = () => {
         void call
           .release()
@@ -337,9 +348,9 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
     }
     return (
       <main data-chalk data-chalk-theme={mode} className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-        <div className="min-h-0 flex-1">
+        <OfflineHold offline={offline} loaded={"stepOpen" in entrance && entrance.stepOpen}>
           <Suspense fallback={null}>{renderEntrance(entrance)}</Suspense>
-        </div>
+        </OfflineHold>
       </main>
     );
   };
@@ -405,12 +416,6 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
 /** Gives back an admission the entrance no longer wants. Any other outcome holds nothing to give back. */
 function releaseAdmission(outcome: ArrivalOutcome): void {
   if (outcome.type === "admitted") void outcome.joined.session.leave().catch(() => undefined);
-}
-
-/** A visitor who was let in without access asks the same invite again with the same handle, which returns the access. */
-async function reArrive(client: ChalkPublicClient, arrivalHandle: string, displayName: string, inviteToken: string | undefined): Promise<PublicSpaceArrival> {
-  if (!inviteToken) throw new Error(neutralSpaceError);
-  return client.arrive({ spaceInviteToken: inviteToken, displayName: displayName.trim() }, { arrivalHandle });
 }
 
 async function replacePublicSpaceHistory(_canonicalSlug: string, inviteLink: string): Promise<void> {
