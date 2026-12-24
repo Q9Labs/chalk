@@ -9,13 +9,13 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-// A capture whose lease ran out for the last time never reaches Fail, so recovery is the only
+// A capture whose lease ran out as the class ended never reaches Fail, so recovery is the only
 // path that can tell a subscriber the Recording failed.
 func TestLeaseRecoveryPublishesTheRecordingFailedWebhook(t *testing.T) {
 	ctx := t.Context()
 	tx, f := newAllocationCleanupFixture(t, true, "capture")
 	defer tx.Rollback(ctx)
-	execCleanupFixture(t, tx, `update recording_jobs set attempt_limit = 1 where id = $1`, f.jobID.Bytes())
+	execCleanupFixture(t, tx, `update recording_pipelines set stop_requested_at = now(), stop_operation_id = gen_random_uuid() where recording_id = $1`, f.recordingID.Bytes())
 	execCleanupFixture(t, tx, `update recording_capacity set reserved_episodes = reserved_episodes + 1,
 		reserved_participants = reserved_participants + 1, reserved_input_bitrate_bps = reserved_input_bitrate_bps + 1000 where id = 1`)
 	execCleanupFixture(t, tx, `update recordings set status = 'pending' where id = $1`, f.recordingID.Bytes())

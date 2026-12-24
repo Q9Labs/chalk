@@ -101,7 +101,7 @@ func (s colocatedScenario) wantNoClaim(t *testing.T, owner string, grace int32) 
 
 // failAttempt records the claim's placement the way the repository does in the claim transaction
 // (InsertRecordingJobAttemptAuthority), then ends the attempt: the worker reported a failure or its
-// lease lapsed, so the job is pending again and available now.
+// lease lapsed, so the failure has its row and the job is pending again and available now.
 func (s colocatedScenario) failAttempt(t *testing.T, claimed sqlc.ClaimRecordingJobRow, owner string) {
 	t.Helper()
 	requestID := make([]byte, 16)
@@ -116,6 +116,8 @@ func (s colocatedScenario) failAttempt(t *testing.T, claimed sqlc.ClaimRecording
 	}); err != nil {
 		t.Fatalf("record attempt authority: %v", err)
 	}
+	execCleanupFixture(t, s.tx, `insert into recording_job_attempt_failures(job_id,attempt_count,fencing_generation,kind,error_code,error_detail,lease_owner)
+		select id,attempt_count,fencing_generation,kind,'capture_attempt_failed','colocated test',lease_owner from recording_jobs where id=$1`, s.fixture.jobID.Bytes())
 	execCleanupFixture(t, s.tx, `update recording_jobs set state='pending', lease_token=null, lease_owner=null, lease_expires_at=null,
 		available_at=now()-interval '1 second' where id=$1`, s.fixture.jobID.Bytes())
 	execCleanupFixture(t, s.tx, `update recording_pipelines set state='retryable_failure' where recording_id=$1`, s.fixture.recordingID.Bytes())

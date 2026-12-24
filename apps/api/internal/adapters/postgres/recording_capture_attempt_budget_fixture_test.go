@@ -12,7 +12,10 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/recordingpipeline"
 )
 
-const budgetAttemptLimit = 10
+const (
+	budgetAttemptLimit = 10
+	slowRetryPause     = 5 * time.Minute
+)
 
 // captureBudget runs one capture of a live class through real claims. The first attempt is leased and has stored nothing.
 type captureBudget struct {
@@ -22,6 +25,7 @@ type captureBudget struct {
 	repository postgres.RecordingPipelineRepository
 	lease      recordingpipeline.LeaseInput
 	sequence   int
+	media      int
 }
 
 func newCaptureBudget(t *testing.T) *captureBudget {
@@ -61,6 +65,9 @@ func (b *captureBudget) store(t *testing.T, codec string) {
 		select gen_random_uuid(),tenant_id,recording_id,id,$2::bigint,fencing_generation,'budget/'||id::text||'/'||$2::bigint,'application/octet-stream',$3,1,$4,$2::bigint*1000,$2::bigint*1000+1000,$2::bigint*1000,$2::bigint*1000+1000
 		from recording_jobs where id=$1`, b.f.jobID.Bytes(), b.sequence, codec, b.f.digest)
 	b.sequence++
+	if codec != "gap" {
+		b.media++
+	}
 }
 
 func (b *captureBudget) claim(t *testing.T) (sqlc.ClaimRecordingJobRow, error) {
@@ -169,8 +176,8 @@ func (b *captureBudget) finish(t *testing.T, wantEpoch int64) {
 		from recording_pipelines pipelines where recording_id=$1`, b.f.recordingID.Bytes()).Scan(&completeness, &pieces, &keyed, &followUps); err != nil {
 		t.Fatal(err)
 	}
-	if completeness != "partial" || pieces != b.sequence || !keyed || followUps != 2 {
-		t.Fatalf("want an incomplete recording of all %d pieces that is exported and transcribed: completeness=%s pieces=%d keyed=%v follow-up jobs=%d", b.sequence, completeness, pieces, keyed, followUps)
+	if completeness != "partial" || pieces != b.media || !keyed || followUps != 2 {
+		t.Fatalf("want an incomplete recording of all %d pieces that is exported and transcribed: completeness=%s pieces=%d keyed=%v follow-up jobs=%d", b.media, completeness, pieces, keyed, followUps)
 	}
 }
 

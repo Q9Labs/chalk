@@ -40,18 +40,18 @@ func logRecoveredRecordingJob(ctx context.Context, job recordingpipeline.Job) {
 	}
 }
 
-// logWaitingCapture tells operators that nothing records the class any more, while it still runs. The Recording is
-// finished from its stored pieces when the class ends.
-func logWaitingCapture(ctx context.Context, job recordingpipeline.Job, waits bool) {
-	if !waits {
+// logSlowCaptureRetry tells operators that a running class is not being recorded: its capture used up its attempts in a row
+// without media and now tries once every few minutes.
+func logSlowCaptureRetry(ctx context.Context, job recordingpipeline.Job, slow bool) {
+	if !slow {
 		return
 	}
-	slog.WarnContext(ctx, "recording capture is out of attempts and waits for the class to end",
-		"event", "recording.capture_out_of_attempts",
+	slog.WarnContext(ctx, "recording capture stores no media and retries slowly",
+		"event", "recording.capture_retries_slowly",
 		"tenant_id", job.TenantID.String(), "episode_id", job.EpisodeID.String(),
 		"recording_id", job.RecordingID.String(), "job_id", job.ID.String(),
 		"attempt_count", job.AttemptCount, "attempt_limit", job.AttemptLimit,
-		"fencing_generation", job.FencingGeneration, "waits_until", job.AvailableAt)
+		"fencing_generation", job.FencingGeneration, "available_at", job.AvailableAt)
 }
 
 func logExpiredRecordingReservation(ctx context.Context, reservation recordingpipeline.Reservation) {

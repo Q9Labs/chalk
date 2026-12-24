@@ -28,8 +28,9 @@ where jobs.tenant_id = sqlc.arg(tenant_id) and jobs.recording_id = sqlc.arg(reco
   and least(pipelines.stop_requested_at, jobs.terminal_at) + recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second' > clock_timestamp()
   and recording_capture_finish_epoch(jobs.recording_id) is not null
   and (
-      -- The capture ended before anything tried to finish it, as when it ran out of attempts during the class.
-      (completion.attempts = 0 and recording_capture_media_stored(jobs.recording_id))
+      -- The capture ended with media before anything tried to finish it: an earlier release ended it on its tenth attempt.
+      (completion.attempts = 0 and exists (
+          select 1 from recording_bundles bundle where bundle.recording_id = jobs.recording_id and bundle.codec <> 'gap'))
       or (completion.attempts >= 3 and sync_recordings.status = 'stopped' and exists (select 1 from sync_external_operations operation
           where operation.tenant_id = jobs.tenant_id and operation.episode_id = jobs.episode_id
             and operation.recording_id = jobs.recording_id
