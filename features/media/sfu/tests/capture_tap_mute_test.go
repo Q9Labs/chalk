@@ -24,20 +24,24 @@ func TestCaptureTapKeepsTheClockRunningThroughAMute(t *testing.T) {
 	svc.grantSources(t, scopeA)
 	publisher := &cameraPublisher{svc: svc, peer: newPeer(t), conn: svc.createSession(t, "create-tap-mute", scopeA)}
 
-	client, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
-	if err != nil {
-		t.Fatal(err)
+	tap := func(tapID uint32) *net.UnixConn {
+		client, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = client.Close() })
+		start, err := protocol.EncodeCaptureTapStart(protocol.CaptureTapStart{TapID: tapID, TenantID: scopeA.TenantID, EpisodeID: scopeA.EpisodeID, Tracks: []protocol.CaptureTapTrackSelector{
+			{Owner: publisher.conn, Track: audioName, Source: protocol.CaptureTapSourceMicrophone, Kind: protocol.CaptureTapKindAudio, Layer: protocol.CaptureTapLayerAuto},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := protocol.WriteCaptureTapFrame(client, start...); err != nil {
+			t.Fatal(err)
+		}
+		return client
 	}
-	defer client.Close()
-	start, err := protocol.EncodeCaptureTapStart(protocol.CaptureTapStart{TapID: 78, TenantID: scopeA.TenantID, EpisodeID: scopeA.EpisodeID, Tracks: []protocol.CaptureTapTrackSelector{
-		{Owner: publisher.conn, Track: audioName, Source: protocol.CaptureTapSourceMicrophone, Kind: protocol.CaptureTapKindAudio, Layer: protocol.CaptureTapLayerAuto},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := protocol.WriteCaptureTapFrame(client, start...); err != nil {
-		t.Fatal(err)
-	}
+	client := tap(78)
 	mid, _ := publisher.publish(t, audioName, "microphone")
 	track := publisher.peer.pc.GetSenders()[0].Track().(*webrtc.TrackLocalStaticRTP)
 
@@ -52,15 +56,14 @@ func TestCaptureTapKeepsTheClockRunningThroughAMute(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
-	reader := protocol.NewCaptureTapFrameReader(client)
-	// next returns the newest packet that arrives until the tap has been quiet for 300 ms.
-	next := func() (last protocol.CaptureTapMedia) {
+	// next returns the newest packet and the number of packets that arrive until the tap has been quiet for 300 ms.
+	next := func(client *net.UnixConn) (last protocol.CaptureTapMedia, packets int) {
+		reader := protocol.NewCaptureTapFrameReader(client)
 		for {
 			_ = client.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
 			frameType, payload, err := reader.Read()
 			if err != nil {
-				reader = protocol.NewCaptureTapFrameReader(client)
-				return last
+				return last, packets
 			}
 			if frameType != protocol.CaptureTapFrameMedia {
 				continue
@@ -69,16 +72,22 @@ func TestCaptureTapKeepsTheClockRunningThroughAMute(t *testing.T) {
 				t.Fatal(err)
 			}
 			last.Payload = nil
+			packets++
 		}
 	}
 
 	speak(50)
-	before := next()
+	before, _ := next(client)
 	publisher.hold(t, mid, audioName, true)
+	// A recorder that is replaced during the mute asks for the track again.
+	replacement := tap(79)
 	time.Sleep(mute)
 	publisher.hold(t, mid, audioName, false)
 	speak(20)
-	after := next()
+	after, _ := next(client)
+	if _, packets := next(replacement); packets < 19 {
+		t.Errorf("the recorder that came during the mute got %d of 20 packets after it", packets)
+	}
 
 	if before.ArrivalUnixNano == 0 || after.ArrivalUnixNano <= before.ArrivalUnixNano {
 		t.Fatalf("the tap carried no sound around the mute: before %+v, after %+v", before, after)

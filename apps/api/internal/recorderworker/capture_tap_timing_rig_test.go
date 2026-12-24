@@ -131,7 +131,8 @@ func (r *tapTimingRig) plan(stop captureplan.StopState, tracks ...captureplane.P
 	r.plans.next <- capturePlanWatchPlan(r.t, r.authority, r.revision, r.now, stop, tracks...)
 }
 
-// awaitStart waits until the recorder has asked the SFU for every track.
+// awaitStart waits until the recorder has asked the SFU for every track since
+// the last wait for it.
 func (r *tapTimingRig) awaitStart(tracks ...captureplane.PulledCaptureTrack) {
 	r.t.Helper()
 	waitTapTest(r.t, r.done, "the recorder asked for the planned tracks", func() bool {
@@ -139,6 +140,11 @@ func (r *tapTimingRig) awaitStart(tracks ...captureplane.PulledCaptureTrack) {
 		defer r.mu.Unlock()
 		return !slices.ContainsFunc(tracks, func(track captureplane.PulledCaptureTrack) bool { return !r.asked[track.TrackReference.String()] })
 	})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, track := range tracks {
+		delete(r.asked, track.TrackReference.String())
+	}
 }
 
 // finish stops the Recording and reads back every stored packet.

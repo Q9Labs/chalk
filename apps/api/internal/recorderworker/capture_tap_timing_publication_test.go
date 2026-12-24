@@ -25,38 +25,56 @@ type tapTimingPublication struct {
 	// frozen is how long the sender's RTP clock has stood still.
 	frozen time.Duration
 	// stamp, when set, replaces the SFU's arrival stamp.
-	stamp    func(time.Time) int64
+	stamp func(time.Time) int64
+	// write hands one packet to the recorder's transport.
+	write    func(*protocol.CaptureTapMedia) bool
 	sequence uint64
 	stop     chan struct{}
 	stopped  chan struct{}
+}
+
+func (r *tapTimingRig) publication(track captureplane.PulledCaptureTrack, stream uint32, write func(*protocol.CaptureTapMedia) bool) *tapTimingPublication {
+	publication := &tapTimingPublication{rig: r, track: track, stream: stream, ssrc: 7000 + stream, base: 0x9000_0000 * stream, rate: 48000, interval: 20 * time.Millisecond, burst: 1, write: write}
+	if track.Kind == captureplane.TrackKindVideo {
+		// 30 pictures of 10 packets a second.
+		publication.rate, publication.interval, publication.burst = 90000, time.Second/30, 10
+	}
+	return publication
 }
 
 // announce tells the recorder the publication exists, as the SFU does before
 // its first packet.
 func (r *tapTimingRig) announce(track captureplane.PulledCaptureTrack) *tapTimingPublication {
 	r.t.Helper()
-	selector, err := localTapSelector(track)
+	publication := r.publication(track, r.stream+1, nil)
+	publication.announce()
+	return publication
+}
+
+// announce opens a new stream for the publication, as the SFU does each time the
+// recorder asks for it.
+func (p *tapTimingPublication) announce() {
+	p.rig.t.Helper()
+	selector, err := localTapSelector(p.track)
 	if err != nil {
-		r.t.Fatal(err)
+		p.rig.t.Fatal(err)
 	}
-	r.mu.Lock()
-	r.stream++
-	stream, writer := r.stream, r.writer
-	r.mu.Unlock()
-	publication := &tapTimingPublication{rig: r, track: track, stream: stream, ssrc: 7000 + stream, base: 0x9000_0000 * stream, rate: 48000, interval: 20 * time.Millisecond, burst: 1}
+	p.rig.mu.Lock()
+	p.rig.stream++
+	writer := p.rig.writer
+	p.stream, p.write = p.rig.stream, writer.EnqueueMedia
+	p.rig.mu.Unlock()
 	codec := protocol.CaptureTapCodecOpus
-	if track.Kind == captureplane.TrackKindVideo {
-		// 30 pictures of 10 packets a second.
-		codec, publication.rate, publication.interval, publication.burst = protocol.CaptureTapCodecVP8, 90000, time.Second/30, 10
+	if p.track.Kind == captureplane.TrackKindVideo {
+		codec = protocol.CaptureTapCodecVP8
 	}
 	frame, err := protocol.EncodeCaptureTapTrackBegin(protocol.CaptureTapTrackBegin{
-		TapID: captureTapID, StreamID: stream, Owner: selector.Owner, Track: selector.Track, Codec: codec,
-		Source: selector.Source, Kind: selector.Kind, Layer: selector.Layer, PayloadType: 111, ClockRate: uint32(publication.rate), SSRC: publication.ssrc,
+		TapID: captureTapID, StreamID: p.stream, Owner: selector.Owner, Track: selector.Track, Codec: codec,
+		Source: selector.Source, Kind: selector.Kind, Layer: selector.Layer, PayloadType: 111, ClockRate: uint32(p.rate), SSRC: p.ssrc,
 	})
 	if err != nil || !writer.EnqueueFrame(frame, true) {
-		r.t.Fatalf("announce %s: %v", selector.Track, err)
+		p.rig.t.Fatalf("announce %s: %v", selector.Track, err)
 	}
-	return publication
 }
 
 func (p *tapTimingPublication) start() *tapTimingPublication {
@@ -102,8 +120,8 @@ func (p *tapTimingPublication) send(instant time.Time) {
 			TapID: captureTapID, StreamID: p.stream, ExtendedSequence: p.sequence, Timestamp: timestamp, SSRC: p.ssrc,
 			ArrivalUnixNano: arrival, PayloadType: 111, Payload: payload,
 		}
-		if !p.rig.writer.EnqueueMedia(media) {
-			p.rig.t.Errorf("the scripted SFU could not send packet %d of %s", p.sequence, p.track.TrackReference)
+		if !p.write(media) {
+			p.rig.t.Errorf("the sender could not send packet %d of %s", p.sequence, p.track.TrackReference)
 			return
 		}
 	}
