@@ -172,3 +172,16 @@ func TestAStoppedClassHoldsNoSlot(t *testing.T) {
 	server.wantDemand(t, "the only class that can record is the call server's", 0)
 	server.wantTakes(t, "the slot is free", server.recorder, next)
 }
+
+// A class whose recorder stores nothing tries once every five minutes. Meanwhile its slot goes to the next class, and no
+// machine is asked for either of them.
+func TestAClassThatRetriesSlowlyHoldsNoSlot(t *testing.T) {
+	server := newCallServer(t, 1)
+	slow := server.start(t, true)
+	runWaitingSQL(t, server.pool, `update recording_jobs set attempt_count = attempt_limit, available_at = now() + interval '5 minutes' where recording_id = $1`, slow.recording.Bytes())
+	runWaitingSQL(t, server.pool, `update recording_pipelines set state = 'retryable_failure' where recording_id = $1`, slow.recording.Bytes())
+	next := server.start(t, true)
+	server.wantDemand(t, "one class rests between two attempts and one waits for the free slot", 0)
+	server.wantFindsNothing(t, "the slot is free for the next class", anyMachine)
+	server.wantTakes(t, "the slot is free", server.recorder, next)
+}
