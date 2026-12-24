@@ -18,7 +18,7 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-// A recorder asks for the plan before it keeps each 20 ms of packets. The answer it already has opens no transaction,
+// A recorder asks for the plan for as long as it records. The answer it already has opens no transaction,
 // and a mute, an unmute or a lost lease committed before the call always changes the answer.
 func TestCapturePlanAnswersAnUnchangedPlanWithoutATransaction(t *testing.T) {
 	pool, input, participant, publication := capturePlanReadFixture(t)
@@ -51,6 +51,11 @@ func TestCapturePlanAnswersAnUnchangedPlanWithoutATransaction(t *testing.T) {
 	expect("still muted", 2, 0, 0)
 	write(`delete from sync_media_pauses where episode_id = (select episode_id from recordings where id = $1)`)
 	expect("unmuted", 3, 1, 1)
+	// The call server reports the same microphone again: the recorder's plan stands.
+	write(`insert into provider_operation_observations (tenant_id, episode_id, incarnation, sequence, publications, observation_fingerprint)
+		select tenant_id, episode_id, incarnation, sequence + 1, publications, sha256('again'::bytea) from provider_operation_observations
+		where episode_id = (select episode_id from recordings where id = $1)`)
+	expect("reported again", 3, 1, 0)
 
 	waiting := input
 	waiting.AfterRevision = 3
