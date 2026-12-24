@@ -65,10 +65,7 @@ func (n *Node) register(operationID string, scope protocol.Scope, kind *SessionK
 	if err := n.refuseUnrecorded(episodeOf(scope), allocation); err != nil {
 		return protocol.CreateSessionResponse{}, nil, err
 	}
-	// A draining node refuses only new Episodes: a live call on it keeps taking
-	// joins and reconnects, so it can run to its end before the restart. A held Episode is not
-	// new: its reserve passed the drain check.
-	if n.stopped || n.draining && !n.hostsEpisode(episodeOf(scope)) && n.heldParticipants(episodeOf(scope)) == 0 {
+	if n.stopped || n.draining && n.newHere(episodeOf(scope)) {
 		return protocol.CreateSessionResponse{}, nil, n.refuseFor(scope, RefusedDraining, ErrDraining)
 	}
 	if record, ok := n.creates[operationID]; ok {
@@ -121,8 +118,16 @@ func (n *Node) register(operationID string, scope protocol.Scope, kind *SessionK
 	return n.responseFor(session.id), fenced, nil
 }
 
-// hostsEpisode reports whether a live Participant session belongs to the Episode. A capture does
-// not host one: a node holding only captures admits no new Participants of a draining node's Episode.
+// newHere reports whether the node has nothing of the Episode, which a draining node then refuses. A live call on it
+// keeps taking joins and reconnects, so it can run to its end before the restart, and so does one that everybody left
+// while its recording goes on: the people who come back are recorded without a break. A held Episode is not new either:
+// its reserve passed the drain check. The caller holds n.mu.
+func (n *Node) newHere(key episodeKey) bool {
+	recorded := n.episodes[key].count(false, nil, 0) > 0
+	return !recorded && !n.captureTap.records(key) && !n.hostsEpisode(key) && n.heldParticipants(key) == 0
+}
+
+// hostsEpisode reports whether a live Participant session belongs to the Episode. A capture does not host one.
 // The caller holds n.mu.
 func (n *Node) hostsEpisode(key episodeKey) bool { return n.episodes[key].hosts() }
 
