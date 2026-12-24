@@ -24,6 +24,9 @@ type tapTimingPublication struct {
 	startedAt time.Time
 	// frozen is how long the sender's RTP clock has stood still.
 	frozen time.Duration
+	// queued is how long after the start the network holds every packet before it
+	// lets them all through.
+	queued time.Duration
 	// stamp, when set, replaces the SFU's arrival stamp.
 	stamp func(time.Time) int64
 	// write hands one packet to the recorder's transport.
@@ -94,7 +97,10 @@ func (p *tapTimingPublication) resume() {
 			select {
 			case <-p.stop:
 				return
-			case <-time.After(time.Until(due)):
+			case <-time.After(max(time.Until(due), time.Until(p.startedAt.Add(p.queued)))):
+			}
+			if time.Since(due) > p.interval {
+				time.Sleep(2 * time.Millisecond) // a backlog drains at the speed of a link
 			}
 			p.send(due)
 		}
