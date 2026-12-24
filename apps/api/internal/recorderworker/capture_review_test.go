@@ -22,6 +22,11 @@ type reviewedCapture struct {
 
 func startReviewedCapture(t *testing.T) reviewedCapture {
 	t.Helper()
+	return startReviewedCaptureWith(t, func(*tapTestPlans) {})
+}
+
+func startReviewedCaptureWith(t *testing.T, setUp func(*tapTestPlans)) reviewedCapture {
+	t.Helper()
 	storage := &captureTestStorage{key: bytesOf(0x24)}
 	capture := reviewedCapture{
 		tapTestCapture: newTapTestCapture(t, storage), storage: storage, done: make(chan error, 1),
@@ -29,6 +34,7 @@ func startReviewedCapture(t *testing.T) reviewedCapture {
 	}
 	capture.bob.ParticipantID = captureTestID(t, "99999999-9999-4999-8999-999999999999")
 	capture.plans.patient.Store(true)
+	setUp(capture.plans)
 	capture.change(t, 1, captureplan.StopStateRunning, capture.alice, capture.bob)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel) // a failed test must not leave the capture running, or the SFU waits for it

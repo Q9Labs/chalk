@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -155,10 +156,9 @@ func recorderWorkerClaimHandler(service RecorderWorkerService) http.HandlerFunc 
 }
 
 func recorderWorkerCapturePlanWaitHandler(service RecorderCapturePlanService, logger *slog.Logger) http.HandlerFunc {
-	if logger == nil {
-		logger = slog.Default()
-	}
+	logger = cmp.Or(logger, slog.Default())
 	return func(w http.ResponseWriter, request *http.Request) {
+		w.Header().Set(recorderprotocol.HeaderTrackEnds, "1")
 		identity, ok := recorderWorkerRequestIdentity(w, request)
 		if !ok {
 			return
