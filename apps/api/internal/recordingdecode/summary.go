@@ -156,7 +156,7 @@ func summarizeTrack(fragments []recordingbundle.RTPFragment) TrackSummary {
 				if len(group.Occurrences) < summaryOccurrenceLimit {
 					group.Occurrences = append(group.Occurrences, DuplicateOccurrence{PacketIndex: index, Sequence: packet.ExtendedSequenceNumber, Timestamp: packet.Timestamp})
 				}
-				if isKeyFrame(codec, packet.Payload) {
+				if StartsKeyFrame(codec, packet.Payload) {
 					summary.KeyFrameCount++
 					if len(summary.KeyFrames) < summaryListLimit {
 						summary.KeyFrames = append(summary.KeyFrames, KeyFramePosition{PacketIndex: index, Sequence: packet.ExtendedSequenceNumber, Timestamp: packet.Timestamp})
@@ -187,9 +187,9 @@ func summarizeTrack(fragments []recordingbundle.RTPFragment) TrackSummary {
 	return summary
 }
 
-// isKeyFrame reports whether a payload starts a key frame. A VP8 payload that
+// StartsKeyFrame reports whether a payload starts a key frame. A VP8 payload that
 // cannot be parsed is not counted as one; Replay reports that failure.
-func isKeyFrame(codec string, payload []byte) bool {
+func StartsKeyFrame(codec string, payload []byte) bool {
 	switch codec {
 	case "vp8":
 		key, _, _, err := vp8KeyFrame(payload)

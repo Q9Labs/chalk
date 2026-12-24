@@ -25,7 +25,7 @@ func TestUnconfirmedCaptureTailKeepsRTPWithinCommittedMediaEnd(t *testing.T) {
 		t.Helper()
 		packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: sequence, Timestamp: ticks, SSRC: 1},
 			Payload: []byte{0xf8, 0xff, 0xfe}} // 20 ms Opus silence
-		if err := writer.addPacket(t.Context(), track, packet, origin.Add(time.Duration(mono)*time.Millisecond)); err != nil {
+		if err := writer.addPacket(t.Context(), holdMedia(captureRuntimeEvent{track: track, packet: packet, at: origin.Add(time.Duration(mono) * time.Millisecond)})); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -7,14 +7,13 @@ import (
 	"sort"
 	"time"
 
-	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
 )
 
-func (w *captureBundleWriter) addPacket(ctx context.Context, track CaptureMediaTrack, packet *rtp.Packet, at time.Time) error {
-	identity := track.CaptureTrack()
+func (w *captureBundleWriter) addPacket(ctx context.Context, media heldMedia) error {
+	identity := media.track.CaptureTrack()
 	mid := string(identity.MID)
 	activeBinding, active := w.bindings[mid]
 	if !active || activeBinding != identity {
@@ -30,18 +29,20 @@ func (w *captureBundleWriter) addPacket(ctx context.Context, track CaptureMediaT
 		clock = &captureTrackClock{}
 		w.clocks[clockKey] = clock
 	}
-	arrivalMono := w.relative(w.clampAnchor(at))
+	arrivalMono := w.relative(w.clampAnchor(media.at))
+	packet := media.packet()
+	clock.sequence.skip(media.dropped)
 	trackMedia, normalizedTimestamp := clock.normalize(packet, identity.Kind, arrivalMono)
 	mono := max(arrivalMono, w.lastMono)
 	// Bundle ranges share one non-regressing recording clock. Per-track sender
 	// timing remains independently preserved in the normalized RTP timestamp.
-	media := max(trackMedia, w.lastMedia)
-	w.advanceClocks(mono, media)
+	mediaAt := max(trackMedia, w.lastMedia)
+	w.advanceClocks(mono, mediaAt)
 	bundlePacket := recordingbundle.RTPPacket{SequenceNumber: packet.SequenceNumber, ExtendedSequenceNumber: clock.sequence.Extend(packet.SequenceNumber), Timestamp: normalizedTimestamp, SSRC: packet.SSRC, PayloadType: packet.PayloadType, Marker: packet.Marker, Payload: packet.Payload}
 	if w.attempt.authority.Envelope.BundleSchemaVersion == recordingbundle.VersionV3 {
-		bundlePacket.AudioLevel, bundlePacket.HasAudioLevel = capturePacketAudioLevel(track, packet)
+		bundlePacket.AudioLevel, bundlePacket.HasAudioLevel = media.level, media.hasLevel
 	}
-	input := recordingbundle.MediaPacket{Track: bundleTrack, Packet: bundlePacket, MonotonicMilliseconds: mono, MediaMilliseconds: media}
+	input := recordingbundle.MediaPacket{Track: bundleTrack, Packet: bundlePacket, MonotonicMilliseconds: mono, MediaMilliseconds: mediaAt}
 	var err error
 	for attempt := range 2 {
 		if err = w.ensureAssembler(ctx); err != nil {

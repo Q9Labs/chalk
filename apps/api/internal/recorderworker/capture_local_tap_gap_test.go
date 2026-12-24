@@ -135,7 +135,7 @@ func TestLocalTapSocketDeathRecordsTerminalGapAfterEveryAcknowledgedFrame(t *tes
 			if err != nil {
 				t.Fatalf("MID %s tail frame %d: %v", track.MID(), index, err)
 			}
-			if err := writer.addPacket(context.Background(), track, packet, origin.Add(time.Duration(index*20)*time.Millisecond)); err != nil {
+			if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: packet, at: origin.Add(time.Duration(index*20) * time.Millisecond)})); err != nil {
 				t.Fatal(err)
 			}
 			releaseCaptureRTP(track, packet)
