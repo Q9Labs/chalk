@@ -212,6 +212,13 @@ ${phoneRules(`
   }
 `)}
 `;
+/**
+ * Notes stay out here, because a comment inside the string ships to every caller. A call under 300 CSS px wide is a phone
+ * at 200% zoom, where a 32px button is still about 64 device pixels, so all five dock buttons, Leave included, fit.
+ * An active split button is an inverted pill whose glyph keeps the canvas colour, so both halves darken the light fill
+ * instead of taking the dock's hover. A pointer press, or a menu it opened handing focus back, draws no ring; the next
+ * key press brings it back. Leave sits one step apart, so a reach for the last control never lands on it.
+ */
 const CALL_SHELL_CSS = `.chalk-shell-dock {
   display: flex;
   align-items: center;
@@ -302,7 +309,6 @@ const CALL_SHELL_CSS = `.chalk-shell-dock {
 .chalk-shell-split[data-active="true"] .chalk-shell-caret {
   color: inherit;
 }
-/* The inverted pill keeps its glyph in the canvas colour, so both halves darken the light fill instead of taking the dock's hover. */
 .chalk-shell-split[data-active="true"] button:hover,
 .chalk-shell-split[data-active="true"] .chalk-shell-caret[aria-expanded="true"] {
   background: color-mix(in oklab, var(--chalk-text) 88%, var(--chalk-canvas));
@@ -314,7 +320,6 @@ const CALL_SHELL_CSS = `.chalk-shell-dock {
   width: 240px;
   min-width: 0;
 }
-/* A pointer press, or a menu it opened handing focus back, draws no ring; the next key press brings it back. */
 [data-chalk] .chalk-shell-dock[data-input="pointer"] :focus-visible {
   outline: none;
 }
@@ -379,7 +384,6 @@ ${DOCK_GLYPH_CSS}
     color 0.15s ease-out,
     opacity 0.25s ease-out;
 }
-/* Leave is the dock's only solid red. While recording, Record keeps its neutral fill and only its glyph turns red. */
 .chalk-shell-record .chalk-icon-button[aria-pressed="true"] {
   background: var(--chalk-raised);
   color: var(--chalk-danger-text);
@@ -390,11 +394,9 @@ ${DOCK_GLYPH_CSS}
 .chalk-shell-record .chalk-icon-button[aria-pressed="true"]:active {
   background: var(--chalk-pressed);
 }
-/* Leave sits one step apart from the controls, so a reach for the last control never lands on it. */
 .chalk-shell-dock .chalk-shell-leave {
   margin-inline-start: var(--space-2);
 }
-/* Starting or stopping: the glyph breathes until the server answers, so a click never looks missed. */
 .chalk-shell-record[data-pending] .chalk-icon-button svg {
   animation: chalk-shell-record-pending 0.6s ease-in-out infinite alternate;
 }
@@ -613,7 +615,6 @@ ${DOCK_GLYPH_CSS}
   box-shadow: var(--chalk-shadow);
 }
 ${PHONE_DOCK_CSS}
-/* A call under 300 CSS px wide is a phone at 200% zoom, where a 32px button is still about 64 device pixels, so all five dock buttons, Leave included, fit in the dock. */
 @container chalk-call (max-width: 300px) {
   .chalk-shell-dock {
     padding-inline: var(--space-1-5);

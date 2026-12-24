@@ -29,3 +29,10 @@ it("says nothing was recorded when nobody had anything on, and calls a lost capt
   expect(empty).not.toContain("Failed");
   expect(textOf("capture_empty", "The recording capture did not complete.")).toContain("Capture failed");
 });
+
+it("says the call ended first when its recording never got to start", () => {
+  const text = textOf("no_recorder_free", "The call ended before a recorder was free, so nothing was recorded.");
+  expect(text).toContain("The call ended before recording could start.");
+  expect(text).not.toContain("recorder");
+  expect(text).not.toContain("failed");
+});

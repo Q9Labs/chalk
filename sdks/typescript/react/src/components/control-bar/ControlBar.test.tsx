@@ -25,6 +25,28 @@ it("keeps Record in the dock and shows it pressed while recording", () => {
   act(() => root.unmount());
 });
 
+it("says the recording is starting, and takes no click, until it runs", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let toggles = 0;
+  const onToggleRecording = () => void toggles++;
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const render = (state: { readonly isRecording?: boolean; readonly isRecordingPending?: boolean }) => act(() => root.render(<ControlBarSurface buttons={["record"]} detectDevices={false} onToggleRecording={onToggleRecording} {...state} />));
+  render({});
+  const control = document.querySelector<HTMLButtonElement>("[data-part=dock] [aria-label='Record']");
+  control?.focus();
+  render({ isRecordingPending: true });
+  expect(control?.textContent).toBe("Starting recording…");
+  expect(control?.getAttribute("aria-label")).toBe("Starting recording…");
+  expect(control?.getAttribute("aria-disabled")).toBe("true");
+  expect(control?.getAttribute("aria-pressed")).not.toBe("true");
+  act(() => control?.click());
+  expect(toggles).toBe(0);
+  render({ isRecording: true });
+  expect(control?.textContent).toBe("");
+  expect(control?.getAttribute("aria-label")).toBe("Stop recording");
+  expect(document.activeElement).toBe(control);
+  act(() => root.unmount());
+});
 it("never shows a raw server reason as the notice", () => {
   const rejected = (message: string) => new SpaceClientError({ code: "command.rejected", recoverable: false, message });
   expect(commandFailureMessage(rejected("external_operation_failed"))).toBe("That didn’t work. Try again in a moment.");
