@@ -1,13 +1,25 @@
 """On the way back no recorder newer than the API stays in front of it, and a normal release touches no recorder."""
 import contextlib
 import io
+import json
 import os
+import re
+import subprocess
+import sys
+import textwrap
 import time
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
+import hotfix
 import sfu_recorders
 from sfu_nodes_harness import RunHarness
+
+
+def last(github):
+    """The value GitHub keeps for `left`: the last one written."""
+    return [line.removeprefix('left=') for line in github.splitlines()][-1]
 
 
 class RecorderHarness(RunHarness):
@@ -113,7 +125,7 @@ class ApiFirstTest(RecorderHarness):
         (self.state / 'off-10.0.0.1').write_text('silent')
         (self.state / 'off-10.0.0.2').write_text('99')
         status, output, github = self.main('confirm')
-        self.assertEqual((status, github), (1, 'left=node 1, node 2\n'))
+        self.assertEqual((status, last(github)), (1, 'node 1, node 2'))
         self.assertIn('API is back, recorder on node 1, node 2 not confirmed off', output)
 
     def test_once_the_api_is_back_a_recorder_without_a_unit_that_still_runs_is_found(self):
@@ -124,7 +136,73 @@ class ApiFirstTest(RecorderHarness):
     def test_once_every_recorder_is_off_the_run_passes(self):
         self.assertEqual(self.main('off')[0], 0)
         (self.root / 'home/production').unlink()
-        self.assertEqual(self.main('confirm')[::2], (0, ''))
+        status, _, github = self.main('confirm')
+        self.assertEqual((status, last(github)), (0, ''))
+
+
+class UnfinishedConfirmTest(RecorderHarness):
+    """However the confirm ends, both verdicts say that the API is back, so that nobody rolls back a second time."""
+
+    def left_by(self, ending):
+        github = self.root / 'github-output'
+        with patch.dict(os.environ, {'GITHUB_OUTPUT': str(github)}), patch.object(sfu_recorders, 'switch_off', Mock(side_effect=ending)), \
+                contextlib.redirect_stderr(io.StringIO()):
+            try:
+                status = sfu_recorders.main(['confirm', '--environment', 'production', '--target-sha', self.live])
+            except type(ending):
+                status = 1
+        self.assertEqual(status, 1)
+        return last(github.read_text())
+
+    def verdicts(self, left):
+        """What the summaries of Promote and Hotfix say after a rollback whose confirm step failed and left this."""
+        rollback = dict(restored_source_release_id='old', release_id='r', applied_release_id='r', pages_deployment_id='pages-1', recorders_left=left)
+        previous = dict(release_id='old', target_sha=self.live, run_id='1', manifest_artifact_id='2', manifest_sha256='3', media_sha256='4')
+        summaries = {}
+        for name in ('promote', 'hotfix'):
+            summary = self.root / f'{name}-summary'
+            environment = {**os.environ, 'GITHUB_STEP_SUMMARY': str(summary), 'ROLLBACK': json.dumps(rollback), 'ROLLBACK_RESULT': 'failure', 'PAGES_ID': 'pages-1',
+                           'NPM_ROLLBACK_RESULT': 'success', 'DEPLOY_RESULT': 'success', 'PROOF_RESULT': 'failed', 'SELECTION': json.dumps(dict(selection=dict(release_id='new'), previous=previous)),
+                           'BASELINE': json.dumps(previous), 'HOTFIX_ENVIRONMENT': 'production', 'RELEASE_RESULT': 'success', 'SMOKE_RESULT': 'failure', 'APPLIED_RELEASE': 'new'}
+            if name == 'promote':
+                workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/promote.yml').read_text()
+                program = textwrap.dedent(re.search(r"<<'PYRESULT'\n(.*?)\n *PYRESULT\n", workflow, re.S)[1])
+                self.assertNotEqual(subprocess.run([sys.executable, '-c', program], env=environment, capture_output=True).returncode, 0, 'the run stays red')
+            else:
+                with patch.dict(os.environ, environment), self.assertRaises(SystemExit):
+                    hotfix.verdict(Mock(), None)
+            summaries[name] = summary.read_text()
+        return summaries
+
+    def test_every_ending_leaves_a_verdict_that_the_api_is_back(self):
+        for ending in (sfu_recorders.NodeError('no node list'), subprocess.CalledProcessError(1, 'ci-secret'), RuntimeError('anything'), KeyboardInterrupt()):
+            with self.subTest(type(ending).__name__):
+                left = self.left_by(ending)
+                self.assertEqual(left, 'every node (not checked)')
+                for name, summary in self.verdicts(left).items():
+                    self.assertIn('API is back, recorder on every node (not checked) not confirmed off', summary, name)
+                    self.assertNotRegex(summary, 'NOT RUN|NOT VERIFIED|manifest_run_id', name)
+
+    def test_a_rollback_that_failed_before_the_confirm_is_still_not_verified(self):
+        summaries = self.verdicts('')
+        self.assertIn('RECOVERY NOT RUN', summaries['promote'])
+        self.assertIn('ROLLBACK NOT VERIFIED', summaries['hotfix'])
+
+    def test_a_confirm_killed_by_its_time_limit_has_already_said_so(self):
+        github = self.root / 'github-output'
+        self.script('readyz', '#!/bin/sh\nexec sleep 30\n')
+        program = f"import sys, sfu_recorders; sfu_recorders.SFU_DIRECTORY = __import__('pathlib').Path({str(self.root)!r}); sfu_recorders.main(sys.argv[1:])"
+        (self.root / 'home').mkdir()
+        (self.root / 'home/production').symlink_to(self.private)
+        process = subprocess.Popen([sys.executable, '-c', program, 'confirm', '--environment', 'production', '--target-sha', self.live], cwd=Path(__file__).parent,
+                                   env={**os.environ, 'GITHUB_OUTPUT': str(github), 'CHALK_SFU_PRIVATE_DIR': str(self.root / 'home')}, stdout=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(100):
+            if github.exists() and github.read_text():
+                break
+            time.sleep(0.1)
+        os.killpg(process.pid, 9)
+        process.wait()
+        self.assertEqual(last(github.read_text()), 'every node (not checked)')
 
 
 class CheckTest(RecorderHarness):

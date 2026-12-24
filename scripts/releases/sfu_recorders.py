@@ -26,6 +26,7 @@ from pathlib import Path
 from sfu_nodes import COMMIT, REPOSITORY, REVOKED_STATUS, SFU_DIRECTORY, NodeError, Verdict, git, has_source, read_nodes, worker_source_commit
 
 NODE_SECONDS, READ_SECONDS, STOPPING_SECONDS = 15, 8, 60  # per node, of which for reading it, and for all recorders that still stop
+NOT_CHECKED = 'every node (not checked)'
 STILL_RUNNING = 4  # what infrastructure/sfu/recorder-off exits with
 
 
@@ -111,6 +112,13 @@ def check(target_sha, live_sha, repository, directory):
     print(f'the bundle\'s recorder is not newer than the live API: {verdict.why}')
 
 
+def write_left(names):
+    """What Promote and Hotfix read after a rollback. GitHub keeps the last value written, also of a step that fails or runs out of time."""
+    if os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+            output.write(f'left={names}\n')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('command', choices=['off', 'confirm', 'check'])
@@ -119,6 +127,9 @@ def main(argv=None):
     parser.add_argument('--live-sha', help='the release the live API runs, for check')
     parser.add_argument('--repository', type=Path, default=REPOSITORY, help='a checkout with full history')
     args = parser.parse_args(argv)
+    if args.command == 'confirm':
+        # First, so that however this ends the verdict says that the API is back, and nobody rolls back a second time.
+        write_left(NOT_CHECKED)
     try:
         with private_directory() as private:
             if args.command == 'check':
@@ -127,16 +138,17 @@ def main(argv=None):
             left = switch_off(args.environment, args.target_sha, args.repository, private / args.environment, api_back=args.command == 'confirm')
     except (NodeError, subprocess.CalledProcessError) as error:
         print(f'::error::{error}' if os.environ.get('GITHUB_ACTIONS') else f'error: {error}', file=sys.stderr)
-        return 1
+        if args.command != 'confirm':
+            return 1
+        left = [NOT_CHECKED]
+    names = ', '.join(left)
+    if args.command == 'confirm':
+        write_left(names)
     if not left:
         return 0
-    names = ', '.join(left)
     if args.command == 'off':
         print(f'::warning::the API goes back although the recorder on {names} is not confirmed off yet', flush=True)
         return 0
-    if os.environ.get('GITHUB_OUTPUT'):
-        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-            output.write(f'left={names}\n')
     print(f'::error::API is back, recorder on {names} not confirmed off. Run infrastructure/sfu/recorder-off production <address> until it exits 0.', file=sys.stderr)
     return 1
 
