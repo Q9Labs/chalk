@@ -7,9 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pion/rtp"
-
-	"github.com/q9labs/chalk/apps/api/internal/adapters/pion"
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/apps/api/internal/capturesignaling"
@@ -59,18 +56,24 @@ func (s *awayStorage) Commit(ctx context.Context, input CaptureBundleCommit) err
 	return s.captureTestStorage.Commit(ctx, input)
 }
 
-// heldCapture is a running capture of one microphone at 200 packets a second, on a three-second lease that a heartbeat renews.
+// heldCapture is a running capture at 200 packets a second for each track, first alice's microphone, on a three-second lease that a heartbeat renews.
 type heldCapture struct {
 	tapTestCapture
 	storage *awayStorage
-	alice   captureplane.PulledCaptureTrack
+	tracks  []captureplane.PulledCaptureTrack
 	done    chan error
 }
 
 func startHeldCapture(t *testing.T) heldCapture {
 	t.Helper()
+	return startHeldCaptureIn(t, newCaptureRoom())
+}
+
+func startHeldCaptureIn(t *testing.T, room *captureRoom, more ...captureplane.PulledCaptureTrack) heldCapture {
+	t.Helper()
 	storage := &awayStorage{captureTestStorage: &captureTestStorage{key: bytesOf(0x24)}}
-	capture := heldCapture{tapTestCapture: newTapTestCapture(t, storage), storage: storage, alice: capturePlanWatchPulledTrack(t, "0", "alice"), done: make(chan error, 1)}
+	capture := heldCapture{tapTestCapture: newTapTestCapture(t, storage), storage: storage, tracks: append([]captureplane.PulledCaptureTrack{capturePlanWatchPulledTrack(t, "0", "alice")}, more...), done: make(chan error, 1)}
+	capture.attempt.room = room
 	renew := func() {
 		capture.attempt.mu.Lock()
 		capture.attempt.lease = capturesignaling.WorkerLease{Owner: "worker", Token: "lease", ExpiresAt: time.Now().Add(3 * time.Second)}
@@ -92,14 +95,14 @@ func startHeldCapture(t *testing.T) heldCapture {
 	t.Cleanup(func() { heartbeat.Stop(); close(ended) })
 	capture.publish(t, 1, captureplan.StopStateRunning)
 	go func() { capture.done <- capture.attempt.Run(context.Background()) }()
-	waitTapTest(t, capture.done, "the microphone started", func() bool { started, _, _ := capture.sfu.record(); return len(started) == 1 })
+	waitTapTest(t, capture.done, "the tracks started", func() bool { started, _, _ := capture.sfu.record(); return len(started) == len(capture.tracks) })
 	time.Sleep(300 * time.Millisecond)
 	return capture
 }
 
 func (c heldCapture) publish(t *testing.T, revision captureplane.PlanRevision, stop captureplan.StopState) {
 	t.Helper()
-	c.plans.next <- capturePlanWatchPlan(t, c.authority, revision, c.now, stop, c.alice)
+	c.plans.next <- capturePlanWatchPlan(t, c.authority, revision, c.now, stop, c.tracks...)
 }
 
 func (c heldCapture) waitDone(t *testing.T) {
@@ -114,26 +117,34 @@ func (c heldCapture) waitDone(t *testing.T) {
 	}
 }
 
-// wantUnbroken fails unless the saved pieces carry at least packets of the microphone with none missing between them.
-func (c heldCapture) wantUnbroken(t *testing.T, packets int) {
+// saved returns the packets of a track in the saved pieces.
+func (c heldCapture) saved(t *testing.T, track captureplane.PulledCaptureTrack) (packets []recordingbundle.RTPPacket) {
 	t.Helper()
-	saved, last := 0, uint16(0)
 	for _, upload := range c.storage.uploadHistory {
 		bundle, err := recordingbundle.Decrypt(c.storage.key, upload.Body)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, fragment := range bundle.Fragments {
-			for _, packet := range fragment.Packets {
-				if saved > 0 && packet.SequenceNumber != last+1 {
-					t.Fatalf("the recording lost the packets between %d and %d", last, packet.SequenceNumber)
-				}
-				saved, last = saved+1, packet.SequenceNumber
+			if fragment.Track.TrackID == track.TrackReference.String() {
+				packets = append(packets, fragment.Packets...)
 			}
 		}
 	}
-	if saved < packets {
-		t.Fatalf("the recording has %d packets, want at least %d", saved, packets)
+	return packets
+}
+
+// wantUnbroken fails unless the saved pieces carry at least packets of the microphone with none missing between them.
+func (c heldCapture) wantUnbroken(t *testing.T, packets int) {
+	t.Helper()
+	saved := c.saved(t, c.tracks[0])
+	for i := 1; i < len(saved); i++ {
+		if last, next := saved[i-1].SequenceNumber, saved[i].SequenceNumber; next != last+1 {
+			t.Fatalf("the recording lost the packets between %d and %d", last, next)
+		}
+	}
+	if len(saved) < packets {
+		t.Fatalf("the recording has %d packets, want at least %d", len(saved), packets)
 	}
 }
 
@@ -182,44 +193,6 @@ func TestMediaIsKeptWhileTheAPICannotConfirmThePlan(t *testing.T) {
 	capture.publish(t, 2, captureplan.StopStateRequested)
 	capture.waitDone(t)
 	capture.wantUnbroken(t, 800)
-}
-
-func TestAFullHoldStopsReceivingUntilThereIsRoom(t *testing.T) {
-	// Two captures of one worker: the first one's media fills the room of both.
-	storage := &captureTestStorage{key: bytesOf(0x24)}
-	worker, err := NewPionCaptureAttemptFactory(PionCaptureAttemptFactoryConfig{
-		Signaling: &captureTestSignaling{}, Plans: &captureTestPlans{}, Keys: storage, Objects: storage, Bundles: storage, Lifecycle: &captureTestLifecycle{},
-		NewPeer: func(config pion.Config) (CapturePeer, error) {
-			return &captureTestPeer{epoch: config.CaptureEpoch}, nil
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	holdOfNewCapture := func() *captureHold {
-		attempt, err := worker.NewCaptureAttempt(t.Context(), tapTestClaim(t, time.Now().UTC()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return newCaptureHold(attempt.(*PionCaptureAttempt).room)
-	}
-	first, second := holdOfNewCapture(), holdOfNewCapture()
-	readers := make(chan captureRuntimeEvent)
-	go second.receive(t.Context(), readers)
-	event := captureRuntimeEvent{mid: "0", packet: &rtp.Packet{}}
-	first.add(worker.room.limit - captureEventOverhead)
-	readers <- event // fills it
-	select {
-	case readers <- event:
-		t.Fatal("a capture took another packet although the worker's hold is full")
-	case <-time.After(3 * holdFullRetry):
-	}
-	first.close()
-	select {
-	case readers <- event:
-	case <-time.After(time.Second):
-		t.Fatal("a capture did not take packets again once another had ended")
-	}
 }
 
 func TestAnEndedCaptureLeavesTheWorkerItsRoom(t *testing.T) {
