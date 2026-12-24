@@ -6,11 +6,13 @@ defmodule ChalkSync.ProviderBridge.Client.Options do
   @local_hosts ["localhost", "127.0.0.1", "::1"]
   @max_identifier_bytes 256
 
+  # The API's database stops a class's list of publications at 64 KB, and that is the limit of a class.
+  # These two only stop a response that cannot be such a list.
   @limit_defaults [
     max_request_bytes: 16 * 1024,
-    max_response_bytes: 64 * 1024,
+    max_response_bytes: 128 * 1024,
     max_observations: 100,
-    max_publications: 100,
+    max_publications: 500,
     connect_timeout: 2_000,
     request_timeout: 5_000
   ]
