@@ -7,13 +7,19 @@ defmodule ChalkSync.Stateholder.Postgres.SQL.ExternalOperationClaims do
   # A claim hides an operation from other nodes for this long. A page of provider
   # calls must finish inside it, or another node can claim and rerun the operation.
   @lease_seconds 60
-  @max_retry_seconds 30
 
   def lease_seconds, do: @lease_seconds
 
-  @doc "How long a known failure of the given attempt waits: 1, 2, 4, 8, 16 and then 30 seconds."
-  def retry_seconds(attempt_count) when attempt_count >= 1,
-    do: min(Integer.pow(2, attempt_count - 1), @max_retry_seconds)
+  @doc """
+  How long a known failure of the given attempt waits.
+
+  For half a minute the waits are at most 3 seconds, so an operation runs soon after an API restart.
+  Then they double up to the claim lease, so that 100 attempts still last about 86 minutes.
+  """
+  def retry_seconds(attempt_count) when attempt_count in 1..11, do: min(attempt_count, 3)
+
+  def retry_seconds(attempt_count) when attempt_count >= 12,
+    do: min(3 * Integer.pow(2, attempt_count - 11), @lease_seconds)
 
   # Each claim below the 100th raises attempt_count, so the count proves that no other node has
   # claimed the operation since. This only ever brings the next attempt closer.

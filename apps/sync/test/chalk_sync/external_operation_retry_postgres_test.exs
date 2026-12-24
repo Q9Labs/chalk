@@ -15,6 +15,7 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
   alias ChalkSync.Stateholder
   alias ChalkSync.Stateholder.Operation
   alias ChalkSync.Stateholder.Postgres
+  alias ChalkSync.Stateholder.Postgres.SQL.ExternalOperationClaims
   alias ChalkSync.SyncPostgres
   alias ChalkSync.TestProcess
   alias ChalkSync.UUID
@@ -55,12 +56,21 @@ defmodule ChalkSync.ExternalOperationRetryPostgresTest do
     {:ok, episode: fixture.episode, id: id}
   end
 
-  test "a mute the API refused is tried again after 1, 2, 4, 8, 16 and then 30 seconds",
+  test "a mute the API refused is tried again within 3 seconds for half a minute, then more slowly",
        context do
-    for seconds <- [1, 2, 4, 8, 16, 30, 30, 30] do
+    first_half_minute = [1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+    assert Enum.sum(first_half_minute) == 30
+
+    for seconds <- first_half_minute ++ [6, 12, 24, 48, 60, 60] do
       make_due(context)
       assert_next_attempt(context, seconds, fn -> run_claimed(context, fn -> @refused end) end)
     end
+  end
+
+  # At the 100th try a removed person is put back and a class that was ending runs on.
+  test "an API that stays away for 85 minutes does not use up the 100 tries" do
+    seconds = Enum.sum_by(1..99, &ExternalOperationClaims.retry_seconds/1)
+    assert seconds >= 85 * 60
   end
 
   # The API is gone for 1.5 seconds, so the calls at 0 and 1 second fail and the one at 3 works.

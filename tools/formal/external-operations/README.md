@@ -57,7 +57,7 @@ The cases that every model shares are in [the formal models README](../README.md
 - One operation kind per run (`rt`, `rem` or `end`). The three together are more than TLC can enumerate. Interactions between a remove and an end in the same Episode are not checked.
 - The role-transition parent and its cleanup are one status. Settlement of the parent from several children is not modeled.
 - The 100 attempts are 2 (3 with `--deep`), and control revisions stop at 4 (5), with at most 2 role changes. A bug that needs more than that is not found.
-- The waits after a known failure (1, 2, 4, 8, 16 and then 30 seconds) are not modeled: once `NodeRetriesSoon` ends the lease, the next claim may come at once.
+- The waits after a known failure (at most 3 seconds for half a minute, then doubling to 60) are not modeled: once `NodeRetriesSoon` ends the lease, the next claim may come at once.
 - Time is a set of flags that expire when the model says so: the 30-second request, the 5-minute fence and the 60-second claim lease. Clock skew and exact durations are not modeled.
 - Provider answers: the SFU grants, refuses (when `GrantRefusals` is on) or does not answer. Other error classes collapse into those.
 - Liveness (`OperationsSettle`) runs on one node with no crashes, because a node that stops forever settles nothing. Crashes are covered by the safety runs on two nodes.

@@ -4,9 +4,10 @@ defmodule ChalkSync.ExternalOperationConsumer do
 
   PostgreSQL claims are the multi-node exclusion barrier. Adapter calls happen
   after the claim transaction and retain the stable external operation id.
-  An operation whose call failed for certain is due again after 1, 2, 4, 8, 16
-  and then 30 seconds. One whose call may still be running keeps its 60-second
-  claim lease. Only confirmed or terminal outcomes are finalized.
+  An operation whose call failed for certain is due again within 3 seconds for
+  the first half minute, then after 6, 12, 24, 48 and 60 seconds. One whose call
+  may still be running keeps its 60-second claim lease. Only confirmed or
+  terminal outcomes are finalized.
 
   A node runs two lanes (see `child_specs/1`). The local lane claims operations
   that only change Sync's database, such as admission, so they never wait for a
