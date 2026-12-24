@@ -27,6 +27,7 @@ let keys: (string | null)[] = [];
 /** The network goes away with the next answer to a request to join, which then is lost, or right behind it. */
 let networkGoes: "with the answer" | "behind the answer" | undefined;
 let arrival: object = pending;
+let passExpired = false;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -56,7 +57,7 @@ beforeEach(() => {
       if (goes === "with the answer") throw new TypeError("Failed to fetch");
     } else if (path.endsWith("/access-grants")) {
       requests.push("return");
-      return Response.json(access, { status: 201 });
+      return passExpired ? Response.json({ error: { code: "access.media_proof_expired", message: "Media proof expired" } }, { status: 409 }) : Response.json(access, { status: 201 });
     } else if (path === "/v1/public/space-invite-arrival" && method === "DELETE") {
       requests.push("leave");
       return new Response(null, { status: 204 });
@@ -67,6 +68,7 @@ beforeEach(() => {
   online = true;
   networkGoes = undefined;
   arrival = pending;
+  passExpired = false;
   requests = [];
   keys = [];
   sessionStorage.clear();
@@ -145,29 +147,36 @@ it("asks the host once when the answer to the first request got lost with the ne
   expect(keys[1]).toBe(keys[0]);
 });
 
-it("lets a guest the host let in go on without asking again, when the network was lost before the call opened", async () => {
-  arrival = { ...pending, state: "admitted", access };
-  networkGoes = "behind the answer";
-  const seen: string[] = [];
-  const watch = new MutationObserver(() => void seen.push(document.body.textContent));
-  watch.observe(document.body, { childList: true, subtree: true });
-  await open();
-  await join();
-  // The call names the Space until its attempt to connect ends, which is at once in a browser without media.
-  await vi.waitFor(
-    async () => {
-      await act(async () => undefined);
-      expect(seen.some((text) => text.includes("Design Lab"))).toBe(true);
-      expect(document.body.textContent).toMatch(/^You’re offline/);
-    },
-    { timeout: 20_000 },
-  );
-  watch.disconnect();
+it.each([
+  { pass: "still valid", expired: false, then: ["arrive", "return"] },
+  { pass: "expired meanwhile", expired: true, then: ["arrive", "return", "leave", "arrive"] },
+])(
+  "goes back in with the host's yes when the network was lost before the call opened, and asks again only without a valid pass: $pass",
+  async ({ expired, then }) => {
+    arrival = { ...pending, state: "admitted", access };
+    passExpired = expired;
+    networkGoes = "behind the answer";
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => void seen.push(document.body.textContent));
+    watch.observe(document.body, { childList: true, subtree: true });
+    await open();
+    await join();
+    // The call names the Space until its attempt to connect ends, which is at once in a browser without media.
+    await vi.waitFor(
+      async () => {
+        await act(async () => undefined);
+        expect(seen.some((text) => text.includes("Design Lab"))).toBe(true);
+        expect(document.body.textContent).toMatch(/^You’re offline/);
+      },
+      { timeout: 20_000 },
+    );
+    watch.disconnect();
 
-  await network(true);
-  await vi.waitFor(() => expect(requests).toContain("return"), { timeout: 5000 });
-  expect(requests.slice(0, 2)).toEqual(["arrive", "return"]);
-}, 30_000);
+    await network(true);
+    await vi.waitFor(() => expect(requests.slice(0, then.length)).toEqual(then), { timeout: 5000 });
+  },
+  30_000,
+);
 
 it("goes back into the call after a reload without a network, once it is back", async () => {
   arrival = { ...pending, state: "admitted", arrival_handle: "before-reload" };
