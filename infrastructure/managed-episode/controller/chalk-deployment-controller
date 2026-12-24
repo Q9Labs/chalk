@@ -1709,8 +1709,11 @@ run_migrations() {
   remove_staged_tree "${stage_root}/migration"
 }
 
+# health_runtime [state of the stand-ins]. Returns 2 when stand-ins are used and only the memory for two copies is missing, twice in a row: one low
+# reading is no reason to move people again at once, and a host short of memory cannot wait for the other attempts.
 health_runtime() {
-  local script="${health_script}"
+  local stand_in_state="${1:-}" memory_only=0 script
+  script="${health_script}"
   if [[ -z "$script" ]]; then
     script="${source_root:+${source_root}/infrastructure/managed-episode/scripts/chalk-runtime-health}"
     [[ -n "$script" && -f "$script" ]] || script="${controller_install_dir}/chalk-runtime-health"
@@ -1724,6 +1727,12 @@ health_runtime() {
     if run_user_command bash -s -- <"$script" >>"${stage_root}/health.log" 2>&1; then
       return 0
     fi
+    if [[ "$(tail -n 1 "${stage_root}/health.log")" == 'chalk runtime unhealthy: memory-pressure' ]]; then
+      memory_only=$((memory_only + 1))
+    else
+      memory_only=0
+    fi
+    [[ "$stand_in_state" != used ]] || ((memory_only < 2)) || return 2
     if ((attempt < health_attempts)); then
       sleep "$health_interval_seconds"
     fi
@@ -2316,9 +2325,11 @@ run_candidate() {
   activate_runtime_inputs
   start_runtime
   record_runtime_fingerprints
-  if ! health_runtime; then
+  local health=0
+  health_runtime "$stand_in" || health=$?
+  if ((health != 0)); then
     # When the installed units are fine and only the memory of two copies is missing, the second copy goes.
-    [[ "$stand_in" == used && "$(tail -n 1 "${stage_root}/health.log")" == 'chalk runtime unhealthy: memory-pressure' ]] || return 1
+    ((health == 2)) || return 1
     remove_stand_in || return 1
     stand_in=memory_pressure
     health_runtime || return 1

@@ -685,7 +685,7 @@ run_controller() {
   FAKE_API_RELEASE_ID="$api_release_id" FAKE_SYNC_RELEASE_ID="$sync_release_id" FAKE_SYNC_SOURCE_COMMIT="$sync_source_commit" FAKE_VALIDATION_ENVIRONMENT="$(jq -er '.environment' "$request")" \
   CHALK_CONTROLLER_STATE_ROOT="$state" CHALK_CONTROLLER_RUN_ROOT="${fixture_root}/run" CHALK_CONTROLLER_LOCK_FILE="${state}/lock" CHALK_ACTIVE_RELEASE_POINTER="${state}/active-release.json" CHALK_DEPLOYMENT_LEDGER="${state}/ledger.jsonl" \
   CHALK_CONTROLLER_SYSTEMD_ROOT="${fixture_root}/systemd" CHALK_CONTROLLER_INSTALL_DIR="${fixture_root}/install" CHALK_RUNTIME_QUADLET_DIR="${fixture_root}/user-quadlet" CHALK_RUNTIME_SYSTEMD_DIR="${fixture_root}/user-systemd" \
-  CHALK_AWS_BIN="${fixture_root}/bin/aws" CHALK_PODMAN_BIN="${fixture_root}/bin/podman" CHALK_SYSTEMCTL_BIN="${fixture_root}/bin/systemctl" CHALK_HEALTH_ATTEMPTS=1 CHALK_HEALTH_INTERVAL_SECONDS=1 CHALK_CONTROLLER_DIRECT_USER_COMMANDS=true \
+  CHALK_AWS_BIN="${fixture_root}/bin/aws" CHALK_PODMAN_BIN="${fixture_root}/bin/podman" CHALK_SYSTEMCTL_BIN="${fixture_root}/bin/systemctl" CHALK_HEALTH_ATTEMPTS="${CONTROLLER_HEALTH_ATTEMPTS:-1}" CHALK_HEALTH_INTERVAL_SECONDS=1 CHALK_CONTROLLER_DIRECT_USER_COMMANDS=true \
   CHALK_LOGINCTL_BIN="${fixture_root}/bin/loginctl" CHALK_SFU_WINDOW_USER="$(id -un)" CHALK_SFU_WINDOW_HOME="${fixture_root}/sfu-window-home" CHALK_SFU_WINDOW_BINARY="${fixture_root}/chalk-sfu-window-controller" CHALK_RUNTIME_DIR_ROOT="${fixture_root}/runtime-dirs" CHALK_RUNTIME_USER="$(id -un)" CHALK_USER_MANAGER_ATTEMPTS=1 \
   "$controller" deploy --request "$request" --manifest "$manifest" --source-root "${fixture_root}/source"
 }
@@ -2305,10 +2305,13 @@ handover five ok || fail "a host without spare memory did not deploy"
 assert_report memory_available_kb_900000
 ! grep -Eq "$starts_stand_in" "$commands" || fail "a stand-in was started without the memory for it"
 printf 'MemTotal: 4000000 kB\nMemAvailable: 950000 kB\n' >"$CHALK_MEMINFO_FILE"
-# When only the memory of the second pair makes the check fail, the pair goes and the release stays.
-handover crowded crowded || fail "the memory of the stand-ins rolled a healthy release back"
+# When only the memory of the second pair makes the check fail, the pair goes after the second low reading and the release stays.
+CONTROLLER_HEALTH_ATTEMPTS=6 handover crowded crowded || fail "the memory of the stand-ins rolled a healthy release back"
 assert_report memory_pressure
 assert_no_stand_in "a crowded host"
+[[ "$(cat "${fixture_root}/health-index")" == 3 ]] || fail "the stand-ins kept their memory for $(($(cat "${fixture_root}/health-index") - 1)) health checks, not 2"
+CONTROLLER_HEALTH_ATTEMPTS=6 handover blip crowded,ok || fail "one low memory reading failed the deploy"
+assert_report used
 if FAKE_CROWDED_ALSO=' api' handover sick crowded,ok; then fail "a release with an unhealthy API was deployed"; fi
 grep -Fq '"status":"rolled_back"' "${fixture_root}/handover.log" || fail "a release with an unhealthy API was not rolled back"
 (($(command_line "$starts_installed" tail) < $(command_line "$stops_stand_in"))) || fail "the stand-in stopped although the installed API was unhealthy"
