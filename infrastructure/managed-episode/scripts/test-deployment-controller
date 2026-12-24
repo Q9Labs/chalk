@@ -1618,6 +1618,7 @@ printf '0' >"${fixture_root}/health-index"
 FAKE_BEFORE_HOST_LEASE=true run_controller "$older_state" "${fixture_root}/base-request.json" "${fixture_root}/base-manifest.json" ok >/dev/null || fail "a release from before the host lease did not deploy"
 [[ -e "${fixture_root}/commands.log.running-units/chalk-api.service" && ! -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" ]] || fail "a release from before the host lease did not replace one with it"
 active_before="$(sha256sum <"${older_state}/active-release.json")"
+cp -R "${fixture_root}/run/env" "${fixture_root}/run/release" "$older_state/"
 make_request late "${fixture_root}/late-request.json"
 make_manifest late >"${fixture_root}/late-manifest.json"
 printf '0' >"${fixture_root}/health-index"
@@ -1628,6 +1629,10 @@ fi
 refused_here deploy "$older_state" "$active_before"
 grep -Fq 'so nothing was started here' "${fixture_root}/refused-deploy.log" || fail "the refused deploy reported another outcome: $(tail -n 1 "${fixture_root}/refused-deploy.log")"
 [[ ! -e "${fixture_root}/user-quadlet/chalk-host-lease.container" ]] || fail "the refused deploy left its own units installed instead of the previous release's"
+# A later unfence starts what is installed, so the settings and release identity must be the previous release's too.
+for live in env release; do
+  diff -r "${older_state}/${live}" "${fixture_root}/run/${live}" >/dev/null || fail "the refused deploy left its own ${live} files beside the previous release's units"
+done
 grep -Fxq 'RestartPreventExitStatus=75' "${managed_root}/systemd/chalk-runtime-restore.service" || fail "the boot restore retries after another host refused it"
 # Failover: once the other host has gone, the same restore starts Chalk here.
 printf '0' >"${fixture_root}/health-index"

@@ -2092,7 +2092,7 @@ run_candidate() {
 }
 
 rollback_to_stable() {
-  local stable_pointer="$1" cutover_started="${2:-true}"
+  local stable_pointer="$1" cutover_started="${2:-true}" another_host="${3:-false}"
   local stable_release_root stable_runtime stable_manifest
   stable_release_root="$(jq -er '.release_root' "$stable_pointer")"
   stable_runtime="${stable_release_root}/runtime"
@@ -2113,6 +2113,8 @@ rollback_to_stable() {
     install_runtime_files "$stable_runtime"
     reconcile_secrets
     remove_migrator_secret
+    # A refused candidate got further: it published its own settings and identity, which a later unfence would start with.
+    [[ "$another_host" != true ]] || activate_runtime_inputs
     return 0
   fi
   run_candidate "$stable_runtime"
@@ -2306,7 +2308,7 @@ deploy() {
     candidate_failure="${candidate_failure}; runtime fencing reported errors"
   fi
   # Another host serves, so the previous release must not start either: one from before the host lease would not check.
-  # Only its files go back, as after a failure before the cutover.
+  # Only its files, settings and secrets go back.
   local another_host=false
   if [[ -e "${stage_root}/another-host-serves" ]]; then
     another_host=true
@@ -2323,7 +2325,7 @@ deploy() {
     set -e
     # Called as a plain command so set -e holds inside it: under `|| exit 1` a failed reload of the stable units would be
     # ignored and the deploy would report the previous release restored.
-    rollback_to_stable "$stable_pointer_copy" "$cutover_started"
+    rollback_to_stable "$stable_pointer_copy" "$cutover_started" "$another_host"
     if [[ "$stable_was_adopted" == true ]]; then
       install_controller_runtime "$managed_root"
       install_restore_unit "${managed_root}/systemd/chalk-runtime-restore.service"
