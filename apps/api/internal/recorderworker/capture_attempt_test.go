@@ -1045,15 +1045,17 @@ func TestCaptureBundleWriterPersistsTracksWithPersistentClockSkew(t *testing.T) 
 		if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: video, packet: videoPacket, at: at})); err != nil {
 			t.Fatalf("add video packet at second %d: %v", second, err)
 		}
-		audioSequence := second
+		audioSequences := []int{second}
 		if second == 1 {
-			audioSequence = 2
+			audioSequences = nil // the network holds it until the next one overtakes it
 		} else if second == 2 {
-			audioSequence = 1
+			audioSequences = []int{2, 1}
 		}
-		audioPacket := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(audioSequence), Timestamp: uint32(audioSequence * slowAudioTicksPerSecond)}, Payload: []byte{2}}
-		if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: audio, packet: audioPacket, at: at})); err != nil {
-			t.Fatalf("add audio packet at second %d: %v", second, err)
+		for _, sequence := range audioSequences {
+			audioPacket := &rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(sequence), Timestamp: uint32(sequence * slowAudioTicksPerSecond)}, Payload: []byte{2}}
+			if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: audio, packet: audioPacket, at: at})); err != nil {
+				t.Fatalf("add audio packet at second %d: %v", second, err)
+			}
 		}
 	}
 	if err := writer.close(recordingbundle.CloseReasonFinalStop, origin.Add((finalSecond+1)*time.Second)); err != nil {
