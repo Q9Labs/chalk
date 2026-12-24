@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Chalk } from "@q9labsai/chalk-react";
 import { createCallStateClient, liveSnapshot, PEOPLE, SPACE_NAME } from "./fixtures";
+import type { CallState } from "./states";
 
-export function TimeLimitFixture({ role = "owner", ended = false, seconds = 600 }: { readonly role?: "owner" | "anonymous" | "guest"; readonly ended?: boolean; readonly seconds?: number }) {
+function TimeLimitFixture({ role = "owner", ended = false, seconds = 600 }: { readonly role?: "owner" | "anonymous" | "guest"; readonly ended?: boolean; readonly seconds?: number }) {
   const [client] = useState(() => {
     const snapshot = liveSnapshot({ others: PEOPLE.slice(0, 2) });
     return createCallStateClient({
@@ -53,3 +54,18 @@ export function TimeLimitFixture({ role = "owner", ended = false, seconds = 600 
     </main>
   );
 }
+
+export const TIME_LIMIT_STATES: readonly CallState[] = [
+  { id: "time-limit-amber", title: "Ten minutes left", render: () => <TimeLimitFixture /> },
+  { id: "time-limit-red", title: "One minute left", render: () => <TimeLimitFixture seconds={60} /> },
+  { id: "time-limit-five", title: "Five minutes left", render: () => <TimeLimitFixture seconds={300} /> },
+  { id: "time-limit-three", title: "Three minutes left", render: () => <TimeLimitFixture seconds={170} /> },
+  { id: "time-limit-guest-five", title: "Guest five minutes left", render: () => <TimeLimitFixture role="guest" seconds={300} /> },
+  { id: "time-limit-guest-red", title: "Guest one minute left", render: () => <TimeLimitFixture role="guest" seconds={60} /> },
+  { id: "time-limit-anonymous-five", title: "Anonymous five minutes left", render: () => <TimeLimitFixture role="anonymous" seconds={300} /> },
+  { id: "time-limit-anonymous", title: "Anonymous time warning", render: () => <TimeLimitFixture role="anonymous" /> },
+  { id: "time-limit-guest", title: "Guest time warning", render: () => <TimeLimitFixture role="guest" /> },
+  { id: "time-limit-owner-ended", title: "Owner time limit", render: () => <TimeLimitFixture ended /> },
+  { id: "time-limit-anonymous-ended", title: "Anonymous time limit", render: () => <TimeLimitFixture role="anonymous" ended /> },
+  { id: "time-limit-guest-ended", title: "Guest time limit", render: () => <TimeLimitFixture role="guest" ended /> },
+];
