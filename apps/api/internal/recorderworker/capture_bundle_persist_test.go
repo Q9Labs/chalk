@@ -117,6 +117,8 @@ func TestCaptureBundlePersistRetryKeepsSealedBundleAfterFinalizeFailure(t *testi
 					}
 					return CaptureBundleUpload{Reservation: input.Reservation, UploadToken: "upload-token"}, nil
 				}
+				// The lease is about to run out, so the first persist cannot wait for the API.
+				writer.attempt.lease.ExpiresAt = writer.attempt.config.Now()
 				if err := writer.closeCurrentBundle(context.Background(), recordingbundle.CloseReasonExplicit); err == nil {
 					t.Fatal("first persist succeeded, want a finalize failure")
 				} else if name == "retryable finalize" && !errors.Is(err, ErrControlPlaneRetryable) {
