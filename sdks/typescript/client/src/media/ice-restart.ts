@@ -75,9 +75,11 @@ export class IceRestartController {
     if (connectionIsClosed(connection)) return observation;
     if (observation?.phase === "failed") this.begin(connection, this.#ops.generation(), connectionEpoch);
     const restart = this.of(connection, connectionEpoch);
-    if (!restart) return observation;
+    return restart ? this.#duringRestart(restart, observation) : observation;
+  }
+  #duringRestart(restart: IceRestart, observation: ConnectionObservation): ConnectionObservation {
     if (restart.state === "failed") return { phase: "failed", failure: this.#ops.currentFailure() ?? ICE_RESTART_FAILURE };
-    if (connectionIsLive(connection)) {
+    if (connectionIsLive(restart.connection)) {
       // A path that reconnects on its own settles the restart, so its budget cannot fail it later.
       if (restart.state === "running") restart.state = settledByLivePath(restart);
       return observation;
