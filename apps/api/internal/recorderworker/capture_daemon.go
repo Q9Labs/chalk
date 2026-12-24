@@ -92,6 +92,9 @@ type CaptureDaemon struct {
 	drain           chan struct{}
 	admissionClosed atomic.Bool
 	admissionStop   chan struct{}
+	// claimTurn holds one token. Only the slot that holds it asks for work, so a worker with many idle slots asks as
+	// often as one with a single slot. Each ask is a database transaction.
+	claimTurn chan struct{}
 }
 
 func NewCaptureDaemon(control CaptureControlPlane, factory CaptureAttemptFactory, config CaptureDaemonConfig) (*CaptureDaemon, error) {
@@ -108,7 +111,10 @@ func NewCaptureDaemon(control CaptureControlPlane, factory CaptureAttemptFactory
 		config.HandoffShutdown >= ReadinessShutdownGrace-config.RelinquishTimeout {
 		return nil, ErrInvalidCaptureDaemon
 	}
-	return &CaptureDaemon{control: control, factory: factory, config: config, drain: make(chan struct{}), admissionStop: make(chan struct{})}, nil
+	return &CaptureDaemon{
+		control: control, factory: factory, config: config,
+		drain: make(chan struct{}), admissionStop: make(chan struct{}), claimTurn: make(chan struct{}, 1),
+	}, nil
 }
 
 func (d *CaptureDaemon) Run(ctx context.Context) error {
@@ -216,28 +222,10 @@ func (d *CaptureDaemon) runLoop(ctx, claimCtx context.Context) error {
 		if d.admissionClosed.Load() {
 			return ErrWorkerDraining
 		}
-		claimRequestID, err := utilities.NewID()
+		claim, err := d.nextClaim(claimCtx)
 		if err != nil {
-			return fmt.Errorf("create recorder claim request id: %w", err)
+			return err
 		}
-		claim, err := d.claimJob(claimCtx, claimRequestID)
-		if err != nil {
-			if errors.Is(err, ErrWorkerDraining) || d.admissionClosed.Load() {
-				d.CloseAdmission()
-				return ErrWorkerDraining
-			}
-			if errors.Is(err, ErrNoWork) {
-				if waitErr := d.config.Wait(claimCtx, d.config.NoWorkWait); waitErr != nil {
-					if d.admissionClosed.Load() {
-						return ErrWorkerDraining
-					}
-					return errors.Join(ErrCaptureDaemonStopped, waitErr)
-				}
-				continue
-			}
-			return fmt.Errorf("claim recorder capture job: %w", err)
-		}
-
 		if err := d.runClaim(ctx, claim); err != nil {
 			return err
 		}
