@@ -5,6 +5,7 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
 
   alias ChalkSync.Transport.SocketWhiteboardV1.Access
   alias ChalkSync.Transport.SocketWhiteboardV1.Delivery
+  alias ChalkSync.Transport.SocketWhiteboardV1.Extensions
   alias ChalkSync.Transport.SocketWhiteboardV1.Failure
   alias ChalkSync.Transport.SocketWhiteboardV1.Lifecycle
   alias ChalkSync.Transport.SocketWhiteboardV1.Views
@@ -15,9 +16,11 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
                            "pendingOperationMaxItems"
                          ]
 
-  defp resume_pending_bring(state) do
-    frames =
+  defp resume_pending_frames(state, presentation) do
+    bring =
       if state.pending_bring, do: [Views.compatible_view(state.pending_bring, state)], else: []
+
+    frames = List.wrap(presentation) ++ bring
 
     with {:ok, outbound} <- Delivery.enqueue_frames(state.outbound, frames) do
       if frames != [], do: send(self(), :whiteboard_drain)
@@ -30,8 +33,8 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
     end
   end
 
-  def resume_after_snapshot(state, missed_head) do
-    case resume_pending_bring(state) do
+  defp resume_after_snapshot(state, presentation, missed_head) do
+    case resume_pending_frames(state, presentation) do
       {:ok, resumed} ->
         resumed = Access.resume_stale_access(resumed)
         resume_snapshot_requests(resumed)
@@ -92,13 +95,14 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
     }
 
     case Episode.snapshot(identity, request_id) do
-      {:ok, [first | remaining]} ->
+      {:ok, [first | remaining], presentation} ->
         snapshot = %{
           request_id: request_id,
           scene_id: first["scene_id"],
           revision: first["revision"],
           acknowledged_page: -1,
-          remaining: remaining
+          remaining: remaining,
+          presentation: missed_presentation(state, presentation)
         }
 
         next =
@@ -115,6 +119,17 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
           %{state | awaiting_snapshot: false}
         )
     end
+  end
+
+  # Snapshot pages don't say whether the board is open. When it opened or closed after the welcome
+  # but before this snapshot was read, the snapshot's revision already counts that change, so no
+  # replay would tell this client about it.
+  defp missed_presentation(%{scene_id: scene_id, revision: revision} = state, presentation) do
+    known? =
+      presentation["scene_id"] == scene_id and
+        String.to_integer(presentation["revision"]) <= revision
+
+    if Extensions.presentation?(state.extensions) and not known?, do: presentation
   end
 
   @doc "The client confirmed one snapshot page: send the next, or go live again."
@@ -163,6 +178,6 @@ defmodule ChalkSync.Transport.SocketWhiteboardV1.Snapshot do
         missed_head: nil
     }
 
-    resume_after_snapshot(live, state.missed_head)
+    resume_after_snapshot(live, snapshot.presentation, state.missed_head)
   end
 end
