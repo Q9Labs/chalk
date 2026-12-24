@@ -50,6 +50,7 @@ func (p *transcriptionPreparation) prepare(ctx context.Context, request recordin
 
 func (p *transcriptionPreparation) stream(ctx context.Context, request recordingdecode.Request, load bundleLoader, passthrough map[string]bool) (map[string]bool, error) {
 	streamers := make(map[string]*OpusTranscriptStreamer)
+	sources := make(map[string]recordingpresentation.MediaSource)
 	err := recordingdecode.StreamMicrophones(ctx, recordingdecode.MicrophoneRequest{
 		Request: request, Load: load,
 		Open: func(microphone recordingdecode.MicrophoneSource) (func(recordingbundle.RTPPacket) error, error) {
@@ -58,7 +59,7 @@ func (p *transcriptionPreparation) stream(ctx context.Context, request recording
 				return func(recordingbundle.RTPPacket) error { return nil }, nil
 			}
 			streamer := NewOpusTranscriptStreamer(func(batch OpusTranscriptBatch) error { return p.persistBatch(ctx, source, batch) }, passthrough != nil)
-			streamers[source.SourceID] = streamer
+			streamers[source.SourceID], sources[source.SourceID] = streamer, source
 			return func(packet recordingbundle.RTPPacket) error {
 				transcriptPacket, keep, err := p.admit(source.SourceID, packet, request.DurationMS, passthrough == nil)
 				if err != nil || !keep {
@@ -81,6 +82,9 @@ func (p *transcriptionPreparation) stream(ctx context.Context, request recording
 		result, err := streamers[sourceID].Close()
 		if err != nil {
 			return nil, err
+		}
+		if passthrough == nil {
+			recordingdecode.LogTimeRegressions(ctx, "transcript", request.RecordingID, sources[sourceID], result.Packets, result.Regressed)
 		}
 		if !result.SawSpeech && result.SawQuiet {
 			quiet[sourceID] = true

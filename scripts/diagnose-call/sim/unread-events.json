@@ -77,6 +77,7 @@
     "recording.render_attempt_failed": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.render_stage": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.reservation_expired": "a Recording's capture, render or recovery step: only Postgres job state is read",
+    "recording.track_time_regressed": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.transcription.rearm": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.transcription_preparation_stopped": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "sdk.telemetry.ledger_failed": "the telemetry relay's own health: the ledger's gaps are read instead",

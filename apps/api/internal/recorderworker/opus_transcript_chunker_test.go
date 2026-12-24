@@ -173,13 +173,6 @@ func TestOpusTranscriptSixtySecondBatching(t *testing.T) {
 }
 
 func TestOpusTranscriptRejectsInvalidInput(t *testing.T) {
-	valid := opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 40))
-	invalid := append([]OpusTranscriptPacket(nil), valid...)
-	invalid[1].RecordingRelativeMilliseconds = 0
-	if _, err := chunkOpusTranscript(invalid); err == nil {
-		t.Fatal("overlapping packet media time was accepted")
-	}
-
 	badFrameCount := []OpusTranscriptPacket{{RTP: recordingbundle.RTPPacket{Payload: []byte{0x03, 0x00}}, HasAudioLevel: true, AudioLevel: 30}}
 	if _, err := chunkOpusTranscript(badFrameCount); err == nil {
 		t.Fatal("zero-frame-count Opus packet was accepted")

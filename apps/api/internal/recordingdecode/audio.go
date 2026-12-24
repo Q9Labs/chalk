@@ -92,6 +92,10 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 		if endTicks < startTicks {
 			return fmt.Errorf("%w: Opus timestamp overflow", ErrDecode)
 		}
+		if state.regressions.goesBack(startTicks, previousEnd, opusClockRate) {
+			previousSequence, previousSSRC, pendingPacketLoss = packet.ExtendedSequenceNumber, packet.SSRC, lost
+			return nil
+		}
 		if started && !lost && startTicks > previousEnd && startTicks-previousEnd <= opusDTXBridgeTicks {
 			bridged, err := concealOpusGap(writer, packet, previousEnd, startTicks)
 			if err != nil {
@@ -102,9 +106,6 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 			}
 		}
 		newSegment := !started || lost || startTicks != previousEnd
-		if started && startTicks < previousEnd {
-			return fmt.Errorf("%w: overlapping Opus timestamps", ErrDecode)
-		}
 		if newSegment {
 			if err := closeSegment(); err != nil {
 				return err

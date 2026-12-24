@@ -16,7 +16,7 @@
     "audioSampleRateHz": 48000,
     "microphoneChannels": 1,
     "mixChannels": 2,
-    "discontinuityReasons": ["packet_loss", "source_gap", "attempt_recovery", "decode_failure"]
+    "discontinuityReasons": ["packet_loss", "source_gap", "attempt_recovery", "decode_failure", "timestamp_regression"]
   },
   "frameCounts": [
     { "durationMs": 1, "fps": 30, "frames": 1 },

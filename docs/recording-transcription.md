@@ -48,6 +48,8 @@ every reported object independently before it commits completion.
 | One pinned transcription provider per attempt                         | Failover cannot silently change privacy, residency, output shape or billing.                                                  |
 | Transcript finalization and source cleanup are durable jobs           | Provider success is not a complete customer artifact, and cleanup survives partial failure.                                   |
 
+A stored packet whose time its track has already filled never costs the recording or its transcript. The decoder and the transcript's preparation leave such a sound out, because two sounds cannot share a moment. They keep such a picture and show it right after the one before it, because every later picture needs it until the next key frame. Each track that has any logs `recording.track_time_regressed` once, as an error when they are more than 1 percent of its packets, and the decoded media index has a `timestamp_regression` discontinuity for them.
+
 The render worker image and the API's allowed presentation UI hash must move
 together. Treat them as one release tuple.
 
