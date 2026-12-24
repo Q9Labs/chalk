@@ -5,6 +5,7 @@ import (
 	"io"
 	"sort"
 
+	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
@@ -63,11 +64,11 @@ func (p *LocalTapPeer) newTrack(pulled captureplane.PulledCaptureTrack) (*localT
 	}
 	queueSize := p.cfg.QueuePackets
 	if queueSize <= 0 {
-		queueSize = 256
+		queueSize = localTapQueuePackets
 	}
 	return &localTapTrack{
 		peer: p, capture: pulled, selector: selector, boundCh: make(chan struct{}), done: make(chan struct{}),
-		queue: make(chan localTapPacket, queueSize), releases: map[*rtp.Packet]*localTapBuffer{},
+		queue: make(chan localTapPacket, queueSize), releases: map[*rtp.Packet]*localTapBuffer{}, reports: make(chan *rtcp.SenderReport, 4),
 	}, nil
 }
 

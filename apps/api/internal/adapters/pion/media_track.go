@@ -20,13 +20,13 @@ type MediaTrack struct {
 	remote         *webrtc.TrackRemote
 	receiver       *webrtc.RTPReceiver
 	boundAt        time.Time
+	firstRead      bool // owned by the single RTP reader
 	audioExtension uint8
 }
 
-// BoundAt is when OnTrack bound this track, which Pion does as the first RTP
-// packet arrives. A reader that starts later can anchor the track's clock here
-// instead of at its own first read.
-func (t *MediaTrack) BoundAt() time.Time {
+// FirstPacketAt is when OnTrack bound this track, which Pion does as the first
+// RTP packet arrives.
+func (t *MediaTrack) FirstPacketAt() time.Time {
 	if t == nil {
 		return time.Time{}
 	}
@@ -80,12 +80,22 @@ func (t *MediaTrack) AudioLevelExtensionID() uint8 {
 	return t.audioExtension
 }
 
-// ReadRTP reads one packet from the bounded Pion receiver.
-func (t *MediaTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
+// ReadRTP reads one packet from the bounded Pion receiver and says when it
+// arrived. Pion keeps no arrival times, so only the first packet's is exact
+// when the reader starts late; every other packet counts as arriving when read.
+func (t *MediaTrack) ReadRTP() (*rtp.Packet, time.Time, error) {
 	if t == nil || t.remote == nil {
-		return nil, nil, ErrPeerClosed
+		return nil, time.Time{}, ErrPeerClosed
 	}
-	return t.remote.ReadRTP()
+	packet, _, err := t.remote.ReadRTP()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if !t.firstRead {
+		t.firstRead = true
+		return packet, t.boundAt, nil
+	}
+	return packet, time.Now(), nil
 }
 
 // ReadRTCP reads the sender's clock reports without consuming RTP media.

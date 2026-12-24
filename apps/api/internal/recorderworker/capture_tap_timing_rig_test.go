@@ -6,8 +6,8 @@ import (
 	"net"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +34,7 @@ type tapTimingRig struct {
 	revision  captureplane.PlanRevision
 	now       time.Time
 	storage   *captureTestStorage
+	bundles   *tapTimingBundles
 	lifecycle *captureTestLifecycle
 	done      chan error
 
@@ -44,6 +45,17 @@ type tapTimingRig struct {
 	sent   map[string]int
 }
 
+// tapTimingBundles is storage whose next reservation can take a while.
+type tapTimingBundles struct {
+	CaptureBundleSink
+	stall atomic.Int64
+}
+
+func (b *tapTimingBundles) Reserve(ctx context.Context, input BundleReserveRequest) (BundleReservation, error) {
+	time.Sleep(time.Duration(b.stall.Swap(0)))
+	return b.CaptureBundleSink.Reserve(ctx, input)
+}
+
 func startTapTimingRig(t *testing.T, config CaptureAttemptConfig) *tapTimingRig {
 	t.Helper()
 	rig := &tapTimingRig{
@@ -51,6 +63,7 @@ func startTapTimingRig(t *testing.T, config CaptureAttemptConfig) *tapTimingRig 
 		plans: &tapTestPlans{next: make(chan captureplan.Plan, 8)}, storage: &captureTestStorage{key: bytesOf(0x24)}, lifecycle: &captureTestLifecycle{},
 		done: make(chan error, 1), asked: map[string]bool{}, sent: map[string]int{},
 	}
+	rig.bundles = &tapTimingBundles{CaptureBundleSink: rig.storage}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: rig.path, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +71,7 @@ func startTapTimingRig(t *testing.T, config CaptureAttemptConfig) *tapTimingRig 
 	t.Cleanup(func() { _ = listener.Close() })
 	go rig.serve(listener)
 	factory, err := NewPionCaptureAttemptFactory(PionCaptureAttemptFactoryConfig{
-		Signaling: &tapTestSignaling{}, Plans: rig.plans, Keys: rig.storage, Objects: rig.storage, Bundles: rig.storage, Lifecycle: rig.lifecycle,
+		Signaling: &tapTestSignaling{}, Plans: rig.plans, Keys: rig.storage, Objects: rig.storage, Bundles: rig.bundles, Lifecycle: rig.lifecycle,
 		CaptureTapPath: rig.path, Attempt: config,
 	})
 	if err != nil {
@@ -128,98 +141,6 @@ func (r *tapTimingRig) awaitStart(tracks ...captureplane.PulledCaptureTrack) {
 	})
 }
 
-// tapTimingPublication is one publication on the scripted SFU. Its sender's
-// clock starts at a random RTP timestamp and runs with the wall.
-type tapTimingPublication struct {
-	rig       *tapTimingRig
-	track     captureplane.PulledCaptureTrack
-	stream    uint32
-	ssrc      uint32
-	base      uint32
-	rate      int64
-	interval  time.Duration
-	burst     int
-	startedAt time.Time
-	sequence  uint64
-	stop      chan struct{}
-	stopped   chan struct{}
-}
-
-// announce tells the recorder the publication exists, as the SFU does before
-// its first packet.
-func (r *tapTimingRig) announce(track captureplane.PulledCaptureTrack) *tapTimingPublication {
-	r.t.Helper()
-	selector, err := localTapSelector(track)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	r.mu.Lock()
-	r.stream++
-	stream, writer := r.stream, r.writer
-	r.mu.Unlock()
-	publication := &tapTimingPublication{rig: r, track: track, stream: stream, ssrc: 7000 + stream, base: 0x9000_0000 * stream, rate: 48000, interval: 20 * time.Millisecond, burst: 1, stop: make(chan struct{}), stopped: make(chan struct{})}
-	codec := protocol.CaptureTapCodecOpus
-	if track.Kind == captureplane.TrackKindVideo {
-		// 30 pictures of 10 packets a second.
-		codec, publication.rate, publication.interval, publication.burst = protocol.CaptureTapCodecVP8, 90000, time.Second/30, 10
-	}
-	frame, err := protocol.EncodeCaptureTapTrackBegin(protocol.CaptureTapTrackBegin{
-		TapID: captureTapID, StreamID: stream, Owner: selector.Owner, Track: selector.Track, Codec: codec,
-		Source: selector.Source, Kind: selector.Kind, Layer: selector.Layer, PayloadType: 111, ClockRate: uint32(publication.rate), SSRC: publication.ssrc,
-	})
-	if err != nil || !writer.EnqueueFrame(frame, true) {
-		r.t.Fatalf("announce %s: %v", selector.Track, err)
-	}
-	return publication
-}
-
-func (p *tapTimingPublication) start() *tapTimingPublication {
-	p.startedAt = time.Now()
-	go func() {
-		defer close(p.stopped)
-		for frame := 0; ; frame++ {
-			due := p.startedAt.Add(time.Duration(frame) * p.interval)
-			select {
-			case <-p.stop:
-				return
-			case <-time.After(time.Until(due)):
-			}
-			p.send(due)
-		}
-	}()
-	return p
-}
-
-// send forwards one frame that the sender's clock stamped at instant. Its
-// payload carries that instant, which is where the Recording must place it.
-func (p *tapTimingPublication) send(instant time.Time) {
-	timestamp := p.base + uint32(instant.Sub(p.startedAt).Nanoseconds()*p.rate/int64(time.Second))
-	for range p.burst {
-		p.sequence++
-		payload := binary.LittleEndian.AppendUint64(make([]byte, 0, 1100), uint64(instant.UnixNano()))
-		payload = binary.LittleEndian.AppendUint64(payload, p.sequence)
-		if p.track.Kind == captureplane.TrackKindVideo {
-			payload = payload[:1100]
-		}
-		media := &protocol.CaptureTapMedia{
-			TapID: captureTapID, StreamID: p.stream, ExtendedSequence: p.sequence, Timestamp: timestamp, SSRC: p.ssrc,
-			ArrivalUnixNano: time.Now().UnixNano(), PayloadType: 111, Payload: payload,
-		}
-		if !p.rig.writer.EnqueueMedia(media) {
-			p.rig.t.Errorf("the scripted SFU could not send packet %d of %s", p.sequence, p.track.TrackReference)
-			return
-		}
-	}
-	p.rig.mu.Lock()
-	p.rig.sent[p.track.TrackReference.String()] += p.burst
-	p.rig.mu.Unlock()
-}
-
-func (p *tapTimingPublication) end() {
-	close(p.stop)
-	<-p.stopped
-}
-
 // finish stops the Recording and reads back every stored packet.
 func (r *tapTimingRig) finish(tracks ...captureplane.PulledCaptureTrack) map[string][]tapTimingPacket {
 	r.t.Helper()
@@ -233,12 +154,12 @@ func (r *tapTimingRig) finish(tracks ...captureplane.PulledCaptureTrack) map[str
 	case <-time.After(10 * time.Second):
 		r.t.Fatal("capture did not stop")
 	}
-	if len(r.lifecycle.ready) != 1 {
-		r.t.Fatalf("capture sent %d ready events, want 1", len(r.lifecycle.ready))
+	origin := r.attempt.readyEvent.At
+	if resumed := r.attempt.authority.CaptureReadyAt; resumed != nil {
+		origin = *resumed
 	}
-	origin := r.lifecycle.ready[0].At
 	stored := map[string][]tapTimingPacket{}
-	for _, bundle := range r.bundles() {
+	for _, bundle := range r.stored() {
 		for _, fragment := range bundle.Fragments {
 			rate := int64(90000)
 			if fragment.Track.Codec == "opus" {
@@ -256,7 +177,7 @@ func (r *tapTimingRig) finish(tracks ...captureplane.PulledCaptureTrack) map[str
 	return stored
 }
 
-func (r *tapTimingRig) bundles() []recordingbundle.Bundle {
+func (r *tapTimingRig) stored() []recordingbundle.Bundle {
 	r.storage.mu.Lock()
 	defer r.storage.mu.Unlock()
 	bundles := make([]recordingbundle.Bundle, 0, len(r.storage.uploadHistory))
@@ -298,21 +219,3 @@ func (r *tapTimingRig) check(stored map[string][]tapTimingPacket, tracks ...capt
 }
 
 func (r *tapTimingRig) run() { go func() { r.done <- r.attempt.Run(context.Background()) }() }
-
-// tapTimingTrack names a planned publication as "<person>-<source>".
-func tapTimingTrack(t *testing.T, mid, name string) captureplane.PulledCaptureTrack {
-	t.Helper()
-	track := capturePlanWatchPulledTrack(t, mid, name)
-	person, source, _ := strings.Cut(name, "-")
-	track.OwnerReference = "owner-" + captureplane.ProviderReference(person)
-	track.ParticipantID = captureTestID(t, map[string]string{
-		"alice": "88888888-8888-4888-8888-888888888888", "bob": "99999999-9999-4999-8999-999999999999",
-	}[person])
-	switch source {
-	case "camera":
-		track.Source, track.Kind = captureplane.TrackSourceCamera, captureplane.TrackKindVideo
-	case "screen":
-		track.Source, track.Kind = captureplane.TrackSourceScreen, captureplane.TrackKindVideo
-	}
-	return track
-}
