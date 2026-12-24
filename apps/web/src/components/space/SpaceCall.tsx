@@ -97,10 +97,11 @@ export function LocalSpace({
     return () => {
       pendingRelease.current = globalThis.setTimeout(() => {
         pendingRelease.current = undefined;
-        void release().catch(() => undefined);
+        // Once the call ended, its arrival is the page's to give back, or to keep for a visitor who only lost the network.
+        void (endObserved.current ? client.close() : release()).catch(() => undefined);
       }, 0);
     };
-  }, [release]);
+  }, [client, release]);
   useEffect(() => {
     const releaseOnPageHide = (event: PageTransitionEvent) => {
       if (event.persisted || intentionallyLeft.current) return;

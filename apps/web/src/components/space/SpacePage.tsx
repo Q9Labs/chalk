@@ -15,9 +15,9 @@ import { useEntrance } from "./useEntrance";
 import { useNetworkHold } from "./useNetworkHold";
 import { useLobbyParticipants } from "./useLobbyParticipants";
 import { reportCredentialExpiredReason, useProblemReports, useReportCredentialExpired, type ReportProblem } from "../../lib/problem-reports";
-import { arriveForEntrance, arrivalEvent, arrivingCopy, leaveArrival, reArrive, readInitialReloadMarker, resumeReloadAdmission } from "./arrival";
-import { canStart, initialEntrance, pendingRelease, type ArrivalOutcome, type EndedCall, type Entrance } from "./entrance-machine";
-import { entryFailure, neutralSpaceError } from "./entry-failure";
+import { arriveForEntrance, arrivalEvent, arrivingCopy, leaveArrival, reArrive, readInitialReloadMarker, resumeReloadAdmission, returnToAdmission } from "./arrival";
+import { canStart, initialEntrance, pendingRelease, stoppedByNetwork, type ArrivalOutcome, type EndedCall, type Entrance, type JoinedSpace } from "./entrance-machine";
+import { entryFailure, neutralSpaceError, resumeFailure } from "./entry-failure";
 type WebJoinSettings = Required<Pick<JoinOptions, "displayName" | "microphone" | "camera">> & Pick<JoinOptions, "microphoneDeviceId" | "cameraDeviceId" | "speakerDeviceId">;
 const displayNameStorageKey = "chalk.display-name";
 const devicesOff = { microphone: false, camera: false };
@@ -103,6 +103,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   const reportsAvailable = useProblemReports(publicAPIBaseURL(), session?.reloadMarker().tenantId ?? ended?.tenantId);
   const active = useRef(true);
   const arrivals = useRef<AbortController>(undefined);
+  const keptAdmission = useRef<JoinedSpace>(undefined);
   const audioOutputUnlock = useRef<AudioOutputUnlock | null>(null);
   const releaseAudioOutputUnlock = useCallback(() => {
     audioOutputUnlock.current?.release();
@@ -123,7 +124,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
       // Once the call UI is ready, its own unmount releases the arrival.
       if (left.phase === "waiting") void leaveArrival(client, left.waiting.arrival).catch(() => undefined);
       if (left.phase === "admitted" && left.callUi === "loading") void left.joined.session.leave().catch(() => undefined);
-      if (left.phase === "ended") void left.call.release().catch(() => undefined);
+      void (left.phase === "ended" ? left.call.release() : keptAdmission.current?.session.leave())?.catch(() => undefined);
     };
   }, [client, latest]);
   /** Applies the outcome of arrival `attempt`. An admission the entrance no longer wants (a later arrival replaced it, or the page closed) is given back. */
@@ -144,8 +145,8 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   }, [warmAfterCall]);
   const resumeReload = useCallback((attempt: number) => resumeReloadAdmission({ storage: () => globalThis.sessionStorage, client, marker: reloadMarker, expectedSlug: slug, attempted: resumeAttempted, attempt, settle }), [client, reloadMarker, settle, slug]);
   useEffect(() => {
-    if (resumeAutomatically) resumeReload(latest.current.attempt);
-  }, [latest, resumeAutomatically, resumeReload]);
+    if (resumeAutomatically) void onceOnline(arrivals.current?.signal).then(() => void (resumeReload(latest.current.attempt) || resumeAttempted.current || send({ type: "failed", attempt: latest.current.attempt, failure: resumeFailure(undefined) }))); // A marker can run out during the wait.
+  }, [latest, resumeAutomatically, resumeReload, send]);
   const start = useCallback(
     (settings: WebJoinSettings = defaultJoinOptions, fromStep = false) => {
       const normalizedDisplayName = settings.displayName.trim();
@@ -174,11 +175,11 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
         void loadCallSurface().catch(() => undefined);
         const release = pendingRelease(previous);
         if (release) {
-          await release();
+          if (!keptAdmission.current) await release();
           if (!active.current || !send({ type: "rejoinReleased", attempt })) return;
           attempt = latest.current.attempt;
         }
-        if (resumeReload(attempt)) return;
+        if (resumeReload(attempt) || (await returnToAdmission(keptAdmission, (outcome) => settle(attempt, outcome)))) return;
         const options = { displayName: normalizedDisplayName, slug, inviteToken, onCapacityWait: () => active.current && setWaitingForRoom(true), signal: arrivals.current?.signal };
         const arrived = await arriveForEntrance(client, options, navigatePublicSpace, () => active.current && latest.current.attempt === attempt);
         if (!arrived) return;
@@ -284,9 +285,10 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   }, [entrance, send]);
   const onEnded = useCallback(
     (call: EndedCall) => {
-      if (!send({ type: "callEnded", call })) return;
-      const { attempt } = latest.current;
-      call.release().catch(() => send({ type: "failed", attempt, failure: { message: "Couldn’t leave the call. Try Home again.", retryable: true } }));
+      const admitted = latest.current;
+      if (!send({ type: "callEnded", call })) return void call.release().catch(() => undefined);
+      if (admitted.phase === "admitted" && !browserSaysOnline() && stoppedByNetwork(latest.current)) return void (keptAdmission.current = admitted.joined);
+      call.release().catch(() => send({ type: "failed", attempt: admitted.attempt, failure: { message: "Couldn’t leave the call. Try Home again.", retryable: true } }));
     },
     [latest, send],
   );

@@ -1,7 +1,7 @@
 import { canonicalSpaceInviteLink, consumeReloadRejoin, DEFAULT_INVITE_ORIGIN, entranceStep, readReloadRejoin, verifiedSpaceInviteLink, type ChalkPublicClient, type PublicSpaceArrival, type ReloadRejoinMarker } from "@q9labsai/chalk-client";
 import { admitPublicSpace, resumePublicSpace } from "../../lib/chalk-access";
-import type { ArrivalOutcome, WaitingArrival } from "./entrance-machine";
-import { declinedFailure, neutralSpaceError, resumeFailure } from "./entry-failure";
+import type { ArrivalOutcome, JoinedSpace, WaitingArrival } from "./entrance-machine";
+import { declinedFailure, entryFailure, neutralSpaceError, resumeFailure } from "./entry-failure";
 
 /** Reads the reload marker a route may resume, when storage allows it. */
 export function readInitialReloadMarker(routeKey: string | undefined): ReloadRejoinMarker | null {
@@ -22,11 +22,11 @@ export type ArrivedSpace = {
   readonly spaceName?: string;
 };
 
-// One Start call is one request key until the call is created, so a double press or a retry after a lost answer reaches the same Space.
-let startCall: { readonly displayName: string; readonly key: string } | undefined;
-function startCallKey(displayName: string): string {
-  if (startCall?.displayName !== displayName) startCall = { displayName, key: globalThis.crypto.randomUUID().replaceAll("-", "") };
-  return startCall.key;
+// One Start call or Join is one request key until it is answered, so a double press or a retry after a lost answer reaches the same Space, and the host gets one request.
+let asked: { readonly what: string; readonly key: string } | undefined;
+function requestKey(what: string): string {
+  if (asked?.what !== what) asked = { what, key: globalThis.crypto.randomUUID().replaceAll("-", "") };
+  return asked.key;
 }
 
 /**
@@ -36,13 +36,18 @@ function startCallKey(displayName: string): string {
 export async function arriveAtSpace(client: ChalkPublicClient, options: { readonly displayName: string; readonly slug: string | undefined; readonly inviteToken: string | undefined; readonly onCapacityWait?: () => void; readonly signal?: AbortSignal }): Promise<ArrivedSpace> {
   const origin = globalThis.location?.origin ?? DEFAULT_INVITE_ORIGIN;
   if (options.inviteToken) {
-    const arrival = await client.arrive({ spaceInviteToken: options.inviteToken, displayName: options.displayName }, { onCapacityWait: options.onCapacityWait, signal: options.signal });
+    const idempotencyKey = requestKey(JSON.stringify([options.displayName, options.inviteToken]));
+    const arrival = await client.arrive({ spaceInviteToken: options.inviteToken, displayName: options.displayName }, { idempotencyKey, onCapacityWait: options.onCapacityWait, signal: options.signal }).catch((cause: unknown) => {
+      if (!entryFailure(cause).unreachable) asked = undefined;
+      throw cause;
+    });
+    asked = undefined;
     const canonicalSlug = arrival.space?.slug ?? options.slug;
     if (!canonicalSlug) throw new Error(neutralSpaceError);
     return { arrival, canonicalSlug, inviteLink: canonicalSpaceInviteLink(origin, canonicalSlug, options.inviteToken), spaceName: arrival.space?.name };
   }
-  const created = await client.create({ displayName: options.displayName }, { idempotencyKey: startCallKey(options.displayName), onCapacityWait: options.onCapacityWait, signal: options.signal });
-  startCall = undefined;
+  const created = await client.create({ displayName: options.displayName }, { idempotencyKey: requestKey(options.displayName), onCapacityWait: options.onCapacityWait, signal: options.signal });
+  asked = undefined;
   return { arrival: created.arrival, canonicalSlug: created.space.slug, inviteLink: verifiedSpaceInviteLink(origin, created.space.slug, created.invite_link), spaceName: created.space.name };
 }
 
@@ -84,6 +89,26 @@ export async function leaveArrival(client: ChalkPublicClient, arrival: PublicSpa
 export async function reArrive(client: ChalkPublicClient, arrivalHandle: string, displayName: string, inviteToken: string | undefined): Promise<PublicSpaceArrival> {
   if (!inviteToken) throw new Error(neutralSpaceError);
   return client.arrive({ spaceInviteToken: inviteToken, displayName: displayName.trim() }, { arrivalHandle });
+}
+
+/**
+ * Goes back in with the admission of a visitor who lost the network before the call opened, so the host does not have to
+ * let them in twice. Answers false once the server no longer honours it, and keeps it while nothing answers.
+ */
+export async function returnToAdmission(kept: { current: JoinedSpace | undefined }, settle: (outcome: ArrivalOutcome) => void): Promise<boolean> {
+  const joined = kept.current;
+  if (!joined) return false;
+  try {
+    await joined.session.connectionAccess({ reason: "access_retry", replaceMediaConnection: true });
+  } catch (cause) {
+    if (entryFailure(cause).unreachable) throw cause;
+    kept.current = undefined;
+    await joined.session.leave().catch(() => undefined);
+    return false;
+  }
+  kept.current = undefined;
+  settle({ type: "admitted", joined });
+  return true;
 }
 
 /** Turns the server's answer about an arrival into what the entrance does next. */
