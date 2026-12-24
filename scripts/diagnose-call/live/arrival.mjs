@@ -161,14 +161,16 @@ const clock = (time) => (time && Number.isFinite(Date.parse(time)) ? `${new Date
 /** @param {readonly SweepSeat[]} seats @param {readonly SweepSeatTelemetry[]} rows */
 const neverArrived = (seats, rows) => rows.length === 0 && seats.every((seat) => seat.joined_at === null);
 
+/** When an Episode's rows are all in: its end plus ARRIVAL_GRACE_MS, or now when that is sooner or it is still open. @param {string | null | undefined} ended_at @param {number} now */
+export const evidenceEnd = (ended_at, now) => (ended_at ? Math.min(now, Date.parse(ended_at) + ARRIVAL_GRACE_MS) : now);
+
 /**
  * A covers check for arrivalFindings: the window starts at or before the first seat and reaches the Episode's end plus
  * ARRIVAL_GRACE_MS, or now for an Episode still open (whose first seat must be ARRIVAL_GRACE_MS old, since it may still be loading).
  * @param {{ ended_at: string | null }} episode @param {{ from_ms: number, to_ms: number }} window @param {number} now
  */
 export const covered = (episode, window, now) => (/** @type {number} */ made) => {
-  const end = episode.ended_at === null ? now : Math.min(now, Date.parse(episode.ended_at) + ARRIVAL_GRACE_MS);
-  return window.from_ms <= made && window.to_ms >= end && now - made >= ARRIVAL_GRACE_MS;
+  return window.from_ms <= made && window.to_ms >= evidenceEnd(episode.ended_at, now) && now - made >= ARRIVAL_GRACE_MS;
 };
 
 /**

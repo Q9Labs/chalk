@@ -4,6 +4,7 @@ import { releaseRows } from "../observability/emit-deploy-marker.mjs";
 import { run } from "./diagnose.mjs";
 import { diagnoseRows } from "./index.mjs";
 import { episodeRows, serverRows, sweepStores, telemetryRow } from "./live/sweep-fixture.mjs";
+import { readSpan, sweepQueries } from "./live/sweep-read.mjs";
 import { deploysBefore, impactOf, releasesOf } from "./releases.mjs";
 import { render } from "./render.mjs";
 import { normalizeRow } from "./rows.mjs";
@@ -150,4 +151,53 @@ test("diagnose release says when no deploy left a marker, and refuses a wrong co
   const none = await run(["release"], { stores: stores([], []), now: T });
   assert.deepEqual([none.code, none.out.startsWith("none: ")], [0, true]);
   for (const argv of [["--window", "2d"], ["--window", "0m"], ["--at", "yesterday"], ["--at", at(60)], ["--bogus"], ["--service"]]) assert.equal((await run(["release", ...argv], { stores: stores([], []), now: T })).code, 64, argv.join(" "));
+});
+
+/** A client report from the one person in the call `episode(n, ...)` makes, `minute` after T. */
+const reported = (n, minute, type, fields) => telemetryRow({ episode: episodeId(n), tenant: TENANT, participant: `33333333-3333-4333-8333-${String(n).padStart(12, "0")}`, at: at(minute), type, ...fields });
+
+/** A sound that stayed blocked for 20 s. It is a fault only for a person who took part before it. */
+const blocked = (n, minute) => reported(n, minute, "audio_receive_stuck", { source: "microphone", receive_state: "announced", play_result: "NotAllowedError", duration_ms: 20_000 });
+
+/** `diagnose release --at T` over 30 minutes, as JSON, with the sweep windows it asked for. */
+async function around(rows, now) {
+  const asked = [];
+  const { out } = await run(["release", "--at", at(0), "--json"], { stores: { ...sweepStores(rows, asked), releases: async () => [] }, now: T + now * MIN });
+  return { impact: JSON.parse(out).impact, asked };
+}
+
+test("a call is judged to its own end, so a fault after the window still counts against the deploy", async () => {
+  const calls = [...episode(1, -20, -10, false), ...episode(2, 5, 90, false), reported(2, 8, "chat_send", { outcome: "succeeded" })];
+  const clean = (await around(calls, 300)).impact;
+  const late = (await around([...calls, blocked(2, 75)], 300)).impact;
+  const uploaded = (await around([...calls, blocked(2, 91)], 300)).impact;
+  assert.deepEqual([clean.after.episodes, clean.after.broken + clean.after.degraded], [1, 0]);
+  for (const impact of [late, uploaded]) assert.deepEqual([impact.after.episodes, impact.after.broken + impact.after.degraded], [1, 1]);
+  assert.deepEqual([late.after.to_ms, late.before], [T + 30 * MIN, clean.before]);
+});
+
+test("reading past the window admits no call that began after it", async () => {
+  const { impact, asked } = await around([...episode(1, 5, 90, false), ...episode(2, 31, 60, true)], 300);
+  assert.deepEqual([impact.after.episodes, impact.after.broken, impact.across.episodes], [1, 0, 0]);
+  assert.equal(asked[0].to_ms, T + 30 * MIN);
+});
+
+test("the read follows its calls to their end and the arrival grace, and never past now", () => {
+  const window = { from_ms: T - 30 * MIN, to_ms: T + 30 * MIN, tenant: null, exclude: [] };
+  const call = (ended_at) => ({ event: "db.episode", episode_id: episodeId(1), _time: at(5), ended_at });
+  const end = (ended_at, now) => (readSpan({ ...window, follow_until_ms: T + now * MIN }, [call(ended_at)]).to_ms - T) / MIN;
+  assert.equal(end(at(90), 300), 92);
+  assert.equal(end(at(90), 91), 91);
+  assert.equal(end(null, 40), 40);
+  assert.equal(end(at(10), 300), 30, "a call that ended inside the window leaves its end as it is");
+  assert.equal(readSpan(window, [call(null)]).to_ms, window.to_ms, "a sweep still stops at its window's end");
+});
+
+test("a read that follows its calls asks Axiom for those calls alone", () => {
+  const window = { from_ms: T, to_ms: T + MIN, tenant: null, exclude: [], follow_until_ms: T + 60 * MIN };
+  const call = (n) => ({ event: "db.episode", episode_id: episodeId(n) });
+  const queries = sweepQueries(window, [call(1), call(2)]);
+  assert.equal(queries.length, 2);
+  assert.ok(queries.every((apl) => apl.includes(`['attributes.episode_id'] in ('${episodeId(1)}', '${episodeId(2)}')`)));
+  assert.deepEqual(sweepQueries(window, []), []);
 });

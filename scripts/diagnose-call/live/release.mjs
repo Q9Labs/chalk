@@ -64,7 +64,8 @@ export async function runRelease(argv, { stores, now = Date.now() }) {
   const at_ms = query.at_ms ?? release?.at_ms;
   if (at_ms === undefined) return { code: 0, out: `none: no ${query.service ?? "service's"} deploy left a marker in the last ${SEARCH_MS / 86_400_000} days; pass --at <instant> to compare around a known time\n`, err: "" };
   const started_ms = release?.started_ms ?? at_ms;
-  const window = { from_ms: started_ms - query.window_ms, to_ms: Math.min(now, at_ms + query.window_ms), tenant: null, exclude: [] };
+  // The window picks the calls to compare. Their rows are read to each call's own end, or a long call after the deploy would look clean.
+  const window = { from_ms: started_ms - query.window_ms, to_ms: Math.min(now, at_ms + query.window_ms), tenant: null, exclude: [], follow_until_ms: now };
   const read = await stores.sweep(window);
   const { episodes } = judgeSweep(read, window, now);
   const real = episodes.filter((episode) => episode.traffic === "real");

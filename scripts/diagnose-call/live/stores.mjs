@@ -175,7 +175,7 @@ export function realStores(env, fetchImpl = fetch) {
         throw new StoreError(`Postgres refused the sweep read: ${psqlFailure(error, "sweep")}`);
       });
       const read = readSpan(window, db.rows);
-      const logs = await Promise.all(sweepQueries(window).map((apl) => readAll((part) => ask(apl, part), read)));
+      const logs = await Promise.all(sweepQueries(window, db.rows).map((apl) => readAll((part) => ask(apl, part), read)));
       return { db: db.rows, logs: logs.flat(), read, gaps: [...SWEEP_GAPS, ...db.gaps] };
     },
     async releases(window) {
