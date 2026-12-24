@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pion/interceptor"
 	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
@@ -177,12 +176,22 @@ type CaptureLifecyclePort interface {
 
 // CaptureMediaTrack is the bounded RTP surface required by the runtime. The
 // concrete Pion track is wrapped so tests can use a deterministic reader.
+//
+// Everything that places a track on the Recording's clock is required here, so
+// a transport that cannot say it does not compile. An optional method once
+// went missing on the local tap, and every late joiner played seconds late.
 type CaptureMediaTrack interface {
+	captureSenderReportTrack
 	CaptureTrack() captureplane.PulledCaptureTrack
 	MID() captureplane.ProviderReference
 	Codec() string
 	RID() string
-	ReadRTP() (*rtp.Packet, interceptor.Attributes, error)
+	// FirstPacketAt is when the track's first media packet arrived, or zero
+	// while none has. It is neither when the track was announced nor when the
+	// packet was read.
+	FirstPacketAt() time.Time
+	// ReadRTP returns the next packet and when it arrived.
+	ReadRTP() (*rtp.Packet, time.Time, error)
 	SetReadDeadline(time.Time) error
 }
 
@@ -202,10 +211,9 @@ type CaptureAttemptConfig struct {
 	Environment     string
 	InitialPlanWait time.Duration
 	PlanWait        time.Duration
-	// LateTrackWait bounds how long a planned track that sent no RTP at bind
-	// time is still attached when its first packet arrives. After it the
-	// track is reported missing and stays out of the Recording.
-	LateTrackWait   time.Duration
+	// SilentTrackWait is how long a planned track may send nothing before the log
+	// says so. The other waits for a silent track are multiples of it.
+	SilentTrackWait time.Duration
 	RTPReadDeadline time.Duration
 	CloseTimeout    time.Duration
 	// KeyFrameInterval asks each video sender for a keyframe at least this
@@ -229,8 +237,8 @@ func (c CaptureAttemptConfig) normalized() CaptureAttemptConfig {
 	if c.InitialPlanWait > captureplan.MaximumWait {
 		c.InitialPlanWait = captureplan.MaximumWait
 	}
-	if c.LateTrackWait <= 0 {
-		c.LateTrackWait = defaultCaptureLateTrackWait
+	if c.SilentTrackWait <= 0 {
+		c.SilentTrackWait = defaultCaptureSilentTrackWait
 	}
 	if c.PlanWait <= 0 {
 		c.PlanWait = defaultCapturePlanWait

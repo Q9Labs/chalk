@@ -70,6 +70,7 @@ var (
 	ErrObservationConflict          = errors.New("provider operation observation conflict")
 	ErrObservationNotFound          = errors.New("provider operation observation not found")
 	ErrInvalidObservationCursor     = errors.New("invalid provider operation observation cursor")
+	ErrObservationTooLarge          = errors.New("the list of microphones and cameras is full")
 )
 
 const (
@@ -77,7 +78,6 @@ const (
 	MinOperationIDBytes = 16
 	MaxPayloadBytes     = 16 * 1024
 	MaxReasonBytes      = 256
-	MaxPublications     = 128
 )
 
 type OperationInput struct {
@@ -175,11 +175,6 @@ type Observation struct {
 	CreatedAt    time.Time
 }
 
-type ObservationPage struct {
-	Observations []Observation
-	Next         *Cursor
-}
-
 type Repository interface {
 	Prepare(context.Context, OperationInput) (PrepareResult, error)
 	MarkDispatching(context.Context, string, Effect) (Receipt, error)
@@ -188,7 +183,6 @@ type Repository interface {
 	Complete(context.Context, string, Effect, Completion) (Receipt, error)
 	Get(context.Context, string, Effect) (Receipt, error)
 	AppendObservation(context.Context, ObservationInput) (Observation, error)
-	ListObservations(context.Context, utilities.ID, utilities.ID, *Cursor, int) (ObservationPage, error)
 	LatestObservation(context.Context, utilities.ID, utilities.ID) (Observation, error)
 }
 
@@ -399,6 +393,8 @@ func (completion Completion) Validate() error {
 	return nil
 }
 
+// Canonicalize sets no limit on the length of the list. The database holds the only one, because it measures the list as
+// it stores it, and a list over it is refused with ErrObservationTooLarge.
 func (input ObservationInput) Canonicalize() (ObservationInput, [32]byte, json.RawMessage, error) {
 	if input.TenantID.IsZero() {
 		return ObservationInput{}, [32]byte{}, nil, ErrInvalidTenantID
@@ -408,9 +404,6 @@ func (input ObservationInput) Canonicalize() (ObservationInput, [32]byte, json.R
 	}
 	if input.Incarnation < 0 || input.Sequence < 0 {
 		return ObservationInput{}, [32]byte{}, nil, ErrInvalidObservationCursor
-	}
-	if len(input.Publications) > MaxPublications {
-		return ObservationInput{}, [32]byte{}, nil, fmt.Errorf("provider observation exceeds %d publications", MaxPublications)
 	}
 	input.Publications = append([]Publication(nil), input.Publications...)
 	seen := make(map[string]struct{}, len(input.Publications))
@@ -450,9 +443,6 @@ func (input ObservationInput) Canonicalize() (ObservationInput, [32]byte, json.R
 	payload, err := json.Marshal(publications)
 	if err != nil {
 		return ObservationInput{}, [32]byte{}, nil, fmt.Errorf("marshal provider observation: %w", err)
-	}
-	if len(payload) > MaxPayloadBytes {
-		return ObservationInput{}, [32]byte{}, nil, fmt.Errorf("provider observation exceeds %d bytes", MaxPayloadBytes)
 	}
 	return input, sha256.Sum256(payload), payload, nil
 }

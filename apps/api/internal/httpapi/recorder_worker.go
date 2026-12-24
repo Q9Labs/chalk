@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -43,7 +44,7 @@ type RecorderWorkerService interface {
 }
 
 type RecorderCapturePlanService interface {
-	Wait(context.Context, captureplan.WaitInput) (captureplan.Plan, error)
+	Wait(context.Context, captureplan.WaitInput) (captureplan.Change, error)
 }
 
 // Claims return one immutable recorder_job.v1 authority. Every job mutation
@@ -155,10 +156,9 @@ func recorderWorkerClaimHandler(service RecorderWorkerService) http.HandlerFunc 
 }
 
 func recorderWorkerCapturePlanWaitHandler(service RecorderCapturePlanService, logger *slog.Logger) http.HandlerFunc {
-	if logger == nil {
-		logger = slog.Default()
-	}
+	logger = cmp.Or(logger, slog.Default())
 	return func(w http.ResponseWriter, request *http.Request) {
+		w.Header().Set(recorderprotocol.HeaderTrackEnds, "1")
 		identity, ok := recorderWorkerRequestIdentity(w, request)
 		if !ok {
 			return
@@ -176,7 +176,7 @@ func recorderWorkerCapturePlanWaitHandler(service RecorderCapturePlanService, lo
 			writeError(w, http.StatusBadRequest, "request.invalid", "Invalid capture plan wait")
 			return
 		}
-		plan, err := service.Wait(request.Context(), input)
+		change, err := service.Wait(request.Context(), input)
 		if errors.Is(err, captureplan.ErrWaitTimeout) {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -203,7 +203,7 @@ func recorderWorkerCapturePlanWaitHandler(service RecorderCapturePlanService, lo
 			writeAPIError(w, apiErr)
 			return
 		}
-		response, err := recorderprotocol.NewCapturePlanResponse(plan)
+		response, err := recorderprotocol.NewCapturePlanResponse(change)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal.error", "Capture plan could not be encoded")
 			return

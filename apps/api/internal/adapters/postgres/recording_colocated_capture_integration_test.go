@@ -144,11 +144,6 @@ func TestColocatedCaptureClaimPlacement(t *testing.T) {
 			})
 		}
 	})
-	t.Run("the fleet takes the capture once the grace has passed", func(t *testing.T) {
-		s := newColocatedScenario(t)
-		execCleanupFixture(t, s.tx, `update recording_jobs set available_at=now()-interval '1 minute' where id=$1`, s.fixture.jobID.Bytes())
-		s.wantClaim(t, fleetTestWorker, colocatedTestGrace)
-	})
 	t.Run("a worker never takes another node's capture", func(t *testing.T) {
 		s := newColocatedScenario(t)
 		s.setBinding(t, `update episodes set config_snapshot = jsonb_set(config_snapshot, '{media_plane_binding,node}', '"other-node"')

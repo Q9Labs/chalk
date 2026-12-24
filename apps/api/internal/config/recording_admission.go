@@ -19,8 +19,8 @@ func loadRecordingAdmission() (recordingpipeline.AdmissionLimits, error) {
 		maximum int
 		target  *int
 	}{
-		{RecordingAdmissionCap, 20, &limits.RecordingCap},
-		{RecordingParticipantCap, 200, &limits.ParticipantCap},
+		{RecordingAdmissionCap, recordingpipeline.MaximumEpisodes, &limits.RecordingCap},
+		{RecordingParticipantCap, recordingpipeline.MaximumParticipants, &limits.ParticipantCap},
 	} {
 		raw := strings.TrimSpace(os.Getenv(setting.name))
 		if raw == "" {

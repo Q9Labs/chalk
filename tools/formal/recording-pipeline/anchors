@@ -11,8 +11,10 @@ Write	apps/api/db/queries/recording_key_object_authority.sql	and jobs.lease_expi
 NodeComplete	apps/api/db/queries/recording_pipeline.sql	'recording.capture.salvaged'
 NodeComplete	apps/api/db/queries/recording_pipeline.sql	and recording_jobs.lease_expires_at > clock_timestamp()
 Recover	apps/api/db/queries/recording_pipeline.sql	or (jobs.kind = 'capture' and jobs.state = 'pending' and pipelines.stop_requested_at is not null
-Recover	apps/api/db/queries/recording_pipeline.sql	(expired.capture_stopped and (not expired.completion_only or expired.completion_attempts >= 3))
+Recover	apps/api/db/queries/recording_pipeline.sql	(expired.capture_stopped and (not expired.completion_only or (expired.completion_attempts >= 3 and not expired.uncounted)))
+NodeFail	apps/api/db/queries/recording_pipeline.sql	case when failure_policy.completion_attempts >= 3 and not failure_policy.uncounted then 'terminal_failure' else 'pending' end
 ExpireReservation	apps/api/db/queries/recording_pipeline.sql	and recording_jobs.state = 'pending' and recording_jobs.attempt_count = 0
+ExpireReservation	apps/api/db/queries/recording_pipeline.sql	and (recording_reservations.ends_at <= sqlc.arg(now) or episodes.status = 'ended')
 DispatchEndStop	apps/sync/lib/chalk_sync/external_operation_consumer/dispatch.ex	end_recording_call(recording_plane, episode, operation)
 DispatchEndStop	apps/api/internal/providerbridge/sfu_executor.go	errors.Is(err, recordingpipeline.ErrPipelineNotFound),
 FinalizeEnd	apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer/products.ex	SQL.complete_external_episode_recordings(),

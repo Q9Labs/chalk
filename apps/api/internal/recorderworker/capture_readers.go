@@ -23,14 +23,14 @@ type captureRuntimeEvent struct {
 	err    error
 }
 
-func startCaptureReaders(ctx context.Context, peer CapturePeer, tracks map[string]CaptureMediaTrack, deadline, keyFrameInterval time.Duration, events chan<- captureRuntimeEvent, firstPacketAt map[string]time.Time) (map[string]func(), func(), error) {
+func startCaptureReaders(ctx context.Context, peer CapturePeer, tracks map[string]CaptureMediaTrack, deadline, keyFrameInterval time.Duration, events chan<- captureRuntimeEvent) (map[string]func(), func(), error) {
 	if len(tracks) == 0 {
 		return make(map[string]func()), func() {}, nil
 	}
 	readerCtx, cancel := context.WithCancel(ctx)
 	cancels := make(map[string]func(), len(tracks))
 	for mid, track := range tracks {
-		readerCancel, err := startCaptureReader(readerCtx, peer, mid, track, deadline, keyFrameInterval, events, firstPacketAt[mid])
+		readerCancel, err := startCaptureReader(readerCtx, peer, mid, track, deadline, keyFrameInterval, events)
 		if err != nil {
 			cancel()
 			for _, stop := range cancels {
@@ -48,17 +48,15 @@ func startCaptureReaders(ctx context.Context, peer CapturePeer, tracks map[strin
 	}, nil
 }
 
-// startCaptureReader stamps the first packet with firstPacketAt when it is set
-// and earlier than the read. A late track passes the time the peer bound it, so
-// the track's clock keeps its place however long the loop was busy.
-func startCaptureReader(ctx context.Context, peer CapturePeer, mid string, track CaptureMediaTrack, deadline, keyFrameInterval time.Duration, events chan<- captureRuntimeEvent, firstPacketAt time.Time) (func(), error) {
+// startCaptureReader hands each packet on with the time it arrived, however
+// late the read came.
+func startCaptureReader(ctx context.Context, peer CapturePeer, mid string, track CaptureMediaTrack, deadline, keyFrameInterval time.Duration, events chan<- captureRuntimeEvent) (func(), error) {
 	if peer == nil || track == nil || strings.TrimSpace(mid) == "" || deadline <= 0 {
 		return nil, ErrInvalidCaptureAttempt
 	}
 	readerCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	video := track.CaptureTrack().Kind == captureplane.TrackKindVideo
-	stamped := false
 	stopReports := startCaptureSenderReports(readerCtx, mid, track, deadline, events)
 	go func() {
 		defer close(done)
@@ -79,7 +77,7 @@ func startCaptureReader(ctx context.Context, peer CapturePeer, mid string, track
 				sendCaptureRuntimeEvent(readerCtx, events, captureRuntimeEvent{mid: mid, track: track, err: err})
 				return
 			}
-			packet, _, err := track.ReadRTP()
+			packet, arrivedAt, err := track.ReadRTP()
 			if err != nil {
 				if isCaptureReadTimeout(err) {
 					if peerErr := peer.Error(); peerErr != nil {
@@ -95,20 +93,13 @@ func startCaptureReader(ctx context.Context, peer CapturePeer, mid string, track
 				sendCaptureRuntimeEvent(readerCtx, events, captureRuntimeEvent{mid: mid, track: track, err: errors.New("capture RTP reader returned nil packet")})
 				return
 			}
-			receivedAt := time.Now()
-			if !stamped {
-				stamped = true
-				if !firstPacketAt.IsZero() && firstPacketAt.Before(receivedAt) {
-					receivedAt = firstPacketAt
-				}
-			}
 			// Every packet that does not become an event goes back to its track,
 			// so transports with pooled storage (the local tap) never leak it.
 			if !packetWindow.accept(packet.SSRC, packet.SequenceNumber) {
 				releaseCaptureRTP(track, packet)
 				continue
 			}
-			if video && lossFeedback.Observe(packet.SSRC, packet.SequenceNumber, receivedAt) {
+			if video && lossFeedback.Observe(packet.SSRC, packet.SequenceNumber, time.Now()) {
 				if err := peer.RequestKeyFrame(captureplane.ProviderReference(mid)); err != nil {
 					releaseCaptureRTP(track, packet)
 					sendCaptureRuntimeEvent(readerCtx, events, captureRuntimeEvent{mid: mid, track: track, err: fmt.Errorf("request keyframe after RTP loss for capture MID %s: %w", mid, err)})
@@ -121,7 +112,7 @@ func startCaptureReader(ctx context.Context, peer CapturePeer, mid string, track
 				releaseCaptureRTP(track, packet)
 				continue
 			}
-			if err := sendCaptureRuntimeEvent(readerCtx, events, captureRuntimeEvent{mid: mid, track: track, packet: packet, at: receivedAt.UTC()}); err != nil {
+			if err := sendCaptureRuntimeEvent(readerCtx, events, captureRuntimeEvent{mid: mid, track: track, packet: packet, at: arrivedAt.UTC()}); err != nil {
 				releaseCaptureRTP(track, packet)
 				return
 			}
@@ -220,6 +211,15 @@ type rtpSequenceExtender struct {
 	initialized bool
 	last        uint16
 	highest     uint64
+}
+
+// skip moves past packets that somebody else counted. Sixteen bits only tell which way a packet is within 32,768 of the
+// last one, which is two minutes of video.
+func (e *rtpSequenceExtender) skip(packets uint32) {
+	if e.initialized {
+		e.highest += uint64(packets)
+		e.last = uint16(e.highest)
+	}
 }
 
 func (e *rtpSequenceExtender) Extend(sequence uint16) uint64 {

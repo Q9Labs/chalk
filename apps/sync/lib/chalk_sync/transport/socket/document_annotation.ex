@@ -176,14 +176,14 @@ defmodule ChalkSync.Transport.Socket.DocumentAnnotation do
         }
 
         case Presence.confirm(epoch, witness, presence()) do
-          :ok ->
-            frames = frames(previous, witness, layer, actor, now, forced?)
-            AnnotationProjection.push(%{state | document_annotation_witness: witness}, frames)
-
           # An invalidation raced this read; its wake-up refreshes again. The expired
           # witness stops presence but keeps what this socket last sent to compare against.
           :stale ->
             {:ok, %{state | document_annotation_witness: previous && %{previous | until: 0}}}
+
+          _confirmed ->
+            frames = frames(previous, witness, layer, actor, now, forced?)
+            AnnotationProjection.push(%{state | document_annotation_witness: witness}, frames)
         end
 
       _absent_or_failed ->

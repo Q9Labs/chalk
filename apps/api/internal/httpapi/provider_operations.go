@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/q9labs/chalk/apps/api/internal/mediaplane"
@@ -16,15 +15,11 @@ import (
 	"github.com/q9labs/chalk/apps/api/internal/utilities"
 )
 
-const (
-	providerOperationBodyLimit = 16 * 1024
-	providerObservationLimit   = 100
-)
+const providerOperationBodyLimit = 16 * 1024
 
 type ProviderBridgeService interface {
 	Execute(context.Context, provideroperations.OperationInput) (providerbridge.Result, error)
-	ListObservations(context.Context, utilities.ID, utilities.ID, *provideroperations.Cursor, int) (provideroperations.ObservationPage, error)
-	LatestObservation(context.Context, utilities.ID, utilities.ID) (provideroperations.ObservationPage, error)
+	LatestObservation(context.Context, utilities.ID, utilities.ID) ([]provideroperations.Observation, error)
 	Ready(context.Context) error
 }
 
@@ -72,15 +67,12 @@ type providerPublicationResponse struct {
 	PublicationID *string                      `json:"publication_id"`
 }
 
-type providerObservationCursorResponse struct {
-	Incarnation int64 `json:"incarnation"`
-	Sequence    int64 `json:"sequence"`
-}
-
+// providerObservationPageResponse holds the newest observation, or none. There is never a next page: Sync's v1 contract
+// requires both fields, so they stay false and null.
 type providerObservationPageResponse struct {
-	Observations []providerObservationResponse      `json:"observations"`
-	HasMore      bool                               `json:"has_more"`
-	NextCursor   *providerObservationCursorResponse `json:"next_cursor"`
+	Observations []providerObservationResponse `json:"observations"`
+	HasMore      bool                          `json:"has_more"`
+	NextCursor   *struct{}                     `json:"next_cursor"`
 }
 
 // NewProviderBridgeHandler returns the complete private v1 contract without
@@ -164,30 +156,23 @@ func handleProviderOperation(service ProviderBridgeService) http.HandlerFunc {
 
 func handleProviderObservations(service ProviderBridgeService) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
-		tenantID, episodeID, after, limit, err := providerObservationQuery(request)
+		query := request.URL.Query()
+		tenantID, err := utilities.ParseID(query.Get("tenant_id"))
+		if err != nil {
+			writeProviderBridgeError(w, provideroperations.ErrInvalidTenantID)
+			return
+		}
+		episodeID, err := utilities.ParseID(query.Get("episode_id"))
+		if err != nil {
+			writeProviderBridgeError(w, provideroperations.ErrInvalidEpisodeID)
+			return
+		}
+		observations, err := service.LatestObservation(request.Context(), tenantID, episodeID)
 		if err != nil {
 			writeProviderBridgeError(w, err)
 			return
 		}
-		latest := false
-		if value := request.URL.Query().Get("latest"); value != "" {
-			latest, err = strconv.ParseBool(value)
-			if err != nil || (latest && after != nil) {
-				writeProviderBridgeError(w, provideroperations.ErrInvalidObservationCursor)
-				return
-			}
-		}
-		var page provideroperations.ObservationPage
-		if latest {
-			page, err = service.LatestObservation(request.Context(), tenantID, episodeID)
-		} else {
-			page, err = service.ListObservations(request.Context(), tenantID, episodeID, after, limit)
-		}
-		if err != nil {
-			writeProviderBridgeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, newProviderObservationPageResponse(page))
+		writeJSON(w, http.StatusOK, newProviderObservationPageResponse(observations))
 	}
 }
 
@@ -264,44 +249,6 @@ func providerOperationInput(operationID string, body providerOperationRequest) (
 	return input, err
 }
 
-func providerObservationQuery(request *http.Request) (utilities.ID, utilities.ID, *provideroperations.Cursor, int, error) {
-	query := request.URL.Query()
-	tenantID, err := utilities.ParseID(query.Get("tenant_id"))
-	if err != nil {
-		return utilities.ID{}, utilities.ID{}, nil, 0, provideroperations.ErrInvalidTenantID
-	}
-	episodeID, err := utilities.ParseID(query.Get("episode_id"))
-	if err != nil {
-		return utilities.ID{}, utilities.ID{}, nil, 0, provideroperations.ErrInvalidEpisodeID
-	}
-
-	limit := providerObservationLimit
-	if value := query.Get("limit"); value != "" {
-		limit, err = strconv.Atoi(value)
-		if err != nil || limit < 1 || limit > providerObservationLimit {
-			return utilities.ID{}, utilities.ID{}, nil, 0, provideroperations.ErrInvalidObservationCursor
-		}
-	}
-
-	afterIncarnation := query.Get("after_incarnation")
-	afterSequence := query.Get("after_sequence")
-	if afterIncarnation == "" && afterSequence == "" {
-		return tenantID, episodeID, nil, limit, nil
-	}
-	if afterIncarnation == "" || afterSequence == "" {
-		return utilities.ID{}, utilities.ID{}, nil, 0, provideroperations.ErrInvalidObservationCursor
-	}
-	incarnation, err := strconv.ParseInt(afterIncarnation, 10, 64)
-	if err != nil || incarnation < 0 {
-		return utilities.ID{}, utilities.ID{}, nil, 0, provideroperations.ErrInvalidObservationCursor
-	}
-	sequence, err := strconv.ParseInt(afterSequence, 10, 64)
-	if err != nil || sequence < 0 {
-		return utilities.ID{}, utilities.ID{}, nil, 0, provideroperations.ErrInvalidObservationCursor
-	}
-	return tenantID, episodeID, &provideroperations.Cursor{Incarnation: incarnation, Sequence: sequence}, limit, nil
-}
-
 func newProviderOperationResponse(result providerbridge.Result) providerOperationResponse {
 	return providerOperationResponse{
 		OperationID: result.OperationID,
@@ -311,12 +258,9 @@ func newProviderOperationResponse(result providerbridge.Result) providerOperatio
 	}
 }
 
-func newProviderObservationPageResponse(page provideroperations.ObservationPage) providerObservationPageResponse {
-	response := providerObservationPageResponse{
-		Observations: make([]providerObservationResponse, 0, len(page.Observations)),
-		HasMore:      page.Next != nil,
-	}
-	for _, observation := range page.Observations {
+func newProviderObservationPageResponse(observations []provideroperations.Observation) providerObservationPageResponse {
+	response := providerObservationPageResponse{Observations: make([]providerObservationResponse, 0, len(observations))}
+	for _, observation := range observations {
 		publications := make([]providerPublicationResponse, 0, len(observation.Publications))
 		for _, publication := range observation.Publications {
 			var publicationID *string
@@ -336,12 +280,6 @@ func newProviderObservationPageResponse(page provideroperations.ObservationPage)
 			Sequence:     observation.Sequence,
 			Publications: publications,
 		})
-	}
-	if page.Next != nil {
-		response.NextCursor = &providerObservationCursorResponse{
-			Incarnation: page.Next.Incarnation,
-			Sequence:    page.Next.Sequence,
-		}
 	}
 	return response
 }

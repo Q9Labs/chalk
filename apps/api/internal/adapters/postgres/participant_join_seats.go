@@ -21,13 +21,18 @@ func createParticipantJoinSeat(ctx context.Context, tx pgx.Tx, participant sqlc.
 	return nil
 }
 
+// repeatParticipantJoinSeat answers a repeated admission. A seat nobody has entered stays as it is, unless the caller starts over.
 // The caller already holds the Episode authority lock and participant lock.
-func retryParticipantJoinSeat(ctx context.Context, tx pgx.Tx, participant sqlc.Participant) error {
+func repeatParticipantJoinSeat(ctx context.Context, tx pgx.Tx, participant sqlc.Participant, startOver bool) error {
+	action := "repeat"
+	if startOver {
+		action = "retry"
+	}
 	var state string
-	err := tx.QueryRow(ctx, `select transition_participant_join_seat($1,$2,$3,$4,$5,'retry')`,
-		participant.TenantID, participant.SpaceID, participant.EpisodeID, participant.ID, participant.Generation).Scan(&state)
+	err := tx.QueryRow(ctx, `select transition_participant_join_seat($1,$2,$3,$4,$5,$6)`,
+		participant.TenantID, participant.SpaceID, participant.EpisodeID, participant.ID, participant.Generation, action).Scan(&state)
 	if err != nil {
-		return fmt.Errorf("retry pending participant join: %w", err)
+		return fmt.Errorf("repeat pending participant join: %w", err)
 	}
 	switch state {
 	case "legacy", "pending", "joined":
@@ -39,6 +44,17 @@ func retryParticipantJoinSeat(ctx context.Context, tx pgx.Tx, participant sqlc.P
 	default:
 		return episodes.ErrParticipantNotActive
 	}
+}
+
+// earlierAnswer is the answer a repeated request kept the seat for, or nil when the seat started over or somebody has entered.
+func earlierAnswer(before, after sqlc.Participant) *episodes.EarlierAnswer {
+	if after.Status != episodes.ParticipantStatusJoining || after.Generation != before.Generation {
+		return nil
+	}
+	if before.MediaConnectionGeneration.Int64 != before.Generation {
+		return &episodes.EarlierAnswer{}
+	}
+	return &episodes.EarlierAnswer{ConnectionID: before.MediaConnectionID.String}
 }
 
 func (r EpisodeLifecycleRepository) CancelParticipantJoin(ctx context.Context, input episodes.CancelParticipantJoinInput) (bool, error) {

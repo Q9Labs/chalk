@@ -37,7 +37,7 @@ func TestTelemetryCredentialCarriesTheMediaSubjectForTwentyFourHours(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if subject != fixture.subject {
+	if withoutCredentialID(subject) != fixture.subject {
 		t.Fatalf("subject = %#v, want the media credential's %#v", subject, fixture.subject)
 	}
 	if want := testNow.Truncate(time.Second).Add(accessgrants.TelemetryLifetime); !fixture.expiresAt.Equal(want) || accessgrants.TelemetryLifetime != 24*time.Hour {
@@ -83,7 +83,7 @@ func TestTelemetryVerifierHasItsOwnLifetimeCapAndExpiry(t *testing.T) {
 			if !errors.Is(err, test.want) || (test.want == nil && err != nil) {
 				t.Fatalf("error = %v, want %v", err, test.want)
 			}
-			if errors.Is(test.want, accessgrants.ErrExpired) && subject != fixture.subject {
+			if errors.Is(test.want, accessgrants.ErrExpired) && withoutCredentialID(subject) != fixture.subject {
 				t.Fatalf("an expired credential returns its subject, as the media verifier does, got %#v", subject)
 			}
 		})

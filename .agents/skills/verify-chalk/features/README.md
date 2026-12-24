@@ -30,7 +30,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Join a call by invite](./join-call.md) covers arriving through the invite link, the entrance screen, publishing and receiving video through the SFU, attendance and leaving. Proven by `.agents/skills/verify-chalk/scripts/join-call.mjs`.
+- [Join a call by invite](./join-call.md) covers arriving through the invite link, the entrance screen, publishing and receiving video through the SFU, attendance and leaving. Proven by `.agents/skills/verify-chalk/scripts/join-call.mjs`. `.agents/skills/verify-chalk/scripts/open-prompt.mjs` proves a join does not wait for the browser's microphone and camera prompt.
 - [Call controls](./call-controls.md) covers microphone, camera, leave and rejoin on the stage. `.agents/skills/verify-chalk/scripts/two-person-media.mjs` proves two people see and hear each other, `.agents/skills/verify-chalk/scripts/knock-admit.mjs` proves the waiting room, and `.agents/skills/verify-chalk/scripts/start-call.mjs` proves Start call, the starter's Rejoin and ending the call for everyone.
 - [Whiteboard](./whiteboard.md) covers opening the board in a call, drawing and fitting to content. `.agents/skills/verify-chalk/scripts/board-draw.mjs` proves open, draw, sync and clear; zoom and fit are covered only by `tests/board.e2e.ts`.
 - Call length (no feature file) is proven by `.agents/skills/verify-chalk/scripts/call-length.mjs`: a signed-in person's calls from the site nav and the dashboard share the account length policy, warn before the limit, extend, and say why they ended.

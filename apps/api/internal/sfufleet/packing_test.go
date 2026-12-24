@@ -250,3 +250,16 @@ func TestPlanGrowsAnEmptyClassByItsWholeSize(t *testing.T) {
 		t.Fatalf("got %+v, want growth 11,520", got)
 	}
 }
+
+// Classes grow past a node's budget, so it can report more reserved than it has. It offers no room, its debt is not
+// charged to another node, and a window node opens as soon as the rest of the fleet lacks the reserve.
+func TestPlanReadsANodeChargedPastItsBudgetAsFull(t *testing.T) {
+	over := standingNode("a", 36000, 54000)
+	if got := plan(Demand{Pending: []int{4}}, over, standingNode("b", 36000, 0)); got != (Plan{SpareStarts: 2, Packed: 1}) {
+		t.Fatalf("with an empty second node: %+v, want the class on it and its room for two more", got)
+	}
+	grown := LiveClass{Boot: over.Boot, Participants: 3, Expected: 4}
+	if got := plan(Demand{Live: []LiveClass{grown}, Pending: []int{4}}, over); got.NewNodes != 1 || got.Shortfall != 11520 {
+		t.Fatalf("with no other node: %+v, want one window node for the new class only", got)
+	}
+}

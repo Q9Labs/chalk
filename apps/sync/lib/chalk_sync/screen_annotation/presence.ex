@@ -89,8 +89,8 @@ defmodule ChalkSync.ScreenAnnotation.Presence do
   def handle_call({:confirm, pid, epoch, witness}, _from, state) do
     case state.sockets[pid] do
       %{epoch: ^epoch} ->
-        witness = if listener_ready?(state), do: witness
-        {:reply, :ok, put_in(state.sockets[pid].witness, witness)}
+        {reply, witness} = if listener_ready?(state), do: {:ok, witness}, else: {:deaf, nil}
+        {:reply, reply, put_in(state.sockets[pid].witness, witness)}
 
       _ ->
         {:reply, :stale, state}

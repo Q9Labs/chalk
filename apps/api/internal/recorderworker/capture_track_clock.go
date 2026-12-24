@@ -1,6 +1,8 @@
 package recorderworker
 
 import (
+	"time"
+
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
@@ -45,6 +47,12 @@ type captureClockCorrection struct {
 
 func captureNTPMilliseconds(delta uint64) int64 {
 	return int64(delta>>32)*1000 + int64(((delta&0xffffffff)*1000)>>32)
+}
+
+// captureNTPTime is at in the 32.32 fixed-point form of a sender report.
+func captureNTPTime(at time.Time) uint64 {
+	const unixEpochNTPSeconds = 2_208_988_800
+	return uint64(at.Unix()+unixEpochNTPSeconds)<<32 | uint64(at.Nanosecond())<<32/uint64(time.Second)
 }
 
 func (c *captureTrackClock) observeSenderReport(report *rtcp.SenderReport, kind captureplane.TrackKind) {

@@ -2,12 +2,19 @@ package media
 
 import "github.com/q9labs/chalk/features/media/sfu/protocol"
 
-// captureTapFollow is an auto video stream's choice of simulcast layer. It
+// captureTapFollow is a stream's view of its publication. An auto video stream
 // forwards one ingress layer at a time, the one a WebRTC capture subscription
-// would get, and moves to another only at that layer's keyframe. The
-// translator rewrites sequence numbers, timestamps and VP8 picture identifiers
-// across a switch, so the recorder reads one continuous stream with one SSRC.
+// would get, and moves to another only at that layer's keyframe; any other
+// stream has one layer to forward. The translator rewrites sequence numbers,
+// timestamps and VP8 picture identifiers across a switch and across a mute, so
+// the recorder reads one continuous stream with one SSRC.
+//
+// A mute needs it because a browser stops a microphone's RTP clock while the
+// track is detached. Raw timestamps would put everything said after a minute's
+// mute one minute early in the Recording.
 type captureTapFollow struct {
+	auto       bool
+	resumes    uint64
 	translator translator
 	ssrc       uint32
 	payload    [protocol.CaptureTapMaxRTPPayload]byte
@@ -27,6 +34,12 @@ func (p *publication) captureTapTarget(now int64) int {
 // into the stream's sequence space when it does. The caller holds the stream's mutex.
 func (f *captureTapFollow) route(pub *publication, layer *ingressLayer, packet *rtpPacket, media *protocol.CaptureTapMedia) bool {
 	t := &f.translator
+	if resumes := pub.resumes.Load(); resumes != f.resumes {
+		// The publication was muted since the last packet: restart on the wall's
+		// time, and a picture on a keyframe, as a WebRTC subscription does.
+		f.resumes = resumes
+		t.stop()
+	}
 	var out outgoing
 	if t.layer() == layer.index {
 		var ok bool
@@ -34,11 +47,13 @@ func (f *captureTapFollow) route(pub *publication, layer *ingressLayer, packet *
 			return false
 		}
 	} else {
-		if layer.index != pub.captureTapTarget(packet.arrival) {
+		if f.auto && layer.index != pub.captureTapTarget(packet.arrival) {
 			return false
 		}
-		if !packet.switchPoint(true) {
-			pub.requestKeyframe(layer.index)
+		if !packet.switchPoint(pub.video()) {
+			if pub.video() {
+				pub.requestKeyframe(layer.index)
+			}
 			return false
 		}
 		if f.ssrc == 0 {

@@ -277,7 +277,9 @@ func (q *Queries) EnsureRecordingColocatedCaptureWorker(ctx context.Context, arg
 }
 
 const getRecordingFleetDemand = `-- name: GetRecordingFleetDemand :one
-with reservation_demand as (
+with held as materialized (
+    select recording_id from recording_captures_held_colocated($3::integer) as captures(recording_id)
+), reservation_demand as (
     select
         count(*) filter (where starts_at is not null and starts_at > $2::timestamptz)::integer as scheduled_prewarms,
         count(*) filter (where starts_at is null or starts_at <= $2::timestamptz)::integer as held_starts,
@@ -289,7 +291,7 @@ with reservation_demand as (
     where state = 'reserved'
       and ends_at > $2::timestamptz
       and coalesce(starts_at, created_at) <= $2::timestamptz + interval '5 minutes'
-      and not ($1::text = 'capture' and recording_capture_held_colocated(recording_id, $3::integer))
+      and not ($1::text = 'capture' and recording_id in (select held.recording_id from held))
 ),
 job_demand as (
     select
@@ -305,7 +307,7 @@ job_demand as (
           or state = 'leased'
           or available_at <= $2::timestamptz
       )
-      and not (kind = 'capture' and recording_capture_held_colocated(recording_id, $3::integer))
+      and not (kind = 'capture' and recording_id in (select held.recording_id from held))
 ),
 preparation_demand as (
     select count(*)::integer as count, max(preparation.updated_at) as revision
@@ -346,7 +348,7 @@ facts as (
         greatest(reservation_demand.reservation_revision, job_demand.job_revision) as revised_at
     from reservation_demand, job_demand
 ), target as (
-    select facts.scheduled_prewarms, facts.held_starts, facts.queued_jobs, facts.leased_jobs, facts.slot_demand, facts.physical_node_floor, facts.base_nodes, facts.revised_at, least(preparation_demand.count, greatest(0, coalesce(nullif($5::integer, 0), 10) - base_nodes))::integer as prepared_nodes,
+    select facts.scheduled_prewarms, facts.held_starts, facts.queued_jobs, facts.leased_jobs, facts.slot_demand, facts.physical_node_floor, facts.base_nodes, facts.revised_at, least(preparation_demand.count, greatest(0, $5::integer - base_nodes))::integer as prepared_nodes,
         greatest(facts.revised_at, preparation_demand.revision) as target_revision
     from facts cross join preparation_demand
 )

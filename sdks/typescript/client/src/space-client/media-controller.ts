@@ -6,6 +6,7 @@ import { createLinkTracker, type LinkTier, type LinkTracker } from "../media/lin
 import { cameraEffectFailure } from "../media/camera-effects";
 import { failCapture } from "../media/capture-error";
 import type { ConnectionLifecycleCapability, ConnectionPorts } from "../connection";
+import type { InitialCapture } from "../connection/initial-capture";
 import { displayMediaConstraints, releaseTracks, requireDisplayVideoTrack, streamFromTracks } from "../connection/media-devices";
 import { ConnectionError } from "../connection/types";
 import type { V1DirectedRequest } from "../sync";
@@ -17,6 +18,7 @@ import { makeScopedFork, type ScopedFork } from "./scoped-fork";
 import { captureError, isPermissionDenied, mediaDevicesOfKind, refusedBySync, selectInitialTracks } from "./media-capture";
 import { foreign, isAccessInvalid, normalizeMediaError, SpaceClientError, type ClientEffect } from "./errors";
 import type { MediaDeviceSelection } from "./media-device-selection";
+import { OFF_RETRY_INITIAL_MS, owesRemoteOff, rejectOffline, sourceWorker, type MediaIntent, type SourceWorker } from "./media-source-worker";
 import { SpaceStore } from "./store";
 import { MediaProjectionMonitor } from "./media-projection-monitor";
 import type { IncomingMediaRequest, CameraPreview, MediaSlice, ScreenShareOptions, SpaceSnapshot } from "./types";
@@ -24,68 +26,13 @@ const ENABLE_ACTION = { microphone: "setMicrophoneEnabled", camera: "setCameraEn
 const MEDIA_READY_TIMEOUT_MS = 10000;
 /** How long a muted microphone or camera stays open for a quick unmute before its track is released. */
 const IDLE_RELEASE_MS = 30_000;
-const OFF_RETRY_INITIAL_MS = 1000;
 const OFF_RETRY_MAX_MS = 30000;
-type MediaIntent = { readonly enabled: boolean; readonly revision: number; readonly controlRevision: number; readonly options?: ScreenShareOptions; readonly previousEnabled: boolean };
-type SourceResult = { readonly revision: number; readonly status: "confirmed" } | { readonly revision: number; readonly status: "failed"; readonly cause: unknown; cleanup: boolean };
-type OffDebt = "none" | "owed" | "sent";
-type SourceWorker = {
-  desired: MediaIntent;
-  result: SourceResult;
-  initialRevision: number;
-  localEnabled: boolean;
-  pause: Promise<void> | null;
-  /** See "The owed off" below. */
-  offDebt: OffDebt;
-  offRetry: { timer: unknown; delayMs: number; running: boolean };
-  serverSequence: number;
-  forcedRevision: number | null;
-  pausedPublicationId: string | null;
-  capturePause: "none" | "pending" | "announced";
-  awaitingLive: number | null;
-  /** A source the join published whose on Sync has not accepted yet. See `#announceInitialOn`. */
-  initialOn: { readonly revision: number; running: boolean; timer: unknown; delayMs: number } | null;
-};
-/*
- * The owed off. Turning media off is the device's decision and never fails, so an off the user asked for is a debt
- * (`offDebt`) on the source until Sync is known to have it. Two rules hold it together:
- *  1. A user off makes the debt "owed". It leaves "owed" only when Sync accepts an off ("sent"), Sync shows the source off
- *     (or on with a publication this device never paused), Sync accepts a newer on ("none"), or the client is disposed.
- *     A failed or rejected on, a reset after a failed Sync connection and a reconnect leave it untouched. A "sent" off
- *     that a later snapshot still shows on with our paused publication becomes "owed" again.
- *  2. Every resend of the debt after the user's own first attempt (reconnect replay, timer retry, snapshot retry) goes
- *     through `#resendOwedOff`, which holds the ownership check, the "Sync already off" skip, and the one-in-flight rule.
- */
-function locallyOff(state: SourceWorker): boolean {
-  return !state.desired.enabled || !state.localEnabled;
-}
-function owesRemoteOff(state: SourceWorker): boolean {
-  return state.offDebt === "owed" && locallyOff(state);
-}
-function sourceWorker(enabled: boolean): SourceWorker {
-  return {
-    desired: { enabled, revision: 0, controlRevision: -1, previousEnabled: enabled },
-    result: { revision: 0, status: "confirmed" },
-    initialRevision: 0,
-    localEnabled: enabled,
-    pause: null,
-    offDebt: "none",
-    offRetry: { timer: null, delayMs: OFF_RETRY_INITIAL_MS, running: false },
-    serverSequence: -1,
-    forcedRevision: null,
-    pausedPublicationId: null,
-    capturePause: "none",
-    awaitingLive: null,
-    initialOn: null,
-  };
-}
-/** Joining/offline actions never hold a worker while waiting on the lifecycle queue. */
-function rejectOffline(state: SourceWorker, intent: MediaIntent): void {
-  if (intent.enabled) state.result = { revision: intent.revision, status: "failed", cause: new V1SyncError("Media enable requires a live call", "not_live"), cleanup: !intent.previousEnabled };
-}
 type SyncSnapshot = ReturnType<ConnectionPorts["sync"]["getSnapshot"]>;
 function ownProjection(snapshot: SyncSnapshot, source: MediaSource) {
   return snapshot.media?.items.find((item) => item.participantId === snapshot.participantId && item.source === source);
+}
+function sourceOf(track: MediaStreamTrack): "microphone" | "camera" {
+  return track.kind === "audio" ? "microphone" : "camera";
 }
 type CaptureAction = "join" | "setMicrophoneEnabled" | "setCameraEnabled" | "startScreenShare";
 type CaptureRollback = {
@@ -159,7 +106,7 @@ export const makeMediaController = (connection: ConnectionLifecycleCapability, s
     yield* connection.setInitialMedia(
       (intent) => controller.captureInitial(intent),
       () => controller.initialIntent(),
-      (media, stream) => controller.startInitial(media, stream),
+      (media, capture) => controller.startInitial(media, capture),
     );
     yield* Effect.addFinalizer(() => Effect.sync(() => controller.dispose()));
     controller.refreshDevicesInBackground();
@@ -174,6 +121,8 @@ class MediaControllerRuntime implements MediaControllerEffects {
   readonly #fork: ScopedFork<Clock.Clock>;
   readonly #tracks = new Map<MediaSource, MediaStreamTrack>();
   #microphoneSwitchRevision: number | undefined;
+  /** The sources a join went ahead without, because the browser is still asking. What it hands over is published the way an unmute is. */
+  #stillAsking = new Set<MediaSource>();
   readonly #idleReleases = new Map<"microphone" | "camera", unknown>();
   readonly #sources: Record<MediaSource, SourceWorker> = { microphone: sourceWorker(false), camera: sourceWorker(false), screen: sourceWorker(false) };
   #syncLive = false;
@@ -265,6 +214,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
   selectMicrophone = (deviceId: string): ClientEffect<void> =>
     Effect.suspend(() => {
       const snapshot = this.#store.getSnapshot();
+      const askAgain = this.#joinIsAsking("microphone");
       const state = this.#sources.microphone;
       const revision = state.desired.revision;
       const sameDevice = snapshot.media.selection.microphone === deviceId;
@@ -274,6 +224,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
       this.#selection.selectCapture("microphone", deviceId);
       this.#store.select("microphone", deviceId);
       if (!sameDevice) this.#microphoneSwitchRevision = undefined;
+      if (askAgain) return this.#set("microphone", true);
       return this.#applyMicrophoneSelection(snapshot, revision, retry);
     }).pipe(Effect.mapError(normalizeMediaError));
   #applyMicrophoneSelection(snapshot: SpaceSnapshot, revision: number, retry: boolean): ClientEffect<void> {
@@ -294,13 +245,15 @@ class MediaControllerRuntime implements MediaControllerEffects {
     this.#selection.releaseTrack(track);
   }
   selectCamera = (deviceId: string): ClientEffect<void> =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
+      const askAgain = this.#joinIsAsking("camera");
       const changed = this.#store.getSnapshot().media.selection.camera !== deviceId;
       this.#selection.selectCapture("camera", deviceId);
       if (changed && (!this.#sources.camera.localEnabled || !this.#hasTrack("camera"))) {
         this.#transitionCamera({ status: "ended" });
       }
       this.#store.select("camera", deviceId);
+      return changed && askAgain ? this.#set("camera", true) : Effect.void;
     }).pipe(Effect.mapError(normalizeMediaError));
   selectSpeaker = (deviceId: string): ClientEffect<void> =>
     foreign(() => this.#selection.selectSpeaker(deviceId)).pipe(
@@ -329,15 +282,34 @@ class MediaControllerRuntime implements MediaControllerEffects {
     microphone: boolean;
     camera: boolean;
   }> {
+    this.#stillAsking = new Set();
+    for (const source of ["microphone", "camera"] as const) this.#sources[source].initialRevision = this.#sources[source].desired.revision;
     return { microphone: this.#hasConsent("microphone"), camera: this.#hasConsent("camera") };
   }
-  captureInitial(intent: Readonly<{ microphone: boolean; camera: boolean }>): Effect.Effect<MediaStream, unknown> {
-    for (const source of ["microphone", "camera"] as const) this.#sources[source].initialRevision = this.#sources[source].desired.revision;
+  /** The person has not touched this source since the join asked the browser for it. */
+  #joinStillAsks(source: MediaSource): boolean {
+    return this.#sources[source].desired.revision === this.#sources[source].initialRevision;
+  }
+  #joinStillWants(source: MediaSource): boolean {
+    return this.#joinStillAsks(source) && this.#hasConsent(source);
+  }
+  /** The call is live and the browser is still asking about this source on the join's behalf. Turning it on again replaces that request. */
+  #joinIsAsking(source: MediaSource): boolean {
+    return this.#stillAsking.has(source) && this.#joinStillWants(source);
+  }
+  captureInitial(asked: Readonly<{ microphone: boolean; camera: boolean }>): Effect.Effect<MediaStream, unknown> {
+    const wanted = () => (this.#stillAsking.size > 0 ? { microphone: asked.microphone && this.#joinStillWants("microphone"), camera: asked.camera && this.#joinStillWants("camera") } : asked);
+    return this.#captureWanted(wanted()).pipe(
+      // Nobody needs to hear that a device they turned off meanwhile was refused.
+      Effect.catch((cause) => (wanted().microphone || wanted().camera ? Effect.fail(cause) : this.#captureInitial(wanted()))),
+    );
+  }
+  #captureWanted(intent: Readonly<{ microphone: boolean; camera: boolean }>): Effect.Effect<MediaStream, unknown> {
     if (!intent.camera) return this.#captureInitial(intent);
     return this.#useCamera(
       (track) =>
-        Effect.sync(() => this.#setTrack("camera", track)).pipe(
-          Effect.andThen(Effect.suspend(() => (intent.microphone && !this.#hasTrack("microphone") ? this.#captureSource("microphone").pipe(Effect.tap((audio) => Effect.sync(() => this.#setTrack("microphone", audio)))) : Effect.void))),
+        Effect.sync(() => this.#takeInitial("camera", track)).pipe(
+          Effect.andThen(Effect.suspend(() => (intent.microphone && !this.#hasTrack("microphone") ? this.#captureSource("microphone").pipe(Effect.tap((audio) => Effect.sync(() => this.#takeInitial("microphone", audio)))) : Effect.void))),
           Effect.map(() => {
             this.#pauseInitialTracks();
             this.#publish();
@@ -372,13 +344,13 @@ class MediaControllerRuntime implements MediaControllerEffects {
         Effect.try({ try: () => selectInitialTracks(stream, intent, this.#selection), catch: (cause) => cause }).pipe(
           Effect.tap((tracks) =>
             Effect.sync(() => {
-              for (const [source, track] of tracks) this.#setTrack(source, track);
+              for (const [source, track] of tracks) this.#takeInitial(source, track);
               this.#pauseInitialTracks();
               this.#publish();
               this.refreshDevicesInBackground();
             }),
           ),
-          Effect.map(() => streamFromTracks([...this.#localTracks().values()])),
+          Effect.map((tracks) => streamFromTracks([...tracks.values()])),
           Effect.catch((cause) =>
             Effect.sync(() => {
               this.#releaseStream(stream);
@@ -846,7 +818,8 @@ class MediaControllerRuntime implements MediaControllerEffects {
       this.#sources[source].localEnabled = !!track && enabled;
     }
   }
-  startInitial(media: ConnectionPorts["media"], stream: MediaStream): Effect.Effect<void, unknown> {
+  /** Goes live with the devices that open promptly. A prompt can stay open for minutes, so the join never waits for it. */
+  startInitial(media: ConnectionPorts["media"], capture: InitialCapture): Effect.Effect<void, unknown> {
     const waitForSync = Effect.callback<void>((resume) => {
       const sync = this.#ports?.sync;
       if (!sync) return resume(Effect.void);
@@ -862,35 +835,74 @@ class MediaControllerRuntime implements MediaControllerEffects {
       });
     });
     const publish = foreign(async () => {
-      const revisions = { microphone: this.#sources.microphone.initialRevision, camera: this.#sources.camera.initialRevision };
-      const tracks = this.#consentedTracks(stream.getTracks());
-      let published = tracks;
-      await media.start(streamFromTracks(tracks), () =>
+      let published = this.#consentedTracks(this.#initialTracks());
+      const choose = () => {
+        this.#yieldMicrophoneToOtherDevice();
+        published = this.#consentedTracks(this.#initialTracks());
+        this.#settleInitial();
+        if (!capture.settled()) this.#expectLater(capture, published);
+        return streamFromTracks(published);
+      };
+      let chosen: MediaStream | null = null;
+      await media.start(streamFromTracks(published), () =>
         Effect.runPromise(
           waitForSync.pipe(
-            Effect.map(() => {
-              const snapshot = this.#ports?.sync.getSnapshot();
-              this.#microphoneMutedByOtherDevice = Boolean(snapshot && this.#hasConsent("microphone") && otherDeviceHasMicrophone(snapshot, this.#store.getSnapshot().participants.roster));
-              if (this.#microphoneMutedByOtherDevice) this.#recordIntent("microphone", false);
-              published = this.#consentedTracks(tracks);
-              return streamFromTracks(published);
-            }),
+            Effect.andThen(capture.openedOrPrompting),
+            Effect.map(() => (chosen = choose())),
           ),
         ),
       );
-      const publishedSources = new Set(published.map((track) => (track.kind === "audio" ? "microphone" : "camera")));
-      for (const source of ["microphone", "camera"] as const) {
-        const state = this.#sources[source];
-        this.#cancelInitialOnRetry(source);
-        state.initialOn = null;
-        if (state.desired.revision !== revisions[source]) continue;
-        state.result = { revision: revisions[source], status: "confirmed" };
-        if (!publishedSources.has(source)) continue;
-        state.initialOn = { revision: revisions[source], running: false, timer: null, delayMs: OFF_RETRY_INITIAL_MS };
-        this.#announceInitialOn(source);
-      }
+      if (!chosen) choose();
+      for (const source of published.map(sourceOf)) if (this.#joinStillAsks(source)) this.#oweInitialOn(source);
     });
     return this.#serialize("microphone", this.#serialize("camera", publish));
+  }
+  #initialTracks(): MediaStreamTrack[] {
+    return (["microphone", "camera"] as const).flatMap((source) => this.#track(source) ?? []);
+  }
+  #yieldMicrophoneToOtherDevice(): void {
+    const snapshot = this.#ports?.sync.getSnapshot();
+    this.#microphoneMutedByOtherDevice = Boolean(snapshot && this.#hasConsent("microphone") && otherDeviceHasMicrophone(snapshot, this.#store.getSnapshot().participants.roster));
+    if (this.#microphoneMutedByOtherDevice) this.#recordIntent("microphone", false);
+  }
+  #settleInitial(): void {
+    this.#cancelInitialOnRetries();
+    for (const source of ["microphone", "camera"] as const) {
+      const state = this.#sources[source];
+      state.initialOn = null;
+      if (this.#joinStillAsks(source)) state.result = { revision: state.initialRevision, status: "confirmed" };
+    }
+  }
+  #oweInitialOn(source: "microphone" | "camera"): void {
+    this.#sources[source].initialOn = { revision: this.#sources[source].initialRevision, running: false, timer: null, delayMs: OFF_RETRY_INITIAL_MS };
+    this.#announceInitialOn(source);
+  }
+  #expectLater(capture: InitialCapture, published: readonly MediaStreamTrack[]): void {
+    const asking = new Set((["microphone", "camera"] as const).filter((source) => !published.some((track) => sourceOf(track) === source)));
+    this.#stillAsking = asking;
+    const answered = Effect.sync(() => {
+      asking.clear();
+      this.#publish();
+    });
+    this.#fork(Effect.andThen(Effect.exit(capture.result), answered));
+  }
+  /** Keeps a track the join asked for. Once the call is live without it, a track nobody wants any more is released and any other is published. */
+  #takeInitial(source: "microphone" | "camera", track: MediaStreamTrack): void {
+    const ports = this.#ports;
+    if (!this.#stillAsking.has(source)) return this.#setTrack(source, track);
+    if (source === "microphone") this.#yieldMicrophoneToOtherDevice();
+    if (ports && this.#joinStillWants(source)) this.#setTrack(source, track);
+    // Setting a track the system already muted revokes the consent.
+    if (!ports || !this.#joinStillWants(source)) return void this.#dropLateTrack(source, track);
+    this.#stillAsking.delete(source);
+    track.enabled = true;
+    ports.media.prepareLocalTrack(source, track);
+    this.#oweInitialOn(source);
+  }
+  /** The camera's owner releases it when its capture ends unused. */
+  #dropLateTrack(source: "microphone" | "camera", track: MediaStreamTrack): void {
+    if (this.#track(source) === track) this.#deleteTrack(source);
+    if (source === "microphone") this.#selection.releaseTrack(track);
   }
   /**
    * A source published at join still needs Sync to accept its on: the Chalk SFU forwards a source only under the
@@ -953,7 +965,7 @@ class MediaControllerRuntime implements MediaControllerEffects {
 
   #consentedTracks(tracks: readonly MediaStreamTrack[]): MediaStreamTrack[] {
     return tracks.filter((track) => {
-      const source = track.kind === "audio" ? "microphone" : "camera";
+      const source = sourceOf(track);
       const enabled = this.#hasConsent(source);
       track.enabled = enabled;
       if (!enabled) {
@@ -1715,6 +1727,10 @@ class MediaControllerRuntime implements MediaControllerEffects {
       projectedPublicationId: projection.publicationId,
     });
   }
+  #turningOn(source: "microphone" | "camera"): boolean {
+    if (this.#pendingSources.has(source) || this.#sources[source].initialOn?.running) return true;
+    return this.#joinIsAsking(source) || this.#connection.getSnapshot().state === "joining";
+  }
   #confirmedLocal(source: "microphone" | "camera"): MediaSlice["local"][MediaSource] {
     const snapshot = this.#ports?.media.getSnapshot();
     if (snapshot?.connection.phase === "stopped") return { source, state: "unavailable", track: null };
@@ -1722,9 +1738,8 @@ class MediaControllerRuntime implements MediaControllerEffects {
     const sync = this.#ports?.sync.getSnapshot();
     const projected = sync?.media?.items.some((item) => item.participantId === sync.participantId && item.source === source && item.enabled && item.publicationId === publication?.publicationId) ?? false;
     const confirmed = this.#syncLive && livePublication(publication) && projected;
-    const pending = this.#pendingSources.has(source) || this.#connection.getSnapshot().state === "joining";
     const track = publication?.track ?? this.#track(source) ?? null;
-    return { source, track, state: confirmedLocalMediaState(track, this.#hasConsent(source), pending, confirmed, this.#syncLive, this.#projection.state(source)) };
+    return { source, track, state: confirmedLocalMediaState(track, this.#hasConsent(source), this.#turningOn(source), confirmed, this.#syncLive, this.#projection.state(source)) };
   }
   #screenShareHasAudio(snapshot: ConnectionMediaSnapshot | undefined): boolean {
     return Boolean(this.#screenAudioTrack?.readyState === "live" && snapshot?.localTracks.some((track) => track.source === "screen_audio" && track.enabled && track.track.readyState === "live"));
