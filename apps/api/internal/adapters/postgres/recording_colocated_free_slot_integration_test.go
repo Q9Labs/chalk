@@ -185,3 +185,37 @@ func TestAClassThatRetriesSlowlyHoldsNoSlot(t *testing.T) {
 	server.wantFindsNothing(t, "the slot is free for the next class", anyMachine)
 	server.wantTakes(t, "the slot is free", server.recorder, next)
 }
+
+// The recorder failed before the stop and stored nothing since, so only an earlier epoch has a key. What is stored is
+// still finished on the call server, so that class takes the free slot and the next one goes to the fleet at once.
+func TestAStoppedClassWithStoredMediaKeepsItsSlot(t *testing.T) {
+	server := newCallServer(t, 1)
+	ended := server.start(t, true)
+	server.wantTakes(t, "the call server has room", server.recorder, ended)
+	storeAnEarlierPiece(t, server.pool, ended)
+	runWaitingSQL(t, server.pool, `update recording_jobs set state = 'pending', lease_owner = null, lease_token = null, lease_expires_at = null, available_at = now() where recording_id = $1`, ended.recording.Bytes())
+	runWaitingSQL(t, server.pool, `update recording_pipelines set state = 'retryable_failure', capture_epoch = 2, capture_ready_at = now(), stop_operation_id = gen_random_uuid(), stop_requested_at = now() where recording_id = $1`, ended.recording.Bytes())
+	next := server.start(t, true)
+	server.wantDemand(t, "the free slot is for the stopped class", 1)
+	server.wantTakes(t, "the free slot is for the stopped class", anyMachine, next)
+	server.wantTakes(t, "the stopped class is finished", server.recorder, ended)
+}
+
+// storeAnEarlierPiece leaves what the first epoch of a class stores: its key, one piece of sound and where its picture starts.
+func storeAnEarlierPiece(t *testing.T, pool *pgxpool.Pool, class waitingClass) {
+	t.Helper()
+	for _, statement := range []string{
+		`insert into sync_external_operations(tenant_id, space_id, episode_id, external_operation_id, request_key, request_fingerprint, operation_name, recording_id, payload, status, completed_at, journey_id, parent_journey_event_id)
+			select tenant_id, space_id, episode_id, gen_random_uuid(), 'earlier-' || id::text, decode(repeat('00', 32), 'hex'), 'start_recording', id, '{}', 'applied', now(), id, id from recordings where id = $1`,
+		`insert into sync_recordings(tenant_id, space_id, episode_id, recording_id, status, generation, start_external_operation_id)
+			select tenant_id, space_id, episode_id, recording_id, 'recording', 1, external_operation_id from sync_external_operations where recording_id = $1`,
+		`insert into recording_data_keys(recording_id, capture_epoch, tenant_id, episode_id, job_id, attempt_count, fencing_generation, key_handle, environment, envelope_digest, encryption_context_digest, ciphertext_blob)
+			select recording_id, 1, tenant_id, episode_id, id, attempt_count, fencing_generation, gen_random_uuid(), 'test', decode(repeat('00', 32), 'hex'), decode(repeat('00', 32), 'hex'), 'key' from recording_jobs where recording_id = $1`,
+		`insert into recording_bundles(id, tenant_id, recording_id, capture_job_id, sequence_number, fencing_generation, object_key, content_type, codec, byte_size, checksum, monotonic_start_millis, monotonic_end_millis, media_start_millis, media_end_millis)
+			select gen_random_uuid(), tenant_id, recording_id, id, 0, fencing_generation, 'earlier/' || id::text, 'application/octet-stream', 'opus', 1, decode(repeat('00', 32), 'hex'), 0, 1000, 0, 1000 from recording_jobs where recording_id = $1`,
+		`insert into recording_presentation_sources(presentation_handle, tenant_id, space_id, episode_id, recording_id, capture_epoch, capture_ready_at, episode_control_start_revision, episode_control_events, episode_control_end_revision, participant_facts, chat_start_sequence, initial_chat_messages, whiteboard_start_revision, whiteboard_events, whiteboard_end_revision, capture_plan_start_revision)
+			select presentation_handle, tenant_id, space_id, episode_id, recording_id, 1, now(), 0, '[]', 0, '[]', 0, '[]', 0, '[]', 0, 0 from recording_presentation_baselines where recording_id = $1`,
+	} {
+		runWaitingSQL(t, pool, statement, class.recording.Bytes())
+	}
+}
