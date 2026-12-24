@@ -34,6 +34,8 @@ Window-node load proofs prove placement and scale against real capacity constrai
 
 One-time webhook endpoint proofs create the endpoint, record exactly what was created, prove delivery, and undo it in the same lane. A failure leaves enough information to remove the endpoint manually.
 
+Webhooks reach a proof through our own catcher, a Cloudflare Worker in `webhook-catcher/`. It keeps the exact bytes of one run's webhooks in one object, so a stored webhook is always in the next read, and it deletes itself after six hours. Its address is a secret: `webhook-catcher/deploy <address file>` deploys or updates it, checks it and writes the address to that file only. Never put the address in the repository, a log or a report.
+
 Hosted integrator proofs are manual because they include a real third-party account's consent and admin state. Do not automate away a step whose risk is account mutation outside Chalk.
 
 ## Evidence
