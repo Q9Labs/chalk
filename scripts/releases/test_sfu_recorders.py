@@ -84,6 +84,22 @@ class OffTest(RecorderHarness):
         self.assertEqual(self.back()[0], [])
         self.assertEqual(self.deployed(), ['10.0.0.1'])
 
+    def test_a_recorder_that_does_not_run_right_now_is_judged_by_its_build_like_any_other(self):
+        for state, status in (('activating', 1), ('failed', 1), ('inactive', 0)):  # activating: between two restarts, while the API is away
+            with self.subTest(state):
+                self.calls.unlink(missing_ok=True)
+                self.node('10.0.0.1', self.head, worker={'installed': True, 'state': state, 'exitStatus': status, 'revision': self.worker, 'certificate': ''})
+                self.node('10.0.0.2', self.head, worker={'installed': True, 'state': state, 'exitStatus': status, 'revision': self.newer, 'certificate': ''})
+                left, output = self.back()
+                self.assertEqual((left, self.deployed()), ([], ['10.0.0.2']))
+                self.assertIn('node 1: its recorder stays', output)
+
+    def test_a_stopped_recorder_whose_build_cannot_be_read_is_switched_off(self):
+        self.node('10.0.0.1', self.head, worker={'installed': True, 'state': 'activating', 'exitStatus': 1, 'revision': ''})
+        self.node('10.0.0.2', self.head, worker={'installed': True, 'state': 'activating', 'exitStatus': 1})
+        self.assertEqual(self.back()[0], [])
+        self.assertEqual(self.deployed(), ['10.0.0.1', '10.0.0.2'])
+
     def test_a_node_whose_sfu_is_down_still_loses_its_recorder(self):
         self.node('10.0.0.2', self.head, worker=self.running('sfu-2', self.worker))
         self.assertEqual(self.back()[0], [])

@@ -85,6 +85,9 @@ func runWorker(environment, controlPlaneURL, workerCertificate, workerKey, serve
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := reporter.AwaitControlPlane(ctx); err != nil {
+		return err
+	}
 	telemetry, err := observability.StartRecorderWorker(ctx, "chalk-recorder-capture", os.Getenv, os.Stderr, control.TelemetryExport)
 	if err != nil {
 		return err
