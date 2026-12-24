@@ -99,6 +99,10 @@ export class LocalPublicationLedger {
     state.transceiver = parked.publication.transceiver;
     state.providerPublicationId = parked.handle.publicationId;
   }
+  /** A resume that failed or got no answer may still have reached the node, and the sender has its track back, so the next pause parks it again. */
+  countAsResumed(publication: OwnedLocalPublication): void {
+    if (publication.lifecycle.kind === "held") publication.lifecycle = { kind: "confirmed", handle: publication.lifecycle.handle };
+  }
   hasRetiring(source: MediaPublicationSource): boolean {
     for (const publication of this.owned) {
       if (publication.state.source === source && publication.lifecycle.kind === "retiring" && publication.lifecycle.handle !== null) return true;
@@ -126,6 +130,8 @@ export class LocalPublicationLedger {
     for (const publication of this.owned) this.markRetiring(publication);
   }
   retireGone(publication: OwnedLocalPublication, error: unknown): boolean {
+    // A replacement fenced it meanwhile: the server ends what the old connection published.
+    if (publication.lifecycle.kind === "retired" && connectionIsClosed(publication.connection)) return true;
     if (!isGonePublicationFailure(error)) return false;
     publication.lifecycle = { kind: "retired" };
     this.owned.delete(publication);

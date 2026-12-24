@@ -42,7 +42,7 @@ export const SYNC_OFF_REPOLL_STEP_MS = 100;
 export const SYNC_OFF_REPOLL_MS: readonly number[] = Object.freeze([...Array<number>(20).fill(SYNC_OFF_REPOLL_STEP_MS), 1200, 2400, 4800]);
 export const RECEIVER_RETIREMENT_ATTEMPTS = 3;
 export const RECEIVER_RETIREMENT_LIMIT = 64;
-// The media node reuses closed sections, so the offer should never grow this far.
+// The media node never reuses a closed section, so a connection that received about 23 people with cameras gets replaced on the way here (offer-size.ts).
 export const OFFER_SIZE_LIMIT_BYTES = 262144;
 export const OFFER_REPLACEMENT_COOLDOWN_MS = 60_000;
 export const RECOVERY_BACKOFF_MS = [1000, 2000, 4000, 5000] as const;
