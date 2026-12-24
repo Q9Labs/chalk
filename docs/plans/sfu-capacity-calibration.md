@@ -83,6 +83,28 @@ recorded that many classes over the tap and uploaded them to a stand-in control 
   69%, and its memory peaked at 293 MB.
 - Neither container was killed or restarted during a run.
 
+### Twelve recordings with a whole CPU
+
+The capture worker's cap went from half a CPU to one, and a second bench on 2026-12-23 ran it beside the
+SFU, with the worker's held pieces from #2135 and its control plane stopped for 60 s, eight minutes in.
+"Evening" is 99 people in 33 classes, mostly microphones, with 20 cameras and 12 screens in the 12
+recorded classes. Admission would stop such a node at about 66 people, so that run raised the packet budget.
+
+| Run                     | Recorded | Worker CPU, mean of one CPU | Worker peak of 512 MB | Lost before the stop, sound / video | Sound lost in the stop | Live audio lost, with / without the worker |
+| ----------------------- | -------- | --------------------------- | --------------------- | ----------------------------------- | ---------------------- | ------------------------------------------ |
+| Evening                 | 4.1 MB/s | 42%                         | 337 MB                | 0 / 0.001%                          | 48 s                   | 0 / 2 of 5.84 million                      |
+| 1.5x, everything on, 8  | 4.7 MB/s | 44%                         | 380 MB                | 0 / 0.001%                          | 49 s                   | 3 / 4 of 5.49 million                      |
+| 1.5x, everything on, 12 | 6.7 MB/s | 72%                         | 445 MB                | 0 / 0.001%                          | 57 s                   | 1 / 4 of 5.49 million                      |
+
+- **Twelve recordings stay whole beside a full node** while the control plane answers. The node was 87%
+  busy at the most loaded of these, so there is little left for steady steal.
+- **The worker needs the 512 MB.** At 384 MB, saving the held pieces after the stop took it past
+  `MemoryHigh`. The kernel slowed it to 5% of a CPU, and none of the eight recordings with everything on finished.
+- **A stop costs sound as well as video.** The worker holds 96 MB, which these loads fill in 3 to 12 s.
+  With everything on, twelve recordings also lost up to 2.3 s of sound at a time for a minute after it.
+- **The SFU comes first by its unit's weight.** With two spinning processes in each container and no
+  cap, `--cpu-shares=128` gave each container one CPU. `CPUWeight=10` gave the SFU 1.81 and the worker 0.18.
+
 ## Not proved
 
 - The five-hour, three-class staging soak has one pass and one fail. The failing run stalled in its first minute, when steal spiked to 54% and own CPU reached 59%. A start-up ramp or the spike could explain it, so the staging capacity comes from the model, not from a passing soak.
