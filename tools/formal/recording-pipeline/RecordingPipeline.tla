@@ -393,9 +393,10 @@ Recover == \E uncounted \in BOOLEAN :
                    ready, gen, tries, compOnly, alloc, committed,
                    closedSegs, lostTail, salvaged, resEnded, salvageOver, nodeGen, bad>>
 
-\* ExpireRecordingReservations: a reservation nobody claimed in time fails.
+\* ExpireRecordingReservations: a reservation nobody claimed fails once the Episode or the reservation itself has ended.
+\* A class that still runs keeps its place, however long it waits for a recorder.
 ExpireReservation ==
-    /\ pipe = "reserved" /\ job = "pending" /\ tries = 0 /\ resEnded
+    /\ pipe = "reserved" /\ job = "pending" /\ tries = 0 /\ (resEnded \/ ep = "ended")
     /\ job' = "terminal" /\ pipe' = "terminal"
     /\ UNCHANGED <<ep, rec, startOp, syncStop, stopOp, endOp, endHasRec, endStopDone, capStopOp, pipeStop,
                    ready, gen, tries, compTries, holder, leaseLive, compOnly, alloc, committed,

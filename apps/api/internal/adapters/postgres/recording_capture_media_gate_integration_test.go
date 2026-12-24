@@ -121,19 +121,20 @@ func TestCaptureStoppedBeforeAnyPublicationNeverHoldsASlot(t *testing.T) {
 	}
 }
 
-func TestReservationWaitsForTheFirstPublicationWhileTheCallIsLive(t *testing.T) {
+func TestReservationWaitsForARecorderWhileTheCallIsLive(t *testing.T) {
 	cases := []struct {
 		name        string
 		published   string // when the first publication was confirmed, or "" for none
-		episodeLive bool
+		episode     string // the Episode's status
 		wantExpired bool
 		ended       bool // the reservation's own end has passed
 	}{
-		{name: "live call nobody has published in yet keeps its reservation", episodeLive: true},
-		{name: "call that ended without media gives the reservation back", episodeLive: false, wantExpired: true},
-		{name: "first publication 2 minutes ago leaves the recorder time to claim", published: "2 minutes", episodeLive: true},
-		{name: "first publication 11 minutes ago with no claim expires", published: "11 minutes", episodeLive: true, wantExpired: true},
-		{name: "live call with no media past the reservation's end gives it back", episodeLive: true, ended: true, wantExpired: true},
+		{name: "live call nobody has published in yet keeps its reservation", episode: "active"},
+		{name: "call that ended without media gives the reservation back", episode: "ended", wantExpired: true},
+		{name: "live call whose media no recorder took for 25 minutes keeps waiting", published: "25 minutes", episode: "active"},
+		{name: "call that ended while it waited gives the reservation back", published: "25 minutes", episode: "ended", wantExpired: true},
+		{name: "call whose end is not settled, and could still fail, keeps waiting", published: "25 minutes", episode: "ending"},
+		{name: "live call with no media past the reservation's end gives it back", episode: "active", ended: true, wantExpired: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -145,9 +146,8 @@ func TestReservationWaitsForTheFirstPublicationWhileTheCallIsLive(t *testing.T) 
 			if tc.ended {
 				execCleanupFixture(t, tx, `update recording_reservations set ends_at = now() - interval '1 minute' where recording_id = $1`, f.recordingID.Bytes())
 			}
-			if !tc.episodeLive {
-				execCleanupFixture(t, tx, `update episodes set status = 'ended', ended_at = now() where id = (select episode_id from recordings where id = $1)`, f.recordingID.Bytes())
-			}
+			execCleanupFixture(t, tx, `update episodes set status = $2, ended_at = case when $2 = 'ended' then now() end
+				where id = (select episode_id from recordings where id = $1)`, f.recordingID.Bytes(), tc.episode)
 			if tc.published != "" {
 				publishInRecordingEpisode(t, tx, f.recordingID)
 				execCleanupFixture(t, tx, `update sync_publication_grant_reservations set completed_at = now() - $2::interval, created_at = now() - $2::interval - interval '1 second'
