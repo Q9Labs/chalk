@@ -123,10 +123,23 @@ func TestTapCoordinatorSelectsPlannedTracksWithoutSignaling(t *testing.T) {
 			t.Fatalf("track %s MID %s, before %s", track.TrackReference, track.MID, previous)
 		}
 	}
+	// A mute takes alice out of the plan and the unmute brings the same track back.
+	if _, err := coordinator.Reconcile(t.Context(), tapTestPlan(t, authority, 3, now, "bob-mic-2")); err != nil {
+		t.Fatal(err)
+	}
+	unmuted, err := coordinator.Reconcile(t.Context(), tapTestPlan(t, authority, 4, now, "alice-mic", "bob-mic-2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, track := range unmuted.Tracks {
+		if track.TrackReference == "alice-mic" && track.MID == mids["alice-mic"] {
+			t.Fatal("the unmuted track kept its MID, so an attempt that missed the mute keeps reading the released one")
+		}
+	}
 	if _, err := coordinator.Reconcile(t.Context(), initial); !errors.Is(err, ErrStalePlan) {
 		t.Fatalf("stale reconcile: %v", err)
 	}
-	if _, err := coordinator.Reconcile(t.Context(), tapTestPlan(t, authority, 2, now, "alice-mic")); !errors.Is(err, ErrPlanConflict) {
+	if _, err := coordinator.Reconcile(t.Context(), tapTestPlan(t, authority, 4, now, "alice-mic")); !errors.Is(err, ErrPlanConflict) {
 		t.Fatalf("conflicting reconcile: %v", err)
 	}
 
@@ -142,7 +155,7 @@ func TestTapCoordinatorSelectsPlannedTracksWithoutSignaling(t *testing.T) {
 	if err := coordinator.Close(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := coordinator.Reconcile(t.Context(), tapTestPlan(t, authority, 3, now)); !errors.Is(err, ErrCaptureClosed) {
+	if _, err := coordinator.Reconcile(t.Context(), tapTestPlan(t, authority, 5, now)); !errors.Is(err, ErrCaptureClosed) {
 		t.Fatalf("reconcile after close: %v", err)
 	}
 }

@@ -185,9 +185,7 @@ func (p *LocalTapPeer) media(media protocol.CaptureTapMedia) {
 		p.sfuDropped.Add(uint64(media.DroppedSinceLast))
 	}
 	p.accountSequence(track, media)
-	if !track.enqueue(media, p.pool) {
-		p.receiverDropped.Add(1)
-	}
+	track.accept(media, time.Now())
 }
 
 // accountSequence makes loss explicit at the receiver. DroppedSinceLast is the
@@ -221,8 +219,12 @@ func (p *LocalTapPeer) accountSequence(track *localTapTrack, media protocol.Capt
 // socket death ends a track's reads, because one EOF stops the whole attempt.
 func (p *LocalTapPeer) endTrack(streamID uint32) {
 	p.mu.Lock()
+	track := p.byStream[streamID]
 	delete(p.byStream, streamID)
 	p.mu.Unlock()
+	if track != nil {
+		track.reportLoss()
+	}
 }
 func (p *LocalTapPeer) closeAll() {
 	p.mu.Lock()
@@ -237,6 +239,7 @@ func (p *LocalTapPeer) closeAll() {
 	}
 	p.mu.Unlock()
 	for _, track := range tracks {
+		track.reportLoss()
 		track.close()
 	}
 }

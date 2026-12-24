@@ -36,7 +36,7 @@ func TestLocalTapIdleReaderDoesNotEndTheAttemptBeforeTheTailDrains(t *testing.T)
 	waitLocalTapSocketDeath(t, peer)
 
 	events := make(chan captureRuntimeEvent)
-	_, stop, err := startCaptureReaders(t.Context(), peer, map[string]CaptureMediaTrack{"0": camera, "1": microphone}, 5*time.Millisecond, 0, events, nil)
+	_, stop, err := startCaptureReaders(t.Context(), peer, map[string]CaptureMediaTrack{"0": camera, "1": microphone}, 5*time.Millisecond, 0, events)
 	if err != nil {
 		t.Fatal(err)
 	}
