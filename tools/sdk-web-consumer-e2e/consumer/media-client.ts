@@ -2,7 +2,7 @@ import type { SFUBootstrap, SFULocalTrack, SFURemoteTrack, SFUSnapshot, MediaPla
 import { SFUError } from "@q9labsai/chalk-client";
 
 import type { ServerMessage } from "./protocol";
-import { registerPeer, registerSocket, releasePeer, releaseTrack } from "./resource-ledger";
+import { registerPeer, registerSocket, releasePeer, releaseTrack, releaseTracksOf } from "./resource-ledger";
 
 type PeerState = {
   readonly connection: RTCPeerConnection;
@@ -421,7 +421,7 @@ export class FixtureMediaClient {
     const peer = this.#peers.get(remote);
     if (peer) releasePeer(peer.connection);
     this.#peers.delete(remote);
-    for (const [key, track] of this.#received) if (key.startsWith(`${remote}:`)) (releaseTrack(track.track), this.#received.delete(key));
+    releaseTracksOf(this.#received, remote);
     this.#publish();
   }
 

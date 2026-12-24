@@ -5,6 +5,12 @@ import { startConsent } from "./screen-annotation-helper-consent";
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** An attachment ticket as the API mints it: its claims state its one-minute lifetime. */
+function attachmentTicket(name: string): string {
+  const iat = Math.floor(Date.now() / 1000);
+  return `a.${Buffer.from(JSON.stringify({ iat, exp: iat + 60 })).toString("base64url")}.${name}`;
+}
+
 test("a loopback listener without native confirmation never receives a capture description", async () => {
   const origin = "https://chalk.example";
   const layer = { layer_id: "layer", publication_id: "publication", sharer_id: "sharer" };
@@ -17,6 +23,7 @@ test("a loopback listener without native confirmation never receives a capture d
   vi.stubGlobal("window", { isSecureContext: true, location: { origin } });
   const expiry = Date.now() + 40_000;
   const key = "A".repeat(43);
+  const attachment = attachmentTicket("t");
   const sent: string[] = [];
   const exchangeTypes: string[] = [];
   vi.stubGlobal("fetch", async (url: string, request?: RequestInit) => {
@@ -25,14 +32,14 @@ test("a loopback listener without native confirmation never receives a capture d
     if (path === "/v1/exchange") exchangeTypes.push(JSON.parse(String(request?.body)).type);
     if (path === "/v1/challenge") return Response.json({ version: 2, helperPublicKey: key, challenge: key, expiresAtMs: expiry });
     if (path === "/v1/attach") {
-      expect(request?.body).not.toContain("a.t.t");
+      expect(request?.body).not.toContain(attachment);
       return Response.json({ sessionSecret: key, leaseExpiresAtMs: expiry, confirmation: "A".repeat(86) });
     }
     return new Response(null, { status: 409 });
   });
   const helper = createBrowserAnnotationHelper({
     origin,
-    authority: { issueLocalTicket: async () => ({ pair: { ticket: "p.a.r", expiresAtMs: expiry }, attachment: { ticket: "a.t.t", expiresAtMs: expiry } }) },
+    authority: { issueLocalTicket: async () => ({ pair: { ticket: "p.a.r", expiresAtMs: expiry }, attachment: { ticket: attachment, expiresAtMs: expiry } }) },
   });
   const approval = await helper.challenge?.(share, new AbortController().signal);
   expect(approval?.kind).toBe("approval");
@@ -75,7 +82,7 @@ async function pairingFixture() {
   let ticketCount = 0;
   const issueLocalTicket = async ({ share }: Parameters<HelperPairAuthority["issueLocalTicket"]>[0]) => ({
     pair: { ticket: `p.code.${share.layer.publication_id}`, expiresAtMs: expiry },
-    attachment: { ticket: `a.t.${++ticketCount}`, expiresAtMs: expiry },
+    attachment: { ticket: attachmentTicket(String(++ticketCount)), expiresAtMs: expiry },
   });
   vi.stubGlobal("fetch", async (url: string, request?: RequestInit) => {
     const body = JSON.parse(String(request?.body));
@@ -101,7 +108,7 @@ async function pairingFixture() {
         return new Response(null, { status: 204 });
       }
       case "/v1/exchange":
-        if (body.type === "authorize") authorizedTickets.push(body.attachmentTicket);
+        if (body.type === "authorize") authorizedTickets.push(body.attachmentTicket.split(".").at(-1));
         return new Response(null, { status: 503 });
       default:
         throw new Error("Unexpected Helper request");
@@ -148,7 +155,7 @@ test("each share pairing requires its own typed code", async () => {
   for (let i = 0; i < 2; i++) {
     expect(await helper.pair()).toEqual({ neededCode: true, remembered: false });
   }
-  expect(helper.authorizedTickets).toEqual(["a.t.1", "a.t.2"]);
+  expect(helper.authorizedTickets).toEqual(["1", "2"]);
 });
 
 test.each([{ code: "ZZZZ-ZZZZ-ZZZZ-ZZZZ" }, { cancel: true }])("can retry immediately after an unsuccessful code dialog: %j", async (failure) => {
@@ -157,7 +164,7 @@ test.each([{ code: "ZZZZ-ZZZZ-ZZZZ-ZZZZ" }, { cancel: true }])("can retry immedi
   expect(helper.authorizedTickets).toEqual([]);
   expect(helper.cancellations()).toBe(1);
   await helper.pair();
-  expect(helper.authorizedTickets).toEqual(["a.t.2"]);
+  expect(helper.authorizedTickets).toEqual(["2"]);
 });
 
 test.each(["same share", "different share"] as const)("a signed approval cannot authorize another tab on the %s", async (scope) => {
@@ -165,7 +172,7 @@ test.each(["same share", "different share"] as const)("a signed approval cannot 
   await helper.pair();
   helper.replay();
   await helper.pair({ publication: scope === "same share" ? "first" : "second" });
-  expect(helper.authorizedTickets).toEqual(["a.t.1"]);
+  expect(helper.authorizedTickets).toEqual(["1"]);
 });
 
 test("the same tab cannot reuse a signed approval for another share", async () => {

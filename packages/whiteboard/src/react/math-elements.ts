@@ -123,7 +123,7 @@ function replaceMathElement(args: MathElementMutationArgs, existingElement: Exca
     width: asset.width,
     height: asset.height,
     status,
-    customData: { ...(existingElement.customData ?? {}), ...asset.customData },
+    customData: { ...existingElement.customData, ...asset.customData },
   }) as OrderedExcalidrawElement;
   const elements = api.getSceneElementsIncludingDeleted().map((element) => (element.id === existingElement.id ? nextElement : element));
   api.updateScene({ elements, captureUpdate: excalidraw.CaptureUpdateAction.IMMEDIATELY });

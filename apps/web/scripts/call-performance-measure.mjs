@@ -127,7 +127,7 @@ async function reactionsStep({ page }) {
   await page.waitForFunction(() => document.body.textContent.includes("🎉"));
 }
 
-async function reconnectStep({ page, device, click, outsideSample, visitChat }) {
+async function reconnectStep({ page, device, outsideSample, visitChat }) {
   await page.locator("[data-perf-reconnect]").dispatchEvent("click");
   const notice = page.locator('[data-part="connection-status"]');
   await notice.filter({ hasText: "Reconnecting" }).waitFor({ timeout: 10_000 });

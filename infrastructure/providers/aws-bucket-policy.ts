@@ -26,7 +26,7 @@ export const canonicalSetJson = (value: object | string): string => JSON.stringi
 export interface BucketPolicy extends Resource<"Chalk.S3.BucketPolicy", { bucket: string; policy: string }, { bucket: string; policy: string }> {}
 export const BucketPolicy = Resource<BucketPolicy>("Chalk.S3.BucketPolicy");
 
-export const readPolicy = Effect.fn(function* (bucket: string) {
+const readPolicy = Effect.fn(function* (bucket: string) {
   const current = yield* s3.getBucketPolicy({ Bucket: bucket }).pipe(Effect.catchTag("NoSuchBucketPolicy", () => Effect.undefined));
   return current?.Policy ? { bucket, policy: canonicalPolicy(current.Policy) } : undefined;
 });
@@ -35,9 +35,10 @@ export const bucketPolicyProvider = Provider.succeed(BucketPolicy, {
   stables: ["bucket"],
   list: () => Effect.succeed([]),
   read: ({ olds, output }) => readPolicy(output?.bucket ?? olds.bucket),
-  diff: Effect.fn(function* ({ olds, news }) {
-    if (isResolved(news) && olds.bucket !== news.bucket) return { action: "replace" };
-  }),
+  diff: ({ olds, news }) =>
+    Effect.sync(() => {
+      if (isResolved(news) && olds.bucket !== news.bucket) return { action: "replace" };
+    }),
   reconcile: Effect.fn(function* ({ news }) {
     const policy = canonicalPolicy(news.policy);
     const current = yield* readPolicy(news.bucket);

@@ -4,7 +4,7 @@ import { axiom, withFields } from "./axiom.mjs";
 import { readSources } from "./sources.mjs";
 
 const MISSING = new Set(["provider_session_id", "journey_id"]);
-const refusal = (field) => new Response(JSON.stringify({ code: 400, message: `line: 1, col: 28: invalid field: \"attributes.${field}\"\n\n['private-dataset'] | where ...` }), { status: 400 });
+const refusal = (field) => new Response(JSON.stringify({ code: 400, message: `line: 1, col: 28: invalid field: "attributes.${field}"\n\n['private-dataset'] | where ...` }), { status: 400 });
 
 /** An Axiom that refuses any query naming a field in MISSING, and counts every query it is asked. */
 function fakeAxiom(rowsFor) {

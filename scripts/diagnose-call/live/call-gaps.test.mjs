@@ -197,7 +197,7 @@ test("diagnose call names each seat by its display name beside the short hash, w
   const hash = (/** @type {string} */ tail) => result.seats.find((one) => one.participant === id(tail))?.hash.slice(0, 8);
   assert.match(out, new RegExp(`^Participant ${hash("a1")} "Ms Rana\\\\u000a\\\\u001b\\[31m" \\(host\\): joined`, "mu"));
   assert.match(out, new RegExp(`^Participant ${hash("a2")} \\(participant\\): joined`, "mu"), "no name, no quotes");
-  assert.doesNotMatch(out, /\u001b/u);
+  assert.ok(!out.includes("\u001b"));
 });
 
 test("a finding and the verdict name the person beside the hash", () => {

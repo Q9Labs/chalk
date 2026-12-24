@@ -182,12 +182,12 @@ test("a peer connection that closes without a successor, or a page that stops an
   const call = healthyCall();
   const closed = judged(onlyGuest(call, 2, (sample, at) => (at >= 300_000 ? { ...sample, pcs: ["closed", "closed"] } : sample)));
   assert.ok(
-    closed.some((failure) => /^Guest 3 had no connected peer connection for more than 10 s/.test(failure)),
+    closed.some((failure) => failure.startsWith("Guest 3 had no connected peer connection for more than 10 s")),
     closed.join("\n"),
   );
   const silent = judged(onlyGuest(call, 0, (sample, at) => (at >= 100_000 && at < 130_000 ? unreachableSample : sample)));
   assert.ok(
-    silent.some((failure) => /^Guest 1 was not live for more than 10 s/.test(failure)),
+    silent.some((failure) => failure.startsWith("Guest 1 was not live for more than 10 s")),
     silent.join("\n"),
   );
   assert.deepEqual(judged(onlyGuest(call, 0, (sample, at) => (at >= 100_000 && at < 106_000 ? { ...sample, status: "reconnecting" } : sample))), []);
@@ -219,7 +219,7 @@ test("inbound audio or video that stands still for more than 10 s while its send
   assert.ok(judged(stuck("camera", 100_000, 130_000)).some((failure) => /^Guest 1 received no video from guest 3 for \d+ s/.test(failure)));
   const missing = judged(onlyGuest(call, 0, (sample, at) => (at >= 100_000 && at < 130_000 ? { ...sample, remotes: sample.remotes.filter((remote) => remote.participantId !== "p2") } : sample)));
   assert.ok(
-    missing.some((failure) => /^Guest 1 received no audio from guest 2/.test(failure)),
+    missing.some((failure) => failure.startsWith("Guest 1 received no audio from guest 2")),
     missing.join("\n"),
   );
 });

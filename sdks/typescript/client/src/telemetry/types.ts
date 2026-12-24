@@ -29,7 +29,7 @@ export type TelemetryCredential = {
   /** Names who the credential speaks for (tenant, Episode and participant). An event leaves only under the credential of the subject it was recorded for. */
   readonly subject: string;
   readonly token: string;
-  /** Epoch milliseconds. */
+  /** Epoch milliseconds on the server's clock. `CredentialLease` says when it lapses here. */
   readonly expiresAt: number;
 };
 

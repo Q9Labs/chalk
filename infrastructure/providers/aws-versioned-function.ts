@@ -205,9 +205,10 @@ const createRunFunction = Effect.fn(function* (news: FunctionProps, instanceId: 
 export const functionProvider = Provider.succeed(VersionedFunction, {
   stables: ["functionName", "functionArn"],
   read: ({ olds, output, instanceId }) => (output ? readOwned(output.functionName, instanceId) : isResolved(olds) && olds ? readOwned(olds.functionName, instanceId) : Effect.undefined),
-  diff: Effect.fn(function* ({ olds, news }) {
-    if (isResolved(news) && olds.functionName !== news.functionName) return { action: "replace" };
-  }),
+  diff: ({ olds, news }) =>
+    Effect.sync(() => {
+      if (isResolved(news) && olds.functionName !== news.functionName) return { action: "replace" };
+    }),
   reconcile: Effect.fn(function* ({ news, olds, instanceId }) {
     if (!olds) return yield* createRunFunction(news, instanceId);
     const before = yield* settled(news.functionName, true);

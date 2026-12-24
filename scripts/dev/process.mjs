@@ -37,7 +37,7 @@ function createLogMux({ service, logRoot, aggregatePath, redactions = [], env = 
   return { servicePath, write, redact };
 }
 
-export function spawnService(spec, { config, runtimeId, extraEnv = {}, redactions = [], mirror = process.stdout } = {}) {
+export function spawnService(spec, { config, extraEnv = {}, redactions = [], mirror = process.stdout } = {}) {
   if (!spec?.id || !spec.command) throw failure(FailureKind.CONFIG, "service requires an id and command", { stage: "startup" });
   const env = { ...process.env, ...spec.env, ...extraEnv };
   const mux = createLogMux({ service: spec.id, logRoot: config.logRoot, aggregatePath: config.aggregateLog, redactions: [...(spec.redactions || []), ...redactions], env, mirror });
@@ -75,12 +75,6 @@ export function spawnService(spec, { config, runtimeId, extraEnv = {}, redaction
     running.error = error;
     spec.onError?.(error, { ...running });
   });
-  return running;
-}
-
-async function waitForChildExit(running, timeoutMs = 5000) {
-  if (running.exited) return running;
-  await waitUntil(() => running.exited, timeoutMs, 25);
   return running;
 }
 

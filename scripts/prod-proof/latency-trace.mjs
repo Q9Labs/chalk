@@ -116,6 +116,13 @@ export function installLatencyTrace() {
     };
   }
 
+  async function* inboundRows() {
+    for (const peer of window.proofConnections ?? []) {
+      if (peer.connectionState !== "connected") continue;
+      for (const row of (await peer.getStats()).values()) if (row.type === "inbound-rtp") yield row;
+    }
+  }
+
   const READ_TIMEOUT_MS = 2000;
   let peerCount = 0;
   const unread = new Map();
@@ -154,7 +161,8 @@ export function installLatencyTrace() {
     // connection's token and how long after connecting it was read. The counters only grow, so a reading taken a little after connect still
     // shows checks that went unanswered early on. A failed or slow read leaves no event for that connection and never throws.
     async readIce() {
-      for (const [token, { peer, connectedAt }] of [...unread]) {
+      const waiting = [...unread];
+      for (const [token, { peer, connectedAt }] of waiting) {
         unread.delete(token);
         let timer;
         try {
@@ -187,16 +195,12 @@ export function installLatencyTrace() {
     // connection started, summed over the connected peer connections; a kind with no packets reads null.
     async receiveStats() {
       const kinds = { audio: { received: 0, lost: 0, jitter: [] }, video: { received: 0, lost: 0, jitter: [] } };
-      for (const peer of window.proofConnections ?? []) {
-        if (peer.connectionState !== "connected") continue;
-        for (const row of (await peer.getStats()).values()) {
-          if (row.type !== "inbound-rtp") continue;
-          const kind = kinds[row.kind ?? row.mediaType];
-          if (!kind) continue;
-          kind.received += row.packetsReceived ?? 0;
-          kind.lost += Math.max(0, row.packetsLost ?? 0);
-          if (Number.isFinite(row.jitter)) kind.jitter.push(row.jitter * 1000);
-        }
+      for await (const row of inboundRows()) {
+        const kind = kinds[row.kind ?? row.mediaType];
+        if (!kind) continue;
+        kind.received += row.packetsReceived ?? 0;
+        kind.lost += Math.max(0, row.packetsLost ?? 0);
+        if (Number.isFinite(row.jitter)) kind.jitter.push(row.jitter * 1000);
       }
       const lossPct = ({ received, lost }) => (received + lost > 0 ? Math.round((lost / (received + lost)) * 10000) / 100 : null);
       const jitterMs = ({ jitter }) => (jitter.length ? Math.round(Math.max(...jitter) * 10) / 10 : null);
@@ -206,17 +210,14 @@ export function installLatencyTrace() {
     // Cumulative audio receive counters summed over the connected peer connections. Two reads a window apart give averages for that window.
     async audioStats() {
       const total = { emitted: 0, jitterBufferDelay: 0, samples: 0, playoutDelay: 0, playoutReported: false };
-      for (const peer of window.proofConnections ?? []) {
-        if (peer.connectionState !== "connected") continue;
-        for (const row of (await peer.getStats()).values()) {
-          if (row.type !== "inbound-rtp" || (row.kind ?? row.mediaType) !== "audio") continue;
-          total.emitted += row.jitterBufferEmittedCount ?? 0;
-          total.jitterBufferDelay += row.jitterBufferDelay ?? 0;
-          if (row.totalPlayoutDelay !== undefined && row.totalSamplesCount !== undefined) {
-            total.playoutReported = true;
-            total.playoutDelay += row.totalPlayoutDelay;
-            total.samples += row.totalSamplesCount;
-          }
+      for await (const row of inboundRows()) {
+        if ((row.kind ?? row.mediaType) !== "audio") continue;
+        total.emitted += row.jitterBufferEmittedCount ?? 0;
+        total.jitterBufferDelay += row.jitterBufferDelay ?? 0;
+        if (row.totalPlayoutDelay !== undefined && row.totalSamplesCount !== undefined) {
+          total.playoutReported = true;
+          total.playoutDelay += row.totalPlayoutDelay;
+          total.samples += row.totalSamplesCount;
         }
       }
       return total;

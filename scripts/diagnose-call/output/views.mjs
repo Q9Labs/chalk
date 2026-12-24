@@ -133,7 +133,7 @@ export const EMPTY = Object.freeze({ t: "gap", code: "empty", why: "no item in s
 export function itemGaps(entries, when) {
   return entries
     .map(({ item, status }) => {
-      const { verdict, outcome } = standing(status);
+      const { verdict } = standing(status);
       const coverage = coverageOf(verdict, status);
       if (status.state === "current" && coverage.state === "complete") return null;
       const state = status.state === "current" ? "partial" : status.state;

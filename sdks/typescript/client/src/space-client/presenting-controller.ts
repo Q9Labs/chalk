@@ -124,7 +124,7 @@ class PresentingControllerRuntime implements PresentingControllerEffects {
     this.#revision = snapshot.status === "ready" ? snapshot.revision : 0;
     this.#documents = snapshot.status === "ready" ? Object.freeze([...snapshot.documents]) : Object.freeze([]);
     const active = new Set(this.#documents.map((document) => document.documentId));
-    for (const id of [...this.#manifests.keys()]) {
+    for (const id of this.#manifests.keys()) {
       if (!active.has(id)) {
         this.#manifests.delete(id);
         const timer = this.#refreshes.get(id);

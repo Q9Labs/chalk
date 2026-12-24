@@ -115,7 +115,6 @@ let confirmCode = "";
 let deviceCode = "";
 let deviceOpen = false;
 let shownState;
-let announced = "";
 let autoSelected = false;
 
 function setDeviceOpen(open) {

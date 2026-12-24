@@ -52,7 +52,7 @@ const FIXTURES = { nov18: new URL("./fixtures/nov18.mjs", import.meta.url).href 
 export async function run(argv, { cwd = process.cwd(), stores, now, checks = { catalogue: CATALOGUE, rules: RULES } } = {}) {
   if (argv[0] === "call") {
     const { main } = await import("./index.mjs");
-    return { code: await main([...argv.slice(1)]), out: "", err: "" };
+    return { code: await main(argv.slice(1)), out: "", err: "" };
   }
   try {
     return await (argv[0] === "sweep" ? runSweep(argv.slice(1), { stores: stores ?? realStores(process.env), now }) : answer(argv, { cwd, stores, now, checks }));

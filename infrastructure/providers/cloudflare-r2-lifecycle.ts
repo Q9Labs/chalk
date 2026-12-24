@@ -65,11 +65,12 @@ export const r2LifecycleProvider = Provider.succeed(R2Lifecycle, {
     const owned = canonicalRules(rules.filter((rule) => ids.includes(rule.id)));
     return owned.length ? { accountId: props.accountId, bucketName: props.bucketName, rules: owned } : undefined;
   }),
-  diff: Effect.fn(function* ({ olds, news, output }) {
-    if (!isResolved(news)) return;
-    if (olds.accountId !== news.accountId || olds.bucketName !== news.bucketName) return { action: "replace" };
-    if (output && !deepEqual(canonicalRules(output.rules), canonicalRules(news.rules))) return { action: "update" };
-  }),
+  diff: ({ olds, news, output }) =>
+    Effect.sync(() => {
+      if (!isResolved(news)) return;
+      if (olds.accountId !== news.accountId || olds.bucketName !== news.bucketName) return { action: "replace" };
+      if (output && !deepEqual(canonicalRules(output.rules), canonicalRules(news.rules))) return { action: "update" };
+    }),
   reconcile: Effect.fn(function* ({ news, olds }) {
     validateLifecycleRules(news.rules, news.finalizedPrefix);
     const current = yield* readRules(news.accountId, news.bucketName);

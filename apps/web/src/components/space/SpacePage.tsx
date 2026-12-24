@@ -94,10 +94,10 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
   const [callSurface, setCallSurface] = useState<typeof CallSurface | null>(null);
   const session = entrance.phase === "admitted" ? entrance.joined.session : undefined;
   const subscribeReportAccess = useCallback((listener: () => void) => session?.subscribe(listener) ?? (() => undefined), [session]);
-  const reportAccessExpiry = useCallback(() => session?.mediaExpiresAt(), [session]);
-  const liveReportExpiresAt = useSyncExternalStore(subscribeReportAccess, reportAccessExpiry, reportAccessExpiry);
+  const reportToken = useCallback(() => session?.mediaProof(), [session]);
+  const liveReportToken = useSyncExternalStore(subscribeReportAccess, reportToken, reportToken);
   const ended = entrance.phase === "ended" ? entrance.call : undefined;
-  const reportExpired = useReportCredentialExpired(ended?.reportExpiresAt ?? liveReportExpiresAt);
+  const reportExpired = useReportCredentialExpired(ended?.reportToken ?? liveReportToken);
   const reportsAvailable = useProblemReports(publicAPIBaseURL(), session?.reloadMarker().tenantId ?? ended?.tenantId);
   const active = useRef(true);
   const arrivals = useRef<AbortController>(undefined);

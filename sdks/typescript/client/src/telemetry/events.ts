@@ -6,7 +6,8 @@ import type { TelemetryDraft } from "./types";
 const MAX_MS = 2_147_483_647;
 const MAX_COUNT = 10_000;
 
-const whole = (value: number, max = MAX_MS): number => Math.max(0, Math.min(max, Math.round(Number.isFinite(value) ? value : 0)));
+/** A finite whole number from 0 to `max`, by default the most milliseconds the wire takes. */
+export const whole = (value: number, max = MAX_MS): number => Math.max(0, Math.min(max, Math.round(Number.isFinite(value) ? value : 0)));
 const optionalWhole = (value: number | null | undefined): number | undefined => (value == null ? undefined : whole(value));
 
 /** The events of a Sync dial that failed or closed. Each also says what the browser knew of the network at that moment. */

@@ -54,11 +54,12 @@ test("A cut starts Nightly latency when its release publishes, and the run measu
   assert.match(images, /@sha256:\[0-9a-f\]\{64\}/);
 });
 
-test("Auto-promote starts when the cut, its latency run or its cross-engine run finishes, whichever is last", () => {
-  const trigger = workflow("auto-promote.yml").on.workflow_run;
-  assert.deepEqual([...trigger.workflows].sort(), ["Cut nightly", "Nightly cross-engine bad network", "Nightly latency"]);
-  assert.deepEqual(trigger.types, ["completed"]);
-  assert.equal(nightly.name, "Cut nightly");
-  assert.equal(workflow("nightly-latency.yml").name, "Nightly latency");
-  assert.equal(workflow("nightly-cross-engine.yml").name, "Nightly cross-engine bad network");
+test("Auto-promote starts only by hand while it is off, and names the triggers that turn it on", () => {
+  const source = readFileSync(resolve(root, ".github/workflows/auto-promote.yml"), "utf8");
+  assert.deepEqual(load(source).on, { workflow_dispatch: null });
+  // Restoring the commented triggers must give a workflow that wakes on the cut, its latency run and its cross-engine run.
+  const restored = load(source.slice(source.indexOf("#   workflow_run:"), source.indexOf("\non:\n")).replaceAll(/^# {3}/gmu, ""));
+  assert.deepEqual([...restored.workflow_run.workflows].sort(), ["nightly.yml", "nightly-cross-engine.yml", "nightly-latency.yml"].map((name) => workflow(name).name).sort());
+  assert.deepEqual(restored.workflow_run.types, ["completed"]);
+  assert.equal(restored.schedule.length, 1);
 });

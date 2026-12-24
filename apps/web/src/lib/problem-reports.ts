@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Schema } from "effect";
 import { withRequestContext } from "@q9labsai/chalk-client";
-import { apiUrls } from "@q9labsai/chalk-client/effect";
+import { apiUrls, credentialLifetimeMs } from "@q9labsai/chalk-client/effect";
 import { backoffMs } from "./backoff";
 
 export type { ReportProblem } from "./send-problem-report";
@@ -10,14 +10,19 @@ const apiFetch = withRequestContext();
 export const reportCredentialExpiredReason = "Your call access has expired, so this report cannot be sent. You can copy your text before closing.";
 const parseAvailability = Schema.decodeUnknownSync(Schema.Struct({ available: Schema.Boolean }));
 
-export function useReportCredentialExpired(expiresAt: number | undefined) {
-  const [expiredAt, setExpiredAt] = useState<number>();
+/**
+ * Whether the media token a report is sent under has lapsed. Its lifetime is counted by a timer from when this page first
+ * saw it, because the device clock can be minutes off the server's. A token that does not state one is left to the server.
+ */
+export function useReportCredentialExpired(token: string | undefined) {
+  const [expired, setExpired] = useState<string>();
   useEffect(() => {
-    if (expiresAt === undefined) return;
-    const timer = globalThis.setTimeout(() => setExpiredAt(expiresAt), Math.max(0, expiresAt - Date.now()));
+    const lifetime = token === undefined ? null : credentialLifetimeMs(token);
+    if (lifetime === null) return;
+    const timer = globalThis.setTimeout(() => setExpired(token), lifetime);
     return () => globalThis.clearTimeout(timer);
-  }, [expiresAt]);
-  return expiresAt !== undefined && (expiredAt === expiresAt || expiresAt <= Date.now());
+  }, [token]);
+  return token !== undefined && expired === token;
 }
 
 /**

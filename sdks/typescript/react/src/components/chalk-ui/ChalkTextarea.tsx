@@ -10,7 +10,7 @@ export interface ChalkTextareaProps extends TextareaHTMLAttributes<HTMLTextAreaE
   readonly wrapperClassName?: string;
 }
 
-export const ChalkTextarea = forwardRef<HTMLTextAreaElement, ChalkTextareaProps>(function ChalkTextarea({ className, wrapperClassName, tone = "neutral", style, ...props }, ref) {
+export const ChalkTextarea = forwardRef<HTMLTextAreaElement, ChalkTextareaProps>(function ChalkTextarea({ className, wrapperClassName, tone: _tone, style, ...props }, ref) {
   return (
     <span className={cn(cn(CLASSIC_SURFACE_CLASSES, CLASSIC_FOCUS_WITHIN_CLASSES, "relative block min-h-24 rounded-md"), wrapperClassName)}>
       <textarea

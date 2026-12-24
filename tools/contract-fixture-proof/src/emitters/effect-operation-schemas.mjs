@@ -15,7 +15,7 @@ export function parameterSchema(parameters = [], location) {
       .map((parameter) => [
         parameter.name,
         {
-          ...(parameter.schema ?? {}),
+          ...parameter.schema,
           "x-chalk-url-parameter": true,
         },
       ]),

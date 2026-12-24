@@ -60,7 +60,7 @@ export function createTestTelemetryPlatform(options: { readonly now?: () => numb
       if (change === "online") state.online = true;
       if (change === "hidden" || change === "background") state.hidden = true;
       if (change === "visible" || change === "foreground") state.hidden = false;
-      for (const listener of [...listeners]) listener(change);
+      for (const listener of listeners) listener(change);
     },
   };
 }

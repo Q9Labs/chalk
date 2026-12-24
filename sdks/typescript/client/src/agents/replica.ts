@@ -53,7 +53,7 @@ export class AgentsReplica {
   }
 
   disconnected(terminal: boolean): void {
-    for (const id of [...this.#pending.keys()]) this.#settle(id, null);
+    for (const id of this.#pending.keys()) this.#settle(id, null);
     const status = terminal ? "unavailable" : "connecting";
     if (this.#status === status && (!terminal || this.#cards.size + this.#privateMessages.size === 0)) return;
     if (terminal) this.#clear();

@@ -143,7 +143,10 @@ function streaks(seats, test, linked) {
   /** @type {SweepSeat[][]} */ const runs = [];
   /** @type {SweepSeat[]} */ let run = [];
   for (const seat of seats) {
-    if (run.length > 0 && (!test(seat) || !linked(run[run.length - 1], seat))) (runs.push(run), (run = []));
+    if (run.length > 0 && (!test(seat) || !linked(run[run.length - 1], seat))) {
+      runs.push(run);
+      run = [];
+    }
     if (test(seat)) run.push(seat);
   }
   return run.length > 0 ? [...runs, run] : runs;

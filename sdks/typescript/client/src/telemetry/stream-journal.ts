@@ -1,4 +1,5 @@
 // fallow-ignore-file complexity -- every branch is a delivery step; the outbox delivery tests and the formal trace replay cover each one, which the CRAP estimate cannot see.
+import { isLeased, restoredLease, savedCredential } from "./credential-lease";
 import { readJournalText, writeJournalText } from "./journal";
 import { entryOf } from "./queue";
 import { heldRecords, newStream, type Stream } from "./stream";
@@ -77,7 +78,7 @@ export class StreamJournal {
         continue;
       }
       const stream = newStream(id, false, saved.subject);
-      stream.credential = saved.credential;
+      stream.credential = saved.credential && restoredLease(saved.credential, this.#host.platform);
       stream.next = saved.next;
       stream.saved = saved.next;
       stream.closing = saved.closing;
@@ -105,7 +106,7 @@ export class StreamJournal {
       }
       const records = heldRecords(stream);
       if (stream.live && stream.saved === 0 && records.length === 0 && stream.drops.empty) continue;
-      const credential = stream.credential && stream.credential.expiresAt > Date.now() ? stream.credential : null;
+      const credential = isLeased(stream.credential, this.#host.platform) ? savedCredential(stream.credential, this.#host.platform) : null;
       this.durable = journal.save(stream.id, writeJournalText({ version: 2, sourceId: stream.id, subject: stream.subject, next: stream.saved, closing: stream.closing, end: stream.end, credential, records, drops: stream.drops.groups() }));
     }
   }

@@ -38,7 +38,7 @@ await build({
     {
       name: "embedded-local-fonts",
       setup(builder) {
-        builder.onLoad({ filter: /@excalidraw[\/]excalidraw[\/]dist[\/].*\.js$/ }, async ({ path }) => {
+        builder.onLoad({ filter: /@excalidraw[/]excalidraw[/]dist[/].*\.js$/ }, async ({ path }) => {
           const code = await readFile(path, "utf8");
           if (!code.includes(".ASSETS_FALLBACK_URL")) return;
           const patched = code.replace(/[\w$]+\.push\(new URL\([\w$]+,\s*[\w$]+\.ASSETS_FALLBACK_URL\)\)/g, "void 0");

@@ -109,7 +109,7 @@ export function decide({ readings, window }) {
  */
 function finding({ failed, codes, dials, socketDials, paths }, seatFrom) {
   const window = { from_ms: Math.max(seatFrom, Math.min(...dials.map((o) => o.window.from_ms))), to_ms: failed.window.to_ms };
-  const path = paths.map((o) => ({ text: `the ICE path to the SFU answered meanwhile (round trip ${Math.round(Math.min(...paths.map((one) => Number(one.claim))))} ms)`, evidence: paths.map((one) => one.id), window, absent: null }));
+  const path = paths.map(() => ({ text: `the ICE path to the SFU answered meanwhile (round trip ${Math.round(Math.min(...paths.map((one) => Number(one.claim))))} ms)`, evidence: paths.map((one) => one.id), window, absent: null }));
   return {
     status: "finding",
     outcome: "broken",

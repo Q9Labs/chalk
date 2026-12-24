@@ -87,7 +87,8 @@ function handshake(sync: URL, token: string): Promise<void> {
         const finish = (error?: StageError) => {
           clearTimeout(timer);
           socket.close(1000, "probe done");
-          error ? reject(error) : resolve();
+          if (error) reject(error);
+          else resolve();
         };
         socket.accept();
         socket.addEventListener("message", (event) => {

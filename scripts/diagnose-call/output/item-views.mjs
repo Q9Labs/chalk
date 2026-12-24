@@ -214,10 +214,10 @@ function itemNext(item, status, verdict, cursor) {
 /**
  * Proof sufficiency for one finding: what was expected, what was observed, the watermarks behind each reading, the queries that
  * reproduce it, and what would falsify the absence or the attribution. Never paged: it is the drill-down.
- * @param {{ item: Item, status: Status, finding: Finding, tenant: Tenant, ctx: ViewContext, via?: Via | null }} input
+ * @param {{ item: Item, status: Status, finding: Finding, tenant: Tenant, via?: Via | null }} input
  * @returns {View}
  */
-export function evidenceView({ item, status, finding, tenant, ctx, via = null }) {
+export function evidenceView({ item, status, finding, tenant, via = null }) {
   const { verdict } = standing(status);
   if (verdict === null) throw new TypeError("evidence needs a stored verdict");
   const declaration = item.declaration;

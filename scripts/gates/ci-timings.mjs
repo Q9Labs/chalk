@@ -7,6 +7,7 @@
 // (queue plus runner start), and, per Gate task, the median and 90th percentile of the time q9gate reports in the job log.
 // Medians of these numbers fill `minutes` in scripts/gates/checks.json; run it before and after a CI change to prove the change.
 import { execFileSync } from "node:child_process";
+import { stripVTControlCharacters } from "node:util";
 import { percentile } from "../../features/scorecard/stats.mjs";
 
 const argument = (name, fallback) => {
@@ -32,7 +33,7 @@ const seconds = (from, to) => (Date.parse(to) - Date.parse(from)) / 1000;
 export function taskTimes(log) {
   const times = {};
   // The log line starts with a timestamp, and q9gate colors its status word.
-  for (const line of log.replace(/\u001b\[[0-9;]*m/g, "").split("\n")) {
+  for (const line of stripVTControlCharacters(log).split("\n")) {
     const match = /(?:^|\s)(passed|failed)\s+([a-z][a-z0-9-]*)\s+(\d+) ms\s*$/.exec(line);
     if (match) times[match[2]] = Number(match[3]) / 1000;
   }
@@ -59,7 +60,7 @@ function collect({ runs, event, workflow }) {
     for (const job of runJobs) {
       (jobs[job.name] ??= []).push(seconds(job.started_at, job.completed_at));
       (gaps[job.name] ??= []).push(seconds(run.run_started_at, job.started_at));
-      if (!/^(Root checks|Root .*)$/.test(job.name) || /gate$/.test(job.name)) continue;
+      if (!/^(Root checks|Root .*)$/.test(job.name) || job.name.endsWith("gate")) continue;
       try {
         for (const [task, time] of Object.entries(taskTimes(ghLog(`repos/${repository}/actions/jobs/${job.id}/logs`)))) (tasks[task] ??= []).push(time);
       } catch {

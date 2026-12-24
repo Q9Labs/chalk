@@ -1,6 +1,7 @@
 import { DropList } from "./drops";
 import { type Entry, EventQueue } from "./queue";
-import type { SourceEnd, TelemetryCredential, WireEvent } from "./types";
+import type { CredentialLease } from "./credential-lease";
+import type { SourceEnd, WireEvent } from "./types";
 
 const MAX_QUEUE_BYTES = 256 * 1024;
 
@@ -24,7 +25,7 @@ export type Stream = {
   /** The subject of the source, fixed by its first credential. */
   subject: string | null;
   /** The newest credential of the subject, so the records of a call that ended still leave under that call's credential. */
-  credential: TelemetryCredential | null;
+  credential: CredentialLease | null;
   readonly queue: EventQueue;
   /** The seqs of this source the client gave up on and has not yet named in a drop record of this source. */
   readonly drops: DropList;

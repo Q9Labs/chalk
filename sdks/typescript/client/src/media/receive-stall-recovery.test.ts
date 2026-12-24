@@ -148,7 +148,7 @@ async function watchShare(subscription: () => Subscription = () => "unreported")
 }
 
 it("leaves the connection alone while a shared slide sits still for 12 s and the teacher keeps talking", async () => {
-  const { run, rebuilt, repulled, h } = await watchShare();
+  const { run, rebuilt, repulled } = await watchShare();
   for (let slide = 0; slide < 3; slide++) {
     await run(12, "microphone");
     await run(10, "microphone", "screen");
