@@ -599,7 +599,7 @@ bindPlan:
 					<-result
 					return nil, captureplan.Plan{}, false, err
 				}
-			case event := <-late.plans(planEvents):
+			case event := <-planEvents:
 				if event.checkpointNoRTP {
 					if err := writer.checkpointNoRTP(ctx, event.at); err == nil {
 						continue
