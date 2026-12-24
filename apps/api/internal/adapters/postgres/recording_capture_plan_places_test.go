@@ -13,11 +13,6 @@ import (
 
 func TestWhoKeepsAPlaceWhenAPlanIsFull(t *testing.T) {
 	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
-	until := func(left time.Duration) *time.Time {
-		at := now.Add(left)
-		return &at
-	}
-	here := until(90 * time.Second)
 	// Each name is an entry, in the order they joined.
 	names := []string{
 		"teacher, just stopped answering", "old entry of the returner", "older, gone longest", "gone a moment ago", "leaving",
@@ -25,21 +20,21 @@ func TestWhoKeepsAPlaceWhenAPlanIsFull(t *testing.T) {
 		"laptop that talks", "its silent phone", "closed tab of someone silent now", "teacher's laptop",
 	}
 	details := map[string]capturePlanEntry{
-		"teacher, just stopped answering":  {teacher: true, presentUntil: until(20 * time.Second)},
-		"old entry of the returner":        {joinedAgain: true, joinedAgainWithMedia: true, hasMedia: true, presentUntil: here},
-		"older, gone longest":              {hasMedia: true, presentUntil: until(5 * time.Second)},
-		"gone a moment ago":                {hasMedia: true, presentUntil: until(50 * time.Second)},
-		"leaving":                          {hasMedia: true, leaving: true, presentUntil: until(30 * time.Second)},
-		"quiet":                            {presentUntil: here},
-		"talking first":                    {hasMedia: true, presentUntil: here},
-		"talking second":                   {hasMedia: true, presentUntil: here},
-		"old entry that still shares":      {joinedAgain: true, joinedAgainWithMedia: true, sharing: true, hasMedia: true, presentUntil: here},
-		"returner":                         {hasMedia: true, presentUntil: here},
+		"teacher, just stopped answering":  {teacher: true, gone: true, lastSeen: now.Add(10 * time.Second)},
+		"old entry of the returner":        {joinedAgain: true, joinedAgainWithMedia: true, hasMedia: true},
+		"older, gone longest":              {hasMedia: true, gone: true, lastSeen: now.Add(5 * time.Second)},
+		"gone a moment ago":                {hasMedia: true, gone: true, lastSeen: now.Add(15 * time.Second)},
+		"leaving":                          {hasMedia: true, gone: true, lastSeen: now.Add(8 * time.Second)},
+		"quiet":                            {},
+		"talking first":                    {hasMedia: true},
+		"talking second":                   {hasMedia: true},
+		"old entry that still shares":      {joinedAgain: true, joinedAgainWithMedia: true, sharing: true, hasMedia: true},
+		"returner":                         {hasMedia: true},
 		"no lease yet":                     {},
-		"laptop that talks":                {joinedAgain: true, hasMedia: true, presentUntil: here},
-		"its silent phone":                 {presentUntil: here},
-		"closed tab of someone silent now": {joinedAgain: true, hasMedia: true, presentUntil: until(50 * time.Second)},
-		"teacher's laptop":                 {teacher: true, joinedAgain: true, joinedAgainWithMedia: true, hasMedia: true, presentUntil: here},
+		"laptop that talks":                {joinedAgain: true, hasMedia: true},
+		"its silent phone":                 {},
+		"closed tab of someone silent now": {joinedAgain: true, hasMedia: true, gone: true, lastSeen: now.Add(15 * time.Second)},
+		"teacher's laptop":                 {teacher: true, joinedAgain: true, joinedAgainWithMedia: true, hasMedia: true},
 	}
 	// From the first to keep a place to the first to lose it.
 	want := []string{
@@ -58,7 +53,7 @@ func TestWhoKeepsAPlaceWhenAPlanIsFull(t *testing.T) {
 		class.tracks = append(class.tracks, captureplan.TrackSnapshot{ParticipantID: entry.ID, Source: captureplane.TrackSourceMicrophone})
 	}
 	for places := 1; places <= len(names); places++ {
-		participants, tracks := class.recorded(places, now)
+		participants, tracks := class.recorded(places)
 		var kept []string
 		for _, participant := range participants {
 			kept = append(kept, nameByID[participant.ID])

@@ -238,6 +238,9 @@ type Querier interface {
 	GetRecordingCaptureCompletionIdentity(ctx context.Context, jobID pgtype.UUID) (pgtype.UUID, error)
 	GetRecordingCaptureConnection(ctx context.Context, arg GetRecordingCaptureConnectionParams) (RecordingCaptureConnection, error)
 	GetRecordingCaptureJobEnvelope(ctx context.Context, jobID pgtype.UUID) (GetRecordingCaptureJobEnvelopeRow, error)
+	// Who a person is and when they were last seen decide who keeps a place. Read only for a class with more entries than a
+	// plan holds, because the plan source is the recorder's most frequent read.
+	GetRecordingCapturePlanEntries(ctx context.Context, arg GetRecordingCapturePlanEntriesParams) ([]GetRecordingCapturePlanEntriesRow, error)
 	GetRecordingCapturePlanForCommand(ctx context.Context, arg GetRecordingCapturePlanForCommandParams) (RecordingCapturePlan, error)
 	GetRecordingCapturePlanSource(ctx context.Context, arg GetRecordingCapturePlanSourceParams) (GetRecordingCapturePlanSourceRow, error)
 	GetRecordingCaptureSignalingAuthority(ctx context.Context, arg GetRecordingCaptureSignalingAuthorityParams) (GetRecordingCaptureSignalingAuthorityRow, error)
@@ -535,6 +538,7 @@ type Querier interface {
 	MarkTenantExternalEpisodeEnding(ctx context.Context, arg MarkTenantExternalEpisodeEndingParams) (Episode, error)
 	MarkTranscriptionTranscribing(ctx context.Context, arg MarkTranscriptionTranscribingParams) (Transcription, error)
 	MarkTranscriptionVerifying(ctx context.Context, arg MarkTranscriptionVerifyingParams) (Transcription, error)
+	// Adds to the list. It never waits for the row: whoever stays out is noted again at the recorder's next read.
 	NoteRecordingParticipantsLeftOut(ctx context.Context, arg NoteRecordingParticipantsLeftOutParams) error
 	// Delivered at commit, so the SFU window controller re-plans as soon as the new Episode is visible.
 	NotifySFUWindowDemand(ctx context.Context, channel string) error

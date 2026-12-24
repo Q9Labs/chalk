@@ -26,12 +26,12 @@ import (
 type recordingCapturePlanQuerier interface {
 	GetLatestRecordingCapturePlan(context.Context, pgtype.UUID) (sqlc.RecordingCapturePlan, error)
 	GetRecordingCapturePlanSource(context.Context, sqlc.GetRecordingCapturePlanSourceParams) (sqlc.GetRecordingCapturePlanSourceRow, error)
+	GetRecordingCapturePlanEntries(context.Context, sqlc.GetRecordingCapturePlanEntriesParams) ([]sqlc.GetRecordingCapturePlanEntriesRow, error)
 	InsertRecordingCapturePlan(context.Context, sqlc.InsertRecordingCapturePlanParams) (sqlc.RecordingCapturePlan, error)
 	LockRecordingCapturePlanHandle(context.Context, string) error
 	LockRecordingCapturePlanJob(context.Context, pgtype.UUID) error
 	GetRecordingCapturePlanForCommand(context.Context, sqlc.GetRecordingCapturePlanForCommandParams) (sqlc.RecordingCapturePlan, error)
 	RetireRecordingCapturePublication(context.Context, sqlc.RetireRecordingCapturePublicationParams) (int64, error)
-	NoteRecordingParticipantsLeftOut(context.Context, sqlc.NoteRecordingParticipantsLeftOutParams) error
 }
 
 type RecordingCapturePlanRepository struct {
@@ -39,6 +39,7 @@ type RecordingCapturePlanRepository struct {
 	transactor recordingPipelineTransactor
 	decorate   func(sqlc.Querier) sqlc.Querier
 	now        func() time.Time
+	noting     chan struct{}
 }
 
 func NewRecordingCapturePlanRepositoryWithQueriesAndTransactor(
@@ -46,7 +47,7 @@ func NewRecordingCapturePlanRepositoryWithQueriesAndTransactor(
 	transactor recordingPipelineTransactor,
 	decorate func(sqlc.Querier) sqlc.Querier,
 ) RecordingCapturePlanRepository {
-	return RecordingCapturePlanRepository{queries: queries, transactor: transactor, decorate: decorate, now: time.Now}
+	return RecordingCapturePlanRepository{queries: queries, transactor: transactor, decorate: decorate, now: time.Now, noting: make(chan struct{}, 1)}
 }
 
 // Reconcile answers with the plan the database describes now, storing it as a new revision when it changed. A
@@ -221,9 +222,6 @@ func (r RecordingCapturePlanRepository) reconcile(ctx context.Context, queries r
 	if !bytes.Equal(inserted.PlanFingerprint, plan.FingerprintBytes()) || !bytes.Equal(inserted.PlanBytes, plan.CanonicalJSON()) {
 		return captureplan.Plan{}, captureplan.ErrInvalidPlan
 	}
-	if err := noteWhoIsLeftOut(ctx, queries, source, plan, now); err != nil {
-		return captureplan.Plan{}, err
-	}
 	return plan, nil
 }
 
@@ -263,7 +261,7 @@ func buildRecordingCapturePlan(source sqlc.GetRecordingCapturePlanSourceRow, inp
 	if err != nil {
 		return captureplan.Plan{}, err
 	}
-	participants, tracks := class.recorded(envelope.ParticipantLimit, now)
+	participants, tracks := class.recorded(envelope.ParticipantLimit)
 
 	signedDeadline, err := time.Parse(time.RFC3339Nano, envelope.HardDeadline)
 	effectiveDeadline := timestamp(source.EndsAt)
