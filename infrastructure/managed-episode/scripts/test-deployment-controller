@@ -1405,6 +1405,7 @@ stable_manifest_sync_release_id="$(jq -er 'if .schema_version == 2 then .compone
 stable_manifest_sync_source_revision="$(jq -er 'if .schema_version == 2 then .component_releases.sync.source_revision else .source_revision end' "$manifest")"
 grep -Fxq "CHALK_API_VERSION=${stable_manifest_api_release_id}" "${fixture_root}/run/env/api.env" || fail "API runtime identity was not derived from the release manifest"
 grep -Fxq "CHALK_SYNC_RELEASE_ID=${stable_manifest_sync_release_id}" "${fixture_root}/run/env/sync.env" || fail "Sync runtime release identity was not derived from the release manifest"
+grep -Fxq "CHALK_API_SOURCE_COMMIT=$(jq -er 'if .schema_version == 2 then .component_releases.api.source_revision else .source_revision end' "$manifest")" "${fixture_root}/run/env/api.env" || fail "API source revision was not derived from the release manifest"
 grep -Fxq "CHALK_SYNC_SOURCE_COMMIT=${stable_manifest_sync_source_revision}" "${fixture_root}/run/env/sync.env" || fail "Sync source commit was not derived from the release manifest"
 grep -Fxq "OTEL_RESOURCE_ATTRIBUTES=service.name=chalk-sync,service.version=${stable_manifest_sync_release_id},deployment.environment.name=production,service.instance.id=sync-test-instance" "${fixture_root}/run/env/sync.env" || fail "Sync telemetry resource identity was not derived from the release manifest"
 # The SFU window controller is the API binary, so its telemetry reports the API's release, never the "dev" default.

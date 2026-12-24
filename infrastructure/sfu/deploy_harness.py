@@ -89,6 +89,12 @@ elif tool == 'ssh':
             owned.touch()
 '''
 
+# scripts/releases/recorder_ahead.py, whose own tests cover the answer: records what it is asked and exits as told.
+RECORDER_AHEAD = '''import os, sys
+open(os.environ['MOCK_ROOT'] + '/recorder-ahead', 'a').write(' '.join(sys.argv[1:]) + '\\n')
+sys.exit(int(os.environ.get('MOCK_LIVE_API_OLDER', '0')))
+'''
+
 CERTS = '''#!/bin/sh
 echo "$@" >> "$MOCK_ROOT/certs-calls"
 case "$2" in
@@ -108,6 +114,8 @@ class DeployHarness(unittest.TestCase):
         shutil.copytree(INFRA, repo / 'infrastructure/sfu', ignore=shutil.ignore_patterns('.terraform*', '*.tfstate*', '__pycache__'))
         (repo / 'infrastructure/sfu/certs').write_text(CERTS)
         (repo / 'infrastructure/sfu/certs').chmod(0o755)
+        (repo / 'scripts/releases').mkdir(parents=True)
+        (repo / 'scripts/releases/recorder_ahead.py').write_text(RECORDER_AHEAD)
         for path in ('apps/api', 'features/media/sfu'):
             (repo / path).parent.mkdir(parents=True, exist_ok=True)
             (repo / path).symlink_to(REPO / path)

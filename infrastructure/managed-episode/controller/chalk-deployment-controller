@@ -527,17 +527,20 @@ manifest_component_value() {
 }
 
 inject_runtime_identity() {
-  local api_release_id sync_release_id sync_source_revision sync_instance_id
+  local api_release_id api_source_revision sync_release_id sync_source_revision sync_instance_id
+  api_source_revision="$(manifest_component_value api source_revision)" || fail "release manifest API source revision is invalid"
   api_release_id="$(manifest_component_value api release_id)" || fail "release manifest API identity is invalid"
   sync_release_id="$(manifest_component_value sync release_id)" || fail "release manifest Sync identity is invalid"
   sync_source_revision="$(manifest_component_value sync source_revision)" || fail "release manifest Sync source revision is invalid"
   [[ "$api_release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._:@+=-]{0,127}$ ]] || fail "release manifest API identity is unsafe"
+  [[ "$api_source_revision" =~ ^[0-9a-f]{40}$ ]] || fail "release manifest API source revision is unsafe"
   [[ "$sync_release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._:@+=-]{0,127}$ ]] || fail "release manifest Sync identity is unsafe"
   [[ "$sync_source_revision" =~ ^[0-9a-f]{40}$ ]] || fail "release manifest Sync source revision is unsafe"
 
   if [[ -f "${stage_root}/env/api.env" ]]; then
     require_regular_file "${stage_root}/env/api.env"
     set_env_value "${stage_root}/env/api.env" CHALK_API_VERSION "$api_release_id"
+    set_env_value "${stage_root}/env/api.env" CHALK_API_SOURCE_COMMIT "$api_source_revision"
   fi
   if [[ -f "${stage_root}/env/sync.env" ]]; then
     require_regular_file "${stage_root}/env/sync.env"
