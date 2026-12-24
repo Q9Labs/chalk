@@ -66,8 +66,13 @@ func (r Runtime) admitPendingArrival(ctx context.Context, space PublicSpace, arr
 		ProviderSubject:       grant.ProviderSubject,
 	})
 	if errors.Is(err, ErrArrivalUnavailable) {
-		_ = r.access.DiscardPublicAccess(ctx, grant)
-		return r.arrivalWithdrawn(ctx, space, arrival)
+		// Two requests for one arrival can hold the same seat. The one that marks it admitted second keeps it too.
+		if current, readErr := r.service.GetArrival(ctx, arrival.ArrivalHandle); readErr == nil && current.State == ArrivalAdmitted && current.Provider == grant.Provider && current.ProviderSubject == grant.ProviderSubject {
+			admitted, err = current, nil
+		} else {
+			_ = r.access.DiscardPublicAccess(ctx, grant)
+			return r.arrivalWithdrawn(ctx, space, arrival)
+		}
 	}
 	if err != nil {
 		_ = r.access.DiscardPublicAccess(ctx, grant)
