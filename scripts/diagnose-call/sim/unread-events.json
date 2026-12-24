@@ -57,6 +57,7 @@
     "recording.capture_connection_created": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.capture_finished": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.capture_media_stopped": "a Recording's capture, render or recovery step: only Postgres job state is read",
+    "recording.capture_plan_questions": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.capture_publications_retired": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.capture_stopped_callback": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.capture_track_attached": "a Recording's capture, render or recovery step: only Postgres job state is read",

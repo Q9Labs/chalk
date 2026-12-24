@@ -3,6 +3,7 @@ package recorderworker
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/q9labs/chalk/apps/api/internal/captureplan"
@@ -26,6 +27,9 @@ const (
 	// captureReadyPlanWait replaces PlanWait until the recording is ready, so that its first media does not wait for the
 	// rest of a full PlanWait before the Recording shows as started.
 	captureReadyPlanWait = 200 * time.Millisecond
+	// captureUntimedPlanWait replaces PlanWait while an API of an earlier release answers, as after a rollback. It does not
+	// say when a track ended, so the media before a mute or a stop is confirmed only up to the question before the last.
+	captureUntimedPlanWait = 200 * time.Millisecond
 	// captureLastQuestion bounds the question about the last media of a capture that was told to end.
 	captureLastQuestion = 2 * time.Second
 )
@@ -33,7 +37,7 @@ const (
 // capturePlanEvent is the API's answer to a question for a newer plan.
 type capturePlanEvent struct {
 	change    captureplan.Change
-	unchanged bool      // there is none, and change is empty
+	unchanged bool      // there is none, and change says only whether it is Untimed
 	asked     time.Time // when the question was sent
 	err       error
 }
@@ -150,7 +154,8 @@ func (a *PionCaptureAttempt) waitForPlan(ctx context.Context, afterRevision capt
 		var err error
 		answer.change, err = a.plans.WaitForPlan(ctx, captureplan.NewWaitInput(authority, captureplan.WorkerLease{Owner: lease.Owner, Token: lease.Token, ExpiresAt: lease.ExpiresAt}, afterRevision, wait))
 		if errors.Is(err, ErrNoChange) || errors.Is(err, captureplan.ErrNoChange) || errors.Is(err, captureplan.ErrWaitTimeout) {
-			answer.unchanged = true
+			var none NoChangeError
+			answer.unchanged, answer.change.Untimed = true, errors.As(err, &none) && none.Untimed
 			return nil
 		}
 		return err
@@ -160,13 +165,21 @@ func (a *PionCaptureAttempt) waitForPlan(ctx context.Context, afterRevision capt
 
 // planLoop keeps one question waiting at the API for as long as the capture runs.
 func (a *PionCaptureAttempt) planLoop(ctx context.Context, output chan<- capturePlanEvent, afterRevision captureplane.PlanRevision) {
+	untimed := false
 	for ctx.Err() == nil {
 		wait := a.config.PlanWait
 		if !a.isReady() {
 			wait = min(wait, captureReadyPlanWait)
 		}
+		if untimed {
+			wait = min(wait, captureUntimedPlanWait)
+		}
 		answer, err := a.waitForPlan(ctx, afterRevision, wait)
 		answer.err = err
+		if err == nil && answer.change.Untimed != untimed {
+			untimed = answer.change.Untimed
+			a.logPlanQuestions(ctx, untimed)
+		}
 		// The capture loop applies each plan before the next one can retire its tracks. Polling must not mutate the peer
 		// ahead of that loop.
 		if sendCapturePlanEvent(ctx, output, answer) != nil || err != nil {
@@ -176,6 +189,14 @@ func (a *PionCaptureAttempt) planLoop(ctx context.Context, output chan<- capture
 			afterRevision = answer.change.Plan.Revision()
 		}
 	}
+}
+
+func (a *PionCaptureAttempt) logPlanQuestions(ctx context.Context, untimed bool) {
+	level, message, wait := slog.LevelInfo, "the API says when a track ended again; asking about the plan at the usual pace", a.config.PlanWait
+	if untimed {
+		level, message, wait = slog.LevelWarn, "the API does not say when a track ended; asking about the plan more often", captureUntimedPlanWait
+	}
+	slog.Log(ctx, level, message, "event", "recording.capture_plan_questions", "recording_id", a.authority.RecordingID.String(), "untimed", untimed, "wait_ms", wait.Milliseconds())
 }
 
 func (a *PionCaptureAttempt) isReady() bool {

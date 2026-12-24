@@ -101,7 +101,8 @@ func (NoWorkError) Error() string { return ErrNoWork.Error() }
 
 func (NoWorkError) Is(target error) bool { return target == ErrNoWork }
 
-type NoChangeError struct{}
+// NoChangeError is an answer without a newer plan. Untimed is that of captureplan.Change.
+type NoChangeError struct{ Untimed bool }
 
 func (NoChangeError) Error() string { return ErrNoChange.Error() }
 
