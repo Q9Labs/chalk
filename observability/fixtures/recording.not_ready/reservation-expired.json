@@ -1,5 +1,5 @@
 {
-  "description": "No recorder claimed the capture within 10 minutes of its reservation's start, so the reservation expired.",
+  "description": "No recorder claimed the capture before its reservation ended, so the reservation expired.",
   "asof_ms": 1795600060000,
   "chain": ["observability/fixtures/recording.not_ready/chain/reservation-expired.json"],
   "declaration": {

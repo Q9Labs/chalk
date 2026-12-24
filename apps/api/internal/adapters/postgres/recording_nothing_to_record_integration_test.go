@@ -82,8 +82,8 @@ func TestAnEmptyCaptureSaysWhetherThereWasAnythingToRecord(t *testing.T) {
 	}
 }
 
-// A host can press Record before class, and a recorder that never claims it lets go after ten minutes. Everybody is still
-// muted then, but the class has not started, so the answer waits for the call to end or the recording to be stopped.
+// A host can press Record before class, and the capture can fail while everybody is still muted. The class has not started
+// then, so the answer waits for the call to end or the recording to be stopped.
 func TestARecordingThatGaveUpDuringTheCallIsNotCalledEmpty(t *testing.T) {
 	for episodeStatus, want := range map[string]string{"active": "capture_reservation_expired", "ending": "nothing_to_record"} {
 		t.Run(episodeStatus, func(t *testing.T) {
