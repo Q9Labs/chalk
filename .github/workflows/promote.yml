@@ -154,12 +154,14 @@ jobs:
           CHALK_SFU_DEPLOY_BUNDLE: ${{ secrets.CHALK_SFU_DEPLOY_BUNDLE }}
           TARGET_SHA: ${{ fromJSON(needs.select.outputs.selection).selection.target_sha }}
           SFU_FROM_CI: "1"
+          LIVE_SHA: ${{ fromJSON(needs.select.outputs.selection).previous.target_sha }}
         run: |
           set -euo pipefail
           private="$RUNNER_TEMP/chalk-sfu"
           infrastructure/sfu/ci-secret unpack production "$private"
           export CHALK_SFU_PRIVATE_DIR="$private" SFU_SSH_KEY="$private/production/ssh_key"
           python3 scripts/releases/sfu_nodes.py check --environment production --target-sha "$TARGET_SHA" --require-certificates
+          python3 scripts/releases/sfu_recorders.py check --environment production --target-sha "$TARGET_SHA" --live-sha "$LIVE_SHA"
           rm -rf "$private"
   sfu-window-image:
     # Window nodes boot from a snapshot, so a release that moves the standing nodes leaves them behind unless the snapshot is rebuilt. When
@@ -577,7 +579,8 @@ jobs:
           rollback = json.loads(os.environ.get('ROLLBACK') or '{}')
           passed = os.environ.get('DEPLOY_RESULT') == 'success' and os.environ.get('PROOF_RESULT') == 'passed'
           previous = selection['previous']
-          recovered = (os.environ.get('ROLLBACK_RESULT') == 'success'
+          left = rollback.get('recorders_left') or ''  # set only when the rollback failed on this alone, after the API was back
+          recovered = ((os.environ.get('ROLLBACK_RESULT') == 'success' or bool(left))
                        and os.environ.get('NPM_ROLLBACK_RESULT') == 'success'
                        and rollback.get('restored_source_release_id') == previous['release_id']
                        and bool(rollback.get('release_id'))
@@ -590,6 +593,8 @@ jobs:
                   if recovered:
                       summary.write(f"RECOVERY VERIFIED — backend source {previous['release_id']}, applied envelope "
                                     f"{rollback['applied_release_id']}, Pages {rollback['pages_deployment_id']}\n\n")
+                      if left:
+                          summary.write(f'API is back, recorder on {left} not confirmed off: docs/managed-release.md says what to do.\n\n')
                   else:
                       summary.write('RECOVERY NOT RUN — manual recovery required\n\n'
                                     'Recovery was skipped, cancelled, failed, or lacks explicit restoration evidence.\n\n'
