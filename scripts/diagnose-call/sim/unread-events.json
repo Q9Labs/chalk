@@ -52,6 +52,8 @@
     "recorder.bootstrap_evidence_pending": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recorder.bootstrap_evidence_preserved": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recorder.bootstrap_evidence_skipped": "a Recording's capture, render or recovery step: only Postgres job state is read",
+    "recorder.control_plane_reached": "a Recording's capture, render or recovery step: only Postgres job state is read",
+    "recorder.control_plane_unreachable": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recorder.telemetry_export": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recorder.worker.rejected": "a Recording's capture, render or recovery step: only Postgres job state is read",
     "recording.bundle.upload_failed": "a Recording's capture, render or recovery step: only Postgres job state is read",
