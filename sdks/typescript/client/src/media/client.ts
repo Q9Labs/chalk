@@ -548,8 +548,7 @@ export class SFUClient implements ClientMediaPlane {
     const { state } = publication;
     if (state.desiredEnabled) return;
     state.track.enabled = false;
-    // A resume that failed or got no answer may still have reached the node, so the publication is parked as a resumed one.
-    if (publication.lifecycle.kind === "held") publication.lifecycle = { kind: "confirmed", handle: publication.lifecycle.handle };
+    this.#locals.countAsResumed(publication);
     if (publication.lifecycle.kind !== "confirmed") return;
     this.#locals.markRetiring(publication, "user_pause");
     await this.#retireOwnedPublications(undefined, [source]);
@@ -977,6 +976,7 @@ export class SFUClient implements ClientMediaPlane {
       await this.#resumeIfStillHeld(held, state, head);
       const cause = this.#locals.paused.get(state.source);
       if (cause) {
+        this.#locals.countAsResumed(held.publication);
         this.#pauseLocalSource(state.source, cause);
         await this.#retireOwnedPublications();
       }
