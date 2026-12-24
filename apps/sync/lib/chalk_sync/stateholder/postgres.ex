@@ -23,6 +23,7 @@ defmodule ChalkSync.Stateholder.Postgres do
   alias ChalkSync.Stateholder.Postgres.Media
   alias ChalkSync.Stateholder.Postgres.Operations
   alias ChalkSync.Stateholder.Postgres.Presence
+  alias ChalkSync.Stateholder.Postgres.RecoveryPage
   alias ChalkSync.Stateholder.Postgres.RecoveryReader
   alias ChalkSync.Stateholder.Postgres.RoleTransitionPlanner
   alias ChalkSync.Stateholder.Postgres.ScreenLeases
@@ -195,7 +196,7 @@ defmodule ChalkSync.Stateholder.Postgres do
 
   @impl ChalkSync.Stateholder
   def recovery_page(%EpisodeKey{} = episode, after_revision, through_revision),
-    do: RecoveryReader.page(episode, after_revision, through_revision)
+    do: RecoveryPage.page(episode, after_revision, through_revision)
 
   @impl ChalkSync.Stateholder
   defdelegate begin_operation(a, b), to: Operations

@@ -937,6 +937,7 @@
         "apps/sync/test/chalk_sync/external_operations_findings_test.exs",
         "apps/sync/test/chalk_sync/legacy_entry_postgres_test.exs",
         "apps/sync/test/chalk_sync/rolling_entry_postgres_test.exs",
+        "apps/sync/test/chalk_sync/enforced_entry_coordinator_postgres_test.exs",
         "apps/sync/test/chalk_sync/source_control_revision_postgres_test.exs",
         "apps/sync/test/chalk_sync/stateholder",
         "apps/sync/test/chalk_sync/sync_entry_leave_replay_test.exs",
