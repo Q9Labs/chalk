@@ -100,16 +100,16 @@ with claimant as (
           coalesce((select max(history.retried_at) from recording_job_failure_history history where history.job_id = recording_jobs.id), recording_jobs.created_at) + $4::integer * interval '1 second' > clock_timestamp())
       and recording_jobs.available_at <= now()
       -- A colocated worker takes only the captures of its own node, and retries one it failed until it
-      -- has run three attempts. Everyone else leaves a capture to the colocated worker for the grace
-      -- while that worker is healthy and may still retry it.
+      -- has run three attempts. Everyone else leaves a capture to it for the grace while it is healthy, has a
+      -- slot free for that capture and may still retry it.
       and (recording_jobs.kind <> 'capture' or case
           when exists (select 1 from claimant)
               then $5::integer > 0
                   and episodes.config_snapshot->'media_plane_binding'->>'provider' = 'chalk_sfu'
                   and episodes.config_snapshot->'media_plane_binding'->>'node' = (select sfu_node from claimant)
                   and recording_capture_colocated_retry_open(recording_jobs.id)
-          else not ($5::integer > 0
-                  and recording_capture_held_colocated(recording_jobs.recording_id, $5::integer))
+          else recording_jobs.recording_id not in (
+              select held.recording_id from recording_captures_held_colocated($5::integer) as held(recording_id))
           end)
       -- A capture takes a recorder slot only once someone in the call publishes media through the media plane (#1910).
       -- Anonymous public Spaces join and never connect, and each used to hold a slot for its whole linger. Until the
