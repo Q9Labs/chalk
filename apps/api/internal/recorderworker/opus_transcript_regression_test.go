@@ -2,13 +2,24 @@ package recorderworker
 
 import (
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/q9labs/chalk/apps/api/internal/recordingbundle"
+	"github.com/q9labs/chalk/apps/api/internal/recordingdecode"
+	"github.com/q9labs/chalk/apps/api/internal/recordingpresentation"
 )
 
+// lastStoredMS is where the recorder ends a bundle: at the latest time in it, also when a clock jumped back.
+func lastStoredMS(packets []OpusTranscriptPacket) (last int64) {
+	for _, packet := range packets {
+		last = max(last, packet.RecordingRelativeMilliseconds)
+	}
+	return last
+}
+
 // The stored recording is the synthetic form of what cost two classes their transcript in December 2026. The input for
-// the transcript must be made, and must have all the speech but the packet whose time was already filled.
+// the transcript must be made, and must have all the speech in its place but the few packets whose time was already filled.
 func TestATranscriptIsMadeOfAMicrophoneWhoseTimeGoesBack(t *testing.T) {
 	shift := func(packets []OpusTranscriptPacket, from int, milliseconds int64) []OpusTranscriptPacket {
 		for i := range packets[from:] {
@@ -23,10 +34,11 @@ func TestATranscriptIsMadeOfAMicrophoneWhoseTimeGoesBack(t *testing.T) {
 		start, end int64
 	}{
 		"the first two packets were swapped": {packets: shift(opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 3_000)), 1, -20), start: 0, end: 2_980},
-		"the clock jumps back 500 ms":        {packets: shift(opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 3_000)), 40, -500), start: 0, end: 2_500},
+		"the clock jumps back 500 ms":        {packets: shift(opusTranscriptTestPackets(opusTranscriptSpeechSection(0, 3_000)), 80, -500), start: 0, end: 3_000},
+		"the clock jumps back 60 s":          {packets: shift(opusTranscriptTestPackets(opusTranscriptSpeechSection(61_000, 64_000)), 80, -60_000), start: 61_000, end: 64_000},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fixture := newMicrophoneTranscriptionFixture(t, 4_000, recordingbundle.VersionV3, test.packets)
+			fixture := newMicrophoneTranscriptionFixture(t, test.end+1_000, recordingbundle.VersionV3, test.packets)
 			factory, err := NewTranscriptionAttemptFactory(ProductionRenderAttemptConfig{Control: fixture.fake, WorkRoot: t.TempDir(), Environment: "test"})
 			if err != nil {
 				t.Fatal(err)
@@ -46,14 +58,12 @@ func TestATranscriptIsMadeOfAMicrophoneWhoseTimeGoesBack(t *testing.T) {
 }
 
 // A microphone's stored times may have any order. The transcript's input is made all the same: no error, no two sounds
-// at one time, and every packet that starts after the sound before it is in the count of those kept.
+// at one time.
 func TestNoStoredTimesRefuseATranscript(t *testing.T) {
 	for seed := range uint64(3_000) {
 		random := rand.New(rand.NewPCG(seed, 27))
 		wild, leveled, at := random.IntN(4) == 0, random.IntN(4) != 0, random.Int64N(20_000)
 		var packets []OpusTranscriptPacket
-		var reached int64
-		regressed := 0
 		for sequence := range 20 + random.IntN(300) {
 			if random.IntN(50) == 0 {
 				continue // lost
@@ -62,10 +72,6 @@ func TestNoStoredTimesRefuseATranscript(t *testing.T) {
 			payload := []byte{[]byte{0x40, 0x48, 0x50, 0x58}[length], 1, 2}
 			if random.IntN(50) == 0 {
 				payload = nil
-			} else if at < reached {
-				regressed++
-			} else {
-				reached = at + []int64{10, 20, 40, 60}[length]
 			}
 			packets = append(packets, OpusTranscriptPacket{
 				RTP:        recordingbundle.RTPPacket{SequenceNumber: uint16(sequence), ExtendedSequenceNumber: uint64(sequence), Timestamp: uint32(at * 48), SSRC: 1, Payload: payload},
@@ -83,12 +89,14 @@ func TestNoStoredTimesRefuseATranscript(t *testing.T) {
 			}
 		}
 		for _, passthrough := range []bool{false, true} {
-			batches, result, err := streamOpusTranscript(packets, passthrough)
+			order, ordered := recordingdecode.NewSoundOrder(recordingpresentation.MediaSource{}, 20_000), slices.Clone(packets)
+			for i := range ordered {
+				ordered[i].RTP = order.Place(ordered[i].RTP)
+				ordered[i].RecordingRelativeMilliseconds = int64(ordered[i].RTP.Timestamp) / 48
+			}
+			batches, _, err := streamOpusTranscript(ordered, passthrough)
 			if err != nil {
 				t.Fatalf("seed %d: the transcript was refused: %v", seed, err)
-			}
-			if result.Regressed != regressed {
-				t.Fatalf("seed %d: %d packets were left out, want %d", seed, result.Regressed, regressed)
 			}
 			var end int64
 			for _, batch := range batches {

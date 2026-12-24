@@ -105,7 +105,7 @@ func TestNoStoredTimesRefuseARecording(t *testing.T) {
 					request, _ = dtxRequest(t, randomTrackMS, packets)
 				} else {
 					healthy := randomTrack(rand.New(rand.NewPCG(0, 0)), codec) // a recording that shows nothing is an error
-				request = policyBundleRequest(t, codec, [][]recordingbundle.RTPPacket{packets, healthy}, randomTrackMS)
+					request = policyBundleRequest(t, codec, [][]recordingbundle.RTPPacket{packets, healthy}, randomTrackMS)
 				}
 				request.Runner = randomTrackRunner{}
 				if _, err := Write(t.Context(), request); err != nil {

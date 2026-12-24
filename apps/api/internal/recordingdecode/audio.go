@@ -70,10 +70,12 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 		}
 		return nil
 	}
+	order := NewSoundOrder(state.presentation, durationMS)
 	err := readSpool(state.spoolPath, withinPresentation(opusClockRate, durationMS, func(packet recordingbundle.RTPPacket) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		packet = order.Place(packet)
 		lost := started && (packet.ExtendedSequenceNumber != previousSequence+1 || packet.SSRC != previousSSRC)
 		if len(packet.Payload) == 0 {
 			// Empty RTP probes consume sequence numbers, not audio samples. Keep
@@ -91,10 +93,6 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 		endTicks := startTicks + samples
 		if endTicks < startTicks {
 			return fmt.Errorf("%w: Opus timestamp overflow", ErrDecode)
-		}
-		if state.regressions.goesBack(startTicks, previousEnd, opusClockRate) {
-			previousSequence, previousSSRC, pendingPacketLoss = packet.ExtendedSequenceNumber, packet.SSRC, lost
-			return nil
 		}
 		if started && !lost && startTicks > previousEnd && startTicks-previousEnd <= opusDTXBridgeTicks {
 			bridged, err := concealOpusGap(writer, packet, previousEnd, startTicks)
@@ -135,6 +133,7 @@ func decodeOpusSource(ctx context.Context, runner CommandRunner, ffmpegPath, wor
 		pendingPacketLoss = false
 		return nil
 	}))
+	state.regressions = order.regressions
 	if err != nil {
 		if writer != nil {
 			closing := writer

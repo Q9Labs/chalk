@@ -16,9 +16,6 @@ type OpusTranscriptBatchHandler func(OpusTranscriptBatch) error
 type OpusTranscriptStreamResult struct {
 	SawSpeech bool
 	SawQuiet  bool
-	// Regressed of the Packets with sound start before the sound of the packet before them ends, and are left out.
-	Packets   int
-	Regressed int
 }
 
 // OpusTranscriptStreamer chunks an ordered microphone stream with memory
@@ -41,7 +38,8 @@ type OpusTranscriptStreamer struct {
 	emitting         bool
 	emitEnd          int64
 	silence          []opusTranscriptFrame
-	result           OpusTranscriptStreamResult
+	sawSpeech        bool
+	sawQuiet         bool
 }
 
 // NewOpusTranscriptStreamer returns a streamer that keeps speech with its
@@ -65,10 +63,8 @@ func (s *OpusTranscriptStreamer) AddPacket(packet OpusTranscriptPacket) error {
 	if err != nil {
 		return err
 	}
-	s.result.Packets++
 	if frame.startOpusTicks < s.previousEnd {
-		s.result.Regressed++
-		return nil
+		return nil // SoundOrder leaves none but a sound that overlaps by less than the millisecond its time was cut to
 	}
 	// Without a level, the sender's DTX is the speech decision. A browser stops
 	// sending a silent microphone, keeping only a comfort-noise refresh every
@@ -121,14 +117,14 @@ func (s *OpusTranscriptStreamer) addSpeech(frame opusTranscriptFrame) error {
 	}
 	s.active = true
 	s.haveSpeech = true
-	s.result.SawSpeech = true
+	s.sawSpeech = true
 	s.lastSpeechEnd = frame.endOpusTicks
 	return nil
 }
 
 func (s *OpusTranscriptStreamer) addSilence(frame opusTranscriptFrame) error {
 	if frame.quiet {
-		s.result.SawQuiet = true
+		s.sawQuiet = true
 	}
 	s.silence = append(s.silence, frame)
 	if s.active && frame.startOpusTicks-s.lastSpeechEnd >= opusTranscriptBridgeGapTicks {
@@ -184,14 +180,16 @@ func (s *OpusTranscriptStreamer) emitFrame(frame opusTranscriptFrame) error {
 	if !s.emitting {
 		return fmt.Errorf("%w: emit outside speech run", errInvalidOpusTranscript)
 	}
-	if s.emitEnd >= 0 && frame.startOpusTicks > s.emitEnd {
-		fillers, err := opusTranscriptPLCPackets(s.emitEnd, frame.startOpusTicks)
-		if err != nil {
-			return err
-		}
-		for _, filler := range fillers {
-			if err := s.emitPacket(filler); err != nil {
+	if s.emitEnd >= 0 {
+		if frame.startOpusTicks > s.emitEnd {
+			fillers, err := opusTranscriptPLCPackets(s.emitEnd, frame.startOpusTicks)
+			if err != nil {
 				return err
+			}
+			for _, filler := range fillers {
+				if err := s.emitPacket(filler); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -237,5 +235,5 @@ func (s *OpusTranscriptStreamer) Close() (OpusTranscriptStreamResult, error) {
 	if err := s.emitBatches(batches); err != nil {
 		return OpusTranscriptStreamResult{}, err
 	}
-	return s.result, nil
+	return OpusTranscriptStreamResult{SawSpeech: s.sawSpeech, SawQuiet: s.sawQuiet}, nil
 }

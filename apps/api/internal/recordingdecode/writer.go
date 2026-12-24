@@ -141,7 +141,7 @@ func Write(ctx context.Context, request Request) (result Result, resultErr error
 		if state.degradation.SourceID != "" {
 			degradation = append(degradation, state.degradation)
 		}
-		discontinuities = append(append(discontinuities, sourceDiscontinuities...), reportRegressions(ctx, request.RecordingID, state)...)
+		discontinuities = append(append(discontinuities, sourceDiscontinuities...), state.regressions.report(ctx, request.RecordingID, state)...)
 	}
 	knownQuality := make(map[string]struct{}, len(degradation))
 	for _, source := range degradation {
