@@ -108,7 +108,8 @@ await runJourney("call-time-limit", async ({ step, person, enterLink, shot, syst
   });
 
   await step("in the last minute the bar comes back red for both, and the call ends at its limit", async () => {
-    await setDeadline(Date.now() + 50_000);
+    // A deadline may not fall within a minute of the call's start, so a fast run sets it just past that.
+    await setDeadline(Math.max(Date.now() + 50_000, Date.parse((await episode()).created_at) + 62_000));
     for (const who of [ada, guest]) await who.page.locator('[data-part="time-limit-bar"][data-urgent="true"]').waitFor({ timeout: wait });
     await shot(ada, "last-minute");
     await shot(guest, "last-minute");
