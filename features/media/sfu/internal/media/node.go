@@ -234,8 +234,11 @@ func (n *Node) remove(session *Session) {
 	}
 	// The create record outlives the session, so a delayed retry of the same create replays the
 	// closed connection ID instead of creating a second session. Closed records are bounded.
-	if record, ok := n.creates[session.createOperation]; ok && record.id == session.id {
-		if forgotten, _, forgot := n.closedCreates.Remember(session.createOperation, struct{}{}); forgot {
+	for _, operation := range append([]string{session.createOperation}, session.handOperations...) {
+		if record, ok := n.creates[operation]; !ok || record.id != session.id {
+			continue
+		}
+		if forgotten, _, forgot := n.closedCreates.Remember(operation, struct{}{}); forgot {
 			delete(n.creates, forgotten)
 		}
 	}
