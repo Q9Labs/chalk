@@ -86,7 +86,7 @@ function Detail({ ids, page, parts, crumb, onDeleted }: { readonly ids: Ids; rea
   const { recording, playable, downloadableTranscript, shownTranscript, media, panel, playback } = parts;
   const end = episode.endedAt ?? episode.startedAt;
   // A capture that failed or held nothing leaves nothing to transcribe, so its failed transcript would only repeat the note above it.
-  const soloTranscript = SOLO_TRANSCRIPT.has(parts.transcript) && !(recording && parts.transcript === "failed" && ["capture_failed", "nothing_recorded"].includes(videoState(recording)));
+  const soloTranscript = SOLO_TRANSCRIPT.has(parts.transcript) && !(recording && parts.transcript === "failed" && ["capture_failed", "nothing_recorded", "never_started"].includes(videoState(recording)));
   const transcriptCard = (
     <section className={playable ? "card trcard" : "card trcard solo"} aria-labelledby="transcript-title">
       <div className="ph">

@@ -201,7 +201,7 @@ function noticeToast(notice: Notice, { client, toasts, colors, dismiss }: Notice
     case "shareStopped":
       return { input: { leading: icon("shareOff"), message: [{ strong: notice.name }, " stopped sharing"], testID: "toast.share-stopped" } };
     case "recordingStarted":
-      return { input: { leading: icon("rec", "danger"), message: [{ strong: "Recording started." }, " Everyone in the call can see it."], testID: "toast.recording-started" }, sound: "recording" };
+      return { input: { leading: icon("rec", "danger"), message: [{ strong: "Recording started." }, " Everyone can see it."], testID: "toast.recording-started" }, sound: "recording" };
     case "recordingStopped":
       return { input: { leading: icon("rec"), message: "Recording stopped", testID: "toast.recording-stopped" } };
     case "recordingFailed":
