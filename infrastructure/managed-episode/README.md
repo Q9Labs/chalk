@@ -85,7 +85,7 @@ Two hosts can hold the same installed release: the AWS node and the DigitalOcean
 
 A release that changes only the API image does not restart the lease process, because that would stop the tunnel too. A crash of the process on Ubuntu 24.04 (systemd 255) restarts the units that need it, as a Redis crash does.
 
-To see who holds the lease, read `select holder, beat, renewed_at from host_lease`. The holder is a hash of the host's machine ID, and the lease process logs its own at start (`journalctl -t chalk-host-lease`). Nothing needs clearing by hand: a dead holder is replaced after 30 seconds. A release from before the lease neither takes nor checks it, so both hosts need a release that has it before this protects a move between them.
+To see who holds the lease, read `select holder, beat, renewed_at from host_lease`. The holder is the host's boot ID (`/proc/sys/kernel/random/boot_id`), which the lease process also logs at start (`journalctl -t chalk-host-lease`). A host that lost power comes back with a new one, so it also waits out the 30 seconds. Nothing needs clearing by hand: a dead holder is replaced after 30 seconds. A release from before the lease neither takes nor checks it, so both hosts need a release that has it before this protects a move between them.
 
 ## Stopping and restarting the node
 

@@ -2305,6 +2305,14 @@ deploy() {
   if [[ "$cutover_started" == true ]] && ! fence_runtime; then
     candidate_failure="${candidate_failure}; runtime fencing reported errors"
   fi
+  # Another host serves, so the previous release must not start either: one from before the host lease would not check.
+  # Only its files go back, as after a failure before the cutover.
+  local another_host=false
+  if [[ -e "${stage_root}/another-host-serves" ]]; then
+    another_host=true
+    cutover_started=false
+    candidate_failure="another host holds the lease on this environment, so nothing was started here"
+  fi
   if [[ "$stable_exists" != true ]]; then
     emit_result failed failed false "${candidate_failure}; no previous release exists"
     exit 1
@@ -2323,6 +2331,10 @@ deploy() {
   )
   rollback_status=$?
   set -e
+  if ((rollback_status == 0)) && [[ "$another_host" == true ]]; then
+    emit_result failed failed false "$candidate_failure"
+    exit 1
+  fi
   if ((rollback_status == 0)) && [[ "$installed_runtime_restored" == true ]]; then
     emit_result rolled_back failed true "$candidate_failure; previous release restored"
     exit 1

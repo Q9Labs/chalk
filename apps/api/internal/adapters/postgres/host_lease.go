@@ -25,9 +25,8 @@ var (
 // advisory lock because the API's database URL goes through PgBouncer, which does not keep a session's locks.
 type HostLease struct {
 	Pool *pgxpool.Pool
-	// Holder names the host, and StartID one start of its lease process. A host gets its own lease back at once, and its
-	// newer start ends an older one, so two hosts cloned with one identity cannot both keep it.
-	Holder, StartID string
+	// Holder names one boot of one host. The same boot gets its own lease back at once, such as after this process crashed.
+	Holder string
 	// Renew is how often the holder changes beat. Silence must be several times longer, so one slow write loses nothing.
 	Renew, Silence time.Duration
 }
@@ -70,9 +69,9 @@ func (l HostLease) take(ctx context.Context, seenHolder string, seenBeat int64, 
 	var holder string
 	var beat int64
 	err := l.Pool.QueryRow(ctx, `
-update host_lease set holder = $1, start_id = $2, beat = beat + 1, renewed_at = now()
-where holder in ('', $1) or ($3 and holder = $4 and beat = $5)
-returning holder, beat`, l.Holder, l.StartID, silent, seenHolder, seenBeat).Scan(&holder, &beat)
+update host_lease set holder = $1, beat = beat + 1, renewed_at = now()
+where holder in ('', $1) or ($2 and holder = $3 and beat = $4)
+returning holder, beat`, l.Holder, silent, seenHolder, seenBeat).Scan(&holder, &beat)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = l.Pool.QueryRow(ctx, `select holder, beat from host_lease`).Scan(&holder, &beat)
 	}
@@ -87,7 +86,7 @@ func (l HostLease) Hold(ctx context.Context) error {
 		if err := sleepOrDone(ctx, l.Renew); err != nil {
 			return nil
 		}
-		held, err := l.write(ctx, `update host_lease set beat = beat + 1, renewed_at = now() where holder = $1 and start_id = $2`)
+		held, err := l.write(ctx, `update host_lease set beat = beat + 1, renewed_at = now() where holder = $1`)
 		if err != nil {
 			slog.Warn("host lease could not be renewed; retrying", "event", "host_lease.unavailable", "error_class", fmt.Sprintf("%T", err))
 		} else if !held {
@@ -98,14 +97,14 @@ func (l HostLease) Hold(ctx context.Context) error {
 
 // Release frees the lease, so a planned move to another host does not wait for Silence. It leaves another host's lease alone.
 func (l HostLease) Release(ctx context.Context) error {
-	_, err := l.write(ctx, `update host_lease set holder = '', renewed_at = now() where holder = $1 and start_id = $2`)
+	_, err := l.write(ctx, `update host_lease set holder = '', renewed_at = now() where holder = $1`)
 	return err
 }
 
 func (l HostLease) write(ctx context.Context, sql string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, hostLeaseQueryTimeout)
 	defer cancel()
-	tag, err := l.Pool.Exec(ctx, sql, l.Holder, l.StartID)
+	tag, err := l.Pool.Exec(ctx, sql, l.Holder)
 	return tag.RowsAffected() == 1, err
 }
 

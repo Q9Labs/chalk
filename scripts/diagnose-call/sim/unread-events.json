@@ -9,6 +9,7 @@
     "cors.": "browser origin refusals before any call request",
     "episode.deadline_scheduler.": "the deadline scheduler's own health",
     "episode_chat.": "chat attachment storage, not the call's media path",
+    "host_lease.": "which production host may run the API, not one call",
     "mcp.": "the MCP server",
     "postgres.": "the API's database connection pool",
     "presenting.": "presenting configuration at startup",

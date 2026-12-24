@@ -4,7 +4,6 @@
 create table host_lease (
     only_row boolean primary key default true check (only_row),
     holder text not null default '',
-    start_id text not null default '',
     beat bigint not null default 0,
     renewed_at timestamptz not null default now()
 );

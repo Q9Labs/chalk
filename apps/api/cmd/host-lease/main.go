@@ -4,18 +4,14 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/q9labs/chalk/apps/api/internal/adapters/postgres"
 	"github.com/q9labs/chalk/apps/api/internal/config"
 	"github.com/q9labs/chalk/apps/api/internal/systemdnotify"
@@ -28,7 +24,6 @@ const (
 	releaseTimeout = 5 * time.Second
 	// The unit never restarts on this status (RestartPreventExitStatus), and the deployment controller reads it.
 	exitAnotherHost = 75
-	machineIDFile   = "/run/chalk/machine-id"
 )
 
 func main() {
@@ -44,9 +39,11 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	holder, err := hostIdentity(machineIDFile)
-	if err != nil {
-		return err
+	// The kernel makes a new boot ID at every boot, so hosts cloned from one disk still differ. The deployment controller
+	// writes it to boot.env, which the API reads too.
+	holder := os.Getenv("CHALK_HOST_BOOT_ID")
+	if holder == "" {
+		return errors.New("CHALK_HOST_BOOT_ID is not set")
 	}
 	url := os.Getenv(config.DatabaseURL)
 	if url == "" {
@@ -57,7 +54,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	lease := postgres.HostLease{Pool: pool, Holder: holder, StartID: uuid.NewString(), Renew: renewEvery, Silence: silence}
+	lease := postgres.HostLease{Pool: pool, Holder: holder, Renew: renewEvery, Silence: silence}
 	err = hold(ctx, lease)
 	// This also frees a lease claimed at the moment systemd stopped the unit, and changes nothing when another host holds it.
 	releaseCtx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
@@ -80,19 +77,4 @@ func hold(ctx context.Context, lease postgres.HostLease) error {
 		return err
 	}
 	return lease.Hold(ctx)
-}
-
-// hostIdentity names this machine the same way across restarts and reboots. systemd asks programs not to publish the
-// machine ID itself, so it is hashed.
-func hostIdentity(path string) (string, error) {
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("read the machine ID: %w", err)
-	}
-	id := strings.TrimSpace(string(contents))
-	if len(id) != 32 {
-		return "", errors.New("the machine ID is not 32 characters")
-	}
-	sum := sha256.Sum256([]byte("chalk-host-lease:" + id))
-	return hex.EncodeToString(sum[:8]), nil
 }

@@ -206,7 +206,6 @@ type HelperDeviceRequest struct {
 type HostLease struct {
 	OnlyRow   bool               `json:"only_row"`
 	Holder    string             `json:"holder"`
-	StartID   string             `json:"start_id"`
 	Beat      int64              `json:"beat"`
 	RenewedAt pgtype.Timestamptz `json:"renewed_at"`
 }

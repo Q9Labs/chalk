@@ -24,7 +24,7 @@ func hostLeases(t *testing.T) (context.Context, func(string) HostLease) {
 	clear()
 	t.Cleanup(clear)
 	return ctx, func(name string) HostLease {
-		return HostLease{Pool: pool, Holder: name, StartID: newTestID(t).String(), Renew: testRenew, Silence: testSilence}
+		return HostLease{Pool: pool, Holder: name, Renew: testRenew, Silence: testSilence}
 	}
 }
 
@@ -93,7 +93,7 @@ func TestAHostThatWasTakenOverStopsAndCannotReleaseTheNewHolder(t *testing.T) {
 	if err := droplet.Release(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if held, err := aws.write(ctx, `update host_lease set beat = beat + 1 where holder = $1 and start_id = $2`); err != nil || !held {
+	if held, err := aws.write(ctx, `update host_lease set beat = beat + 1 where holder = $1`); err != nil || !held {
 		t.Fatalf("new holder still holds = %v, %v", held, err)
 	}
 }
@@ -123,23 +123,6 @@ func TestAReleasedLeaseAndTheHoldersOwnLeaseAreClaimedAtOnce(t *testing.T) {
 		if waited := time.Since(started); waited >= testSilence {
 			t.Fatalf("%s waited %v", step.name, waited)
 		}
-	}
-}
-
-// Two hosts cloned from one image share an identity. The second start is let in at once, so the first must stop.
-func TestANewerStartWithTheSameIdentityEndsTheOlderOne(t *testing.T) {
-	ctx, host := hostLeases(t)
-	lost := holding(ctx, t, host("clone"))
-	if err := host("clone").Claim(ctx); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case err := <-lost:
-		if !errors.Is(err, ErrHostLeaseLost) {
-			t.Fatalf("older start ended with %v, want lost", err)
-		}
-	case <-time.After(testSilence):
-		t.Fatal("two hosts with one identity both kept the lease")
 	}
 }
 

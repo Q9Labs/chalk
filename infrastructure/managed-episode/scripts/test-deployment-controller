@@ -112,6 +112,7 @@ extra="${FAKE_MIGRATION_EXTRA:---allow-missing-version 20260819120000}"
 templates="$(dirname "$0")/../quadlet"
 sed "s|__API_IMAGE_REFERENCE__|${image}|" "${templates}/chalk-api.container.in" >"$output/quadlet/chalk-api.container"
 sed "s|__API_IMAGE_REFERENCE__|${image}|" "${templates}/chalk-host-lease.container.in" >"$output/quadlet/chalk-host-lease.container"
+[[ -z "${FAKE_BEFORE_HOST_LEASE:-}" ]] || rm -- "$output/quadlet/chalk-host-lease.container"
 sed "s|__SYNC_IMAGE_REFERENCE__|$(jq -er '.images.sync' "$1")|" "${templates}/chalk-sync.container.in" >"$output/quadlet/chalk-sync.container"
 printf 'Image=%s\nSecret=chalk-managed-migrator-database-url,type=mount,target=/run/chalk/migrate/database-url\nPodmanArgs=--entrypoint=/usr/local/bin/chalk-migrate\nExec=--database-url-file /run/chalk/migrate/database-url --target %s%s\n' "$image" "$target" "${extra:+ ${extra}}" >"$output/quadlet/chalk-api-migrate.container"
 printf '[Unit]\nDescription=fake runtime\n' >"$output/systemd/chalk-runtime.target"
@@ -469,8 +470,9 @@ if [[ "$*" == '--user is-active --quiet chalk-'*'.service' ]]; then
   [[ -e "${running_units}/${*: -1}" ]]
   exit
 fi
-# Another host holds the lease: the lease unit exits 75, so the target cannot start what requires it.
-if [[ "${FAKE_ANOTHER_HOST:-false}" == true && "$*" == '--user start chalk-runtime.target' ]]; then
+# Another host holds the lease: the lease unit exits 75, so the target cannot start what requires it. A release from
+# before the lease has no such unit and starts.
+if [[ "${FAKE_ANOTHER_HOST:-false}" == true && "$*" == '--user start chalk-runtime.target' && -e "${CHALK_RUNTIME_QUADLET_DIR:?}/chalk-host-lease.container" ]]; then
   : >"${running_units}/chalk-redis.service"
   exit 1
 fi
@@ -1597,25 +1599,35 @@ run_restore "$cutover_state" ok >/dev/null 2>"${fixture_root}/lease-changed.log"
 grep -Eq '^INFO runtime cutover restarted=chalk-sync,chalk-api,chalk-host-lease kept=none ' "${fixture_root}/lease-changed.log" || fail "a changed host lease did not restart what requires it: $(cat "${fixture_root}/lease-changed.log")"
 # Split-brain: another host already serves when a late release, or a boot restore, reaches this one. Neither may leave a
 # unit running here or move the active pointer, and the restore must exit with the status systemd does not retry.
-active_before="$(sha256sum <"${cutover_state}/active-release.json")"
-make_request late "${fixture_root}/late-request.json"
-make_manifest late >"${fixture_root}/late-manifest.json"
-for attempt in deploy restore; do
-  : >"${fixture_root}/commands.log"
-  printf '0' >"${fixture_root}/health-index"
-  rm -f "${fixture_root}/systemctl-failed"
-  status=0
-  if [[ "$attempt" == deploy ]]; then
-    FAKE_ANOTHER_HOST=true run_controller "$cutover_state" "${fixture_root}/late-request.json" "${fixture_root}/late-manifest.json" ok >"${fixture_root}/refused-${attempt}.log" 2>&1 || status=$?
-    [[ "$status" != 0 ]] || fail "a late release went live while another host served"
-  else
-    FAKE_ANOTHER_HOST=true run_restore "$cutover_state" ok >"${fixture_root}/refused-${attempt}.log" 2>&1 || status=$?
-    [[ "$status" == 75 ]] || fail "a refused boot restore exited ${status}, so systemd would retry it"
-  fi
+refused_here() {
+  local attempt="$1" state="$2" pointer_before="$3"
   grep -Fq 'FAIL another host holds the lease on this environment and is alive' "${fixture_root}/refused-${attempt}.log" || fail "the refused ${attempt} did not say why"
   [[ -z "$(ls "${fixture_root}/commands.log.running-units")" ]] || fail "the refused ${attempt} left units running: $(ls "${fixture_root}/commands.log.running-units")"
-  [[ "$(sha256sum <"${cutover_state}/active-release.json")" == "$active_before" ]] || fail "the refused ${attempt} moved the active release"
-done
+  [[ "$(sha256sum <"${state}/active-release.json")" == "$pointer_before" ]] || fail "the refused ${attempt} moved the active release"
+}
+active_before="$(sha256sum <"${cutover_state}/active-release.json")"
+printf '0' >"${fixture_root}/health-index"
+status=0
+FAKE_ANOTHER_HOST=true run_restore "$cutover_state" ok >"${fixture_root}/refused-restore.log" 2>&1 || status=$?
+[[ "$status" == 75 ]] || fail "a refused boot restore exited ${status}, so systemd would retry it"
+refused_here restore "$cutover_state" "$active_before"
+# The release this host ran before the late one predates the lease. Rolling back to it would start it beside the other host.
+older_state="${fixture_root}/older-state"
+mkdir -p "$older_state"
+printf '0' >"${fixture_root}/health-index"
+FAKE_BEFORE_HOST_LEASE=true run_controller "$older_state" "${fixture_root}/base-request.json" "${fixture_root}/base-manifest.json" ok >/dev/null || fail "a release from before the host lease did not deploy"
+[[ -e "${fixture_root}/commands.log.running-units/chalk-api.service" && ! -e "${fixture_root}/commands.log.running-units/chalk-host-lease.service" ]] || fail "a release from before the host lease did not replace one with it"
+active_before="$(sha256sum <"${older_state}/active-release.json")"
+make_request late "${fixture_root}/late-request.json"
+make_manifest late >"${fixture_root}/late-manifest.json"
+printf '0' >"${fixture_root}/health-index"
+rm -f "${fixture_root}/systemctl-failed"
+if FAKE_ANOTHER_HOST=true run_controller "$older_state" "${fixture_root}/late-request.json" "${fixture_root}/late-manifest.json" ok >"${fixture_root}/refused-deploy.log" 2>&1; then
+  fail "a late release went live while another host served"
+fi
+refused_here deploy "$older_state" "$active_before"
+grep -Fq 'so nothing was started here' "${fixture_root}/refused-deploy.log" || fail "the refused deploy reported another outcome: $(tail -n 1 "${fixture_root}/refused-deploy.log")"
+[[ ! -e "${fixture_root}/user-quadlet/chalk-host-lease.container" ]] || fail "the refused deploy left its own units installed instead of the previous release's"
 grep -Fxq 'RestartPreventExitStatus=75' "${managed_root}/systemd/chalk-runtime-restore.service" || fail "the boot restore retries after another host refused it"
 # Failover: once the other host has gone, the same restore starts Chalk here.
 printf '0' >"${fixture_root}/health-index"

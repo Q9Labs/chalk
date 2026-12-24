@@ -18,7 +18,7 @@ ContainerName=chalk-host-lease
 Network=chalk-runtime.network
 PodmanArgs=--entrypoint=/usr/local/bin/chalk-host-lease
 EnvironmentFile=/run/chalk/env/api.env
-Volume=/etc/machine-id:/run/chalk/machine-id:ro
+EnvironmentFile=/run/chalk/boot.env
 User=65532
 Group=65532
 ReadOnly=true
