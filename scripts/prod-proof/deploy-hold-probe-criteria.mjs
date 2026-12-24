@@ -1,7 +1,9 @@
 // Turns the 100 ms samples of deploy-hold-probe.mjs into the seconds each guest lost. Every function takes what `stop()` returned.
 
 const audioHz = 48_000;
-const audibleSamples = audioHz / 100;
+// The least that counts as sound between two samples.
+const audibleMs = 10;
+const audibleSamples = (audioHz * audibleMs) / 1000;
 // The last strokes and messages were still on their way when the call was read.
 const deliveryGraceMs = 3_000;
 
@@ -36,24 +38,30 @@ export function concealedMs(points) {
 }
 
 /**
- * A counter that moves only while somebody else's sound is really played: from one sample to the next the browser must play at least
- * 10 ms that it did not make up. Packets do not say that, because they also count when they come too late to be played. The browser
- * corrects its made up samples by a few milliseconds during an outage, so a smaller step is not sound.
+ * The longest time without the other guest's sound, in ms, from what the browser really played: all samples less those it made up.
+ * Packets do not say that, because they also count when they come too late to be played. Of the two sample intervals in which a gap
+ * begins and ends, only the part that was not played counts, so the 100 ms between samples add nothing to it.
  */
-export function heard(points) {
-  let last = 0;
-  let steps = 0;
-  return points.map(([t, value]) => {
-    if (value === null) return [t, null];
-    const played = value[2] - value[1];
-    // A replaced connection starts at zero again.
-    if (played - (played < last - audibleSamples ? 0 : last) >= audibleSamples) steps++;
-    last = played;
-    return [t, steps];
-  });
+export function longestSoundGapMs(points) {
+  let before = points[0]?.[0];
+  let last = points[0]?.[1] ? played(points[0][1]) : 0;
+  let gap = 0;
+  let longest = 0;
+  for (const [t, value] of points.slice(1)) {
+    const now = value === null ? last : played(value);
+    // A replaced connection starts at zero again. The browser corrects what it made up by a few ms, so a small step back is not one.
+    const heardMs = ((now < last - audibleSamples ? now : now - last) / audioHz) * 1000;
+    const missedMs = Math.max(0, t - before - heardMs);
+    gap += missedMs;
+    longest = Math.max(longest, gap);
+    if (heardMs >= audibleMs) gap = missedMs;
+    before = t;
+    last = now;
+  }
+  return Math.round(longest);
 }
 
-const longestStall = (points) => stalls(points, 0)[0]?.ms ?? 0;
+const played = ([, madeUp, all]) => all - madeUp;
 
 /** What each guest lost of every other guest's microphone and camera. */
 export function mediaLoss({ participants, guests }) {
@@ -62,7 +70,11 @@ export function mediaLoss({ participants, guests }) {
       if (from === guest) return [];
       const sound = counters(samples, participantId, "microphone");
       const picture = counters(samples, participantId, "camera");
-      return [{ guest: guest + 1, from: from + 1, soundStoppedMs: longestStall(heard(sound)), soundConcealedMs: concealedMs(sound), pictureStoppedMs: longestStall(picture.map(([t, value]) => [t, value?.[1] ?? null])) }];
+      const [stopped] = stalls(
+        picture.map(([t, value]) => [t, value?.[1] ?? null]),
+        0,
+      );
+      return [{ guest: guest + 1, from: from + 1, soundStoppedMs: longestSoundGapMs(sound), soundConcealedMs: concealedMs(sound), pictureStoppedMs: stopped?.ms ?? 0 }];
     }),
   );
 }

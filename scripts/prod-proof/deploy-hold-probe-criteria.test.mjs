@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatLoss, concealedMs, handovers, heard, joinLoss, lossFailures, mediaLoss, originLoss, stalls, strokeLoss, syncLoss } from "./deploy-hold-probe-criteria.mjs";
+import { chatLoss, concealedMs, handovers, joinLoss, longestSoundGapMs, lossFailures, mediaLoss, originLoss, stalls, strokeLoss, syncLoss } from "./deploy-hold-probe-criteria.mjs";
 
 const people = ["a", "b"];
 const gap = (from, to) => (t) => t >= from && t < to;
@@ -71,16 +71,16 @@ test("made up sound is counted across a replaced connection, whose counter start
 
 test("media that stops for one guest shows for that guest only", () => {
   const [first, second] = mediaLoss(call({ silent: gap(10_000, 13_000) }));
-  assert.equal(first.soundStoppedMs, 3_100);
+  assert.equal(first.soundStoppedMs, 3_000);
   assert.equal(first.pictureStoppedMs, 3_100);
-  assert.equal(second.soundStoppedMs, 100);
+  assert.equal(second.soundStoppedMs, 0);
 });
 
 test("sound that comes too late to be played is lost, although its packets arrive", () => {
   const [first, second] = mediaLoss(call({ late: gap(10_000, 11_000) }));
-  assert.equal(first.soundStoppedMs, 1_100);
+  assert.equal(first.soundStoppedMs, 1_000);
   assert.equal(first.pictureStoppedMs, 100);
-  assert.equal(second.soundStoppedMs, 100);
+  assert.equal(second.soundStoppedMs, 0);
 });
 
 test("a correction of the made up sound is not sound, and a replaced connection is heard from its first played samples", () => {
@@ -93,19 +93,18 @@ test("a correction of the made up sound is not sound, and a replaced connection 
     [400, [34, 17_658, 67_680]],
     [500, [40, 22_804, 72_960]],
   ];
-  assert.deepEqual(heard(outage), [
-    [0, 1],
-    [100, 2],
-    [200, 2],
-    [300, 2],
-    [400, 2],
-    [500, 2],
-  ]);
-  assert.deepEqual(heard([...outage, [600, null], [700, [1, 4_800, 4_800]], [800, [6, 4_800, 9_600]]]).slice(-3), [
-    [600, null],
-    [700, 2],
-    [800, 3],
-  ]);
+  // 45 of the 500 ms were still played: the first 46, less what the corrections took back.
+  assert.equal(longestSoundGapMs(outage), 455);
+  const replaced = [...outage, [600, null], [700, [1, 4_800, 4_800]], [800, [6, 4_800, 9_600]], [900, [11, 4_800, 14_400]]];
+  assert.equal(longestSoundGapMs(replaced), 655);
+});
+
+test("a gap is as long as the sound that is missing, not as the samples around it", () => {
+  const steady = Array.from({ length: 40 }, (_, i) => i * 100);
+  const missing = (from, to) => steady.map((t) => [t, [t / 20, 48 * Math.max(0, Math.min(t, to) - from), 48 * t]]);
+  for (const ms of [250, 900, 999, 1_000]) for (const from of [1_000, 1_030, 1_099]) assert.equal(longestSoundGapMs(missing(from, from + ms)), ms);
+  assert.equal(longestSoundGapMs(missing(3_000, 9_999)), 900);
+  assert.equal(longestSoundGapMs(missing(0, 0)), 0);
 });
 
 test("Sync gaps carry when each began, and a seat that vanishes shows", () => {
