@@ -55,7 +55,7 @@ together. Treat them as one release tuple.
 
 A capture plan holds ten participants. A class can have more, because someone who closed the tab and came back has two entries until the old one's presence lease ends. A plan with too many entries never fails the Recording: `apps/api/internal/adapters/postgres/recording_capture_plan_places.go` chooses ten each time it builds a plan.
 
-- **Who keeps a place, in order.** Whoever shares a screen, the teacher (`endEpisode`), people who are connected, people whose browser stopped answering, and last the old entries of someone who came back. Of the connected people, those with sound or picture on come first, then those who joined first. Of those who stopped answering, the longest gone loses its place first.
+- **Who keeps a place, in order.** Whoever shares a screen, the teacher (`endEpisode`), people who are connected, people whose browser stopped answering, and last the old entries of someone who came back. Of the connected people, those with sound or picture on come first, then those who joined first. Of those who stopped answering, the longest gone loses its place first. Someone on two devices at once keeps the one with sound or picture on, and the later one when both have it. The teacher keeps both.
 - **What the Recording says.** The `metadata.participants_left_out` field of the Recording lists the participant IDs of everyone who was connected with sound or picture on while the plan had no place for them, for all or part of the class. It is absent when nobody was left out. They stay in the video as a participant without sound or picture.
 
 ## Capture beside the SFU

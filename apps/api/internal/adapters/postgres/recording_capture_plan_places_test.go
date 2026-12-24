@@ -22,24 +22,30 @@ func TestWhoKeepsAPlaceWhenAPlanIsFull(t *testing.T) {
 	names := []string{
 		"teacher, just stopped answering", "old entry of the returner", "older, gone longest", "gone a moment ago", "leaving",
 		"quiet", "talking first", "talking second", "old entry that still shares", "returner", "no lease yet",
+		"laptop that talks", "its silent phone", "closed tab of someone silent now", "teacher's laptop",
 	}
 	details := map[string]capturePlanEntry{
-		"teacher, just stopped answering": {teacher: true, presentUntil: until(20 * time.Second)},
-		"old entry of the returner":       {replaced: true, hasMedia: true, presentUntil: here},
-		"older, gone longest":             {hasMedia: true, presentUntil: until(5 * time.Second)},
-		"gone a moment ago":               {hasMedia: true, presentUntil: until(50 * time.Second)},
-		"leaving":                         {hasMedia: true, leaving: true, presentUntil: until(30 * time.Second)},
-		"quiet":                           {presentUntil: here},
-		"talking first":                   {hasMedia: true, presentUntil: here},
-		"talking second":                  {hasMedia: true, presentUntil: here},
-		"old entry that still shares":     {replaced: true, sharing: true, hasMedia: true, presentUntil: here},
-		"returner":                        {hasMedia: true, presentUntil: here},
-		"no lease yet":                    {},
+		"teacher, just stopped answering":  {teacher: true, presentUntil: until(20 * time.Second)},
+		"old entry of the returner":        {joinedAgain: true, joinedAgainWithMedia: true, hasMedia: true, presentUntil: here},
+		"older, gone longest":              {hasMedia: true, presentUntil: until(5 * time.Second)},
+		"gone a moment ago":                {hasMedia: true, presentUntil: until(50 * time.Second)},
+		"leaving":                          {hasMedia: true, leaving: true, presentUntil: until(30 * time.Second)},
+		"quiet":                            {presentUntil: here},
+		"talking first":                    {hasMedia: true, presentUntil: here},
+		"talking second":                   {hasMedia: true, presentUntil: here},
+		"old entry that still shares":      {joinedAgain: true, joinedAgainWithMedia: true, sharing: true, hasMedia: true, presentUntil: here},
+		"returner":                         {hasMedia: true, presentUntil: here},
+		"no lease yet":                     {},
+		"laptop that talks":                {joinedAgain: true, hasMedia: true, presentUntil: here},
+		"its silent phone":                 {presentUntil: here},
+		"closed tab of someone silent now": {joinedAgain: true, hasMedia: true, presentUntil: until(50 * time.Second)},
+		"teacher's laptop":                 {teacher: true, joinedAgain: true, joinedAgainWithMedia: true, hasMedia: true, presentUntil: here},
 	}
 	// From the first to keep a place to the first to lose it.
 	want := []string{
-		"old entry that still shares", "teacher, just stopped answering", "talking first", "talking second", "returner", "quiet", "no lease yet",
-		"gone a moment ago", "leaving", "older, gone longest", "old entry of the returner",
+		"old entry that still shares", "teacher's laptop", "teacher, just stopped answering",
+		"talking first", "talking second", "returner", "laptop that talks", "quiet", "no lease yet", "its silent phone",
+		"gone a moment ago", "leaving", "older, gone longest", "closed tab of someone silent now", "old entry of the returner",
 	}
 
 	var class capturePlanClass

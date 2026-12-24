@@ -42,9 +42,10 @@ type capturePlanClass struct {
 
 type capturePlanEntry struct {
 	captureplan.ParticipantSnapshot
-	teacher, sharing, hasMedia bool
-	leaving, replaced          bool
-	presentUntil               *time.Time
+	teacher, sharing, hasMedia, leaving bool
+	// A later entry of the same person exists, and one with sound or picture on.
+	joinedAgain, joinedAgainWithMedia bool
+	presentUntil                      *time.Time
 }
 
 func readCapturePlanClass(source sqlc.GetRecordingCapturePlanSourceRow, folded []foldedCapturePlanParticipant) (capturePlanClass, error) {
@@ -69,11 +70,11 @@ func readCapturePlanClass(source sqlc.GetRecordingCapturePlanSourceRow, folded [
 	for _, participant := range persisted {
 		persistedByID[participant.ParticipantID] = participant
 	}
-	latestJoin := make(map[string]int64)
+	latestJoin, latestMediaJoin := make(map[string]int64), make(map[string]int64)
 	entries := make([]capturePlanEntry, 0, len(participants))
 	for index, participant := range participants {
 		stored := persistedByID[participant.ID.String()]
-		entries = append(entries, capturePlanEntry{
+		entry := capturePlanEntry{
 			ParticipantSnapshot: participant,
 			teacher:             slices.Contains(folded[index].Capabilities, "endEpisode"),
 			leaving:             stored.Status == "leaving", presentUntil: stored.PresentUntil,
@@ -81,14 +82,21 @@ func readCapturePlanClass(source sqlc.GetRecordingCapturePlanSourceRow, folded [
 			sharing: slices.ContainsFunc(tracks, func(track captureplan.TrackSnapshot) bool {
 				return track.ParticipantID == participant.ID && track.Source == captureplane.TrackSourceScreen
 			}),
-		})
-		if stored.Identity != nil {
-			latestJoin[*stored.Identity] = max(latestJoin[*stored.Identity], participant.JoinOrdinal)
+		}
+		entries = append(entries, entry)
+		if stored.Identity == nil {
+			continue
+		}
+		latestJoin[*stored.Identity] = max(latestJoin[*stored.Identity], participant.JoinOrdinal)
+		if entry.hasMedia {
+			latestMediaJoin[*stored.Identity] = max(latestMediaJoin[*stored.Identity], participant.JoinOrdinal)
 		}
 	}
 	for index := range entries {
-		identity := persistedByID[entries[index].ID.String()].Identity
-		entries[index].replaced = identity != nil && entries[index].JoinOrdinal < latestJoin[*identity]
+		if identity := persistedByID[entries[index].ID.String()].Identity; identity != nil {
+			entries[index].joinedAgain = entries[index].JoinOrdinal < latestJoin[*identity]
+			entries[index].joinedAgainWithMedia = entries[index].JoinOrdinal < latestMediaJoin[*identity]
+		}
 	}
 	return capturePlanClass{entries: entries, tracks: tracks}, nil
 }
@@ -117,7 +125,7 @@ func compareCapturePlanEntries(a, b capturePlanEntry, now time.Time) int {
 	if order := cmp.Compare(a.rank(now), b.rank(now)); order != 0 {
 		return order
 	}
-	if a.replaced && b.replaced {
+	if a.rank(now) == capturePlanRankReplaced {
 		return cmp.Compare(b.JoinOrdinal, a.JoinOrdinal)
 	}
 	if a.gone(now) && b.gone(now) {
@@ -151,15 +159,21 @@ func (entry capturePlanEntry) rank(now time.Time) int {
 	switch {
 	case entry.sharing && !entry.gone(now):
 		return capturePlanRankSharing
-	case entry.replaced:
+	case entry.teacher && (!entry.replaced(now) || (entry.hasMedia && !entry.gone(now))):
+		return capturePlanRankTeacher // on two devices at once, the teacher keeps both
+	case entry.replaced(now):
 		return capturePlanRankReplaced
-	case entry.teacher:
-		return capturePlanRankTeacher
 	case entry.gone(now):
 		return capturePlanRankGone
 	default:
 		return capturePlanRankHere
 	}
+}
+
+// replaced is an old entry of someone who joined again. A closed tab and a second device look the same for about a
+// minute, so an entry with sound or picture on is not replaced by a silent one while it is connected.
+func (entry capturePlanEntry) replaced(now time.Time) bool {
+	return entry.joinedAgain && (!entry.hasMedia || entry.joinedAgainWithMedia || entry.gone(now))
 }
 
 func (entry capturePlanEntry) gone(now time.Time) bool {
@@ -192,7 +206,7 @@ func noteWhoIsLeftOut(ctx context.Context, queries recordingCapturePlanQuerier, 
 	var leftOut []string
 	for _, entry := range class.entries {
 		hasPlace := slices.ContainsFunc(planned, func(participant captureplan.ParticipantSnapshot) bool { return participant.ID == entry.ID })
-		if !hasPlace && entry.hasMedia && !entry.replaced && !entry.gone(now) {
+		if !hasPlace && entry.hasMedia && !entry.replaced(now) && !entry.gone(now) {
 			leftOut = append(leftOut, entry.ID.String())
 		}
 	}
