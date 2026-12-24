@@ -213,6 +213,15 @@ type rtpSequenceExtender struct {
 	highest     uint64
 }
 
+// skip moves past packets that somebody else counted. Sixteen bits only tell which way a packet is within 32,768 of the
+// last one, which is two minutes of video.
+func (e *rtpSequenceExtender) skip(packets uint32) {
+	if e.initialized {
+		e.highest += uint64(packets)
+		e.last = uint16(e.highest)
+	}
+}
+
 func (e *rtpSequenceExtender) Extend(sequence uint16) uint64 {
 	if e == nil {
 		return uint64(sequence)

@@ -15,16 +15,10 @@ type captureWriteQueue struct {
 	done   chan struct{}
 
 	mu     sync.Mutex
-	work   []captureWrite
+	work   []func(context.Context) error
 	closed bool
 	wake   chan struct{}
 	err    error // set before done closes
-}
-
-type captureWrite struct {
-	bytes   int64
-	run     func(context.Context) error
-	release func() // returns the media, whether or not run was reached
 }
 
 func startCaptureWriteQueue(hold *captureHold) *captureWriteQueue {
@@ -42,24 +36,20 @@ func (q *captureWriteQueue) loop(ctx context.Context) {
 			return
 		}
 		if q.err == nil {
-			if q.err = captureOperation(func() error { return write.run(ctx) }); q.err != nil {
+			if q.err = captureOperation(func() error { return write(ctx) }); q.err != nil {
 				q.failed <- q.err
 			}
 		}
-		if write.release != nil {
-			write.release()
-		}
-		q.hold.add(-write.bytes)
 	}
 }
 
 // next returns the oldest work, waiting for some; false means the queue is closed and empty.
-func (q *captureWriteQueue) next() (captureWrite, bool) {
+func (q *captureWriteQueue) next() (func(context.Context) error, bool) {
 	for {
 		q.mu.Lock()
 		if len(q.work) > 0 {
 			write := q.work[0]
-			q.work[0] = captureWrite{}
+			q.work[0] = nil
 			q.work = q.work[1:]
 			q.mu.Unlock()
 			return write, true
@@ -67,15 +57,14 @@ func (q *captureWriteQueue) next() (captureWrite, bool) {
 		closed := q.closed
 		q.mu.Unlock()
 		if closed {
-			return captureWrite{}, false
+			return nil, false
 		}
 		<-q.wake
 	}
 }
 
 // put adds work. It never waits, because the capture loop must not.
-func (q *captureWriteQueue) put(write captureWrite) {
-	q.hold.add(write.bytes)
+func (q *captureWriteQueue) put(write func(context.Context) error) {
 	q.mu.Lock()
 	q.work = append(q.work, write)
 	q.mu.Unlock()
