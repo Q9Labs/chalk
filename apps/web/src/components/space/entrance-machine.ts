@@ -80,8 +80,7 @@ export function pendingRelease(entrance: Entrance): Release | undefined {
 
 /** Whether the visitor is on their way into the call, before its UI takes over. */
 export function isEntering(entrance: Entrance): boolean {
-  if (entrance.phase === "admitted") return entrance.callUi === "loading";
-  return entrance.phase === "arriving" || entrance.phase === "waiting" || (entrance.phase === "ended" && entrance.rejoining);
+  return entrance.phase === "arriving" || entrance.phase === "waiting" || (entrance.phase === "admitted" && entrance.callUi === "loading") || (entrance.phase === "ended" && entrance.rejoining);
 }
 
 /** Whether the entrance failed in a way a lost network explains, so a new arrival is worth starting once it is back. */

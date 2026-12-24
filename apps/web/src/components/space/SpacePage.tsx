@@ -8,7 +8,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExt
 import { publicAPIBaseURL, publicSyncDirectURL, publicSyncURL, createPublicInviteClient } from "../../lib/chalk-access";
 import { getAccount } from "../../lib/account-api";
 import { reloadAfterChunkLoadFailure, takeAfterCallReload } from "../../lib/chunkReload";
-import { onceOnline } from "../../lib/online";
+import { browserSaysOnline, onceOnline } from "../../lib/online";
 import type * as CallSurface from "./SpaceCall";
 import { OfflineHold } from "./OfflineHold";
 import { useEntrance } from "./useEntrance";
@@ -185,7 +185,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
         setCallName(arrived.spaceName);
         settle(attempt, await arrivalEvent(client, arrived.arrival, arrived, (arrivalHandle) => reArrive(client, arrivalHandle, normalizedDisplayName, inviteToken)));
       })().catch((cause: unknown) => {
-        if (globalThis.navigator?.onLine !== false) reloadAfterChunkLoadFailure(cause); // This page can never load that chunk.
+        if (browserSaysOnline()) reloadAfterChunkLoadFailure(cause); // This page can never load that chunk.
         if (active.current) send({ type: "failed", attempt, failure: entryFailure(cause) });
       });
     },
@@ -235,7 +235,7 @@ function SpaceEntry({ slug, inviteCode, navigatePublicSpace = replacePublicSpace
         if (cancelled) return;
         const failure = entryFailure(cause);
         // The request to join still stands without a network, so ask about it again.
-        if (failure.unreachable && globalThis.navigator?.onLine === false) timer = globalThis.setTimeout(poll, arrivalRetryDelayMs(undefined));
+        if (failure.unreachable && !browserSaysOnline()) timer = globalThis.setTimeout(poll, arrivalRetryDelayMs(undefined));
         else settle(waitingAttempt, { type: "failed", failure });
       }
     };

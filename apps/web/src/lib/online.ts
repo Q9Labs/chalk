@@ -5,7 +5,8 @@ const listeners = new Set<() => void>();
 let online = true;
 let checking = false;
 
-const browserSaysOnline = () => globalThis.navigator?.onLine !== false;
+/** What the browser says about the network, which can be wrong. */
+export const browserSaysOnline = () => globalThis.navigator?.onLine !== false;
 
 /**
  * Settles whether the device is online, tells the listeners, and looks again until it is. Some browsers call a device

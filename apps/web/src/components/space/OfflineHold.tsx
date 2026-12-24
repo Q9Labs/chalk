@@ -10,9 +10,9 @@ export function OfflineHold({ offline, loaded, children }: { readonly offline: b
         </div>
       )}
       {offline ? (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[color-mix(in_srgb,var(--chalk-app-canvas)_85%,transparent)] px-6">
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[color-mix(in_srgb,var(--chalk-app-canvas)_85%,transparent)] px-6 text-[var(--chalk-app-text)]">
           <div role="status" className="flex w-[340px] max-w-full flex-col items-center gap-2 rounded-[var(--corner-2xl)] border border-[var(--chalk-line)] bg-[var(--chalk-surface)] px-7 py-8 text-center">
-            <p className="text-(length:--type-lead) font-semibold text-[var(--chalk-text)]">You’re offline</p>
+            <p className="text-(length:--type-lead) font-semibold">You’re offline</p>
             <p className="text-sm leading-[1.4] text-[var(--chalk-soft-text)]">Check your Wi-Fi or mobile data. You’ll join as soon as you’re back online.</p>
           </div>
         </div>
