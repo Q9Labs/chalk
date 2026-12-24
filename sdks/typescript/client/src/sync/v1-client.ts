@@ -475,7 +475,7 @@ export class V1SyncClient implements V1CollaborationClient {
     }
     const connectionGeneration = ++this.#connectionGeneration;
     this.#socket = socket;
-    const token = prefetchDialToken(() => this.#options.token(this.#closes.takeFreshAccess(this.#now())));
+    const token = prefetchDialToken(() => this.#options.token(this.#closes.seatTurnedAway));
     this.#dial.start(
       this.#clock(),
       () => {
