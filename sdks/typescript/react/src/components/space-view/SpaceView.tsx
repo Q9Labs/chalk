@@ -55,6 +55,7 @@ import { SpaceStage, type StageScreenAnnotation } from "../stage/SpaceStage";
 import { DRAWER_EXIT_MS, useDrawerPresence } from "./useDrawerPresence";
 import type { WhiteboardViewProps } from "../whiteboard-view/WhiteboardView";
 import { toggleCallFullscreen } from "./call-fullscreen";
+import { TimeLimitCard, TimeLimitChip } from "../time-limit/TimeLimitCard";
 import { useSpaceViewPopOut } from "../call-pop-out/useSpaceViewPopOut";
 
 // The knock notice is not needed to start a call, so it loads when the first request arrives.
@@ -179,7 +180,10 @@ export function SpaceView({
   const callLink = useCallLink(participantsSlice.roster.length <= 1, live, canManageAdmission);
   const canManageRecording = useCan("manageRecording");
   const episodeDuration = useEpisodeDuration();
-  const { countdown, limitWarning, dismissLimitWarning } = useCallCountdown(connection.episode?.deadline);
+  // The last two warnings chime too, so a host presenting from another tab hears the call is about to end.
+  const { countdown, limitWarning, dismissLimitWarning } = useCallCountdown(connection.episode?.deadline, (minutes) => {
+    if (minutes !== 10) playSound("time-limit");
+  });
   const [uncontrolledLayout, setUncontrolledLayout] = useState<"grid" | "focus">(controlledLayout ?? "focus");
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [activePanel, setActivePanel] = useState<SpacePanel | null>(initialPanel);
@@ -306,7 +310,12 @@ export function SpaceView({
     onDismissCommandError?.();
   };
   const mediaNotice = useMediaNotice(failedMediaNotice(media.local, deviceAccessSnapshot.issues), (device) => void runCommand(() => (device === "microphone" ? client.media.setMicrophoneEnabled(true) : client.media.setCameraEnabled(true)), device, "start"));
-  const limitToast: Toast[] = limitWarning ? [{ id: limitWarning.id, type: limitWarning.minutes === 1 ? "error" : "warning", duration: Infinity, message: `${callLimitMessage(limitWarning.minutes)} ${timeLimit?.message ?? "This call is reaching its time limit."}`, action: timeLimit?.action }] : [];
+  // Ten minutes out is a notice; the last five minutes are a card under the header that stays until closed or time is added.
+  const limitSeconds = countdown.seconds !== null && countdown.seconds > 0 ? countdown.seconds : null;
+  const limitCard = limitWarning && limitWarning.minutes !== 10 && limitSeconds !== null ? limitSeconds : null;
+  // A host who closes the bar keeps a small chip beside the timer that adds time, so closing it is never a dead end.
+  const limitChip = !limitWarning && limitSeconds !== null && limitSeconds <= 300 && timeLimit?.action ? limitSeconds : null;
+  const limitToast: Toast[] = limitWarning?.minutes === 10 ? [{ id: limitWarning.id, type: "warning", duration: Infinity, message: `${callLimitMessage(limitWarning.minutes)} ${timeLimit?.message ?? "This call is reaching its time limit."}`, action: timeLimit?.action }] : [];
   const audioPlaybackToasts = blockedAudioPlaybackToasts(media.audioPlayback.blocked, () => void client.media.resumeAudioPlayback().catch(() => undefined));
   const toasts: Toast[] = [
     ...limitToast,
@@ -332,7 +341,18 @@ export function SpaceView({
   const microphoneTarget = mediaToggleTarget(media.local.microphone.state, connection.status === "live");
   const cameraTarget = mediaToggleTarget(media.local.camera.state, connection.status === "live");
   const folded = toasts.filter((toast) => foldedNotices.includes(toast.id));
-  const popOut = useSpaceViewPopOut({ live, colorScheme, tiles, pinnedId, generatedAvatars, onLeave: leaveCall, reactionsEnabled: feature("reactions"), handRaiseEnabled: feature("handRaise"), runCommand });
+  const popOut = useSpaceViewPopOut({
+    live,
+    colorScheme,
+    tiles,
+    pinnedId,
+    generatedAvatars,
+    onLeave: leaveCall,
+    reactionsEnabled: feature("reactions"),
+    handRaiseEnabled: feature("handRaise"),
+    runCommand,
+    timeLimit: limitSeconds !== null && limitSeconds <= 300 ? { seconds: limitSeconds, action: timeLimit?.action } : undefined,
+  });
   return (
     <ParticipantVolumeProvider>
       <BoardToastContext.Provider value={showBoardToast}>
@@ -377,6 +397,7 @@ export function SpaceView({
                   },
                   duration: episodeDuration,
                   timeLeft: countdown.seconds,
+                  timeControl: limitChip !== null && timeLimit?.action ? <TimeLimitChip seconds={limitChip} action={timeLimit.action} /> : undefined,
                   isRecording: recording.current?.status === "recording",
                   layout: headerLayout,
                   onLayoutChange: updateLayout,
@@ -490,6 +511,7 @@ export function SpaceView({
                   <>
                     <LiveConnectionStatus phase={connectionPhase} onRejoin={onRejoin} onLeave={leaveCall} onReportProblem={onReportProblem && !reportUnavailableReason ? onOpenReportProblem : undefined} />
                     <FocusNotice focus={selfFocus} />
+                    {limitCard !== null ? <TimeLimitCard seconds={limitCard} message={timeLimit?.message ?? "This call is reaching its time limit."} action={timeLimit?.action} onDismiss={dismissLimitWarning} /> : null}
                     {feature("admission") && canManageAdmission && participantsSlice.admissionQueue.length > 0 && activePanel !== "participants" ? (
                       <Suspense fallback={null}>
                         <KnockNotice hiddenIds={hiddenKnocks} onReview={() => setActivePanel(feature("participants") ? "participants" : "admission")} onHide={(ids) => setHiddenKnocks((current) => new Set([...current, ...ids]))} />

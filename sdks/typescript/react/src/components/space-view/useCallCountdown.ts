@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { callCountdown, type CallLimitWarning } from "@q9labsai/chalk-client";
 
-export function useCallCountdown(deadline: string | null | undefined) {
+/** `onWarning` hears each warning once, when its threshold is crossed, so a page can chime or retitle itself. */
+export function useCallCountdown(deadline: string | null | undefined, onWarning?: (minutes: CallLimitWarning) => void) {
+  const warned = useRef(onWarning);
+  warned.current = onWarning;
   const [now, setNow] = useState(Date.now);
   const previousCountdown = useRef<{ deadline: typeof deadline; seconds: number | null } | null>(null);
   const [limitWarning, setLimitWarning] = useState<{ id: string; minutes: CallLimitWarning } | null>(null);
@@ -20,7 +23,10 @@ export function useCallCountdown(deadline: string | null | undefined) {
     const next = callCountdown(deadline, now, previous?.deadline === deadline ? previous?.seconds : undefined);
     previousCountdown.current = { deadline, seconds: next.seconds };
     if (previous?.deadline !== deadline) setLimitWarning(null);
-    if (next.warning !== null) setLimitWarning({ id: `time-limit-${deadline}-${next.warning}`, minutes: next.warning });
+    if (next.warning !== null) {
+      setLimitWarning({ id: `time-limit-${deadline}-${next.warning}`, minutes: next.warning });
+      warned.current?.(next.warning);
+    }
   }, [deadline, now]);
   return { countdown, limitWarning, dismissLimitWarning: () => setLimitWarning(null) };
 }
