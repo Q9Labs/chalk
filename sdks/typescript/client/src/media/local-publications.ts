@@ -220,7 +220,8 @@ export class LocalPublicationLedger {
       try {
         await this.#ops.serialize(() => this.#ops.closePublication(publication), true);
       } catch (error) {
-        if (this.retireGone(publication, error)) continue;
+        // A replacement fenced it meanwhile: the server ends what the old connection published.
+        if (publication.lifecycle.kind === "retired" || this.retireGone(publication, error)) continue;
         errors.push(error);
         if (!this.#ops.stopped()) reportFailure(error);
       }

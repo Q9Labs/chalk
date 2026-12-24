@@ -47,7 +47,6 @@ import {
   bundleTagOf,
   connectionIsClosed,
   connectionIsLive,
-  createLocalOffer,
   observeConnectionState,
   pageIsHidden,
   pictureInPictureTracks,
@@ -66,10 +65,12 @@ import { SFUError } from "./types";
 import { iceServersFor } from "./ice-servers";
 import { classifyMediaFailure, pullShortfall, subscribeFailure } from "./failure-diagnostics";
 import { observeOperation } from "../telemetry/operation";
-import type { SFUBootstrap, SFUClientOptions, SFUFailureCode, SFULocalOfferDiagnostic, SFUPublication, SFUPublicationSnapshot, SFURemoteTrack, SFURestartOptions, SFUSignalingTransport, SFUSnapshot, SFUTrackRequest, SFUTracksResponse, SFUMediaCapabilities } from "./types";
+import type { SFUBootstrap, SFUClientOptions, SFUFailureCode, SFUPublication, SFUPublicationSnapshot, SFURemoteTrack, SFURestartOptions, SFUSessionDescription, SFUSignalingTransport, SFUSnapshot, SFUTrackRequest, SFUTracksResponse, SFUMediaCapabilities } from "./types";
 import type { PublicationCursor } from "./tracks";
-import { expectedOfferAddition, measureOffer, shouldReplaceForOfferSize } from "./offer-size";
+import { expectedOfferAddition, shouldReplaceForOfferSize } from "./offer-size";
 import { watchBrowserNetwork } from "./network-change";
+import { LocalOffers } from "./local-offers";
+import { ConnectionClosedError, NegotiationQueue, type NegotiationStep } from "./negotiation-queue";
 export class SFUClient implements ClientMediaPlane {
   readonly #localListeners = new Set<(publications: readonly MediaPublication[]) => void>();
   readonly #onError: SFUClientOptions["onError"];
@@ -87,6 +88,8 @@ export class SFUClient implements ClientMediaPlane {
   readonly #remoteListeners = new Set<(publications: readonly MediaPublication[]) => void>();
   readonly #snapshotListeners = new Set<() => void>();
   readonly #failureOwners = new WeakMap<Error, { readonly generation: number; readonly connectionId: string }>();
+  readonly #sdp = new NegotiationQueue();
+  readonly #offers = new LocalOffers({ whileOpen: (work) => this.#sdp.whileOpen(work), onDiagnostic: () => this.#onDiagnostic, reportError: (error) => this.#reportError(error) });
   readonly #locals = new LocalPublicationLedger({
     serialize: (operation, retirement) => this.#serializeSDP(operation, retirement),
     closePublication: (publication) => this.#closeOwnedPublication(publication),
@@ -117,7 +120,7 @@ export class SFUClient implements ClientMediaPlane {
     generation: () => this.#generation,
     stopped: () => this.#stopped,
     connection: () => this.#connection,
-    sdpPending: () => this.#sdpPending,
+    sdpPending: () => this.#sdp.pending,
     requireGeneration: (generation) => this.#requireGeneration(generation),
     serializeSDP: (operation) => this.#serializeSDP(operation),
     adopt: (bootstrap, cause) => this.#adoptReplacement(bootstrap, cause),
@@ -140,10 +143,10 @@ export class SFUClient implements ClientMediaPlane {
     bootstrapConnectionId: () => this.#bootstrap.connectionId,
     stopped: () => this.#stopped,
     serializeSDP: (operation) => this.#serializeSDP(operation),
-    createLocalOffer: (connection, origin) => this.#createLocalOffer(connection, origin, origin === "ice_restart" ? { iceRestart: true } : undefined),
+    createLocalOffer: (connection, origin) => this.#offers.create(connection, origin, origin === "ice_restart" ? { iceRestart: true } : undefined),
     addTracks: (input, owner) => this.#signal(() => this.#addTracks(input), owner),
     applyProviderDescription: (response, connection, owner) => this.#applyProviderDescription(response, connection, owner),
-    rollbackLocalOffer: (connection) => this.#rollbackLocalOffer(connection),
+    rollbackLocalOffer: (connection) => this.#offers.rollback(connection),
     reportHealth: (event) => this.#reportHealth(event),
     setFailure: (error, fallback) => this.#setFailure(error, fallback),
   });
@@ -176,10 +179,6 @@ export class SFUClient implements ClientMediaPlane {
   #generation = 0;
   #negotiatedGeneration: number | null = null;
   #offerBudgetCooldownUntil = 0;
-  #sdpTail: Promise<void> = Promise.resolve();
-  #sdpPending = 0;
-  // The SDK call that started the pending local offer. Null once an answer or a rollback ends it.
-  #localOffer: { readonly connection: RTCPeerConnection; readonly origin: LocalOfferOrigin; readonly at: number } | null = null;
   #snapshot: SFUSnapshot;
   #started = false;
   // The epoch of the last connection that went live; a pull that times out on any other one never connected.
@@ -670,16 +669,17 @@ export class SFUClient implements ClientMediaPlane {
   }
   #restoreEnabledSourcesAfterClose(source: MediaPublicationSource): Promise<void> {
     const generation = this.#generation;
-    return this.#serializeSDP(async () => {
+    return this.#serializeSDP(async (step) => {
       const existing = new Set([...this.#locals.tracks.values()].filter((state) => state.source !== source && state.providerPublicationId !== null));
-      const states = await this.#prepareConnectionForPublication([], generation);
+      const states = await this.#prepareConnectionForPublication([], generation, step);
+      const connection = this.#connection;
       await this.#publishPreparedTracksSerialized(
         states.filter((state) => existing.has(state)),
         generation,
-        this.#connection,
+        connection,
         this.#bootstrap.connectionId,
       );
-      this.#requireGeneration(generation);
+      this.#requireConnection(connection, generation);
       this.#publishSnapshot("live", null);
     });
   }
@@ -766,7 +766,7 @@ export class SFUClient implements ClientMediaPlane {
     )
       return true;
     // The close offer carries every closed section. Past the size budget it could reach the node's cap, so close without SDP and let the next pull or publish replace the connection.
-    const keep = this.#locals.keepsBundleTransport(publication, connectionIsClosed(publication.connection)) || (!connectionIsClosed(publication.connection) && shouldReplaceForOfferSize(await this.#measureLocalOffer(publication.connection)));
+    const keep = this.#locals.keepsBundleTransport(publication, connectionIsClosed(publication.connection)) || (!connectionIsClosed(publication.connection) && shouldReplaceForOfferSize(await this.#offers.measure(publication.connection)));
     if (keep) await this.#closeOwnedPublicationKeepingBundleTransport(publication, phase, handle);
     return keep;
   }
@@ -781,14 +781,14 @@ export class SFUClient implements ClientMediaPlane {
       if (await this.#retireWithoutRenegotiation(publication, phase, handle)) return;
       this.#locals.markBundledRetiring(publication);
       const withoutSdp = await this.#locals.detachForClose(publication, phase, () => this.#boundPeerOperation(transceiver.sender.replaceTrack(null)));
-      const sessionDescription = withoutSdp ? undefined : await this.#createLocalOffer(connection, "close");
+      const sessionDescription = withoutSdp ? undefined : await this.#offers.create(connection, "close");
       const response = await this.#signal(() => this.#requireTransport().closeTracks({ connectionId, sessionDescription, tracks: [{ ...handle, source: state.source }], force: withoutSdp }), { generation: this.#generation, connectionId });
       // The API has committed the disabled observation even if applying SDP fails.
       publication.lifecycle = { kind: "retired" };
       this.#locals.owned.delete(publication);
       if (!withoutSdp || response.sessionDescription) await this.#applyProviderDescriptionIfOpen(response, connection, { generation: this.#generation, connectionId });
     } catch (error) {
-      await this.#rollbackLocalOffer(connection);
+      await this.#offers.rollback(connection);
       throw error;
     }
   }
@@ -930,9 +930,17 @@ export class SFUClient implements ClientMediaPlane {
     return failuresOf(error).every((cause) => retryableConnectionFailure(cause));
   }
   async #reattachLocalTrack(state: LocalTrackState, transceiver: RTCRtpTransceiver): Promise<boolean> {
+    const connection = this.#connection;
+    const generation = this.#generation;
     await this.#boundPeerOperation(transceiver.sender.replaceTrack(state.track));
     const held = this.#locals.held(state.source, this.#connection);
     if (held?.publication.transceiver === transceiver && !(await this.#resumeHeldPublication(held.publication, held.handle, state))) return await this.#republishAfterFailedResume(held.publication, state);
+    if (connection !== this.#connection) {
+      // The sender that got the track is gone with its connection. Marking the track on now would keep it from being published again.
+      this.#requireGeneration(generation);
+      await this.#publishPreparedTracks([state], generation);
+      return state.enabled;
+    }
     const cause = this.#locals.paused.get(state.source);
     state.enabled = cause === undefined;
     state.desiredEnabled = state.enabled;
@@ -1005,18 +1013,24 @@ export class SFUClient implements ClientMediaPlane {
   async #publishPreparedTracks(states: readonly LocalTrackState[], generation: number): Promise<void> {
     if (states.length === 0) return;
     try {
-      await this.#serializeSDP(async () => {
-        const pending = await this.#prepareConnectionForPublication(states, generation);
+      await this.#serializeSDP(async (step) => {
+        const pending = await this.#prepareConnectionForPublication(states, generation, step);
+        const connection = this.#connection;
         try {
-          await this.#publishPreparedTracksSerialized(pending, generation, this.#connection, this.#bootstrap.connectionId);
+          await this.#publishPreparedTracksSerialized(pending, generation, connection, this.#bootstrap.connectionId);
         } catch (error) {
           if (!this.#replaceMediaConnection) throw error;
-          if (rejectedOnDeadConnection(error, this.#connection)) return await this.#publishOnReplacedConnections(states, generation, error);
+          if (rejectedOnDeadConnection(error, connection)) return await this.#publishOnReplacedConnections(states, generation, error, step);
           if (!retryableConnectionFailure(error) || this.#replacer.attemptedGeneration === generation) throw error;
-          await this.#replacer.replace(generation, "local_signaling_failure");
+          await step.replacesConnection(() => this.#replacer.replace(generation, "local_signaling_failure"));
           await this.#publishPreparedTracksSerialized(this.#tracksToPublish(states), generation, this.#connection, this.#bootstrap.connectionId);
         }
       });
+    } catch (error) {
+      // Another step replaced the connection under this one, so the same tracks go out on the new connection.
+      if (!(error instanceof ConnectionClosedError) || generation !== this.#generation || this.#stopped) throw error;
+      const wanted = states.filter((state) => state.desiredEnabled && state.track.readyState !== "ended" && this.#locals.tracks.get(state.source) === state);
+      await this.#publishPreparedTracks(wanted, generation);
     } finally {
       // Cleanup reports its own failures; another source cannot revoke this enable.
       await this.#locals.retirement.catch(() => {});
@@ -1027,36 +1041,41 @@ export class SFUClient implements ClientMediaPlane {
   }
   // The once-per-generation replacement budget protects a connection that was up. A connection that never came up
   // gets its own short budget, so a dead session cannot keep the speaker silent until someone toggles the mic.
-  async #publishOnReplacedConnections(states: readonly LocalTrackState[], generation: number, rejection: unknown): Promise<void> {
+  async #publishOnReplacedConnections(states: readonly LocalTrackState[], generation: number, rejection: unknown, step: NegotiationStep): Promise<void> {
     let failure = rejection;
     for (const delayMs of DEAD_CONNECTION_REPLACEMENT_DELAYS_MS) {
       if (delayMs > 0) await new Promise<void>((resolve) => globalThis.setTimeout(resolve, delayMs));
-      this.#requireGeneration(generation);
-      this.#replacer.attemptedGeneration = null;
-      await this.#replacer.replace(generation, "local_signaling_failure");
+      await step.replacesConnection(async () => {
+        this.#requireGeneration(generation);
+        this.#replacer.attemptedGeneration = null;
+        await this.#replacer.replace(generation, "local_signaling_failure");
+      });
+      const connection = this.#connection;
       try {
-        await this.#publishPreparedTracksSerialized(this.#tracksToPublish(states), generation, this.#connection, this.#bootstrap.connectionId);
+        await this.#publishPreparedTracksSerialized(this.#tracksToPublish(states), generation, connection, this.#bootstrap.connectionId);
         return;
       } catch (error) {
-        if (!rejectedOnDeadConnection(error, this.#connection)) throw error;
+        if (!rejectedOnDeadConnection(error, connection)) throw error;
         failure = error;
       }
     }
     throw failure;
   }
-  async #prepareConnectionForPublication(states: readonly LocalTrackState[], generation: number): Promise<readonly LocalTrackState[]> {
+  async #prepareConnectionForPublication(states: readonly LocalTrackState[], generation: number, step: NegotiationStep): Promise<readonly LocalTrackState[]> {
     if (this.#locals.retiredConnection !== this.#connection || !this.#replaceMediaConnection) {
       const additions = states.filter((state) => !state.enabled && state.transceiver === null);
       if (!(await this.#hasSpentOfferBudget(additions, true))) return states;
-      await this.#replaceForOfferSize(() => this.#replacer.replace(generation, "section_budget"));
+      await step.replacesConnection(() => this.#replaceForOfferSize(() => this.#replacer.replace(generation, "section_budget")));
       return this.#tracksToPublish(states);
     }
     // Retiring the bundled sender can expire the Chalk SFU connection.
     // Rebuild before publishing, retaining only other provider-authorized sources.
+    const connection = this.#connection;
     const authoritative = await this.#signal(() => this.#requireTransport().listPublications());
+    this.#requireConnection(connection, generation);
     this.#pauseUnavailableOtherSources(authoritative.publications, states);
     this.#replacer.attemptedGeneration = null;
-    await this.#replacer.replace(generation, this.#locals.retiredCause);
+    await step.replacesConnection(() => this.#replacer.replace(generation, this.#locals.retiredCause));
     return this.#tracksToPublish(states);
   }
   #pauseUnavailableOtherSources(publications: readonly SFUPublication[], states: readonly LocalTrackState[]): void {
@@ -1068,7 +1087,7 @@ export class SFUClient implements ClientMediaPlane {
     void this.#retireOwnedPublications();
   }
   async #publishPreparedTracksSerialized(states: readonly LocalTrackState[], generation: number, connection: RTCPeerConnection, connectionId: string): Promise<void> {
-    this.#requireGeneration(generation);
+    this.#requireConnection(connection, generation);
     const pendingStates = states.filter((state) => !state.enabled);
     if (pendingStates.length === 0) return;
     const wasLive = connectionIsLive(connection);
@@ -1076,14 +1095,14 @@ export class SFUClient implements ClientMediaPlane {
     try {
       for (const state of pendingStates) publications.push(await this.#prepareLocalPublication(connection, state, generation));
       await this.#negotiateLocalPublications(connection, connectionId, publications, generation);
-      if (!wasLive) await waitForConnectionLive(connection, () => this.#requireGeneration(generation), this.#roundTrip.stallMs());
-      this.#requireGeneration(generation);
+      if (!wasLive) await waitForConnectionLive(connection, () => this.#requireConnection(connection, generation), this.#roundTrip.stallMs());
+      this.#requireConnection(connection, generation);
       this.#negotiatedGeneration = generation;
       this.#settleLocalPublications(publications);
       this.#publishSnapshot();
       this.#emitLocal();
     } catch (error) {
-      await this.#rollbackLocalOffer(connection);
+      await this.#offers.rollback(connection);
       for (const publication of publications) this.#locals.markRetiring(publication);
       this.#settleLocalPublications(publications);
       throw error;
@@ -1096,26 +1115,26 @@ export class SFUClient implements ClientMediaPlane {
     const publication: OwnedLocalPublication = { state, transceiver, trackName: `${state.source}-${globalThis.crypto.randomUUID()}`, connection, connectionId: this.#bootstrap.connectionId, detachedAt: null, lifecycle: { kind: "pending" } };
     this.#locals.owned.add(publication);
     if (state.transceiver) await this.#boundPeerOperation(transceiver.sender.replaceTrack(state.track));
-    this.#requireGeneration(generation);
+    this.#requireConnection(connection, generation);
     state.transceiver = transceiver;
     return publication;
   }
   async #negotiateLocalPublications(connection: RTCPeerConnection, connectionId: string, publications: readonly OwnedLocalPublication[], generation: number): Promise<void> {
-    let sessionDescription: Awaited<ReturnType<typeof createLocalOffer>>;
+    let sessionDescription: SFUSessionDescription;
     try {
-      sessionDescription = await this.#createLocalOffer(connection, "publish");
+      sessionDescription = await this.#offers.create(connection, "publish");
     } catch (error) {
       const cameras = publications.filter(({ state, transceiver }) => state.source === "camera" && transceiver.sender.getParameters().encodings.length > 1);
       if (!simulcastUnsupported(error) || cameras.length === 0) throw error;
-      await this.#rollbackLocalOffer(connection);
-      this.#requireGeneration(generation);
+      await this.#offers.rollback(connection);
+      this.#requireConnection(connection, generation);
       for (const publication of cameras) {
         await this.#boundPeerOperation(publication.transceiver.sender.replaceTrack(null));
         publication.transceiver.stop();
         publication.transceiver = connection.addTransceiver(publication.state.track, { direction: "sendonly" });
         publication.state.transceiver = publication.transceiver;
       }
-      sessionDescription = await this.#createLocalOffer(connection, "publish_without_simulcast");
+      sessionDescription = await this.#offers.create(connection, "publish_without_simulcast");
     }
     const tracks = publications.map(
       ({ state, transceiver, trackName }): SFUTrackRequest => ({
@@ -1127,7 +1146,7 @@ export class SFUClient implements ClientMediaPlane {
     );
     const response = await this.#signal(() => this.#addTracks({ connectionId, sessionDescription, tracks }), { generation, connectionId });
     this.#recordLocalPublicationHandles(publications, response.tracks);
-    this.#requireGeneration(generation);
+    this.#requireConnection(connection, generation);
     await this.#applyProviderDescription(response, connection, { generation, connectionId });
   }
   #recordLocalPublicationHandles(publications: readonly OwnedLocalPublication[], tracks: readonly SFUTrackRequest[] | undefined): void {
@@ -1153,31 +1172,6 @@ export class SFUClient implements ClientMediaPlane {
       }
       this.#locals.markRetiring(publication, this.#locals.paused.get(state.source) ?? "publish_failure");
       if (state.transceiver === transceiver) this.#locals.clearState(state);
-    }
-  }
-  async #createLocalOffer(connection: RTCPeerConnection, origin: LocalOfferOrigin, options?: RTCOfferOptions) {
-    const description = await createLocalOffer(connection, options);
-    this.#localOffer = { connection, origin, at: Date.now() };
-    return description;
-  }
-  // SDP operations are serialized, so a local offer must not outlive its operation. If one does, name its origin.
-  #reportPendingLocalOffer(connection: RTCPeerConnection, where: SFULocalOfferDiagnostic["where"]): void {
-    if (connection.signalingState !== "have-local-offer") return;
-    const known = this.#localOffer?.connection === connection ? this.#localOffer : null;
-    try {
-      this.#onDiagnostic?.({ event: "local_offer_pending", where, origin: known?.origin ?? "outside_sdk", pendingMs: known ? Date.now() - known.at : null });
-    } catch (error) {
-      // A diagnostic callback must not abort the negotiation it describes.
-      this.#reportError(error);
-    }
-  }
-  async #rollbackLocalOffer(connection: RTCPeerConnection): Promise<void> {
-    if (connection.signalingState !== "have-local-offer") return;
-    try {
-      await connection.setLocalDescription({ type: "rollback" });
-      this.#localOffer = null;
-    } catch (error) {
-      this.#reportError(error);
     }
   }
   async #reconcileRemotePublications(authoritative: SFUPublicationSnapshot, generation: number): Promise<void> {
@@ -1253,6 +1247,7 @@ export class SFUClient implements ClientMediaPlane {
           try {
             if (receivers.length) await this.#closeReceivers(receivers, generation);
           } catch (error) {
+            if (error instanceof ConnectionClosedError) throw error;
             for (const publication of batch) this.#countFailedRetirement(publication);
             throw error;
           }
@@ -1409,10 +1404,11 @@ export class SFUClient implements ClientMediaPlane {
     if (pending.length > 0 && (await this.#hasSpentOfferBudget(pending))) return this.#replaceForOfferSize(() => this.#retryRemotePullOnReplacement([...desired.values()], cursor, generation, "section_budget"));
     const stalled = pending.filter((publication) => this.#receiveProgress.isStalled(publication.publicationId));
     if (stalled.length) return this.#recoverStalledRemotePublications(stalled, desired, cursor, generation);
+    const connection = this.#connection;
     try {
       return await this.#pull(pending, generation);
     } catch (error) {
-      if (generation !== this.#generation || this.#stopped) throw error;
+      this.#requireConnection(connection, generation);
       if (!this.#canReplaceConnectionAfterRemotePull(error, generation)) {
         this.#observeRemotePublicationCursor(cursor, retryableRemotePull(error));
         throw error;
@@ -1420,14 +1416,10 @@ export class SFUClient implements ClientMediaPlane {
       return this.#retryRemotePullOnReplacement(pending, cursor, generation);
     }
   }
-  async #measureLocalOffer(connection: RTCPeerConnection): Promise<ReturnType<typeof measureOffer>> {
-    return measureOffer((await connection.createOffer()).sdp ?? "");
-  }
-  // A safety valve: the media node reuses closed sections, so the offer should not grow this far. When it does, the replacement is logged here and reported to the API as cause section_budget.
+  // The media node never reuses a closed section, so the offer grows with everybody this connection ever received. Past its budget, the replacement is logged here and reported to the API as cause section_budget.
   async #hasSpentOfferBudget(tracks: readonly Pick<SFUPublication, "source">[], inQueue = false, announce = true): Promise<boolean> {
     if (!this.#replaceMediaConnection) return false;
-    const connection = this.#connection;
-    const measure = () => this.#measureLocalOffer(connection);
+    const measure = () => this.#offers.measure(this.#connection);
     const size = inQueue ? await measure() : await this.#serializeSDP(measure);
     const additionalBytes = expectedOfferAddition(tracks);
     if (!shouldReplaceForOfferSize(size, { additionalBytes, coolingDown: Date.now() < this.#offerBudgetCooldownUntil })) return false;
@@ -1449,11 +1441,12 @@ export class SFUClient implements ClientMediaPlane {
     }
   }
   async #recoverStalledRemotePublications(stalled: readonly SFUPublication[], desired: ReadonlyMap<string, SFUPublication>, cursor: PublicationCursor, generation: number): Promise<readonly SFURemoteTrack[] | null> {
+    const connection = this.#connection;
     if (stalled.every((publication) => this.#receiveProgress.canRepull(publication.publicationId))) {
       try {
         return await this.#repullStalledRemotePublications(stalled, generation);
       } catch (error) {
-        this.#requireGeneration(generation);
+        this.#requireConnection(connection, generation);
         if (!this.#replaceMediaConnection) throw error;
       }
     }
@@ -1496,11 +1489,12 @@ export class SFUClient implements ClientMediaPlane {
     });
   }
   async #closeReceivers(receivers: readonly { readonly publication: Pick<SFUPublication, "publicationId" | "source">; readonly transceiver: RTCRtpTransceiver; readonly mid: string }[], generation: number): Promise<void> {
+    const connection = this.#connection;
     const connectionId = this.#bootstrap.connectionId;
     // The SFU rejects a request of more than 16 tracks. A forced close of a closed track answers alreadyClosed, so a retry after a partial failure is safe.
     for (const batch of chunks(receivers, TRACKS_PER_REQUEST)) {
       await this.#signal(() => this.#requireTransport().closeTracks({ connectionId, receiveOnly: true, force: true, tracks: batch.map(({ publication, mid }) => ({ mid, source: publication.source, publicationId: publication.publicationId })) }), { generation, connectionId });
-      this.#requireGeneration(generation);
+      this.#requireConnection(connection, generation);
       for (const { transceiver } of batch) {
         this.#closedReceiverTracks.add(transceiver.receiver.track);
         // Park the receiver inactive; never stop it or its track. Stopping moves no SDP, so the next offer of any kind would
@@ -1532,7 +1526,8 @@ export class SFUClient implements ClientMediaPlane {
       await this.#republishPreparedTracksAfterRecovery(generation);
       return await this.#pull(publications, generation);
     } catch (error) {
-      if (generation !== this.#generation || this.#stopped) throw error;
+      // Another step replaced this connection too: the poll it asked for pulls everybody, so leave no cursor that says they are here.
+      if (error instanceof ConnectionClosedError || generation !== this.#generation || this.#stopped) throw error;
       if (cause === "receive_stalled" && connection === this.#connection) {
         this.#replacer.attemptedGeneration = null;
         for (const publication of publications) this.#pulls.backoff(publication.publicationId, true);
@@ -1547,12 +1542,14 @@ export class SFUClient implements ClientMediaPlane {
   }
   // One request pulls at most 16 tracks. A later batch that fails keeps what the earlier batches already pulled; the roster pulls the rest on the next poll.
   async #pullInRequests(publications: readonly SFUPublication[], generation: number, pullBatch: (batch: readonly SFUPublication[]) => Promise<readonly SFURemoteTrack[]>): Promise<readonly SFURemoteTrack[]> {
+    const connection = this.#connection;
     const pulled: SFURemoteTrack[] = [];
     for (const [index, batch] of [...chunks(publications, TRACKS_PER_REQUEST)].entries()) {
+      this.#requireConnection(connection, generation);
       try {
         pulled.push(...(await pullBatch(batch)));
       } catch (error) {
-        this.#requireGeneration(generation);
+        this.#requireConnection(connection, generation);
         // The failed batch is already deferred. Later batches wait out the same error instead of hitting a refusing SFU at once.
         this.#pulls.defer(publications.slice((index + 1) * TRACKS_PER_REQUEST), error);
         if (!pulled.length) throw error;
@@ -1560,13 +1557,16 @@ export class SFUClient implements ClientMediaPlane {
         break;
       }
     }
+    // Tracks of a connection that closed meanwhile are silent. Nothing may count them as received.
+    this.#requireConnection(connection, generation);
     return pulled;
   }
   async #pullWithFallback(eligible: readonly SFUPublication[], generation: number): Promise<readonly SFURemoteTrack[]> {
+    const connection = this.#connection;
     try {
       return await this.#pullBatch(eligible, generation);
     } catch (error) {
-      this.#requireGeneration(generation);
+      this.#requireConnection(connection, generation);
       if (eligible.length <= 1 || !retryableRemotePull(error) || isRateLimited(error) || this.#canReplaceConnectionAfterRemotePull(error, generation) || isGoneStatus(error)) {
         this.#pulls.defer(eligible, error);
         throw error;
@@ -1575,6 +1575,7 @@ export class SFUClient implements ClientMediaPlane {
     return this.#pullIndividually(eligible, generation);
   }
   async #pullIndividually(eligible: readonly SFUPublication[], generation: number): Promise<readonly SFURemoteTrack[]> {
+    const connection = this.#connection;
     const pulled: SFURemoteTrack[] = [];
     let failure: unknown;
     // Healthy subscriptions stay batched; isolate only a failed batch.
@@ -1583,7 +1584,7 @@ export class SFUClient implements ClientMediaPlane {
       try {
         pulled.push(...(await this.#pullBatch([publication], generation)));
       } catch (error) {
-        this.#requireGeneration(generation);
+        this.#requireConnection(connection, generation);
         this.#pulls.defer([publication], error);
         this.#reportError(error);
         if (failure === undefined || retryableRemotePull(error)) failure = error;
@@ -1602,8 +1603,11 @@ export class SFUClient implements ClientMediaPlane {
   }
   async #pullTracks(publications: readonly SFUPublication[], generation: number): Promise<readonly SFURemoteTrack[]> {
     this.#receiveHealth.pullRequested(publications.map((publication) => publication.publicationId));
-    return this.#serializeSDP(() =>
-      this.#negotiateRemotePull(publications, generation, async (connectionId) => {
+    const connection = this.#connection;
+    return this.#serializeSDP(async () => {
+      // A pull belongs to the connection it was asked for. The replacement pulls everybody itself.
+      this.#requireConnection(connection, generation);
+      return this.#negotiateRemotePull(publications, generation, async (connectionId) => {
         const requested = publications.map((publication): SFUTrackRequest => {
           const reference = parseSFUPublicationID(publication.publicationId);
           return {
@@ -1617,12 +1621,13 @@ export class SFUClient implements ClientMediaPlane {
         });
         const response = await this.#signal(() => this.#addTracks({ connectionId, tracks: requested, allowPartialRemoteTracks: true }), { generation, connectionId });
         return { publications, response };
-      }),
-    );
+      });
+    });
   }
   // The join's first poll: one request lists the publications and pulls the other Participants' audio. The tracks
   // join the roster before the normal reconcile runs, so it only has the video left to pull.
   async #pullPublishedAudio(pull: NonNullable<SFUSignalingTransport["pullPublishedAudio"]>, generation: number): Promise<SFUPublicationSnapshot> {
+    const connection = this.#connection;
     const listed: { snapshot?: SFUPublicationSnapshot } = {};
     const pulled = await this.#serializeSDP(() =>
       this.#negotiateRemotePull([], generation, async (connectionId) => {
@@ -1634,6 +1639,7 @@ export class SFUClient implements ClientMediaPlane {
       }),
     );
     if (!listed.snapshot) throw new SFUError("The pull-published request returned no publications", "signaling_failed");
+    this.#requireConnection(connection, generation);
     // The server pulled every listed audio track. The roster still decides which ones this client keeps.
     const kept = pulled.filter((publication) => this.#pulls.canSubscribe(publication));
     const roster = reconcileRemoteTracks(desiredRemotePublications(kept, this.#participantId), kept, this.#remoteTracks);
@@ -1661,18 +1667,18 @@ export class SFUClient implements ClientMediaPlane {
     };
     connection.addEventListener("track", onTrack);
     try {
-      this.#requireGeneration(generation);
+      this.#requireConnection(connection, generation);
       const issued = await issue(connectionId);
       publications = issued.publications;
       const response = issued.response;
-      this.#requireGeneration(generation);
+      this.#requireConnection(connection, generation);
       this.#recordRemotePullErrors(publications, response.trackErrors ?? []);
       const responseTracks = response.tracks ?? [];
       matched = matchRemotePullTracks(publications, responseTracks);
       for (const { publication } of matched) this.#pulls.forgetUnstalled(publication.publicationId);
       await this.#completeRenegotiation(response, connection, connectionId, generation);
       if (matched.length === 0) return [];
-      await waitForConnectionLive(connection, () => this.#requireGeneration(generation), this.#roundTrip.stallMs()).catch((error: unknown) => {
+      await waitForConnectionLive(connection, () => this.#requireConnection(connection, generation), this.#roundTrip.stallMs()).catch((error: unknown) => {
         // A connection that never went live is not a transient pull error: report it so the call recovers or fails.
         if (connection === this.#connection && this.#connectedEpoch !== this.#connectionEpoch && generation === this.#generation && !this.#stopped) this.#setFailure(error, "media_failed");
         throw error;
@@ -1681,7 +1687,7 @@ export class SFUClient implements ClientMediaPlane {
       // The browser fires no track event when the SFU reuses a closed receiver that still receives the same stream, so a revived receiver counts as arrived.
       const arrived = (mid: string) => received.get(mid) ?? this.#revivedReceiverTrack(connection, mid);
       await waitFor(() => responseTracks.every((track) => track.mid !== undefined && arrived(track.mid) !== undefined), 5000);
-      this.#requireGeneration(generation);
+      this.#requireConnection(connection, generation);
       return matched.map(({ publication, mid }) => {
         const track = arrived(mid);
         if (!track) throw new SFUError("A negotiated remote track did not arrive", "media_failed");
@@ -1690,7 +1696,7 @@ export class SFUClient implements ClientMediaPlane {
         return Object.freeze({ ...publication, track });
       });
     } catch (error) {
-      this.#recordReceivePullFailure(publications, generation, error);
+      if (connection === this.#connection) this.#recordReceivePullFailure(publications, generation, error);
       this.#queueUnclaimedReceivers(connection, matched, (mid) => received.get(mid) ?? this.#revivedReceiverTrack(connection, mid));
       throw error;
     } finally {
@@ -1847,17 +1853,13 @@ export class SFUClient implements ClientMediaPlane {
   // rolls back on its own would otherwise leave the SFU's offer unanswered.
   async #applyProviderDescription(response: SFUTracksResponse, connection: RTCPeerConnection, owner: { readonly generation: number; readonly connectionId: string }): Promise<void> {
     const description = requireSFUDescription(response.sessionDescription);
-    if (description.type !== "offer") {
-      await connection.setRemoteDescription(description);
-      this.#localOffer = null;
-      return;
-    }
-    this.#reportPendingLocalOffer(connection, "remote_offer");
-    await this.#rollbackLocalOffer(connection);
-    await connection.setRemoteDescription(description);
+    if (description.type !== "offer") return this.#offers.accept(connection, description);
+    this.#offers.reportPending(connection, "remote_offer");
+    await this.#offers.rollback(connection);
+    await this.#sdp.whileOpen(connection.setRemoteDescription(description));
     this.#reviveInactiveTransceivers(connection, description.sdp, response);
-    const answer = await connection.createAnswer();
-    await connection.setLocalDescription(answer);
+    const answer = await this.#sdp.whileOpen(connection.createAnswer());
+    await this.#sdp.whileOpen(connection.setLocalDescription(answer));
     await this.#signal(() => this.#requireTransport().renegotiate({ connectionId: owner.connectionId, sessionDescription: requireDescription(answer) }), owner);
     this.#requireGeneration(owner.generation);
   }
@@ -1875,37 +1877,31 @@ export class SFUClient implements ClientMediaPlane {
   async #applyProviderDescriptionIfOpen(response: SFUTracksResponse, connection: RTCPeerConnection, owner: { readonly generation: number; readonly connectionId: string }): Promise<void> {
     if (!connectionIsClosed(connection)) await this.#applyProviderDescription(response, connection, owner);
   }
-  #serializeSDP<T>(operation: () => Promise<T>, retirement = false): Promise<T> {
+  #serializeSDP<T>(operation: (step: NegotiationStep) => Promise<T>, retirement = false): Promise<T> {
     const generation = this.#generation;
-    this.#sdpPending += 1;
-    let expired = false;
     const timeout = new SFUError("Chalk SFU negotiation timed out. Try again.", "negotiation_timeout");
-    const run = () => {
-      if (expired || (!retirement && generation !== this.#generation)) throw timeout;
-      this.#reportPendingLocalOffer(this.#connection, "sdp_operation_start");
-      return operation();
-    };
-    const pending = this.#sdpTail.then(run, run);
-    const result = withDeadline(pending, NEGOTIATION_TIMEOUT_MS, () => {
-      expired = true;
-      if (generation === this.#generation && !this.#stopped) this.#expireNegotiation(timeout);
-      return timeout;
-    })
-      .catch((error: unknown) => {
-        if (error instanceof SFUError && error.code === "signaling_timeout" && generation === this.#generation && !this.#stopped) this.#expireNegotiation(error);
-        throw error;
-      })
-      .finally(() => void (this.#sdpPending -= 1));
-    this.#sdpTail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+    return this.#sdp.run(operation, {
+      timeout,
+      timeoutMs: NEGOTIATION_TIMEOUT_MS,
+      finishesAlone: retirement,
+      requireCurrent: () => {
+        if (!retirement && generation !== this.#generation) throw timeout;
+        this.#offers.reportPending(this.#connection, "sdp_operation_start");
+      },
+      failed: (error) => {
+        if (generation !== this.#generation || this.#stopped || !(error instanceof SFUError)) return;
+        if (error === timeout || error.code === "signaling_timeout") this.#expireNegotiation(error);
+      },
+    });
   }
+  // A sender of a closed connection has nothing left to attach or detach, so the caller goes on and checks its connection.
   async #boundPeerOperation(operation: Promise<void>): Promise<void> {
     const generation = this.#generation;
     const timeout = new SFUError("The browser media operation timed out. Try again.", "negotiation_timeout");
-    await withDeadline(operation, PEER_OPERATION_TIMEOUT_MS, () => {
+    const whileOpen = this.#sdp.whileOpen(operation).catch((error: unknown) => {
+      if (!(error instanceof ConnectionClosedError)) throw error;
+    });
+    await withDeadline(whileOpen, PEER_OPERATION_TIMEOUT_MS, () => {
       if (generation === this.#generation && !this.#stopped) this.#expireNegotiation(timeout);
       return timeout;
     });
@@ -2034,7 +2030,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#locals.fence();
     const connectionEpoch = ++this.#connectionEpoch;
     this.#publishSnapshot("recovering", null);
-    this.#disposeConnection(false);
+    this.#disposeConnection(false, true);
     this.#clearRemoteTracks();
     this.#cursor = null;
     this.#bootstrap = bootstrap;
@@ -2077,7 +2073,8 @@ export class SFUClient implements ClientMediaPlane {
       throw error;
     }
   }
-  #disposeConnection(stopSenders: boolean): void {
+  #disposeConnection(stopSenders: boolean, replaced = false): void {
+    this.#sdp.connectionClosed(replaced);
     this.#receiveHealth.replaced();
     this.#receiveProgress.replaced();
     this.#disposeConnectionObservation?.();
@@ -2203,13 +2200,16 @@ export class SFUClient implements ClientMediaPlane {
     }
   }
   #reportError(error: unknown): void {
-    const owner = error instanceof Error ? this.#failureOwners.get(error) : undefined;
-    if (owner && (owner.generation !== this.#generation || owner.connectionId !== this.#bootstrap.connectionId)) return;
+    if (this.#belongsToClosedConnection(error)) return;
     try {
-      this.#onError?.(error, owner?.connectionId ?? this.#bootstrap.connectionId);
+      this.#onError?.(error, this.#bootstrap.connectionId);
     } catch {
       // Consumer callbacks cannot prevent SFU cleanup or state reconciliation.
     }
+  }
+  #belongsToClosedConnection(error: unknown): boolean {
+    const owner = error instanceof Error ? this.#failureOwners.get(error) : undefined;
+    return error instanceof ConnectionClosedError || (!!owner && (owner.generation !== this.#generation || owner.connectionId !== this.#bootstrap.connectionId));
   }
   async #signal<T>(operation: () => Promise<T>, owner = { generation: this.#generation, connectionId: this.#bootstrap.connectionId }): Promise<T> {
     // A call that spans a hidden page may include time the page was frozen, which is no round trip.
@@ -2227,6 +2227,11 @@ export class SFUClient implements ClientMediaPlane {
   #requireGeneration(generation: number): void {
     if (generation !== this.#generation || this.#stopped) throw new SFUError("Stale media connection", "stale_generation");
   }
+  /** A replacement keeps the generation, so work on one connection also checks that the connection is still this one. */
+  #requireConnection(connection: RTCPeerConnection, generation: number): void {
+    this.#requireGeneration(generation);
+    if (connection !== this.#connection) throw new ConnectionClosedError();
+  }
   #requireActive(): void {
     if (this.#stopped) throw new SFUError("SFU client stopped", "media_failed");
   }
@@ -2235,4 +2240,3 @@ export class SFUClient implements ClientMediaPlane {
     return this.#transport;
   }
 }
-type LocalOfferOrigin = Exclude<SFULocalOfferDiagnostic["origin"], "outside_sdk">;

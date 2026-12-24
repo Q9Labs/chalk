@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A media connection that is replaced while it is still being set up no longer leaves the call without sound and picture for up to 36 seconds. The fix comes with the client SDK.
+
 ## 6.6.5
 
 - The marks window on a shared screen no longer shows a name beside someone's pen; only a laser pointer shows whose it is (#2090).

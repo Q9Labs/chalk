@@ -5,6 +5,7 @@
 // and rebuilding the peer connection — belongs to the coordinator through #ops.adopt.
 import type { MediaConnectionReplacementCause } from "./plane";
 import { validateBootstrap } from "./client-validation";
+import type { NegotiationStep } from "./negotiation-queue";
 import { connectionIsLive } from "./peer-connection";
 import { DEAD_SESSION_STATUSES } from "./sfu-limits";
 import { SFUError } from "./types";
@@ -28,7 +29,7 @@ export interface MediaConnectionReplacerOps {
   readonly connection: () => RTCPeerConnection;
   readonly sdpPending: () => number;
   readonly requireGeneration: (generation: number) => void;
-  readonly serializeSDP: <T>(operation: () => Promise<T>) => Promise<T>;
+  readonly serializeSDP: <T>(operation: (step: NegotiationStep) => Promise<T>) => Promise<T>;
   readonly adopt: (bootstrap: SFUBootstrap, cause: MediaConnectionReplacementCause) => void;
   readonly republish: (generation: number) => Promise<void>;
   readonly reportError: (error: unknown) => void;
@@ -98,9 +99,9 @@ export class MediaConnectionReplacer {
     const generation = this.#ops.generation();
     const connection = this.#ops.connection();
     void this.#ops
-      .serializeSDP(async () => {
+      .serializeSDP(async (step) => {
         if (generation !== this.#ops.generation() || this.#ops.stopped() || connection !== this.#ops.connection() || this.attemptedGeneration === generation) return false;
-        await this.replace(generation, cause);
+        await step.replacesConnection(() => this.replace(generation, cause));
         return true;
       })
       .then((replaced) => (replaced ? this.#ops.republish(generation) : undefined))

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A media connection that is replaced while the browser is still working on it no longer holds up the new one. Before, one unanswered browser call could leave a participant without sound and picture for up to 36 seconds after a rejoin or a media server restart. Closing a connection now ends its unfinished work at once, and the microphone, camera and everyone else's tracks go over to the new connection.
+
 ## 6.6.9
 
 - Annotation and presenting commands carry Sync's time, and a grant's lifetime counts from when it was asked for, so marks, page turns and joining work on a device whose clock is wrong. A `getAccess` that returns a grant fetched earlier now has that grant's full lifetime counted from the call, so it should ask its backend each time (#2111).
