@@ -24,16 +24,12 @@ recording-enabled Orb with running capture and render workers for playback.
 ## Check on the phone
 
 - **Entire screen:** Join as someone allowed to share. In the call controls,
-  open **More options → Share screen**, then choose **Entire screen** in
-  Android's sharing prompt. Allow the overlay, then show a dark, moving screen.
-  Draw a kept stroke from the web viewer. Check the stroke on Android and in the
-  video at the viewer. Rotate the phone; the share must stay active, and new
+  open **More options → Share screen**, then start **Entire screen**, the only
+  choice in Android's sharing prompt. Allow the overlay, then show a dark,
+  moving screen. Draw a kept stroke from the web viewer. Check the stroke on
+  Android and in the video at the viewer. Rotate the phone; the share must stay active, and new
   marks must align with the rotated video. Pause, resume, and clear. The
   controls must work and must not appear in the video.
-- **Single app:** Open **More options → Stop sharing screen**, then start sharing
-  again and choose one app in Android's prompt. Move or scroll in that app: the
-  web viewer must receive changing video. Draw again; the viewer should see the
-  data-layer stroke, but the selected app on Android must not.
 - **Android viewer:** Join as a viewer of another Android phone sharing its full
   screen. Draw a kept stroke; it must appear at touch-down. Record the viewer
   at 60 fps or faster, preferably with a high-speed camera and a dark, moving
@@ -42,12 +38,9 @@ recording-enabled Orb with running capture and render workers for playback.
   cannot distinguish the presented frames, do not record a pass. Repeat with
   a highlighter and across a stop/start.
 - **Add to board:** On the Android viewer, save the annotated share. The board
-  must get one image, with no extra editable stroke on a full-screen share.
-  Save a single-app share separately and check that its ink stays editable.
-- **Recording:** Record a full-screen share and a single-app share. Keep a
-  highlighter stroke visible in each. Play both recordings; the full-screen
-  stroke should appear only once, and the single-app stroke should appear
-  even though it was absent from the live source video.
+  must get one image, with no extra editable stroke.
+- **Recording:** Record a share. Keep a highlighter stroke visible. Play the
+  recording; the stroke should appear only once.
 
 Save screenshots and measurement notes under `.verify/android-annotation-phone/`.
 When finished, run `orb verify` and `orb down` for the test Orb.
