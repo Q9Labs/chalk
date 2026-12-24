@@ -10,26 +10,33 @@ where jobs.tenant_id = sqlc.arg(tenant_id) and jobs.recording_id = sqlc.arg(reco
 
 -- name: GetRecordingCompletionRecoveryCandidate :one
 select jobs.id,
-    (pipelines.stop_requested_at + recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second')::timestamptz as source_expires_at
+    -- The clean-up deletes the pieces this long after the capture ended, also when the class went on without it.
+    (least(pipelines.stop_requested_at, jobs.terminal_at) + recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second')::timestamptz as source_expires_at
 from recording_jobs jobs
 join recording_pipelines pipelines on pipelines.recording_id = jobs.recording_id
 join episodes on episodes.id = jobs.episode_id
 join sync_recordings on sync_recordings.tenant_id = jobs.tenant_id and sync_recordings.recording_id = jobs.recording_id
+cross join lateral (
+    select count(*) as attempts from recording_job_attempt_authorities authority
+    where authority.job_id = jobs.id
+      and (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean
+) completion
 where jobs.tenant_id = sqlc.arg(tenant_id) and jobs.recording_id = sqlc.arg(recording_id)
   and jobs.kind = 'capture' and jobs.state = 'terminal_failure'
   and pipelines.state = 'terminal_failure' and pipelines.capture_completed_at is null
-  and pipelines.capture_ready_at is not null and sync_recordings.status = 'stopped'
-  and pipelines.stop_requested_at + recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second' > clock_timestamp()
-  and (select count(*) from recording_job_attempt_authorities authority
-       where authority.job_id = jobs.id
-         and (convert_from(authority.envelope_bytes, 'UTF8')::jsonb ->> 'completion_only')::boolean) >= 3
-  and exists (select 1 from sync_external_operations operation
-      where operation.tenant_id = jobs.tenant_id and operation.episode_id = jobs.episode_id
-        and operation.recording_id = jobs.recording_id
-        and operation.payload ->> 'stopOperationId' = sync_recordings.stop_external_operation_id::text
-        and operation.payload -> 'captureEpoch' = to_jsonb(pipelines.capture_epoch)
-        and operation.operation_name = 'recording_capture_stopped' and operation.status = 'applied')
-  and exists (select 1 from recording_data_keys where recording_id = jobs.recording_id and capture_epoch = pipelines.capture_epoch)
+  and pipelines.capture_ready_at is not null and pipelines.stop_requested_at is not null
+  and least(pipelines.stop_requested_at, jobs.terminal_at) + recording_deferred_retention_seconds(episodes.config_snapshot) * interval '1 second' > clock_timestamp()
+  and recording_capture_finish_epoch(jobs.recording_id) is not null
+  and (
+      -- The capture ended before anything tried to finish it, as when it ran out of attempts during the class.
+      (completion.attempts = 0 and recording_capture_media_stored(jobs.recording_id))
+      or (completion.attempts >= 3 and sync_recordings.status = 'stopped' and exists (select 1 from sync_external_operations operation
+          where operation.tenant_id = jobs.tenant_id and operation.episode_id = jobs.episode_id
+            and operation.recording_id = jobs.recording_id
+            and operation.payload ->> 'stopOperationId' = sync_recordings.stop_external_operation_id::text
+            and operation.payload -> 'captureEpoch' = to_jsonb(pipelines.capture_epoch)
+            and operation.operation_name = 'recording_capture_stopped' and operation.status = 'applied'))
+  )
 for update of jobs;
 
 -- name: ListRecordingCompletionRecoveryBundles :many

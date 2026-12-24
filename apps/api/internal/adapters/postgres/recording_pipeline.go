@@ -823,6 +823,7 @@ func (r RecordingPipelineRepository) Fail(ctx context.Context, input recordingpi
 	if job.State == recordingpipeline.JobStateTerminalFailure {
 		observability.Recorder.RecordTerminalFailure(ctx, string(job.Kind), row.ErrorCode.String)
 	}
+	logWaitingCapture(ctx, job, row.WaitsForClassEnd)
 	return job, nil
 }
 
@@ -879,6 +880,7 @@ func (r RecordingPipelineRepository) RecoverExpired(ctx context.Context) ([]reco
 		job := mapRecoveredJob(row)
 		jobs = append(jobs, job)
 		logRecoveredRecordingJob(ctx, job)
+		logWaitingCapture(ctx, job, row.WaitsForClassEnd)
 	}
 	for _, metric := range metrics {
 		metric.Record(ctx)

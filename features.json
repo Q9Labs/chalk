@@ -184,6 +184,10 @@
       "paths": [
         "apps/api/db/migrations/20261209130000_notify_capture_plan_source.sql",
         "apps/api/db/migrations/20261223120000_recording_nothing_to_record.sql",
+        "apps/api/db/migrations/20261224120000_recording_capture_attempt_budget.sql",
+        "apps/api/internal/adapters/postgres/recording_capture_attempt_budget_fixture_test.go",
+        "apps/api/internal/adapters/postgres/recording_capture_attempt_budget_integration_test.go",
+        "apps/api/internal/adapters/postgres/recording_completion_recovery_integration_test.go",
         "apps/api/internal/adapters/postgres/recording_nothing_to_record_integration_test.go",
         "apps/api/db/migrations/20261223190000_recording_waits_for_a_recorder.sql",
         "apps/api/db/migrations/20261223200000_hold_captures_for_a_free_recorder.sql",
