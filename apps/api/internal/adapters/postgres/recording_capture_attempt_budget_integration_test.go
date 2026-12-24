@@ -2,6 +2,8 @@ package postgres_test
 
 import (
 	"errors"
+	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,17 +54,23 @@ func TestCaptureRecordsAgainAfterFifteenMinutesWithoutMedia(t *testing.T) {
 					end(t, b)
 					quick--
 				}
-				job := b.spendWithoutMedia(t, end, quick)
+				b.spendWithoutMedia(t, end, quick-1)
+				b.claimMedia(t)
+				b.wantStalledAlert(t, "the tenth attempt still runs", false)
+				job := end(t, b)
 				for slow := range 3 {
 					b.wantSlowRetry(t, job)
+					b.wantStalledAlert(t, "the class waits for a slow attempt", true)
 					b.pass(t, slowRetryPause)
 					b.claimMedia(t)
+					b.wantStalledAlert(t, "a slow attempt runs and stored nothing yet", true)
 					if slow < 2 {
 						job = end(t, b)
 					}
 				}
 				// Somebody speaks and the fault is over: the class is recorded, and the next fault is retried quickly.
 				b.store(t, "opus")
+				b.wantStalledAlert(t, "the class is recorded again", false)
 				spoken := b.lease.CaptureEpoch
 				end(t, b)
 				b.spendWithoutMedia(t, end, budgetAttemptLimit-1)
@@ -95,6 +103,7 @@ func TestClassEndsWhileItsCaptureRetriesSlowly(t *testing.T) {
 				if after := b.queuedForTheFleet(t, reservationEnds.Add(time.Hour)); after != queued+1 {
 					t.Fatalf("captures that ask for a machine: %d before the stop, %d after", queued, after)
 				}
+				b.wantStalledAlert(t, "the class is over", false)
 				// The stop does not wait for the slow retry.
 				job := b.recover(t)
 				if stored {
@@ -126,6 +135,26 @@ func (b *captureBudget) wantSlowRetry(t *testing.T, job recordingpipeline.Job) {
 	}
 	if _, err := b.claim(t); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("the capture was claimed before its slow retry was due: %v", err)
+	}
+}
+
+// wantStalledAlert runs the query of the alert that tells a person a running class is not being recorded.
+func (b *captureBudget) wantStalledAlert(t *testing.T, when string, want bool) {
+	t.Helper()
+	query, err := os.ReadFile("../../../../../infrastructure/observability/production-alerts/recording-stalled.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := b.tx.Query(t.Context(), string(query))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordings, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(recordings, b.f.recordingID.String()) != want {
+		t.Fatalf("%s: alert=%v, want %v", when, !want, want)
 	}
 }
 
