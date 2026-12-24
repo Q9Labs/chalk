@@ -25,7 +25,8 @@ var errCaptureTrackSilent = errors.New("capture track sent no RTP")
 // meanwhile, and a camera that never starts would cost everyone else's media.
 //
 // When recording is false nothing is read yet, so bindTracks waits for the first
-// track, and fails if none comes before ctx ends: the pull itself is broken.
+// track until ctx ends. None may come: a call can consist of muted people and a
+// camera that sends nothing. A connection that broke shows in the peer's error.
 func (a *PionCaptureAttempt) bindTracks(ctx context.Context, tracks []captureplane.PulledCaptureTrack, recording bool) (map[string]CaptureMediaTrack, []captureplane.PulledCaptureTrack, error) {
 	bound := make(map[string]CaptureMediaTrack, len(tracks))
 	missing, err := a.bindReadyTracks(ctx, tracks, bound)
@@ -50,9 +51,6 @@ func (a *PionCaptureAttempt) bindTracks(ctx context.Context, tracks []capturepla
 		if missing, err = a.bindReadyTracks(ctx, missing, bound); err != nil {
 			return nil, nil, err
 		}
-	}
-	if len(bound) == 0 {
-		return nil, nil, fmt.Errorf("wait for capture MID %s: %w: %w", missing[0].MID, errCaptureTrackSilent, ctx.Err())
 	}
 	return bound, missing, nil
 }
