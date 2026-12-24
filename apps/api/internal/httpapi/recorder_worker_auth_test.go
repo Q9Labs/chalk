@@ -51,20 +51,22 @@ func TestRecorderWorkerRejectionNamesTheReasonAndWorkerWithoutCredentials(t *tes
 	cases := []struct {
 		name       string
 		verifier   stubRecorderWorkerVerifier
+		wantStatus int
 		wantCode   string
 		wantReason string
 		wantWorker bool
 	}{
-		{"revoked node", stubRecorderWorkerVerifier{identity, errors.Join(workeridentity.ErrUnverifiedPeer, recorderfleet.ErrNodeRevoked)}, recorderprotocol.CodeWorkerRevoked, "node_revoked", true},
-		{"node not bound yet or readiness stale", stubRecorderWorkerVerifier{identity, errors.Join(workeridentity.ErrUnverifiedPeer, recorderfleet.ErrNodeNotFound)}, recorderprotocol.CodeWorkerUnauthorized, "node_not_found", true},
-		{"authorizer outage", stubRecorderWorkerVerifier{identity, errors.Join(workeridentity.ErrUnverifiedPeer, errors.New("authorize recording fleet worker: connection reset"))}, recorderprotocol.CodeWorkerUnauthorized, "authorization_failed", true},
-		{"unverified certificate", stubRecorderWorkerVerifier{err: workeridentity.ErrUnverifiedPeer}, recorderprotocol.CodeWorkerUnauthorized, "unverified_peer", false},
-		{"invalid identity", stubRecorderWorkerVerifier{err: workeridentity.ErrInvalidIdentity}, recorderprotocol.CodeWorkerUnauthorized, "invalid_identity", false},
+		{"revoked node", stubRecorderWorkerVerifier{identity, errors.Join(workeridentity.ErrUnverifiedPeer, recorderfleet.ErrNodeRevoked)}, http.StatusUnauthorized, recorderprotocol.CodeWorkerRevoked, "node_revoked", true},
+		{"node not bound yet or readiness stale", stubRecorderWorkerVerifier{identity, errors.Join(workeridentity.ErrUnverifiedPeer, recorderfleet.ErrNodeNotFound)}, http.StatusUnauthorized, recorderprotocol.CodeWorkerUnauthorized, "node_not_found", true},
+		{"authorizer outage", stubRecorderWorkerVerifier{identity, errors.Join(workeridentity.ErrUnverifiedPeer, errors.New("authorize recording fleet worker: connection reset"))}, http.StatusServiceUnavailable, "service.unavailable", "authorization_failed", true},
+		{"unknown verifier error", stubRecorderWorkerVerifier{identity, errors.New("connection reset")}, http.StatusServiceUnavailable, "service.unavailable", "verifier_error", true},
+		{"unverified certificate", stubRecorderWorkerVerifier{err: workeridentity.ErrUnverifiedPeer}, http.StatusUnauthorized, recorderprotocol.CodeWorkerUnauthorized, "unverified_peer", false},
+		{"invalid identity", stubRecorderWorkerVerifier{err: workeridentity.ErrInvalidIdentity}, http.StatusUnauthorized, recorderprotocol.CodeWorkerUnauthorized, "invalid_identity", false},
 	}
 	for _, tc := range cases {
 		recorder, logs := rejectRecorderWorker(t, tc.verifier)
-		if recorder.Code != http.StatusUnauthorized {
-			t.Fatalf("%s: status %d, want 401", tc.name, recorder.Code)
+		if recorder.Code != tc.wantStatus {
+			t.Fatalf("%s: status %d, want %d", tc.name, recorder.Code, tc.wantStatus)
 		}
 		var body struct {
 			Error struct {
