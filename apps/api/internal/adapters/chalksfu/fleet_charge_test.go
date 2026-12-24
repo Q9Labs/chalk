@@ -11,7 +11,7 @@ import (
 )
 
 // An unbooked class is charged and held as its first join, so a 36,000 node takes as many idle
-// unbooked Episodes in a burst as first joins fit, as before sizing, and no guessed hold turns one away.
+// unbooked Episodes in a burst as first joins fit, and no guessed hold turns one away.
 func TestAnUnbookedClassHoldsOnlyItsFirstJoin(t *testing.T) {
 	fleet, sent := placementFleet(t, testNode{id: "sfu-a", budget: 36000})
 	burst := 36000 / sizes[0]
@@ -20,12 +20,16 @@ func TestAnUnbookedClassHoldsOnlyItsFirstJoin(t *testing.T) {
 		if !room || placement.Expected != mediaplane.DefaultExpectedParticipants {
 			t.Fatalf("unbooked class %d placed %+v (room %v)", index, placement, room)
 		}
+		<-sent.done
+		if hold := sent.sent[index]; hold.Shape.Participants != 1 || hold.TTLSeconds != int(inflightTTL/time.Second) {
+			t.Fatalf("unbooked class %d is held as %+v, want one Participant for %s", index, hold, inflightTTL)
+		}
 	}
 	fleet.mu.Lock()
 	charged, _ := fleet.charged("sfu-a", fleet.loads["sfu-a"])
 	fleet.mu.Unlock()
-	if charged != burst*sizes[0] || len(sent.sent) != 0 {
-		t.Fatalf("charged %d with holds %+v, want %d first joins (%d) and no hold", charged, sent.sent, burst, burst*sizes[0])
+	if charged != burst*sizes[0] {
+		t.Fatalf("charged %d, want %d first joins (%d)", charged, burst, burst*sizes[0])
 	}
 	if placement, room := fleet.Place(mediaplane.PlacementRequest{}); room || placement.Reason != mediaplane.PlacementOverflowNoRoom {
 		t.Fatalf("one more class placed %+v (room %v), want overflow_no_room", placement, room)
@@ -76,18 +80,19 @@ func TestAPlacementHoldsItsExpectedSizeOnTheNode(t *testing.T) {
 }
 
 // A short placement holds only its first join: the node cannot hold the class, so charging the
-// whole class would refuse other classes whose first joins fit, and a hold would only be refused.
+// whole class would refuse other classes whose first joins fit, and a hold of it would only be refused.
 func TestAShortPlacementChargesOnlyItsFirstJoin(t *testing.T) {
 	fleet, sent := placementFleet(t, testNode{id: "sfu-a", budget: 36000, reserved: 30000})
 	placement, room := fleet.Place(mediaplane.PlacementRequest{TenantID: "tenant-1", EpisodeID: "episode-1", Expected: 8})
 	if !room || !placement.Short {
 		t.Fatalf("placed %+v (room %v), want short", placement, room)
 	}
+	<-sent.done
 	fleet.mu.Lock()
 	charged, _ := fleet.charged("sfu-a", fleet.loads["sfu-a"])
 	fleet.mu.Unlock()
-	if charged != sizes[0] || len(sent.sent) != 0 {
-		t.Fatalf("charged %d with holds %+v, want only the first join (%d) and no hold", charged, sent.sent, sizes[0])
+	if hold := sent.sent[0]; charged != sizes[0] || hold.Shape.Participants != 1 {
+		t.Fatalf("charged %d with hold %+v, want only the first join (%d)", charged, hold, sizes[0])
 	}
 }
 
