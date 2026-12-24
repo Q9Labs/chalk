@@ -99,7 +99,29 @@ func (t *localTapTrack) enqueue(media protocol.CaptureTapMedia, arrivedAt time.T
 	// The peer read goroutine is the queue's only sender, so the room checked
 	// above is still there.
 	t.queue <- localTapPacket{packet: packet, arrivedAt: arrivedAt}
+	if t.retired.Load() {
+		t.discardQueue()
+	}
 	return true
+}
+
+// retire gives a released track's unread packets back, so they stop counting
+// against the class. The peer read goroutine may be queueing one more packet: it
+// checks retired after that, so one of the two discards it.
+func (t *localTapTrack) retire() {
+	t.retired.Store(true)
+	t.discardQueue()
+}
+
+func (t *localTapTrack) discardQueue() {
+	for {
+		select {
+		case item := <-t.queue:
+			t.ReleaseRTP(item.packet)
+		default:
+			return
+		}
+	}
 }
 
 // reportLoss says in the log what the Recording lost. The lost packets' sequence

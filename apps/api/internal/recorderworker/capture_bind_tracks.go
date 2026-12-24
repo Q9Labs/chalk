@@ -35,26 +35,26 @@ func (a *PionCaptureAttempt) bindTracks(ctx context.Context, tracks []capturepla
 	poll := time.NewTicker(captureBindPoll)
 	defer poll.Stop()
 	var settled <-chan time.Time
-	for len(missing) > 0 {
+	for waiting := true; waiting && len(missing) > 0; {
 		if settled == nil && len(bound) > 0 {
 			settled = time.After(captureBindSettle)
 		}
 		select {
 		case <-ctx.Done():
-			if len(bound) == 0 {
-				_, err = a.bindTrack(ctx, missing[0])
-				return nil, nil, err
-			}
-			return bound, missing, nil
+			waiting = false
 		case <-settled:
-			return bound, missing, nil
+			waiting = false
 		case <-poll.C:
 		}
+		// The scan also runs after the wait ends, for a track that came just then.
 		if missing, err = a.bindReadyTracks(ctx, missing, bound); err != nil {
 			return nil, nil, err
 		}
 	}
-	return bound, nil, nil
+	if len(bound) == 0 {
+		return nil, nil, fmt.Errorf("wait for capture MID %s: %w: %w", missing[0].MID, errCaptureTrackSilent, ctx.Err())
+	}
+	return bound, missing, nil
 }
 
 // bindReadyTracks adds the tracks that are bound right now to bound and returns

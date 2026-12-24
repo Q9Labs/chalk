@@ -60,6 +60,8 @@ type localTapTrack struct {
 	releaseMu sync.Mutex
 	releases  map[*rtp.Packet]*localTapBuffer
 
+	// retired is set once the plan dropped the track.
+	retired        atomic.Bool
 	firstPacketAt  atomic.Int64
 	reports        chan *rtcp.SenderReport
 	reportDeadline atomic.Int64

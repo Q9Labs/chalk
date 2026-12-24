@@ -73,7 +73,7 @@ func (p *LocalTapPeer) newTrack(pulled captureplane.PulledCaptureTrack) (*localT
 }
 
 // forgetLocked drops every route to a released track, so its stream's late
-// media and TrackEnd find nothing.
+// media and TrackEnd find nothing, and gives its unread packets back.
 func (p *LocalTapPeer) forgetLocked(key localTapStreamKey, track *localTapTrack) {
 	delete(p.tracks, key)
 	if p.byMID[track.capture.MID.String()] == track {
@@ -84,6 +84,7 @@ func (p *LocalTapPeer) forgetLocked(key localTapStreamKey, track *localTapTrack)
 			delete(p.byStream, streamID)
 		}
 	}
+	track.retire()
 }
 
 // selectionFrames encodes releases before starts, so a track that changed

@@ -112,3 +112,25 @@ func TestTapQueueBoundsAClassAndKeepsRoomForSound(t *testing.T) {
 		t.Fatalf("%d bytes still count as queued after the sound was read", queued)
 	}
 }
+
+// A track that leaves the plan with unread packets, such as a screen share that
+// stops while storage is slow, gives their room back.
+func TestTapQueueForgetsWhatAReleasedTrackHeld(t *testing.T) {
+	peer := &LocalTapPeer{pool: newLocalTapPacketPool(), byMID: map[string]*localTapTrack{}}
+	screen, err := peer.newTrack(localTapTestTrack())
+	if err != nil {
+		t.Fatal(err)
+	}
+	picture := protocol.CaptureTapMedia{Payload: make([]byte, protocol.CaptureTapMaxRTPPayload)}
+	for range 400 {
+		if !screen.enqueue(picture, time.Now()) {
+			t.Fatal("the queue refused a packet before its limit")
+		}
+	}
+	peer.forgetLocked(localTapStreamKey{owner: "owner", track: "camera"}, screen)
+	// The peer read goroutine may already hold the track for one more packet.
+	screen.enqueue(picture, time.Now())
+	if queued := peer.queuedBytes.Load(); queued != 0 {
+		t.Fatalf("%d bytes of a released track still count as queued", queued)
+	}
+}
