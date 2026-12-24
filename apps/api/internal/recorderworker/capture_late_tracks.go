@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/apps/api/internal/recordercapture"
 )
@@ -21,7 +22,7 @@ import (
 // Silence can also mean that the pull itself is dead, so a silent track is pulled
 // again from time to time. The attempt's loop owns the watch and goes on writing
 // media meanwhile. It only holds plans back, because one connection takes one
-// change at a time.
+// change at a time, and never for longer than silentTrackPullLimit.
 type lateTrackWatch struct {
 	attempt  *PionCaptureAttempt
 	ctx      context.Context
@@ -31,6 +32,7 @@ type lateTrackWatch struct {
 	delivered bool
 	silent    []captureplane.PulledCaptureTrack // to be pulled again next
 	pulling   bool
+	held      chan capturePlanEvent // the plans that came while pulling
 }
 
 type lateTrackEntry struct {
@@ -48,6 +50,7 @@ type lateTrackResult struct {
 
 	again    []captureplane.PulledCaptureTrack
 	snapshot recordercapture.Snapshot
+	held     []capturePlanEvent
 }
 
 // silentTrackPulls are the times a silent track is pulled again, in SilentTrackWait:
@@ -56,6 +59,9 @@ var silentTrackPulls = []int{1, 3, 6}
 
 const (
 	silentTrackPullEvery = 12
+	// silentTrackPullLimit is how long pulling again may take. Somebody who joins or
+	// unmutes waits for it, so a control plane that hangs must not hold them longer.
+	silentTrackPullLimit = 5 * time.Second
 	// silentConnectionPulls is the pull a connection does not get when a microphone
 	// is still silent and nothing else ever arrived either.
 	silentConnectionPulls = 3
@@ -72,13 +78,20 @@ func newLateTrackWatch(ctx context.Context, attempt *PionCaptureAttempt) *lateTr
 	}
 }
 
-// plans is where the loop takes its next plan from: nowhere while a track is
-// pulled again.
+// plans is where the loop takes its next plan from. It pulls the tracks that are
+// due again first, and there is no plan until that is done.
 func (w *lateTrackWatch) plans(events <-chan capturePlanEvent) <-chan capturePlanEvent {
-	if w.pulling {
-		return nil
+	if !w.pulling && len(w.held) == 0 && len(w.silent) > 0 {
+		w.pullSilent(events)
 	}
-	return events
+	switch {
+	case w.pulling:
+		return nil
+	case len(w.held) > 0:
+		return w.held
+	default:
+		return events
+	}
 }
 
 // bindable returns the planned tracks the bind should wait for: those that are
@@ -145,26 +158,55 @@ func (w *lateTrackWatch) run(result lateTrackResult, work func(*lateTrackResult)
 	}()
 }
 
-// pullSilent pulls every track that is due again, unless a pull still runs.
-func (w *lateTrackWatch) pullSilent() {
-	if w.pulling || len(w.silent) == 0 {
-		return
-	}
+// pullSilent pulls every track that is due again. It holds the plans that come
+// meanwhile, and the end of the Recording stops it at once.
+func (w *lateTrackWatch) pullSilent(events <-chan capturePlanEvent) {
 	again := w.silent
 	w.pulling, w.silent = true, nil
 	w.run(lateTrackResult{again: again}, func(result *lateTrackResult) {
-		// One that started since its wait ended keeps its pull, and binds next.
-		var silent []captureplane.PulledCaptureTrack
-		if silent, result.err = w.attempt.bindReadyTracks(w.ctx, again, map[string]CaptureMediaTrack{}); result.err == nil {
-			result.snapshot, result.err = w.attempt.coordinator.PullAgain(w.ctx, silent)
+		ctx, cancel := context.WithTimeout(w.ctx, silentTrackPullLimit)
+		defer cancel()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer func() {
+				if recover() != nil {
+					result.err = capturePanicError()
+				}
+			}()
+			result.snapshot, result.err = w.pullTracks(ctx, again)
+		}()
+		for {
+			select {
+			case <-done:
+				return
+			case event := <-events:
+				result.held = append(result.held, event)
+				if event.err != nil || !event.checkpointNoRTP && event.plan.StopState() != captureplan.StopStateRunning {
+					cancel()
+				}
+			}
 		}
 	})
+}
+
+func (w *lateTrackWatch) pullTracks(ctx context.Context, again []captureplane.PulledCaptureTrack) (recordercapture.Snapshot, error) {
+	// One that started since its wait ended keeps its pull, and binds next.
+	silent, err := w.attempt.bindReadyTracks(ctx, again, map[string]CaptureMediaTrack{})
+	if err != nil {
+		return recordercapture.Snapshot{}, err
+	}
+	return w.attempt.coordinator.PullAgain(ctx, silent)
 }
 
 // pulledAgain goes on waiting for the tracks under the MIDs they have now. A pull
 // that failed costs nobody else anything and is tried again when it is next due.
 func (w *lateTrackWatch) pulledAgain(result lateTrackResult) {
 	w.pulling = false
+	w.held = make(chan capturePlanEvent, len(result.held))
+	for _, event := range result.held {
+		w.held <- event
+	}
 	for _, track := range result.again {
 		entry := w.watching[string(track.MID)]
 		if entry == nil || entry.track != track {
@@ -193,7 +235,6 @@ func (w *lateTrackWatch) pulledAgain(result lateTrackResult) {
 			w.wait(entry)
 		}
 	}
-	w.pullSilent()
 }
 
 // collect applies first and every other result that is already in, and returns
@@ -231,10 +272,16 @@ func (w *lateTrackWatch) handle(result lateTrackResult) (CaptureMediaTrack, erro
 	entry.cancel()
 	if errors.Is(result.err, errCaptureTrackSilent) {
 		if !w.delivered && entry.pulls+1 >= silentConnectionPulls && entry.track.Source == captureplane.TrackSourceMicrophone {
-			return nil, errCaptureConnectionSilent
+			// It may have started since its wait ended, and then it binds next.
+			silent, err := w.attempt.bindReadyTracks(w.ctx, []captureplane.PulledCaptureTrack{entry.track}, map[string]CaptureMediaTrack{})
+			if err != nil {
+				return nil, err
+			}
+			if len(silent) > 0 {
+				return nil, errCaptureConnectionSilent
+			}
 		}
 		w.silent = append(w.silent, entry.track)
-		w.pullSilent()
 		return nil, nil
 	}
 	delete(w.watching, mid)

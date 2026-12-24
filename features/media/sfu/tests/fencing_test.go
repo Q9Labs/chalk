@@ -111,9 +111,7 @@ func (l *listener) pull(t *testing.T, svc *service, m *microphone) string {
 	}
 	description := l.peer.complete(t, answer)
 	svc.mustCall(t, "/v1/sessions/"+l.conn+"/renegotiate", protocol.RenegotiateRequest{OperationID: op(), Scope: l.scope, SessionDescription: description}, nil)
-	eventually(t, "the listener to connect", 10*time.Second, func() bool {
-		return l.peer.pc.ConnectionState() == webrtc.PeerConnectionStateConnected
-	})
+	eventually(t, "the listener to connect", 10*time.Second, func() bool { return l.peer.pc.ConnectionState() == webrtc.PeerConnectionStateConnected })
 	return pulled.Tracks[0].Mid
 }
 

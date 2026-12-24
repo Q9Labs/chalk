@@ -27,24 +27,33 @@ func (c *captureTestCoordinator) PullAgain(context.Context, []captureplane.Pulle
 // planned and send nothing. start makes a track send.
 func silentTrackCall(t *testing.T, second string, call func(t *testing.T, rig *tapTimingRig, alice, bob captureplane.PulledCaptureTrack, start func(captureplane.PulledCaptureTrack) *tapTimingPublication)) {
 	alice, bob := tapTimingTrack(t, "0", "alice-microphone"), tapTimingTrack(t, "1", second)
+	// The second track's first pull is dead: what is sent arrives on the next.
+	again := bob
+	again.MID = "2"
+	silentTrackRigs(t, []captureplane.PulledCaptureTrack{alice, bob, again}, func(t *testing.T, rig *tapTimingRig, start func(captureplane.PulledCaptureTrack) *tapTimingPublication) {
+		call(t, rig, alice, bob, start)
+	})
+}
+
+// silentTrackRigs runs a test over both transports. On WebRTC the tracks are all
+// there are, and one that is listed twice sends on its last MID.
+func silentTrackRigs(t *testing.T, tracks []captureplane.PulledCaptureTrack, call func(t *testing.T, rig *tapTimingRig, start func(captureplane.PulledCaptureTrack) *tapTimingPublication)) {
 	t.Run("webrtc", func(t *testing.T) {
 		t.Parallel()
-		// The second track's first pull is dead: what is sent arrives on the next.
-		again := bob
-		again.MID = "2"
-		rig, publications := startWebRTCTimingRig(t, alice, bob, again)
+		rig, publications := startWebRTCTimingRig(t, tracks...)
 		rig.attempt.config.InitialPlanWait, rig.attempt.config.SilentTrackWait = captureplan.MinimumWait, silentTrackWait
-		call(t, rig, alice, bob, func(track captureplane.PulledCaptureTrack) *tapTimingPublication {
-			if track == alice {
-				return publications[0].start()
-			}
-			return publications[2].start()
+		sends := map[captureplane.ProviderReference]*tapTimingPublication{}
+		for _, publication := range publications {
+			sends[publication.track.TrackReference] = publication
+		}
+		call(t, rig, func(track captureplane.PulledCaptureTrack) *tapTimingPublication {
+			return sends[track.TrackReference].start()
 		})
 	})
 	t.Run("tap", func(t *testing.T) {
 		t.Parallel()
 		rig := startTapTimingRig(t, CaptureAttemptConfig{InitialPlanWait: captureplan.MinimumWait, SilentTrackWait: silentTrackWait})
-		call(t, rig, alice, bob, func(track captureplane.PulledCaptureTrack) *tapTimingPublication {
+		call(t, rig, func(track captureplane.PulledCaptureTrack) *tapTimingPublication {
 			rig.awaitStart(track)
 			publication := rig.announce(track)
 			rig.mu.Lock()

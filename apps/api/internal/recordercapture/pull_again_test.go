@@ -17,11 +17,16 @@ type pullTestSignaling struct {
 	mids   int
 	calls  []string
 	keys   []string
-	refuse error // the next pull
+	refuse error                      // the next pull
+	hangs  captureplane.OperationKind // until the caller gives up
 }
 
-func (s *pullTestSignaling) Execute(_ context.Context, request capturesignaling.ExecuteRequest) (capturesignaling.Execution, error) {
+func (s *pullTestSignaling) Execute(ctx context.Context, request capturesignaling.ExecuteRequest) (capturesignaling.Execution, error) {
 	command := request.Command
+	if command.Identity.Operation == s.hangs {
+		<-ctx.Done()
+		return capturesignaling.Execution{}, ctx.Err()
+	}
 	key := capturesignaling.CommandKey{SignalingHandle: command.SignalingHandle, Operation: command.Identity.Operation, PlanRevision: command.Identity.PlanRevision, IdempotencyKey: command.Identity.IdempotencyKey}
 	if slices.Contains(s.keys, key.IdempotencyKey) {
 		return capturesignaling.Execution{}, fmt.Errorf("the key of %s was used before", key.Operation)
@@ -108,13 +113,10 @@ func TestPullAgainTouchesOnlyTheSilentTrack(t *testing.T) {
 	if !slices.Equal(peer.selections[len(peer.selections)-1], after.Tracks) {
 		t.Fatalf("the peer expects %+v, want %+v", peer.selections[len(peer.selections)-1], after.Tracks)
 	}
-	// The track as it was pulled first is gone, so asking for it again does nothing.
-	signaling.calls = nil
-	if again, err := coordinator.PullAgain(t.Context(), []captureplane.PulledCaptureTrack{bob}); err != nil || len(signaling.calls) != 0 || !slices.Equal(again.Tracks, after.Tracks) {
-		t.Fatalf("a stale pull asked the SFU to %q, err %v", signaling.calls, err)
-	}
 }
 
+// The close went through and the new pull did not. The track keeps its old MID, so
+// a plan does not pull it, and the next PullAgain gets it a new one.
 func TestPullAgainRecoversFromAFailedPull(t *testing.T) {
 	coordinator, signaling, _, before := startPullTest(t)
 	bob := pullTestTrack(t, before, "bob-mic")
@@ -122,13 +124,47 @@ func TestPullAgainRecoversFromAFailedPull(t *testing.T) {
 	if _, err := coordinator.PullAgain(t.Context(), []captureplane.PulledCaptureTrack{bob}); err == nil {
 		t.Fatal("a refused pull was not reported")
 	}
+	planned, err := coordinator.Reconcile(t.Context(), tapTestPlan(t, coordinator.authority, 2, time.Now().UTC(), "alice-mic", "bob-mic", "carol-mic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pullTestTrack(t, planned, "bob-mic"); got != bob {
+		t.Fatalf("after a failed pull the track is %+v, want %+v", got, bob)
+	}
 	after, err := coordinator.PullAgain(t.Context(), []captureplane.PulledCaptureTrack{bob})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pullTestTrack(t, after, "bob-mic")
-	if want := []string{"close bob-mic", "pull bob-mic"}; !slices.Equal(signaling.calls, want) {
+	if pullTestTrack(t, after, "bob-mic").MID == bob.MID {
+		t.Fatal("the track was not pulled anew")
+	}
+	if want := []string{"close bob-mic", "pull carol-mic", "close bob-mic", "pull bob-mic"}; !slices.Equal(signaling.calls, want) {
 		t.Fatalf("the SFU was asked to %q, want %q", signaling.calls, want)
+	}
+}
+
+// The API never answers. PullAgain ends with its context, and the next plan is
+// applied as if nothing had happened.
+func TestPullAgainEndsWithItsContextWhenTheAPIHangs(t *testing.T) {
+	for _, hangs := range []captureplane.OperationKind{captureplane.OperationCloseCaptureTracks, captureplane.OperationPullCaptureTracks} {
+		t.Run(string(hangs), func(t *testing.T) {
+			coordinator, signaling, _, before := startPullTest(t)
+			signaling.hangs = hangs
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			if _, err := coordinator.PullAgain(ctx, []captureplane.PulledCaptureTrack{pullTestTrack(t, before, "bob-mic")}); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("PullAgain ended with %v, want the deadline", err)
+			}
+			signaling.hangs, signaling.calls = "", nil
+			after, err := coordinator.Reconcile(t.Context(), tapTestPlan(t, coordinator.authority, 2, time.Now().UTC(), "alice-mic", "bob-mic", "carol-mic"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			pullTestTrack(t, after, "carol-mic")
+			if want := []string{"pull carol-mic"}; !slices.Equal(signaling.calls, want) {
+				t.Fatalf("the SFU was asked to %q, want %q", signaling.calls, want)
+			}
+		})
 	}
 }
 
