@@ -1,6 +1,7 @@
 import type { ScreenShareCapture, ScreenShareOptions } from "@q9labsai/chalk-client";
 import React, { lazy, Suspense } from "react";
 import { cn } from "../../utils/cn";
+import { ChalkButton } from "../chalk-ui";
 import type { Participant } from "../participant-grid/ParticipantGrid";
 import type { SpaceViewWhiteboard } from "../space-view/SpaceView";
 import type { StageTileRenderContext } from "./Stage";
@@ -17,11 +18,17 @@ function BoardOpening() {
   );
 }
 
-/** Shown when the board chunk cannot be fetched, so a bad connection does not take the call view down with it. */
+/**
+ * Shown when the board chunk cannot be fetched, so that does not take the call view down with it. After a deploy the
+ * chunk this page knows is gone, and a browser never asks again for one that failed: only a new page can load the board.
+ */
 function BoardUnavailable() {
   return (
-    <div role="alert" className="grid h-full place-content-center rounded-[inherit] bg-[var(--chalk-surface)] px-6 text-center text-sm text-[var(--chalk-muted-text)]">
-      The board could not load. Check your connection and rejoin to try again.
+    <div role="alert" className="grid h-full place-content-center justify-items-center gap-3 rounded-[inherit] bg-[var(--chalk-surface)] px-6 text-center text-sm text-[var(--chalk-muted-text)]">
+      The board could not load. Check your connection, then refresh the page.
+      <ChalkButton variant="outline" onClick={() => globalThis.location.reload()}>
+        Refresh
+      </ChalkButton>
     </div>
   );
 }
