@@ -394,6 +394,8 @@ cat >"${fixture_root}/bin/systemctl" <<'SYSTEMCTL'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'systemctl %s\n' "$*" >>"${FAKE_COMMAND_LOG:?}"
+# The caller and all it started end with this call, as when systemd stops the unit they run in or a deploy is cancelled.
+[[ -z "${FAKE_SYSTEMCTL_KILLS_CALLER:-}" || "$*" != *"$FAKE_SYSTEMCTL_KILLS_CALLER"* ]] || trap 'kill -KILL 0' EXIT
 if [[ "${FAKE_SYSTEMCTL_COMPETING_START:-false}" == true && "$*" == *'stop chalk-api-migrate.service'* && ! -e "${FAKE_SYSTEMCTL_FAILURE_STATE:?}" ]]; then
   : >"${FAKE_SYSTEMCTL_FAILURE_STATE}"
   if [[ "$*" != *'--job-mode=replace-irreversibly'* ]]; then
@@ -2263,7 +2265,15 @@ assert_no_stand_in "a deploy after a killed one"
 
 # A deploy that is cancelled is killed. Its guard then puts the active release back and removes the stand-in, here when
 # the kill came with the installed units stopped.
-guard=(bash "${fixture_root}/run/chalk-stand-in-guard" end-stand-in)
+# run_guard runs the guard as its unit does, so stopping or restarting that unit ends the guard itself.
+run_guard() {
+  local guard_pid
+  set -m
+  FAKE_SYSTEMCTL_KILLS_CALLER=chalk-stand-in-guard run_restore "$handover_state" ok bash "${fixture_root}/run/chalk-stand-in-guard" end-stand-in >"${fixture_root}/guard.log" 2>&1 &
+  guard_pid=$!
+  set +m
+  wait "$guard_pid"
+}
 cp "${fixture_root}/run/chalk-stand-in-guard" "${fixture_root}/guard-copy"
 rm -f "${commands}.running-units/"chalk-{api,sync}.service "${commands}.back"
 : >"${commands}.running-units/chalk-api-standin.service"
@@ -2273,15 +2283,36 @@ mkdir -p "${fixture_root}/run/env-standin"
 cp "${seen}/"*.env "${fixture_root}/run/env-standin/"
 : >"$commands"
 printf '0' >"${fixture_root}/health-index"
-run_restore "$handover_state" ok "${guard[@]}" >"${fixture_root}/guard.log" 2>&1 || fail "the guard did not restore the active release"
+run_guard || fail "the guard did not restore the active release"
 grep -Fq '"status":"restored","release_id":"four"' "${fixture_root}/guard.log" || fail "the guard did not put the active release back"
 (($(command_line "$starts_installed" tail) < $(command_line "$stops_stand_in"))) || fail "the guard removed the stand-in before the installed units were back"
 assert_no_stand_in "a cancelled deploy"
 [[ -e "${commands}.running-units/chalk-api.service" && -e "${commands}.running-units/chalk-sync.service" ]] || fail "the guard left the installed units stopped"
+# The kill can also come while people settle, with the new release installed and the stand-in API already stopped. The guard
+# then needs a stand-in of its own to put the active release back, and nobody guards the guard.
+set -m
+FAKE_SYSTEMCTL_KILLS_CALLER='stop chalk-api-standin.service' handover cancelled ok &
+cancelled_pid=$!
+set +m
+if wait "$cancelled_pid" 2>/dev/null; then fail "the deploy was not killed while people settled"; fi
+release_killed_controller_lock "$handover_state"
+[[ -d "${fixture_root}/run/env-standin" && ! -e "${commands}.running-units/chalk-api-standin.service" && -e "${commands}.running-units/chalk-sync-standin.service" ]] || fail "the deploy was not killed between the two stand-ins"
+jq -e '.release_id == "cancelled"' "${fixture_root}/run/release/release-manifest.json" >/dev/null || fail "the cancelled release was not running"
+: >"$commands"
+printf '0' >"${fixture_root}/health-index"
+rm -f "${commands}.back"
+run_guard || fail "the guard ended before the active release was back"
+grep -Fq '"status":"restored","release_id":"four"' "${fixture_root}/guard.log" || fail "the guard did not report the active release back"
+jq -e '.release_id == "four"' "${fixture_root}/run/release/release-manifest.json" >/dev/null || fail "the guard left the cancelled release running"
+grep -Eq '^INFO runtime cutover .* stand_in=used$' "${fixture_root}/guard.log" || fail "the guard put the active release back without a stand-in"
+! grep -Fq chalk-stand-in-guard "$commands" || fail "the guard touched its own unit"
+[[ -e "${commands}.running-units/chalk-api.service" && -e "${commands}.running-units/chalk-sync.service" ]] || fail "the guard left the installed units stopped"
+assert_no_stand_in "a deploy cancelled while people settled"
+[[ ! -e "${fixture_root}/run/chalk-stand-in-guard" ]] || fail "the guard left its copy of the controller"
 # After a deploy that ended by itself it has nothing to do.
 cp "${fixture_root}/guard-copy" "${fixture_root}/run/chalk-stand-in-guard"
 : >"$commands"
-run_restore "$handover_state" ok "${guard[@]}" >"${fixture_root}/guard.log" 2>&1 || fail "the guard failed with nothing to do"
+run_guard || fail "the guard failed with nothing to do"
 ! grep -q '^systemctl' "$commands" || fail "the guard touched a host without a stand-in"
 [[ ! -e "${fixture_root}/run/chalk-stand-in-guard" ]] || fail "the guard left its copy of the controller"
 

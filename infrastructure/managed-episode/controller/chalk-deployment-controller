@@ -2153,8 +2153,11 @@ stand_in_quadlet() {
 }
 
 # A deploy that is cancelled is killed with every process it started, so it cannot tidy up itself. This unit runs outside
-# the deploy, waits for its lock, and puts the active release back if the deploy left a stand-in.
+# the deploy, waits for its lock, and puts the active release back if the deploy left a stand-in. When the guard needs a
+# stand-in for that, it must leave its own unit alone, because stopping the unit ends the guard halfway.
+running_as_guard=false
 guard_stand_in() {
+  [[ "$running_as_guard" == false ]] || return 0
   local copy="${run_root}/${STAND_IN_GUARD}"
   "$systemctl_bin" stop "${STAND_IN_GUARD}.service" >/dev/null 2>&1 || true
   # The deploy's own copy of the controller goes with it, and the installed one can be from before stand-ins.
@@ -2163,6 +2166,7 @@ guard_stand_in() {
 }
 
 end_stand_in() {
+  running_as_guard=true
   rm -f -- "${run_root}/${STAND_IN_GUARD}"
   if [[ ! -e "${run_root}/env-standin" ]] && ! compgen -G "${runtime_quadlet_dir}/*-standin.container" >/dev/null; then
     return 0
