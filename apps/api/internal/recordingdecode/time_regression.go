@@ -180,13 +180,7 @@ type pictureClock struct {
 // times are rightly behind and which the decoder sorts out later. Only a picture whose ID says it is newer went back.
 func (c *pictureClock) next(packet recordingbundle.RTPPacket, vp8 bool) uint32 {
 	if !vp8 {
-		if packet.Timestamp != c.stored {
-			c.move(packet.Timestamp)
-		} else if c.ended && c.stored < c.placed {
-			c.regressions.stand(uint64(c.stored)) // another picture at the same time
-		}
-		c.ended = packet.Marker
-		return c.placed
+		return c.nextH264(packet)
 	}
 	var descriptor codecs.VP8Packet
 	if _, err := descriptor.Unmarshal(packet.Payload); err != nil {
@@ -209,6 +203,17 @@ func (c *pictureClock) next(packet recordingbundle.RTPPacket, vp8 bool) uint32 {
 		c.stored, c.placed, c.inPlace = packet.Timestamp, placed, true
 	}
 	c.ssrc, c.id = packet.SSRC, id
+	return c.placed
+}
+
+// nextH264 knows a picture by its time only.
+func (c *pictureClock) nextH264(packet recordingbundle.RTPPacket) uint32 {
+	if packet.Timestamp != c.stored {
+		c.move(packet.Timestamp)
+	} else if c.ended && c.stored < c.placed {
+		c.regressions.stand(uint64(c.stored)) // another picture at the same time
+	}
+	c.ended = packet.Marker
 	return c.placed
 }
 
