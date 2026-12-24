@@ -334,10 +334,9 @@ export class SFUClient implements ClientMediaPlane {
     }
     const tracks = localMedia.getTracks().filter((track) => track.kind === "audio" || track.kind === "video");
     for (const track of tracks) this.prepareLocalTrack(track.kind === "audio" ? "microphone" : "camera", track);
-    await this.#activatePreparedTracks(
-      [...this.#locals.tracks.values()].filter((state) => state.source === "microphone" || state.source === "camera"),
-      generation,
-    );
+    const joining = [...this.#locals.tracks.values()].filter((state) => state.source === "microphone" || state.source === "camera");
+    for (const state of joining) state.desiredEnabled = true;
+    await this.#activatePreparedTracks(joining, generation);
   }
 
   async refreshRemotePublications(): Promise<void> {
@@ -588,10 +587,14 @@ export class SFUClient implements ClientMediaPlane {
     if (replacement?.generation !== generation) return null;
     state.desiredEnabled = true;
     await replacement.promise.catch(() => {});
-    if (this.#locals.paused.has(state.source)) return { outcome: "terminal_failure", errorCode: "local_source_paused" };
-    if (!state.desiredEnabled) return { outcome: "satisfied", errorCode: null };
+    if (this.#locals.paused.has(state.source) || !state.desiredEnabled) return this.#stayedOffOutcome(state);
     state.track.enabled = true;
     return null;
+  }
+  /** Turned off again while the enable waited is what the person asked for last, not a failure. */
+  #stayedOffOutcome(state: LocalTrackState): MediaPlaneResult {
+    if (!state.desiredEnabled && !this.#locals.paused.has(state.source)) return { outcome: "satisfied", errorCode: null };
+    return { outcome: "terminal_failure", errorCode: "local_source_paused" };
   }
   #postReplacementEnableOutcome(state: LocalTrackState, generation: number, replacement: { readonly generation: number; readonly promise: Promise<void> } | null): MediaPlaneResult | null {
     if (this.#locals.paused.has(state.source)) return { outcome: "terminal_failure", errorCode: "local_source_paused" };
@@ -615,8 +618,7 @@ export class SFUClient implements ClientMediaPlane {
       await this.#retireUnavailableLocalPublication(state);
       const postReplacementOutcome = this.#postReplacementEnableOutcome(state, generation, replacement);
       if (postReplacementOutcome) return postReplacementOutcome;
-      if (!(await this.#enablePreparedTrack(state))) return { outcome: "terminal_failure", errorCode: "local_source_paused" };
-      return { outcome: "confirmed", errorCode: null };
+      return (await this.#enablePreparedTrack(state)) ? { outcome: "confirmed", errorCode: null } : this.#stayedOffOutcome(state);
     } catch (error) {
       if (generation === this.#generation && !this.#stopped) this.#reportError(error);
       return mediaTargetFailure(error);
@@ -835,8 +837,7 @@ export class SFUClient implements ClientMediaPlane {
       state.transceiver = null;
       state.enabled = false;
     }
-    const enabled = [...this.#locals.tracks.values()].filter((state) => state.desiredEnabled && state.track.readyState !== "ended");
-    await this.#activatePreparedTracks(enabled, generation);
+    await this.#activatePreparedTracks(this.#wantedTracks(), generation);
   }
   async #activatePreparedTracks(states: readonly LocalTrackState[], generation: number): Promise<void> {
     try {
@@ -1020,28 +1021,27 @@ export class SFUClient implements ClientMediaPlane {
           await this.#publishPreparedTracksSerialized(pending, generation, connection, this.#bootstrap.connectionId);
         } catch (error) {
           if (!this.#replaceMediaConnection) throw error;
-          if (rejectedOnDeadConnection(error, connection)) return await this.#publishOnReplacedConnections(states, generation, error, step);
+          if (rejectedOnDeadConnection(error, connection)) return await this.#publishOnReplacedConnections(generation, error, step);
           if (!retryableConnectionFailure(error) || this.#replacer.attemptedGeneration === generation) throw error;
           await step.replacesConnection(() => this.#replacer.replace(generation, "local_signaling_failure"));
-          await this.#publishPreparedTracksSerialized(this.#tracksToPublish(states), generation, this.#connection, this.#bootstrap.connectionId);
+          await this.#publishPreparedTracksSerialized(this.#wantedTracks(), generation, this.#connection, this.#bootstrap.connectionId);
         }
       });
     } catch (error) {
       // Another step replaced the connection under this one, so the same tracks go out on the new connection.
       if (!(error instanceof ConnectionClosedError) || generation !== this.#generation || this.#stopped) throw error;
-      const wanted = states.filter((state) => state.desiredEnabled && state.track.readyState !== "ended" && this.#locals.tracks.get(state.source) === state);
-      await this.#publishPreparedTracks(wanted, generation);
+      await this.#publishPreparedTracks(states, generation);
     } finally {
       // Cleanup reports its own failures; another source cannot revoke this enable.
       await this.#locals.retirement.catch(() => {});
     }
   }
-  #tracksToPublish(states: readonly LocalTrackState[]): LocalTrackState[] {
-    return [...this.#locals.tracks.values()].filter((state) => (state.desiredEnabled || states.includes(state)) && state.track.readyState !== "ended");
+  #wantedTracks(): LocalTrackState[] {
+    return [...this.#locals.tracks.values()].filter((state) => state.desiredEnabled && state.track.readyState !== "ended");
   }
   // The once-per-generation replacement budget protects a connection that was up. A connection that never came up
   // gets its own short budget, so a dead session cannot keep the speaker silent until someone toggles the mic.
-  async #publishOnReplacedConnections(states: readonly LocalTrackState[], generation: number, rejection: unknown, step: NegotiationStep): Promise<void> {
+  async #publishOnReplacedConnections(generation: number, rejection: unknown, step: NegotiationStep): Promise<void> {
     let failure = rejection;
     for (const delayMs of DEAD_CONNECTION_REPLACEMENT_DELAYS_MS) {
       if (delayMs > 0) await new Promise<void>((resolve) => globalThis.setTimeout(resolve, delayMs));
@@ -1052,7 +1052,7 @@ export class SFUClient implements ClientMediaPlane {
       });
       const connection = this.#connection;
       try {
-        await this.#publishPreparedTracksSerialized(this.#tracksToPublish(states), generation, connection, this.#bootstrap.connectionId);
+        await this.#publishPreparedTracksSerialized(this.#wantedTracks(), generation, connection, this.#bootstrap.connectionId);
         return;
       } catch (error) {
         if (!rejectedOnDeadConnection(error, connection)) throw error;
@@ -1066,7 +1066,7 @@ export class SFUClient implements ClientMediaPlane {
       const additions = states.filter((state) => !state.enabled && state.transceiver === null);
       if (!(await this.#hasSpentOfferBudget(additions, true))) return states;
       await step.replacesConnection(() => this.#replaceForOfferSize(() => this.#replacer.replace(generation, "section_budget")));
-      return this.#tracksToPublish(states);
+      return this.#wantedTracks();
     }
     // Retiring the bundled sender can expire the Chalk SFU connection.
     // Rebuild before publishing, retaining only other provider-authorized sources.
@@ -1076,7 +1076,7 @@ export class SFUClient implements ClientMediaPlane {
     this.#pauseUnavailableOtherSources(authoritative.publications, states);
     this.#replacer.attemptedGeneration = null;
     await step.replacesConnection(() => this.#replacer.replace(generation, this.#locals.retiredCause));
-    return this.#tracksToPublish(states);
+    return this.#wantedTracks();
   }
   #pauseUnavailableOtherSources(publications: readonly SFUPublication[], states: readonly LocalTrackState[]): void {
     for (const state of this.#locals.tracks.values()) {
@@ -1088,7 +1088,8 @@ export class SFUClient implements ClientMediaPlane {
   }
   async #publishPreparedTracksSerialized(states: readonly LocalTrackState[], generation: number, connection: RTCPeerConnection, connectionId: string): Promise<void> {
     this.#requireConnection(connection, generation);
-    const pendingStates = states.filter((state) => !state.enabled);
+    // Read when the turn comes: the person may have muted while this waited, and a swap may have published the track already.
+    const pendingStates = this.#wantedTracks().filter((state) => !state.enabled && states.includes(state));
     if (pendingStates.length === 0) return;
     const wasLive = connectionIsLive(connection);
     const publications: OwnedLocalPublication[] = [];
@@ -2046,8 +2047,7 @@ export class SFUClient implements ClientMediaPlane {
     this.remotePublicationsChanged();
   }
   async #republishPreparedTracksAfterRecovery(generation: number): Promise<void> {
-    const enabled = [...this.#locals.tracks.values()].filter((state) => state.desiredEnabled && state.track.readyState !== "ended");
-    await this.#publishPreparedTracks(enabled, generation);
+    await this.#publishPreparedTracks(this.#wantedTracks(), generation);
     await this.#ice.establishReceiveTransport(generation);
   }
   #observeRemotePublicationCursor(cursor: PublicationCursor, pullIncomplete = false): void {

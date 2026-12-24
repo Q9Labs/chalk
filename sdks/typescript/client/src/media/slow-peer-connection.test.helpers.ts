@@ -21,6 +21,10 @@ export class SlowPeerConnection extends FakePeerConnection {
     }
     return run();
   }
+  override close() {
+    super.close();
+    this.signalingState = "closed";
+  }
   override createOffer(options?: RTCOfferOptions) {
     return this.#browserTime("createOffer", () => super.createOffer(options));
   }

@@ -11,15 +11,17 @@ const LATE_MS = 400;
 const gone = () => new SFUError("session gone", "signaling_failed", { status: 404, retryableConnection: true });
 const others = (connectionId: string, ...people: readonly number[]) => people.flatMap((person) => (["microphone", "camera"] as const).map((source, mid) => ({ participantId: `participant-${person}`, source, publicationId: versionedPublicationID(`${connectionId}-${person}`, String(mid), source) })));
 
-async function classOfThree(lateMs = NEVER) {
+async function classOfThree(lateMs = NEVER, muteInPlace = false) {
+  const bootstrap = (connectionId: string): SFUBootstrap => ({ connectionId, iceServers: [], capabilities: { iceRestart: false, pullPublished: false, subscriptionState: false, muteInPlace } });
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
   let handOut: (bootstrap: SFUBootstrap) => void = () => {};
   const errors: unknown[] = [];
   const replaceMediaConnection = vi.fn(() => new Promise<SFUBootstrap>((resolve) => (handOut = resolve)));
-  const h = createSfuHarness({ replaceMediaConnection, onError: (error) => errors.push(error) }, (autoConnect) => new SlowPeerConnection(autoConnect, lateMs));
+  const h = createSfuHarness({ bootstrap: bootstrap("connection-1"), replaceMediaConnection, onError: (error) => errors.push(error) }, (autoConnect) => new SlowPeerConnection(autoConnect, lateMs));
   h.transport.uniqueRemoteMids = true;
   h.transport.snapshot = { incarnation: 1, sequence: 1, publications: others("before", 2, 3) };
-  const started = h.client.start(fakeStream(new FakeTrack("microphone", "audio"), new FakeTrack("camera", "video")));
+  const microphone = new FakeTrack("microphone", "audio");
+  const started = h.client.start(fakeStream(microphone, new FakeTrack("camera", "video")));
   await vi.advanceTimersByTimeAsync(1000);
   await started;
   const used = () => h.transport.addInputs.filter((input) => input.connectionId === "connection-2");
@@ -50,9 +52,11 @@ async function classOfThree(lateMs = NEVER) {
   /** The server gives out the new connection and ends what the old one published. */
   const giveNewConnection = () => {
     h.transport.localPublications.clear();
-    handOut({ connectionId: "connection-2", iceServers: [] });
+    handOut(bootstrap("connection-2"));
   };
-  return { ...h, errors, everybodyIsBack, restart, withdrawMine, used, giveNewConnection };
+  /** What the app was told, apart from the requests the dead connection was refused. */
+  const otherErrors = () => errors.filter((error) => !(error instanceof SFUError && error.code === "signaling_failed"));
+  return { ...h, microphone, otherErrors, everybodyIsBack, restart, withdrawMine, used, giveNewConnection };
 }
 
 /** The page's pull finds the session gone, and its microphone and camera are withdrawn `ms` before the new connection is there. */
@@ -81,13 +85,14 @@ it.each(MOMENTS)("uses the new connection at once when the old one closes %i ms 
   expect(h.used().length).toBeGreaterThan(0);
   await vi.advanceTimersByTimeAsync(1000);
   h.everybodyIsBack();
-  expect(h.errors.filter((error) => error instanceof SFUError && error.code !== "signaling_failed")).toEqual([]);
+  expect(h.otherErrors()).toEqual([]);
 });
 
 it.each(MOMENTS)("ignores what the browser answers late, %i ms into publishing again, to %s on the closed connection", async (ms) => {
   const h = await withdrawnShortlyBefore(ms, LATE_MS);
   await vi.advanceTimersByTimeAsync(LATE_MS + 60_000);
   h.everybodyIsBack();
+  expect(h.otherErrors()).toEqual([]);
 });
 
 it.each([
@@ -146,6 +151,7 @@ it.each<readonly [string, () => SFUTracksResponse]>([
   answerLate();
   await vi.advanceTimersByTimeAsync(60_000);
   h.everybodyIsBack();
+  expect(h.otherErrors()).toEqual([]);
 });
 
 it("goes on with the new connection when the publish itself asked for it", async () => {
@@ -159,4 +165,61 @@ it("goes on with the new connection when the publish itself asked for it", async
   h.giveNewConnection();
   await vi.advanceTimersByTimeAsync(1000);
   h.everybodyIsBack();
+  expect(h.otherErrors()).toEqual([]);
+});
+
+type ClassOfThree = Awaited<ReturnType<typeof classOfThree>>;
+/** The microphone as the call server and the page have it, after a swap. */
+const microphone = (h: ClassOfThree) => ({
+  requests: h.used().flatMap((input) => input.tracks.filter((track) => track.source === "microphone")).length,
+  published: [...h.transport.localPublications.values()].filter((publication) => publication.source === "microphone").length,
+  senders: h.peers.map((peer) => (peer.closed ? 0 : peer.getSenders().filter((sender) => sender.track === (h.microphone as unknown)).length)),
+  on: h.client.getSnapshot().localTracks.some((track) => track.source === "microphone" && track.enabled),
+  capturing: h.microphone.enabled,
+});
+const turnMicrophone = (h: ClassOfThree, enabled: boolean) => h.client.setLocalPublicationTarget({ operationId: `microphone-${enabled}-${Date.now()}`, participantId: "participant-1", source: "microphone", enabled });
+
+/** Muted, then the call server restarts. The person taps `tapAt` ms after the page starts to work on its dead connection. */
+async function mutedDuringRestart(tapAt: number, muteInPlace: boolean) {
+  const h = await classOfThree(NEVER, muteInPlace);
+  const muted = turnMicrophone(h, false);
+  await vi.advanceTimersByTimeAsync(100);
+  await muted;
+  h.transport.remotePullFailures.push(gone());
+  h.restart();
+  h.client.remotePublicationsChanged();
+  await vi.advanceTimersByTimeAsync(tapAt);
+  return h;
+}
+const TAPS = [
+  { when: "while the page still works on the closed connection", tapAt: 1, muteInPlace: false },
+  { when: "while the page still works on the closed connection, where the mute is parked", tapAt: 1, muteInPlace: true },
+  { when: "while the page waits for the new connection", tapAt: 30, muteInPlace: false },
+  { when: "while the page waits for the new connection, where the mute was parked", tapAt: 30, muteInPlace: true },
+] as const;
+
+it.each(TAPS)("sends nothing of somebody who unmutes and mutes again $when", async ({ tapAt, muteInPlace }) => {
+  const h = await mutedDuringRestart(tapAt, muteInPlace);
+  const unmute = turnMicrophone(h, true);
+  await vi.advanceTimersByTimeAsync(1);
+  const mute = turnMicrophone(h, false);
+  await vi.advanceTimersByTimeAsync(50);
+  h.giveNewConnection();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(microphone(h)).toEqual({ requests: 0, published: 0, senders: [0, 0], on: false, capturing: false });
+  await expect(unmute).resolves.toEqual({ outcome: "satisfied", errorCode: null });
+  await expect(mute).resolves.toMatchObject({ errorCode: null });
+  expect(h.otherErrors()).toEqual([]);
+});
+
+it.each(TAPS)("publishes the microphone once, on the new connection only, for somebody who unmutes $when", async ({ tapAt, muteInPlace }) => {
+  const h = await mutedDuringRestart(tapAt, muteInPlace);
+  const unmute = turnMicrophone(h, true);
+  await vi.advanceTimersByTimeAsync(50);
+  h.giveNewConnection();
+  await vi.advanceTimersByTimeAsync(5000);
+  await expect(unmute).resolves.toMatchObject({ errorCode: null });
+  expect(microphone(h)).toEqual({ requests: 1, published: 1, senders: [0, 1], on: true, capturing: true });
+  h.everybodyIsBack();
+  expect(h.otherErrors()).toEqual([]);
 });
