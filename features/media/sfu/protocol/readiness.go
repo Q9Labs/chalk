@@ -11,9 +11,10 @@ type ReadyResponse struct {
 	// PacketBudget is the node's packets/s budget and ReservedPackets what live Episodes are charged
 	// against it: their mandatory media (every microphone hop, camera uplink, one screen share and
 	// every capture), which the node never lowers. Camera downlinks are not charged; the node lowers
-	// them to share the budget. A join is refused when it would take ReservedPackets past
-	// PacketBudget, or ActualPackets, what the node forwarded over the last second, plus its new
-	// charge past AdmitPackets. A node that predates measured admission omits AdmitPackets and
+	// them to share the budget. A new Episode is placed only within PacketBudget. The Episodes already
+	// there may grow past it, to half as much again, so ReservedPackets can exceed PacketBudget and such
+	// a node has no room. A join is refused past that, or when ActualPackets, what the node forwarded
+	// over the last second, plus its new charge would pass AdmitPackets. A node that predates measured admission omits AdmitPackets and
 	// ActualPackets and charges every Episode its whole peak instead.
 	PacketBudget    int `json:"packetBudget"`
 	ReservedPackets int `json:"reservedPackets"`
