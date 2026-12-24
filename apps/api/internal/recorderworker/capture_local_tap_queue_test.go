@@ -7,74 +7,59 @@ import (
 	"testing"
 	"time"
 
-	"github.com/q9labs/chalk/apps/api/internal/captureplan"
 	"github.com/q9labs/chalk/apps/api/internal/captureplane"
 	"github.com/q9labs/chalk/features/media/sfu/protocol"
 )
 
-// When storage stalls for longer than the queue holds, the packets it loses are
-// counted in the log and leave a hole in the stored sequence numbers, which is
-// what the decoder reports as the track's packet_loss gap.
-func TestTapQueueLossShowsInTheLogAndInTheRecording(t *testing.T) {
+// The captureHold takes media without making a reader wait, so the queue fills only when the reader itself stands
+// still. The packets it loses then are counted in the log and stay missing in the sequence numbers that go into the
+// Recording, which is what the decoder reports as the track's packet_loss gap.
+func TestTapQueueLossShowsInTheLogAndInTheSequence(t *testing.T) {
 	log := captureTestLog(t)
-	rig, alice, aliceSends := startTapTimingCall(t)
-	screen := tapTimingTrack(t, "1", "bob-screen")
-	rig.plan(captureplan.StopStateRunning, alice, screen)
-	rig.awaitStart(screen)
-	screenSends := rig.announce(screen).start()
-	time.Sleep(500 * time.Millisecond)
-
-	// The other classes of this worker have filled the room that held media shares,
-	// so the readers stop while the next bundle to close waits for storage.
-	room := rig.attempt.room
-	room.bytes.Add(room.limit)
-	bob := tapTimingTrack(t, "2", "bob-microphone")
-	rig.bundles.stall.Store(int64(6 * time.Second))
-	rig.plan(captureplan.StopStateRunning, alice, screen, bob)
-	rig.awaitStart(bob)
-	bobSends := rig.announce(bob).start()
-	time.Sleep(6 * time.Second)
-	room.bytes.Add(-room.limit)
-	time.Sleep(time.Second)
-	aliceSends.end()
-	screenSends.end()
-	bobSends.end()
-	stored := rig.finish(alice, screen, bob)
-	rig.check(stored, alice, bob)
-
-	name := screen.TrackReference.String()
-	lost := rig.sent[name] - len(stored[name])
-	if lost < 100 {
-		t.Fatalf("a six second stall lost %d packets, so this test shows nothing", lost)
+	peer := &LocalTapPeer{pool: newLocalTapPacketPool()}
+	track, err := peer.newTrack(localTapTestTrack())
+	if err != nil {
+		t.Fatal(err)
 	}
+	const lost = 500
+	start := time.Now()
+	// send hands over one packet every 5 ms of the call.
+	send := func(from, count int) {
+		for index := from; index < from+count; index++ {
+			at := start.Add(time.Duration(index) * 5 * time.Millisecond)
+			track.accept(protocol.CaptureTapMedia{ExtendedSequence: uint64(index), ArrivalUnixNano: at.UnixNano(), Payload: make([]byte, 120)}, at)
+		}
+	}
+	read := func(count int) (last uint16) {
+		for range count {
+			packet, _, err := track.ReadRTP()
+			if err != nil {
+				t.Fatal(err)
+			}
+			last = packet.SequenceNumber
+			track.ReleaseRTP(packet)
+		}
+		return last
+	}
+	send(1, localTapQueuePackets+lost)
+	before := read(localTapQueuePackets)
+	send(localTapQueuePackets+lost+1, 1)
+	if after := read(1); int(after-before)-1 != lost {
+		t.Fatalf("the sequence misses %d packets, want %d", int(after-before)-1, lost)
+	}
+	track.reportLoss()
 	logged := 0
 	for lines := bufio.NewScanner(strings.NewReader(log.String())); lines.Scan(); {
 		var line struct {
 			Event   string `json:"event"`
-			MID     string `json:"mid"`
 			Dropped int    `json:"recorder_dropped"`
 		}
 		if json.Unmarshal(lines.Bytes(), &line) == nil && line.Event == "recording.capture_tap_lost_packets" {
 			logged += line.Dropped
 		}
 	}
-	missing := 0
-	var previous uint64
-	for _, bundle := range rig.stored() {
-		for _, fragment := range bundle.Fragments {
-			if fragment.Track.TrackID != name {
-				continue
-			}
-			for _, packet := range fragment.Packets {
-				if previous != 0 {
-					missing += int(packet.ExtendedSequenceNumber - previous - 1)
-				}
-				previous = packet.ExtendedSequenceNumber
-			}
-		}
-	}
-	if logged != lost || missing != lost {
-		t.Fatalf("%d packets were lost, the log counts %d and the stored sequence misses %d", lost, logged, missing)
+	if logged != lost {
+		t.Fatalf("the log counts %d lost packets, want %d", logged, lost)
 	}
 }
 

@@ -61,7 +61,7 @@ func TestBundlesAreSavedThroughAnAPIRestart(t *testing.T) {
 	track := &captureTestTrack{capture: captureplane.PulledCaptureTrack{CaptureTrack: captureplane.CaptureTrack{TrackReference: "audio", OwnerReference: "owner", Kind: captureplane.TrackKindAudio, RequestedLayer: captureplane.TrackLayerAuto}, MID: "0"}, codec: "opus"}
 	activateCaptureTestTrack(writer, track, origin, 2)
 	packet := &rtp.Packet{Header: rtp.Header{SequenceNumber: 1}, Payload: []byte{1}}
-	if err := writer.addPacket(context.Background(), track, packet, origin); err != nil {
+	if err := writer.addPacket(context.Background(), holdMedia(captureRuntimeEvent{track: track, packet: packet, at: origin})); err != nil {
 		t.Fatalf("an API restart ended the capture before its first packet: %v", err)
 	}
 	if err := writer.closeCurrentBundle(context.Background(), recordingbundle.CloseReasonExplicit); err != nil {
