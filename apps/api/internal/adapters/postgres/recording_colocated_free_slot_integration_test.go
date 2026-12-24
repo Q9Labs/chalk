@@ -184,6 +184,11 @@ func TestAClassThatRetriesSlowlyHoldsNoSlot(t *testing.T) {
 	server.wantDemand(t, "one class rests between two attempts and one waits for the free slot", 0)
 	server.wantFindsNothing(t, "the slot is free for the next class", anyMachine)
 	server.wantTakes(t, "the slot is free", server.recorder, next)
+	server.wantDemand(t, "the only slot is taken and the resting class is minutes from its next attempt", 0)
+
+	runWaitingSQL(t, server.pool, `update recording_jobs set available_at = now() where recording_id = $1`, slow.recording.Bytes())
+	server.wantDemand(t, "the only slot is taken and the next attempt is due", 1)
+	server.wantTakes(t, "the only slot is taken and the next attempt is due", anyMachine, slow)
 }
 
 // The recorder failed before the stop and stored nothing since, so only an earlier epoch has a key. What is stored is

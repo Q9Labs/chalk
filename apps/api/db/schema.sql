@@ -5060,7 +5060,7 @@ returns setof uuid language sql stable as $$
         join episodes on episodes.id = job.episode_id
             and episodes.config_snapshot->'media_plane_binding'->>'node' = recorder.sfu_node
         join recording_pipelines pipeline on pipeline.recording_id = job.recording_id
-        where recorder.free_slots > 0
+        where recorder.free_slots > 0 or job.available_at > clock_timestamp() + interval '1 minute'
     ), line as (
         select waiting.recording_id, waiting.free_slots, waiting.needs_no_slot,
             row_number() over (partition by waiting.sfu_node, waiting.needs_no_slot order by waiting.priority desc, waiting.created_at, waiting.id) as place
