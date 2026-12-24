@@ -10,6 +10,19 @@ defmodule ChalkSync.ExternalOperationConsumer.Dispatch do
   alias ChalkSync.Stateholder.OperationTable
   require OperationTable
 
+  # The API answered, or the call never reached it, so nothing is still running and the operation can
+  # be tried again soon. Any other failure, such as a timeout, may hide a call that is still running.
+  @known_failures [
+    :executor_unavailable,
+    :observation_unavailable,
+    :provider_rate_limited,
+    :provider_unauthorized,
+    :provider_unavailable,
+    :rate_limited,
+    :recording_controller_unavailable,
+    :recording_unavailable
+  ]
+
   defp prepare_entry_leave(episode, %{name: :participant_leave} = operation),
     do: Stateholder.prepare_entry_leave(episode, operation.external_operation_id)
 
@@ -128,9 +141,11 @@ defmodule ChalkSync.ExternalOperationConsumer.Dispatch do
         {:terminal_failure, reason}
 
       nil ->
-        if Enum.all?(results, &match?({:confirmed, _authority}, &1)),
-          do: {:confirmed, :provider},
-          else: :pending
+        cond do
+          Enum.member?(results, :pending) -> :pending
+          Enum.member?(results, :retry_soon) -> :retry_soon
+          true -> {:confirmed, :provider}
+        end
     end
   end
 
@@ -188,6 +203,9 @@ defmodule ChalkSync.ExternalOperationConsumer.Dispatch do
 
   defp adapter_outcome({:terminal_failure, reason}, _authority) when is_atom(reason),
     do: {:terminal_failure, reason}
+
+  defp adapter_outcome({:retryable_failure, reason}, _authority) when reason in @known_failures,
+    do: :retry_soon
 
   defp adapter_outcome(_outcome, _authority), do: :pending
 

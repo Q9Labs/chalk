@@ -33,3 +33,6 @@ NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/role_transition_sett
 NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/role_transition_settlement.ex	Enum.all?(statuses, &(&1 == "applied"))
 NodePending	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	do: keep_source_stop_pending(operation, reason)
 NodeFinalizes	apps/sync/lib/chalk_sync/stateholder/postgres/external_operation_finalizer.ex	{:confirmed, :provider}
+NodeRetriesSoon	apps/sync/lib/chalk_sync/external_operation_consumer/execution.ex	:pending when operation.attempt_count < @max_attempts -> :retry_soon
+NodeRetriesSoon	apps/sync/lib/chalk_sync/external_operation_consumer/dispatch.ex	defp adapter_outcome({:retryable_failure, reason}, _authority) when reason in @known_failures, do: :retry_soon
+NodeRetriesSoon	apps/sync/lib/chalk_sync/stateholder/postgres/sql/external_operation_claims.ex	and status = 'pending' and attempt_count = $5 and next_attempt_at > now() + make_interval(secs => $6)

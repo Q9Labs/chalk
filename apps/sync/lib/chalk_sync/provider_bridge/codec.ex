@@ -328,6 +328,10 @@ defmodule ChalkSync.ProviderBridge.Codec do
 
   defp http_failure(429, _payload), do: {:retryable_failure, :rate_limited}
 
+  # A proxy answers these while the API may still be working on the request.
+  defp http_failure(502, _payload), do: {:retryable_failure, :transport_error}
+  defp http_failure(504, _payload), do: {:retryable_failure, :timeout}
+
   defp http_failure(status, _payload) when status >= 500,
     do: {:retryable_failure, :provider_unavailable}
 

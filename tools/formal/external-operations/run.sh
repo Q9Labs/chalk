@@ -34,7 +34,8 @@ done <"$model/anchors"
 # tlc NAME OPS NODES BREAK CHECKS prints TLC's verdict line and keeps the full log.
 #   OPS     one of rt, rem or end (the operations in the run; the model has no run with all three)
 #   NODES   n1 or n1,n2
-#   CHECKS  comma-separated rules, or LIVE for the OperationsSettle property
+#   CHECKS  comma-separated rules, or LIVE for the OperationsSettle property. RetryKeepsOthersLease is a rule about
+#           steps rather than states, so TLC takes it as a property.
 # Environment: ORDERED=FALSE removes the provider's revision ordering (the Cloudflare path),
 # CRASHES=FALSE stops nodes from failing in the middle of an operation (the liveness runs).
 # A run with two nodes folds the nodes into one symmetry class, which needs no liveness check.
@@ -50,12 +51,13 @@ tlc() {
   if [[ "$5" == LIVE ]]; then
     echo "PROPERTY OperationsSettle" >>"$dir/ExternalOperations.cfg"
   else
-    { echo "INVARIANTS"; echo "    TypeOK"; echo "$5" | tr ',' '\n' | sed 's/^/    /'; } >>"$dir/ExternalOperations.cfg"
+    { echo "INVARIANTS"; echo "    TypeOK"; echo "$5" | tr ',' '\n' | sed '/^RetryKeepsOthersLease$/d; s/^/    /'; } >>"$dir/ExternalOperations.cfg"
+    [[ "$5" == *RetryKeepsOthersLease* ]] && echo "PROPERTY RetryKeepsOthersLease" >>"$dir/ExternalOperations.cfg"
     [[ "$nodes" == *,* ]] && echo "SYMMETRY NodeSymmetry" >>"$dir/ExternalOperations.cfg"
   fi
   (cd "$dir" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers "$workers" -metadir "$dir/states" \
     -config ExternalOperations.cfg ExternalOperations.tla >"$dir/tlc.out" 2>&1) || true
-  grep -E "No error has been found|Invariant [A-Za-z]+ is violated|Temporal properties were violated|Deadlock reached|^Error:" \
+  grep -E "No error has been found|Invariant [A-Za-z]+ is violated|Action property [A-Za-z]+ is violated|Temporal properties were violated|Deadlock reached|^Error:" \
     "$dir/tlc.out" | head -1 || true
 }
 
@@ -77,6 +79,7 @@ expect_breaks() {
   shift 3
   verdict="$(tlc "$name" "$@")"
   expected="Invariant $rule is violated"
+  [[ "$rule" == RetryKeepsOthersLease ]] && expected="Action property $rule is violated"
   [[ "$rule" == OperationsSettle ]] && expected="Temporal properties were violated"
   if [[ "$verdict" == *"$expected"* ]]; then
     echo "ok   $label"
@@ -86,8 +89,8 @@ expect_breaks() {
 }
 
 echo "== Real code: every rule holds"
-expect_holds real-rem "remove_participant, two nodes" rem n1,n2 none RemovedNeverPublishes,AppliedOnce
-expect_holds real-end "end Episode, two nodes" end n1,n2 none EndedNeverPublishes,AppliedOnce
+expect_holds real-rem "remove_participant, two nodes" rem n1,n2 none RemovedNeverPublishes,AppliedOnce,RetryKeepsOthersLease
+expect_holds real-end "end Episode, two nodes" end n1,n2 none EndedNeverPublishes,AppliedOnce,RetryKeepsOthersLease
 expect_holds real-rt "role-transition source stop, two nodes" rt n1,n2 none \
   DemotedPublishesOnlyWhileCleanupRuns,GivingUpLeavesNothingLive,AppliedOnce
 for ops in rem end rt; do
